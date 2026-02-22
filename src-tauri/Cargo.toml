@@ -1,0 +1,34 @@
+[package]
+name = "zenith-player"
+version = "0.1.0"
+description = "Independent desktop music player. Not affiliated with Google or YouTube."
+authors = ["tonieninja"]
+edition = "2021"
+license = "AGPL-3.0-only"
+homepage = "https://github.com/tonieninja/zenith-player"
+repository = "https://github.com/tonieninja/zenith-player"
+
+[lib]
+name = "zenith_player_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = []
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "macos-private-api"] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "system-proxy", "http2", "charset", "stream", "blocking", "json"] }
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = 3
+strip = true
