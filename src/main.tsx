@@ -6,6 +6,7 @@ try {
 
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { initAudioBackend } from './audio/engine';
 
 void initCoverCache();
 
