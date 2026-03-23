@@ -25,7 +25,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2"
 tauri-plugin-http = { version = "2", features = ["unsafe-headers"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+axum = { version = "0.8", features = ["ws"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "system-proxy", "http2", "charset", "stream", "blocking", "json"] }
+getrandom = "0.2"
+futures-util = "0.3"
 
 [profile.release]
 panic = "abort"
