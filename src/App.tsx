@@ -80,6 +80,9 @@ import {
   LibrarySkeleton,
   coverAttrs,
 } from './components/FeedUI';
+import { HeroSection } from './components/feed/HeroSection';
+import { MoodChips } from './components/feed/MoodChips';
+import { MoodsGenresView } from './components/feed/MoodsGenresView';
 import { QuickPicks, SectionRow } from './components/feed/FeedCarousel';
 import { UpNextItem } from './components/player/UpNextItem';
 import { QueueDrawer } from './components/queue/QueueDrawer';
