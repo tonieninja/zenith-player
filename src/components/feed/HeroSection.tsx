@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Play } from 'lucide-react';
 import type { Track } from '../../api/youtube';
+import { coverAttrs } from '../../utils/imgError';
 
 export const HeroSection = memo(function HeroSection({
   track,

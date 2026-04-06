@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import type { Track } from '../../api/youtube';
+import { coverAttrs } from '../../utils/imgError';
 
 export const UpNextItem = memo(function UpNextItem({
   track,

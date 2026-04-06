@@ -1,6 +1,7 @@
 import { memo, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { Section, Track } from '../../api/youtube';
+import { coverAttrs } from '../../utils/imgError';
 
 export const PAGE_SIZE = 8;
 
