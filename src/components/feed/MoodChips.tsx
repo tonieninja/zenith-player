@@ -1,5 +1,6 @@
 import { memo } from 'react';
 import { MOODS_AND_MOMENTS } from '../../api/youtube';
+import type { Language } from '../../i18n';
 
 export const MoodChips = memo(function MoodChips({
   activeCategory,

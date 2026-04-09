@@ -11,6 +11,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 }));
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
+import { translations } from '../i18n';
 import { DualAudio } from '../audio/dualAudio';
 import {
   extractCreatedPlaylistId,
@@ -25,6 +26,7 @@ import {
   type Track,
 } from '../api/youtube';
 import { audioOrKnownDuration, barDurationForTrack, knownDurationSec } from '../utils/formatTime';
+import { streamStuckMessage } from '../i18n';
 
 const track = (id: string, artist = 'A'): Track => ({
   id,
