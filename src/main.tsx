@@ -6,6 +6,7 @@ try {
 
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { initAudioBackend } from './audio/engine';
 import { initCoverCache } from './utils/imgError';
 
