@@ -1,6 +1,8 @@
 import { memo, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { Section, Track } from '../../api/youtube';
+import { usePager } from '../../hooks/usePager';
+import { useResponsivePageSize } from '../../hooks/useResponsivePageSize';
 import { coverAttrs } from '../../utils/imgError';
 import { currentT } from '../../utils/uiLang';
 

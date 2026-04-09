@@ -85,6 +85,7 @@ import { MoodChips } from './components/feed/MoodChips';
 import { MoodsGenresView } from './components/feed/MoodsGenresView';
 import { QuickPicks, SectionRow } from './components/feed/FeedCarousel';
 import { UpNextItem } from './components/player/UpNextItem';
+import { WindowedList } from './components/ui/WindowedList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { ToastHost, pushToast } from './components/Toast';
 import {

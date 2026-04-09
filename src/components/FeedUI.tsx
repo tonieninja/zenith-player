@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } fr
 import { BarChart3, ChevronLeft, ChevronRight, Flame, Play, Smile } from 'lucide-react';
 import type { Section, Track } from '../api/youtube';
 import type { Language } from '../i18n';
+import { usePager } from '../hooks/usePager';
+import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
 import { coverAttrs } from '../utils/imgError';
 import { currentT } from '../utils/uiLang';
 

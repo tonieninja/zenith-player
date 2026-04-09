@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { GripVertical, Trash2, X } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/imgError';
+import { useWindowedList } from '../../hooks/useWindowedList';
 
 type QueueDrawerProps = {
   open: boolean;
