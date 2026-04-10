@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { translations, type Language } from '../i18n';
 
 export type ToastTone = 'info' | 'error' | 'success';
 

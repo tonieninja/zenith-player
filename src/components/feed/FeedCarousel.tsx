@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react';
 import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { Section, Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/imgError';
+import { currentT } from '../../utils/uiLang';
 
 export const PAGE_SIZE = 8;
 

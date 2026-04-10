@@ -96,6 +96,7 @@ import {
 } from './constants/playback';
 import { useDebounce } from './hooks/useDebounce';
 import { useScrubBar } from './hooks/useScrubBar';
+import { streamStuckMessage, translations, type Language } from './i18n';
 
 const MANUAL_FADE_SECS = 0.35;
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';

@@ -1,7 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { BarChart3, ChevronLeft, ChevronRight, Flame, Play, Smile } from 'lucide-react';
 import type { Section, Track } from '../api/youtube';
+import type { Language } from '../i18n';
 import { coverAttrs } from '../utils/imgError';
+import { currentT } from '../utils/uiLang';
 
 export { coverAttrs };
 
