@@ -2,6 +2,7 @@ mod auth_store;
 mod cover_cache;
 mod deps;
 mod login_nav;
+mod secret_store;
 mod stream_proxy;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
