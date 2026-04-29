@@ -105,6 +105,7 @@ import { Select } from './components/ui/Select';
 
 const MANUAL_FADE_SECS = 0.35;
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
+import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 
 import {
   decidePrevious,
