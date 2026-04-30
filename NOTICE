@@ -1,0 +1,39 @@
+Zenith
+Copyright (C) 2026 tonieninja and Zenith Player contributors
+
+Zenith by tonieninja, https://github.com/tonieninja/zenith-player
+
+Zenith is free software: you can redistribute it and/or modify it under the
+terms of the GNU Affero General Public License, version 3 only
+(AGPL-3.0-only), as published by the Free Software Foundation. The full text
+is in LICENSE. Zenith comes with no warranty, see sections 15 and 16 of the
+license.
+
+Additional terms under section 7 of the AGPL-3.0. They apply only to material
+whose copyright is held by tonieninja; bundled third-party code keeps its own
+licenses, listed at the end of this file.
+
+1. Attribution (section 7(b)). Copies and modified versions must preserve the
+   author attribution "Zenith by tonieninja,
+   https://github.com/tonieninja/zenith-player" in this file and in the
+   Appropriate Legal Notices the program displays. A modified version may word
+   it as "Based on Zenith by tonieninja,
+   https://github.com/tonieninja/zenith-player".
+
+2. Names and logo (sections 7(c), 7(d) and 7(e)). This license grants no rights
+   under trademark law to the names "Zenith" and "Zenith Player" or to the
+   Zenith logo; the copyright license for the logo files is not affected. A
+   modified version must use a different name and logo and must not claim to
+   be the original Zenith or to be released or endorsed by its authors. It may
+   still state its origin as in term 1 and use the names in any way trademark
+   law allows without a license.
+
+---------------------------------------------------------------------------
+Third party
+
+src-tauri/src/ejs: yt-dlp EJS challenge solver (Unlicense), bundles meriyah (ISC)
+and astring (MIT), license texts kept in the files and in src-tauri/src/ejs/LICENSE.
+QuickJS-ng through the rquickjs crate (MIT).
+Other crates and npm packages keep their own licenses.
+
+Zenith's license doesn't cover YouTube or Google trademarks, music, artwork or lyrics.
