@@ -2,6 +2,12 @@ import { fetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../i18n';
 import { resolveFeedItem, bylineFromRuns } from '../utils/feed';
+import {
+  GENIUS_BROWSER_HEADERS,
+  geniusHttpError,
+  LYRICS_BROWSER_UA,
+} from '../utils/lyricsProviders';
+import { normalizeSynced, parseLrc, type LyricsLine } from '../utils/lyricsParse';
 
 const DEFAULT_YTM_KEY = 'AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30';
 let ytmKey = DEFAULT_YTM_KEY;
