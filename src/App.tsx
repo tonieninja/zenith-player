@@ -100,6 +100,7 @@ import { useDebounce } from './hooks/useDebounce';
 import { useScrubBar } from './hooks/useScrubBar';
 import { PopoverMenu } from './components/ui/PopoverMenu';
 import { ModalOverlay } from './components/ui/ModalOverlay';
+import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { Select } from './components/ui/Select';
 
