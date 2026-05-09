@@ -105,6 +105,12 @@ import { streamStuckMessage, translations, type Language } from './i18n';
 import { Select } from './components/ui/Select';
 
 const MANUAL_FADE_SECS = 0.35;
+import {
+  getActiveLyricIndex,
+  secondsUntilLyricChange,
+  setActiveLyricLine,
+  useActiveLyricLine,
+} from './utils/activeLyric';
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 
