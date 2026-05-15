@@ -88,6 +88,7 @@ import { UpNextItem } from './components/player/UpNextItem';
 import { WindowedList } from './components/ui/WindowedList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { ToastHost, pushToast } from './components/Toast';
+import { SyncedLyricsRail } from './components/SyncedLyricsRail';
 import { LIB_EMPTY_KEYS, LIBRARY_CATEGORIES, nextLibraryViewState } from './constants/library';
 import {
   MINI_PLAYER_SYNC_MS,
