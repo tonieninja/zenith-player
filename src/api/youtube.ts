@@ -8,6 +8,7 @@ import {
   LYRICS_BROWSER_UA,
 } from '../utils/lyricsProviders';
 import { normalizeSynced, parseLrc, type LyricsLine } from '../utils/lyricsParse';
+import { getMusixmatchLyrics as getMusixmatchTrackLyrics } from './musixmatch';
 
 const DEFAULT_YTM_KEY = 'AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30';
 let ytmKey = DEFAULT_YTM_KEY;
