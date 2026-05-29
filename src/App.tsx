@@ -113,6 +113,7 @@ import {
   useActiveLyricLine,
 } from './utils/activeLyric';
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
+import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 
 import {

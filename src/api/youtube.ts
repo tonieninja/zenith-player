@@ -3,6 +3,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../i18n';
 import { resolveFeedItem, bylineFromRuns } from '../utils/feed';
 import {
+  isAcceptableLyricsMatch,
+  pickBestSyncedLyrics,
+  scoreLyricsMatch,
+  shouldShowEarlyPlain,
+} from '../utils/lyricsMatch';
+import {
   GENIUS_BROWSER_HEADERS,
   geniusHttpError,
   LYRICS_BROWSER_UA,
