@@ -1,4 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import macroGetLucky248 from './fixtures/musixmatch/macro_get_lucky_248.json';
+import macroDecoy from './fixtures/musixmatch/macro_decoy_nokia.json';
+import macroSzampan from './fixtures/musixmatch/macro_szampan.json';
+import searchGetLucky from './fixtures/musixmatch/search_get_lucky.json';
+import richsyncRadio from './fixtures/musixmatch/richsync_get_lucky_radio.json';
+import subtitleRadio from './fixtures/musixmatch/subtitle_get_lucky_radio.json';
+import renew401 from './fixtures/musixmatch/renew_401.json';
 
 const httpFetch = vi.fn();
 vi.mock('@tauri-apps/plugin-http', async () => {
