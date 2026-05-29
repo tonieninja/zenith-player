@@ -115,6 +115,7 @@ import {
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
 import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
+import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
 
 import {
   decidePrevious,
