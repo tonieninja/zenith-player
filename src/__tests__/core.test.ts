@@ -13,6 +13,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
 import { translations } from '../i18n';
 import { getActiveLyricIndex } from '../utils/activeLyric';
+import { localizeLyricsReason } from '../utils/lyricsReasons';
 import { DualAudio } from '../audio/dualAudio';
 import {
   extractCreatedPlaylistId,

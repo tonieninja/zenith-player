@@ -1,5 +1,11 @@
 import { fetch } from '@tauri-apps/plugin-http';
 import {
+  isAcceptableLyricsMatch,
+  scoreLyricsMatch,
+  syncLengthFits,
+  type LyricsMatchQuery,
+} from '../utils/lyricsMatch';
+import {
   collectMusixmatchBundleUrls,
   extractMusixmatchSecretFromJs,
   LYRICS_BROWSER_UA,
