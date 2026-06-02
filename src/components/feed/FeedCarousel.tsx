@@ -5,6 +5,7 @@ import { usePager } from '../../hooks/usePager';
 import { useResponsivePageSize } from '../../hooks/useResponsivePageSize';
 import { coverAttrs } from '../../utils/imgError';
 import { currentT } from '../../utils/uiLang';
+import { ctxTrackAttr, isPrimaryButton } from '../../utils/ctxTrack';
 
 export const PAGE_SIZE = 8;
 
