@@ -1,3 +1,4 @@
+import { mergeFavoriteTracks, readSavedTracks, persistFavorites } from './utils/favorites';
 import { applyWheelVolume, isTypingEvent } from './utils/dom';
 import {
   lazy,

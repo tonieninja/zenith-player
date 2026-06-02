@@ -2,6 +2,7 @@ mod auth_store;
 mod cover_cache;
 mod deps;
 mod login_nav;
+mod prefs;
 mod secret_store;
 mod stream_proxy;
 

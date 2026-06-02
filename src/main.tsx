@@ -9,6 +9,8 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initAudioBackend } from './audio/engine';
 import { initCoverCache } from './utils/imgError';
+import { initFavoritesStore } from './utils/favorites';
+import { initPrefsMirror } from './utils/prefsMirror';
 
 void initCoverCache();
 
