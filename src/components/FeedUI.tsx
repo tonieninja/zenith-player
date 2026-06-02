@@ -5,6 +5,7 @@ import type { Language } from '../i18n';
 import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
 import { coverAttrs } from '../utils/imgError';
+import { preBlur, preBlurred } from '../utils/preBlur';
 import { currentT } from '../utils/uiLang';
 
 export { coverAttrs };
