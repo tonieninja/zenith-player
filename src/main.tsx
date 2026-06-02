@@ -11,6 +11,7 @@ import { initAudioBackend } from './audio/engine';
 import { initCoverCache } from './utils/imgError';
 import { initFavoritesStore } from './utils/favorites';
 import { initPrefsMirror } from './utils/prefsMirror';
+import { pluginManager } from './plugins';
 
 void initCoverCache();
 

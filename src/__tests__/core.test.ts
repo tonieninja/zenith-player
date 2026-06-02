@@ -15,6 +15,7 @@ import { translations } from '../i18n';
 import { getActiveLyricIndex } from '../utils/activeLyric';
 import { localizeLyricsReason } from '../utils/lyricsReasons';
 import { DualAudio } from '../audio/dualAudio';
+import { ALL_PLUGINS } from '../plugins';
 import {
   extractCreatedPlaylistId,
   isEditablePlaylist,

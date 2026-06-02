@@ -113,6 +113,7 @@ import { PopoverMenu } from './components/ui/PopoverMenu';
 import { ModalOverlay } from './components/ui/ModalOverlay';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { streamStuckMessage, translations, type Language } from './i18n';
+import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { Select } from './components/ui/Select';
 
 const MANUAL_FADE_SECS = 0.35;
@@ -128,6 +129,9 @@ import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
 
+const PluginsPanel = lazy(() =>
+  import('./components/PluginsPanel').then((m) => ({ default: m.PluginsPanel }))
+);
 import {
   decidePrevious,
   pickPrevPosition,
