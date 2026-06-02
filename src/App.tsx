@@ -112,6 +112,7 @@ import {
   setActiveLyricLine,
   useActiveLyricLine,
 } from './utils/activeLyric';
+import { applyCoverTheme, resetCoverTheme } from './utils/coverTheme';
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
 import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
