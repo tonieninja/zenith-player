@@ -115,6 +115,14 @@ import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { Select } from './components/ui/Select';
+import {
+  getCrossfadeSeconds,
+  getGaplessAlbums,
+  GAPLESS_LEAD_SECS,
+  GAPLESS_PREROLL_SECS,
+  isAlbumCollectionId,
+  planAutoTransition,
+} from './plugins/crossfade';
 
 const MANUAL_FADE_SECS = 0.35;
 import {

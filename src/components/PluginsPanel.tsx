@@ -15,6 +15,14 @@ import type { PluginCategory } from '../plugins/types';
 import { Select } from './ui/Select';
 import { ModalOverlay } from './ui/ModalOverlay';
 import type { Track } from '../api/youtube';
+import {
+  getCrossfadeSeconds,
+  saveCrossfadeSeconds,
+  CROSSFADE_MIN_SECS,
+  CROSSFADE_MAX_SECS,
+  getGaplessAlbums,
+  saveGaplessAlbums,
+} from '../plugins/crossfade';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { translations, Language } from '../i18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';
