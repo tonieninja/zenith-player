@@ -28,6 +28,13 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { ALL_PLUGINS, pluginManager } from '../plugins';
 import { getRememberLogin, setRememberLogin } from '../utils/rememberLogin';
+import {
+  GAPLESS_BLEND_SECS,
+  getGaplessAlbums,
+  isAlbumCollectionId,
+  planAutoTransition,
+  saveGaplessAlbums,
+} from '../plugins/crossfade';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
 
