@@ -126,6 +126,12 @@ import {
 
 const MANUAL_FADE_SECS = 0.35;
 import {
+  getSleepEndsAt,
+  rearmSleepTimer,
+  registerSleepTimerCallback,
+  setSleepTimerMinutes,
+} from './plugins/sleepTimer';
+import {
   getActiveLyricIndex,
   secondsUntilLyricChange,
   setActiveLyricLine,
