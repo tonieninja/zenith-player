@@ -23,6 +23,12 @@ import {
   getGaplessAlbums,
   saveGaplessAlbums,
 } from '../plugins/crossfade';
+import {
+  getSleepTimerMinutes,
+  setSleepTimerMinutes,
+  SLEEP_TIMER_OPTIONS,
+  rearmSleepTimer,
+} from '../plugins/sleepTimer';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { translations, Language } from '../i18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';
