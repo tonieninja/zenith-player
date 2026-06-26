@@ -132,6 +132,7 @@ import {
 } from './plugins/crossfade';
 
 const MANUAL_FADE_SECS = 0.35;
+import { registerMediaSessionHandlers } from './plugins/mediaSession';
 import {
   getSleepEndsAt,
   rearmSleepTimer,
