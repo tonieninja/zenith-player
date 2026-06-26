@@ -133,6 +133,7 @@ import {
 
 const MANUAL_FADE_SECS = 0.35;
 import { registerMediaSessionHandlers } from './plugins/mediaSession';
+import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
 import {
   getSleepEndsAt,
   rearmSleepTimer,
