@@ -114,6 +114,13 @@ import { ModalOverlay } from './components/ui/ModalOverlay';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
+import {
+  abLoopPhase,
+  cycleAbLoop,
+  getAbLoop,
+  registerAbLoopSink,
+  subscribeAbLoop,
+} from './plugins/abLoop';
 import { Select } from './components/ui/Select';
 import {
   getCrossfadeSeconds,
@@ -131,6 +138,7 @@ import {
   registerSleepTimerCallback,
   setSleepTimerMinutes,
 } from './plugins/sleepTimer';
+import { getPlaybackSpeed } from './plugins/playbackSpeed';
 import {
   getActiveLyricIndex,
   secondsUntilLyricChange,
