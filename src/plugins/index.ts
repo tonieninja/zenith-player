@@ -1,5 +1,6 @@
 import { abLoopPlugin } from './abLoop';
 import { crossfadePlugin } from './crossfade';
+import { keyboardShortcutsPlugin } from './keyboardShortcuts';
 import { mediaSessionPlugin } from './mediaSession';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { sleepTimerPlugin } from './sleepTimer';
