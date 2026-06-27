@@ -14,6 +14,16 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 import { translations } from '../i18n';
 import { getActiveLyricIndex } from '../utils/activeLyric';
 import { localizeLyricsReason } from '../utils/lyricsReasons';
+import {
+  abLoopPhase,
+  abLoopPlugin,
+  clearAbLoop,
+  cycleAbLoop,
+  getAbLoop,
+  registerAbLoopSink,
+  setAbPoint,
+  subscribeAbLoop,
+} from '../plugins/abLoop';
 import { DualAudio } from '../audio/dualAudio';
 import { ALL_PLUGINS } from '../plugins';
 import {
@@ -30,6 +40,7 @@ import {
 } from '../api/youtube';
 import { audioOrKnownDuration, barDurationForTrack, knownDurationSec } from '../utils/formatTime';
 import { streamStuckMessage } from '../i18n';
+import { AB_LOOP_EARLY_S, abLoopSeekTarget } from '../plugins/abLoop';
 
 const track = (id: string, artist = 'A'): Track => ({
   id,
