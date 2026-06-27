@@ -1,5 +1,6 @@
 import { abLoopPlugin } from './abLoop';
 import { crossfadePlugin } from './crossfade';
+import { mediaSessionPlugin } from './mediaSession';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { sleepTimerPlugin } from './sleepTimer';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
