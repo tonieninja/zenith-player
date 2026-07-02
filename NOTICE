@@ -11,7 +11,7 @@ license.
 
 Additional terms under section 7 of the AGPL-3.0. They apply only to material
 whose copyright is held by tonieninja; bundled third-party code keeps its own
-licenses, listed at the end of this file.
+licenses, see THIRD_PARTY_NOTICES.md.
 
 1. Attribution (section 7(b)). Copies and modified versions must preserve the
    author attribution "Zenith by tonieninja,
@@ -27,13 +27,3 @@ licenses, listed at the end of this file.
    be the original Zenith or to be released or endorsed by its authors. It may
    still state its origin as in term 1 and use the names in any way trademark
    law allows without a license.
-
----------------------------------------------------------------------------
-Third party
-
-src-tauri/src/ejs: yt-dlp EJS challenge solver (Unlicense), bundles meriyah (ISC)
-and astring (MIT), license texts kept in the files and in src-tauri/src/ejs/LICENSE.
-QuickJS-ng through the rquickjs crate (MIT).
-Other crates and npm packages keep their own licenses.
-
-Zenith's license doesn't cover YouTube or Google trademarks, music, artwork or lyrics.

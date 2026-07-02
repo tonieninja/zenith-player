@@ -143,5 +143,5 @@ your session stay on your computer.
 
 ## License
 
-AGPL-3.0-only, see [LICENSE](LICENSE) and [NOTICE](NOTICE). YouTube and Google names and logos belong to Google, the music and
+AGPL-3.0-only, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Bundled third-party code is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). YouTube and Google names and logos belong to Google, the music and
 lyrics belong to whoever owns them.
