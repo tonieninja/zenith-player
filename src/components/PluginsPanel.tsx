@@ -30,6 +30,7 @@ import {
   rearmSleepTimer,
 } from '../plugins/sleepTimer';
 import { getPlaybackSpeed, setPlaybackSpeed, PLAYBACK_SPEEDS } from '../plugins/playbackSpeed';
+import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { translations, Language } from '../i18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';

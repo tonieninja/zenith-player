@@ -29,6 +29,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 import { ALL_PLUGINS, pluginManager } from '../plugins';
 import { setupKeyboardShortcuts, registerKeyboardHandler } from '../plugins/keyboardShortcuts';
 import { getRememberLogin, setRememberLogin } from '../utils/rememberLogin';
+import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 import {
   GAPLESS_BLEND_SECS,
   getGaplessAlbums,
