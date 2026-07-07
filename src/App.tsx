@@ -132,7 +132,10 @@ import {
 } from './plugins/crossfade';
 
 const MANUAL_FADE_SECS = 0.35;
+import { getFadePauseMs } from './plugins/fadeOnPause';
 import { registerMediaSessionHandlers } from './plugins/mediaSession';
+import { loadPersistedQueue, savePersistedQueue } from './plugins/queuePersist';
+import { getRememberedVolume, saveRememberedVolume } from './plugins/rememberVolume';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
 import {
   getSleepEndsAt,
@@ -141,6 +144,7 @@ import {
   setSleepTimerMinutes,
 } from './plugins/sleepTimer';
 import { getPlaybackSpeed } from './plugins/playbackSpeed';
+import { rampVolume, rampVolumeAsync } from './plugins/smoothVolume';
 import {
   getActiveLyricIndex,
   secondsUntilLyricChange,

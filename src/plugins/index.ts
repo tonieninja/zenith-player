@@ -1,9 +1,13 @@
 import { abLoopPlugin } from './abLoop';
 import { crossfadePlugin } from './crossfade';
+import { fadeOnPausePlugin } from './fadeOnPause';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
 import { mediaSessionPlugin } from './mediaSession';
 import { playbackSpeedPlugin } from './playbackSpeed';
+import { queuePersistPlugin } from './queuePersist';
+import { rememberVolumePlugin } from './rememberVolume';
 import { sleepTimerPlugin } from './sleepTimer';
+import { smoothVolumePlugin } from './smoothVolume';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_plugins_enabled';

@@ -25,6 +25,7 @@ import {
   rememberPlaylistRenamed,
   toPlaylistBrowseId,
 } from '../api/youtube';
+import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
 const item = (videoId: string, title: string) => ({
   musicResponsiveListItemRenderer: {
