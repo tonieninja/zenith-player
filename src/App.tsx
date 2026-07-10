@@ -134,6 +134,7 @@ import {
 const MANUAL_FADE_SECS = 0.35;
 import { getFadePauseMs } from './plugins/fadeOnPause';
 import { registerMediaSessionHandlers } from './plugins/mediaSession';
+import { getPreloadDepth } from './plugins/preloadNext';
 import { loadPersistedQueue, savePersistedQueue } from './plugins/queuePersist';
 import { getRememberedVolume, saveRememberedVolume } from './plugins/rememberVolume';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
@@ -167,6 +168,7 @@ import {
   pushPlayHistory,
 } from './utils/playbackNav';
 import { stableOrderSections } from './utils/feed';
+import { streamCacheSet } from './utils/streamCache';
 import {
   Home,
   Compass,
