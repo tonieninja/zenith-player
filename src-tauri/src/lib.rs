@@ -1,6 +1,7 @@
 mod auth_store;
 mod cover_cache;
 mod deps;
+mod discord;
 mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;

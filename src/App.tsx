@@ -74,6 +74,7 @@ import {
   takeAudioRestore,
   type PlayerAudio,
 } from './audio/engine';
+import { getDiscordClientId } from './plugins/discordPresence';
 import {
   ExploreView,
   FeedHero,
