@@ -1,4 +1,5 @@
 import { abLoopPlugin } from './abLoop';
+import { autoPauseBlurPlugin } from './autoPauseBlur';
 import { crossfadePlugin } from './crossfade';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
@@ -9,6 +10,8 @@ import { queuePersistPlugin } from './queuePersist';
 import { rememberVolumePlugin } from './rememberVolume';
 import { sleepTimerPlugin } from './sleepTimer';
 import { smoothVolumePlugin } from './smoothVolume';
+import { systemTrayPlugin } from './systemTray';
+import { windowTitlePlugin } from './windowTitle';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_plugins_enabled';

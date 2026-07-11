@@ -114,6 +114,7 @@ import { ModalOverlay } from './components/ui/ModalOverlay';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
+import { syncCloseToTray } from './plugins/systemTray';
 import {
   abLoopPhase,
   cycleAbLoop,
@@ -121,6 +122,7 @@ import {
   registerAbLoopSink,
   subscribeAbLoop,
 } from './plugins/abLoop';
+import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
 import { Select } from './components/ui/Select';
 import {
   getCrossfadeSeconds,
@@ -169,6 +171,10 @@ import {
 } from './utils/playbackNav';
 import { stableOrderSections } from './utils/feed';
 import { streamCacheSet } from './utils/streamCache';
+import {
+  installMaximizeStateHandler,
+  installWindowOcclusionHandlers,
+} from './utils/windowOcclusion';
 import {
   Home,
   Compass,
