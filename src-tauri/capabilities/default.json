@@ -25,6 +25,9 @@
     "core:event:allow-emit",
     "core:event:allow-listen",
     "opener:default",
+    "global-shortcut:default",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister",
     {
       "identifier": "http:default",
       "allow": [
