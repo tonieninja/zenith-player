@@ -4,6 +4,7 @@ import { crossfadePlugin } from './crossfade';
 import { discordPresencePlugin } from './discordPresence';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
+import { lyricsOverlayPlugin } from './lyricsOverlay';
 import { mediaSessionPlugin } from './mediaSession';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';

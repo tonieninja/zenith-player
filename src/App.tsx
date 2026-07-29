@@ -136,6 +136,11 @@ import {
 
 const MANUAL_FADE_SECS = 0.35;
 import { getFadePauseMs } from './plugins/fadeOnPause';
+import {
+  getLyricsSyncOffset,
+  OVERLAY_SETTINGS_EVENT,
+  pushLyricsOverlay,
+} from './plugins/lyricsOverlay';
 import { registerMediaSessionHandlers } from './plugins/mediaSession';
 import { getPreloadDepth } from './plugins/preloadNext';
 import { loadPersistedQueue, savePersistedQueue } from './plugins/queuePersist';

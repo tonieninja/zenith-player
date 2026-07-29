@@ -30,6 +30,22 @@ import {
   rearmSleepTimer,
 } from '../plugins/sleepTimer';
 import { getPlaybackSpeed, setPlaybackSpeed, PLAYBACK_SPEEDS } from '../plugins/playbackSpeed';
+import {
+  getOverlayFontSize,
+  setOverlayFontSize,
+  getOverlayAlign,
+  setOverlayAlign,
+  getOverlayOpacity,
+  setOverlayOpacity,
+  getOverlayHideMeta,
+  setOverlayHideMeta,
+  getLyricsSyncOffset,
+  setLyricsSyncOffset,
+  LYRICS_SYNC_OFFSET_MIN,
+  LYRICS_SYNC_OFFSET_MAX,
+  LYRICS_SYNC_OFFSET_STEP,
+  type OverlayFontSize,
+} from '../plugins/lyricsOverlay';
 import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { openUrl } from '@tauri-apps/plugin-opener';
