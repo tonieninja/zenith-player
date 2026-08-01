@@ -10,8 +10,10 @@ import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';
 import { queuePersistPlugin } from './queuePersist';
 import { rememberVolumePlugin } from './rememberVolume';
+import { secondScreenLyricsPlugin } from './secondScreenLyrics';
 import { sleepTimerPlugin } from './sleepTimer';
 import { smoothVolumePlugin } from './smoothVolume';
+import { smartLyricsPlugin } from './smartLyrics';
 import { systemTrayPlugin } from './systemTray';
 import { windowTitlePlugin } from './windowTitle';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
@@ -151,4 +153,38 @@ class PluginManager {
     } catch (err) {
       console.debug('index persist', err);
     }
+  }
+
+  subscribe(fn: PluginListener): () => void {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  private emitChange() {
+    const snapshot = this.getStates();
+    for (const fn of this.listeners) {
+      try {
+        fn(snapshot);
+      } catch (err) {
+        console.debug('index emitChange', err);
+      }
+    }
+  }
+
+  markWindowClosed(label: string) {
+    const id = Object.keys(AUX_WINDOW_PLUGINS).find((k) => AUX_WINDOW_PLUGINS[k] === label);
+    if (!id || !this.enabled[id]) return;
+    this.enabled[id] = false;
+    this.persist();
+    this.emitChange();
+  }
+
+  isEnabled(id: string): boolean {
+    return Boolean(this.enabled[id]);
+  }
+
+  getStates(): Record<string, boolean> {
+    return { ...this.enabled };
   }
