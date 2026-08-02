@@ -11,6 +11,7 @@ mod secret_store;
 mod smtc;
 mod stream_proxy;
 mod ui_drop;
+mod windows;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
