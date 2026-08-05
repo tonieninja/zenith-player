@@ -6,6 +6,7 @@ import { fadeOnPausePlugin } from './fadeOnPause';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
 import { lyricsOverlayPlugin } from './lyricsOverlay';
 import { mediaSessionPlugin } from './mediaSession';
+import { miniPlayerPlugin } from './miniPlayer';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';
 import { queuePersistPlugin } from './queuePersist';
