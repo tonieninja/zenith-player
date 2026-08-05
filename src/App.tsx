@@ -142,6 +142,7 @@ import {
   pushLyricsOverlay,
 } from './plugins/lyricsOverlay';
 import { registerMediaSessionHandlers } from './plugins/mediaSession';
+import { pushMiniPlayerState } from './plugins/miniPlayer';
 import { getPreloadDepth } from './plugins/preloadNext';
 import { loadPersistedQueue, savePersistedQueue } from './plugins/queuePersist';
 import { getRememberedVolume, saveRememberedVolume } from './plugins/rememberVolume';
