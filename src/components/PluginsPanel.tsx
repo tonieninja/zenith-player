@@ -49,6 +49,12 @@ import {
 import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import {
+  isKaraokeMode,
+  setKaraokeMode,
+  isHighContrastLyrics,
+  setHighContrastLyrics,
+} from '../plugins/lyricsKaraoke';
 import { translations, Language } from '../i18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import type { PlayerAudio } from '../audio/engine';

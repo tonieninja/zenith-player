@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { OverlayPayload } from '../overlay/types';
+import { isHighContrastLyrics, isKaraokeMode } from './lyricsKaraoke';
 import { ZenithPlugin } from './types';
 
 export const OVERLAY_FONT_KEY = 'zenith_overlay_font';
