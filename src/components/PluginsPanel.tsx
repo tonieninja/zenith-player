@@ -50,6 +50,7 @@ import {
 } from '../plugins/lyricsOverlay';
 import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
+import { getWebhookUrl, setWebhookUrl } from '../plugins/webhook';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   isKaraokeMode,
