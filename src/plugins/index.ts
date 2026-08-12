@@ -1,5 +1,7 @@
 import { abLoopPlugin } from './abLoop';
+import { ambientGlowPlugin } from './ambientGlow';
 import { autoPauseBlurPlugin } from './autoPauseBlur';
+import { copyTrackLinkPlugin } from './copyTrackLink';
 import { crossfadePlugin } from './crossfade';
 import { discordPresencePlugin } from './discordPresence';
 import { fadeOnPausePlugin } from './fadeOnPause';
@@ -14,6 +16,7 @@ import { preloadNextPlugin } from './preloadNext';
 import { queuePersistPlugin } from './queuePersist';
 import { rememberVolumePlugin } from './rememberVolume';
 import { secondScreenLyricsPlugin } from './secondScreenLyrics';
+import { shareCardPlugin } from './shareCard';
 import { sleepTimerPlugin } from './sleepTimer';
 import { smoothVolumePlugin } from './smoothVolume';
 import { STAGE_BUNDLE, zenithStagePlugin } from './stage';

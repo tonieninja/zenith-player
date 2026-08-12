@@ -147,6 +147,7 @@ import { getPreloadDepth } from './plugins/preloadNext';
 import { loadPersistedQueue, savePersistedQueue } from './plugins/queuePersist';
 import { getRememberedVolume, saveRememberedVolume } from './plugins/rememberVolume';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
+import { copyShareCardToClipboard } from './plugins/shareCard';
 import {
   getSleepEndsAt,
   rearmSleepTimer,
