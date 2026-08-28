@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 import { translations } from '../i18n';
 import { getActiveLyricIndex } from '../utils/activeLyric';
 import { localizeLyricsReason } from '../utils/lyricsReasons';
+import { smartShuffle } from '../utils/smartShuffle';
 import { getListenStats } from '../plugins/statsTracker';
 import { getListeningHistory } from '../plugins/listeningHistory';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
