@@ -37,6 +37,7 @@ import {
   planAutoTransition,
   saveGaplessAlbums,
 } from '../plugins/crossfade';
+import { pluginText } from '../utils/pluginI18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
 
