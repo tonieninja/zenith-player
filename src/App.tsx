@@ -113,6 +113,7 @@ import { useScrubBar } from './hooks/useScrubBar';
 import { PopoverMenu } from './components/ui/PopoverMenu';
 import { ModalOverlay } from './components/ui/ModalOverlay';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
+import { PlaylistManager } from './components/PlaylistManager';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { syncCloseToTray } from './plugins/systemTray';
