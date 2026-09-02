@@ -45,6 +45,11 @@ import {
 } from '../api/youtube';
 import { audioOrKnownDuration, barDurationForTrack, knownDurationSec } from '../utils/formatTime';
 import { streamStuckMessage } from '../i18n';
+import {
+  committedPlaylistDescription,
+  committedPlaylistTitle,
+  isCommitKey,
+} from '../utils/playlistForm';
 import { AB_LOOP_EARLY_S, abLoopSeekTarget } from '../plugins/abLoop';
 
 const track = (id: string, artist = 'A'): Track => ({
