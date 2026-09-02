@@ -166,6 +166,11 @@ import {
 } from './utils/activeLyric';
 import { applyCoverTheme, resetCoverTheme } from './utils/coverTheme';
 import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
+import {
+  committedPlaylistDescription,
+  committedPlaylistTitle,
+  isCommitKey,
+} from './utils/playlistForm';
 import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
