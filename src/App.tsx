@@ -174,6 +174,12 @@ import {
 import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
+import {
+  checkGithubUpdate,
+  checkSignedUpdate,
+  GITHUB_RELEASES,
+  installPendingUpdate,
+} from './utils/appUpdate';
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
 
 const Onboarding = lazy(() =>
