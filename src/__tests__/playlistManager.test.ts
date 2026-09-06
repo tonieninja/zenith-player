@@ -25,6 +25,15 @@ import {
   markOwned,
   preserveOwned,
 } from '../api/playlistManager';
+import {
+  normalizeTitle,
+  pickBest,
+  pkceChallenge,
+  randomVerifier,
+  scoreMatch,
+  similarity,
+  splitArtists,
+} from '../api/spotify';
 
 const row = (videoId: string, setVideoId: string, title: string, artist: string, dur: string) => ({
   musicResponsiveListItemRenderer: {
