@@ -174,7 +174,11 @@ import {
 import { localizeLyricsReason } from './utils/lyricsReasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
 import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
+import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
 
+const Onboarding = lazy(() =>
+  import('./components/Onboarding').then((m) => ({ default: m.Onboarding }))
+);
 const PluginsPanel = lazy(() =>
   import('./components/PluginsPanel').then((m) => ({ default: m.PluginsPanel }))
 );
