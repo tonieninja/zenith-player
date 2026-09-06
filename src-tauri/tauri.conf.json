@@ -36,6 +36,7 @@
     "homepage": "https://github.com/tonieninja/zenith-player",
     "license": "AGPL-3.0-only",
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi", "app", "dmg", "appimage", "deb", "rpm"],
     "icon": [
       "icons/32x32.png",
@@ -74,6 +75,12 @@
       "appimage": {
         "bundleMediaFramework": true
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY5NjE1NjFGNjdDRjI0NkQKUldSdEpNOW5IMVpoK2R1c20rRFI0cnhCNVJ2VUlJZ2doWDN2dXk1UkxrRGVDckh5M3creE9IYXUK",
+      "endpoints": ["https://github.com/tonieninja/zenith-player/releases/latest/download/latest.json"]
     }
   }
 }
