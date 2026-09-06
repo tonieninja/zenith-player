@@ -10,6 +10,7 @@ mod prefs;
 mod secret_store;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
+mod spotify_auth;
 mod stream_proxy;
 mod ui_drop;
 mod windows;
