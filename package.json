@@ -19,6 +19,7 @@
     "format:check": "prettier --check \"src/**/*.{ts,tsx,css}\" \"*.{html,ts,json}\"",
     "typecheck": "tsc --noEmit",
     "dist": "pnpm tauri build",
+    "dist:linux": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-linux.ps1",
     "test": "vitest run"
   },
   "dependencies": {
