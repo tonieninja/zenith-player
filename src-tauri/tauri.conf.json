@@ -64,7 +64,14 @@
         "languages": ["English", "Polish"],
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
-        "startMenuFolder": "Zenith"
+        "startMenuFolder": "Zenith",
+        "headerImage": "nsis/header.bmp",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "installerHooks": "nsis/hooks.nsh",
+        "customLanguageFiles": {
+          "English": "nsis/English.nsh",
+          "Polish": "nsis/Polish.nsh"
+        }
       }
     },
     "macOS": {
