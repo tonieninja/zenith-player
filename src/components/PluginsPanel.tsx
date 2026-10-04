@@ -58,6 +58,14 @@ import {
   isHighContrastLyrics,
   setHighContrastLyrics,
 } from '../plugins/lyricsKaraoke';
+import {
+  createRoom,
+  joinRoom,
+  leaveRoom,
+  getRoomCode,
+  refreshRoomPeerCount,
+  roomPeerCount,
+} from '../plugins/listeningRoom';
 import { translations, Language } from '../i18n';
 import { pluginText } from '../utils/pluginI18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';

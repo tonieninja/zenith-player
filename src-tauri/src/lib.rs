@@ -7,6 +7,7 @@ mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod prefs;
+mod room;
 mod secret_store;
 #[cfg(not(target_os = "linux"))]
 mod smtc;

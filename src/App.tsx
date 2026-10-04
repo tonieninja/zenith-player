@@ -138,6 +138,14 @@ import {
 const MANUAL_FADE_SECS = 0.35;
 import { getFadePauseMs } from './plugins/fadeOnPause';
 import {
+  broadcastRoom,
+  getRoomCode,
+  isRoomHost,
+  registerRoomStatusHandler,
+  registerRoomSyncHandler,
+  unregisterRoomSyncHandler,
+} from './plugins/listeningRoom';
+import {
   getLyricsSyncOffset,
   OVERLAY_SETTINGS_EVENT,
   pushLyricsOverlay,

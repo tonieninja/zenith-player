@@ -61,6 +61,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     en: { name: 'Share card', desc: 'Copy a rich card of the current track.' },
     pl: { name: 'Karta udostępniania', desc: 'Kopiuje do schowka kartę z bieżącym utworem.' },
   },
+  'listening-room': {
+    en: {
+      name: 'Listening room',
+      desc: 'Local room on this machine: share a code and sync playback.',
+    },
+    pl: {
+      name: 'Pokój słuchania',
+      desc: 'Lokalny pokój na tym komputerze: udostępnij kod i słuchajcie razem.',
+    },
+  },
   'smart-lyrics': {
     en: {
       name: 'Smart lyrics search',
