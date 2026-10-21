@@ -35,6 +35,7 @@
     "publisher": "Zenith Player",
     "homepage": "https://github.com/tonieninja/zenith-player",
     "license": "AGPL-3.0-only",
+    "licenseFile": "../LICENSE",
     "active": true,
     "createUpdaterArtifacts": true,
     "targets": ["nsis", "msi", "app", "dmg", "appimage", "deb", "rpm"],
@@ -45,6 +46,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "resources": {
+      "../LICENSE": "LICENSE"
+    },
     "windows": {
       "digestAlgorithm": "sha256",
       "timestampUrl": "http://timestamp.digicert.com",
