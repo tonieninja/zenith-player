@@ -384,7 +384,6 @@ async fn proxy_stream(
         .map(|v| v.to_string());
     let mut upstream = upstream;
     let mut attempt = 0usize;
-    // wygasły link z googlevideo (403/410/429) odświeżamy i ponawiamy zamiast przerywać odtwarzanie
     let upstream_res = loop {
         let res = send_upstream(&upstream.url, &upstream.user_agent, range.as_deref()).await;
         let refused = match &res {
