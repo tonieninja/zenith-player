@@ -1,7 +1,7 @@
 {
   "name": "zenith-player",
   "private": true,
-  "version": "0.1.0",
+  "version": "4.0.0",
   "license": "AGPL-3.0-only",
   "description": "Independent desktop music player. Not affiliated with Google or YouTube.",
   "packageManager": "pnpm@10.18.3",
@@ -26,13 +26,13 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2",
+    "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-clipboard-manager": "^2",
-    "@tauri-apps/plugin-http": "^2",
+    "@tauri-apps/plugin-http": "^2.5.9",
     "@tauri-apps/plugin-opener": "^2",
     "@tauri-apps/plugin-process": "~2.3.1",
-    "@tauri-apps/plugin-updater": "^2",
-    "lucide-react": "*",
+    "@tauri-apps/plugin-updater": "~2.12.0",
+    "lucide-react": "^1.16.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
@@ -45,6 +45,6 @@
     "prettier": "^3.6.2",
     "typescript": "~5.8.3",
     "vite": "^7.0.4",
-    "vitest": "^3"
+    "vitest": "^3.2.7"
   }
 }

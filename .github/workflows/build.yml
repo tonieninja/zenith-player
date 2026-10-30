@@ -120,4 +120,4 @@ jobs:
             pnpm tauri build --target ${{ matrix.target }} --bundles nsis,msi
           fi
           mkdir -p portable
-          cp src-tauri/target/${{ matrix.target }}/release/zenith-player.exe "portable/Zenith_0.1.0_${{ matrix.arch }}_portable.exe"
+          cp src-tauri/target/${{ matrix.target }}/release/zenith-player.exe "portable/Zenith_4.0.0_${{ matrix.arch }}_portable.exe"
