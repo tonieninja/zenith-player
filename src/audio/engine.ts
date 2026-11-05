@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { DualAudio } from './dualAudio';
+import { NativeAudio, type EngineSnapshot } from './nativeAudio';
 import type { Track } from '../api/youtube';
 
 export type PlayerAudio = DualAudio | NativeAudio;
