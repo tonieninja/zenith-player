@@ -6,6 +6,7 @@ mod export_file;
 mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;
+mod native_audio;
 mod prefs;
 mod room;
 mod secret_store;
