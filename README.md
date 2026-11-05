@@ -32,6 +32,8 @@ On macOS right click, Open the first time. `SHA256SUMS` is attached to every rel
 
 - Home, Explore, Search, Library, queue with drag and drop, shuffle, loop
 - Crossfade (2 to 12 s), A-B loop, speed with pitch kept, sleep timer
+- Audio runs in a small Rust engine (symphonia + cpal).
+  If it can't start, the app falls back to the old HTML audio
 - Lyrics from LRCLib, Musixmatch, Genius, lyrics.ovh and YouTube captions, karaoke fill,
   always-on-top overlay and a second screen window
 - Discord presence
