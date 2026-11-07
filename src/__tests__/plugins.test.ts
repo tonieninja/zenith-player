@@ -37,6 +37,18 @@ import {
   planAutoTransition,
   saveGaplessAlbums,
 } from '../plugins/crossfade';
+import {
+  BASS_BOOST_BANDS,
+  EQ_LABELS,
+  EQ_MAX_DB,
+  EQ_MIN_DB,
+  EQ_PRESETS,
+  EQ_FREQS,
+  eqPreampDb,
+  fromLegacyBands,
+  getEqBands,
+} from '../plugins/equalizer';
+import { normGainDb } from '../audio/webFx';
 import { pluginText } from '../utils/pluginI18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
