@@ -3,11 +3,13 @@ mod cover_cache;
 mod deps;
 mod discord;
 mod export_file;
+mod jsc;
 mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
 mod player;
+mod player_js;
 mod prefs;
 mod resolve_plan;
 mod room;
