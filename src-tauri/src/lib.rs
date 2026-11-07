@@ -7,12 +7,15 @@ mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
+mod player;
 mod prefs;
+mod resolve_plan;
 mod room;
 mod secret_store;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
 mod spotify_auth;
+mod stream;
 mod stream_proxy;
 mod ui_drop;
 #[cfg(windows)]
