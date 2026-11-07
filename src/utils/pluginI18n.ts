@@ -49,6 +49,26 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     en: { name: 'Fade on pause', desc: 'Fade the volume smoothly when pausing.' },
     pl: { name: 'Wyciszanie przy pauzie', desc: 'Płynnie ścisza dźwięk przy pauzowaniu.' },
   },
+  equalizer: {
+    en: {
+      name: 'Equalizer',
+      desc: '15-band graphic equalizer (25 Hz to 16 kHz) with presets, Bass Boost included.',
+    },
+    pl: {
+      name: 'Korektor (EQ)',
+      desc: '15-pasmowy korektor graficzny (25 Hz do 16 kHz) z presetami, w tym Bass Boost.',
+    },
+  },
+  'loudness-normalization': {
+    en: {
+      name: 'Loudness normalization',
+      desc: 'Evens out volume between tracks (loud ones are turned down, never boosted).',
+    },
+    pl: {
+      name: 'Normalizacja głośności',
+      desc: 'Wyrównuje głośność między utworami (głośne są ściszane, nigdy podgłaśniane).',
+    },
+  },
   webhook: {
     en: { name: 'Webhook', desc: 'Send track changes to a URL (POST).' },
     pl: { name: 'Webhook', desc: 'Wysyła informację o zmianie utworu na podany adres URL (POST).' },

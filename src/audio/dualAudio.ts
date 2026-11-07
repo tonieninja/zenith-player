@@ -1,3 +1,4 @@
+import { WebFx } from './webFx';
 import { AB_LOOP_EARLY_S, abLoopSeekTarget } from '../plugins/abLoop';
 
 const FORWARDED_EVENTS = [

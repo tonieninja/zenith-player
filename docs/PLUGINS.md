@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 28 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 30 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -25,6 +25,8 @@ used Zenith, your own choices stay exactly as they were.
 
 | Name                   | Id                       | On by default | What it does                                                                                                     |
 | ---------------------- | ------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------- |
+| Equalizer              | `equalizer`              | no            | 15-band graphic equalizer with presets (Bass Boost, treble, vocal, rock, electronic...).                         |
+| Loudness normalization | `loudness-normalization` | no            | Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping). |
 | Fade on pause          | `fade-on-pause`          | no            | Smooth volume fade when pausing and a gentle fade-in when resuming.                                              |
 | Smooth volume          | `smooth-volume`          | no            | Ramps volume changes smoothly instead of jumping instantly.                                                      |
 
@@ -65,6 +67,17 @@ used Zenith, your own choices stay exactly as they were.
 | Mini player          | `mini-player`       | no            | Compact always-on-top player with cover, progress and transport controls.                     |
 | Listening stats      | `stats-tracker`     | no            | Tracks total listening time and per-track play counts in the background.                      |
 | Listening history    | `listening-history` | no            | Keeps a rolling log of the last 80 tracks you played (stored locally).                        |
+
+## Equalizer and loudness normalization
+
+- All platforms play through the Rust engine (`src-tauri/src/native_audio`): peaking biquads
+  (Q 1.4) in `dsp.rs` with a preamp that keeps boosted bands from clipping.
+- `src/audio/webFx.ts` is only used when the Rust engine can't open an output device, and in the
+  browser build used by the e2e tests.
+- Normalization measures the first ~12 s of each track (RMS, gated below −50 dB), then turns tracks
+  louder than −16 dBFS down by up to 10 dB, in ≤1 dB steps. Quiet tracks are never boosted.
+  Element volume is divided out of the measurement (verified: Chromium applies `audio.volume`
+  before the Web Audio graph).
 
 ## Writing a plugin
 

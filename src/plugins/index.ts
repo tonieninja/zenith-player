@@ -4,6 +4,7 @@ import { autoPauseBlurPlugin } from './autoPauseBlur';
 import { copyTrackLinkPlugin } from './copyTrackLink';
 import { crossfadePlugin } from './crossfade';
 import { discordPresencePlugin } from './discordPresence';
+import { equalizerPlugin, loudnessPlugin } from './equalizer';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
 import { listeningHistoryPlugin } from './listeningHistory';

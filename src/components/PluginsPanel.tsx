@@ -53,6 +53,15 @@ import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { getWebhookUrl, setWebhookUrl } from '../plugins/webhook';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
+  EQ_LABELS,
+  EQ_MAX_DB,
+  EQ_MIN_DB,
+  EQ_PRESETS,
+  getEqBands,
+  getEqPreset,
+  setEqBands,
+} from '../plugins/equalizer';
+import {
   isKaraokeMode,
   setKaraokeMode,
   isHighContrastLyrics,

@@ -136,6 +136,7 @@ import {
 } from './plugins/crossfade';
 
 const MANUAL_FADE_SECS = 0.35;
+import { bindFx } from './plugins/equalizer';
 import { getFadePauseMs } from './plugins/fadeOnPause';
 import {
   broadcastRoom,
