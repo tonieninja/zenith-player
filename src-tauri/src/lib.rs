@@ -10,6 +10,7 @@ mod mpris;
 mod native_audio;
 mod player;
 mod player_js;
+mod potoken;
 mod prefs;
 mod resolve_plan;
 mod room;
