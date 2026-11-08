@@ -20,6 +20,7 @@ mod smtc;
 mod spotify_auth;
 mod stream;
 mod stream_proxy;
+mod timeline;
 mod ui_drop;
 #[cfg(windows)]
 mod webview2_check;
