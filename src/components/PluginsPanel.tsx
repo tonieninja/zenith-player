@@ -62,6 +62,12 @@ import {
   setEqBands,
 } from '../plugins/equalizer';
 import {
+  getDuckLevel,
+  setDuckLevel,
+  getDuckSensitivity,
+  setDuckSensitivity,
+} from '../plugins/duckOnVoice';
+import {
   isKaraokeMode,
   setKaraokeMode,
   isHighContrastLyrics,

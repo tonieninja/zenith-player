@@ -73,6 +73,13 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     en: { name: 'Webhook', desc: 'Send track changes to a URL (POST).' },
     pl: { name: 'Webhook', desc: 'Wysyła informację o zmianie utworu na podany adres URL (POST).' },
   },
+  'duck-on-voice': {
+    en: { name: 'Duck on voice', desc: 'Lower the music while you speak (uses the microphone).' },
+    pl: {
+      name: 'Ściszanie przy mówieniu',
+      desc: 'Ścisza muzykę, gdy mówisz (korzysta z mikrofonu).',
+    },
+  },
   'ab-loop': {
     en: { name: 'A-B loop', desc: 'Repeat a section of the track.' },
     pl: { name: 'Pętla A-B', desc: 'Powtarza wybrany fragment utworu.' },

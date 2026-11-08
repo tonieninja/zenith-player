@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 30 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 31 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -29,6 +29,7 @@ used Zenith, your own choices stay exactly as they were.
 | Loudness normalization | `loudness-normalization` | no            | Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping). |
 | Fade on pause          | `fade-on-pause`          | no            | Smooth volume fade when pausing and a gentle fade-in when resuming.                                              |
 | Smooth volume          | `smooth-volume`          | no            | Ramps volume changes smoothly instead of jumping instantly.                                                      |
+| Duck on voice          | `duck-on-voice`          | no            | Lowers music volume when your microphone detects speech (Discord, calls).                                        |
 
 ### Lyrics
 
