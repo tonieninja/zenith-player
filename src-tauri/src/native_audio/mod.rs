@@ -1,5 +1,6 @@
 mod decode;
 mod dsp;
+mod duck;
 mod output;
 mod source;
 
