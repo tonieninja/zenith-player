@@ -4,8 +4,8 @@
 
 # Zenith Player
 
-Desktop player for YouTube Music. Tauri 2 (Rust) with a React UI. Synced lyrics, crossfade, a
-15-band EQ and a pile of plugins. No ads, no telemetry.
+Desktop player for YouTube Music. Tauri 2 (Rust) with a React UI. Synced lyrics, gapless albums,
+crossfade, a 15-band EQ and a pile of plugins. No ads, no telemetry.
 
 <p align="center"><img src="docs/screenshots/tour.gif" width="760" alt="Zenith"></p>
 
@@ -31,7 +31,7 @@ On macOS right click, Open the first time. `SHA256SUMS` is attached to every rel
 ## What it does
 
 - Home, Explore, Search, Library, queue with drag and drop, shuffle, loop
-- Crossfade (2 to 12 s), A-B loop, speed with pitch kept, sleep timer
+- Crossfade (2 to 12 s), gapless albums, A-B loop, speed with pitch kept, sleep timer
 - Audio runs in a small Rust engine (symphonia + cpal), EQ and loudness normalization included.
   If it can't start, the app falls back to the old HTML audio
 - Lyrics from LRCLib, Musixmatch, Genius, lyrics.ovh and YouTube captions, karaoke fill,
