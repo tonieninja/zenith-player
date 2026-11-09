@@ -49,6 +49,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     en: { name: 'Fade on pause', desc: 'Fade the volume smoothly when pausing.' },
     pl: { name: 'Wyciszanie przy pauzie', desc: 'Płynnie ścisza dźwięk przy pauzowaniu.' },
   },
+  'remote-control': {
+    en: {
+      name: 'Control by your internet',
+      desc: 'Control Zenith from a phone or any device on your network (volume, skip, seek, queue, like, search).',
+    },
+    pl: {
+      name: 'Sterowanie przez sieć',
+      desc: 'Steruj Zenith z telefonu lub dowolnego urządzenia w sieci (głośność, przełączanie, przewijanie, kolejka, polubienia, wyszukiwanie).',
+    },
+  },
   equalizer: {
     en: {
       name: 'Equalizer',

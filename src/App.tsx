@@ -137,6 +137,16 @@ import {
 
 const MANUAL_FADE_SECS = 0.35;
 import { bindFx } from './plugins/equalizer';
+import {
+  pushRemoteLyrics,
+  pushRemoteMessage,
+  pushRemoteState,
+  registerRemotePusher,
+  startRemote,
+  stopRemote,
+  type RemoteCommand,
+  type RemoteTrack,
+} from './plugins/remoteControl';
 import { startDuckMonitor, stopDuckMonitor } from './plugins/duckOnVoice';
 import { getFadePauseMs } from './plugins/fadeOnPause';
 import {

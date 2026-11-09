@@ -5,7 +5,7 @@
 # Zenith Player
 
 Desktop player for YouTube Music. Tauri 2 (Rust) with a React UI. Synced lyrics, gapless albums,
-crossfade, a 15-band EQ and a pile of plugins. No ads, no telemetry.
+crossfade, a 15-band EQ, a phone remote and a pile of plugins. No ads, no telemetry.
 
 <p align="center"><img src="docs/screenshots/tour.gif" width="760" alt="Zenith"></p>
 
@@ -37,6 +37,7 @@ On macOS right click, Open the first time. `SHA256SUMS` is attached to every rel
 - Lyrics from LRCLib, Musixmatch, Genius, lyrics.ovh and YouTube captions, karaoke fill,
   always-on-top overlay and a second screen window
 - Discord presence
+- Phone remote over your Wi-Fi (QR code, optional PIN, nothing leaves the LAN)
 - Optional Google sign-in for your library, the session stays on your machine
 - English and Polish
 
@@ -49,6 +50,13 @@ Full plugin list: [docs/PLUGINS.md](docs/PLUGINS.md).
 | ![Home](docs/screenshots/01-home.png)     | ![Explore](docs/screenshots/02-explore.png) |
 | ![Lyrics](docs/screenshots/03-lyrics.png) | ![Search](docs/screenshots/04-search.png)   |
 | ![Queue](docs/screenshots/05-queue.png)   | ![Plugins](docs/screenshots/06-plugins.png) |
+
+## Phone remote
+
+Turn on _Plugins, Utility, Control by your internet_. You get an address like
+`http://192.168.x.x:8765/` and a QR code, open it on your phone on the same network.
+Only local addresses get an answer. On Windows allow it on **private** networks when the firewall
+asks, on Linux open the port (`sudo ufw allow 8765/tcp`). With the plugin off there's no server at all.
 
 ## Problems
 

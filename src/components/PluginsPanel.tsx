@@ -62,6 +62,23 @@ import {
   setEqBands,
 } from '../plugins/equalizer';
 import {
+  allowThroughFirewall,
+  getFirewallStatus,
+  type FirewallStatus,
+} from '../plugins/remoteControl';
+import {
+  forgetRemoteDevices,
+  getRemoteInfo,
+  getRemotePairMode,
+  getRemotePin,
+  getRemotePort,
+  restartRemote,
+  setRemotePairMode,
+  setRemotePin,
+  setRemotePort,
+  type RemoteInfo,
+} from '../plugins/remoteControl';
+import {
   getDuckLevel,
   setDuckLevel,
   getDuckSensitivity,
