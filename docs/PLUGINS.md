@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 31 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 32 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -46,6 +46,7 @@ used Zenith, your own choices stay exactly as they were.
 | --------------------------- | -------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Media session               | `media-session`      | yes           | OS Now Playing / lock-screen controls and media keys integration.                                                                                                              |
 | Keyboard shortcuts          | `keyboard-shortcuts` | yes           | Space = play/pause, ←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, ↑/↓ = volume, M = mute, Ctrl+F or / = search.                                                               |
+| Control by your internet    | `remote-control`     | no            | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                             |
 | Webhook / Stream Deck       | `webhook`            | no            | POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.                                                                                        |
 
 ### Sharing and services
@@ -68,6 +69,37 @@ used Zenith, your own choices stay exactly as they were.
 | Mini player          | `mini-player`       | no            | Compact always-on-top player with cover, progress and transport controls.                     |
 | Listening stats      | `stats-tracker`     | no            | Tracks total listening time and per-track play counts in the background.                      |
 | Listening history    | `listening-history` | no            | Keeps a rolling log of the last 80 tracks you played (stored locally).                        |
+
+## Control by your internet
+
+When enabled, `src/plugins/remoteControl.ts` calls `remote_start` (Rust, `src-tauri/src/remote.rs`),
+which binds `0.0.0.0:<port>` (default 8765, set in the plugin settings) and answers only peers with
+a loopback, private (RFC 1918), CGNAT or link-local address.
+
+| Route                                                         | What                                                                                                                              |
+| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /`                                                       | The remote page (`src-tauri/remote/index.html`, compiled into the binary)                                                         |
+| `GET /api/state?pin=`                                         | Last state snapshot as JSON (`401` wrong PIN, `429` locked for 60 s after 8 misses)                                               |
+| `GET /api/pair?t=`                                            | One-time link mode: trades the single-use QR token for a per-device key (`{key}`), then rotates the token                         |
+| `GET /manifest.webmanifest`, `/icon-256.png`, `/icon-512.png` | Home-screen app (PWA) manifest and icons                                                                                          |
+| `GET /ws?pin=`                                                | WebSocket. Server → phone: `{"type":"state",...}` on every change, `{"type":"search","req",items}`. Phone → server: `{"cmd":...}` |
+
+Commands (validated and clamped in Rust, then emitted to the main window as `zenith-remote-cmd`):
+`toggle`, `play`, `pause`, `next`, `prev`, `like`, `mute`, `shuffle`, `loop`, `volume {value 0-1}`,
+`seek {value s}`, `jump {index}`, `sleep {minutes 0-600}`, `search {query, req}`, `playTrack|playNextTrack|addTrack {track}`.
+
+State is pushed by `App.tsx` only when something visible changes (track, play/pause, seek,
+volume, mute, like, shuffle, queue, duration); progress is a timestamped anchor the page
+interpolates, so a connected but idle phone costs nothing. Turning the plugin off stops the server
+and closes every socket. Settings (port, PIN, pair mode) live in `localStorage` (`zenith_remote_port`,
+`zenith_remote_pin`, `zenith_remote_pair`). Every request authenticates with `?key=` (paired device),
+`?pin=`, or nothing when there is no PIN and pair mode is off. Paired device keys are stored in
+`remote_devices.json` in the app data folder (max 32; _Forget all devices_ clears it). Synced
+lyrics are pushed once per track as `{"type":"lyrics",synced:[{t,x}],plain}`. The server announces
+`zenith.local` / `_http._tcp` "Zenith Remote" over mDNS (`ZENITH_REMOTE_MDNS=0` disables it).
+
+Tests: `cargo test --lib remote` (routes, PIN, pairing, manifest) and `pnpm e2e` (Playwright on a
+phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep sheet, lyrics).
 
 ## Equalizer and loudness normalization
 

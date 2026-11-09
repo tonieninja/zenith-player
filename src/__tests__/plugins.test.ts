@@ -48,6 +48,7 @@ import {
   fromLegacyBands,
   getEqBands,
 } from '../plugins/equalizer';
+import { getRemotePairMode, setRemotePairMode } from '../plugins/remoteControl';
 import { normGainDb } from '../audio/webFx';
 import { pluginText } from '../utils/pluginI18n';
 import { pluginQueryMatches } from '../utils/pluginSearch';

@@ -17,6 +17,7 @@ import { miniPlayerPlugin } from './miniPlayer';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';
 import { queuePersistPlugin } from './queuePersist';
+import { remoteControlPlugin } from './remoteControl';
 import { rememberVolumePlugin } from './rememberVolume';
 import { secondScreenLyricsPlugin } from './secondScreenLyrics';
 import { shareCardPlugin } from './shareCard';
