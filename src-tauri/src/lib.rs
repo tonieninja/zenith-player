@@ -12,6 +12,7 @@ mod player;
 mod player_js;
 mod potoken;
 mod prefs;
+mod remote;
 mod resolve_plan;
 mod room;
 mod secret_store;
