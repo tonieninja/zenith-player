@@ -2,6 +2,7 @@ mod auth_store;
 mod cover_cache;
 mod deps;
 mod discord;
+mod downloads;
 mod export_file;
 mod jsc;
 mod login_nav;

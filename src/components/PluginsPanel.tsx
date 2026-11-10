@@ -14,6 +14,7 @@ import { pluginManager, PLUGIN_CATEGORY_LABELS, PLUGIN_CATEGORY_ORDER } from '..
 import type { PluginCategory } from '../plugins/types';
 import { Select } from './ui/Select';
 import { ModalOverlay } from './ui/ModalOverlay';
+import { DownloadsSettings } from './plugins/DownloadsSettings';
 import type { Track } from '../api/youtube';
 import { getListenStats, resetListenStats } from '../plugins/statsTracker';
 import { clearListeningHistory, getListeningHistory } from '../plugins/listeningHistory';

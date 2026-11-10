@@ -128,6 +128,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
       desc: 'Pakiet dla streamerów: nakładka z tekstem, karaoke i karta udostępniania jednym przełącznikiem.',
     },
   },
+  'offline-downloads': {
+    en: {
+      name: 'Offline downloads',
+      desc: 'Save tracks to disk and play them without internet. Manage or delete them here.',
+    },
+    pl: {
+      name: 'Pobrane offline',
+      desc: 'Zapisuje utwory na dysku i gra je bez internetu. Tutaj nimi zarządzasz i je usuwasz.',
+    },
+  },
   'keyboard-shortcuts': {
     en: {
       name: 'Keyboard shortcuts',
