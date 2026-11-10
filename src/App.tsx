@@ -117,6 +117,7 @@ import { PlaylistManager } from './components/PlaylistManager';
 import { streamStuckMessage, translations, type Language } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { syncCloseToTray } from './plugins/systemTray';
+import { pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
   abLoopPhase,
   cycleAbLoop,

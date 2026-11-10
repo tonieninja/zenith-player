@@ -138,6 +138,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
       desc: 'Zapisuje utwory na dysku i gra je bez internetu. Tutaj nimi zarządzasz i je usuwasz.',
     },
   },
+  'global-hotkeys': {
+    en: {
+      name: 'Global hotkeys',
+      desc: 'Play/pause, next, previous, volume and like from any app. Every combo can be changed; ones already taken by the system are skipped.',
+    },
+    pl: {
+      name: 'Globalne skróty',
+      desc: 'Odtwarzaj/pauza, następny, poprzedni, głośność i polubienie z dowolnej aplikacji. Każdy skrót można zmienić, a te zajęte przez system są pomijane.',
+    },
+  },
   'keyboard-shortcuts': {
     en: {
       name: 'Keyboard shortcuts',

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fillPages, LIBRARY_INITIAL_PAGES } from '../utils/libraryLoad';
+import { acceleratorFromEvent } from '../plugins/globalHotkeys';
 import { nextLibraryViewState } from '../constants/library';
 
 describe('fillPages', () => {
