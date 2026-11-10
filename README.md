@@ -5,7 +5,7 @@
 # Zenith Player
 
 Desktop player for YouTube Music. Tauri 2 (Rust) with a React UI. Synced lyrics, gapless albums,
-crossfade, a 15-band EQ, a phone remote and a pile of plugins. No ads, no telemetry.
+crossfade, a 15-band EQ, offline downloads, a phone remote and a pile of plugins. No ads, no telemetry.
 
 <p align="center"><img src="docs/screenshots/tour.gif" width="760" alt="Zenith"></p>
 
@@ -36,7 +36,7 @@ On macOS right click, Open the first time. `SHA256SUMS` is attached to every rel
   If it can't start, the app falls back to the old HTML audio
 - Lyrics from LRCLib, Musixmatch, Genius, lyrics.ovh and YouTube captions, karaoke fill,
   always-on-top overlay and a second screen window
-- Discord presence
+- Offline downloads, Discord presence
 - Phone remote over your Wi-Fi (QR code, optional PIN, nothing leaves the LAN)
 - Optional Google sign-in for your library, the session stays on your machine
 - English and Polish

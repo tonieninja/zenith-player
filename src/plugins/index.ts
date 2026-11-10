@@ -13,6 +13,7 @@ import { listeningRoomPlugin } from './listeningRoom';
 import { lyricsKaraokePlugin } from './lyricsKaraoke';
 import { lyricsOverlayPlugin } from './lyricsOverlay';
 import { mediaSessionPlugin } from './mediaSession';
+import { offlineDownloadsPlugin } from './offlineDownloads';
 import { miniPlayerPlugin } from './miniPlayer';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';

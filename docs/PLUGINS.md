@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 32 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 33 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -16,6 +16,7 @@ used Zenith, your own choices stay exactly as they were.
 | Remember queue       | `queue-persist`     | yes           | Restores your queue, position and resumes playback when you reopen Zenith.                                                                         |
 | Remember volume      | `remember-volume`   | yes           | Restores your last volume level between sessions.                                                                                                  |
 | Crossfade            | `crossfade`         | no            | Equal-power blends between tracks near the end and on manual skips (2 to 12 s). Albums play gapless even when this is off (setting in the plugin). |
+| Offline downloads    | `offline-downloads` | no            | Saves tracks to disk (app data folder, `downloads/`) and plays them with no connection. List, play and delete them in the plugin settings.         |
 | Sleep timer          | `sleep-timer`       | no            | Automatically stops playback after a set number of minutes.                                                                                        |
 | Variable speed       | `playback-speed`    | no            | Play tracks faster or slower.                                                                                                                      |
 | A-B loop             | `ab-loop`           | no            | Mark two points in a track and loop between them.                                                                                                  |
