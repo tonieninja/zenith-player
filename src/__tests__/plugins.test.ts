@@ -49,6 +49,13 @@ import {
   fromLegacyBands,
   getEqBands,
 } from '../plugins/equalizer';
+import {
+  acceleratorFromEvent,
+  DEFAULT_HOTKEYS,
+  getHotkeyBindings,
+  HOTKEY_BINDINGS_KEY,
+  prettyAccelerator,
+} from '../plugins/globalHotkeys';
 import { getRemotePairMode, setRemotePairMode } from '../plugins/remoteControl';
 import { normGainDb } from '../audio/webFx';
 import { pluginText } from '../utils/pluginI18n';

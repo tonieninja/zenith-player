@@ -7,6 +7,7 @@ import { discordPresencePlugin } from './discordPresence';
 import { duckOnVoicePlugin } from './duckOnVoice';
 import { equalizerPlugin, loudnessPlugin } from './equalizer';
 import { fadeOnPausePlugin } from './fadeOnPause';
+import { globalHotkeysPlugin } from './globalHotkeys';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
 import { listeningHistoryPlugin } from './listeningHistory';
 import { listeningRoomPlugin } from './listeningRoom';

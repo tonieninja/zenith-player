@@ -36,7 +36,7 @@ On macOS right click, Open the first time. `SHA256SUMS` is attached to every rel
   If it can't start, the app falls back to the old HTML audio
 - Lyrics from LRCLib, Musixmatch, Genius, lyrics.ovh and YouTube captions, karaoke fill,
   always-on-top overlay and a second screen window
-- Offline downloads, Discord presence
+- Offline downloads, Discord presence, global hotkeys you can rebind
 - Phone remote over your Wi-Fi (QR code, optional PIN, nothing leaves the LAN)
 - Optional Google sign-in for your library, the session stays on your machine
 - English and Polish
