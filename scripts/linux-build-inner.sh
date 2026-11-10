@@ -7,7 +7,7 @@ cd "$ROOT"
 
 corepack enable
 corepack prepare pnpm@10.18.3 --activate
-pnpm install
+pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm tauri build --bundles appimage,deb
 
