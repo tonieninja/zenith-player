@@ -128,6 +128,17 @@ import {
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
 import { Select } from './components/ui/Select';
 import {
+  addFolder,
+  groupPlaylists,
+  loadFolders,
+  moveToFolder,
+  removeFolder,
+  renameFolder,
+  saveFolders,
+  toggleFolder,
+  type FolderState,
+} from './utils/playlistFolders';
+import {
   getCrossfadeSeconds,
   getGaplessAlbums,
   GAPLESS_LEAD_SECS,
