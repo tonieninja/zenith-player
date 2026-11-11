@@ -5,6 +5,7 @@ mod discord;
 mod downloads;
 mod export_file;
 mod jsc;
+mod lastfm;
 mod login_nav;
 #[cfg(target_os = "linux")]
 mod mpris;

@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 34 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 35 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -55,6 +55,7 @@ used Zenith, your own choices stay exactly as they were.
 
 | Name                  | Id                 | On by default | What it does                                                                                          |
 | --------------------- | ------------------ | ------------- | ----------------------------------------------------------------------------------------------------- |
+| Last.fm scrobbler     | `lastfm-scrobbler` | no            | Scrobbles what you listen to to your Last.fm profile and shows "now playing" there.                   |
 | Discord Rich Presence | `discord-rpc`      | no            | Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile. |
 | Listening room        | `listening-room`   | no            | Sync playback with friends over a local WebSocket room (same PC / LAN).                               |
 | Zenith Stage          | `zenith-stage`     | no            | Streamer pack: opens lyrics overlay, turns on karaoke, and enables the share card in one toggle.      |
@@ -113,6 +114,14 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
   louder than −16 dBFS down by up to 10 dB, in ≤1 dB steps. Quiet tracks are never boosted.
   Element volume is divided out of the measurement (verified: Chromium applies `audio.volume`
   before the Web Audio graph).
+
+## Last.fm Scrobbler
+
+Bring your own API account (free, <https://www.last.fm/api/account/create>). The key, shared secret
+and session key are stored encrypted (`lastfm.bin` in the app data folder, DPAPI on Windows, 0600
+file elsewhere) and every request is signed in Rust (`src-tauri/src/lastfm.rs`); the web view never
+sees them. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
+length or 4 minutes. Failed scrobbles wait in `localStorage` `zenith.lastfm.queue` (max 50).
 
 ## Writing a plugin
 

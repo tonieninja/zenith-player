@@ -69,6 +69,13 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
       desc: '15-pasmowy korektor graficzny (25 Hz do 16 kHz) z presetami, w tym Bass Boost.',
     },
   },
+  'lastfm-scrobbler': {
+    en: {
+      name: 'Last.fm Scrobbler',
+      desc: 'Scrobbles what you listen to to your Last.fm profile.',
+    },
+    pl: { name: 'Last.fm Scrobbler', desc: 'Zapisuje słuchane utwory na Twoim profilu Last.fm.' },
+  },
   'loudness-normalization': {
     en: {
       name: 'Loudness normalization',
