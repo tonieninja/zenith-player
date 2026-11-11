@@ -6,6 +6,7 @@ import { crossfadePlugin } from './crossfade';
 import { discordPresencePlugin } from './discordPresence';
 import { duckOnVoicePlugin } from './duckOnVoice';
 import { equalizerPlugin, loudnessPlugin } from './equalizer';
+import { lastfmPlugin } from './lastfm';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { globalHotkeysPlugin } from './globalHotkeys';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';

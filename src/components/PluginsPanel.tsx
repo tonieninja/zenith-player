@@ -1,3 +1,4 @@
+import { lastfmErrorText } from '../utils/lastfmErrors';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   X,
@@ -54,6 +55,14 @@ import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { getWebhookUrl, setWebhookUrl } from '../plugins/webhook';
 import { openUrl } from '@tauri-apps/plugin-opener';
+import {
+  lastfmStatus,
+  lastfmSetKeys,
+  lastfmBeginAuth,
+  lastfmFinishAuth,
+  lastfmLogout,
+  type LastfmStatus,
+} from '../plugins/lastfm';
 import {
   EQ_LABELS,
   EQ_MAX_DB,
