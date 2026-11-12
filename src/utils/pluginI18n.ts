@@ -135,6 +135,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
       desc: 'Pakiet dla streamerów: nakładka z tekstem, karaoke i karta udostępniania jednym przełącznikiem.',
     },
   },
+  'dualsense-pad': {
+    en: {
+      name: 'DualSense controller',
+      desc: 'Touchpad swipes and buttons control playback; the LED follows the cover.',
+    },
+    pl: {
+      name: 'Kontroler DualSense',
+      desc: 'Gesty na touchpadzie i przyciski sterują odtwarzaniem; dioda LED przyjmuje kolor okładki.',
+    },
+  },
   'offline-downloads': {
     en: {
       name: 'Offline downloads',
