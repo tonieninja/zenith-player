@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 35 plugins. Toggle them in the Plugins panel; the enabled set is stored in
+Zenith ships 36 plugins. Toggle them in the Plugins panel; the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on only what Zenith needs to feel right: fast starts (Preload Next),
@@ -49,6 +49,7 @@ used Zenith, your own choices stay exactly as they were.
 | Global hotkeys & media keys | `global-hotkeys`     | yes           | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed in the plugin settings. Media keys always work. |
 | Keyboard shortcuts          | `keyboard-shortcuts` | yes           | Space = play/pause, ←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, ↑/↓ = volume, M = mute, Ctrl+F or / = search.                                                               |
 | Control by your internet    | `remote-control`     | no            | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                             |
+| DualSense pad               | `dualsense-pad`      | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                          |
 | Webhook / Stream Deck       | `webhook`            | no            | POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.                                                                                        |
 
 ### Sharing and services

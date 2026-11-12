@@ -148,6 +148,7 @@ import {
 } from './plugins/crossfade';
 
 const MANUAL_FADE_SECS = 0.35;
+import { registerDualSenseHandler } from './plugins/dualSense';
 import { bindFx } from './plugins/equalizer';
 import {
   pushRemoteLyrics,

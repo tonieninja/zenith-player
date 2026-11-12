@@ -3,6 +3,7 @@ mod cover_cache;
 mod deps;
 mod discord;
 mod downloads;
+mod dualsense;
 mod export_file;
 mod jsc;
 mod lastfm;
