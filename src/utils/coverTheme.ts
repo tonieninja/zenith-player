@@ -34,6 +34,8 @@ export function resetCoverTheme() {
   );
 }
 
+import { cachedCoverUrl } from './imgError';
+
 type Rgb = [number, number, number];
 
 export function vividColor([r, g, b]: Rgb): Rgb | null {
@@ -93,7 +95,7 @@ export function coverLedColor(coverUrl: string): Promise<Rgb | null> {
       }
     };
     img.onerror = () => resolve(null);
-    img.src = coverUrl;
+    img.src = cachedCoverUrl(coverUrl, 120);
   });
 }
 
@@ -146,8 +148,8 @@ export function applyCoverTheme(coverUrl: string | undefined | null) {
         accent,
         accent2,
         `rgba(${r}, ${g}, ${b}, 0.32)`,
-        `rgba(${r}, ${g}, ${b}, 0.14)`,
-        `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.07)`
+        `rgba(${r}, ${g}, ${b}, 0.24)`,
+        `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.12)`
       );
       const app = document.querySelector('.zenith-app') as HTMLElement | null;
       app?.style.setProperty('--ambient-color', `rgb(${r}, ${g}, ${b})`);
@@ -158,5 +160,5 @@ export function applyCoverTheme(coverUrl: string | undefined | null) {
   img.onerror = () => {
     if (job === themeJob) resetCoverTheme();
   };
-  img.src = coverUrl;
+  img.src = cachedCoverUrl(coverUrl, 120);
 }
