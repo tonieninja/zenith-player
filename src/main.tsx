@@ -1,6 +1,4 @@
-try {
-  window.close = () => {};
-} catch {}
+window.close = () => {};
 
 import ReactDOM from 'react-dom/client';
 import App from './App';
