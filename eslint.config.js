@@ -20,7 +20,7 @@ export default defineConfig(
     },
   },
   {
-    files: ['src/api/**', 'src/__tests__/**'],
+    files: ['src/api/**', 'src/lyrics/sources.ts', 'src/__tests__/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   }
 );
