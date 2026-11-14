@@ -1,6 +1,6 @@
 import { Track } from '../api/youtube';
 import { tidyByline } from '../utils/feed';
-import { knownDurationSec } from '../utils/formatTime';
+import { knownDurationSec } from '../utils/playback';
 import { ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_queue_persist';

@@ -31,8 +31,8 @@ import {
   tokenLooksValid,
 } from '../api/musixmatch';
 import { getLyrics, lyricsCreditArtist, lyricsSearchTitle, type Track } from '../api/youtube';
-import { isAcceptableLyricsMatch, syncLengthFits } from '../utils/lyricsMatch';
-import { localizeLyricsReason } from '../utils/lyricsReasons';
+import { isAcceptableLyricsMatch, syncLengthFits } from '../lyrics/match';
+import { localizeLyricsReason } from '../lyrics/reasons';
 import { scopeAllows } from './helpers/tauriHttp';
 
 const TOKEN = 'fixturetoken0123456789abcdef0123456789abcdef0123456789';
@@ -403,10 +403,10 @@ describe('Musixmatch signed web api', () => {
     const signed = await signMusixmatchUrl(
       url,
       'fixture-secret-123',
-      new Date('2026-05-10T12:00:00Z')
+      new Date('2026-11-10T12:00:00Z')
     );
     const u = new URL(signed);
-    expect(u.searchParams.get('signature')).toBe('u4NZtOT70/8hNDT2Qi8TzZMauBfE/XoTwHxfVwOs3fc=');
+    expect(u.searchParams.get('signature')).toBe('MM8jJJupN/p7VDgjb0gVjGg9JOGLdheipFa3wbHPR50=');
     expect(u.searchParams.get('signature_protocol')).toBe('sha256');
     expect(signed).toContain('q_track=Get+Lucky');
   });

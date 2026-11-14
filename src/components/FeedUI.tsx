@@ -4,10 +4,10 @@ import type { Section, Track } from '../api/youtube';
 import type { Language } from '../i18n';
 import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
-import { coverAttrs } from '../utils/imgError';
-import { getExploreLayout } from '../utils/pluginI18n';
+import { coverAttrs } from '../utils/covers';
+import { getExploreLayout } from '../i18n/plugins';
 import { preBlur, preBlurred } from '../utils/preBlur';
-import { currentT } from '../utils/uiLang';
+import { currentT } from '../i18n';
 
 export { coverAttrs };
 

@@ -2,18 +2,9 @@ import { fetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../i18n';
 import { resolveFeedItem, bylineFromRuns } from '../utils/feed';
-import {
-  isAcceptableLyricsMatch,
-  pickBestSyncedLyrics,
-  scoreLyricsMatch,
-  shouldShowEarlyPlain,
-} from '../utils/lyricsMatch';
-import {
-  GENIUS_BROWSER_HEADERS,
-  geniusHttpError,
-  LYRICS_BROWSER_UA,
-} from '../utils/lyricsProviders';
-import { normalizeSynced, parseLrc, type LyricsLine } from '../utils/lyricsParse';
+import { isAcceptableLyricsMatch, pickBestSyncedLyrics, scoreLyricsMatch, shouldShowEarlyPlain } from '../lyrics/match';
+import { GENIUS_BROWSER_HEADERS, geniusHttpError, LYRICS_BROWSER_UA } from '../lyrics/providers';
+import { normalizeSynced, parseLrc, type LyricsLine } from '../lyrics/parse';
 import { getMusixmatchLyrics as getMusixmatchTrackLyrics } from './musixmatch';
 
 const DEFAULT_YTM_KEY = 'AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30';

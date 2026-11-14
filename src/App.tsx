@@ -97,8 +97,9 @@ import {
   isViewingPlaylist,
   itemClickPlan,
   sidebarClickPlan,
-} from './utils/itemClick';
-import { ctxTrackAttr, parseCtxTrackAttr } from './utils/ctxTrack';
+  ctxTrackAttr,
+  parseCtxTrackAttr,
+} from './utils/tracks';
 import { SyncedLyricsRail } from './components/SyncedLyricsRail';
 import { LIB_EMPTY_KEYS, LIBRARY_CATEGORIES, nextLibraryViewState } from './constants/library';
 import {
@@ -137,7 +138,10 @@ import {
   saveFolders,
   toggleFolder,
   type FolderState,
-} from './utils/playlistFolders';
+  committedPlaylistDescription,
+  committedPlaylistTitle,
+  isCommitKey,
+} from './utils/playlists';
 import {
   getCrossfadeSeconds,
   getGaplessAlbums,
@@ -195,17 +199,20 @@ import {
   secondsUntilLyricChange,
   setActiveLyricLine,
   useActiveLyricLine,
-} from './utils/activeLyric';
+} from './lyrics/active';
 import { applyCoverTheme, resetCoverTheme } from './utils/coverTheme';
-import { barDurationForTrack, formatTime, knownDurationSec } from './utils/formatTime';
 import {
-  committedPlaylistDescription,
-  committedPlaylistTitle,
-  isCommitKey,
-} from './utils/playlistForm';
-import { localizeLyricsReason } from './utils/lyricsReasons';
+  barDurationForTrack,
+  formatTime,
+  knownDurationSec,
+  decidePrevious,
+  pickPrevPosition,
+  popPlayHistory,
+  pushPlayHistory,
+} from './utils/playback';
+import { localizeLyricsReason } from './lyrics/reasons';
 import { getRememberLogin, setRememberLogin } from './utils/rememberLogin';
-import { setLightLyrics, useLightLyrics } from './utils/lightLyrics';
+import { setLightLyrics, useLightLyrics } from './lyrics/light';
 import {
   checkGithubUpdate,
   checkSignedUpdate,
@@ -215,12 +222,6 @@ import {
 } from './utils/appUpdate';
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
 import { smartShuffle } from './utils/smartShuffle';
-import {
-  decidePrevious,
-  pickPrevPosition,
-  popPlayHistory,
-  pushPlayHistory,
-} from './utils/playbackNav';
 import { stableOrderSections } from './utils/feed';
 import { streamCacheSet } from './utils/streamCache';
 import {
