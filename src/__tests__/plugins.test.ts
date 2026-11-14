@@ -58,7 +58,7 @@ import {
 } from '../plugins/globalHotkeys';
 import { getRemotePairMode, setRemotePairMode } from '../plugins/remoteControl';
 import { normGainDb } from '../audio/webFx';
-import { pluginText } from '../utils/pluginI18n';
+import { pluginText } from '../i18n/plugins';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
 

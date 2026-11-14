@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLightLyrics } from '../utils/lightLyrics';
+import { useLightLyrics } from '../lyrics/light';
 
 const COLUMN_PX = 24;
 

@@ -53,6 +53,8 @@ import {
   LYRICS_SYNC_OFFSET_MAX,
   LYRICS_SYNC_OFFSET_STEP,
   type OverlayFontSize,
+  isHighContrastLyrics,
+  setHighContrastLyrics,
 } from '../plugins/lyricsOverlay';
 import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
@@ -82,8 +84,6 @@ import {
   allowThroughFirewall,
   getFirewallStatus,
   type FirewallStatus,
-} from '../plugins/remoteControl';
-import {
   forgetRemoteDevices,
   getRemoteInfo,
   getRemotePairMode,
@@ -101,7 +101,6 @@ import {
   getDuckSensitivity,
   setDuckSensitivity,
 } from '../plugins/duckOnVoice';
-import { isHighContrastLyrics, setHighContrastLyrics } from '../plugins/lyricsOverlay';
 import {
   createRoom,
   joinRoom,
@@ -111,7 +110,7 @@ import {
   roomPeerCount,
 } from '../plugins/listeningRoom';
 import { translations, Language } from '../i18n';
-import { pluginText } from '../utils/pluginI18n';
+import { pluginText } from '../i18n/plugins';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import type { PlayerAudio } from '../audio/engine';
 

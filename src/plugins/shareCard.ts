@@ -1,4 +1,4 @@
-import { cachedCoverUrl } from '../utils/imgError';
+import { cachedCoverUrl } from '../utils/covers';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 export async function generateShareCard(

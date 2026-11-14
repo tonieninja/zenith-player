@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
 import { GripVertical, Trash2, X } from 'lucide-react';
 import type { Track } from '../../api/youtube';
-import { coverAttrs } from '../../utils/imgError';
+import { coverAttrs } from '../../utils/covers';
 import { useWindowedList } from '../../hooks/useWindowedList';
 
 type QueueDrawerProps = {

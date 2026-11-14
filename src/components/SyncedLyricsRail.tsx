@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { LyricKaraokeText } from './LyricKaraokeText';
-import { useLightLyrics } from '../utils/lightLyrics';
+import { useLightLyrics } from '../lyrics/light';
 import './SyncedLyricsRail.css';
 
 const SYNCED_LYRICS_SLIDE_MS = 600;
