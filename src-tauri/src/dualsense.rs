@@ -473,11 +473,11 @@ mod tests {
         assert_eq!((setup[3], setup[41], setup[44]), (0, 0x02, 0x02));
 
         let usb = led_report(false, 0, [10, 20, 30]);
-        let mut old = [0u8; 48];
-        old[0] = 0x02;
-        old[1] = 0xFF;
-        old[2] = 0xF7;
-        old[45..48].copy_from_slice(&[10, 20, 30]);
-        assert_eq!(usb, old.to_vec());
+        let mut want = [0u8; 48];
+        want[0] = 0x02;
+        want[1] = 0xFF;
+        want[2] = 0xF7;
+        want[45..48].copy_from_slice(&[10, 20, 30]);
+        assert_eq!(usb, want.to_vec());
     }
 }
