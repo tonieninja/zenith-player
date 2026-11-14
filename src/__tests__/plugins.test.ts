@@ -28,7 +28,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { ALL_PLUGINS, pluginManager } from '../plugins';
 import { setupKeyboardShortcuts, registerKeyboardHandler } from '../plugins/keyboardShortcuts';
-import { getRememberLogin, setRememberLogin } from '../utils/rememberLogin';
+import { getRememberLogin, setRememberLogin } from '../api/youtube';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 import { formatBytes, entryToTrack } from '../plugins/offlineDownloads';
 import {

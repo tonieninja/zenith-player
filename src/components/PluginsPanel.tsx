@@ -1,4 +1,12 @@
-import { lastfmErrorText } from '../utils/lastfmErrors';
+import {
+  lastfmErrorText,
+  lastfmStatus,
+  lastfmSetKeys,
+  lastfmBeginAuth,
+  lastfmFinishAuth,
+  lastfmLogout,
+  type LastfmStatus,
+} from '../plugins/lastfm';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   X,
@@ -53,21 +61,11 @@ import {
   LYRICS_SYNC_OFFSET_MAX,
   LYRICS_SYNC_OFFSET_STEP,
   type OverlayFontSize,
-  isHighContrastLyrics,
-  setHighContrastLyrics,
 } from '../plugins/lyricsOverlay';
 import { getPreloadDepth, setPreloadDepth } from '../plugins/preloadNext';
 import { getFadePauseMs, setFadePauseMs } from '../plugins/fadeOnPause';
 import { getWebhookUrl, setWebhookUrl } from '../plugins/webhook';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import {
-  lastfmStatus,
-  lastfmSetKeys,
-  lastfmBeginAuth,
-  lastfmFinishAuth,
-  lastfmLogout,
-  type LastfmStatus,
-} from '../plugins/lastfm';
 import {
   EQ_LABELS,
   EQ_MAX_DB,
@@ -84,6 +82,8 @@ import {
   allowThroughFirewall,
   getFirewallStatus,
   type FirewallStatus,
+} from '../plugins/remoteControl';
+import {
   forgetRemoteDevices,
   getRemoteInfo,
   getRemotePairMode,
@@ -101,6 +101,7 @@ import {
   getDuckSensitivity,
   setDuckSensitivity,
 } from '../plugins/duckOnVoice';
+import { isHighContrastLyrics, setHighContrastLyrics } from '../plugins/lyricsOverlay';
 import {
   createRoom,
   joinRoom,
@@ -236,9 +237,7 @@ export function PluginsPanel({
   const [lfmSecret, setLfmSecret] = useState('');
   const [lfmErr, setLfmErr] = useState('');
   useEffect(() => {
-    lastfmStatus()
-      .then(setLfm)
-      .catch((e) => console.warn('[lastfm] status failed', e));
+    lastfmStatus().then(setLfm, () => setLfm(null));
   }, []);
   const lfmRun = (p: Promise<LastfmStatus>) =>
     p
@@ -731,9 +730,7 @@ export function PluginsPanel({
                     href="#"
                     onClick={(e) => {
                       e.preventDefault();
-                      void openUrl('https://www.last.fm/api/account/create').catch((err) =>
-                        console.warn('[lastfm] open link failed', err)
-                      );
+                      void openUrl('https://www.last.fm/api/account/create');
                     }}
                   >
                     last.fm/api/account/create
@@ -788,12 +785,9 @@ export function PluginsPanel({
                     className="np-cancel-btn"
                     onClick={() =>
                       lfmRun(
-                        lastfmBeginAuth().then(async (url) => {
-                          await openUrl(url).catch((e) =>
-                            console.warn('[lastfm] open auth page failed', e)
-                          );
-                          return lastfmStatus();
-                        })
+                        lastfmBeginAuth().then((url) =>
+                          openUrl(url).then(lastfmStatus, lastfmStatus)
+                        )
                       )
                     }
                   >
