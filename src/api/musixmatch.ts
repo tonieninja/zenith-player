@@ -1,6 +1,16 @@
 import { fetch } from '@tauri-apps/plugin-http';
-import { isAcceptableLyricsMatch, scoreLyricsMatch, syncLengthFits, type LyricsMatchQuery } from '../lyrics/match';
-import { collectMusixmatchBundleUrls, extractMusixmatchSecretFromJs, LYRICS_BROWSER_UA, MXM_SECRET_MISSING } from '../lyrics/providers';
+import {
+  isAcceptableLyricsMatch,
+  scoreLyricsMatch,
+  syncLengthFits,
+  type LyricsMatchQuery,
+} from '../lyrics/match';
+import {
+  collectMusixmatchBundleUrls,
+  extractMusixmatchSecretFromJs,
+  LYRICS_BROWSER_UA,
+  MXM_SECRET_MISSING,
+} from '../lyrics/providers';
 import { parseMusixmatchSynced, type LyricsLine } from '../lyrics/parse';
 
 export type MxmQuery = LyricsMatchQuery & { durationSec?: number };

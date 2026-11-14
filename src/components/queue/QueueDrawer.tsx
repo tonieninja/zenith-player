@@ -35,12 +35,13 @@ export function QueueDrawer({
   const dragRef = useRef<DragState | null>(null);
   const scrollRaf = useRef(0);
   const win = useWindowedList(open ? queue.length : 0, { scrollSelf: true });
+  const winListRef = win.listRef;
   const setListRef = useCallback(
     (el: HTMLDivElement | null) => {
       listRef.current = el;
-      win.listRef(el);
+      winListRef(el);
     },
-    [win.listRef]
+    [winListRef]
   );
 
   const indexAtY = useCallback((clientY: number): number => {

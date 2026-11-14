@@ -28,8 +28,6 @@ import {
   registerAbLoopSink,
   setAbPoint,
   subscribeAbLoop,
-  AB_LOOP_EARLY_S,
-  abLoopSeekTarget,
 } from '../plugins/abLoop';
 import { DualAudio } from '../audio/dualAudio';
 import { ALL_PLUGINS } from '../plugins';
@@ -51,6 +49,7 @@ import {
   committedPlaylistTitle,
   isCommitKey,
 } from '../utils/playlists';
+import { AB_LOOP_EARLY_S, abLoopSeekTarget } from '../plugins/abLoop';
 
 const track = (id: string, artist = 'A'): Track => ({
   id,
