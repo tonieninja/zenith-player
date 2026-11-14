@@ -1,8 +1,6 @@
 try {
   window.close = () => {};
-} catch (err) {
-  console.debug('main', err);
-}
+} catch {}
 
 import ReactDOM from 'react-dom/client';
 import App from './App';
