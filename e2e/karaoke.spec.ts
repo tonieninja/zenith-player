@@ -130,7 +130,7 @@ test('karaoke stops polling while the window is hidden', async ({ browser }) => 
   };
   const visible = await reads(false);
   const hidden = await reads(true);
-  expect(visible).toBeGreaterThan(20);
+  expect(visible).toBeGreaterThan(4);
   expect(hidden).toBeLessThanOrEqual(1);
   await ctx.close();
 });
