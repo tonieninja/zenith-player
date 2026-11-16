@@ -794,7 +794,12 @@ export default function App() {
   const isSavedRef = useLatest(isSaved);
 
   const navigateTo = useCallback((tab: ViewTab) => {
-    if (tab !== 'player') setPrevTab(tab);
+    if (tab !== 'player') {
+      setPrevTab(tab);
+      document
+        .querySelector<HTMLElement>('.content-area .content-scrollable')
+        ?.scrollTo({ top: 0, behavior: 'instant' });
+    }
     setActiveTab(tab);
   }, []);
 
