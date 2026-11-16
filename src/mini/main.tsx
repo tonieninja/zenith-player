@@ -245,7 +245,7 @@ function MiniLyrics({
 
   useLayoutEffect(() => {
     const box = boxRef.current;
-    if (!moved || !box || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!moved || !box) return;
     const page = box.querySelector('.mini-lyrics-page.is-entering');
     const out = box.querySelector('.mini-lyrics-page.is-leaving');
     glide(out, { y: 0, s: 1, o: 1 }, { y: -22, s: 1, o: 0 }, 440, 'forwards');
