@@ -21,4 +21,6 @@ export interface OverlayPayload {
   secondScreen: boolean;
   hideTrackMeta?: boolean;
   syncOffsetMs?: number;
+  lyricsSame?: boolean;
+  lyricsPending?: boolean;
 }
