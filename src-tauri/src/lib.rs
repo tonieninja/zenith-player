@@ -696,6 +696,7 @@ pub fn run() {
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
                 windows::keep_on_screen(&main);
+                windows::fit_first_open(&main);
             }
             tauri::async_runtime::spawn(stream_proxy::start_background());
             potoken::init(app.handle());
