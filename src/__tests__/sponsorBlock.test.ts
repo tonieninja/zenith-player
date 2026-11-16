@@ -35,6 +35,7 @@ const seg = (start: number, end: number, extra: Record<string, unknown> = {}) =>
 async function primed(segments: unknown[], d = 200) {
   reply(segments);
   expect(sponsorBlockJump(ID, 1, d)).toBeNull();
+  await vi.waitFor(() => expect(httpFetch).toHaveBeenCalled());
   await flush();
   await flush();
 }
