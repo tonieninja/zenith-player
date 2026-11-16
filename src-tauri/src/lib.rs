@@ -15,6 +15,8 @@ mod native_audio;
 mod player;
 mod player_js;
 mod portable;
+#[cfg(target_os = "linux")]
+mod portal_hotkeys;
 mod potoken;
 mod prefs;
 mod remote;
@@ -585,6 +587,12 @@ pub(crate) fn hotkey_action_for(
         .map(|(_, a)| a.clone())
 }
 
+pub(crate) fn native_wayland() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+        && std::env::var("GDK_BACKEND").as_deref() != Ok("x11")
+}
+
 fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let _guard = HOTKEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -595,10 +603,19 @@ fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
             let _ = gs.unregister(sc);
         }
     }
-    #[cfg(target_os = "linux")]
-    let enabled = enabled
-        && (std::env::var_os("WAYLAND_DISPLAY").is_none()
-            || std::env::var("GDK_BACKEND").as_deref() == Ok("x11"));
+    if native_wayland() {
+        #[cfg(target_os = "linux")]
+        {
+            let bindings = HOTKEY_BINDINGS
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if enabled && !bindings.is_empty() {
+                portal_hotkeys::sync(app, bindings);
+            }
+        }
+        return 0;
+    }
     if !enabled {
         return 0;
     }
@@ -630,7 +647,11 @@ fn set_global_hotkey_bindings(
         list.push((a.to_string(), acc));
     }
     *HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner()) = list;
-    apply_global_shortcuts(&app, GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst));
+    let on = GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst);
+    apply_global_shortcuts(&app, on);
+    if !on || native_wayland() {
+        return bad;
+    }
     let live = HOTKEY_LIVE.lock().unwrap_or_else(|e| e.into_inner());
     for (a, acc) in bindings {
         if let Some(sc) = parse_accelerator(&acc) {
