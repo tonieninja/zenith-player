@@ -698,6 +698,8 @@ pub fn run() {
         return;
     }
     webview_tuning::early_init();
+    #[cfg(target_os = "linux")]
+    webkit2gtk::glib::set_prgname(Some("Zenith"));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             if windows::ensure_main(app) {
@@ -764,6 +766,10 @@ pub fn run() {
                 }
             }
             apply_global_shortcuts(app.handle(), GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst));
+            #[cfg(target_os = "linux")]
+            if native_wayland() {
+                windows::kwin_pin_aux_windows();
+            }
             native_audio::init(app.handle());
             {
                 use tauri::Listener;
@@ -816,7 +822,7 @@ pub fn run() {
                     }
                 }
             }
-            WindowEvent::Moved(pos) => {
+            WindowEvent::Moved(pos) if !native_wayland() => {
                 windows::remember_position(window.app_handle(), window.label(), *pos);
             }
             WindowEvent::Destroyed => {
