@@ -331,7 +331,7 @@ fn poll_loop(app: AppHandle) {
                 told_missing = true;
                 let _ = app.emit("zenith-dualsense-status", "not-found");
             }
-            sleep_while_running(Duration::from_secs(2));
+            sleep_while_running(Duration::from_secs(5));
             continue;
         };
         told_missing = false;
