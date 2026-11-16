@@ -54,6 +54,7 @@ jobs:
         if: env.BUNDLE == 'true'
         shell: bash
         run: |
+          chmod +x src-tauri/linux/xdg-open
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm tauri build --bundles deb,appimage,rpm --config '{"bundle":{"createUpdaterArtifacts":false}}'
           else
