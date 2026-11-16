@@ -3121,7 +3121,11 @@ export default function App() {
     if (!r) return false;
     const plan = r.plan;
     const snap = r.snap;
-    if (typeof r.volume === 'number' && Math.abs(r.volume - volumeRef.current) > 0.001) {
+    if (
+      isRestoredUi() &&
+      typeof r.volume === 'number' &&
+      Math.abs(r.volume - volumeRef.current) > 0.001
+    ) {
       setVolume(r.volume);
       if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(r.volume);
     }
