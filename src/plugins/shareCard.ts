@@ -19,7 +19,7 @@ export async function generateShareCard(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  if (coverImg) {
+  if (coverImg && 'filter' in ctx) {
     ctx.save();
     ctx.globalAlpha = 0.35;
     ctx.filter = 'blur(60px)';
