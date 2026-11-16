@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 pub fn tune(win: &tauri::WebviewWindow) {
     use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};
-    if GPU_PROBE.load(std::sync::atomic::Ordering::SeqCst) {
+    if GPU_PROBE.swap(false, std::sync::atomic::Ordering::SeqCst) {
         if let Some((probe, _)) = render_marks() {
             let _ = std::fs::write(probe, std::process::id().to_string());
         }
@@ -11,6 +11,8 @@ pub fn tune(win: &tauri::WebviewWindow) {
         Ok("document") => CacheModel::DocumentBrowser,
         _ => CacheModel::DocumentViewer,
     };
+    let app = tauri::Manager::app_handle(win).clone();
+    let watch = win.label() == "main" && GPU_LEVEL.load(std::sync::atomic::Ordering::SeqCst) < 2;
     let _ = win.with_webview(move |wv| {
         let view = wv.inner();
         if let Some(ctx) = view.context() {
@@ -24,7 +26,40 @@ pub fn tune(win: &tauri::WebviewWindow) {
             #[cfg(not(debug_assertions))]
             settings.set_enable_developer_extras(false);
         }
+        if watch {
+            use webkit2gtk::WebProcessTerminationReason as Why;
+            let on_crash = app.clone();
+            view.connect_web_process_terminated(move |_, why| {
+                if matches!(why, Why::Crashed | Why::ExceededMemoryLimit) {
+                    step_down_and_restart(&on_crash);
+                }
+            });
+            view.connect_is_web_process_responsive_notify(move |v| {
+                if v.is_web_process_responsive() {
+                    return;
+                }
+                let (v, app) = (v.clone(), app.clone());
+                webkit2gtk::glib::timeout_add_seconds_local_once(10, move || {
+                    let shown = tauri::Manager::get_webview_window(&app, "main")
+                        .is_some_and(|w| w.is_visible().unwrap_or(false));
+                    if shown && !v.is_web_process_responsive() {
+                        step_down_and_restart(&app);
+                    }
+                });
+            });
+        }
     });
+}
+
+#[cfg(target_os = "linux")]
+fn step_down_and_restart(app: &tauri::AppHandle) {
+    if crate::windows::is_shutting_down() {
+        return;
+    }
+    if let Some((probe, _)) = render_marks() {
+        let _ = std::fs::write(probe, "0");
+    }
+    app.request_restart();
 }
 
 #[cfg(windows)]
@@ -71,6 +106,11 @@ pub fn early_init() {
     }
     unsafe {
         libc::mallopt(libc::M_ARENA_MAX, 2);
+        let mut lim: libc::rlimit = std::mem::zeroed();
+        if libc::getrlimit(libc::RLIMIT_NOFILE, &mut lim) == 0 && lim.rlim_cur < lim.rlim_max {
+            lim.rlim_cur = lim.rlim_max.min(65536);
+            libc::setrlimit(libc::RLIMIT_NOFILE, &lim);
+        }
     }
     software_rendering_defaults();
     if std::env::var_os("JSC_useJIT").is_none() && std::env::var("ZENITH_JIT").as_deref() == Ok("0")
@@ -103,13 +143,19 @@ fn software_rendering_defaults() {
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             set_default("__NV_DISABLE_EXPLICIT_SYNC", "1");
         }
-        match gpu_render_level() {
+        set_default("WEBKIT_DISABLE_DMABUF_ATLAS", "1");
+        let level = gpu_render_level();
+        GPU_LEVEL.store(level, std::sync::atomic::Ordering::SeqCst);
+        match level {
             0 => GPU_PROBE.store(true, std::sync::atomic::Ordering::SeqCst),
-            1 => {
+            1 if nvidia_drives_display() => {
                 set_default("WEBKIT_DMABUF_RENDERER_FORCE_SHM", "1");
                 GPU_PROBE.store(true, std::sync::atomic::Ordering::SeqCst);
             }
-            _ => set_default("WEBKIT_DISABLE_DMABUF_RENDERER", "1"),
+            _ => {
+                GPU_LEVEL.store(2, std::sync::atomic::Ordering::SeqCst);
+                set_default("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+            }
         }
         return;
     }
@@ -123,6 +169,25 @@ fn software_rendering_defaults() {
 static GPU_PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(target_os = "linux")]
+static GPU_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
+
+#[cfg(target_os = "linux")]
+fn nvidia_drives_display() -> bool {
+    std::fs::read_dir("/sys/class/drm").map_or(true, |d| {
+        let read = |p: std::path::PathBuf| std::fs::read_to_string(p).unwrap_or_default();
+        let boot: Vec<_> = d
+            .flatten()
+            .map(|e| e.path().join("device"))
+            .filter(|dev| read(dev.join("boot_vga")).trim() == "1")
+            .collect();
+        boot.is_empty()
+            || boot
+                .iter()
+                .any(|dev| read(dev.join("vendor")).trim() == "0x10de")
+    })
+}
+
+#[cfg(target_os = "linux")]
 fn render_marks() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     use std::path::PathBuf;
     let base = std::env::var_os("XDG_DATA_HOME")
@@ -130,7 +195,15 @@ fn render_marks() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))?;
     let dir = base.join("com.zenithplayer.desktop");
-    Some((dir.join("render-probe"), dir.join("render-safe")))
+    let tag = if std::env::var_os("APPIMAGE").is_some() {
+        "-appimage"
+    } else {
+        ""
+    };
+    Some((
+        dir.join(format!("render-probe{tag}")),
+        dir.join(format!("render-safe{tag}")),
+    ))
 }
 
 #[cfg(target_os = "linux")]
