@@ -64,6 +64,10 @@
   font-family: inherit;
 }
 
+:where(input, textarea, select) {
+  font-family: inherit;
+}
+
 body {
   background: linear-gradient(180deg, var(--rich-black-1), var(--rich-black-2));
   color: var(--text-primary);
