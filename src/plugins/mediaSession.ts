@@ -4,6 +4,24 @@ import { NowPlayingInfo, ZenithPlugin } from './types';
 
 let last: NowPlayingInfo | null = null;
 
+export interface MprisExtras {
+  volume: number;
+  rate: number;
+  loopMode: 'off' | 'all' | 'one';
+  shuffle: boolean;
+}
+let extras: MprisExtras | null = null;
+
+export function setMprisExtras(e: MprisExtras, position: number) {
+  extras = e;
+  if (last) pushNative({ ...last, position });
+}
+
+export function setMprisRate(rate: number, position: number) {
+  if (extras) extras = { ...extras, rate };
+  if (last) pushNative({ ...last, position });
+}
+
 function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
   if (!isNativeAudio()) return;
   last = info;
@@ -14,6 +32,10 @@ function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
     playing: playing ?? info?.isPlaying ?? false,
     position: info?.position ?? 0,
     duration: info?.duration ?? 0,
+    volume: extras?.volume ?? null,
+    rate: extras?.rate ?? null,
+    loopMode: extras?.loopMode ?? null,
+    shuffle: extras?.shuffle ?? null,
   });
 }
 
@@ -90,6 +112,9 @@ export const mediaSessionPlugin: ZenithPlugin = {
       return;
     }
     syncMetadata(info);
+  },
+  onSeek(position) {
+    if (last) pushNative({ ...last, position });
   },
   onPlayStateChange(isPlaying) {
     if (last) pushNative({ ...last, isPlaying }, isPlaying);

@@ -145,6 +145,10 @@ pub fn mpris_update(
     playing: bool,
     position: f64,
     duration: f64,
+    _volume: Option<f64>,
+    _rate: Option<f64>,
+    _loop_mode: Option<String>,
+    _shuffle: Option<bool>,
 ) {
     PLAYING.store(playing, Ordering::SeqCst);
     let meta = title.map(|title| Meta {
