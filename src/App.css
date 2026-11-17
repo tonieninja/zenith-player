@@ -3597,6 +3597,12 @@ button.modal-close-icon {
   border-radius: 50%;
 }
 
+.yt-card-artist .yt-card-overlay {
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+
 .artist-skeleton {
   padding: 16px var(--content-gutter) 48px;
 }
