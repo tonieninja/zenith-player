@@ -3363,6 +3363,7 @@ export default function App() {
     playingFrom,
     pluginStates,
     isPlaying,
+    discordClientId,
     sendPlanRef,
   ]);
 
@@ -3662,9 +3663,10 @@ export default function App() {
   }, [audio, currentTrack, duration, isPlaying, playingFrom]);
 
   const broadcastOnChange = useEffectEvent(() => broadcastPlayback());
+  const discordOn = Boolean(pluginStates['discord-rpc']);
   useEffect(() => {
     broadcastOnChange();
-  }, [currentTrack?.id, isPlaying]);
+  }, [currentTrack?.id, isPlaying, discordOn, discordClientId]);
 
   useEffect(() => {
     pluginManager.notifyPlayState(isPlaying);
