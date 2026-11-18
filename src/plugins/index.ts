@@ -154,6 +154,7 @@ class PluginManager {
     } catch {
       stored = {};
     }
+    if (!stored || typeof stored !== 'object') stored = {};
     for (const plugin of this.plugins) {
       this.enabled[plugin.id] = stored[plugin.id] ?? plugin.defaultEnabled;
     }
