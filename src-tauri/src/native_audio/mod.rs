@@ -472,7 +472,8 @@ fn tick_loop() {
         static LAST_SR: AtomicU32 = AtomicU32::new(0);
         let sr = output::sample_rate();
         let prev = LAST_SR.swap(sr, Ordering::Relaxed);
-        if prev != 0 && prev != sr {
+        let dec = decode::DEC_SR.swap(sr, Ordering::Relaxed);
+        if (prev != 0 && prev != sr) || (dec != 0 && dec != sr) {
             let rate = st.rate;
             for d in st
                 .decks
@@ -675,7 +676,8 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             }
             Cmd::Load => {
                 let d = &mut st.decks[a];
-                if !d.src.is_empty() {
+                let alive = !d.errored && d.buf.as_ref().is_some_and(|b| b.healthy());
+                if !d.src.is_empty() && !alive {
                     let url = d.src.clone();
                     let wp = d.want_play;
                     load_deck(d, &url, rate);
@@ -701,6 +703,9 @@ pub async fn play() -> Result<Snapshot, String> {
         let d = &mut st.decks[a];
         if d.src.is_empty() {
             return Err("NotSupportedError: no source".into());
+        }
+        if d.errored {
+            return Err("decode error".into());
         }
         if d.ended {
             d.ended = false;
