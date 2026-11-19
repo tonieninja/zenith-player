@@ -805,7 +805,9 @@ pub fn run() {
                     }
                 });
             }
-            wv2_mem::start_watch(app.handle());
+            if let Some(w) = app.get_webview_window("main") {
+                wv2_mem::on_focus(&w, false);
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -836,11 +838,12 @@ pub fn run() {
                     wv2_mem::set_low(&wv, hidden);
                 }
             }
-            WindowEvent::Focused(true) if window.label() == "main" => {
+            WindowEvent::Focused(focused) if window.label() == "main" => {
                 if let Some(wv) = window.app_handle().get_webview_window("main") {
-                    if !wv.is_minimized().unwrap_or(false) {
+                    if *focused && !wv.is_minimized().unwrap_or(false) {
                         wv2_mem::set_low(&wv, false);
                     }
+                    wv2_mem::on_focus(&wv, *focused);
                 }
             }
             WindowEvent::Moved(pos) if !native_wayland() => {
