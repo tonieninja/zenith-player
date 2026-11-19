@@ -81,7 +81,8 @@ export function createScrobbler(o: ScrobblerOptions): ZenithPlugin {
     try {
       const sent = new Set<Scrobble>();
       for (const p of q) if (await send(p)) sent.add(p);
-      const added = readQueue().slice(q.length);
+      const before = new Set(q.map((p) => JSON.stringify(p)));
+      const added = readQueue().filter((p) => !before.has(JSON.stringify(p)));
       writeQueue([...q.filter((p) => !sent.has(p)), ...added]);
     } finally {
       flushing = false;
