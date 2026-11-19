@@ -3887,6 +3887,13 @@ export default function App() {
     return () => stopDuckMonitor();
   }, [audio, pluginStates, volumeRef]);
 
+  const playLinkRef = useLatest(async (id: string) => {
+    if (!pluginManager.isEnabled('zenith-links')) return;
+    const list = await getRadioTracks(id, radioLangRef.current, true).catch(() => []);
+    const seed = list.find((x) => x.id === id) ?? list[0];
+    if (seed) await handleItemClick(seed, undefined, list);
+  });
+
   useEffect(() => {
     let disposed = false;
     const offs: (() => void)[] = [];
@@ -3910,16 +3917,18 @@ export default function App() {
         if (Number.isFinite(t) && t >= 0) seekToRef.current(t);
       }
     });
+    const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
     keep(tray);
     keep(mini);
-    void Promise.all([tray, mini])
+    keep(link);
+    void Promise.all([tray, mini, link])
       .then(() => invoke('ui_ready'))
       .catch(() => undefined);
     return () => {
       disposed = true;
       offs.forEach((fn) => fn());
     };
-  }, [togglePlayRef, playNextRef, playPrevRef, toggleSaveRef, seekToRef]);
+  }, [togglePlayRef, playNextRef, playPrevRef, toggleSaveRef, seekToRef, playLinkRef]);
 
   useEffect(() => {
     registerRoomStatusHandler(() => setRoomSyncTick((n) => n + 1));
