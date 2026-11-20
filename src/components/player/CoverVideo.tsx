@@ -36,7 +36,8 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
     let dead = false;
     let asked = false;
     const check = () => {
-      if (asked || proxiedId(audio.src) !== trackId || audio.paused) return;
+      if (asked || proxiedId(audio.src) !== trackId || audio.paused || audio.currentTime < 4)
+        return;
       asked = true;
       invoke<string | null>('zvideo_stream', { videoId: trackId, maxHeight: 720, avc: canAvc() })
         .then((u) => !dead && (u ? setUrl(u) : setOff(true)))
@@ -64,7 +65,7 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
       const s = videoStep(clock, v.currentTime);
       if (v.playbackRate !== s.rate) v.playbackRate = s.rate;
       if (s.seekTo !== null && !v.seeking) v.currentTime = s.seekTo;
-      if (s.play && v.paused) v.play().catch(() => {});
+      if (s.play && v.paused && !v.ended) v.play().catch(() => {});
       else if (!s.play && !v.paused) v.pause();
     };
     const onPlaying = () => setShown(true);
@@ -74,7 +75,9 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
     v.muted = true;
     v.src = url;
     AUDIO_EVENTS.forEach((e) => audio.addEventListener(e, tick));
-    const timer = window.setInterval(tick, 250);
+    const timer = window.setInterval(() => {
+      if (!audio.paused || !v.paused) tick();
+    }, 250);
     tick();
     return () => {
       window.clearInterval(timer);

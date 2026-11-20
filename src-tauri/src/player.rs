@@ -207,11 +207,15 @@ fn mark_bot_blocked() {
     fresh_start();
 }
 
-fn mark_rate_limited(video_id: &str) {
+fn start_rate_cooldown(video_id: &str) {
     crate::diag::log(format!("[Zenith] rate limited by youtube at {video_id}"));
     if let Ok(mut g) = RATE_LIMITED_AT.lock() {
         *g = Some(Instant::now());
     }
+}
+
+fn mark_rate_limited(video_id: &str) {
+    start_rate_cooldown(video_id);
     note_kind(video_id, "ratelimit");
 }
 
@@ -1017,7 +1021,7 @@ async fn probe(url: &str, user_agent: &str, range: &str) -> Option<bool> {
     None
 }
 
-const VIDEO_CALLS_PER_VIDEO: u32 = 3;
+const VIDEO_CALLS_PER_VIDEO: u32 = 4;
 const VIDEO_CLIENTS: [Client; 3] = [Client::Visionos, Client::TvSamsung, Client::WebEmbedded];
 
 fn video_calls() -> &'static Calls {
@@ -1057,7 +1061,7 @@ async fn video_once(
         mark_bot_blocked();
     }
     if failure_kind(&data) == "ratelimit" {
-        mark_rate_limited(video_id);
+        start_rate_cooldown(video_id);
     }
     if !playable(&data) {
         return Err(false);
