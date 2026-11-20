@@ -2812,8 +2812,8 @@ export default function App() {
   }, [setVolumeToRef, volumeNowRef]);
 
   const coverWheelHandler = useLatest((e: WheelEvent) => {
-    const delta = e.deltaY > 0 ? -0.03 : 0.03;
-    const next = Math.max(0, Math.min(1, volumeRef.current + delta));
+    const next = applyWheelVolume(volumeRef.current, e);
+    if (next === volumeRef.current) return;
     setVolume(next);
     volumeRef.current = next;
     if (!audio.isCrossfading) {
@@ -3306,6 +3306,7 @@ export default function App() {
       Math.abs(r.volume - volumeRef.current) > 0.001
     ) {
       setVolume(r.volume);
+      audio.volume = r.volume;
       if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(r.volume);
     }
     if (snap?.hasSource && plan?.queue?.length) {
@@ -3649,8 +3650,8 @@ export default function App() {
   }, [prefetchStream, queue, queueIndex, preloadNextOn]);
 
   useEffect(() => {
-    audio.volume = volume;
-  }, [audio, volume]);
+    audio.volume = volumeRef.current;
+  }, [audio, volumeRef]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -3834,15 +3835,20 @@ export default function App() {
   }, [pluginStates]);
 
   useEffect(() => {
-    setMprisExtras(
-      {
-        volume,
-        rate: getPlaybackSpeed(pluginManager.isEnabled('playback-speed')),
-        loopMode,
-        shuffle: shuffleOn,
-      },
-      audio.currentTime || 0
+    const id = window.setTimeout(
+      () =>
+        setMprisExtras(
+          {
+            volume,
+            rate: getPlaybackSpeed(pluginManager.isEnabled('playback-speed')),
+            loopMode,
+            shuffle: shuffleOn,
+          },
+          audio.currentTime || 0
+        ),
+      150
     );
+    return () => window.clearTimeout(id);
   }, [audio, volume, loopMode, shuffleOn, pluginStates]);
   const overlayStackRef = useLatest({
     np: npOpen,
