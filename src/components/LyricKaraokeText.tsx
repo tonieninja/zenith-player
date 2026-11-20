@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { useLightLyrics } from '../lyrics/light';
 
 const WIPE_FRAME_MS = 1000 / 30;
@@ -255,7 +255,7 @@ type Props = {
   playing?: boolean;
 };
 
-export function LyricKaraokeText({
+export const LyricKaraokeText = memo(function LyricKaraokeText({
   text,
   active: activeProp,
   start,
@@ -321,4 +321,4 @@ export function LyricKaraokeText({
       </span>
     </span>
   );
-}
+});

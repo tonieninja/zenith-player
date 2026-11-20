@@ -21,6 +21,7 @@ export interface PlaylistSummary {
   title: string;
   subtitle: string;
   cover: string;
+  thumb?: string;
   count: number | null;
   kind: PlaylistKind;
   editable: boolean;
@@ -76,6 +77,7 @@ export async function listAllPlaylists(
       title: p.title,
       subtitle: p.artist,
       cover: p.coverLarge || p.cover,
+      thumb: p.coverSmall || p.cover,
       count: parseTrackCount(p.artist),
       kind,
       editable: kind === 'own' && isEditablePlaylist(p.id),

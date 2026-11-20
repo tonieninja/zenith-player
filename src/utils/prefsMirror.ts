@@ -2,6 +2,8 @@ import { invoke } from '@tauri-apps/api/core';
 
 const MAX_VALUE = 4096;
 const SECRET = /token|secret|session|password|apikey|api_key|cookie|_pin$|webhook_url/i;
+const SKIP = 'zenith_queue_pos';
+const NO_TRIGGER = 'zenith_listen_stats';
 let timer: number | undefined;
 let lastBody = '';
 
@@ -9,7 +11,7 @@ function snapshot(): Record<string, string> {
   const out: Record<string, string> = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (!k || !k.startsWith('zenith') || SECRET.test(k)) continue;
+    if (!k || !k.startsWith('zenith') || SECRET.test(k) || k === SKIP) continue;
     const v = localStorage.getItem(k);
     if (v != null && v.length <= MAX_VALUE) out[k] = v;
   }
@@ -43,8 +45,8 @@ export async function initPrefsMirror(): Promise<void> {
   const remove = proto.removeItem;
   proto.setItem = function (this: Storage, k: string, v: string) {
     set.call(this, k, v);
-    if (this !== localStorage || !k.startsWith('zenith') || SECRET.test(k)) return;
-    if (String(v).length <= MAX_VALUE) scheduleSave();
+    if (this !== localStorage || !k.startsWith('zenith') || SECRET.test(k) || k === SKIP) return;
+    if (k !== NO_TRIGGER && String(v).length <= MAX_VALUE) scheduleSave();
   };
   proto.removeItem = function (this: Storage, k: string) {
     remove.call(this, k);
