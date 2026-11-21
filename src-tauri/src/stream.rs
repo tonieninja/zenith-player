@@ -230,9 +230,6 @@ pub async fn recover_upstream(
             return Some(cur);
         }
     }
-    if clients.iter().any(|c| crate::player::spec(*c).needs_pot) {
-        crate::potoken::want();
-    }
     let signed = attempt + 1 == resolve_plan::RECOVERY.len();
     let a = if signed { auth() } else { None };
     if signed && a.is_none() {
