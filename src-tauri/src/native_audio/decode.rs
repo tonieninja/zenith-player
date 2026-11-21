@@ -372,6 +372,7 @@ impl Session {
                 return Ok(None)
             }
             Err(SymError::IoError(e)) if self.buf.cancelled() => return Err(e.to_string()),
+            Err(SymError::IoError(e)) if super::source::preempted(&e) => return Ok(Some(-1.0)),
             Err(SymError::IoError(e)) => return Err(e.to_string()),
             Err(SymError::ResetRequired) => {
                 let (dec, ..) = make_dec(self.fmt.as_ref())?;
@@ -568,6 +569,9 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                     let sr = super::output::sample_rate();
                     DEC_SR.store(sr, Ordering::Relaxed);
                     if let Err(e) = cur.seek(t, epoch, rate, sr) {
+                        if out.queue().epoch != epoch {
+                            continue;
+                        }
                         if !cur.buf.cancelled() {
                             sink(i, cur.gen, DeckEv::Error(e));
                         }
