@@ -244,6 +244,8 @@ struct MainGeo {
 static MAIN_GEO: Mutex<Option<MainGeo>> = Mutex::new(None);
 static KEEP_UI: AtomicBool = AtomicBool::new(false);
 static REBUILDING: AtomicBool = AtomicBool::new(false);
+static WAKING: AtomicBool = AtomicBool::new(false);
+static WOKE_HIDDEN: AtomicBool = AtomicBool::new(false);
 const RESTORED_JS: &str = "window.__ZENITH_RESTORED__ = true; window.close = function () {};";
 static UI_READY: AtomicBool = AtomicBool::new(false);
 static NOT_READY_AT: AtomicU64 = AtomicU64::new(0);
@@ -284,6 +286,43 @@ pub fn ui_ready(app: AppHandle) {
     let q = std::mem::take(&mut *PENDING_UI.lock().unwrap_or_else(|p| p.into_inner()));
     for (event, payload) in q {
         let _ = app.emit_to("main", event, payload);
+    }
+    let hidden = app
+        .get_webview_window("main")
+        .is_some_and(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false));
+    if WAKING.swap(false, Ordering::SeqCst) && hidden {
+        hold_ui();
+        let _ = app.emit_to("main", "zenith-hidden-to-tray", ());
+    }
+}
+
+pub fn wake_for(app: &AppHandle, event: &'static str, payload: &str) {
+    if app.get_webview_window("main").is_some() {
+        if !defer_ui_event(event, payload) {
+            let _ = app.emit_to("main", event, payload);
+        }
+        return;
+    }
+    WAKING.store(true, Ordering::SeqCst);
+    rebuild_main(app, false);
+    defer_ui_event(event, payload);
+}
+
+pub fn wake_hidden(app: &AppHandle) {
+    if app.get_webview_window("main").is_none() {
+        WAKING.store(true, Ordering::SeqCst);
+        rebuild_main(app, false);
+    }
+}
+
+pub fn reveal_woken(w: &tauri::WebviewWindow) {
+    if WOKE_HIDDEN.swap(false, Ordering::SeqCst)
+        && MAIN_GEO
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .is_some_and(|g| g.maximized)
+    {
+        let _ = w.maximize();
     }
 }
 
@@ -367,7 +406,7 @@ pub fn main_hidden(app: &AppHandle) {
 }
 
 pub fn drop_main(app: &AppHandle) {
-    if KEEP_UI.load(Ordering::SeqCst) {
+    if KEEP_UI.load(Ordering::SeqCst) || crate::remote::has_clients() {
         return;
     }
     if let Some(w) = app.get_webview_window("main") {
@@ -375,7 +414,7 @@ pub fn drop_main(app: &AppHandle) {
         if w.is_visible().unwrap_or(true) && !minimized {
             return;
         }
-        let geo_now = (!minimized)
+        let geo_now = (!minimized && !WOKE_HIDDEN.load(Ordering::SeqCst))
             .then(|| w.outer_position().ok().zip(w.inner_size().ok()))
             .flatten();
         if let Some((pos, size)) = geo_now {
@@ -423,6 +462,10 @@ pub fn ensure_main(app: &AppHandle) -> bool {
     if app.get_webview_window("main").is_some() {
         return false;
     }
+    rebuild_main(app, true)
+}
+
+fn rebuild_main(app: &AppHandle, show: bool) -> bool {
     if REBUILDING.swap(true, Ordering::SeqCst) {
         return true;
     }
@@ -440,6 +483,7 @@ pub fn ensure_main(app: &AppHandle) -> bool {
                 .enable_clipboard_access()
                 .initialization_script(RESTORED_JS);
             match win.add_child(b, PhysicalPosition::new(0, 0), size) {
+                Ok(_) if !show => {}
                 Ok(_) => {
                     crate::wv2_mem::aux_low(&h, false);
                     if win.is_minimized().unwrap_or(false) {
@@ -463,17 +507,22 @@ pub fn ensure_main(app: &AppHandle) -> bool {
         match built.and_then(|b| b.build()) {
             Ok(w) => {
                 crate::webview_tuning::tune(&w);
-                crate::wv2_mem::aux_low(&h, false);
+                if show {
+                    crate::wv2_mem::aux_low(&h, false);
+                }
                 if let Some(g) = *MAIN_GEO.lock().unwrap_or_else(|p| p.into_inner()) {
                     let _ = w.set_size(g.size);
                     let _ = w.set_position(g.pos);
                     keep_on_screen(&w);
-                    if g.maximized {
+                    if g.maximized && show {
                         let _ = w.maximize();
                     }
                 }
-                let _ = w.show();
-                let _ = w.set_focus();
+                WOKE_HIDDEN.store(!show, Ordering::SeqCst);
+                if show {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
             }
             Err(e) => eprintln!("[zenith] main window rebuild failed: {e}"),
         }

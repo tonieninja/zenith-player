@@ -147,12 +147,7 @@ import {
 } from './i18n';
 import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { syncCloseToTray } from './plugins/systemTray';
-import {
-  getHotkeyBindings,
-  linuxHotkeysOptOut,
-  pushHotkeyBindings,
-  syncGlobalHotkeys,
-} from './plugins/globalHotkeys';
+import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
   abLoopPhase,
   cycleAbLoop,
@@ -186,7 +181,13 @@ import {
   isAlbumCollectionId,
   planAutoTransition,
 } from './plugins/crossfade';
-import { registerDualSenseHandler } from './plugins/dualSense';
+import { padNeedsWindow, registerDualSenseHandler } from './plugins/dualSense';
+import { lastfmPlugin } from './plugins/lastfm';
+import { listenbrainzPlugin } from './plugins/listenbrainz';
+import { applyListenDelta } from './plugins/statsTracker';
+import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
+import { isBlocked, readBlocked } from './plugins/blockArtists';
+import { listeningHistoryPlugin } from './plugins/listeningHistory';
 import { bindFx } from './plugins/equalizer';
 import {
   allowThroughFirewall,
@@ -230,7 +231,9 @@ import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keybo
 import { copyShareCardToClipboard } from './plugins/shareCard';
 import { copyTrackLink } from './plugins/copyTrackLink';
 import {
+  adoptSleepEndsAt,
   getSleepEndsAt,
+  getSleepTimerMinutes,
   rearmSleepTimer,
   registerSleepTimerCallback,
   setSleepTimerMinutes,
@@ -350,16 +353,6 @@ const uiLang = () => (localStorage.getItem('zenith_lang') as Language) || 'en';
 
 const auxWindowExists = (label: string) =>
   WebviewWindow.getByLabel(label).then(Boolean, () => false);
-const KEEP_UI_PLUGINS = [
-  'lastfm-scrobbler',
-  'listenbrainz-scrobbler',
-  'webhook',
-  'remote-control',
-  'dualsense-pad',
-  'stats-tracker',
-  'sponsorblock',
-  'smooth-volume',
-];
 
 type FeedLoadTab = 'home' | 'explore' | 'mood' | 'search';
 const FEED_LOADING_INITIAL: Record<FeedLoadTab, boolean> = {
@@ -3280,6 +3273,17 @@ export default function App() {
     if (!r) return false;
     const plan = r.plan;
     const snap = r.snap;
+    if (r.ext) {
+      const failed = (svc: string) =>
+        r.ext!.failed.filter((f) => f.service === svc).map((f) => f.s);
+      lastfmPlugin.enqueue(failed('lastfm'));
+      listenbrainzPlugin.enqueue(failed('listenbrainz'));
+      lastfmPlugin.adopt(r.ext.handoff);
+      listenbrainzPlugin.adopt(r.ext.handoff);
+      applyListenDelta(r.ext.stats, r.ext.handoff?.id ?? null);
+      markWebhookSent(r.ext.handoff?.id ?? null);
+      if (pluginManager.isEnabled('sleep-timer')) adoptSleepEndsAt(r.ext.sleepEndsAt ?? 0);
+    }
     if (
       isRestoredUi() &&
       typeof r.volume === 'number' &&
@@ -3304,18 +3308,21 @@ export default function App() {
       playingFromRef.current = plan.playingFrom ?? null;
       playingFromIdRef.current = plan.playingFromId ?? null;
       playingAlbumRef.current = isAlbumCollectionId(playingFromIdRef.current);
-      for (const p of r.played.slice(0, -1)) {
+      for (const p of pluginManager.isEnabled('listening-history') ? r.played.slice(0, -1) : []) {
         const t = plan.queue[p.index];
         if (!t) continue;
-        pluginManager.notifyTrackChange({
-          id: t.id,
-          title: t.title,
-          artist: t.artist,
-          duration: 0,
-          position: 0,
-          isPlaying: true,
-          coverUrl: t.coverLarge || t.cover,
-        });
+        listeningHistoryPlugin.onTrackChange?.(
+          {
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            duration: 0,
+            position: 0,
+            isPlaying: true,
+            coverUrl: t.coverLarge || t.cover,
+          },
+          null
+        );
       }
       currentTrackIdRef.current = track.id;
       setCurrentTrack(track);
@@ -3365,9 +3372,11 @@ export default function App() {
       !full && queue.length > LIMIT
         ? Math.max(0, Math.min(safeIndex - 20, queue.length - LIMIT))
         : 0;
+    const sent = full ? queue : queue.slice(start, start + LIMIT);
+    const blockArtists = pluginManager.isEnabled('block-artists') ? readBlocked() : null;
     return invoke('zaudio_plan', {
       plan: {
-        queue: full ? queue : queue.slice(start, start + LIMIT),
+        queue: sent,
         index: safeIndex - start,
         loopMode,
         shuffle: shuffleOn,
@@ -3376,6 +3385,23 @@ export default function App() {
         playingFromId: playingFromIdRef.current,
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
         mediaSession: pluginManager.isEnabled('media-session'),
+        plugins: {
+          lastfm: pluginManager.isEnabled('lastfm-scrobbler'),
+          listenbrainz: pluginManager.isEnabled('listenbrainz-scrobbler'),
+          webhook: pluginManager.isEnabled('webhook') ? getWebhookUrl() || null : null,
+          stats: pluginManager.isEnabled('stats-tracker'),
+          sponsorblock: pluginManager.isEnabled('sponsorblock'),
+          sleep: pluginManager.isEnabled('sleep-timer')
+            ? { mins: getSleepTimerMinutes(), endsAt: getSleepEndsAt() }
+            : null,
+          skip: sent
+            .filter((t) => blockArtists && isBlocked(t.artist, blockArtists))
+            .map((t) => t.id),
+          handoff: (pluginManager.isEnabled('lastfm-scrobbler')
+            ? lastfmPlugin
+            : listenbrainzPlugin
+          ).handoff(),
+        },
         playing: isPlayingRef.current || trackSwitchingRef.current,
       },
     }).catch(() => undefined);
@@ -3556,10 +3582,8 @@ export default function App() {
           document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0,
       });
       const keep =
-        KEEP_UI_PLUGINS.some((id) => pluginManager.isEnabled(id)) ||
+        (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
         (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
-        pluginManager.isEnabled('sleep-timer') ||
-        (pluginManager.isEnabled('global-hotkeys') && !!getHotkeyBindings().like) ||
         (pluginManager.isEnabled('listening-room') && !!getRoomCode());
       const q = queueRef.current;
       const radio = loopModeRef.current !== 'all' && q.length - queueIndexRef.current <= 10;

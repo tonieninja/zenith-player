@@ -113,6 +113,10 @@ function pollGamepad() {
 
 let hidGen = 0;
 
+export function padNeedsWindow(): boolean {
+  return gamepadRaf !== 0;
+}
+
 async function startHid() {
   const gen = ++hidGen;
   if (!unlistenStatus) {

@@ -43,6 +43,11 @@ async function postWebhook(info: NowPlayingInfo) {
   });
 }
 
+let sentById: string | null = null;
+export function markWebhookSent(id: string | null) {
+  sentById = id;
+}
+
 export const webhookPlugin: ZenithPlugin = {
   id: 'webhook',
   name: 'Webhook / Stream Deck',
@@ -51,6 +56,8 @@ export const webhookPlugin: ZenithPlugin = {
     'POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.',
   defaultEnabled: false,
   async onTrackChange(info) {
-    if (info) await postWebhook(info);
+    const dup = info?.id === sentById;
+    sentById = null;
+    if (info && !dup) await postWebhook(info);
   },
 };
