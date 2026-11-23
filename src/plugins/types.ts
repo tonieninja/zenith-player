@@ -28,6 +28,7 @@ export interface ZenithPlugin {
   description: string;
   category: PluginCategory;
   defaultEnabled: boolean;
+  core?: 'always' | 'toggle';
   onNowPlaying?(info: NowPlayingInfo | null): void;
   onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
   onPlayStateChange?(isPlaying: boolean): void;
