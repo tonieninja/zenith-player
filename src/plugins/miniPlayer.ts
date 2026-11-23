@@ -61,3 +61,12 @@ export const miniPlayerPlugin: ZenithPlugin = {
     await closeMini();
   },
 };
+
+export type MiniLayout = Record<'play' | 'seek' | 'prev' | 'next', boolean> & { lyrics: boolean };
+
+export function miniSize(show: MiniLayout): { w: number; h: number } {
+  const btns = [show.prev && 34, show.play && 40, show.next && 34].filter(Boolean) as number[];
+  const controls = btns.length ? btns.reduce((a, b) => a + b, 0) + (btns.length - 1) * 6 + 26 : 0;
+  const h = (show.seek ? 96 : 82) + (show.lyrics ? 56 : 0);
+  return { w: 28 + 68 + 176 + controls, h };
+}
