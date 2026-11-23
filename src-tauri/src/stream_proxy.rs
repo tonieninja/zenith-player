@@ -432,7 +432,7 @@ async fn proxy_stream(
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     check_path(&token, &id)?;
-    if crate::downloads::is_downloaded(&id) {
+    if crate::downloads::has_file(&id) {
         return serve_offline(Path((token, id)), headers).await;
     }
 
