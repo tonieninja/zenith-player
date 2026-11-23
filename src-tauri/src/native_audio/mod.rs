@@ -1060,6 +1060,7 @@ pub mod headless {
         prefetched_for: Option<usize>,
         busy: bool,
         tail: Option<(usize, Option<f64>)>,
+        cur_t: f64,
     }
     static H_: Mutex<Option<H>> = Mutex::new(None);
 
@@ -1191,7 +1192,7 @@ pub mod headless {
             .flatten()
     }
 
-    fn mark_started(i: usize) {
+    fn mark_started(i: usize, listened: f64) {
         if !is_headless() {
             let (track, offset) = h(|h| {
                 h.plan["index"] = Value::from(i as u64);
@@ -1218,6 +1219,7 @@ pub mod headless {
             return;
         }
         eprintln!("[zaudio] headless: started queue index {i}");
+        log_current(listened);
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
@@ -1242,6 +1244,7 @@ pub mod headless {
             return;
         };
         let headless_at_start = is_headless();
+        let listened = h(|h| h.cur_t);
         let manual_at_start = MANUAL.load(Ordering::SeqCst);
         let mut url = resolve(&id).await;
         if url.is_none() {
@@ -1276,7 +1279,7 @@ pub mod headless {
         };
         if started {
             ERR_STREAK.store(0, Ordering::SeqCst);
-            mark_started(i);
+            mark_started(i, listened);
             return;
         }
         if ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 {
@@ -1305,6 +1308,7 @@ pub mod headless {
     }
 
     pub fn on_tick(s: &Snapshot) {
+        h(|h| h.cur_t = s.t);
         if is_headless() {
             now_playing(false);
             match plugins::tick(s) {
@@ -1407,8 +1411,26 @@ pub mod headless {
         }
     }
 
+    fn log_current(listened: f64) {
+        let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
+        let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
+        let _ = crate::db::log_play(&crate::db::PlayIn {
+            video_id: s("id"),
+            title: s("title"),
+            artist: s("artist"),
+            album: track["album"].as_str().map(String::from),
+            duration: track["durationSec"].as_f64(),
+            listened,
+            at: None,
+        });
+        h(|h| h.cur_t = 0.0);
+    }
+
     pub fn on_ended() {
         ERR_STREAK.store(0, Ordering::SeqCst);
+        if is_headless() {
+            log_current(h(|h| h.cur_t));
+        }
         let (loop_one, next) = h(|h| (loop_mode(&h.plan) == "one", next_index(&h.plan)));
         if loop_one {
             run_cmd(Cmd::Seek { t: 0.0 });
