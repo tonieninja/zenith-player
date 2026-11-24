@@ -1068,6 +1068,7 @@ pub mod headless {
         busy: bool,
         tail: Option<(usize, Option<f64>)>,
         cur_t: f64,
+        started_ms: i64,
     }
     static H_: Mutex<Option<H>> = Mutex::new(None);
 
@@ -1106,6 +1107,8 @@ pub mod headless {
         now_playing(true);
         let (resume, i) = h(|h| (h.plan["playing"].as_bool().unwrap_or(false), index(&h.plan)));
         let s = snapshot();
+        let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
+        h(|h| h.started_ms = crate::db::now_ms() - (s.t / rate * 1000.0) as i64);
         plugins::began(&h(|h| h.plan["queue"][i].clone()), !s.paused);
         if resume && (s.ended || !s.has_source) {
             spawn_once(start_index(i, 0.0));
@@ -1428,9 +1431,12 @@ pub mod headless {
             album: track["album"].as_str().map(String::from),
             duration: track["durationSec"].as_f64(),
             listened,
-            at: None,
+            at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
         });
-        h(|h| h.cur_t = 0.0);
+        h(|h| {
+            h.cur_t = 0.0;
+            h.started_ms = crate::db::now_ms();
+        });
     }
 
     pub fn on_ended() {
