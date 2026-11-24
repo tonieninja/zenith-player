@@ -4355,6 +4355,10 @@ html.has-cover-theme .main-play-pause-circle {
   padding: 0;
 }
 
+.queue-drawer-item:hover {
+  transform: none;
+}
+
 .queue-drawer-select {
   flex: 1;
   display: flex;

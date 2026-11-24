@@ -78,12 +78,16 @@ export const ArtistView = memo(function ArtistView({
       <section className="artist-hero" aria-labelledby="artist-name">
         {header.banner && (
           <img
+            key={header.banner}
             className="artist-hero-banner"
             src={header.banner}
             alt=""
             aria-hidden
             decoding="async"
             fetchPriority="high"
+            onError={(e) => {
+              e.currentTarget.style.display = 'none';
+            }}
           />
         )}
         <div className="artist-hero-scrim" />
