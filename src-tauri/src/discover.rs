@@ -23,7 +23,7 @@ const TOP_ARTISTS: &str =
 
 fn taste() -> (Vec<String>, HashSet<String>) {
     let since = crate::db::now_ms() - 60 * 86_400_000;
-    crate::db::with(|c| {
+    crate::db::with_read(|c| {
         let mut q = c.prepare(TOP_ARTISTS)?;
         let top = q
             .query_map(params![since], |r| r.get::<_, String>(0))?
