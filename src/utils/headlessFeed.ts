@@ -88,6 +88,12 @@ export async function headlessToggleLike(track: Track, want?: boolean): Promise<
   const body = JSON.stringify(next.slice(0, FAVORITES_MAX));
   localStorage.setItem(FAVS, body);
   persistFavorites(body);
+  void invoke('db_rate', {
+    videoId: track.id,
+    rating: liked ? 1 : 0,
+    title: track.title,
+    artist: track.artist,
+  }).catch(() => undefined);
   const m = await youtubeApi();
   await m.setTrackRating(track.id, liked ? 'LIKE' : 'INDIFFERENT', lang()).catch(() => undefined);
   return liked;

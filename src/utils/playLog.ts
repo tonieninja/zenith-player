@@ -7,6 +7,13 @@ export function playLogTick(id: string, t: number) {
   if (cur && cur.track.id === id && t > cur.t) cur.t = t;
 }
 
+export function playLogRepeat() {
+  const track = cur?.track;
+  if (!track) return;
+  playLogSwitch(null);
+  playLogSwitch(track);
+}
+
 export function playLogSwitch(next: Track | null, duration?: number) {
   const prev = cur;
   if (prev && next && prev.track.id === next.id) return;
