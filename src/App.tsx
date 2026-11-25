@@ -1262,7 +1262,7 @@ ${lang}`
       setSections([]);
       navigateTo('mood');
       const safety = window.setTimeout(() => setFeedTabLoading('mood', false), 12000);
-      const isArtist = item.id.startsWith('UC');
+      const isArtist = item.id.startsWith('UC') && !item.id.includes('::');
       setArtistPage((prev) =>
         isArtist
           ? {
@@ -5250,9 +5250,11 @@ ${lang}`
         openMoodsGenres();
         return;
       }
-      const id = moreBrowseId(section.more);
+      const { browseId } = section.more;
+      const isList = browseId.startsWith('VL');
+      const id = isList ? browseId : moreBrowseId(section.more);
       const target: Track = { id, type: 'playlist', title: section.title, artist: '', cover: '' };
-      if (id.startsWith('VL')) void openCollectionPage(target);
+      if (isList) void openCollectionPage(target);
       else openBrowsePage(target);
     },
     [openMoodsGenres, openCollectionPage, openBrowsePage]

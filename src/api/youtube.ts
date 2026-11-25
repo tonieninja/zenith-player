@@ -1040,6 +1040,7 @@ export function parseArtistHeader(data: any): ArtistHeader | null {
 
 const artistCache = new Map<string, { data: ArtistPage; ts: number }>();
 const artistInflight = new Map<string, Promise<ArtistPage>>();
+const subpageVisitor = new Map<string, string>();
 
 export async function getArtistPage(browseId: string, lang: Language): Promise<ArtistPage> {
   const key = `${browseId}:${lang}`;
@@ -1066,6 +1067,13 @@ async function fetchArtistPage(browseId: string, lang: Language, key: string): P
     header: parseArtistHeader(raw),
     sections: dedupeSections(parseShelves(raw, translations[lang])),
   };
+  const visitor = raw?.responseContext?.visitorData;
+  if (typeof visitor === 'string') {
+    for (const s of page.sections) {
+      if (s.more?.params) subpageVisitor.set(moreBrowseId(s.more), visitor);
+    }
+    pruneOldest(subpageVisitor, 60);
+  }
   if (page.sections.length) {
     artistCache.set(key, { data: page, ts: Date.now() });
     pruneOldest(artistCache, 20);
@@ -1233,6 +1241,7 @@ async function fetchBrowseUncached(
         hl: isPl ? 'pl' : 'en',
         gl: isPl ? 'PL' : 'US',
         params: params ?? null,
+        visitor: subpageVisitor.get(rawBrowseId) ?? null,
       },
       12000
     )

@@ -625,13 +625,11 @@ pub async fn ytm_browse(
 
     let client = crate::player::client("", 12, true).ok_or("http client")?;
     let base = format!("{YTM_BROWSE}?prettyPrint=false&key={}", innertube_api_key());
+    if let Some(v) = visitor.filter(|v| valid_token(v)) {
+        body["context"]["client"]["visitorData"] = json!(v);
+    }
     let url = match continuation.as_deref() {
-        Some(t) if valid_token(t) => {
-            if let Some(v) = visitor.filter(|v| valid_token(v)) {
-                body["context"]["client"]["visitorData"] = json!(v);
-            }
-            format!("{base}&ctoken={t}&continuation={t}")
-        }
+        Some(t) if valid_token(t) => format!("{base}&ctoken={t}&continuation={t}"),
         Some(_) => return Err("bad continuation".into()),
         None => base,
     };
