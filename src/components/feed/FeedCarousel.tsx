@@ -1,5 +1,5 @@
-import { memo, useCallback, useMemo } from 'react';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { memo, useCallback, useMemo, useRef, type CSSProperties } from 'react';
+import { ChevronLeft, ChevronRight, EyeOff, Play } from 'lucide-react';
 import type { Section, Track } from '../../api/youtube';
 import { usePager } from '../../hooks/usePager';
 import { useResponsivePageSize } from '../../hooks/useResponsivePageSize';
@@ -18,11 +18,11 @@ export function PagerArrows({
   className = 'yt-section-arrows',
 }: {
   pg: { canPrev: boolean; canNext: boolean; prev: () => void; next: () => void };
-  className?: string;
+  className?: string | null;
 }) {
   if (!pg.canPrev && !pg.canNext) return null;
-  return (
-    <div className={className}>
+  const buttons = (
+    <>
       <button
         type="button"
         className="yt-arrow"
@@ -41,8 +41,9 @@ export function PagerArrows({
       >
         <ChevronRight size={18} />
       </button>
-    </div>
+    </>
   );
+  return className === null ? buttons : <div className={className}>{buttons}</div>;
 }
 
 const AlbumCard = memo(function AlbumCard({
@@ -163,12 +164,16 @@ export const SectionRow = memo(function SectionRow({
   section,
   sectionIndex,
   onItemClick,
+  onItemHover,
   onMore,
+  onHide,
 }: {
   section: Section;
   sectionIndex: number;
   onItemClick: ItemClick;
+  onItemHover?: ItemHover;
   onMore?: (section: Section) => void;
+  onHide?: (section: Section) => void;
 }) {
   const t = currentT();
   const list = section.layout === 'list';
@@ -219,25 +224,17 @@ export const SectionRow = memo(function SectionRow({
               {t.more}
             </button>
           )}
-          {!grid && (
-            <>
-              <button
-                type="button"
-                className={'yt-arrow' + (!pg.canPrev ? ' yt-arrow-disabled' : '')}
-                onClick={pg.prev}
-                aria-label={t.previousTrack}
-              >
-                <ChevronLeft size={18} />
-              </button>
-              <button
-                type="button"
-                className={'yt-arrow' + (!pg.canNext ? ' yt-arrow-disabled' : '')}
-                onClick={pg.next}
-                aria-label={t.nextTrack}
-              >
-                <ChevronRight size={18} />
-              </button>
-            </>
+          {!grid && <PagerArrows pg={pg} className={null} />}
+          {onHide && (
+            <button
+              type="button"
+              className="yt-arrow yt-section-hide"
+              onClick={() => onHide(section)}
+              aria-label={t.hideShelf}
+              title={t.hideShelf}
+            >
+              <EyeOff size={15} />
+            </button>
           )}
         </div>
       </div>
@@ -250,6 +247,7 @@ export const SectionRow = memo(function SectionRow({
               sectionTitle={section.title}
               sectionItems={section.items}
               onClick={onItemClick}
+              onHover={onItemHover}
               priority={sectionIndex === 0 && idx < 4}
             />
           ))}
@@ -261,7 +259,7 @@ export const SectionRow = memo(function SectionRow({
             (list ? 'yt-list-track' : 'yt-scroll-track') +
             (pg.dir ? ' yt-anim yt-slide-' + pg.dir : '')
           }
-          style={list ? ({ '--cols': pageSize } as React.CSSProperties) : undefined}
+          style={{ '--cols': pageSize } as CSSProperties}
         >
           {pg.visible.map((entry, idx) =>
             Array.isArray(entry) ? (
@@ -284,6 +282,7 @@ export const SectionRow = memo(function SectionRow({
                 sectionTitle={section.title}
                 sectionItems={section.items}
                 onClick={onItemClick}
+                onHover={onItemHover}
                 priority={sectionIndex === 0 && idx < 4}
               />
             )
@@ -297,10 +296,12 @@ export const SectionRow = memo(function SectionRow({
 export const QuickPicks = memo(function QuickPicks({
   tracks,
   onItemClick,
+  onHide,
   t,
 }: {
   tracks: Track[];
   onItemClick: ItemClick;
+  onHide?: (section: Section) => void;
   t: Record<string, string>;
 }) {
   const section = useMemo<Section>(
@@ -308,5 +309,7 @@ export const QuickPicks = memo(function QuickPicks({
     [t.quickPicks, tracks]
   );
   if (!tracks.length) return null;
-  return <SectionRow section={section} sectionIndex={0} onItemClick={onItemClick} />;
+  return (
+    <SectionRow section={section} sectionIndex={0} onItemClick={onItemClick} onHide={onHide} />
+  );
 });
