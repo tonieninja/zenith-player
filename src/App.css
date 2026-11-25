@@ -2829,7 +2829,11 @@ button.modal-close-icon {
     grid-template-columns: 1fr;
   }
   .player-col-lyrics {
-    display: none;
+    order: -1;
+  }
+  .lyrics-panel-full {
+    height: max(280px, calc(100vh - 190px));
+    min-height: 0;
   }
 }
 @media (max-width: 768px) {
