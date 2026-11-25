@@ -59,6 +59,7 @@ import {
   getWatchRelated,
   getRadioTracks,
   getHomeNextPage,
+  homeFeedKey,
   type HomeChip,
   getTrackRefs,
   getRelatedTracks,
@@ -291,7 +292,12 @@ import {
 } from './utils/appUpdate';
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
 import { smartShuffle } from './utils/smartShuffle';
-import { stableOrderSections, upsertSections } from './utils/feed';
+import {
+  loadHomeSnapshot,
+  saveHomeSnapshot,
+  stableOrderSections,
+  upsertSections,
+} from './utils/feed';
 import { streamCacheSet } from './utils/streamCache';
 import {
   installMaximizeStateHandler,
@@ -970,9 +976,11 @@ ${language}`;
   );
 
   const showSplashRef = useLatest(showSplash);
+  const splashFedRef = useRef(false);
   const startBackgroundPrefetch = useCallback(
     (tracks: Track[]) => {
-      if (!showSplashRef.current) return;
+      if (!showSplashRef.current || splashFedRef.current) return;
+      splashFedRef.current = true;
       if (!tracks || tracks.length === 0) {
         setPrefetchComplete(true);
         return;
@@ -997,6 +1005,21 @@ ${language}`;
   );
 
   const homeKeyRef = useRef('');
+  const quickFromCacheRef = useRef(false);
+  const homeEmptyRef = useLatest(homeSections.length === 0 && quickPicks.length === 0);
+
+  const showCachedHome = useCallback(
+    async (language: Language, seq: number) => {
+      const snap = loadHomeSnapshot(await homeFeedKey(language).catch(() => ''));
+      if (!snap || seq !== feedSeqRef.current.home || homeKeyRef.current) return;
+      quickFromCacheRef.current = snap.quickPicks.length > 0;
+      setHomeSections(snap.sections);
+      setQuickPicks(snap.quickPicks);
+      setHomeChips(snap.chips);
+      startBackgroundPrefetch([...snap.quickPicks, ...snap.sections.flatMap((s) => s.items)]);
+    },
+    [startBackgroundPrefetch]
+  );
 
   const loadHome = useCallback(
     (language: Language = lang, navigate = true) => {
@@ -1008,6 +1031,7 @@ ${language}`;
         setActiveMood(null);
         setBrowseEmptyKind(null);
       }
+      if (homeEmptyRef.current) void showCachedHome(language, dataSeq);
       const safety = window.setTimeout(() => setFeedTabLoading('home', false), 8000);
       getHomeFeed(language)
         .then((feed) => {
@@ -1031,7 +1055,10 @@ ${language}`;
               setHomeSections((cur) => (cur.some((s) => s.title === r.title) ? cur : [...cur, r]));
             });
           }
-          setQuickPicks((prev) => (feed.quickPicks.length || fresh ? feed.quickPicks : prev));
+          if (feed.quickPicks.length || !quickFromCacheRef.current) {
+            quickFromCacheRef.current = false;
+            setQuickPicks((prev) => (feed.quickPicks.length || fresh ? feed.quickPicks : prev));
+          }
           setHomeChips(feed.chips);
           setHomeHasMore(feed.more);
           const items = [...feed.quickPicks, ...base.flatMap((s) => s.items)];
@@ -1047,7 +1074,15 @@ ${language}`;
           if (dataSeq === feedSeqRef.current.home) setFeedTabLoading('home', false);
         });
     },
-    [lang, navigateTo, setFeedTabLoading, prefetchStream, startBackgroundPrefetch]
+    [
+      lang,
+      navigateTo,
+      setFeedTabLoading,
+      prefetchStream,
+      startBackgroundPrefetch,
+      showCachedHome,
+      homeEmptyRef,
+    ]
   );
 
   const homeMoreBusyRef = useRef(false);
@@ -1060,10 +1095,14 @@ ${language}`;
         homeMoreFailsRef.current = 0;
         if (page.key !== homeKeyRef.current) return;
         if (page.quickPicks.length) {
+          const stale = quickFromCacheRef.current;
+          quickFromCacheRef.current = false;
           const box = document.querySelector<HTMLElement>('.content-area .sections-container');
           const scroller = box?.closest<HTMLElement>('.content-scrollable');
           const before = box?.getBoundingClientRect().top ?? 0;
-          flushSync(() => setQuickPicks((prev) => (prev.length ? prev : page.quickPicks)));
+          flushSync(() =>
+            setQuickPicks((prev) => (prev.length && !stale ? prev : page.quickPicks))
+          );
           const shift = (box?.getBoundingClientRect().top ?? 0) - before;
           if (scroller && shift && before < scroller.getBoundingClientRect().top) {
             scroller.scrollBy(0, shift);
@@ -1112,6 +1151,16 @@ ${language}`;
     },
     [lang, loadHome]
   );
+
+  useEffect(() => {
+    if (!homeKeyRef.current || !homeSections.length) return;
+    saveHomeSnapshot({
+      key: homeKeyRef.current,
+      sections: homeSections,
+      quickPicks,
+      chips: homeChips,
+    });
+  }, [homeSections, quickPicks, homeChips]);
 
   const searchLangRef = useRef(lang);
   useEffect(() => {
