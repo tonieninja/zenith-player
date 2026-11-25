@@ -21,14 +21,36 @@ async function findOnYtm(p: Pick, lang: Language): Promise<Track | null> {
   return found.find((t) => norm(t.artist).includes(who)) ?? null;
 }
 
-export async function discoverSection(lang: Language, title: string): Promise<Section | null> {
+const DISCOVER_TTL_MS = 6 * 3600_000;
+const cache = new Map<Language, { at: number; section: Section | null }>();
+const pending = new Map<Language, Promise<Section | null>>();
+
+export function peekDiscoverSection(lang: Language): Section | null | undefined {
+  const hit = cache.get(lang);
+  return hit && Date.now() - hit.at < DISCOVER_TTL_MS ? hit.section : undefined;
+}
+
+async function buildDiscoverSection(lang: Language, title: string): Promise<Section | null> {
   const picks = await invoke<Pick[]>('discover_picks').catch(() => []);
   const items: Track[] = [];
   for (let i = 0; i < picks.length; i += 4) {
     const batch = await Promise.all(picks.slice(i, i + 4).map((p) => findOnYtm(p, lang)));
     for (const t of batch) if (t && !items.some((x) => x.id === t.id)) items.push(t);
   }
-  return items.length >= 4 ? { title, items } : null;
+  const section = items.length >= 4 ? { title, items } : null;
+  if (picks.length) cache.set(lang, { at: Date.now(), section });
+  return section;
+}
+
+export function discoverSection(lang: Language, title: string): Promise<Section | null> {
+  const hit = peekDiscoverSection(lang);
+  if (hit !== undefined) return Promise.resolve(hit);
+  let run = pending.get(lang);
+  if (!run) {
+    run = buildDiscoverSection(lang, title).finally(() => pending.delete(lang));
+    pending.set(lang, run);
+  }
+  return run;
 }
 
 export const discoverPlugin: ZenithPlugin = {
