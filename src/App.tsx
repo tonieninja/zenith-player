@@ -138,7 +138,6 @@ import { SyncedLyricsRail } from './components/SyncedLyricsRail';
 import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
-import { ThemeSetting } from './components/ThemeSetting';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
@@ -7266,7 +7265,6 @@ export default function App() {
                 </button>
               </div>
               {isNativeAudio() && <AudioOutputSettings lang={lang} />}
-              <ThemeSetting lang={lang} />
               <PanelGapSetting lang={lang} />
               <AutostartSetting lang={lang} />
               <LocalFilesSetting lang={lang} />
