@@ -4552,6 +4552,7 @@ export default function App() {
   }, [audio, pluginStates]);
 
   const remoteEnabled = Boolean(pluginStates['remote-control']);
+  const sleepTimerOn = Boolean(pluginStates['sleep-timer']);
   const cycleLoopRef = useLatest(cycleLoop);
   const handleItemClickRef = useLatest(handleItemClick);
   const insertTrack = useCallback(
@@ -4618,6 +4619,7 @@ export default function App() {
     queue,
     queueIndex,
     remoteSnapRef,
+    sleepTimerOn,
   ]);
   useEffect(() => {
     if (!remoteEnabled) return;
