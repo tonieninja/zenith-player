@@ -3723,6 +3723,12 @@ button.modal-close-icon {
   animation: fadeSlideUp 0.5s var(--ease-standard) backwards;
 }
 
+@media (max-height: 600px) {
+  .feed-hero {
+    display: none;
+  }
+}
+
 .feed-hero-bg {
   position: absolute;
   inset: 0;
