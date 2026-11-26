@@ -418,6 +418,7 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
         None => {
             if s.segs.len() > 300 {
                 s.segs.clear();
+                s.seg_retry.clear();
             }
             s.segs.insert(id.clone(), None);
             s.seg_retry.insert(id.clone(), Instant::now());

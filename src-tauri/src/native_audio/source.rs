@@ -42,6 +42,8 @@ fn spool_file() -> Option<std::fs::File> {
     Some(f)
 }
 
+const MEM_MAX: usize = 256 * 1024 * 1024;
+
 enum Store {
     Mem(Vec<u8>),
     Disk(std::fs::File, u64),
@@ -86,7 +88,7 @@ impl Store {
                 return Some(Store::Disk(f, total));
             }
         }
-        (total <= 256 * 1024 * 1024).then(|| Store::Mem(vec![0u8; total as usize]))
+        (total <= MEM_MAX as u64).then(|| Store::Mem(vec![0u8; total as usize]))
     }
 
     fn len(&self) -> u64 {
@@ -97,9 +99,18 @@ impl Store {
     }
 
     fn put(&mut self, at: u64, data: &[u8]) -> io::Result<()> {
+        // odpowiedź bez długości (chunked, na żywo) też idzie do pliku, a w RAM ma ten sam sufit co sized
+        if matches!(self, Store::Mem(v) if v.is_empty()) {
+            if let Some(f) = spool_file() {
+                *self = Store::Disk(f, 0);
+            }
+        }
         match self {
             Store::Mem(v) => {
                 let end = at as usize + data.len();
+                if end > MEM_MAX {
+                    return Err(io::Error::other("audio buffer over 256 MB"));
+                }
                 if v.len() < end {
                     v.resize(end, 0);
                 }

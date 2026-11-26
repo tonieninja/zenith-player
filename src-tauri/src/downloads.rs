@@ -204,13 +204,26 @@ fn rebuild_index(dir: &std::path::Path) -> Vec<DownloadMeta> {
 }
 
 fn save_index() {
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static WRITTEN: Mutex<u64> = Mutex::new(0);
     let Some(dir) = DIR.get() else { return };
-    // zapis pod blokadą: dwa pobrania kończące się naraz nie nadpiszą indeksu starszym stanem
-    let Ok(m) = index().lock() else { return };
-    let list: Vec<&DownloadMeta> = m.values().collect();
-    let tmp = dir.join("index.json.tmp");
-    if let Ok(s) = serde_json::to_string(&list) {
-        if std::fs::write(&tmp, s).is_ok() {
+    // numer nadany pod blokadą indeksu trzyma kolejność zmian, a sam zapis nie blokuje file_for przy starcie utworu
+    let (n, body) = {
+        let Ok(m) = index().lock() else { return };
+        let list: Vec<&DownloadMeta> = m.values().collect();
+        let Ok(body) = serde_json::to_vec(&list) else {
+            return;
+        };
+        (
+            SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1,
+            body,
+        )
+    };
+    let Ok(mut last) = WRITTEN.lock() else { return };
+    if n > *last {
+        *last = n;
+        let tmp = dir.join("index.json.tmp");
+        if std::fs::write(&tmp, body).is_ok() {
             let _ = std::fs::rename(&tmp, dir.join("index.json"));
         }
     }
