@@ -12,6 +12,7 @@ export interface Segment {
 }
 
 const cache = new Map<string, Segment[]>();
+const failedAt = new Map<string, number>();
 const kept = new Set<Segment>();
 let lastId = '';
 let lastJump = Number.NaN;
@@ -45,6 +46,7 @@ async function load(id: string) {
   cache.set(id, []);
   if (cache.size > 300) {
     cache.clear();
+    failedAt.clear();
     cache.set(id, []);
   }
   try {
@@ -53,7 +55,7 @@ async function load(id: string) {
     if (!res.ok) throw new Error(`SponsorBlock HTTP ${res.status}`);
     cache.set(id, parseSegments(await res.json(), id));
   } catch {
-    setTimeout(() => cache.delete(id), RETRY_MS);
+    failedAt.set(id, Date.now());
   }
 }
 
@@ -68,6 +70,10 @@ export function sponsorBlockJump(id: string, t: number, d: number): number | nul
     lastId = id;
     lastJump = Number.NaN;
     kept.clear();
+  }
+  if (Date.now() - (failedAt.get(id) ?? Infinity) >= RETRY_MS) {
+    failedAt.delete(id);
+    cache.delete(id);
   }
   const segs = cache.get(id);
   if (!segs) {
@@ -98,6 +104,7 @@ export const sponsorBlockPlugin: ZenithPlugin = {
 
 export function resetSponsorBlockForTests() {
   cache.clear();
+  failedAt.clear();
   kept.clear();
   lastId = '';
   lastJump = Number.NaN;

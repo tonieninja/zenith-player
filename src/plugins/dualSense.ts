@@ -196,7 +196,8 @@ export const dualSensePlugin: ZenithPlugin = {
   defaultEnabled: false,
   async onEnable() {
     await startHid();
-    startGamepad();
+    if (!unlistenStatus) return;
+    if (!hidConnected) startGamepad();
     showBase();
   },
   async onDisable() {
