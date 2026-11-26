@@ -106,7 +106,7 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
     }
   };
   const maybeScrobble = () => {
-    if (!cur || cur.done) return;
+    if (!cur || cur.done || !cur.info.artist.trim() || !cur.info.title.trim()) return;
     const d = cur.info.duration;
     if (!(d > 30) || cur.listened < scrobbleThreshold(d)) return;
     cur.done = true;
