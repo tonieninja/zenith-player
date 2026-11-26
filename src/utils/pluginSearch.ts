@@ -1,9 +1,12 @@
 export function normalizePluginSearch(value: string): string {
-  return value
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
-    .replace(/[^a-z0-9]+/g, '');
+  return (
+    value
+      .toLowerCase()
+      .replace(/ł/g, 'l')
+      .normalize('NFKD')
+      .replace(/\p{M}+/gu, '')
+      .replace(/[^a-z0-9]+/g, '')
+  );
 }
 
 export function pluginQueryMatches(haystacks: string[], query: string): boolean {

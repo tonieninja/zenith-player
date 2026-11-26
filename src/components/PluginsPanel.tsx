@@ -443,7 +443,7 @@ export function PluginsPanel({
               onChange={(m) => {
                 setSleepMins(m);
                 setSleepTimerMinutes(m);
-                rearmSleepTimer();
+                if (pluginStates['sleep-timer']) rearmSleepTimer();
               }}
             />
           </div>
