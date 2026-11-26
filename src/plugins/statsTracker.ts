@@ -30,11 +30,12 @@ export function getListenStats(): ListenStats {
   }
 }
 
+// cięcie do 3/4 limitu zostawia nowym utworom miejsce; przy cięciu do pełna wypadałyby od razu z 0,25 min
 function pruneTrackPlays(trackPlays: Record<string, number>) {
   const entries = Object.entries(trackPlays);
   if (entries.length <= MAX_TRACK_ENTRIES) return trackPlays;
   entries.sort((a, b) => b[1] - a[1]);
-  return Object.fromEntries(entries.slice(0, MAX_TRACK_ENTRIES));
+  return Object.fromEntries(entries.slice(0, Math.floor(MAX_TRACK_ENTRIES * 0.75)));
 }
 
 function saveStats(stats: ListenStats): boolean {

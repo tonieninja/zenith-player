@@ -556,6 +556,12 @@ const SEARCH_CACHE_LIMIT = 8;
 const IMAGE_CACHE_TTL = 30 * 60 * 1000;
 const YTIMG_BASE = 'https://i.ytimg.com/vi/';
 
+// TTL sprawdzany tylko przy odczycie zostawiał wygasłe listy w pamięci, dopóki nie wypchnął ich limit
+function dropExpired<T extends { ts: number }>(cache: Map<string, T>, ttl: number) {
+  const now = Date.now();
+  for (const [k, v] of cache) if (now - v.ts >= ttl) cache.delete(k);
+}
+
 function pruneOldest<T>(cache: Map<string, T>, limit: number) {
   while (cache.size > limit) {
     const oldestKey = cache.keys().next().value as string | undefined;
@@ -1059,6 +1065,7 @@ export function parseArtistHeader(data: any): ArtistHeader | null {
 }
 
 const artistCache = new Map<string, { data: ArtistPage; ts: number }>();
+const ARTIST_CACHE_MS = 120_000;
 // najechanie na kartę wykonawcy i klik chwilę później dzielą jedno zapytanie
 const artistInflight = new Map<string, Promise<ArtistPage>>();
 // gość bez ciasteczek dostaje „Więcej” z params kanału tylko z visitorData odpowiedzi, która dała ten link
@@ -1067,7 +1074,7 @@ const subpageVisitor = new Map<string, string>();
 export async function getArtistPage(browseId: string, lang: Language): Promise<ArtistPage> {
   const key = `${browseId}:${lang}`;
   const cached = artistCache.get(key);
-  if (cached && Date.now() - cached.ts < 120000) return cached.data;
+  if (cached && Date.now() - cached.ts < ARTIST_CACHE_MS) return cached.data;
   let task = artistInflight.get(key);
   if (!task) {
     task = fetchArtistPage(browseId, lang, key).finally(() => artistInflight.delete(key));
@@ -1098,6 +1105,7 @@ async function fetchArtistPage(browseId: string, lang: Language, key: string): P
     pruneOldest(subpageVisitor, 60);
   }
   if (page.sections.length) {
+    dropExpired(artistCache, ARTIST_CACHE_MS);
     artistCache.set(key, { data: page, ts: Date.now() });
     pruneOldest(artistCache, 20);
   }
@@ -1771,7 +1779,10 @@ export async function getTrackRefs(
   // pierwsza pozycja to ten utwór albo, dla teledysku, jego wersja audio
   const seed = list.find((x) => x.id === videoId) ?? list[0];
   const refs = seed ? { artistId: seed.artistId, albumId: seed.albumId, album: seed.album } : {};
-  if (seed) refsCache.set(videoId, refs);
+  if (seed) {
+    refsCache.set(videoId, refs);
+    pruneOldest(refsCache, 200);
+  }
   return refs;
 }
 
@@ -1828,9 +1839,14 @@ export function prefetchPlaylist(browseId: string, lang: Language) {
   if (!isEditablePlaylist(browseId) || (hit && Date.now() - hit.ts < PLAYLIST_CACHE_MS)) return;
   const id = playlistBrowseCandidates(browseId)[0];
   if (!id || playlistHeads.has(`${id}:${lang}`)) return;
+  const key = `${id}:${lang}`;
   const task = fetchPlaylistHead(id, lang, 20000).catch(() => null);
-  playlistHeads.set(`${id}:${lang}`, { task, ts: Date.now() });
+  playlistHeads.set(key, { task, ts: Date.now() });
   pruneOldest(playlistHeads, 8);
+  // nieklikniętą kartę trzymałby cały surowy JSON albumu do końca sesji
+  setTimeout(() => {
+    if (playlistHeads.get(key)?.task === task) playlistHeads.delete(key);
+  }, PLAYLIST_CACHE_MS);
 }
 
 export async function loadPlaylistItems(
@@ -1905,6 +1921,7 @@ export async function loadPlaylistItems(
           const res: PlaylistLoad = { items: tracks, status: 'ok' };
           // lista ucięta przez porzucony widok, błąd strony albo edycję w trakcie nie może udawać całej
           if (cacheable && !cut && !isStale?.() && epoch === libraryEpoch) {
+            dropExpired(playlistCache, PLAYLIST_CACHE_MS);
             playlistCache.set(cacheKey, { res, ts: Date.now() });
             pruneOldest(playlistCache, 20);
           }
