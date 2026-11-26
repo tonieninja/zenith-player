@@ -282,6 +282,7 @@ export interface Track {
 }
 
 export interface Section {
+  id?: string;
   title: string;
   items: Track[];
   more?: { browseId: string; params?: string };
