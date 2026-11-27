@@ -1,4 +1,10 @@
-import { inkAccent, isLightTheme, themeVars } from './themes';
+const DEFAULT = {
+  accent: '#7eb4ff',
+  accent2: '#4d8cff',
+  glow: 'rgba(77, 140, 255, 0.28)',
+  mesh1: 'rgba(77, 140, 255, 0.12)',
+  mesh2: 'rgba(126, 180, 255, 0.06)',
+};
 
 function rgbToHex(r: number, g: number, b: number) {
   return `#${[r, g, b].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')}`;
@@ -25,8 +31,7 @@ let themeJob = 0;
 export function resetCoverTheme() {
   // okładka, która doczyta się po wyłączeniu poświaty, nie może jej z powrotem nałożyć
   themeJob += 1;
-  const d = themeVars();
-  applyVars(d.accent, d.accent2, d.glow, d.mesh1, d.mesh2);
+  applyVars(DEFAULT.accent, DEFAULT.accent2, DEFAULT.glow, DEFAULT.mesh1, DEFAULT.mesh2);
   document.documentElement.classList.remove('has-cover-theme');
   (document.querySelector('.zenith-app') as HTMLElement | null)?.style.removeProperty(
     '--ambient-color'
@@ -100,16 +105,7 @@ export function coverLedColor(coverUrl: string): Promise<Rgb | null> {
   });
 }
 
-let lastCover: string | null = null;
-
-/** Po zmianie jasności motywu akcent z okładki trzeba policzyć od nowa, bo zależy od tła. */
-export function refreshCoverTheme() {
-  if (lastCover && document.documentElement.classList.contains('has-cover-theme'))
-    applyCoverTheme(lastCover);
-}
-
 export function applyCoverTheme(coverUrl: string | undefined | null) {
-  lastCover = coverUrl || null;
   if (!coverUrl) {
     resetCoverTheme();
     return;
@@ -157,13 +153,8 @@ export function applyCoverTheme(coverUrl: string | undefined | null) {
       r = Math.round(r / n);
       g = Math.round(g / n);
       b = Math.round(b / n);
-      const light = isLightTheme();
-      const accent = light
-        ? inkAccent([r, g, b])
-        : rgbToHex(mix(r, 255, 0.15), mix(g, 255, 0.12), mix(b, 255, 0.1));
-      const accent2 = light
-        ? inkAccent([r, g, b], 0.2)
-        : rgbToHex(mix(r, 0, 0.25), mix(g, 0, 0.25), mix(b, 0, 0.25));
+      const accent = rgbToHex(mix(r, 255, 0.15), mix(g, 255, 0.12), mix(b, 255, 0.1));
+      const accent2 = rgbToHex(mix(r, 0, 0.25), mix(g, 0, 0.25), mix(b, 0, 0.25));
       applyVars(
         accent,
         accent2,
