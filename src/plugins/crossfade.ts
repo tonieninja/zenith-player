@@ -52,13 +52,12 @@ export type AutoTransition = { at: number; fade: number } | null;
 export function planAutoTransition(opts: {
   crossfadeOn: boolean;
   crossfadeSecs: number;
-  album: boolean;
   gapless: boolean;
   remaining: number;
 }): AutoTransition {
-  const { crossfadeOn, crossfadeSecs, album, gapless, remaining } = opts;
+  const { crossfadeOn, crossfadeSecs, gapless, remaining } = opts;
   if (!(remaining > 0)) return null;
-  if (album && gapless) {
+  if (gapless) {
     if (remaining <= GAPLESS_LEAD_SECS && remaining > 0.03)
       return { at: remaining, fade: GAPLESS_BLEND_SECS };
     return null;

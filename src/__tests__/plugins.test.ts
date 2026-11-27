@@ -167,8 +167,7 @@ describe('saved settings', () => {
       planAutoTransition({
         crossfadeOn: true,
         crossfadeSecs: 6,
-        album: false,
-        gapless: true,
+        gapless: false,
         remaining: 5,
       })
     ).toEqual({
@@ -218,22 +217,22 @@ describe('crossfade planner', () => {
     expect(otherAlbum(undefined, a)).toBe(false);
   });
 
-  const base = { crossfadeOn: true, crossfadeSecs: 6, album: false, gapless: true };
+  const base = { crossfadeOn: true, crossfadeSecs: 6, gapless: false };
   it('crossfades singles near the end', () => {
     expect(planAutoTransition({ ...base, remaining: 10 })).toBeNull();
     expect(planAutoTransition({ ...base, remaining: 5 })).toEqual({ at: 5, fade: 5 });
     expect(planAutoTransition({ ...base, remaining: 0.2 })).toBeNull();
   });
-  it('albums hand off gaplessly, even with crossfade off', () => {
-    const a = { ...base, album: true, crossfadeOn: false };
+  it('gapless hands off at the very end, even with crossfade off', () => {
+    const a = { ...base, gapless: true, crossfadeOn: false };
     expect(planAutoTransition({ ...a, remaining: 5 })).toBeNull();
     expect(planAutoTransition({ ...a, remaining: 0.4 })).toEqual({
       at: 0.4,
       fade: GAPLESS_BLEND_SECS,
     });
   });
-  it('album with gapless off falls back to crossfade', () => {
-    expect(planAutoTransition({ ...base, album: true, gapless: false, remaining: 4 })).toEqual({
+  it('gapless off falls back to crossfade', () => {
+    expect(planAutoTransition({ ...base, remaining: 4 })).toEqual({
       at: 4,
       fade: 4,
     });
