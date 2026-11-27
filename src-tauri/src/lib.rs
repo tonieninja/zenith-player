@@ -1,4 +1,5 @@
 mod auth_store;
+mod autostart;
 mod backup;
 mod cast;
 mod cover_cache;
@@ -735,6 +736,12 @@ pub fn run() {
     webview_tuning::early_init();
     #[cfg(target_os = "linux")]
     webkit2gtk::glib::set_prgname(Some("Zenith"));
+    let mut ctx = windows::with_user_webview_args(tauri::generate_context!());
+    if autostart::launched_minimized(&std::env::args().collect::<Vec<_>>()) {
+        if let Some(w) = ctx.config_mut().app.windows.first_mut() {
+            w.visible = false;
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if let Some(id) = deeplink::from_args(&args) {
@@ -796,6 +803,15 @@ pub fn run() {
             if let Err(e) = setup_tray(app) {
                 if debug_log_enabled() {
                     eprintln!("[zenith] tray unavailable: {e}");
+                }
+            }
+            if autostart::launched_minimized(&std::env::args().collect::<Vec<_>>()) {
+                if let Some(main) = app.get_webview_window("main") {
+                    if TRAY_READY.load(Ordering::SeqCst) {
+                        wv2_mem::set_low(&main, true);
+                    } else {
+                        let _ = main.show();
+                    }
                 }
             }
             apply_global_shortcuts(app.handle(), GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst));
@@ -961,6 +977,8 @@ pub fn run() {
             windows::aux_closed_take,
             windows::app_prepare_shutdown,
             windows::set_window_light,
+            autostart::autostart_get,
+            autostart::autostart_set,
             set_tray_labels,
             set_close_to_tray,
             tray_available,
@@ -1023,7 +1041,7 @@ pub fn run() {
             cast::cast_cmd,
             cast::cast_disconnect
         ])
-        .build(windows::with_user_webview_args(tauri::generate_context!()))
+        .build(ctx)
         .unwrap_or_else(|e| {
             #[cfg(windows)]
             webview2_check::fatal(&e.to_string());
