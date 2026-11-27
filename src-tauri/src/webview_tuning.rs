@@ -5,7 +5,13 @@ pub fn tune(win: &tauri::WebviewWindow) {
     // swap, bo okna pomocnicze nie zgłaszają ui_ready i ich znacznik zostałby do końca sesji
     if GPU_PROBE.swap(false, std::sync::atomic::Ordering::SeqCst) {
         if let Some((probe, _)) = render_marks() {
-            let _ = std::fs::write(probe, std::process::id().to_string());
+            let _ = std::fs::write(&probe, std::process::id().to_string());
+            // blokada znika razem z procesem, także we Flatpaku, gdzie każdy start ma ten sam PID 2
+            if let Ok(f) = std::fs::File::open(&probe) {
+                use std::os::fd::AsRawFd;
+                unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+                let _ = PROBE_LOCK.set(f);
+            }
         }
     }
     let model = match std::env::var("ZENITH_WEBKIT_CACHE").as_deref() {
@@ -60,7 +66,9 @@ fn step_down_and_restart(app: &tauri::AppHandle) {
     if crate::windows::is_shutting_down() {
         return;
     }
+    // nowy plik bez naszej blokady, bo nowy proces sprawdza próbę, zanim ten zdąży się zamknąć
     if let Some((probe, _)) = render_marks() {
+        let _ = std::fs::remove_file(&probe);
         let _ = std::fs::write(probe, "0");
     }
     app.request_restart();
@@ -189,6 +197,8 @@ fn software_rendering_defaults() {
 
 #[cfg(target_os = "linux")]
 static GPU_PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "linux")]
+static PROBE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 
 // bez nvidii zostaje 2: tam nie ma niższego poziomu, więc nie ma po co restartować
 #[cfg(target_os = "linux")]
@@ -231,15 +241,18 @@ fn render_marks() -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     ))
 }
 
-// 0 dmabuf, 1 kopia przez RAM, 2 CPU; próba zostawia znacznik z pid, który po martwym procesie oznacza padnięty start
+// 0 dmabuf, 1 kopia przez RAM, 2 CPU; znacznik próby bez trzymanej blokady oznacza padnięty start
 #[cfg(target_os = "linux")]
 fn gpu_render_level() -> u8 {
     render_marks().map_or(2, |(probe, safe)| {
         if let Some(dir) = probe.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        render_level_at(&probe, &safe, env!("CARGO_PKG_VERSION"), |pid| {
-            std::path::Path::new(&format!("/proc/{pid}")).exists()
+        render_level_at(&probe, &safe, env!("CARGO_PKG_VERSION"), || {
+            use std::os::fd::AsRawFd;
+            std::fs::File::open(&probe).is_ok_and(|f| unsafe {
+                libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0
+            })
         })
     })
 }
@@ -249,7 +262,7 @@ fn render_level_at(
     probe: &std::path::Path,
     safe: &std::path::Path,
     version: &str,
-    alive: impl Fn(u32) -> bool,
+    alive: impl Fn() -> bool,
 ) -> u8 {
     let cpu = format!("{version} cpu");
     let level = match std::fs::read_to_string(safe) {
@@ -257,10 +270,7 @@ fn render_level_at(
         Ok(v) if v == version => 1,
         _ => 0,
     };
-    let Ok(owner) = std::fs::read_to_string(probe) else {
-        return level;
-    };
-    if owner.trim().parse().is_ok_and(&alive) {
+    if !probe.exists() || alive() {
         return level;
     }
     let _ = std::fs::remove_file(probe);
@@ -276,15 +286,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (probe, safe) = (dir.join("render-probe"), dir.join("render-safe"));
-        let dead = |_| false;
+        let dead = || false;
         let level = |v| super::render_level_at(&probe, &safe, v, dead);
         assert_eq!(level("1.0.0"), 0);
         // druga instancja przy działającej pierwszej nie może uznać próby za padniętą
         std::fs::write(&probe, "4242").unwrap();
-        assert_eq!(
-            super::render_level_at(&probe, &safe, "1.0.0", |p| p == 4242),
-            0
-        );
+        assert_eq!(super::render_level_at(&probe, &safe, "1.0.0", || true), 0);
         assert!(probe.exists());
         assert_eq!(level("1.0.0"), 1);
         assert!(!probe.exists());

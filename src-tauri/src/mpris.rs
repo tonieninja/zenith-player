@@ -111,8 +111,9 @@ impl Root {
         "Zenith"
     }
     #[zbus(property)]
-    fn desktop_entry(&self) -> &str {
-        "Zenith"
+    // nazwa pliku .desktop: we Flatpaku to identyfikator aplikacji, w deb i rpm Zenith.desktop
+    fn desktop_entry(&self) -> String {
+        std::env::var("FLATPAK_ID").unwrap_or_else(|_| "Zenith".into())
     }
     #[zbus(property)]
     fn supported_uri_schemes(&self) -> Vec<String> {
