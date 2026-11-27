@@ -4644,7 +4644,7 @@ export default function App() {
         id: refs.albumId,
         type: 'album',
         title: refs.album || '',
-        artist: track.artist,
+        artist: track.artist.split(' • ')[0],
         cover: track.cover,
         coverSmall: track.coverSmall,
         coverLarge: track.coverLarge,
