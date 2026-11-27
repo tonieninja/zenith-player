@@ -774,6 +774,7 @@ pub fn run() {
                 eprintln!("[zenith] edit menu unavailable: {e}");
             }
             if let Some(main) = app.get_webview_window("main") {
+                windows::init_window_theme(app.handle(), &main);
                 webview_tuning::tune(&main);
                 windows::keep_on_screen(&main);
                 windows::fit_first_open(&main);
@@ -959,6 +960,7 @@ pub fn run() {
             windows::ui_keep,
             windows::aux_closed_take,
             windows::app_prepare_shutdown,
+            windows::set_window_light,
             set_tray_labels,
             set_close_to_tray,
             tray_available,
