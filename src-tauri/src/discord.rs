@@ -34,8 +34,6 @@ pub struct PresencePayload {
 
 const ICON: &str =
     "https://raw.githubusercontent.com/tonieninja/zenith-player/main/src-tauri/icons/128x128@2x.png";
-const PAUSED_ICON: &str =
-    "https://raw.githubusercontent.com/tonieninja/zenith-player/main/docs/discord/paused.png";
 const REPO: &str = "https://github.com/tonieninja/zenith-player";
 // Discord nie podaje limitów obrazów i linków; po 256 znakach inne klienty widzą odrzucone SET_ACTIVITY
 const URL_MAX: usize = 256;
@@ -185,6 +183,10 @@ fn big_cover(u: &str) -> String {
 }
 
 fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
+    // karta bez timestamps dostaje od Discorda własny licznik, który leci dalej, a zatrzymanego nie da się pokazać
+    if !p.is_playing {
+        return Value::Null;
+    }
     let link = |u: Option<&str>, max: usize| {
         u.filter(|u| u.starts_with("https://") && u.len() <= max)
             .map(str::to_string)
@@ -214,10 +216,7 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
             "large_text": fit(context),
         },
     });
-    if !p.is_playing {
-        a["assets"]["small_image"] = json!(PAUSED_ICON);
-        a["assets"]["small_text"] = json!("Paused");
-    } else if cover.is_some() {
+    if cover.is_some() {
         a["assets"]["small_image"] = json!(ICON);
         a["assets"]["small_text"] = json!("Zenith");
     }
@@ -228,7 +227,7 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
     if let Some(u) = &artist_url {
         a["state_url"] = json!(u);
     }
-    if p.is_playing && p.duration.is_finite() && p.duration > 0.0 {
+    if p.duration.is_finite() && p.duration > 0.0 {
         let start = now_ms - (p.position.max(0.0) * 1000.0) as i64;
         let end = start + (p.duration * 1000.0) as i64;
         a["timestamps"] = json!({ "start": start, "end": end });
@@ -438,12 +437,8 @@ mod tests {
     }
 
     #[test]
-    fn paused_card_keeps_context_and_drops_progress() {
-        let a = build_activity(&payload(false), 1_000_000);
-        assert!(a.get("timestamps").is_none());
-        assert_eq!(a["assets"]["small_image"], PAUSED_ICON);
-        assert_eq!(a["assets"]["small_text"], "Paused");
-        assert_eq!(a["assets"]["large_text"], "Liked songs");
+    fn pause_clears_the_card() {
+        assert!(build_activity(&payload(false), 1_000_000).is_null());
     }
 
     #[test]
