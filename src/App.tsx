@@ -174,7 +174,7 @@ import {
 } from './plugins/abLoop';
 import { sponsorBlockJump } from './plugins/sponsorBlock';
 import { downloadTrack } from './plugins/offlineDownloads';
-import { playLogSwitch, playLogTick } from './utils/playLog';
+import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
 import { Select } from './components/ui/Select';
@@ -293,8 +293,11 @@ import {
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
 import { smartShuffle } from './utils/smartShuffle';
 import {
+  loadHiddenShelves,
   loadHomeSnapshot,
+  saveHiddenShelves,
   saveHomeSnapshot,
+  shelfKey,
   stableOrderSections,
   upsertSections,
 } from './utils/feed';
@@ -442,6 +445,7 @@ export default function App() {
   const [homeChips, setHomeChips] = useState<HomeChip[]>([]);
   const [homeHasMore, setHomeHasMore] = useState(false);
   const [homeMoreTick, setHomeMoreTick] = useState(0);
+  const [hiddenShelves, setHiddenShelves] = useState(loadHiddenShelves);
   const [activeMood, setActiveMood] = useState<string | null>(null);
   const [browseTitle, setBrowseTitle] = useState<string | null>(null);
   const [artistPage, setArtistPage] = useState<ArtistPageState | null>(null);
@@ -1164,6 +1168,12 @@ ${language}`;
         .catch(() => undefined);
     },
     [lang, loadHome]
+  );
+
+  useEffect(() => saveHiddenShelves(hiddenShelves), [hiddenShelves]);
+  const hideShelf = useCallback(
+    (s: Section) => setHiddenShelves((prev) => ({ ...prev, [shelfKey(s)]: s.title })),
+    []
   );
 
   useEffect(() => {
@@ -5237,6 +5247,101 @@ ${lang}`
     [collectionPage, handleItemClick]
   );
 
+  // tylko strony z cache (album, playlista, wykonawca); strumień utworu po samym najechaniu zjadałby limit
+  const prefetchItem = useCallback(
+    (item: Track) => {
+      if (item.type === 'artist' && item.id.startsWith('UC')) {
+        void getArtistPage(item.id, lang).catch(() => undefined);
+      } else if (item.type === 'album' || itemClickPlan(item).kind === 'play-collection') {
+        prefetchPlaylist(item.id, lang);
+      }
+    },
+    [lang]
+  );
+
+  // szuflada kolejki jest w memo; akcje czytają stan z refów, więc pisanie w wyszukiwarce jej nie renderuje
+  const queueActions = useMemo(
+    () => ({
+      close: () => setQueueOpen(false),
+      select: (idx: number) => {
+        ++collectionReqRef.current;
+        if (idx !== queueIndexRef.current) void playByIndexRef.current(idx);
+      },
+      remove: (idx: number) => {
+        const prev = queueRef.current;
+        if (idx < 0 || idx >= prev.length) return;
+        const wasCurrent = idx === queueIndexRef.current;
+        const next = prev.filter((_, i) => i !== idx);
+        let newIndex = queueIndexRef.current;
+        if (idx < newIndex) newIndex -= 1;
+        else if (idx === newIndex) {
+          newIndex = Math.min(newIndex, Math.max(0, next.length - 1));
+        }
+        queueRef.current = next;
+        queueIndexRef.current = newIndex;
+        setQueue(next);
+        setQueueIndex(newIndex);
+        if (next.length === 0) {
+          ++loadGenRef.current;
+          playLogSwitch(null);
+          audio.pause();
+          audio.src = '';
+          setCurrentTrack(null);
+          setIsPlaying(false);
+          setBuffering(false);
+        } else if (wasCurrent && next[newIndex]) {
+          // usunięty był ostatni: poprzedni zostaje wybrany, ale nie gra od nowa
+          void loadTrackRef.current(next[newIndex], idx < next.length && isPlayingRef.current);
+        }
+      },
+      reorder: (from: number, to: number) => {
+        const prev = queueRef.current;
+        if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return;
+        const next = prev.slice();
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        const cur = queueIndexRef.current;
+        let newIndex = cur;
+        if (from === cur) newIndex = to;
+        else if (from < cur && to >= cur) newIndex = cur - 1;
+        else if (from > cur && to <= cur) newIndex = cur + 1;
+        queueRef.current = next;
+        queueIndexRef.current = newIndex;
+        setQueue(next);
+        setQueueIndex(newIndex);
+      },
+      clear: () => {
+        const before = queueRef.current;
+        const beforeIndex = queueIndexRef.current;
+        const current = queueRef.current[queueIndexRef.current];
+        if (current) {
+          setQueue([current]);
+          queueRef.current = [current];
+          setQueueIndex(0);
+          queueIndexRef.current = 0;
+        } else {
+          setQueue([]);
+          queueRef.current = [];
+          setQueueIndex(0);
+        }
+        pushToast(t.queueCleared, 'success', 6000, {
+          label: t.undo,
+          labelKey: 'undo',
+          onClick: () => {
+            // cofamy tylko, gdy od wyczyszczenia nikt nie ruszył kolejki
+            const now = queueRef.current;
+            if (now.length > 1 || now[0] !== current) return;
+            queueRef.current = before;
+            queueIndexRef.current = beforeIndex;
+            setQueue(before);
+            setQueueIndex(beforeIndex);
+          },
+        });
+      },
+    }),
+    [audio, t, queueRef, queueIndexRef, loadTrackRef, isPlayingRef]
+  );
+
   const openShelfMore = useCallback(
     (section: Section) => {
       if (!section.more) return;
@@ -5253,19 +5358,30 @@ ${lang}`
     [openMoodsGenres, openCollectionPage, openBrowsePage]
   );
 
-  const sectionRows = useMemo(
-    () =>
-      stableOrderSections(activeTab === 'home' ? homeSections : sections).map((section, idx) => (
-        <SectionRow
-          key={`${section.title}-${idx}`}
-          section={section}
-          sectionIndex={idx}
-          onItemClick={handleItemClick}
-          onMore={openShelfMore}
-        />
-      )),
-    [activeTab, homeSections, sections, handleItemClick, openShelfMore]
-  );
+  const sectionRows = useMemo(() => {
+    const home = activeTab === 'home';
+    const shown = home ? homeSections.filter((s) => !hiddenShelves[shelfKey(s)]) : sections;
+    return stableOrderSections(shown).map((section, idx) => (
+      <SectionRow
+        key={`${section.title}-${idx}`}
+        section={section}
+        sectionIndex={idx}
+        onItemClick={handleItemClick}
+        onItemHover={prefetchItem}
+        onMore={openShelfMore}
+        onHide={home ? hideShelf : undefined}
+      />
+    ));
+  }, [
+    activeTab,
+    homeSections,
+    sections,
+    handleItemClick,
+    prefetchItem,
+    hiddenShelves,
+    openShelfMore,
+    hideShelf,
+  ]);
 
   return (
     <div className="zenith-app">
@@ -6199,7 +6315,12 @@ ${lang}`
                     )}
 
                     {activeTab === 'home' && (
-                      <QuickPicks tracks={quickPicks} onItemClick={handleItemClick} t={t} />
+                      <QuickPicks
+                        tracks={hiddenShelves[t.quickPicks.toLowerCase()] ? [] : quickPicks}
+                        onItemClick={handleItemClick}
+                        onHide={hideShelf}
+                        t={t}
+                      />
                     )}
 
                     {activeTab === 'search' && heroTrack && (
@@ -6266,6 +6387,7 @@ ${lang}`
                             section={section}
                             sectionIndex={idx}
                             onItemClick={handleItemClick}
+                            onItemHover={prefetchItem}
                             onMore={openShelfMore}
                           />
                         )}
@@ -6777,6 +6899,21 @@ ${lang}`
               <PanelGapSetting lang={lang} />
               <LocalFilesSetting lang={lang} />
               <BackupSetting lang={lang} />
+              {Object.keys(hiddenShelves).length > 0 && (
+                <div className="settings-row-item settings-toggle-row">
+                  <div className="settings-account-info">
+                    <span className="setting-label">{t.hiddenShelves}</span>
+                    <span className="plugin-desc">{Object.values(hiddenShelves).join(', ')}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="lang-option-btn settings-action-btn"
+                    onClick={() => setHiddenShelves({})}
+                  >
+                    {t.hiddenShelvesRestore}
+                  </button>
+                </div>
+              )}
               <h3 className="settings-group-title">{PLUGIN_CATEGORY_LABELS.playback[lang]}</h3>
               <PluginsPanel
                 lang={lang}
