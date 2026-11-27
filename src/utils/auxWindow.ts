@@ -92,9 +92,8 @@ export function isLinuxDesktop(ua = navigator.userAgent || ''): boolean {
 export function markOpaqueAuxWindow() {
   if (!isLinuxDesktop()) return;
   document.documentElement.classList.add('opaque-window');
-  const bg = document.documentElement.dataset.theme === 'light' ? '#f1f2f5' : '#0a0b10';
-  document.documentElement.style.background = bg;
-  if (document.body) document.body.style.background = bg;
+  document.documentElement.style.background = '#0a0b10';
+  if (document.body) document.body.style.background = '#0a0b10';
   const root = document.getElementById('root');
-  if (root) root.style.background = bg;
+  if (root) root.style.background = '#0a0b10';
 }

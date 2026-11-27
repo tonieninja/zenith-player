@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyCoverTheme, resetCoverTheme, vividColor } from '../utils/coverTheme';
-import { applyTheme } from '../utils/themes';
 
 describe('vividColor', () => {
   it('keeps the hue and pushes it to full brightness', () => {
@@ -18,7 +17,7 @@ describe('vividColor', () => {
   });
 });
 
-describe('cover glow and accent theme', () => {
+describe('cover glow', () => {
   const root = document.documentElement;
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -50,15 +49,5 @@ describe('cover glow and accent theme', () => {
     resetCoverTheme();
     images[1].onload?.();
     expect(root.classList.contains('has-cover-theme')).toBe(false);
-  });
-
-  it('picking a theme while the glow is on keeps the cover accent', () => {
-    root.classList.add('has-cover-theme');
-    root.style.setProperty('--accent-1', '#123456');
-    applyTheme('violet');
-    expect(root.style.getPropertyValue('--accent-1')).toBe('#123456');
-    root.classList.remove('has-cover-theme');
-    resetCoverTheme();
-    expect(root.style.getPropertyValue('--accent-1')).not.toBe('#123456');
   });
 });
