@@ -2,27 +2,29 @@
 
 ## 4.8.0
 
-- search works like in YouTube Music: suggestions and quick results with covers while you type, your recent searches, and chips above the results to show only songs, videos, albums, artists, playlists, podcasts or profiles, loading more as you scroll. Typing no longer redraws the whole window
+- search works like in YouTube Music: suggestions and quick results with covers while you type, your recent searches, and chips above the results to show only songs, videos, albums, artists, playlists, podcasts or profiles, loading more as you scroll. A profile at the top opens the profile, offline search offers a retry, and typing no longer redraws the queue and the Home header
 - radios and mixes can be tuned with the chips above Up next (Familiar, Popular, Discover, Deep cuts and more), the current song keeps playing
-- Cast: send the music to a Chromecast or Google TV from the button in the player bar. Play, pause, seek, skip and volume go to the TV and the queue moves on there
-- light theme, or let Zenith follow the system (Settings, Appearance)
+- Cast: send the music to a Chromecast or Google TV from the button in the player bar. Play, pause, seek, skip and volume go to the TV, also from the volume hotkeys and the system media panel, and when a song ends Zenith sends the next one
+- light theme, or let Zenith follow the system (Settings, Appearance), and eight accent colours
 - start with the system, optionally straight into the tray (Settings)
 - signed in, Home and the mood pages show your own mixes like in YouTube Music: Mixed for you, Recaps, Supermixes, Forgotten favorites
+- Home shows the last feed right away on start, its shelves get More buttons and song lists, and it keeps loading as you scroll. Hide a shelf you don't want and bring it back in Settings, it stays hidden after a language switch. In a short window Home starts with Quick picks
 - My library: collections, folders and tags kept on this computer. Songs you have on disk play from the file instead of the stream
-- listening stats with a taste map, rising artists and Last.fm history import. Repeat one counts every play
-- Home shows the last feed right away on start, its shelves get More buttons and song lists, and it keeps loading as you scroll. Hide a shelf you don't want and bring it back in Settings, it stays hidden after a language switch
+- listening stats with a taste map, rising artists and Last.fm history import that rides out rate limits. Repeat one counts every play, songs heard from the tray are logged at the time they started, and the last song before quitting counts too
 - albums, playlists and artists open at once when you come back to them or hover them first
-- playlists open their page like in YouTube Music, play buttons start them at once. Go to album works for every song
+- playlists open their page like in YouTube Music, play buttons start them at once, and a playlist without its own cover shows its first song's cover. Go to album works for every song
+- artist pages: More opens the artist's videos, live performances and playlists
 - covers shimmer while they load, the music note is only for covers that are really missing
-- eight accent colours, and all settings can be saved to one file and brought back on another computer
+- all settings can be saved to one file and brought back on another computer. Restoring merges collections and favorites, and an old backup no longer brings back duplicate Last.fm plays
 - queue and volume memory, preload, crossfade and close to tray moved from plugins into Settings, every lyrics setting now lives in the lyrics window
+- Settings: space under the player, so an auto-hiding taskbar doesn't pop up over the buttons
 - playback: the Rust engine starts the next song and does the crossfade. A radio that continues after an album crossfades again instead of being stitched like the album, and it no longer serves the same song in five remixes
-- downloaded m4a files carry the title, artist, album and cover too
-- Windows: the taskbar preview shows the cover and its buttons keep working while the window sleeps in the background. A window fully covered by others stops drawing until you can see it again
-- plugins: switching one off leaves nothing running behind it, the sleep timer no longer starts by itself, the Last.fm import rides out rate limits, Discord catches up within a second, and the phone remote shows lyrics and the sleep countdown right away
+- downloads: a button in the downloads settings opens the folder, and m4a files get the title, artist, album and cover as well
+- Windows: the taskbar preview shows the cover, and the Taskbar buttons plugin keeps working while the window sleeps in the background. A window fully covered by others stops drawing until you can see it again
+- plugins: switching one off leaves nothing running behind it, changing the sleep timer length no longer starts it while the plugin is off, Discord catches up within a second, the phone remote shows lyrics and the sleep countdown right away, scrobbles without an artist or title are no longer resent after every song, and switching the listening room off while joining no longer leaves it connected. Plugin search finds Polish names typed without Polish letters
 - Discover plugin: a Home row from outside the YouTube Music bubble
-- songs play again with YouTube's newest player. A broken audio file no longer closes the app, and database work no longer freezes the window
-- lots of smaller fixes: the song menu works with Escape and arrow keys, narrow windows, loading placeholders that match the finished page, rounded scrollbars, the mini player and the lyrics overlay
+- songs play again with YouTube's newest player, and getting YouTube's playback token takes about a third of the memory. A broken audio file no longer closes the app, and database work no longer freezes the window
+- lots of smaller fixes: the song menu works with Escape and arrow keys, the equalizer shows its 15 bands side by side, the mini player window fits the parts you turned on, lyrics open in narrow windows and the current line stands out, the share card keeps long titles to two lines, plus narrow windows, loading placeholders that match the finished page, rounded scrollbars and the lyrics overlay
 
 ## 4.7.0
 
