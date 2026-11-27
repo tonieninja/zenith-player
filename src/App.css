@@ -6025,6 +6025,22 @@ html.window-occluded *::after {
 .local-lib-toolbar .lib-input {
   width: 220px;
   min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* w wąskim oknie tytuł listy zjeżdżał do „W…”, więc dostaje własny wiersz, a pole wyszukiwania resztę szerokości */
+@media (max-width: 860px) {
+  .local-lib-toolbar {
+    flex-wrap: wrap;
+  }
+  .local-lib-toolbar h3 {
+    flex: 1 0 100%;
+  }
+  .local-lib-toolbar .lib-input {
+    flex: 1 1 160px;
+    width: auto;
+    min-width: 0;
+  }
 }
 
 .local-lib-list {
