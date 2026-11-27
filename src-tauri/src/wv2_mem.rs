@@ -1,5 +1,8 @@
 #[cfg(windows)]
 pub fn set_low(win: &tauri::WebviewWindow, low: bool) {
+    if !low && occlusion::OCCLUDED.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     apply(win, if low { 2 } else { 1 });
 }
 
@@ -99,7 +102,9 @@ pub fn start_watch(app: &tauri::AppHandle) {
                     || occlusion::OCCLUDED.load(Ordering::SeqCst)
                 {
                     background = 0;
-                } else if w.is_focused().unwrap_or(true) {
+                } else if w.hwnd().map_or(true, |h| unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == h
+                }) {
                     background = 0;
                     if STATE.load(Ordering::SeqCst) == 3 {
                         apply(&w, 1);
