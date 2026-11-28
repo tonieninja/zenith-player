@@ -1,0 +1,39 @@
+# Building Zenith
+
+Node 20+, pnpm 10, Rust stable.
+
+```bash
+pnpm install
+pnpm tauri dev
+pnpm test && pnpm typecheck && pnpm lint
+pnpm tauri build
+```
+
+`cargo test`, `cargo clippy` and `cargo fmt` run in `src-tauri`.
+
+## Linux packages
+
+```bash
+sudo apt install build-essential cmake pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev \
+  libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf libudev-dev libunwind-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good gstreamer1.0-libav libasound2-dev
+```
+
+Add `rpm` if you want the rpm; CI builds the deb and rpm on Ubuntu 22.04. The AppImage is built in an Arch Linux
+container and carries its own glibc (`Dockerfile.linux`, `pnpm dist:linux`).
+
+## CI
+
+`.github/workflows/build.yml` runs the tests, lint, clippy and Playwright, then builds Windows x64, x86 and ARM64
+(setup, msi and portable), Linux deb, rpm and AppImage, and the mac dmg.
+
+## Where things are
+
+- `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). It also runs the
+  queue when the window is gone.
+- `src/api/youtube.ts`: talking to YouTube Music.
+- `src/lyrics`: the lyrics sources and matching.
+- `src/plugins`: one file per plugin, listed in [PLUGINS.md](PLUGINS.md).
+- `src/App.tsx`: most of the UI state. Yes, it's about 8000 lines. The UI is going to be ported to GPUI, and
+  that's when it gets split up.

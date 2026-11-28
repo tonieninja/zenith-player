@@ -10,16 +10,16 @@ A fresh install turns on global hotkeys, the rest is off. An existing install ke
 These used to be plugins and are now part of the player, in Settings under Playback (smart lyrics
 search sits in the lyrics settings). The ones without a switch always run.
 
-| Name                | Id                   | Switch | What it does                                                                                                       |
-| ------------------- | -------------------- | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| Remember queue      | `queue-persist`      | no     | Restores your queue and position when you reopen Zenith; you pick whether it plays right away or waits paused.     |
-| Remember volume     | `remember-volume`    | no     | Restores your last volume level, or starts at a fixed level if you set one.                                        |
-| Preload next        | `preload-next`       | no     | Prefetches stream URLs for the next 1-3 tracks in the queue.                                                       |
-| Crossfade           | `crossfade`          | yes    | Equal-power blends between tracks near the end and on manual skips (2 to 12 s). Albums play gapless even when off. |
-| Media session       | `media-session`      | no     | OS Now Playing / lock-screen controls and media keys integration.                                                  |
-| Keyboard shortcuts  | `keyboard-shortcuts` | no     | Space = play/pause, ←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, ↑/↓ = volume, M = mute, Ctrl+F or / = search.   |
-| System tray         | `system-tray`        | yes    | Closing the window keeps Zenith playing in the tray, with play/pause, next and show controls.                      |
-| Smart lyrics search | `smart-lyrics`       | yes    | Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.  |
+| Name                | Id                   | Switch | What it does                                                                                                      |
+| ------------------- | -------------------- | ------ | ----------------------------------------------------------------------------------------------------------------- |
+| Remember queue      | `queue-persist`      | no     | Restores your queue and position when you reopen Zenith; you pick whether it plays right away or waits paused.    |
+| Remember volume     | `remember-volume`    | no     | Restores your last volume level, or starts at a fixed level if you set one.                                       |
+| Preload next        | `preload-next`       | no     | Prefetches stream URLs for the next 1-3 tracks in the queue.                                                      |
+| Crossfade           | `crossfade`          | yes    | Equal-power blends between tracks near the end and on manual skips (2 to 12 s). With it off, songs play gapless.  |
+| Media session       | `media-session`      | no     | OS Now Playing / lock-screen controls and media keys integration.                                                 |
+| Keyboard shortcuts  | `keyboard-shortcuts` | no     | Space = play/pause, ←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, ↑/↓ = volume, M = mute, Ctrl+F or / = search.  |
+| System tray         | `system-tray`        | yes    | Closing the window keeps Zenith playing in the tray, with play/pause, next and show controls.                     |
+| Smart lyrics search | `smart-lyrics`       | yes    | Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong. |
 
 ### Playback
 
@@ -27,7 +27,7 @@ search sits in the lyrics settings). The ones without a switch always run.
 | -------------------- | ------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Offline downloads    | `offline-downloads` | no            | Saves tracks to disk (local app data folder, `downloads/`; _Open downloads folder_ in the settings shows it) and plays them with no connection. Right-click a cover or a track to download; long mixes resume after a dropped connection. List, play and delete them in the plugin settings.                                                            |
 | Sleep timer          | `sleep-timer`       | no            | Automatically stops playback after a set number of minutes.                                                                                                                                                                                                                                                                                             |
-| Variable speed       | `playback-speed`    | no            | Play tracks faster or slower.                                                                                                                                                                                                                                                                                                                           |
+| Variable speed       | `playback-speed`    | no            | Play tracks faster or slower with the pitch kept, or change the key by up to 6 semitones and keep the tempo.                                                                                                                                                                                                                                            |
 | A-B loop             | `ab-loop`           | no            | Mark two points in a track and loop between them.                                                                                                                                                                                                                                                                                                       |
 | SponsorBlock         | `sponsorblock`      | no            | Skips talking, skits and sponsor breaks in music videos as marked by SponsorBlock. Seek back into a part and it plays it.                                                                                                                                                                                                                               |
 | Block artists        | `block-artists`     | no            | Skips tracks by artists you block, also in radio and mixes. Whole words only, so blocking Prince leaves Princess Nokia alone.                                                                                                                                                                                                                           |
