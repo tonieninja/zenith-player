@@ -23,6 +23,7 @@ type Cmd =
   | { op: 'volume'; v: number }
   | { op: 'muted'; m: boolean }
   | { op: 'rate'; r: number }
+  | { op: 'pitch'; semitones: number }
   | { op: 'abortAll' }
   | { op: 'releaseInactive' }
   | { op: 'load' }
@@ -140,6 +141,10 @@ export class NativeAudio {
 
   setLoop(a: number | null, b: number | null) {
     this.send({ op: 'loop', a, b });
+  }
+
+  setPitch(semitones: number) {
+    this.send({ op: 'pitch', semitones });
   }
 
   setFx(bands: number[] | null, norm: boolean, bass = 0) {

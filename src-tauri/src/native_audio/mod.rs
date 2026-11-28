@@ -592,6 +592,9 @@ pub enum Cmd {
     Rate {
         r: f64,
     },
+    Pitch {
+        semitones: f64,
+    },
     Eq {
         bands: Vec<f64>,
         #[serde(default)]
@@ -680,6 +683,18 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 let changed = (r - st.rate).abs() > 1e-6;
                 st.rate = r;
                 if changed {
+                    for d in st.decks.iter_mut() {
+                        if d.ready >= 4 {
+                            let t = pos_of(d);
+                            do_seek(d, t, r);
+                        }
+                    }
+                }
+            }
+            Cmd::Pitch { semitones } => {
+                let cents = (semitones.clamp(-12.0, 12.0) * 100.0).round() as i32;
+                if decode::PITCH_CENTS.swap(cents, Ordering::SeqCst) != cents {
+                    let r = st.rate;
                     for d in st.decks.iter_mut() {
                         if d.ready >= 4 {
                             let t = pos_of(d);

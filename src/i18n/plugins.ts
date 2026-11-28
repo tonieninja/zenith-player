@@ -12,10 +12,13 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     pl: { name: 'Wyłącznik czasowy', desc: 'Wyłącza muzykę po czasie, który ustawisz.' },
   },
   'playback-speed': {
-    en: { name: 'Playback speed', desc: 'Speed it up or slow it down without changing the pitch.' },
+    en: {
+      name: 'Playback speed',
+      desc: 'Speed it up or slow it down without changing the pitch, or change the key and keep the tempo.',
+    },
     pl: {
       name: 'Prędkość odtwarzania',
-      desc: 'Przyspiesz albo zwolnij bez zmiany wysokości dźwięku.',
+      desc: 'Przyspiesz albo zwolnij bez zmiany wysokości dźwięku albo zmień tonację przy tym samym tempie.',
     },
   },
   'discord-rpc': {

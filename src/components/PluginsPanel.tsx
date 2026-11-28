@@ -55,7 +55,15 @@ import {
   SLEEP_TIMER_OPTIONS,
   rearmSleepTimer,
 } from '../plugins/sleepTimer';
-import { getPlaybackSpeed, setPlaybackSpeed, PLAYBACK_SPEEDS } from '../plugins/playbackSpeed';
+import {
+  getPlaybackPitch,
+  getPlaybackSpeed,
+  setPlaybackPitch,
+  setPlaybackSpeed,
+  PLAYBACK_PITCHES,
+  PLAYBACK_SPEEDS,
+} from '../plugins/playbackSpeed';
+import { isNativeAudio } from '../audio/engine';
 import { setMprisRate } from '../plugins/mediaSession';
 import {
   getOverlayFontSize,
@@ -233,6 +241,7 @@ export function PluginsPanel({
   const [speedRate, setSpeedRate] = useState(() =>
     getPlaybackSpeed(pluginStates['playback-speed'])
   );
+  const [pitch, setPitch] = useState(() => getPlaybackPitch(pluginStates['playback-speed']));
   const [overlayFont, setOverlayFont] = useState<OverlayFontSize>(getOverlayFontSize);
   const [overlayAlign, setOverlayAlignState] = useState(getOverlayAlign);
   const [overlayOpacity, setOverlayOpacityState] = useState(getOverlayOpacity);
@@ -452,23 +461,46 @@ export function PluginsPanel({
         );
       case 'playback-speed':
         return (
-          <div className="plugin-setting-row">
-            <div className="plugin-setting-label">
-              <span>{t.playbackSpeed}</span>
-              <span className="plugin-desc">{t.playbackSpeedDesc}</span>
+          <>
+            <div className="plugin-setting-row">
+              <div className="plugin-setting-label">
+                <span>{t.playbackSpeed}</span>
+                <span className="plugin-desc">{t.playbackSpeedDesc}</span>
+              </div>
+              <Select
+                value={speedRate}
+                ariaLabel={t.playbackSpeed}
+                options={PLAYBACK_SPEEDS.map((r) => ({ value: r as number, label: `${r}×` }))}
+                onChange={(r) => {
+                  setSpeedRate(r);
+                  setPlaybackSpeed(r);
+                  audio.playbackRate = r;
+                  setMprisRate(r, audio.currentTime || 0);
+                }}
+              />
             </div>
-            <Select
-              value={speedRate}
-              ariaLabel={t.playbackSpeed}
-              options={PLAYBACK_SPEEDS.map((r) => ({ value: r as number, label: `${r}×` }))}
-              onChange={(r) => {
-                setSpeedRate(r);
-                setPlaybackSpeed(r);
-                audio.playbackRate = r;
-                setMprisRate(r, audio.currentTime || 0);
-              }}
-            />
-          </div>
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.playbackPitch}</span>
+                  <span className="plugin-desc">{t.playbackPitchDesc}</span>
+                </div>
+                <Select
+                  value={pitch}
+                  ariaLabel={t.playbackPitch}
+                  options={PLAYBACK_PITCHES.map((p) => ({
+                    value: p as number,
+                    label: p > 0 ? `+${p}` : p < 0 ? `−${-p}` : '0',
+                  }))}
+                  onChange={(p) => {
+                    setPitch(p);
+                    setPlaybackPitch(p);
+                    audio.setPitch(p);
+                  }}
+                />
+              </div>
+            )}
+          </>
         );
       case 'discord-rpc':
         return (
