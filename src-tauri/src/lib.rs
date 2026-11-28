@@ -421,7 +421,27 @@ fn tray_host_present() -> bool {
         let dbus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
         Ok(dbus.name_has_owner("org.kde.StatusNotifierWatcher".try_into()?)?)
     };
-    has().unwrap_or(true)
+    has().unwrap_or(true) || (!native_wayland() && xembed_tray_present())
+}
+
+// i3bar, tint2 czy lxpanel mają tylko zasobnik XEmbed, do którego appindicator sam przechodzi
+#[cfg(target_os = "linux")]
+fn xembed_tray_present() -> bool {
+    let Ok(x) = x11_dl::xlib::Xlib::open() else {
+        return false;
+    };
+    unsafe {
+        let d = (x.XOpenDisplay)(std::ptr::null());
+        if d.is_null() {
+            return false;
+        }
+        let name = std::ffi::CString::new(format!("_NET_SYSTEM_TRAY_S{}", (x.XDefaultScreen)(d)))
+            .unwrap_or_default();
+        let atom = (x.XInternAtom)(d, name.as_ptr(), 1);
+        let owned = atom != 0 && (x.XGetSelectionOwner)(d, atom) != 0;
+        (x.XCloseDisplay)(d);
+        owned
+    }
 }
 
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -614,7 +634,8 @@ pub(crate) fn hotkey_action_for(
 pub(crate) fn native_wayland() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("WAYLAND_DISPLAY").is_some()
-        && std::env::var("GDK_BACKEND").as_deref() != Ok("x11")
+        // GTK bierze pierwszy backend z listy, więc „x11,wayland” to X11
+        && !std::env::var("GDK_BACKEND").is_ok_and(|b| b.starts_with("x11"))
 }
 
 fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
@@ -723,10 +744,17 @@ fn install_edit_menu(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-// rpm 6 (Fedora 45+) odrzuca niepodpisaną paczkę w `rpm -U` updatera; wtedy zostaje link do wydania i dnf
-#[tauri::command]
+// Flatpak ma binarkę tylko do odczytu, AUR wgrałby .deb obok pacmana, a rpm 6 (Fedora 45+) odrzuca
+// niepodpisaną paczkę; wtedy zostaje link do wydania i menedżer pakietów
+#[tauri::command(async)]
 fn rpm_update_blocked() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
+    if cfg!(target_os = "linux")
+        && (std::env::var_os("FLATPAK_ID").is_some()
+            || std::path::Path::new("/usr/lib/Zenith/managed-by-pacman").exists())
+    {
+        return true;
+    }
     matches!(bundle_type(), Some(BundleType::Rpm))
         && std::process::Command::new("rpm")
             .args(["--eval", "%{_pkgverify_level}"])

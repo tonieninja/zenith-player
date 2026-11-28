@@ -861,6 +861,23 @@ pub async fn open_lyrics_second_screen(app: AppHandle) -> Result<(), String> {
     let win = style_aux_window(builder)
         .build()
         .map_err(|e| e.to_string())?;
+    // samo fullscreen(true) kompozytor stawia na bieżącym ekranie, zwykle tym z oknem głównym
+    #[cfg(target_os = "linux")]
+    if let Some(i) = monitors
+        .iter()
+        .position(|m| m.position() == target.position())
+        .filter(|_| wl_full)
+    {
+        let w2 = win.clone();
+        let _ = win.run_on_main_thread(move || {
+            use gtk::prelude::GtkWindowExt;
+            if let Ok(gw) = w2.gtk_window() {
+                if let Some(s) = gw.screen() {
+                    gw.fullscreen_on_monitor(&s, i as i32);
+                }
+            }
+        });
+    }
     reveal_aux_window(&win);
     crate::webview_tuning::tune(&win);
     refocus_main(&app);

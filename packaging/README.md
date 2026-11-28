@@ -68,8 +68,8 @@ goes into a tap: repo `tonieninja/homebrew-tap`, file `Casks/zenith.rb`. Install
 `brew install --cask tonieninja/tap/zenith` (plain `brew install zenith` is the system monitor formula).
 macOS is untested; the caveats explain how to open the app the first time.
 
-## Known gap
+## In-app updater
 
-The in-app updater doesn't know about these installs. Under the AUR package it offers the `.deb` and fails
-without dpkg, and in the Flatpak it tries to replace a read-only binary. The app should skip it when a
-package manager installed it.
+The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID` and the AUR package by
+`/usr/lib/Zenith/managed-by-pacman`, and shows a link to the release instead; updates come from
+`flatpak update` or the AUR helper.

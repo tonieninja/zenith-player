@@ -1046,7 +1046,8 @@ pub async fn zaudio_crossfade(url: String, seconds: f64) -> Result<Snapshot, Str
     crossfade(url, seconds).await
 }
 
-#[tauri::command]
+// async, bo na Linuksie wyliczanie otwiera każde PCM i zamroziłoby wątek GTK
+#[tauri::command(async)]
 pub fn zaudio_output_devices() -> Vec<String> {
     output::device_names()
 }

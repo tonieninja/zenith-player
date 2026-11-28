@@ -436,6 +436,11 @@ impl Opened {
     // strumień cpal zostaje przy urządzeniu, na którym go otwarto; słuchawki BT inaczej grałyby dopiero po pauzie
     fn moved(&self) -> bool {
         use cpal::traits::DeviceTrait;
+        // ALSA widzi otwarte przez nas hw: jako zajęte i gubi je z listy, co co 500 ms otwierało strumień od nowa
+        let want = PREFERRED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if want.is_some() && want == self.name {
+            return false;
+        }
         self.name.is_some()
             && pick_output(&cpal::default_host())
                 .and_then(|d| d.name().ok())

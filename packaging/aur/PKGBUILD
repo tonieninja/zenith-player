@@ -18,4 +18,6 @@ package() {
   # makepkg rozpakował już .deb, zostaje data.tar z drzewem /usr
   bsdtar -xf data.tar.* -C "$pkgdir"
   install -Dm644 "$pkgdir/usr/lib/Zenith/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+  # aplikacja widzi ten plik i zamiast instalować .deb przez dpkg pokazuje link do wydania
+  install -Dm644 /dev/null "$pkgdir/usr/lib/Zenith/managed-by-pacman"
 }
