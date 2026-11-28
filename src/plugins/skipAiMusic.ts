@@ -19,6 +19,7 @@ interface Stored {
 let ids: Set<string> | null = null;
 let skips = 0;
 let refreshing = false;
+let triedAt = 0;
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
@@ -112,7 +113,10 @@ export const skipAiMusicPlugin: ZenithPlugin = {
   },
   onTrackChange(info: NowPlayingInfo | null) {
     if (!info) return;
-    void refresh();
+    if (Date.now() - triedAt > 3_600_000) {
+      triedAt = Date.now();
+      void refresh();
+    }
     if (!isAiArtist(info.artistId)) {
       skips = 0;
       return;
