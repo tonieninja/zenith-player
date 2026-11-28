@@ -291,9 +291,9 @@ const en = {
   lbConnectedAs: 'Sending listens as {user}',
   lbErrToken: 'ListenBrainz did not accept this token. Copy it again from your settings page.',
   lbErrRate: 'Too many requests to ListenBrainz. Wait a minute and try again.',
-  gaplessAlbums: 'Gapless albums',
+  gaplessAlbums: 'Gapless playback',
   gaplessAlbumsDesc:
-    'Album tracks flow right into each other with no fade or silence, even with crossfade off.',
+    'Album tracks always flow into each other with no fade or silence. With crossfade off, every song does.',
   hkAction_toggle_play: 'Play / pause',
   hkAction_next: 'Next track',
   hkAction_prev: 'Previous track',
@@ -1075,9 +1075,9 @@ const pl: Record<keyof typeof en, string> = {
   lbConnectedAs: 'Wysyłam odsłuchy jako {user}',
   lbErrToken: 'ListenBrainz nie przyjął tego tokenu. Skopiuj go jeszcze raz ze strony ustawień.',
   lbErrRate: 'Za dużo zapytań do ListenBrainz. Odczekaj minutę i spróbuj jeszcze raz.',
-  gaplessAlbums: 'Albumy bez przerw',
+  gaplessAlbums: 'Bez przerw między utworami',
   gaplessAlbumsDesc:
-    'Utwory z albumu przechodzą jeden w drugi bez wyciszania i bez ciszy, nawet z wyłączonymi płynnymi przejściami.',
+    'Utwory z albumu zawsze przechodzą jeden w drugi bez wyciszania i ciszy. Z wyłączonymi płynnymi przejściami tak gra każdy utwór.',
   hkAction_toggle_play: 'Odtwórz / pauza',
   hkAction_next: 'Następny utwór',
   hkAction_prev: 'Poprzedni utwór',

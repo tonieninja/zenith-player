@@ -3504,7 +3504,7 @@ export default function App() {
           }
         }
       } else if (
-        (crossfadeEnabledRef.current || playingAlbumRef.current) &&
+        (crossfadeEnabledRef.current || playingAlbumRef.current || getGaplessAlbums()) &&
         !audio.isCrossfading &&
         loopModeRef.current !== 'one' &&
         // pętla A-B przy końcu utworu nie może zostać przerwana przez przejście do następnego
@@ -3516,11 +3516,11 @@ export default function App() {
         const q = queueRef.current;
         const qi = queueIndexRef.current;
         const trackId = currentTrackIdRef.current;
-        // radio dopięte po albumie nie jest już albumem, więc dostaje crossfade zamiast zszycia
+        // bez crossfade zszywa każde przejście; z nim tylko album, a dopięte po nim radio dostaje crossfade
         const gapless =
-          playingAlbumRef.current &&
           getGaplessAlbums() &&
-          !otherAlbum(q[qi], q[qi < q.length - 1 ? qi + 1 : 0]);
+          (!crossfadeEnabledRef.current ||
+            (playingAlbumRef.current && !otherAlbum(q[qi], q[qi < q.length - 1 ? qi + 1 : 0])));
         const tail = tailRef.current;
         const end =
           !gapless && tail && tail.id === trackId && tail.end && tail.end > 0
@@ -3530,7 +3530,6 @@ export default function App() {
         const plan = planAutoTransition({
           crossfadeOn: crossfadeEnabledRef.current,
           crossfadeSecs: cfs,
-          album: playingAlbumRef.current,
           gapless,
           remaining,
         });
@@ -4033,7 +4032,9 @@ export default function App() {
       plan: {
         drive: true,
         offset: start,
-        gapless: playingAlbumRef.current && getGaplessAlbums(),
+        gapless:
+          getGaplessAlbums() &&
+          (playingAlbumRef.current || !(crossfadeEnabled && pluginManager.isEnabled('crossfade'))),
         queue: sent,
         index: safeIndex - start,
         loopMode,

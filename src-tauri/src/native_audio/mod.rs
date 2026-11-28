@@ -1449,8 +1449,9 @@ pub mod headless {
         if loop_one {
             return;
         }
-        // radio dopięte po albumie nie jest już albumem, więc dostaje crossfade zamiast zszycia
-        let gapless = gapless && !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next]));
+        // bez crossfade zszywa każde przejście; z nim tylko album, a dopięte po nim radio dostaje crossfade
+        let gapless = gapless
+            && (cf <= 0.0 || !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next])));
         let tail_end = tail.filter(|t| t.0 == cur).and_then(|t| t.1);
         let remaining = match tail_end {
             Some(end) if !gapless && end > 0.0 => end.min(d) - s.t,
