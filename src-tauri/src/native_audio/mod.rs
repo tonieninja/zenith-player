@@ -1032,11 +1032,29 @@ pub fn zaudio_set_output_device(name: Option<String>) {
 
 #[tauri::command]
 pub fn zaudio_plan(plan: Value) {
-    let queue = plan["queue"].as_array().cloned().unwrap_or_default();
+    let field = |t: &Value, k: &str| t[k].as_str().unwrap_or("").to_string();
+    let queue: Vec<_> = plan["queue"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .take(500)
+                .map(|t| {
+                    (
+                        field(t, "id"),
+                        field(t, "artist"),
+                        field(t, "title"),
+                        t["durationSec"].as_f64(),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     std::thread::spawn(move || {
-        for t in queue.iter().take(500) {
-            let s = |k: &str| t[k].as_str().unwrap_or("");
-            crate::local_files::bind(s("id"), s("artist"), s("title"), t["durationSec"].as_f64());
+        if !crate::local_files::has_files() {
+            return;
+        }
+        for (id, artist, title, dur) in &queue {
+            crate::local_files::bind(id, artist, title, *dur);
         }
     });
     headless::set_plan(plan);
@@ -1657,13 +1675,22 @@ pub mod headless {
                 .as_str()
                 .map(|id| format!("https://music.youtube.com/watch?v={id}")),
         };
-        static SEQ: AtomicU64 = AtomicU64::new(0);
-        static SEND: Mutex<()> = Mutex::new(());
-        let my = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
-        std::thread::spawn(move || {
-            let _g = SEND.lock().unwrap_or_else(|p| p.into_inner());
-            if SEQ.load(Ordering::SeqCst) == my {
-                let _ = crate::discord::discord_update_presence(payload);
+        static LATEST: Mutex<Option<crate::discord::PresencePayload>> = Mutex::new(None);
+        static BUSY: AtomicBool = AtomicBool::new(false);
+        let latest = || LATEST.lock().unwrap_or_else(|p| p.into_inner());
+        *latest() = Some(payload);
+        if BUSY.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        std::thread::spawn(move || loop {
+            let next = latest().take();
+            if let Some(p) = next {
+                let _ = crate::discord::discord_update_presence(p);
+                continue;
+            }
+            BUSY.store(false, Ordering::SeqCst);
+            if latest().is_none() || BUSY.swap(true, Ordering::SeqCst) {
+                break;
             }
         });
     }
@@ -1678,20 +1705,36 @@ pub mod headless {
     pub fn save_state() {
         let Some(p) = state_path() else { return };
         let s = snapshot();
-        let v = h(|h| {
-            serde_json::json!({
-                "plan": h.plan,
-                "progress": s.t,
-                "wasPlaying": !s.paused,
-                "moved": h.moved,
-                "ext": plugins::persist(),
-                "savedAt": std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0),
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Saved<'a> {
+            plan: &'a Value,
+            progress: f64,
+            was_playing: bool,
+            moved: bool,
+            ext: Value,
+            saved_at: u64,
+        }
+        let ext = plugins::persist();
+        let saved_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let bytes = h(|h| {
+            serde_json::to_vec(&Saved {
+                plan: &h.plan,
+                progress: s.t,
+                was_playing: !s.paused,
+                moved: h.moved,
+                ext,
+                saved_at,
             })
         });
+        let Ok(bytes) = bytes else { return };
         static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _g = SAVE.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, v.to_string()).is_ok() {
+        if std::fs::write(&tmp, bytes).is_ok() {
             let _ = std::fs::rename(&tmp, &p);
         }
     }

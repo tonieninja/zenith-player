@@ -343,6 +343,15 @@ pub fn find(
         .map(|(p, _)| PathBuf::from(p)))
 }
 
+pub fn has_files() -> bool {
+    with(|c| {
+        c.query_row("SELECT EXISTS(SELECT 1 FROM local_files)", [], |r| {
+            r.get::<_, bool>(0)
+        })
+    })
+    .unwrap_or(true)
+}
+
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
     if !crate::downloads::valid_id(id) {
         return false;
