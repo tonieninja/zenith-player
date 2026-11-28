@@ -3135,7 +3135,9 @@ export default function App() {
           });
         ratingChainRef.current.set(track.id, job);
         void job.then(() => {
-          if (ratingChainRef.current.get(track.id) === job) ratingChainRef.current.delete(track.id);
+          if (ratingChainRef.current.get(track.id) !== job) return;
+          ratingChainRef.current.delete(track.id);
+          want.delete(track.id);
         });
       }
     },

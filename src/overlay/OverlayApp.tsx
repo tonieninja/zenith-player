@@ -236,11 +236,17 @@ export default function OverlayApp() {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
+    let dead = false;
+    // StrictMode sprząta efekt, zanim listen się rozwiąże; bez flagi pierwszy nasłuch zostałby na zawsze
     listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
+      if (dead) return fn();
       unlisten = fn;
       void emit('zenith-overlay-ready', currentWindowLabel());
     });
-    return () => unlisten?.();
+    return () => {
+      dead = true;
+      unlisten?.();
+    };
   }, [ingest]);
 
   useEffect(() => {

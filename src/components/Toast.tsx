@@ -76,6 +76,8 @@ export function pushToast(
   if (!message || items.some((t) => t.message === message && t.tone === tone)) return;
   const id = seq++;
   items = [...items, { id, message, tone, action, i18n }].slice(-4);
+  // toast zatrzymany najechaniem i wypchnięty przez limit nie dostanie już dismiss, więc jego wpis znika tu
+  for (const k of timers.keys()) if (!items.some((t) => t.id === k)) timers.delete(k);
   emit();
   arm(id, toastLifetime(message, tone, ms, Boolean(action)));
 }
