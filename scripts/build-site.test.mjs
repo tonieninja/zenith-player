@@ -1,0 +1,46 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { fillRelease } from './build-site.mjs';
+
+const read = (p) => readFileSync(resolve(import.meta.dirname, '../site', p), 'utf8');
+const SUFFIXES = [
+  'x64-setup.exe',
+  'x64_portable.exe',
+  'arm64-setup.exe',
+  'arm64_portable.exe',
+  'x86-setup.exe',
+  'x86_portable.exe',
+  'amd64.deb',
+  '1.x86_64.rpm',
+  'amd64.AppImage',
+  'universal.dmg',
+];
+const release = {
+  tag_name: 'v9.8.7',
+  assets: [
+    ...SUFFIXES.flatMap((s) => [
+      { name: `Zenith_9.8.7_${s}`, size: 10595225, browser_download_url: `https://dl/${s}` },
+      { name: `Zenith_9.8.7_${s}.sig`, size: 400, browser_download_url: `https://dl/${s}.sig` },
+    ]),
+    { name: 'SHA256SUMS', size: 2803, browser_download_url: 'https://dl/SHA256SUMS' },
+  ],
+};
+
+describe('fillRelease', () => {
+  for (const page of ['index.html', 'pl/index.html']) {
+    it(`${page}: each file link and size comes from the release`, () => {
+      const html = fillRelease(read(page), release);
+      expect(html).not.toContain('releases/latest"');
+      expect(html).toContain('href="https://dl/x64-setup.exe"');
+      expect(html).not.toContain('.sig"');
+      expect(html).toMatch(/<span data-size="x64-setup.exe">10\.1 MB<\/span>/);
+      expect(html).not.toMatch(/<span data-version>(?!9\.8\.7<)/);
+    });
+  }
+
+  it('fails loudly when a release lacks a file the page links to', () => {
+    const missing = { ...release, assets: release.assets.filter((a) => !a.name.endsWith('.dmg')) };
+    expect(() => fillRelease(read('index.html'), missing)).toThrow(/universal\.dmg/);
+  });
+});

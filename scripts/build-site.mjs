@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const API = 'https://api.github.com/repos/tonieninja/zenith-player/releases/latest';
+
+// GitHub pokazuje rozmiary w MiB z etykietą MB, więc strona liczy tak samo
+const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+// rzuca, gdy plik ze strony nie ma odpowiednika w wydaniu, bo cichy fallback zostawiłby link do starej wersji
+export function fillRelease(html, release) {
+  const version = release.tag_name.replace(/^v/, '');
+  const find = (suffix) => {
+    const a = release.assets.find((x) => x.name.endsWith(suffix));
+    if (!a) throw new Error(`brak pliku *${suffix} w ${release.tag_name}`);
+    return a;
+  };
+  return html
+    .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
+      tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
+    )
+    .replace(
+      /(<span data-size="([^"]+)">)[^<]*(<\/span>)/g,
+      (_, open, suffix, close) => `${open}${mb(find(suffix).size)}${close}`
+    )
+    .replace(
+      /(<span data-version>)[^<]*(<\/span>)/g,
+      (_, open, close) => `${open}${version}${close}`
+    );
+}
+
+async function main() {
+  const [src = 'site', out = '_site'] = process.argv.slice(2);
+  const headers = { accept: 'application/vnd.github+json' };
+  if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+  const res = await fetch(API, { headers });
+  if (!res.ok) throw new Error(`GitHub API ${res.status}`);
+  const release = await res.json();
+  rmSync(out, { recursive: true, force: true });
+  cpSync(src, out, { recursive: true });
+  const pages = readdirSync(out, { recursive: true }).filter((f) => f.endsWith('.html'));
+  for (const page of pages) {
+    const file = join(out, page);
+    writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
+  }
+  console.log(`${release.tag_name}: ${pages.length} stron w ${out}`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((e) => {
+    console.error(e.message);
+    process.exit(1);
+  });
+}

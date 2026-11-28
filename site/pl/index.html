@@ -1,0 +1,528 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Zenith, odtwarzacz YouTube&nbsp;Music na komputer</title>
+    <meta
+      name="description"
+      content="Darmowy odtwarzacz YouTube Music na komputer z otwartym kodem, zsynchronizowanym tekstem i własnym silnikiem dźwięku w Rust. Instalator 10 MB, około 15 MB RAM w zasobniku. Windows, Linux i macOS."
+    />
+    <meta name="theme-color" content="#0b0c0f" />
+    <link rel="icon" href="../img/icon.png" />
+    <link rel="alternate" hreflang="en" href="../" />
+    <link rel="alternate" hreflang="pl" href="./" />
+    <meta property="og:title" content="Zenith, odtwarzacz YouTube Music na komputer" />
+    <meta
+      property="og:description"
+      content="Zsynchronizowany tekst, silnik dźwięku w Rust, 15 MB w zasobniku. Windows, Linux, macOS."
+    />
+    <meta property="og:image" content="../img/social.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link
+      rel="preload"
+      href="../fonts/newsreader-normal-300_700-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <a class="skip" href="#download">Przejdź do pobierania</a>
+    <div class="sheet">
+      <header class="top">
+        <a class="mark" href="./"
+          ><img src="../img/icon.png" alt="" width="28" height="28" />Zenith</a
+        >
+        <nav aria-label="Strona">
+          <a class="hide-s" href="#tracks">Co w środku</a>
+          <a class="hide-s" href="#download">Pobierz</a>
+          <a href="https://github.com/tonieninja/zenith-player">GitHub</a>
+          <a href="../" hreflang="en" lang="en">English</a>
+        </nav>
+      </header>
+
+      <main>
+        <section class="panel front" aria-labelledby="title">
+          <h1 class="title" id="title">Zenith</h1>
+          <p class="subtitle">odtwarzacz YouTube Music na komputer, z własnym silnikiem dźwięku</p>
+
+          <ol class="lyrics" aria-label="Zsynchronizowany tekst, tak jak pokazuje go Zenith">
+            <li class="now" style="--dur: 3.4s">
+              <time>[00:21.40]</time>
+              <span class="sung"
+                >zamknij okno, piosenka gra dalej<span class="fill" aria-hidden="true"
+                  >zamknij okno, piosenka gra dalej</span
+                ></span
+              >
+            </li>
+            <li style="--dur: 3s">
+              <time>[00:24.80]</time>
+              <span class="sung"
+                >każde słowo wpada na czas<span class="fill" aria-hidden="true"
+                  >każde słowo wpada na czas</span
+                ></span
+              >
+            </li>
+            <li style="--dur: 3.2s">
+              <time>[00:27.90]</time>
+              <span class="sung"
+                >piętnaście megabajtów w zasobniku<span class="fill" aria-hidden="true"
+                  >piętnaście megabajtów w zasobniku</span
+                ></span
+              >
+            </li>
+          </ol>
+
+          <div class="get" id="get">
+            <div class="get-row" data-get-main>
+              <a
+                class="btn"
+                href="https://github.com/tonieninja/zenith-player/releases/latest"
+                data-asset="x64-setup.exe"
+              >
+                <svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M10 2.5v10m0 0-4-4m4 4 4-4M3.5 15.5h13"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span data-get-label>Pobierz na Windows</span>
+              </a>
+            </div>
+            <p class="spec" data-get-spec>
+              v<span data-version>4.8.0</span> · instalator x64 ·
+              <span data-size="x64-setup.exe">10.1 MB</span> · Windows 10 i 11
+            </p>
+            <p class="also" data-get-also>
+              Jest też <a href="#download">wersja przenośna, ARM64 i 32-bitowa</a> oraz
+              <a href="#download">Linux i macOS</a>.
+            </p>
+          </div>
+
+          <figure class="photo">
+            <img
+              src="../img/home.webp"
+              width="1440"
+              height="900"
+              alt="Okno Zenitha: strona główna z nastrojami, polecanym utworem, szybkimi wyborami z okładkami i paskiem odtwarzacza na dole"
+            />
+            <figcaption>
+              Strona główna w Zenicie 4.8. Okładki i utwory pochodzą z YouTube Music.
+            </figcaption>
+          </figure>
+
+          <p class="spine" aria-hidden="true">
+            <b>Zenith</b> · v<span data-version>4.8.0</span> · za darmo · AGPL-3.0 · Windows · Linux ·
+            macOS
+          </p>
+        </section>
+
+        <section class="panel" id="tracks" aria-labelledby="tracks-h">
+          <h2 id="tracks-h">Co w środku</h2>
+          <ol class="tracks">
+            <li>
+              <h3>Zsynchronizowany tekst</h3>
+              <span class="len">11 źródeł</span>
+              <p>
+                Wypełnia się słowo po słowie razem z piosenką: w oknie, jako nakładka albo na drugim
+                ekranie.
+              </p>
+            </li>
+            <li>
+              <h3>Własny silnik dźwięku</h3>
+              <span class="len">15 pasm</span>
+              <p>
+                Napisany w Rust: korektor, wyrównanie głośności i limiter, żeby głośne ustawienia
+                nie przesterowywały.
+              </p>
+            </li>
+            <li>
+              <h3>Płynne przejścia i gra bez przerw</h3>
+              <span class="len">2 do 12 s</span>
+              <p>
+                Przenikanie przez kilka sekund albo utwory, które wchodzą jeden w drugi bez ciszy.
+              </p>
+            </li>
+            <li>
+              <h3>Schowany w zasobniku</h3>
+              <span class="len">~15 MB</span>
+              <p>
+                Zamykasz okno i interfejs znika zupełnie. Muzyka, scrobbling i Discord działają
+                dalej.
+              </p>
+            </li>
+            <li>
+              <h3>Telefon jako pilot</h3>
+              <span class="len">to samo Wi-Fi</span>
+              <p>
+                Skanujesz kod, parujesz raz, a potem przełączasz, lajkujesz i szukasz z kanapy.
+                Tekst też widać na telefonie.
+              </p>
+            </li>
+            <li>
+              <h3>Cast</h3>
+              <span class="len">Chromecast</span>
+              <p>Muzyka leci na Chromecasta albo Google TV prosto z paska odtwarzacza.</p>
+            </li>
+            <li>
+              <h3>Offline i własne pliki</h3>
+              <span class="len">FLAC · MP3 · Opus</span>
+              <p>
+                Zapisz utwory na drogę albo dodaj folder z własnymi plikami, a pasujące utwory
+                zagrają z dysku.
+              </p>
+            </li>
+            <li>
+              <h3>Tempo i tonacja</h3>
+              <span class="len">±6 półtonów</span>
+              <p>
+                Szybciej albo wolniej bez zmiany wysokości, albo tonacja w górę lub w dół przy tym
+                samym tempie.
+              </p>
+            </li>
+            <li>
+              <h3>Trzydzieści pięć wtyczek</h3>
+              <span class="len">35</span>
+              <p>
+                Last.fm, ListenBrainz, Discord, DualSense, pętla A-B, wyłącznik czasowy,
+                miniodtwarzacz. Większość czeka wyłączona, aż sam ją włączysz.
+              </p>
+            </li>
+            <li>
+              <h3>Statystyki słuchania</h3>
+              <span class="len">na twoim dysku</span>
+              <p>
+                Godziny według dni i dni tygodnia, mapa gustu z twoimi wykonawcami i to, kto idzie w
+                górę. Jeśli chcesz, z historią z Last.fm.
+              </p>
+            </li>
+          </ol>
+        </section>
+
+        <section class="panel" aria-labelledby="credits-h">
+          <h2 id="credits-h">Twórcy <em>i z czego to jest</em></h2>
+          <div class="credits">
+            <dl>
+              <dt>Silnik</dt>
+              <dd>Rust z symphonią i cpal, do tego własny resampler i rozciąganie czasu</dd>
+              <dt>Okno</dt>
+              <dd>Tauri 2 na WebView2 albo WebKitGTK, w drodze na GPUI</dd>
+              <dt>Teksty</dt>
+              <dd>
+                LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music,
+                Kugou, Genius, lyrics.ovh
+              </dd>
+              <dt>Scrobbling</dt>
+              <dd>Last.fm i ListenBrainz</dd>
+              <dt>Języki</dt>
+              <dd>polski i angielski</dd>
+              <dt>Testy na Linuksie</dt>
+              <dd>melo, na Fedorze KDE z Waylandem, RTX 3080 Ti i ekranem 4K w skali 200%</dd>
+              <dt>Napisał</dt>
+              <dd><a href="https://github.com/tonieninja">tonieninja</a></dd>
+              <dt>Licencja</dt>
+              <dd>
+                AGPL-3.0-only, <a href="https://github.com/tonieninja/zenith-player">kod na GitHubie</a>
+              </dd>
+            </dl>
+            <ul class="margin-notes">
+              <li>
+                <b>Zmierzone na Windows 11</b>
+                <table class="ram">
+                  <tbody>
+                    <tr>
+                      <td>Główne okno i miniodtwarzacz</td>
+                      <td>~160 MB</td>
+                    </tr>
+                    <tr>
+                      <td>Główne okno</td>
+                      <td>~135 MB</td>
+                    </tr>
+                    <tr>
+                      <td>Zasobnik i miniodtwarzacz</td>
+                      <td>~40 MB</td>
+                    </tr>
+                    <tr>
+                      <td>Zasobnik, sama muzyka</td>
+                      <td>~15 MB</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <p class="note">
+                  Gra utwór z zsynchronizowanym tekstem, zsumowane wszystkie procesy Zenitha i
+                  WebView2 z Menedżera zadań.
+                </p>
+              </li>
+              <li>
+                <b>Bez programów pomocniczych</b>
+                Dźwięk dekoduje i miksuje sam Zenith. W tle nie chodzi yt-dlp, mpv ani ffmpeg.
+              </li>
+              <li>
+                <b>Własny interfejs</b>
+                Zenith rysuje interfejs sam, zamiast ładować stronę YouTube Music, i dlatego może
+                zamknąć okno, a grać dalej.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        <section class="panel" id="download" aria-labelledby="download-h">
+          <h2 id="download-h">Pobierz <em>wszystkie pliki</em></h2>
+          <table class="files">
+            <thead>
+              <tr>
+                <th scope="col">System</th>
+                <th scope="col">Plik</th>
+                <th scope="col">Rozmiar</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr data-os="windows-x64">
+                <td>Windows 10 i 11</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="x64-setup.exe"
+                    >Instalator, 64-bit</a
+                  ><small>Większość komputerów. Aktualizuje się sam.</small>
+                </td>
+                <td><span data-size="x64-setup.exe">10.1 MB</span></td>
+              </tr>
+              <tr>
+                <td></td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="x64_portable.exe"
+                    >Przenośny, 64-bit</a
+                  ><small>Jeden plik exe, bez instalacji.</small>
+                </td>
+                <td><span data-size="x64_portable.exe"></span></td>
+              </tr>
+              <tr data-os="windows-arm">
+                <td>Windows na ARM</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="arm64-setup.exe"
+                    >Instalator, ARM64</a
+                  >
+                  ·
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="arm64_portable.exe"
+                    >przenośny</a
+                  >
+                </td>
+                <td><span data-size="arm64-setup.exe">9.0 MB</span></td>
+              </tr>
+              <tr>
+                <td>Stary 32-bitowy Windows</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="x86-setup.exe"
+                    >Instalator, 32-bit</a
+                  >
+                  ·
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="x86_portable.exe"
+                    >przenośny</a
+                  >
+                </td>
+                <td><span data-size="x86-setup.exe">9.2 MB</span></td>
+              </tr>
+              <tr data-os="linux-deb">
+                <td>Debian, Ubuntu, Mint</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="amd64.deb"
+                    >.deb</a
+                  >
+                </td>
+                <td><span data-size="amd64.deb">12.0 MB</span></td>
+              </tr>
+              <tr data-os="linux-rpm">
+                <td>Fedora, openSUSE</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="x86_64.rpm"
+                    >.rpm</a
+                  >
+                </td>
+                <td><span data-size="x86_64.rpm"></span></td>
+              </tr>
+              <tr data-os="linux-appimage">
+                <td>Każdy Linux</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="amd64.AppImage"
+                    >AppImage</a
+                  ><small>Większy, bo ma ze sobą własne biblioteki.</small>
+                </td>
+                <td><span data-size="amd64.AppImage">150.3 MB</span></td>
+              </tr>
+              <tr data-os="mac">
+                <td>macOS 11 lub nowszy</td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="universal.dmg"
+                    >Uniwersalny .dmg</a
+                  ><small
+                    >Apple Silicon i Intel. Buduje go CI, nie mam Maca, żeby to sprawdzić.</small
+                  >
+                </td>
+                <td><span data-size="universal.dmg">21.1 MB</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <p class="cmd">
+            <code
+              >scoop bucket add zenith https://github.com/tonieninja/scoop-zenith; scoop install
+              zenith/zenith</code
+            >
+            <span>albo to samo przez Scoop na Windows</span>
+          </p>
+
+          <div class="fine">
+            <p>
+              Pliki nie są jeszcze podpisane, więc Windows SmartScreen ostrzeże: Więcej informacji,
+              potem Uruchom mimo to. Darmowe podpisywanie przez SignPath jest w przygotowaniu (<a
+                href="https://github.com/tonieninja/zenith-player/blob/main/CODE_SIGNING.md"
+                >zasady podpisywania</a
+              >).
+            </p>
+            <p>
+              Na macOS otwórz aplikację raz, potem wejdź w Ustawienia systemowe, Prywatność i
+              ochrona, i kliknij Otwórz mimo to.
+            </p>
+            <p>
+              Każde wydanie ma plik
+              <a
+                href="https://github.com/tonieninja/zenith-player/releases/latest"
+                data-asset="SHA256SUMS"
+                >SHA256SUMS</a
+              >, a co się zmieniło, opisuje
+              <a href="https://github.com/tonieninja/zenith-player/blob/main/CHANGELOG.md"
+                >lista zmian</a
+              >.
+            </p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="liner-h">
+          <h2 id="liner-h">Pytania</h2>
+          <div class="liner">
+            <section>
+              <h3>Czy potrzebuję Premium albo konta Google?</h3>
+              <p>
+                Nie. Bez logowania masz wszystko oprócz własnej biblioteki, polubień i playlist.
+                Zenith gra strumień Opus, który podaje YouTube Music, około 160 kb/s.
+              </p>
+            </section>
+            <section>
+              <h3>Czy to dozwolone? Mogę dostać bana?</h3>
+              <p>
+                Regulamin YouTube nie pozwala na nieoficjalne klienty, więc korzystasz z Zenitha na
+                własne ryzyko. Rozmawia z YouTube Music tak jak strona, a twoje ciasteczka trafiają
+                tylko do Google. Jeśli nie chcesz ryzykować głównego konta, nie loguj się.
+              </p>
+            </section>
+            <section>
+              <h3>Czemu działa lżej niż inne klienty?</h3>
+              <p>
+                Większość z nich wkłada stronę YouTube Music do okna przeglądarki. Zenith rysuje
+                własny interfejs i gra dźwięk w Rust, więc w zasobniku nie działa żaden silnik
+                przeglądarki.
+              </p>
+            </section>
+            <section>
+              <h3>Co jeszcze nie działa?</h3>
+              <ul>
+                <li>
+                  Jest jeden ciemny wygląd. Interfejs przechodzi na GPUI, a motywy trzeba by robić
+                  dwa razy.
+                </li>
+                <li>
+                  Nie ma AirPlay ani DLNA, tylko Chromecast. Pokój słuchania działa w jednej sieci.
+                </li>
+                <li>
+                  Pobrane utwory to pliki, które streamuje YouTube, .webm albo .m4a, a nie MP3.
+                </li>
+                <li>
+                  Nie ma jeszcze wersji na Linuksa ARM, a paczki Flatpak, AUR i Homebrew nie są
+                  opublikowane.
+                </li>
+              </ul>
+            </section>
+          </div>
+        </section>
+
+        <section class="panel" id="privacy" aria-labelledby="privacy-h">
+          <h2 id="privacy-h">Drobny druk <em>o prywatności</em></h2>
+          <div class="small">
+            <p>
+              <strong>Bez telemetrii i bez zakładania konta.</strong> Ustawienia, historia i twoje
+              ciasteczka Google zostają na komputerze.
+            </p>
+            <p>
+              Muzyka, wyszukiwanie i biblioteka pochodzą z YouTube Music. Ciasteczka Google trafiają
+              tylko do Google.
+            </p>
+            <p>
+              Przy szukaniu tekstu tytuł, wykonawca i długość utworu idą do źródeł tekstów, które
+              masz włączone.
+            </p>
+            <p>Po starcie Zenith pyta GitHuba, czy jest nowsze wydanie.</p>
+            <p>
+              Dopiero gdy je włączysz: Discord, Last.fm, ListenBrainz, Spotify, webhook, pilot w
+              telefonie i Cast w twojej sieci, tłumaczenie tekstów przez Tłumacza Google oraz
+              Odkrywaj, które wysyła do Deezera nazwy twoich ulubionych wykonawców.
+            </p>
+            <p>
+              SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu. Pomijanie muzyki AI
+              pobiera swoją podpisaną listę najwyżej raz dziennie. Mikrofonu używa tylko ściszanie
+              przy mówieniu, gdy jest włączone, i nic nie jest nagrywane.
+            </p>
+          </div>
+        </section>
+      </main>
+
+      <footer class="back">
+        <div class="cat">ZENITH <span data-version>4.8.0</span><br />AGPL-3.0</div>
+        <div>
+          <p>
+            <a href="https://github.com/tonieninja/zenith-player">GitHub</a> ·
+            <a href="https://github.com/tonieninja/zenith-player/releases">Wydania</a> ·
+            <a href="https://github.com/tonieninja/zenith-player/blob/main/docs/TROUBLESHOOTING.md"
+              >Problemy</a
+            >
+            · <a href="https://github.com/tonieninja/zenith-player/discussions">Dyskusje</a> ·
+            <a href="https://buymeacoffee.com/tonieninja">Postaw mi kawę</a>
+          </p>
+          <p>
+            Zenith to niezależny projekt, niepowiązany z Google ani YouTube, przez nie niewspierany
+            i niesponsorowany. YouTube, YouTube Music i Google są znakami towarowymi Google LLC.
+          </p>
+          <p lang="en">
+            Zenith is an independent project, not affiliated with, endorsed by or sponsored by
+            Google or YouTube. YouTube, YouTube Music and Google are trademarks of Google LLC.
+          </p>
+        </div>
+      </footer>
+    </div>
+    <script src="../main.js" defer></script>
+  </body>
+</html>
