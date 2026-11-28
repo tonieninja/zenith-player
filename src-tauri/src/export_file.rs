@@ -40,6 +40,7 @@ pub fn save_playlist_export(
         .path()
         .download_dir()
         .or_else(|_| app.path().document_dir())
+        .or_else(|_| app.path().home_dir())
         .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let base = safe_name(&name);

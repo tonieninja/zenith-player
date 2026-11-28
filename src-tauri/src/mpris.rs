@@ -108,8 +108,8 @@ impl Root {
         "Zenith"
     }
     #[zbus(property)]
-    fn desktop_entry(&self) -> &str {
-        "Zenith"
+    fn desktop_entry(&self) -> String {
+        std::env::var("FLATPAK_ID").unwrap_or_else(|_| "Zenith".into())
     }
     #[zbus(property)]
     fn supported_uri_schemes(&self) -> Vec<String> {

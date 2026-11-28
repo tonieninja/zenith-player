@@ -185,7 +185,7 @@ mod files {
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn exec_arg(a: &str) -> String {
+pub(crate) fn exec_arg(a: &str) -> String {
     let a = a.replace('%', "%%");
     if a.chars()
         .all(|c| c.is_ascii_alphanumeric() || "-_./=:+,@".contains(c))

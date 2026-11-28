@@ -1020,7 +1020,7 @@ pub async fn zaudio_crossfade(url: String, seconds: f64) -> Result<Snapshot, Str
     crossfade(url, seconds).await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn zaudio_output_devices() -> Vec<String> {
     output::device_names()
 }

@@ -421,6 +421,10 @@ struct Opened {
 impl Opened {
     fn moved(&self) -> bool {
         use cpal::traits::DeviceTrait;
+        let want = PREFERRED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if want.is_some() && want == self.name {
+            return false;
+        }
         self.name.is_some()
             && pick_output(&cpal::default_host())
                 .and_then(|d| d.name().ok())

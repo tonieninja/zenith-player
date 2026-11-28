@@ -22,7 +22,7 @@ pub fn deliver(app: &tauri::AppHandle, id: &str) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn deeplink_register(on: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe = std::env::var_os("APPIMAGE").map(Into::into).unwrap_or(exe);
@@ -87,6 +87,9 @@ mod imp {
     const FILE: &str = "zenith-url-handler.desktop";
 
     pub fn register(on: bool, exe: &std::path::Path) -> Result<(), String> {
+        if std::env::var_os("FLATPAK_ID").is_some() {
+            return Ok(());
+        }
         let dir = std::env::var_os("XDG_DATA_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -101,8 +104,8 @@ mod imp {
         }
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let body = format!(
-            "[Desktop Entry]\nType=Application\nName=Zenith\nNoDisplay=true\nExec=\"{}\" %u\nMimeType=x-scheme-handler/zenith;\n",
-            exe.display()
+            "[Desktop Entry]\nType=Application\nName=Zenith\nNoDisplay=true\nExec={} %u\nMimeType=x-scheme-handler/zenith;\n",
+            crate::autostart::exec_arg(&exe.to_string_lossy())
         );
         std::fs::write(&file, body).map_err(|e| e.to_string())?;
         let _ = std::process::Command::new("xdg-mime")
