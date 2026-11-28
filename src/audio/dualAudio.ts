@@ -141,6 +141,8 @@ export class DualAudio {
   private loop: { a: number; b: number } | null = null;
   private loopTimer = 0;
 
+  setPitch(_semitones: number) {}
+
   setLoop(a: number | null, b: number | null) {
     this.loop = a != null && b != null && b > a + 0.2 ? { a, b } : null;
     this.armLoop();

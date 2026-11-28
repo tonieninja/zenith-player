@@ -1,7 +1,7 @@
 use super::dsp::{to_stereo, Loudness, Resampler, Wsola};
 use super::output::{Chunk, DeckOut};
 use super::source::{Buf, Reader};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +15,11 @@ use symphonia::core::probe::Hint;
 use symphonia::core::units::{Time, TimeBase};
 
 pub static NORM_ON: AtomicBool = AtomicBool::new(false);
+pub static PITCH_CENTS: AtomicI32 = AtomicI32::new(0);
+
+fn pitch_now() -> f64 {
+    2f64.powf(PITCH_CENTS.load(Ordering::Relaxed) as f64 / 1200.0)
+}
 const AHEAD_SECS: f64 = 3.0;
 const PREROLL_SECS: f64 = 0.1;
 
@@ -97,6 +102,7 @@ pub struct Session {
     gen: u64,
     epoch: u64,
     rate: f64,
+    pitch: f64,
     fmt: Box<dyn FormatReader>,
     dec: Dec,
     track: u32,
@@ -283,6 +289,7 @@ impl Session {
             gen,
             epoch,
             rate,
+            pitch: pitch_now(),
             fmt,
             dec,
             track,
@@ -310,8 +317,10 @@ impl Session {
     }
 
     fn reset_dsp(&mut self) {
-        self.rs = Resampler::new(self.src_sr, self.out_sr);
-        self.ws = ((self.rate - 1.0).abs() > 1e-3).then(|| Wsola::new(self.rate, self.out_sr));
+        let from = (self.src_sr as f64 * self.pitch).round() as u32;
+        self.rs = Resampler::new(from, self.out_sr);
+        let stretch = self.rate / self.pitch;
+        self.ws = ((stretch - 1.0).abs() > 1e-3).then(|| Wsola::new(stretch, self.out_sr));
         self.loud = Loudness::new(self.src_sr);
     }
 
@@ -322,6 +331,7 @@ impl Session {
     pub fn seek(&mut self, t: f64, epoch: u64, rate: f64, out_sr: u32) -> Result<(), String> {
         self.epoch = epoch;
         self.rate = rate;
+        self.pitch = pitch_now();
         self.out_sr = out_sr;
         self.eof = false;
         self.errors = 0;
@@ -757,6 +767,19 @@ mod tests {
         let last = q.chunks.back().unwrap();
         let end = last.t0 + (last.data.len() / 2) as f64 * last.step;
         assert!((end - 3.0).abs() < 0.1, "{end}");
+    }
+
+    #[test]
+    fn transpose_moves_pitch_not_time() {
+        let out = DeckOut::default();
+        let mut s = Session::open(fixture("tone.webm"), 1, 0, 1.0, 48000).unwrap();
+        s.pitch = 2f64.powf(3.0 / 12.0);
+        s.reset_dsp();
+        let v = drain(&mut s, &out);
+        let secs = v.len() as f64 / 2.0 / 48000.0;
+        assert!((secs - 3.0).abs() < 0.15, "{secs}");
+        let hz = tone_hz(&v[24000..v.len() - 24000], 48000.0);
+        assert!((hz - 1000.0 * s.pitch).abs() < 20.0, "{hz}");
     }
 
     #[test]
