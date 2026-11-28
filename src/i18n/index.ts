@@ -323,9 +323,6 @@ const en = {
   errPortBusy: 'the port is taken by another program',
   errNotConnected: 'not connected',
   errCancelled: 'cancelled',
-  errLastfmNoKey: 'add your API key in the Last.fm scrobbler plugin first',
-  errLastfmNoUser: 'enter a Last.fm user name',
-  errImportRunning: 'an import is already running',
   errNotBackup: 'this file is not a Zenith backup',
   errBackupTooBig: 'the file is too big',
   dlSaved: 'Saved for offline',
@@ -634,37 +631,9 @@ const en = {
   ctxGoToAlbum: 'Go to album',
   ctxAlbumNotFound: "Couldn't find this song's album",
   ctxRemoveFav: 'Remove from Favorites',
-  statsTitle: 'Listening stats',
-  statsRange: 'Time range',
-  statsAll: 'All time',
-  statsDays: '{n} days',
-  statsEmpty:
-    'No plays here yet. Zenith counts what you listen to from now on, or bring in your Last.fm history below.',
-  statsListened: 'listened',
-  statsPlays: 'plays',
-  statsArtists: 'artists',
-  statsSkipRate: 'skipped',
-  statsOverTime: 'Over time',
-  statsByHour: 'By hour',
-  statsByWeekday: 'By day of the week',
-  statsWeekdays: 'Mon,Tue,Wed,Thu,Fri,Sat,Sun',
-  statsTasteMap: 'Taste map',
-  statsTasteMapDesc:
-    'The bigger the circle, the more time with that artist. Click one to see its songs.',
-  statsRising: 'On the rise',
-  statsRisingNone: 'Nobody doubled their plays compared with the period before.',
-  statsRisingAll: 'Pick a time range to compare with the period before it.',
-  statsImportTitle: 'Last.fm history',
-  statsImportDesc:
-    'Brings every scrobble of a Last.fm profile into these stats. Uses the API key from the Last.fm plugin; each scrobble counts as three minutes.',
-  statsImportUser: 'Last.fm user name',
-  statsImportBtn: 'Import',
-  statsImportDone: 'Imported {n} scrobbles',
-  statsImportProgress: 'Page {page} of {pages}, {n} scrobbles so far',
-  statsImportFailed: 'Import stopped',
   localTitle: 'Music on this computer',
   localDesc:
-    'Folders with FLAC, MP3, Opus, M4A or WAV files. When a song in YouTube Music matches a file by artist, title and length, Zenith plays the file; playlists, covers and stats stay the same.',
+    'Folders with FLAC, MP3, Opus, M4A or WAV files. When a song in YouTube Music matches a file by artist, title and length, Zenith plays the file; playlists and covers stay the same.',
   localCount: '{n} files indexed',
   localScanning: 'Scanning: {seen} of {total} files',
   localPathPlaceholder: 'Folder path, for example D:\\Music or ~/Music',
@@ -756,7 +725,6 @@ const en = {
   radioTuneFailed: "Couldn't tune the radio. Try again.",
   statsTotalTime: 'Total listening time',
   statsTrackStarts: 'Tracks played',
-  statsTopTracks: 'Most played',
   statsReset: 'Reset stats',
   historyEmpty: 'Nothing played yet.',
   historyClear: 'Clear history',
@@ -1107,9 +1075,6 @@ const pl: Record<keyof typeof en, string> = {
   errPortBusy: 'port jest zajęty przez inny program',
   errNotConnected: 'brak połączenia z kontem',
   errCancelled: 'anulowano',
-  errLastfmNoKey: 'najpierw wpisz klucz API we wtyczce Last.fm scrobbler',
-  errLastfmNoUser: 'wpisz nazwę użytkownika Last.fm',
-  errImportRunning: 'import już trwa',
   errNotBackup: 'ten plik nie jest kopią zapasową Zenith',
   errBackupTooBig: 'plik jest za duży',
   dlSaved: 'Zapisano offline',
@@ -1422,37 +1387,9 @@ const pl: Record<keyof typeof en, string> = {
   ctxGoToAlbum: 'Przejdź do albumu',
   ctxAlbumNotFound: 'Nie znaleziono albumu tego utworu',
   ctxRemoveFav: 'Usuń z ulubionych',
-  statsTitle: 'Statystyki słuchania',
-  statsRange: 'Zakres czasu',
-  statsAll: 'Od początku',
-  statsDays: '{n} dni',
-  statsEmpty:
-    'Na razie brak odtworzeń. Zenith liczy to, czego słuchasz od teraz, a niżej możesz wczytać historię z Last.fm.',
-  statsListened: 'słuchania',
-  statsPlays: 'odtworzeń',
-  statsArtists: 'wykonawców',
-  statsSkipRate: 'pominiętych',
-  statsOverTime: 'W czasie',
-  statsByHour: 'Według godziny',
-  statsByWeekday: 'Według dnia tygodnia',
-  statsWeekdays: 'pon,wt,śr,czw,pt,sob,nd',
-  statsTasteMap: 'Mapa gustu',
-  statsTasteMapDesc:
-    'Im większe koło, tym więcej czasu z danym wykonawcą. Kliknij, żeby zobaczyć jego utwory.',
-  statsRising: 'Zyskują',
-  statsRisingNone: 'Nikt nie podwoił odtworzeń względem poprzedniego okresu.',
-  statsRisingAll: 'Wybierz zakres, żeby porównać go z okresem wcześniej.',
-  statsImportTitle: 'Historia z Last.fm',
-  statsImportDesc:
-    'Wczytuje wszystkie scrobble profilu Last.fm do tych statystyk. Korzysta z klucza API z wtyczki Last.fm; każdy scrobble liczy się jako trzy minuty.',
-  statsImportUser: 'Nazwa użytkownika Last.fm',
-  statsImportBtn: 'Importuj',
-  statsImportDone: 'Wczytano scrobbli: {n}',
-  statsImportProgress: 'Strona {page} z {pages}, scrobbli dotąd: {n}',
-  statsImportFailed: 'Import przerwany',
   localTitle: 'Muzyka z tego komputera',
   localDesc:
-    'Foldery z plikami FLAC, MP3, Opus, M4A albo WAV. Gdy utwór z YouTube Music pasuje do pliku wykonawcą, tytułem i długością, Zenith gra plik; playlisty, okładki i statystyki zostają bez zmian.',
+    'Foldery z plikami FLAC, MP3, Opus, M4A albo WAV. Gdy utwór z YouTube Music pasuje do pliku wykonawcą, tytułem i długością, Zenith gra plik; playlisty i okładki zostają bez zmian.',
   localCount: 'Zaindeksowane pliki: {n}',
   localScanning: 'Skanowanie: {seen} z {total} plików',
   localPathPlaceholder: 'Ścieżka folderu, np. D:\\Muzyka albo ~/Muzyka',
@@ -1544,7 +1481,6 @@ const pl: Record<keyof typeof en, string> = {
   radioTuneFailed: 'Nie udało się dostroić radia. Spróbuj ponownie.',
   statsTotalTime: 'Łączny czas słuchania',
   statsTrackStarts: 'Puszczone utwory',
-  statsTopTracks: 'Najczęściej słuchane',
   statsReset: 'Wyzeruj statystyki',
   historyEmpty: 'Jeszcze nic nie było odtwarzane.',
   historyClear: 'Wyczyść historię',
@@ -1601,9 +1537,6 @@ export function errorText(t: typeof en, e: unknown): string {
   if (/already offline/i.test(raw)) return t.errAlreadyOffline;
   if (/no stream|empty download/i.test(raw)) return t.errNoStream;
   if (/cancelled/i.test(raw)) return t.errCancelled;
-  if (/last\.fm api key/i.test(raw)) return t.errLastfmNoKey;
-  if (/last\.fm user name/i.test(raw)) return t.errLastfmNoUser;
-  if (/import already running/i.test(raw)) return t.errImportRunning;
   if (/not a zenith backup/i.test(raw)) return t.errNotBackup;
   if (/backup too big/i.test(raw)) return t.errBackupTooBig;
   if (/not connected/i.test(raw)) return t.errNotConnected;

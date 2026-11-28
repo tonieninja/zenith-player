@@ -40,7 +40,6 @@ struct St {
     cfg: Value,
     cur: Option<Listen>,
     stats_total: f64,
-    stats_per: HashMap<String, f64>,
     stats_sessions: u32,
     stats_since: Option<Instant>,
     failed: Vec<Value>,
@@ -112,16 +111,12 @@ fn tally(s: &mut St) {
         let d = t.elapsed().as_secs_f64();
         s.stats_since = Some(Instant::now());
         // jak w JS: dłuższa przerwa między tyknięciami to uśpiony komputer, a nie słuchanie
-        if on(&s.cfg, "stats") && d > 0.0 && d <= 120.0 {
-            if let Some(id) = s
-                .cur
-                .as_ref()
-                .map(|c| c.id.clone())
-                .filter(|i| !i.is_empty())
-            {
-                s.stats_total += d;
-                *s.stats_per.entry(id).or_insert(0.0) += d / 60.0;
-            }
+        if on(&s.cfg, "stats")
+            && d > 0.0
+            && d <= 120.0
+            && s.cur.as_ref().is_some_and(|c| !c.id.is_empty())
+        {
+            s.stats_total += d;
         }
     }
 }
@@ -498,7 +493,6 @@ pub fn take() -> Option<Value> {
     tally(s);
     let v = state_json(s);
     s.stats_total = 0.0;
-    s.stats_per.clear();
     s.stats_sessions = 0;
     s.failed.clear();
     Some(v)
@@ -520,7 +514,6 @@ fn state_json(s: &St) -> Value {
         })),
         "stats": {
             "totalSeconds": s.stats_total,
-            "trackMinutes": s.stats_per,
             "sessions": s.stats_sessions,
         },
         "failed": s.failed,

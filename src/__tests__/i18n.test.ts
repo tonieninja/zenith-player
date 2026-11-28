@@ -28,13 +28,8 @@ describe('last.fm errors', () => {
 });
 
 describe('backend errors', () => {
-  it('translates the Rust messages of stats, import and backup', () => {
+  it('translates the Rust backup messages', () => {
     const t = translations.pl;
-    expect(errorText(t, 'Set your Last.fm API key in the scrobbler plugin first')).toBe(
-      t.errLastfmNoKey
-    );
-    expect(errorText(t, 'Last.fm user name missing')).toBe(t.errLastfmNoUser);
-    expect(errorText(t, 'import already running')).toBe(t.errImportRunning);
     expect(errorText(t, 'not a Zenith backup')).toBe(t.errNotBackup);
     expect(errorText(t, 'backup too big')).toBe(t.errBackupTooBig);
   });

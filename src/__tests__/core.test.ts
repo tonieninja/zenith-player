@@ -163,8 +163,8 @@ describe('youtube ids', () => {
 
 describe('plugins storage', () => {
   it('stats survive garbage', () => {
-    localStorage.setItem('zenith_listen_stats', '{"trackPlays":null,"totalSeconds":"x"}');
-    expect(getListenStats()).toEqual({ totalSeconds: 0, trackPlays: {}, sessions: 0 });
+    localStorage.setItem('zenith_listen_stats', '{"trackPlays":{"a":3},"totalSeconds":"x"}');
+    expect(getListenStats()).toEqual({ totalSeconds: 0, sessions: 0 });
     localStorage.setItem('zenith_listen_stats', 'not json');
     expect(getListenStats().sessions).toBe(0);
   });
