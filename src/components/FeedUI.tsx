@@ -83,7 +83,7 @@ export const FeedSkeleton = memo(function FeedSkeleton({
 }: {
   variant: 'home' | 'explore' | 'search' | 'mood';
 }) {
-  const { ref, pageSize } = useResponsivePageSize<HTMLDivElement>(176, PAGE_SIZE);
+  const { ref, pageSize } = useResponsivePageSize<HTMLDivElement>(176, PAGE_SIZE, 2, 210);
   if (variant === 'search')
     return (
       <div className="feed-skeleton" aria-hidden>

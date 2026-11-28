@@ -215,11 +215,14 @@ export const SectionRow = memo(function SectionRow({
         : section.items,
     [list, section.items]
   );
-  const { ref, pageSize } = useResponsivePageSize(
+  const { ref, pageSize: fit } = useResponsivePageSize(
     list ? 300 : video ? 260 : 176,
     list ? 4 : video ? 5 : PAGE_SIZE,
-    list ? 1 : 2
+    list ? 1 : 2,
+    list ? 420 : video ? 300 : 210
   );
+  // kolumny utworów rozciągają się na całą szerokość, gdy jest ich mniej niż miejsca; karty trzymają rozmiar
+  const pageSize = list ? Math.max(1, Math.min(fit, pages.length)) : fit;
   const pg = usePager(pages, pageSize);
   const more = onMore && section.more ? () => onMore(section) : undefined;
   return (
