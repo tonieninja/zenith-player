@@ -26,13 +26,13 @@ mod imp {
     };
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     use windows::Win32::UI::Shell::{
-        DefSubclassProc, ITaskbarList3, SetWindowSubclass, TaskbarList, THBF_ENABLED, THBF_HIDDEN,
-        THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
+        DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TaskbarList,
+        THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateIcon, GetSystemMetrics, GetWindowPlacement, RegisterWindowMessageW, HICON,
         SM_CXSMICON, WINDOWPLACEMENT, WM_COMMAND, WM_DWMSENDICONICLIVEPREVIEWBITMAP,
-        WM_DWMSENDICONICTHUMBNAIL,
+        WM_DWMSENDICONICTHUMBNAIL, WM_NCDESTROY,
     };
 
     const ACTIONS: [(u32, &str); 3] = [(0x5A00, "prev"), (0x5A01, "toggle-play"), (0x5A02, "next")];
@@ -272,6 +272,10 @@ mod imp {
                     let _ = apply(&mut s);
                 }
             });
+        }
+        // okno główne ginie przy każdym zwolnieniu UI do zasobnika, a subclass trzeba zdjąć przed zniszczeniem
+        if msg == WM_NCDESTROY {
+            let _ = unsafe { RemoveWindowSubclass(hwnd, Some(on_msg), 0x5A) };
         }
         unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
     }

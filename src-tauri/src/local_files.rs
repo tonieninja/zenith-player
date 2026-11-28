@@ -355,6 +355,16 @@ pub fn find(
 }
 
 /// Wiąże id z YouTube Music z lokalnym plikiem; zwraca true, gdy utwór zagra z dysku.
+/// Pusta biblioteka lokalna nie potrzebuje 500 zapytań przy każdej zmianie kolejki.
+pub fn has_files() -> bool {
+    with(|c| {
+        c.query_row("SELECT EXISTS(SELECT 1 FROM local_files)", [], |r| {
+            r.get::<_, bool>(0)
+        })
+    })
+    .unwrap_or(true)
+}
+
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
     if !crate::downloads::valid_id(id) {
         return false;

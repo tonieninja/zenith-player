@@ -393,12 +393,22 @@ pub async fn mint(binding: &str) -> Option<String> {
     let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
     let (tx, rx) = oneshot::channel();
     pending().lock().ok()?.insert(id, tx);
+    // wyścig warstw w stream.rs porzuca ten future; bez sprzątania w Drop ukryte okno żyłoby do reapera po 45 s
+    struct Pend(u64);
+    impl Drop for Pend {
+        fn drop(&mut self) {
+            if let Ok(mut g) = pending().lock() {
+                g.remove(&self.0);
+            }
+            close_soon();
+        }
+    }
+    let pend = Pend(id);
     let js = format!(
         "window.__zpMint && window.__zpMint({id}, {})",
         serde_json::to_string(binding).ok()?
     );
     if win.eval(&js).is_err() {
-        pending().lock().ok()?.remove(&id);
         return None;
     }
     let got = tokio::time::timeout(Duration::from_secs(20), rx)
@@ -406,10 +416,7 @@ pub async fn mint(binding: &str) -> Option<String> {
         .ok()
         .and_then(|r| r.ok())
         .flatten();
-    if let Ok(mut g) = pending().lock() {
-        g.remove(&id);
-    }
-    close_soon();
+    drop(pend);
     match got {
         Some(t) => {
             FAILS.store(0, Ordering::SeqCst);

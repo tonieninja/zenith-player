@@ -156,7 +156,10 @@ pub fn fill_later(px: u32, url: String) {
         }
         busy.push((px, url.clone()));
     }
+    // siatka z setkami nowych okładek dekodowałaby je wszystkie naraz, po kilka MB każda
+    static SLOTS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
     tokio::spawn(async move {
+        let _slot = SLOTS.acquire().await;
         let _ = get(px, url.clone()).await;
         FILLING
             .lock()
