@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
   - name: Common problems
-    url: https://github.com/tonieninja/zenith-player#problems
-    about: WebView2 missing, empty Home, high CPU in lyrics, resetting everything
+    url: https://github.com/tonieninja/zenith-player/blob/main/docs/TROUBLESHOOTING.md
+    about: WebView2 missing, empty Home, high CPU in lyrics, blocked networks, resetting everything
+  - name: Questions
+    url: https://github.com/tonieninja/zenith-player/discussions
+    about: How do I, is it possible to, anything that isn't a bug
+  - name: Security problem
+    url: https://github.com/tonieninja/zenith-player/security/advisories/new
+    about: Report it privately, not as an issue
