@@ -65,6 +65,16 @@ export const FeedHero = memo(function FeedHero({
           <Play size={20} fill="currentColor" /> {playLabel}
         </button>
       </div>
+      {/* rozmyte tło samo w sobie zostawiało po prawej pustą ciemną płytę */}
+      <img
+        alt=""
+        aria-hidden
+        className="feed-hero-cover"
+        decoding="async"
+        width={240}
+        height={240}
+        {...coverAttrs(track, 'large')}
+      />
     </section>
   );
 });
