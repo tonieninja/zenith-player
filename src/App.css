@@ -581,7 +581,8 @@ button.nav-item {
   overflow-x: hidden;
   scroll-behavior: smooth;
   scrollbar-gutter: stable;
-  padding: 18px 0 40px clamp(8px, 1.5vw, 24px);
+  --scroll-pad: clamp(8px, 1.5vw, 24px);
+  padding: 18px 0 40px var(--scroll-pad);
   min-height: 0;
   min-width: 0;
 }
@@ -896,7 +897,7 @@ button.nav-item {
 
 .yt-section-head {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-start;
   padding: 22px var(--content-gutter) 12px;
   gap: 10px;
@@ -1164,17 +1165,17 @@ button.nav-item {
   margin-bottom: 10px;
 }
 
-.yt-card-wide {
-  flex-basis: calc((var(--card-w) - 20px) * 16 / 9 + 20px);
-}
-
 .yt-section-video .yt-card-wide {
   flex-basis: var(--card-w);
   max-width: 320px;
 }
 
-.yt-card-wide .yt-card-thumb {
+.yt-section-video .yt-card-wide .yt-card-thumb {
   aspect-ratio: 16 / 9;
+}
+
+.yt-section:not(.yt-section-video) .yt-card-wide .yt-card-img {
+  scale: 1.34;
 }
 
 .yt-card-img {
@@ -1356,6 +1357,31 @@ button.nav-item {
   grid-template-rows: auto auto;
   gap: 24px 32px;
   align-items: flex-start;
+}
+
+@media (min-width: 1025px) {
+  .player-view-inner {
+    grid-template-columns: clamp(300px, min(26vw, calc(100vh - 646px)), 460px) 1fr;
+    grid-template-rows: auto minmax(140px, 1fr);
+    height: calc(100vh - 220px);
+    min-height: 420px;
+  }
+  .player-col-upnext {
+    height: 100%;
+    min-height: 0;
+  }
+  .player-col-upnext .player-view-section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .player-col-upnext .up-next-list-full,
+  .player-col-upnext .related-panel {
+    flex: 1;
+    min-height: 0;
+    max-height: none;
+  }
 }
 
 .player-col-cover {
@@ -3796,6 +3822,28 @@ button.modal-close-icon {
   gap: 8px;
 }
 
+.feed-hero-cover {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  right: clamp(28px, 4vw, 48px);
+  height: min(240px, calc(100% - 56px));
+  width: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 16px;
+  transform: translateY(-50%);
+  box-shadow:
+    0 24px 60px rgba(0, 0, 0, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+@media (max-width: 1100px) {
+  .feed-hero-cover {
+    display: none;
+  }
+}
+
 .feed-hero-eyebrow {
   font-size: 11px;
   font-weight: 800;
@@ -4047,8 +4095,8 @@ button.modal-close-icon {
 
 .collection-backdrop {
   position: absolute;
-  inset: -60px 0 -20px;
-  width: 100%;
+  inset: -60px 0 -20px calc(-1 * var(--scroll-pad, 0px));
+  width: calc(100% + var(--scroll-pad, 0px));
   height: calc(100% + 80px);
   object-fit: cover;
   filter: blur(56px) saturate(1.4);
@@ -6449,8 +6497,13 @@ html.window-occluded *::after {
 
 .modal-body > .local-files-row {
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   gap: 8px;
+}
+
+.modal-body > .local-files-row > .settings-account-info {
+  flex: none;
 }
 
 .local-files-folder {

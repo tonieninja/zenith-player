@@ -65,6 +65,15 @@ export const FeedHero = memo(function FeedHero({
           <Play size={20} fill="currentColor" /> {playLabel}
         </button>
       </div>
+      <img
+        alt=""
+        aria-hidden
+        className="feed-hero-cover"
+        decoding="async"
+        width={240}
+        height={240}
+        {...coverAttrs(track, 'large')}
+      />
     </section>
   );
 });

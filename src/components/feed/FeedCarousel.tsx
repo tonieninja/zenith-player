@@ -323,7 +323,7 @@ export const QuickPicks = memo(function QuickPicks({
   t: Record<string, string>;
 }) {
   const section = useMemo<Section>(
-    () => ({ id: QUICK_PICKS_SHELF, title: t.quickPicks, items: tracks, layout: 'list' }),
+    () => ({ id: QUICK_PICKS_SHELF, title: t.quickPicks, items: tracks }),
     [t.quickPicks, tracks]
   );
   if (!tracks.length) return null;
