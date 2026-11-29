@@ -74,7 +74,7 @@ const AlbumCard = memo(function AlbumCard({
     },
     [onClick, track, sectionTitle, sectionItems]
   );
-  // teledysk w kwadracie pokazywał czarne pasy z hqdefault, więc dostaje kartę 16:9 także w półce mieszanej
+  // miniatura teledysku ma wbudowane pasy, więc CSS wycina je w półce mieszanej, a w półce teledysków daje 16:9
   const wide = track.cover.includes('i.ytimg.com/vi/');
   const playIcon = <Play size={22} fill="currentColor" />;
   return (
@@ -332,7 +332,7 @@ export const QuickPicks = memo(function QuickPicks({
   t: Record<string, string>;
 }) {
   const section = useMemo<Section>(
-    () => ({ id: QUICK_PICKS_SHELF, title: t.quickPicks, items: tracks, layout: 'list' }),
+    () => ({ id: QUICK_PICKS_SHELF, title: t.quickPicks, items: tracks }),
     [t.quickPicks, tracks]
   );
   if (!tracks.length) return null;
