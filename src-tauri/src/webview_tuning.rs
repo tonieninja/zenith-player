@@ -139,6 +139,7 @@ pub fn early_init() {
             "glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072:glibc.malloc.arena_max=2",
         );
     }
+    shadow_xdg_open();
     std::thread::Builder::new()
         .name("zenith-trim".into())
         .spawn(|| loop {
@@ -320,6 +321,31 @@ pub fn gpu_render_ok() {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let _ = std::fs::remove_file(probe);
         });
+    }
+}
+
+// zmienne wyżej są dla procesów WebKitGTK, a przeglądarka z linku dziedziczyłaby je po nas; AppImage ma wrapper w paczce
+#[cfg(target_os = "linux")]
+fn shadow_xdg_open() {
+    use std::os::unix::fs::PermissionsExt;
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("FLATPAK_ID").is_some() {
+        return;
+    }
+    let Some(run) = std::env::var_os("XDG_RUNTIME_DIR") else {
+        return;
+    };
+    let dir = std::path::Path::new(&run).join("zenith-bin");
+    let file = dir.join("xdg-open");
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|_| std::fs::write(&file, include_str!("../linux/xdg-open")))
+        .and_then(|_| std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)));
+    if written.is_err() {
+        return;
+    }
+    let old = std::env::var_os("PATH").unwrap_or_default();
+    let paths = std::iter::once(dir).chain(std::env::split_paths(&old));
+    if let Ok(path) = std::env::join_paths(paths) {
+        std::env::set_var("PATH", path);
     }
 }
 
