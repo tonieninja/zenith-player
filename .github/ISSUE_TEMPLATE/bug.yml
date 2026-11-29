@@ -14,7 +14,7 @@ body:
     attributes:
       label: Zenith version
       description: Settings → About shows it.
-      placeholder: '4.2.1'
+      placeholder: '4.8.0'
     validations:
       required: true
   - type: dropdown
@@ -24,12 +24,21 @@ body:
       options:
         - Windows 11
         - Windows 10
+        - Windows on ARM
         - Linux (deb)
         - Linux (rpm)
         - Linux (AppImage)
-        - macOS
+        - Linux (Flatpak or AUR)
+        - macOS (Apple Silicon)
+        - macOS (Intel)
     validations:
       required: true
+  - type: input
+    id: desktop
+    attributes:
+      label: Linux desktop
+      description: Only on Linux. Distro, desktop and Wayland or X11, plus your GPU if it's about the window.
+      placeholder: Fedora 43, KDE, Wayland, NVIDIA
   - type: dropdown
     id: install
     attributes:
@@ -38,6 +47,7 @@ body:
         - Installer from Releases
         - Portable exe
         - Scoop
+        - A Linux package (deb, rpm, Flatpak, AUR)
         - Built it myself
     validations:
       required: true
@@ -51,4 +61,4 @@ body:
     id: extra
     attributes:
       label: Anything else
-      description: Screenshots, plugins you have on, a track where it happens.
+      description: Screenshots, plugins you have on, a track where it happens, whether you're signed in.
