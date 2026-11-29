@@ -2,7 +2,7 @@ import { fetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../i18n';
 import { moodLabel } from '../i18n/plugins';
-import { resolveFeedItem, bylineFromRuns, refsFromRuns } from '../utils/feed';
+import { resolveFeedItem, bylineFromRuns, refsFromRuns, pickForYou } from '../utils/feed';
 import { isPlaceholderCover, isYouTubeVideoId, letterCover, localCover } from '../utils/covers';
 import {
   captionsMatchLyrics,
@@ -877,6 +877,32 @@ async function fetchHomePage(key: string, lang: Language): Promise<HomePage> {
   homeMore.set(key, dedupeSections([...(homeMore.get(key) ?? []), ...page.sections]));
   if (page.quickPicks.length && !homeQuick.has(key)) homeQuick.set(key, page.quickPicks);
   return { key, ...page, more: Boolean(next.token) };
+}
+
+/** Półki Głównej zależne od konta zebrane z kolejnych stron; gość dostaje pustą listę. */
+export async function getForYou(
+  lang: Language,
+  onUpdate: (sections: Section[]) => void,
+  cancelled: () => boolean
+): Promise<Section[]> {
+  const feed = await getHomeFeed(lang);
+  if (!feed.key.endsWith(':1')) return [];
+  let quick = feed.quickPicks;
+  const pick = () =>
+    pickForYou(
+      dedupeSections([...feed.sections, ...(homeMore.get(feed.key) ?? [])]),
+      quick.length ? { title: translations[lang].quickPicks, items: quick } : null
+    );
+  onUpdate(pick());
+  // limit, żeby jedno wejście w zakładkę nie pobierało całego kanału Głównej
+  for (let i = 0, more = feed.more; more && i < 8 && !cancelled(); i++) {
+    const page = await getHomeNextPage(lang).catch(() => null);
+    if (!page) break;
+    if (!quick.length) quick = page.quickPicks;
+    more = page.more;
+    if (page.sections.length || page.quickPicks.length) onUpdate(pick());
+  }
+  return pick();
 }
 
 function orderExploreSectionsData(sections: Section[]): Section[] {

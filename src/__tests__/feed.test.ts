@@ -13,6 +13,7 @@ import {
   saveHiddenShelves,
   saveHomeSnapshot,
   loadHomeSnapshot,
+  pickForYou,
 } from '../utils/feed';
 import {
   browseMoodId,
@@ -258,6 +259,36 @@ const shelf = (title: string, n = 2, extra: Partial<Section> = {}): Section => (
   title,
   items: Array.from({ length: n }, (_, i) => track(`${title}-${i}`)),
   ...extra,
+});
+
+describe('for you shelves', () => {
+  const item = (id: string): Track => ({ id, type: 'playlist', title: id, artist: '', cover: '' });
+  const shelf = (title: string, ...ids: string[]): Section => ({ title, items: ids.map(item) });
+
+  it('keeps only account shelves, mixes first, quick picks right after them', () => {
+    const picked = pickForYou(
+      [
+        shelf('Nowości', 'a'),
+        shelf('Albumy dla Ciebie', 'b'),
+        shelf('Posłuchaj ponownie', 'c'),
+        shelf('Mixed', 'RDTMAKabc'),
+        shelf('Od społeczności', 'd'),
+        shelf('Puste dla Ciebie'),
+      ],
+      shelf('Szybki wybór', 'q')
+    );
+    expect(picked.map((s) => s.title)).toEqual([
+      'Mixed',
+      'Szybki wybór',
+      'Albumy dla Ciebie',
+      'Od społeczności',
+      'Posłuchaj ponownie',
+    ]);
+  });
+
+  it('returns nothing for a guest feed', () => {
+    expect(pickForYou([shelf('Trending', 'a'), shelf('New albums', 'b')], null)).toEqual([]);
+  });
 });
 
 describe('home shelves merge', () => {

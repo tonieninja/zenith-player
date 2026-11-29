@@ -43,6 +43,7 @@ import {
   getAudioStream,
   getExplore,
   moodBrowseIdFor,
+  getForYou,
   getHomeFeed,
   getLibrary,
   peekLibraryCache,
@@ -329,6 +330,7 @@ import {
 import {
   Home,
   Compass,
+  Sparkles,
   Library,
   Play,
   Pause,
@@ -395,6 +397,7 @@ const CollectionDialog = lazy(() =>
 
 const appWindow = getCurrentWindow();
 const FAVORITES_ID = '__favorites';
+const FOR_YOU_ID = '__foryou';
 // typ 'artist' odróżnia listę utworów wykonawcy od albumu, choć obie mają id OLAK5uy
 const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
   id,
@@ -1516,6 +1519,36 @@ export default function App() {
       setFeedTabLoading('mood', false);
     })();
   }, [navigateTo, savedTracks.length, setFeedTabLoading, t.favs, lang, accountLikes.length]);
+
+  const openForYou = useCallback(() => {
+    const seq = ++feedSeqRef.current.mood;
+    ++feedSeqRef.current.search;
+    setFeedTabLoading('search', false);
+    setFeedTabLoading('mood', true);
+    navigateTo('mood');
+    setSearchQuery('');
+    setBrowseTitle(t.forYou);
+    setBrowseEmptyKind(null);
+    setActiveMood(FOR_YOU_ID);
+    setSections([]);
+    const stale = () => seq !== feedSeqRef.current.mood;
+    getForYou(
+      lang,
+      (data) => {
+        if (stale() || !data.length) return;
+        setSections(data);
+        setFeedTabLoading('mood', false);
+      },
+      stale
+    )
+      .then((data) => {
+        if (!stale()) setSections(data);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!stale()) setFeedTabLoading('mood', false);
+      });
+  }, [lang, navigateTo, setFeedTabLoading, t.forYou]);
 
   const openMoodById = useCallback(
     (categoryId: string, title?: string) => {
@@ -5633,6 +5666,14 @@ export default function App() {
     () => (activeTab === 'home' ? (quickPicks[0] ?? homeSections[0]?.items[0] ?? null) : null),
     [activeTab, quickPicks, homeSections]
   );
+  const forYouHero = useMemo(
+    () =>
+      activeTab === 'mood' && activeMood === FOR_YOU_ID ? (sections[0]?.items[0] ?? null) : null,
+    [activeTab, activeMood, sections]
+  );
+  const playForYouHero = useCallback(() => {
+    if (forYouHero) void handleItemClick(forYouHero, sections[0].title, undefined, true);
+  }, [forYouHero, handleItemClick, sections]);
   // FeedHero jest w memo; lambda w JSX psułaby je przy każdym znaku wpisanym w wyszukiwarkę
   const playHomeHero = useCallback(() => {
     if (homeHeroTrack) {
@@ -6067,6 +6108,20 @@ export default function App() {
               <Compass size={22} />
               <span>{t.explore}</span>
             </div>
+            {libAuthed && (
+              <div
+                className={`nav-item ${activeTab === 'mood' && activeMood === FOR_YOU_ID ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-label={t.forYou}
+                title={t.forYou}
+                onKeyDown={clickOnKey}
+                onClick={openForYou}
+              >
+                <Sparkles size={22} />
+                <span>{t.forYou}</span>
+              </div>
+            )}
             <div
               className={`nav-item ${activeTab === 'library' ? 'active' : ''}`}
               role="button"
@@ -6686,7 +6741,19 @@ export default function App() {
                     />
                   )
                 ) : !tabHasFeedContent && activeTab !== 'moods_genres' ? (
-                  activeTab === 'mood' && activeMood === FAVORITES_ID ? (
+                  activeTab === 'mood' && activeMood === FOR_YOU_ID ? (
+                    <div className="empty-state-message">
+                      <h2>{t.forYouEmptyTitle}</h2>
+                      <p>{t.forYouEmptyDesc}</p>
+                      <button
+                        type="button"
+                        className="primary-action-btn empty-state-retry"
+                        onClick={openForYou}
+                      >
+                        {t.retry}
+                      </button>
+                    </div>
+                  ) : activeTab === 'mood' && activeMood === FAVORITES_ID ? (
                     <div className="empty-state-message">
                       <h2>{t.favsEmptyTitle}</h2>
                       <p>{t.favsEmptyDesc}</p>
@@ -6750,7 +6817,8 @@ export default function App() {
                     {(activeTab === 'home' ||
                       (activeTab === 'mood' &&
                         !isBrowseMood(activeMood) &&
-                        activeMood !== FAVORITES_ID)) && (
+                        activeMood !== FAVORITES_ID &&
+                        activeMood !== FOR_YOU_ID)) && (
                       <MoodChips
                         chips={homeChips}
                         activeCategory={activeMood}
@@ -6775,6 +6843,15 @@ export default function App() {
                       sections[0]?.title !== browseTitle && (
                         <h2 className="library-section-title">{browseTitle}</h2>
                       )}
+
+                    {forYouHero && (
+                      <FeedHero
+                        track={forYouHero}
+                        eyebrow={sections[0].title}
+                        playLabel={t.play}
+                        onPlay={playForYouHero}
+                      />
+                    )}
 
                     {activeTab === 'home' && homeHeroTrack && (
                       <FeedHero
