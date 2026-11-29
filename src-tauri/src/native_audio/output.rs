@@ -1,4 +1,4 @@
-use super::dsp::{Eq, Limiter};
+use super::dsp::{Eq, Limiter, Reverb};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -101,7 +101,19 @@ pub struct Mixer {
     eq: Eq,
     eq_ver: u64,
     lim: Limiter,
+    rev: Reverb,
     sr: u32,
+}
+
+static REVERB_WET: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_reverb(wet: f64) {
+    let wet = if wet.is_finite() {
+        wet.clamp(0.0, 0.5)
+    } else {
+        0.0
+    };
+    REVERB_WET.store((wet as f32).to_bits(), Ordering::Relaxed);
 }
 
 static EQ_BANDS: Mutex<(u64, Vec<f64>, f64)> = Mutex::new((0, Vec::new(), 0.0));
@@ -125,6 +137,7 @@ impl Mixer {
             eq: Eq::new(&[], sr as f64),
             eq_ver: 0,
             lim: Limiter::new(sr),
+            rev: Reverb::new(sr),
             sr,
         }
     }
@@ -205,6 +218,12 @@ impl Mixer {
         }
         if any {
             self.eq.process(out);
+            let wet = f32::from_bits(REVERB_WET.load(Ordering::Relaxed));
+            if wet > 0.0 {
+                self.rev.process(out, wet);
+            } else {
+                self.rev.clear();
+            }
             self.lim.process(out);
             for s in out.iter_mut() {
                 *s = s.clamp(-1.0, 1.0);
