@@ -1,28 +1,19 @@
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_listen_stats';
-const MAX_TRACK_ENTRIES = 200;
 
 export interface ListenStats {
   totalSeconds: number;
-  trackPlays: Record<string, number>;
   sessions: number;
 }
 
 export function getListenStats(): ListenStats {
-  const empty = (): ListenStats => ({ totalSeconds: 0, trackPlays: {}, sessions: 0 });
+  const empty = (): ListenStats => ({ totalSeconds: 0, sessions: 0 });
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
     if (!raw || typeof raw !== 'object') return empty();
-    const trackPlays: Record<string, number> = {};
-    if (raw.trackPlays && typeof raw.trackPlays === 'object') {
-      for (const [k, v] of Object.entries(raw.trackPlays)) {
-        if (typeof v === 'number' && Number.isFinite(v) && v > 0) trackPlays[k] = v;
-      }
-    }
     return {
       totalSeconds: Number.isFinite(raw.totalSeconds) ? Math.max(0, raw.totalSeconds) : 0,
-      trackPlays,
       sessions: Number.isFinite(raw.sessions) ? Math.max(0, Math.floor(raw.sessions)) : 0,
     };
   } catch {
@@ -30,16 +21,8 @@ export function getListenStats(): ListenStats {
   }
 }
 
-function pruneTrackPlays(trackPlays: Record<string, number>) {
-  const entries = Object.entries(trackPlays);
-  if (entries.length <= MAX_TRACK_ENTRIES) return trackPlays;
-  entries.sort((a, b) => b[1] - a[1]);
-  return Object.fromEntries(entries.slice(0, Math.floor(MAX_TRACK_ENTRIES * 0.75)));
-}
-
 function saveStats(stats: ListenStats): boolean {
   try {
-    stats.trackPlays = pruneTrackPlays(stats.trackPlays);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
     return true;
   } catch {
@@ -61,7 +44,6 @@ function flush() {
   if (delta <= 0 || delta > 120) return;
   const stats = getListenStats();
   stats.totalSeconds += delta;
-  stats.trackPlays[activeId] = (stats.trackPlays[activeId] || 0) + delta / 60;
   saveStats(stats);
 }
 
@@ -91,16 +73,13 @@ function markStarted() {
 }
 
 export function applyListenDelta(
-  d: { totalSeconds?: number; trackMinutes?: Record<string, number>; sessions?: number } | null,
+  d: { totalSeconds?: number; sessions?: number } | null,
   currentId: string | null
 ) {
   if (currentId) countedId = currentId;
   if (!d || !enabled) return;
   const stats = getListenStats();
   if (Number.isFinite(d.totalSeconds) && d.totalSeconds! > 0) stats.totalSeconds += d.totalSeconds!;
-  for (const [id, m] of Object.entries(d.trackMinutes ?? {})) {
-    if (Number.isFinite(m) && m > 0) stats.trackPlays[id] = (stats.trackPlays[id] || 0) + m;
-  }
   if (Number.isFinite(d.sessions) && d.sessions! > 0) stats.sessions += Math.floor(d.sessions!);
   saveStats(stats);
 }
@@ -113,7 +92,7 @@ export const statsTrackerPlugin: ZenithPlugin = {
   id: 'stats-tracker',
   name: 'Listening stats',
   category: 'interface',
-  description: 'Tracks total listening time and per-track play counts in the background.',
+  description: 'Shows total listening time and the number of tracks played.',
   defaultEnabled: false,
   onEnable() {
     enabled = true;

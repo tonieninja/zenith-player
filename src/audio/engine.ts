@@ -31,7 +31,7 @@ export interface AudioRestore {
   } | null;
   ext?: {
     handoff: ListenHandoff | null;
-    stats: { totalSeconds: number; trackMinutes: Record<string, number>; sessions: number };
+    stats: { totalSeconds: number; sessions: number };
     failed: { service: string; s: Scrobble }[];
     sleepEndsAt: number;
   } | null;

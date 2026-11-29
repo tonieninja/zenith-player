@@ -235,39 +235,6 @@ pub fn log_play(p: &PlayIn) -> Result<(), String> {
     .map(|_| ())
 }
 
-pub type Scrobble = (String, String, Option<String>, i64);
-
-const IMPORT: &str =
-    "INSERT OR IGNORE INTO plays(title,artist,album,listened,at,source,artist_key,title_key)
-     SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE NOT EXISTS (SELECT 1 FROM plays WHERE source='zenith'
-       AND artist_key=?7 AND title_key=?8 AND at BETWEEN ?5-600000 AND ?5+600000)";
-
-pub fn import_plays(source: &str, rows: &[Scrobble]) -> Result<usize, String> {
-    with(|c| import_into(c, source, rows))
-}
-
-fn import_into(c: &Connection, source: &str, rows: &[Scrobble]) -> rusqlite::Result<usize> {
-    let tx = c.unchecked_transaction()?;
-    let mut n = 0;
-    {
-        let mut q = tx.prepare(IMPORT)?;
-        for (artist, title, album, at) in rows {
-            n += q.execute(params![
-                title,
-                artist,
-                album,
-                180.0,
-                at,
-                source,
-                artist_key(artist),
-                title_key(title)
-            ])?;
-        }
-    }
-    tx.commit()?;
-    Ok(n)
-}
-
 #[tauri::command(async)]
 pub fn db_log_play(play: PlayIn) -> Result<(), String> {
     log_play(&play)
@@ -470,31 +437,6 @@ mod tests {
         c.execute_batch(SCHEMA).unwrap();
         upgrade(&c).unwrap();
         c
-    }
-
-    #[test]
-    fn import_skips_plays_zenith_logged_itself() {
-        let c = mem();
-        let t = 1_700_000_000_000i64;
-        c.execute(
-            "INSERT INTO plays(title,artist,listened,at,artist_key,title_key) VALUES('Hit','Fav',200,?1,'fav','hit')",
-            params![t],
-        )
-        .unwrap();
-        let s = |title: &str, at: i64| ("Fav, Other".to_string(), title.to_string(), None, at);
-        let rows = [
-            s("Hit", t),
-            s("Hit (Sped Up)", t + 240_000),
-            s("Other", t),
-            s("Hit", t + 3_600_000),
-        ];
-        assert_eq!(import_into(&c, "lastfm", &rows).unwrap(), 2);
-        assert_eq!(import_into(&c, "lastfm", &rows).unwrap(), 0);
-        let plan = query_plan(&c, IMPORT);
-        assert!(
-            plan.contains("INDEX plays_track (artist_key=? AND title_key=? AND at>? AND at<?)"),
-            "{plan}"
-        );
     }
 
     #[test]
