@@ -57,10 +57,15 @@ import {
 } from '../plugins/sleepTimer';
 import {
   getPlaybackPitch,
+  getPlaybackReverb,
   getPlaybackSpeed,
+  getSkipSilence,
+  saveSkipSilence,
   setPlaybackPitch,
+  setPlaybackReverb,
   setPlaybackSpeed,
   PLAYBACK_PITCHES,
+  PLAYBACK_REVERBS,
   PLAYBACK_SPEEDS,
 } from '../plugins/playbackSpeed';
 import { isNativeAudio } from '../audio/engine';
@@ -242,6 +247,10 @@ export function PluginsPanel({
     getPlaybackSpeed(pluginStates['playback-speed'])
   );
   const [pitch, setPitch] = useState(() => getPlaybackPitch(pluginStates['playback-speed']));
+  const [reverb, setReverb] = useState(() => getPlaybackReverb(pluginStates['playback-speed']));
+  const [skipSilence, setSkipSilenceState] = useState(() =>
+    getSkipSilence(pluginStates['playback-speed'])
+  );
   const [overlayFont, setOverlayFont] = useState<OverlayFontSize>(getOverlayFontSize);
   const [overlayAlign, setOverlayAlignState] = useState(getOverlayAlign);
   const [overlayOpacity, setOverlayOpacityState] = useState(getOverlayOpacity);
@@ -498,6 +507,50 @@ export function PluginsPanel({
                     audio.setPitch(p);
                   }}
                 />
+              </div>
+            )}
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.reverb}</span>
+                  <span className="plugin-desc">{t.reverbDesc}</span>
+                </div>
+                <Select
+                  value={reverb}
+                  ariaLabel={t.reverb}
+                  options={PLAYBACK_REVERBS.map((w, i) => ({
+                    value: w as number,
+                    label: [t.reverbOff, t.reverbLight, t.reverbMedium, t.reverbStrong][i],
+                  }))}
+                  onChange={(w) => {
+                    setReverb(w);
+                    setPlaybackReverb(w);
+                    audio.setReverb(w);
+                  }}
+                />
+              </div>
+            )}
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.skipSilence}</span>
+                  <span className="plugin-desc">{t.skipSilenceDesc}</span>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={skipSilence}
+                  aria-label={t.skipSilence}
+                  type="button"
+                  className={`plugin-toggle ${skipSilence ? 'on' : ''}`}
+                  onClick={() => {
+                    const next = !skipSilence;
+                    setSkipSilenceState(next);
+                    saveSkipSilence(next);
+                    audio.setSkipSilence(next);
+                  }}
+                >
+                  <span className="plugin-toggle-knob" />
+                </button>
               </div>
             )}
           </>

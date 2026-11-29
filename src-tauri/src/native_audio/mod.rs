@@ -603,6 +603,12 @@ pub enum Cmd {
     Norm {
         on: bool,
     },
+    Reverb {
+        wet: f64,
+    },
+    SkipSilence {
+        on: bool,
+    },
     AbortAll,
     ReleaseInactive,
     Load,
@@ -704,6 +710,8 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 }
             }
             Cmd::Eq { bands, bass } => output::set_eq(&bands, bass),
+            Cmd::Reverb { wet } => output::set_reverb(wet),
+            Cmd::SkipSilence { on } => decode::SKIP_SILENCE.store(on, Ordering::SeqCst),
             Cmd::Norm { on } => {
                 st.norm_on = on;
                 decode::NORM_ON.store(on, Ordering::SeqCst);

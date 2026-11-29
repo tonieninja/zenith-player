@@ -29,6 +29,8 @@ type Cmd =
   | { op: 'load' }
   | { op: 'eq'; bands: number[]; bass: number }
   | { op: 'norm'; on: boolean }
+  | { op: 'reverb'; wet: number }
+  | { op: 'skipSilence'; on: boolean }
   | { op: 'loop'; a: number | null; b: number | null };
 
 function domError(name: string, message: string) {
@@ -145,6 +147,14 @@ export class NativeAudio {
 
   setPitch(semitones: number) {
     this.send({ op: 'pitch', semitones });
+  }
+
+  setReverb(wet: number) {
+    this.send({ op: 'reverb', wet });
+  }
+
+  setSkipSilence(on: boolean) {
+    this.send({ op: 'skipSilence', on });
   }
 
   setFx(bands: number[] | null, norm: boolean, bass = 0) {

@@ -17,6 +17,11 @@ use symphonia::core::units::{Time, TimeBase};
 pub static NORM_ON: AtomicBool = AtomicBool::new(false);
 // tonacja w centach; sesja czyta ją przy otwarciu i przewinięciu, więc zmianę wprowadza seek w miejscu, jak przy tempie
 pub static PITCH_CENTS: AtomicI32 = AtomicI32::new(0);
+pub static SKIP_SILENCE: AtomicBool = AtomicBool::new(false);
+// -50 dBFS w szczycie: cisza po kodeku stratnym nie jest cyfrowym zerem, a wyciszenia schodzą niżej dopiero na końcu
+const SILENCE_PEAK: f32 = 0.0032;
+// krótka pauza w utworze zostaje, wycinamy dopiero to, co trwa dłużej niż 0,3 s
+const SILENCE_KEEP_SECS: f64 = 0.3;
 
 fn pitch_now() -> f64 {
     2f64.powf(PITCH_CENTS.load(Ordering::Relaxed) as f64 / 1200.0)
@@ -113,6 +118,7 @@ pub struct Session {
     rs: Option<Resampler>,
     ws: Option<Wsola>,
     trim: Option<f64>,
+    quiet: usize,
     t_next: f64,
     dur: Option<f64>,
     guessed: bool,
@@ -303,6 +309,7 @@ impl Session {
             rs: None,
             ws: None,
             trim: None,
+            quiet: usize::MAX,
             t_next: 0.0,
             dur,
             guessed: false,
@@ -376,6 +383,7 @@ impl Session {
             }
         }
         self.trim = (t > 0.0).then_some(t);
+        self.quiet = usize::MAX;
         self.t_next = t;
         self.reset_dsp();
         Ok(())
@@ -498,6 +506,19 @@ impl Session {
             let drop = (((t - pts) * self.src_sr as f64).max(0.0) as usize).min(n);
             src = &src[drop * 2..];
             self.trim = None;
+        }
+        if SKIP_SILENCE.load(Ordering::Relaxed) {
+            let n = src.len() / 2;
+            if src.iter().all(|s| s.abs() < SILENCE_PEAK) {
+                self.quiet = self.quiet.saturating_add(n);
+                if self.quiet > (self.src_sr as f64 * SILENCE_KEEP_SECS) as usize {
+                    // pozycja przeskakuje razem z ciszą, więc tekst i pasek zostają zgrane z plikiem
+                    self.t_next += n as f64 / self.src_sr as f64;
+                    return Ok(true);
+                }
+            } else {
+                self.quiet = 0;
+            }
         }
         if NORM_ON.load(Ordering::Relaxed) {
             levels.extend(self.loud.feed(src));

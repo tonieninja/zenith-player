@@ -269,7 +269,12 @@ import {
   registerSleepTimerCallback,
   setSleepTimerMinutes,
 } from './plugins/sleepTimer';
-import { getPlaybackPitch, getPlaybackSpeed } from './plugins/playbackSpeed';
+import {
+  getPlaybackPitch,
+  getPlaybackReverb,
+  getPlaybackSpeed,
+  getSkipSilence,
+} from './plugins/playbackSpeed';
 import { cancelRamps, rampVolume, rampVolumeAsync } from './plugins/smoothVolume';
 import type { LoopMode, ViewTab } from './types/views';
 import {
@@ -4408,7 +4413,10 @@ export default function App() {
 
   useEffect(() => {
     audio.playbackRate = getPlaybackSpeed(pluginManager.isEnabled('playback-speed'));
-    audio.setPitch(getPlaybackPitch(pluginManager.isEnabled('playback-speed')));
+    const speedOn = pluginManager.isEnabled('playback-speed');
+    audio.setPitch(getPlaybackPitch(speedOn));
+    audio.setReverb(getPlaybackReverb(speedOn));
+    audio.setSkipSilence(getSkipSilence(speedOn));
   }, [audio, pluginStates, speedRate]);
 
   useEffect(() => {
