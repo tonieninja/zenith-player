@@ -1,0 +1,49 @@
+# Problems
+
+- **Window doesn't open on Windows:** it needs the WebView2 Runtime. The installer sets it up, the portable
+  exe installs it on first start.
+- **Home stays empty:** run Zenith with `ZENITH_DEBUG=1` and open an issue with the log, there are no cookies
+  in it. Proxies with their own root cert are fine.
+- **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks.
+- **Phone remote can't connect at school or in a hotel:** Windows marks that network as Public. Allow it in the
+  plugin (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
+- **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without
+  the age check, those need a signed-in account that Google has age-verified.
+- **High CPU in lyrics:** turn on _Settings → Light lyrics mode_.
+- **The window takes a moment to come back after a long minimize**, and the taskbar preview is plain meanwhile:
+  that's the WebView being let go to save memory. `ZENITH_MIN_DROP_MS=0` keeps it.
+- **SmartScreen or Gatekeeper blocks the app:** the builds aren't signed yet. On Windows click More info → Run
+  anyway. On macOS open it once, then System Settings → Privacy & Security → Open Anyway.
+
+## Linux
+
+On Linux most of the RAM with the window open is WebKit itself. Closing to the tray drops the UI completely,
+so the player alone uses a lot less.
+
+On NVIDIA under Wayland Zenith turns off NVIDIA explicit sync, which WebKitGTK can't start with. If the faster
+DMA-BUF renderer still doesn't come up, the next start uses the slower one by itself until the next update.
+If WebKit crashes or stops responding later on, Zenith restarts on the slower one right away.
+`ZENITH_RENDER=gpu` skips all of that, and anything you set yourself wins.
+
+The Flatpak and AUR packages update through `flatpak update` and your AUR helper. Zenith shows a link to the
+new release instead of installing it over the package.
+
+## Offline downloads
+
+Downloaded tracks are plain files on your disk, so you can copy them to a USB stick or a phone:
+
+- Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop\downloads`
+- Linux: `~/.local/share/com.zenithplayer.desktop/downloads`
+- macOS: `~/Library/Application Support/com.zenithplayer.desktop/downloads`
+
+Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same audio YouTube Music streams, and
+most players and phones open them as they are. They aren't MP3s, so for an old MP3 player convert them first,
+for example `ffmpeg -i "Artist - Title [id].webm" -q:a 2 "Artist - Title.mp3"`.
+
+## Starting over
+
+Delete `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows,
+`~/.local/share/com.zenithplayer.desktop` on Linux, or `~/Library/Application Support/com.zenithplayer.desktop`
+on macOS. Settings → Backup can save your settings to one file first.
+
+Still stuck? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
