@@ -306,7 +306,7 @@ jobs:
       - name: checksums
         run: |
           cd bundle
-          find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum > SHA256SUMS
+          find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum | sed 's#  .*/#  #' > SHA256SUMS
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
