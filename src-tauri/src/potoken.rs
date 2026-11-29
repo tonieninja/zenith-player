@@ -27,7 +27,7 @@ static FAILS: AtomicU8 = AtomicU8::new(0);
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 static LAST_USE: AtomicU64 = AtomicU64::new(0);
 static BROKEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
-static REAPER: std::sync::Once = std::sync::Once::new();
+static REAPING: AtomicBool = AtomicBool::new(false);
 static MINT_GEN: AtomicU64 = AtomicU64::new(0);
 
 type Pending = Mutex<HashMap<u64, oneshot::Sender<Option<String>>>>;
@@ -345,22 +345,33 @@ fn close_soon() {
     });
 }
 
+fn window_open() -> bool {
+    APP.get()
+        .is_some_and(|a| a.get_webview_window(LABEL).is_some())
+}
+
+// wątek żyje tylko razem z oknem tokenu; wcześniej budził się co 15 s do końca życia procesu
 fn start_reaper() {
-    REAPER.call_once(|| {
-        std::thread::spawn(|| loop {
-            std::thread::sleep(Duration::from_secs(15));
-            if crate::windows::is_shutting_down() {
-                return;
-            }
+    if REAPING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(15));
+        if crate::windows::is_shutting_down() {
+            return;
+        }
+        if window_open() {
             let idle = now_secs().saturating_sub(LAST_USE.load(Ordering::SeqCst));
-            let open = APP
-                .get()
-                .map(|a| a.get_webview_window(LABEL).is_some())
-                .unwrap_or(false);
-            if open && idle > IDLE_CLOSE_SECS {
+            if idle > IDLE_CLOSE_SECS {
                 close();
             }
-        });
+            continue;
+        }
+        REAPING.store(false, Ordering::SeqCst);
+        // okno mogło powstać między sprawdzeniem a zwolnieniem flagi, a wtedy nikt inny go nie zamknie
+        if !window_open() || REAPING.swap(true, Ordering::SeqCst) {
+            return;
+        }
     });
 }
 
