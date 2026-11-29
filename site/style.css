@@ -1,0 +1,768 @@
+@import url('fonts/fonts.css');
+
+:root {
+  color-scheme: dark;
+  --paper: #0b0c0f;
+  --paper-2: #111317;
+  --ink: #ecebe6;
+  --ink-2: #b2b3ae;
+  --ink-3: #8a8c90;
+  --rule: #26282d;
+  --blue: #4d8cff;
+  --blue-deep: #3f72e8;
+  --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
+  --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+  --sheet: min(1120px, 100% - 2 * var(--edge));
+  --edge: clamp(16px, 4vw, 40px);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 1.125rem/1.55 var(--serif);
+  font-optical-sizing: auto;
+  -webkit-text-size-adjust: 100%;
+  text-rendering: optimizeLegibility;
+  scroll-behavior: smooth;
+  scrollbar-color: #33363d var(--paper);
+}
+
+body {
+  margin: 0;
+}
+
+::selection {
+  background: var(--blue);
+  color: var(--paper);
+}
+
+a {
+  color: inherit;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  transition:
+    text-decoration-color 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+
+a:hover {
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.8em;
+  font-feature-settings: 'zero' 0;
+  letter-spacing: 0;
+}
+
+.skip {
+  position: absolute;
+  left: var(--edge);
+  top: -60px;
+  padding: 8px 14px;
+  background: var(--ink);
+  color: var(--paper);
+  z-index: 10;
+}
+
+.skip:focus {
+  top: 12px;
+}
+
+/* strona to złożona wkładka: panele stykają się na liniach zgięcia, znaczniki cięcia wystają poza arkusz */
+.sheet {
+  width: var(--sheet);
+  margin: 0 auto;
+  position: relative;
+}
+
+.panel {
+  position: relative;
+  padding: clamp(56px, 9vw, 120px) 0;
+}
+
+.panel + .panel {
+  border-top: 1px dashed var(--rule);
+}
+
+.panel + .panel::before,
+.panel + .panel::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  width: calc(var(--edge) - 6px);
+  border-top: 1px solid #3a3d44;
+}
+
+.panel + .panel::before {
+  right: calc(100% + 6px);
+}
+
+.panel + .panel::after {
+  left: calc(100% + 6px);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 0;
+  font-size: 0.95rem;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.mark img {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+}
+
+.top nav {
+  display: flex;
+  gap: clamp(14px, 3vw, 28px);
+  color: var(--ink-2);
+}
+
+.top nav a {
+  text-decoration: none;
+}
+
+.top nav a:hover {
+  color: var(--ink);
+}
+
+.front {
+  padding-top: clamp(40px, 7vw, 88px);
+}
+
+.title {
+  margin: 0;
+  font-weight: 380;
+  font-size: clamp(4.5rem, 15vw, 10.5rem);
+  line-height: 0.86;
+  letter-spacing: -0.04em;
+  font-variation-settings: 'opsz' 72;
+}
+
+.subtitle {
+  margin: 0.5em 0 0;
+  font-style: italic;
+  font-weight: 350;
+  font-size: clamp(1.4rem, 3.2vw, 2.1rem);
+  line-height: 1.15;
+  color: var(--ink-2);
+  max-width: 34ch;
+  text-wrap: balance;
+}
+
+/* grzbiet płyty niesie prawdziwe metadane wydania, więc na wąskim ekranie znika bez straty */
+.spine {
+  position: absolute;
+  top: clamp(40px, 7vw, 88px);
+  right: 0;
+  writing-mode: vertical-rl;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border-left: 1px solid var(--rule);
+  padding-left: 12px;
+  user-select: none;
+}
+
+.spine b {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* znaczniki czasu są w formacie LRC, a wypełnienie maluje śpiewaną linijkę tak jak Zenith */
+.lyrics {
+  margin: clamp(44px, 7vw, 80px) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35em;
+  font-size: min(clamp(1.5rem, 3.6vw, 2.6rem), 5.2vw);
+  line-height: 1.2;
+  font-weight: 420;
+  letter-spacing: -0.012em;
+}
+
+.lyrics li {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  align-items: baseline;
+  gap: clamp(10px, 2vw, 24px);
+  color: #686b71;
+  transition:
+    color 0.6s var(--ease),
+    opacity 0.6s var(--ease);
+}
+
+.lyrics time {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.lyrics li.done {
+  color: var(--ink-2);
+}
+
+.lyrics li.now {
+  color: var(--ink);
+}
+
+.lyrics li.now time {
+  color: var(--blue);
+}
+
+/* wypełnienie przycina prostokąt, więc zawinięta linijka malowałaby się w dwóch miejscach naraz */
+.sung {
+  position: relative;
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.sung .fill {
+  position: absolute;
+  inset: 0;
+  color: var(--blue);
+  clip-path: inset(0 100% 0 0);
+  pointer-events: none;
+}
+
+.lyrics li.now .fill {
+  animation: wipe var(--dur, 3.2s) linear forwards;
+}
+
+.lyrics li.done .fill {
+  clip-path: inset(0 0 0 0);
+  color: var(--ink-2);
+}
+
+@keyframes wipe {
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+.get {
+  margin-top: clamp(48px, 7vw, 84px);
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+
+.get-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 24px 15px 20px;
+  border-radius: 999px;
+  background: var(--blue);
+  color: #06080c;
+  font-weight: 600;
+  font-size: 1.05rem;
+  line-height: 1;
+  text-decoration: none;
+  transition:
+    background 0.2s var(--ease),
+    transform 0.2s var(--ease),
+    box-shadow 0.2s var(--ease);
+}
+
+.btn:hover {
+  background: #6a9fff;
+  transform: translateY(-1px);
+}
+
+.btn:active {
+  transform: translateY(0);
+}
+
+.btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.btn.alt {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid #3a3d44;
+  box-shadow: none;
+}
+
+.btn.alt:hover {
+  border-color: var(--ink-2);
+  background: var(--paper-2);
+}
+
+.spec {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.also {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--ink-2);
+}
+
+/* zrzut idzie przez całą szerokość jak zdjęcie na rozkładówce książeczki */
+.photo {
+  margin: clamp(56px, 9vw, 110px) 0 0;
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid #2a2d33;
+  box-shadow:
+    0 40px 80px -40px rgb(0 0 0 / 0.9),
+    0 0 0 1px rgb(255 255 255 / 0.02);
+}
+
+.photo figcaption,
+.note {
+  margin-top: 12px;
+  font-size: 0.92rem;
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+h2 {
+  margin: 0 0 clamp(28px, 4vw, 48px);
+  font-weight: 400;
+  font-size: clamp(2.2rem, 5vw, 3.6rem);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variation-settings: 'opsz' 60;
+}
+
+h2 em {
+  font-style: normal;
+  color: var(--ink-3);
+  font-weight: 350;
+}
+
+.tracks {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: track;
+  border-top: 1px solid var(--rule);
+}
+
+.tracks li {
+  counter-increment: track;
+  display: grid;
+  grid-template-columns: 3.2rem minmax(0, 1fr) auto;
+  gap: 0 clamp(12px, 2.4vw, 32px);
+  align-items: baseline;
+  padding: 18px 0 20px;
+  border-bottom: 1px solid var(--rule);
+  position: relative;
+}
+
+.tracks li::before {
+  content: counter(track, decimal-leading-zero);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* stan to znak, nie kolor: wskazany wiersz dostaje znak odtwarzania w miejscu numeru */
+.tracks li:hover::before,
+.tracks li:focus-within::before {
+  content: '';
+  width: 0.62rem;
+  height: 0.72rem;
+  background: var(--blue);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  align-self: center;
+}
+
+.tracks h3 {
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(1.25rem, 2.4vw, 1.6rem);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.tracks p {
+  grid-column: 2;
+  margin: 4px 0 0;
+  color: var(--ink-2);
+  max-width: 60ch;
+  font-size: 1.02rem;
+}
+
+.tracks .len {
+  grid-column: 3;
+  grid-row: 1;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--ink-2);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* kredyty złożone jak lista wykonawców na wewnętrznej kopercie, z notkami na marginesie */
+.credits {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 88px);
+}
+
+.credits dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 12px 24px;
+  font-size: 1.02rem;
+}
+
+.credits dt {
+  font-style: italic;
+  color: var(--ink-3);
+}
+
+.credits dd {
+  margin: 0;
+}
+
+.margin-notes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 22px;
+  align-content: start;
+  font-size: 0.98rem;
+  color: var(--ink-2);
+}
+
+.margin-notes li {
+  padding-top: 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.margin-notes b {
+  display: block;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 2px;
+}
+
+.ram {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ram td {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.ram td:last-child {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  color: var(--ink);
+}
+
+/* pełna lista plików działa bez JS, bo linki wpisuje build */
+.files {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.files th {
+  text-align: left;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--ink-3);
+  font-size: 0.95rem;
+  padding: 0 0 10px;
+}
+
+.files td {
+  padding: 13px 0;
+  border-top: 1px solid var(--rule);
+  vertical-align: baseline;
+}
+
+.files td:first-child {
+  width: 30%;
+  color: var(--ink-2);
+}
+
+.files td:last-child {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.files a {
+  font-weight: 500;
+}
+
+.files tr.here td {
+  color: var(--ink);
+}
+
+.files tr.here a {
+  color: var(--blue);
+}
+
+.files small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 0.9rem;
+}
+
+.cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 28px 0 0;
+  padding: 16px 18px;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--paper-2);
+}
+
+.cmd code {
+  font-size: 0.85rem;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.cmd span {
+  color: var(--ink-3);
+  font-size: 0.95rem;
+}
+
+.fine {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 18px 40px;
+  color: var(--ink-2);
+  font-size: 0.98rem;
+}
+
+.fine p {
+  margin: 0;
+}
+
+.liner {
+  columns: 2 340px;
+  column-gap: clamp(32px, 6vw, 80px);
+}
+
+.liner section {
+  break-inside: avoid;
+  margin: 0 0 28px;
+}
+
+.liner h3 {
+  margin: 0 0 6px;
+  font-style: italic;
+  font-weight: 450;
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.liner p,
+.liner ul {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.liner ul {
+  padding-left: 1.1em;
+}
+
+.liner li + li {
+  margin-top: 4px;
+}
+
+.small {
+  columns: 2 300px;
+  column-gap: clamp(32px, 6vw, 80px);
+  font-size: 0.98rem;
+  color: var(--ink-2);
+}
+
+.small p {
+  margin: 0 0 12px;
+  break-inside: avoid;
+}
+
+.small strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.back {
+  padding: 48px 0 64px;
+  border-top: 1px dashed var(--rule);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 24px 40px;
+  font-size: 0.92rem;
+  color: var(--ink-3);
+}
+
+.back .cat {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+}
+
+.back p {
+  margin: 0 0 8px;
+  max-width: 78ch;
+}
+
+.back a {
+  color: var(--ink-2);
+}
+
+@media (max-width: 960px) {
+  .spine {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .top nav .hide-s {
+    display: none;
+  }
+
+  .lyrics li {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .tracks li {
+    grid-template-columns: 2.2rem minmax(0, 1fr);
+  }
+
+  .tracks .len {
+    grid-column: 2;
+    grid-row: auto;
+    text-align: left;
+    margin-top: 6px;
+  }
+
+  .credits {
+    grid-template-columns: 1fr;
+  }
+
+  .credits dl {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .credits dd {
+    margin-bottom: 12px;
+  }
+
+  .files td:first-child {
+    width: auto;
+  }
+
+  .files thead {
+    display: none;
+  }
+
+  .files tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    border-top: 1px solid var(--rule);
+    padding: 12px 0;
+  }
+
+  .files td {
+    border: 0;
+    padding: 0;
+  }
+
+  .files td:first-child {
+    grid-column: 1 / -1;
+    font-size: 0.92rem;
+  }
+
+  .back {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+
+  .lyrics li.now .fill {
+    animation: none;
+    clip-path: inset(0 0 0 0);
+  }
+}
