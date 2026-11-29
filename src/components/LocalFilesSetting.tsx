@@ -98,7 +98,7 @@ export function LocalFilesSetting({ lang }: { lang: Language }) {
         </div>
       ))}
       <form
-        className="stats-import"
+        className="local-files-add"
         onSubmit={(e) => {
           e.preventDefault();
           const p = path.trim();

@@ -1323,10 +1323,6 @@ export function PluginsPanel({
       case 'stats-tracker': {
         const hrs = Math.floor(listenStats.totalSeconds / 3600);
         const mins = Math.floor((listenStats.totalSeconds % 3600) / 60);
-        const titles = new Map(history.map((h) => [h.id, `${h.title} - ${h.artist}`]));
-        const top = Object.entries(listenStats.trackPlays)
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 5);
         return (
           <div className="plugin-setting-col">
             <div className="plugin-stats-grid">
@@ -1341,21 +1337,6 @@ export function PluginsPanel({
                 <span className="plugin-desc">{t.statsTrackStarts}</span>
               </div>
             </div>
-            {top.length > 0 && (
-              <>
-                <span className="plugin-setting-subtitle">{t.statsTopTracks}</span>
-                <ol className="plugin-mini-list">
-                  {top.map(([id, minutes]) => (
-                    <li key={id}>
-                      <span className="plugin-mini-list-title">{titles.get(id) ?? id}</span>
-                      <span className="plugin-desc">
-                        {Math.max(1, Math.round(minutes))} {t.minutesShort}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
-              </>
-            )}
             <div>
               <button
                 type="button"
