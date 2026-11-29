@@ -27,10 +27,33 @@ export function setPlaybackPitch(semitones: number) {
   localStorage.setItem(PLAYBACK_PITCH_KEY, String(semitones));
 }
 
+export const PLAYBACK_REVERB_KEY = 'zenith_playback_reverb';
+export const PLAYBACK_REVERBS = [0, 0.12, 0.22, 0.35] as const;
+
+export function getPlaybackReverb(enabled: boolean): number {
+  if (!enabled) return 0;
+  const v = Number(localStorage.getItem(PLAYBACK_REVERB_KEY));
+  return PLAYBACK_REVERBS.includes(v as (typeof PLAYBACK_REVERBS)[number]) ? v : 0;
+}
+
+export function setPlaybackReverb(wet: number) {
+  localStorage.setItem(PLAYBACK_REVERB_KEY, String(wet));
+}
+
+export const SKIP_SILENCE_KEY = 'zenith_skip_silence';
+
+export function getSkipSilence(enabled: boolean): boolean {
+  return enabled && localStorage.getItem(SKIP_SILENCE_KEY) === '1';
+}
+
+export function saveSkipSilence(on: boolean) {
+  localStorage.setItem(SKIP_SILENCE_KEY, on ? '1' : '0');
+}
+
 export const playbackSpeedPlugin: ZenithPlugin = {
   id: 'playback-speed',
   name: 'Variable speed',
   category: 'playback',
-  description: 'Play tracks faster or slower.',
+  description: 'Play tracks faster or slower, change the key, add reverb or skip silence.',
   defaultEnabled: false,
 };

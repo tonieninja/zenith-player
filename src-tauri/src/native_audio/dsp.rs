@@ -542,6 +542,111 @@ pub fn to_stereo(src: &[f32], ch: usize, out: &mut Vec<f32>) {
     }
 }
 
+// strojenie Freeverb dla 44,1 kHz; prawy kanał dłuższy o 23 próbki, żeby pogłos był szeroki, a nie w środku
+const REV_COMB: [usize; 8] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
+const REV_AP: [usize; 4] = [556, 441, 341, 225];
+const REV_SPREAD: usize = 23;
+const REV_ROOM: f32 = 0.84;
+const REV_DAMP: f32 = 0.2;
+
+struct Comb {
+    buf: Vec<f32>,
+    i: usize,
+    low: f32,
+}
+
+struct Allpass {
+    buf: Vec<f32>,
+    i: usize,
+}
+
+pub struct Reverb {
+    comb: [Vec<Comb>; 2],
+    ap: [Vec<Allpass>; 2],
+    dirty: bool,
+}
+
+impl Reverb {
+    pub fn new(sr: u32) -> Self {
+        let k = sr as f64 / 44100.0;
+        let len = |n: usize| ((n as f64 * k) as usize).max(1);
+        let combs = |extra: usize| -> Vec<Comb> {
+            REV_COMB
+                .iter()
+                .map(|&n| Comb {
+                    buf: vec![0.0; len(n + extra)],
+                    i: 0,
+                    low: 0.0,
+                })
+                .collect()
+        };
+        let aps = |extra: usize| -> Vec<Allpass> {
+            REV_AP
+                .iter()
+                .map(|&n| Allpass {
+                    buf: vec![0.0; len(n + extra)],
+                    i: 0,
+                })
+                .collect()
+        };
+        Reverb {
+            comb: [combs(0), combs(REV_SPREAD)],
+            ap: [aps(0), aps(REV_SPREAD)],
+            dirty: false,
+        }
+    }
+
+    // po wyłączeniu stary ogon nie może wrócić przy następnym włączeniu
+    pub fn clear(&mut self) {
+        if !std::mem::take(&mut self.dirty) {
+            return;
+        }
+        for c in self.comb.iter_mut().flatten() {
+            c.buf.fill(0.0);
+            c.low = 0.0;
+        }
+        for a in self.ap.iter_mut().flatten() {
+            a.buf.fill(0.0);
+        }
+    }
+
+    pub fn process(&mut self, stereo: &mut [f32], wet: f32) {
+        self.dirty = true;
+        // sucha ścieżka lekko cichnie, żeby włączenie pogłosu nie podgłaśniało utworu
+        let dry = 1.0 - wet * 0.5;
+        for fr in stereo.as_chunks_mut::<2>().0.iter_mut() {
+            let input = (fr[0] + fr[1]) * 0.015;
+            for (ch, s) in fr.iter_mut().enumerate() {
+                let mut acc = 0.0;
+                for c in self.comb[ch].iter_mut() {
+                    let y = c.buf[c.i];
+                    c.low = y * (1.0 - REV_DAMP) + c.low * REV_DAMP;
+                    // wygasający ogon schodzi do liczb subnormalnych, a te na x86 są wielokrotnie wolniejsze
+                    if c.low.abs() < 1e-18 {
+                        c.low = 0.0;
+                    }
+                    c.buf[c.i] = input + c.low * REV_ROOM;
+                    c.i += 1;
+                    if c.i == c.buf.len() {
+                        c.i = 0;
+                    }
+                    acc += y;
+                }
+                for a in self.ap[ch].iter_mut() {
+                    let b = a.buf[a.i];
+                    a.buf[a.i] = acc + b * 0.5;
+                    a.i += 1;
+                    if a.i == a.buf.len() {
+                        a.i = 0;
+                    }
+                    acc = b - acc;
+                }
+                *s = *s * dry + acc * wet * 3.0;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,6 +668,24 @@ mod tests {
 
     fn db(a: f64, b: f64) -> f64 {
         20.0 * (a / b).log10()
+    }
+
+    #[test]
+    fn reverb_adds_a_tail_and_clear_silences_it() {
+        let mut r = Reverb::new(48000);
+        let mut buf = vec![0.0f32; 48000];
+        buf[0] = 1.0;
+        buf[1] = 1.0;
+        r.process(&mut buf, 0.3);
+        assert!((buf[0] - 0.85).abs() < 1e-3, "suchy sygnał: {}", buf[0]);
+        assert!(buf.iter().all(|s| s.is_finite()));
+        // pierwszy grzebień ma 1116 próbek przy 44,1 kHz, czyli ~1215 przy 48 kHz
+        assert!(rms(&buf[2 * 1300..]) > 1e-4, "brak ogona");
+        assert!(rms(&buf[2..2 * 1000]) < 1e-6, "ogon przed opóźnieniem");
+        r.clear();
+        let mut quiet = vec![0.0f32; 4800];
+        r.process(&mut quiet, 0.3);
+        assert!(quiet.iter().all(|&s| s == 0.0), "ogon po wyczyszczeniu");
     }
 
     #[test]

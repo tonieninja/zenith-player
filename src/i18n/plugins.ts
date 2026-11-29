@@ -14,11 +14,11 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
   'playback-speed': {
     en: {
       name: 'Playback speed',
-      desc: 'Speed it up or slow it down without changing the pitch, or change the key and keep the tempo.',
+      desc: 'Speed it up or slow it down without changing the pitch, change the key, add reverb or skip silence.',
     },
     pl: {
       name: 'Prędkość odtwarzania',
-      desc: 'Przyspiesz albo zwolnij bez zmiany wysokości dźwięku albo zmień tonację przy tym samym tempie.',
+      desc: 'Przyspiesz albo zwolnij bez zmiany wysokości dźwięku, zmień tonację, dodaj pogłos albo pomijaj ciszę.',
     },
   },
   'discord-rpc': {
