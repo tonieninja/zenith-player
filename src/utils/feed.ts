@@ -144,6 +144,30 @@ export function stableOrderSections(sections: Section[]): Section[] {
   });
 }
 
+const FOR_YOU_GROUPS: RegExp[] = [
+  /mixed for you|mixes for you|dla ciebie: składanki|składanki dla ciebie|miksy dla ciebie|supermix|replay|recap|podsumowani/i,
+  /albums for you|albumy dla ciebie/i,
+  /music videos for you|recommended music videos|teledyski dla ciebie|polecane teledyski/i,
+  /from the community|od społeczności/i,
+  /listen again|posłuchaj ponownie|forgotten favou?rites|zapomniane|similar to|podobne do|more from|for you|dla ciebie|^your |^twoje |^twój |^twoja /i,
+];
+
+export function pickForYou(sections: Section[], quick: Section | null): Section[] {
+  const ranked = sections
+    .map((section, index) => ({
+      section,
+      index,
+      group: section.items.some((t) => /^(VL)?RDTMAK/.test(t.id))
+        ? 0
+        : FOR_YOU_GROUPS.findIndex((re) => re.test(section.title)),
+    }))
+    .filter((e) => e.group >= 0 && e.section.items.length > 0)
+    .sort((a, b) => a.group - b.group || a.index - b.index);
+  const mixes = ranked.filter((e) => e.group === 0).map((e) => e.section);
+  const rest = ranked.filter((e) => e.group > 0).map((e) => e.section);
+  return stableOrderSections([...mixes, ...(quick?.items.length ? [quick] : []), ...rest]);
+}
+
 export function upsertSections(cur: Section[], incoming: Section[]): Section[] {
   const at = new Map(cur.map((s, i) => [s.title, i]));
   const next = [...cur];
