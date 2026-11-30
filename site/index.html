@@ -10,14 +10,17 @@
     />
     <meta name="theme-color" content="#0b0c0f" />
     <link rel="icon" href="img/icon.png" />
-    <link rel="alternate" hreflang="en" href="./" />
-    <link rel="alternate" hreflang="pl" href="pl/" />
+    <link rel="canonical" href="https://zenithplayer.me/" />
+    <link rel="alternate" hreflang="en" href="https://zenithplayer.me/" />
+    <link rel="alternate" hreflang="pl" href="https://zenithplayer.me/pl/" />
+    <link rel="alternate" hreflang="x-default" href="https://zenithplayer.me/" />
     <meta property="og:title" content="Zenith, a desktop player for YouTube Music" />
     <meta
       property="og:description"
       content="Synced lyrics, a Rust audio engine, 15 MB in the tray. Windows, Linux, macOS."
     />
-    <meta property="og:image" content="img/social.png" />
+    <meta property="og:url" content="https://zenithplayer.me/" />
+    <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link
       rel="preload"
@@ -35,7 +38,7 @@
         <a class="mark" href="./"><img src="img/icon.png" alt="" width="28" height="28" />Zenith</a>
         <nav aria-label="Site">
           <a class="hide-s" href="#tracks">What's on it</a>
-          <a class="hide-s" href="#download">Download</a>
+          <a href="#download">Download</a>
           <a href="https://github.com/tonieninja/zenith-player">GitHub</a>
           <a href="pl/" hreflang="pl" lang="pl">Polski</a>
         </nav>
@@ -49,32 +52,21 @@
           <ol class="lyrics" aria-label="Synced lyrics, the way Zenith shows them">
             <li class="now" style="--dur: 3.4s">
               <time>[00:21.40]</time>
-              <span class="sung"
-                >close the window, the song plays on<span class="fill" aria-hidden="true"
-                  >close the window, the song plays on</span
-                ></span
-              >
+              <span class="sung">close the window, the song plays on</span>
             </li>
             <li style="--dur: 3s">
               <time>[00:24.80]</time>
-              <span class="sung"
-                >every word lands right on time<span class="fill" aria-hidden="true"
-                  >every word lands right on time</span
-                ></span
-              >
+              <span class="sung">every word lands right on time</span>
             </li>
             <li style="--dur: 3.2s">
               <time>[00:27.90]</time>
-              <span class="sung"
-                >fifteen megabytes in the tray<span class="fill" aria-hidden="true"
-                  >fifteen megabytes in the tray</span
-                ></span
-              >
+              <span class="sung">fifteen megabytes in the tray</span>
             </li>
           </ol>
+          <button class="pause" type="button" aria-pressed="false" hidden>Pause animations</button>
 
-          <div class="get" id="get">
-            <div class="get-row" data-get-main>
+          <div class="get">
+            <div class="get-row">
               <a
                 class="btn"
                 href="https://github.com/tonieninja/zenith-player/releases/latest"
@@ -90,28 +82,38 @@
                     stroke-linejoin="round"
                   />
                 </svg>
-                <span data-get-label>Download for Windows</span>
+                <span>Download for Windows</span>
               </a>
             </div>
             <p class="spec" data-get-spec>
               v<span data-version>4.8.0</span> · x64 installer ·
               <span data-size="x64-setup.exe">10.1 MB</span> · Windows 10 and 11
             </p>
-            <p class="also" data-get-also>
-              Also <a href="#download">portable, ARM64 and 32-bit</a>, and
-              <a href="#download">Linux and macOS</a>.
+            <p class="trust" data-get-trust>
+              Not signed yet, so SmartScreen will ask: click More info, then Run anyway.
+            </p>
+            <p class="also">
+              There are also <a href="#download">portable, ARM64 and 32-bit builds</a>, and builds
+              for <a href="#download">Linux and macOS</a>.
             </p>
           </div>
 
           <figure class="photo">
-            <img
-              src="img/home.webp"
-              width="1440"
-              height="900"
-              alt="The Zenith window: Home with mood chips, a featured song, Quick picks with album covers, and the player bar at the bottom"
-            />
+            <video
+              autoplay
+              muted
+              loop
+              playsinline
+              width="1280"
+              height="800"
+              poster="img/lyrics-loop.jpg"
+              aria-label="Zenith with the lyrics view open: the camera moves in on the current line, follows the next one and pulls back to the whole window"
+            >
+              <source src="img/lyrics-loop.webm" type="video/webm" />
+              <source src="img/lyrics-loop.mp4" type="video/mp4" />
+            </video>
             <figcaption>
-              Home in Zenith 4.8. The covers and songs come from YouTube Music.
+              The lyrics view in Zenith 4.8. The song on screen is a stand-in I made for the demo.
             </figcaption>
           </figure>
 
@@ -127,17 +129,14 @@
               <h3>Synced lyrics</h3>
               <span class="len">11 sources</span>
               <p>
-                Filled word by word as the song goes, in the window, as an overlay or on your second
-                screen.
+                Each line fills word by word as the song plays, in the window, as an overlay or on
+                your second screen.
               </p>
             </li>
             <li>
-              <h3>Its own audio engine</h3>
+              <h3>Audio engine in Rust</h3>
               <span class="len">15 bands</span>
-              <p>
-                Written in Rust: an EQ, loudness normalization and a limiter so loud presets don't
-                clip.
-              </p>
+              <p>An EQ, loudness normalization and a limiter, so loud EQ presets don't clip.</p>
             </li>
             <li>
               <h3>Crossfade and gapless</h3>
@@ -182,19 +181,11 @@
               </p>
             </li>
             <li>
-              <h3>Thirty-five plugins</h3>
+              <h3>Plugins</h3>
               <span class="len">35</span>
               <p>
                 Last.fm, ListenBrainz, Discord, DualSense, an A-B loop, a sleep timer, a mini
                 player. Most stay off until you turn them on.
-              </p>
-            </li>
-            <li>
-              <h3>Listening stats</h3>
-              <span class="len">on your disk</span>
-              <p>
-                Hours by day and weekday, a taste map of your artists and who's on the rise, with
-                your Last.fm history if you like.
               </p>
             </li>
           </ol>
@@ -205,7 +196,7 @@
           <div class="credits">
             <dl>
               <dt>Engine</dt>
-              <dd>Rust, with symphonia and cpal, and its own resampler and time stretch</dd>
+              <dd>Rust, with symphonia and cpal, plus a resampler and time stretch I wrote</dd>
               <dt>Window</dt>
               <dd>Tauri 2 on WebView2 or WebKitGTK, moving to GPUI</dd>
               <dt>Lyrics</dt>
@@ -231,19 +222,19 @@
                 <b>Measured on Windows 11</b>
                 <table class="ram">
                   <tbody>
-                    <tr>
+                    <tr style="--v: 1">
                       <td>Main window and mini player</td>
                       <td>~160 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.84">
                       <td>Main window</td>
                       <td>~135 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.25">
                       <td>Tray and mini player</td>
                       <td>~40 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.09">
                       <td>Tray, just the music</td>
                       <td>~15 MB</td>
                     </tr>
@@ -256,20 +247,15 @@
               </li>
               <li>
                 <b>No helper programs</b>
-                Audio is decoded and mixed inside Zenith itself. There's no yt-dlp, mpv or ffmpeg
-                running in the background.
-              </li>
-              <li>
-                <b>Its own interface</b>
-                Zenith draws its own interface instead of loading the YouTube Music site, which is
-                why it can let the window go and keep playing.
+                Audio is decoded and mixed inside Zenith itself. There's no yt&#8209;dlp, Node, mpv
+                or ffmpeg running in the background.
               </li>
             </ul>
           </div>
         </section>
 
         <section class="panel" id="download" aria-labelledby="download-h">
-          <h2 id="download-h">Download <em>every file</em></h2>
+          <h2 id="download-h">Every file</h2>
           <table class="files">
             <thead>
               <tr>
@@ -385,17 +371,18 @@
           </table>
 
           <p class="cmd">
+            <span>Or with Scoop on Windows:</span>
             <code
-              >scoop bucket add zenith https://github.com/tonieninja/scoop-zenith; scoop install
-              zenith/zenith</code
+              >scoop bucket add zenith https://github.com/<wbr />tonieninja/<wbr />scoop-zenith;
+              scoop install zenith/zenith</code
             >
-            <span>or the same with Scoop on Windows</span>
+            <button class="copy" type="button" hidden>Copy</button>
           </p>
 
           <div class="fine">
             <p>
-              The builds aren't signed yet, so Windows SmartScreen will warn you: More info, then
-              Run anyway. Free signing by SignPath is being set up (<a
+              The builds aren't signed yet, so Windows SmartScreen will warn you: click More info,
+              then Run anyway. I'm setting up free signing through SignPath (<a
                 href="https://github.com/tonieninja/zenith-player/blob/main/CODE_SIGNING.md"
                 >code signing policy</a
               >).
@@ -450,11 +437,12 @@
               <h3>What doesn't work yet?</h3>
               <ul>
                 <li>
-                  There's one dark look. The interface is moving to GPUI, and themes would have to
-                  be built twice.
+                  There's only a dark theme. The interface is moving to GPUI and I'd rather not
+                  build themes twice.
                 </li>
                 <li>
-                  No AirPlay or DLNA, only Chromecast. The Listening Room works on one network.
+                  No AirPlay or DLNA, only Chromecast. The Listening Room (listening together with
+                  friends) only works on one network.
                 </li>
                 <li>Downloads are the files YouTube streams, .webm or .m4a, not MP3s.</li>
                 <li>
@@ -488,9 +476,15 @@
               and Discover, which sends the names of your top artists to Deezer.
             </p>
             <p>
-              SponsorBlock gets the first 4 characters of a hash of the video id. Skip AI music
-              fetches its signed list at most once a day. The microphone is used only by Voice
-              ducking while it's on, and nothing is recorded.
+              SponsorBlock gets the first 4 characters of a hash of the video id. The Skip AI music
+              plugin downloads its signed list from ailist.flow-tube.org at most once a day, and
+              Japanese romanization downloads its dictionary from jsDelivr once. The microphone is
+              used only by the Voice ducking plugin while it's on, and nothing is recorded.
+            </p>
+            <p>
+              <a href="https://github.com/tonieninja/zenith-player/blob/main/PRIVACY.md"
+                >Full privacy policy</a
+              >
             </p>
           </div>
         </section>
@@ -506,6 +500,7 @@
               >Problems</a
             >
             · <a href="https://github.com/tonieninja/zenith-player/discussions">Discussions</a> ·
+            <a href="https://github.com/tonieninja/zenith-player/blob/main/PRIVACY.md">Privacy</a> ·
             <a href="https://buymeacoffee.com/tonieninja">Buy me a coffee</a>
           </p>
           <p>
