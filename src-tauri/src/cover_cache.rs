@@ -69,8 +69,49 @@ fn key(px: u32, url: &str) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
+// YouTube nie ma hq720 ani maxres dla części filmów i oddaje wtedy 404 z szarą zaślepką 120×90
+const YT_SIZES: [&str; 5] = [
+    "hq720.jpg",
+    "maxresdefault.jpg",
+    "sddefault.jpg",
+    "hqdefault.jpg",
+    "mqdefault.jpg",
+];
+
+fn candidates(url: &str) -> Vec<String> {
+    let path = url.split('?').next().unwrap_or(url);
+    let mut out = vec![url.to_string()];
+    let yt =
+        path.starts_with("https://i.ytimg.com/vi/") || path.starts_with("https://i9.ytimg.com/vi/");
+    if let Some((base, file)) = path.rsplit_once('/').filter(|_| yt) {
+        if let Some(i) = YT_SIZES.iter().position(|f| *f == file) {
+            out.extend(YT_SIZES[i + 1..].iter().map(|f| format!("{base}/{f}")));
+        }
+    }
+    out
+}
+
+// miniatury z YouTube mają czarne pasy nad i pod obrazem o różnej grubości, widoczne w kwadratowej okładce
+fn unletterbox(img: image::DynamicImage) -> image::DynamicImage {
+    let (w, h) = (img.width(), img.height());
+    // okładki albumów są kwadratowe, a czarny pas bywa w nich częścią projektu
+    if w <= h || h < 40 {
+        return img;
+    }
+    let luma = img.to_luma8();
+    let dark = |y: u32| (0..w).filter(|&x| luma.get_pixel(x, y)[0] > 32).count() as u32 <= w / 100;
+    let top = (0..h / 4).take_while(|&y| dark(y)).count() as u32;
+    let bottom = (0..h / 4).take_while(|&y| dark(h - 1 - y)).count() as u32;
+    let bar = top.min(bottom);
+    // poniżej 5% to ciemna krawędź samego kadru; pasy przez 1/4 wysokości to ciemne zdjęcie, nie pasy
+    if bar < h / 20 || bar >= h / 4 {
+        return img;
+    }
+    img.crop_imm(0, bar, w, h - 2 * bar)
+}
+
 pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
-    let img = image::load_from_memory(bytes).ok()?;
+    let img = unletterbox(image::load_from_memory(bytes).ok()?);
     let img = if px <= THUMB_PX {
         let short = img.width().min(img.height());
         if short > px {
@@ -176,10 +217,19 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     let file = dir
         .as_ref()
         .map(|d| d.join(format!("{}.jpg", key(px, &url))));
-    let src = match http().ok_or(502u16)?.get(&url).send().await {
-        Ok(r) if r.status().is_success() => r.bytes().await.ok(),
-        _ => None,
-    };
+    let client = http().ok_or(502u16)?;
+    let mut src = None;
+    for u in candidates(&url) {
+        match client.get(&u).send().await {
+            Ok(r) if r.status().is_success() => {
+                src = r.bytes().await.ok();
+                break;
+            }
+            // tylko 404 znaczy brak tego rozmiaru; sieć czy 5xx nie poprawią się przy mniejszym pliku
+            Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => continue,
+            _ => break,
+        }
+    }
     let src = src.ok_or(502u16)?;
     let out = tokio::task::spawn_blocking(move || resize_to_jpeg(&src, px))
         .await
@@ -226,6 +276,66 @@ mod tests {
         let out = resize_to_jpeg(&big, 120).unwrap();
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (160, 120));
+    }
+
+    #[test]
+    fn missing_youtube_sizes_fall_back_in_order() {
+        let c = candidates("https://i.ytimg.com/vi/K4DyBUG242c/hq720.jpg");
+        assert_eq!(c.len(), 5);
+        assert_eq!(c[2], "https://i.ytimg.com/vi/K4DyBUG242c/sddefault.jpg");
+        let c = candidates("https://i.ytimg.com/vi/abc/hqdefault.jpg?sqp=x&rs=y");
+        assert_eq!(
+            c,
+            [
+                "https://i.ytimg.com/vi/abc/hqdefault.jpg?sqp=x&rs=y",
+                "https://i.ytimg.com/vi/abc/mqdefault.jpg"
+            ]
+        );
+        assert_eq!(
+            candidates("https://lh3.googleusercontent.com/x=w544-h544").len(),
+            1
+        );
+        assert_eq!(
+            candidates("https://i.ytimg.com/vi/abc/default.jpg").len(),
+            1
+        );
+    }
+
+    #[test]
+    fn crops_letterbox_bars_but_not_dark_frames() {
+        let sized = |w: u32, h: u32, f: &dyn Fn(u32, u32) -> u8| {
+            let img = image::RgbImage::from_fn(w, h, |x, y| image::Rgb([f(x, y); 3]));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgb8(img)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let png = |f: &dyn Fn(u32, u32) -> u8| sized(640, 480, f);
+        let band = |a: u32, b: u32| move |_: u32, y: u32| if (a..b).contains(&y) { 140 } else { 0 };
+        let size = |b: &[u8]| {
+            let i = image::load_from_memory(&resize_to_jpeg(b, 544).unwrap()).unwrap();
+            (i.width(), i.height())
+        };
+        assert_eq!(size(&png(&band(60, 420))), (544, 306));
+        // pas grubszy i cieńszy niż 1/8: film 1,85:1 i 3:2 w ramce 4:3
+        assert_eq!(size(&png(&band(64, 416))), (544, 299));
+        assert_eq!(size(&png(&band(36, 444))), (544, 347));
+        // kino 2,39:1 w kadrze 16:9
+        assert_eq!(size(&sized(1280, 720, &band(92, 628))), (544, 228));
+        // kwadratowa okładka albumu z czarnymi pasami zostaje cała
+        assert_eq!(size(&sized(544, 544, &band(80, 464))), (544, 544));
+        // nocne niebo z gwiazdami u góry to treść, nie pas
+        let stars = png(&|x, y| {
+            if y < 60 && x % 20 == 0 {
+                200
+            } else if y < 420 {
+                30
+            } else {
+                0
+            }
+        });
+        assert_eq!(size(&stars), (544, 408));
     }
 
     #[test]
