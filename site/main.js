@@ -124,7 +124,6 @@
   const total = lines.reduce((s, l) => s + l.dur + GAP, 0) + 2.2;
   const stamp = (s) =>
     `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-  const video = $('.photo video');
   const pause = $('.pause');
   let clock = 0;
   let last = performance.now();
@@ -134,8 +133,6 @@
   pause.addEventListener('click', () => {
     paused = !paused;
     pause.setAttribute('aria-pressed', String(paused));
-    if (paused) video?.pause();
-    else video?.play().catch(() => {});
   });
 
   const frame = (now) => {
