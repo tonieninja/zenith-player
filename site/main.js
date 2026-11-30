@@ -124,23 +124,13 @@
   const total = lines.reduce((s, l) => s + l.dur + GAP, 0) + 2.2;
   const stamp = (s) =>
     `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-  const pause = $('.pause');
   const video = $('.photo video');
-  if (video && matchMedia('(prefers-reduced-motion: reduce)').matches) video.pause();
+  addEventListener('pointerdown', () => video?.play().catch(() => {}), { once: true });
   let clock = 0;
   let last = performance.now();
-  let paused = false;
-
-  pause.hidden = false;
-  pause.addEventListener('click', () => {
-    paused = !paused;
-    pause.setAttribute('aria-pressed', String(paused));
-    if (paused) video?.pause();
-    else video?.play().catch(() => {});
-  });
 
   const frame = (now) => {
-    if (!paused) clock = (clock + Math.min(now - last, 100) / 1000) % total;
+    clock = (clock + Math.min(now - last, 100) / 1000) % total;
     last = now;
     let start = 0;
     for (const l of lines) {
