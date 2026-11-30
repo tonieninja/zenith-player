@@ -158,6 +158,10 @@ const en = {
   dislikeSyncFailed: "YouTube Music didn't accept the dislike",
   back: 'Back',
   quickPicks: 'Quick picks',
+  forYou: 'For you',
+  forYouEmptyTitle: 'Nothing here yet',
+  forYouEmptyDesc:
+    'Your mixes, albums and videos picked by YouTube Music show up here. Listen for a while and check back.',
   mixesForYou: 'Mixes for you',
   hideShelf: 'Hide this shelf',
   hiddenShelves: 'Hidden home shelves',
@@ -918,6 +922,10 @@ const pl: Record<keyof typeof en, string> = {
   dislikeSyncFailed: 'YouTube Music nie przyjęło łapki w dół',
   back: 'Wróć',
   quickPicks: 'Szybki wybór',
+  forYou: 'Dla ciebie',
+  forYouEmptyTitle: 'Na razie pusto',
+  forYouEmptyDesc:
+    'Tu trafiają składanki, albumy i teledyski dobrane przez YouTube Music. Posłuchaj trochę i zajrzyj później.',
   mixesForYou: 'Składanki dla ciebie',
   hideShelf: 'Ukryj tę półkę',
   hiddenShelves: 'Ukryte półki na Głównej',
