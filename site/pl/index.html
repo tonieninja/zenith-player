@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zenith, odtwarzacz YouTube&nbsp;Music na komputer</title>
+    <title>Zenith Player, odtwarzacz YouTube&nbsp;Music na komputer</title>
     <meta
       name="description"
       content="Darmowy odtwarzacz YouTube Music na komputer z otwartym kodem, zsynchronizowanym tekstem i własnym silnikiem dźwięku w Rust. Instalator 10 MB, około 15 MB RAM w zasobniku. Windows, Linux i macOS."
@@ -14,7 +14,10 @@
     <link rel="alternate" hreflang="en" href="https://zenithplayer.me/" />
     <link rel="alternate" hreflang="pl" href="https://zenithplayer.me/pl/" />
     <link rel="alternate" hreflang="x-default" href="https://zenithplayer.me/" />
-    <meta property="og:title" content="Zenith, odtwarzacz YouTube Music na komputer" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Zenith Player" />
+    <meta property="og:locale" content="pl_PL" />
+    <meta property="og:title" content="Zenith Player, odtwarzacz YouTube Music na komputer" />
     <meta
       property="og:description"
       content="Zsynchronizowany tekst, silnik dźwięku w Rust, 15 MB w zasobniku. Windows, Linux, macOS."
@@ -22,6 +25,23 @@
     <meta property="og:url" content="https://zenithplayer.me/pl/" />
     <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Zenith",
+        "alternateName": ["Zenith Player", "zenith-player"],
+        "url": "https://zenithplayer.me/pl/",
+        "inLanguage": "pl",
+        "image": "https://zenithplayer.me/img/icon.png",
+        "description": "Darmowy odtwarzacz YouTube Music na komputer z otwartym kodem, zsynchronizowanym tekstem i własnym silnikiem dźwięku w Rust.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Windows, Linux, macOS",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "PLN" },
+        "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+        "sameAs": ["https://github.com/tonieninja/zenith-player"]
+      }
+    </script>
     <link
       rel="preload"
       href="../fonts/newsreader-normal-300_700-latin.woff2"

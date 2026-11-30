@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Zenith, a desktop player for YouTube Music</title>
+    <title>Zenith Player, a desktop app for YouTube Music</title>
     <meta
       name="description"
       content="Free, open source desktop player for YouTube Music with synced lyrics and its own audio engine in Rust. 10 MB installer, about 15 MB of RAM in the tray. Windows, Linux and macOS."
@@ -14,7 +14,9 @@
     <link rel="alternate" hreflang="en" href="https://zenithplayer.me/" />
     <link rel="alternate" hreflang="pl" href="https://zenithplayer.me/pl/" />
     <link rel="alternate" hreflang="x-default" href="https://zenithplayer.me/" />
-    <meta property="og:title" content="Zenith, a desktop player for YouTube Music" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Zenith Player" />
+    <meta property="og:title" content="Zenith Player, a desktop app for YouTube Music" />
     <meta
       property="og:description"
       content="Synced lyrics, a Rust audio engine, 15 MB in the tray. Windows, Linux, macOS."
@@ -22,6 +24,32 @@
     <meta property="og:url" content="https://zenithplayer.me/" />
     <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "name": "Zenith Player",
+            "alternateName": ["Zenith", "zenith-player"],
+            "url": "https://zenithplayer.me/"
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "Zenith",
+            "alternateName": ["Zenith Player", "zenith-player"],
+            "url": "https://zenithplayer.me/",
+            "image": "https://zenithplayer.me/img/icon.png",
+            "description": "Free, open source desktop player for YouTube Music with synced lyrics and its own audio engine in Rust.",
+            "applicationCategory": "MultimediaApplication",
+            "operatingSystem": "Windows, Linux, macOS",
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+            "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "sameAs": ["https://github.com/tonieninja/zenith-player"]
+          }
+        ]
+      }
+    </script>
     <link
       rel="preload"
       href="fonts/newsreader-normal-300_700-latin.woff2"
