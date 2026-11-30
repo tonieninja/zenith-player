@@ -10,14 +10,17 @@
     />
     <meta name="theme-color" content="#0b0c0f" />
     <link rel="icon" href="../img/icon.png" />
-    <link rel="alternate" hreflang="en" href="../" />
-    <link rel="alternate" hreflang="pl" href="./" />
+    <link rel="canonical" href="https://zenithplayer.me/pl/" />
+    <link rel="alternate" hreflang="en" href="https://zenithplayer.me/" />
+    <link rel="alternate" hreflang="pl" href="https://zenithplayer.me/pl/" />
+    <link rel="alternate" hreflang="x-default" href="https://zenithplayer.me/" />
     <meta property="og:title" content="Zenith, odtwarzacz YouTube Music na komputer" />
     <meta
       property="og:description"
       content="Zsynchronizowany tekst, silnik dźwięku w Rust, 15 MB w zasobniku. Windows, Linux, macOS."
     />
-    <meta property="og:image" content="../img/social.png" />
+    <meta property="og:url" content="https://zenithplayer.me/pl/" />
+    <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link
       rel="preload"
@@ -37,7 +40,7 @@
         >
         <nav aria-label="Strona">
           <a class="hide-s" href="#tracks">Co w środku</a>
-          <a class="hide-s" href="#download">Pobierz</a>
+          <a href="#download">Pobierz</a>
           <a href="https://github.com/tonieninja/zenith-player">GitHub</a>
           <a href="../" hreflang="en" lang="en">English</a>
         </nav>
@@ -51,32 +54,23 @@
           <ol class="lyrics" aria-label="Zsynchronizowany tekst, tak jak pokazuje go Zenith">
             <li class="now" style="--dur: 3.4s">
               <time>[00:21.40]</time>
-              <span class="sung"
-                >zamknij okno, piosenka gra dalej<span class="fill" aria-hidden="true"
-                  >zamknij okno, piosenka gra dalej</span
-                ></span
-              >
+              <span class="sung">zamknij okno, piosenka gra dalej</span>
             </li>
             <li style="--dur: 3s">
               <time>[00:24.80]</time>
-              <span class="sung"
-                >każde słowo wpada na czas<span class="fill" aria-hidden="true"
-                  >każde słowo wpada na czas</span
-                ></span
-              >
+              <span class="sung">każde słowo równo z muzyką</span>
             </li>
             <li style="--dur: 3.2s">
               <time>[00:27.90]</time>
-              <span class="sung"
-                >piętnaście megabajtów w zasobniku<span class="fill" aria-hidden="true"
-                  >piętnaście megabajtów w zasobniku</span
-                ></span
-              >
+              <span class="sung">piętnaście megabajtów w zasobniku</span>
             </li>
           </ol>
+          <button class="pause" type="button" aria-pressed="false" hidden>
+            Wstrzymaj animacje
+          </button>
 
-          <div class="get" id="get">
-            <div class="get-row" data-get-main>
+          <div class="get">
+            <div class="get-row">
               <a
                 class="btn"
                 href="https://github.com/tonieninja/zenith-player/releases/latest"
@@ -92,28 +86,40 @@
                     stroke-linejoin="round"
                   />
                 </svg>
-                <span data-get-label>Pobierz na Windows</span>
+                <span>Pobierz na Windows</span>
               </a>
             </div>
             <p class="spec" data-get-spec>
               v<span data-version>4.8.0</span> · instalator x64 ·
               <span data-size="x64-setup.exe">10.1 MB</span> · Windows 10 i 11
             </p>
-            <p class="also" data-get-also>
-              Jest też <a href="#download">wersja przenośna, ARM64 i 32-bitowa</a> oraz
-              <a href="#download">Linux i macOS</a>.
+            <p class="trust" data-get-trust>
+              Pliki nie są jeszcze podpisane, więc SmartScreen zapyta: kliknij Więcej informacji,
+              potem Uruchom mimo to.
+            </p>
+            <p class="also">
+              Są też <a href="#download">wersje przenośna, ARM64 i 32-bitowa</a>, a także pliki na
+              <a href="#download">Linuksa i macOS</a>.
             </p>
           </div>
 
           <figure class="photo">
-            <img
-              src="../img/home.webp"
-              width="1440"
-              height="900"
-              alt="Okno Zenitha: strona główna z nastrojami, polecanym utworem, szybkimi wyborami z okładkami i paskiem odtwarzacza na dole"
-            />
+            <video
+              autoplay
+              muted
+              loop
+              playsinline
+              width="1280"
+              height="800"
+              poster="../img/lyrics-loop.jpg"
+              aria-label="Zenith z otwartym widokiem tekstu: kamera najeżdża na bieżącą linijkę, przechodzi do następnej i wraca do całego okna"
+            >
+              <source src="../img/lyrics-loop.webm" type="video/webm" />
+              <source src="../img/lyrics-loop.mp4" type="video/mp4" />
+            </video>
             <figcaption>
-              Strona główna w Zenicie 4.8. Okładki i utwory pochodzą z YouTube Music.
+              Widok tekstu w Zenicie 4.8. Utwór na ekranie to zastępczy kawałek zrobiony przeze mnie
+              do filmu.
             </figcaption>
           </figure>
 
@@ -130,20 +136,20 @@
               <h3>Zsynchronizowany tekst</h3>
               <span class="len">11 źródeł</span>
               <p>
-                Wypełnia się słowo po słowie razem z piosenką: w oknie, jako nakładka albo na drugim
-                ekranie.
+                Każda linijka wypełnia się słowo po słowie razem z piosenką: w oknie, jako nakładka
+                albo na drugim ekranie.
               </p>
             </li>
             <li>
-              <h3>Własny silnik dźwięku</h3>
+              <h3>Silnik dźwięku w Rust</h3>
               <span class="len">15 pasm</span>
               <p>
-                Napisany w Rust: korektor, wyrównanie głośności i limiter, żeby głośne ustawienia
-                nie przesterowywały.
+                Korektor, wyrównanie głośności i limiter, żeby głośne presety korektora nie
+                przesterowywały.
               </p>
             </li>
             <li>
-              <h3>Płynne przejścia i gra bez przerw</h3>
+              <h3>Przenikanie i odtwarzanie bez przerw</h3>
               <span class="len">2 do 12 s</span>
               <p>
                 Przenikanie przez kilka sekund albo utwory, które wchodzą jeden w drugi bez ciszy.
@@ -182,37 +188,31 @@
               <h3>Tempo i tonacja</h3>
               <span class="len">±6 półtonów</span>
               <p>
-                Szybciej albo wolniej bez zmiany wysokości, albo tonacja w górę lub w dół przy tym
-                samym tempie.
+                Szybciej albo wolniej bez zmiany wysokości dźwięku, albo tonacja w górę lub w dół
+                przy tym samym tempie.
               </p>
             </li>
             <li>
-              <h3>Trzydzieści pięć wtyczek</h3>
+              <h3>Wtyczki</h3>
               <span class="len">35</span>
               <p>
                 Last.fm, ListenBrainz, Discord, DualSense, pętla A-B, wyłącznik czasowy,
-                miniodtwarzacz. Większość czeka wyłączona, aż sam ją włączysz.
-              </p>
-            </li>
-            <li>
-              <h3>Statystyki słuchania</h3>
-              <span class="len">na twoim dysku</span>
-              <p>
-                Godziny według dni i dni tygodnia, mapa gustu z twoimi wykonawcami i to, kto idzie w
-                górę. Jeśli chcesz, z historią z Last.fm.
+                miniodtwarzacz. Większość jest wyłączona, dopóki ich nie włączysz.
               </p>
             </li>
           </ol>
         </section>
 
         <section class="panel" aria-labelledby="credits-h">
-          <h2 id="credits-h">Twórcy <em>i z czego to jest</em></h2>
+          <h2 id="credits-h">Kto to zrobił <em>i z czego</em></h2>
           <div class="credits">
             <dl>
               <dt>Silnik</dt>
-              <dd>Rust z symphonią i cpal, do tego własny resampler i rozciąganie czasu</dd>
+              <dd>
+                Rust z bibliotekami symphonia i cpal, do tego mój resampler i rozciąganie czasu
+              </dd>
               <dt>Okno</dt>
-              <dd>Tauri 2 na WebView2 albo WebKitGTK, w drodze na GPUI</dd>
+              <dd>Tauri 2 na WebView2 albo WebKitGTK, przechodzi na GPUI</dd>
               <dt>Teksty</dt>
               <dd>
                 LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music,
@@ -236,44 +236,40 @@
                 <b>Zmierzone na Windows 11</b>
                 <table class="ram">
                   <tbody>
-                    <tr>
+                    <tr style="--v: 1">
                       <td>Główne okno i miniodtwarzacz</td>
                       <td>~160 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.84">
                       <td>Główne okno</td>
                       <td>~135 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.25">
                       <td>Zasobnik i miniodtwarzacz</td>
                       <td>~40 MB</td>
                     </tr>
-                    <tr>
+                    <tr style="--v: 0.09">
                       <td>Zasobnik, sama muzyka</td>
                       <td>~15 MB</td>
                     </tr>
                   </tbody>
                 </table>
                 <p class="note">
-                  Gra utwór z zsynchronizowanym tekstem, zsumowane wszystkie procesy Zenitha i
-                  WebView2 z Menedżera zadań.
+                  Gra utwór ze zsynchronizowanym tekstem, a liczby to suma wszystkich procesów
+                  Zenitha i WebView2 z Menedżera zadań.
                 </p>
               </li>
               <li>
                 <b>Bez programów pomocniczych</b>
-                Dźwięk dekoduje i miksuje sam Zenith. W tle nie chodzi yt-dlp, mpv ani ffmpeg.
-              </li>
-              <li>
-                <b>Własny interfejs</b>
-                Zenith rysuje interfejs sam, zamiast ładować stronę YouTube Music, i dlatego może
-                zamknąć okno, a grać dalej.
+                Dźwięk dekoduje i miksuje sam Zenith. W tle nie chodzi yt&#8209;dlp, Node, mpv ani
+                ffmpeg.
               </li>
             </ul>
           </div>
         </section>
 
         <section class="panel" id="download" aria-labelledby="download-h">
-          <h2 id="download-h">Pobierz <em>wszystkie pliki</em></h2>
+          <h2 id="download-h">Wszystkie pliki</h2>
           <table class="files">
             <thead>
               <tr>
@@ -389,17 +385,19 @@
           </table>
 
           <p class="cmd">
+            <span>Albo przez Scoop na Windows:</span>
             <code
-              >scoop bucket add zenith https://github.com/tonieninja/scoop-zenith; scoop install
-              zenith/zenith</code
+              >scoop bucket add zenith https://github.com/<wbr />tonieninja/<wbr />scoop-zenith;
+              scoop install zenith/zenith</code
             >
-            <span>albo to samo przez Scoop na Windows</span>
+            <button class="copy" type="button" hidden>Kopiuj</button>
           </p>
 
           <div class="fine">
             <p>
-              Pliki nie są jeszcze podpisane, więc Windows SmartScreen ostrzeże: Więcej informacji,
-              potem Uruchom mimo to. Darmowe podpisywanie przez SignPath jest w przygotowaniu (<a
+              Pliki nie są jeszcze podpisane, więc Windows SmartScreen pokaże ostrzeżenie: kliknij
+              Więcej informacji, potem Uruchom mimo to. Przygotowuję darmowe podpisywanie przez
+              SignPath (<a
                 href="https://github.com/tonieninja/zenith-player/blob/main/CODE_SIGNING.md"
                 >zasady podpisywania</a
               >).
@@ -436,8 +434,8 @@
               <h3>Czy to dozwolone? Mogę dostać bana?</h3>
               <p>
                 Regulamin YouTube nie pozwala na nieoficjalne klienty, więc korzystasz z Zenitha na
-                własne ryzyko. Rozmawia z YouTube Music tak jak strona, a twoje ciasteczka trafiają
-                tylko do Google. Jeśli nie chcesz ryzykować głównego konta, nie loguj się.
+                własne ryzyko. Łączy się z YouTube Music tak samo jak strona, a twoje ciasteczka
+                trafiają tylko do Google. Jeśli nie chcesz ryzykować głównego konta, nie loguj się.
               </p>
             </section>
             <section>
@@ -452,11 +450,12 @@
               <h3>Co jeszcze nie działa?</h3>
               <ul>
                 <li>
-                  Jest jeden ciemny wygląd. Interfejs przechodzi na GPUI, a motywy trzeba by robić
-                  dwa razy.
+                  Jest tylko ciemny motyw. Interfejs przechodzi na GPUI i nie chcę robić motywów dwa
+                  razy.
                 </li>
                 <li>
-                  Nie ma AirPlay ani DLNA, tylko Chromecast. Pokój słuchania działa w jednej sieci.
+                  Nie ma AirPlay ani DLNA, tylko Chromecast. Wspólne słuchanie (Pokój słuchania)
+                  działa tylko w jednej sieci.
                 </li>
                 <li>
                   Pobrane utwory to pliki, które streamuje YouTube, .webm albo .m4a, a nie MP3.
@@ -489,12 +488,20 @@
             <p>
               Dopiero gdy je włączysz: Discord, Last.fm, ListenBrainz, Spotify, webhook, pilot w
               telefonie i Cast w twojej sieci, tłumaczenie tekstów przez Tłumacza Google oraz
-              Odkrywaj, które wysyła do Deezera nazwy twoich ulubionych wykonawców.
+              funkcja Odkrywaj, która wysyła do Deezera nazwy twoich ulubionych wykonawców.
             </p>
             <p>
-              SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu. Pomijanie muzyki AI
-              pobiera swoją podpisaną listę najwyżej raz dziennie. Mikrofonu używa tylko ściszanie
-              przy mówieniu, gdy jest włączone, i nic nie jest nagrywane.
+              SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu. Wtyczka Pomijanie
+              muzyki AI pobiera podpisaną listę z ailist.flow-tube.org najwyżej raz dziennie, a
+              latynizacja japońskiego raz pobiera słownik z jsDelivr. Mikrofonu używa tylko wtyczka
+              ściszania przy mówieniu, gdy jest włączona, i nic nie jest nagrywane.
+            </p>
+            <p>
+              <a
+                href="https://github.com/tonieninja/zenith-player/blob/main/PRIVACY.md"
+                hreflang="en"
+                >Pełna polityka prywatności (po angielsku)</a
+              >
             </p>
           </div>
         </section>
@@ -510,6 +517,10 @@
               >Problemy</a
             >
             · <a href="https://github.com/tonieninja/zenith-player/discussions">Dyskusje</a> ·
+            <a href="https://github.com/tonieninja/zenith-player/blob/main/PRIVACY.md" hreflang="en"
+              >Prywatność</a
+            >
+            ·
             <a href="https://buymeacoffee.com/tonieninja">Postaw mi kawę</a>
           </p>
           <p>
