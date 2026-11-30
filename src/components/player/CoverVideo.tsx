@@ -78,14 +78,21 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
     v.addEventListener('error', onError);
     v.muted = true;
     v.src = url;
-    AUDIO_EVENTS.forEach((e) => audio.addEventListener(e, tick));
-    const timer = window.setInterval(() => {
-      if (!audio.paused || !v.paused) tick();
-    }, 250);
-    tick();
+    let timer = 0;
+    const step = () => {
+      tick();
+      const run = !audio.paused || !v.paused;
+      if (run && !timer) timer = window.setInterval(step, 250);
+      else if (!run && timer) {
+        window.clearInterval(timer);
+        timer = 0;
+      }
+    };
+    AUDIO_EVENTS.forEach((e) => audio.addEventListener(e, step));
+    step();
     return () => {
       window.clearInterval(timer);
-      AUDIO_EVENTS.forEach((e) => audio.removeEventListener(e, tick));
+      AUDIO_EVENTS.forEach((e) => audio.removeEventListener(e, step));
       v.removeEventListener('playing', onPlaying);
       v.removeEventListener('error', onError);
       v.pause();

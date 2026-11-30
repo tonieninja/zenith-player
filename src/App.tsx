@@ -4474,14 +4474,13 @@ export default function App() {
   }, [queue, queueIndex, playingFrom, isPlaying, pluginStates]);
 
   useEffect(() => {
-    if (!pluginManager.isEnabled('queue-persist') || !currentTrack) return;
+    if (!pluginManager.isEnabled('queue-persist') || !currentTrack || !isPlaying) return;
     const iv = window.setInterval(() => {
       const cur = queueRef.current[queueIndexRef.current];
-      if (!isPlayingRef.current || !cur?.id) return;
-      savePersistedProgress(cur.id, progressRef.current, true);
+      if (cur?.id) savePersistedProgress(cur.id, progressRef.current, true);
     }, 12000);
     return () => window.clearInterval(iv);
-  }, [currentTrack, pluginStates, isPlayingRef, playingFromRef, queueIndexRef, queueRef]);
+  }, [currentTrack, isPlaying, pluginStates, queueIndexRef, queueRef]);
   const togglePlayRef = useLatest(togglePlay);
   const playNextRef = useLatest(playNext);
   const playPrevRef = useLatest(playPrev);
