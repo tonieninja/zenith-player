@@ -1,0 +1,82 @@
+# Privacy policy
+
+Last updated: 30 November 2026
+
+Zenith is a free, open source desktop player for YouTube Music, made by one person
+([tonieninja](https://github.com/tonieninja)). This page says what data the app and its website touch, where that
+data goes, and how to get rid of it. The source code is public, so every line below can be checked.
+
+## The short version
+
+- There is no Zenith account, no Zenith server, no telemetry, no analytics and no ads.
+- Everything Zenith saves stays on your computer.
+- Zenith talks to YouTube Music, the lyrics sources you leave on, and GitHub for updates. Everything else only
+  happens after you turn it on.
+
+## What stays on your computer
+
+Zenith keeps its data in its own folder:
+
+- Windows: `%APPDATA%\com.zenithplayer.desktop` (the portable build keeps the same folder)
+- Linux: `~/.local/share/com.zenithplayer.desktop`
+- macOS: `~/Library/Application Support/com.zenithplayer.desktop`
+
+That folder holds your settings, listening history and stats, saved offline tracks, cached covers and lyrics,
+plugin settings, and a list of the last 20 crashes (error text only) to help when you report a bug.
+
+When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. On Windows the
+file is encrypted with your Windows account (DPAPI). On Linux and macOS it's readable only by your user. The
+cookies are only sent to Google and YouTube.
+
+To delete everything: sign out in the app, then remove the folder above.
+
+## What leaves your computer
+
+**Always, while you use the app:**
+
+| Where                                          | What                                                    | Why                                              |
+| ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------ |
+| YouTube Music and Google                       | your requests, and your Google cookies if you signed in | music, search, your library, likes and playlists |
+| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                | finding the lyrics                               |
+| GitHub                                         | a request for the latest release, once on start         | update check                                     |
+
+**Only after you turn it on:**
+
+| Feature               | What goes where                                                                                     |
+| --------------------- | --------------------------------------------------------------------------------------------------- |
+| Discord               | the song you're playing, to the Discord app on your computer                                        |
+| Last.fm, ListenBrainz | the songs you play, to your account there                                                           |
+| Spotify               | your playlists, when you export them to your account                                                |
+| Webhook               | the song you're playing, to the address you enter                                                   |
+| Phone remote          | the player state, to devices on your own network that you pair with the code                        |
+| Cast                  | the stream address, to your Chromecast or Google TV                                                 |
+| Lyrics translation    | the lyric lines, to Google Translate                                                                |
+| Discover              | the names of your top artists, to Deezer                                                            |
+| SponsorBlock          | the first 4 characters of a hash of the video id                                                    |
+| Skip AI music         | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
+| Japanese romanization | downloads its dictionary from jsDelivr once; nothing is sent                                        |
+| Voice ducking         | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent |
+
+Each of these services has its own privacy policy, which applies to what you send them.
+
+## The website
+
+The website is a static page hosted on GitHub Pages. It sets no cookies, runs no analytics and loads nothing from
+other sites. GitHub keeps server logs, including IP addresses, as described in the
+[GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
+Downloads come from GitHub Releases under the same terms.
+
+## Children
+
+Zenith doesn't collect personal data from anyone, including children.
+
+## Changes
+
+Changes to this policy go into this file, and its history shows every edit.
+
+## Contact
+
+Questions go to [GitHub issues](https://github.com/tonieninja/zenith-player/issues), and security problems to
+the private report form described in [SECURITY.md](.github/SECURITY.md).
+
+Zenith is an independent project, not affiliated with, endorsed by or sponsored by Google or YouTube.

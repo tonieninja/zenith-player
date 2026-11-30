@@ -1,34 +1,47 @@
-// Strona działa bez JS; skrypt tylko dobiera przycisk do systemu i przewija linijki tekstu jak w aplikacji.
+// Strona działa bez JS; skrypt dobiera przycisk do systemu i odgrywa animacje, które pokazują aplikację w ruchu.
 (() => {
   const pl = document.documentElement.lang === 'pl';
+  document.documentElement.classList.add('js');
+  // [etykieta przycisku, rodzaj pliku, system]; opis idzie jak w statycznym HTML: wersja, rodzaj, rozmiar, system
   const t = pl
     ? {
-        win: 'Pobierz na Windows',
-        arm: 'Pobierz na Windows ARM',
-        mac: 'Pobierz na macOS',
-        specWin: 'instalator x64 · Windows 10 i 11',
-        specArm: 'instalator ARM64 · Windows 11',
-        specMac: 'uniwersalny .dmg · macOS 11 i nowsze',
-        specLinux: '.deb dla Debiana i Ubuntu, .rpm dla Fedory, AppImage dla reszty',
+        'windows-x64': ['Pobierz na Windows', 'instalator x64', 'Windows 10 i 11'],
+        'windows-arm': ['Pobierz na Windows ARM', 'instalator ARM64', 'Windows 11'],
+        mac: ['Pobierz na macOS', 'uniwersalny .dmg', 'macOS 11 i nowsze'],
+        linux: '.deb dla Debiana i Ubuntu, .rpm dla Fedory, AppImage dla reszty',
+        gatekeeper:
+          'Nie jest podpisany, więc otwórz go raz, potem Ustawienia systemowe, Prywatność i ochrona, Otwórz mimo to.',
+        phone: 'Zenith działa na Windows, Linuksie i macOS. Otwórz tę stronę na komputerze.',
+        copyLink: 'Kopiuj link',
+        copied: 'Skopiowano',
       }
     : {
-        win: 'Download for Windows',
-        arm: 'Download for Windows on ARM',
-        mac: 'Download for macOS',
-        specWin: 'x64 installer · Windows 10 and 11',
-        specArm: 'ARM64 installer · Windows 11',
-        specMac: 'universal .dmg · macOS 11 or newer',
-        specLinux: '.deb for Debian and Ubuntu, .rpm for Fedora, AppImage for the rest',
+        'windows-x64': ['Download for Windows', 'x64 installer', 'Windows 10 and 11'],
+        'windows-arm': ['Download for Windows on ARM', 'ARM64 installer', 'Windows 11'],
+        mac: ['Download for macOS', 'universal .dmg', 'macOS 11 or newer'],
+        linux: '.deb for Debian and Ubuntu, .rpm for Fedora, AppImage for the rest',
+        gatekeeper:
+          'Not signed yet, so open it once, then System Settings, Privacy & Security, Open Anyway.',
+        phone: 'Zenith is for Windows, Linux and macOS. Open this page on your computer.',
+        copyLink: 'Copy link',
+        copied: 'Copied',
       };
 
-  const row = (os) => document.querySelector(`.files tr[data-os="${os}"]`);
+  const $ = (s) => document.querySelector(s);
+  const el = (tag, props) => Object.assign(document.createElement(tag), props);
+  const row = (os) => $(`.files tr[data-os="${os}"]`);
   const link = (os) => row(os)?.querySelector('a[data-asset]');
   const size = (os) => row(os)?.querySelector('[data-size]')?.textContent.trim() || '';
-  const version = document.querySelector('[data-version]')?.textContent.trim() || '';
+  const join = (...parts) => parts.filter(Boolean).join(' · ');
+  const version = $('[data-version]')?.textContent.trim() || '';
+  const get = $('.get-row');
+  const svg = get.querySelector('svg');
 
   async function detect() {
     const ua = navigator.userAgent;
-    if (/Android|iPhone|iPad/.test(ua)) return null;
+    // iPadOS przedstawia się jako Macintosh, zdradza go dopiero ekran dotykowy
+    if (/Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+      return 'phone';
     if (/Mac OS X|Macintosh/.test(ua)) return 'mac';
     if (/Linux|X11|CrOS/.test(ua)) return 'linux';
     if (!/Windows/.test(ua)) return null;
@@ -40,66 +53,124 @@
     return 'windows-x64';
   }
 
-  function button(a, label, alt) {
-    const b = document.createElement('a');
-    b.className = alt ? 'btn alt' : 'btn';
-    b.href = a.href;
-    b.innerHTML = document.querySelector('[data-get-main] svg').outerHTML;
-    b.append(Object.assign(document.createElement('span'), { textContent: label }));
+  function button(a, label, cls = 'btn') {
+    const b = el('a', { className: cls, href: a.href });
+    b.append(svg.cloneNode(true), el('span', { textContent: label }));
     return b;
+  }
+
+  function copyButton(btn, text) {
+    const label = btn.textContent;
+    btn.hidden = false;
+    btn.addEventListener('click', () =>
+      navigator.clipboard.writeText(text()).then(() => {
+        btn.textContent = t.copied;
+        setTimeout(() => (btn.textContent = label), 1600);
+      })
+    );
   }
 
   detect().then((os) => {
     if (!os) return;
-    const main = document.querySelector('[data-get-main]');
-    const spec = document.querySelector('[data-get-spec]');
+    const spec = $('[data-get-spec]');
+    const trust = $('[data-get-trust]');
     const here = (o) => row(o)?.classList.add('here');
+    if (os === 'phone') {
+      const copy = el('button', { type: 'button', className: 'btn alt', textContent: t.copyLink });
+      get.replaceChildren(el('p', { className: 'phone', textContent: t.phone }), copy);
+      copyButton(copy, () => location.href.split('#')[0]);
+      spec.hidden = trust.hidden = true;
+      return;
+    }
     if (os === 'linux') {
-      main.replaceChildren(
-        button(link('linux-deb'), `.deb · ${size('linux-deb')}`),
-        button(
-          link('linux-rpm'),
-          `.rpm${size('linux-rpm') ? ' · ' + size('linux-rpm') : ''}`,
-          true
-        ),
-        button(link('linux-appimage'), `AppImage · ${size('linux-appimage')}`, true)
+      get.replaceChildren(
+        button(link('linux-deb'), join('.deb', size('linux-deb'))),
+        button(link('linux-rpm'), join('.rpm', size('linux-rpm')), 'btn alt'),
+        button(link('linux-appimage'), join('AppImage', size('linux-appimage')), 'btn alt')
       );
-      spec.textContent = `v${version} · ${t.specLinux}`;
+      spec.textContent = join(`v${version}`, t.linux);
+      trust.hidden = true;
       ['linux-deb', 'linux-rpm', 'linux-appimage'].forEach(here);
       return;
     }
     const a = link(os);
     if (!a) return;
-    const label = { 'windows-x64': t.win, 'windows-arm': t.arm, mac: t.mac }[os];
-    const specText = { 'windows-x64': t.specWin, 'windows-arm': t.specArm, mac: t.specMac }[os];
-    main.replaceChildren(button(a, label));
-    spec.textContent = [`v${version}`, specText, size(os)].filter(Boolean).join(' · ');
+    const [label, kind, sys] = t[os];
+    get.replaceChildren(button(a, label));
+    spec.textContent = join(`v${version}`, kind, size(os), sys);
+    if (os === 'mac') trust.textContent = t.gatekeeper;
     here(os);
   });
 
-  // linijki idą po kolei jak w widoku tekstu; przy ograniczonym ruchu zostają statyczne
-  const lines = [...document.querySelectorAll('.lyrics li')];
-  if (!lines.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  let i = 0;
-  const step = () => {
-    const cur = lines[i];
-    const ms = parseFloat(getComputedStyle(cur).getPropertyValue('--dur')) * 1000 || 3000;
-    setTimeout(() => {
-      cur.classList.replace('now', 'done');
-      i += 1;
-      if (i === lines.length) {
-        setTimeout(() => {
-          lines.forEach((l) => l.classList.remove('done', 'now'));
-          i = 0;
-          void lines[0].offsetWidth;
-          lines[0].classList.add('now');
-          step();
-        }, 2200);
-        return;
-      }
-      lines[i].classList.add('now');
-      step();
-    }, ms + 500);
+  const cmd = $('.cmd code');
+  if (cmd) copyButton($('.cmd .copy'), () => cmd.textContent.replace(/\s+/g, ' ').trim());
+
+  // linijki i słowa idą po kolei jak w widoku tekstu, także przy ograniczonym ruchu, bo to pokaz działania aplikacji
+  const lines = [...document.querySelectorAll('.lyrics li')].map((li) => {
+    const sung = li.querySelector('.sung');
+    const text = sung.textContent;
+    const words = text.split(' ').map((w) => el('span', { className: 'w', textContent: w }));
+    sung.setAttribute('aria-label', text);
+    words.forEach((w) => w.setAttribute('aria-hidden', 'true'));
+    sung.replaceChildren(...words.flatMap((w, i) => (i ? [' ', w] : [w])));
+    const time = li.querySelector('time');
+    const [, m, sec] = time.textContent.match(/(\d+):([\d.]+)/);
+    const dur = parseFloat(getComputedStyle(li).getPropertyValue('--dur')) || 3;
+    // słowo rusza po części linijki proporcjonalnej do liter przed nim, bo dłuższe słowa śpiewa się dłużej
+    let before = 0;
+    const starts = words.map((w) => {
+      const s = (before / text.length) * dur;
+      before += w.textContent.length + 1;
+      return s;
+    });
+    return { li, words, starts, time, base: +m * 60 + +sec, dur };
+  });
+  if (!lines.length) return;
+
+  const GAP = 0.5;
+  const total = lines.reduce((s, l) => s + l.dur + GAP, 0) + 2.2;
+  const stamp = (s) =>
+    `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
+  const video = $('.photo video');
+  const pause = $('.pause');
+  let clock = 0;
+  let last = performance.now();
+  let paused = false;
+
+  pause.hidden = false;
+  pause.addEventListener('click', () => {
+    paused = !paused;
+    pause.setAttribute('aria-pressed', String(paused));
+    if (video) paused ? video.pause() : video.play().catch(() => {});
+  });
+
+  // jeden zegar zamiast łańcucha timerów, więc pauza zatrzymuje linijki i licznik w tym samym miejscu
+  const frame = (now) => {
+    if (!paused) clock = (clock + Math.min(now - last, 100) / 1000) % total;
+    last = now;
+    let start = 0;
+    for (const l of lines) {
+      const local = clock - start;
+      const active = local >= 0 && local < l.dur + GAP;
+      l.li.classList.toggle('now', active);
+      l.li.classList.toggle('done', local >= l.dur + GAP);
+      l.words.forEach((w, i) => w.classList.toggle('on', local >= l.starts[i]));
+      l.time.textContent = stamp(l.base + (active ? Math.min(local, l.dur) : 0));
+      start += l.dur + GAP;
+    }
+    requestAnimationFrame(frame);
   };
-  step();
+  requestAnimationFrame(frame);
+
+  // słupki w miejscu numeru i paski pamięci grają raz, przy pierwszym pokazaniu
+  const once = new IntersectionObserver(
+    (entries) =>
+      entries.forEach((e) => {
+        if (!e.isIntersecting) return;
+        e.target.classList.add('on');
+        once.unobserve(e.target);
+      }),
+    { threshold: 0.6 }
+  );
+  document.querySelectorAll('.tracks li, .ram').forEach((n) => once.observe(n));
 })();

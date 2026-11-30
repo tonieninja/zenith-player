@@ -11,6 +11,8 @@
 <p align="center">
   <a href="#download"><b>download</b></a>
   &nbsp;·&nbsp;
+  <a href="https://zenithplayer.me">website</a>
+  &nbsp;·&nbsp;
   <a href="#what-it-does">what it does</a>
   &nbsp;·&nbsp;
   <a href="#questions">questions</a>
@@ -76,9 +78,7 @@ every release.
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
-  from the disk, with the same playlists, covers and stats
-- Listening stats over days, hours and weekdays, a taste map of your artists, top songs and who's on the rise,
-  with your Last.fm history imported if you like
+  from the disk, with the same playlists and covers
 - Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON
 
 ### Around the player
@@ -172,6 +172,8 @@ computer. What leaves it:
   list from ailist.flow-tube.org at most once a day. Japanese romanization downloads its dictionary from
   jsDelivr once.
 - The microphone is used only by the Voice ducking plugin while it's on, and nothing is recorded.
+
+The full version, with where the data is stored and how to delete it: [PRIVACY.md](PRIVACY.md).
 
 ## Thanks
 
