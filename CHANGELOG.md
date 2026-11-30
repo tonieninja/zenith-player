@@ -1,5 +1,20 @@
 # Changelog
 
+## 4.9.0
+
+- a Back button in the sidebar on every page, not only in the player: from an artist or album back to your search, a playlist or Home, where you left them. The back button on the mouse works too
+- signed in, a For you page in the sidebar puts your mixes, Quick picks, albums, music videos and community playlists from YouTube Music in one place
+- Playback speed plugin: reverb in three sizes and Skip silence, which cuts quiet stretches longer than a third of a second, also at the start and end of a song
+- Home and Explore: the big card at the top shows the song's cover, shelf titles line up with their arrows, and wide screens fit more cards on a shelf instead of ever bigger ones
+- the player view fits the window: the lyrics and Up next end at the same line and the list scrolls inside
+- playback speed: change the key by semitones and keep the tempo
+- gapless: with crossfade off every song flows into the next, not only songs on one album
+- removed: the light theme and accent colours, the big listening stats page and the Last.fm history import. The Listening stats plugin keeps the total time and the number of songs played and no longer stores how long you listened to each song
+- Discord: the status goes away on pause instead of showing a clock that keeps running
+- less memory and CPU: closed pages, hover prefetches and old toasts are freed, the tray no longer piles up Discord threads or copies the whole queue on every save, and timers that only matter during playback stop while paused
+- Linux: no more audio dropouts on a picked ALSA device, Flatpak and AUR builds leave updates to their package manager, and links opened from the deb and rpm builds no longer hand WebKit settings to your browser
+- the website moved to zenithplayer.me
+
 ## 4.8.0
 
 - search works like in YouTube Music: suggestions and quick results with covers while you type, your recent searches, and chips above the results to show only songs, videos, albums, artists, playlists, podcasts or profiles, loading more as you scroll. A profile at the top opens the profile, offline search offers a retry, and typing no longer redraws the queue and the Home header
