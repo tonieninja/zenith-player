@@ -370,6 +370,7 @@ import {
   saveUiSnapshot,
   takeUiSnapshot,
   type ArtistPageState,
+  type UiSnapshot,
 } from './utils/uiSnapshot';
 import './App.css';
 
@@ -410,6 +411,24 @@ const auxWindowExists = (label: string) =>
   WebviewWindow.getByLabel(label).then(Boolean, () => false);
 
 type FeedLoadTab = 'home' | 'explore' | 'mood' | 'search';
+
+type BackEntry = Pick<
+  UiSnapshot,
+  | 'tab'
+  | 'activeMood'
+  | 'browseTitle'
+  | 'browseEmptyKind'
+  | 'sections'
+  | 'searchQuery'
+  | 'searchChips'
+  | 'libCategory'
+  | 'collection'
+  | 'artistPage'
+  | 'scrollTop'
+>;
+const BACK_LIMIT = 30;
+const backKey = (e: Omit<BackEntry, 'scrollTop'>) =>
+  [e.tab, e.activeMood, e.searchQuery, e.browseTitle, e.artistPage?.id, e.libCategory].join('|');
 const FEED_LOADING_INITIAL: Record<FeedLoadTab, boolean> = {
   home: false,
   explore: false,
@@ -901,16 +920,49 @@ export default function App() {
   const isSaved = currentTrack ? likedIdSet.has(currentTrack.id) || trackRating === 'LIKE' : false;
   const isSavedRef = useLatest(isSaved);
 
-  const navigateTo = useCallback((tab: ViewTab) => {
-    if (tab !== 'player') {
-      setPrevTab(tab);
-      document
-        .querySelector<HTMLElement>('.content-area .content-scrollable')
-        ?.scrollTo({ top: 0, behavior: 'instant' });
-      if (tab !== 'search') searchBoxRef.current?.setText('');
-    }
-    setActiveTab(tab);
-  }, []);
+  const lastCollectionRef = useRef<Track | null>(null);
+  const pageSnapRef = useLatest<Omit<BackEntry, 'scrollTop'> & { prevTab: ViewTab }>({
+    tab: activeTab,
+    prevTab,
+    activeMood,
+    browseTitle,
+    browseEmptyKind,
+    sections,
+    searchQuery,
+    searchChips,
+    libCategory,
+    collection: lastCollectionRef.current,
+    artistPage,
+  });
+  const backStackRef = useRef<BackEntry[]>([]);
+  const [backDepth, setBackDepth] = useState(0);
+  const skipBackPushRef = useRef(false);
+  const navigateTo = useCallback(
+    (tab: ViewTab) => {
+      const cur = pageSnapRef.current;
+      const scrollTop =
+        document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0;
+      const from = { ...cur, tab: cur.tab === 'player' ? cur.prevTab : cur.tab, scrollTop };
+      const sameMain = tab === from.tab && tab !== 'mood' && tab !== 'search';
+      if (!skipBackPushRef.current && tab !== 'player' && !sameMain) {
+        const stack = backStackRef.current;
+        const top = stack[stack.length - 1];
+        if (top && backKey(top) === backKey(from)) stack[stack.length - 1] = from;
+        else stack.push(from);
+        if (stack.length > BACK_LIMIT) stack.shift();
+        setBackDepth(stack.length);
+      }
+      if (tab !== 'player') {
+        setPrevTab(tab);
+        document
+          .querySelector<HTMLElement>('.content-area .content-scrollable')
+          ?.scrollTo({ top: 0, behavior: 'instant' });
+        if (tab !== 'search') searchBoxRef.current?.setText('');
+      }
+      setActiveTab(tab);
+    },
+    [pageSnapRef]
+  );
 
   const feedSeqRef = useRef<Record<FeedLoadTab, number>>({
     home: 0,
@@ -1342,7 +1394,6 @@ export default function App() {
     [lang, navigateTo, setFeedTabLoading]
   );
 
-  const lastCollectionRef = useRef<Track | null>(null);
   const openCollectionPage = useCallback(
     async (collection: Track) => {
       const dataSeq = ++feedSeqRef.current.mood;
@@ -1474,6 +1525,62 @@ export default function App() {
     loadExplore,
     navigateTo,
   ]);
+
+  const goBack = useCallback(() => {
+    if (activeTab === 'player') {
+      leavePlayer();
+      return;
+    }
+    const stack = backStackRef.current;
+    const here = backKey(pageSnapRef.current);
+    let e = stack.pop();
+    while (e && backKey(e) === here) e = stack.pop();
+    setBackDepth(stack.length);
+    if (!e) return;
+    ++feedSeqRef.current.mood;
+    ++feedSeqRef.current.search;
+    setFeedTabLoading('mood', false);
+    setFeedTabLoading('search', false);
+    setSections(e.sections);
+    setSearchQuery(e.searchQuery);
+    setSearchChips(e.searchChips ?? []);
+    setActiveMood(e.activeMood);
+    setBrowseTitle(e.browseTitle);
+    setArtistPage(e.artistPage ?? null);
+    setBrowseEmptyKind(e.browseEmptyKind);
+    setLibCategory(e.libCategory);
+    lastCollectionRef.current = e.collection;
+    skipBackPushRef.current = true;
+    try {
+      if (e.tab === 'home') loadHome();
+      else if (e.tab === 'explore' && exploreSections.length === 0) loadExplore();
+      else navigateTo(e.tab);
+    } finally {
+      skipBackPushRef.current = false;
+    }
+    if (e.tab === 'search') searchBoxRef.current?.setText(e.searchQuery);
+    restoreScroll(e.scrollTop);
+  }, [
+    activeTab,
+    leavePlayer,
+    pageSnapRef,
+    setFeedTabLoading,
+    exploreSections.length,
+    loadHome,
+    loadExplore,
+    navigateTo,
+  ]);
+
+  const goBackRef = useLatest(goBack);
+  useEffect(() => {
+    const onUp = (e: MouseEvent) => {
+      if (e.button !== 3) return;
+      e.preventDefault();
+      goBackRef.current();
+    };
+    window.addEventListener('mouseup', onUp);
+    return () => window.removeEventListener('mouseup', onUp);
+  }, [goBackRef]);
 
   const userPlaylistsSeqRef = useRef(0);
   const loadUserPlaylists = useCallback(async () => {
@@ -5635,6 +5742,8 @@ export default function App() {
     hideShelf,
   ]);
 
+  const canGoBack = activeTab === 'player' || backDepth > 0;
+
   return (
     <div className="zenith-app">
       <ToastHost lang={lang} />
@@ -5779,16 +5888,14 @@ export default function App() {
           </div>
           <nav className="nav-menu">
             <div
-              className={`nav-item back-btn${activeTab === 'player' ? '' : ' is-placeholder'}`}
-              aria-hidden={activeTab !== 'player'}
+              className={`nav-item back-btn${canGoBack ? '' : ' is-placeholder'}`}
+              aria-hidden={!canGoBack}
               role="button"
-              tabIndex={activeTab === 'player' ? 0 : -1}
+              tabIndex={canGoBack ? 0 : -1}
               aria-label={t.back}
               title={t.back}
               onKeyDown={clickOnKey}
-              onClick={() => {
-                if (activeTab === 'player') leavePlayer();
-              }}
+              onClick={goBack}
             >
               <ChevronLeft size={22} />
               <span>{t.back}</span>
