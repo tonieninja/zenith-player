@@ -86,8 +86,27 @@ export function coverAttrs(
   };
 }
 
+const YT_STUB = /ytimg\.com\/vi\/[\w-]+\/(maxresdefault|hq720|sddefault|hqdefault|mqdefault)\./;
+
+const decoded = (u: string) => {
+  try {
+    return decodeURIComponent(u);
+  } catch {
+    return u;
+  }
+};
+
 export function imgLoaded(e: React.SyntheticEvent<HTMLImageElement>) {
-  e.currentTarget.dataset.loaded = '1';
+  const el = e.currentTarget;
+  if (
+    el.naturalWidth === 120 &&
+    el.naturalHeight === 90 &&
+    YT_STUB.test(decoded(el.currentSrc || el.src))
+  ) {
+    imgErr(e);
+    return;
+  }
+  el.dataset.loaded = '1';
 }
 
 export function imgErr(e: React.SyntheticEvent<HTMLImageElement>) {
