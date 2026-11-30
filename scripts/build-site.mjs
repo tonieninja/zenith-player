@@ -44,7 +44,7 @@ async function main() {
     const file = join(out, page);
     writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
   }
-  console.log(`${release.tag_name}: ${pages.length} stron w ${out}`);
+  process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

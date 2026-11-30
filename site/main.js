@@ -46,11 +46,10 @@
     if (/Linux|X11|CrOS/.test(ua)) return 'linux';
     if (!/Windows/.test(ua)) return null;
     // tylko Chromium zdradza architekturę; Firefox na ARM udaje x64, więc domyślnie zostaje x64
-    try {
-      const h = await navigator.userAgentData?.getHighEntropyValues(['architecture']);
-      if (h?.architecture === 'arm') return 'windows-arm';
-    } catch {}
-    return 'windows-x64';
+    const h = await navigator.userAgentData
+      ?.getHighEntropyValues(['architecture'])
+      .catch(() => null);
+    return h?.architecture === 'arm' ? 'windows-arm' : 'windows-x64';
   }
 
   function button(a, label, cls = 'btn') {
@@ -141,7 +140,8 @@
   pause.addEventListener('click', () => {
     paused = !paused;
     pause.setAttribute('aria-pressed', String(paused));
-    if (video) paused ? video.pause() : video.play().catch(() => {});
+    if (paused) video?.pause();
+    else video?.play().catch(() => {});
   });
 
   // jeden zegar zamiast łańcucha timerów, więc pauza zatrzymuje linijki i licznik w tym samym miejscu
