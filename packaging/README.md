@@ -1,6 +1,6 @@
 # Packaging
 
-Templates for Flathub, the AUR and a Homebrew tap. CI doesn't publish any of them.
+Templates for Flathub, the AUR, a Homebrew tap and Nix, plus the winget update.
 
 ## After every release
 
@@ -11,7 +11,23 @@ node scripts/update-packaging.mjs 4.8.0
 ```
 
 It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the pnpm tarball, then writes
-the version and sha256 into all three. The hashes in git stay zeros until the first run.
+the version and hashes into the AUR, Homebrew, Flatpak and Nix files. The hashes in git stay zeros until the
+first run.
+
+### From CI
+
+`.github/workflows/packages.yml` does the same when a release is published (or by hand: Actions → packages →
+Run workflow, with the tag). It uploads the filled `packaging/` folder as an artifact, and each store step runs
+only when its secret is set in Settings → Secrets and variables → Actions:
+
+| Secret               | What it does                                                                | What it needs                                                                                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WINGET_TOKEN`       | `wingetcreate update ZenithPlayer.Zenith` with the three `-setup.exe` files | A classic PAT with `public_repo`, from the account that has the `winget-pkgs` fork. Works only once `ZenithPlayer.Zenith` is in winget-pkgs ([PR #493457](https://github.com/microsoft/winget-pkgs/pull/493457)); the first version goes in by hand. |
+| `AUR_SSH_KEY`        | pushes `PKGBUILD` and `.SRCINFO` to `zenith-player-bin` on the AUR          | The private half of an SSH key whose public half is in your AUR account (My Account → SSH Public Key). The first push creates the package.                                                                                                           |
+| `HOMEBREW_TAP_TOKEN` | puts `zenith.rb` into `Casks/` of `<owner>/homebrew-tap`                    | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                            |
+
+Commits in the AUR and the tap are made as the repo owner with the GitHub noreply address. Flathub and
+nixpkgs stay manual: take the files from the artifact.
 
 ## Flatpak (Flathub)
 
@@ -68,8 +84,19 @@ goes into a tap: repo `tonieninja/homebrew-tap`, file `Casks/zenith.rb`. Install
 `brew install --cask tonieninja/tap/zenith` (plain `brew install zenith` is the system monitor formula).
 macOS is untested; the caveats explain how to open the app the first time.
 
+## Nix
+
+`nix/package.nix` repackages the release `.deb` for `x86_64-linux` and `aarch64-linux` (autoPatchelf and
+wrapGAppsHook3, like other prebuilt Tauri apps in nixpkgs). Build it from the repo root:
+
+```
+nix-build -E 'with import <nixpkgs> {}; callPackage ./packaging/nix/package.nix {}'
+```
+
+It hasn't been built on NixOS yet. For nixpkgs it would go to `pkgs/by-name/ze/zenith-player/package.nix`.
+
 ## In-app updater
 
-The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID` and the AUR package by
-`/usr/lib/Zenith/managed-by-pacman`, and shows a link to the release instead; updates come from
-`flatpak update` or the AUR helper.
+The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID`, the AUR package by
+`/usr/lib/Zenith/managed-by-pacman` and Nix by a binary under `/nix/store`, and shows a link to the release
+instead; updates come from `flatpak update`, the AUR helper or Nix.

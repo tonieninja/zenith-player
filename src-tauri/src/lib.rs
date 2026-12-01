@@ -730,7 +730,8 @@ fn rpm_update_blocked() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
     if cfg!(target_os = "linux")
         && (std::env::var_os("FLATPAK_ID").is_some()
-            || std::path::Path::new("/usr/lib/Zenith/managed-by-pacman").exists())
+            || std::path::Path::new("/usr/lib/Zenith/managed-by-pacman").exists()
+            || std::env::current_exe().is_ok_and(|p| p.starts_with("/nix/store")))
     {
         return true;
     }
