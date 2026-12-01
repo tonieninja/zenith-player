@@ -135,9 +135,10 @@ fn listen_body(t: &Listen, playing_now: bool) -> Value {
     if let Some(id) = t.video_id.as_ref().filter(|id| id.len() == 11) {
         info["origin_url"] = json!(format!("https://music.youtube.com/watch?v={id}"));
     }
+    let (artist, track) = crate::scrobble_clean::tidy(&t.artist, &t.track);
     let mut meta = json!({
-        "artist_name": clip(&t.artist),
-        "track_name": clip(&t.track),
+        "artist_name": clip(&artist),
+        "track_name": clip(&track),
         "additional_info": info,
     });
     if let Some(a) = t.album.as_ref().filter(|a| !a.is_empty()) {
@@ -213,5 +214,20 @@ mod tests {
         let now = listen_body(&t, true);
         assert_eq!(now["listen_type"], "playing_now");
         assert!(now["payload"][0].get("listened_at").is_none());
+    }
+
+    #[test]
+    fn listens_go_out_without_youtube_tags() {
+        let t = Listen {
+            artist: "Rammstein - Topic".into(),
+            track: "Sonne [4K]".into(),
+            album: None,
+            duration: None,
+            timestamp: None,
+            video_id: None,
+        };
+        let meta = &listen_body(&t, true)["payload"][0]["track_metadata"];
+        assert_eq!(meta["artist_name"], "Rammstein");
+        assert_eq!(meta["track_name"], "Sonne");
     }
 }
