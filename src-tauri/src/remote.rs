@@ -1005,7 +1005,7 @@ pub async fn remote_firewall_allow(
         .await
         .unwrap_or(Err(0));
         if let Err(code) = res {
-            eprintln!("[remote] firewall elevation failed: {code}");
+            crate::diag::warn(format!("[remote] firewall elevation failed: {code}"));
             return Ok(false);
         }
         Ok(remote_firewall_status().await.rule_ok)

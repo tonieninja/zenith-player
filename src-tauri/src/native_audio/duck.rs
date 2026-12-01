@@ -115,7 +115,7 @@ fn build<T: SizedSample + 'static>(
             }
         },
         move |e| {
-            eprintln!("[zaudio] mic stream error: {e}");
+            crate::diag::warn(format!("[zaudio] mic stream error: {e}"));
             if matches!(e, cpal::StreamError::DeviceNotAvailable) {
                 release(gen);
             }
@@ -157,7 +157,7 @@ pub fn start() -> Result<(), String> {
                 drop(stream);
             }
             Err(e) => {
-                eprintln!("[zaudio] duck on voice: {e}");
+                crate::diag::warn(format!("[zaudio] duck on voice: {e}"));
                 let mut slot = STOP.lock().unwrap_or_else(|p| p.into_inner());
                 if slot.as_ref().is_some_and(|(g, _)| *g == gen) {
                     slot.take();
