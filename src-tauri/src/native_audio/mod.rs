@@ -272,7 +272,15 @@ fn stop_deck(d: &mut Deck) {
     d.gen = GEN.fetch_add(1, Ordering::SeqCst);
 }
 
-fn load_deck(d: &mut Deck, url: &str, rate: f64) {
+fn open_src(st: &State, url: &str) -> Arc<Buf> {
+    st.decks
+        .iter()
+        .filter(|d| d.src == url)
+        .find_map(|d| d.buf.as_ref()?.fork())
+        .unwrap_or_else(|| source::open(url))
+}
+
+fn load_deck(d: &mut Deck, url: &str, buf: Arc<Buf>, rate: f64, lead: bool) {
     clear_deck(d);
     let known = url
         .rsplit('/')
@@ -283,7 +291,6 @@ fn load_deck(d: &mut Deck, url: &str, rate: f64) {
     d.loud_sum = 0.0;
     d.loud_n = if known.is_some() { dsp::NORM_BLOCKS } else { 0 };
     d.src = url.to_string();
-    let buf = source::open(url);
     d.buf = Some(buf.clone());
     let epoch = d.out.queue().epoch;
     let _ = d.tx.send(DecCmd::Load {
@@ -291,6 +298,7 @@ fn load_deck(d: &mut Deck, url: &str, rate: f64) {
         gen: d.gen,
         epoch,
         rate,
+        lead,
     });
 }
 
@@ -347,10 +355,14 @@ fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
                 out.push("durationchange");
             }
             DeckEv::Level(db) => {
-                if norm_on && d.loud_n < dsp::NORM_BLOCKS && d.want_play {
+                if norm_on && d.loud_n < dsp::NORM_BLOCKS {
                     if let Some(g) = dsp::norm_update(&mut d.loud_sum, &mut d.loud_n, db) {
                         let cur = 20.0 * d.norm.max(1e-4).log10();
-                        let next = cur + (g - cur).clamp(-1.0, 1.0);
+                        let next = if d.want_play {
+                            cur + (g - cur).clamp(-1.0, 1.0)
+                        } else {
+                            g
+                        };
                         d.norm = 10f64.powf(next / 20.0);
                         norm_changed = true;
                     }
@@ -641,7 +653,8 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                     }
                 } else {
                     silence_other(&mut st);
-                    load_deck(&mut st.decks[a], &url, rate);
+                    let buf = open_src(&st, &url);
+                    load_deck(&mut st.decks[a], &url, buf, rate, false);
                     apply_volume(&st, a);
                 }
             }
@@ -656,6 +669,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 silence_other(&mut st);
                 let d = &mut st.decks[a];
                 if d.want_play {
+                    headless::manual();
                     d.last_t = pos_of(d);
                     d.want_play = false;
                     d.buffering = false;
@@ -744,7 +758,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 if !d.src.is_empty() && !alive {
                     let url = d.src.clone();
                     let wp = d.want_play;
-                    load_deck(d, &url, rate);
+                    load_deck(d, &url, source::open(&url), rate, false);
                     d.want_play = wp;
                 }
             }
@@ -834,9 +848,15 @@ pub async fn wait_ready(timeout_ms: u64) -> bool {
         .is_ok()
 }
 
+const MIN_FADE: f64 = 0.18;
+
+pub fn fade_len(want: f64, left: Option<f64>) -> f64 {
+    left.map_or(MIN_FADE, |l| want.min(l)).max(MIN_FADE)
+}
+
 pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
     let e = engine().ok_or("no engine")?;
-    let (token, gen, from_audible, g0) = {
+    let (token, gen, from_audible) = {
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         st.ab = None;
         st.fade_token += 1;
@@ -854,11 +874,12 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
         }
         let from_audible = st.decks[a].want_play && !st.decks[a].src.is_empty();
         if !prerolled {
-            load_deck(&mut st.decks[o], &url, rate);
+            let buf = open_src(&st, &url);
+            load_deck(&mut st.decks[o], &url, buf, rate, seconds >= 0.1);
         }
         st.decks[o].gain = 0.0;
         apply_volume(&st, o);
-        (token, st.decks[o].gen, from_audible, st.decks[a].gain)
+        (token, st.decks[o].gen, from_audible)
     };
     let tok_ok = |e: &Engine| e.st.lock().unwrap_or_else(|p| p.into_inner()).fade_token == token;
     let fail = |e: &Engine, msg: String| {
@@ -897,39 +918,52 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
     if !tok_ok(e) {
         return Err("superseded".into());
     }
-    {
+    let (dur, audible, g0) = {
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         if st.fade_token != token {
             return Err("superseded".into());
         }
-        st.active = 1 - st.active;
+        let from = st.active;
+        st.active = 1 - from;
+        let f = &st.decks[from];
+        let audible = f.want_play && !f.src.is_empty();
+        let left = dur_of(f).map_or(f64::INFINITY, |d| (d - pos_of(f)) / st.rate.max(0.1));
+        let g0 = f.gain;
         if gapless {
-            let from = 1 - st.active;
             clear_deck(&mut st.decks[from]);
             set_playing(&st.decks[1 - from], true);
         } else {
             st.fading = true;
         }
-    }
+        (fade_len(seconds, audible.then_some(left)), audible, g0)
+    };
     kick();
     emit(e, "durationchange", snapshot());
     if gapless {
         return Ok(snapshot());
     }
-    let dur = (seconds * 1000.0).max(180.0);
     std::thread::spawn(move || {
-        let started = Instant::now();
+        let mut last = Instant::now();
+        let mut ran = 0.0f64;
         loop {
-            let t = (started.elapsed().as_secs_f64() * 1000.0 / dur).min(1.0);
             let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
             if st.fade_token != token {
                 return;
             }
             let to = st.active;
             let from = 1 - to;
+            let now = Instant::now();
+            let stalled = st.decks[to].out.starved.load(Ordering::Relaxed)
+                && !st.decks[to].errored
+                && st.decks[from].want_play;
+            if !stalled {
+                ran += (now - last).as_secs_f64();
+            }
+            last = now;
+            let t = (ran / dur).min(1.0);
             st.decks[to].gain = (t * std::f64::consts::FRAC_PI_2).sin();
             apply_volume(&st, to);
-            if from_audible {
+            if audible {
                 st.decks[from].gain = g0 * (t * std::f64::consts::FRAC_PI_2).cos();
                 apply_volume(&st, from);
             }
@@ -987,10 +1021,10 @@ pub async fn zaudio_wait_ready(timeout_ms: u64) -> bool {
 
 #[tauri::command]
 pub fn zaudio_preroll(url: String) -> bool {
-    preroll(&url)
+    preroll(&url, false)
 }
 
-pub fn preroll(url: &str) -> bool {
+pub fn preroll(url: &str, lead: bool) -> bool {
     let Some(e) = engine() else { return false };
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
     if st.fading || url.is_empty() {
@@ -1001,7 +1035,8 @@ pub fn preroll(url: &str) -> bool {
         return true;
     }
     let rate = st.rate;
-    load_deck(&mut st.decks[o], url, rate);
+    let buf = open_src(&st, url);
+    load_deck(&mut st.decks[o], url, buf, rate, lead);
     st.decks[o].want_play = false;
     st.decks[o].gain = 0.0;
     apply_volume(&st, o);
@@ -1211,7 +1246,7 @@ pub mod headless {
         h(|h| h.started_ms = crate::db::now_ms() - (s.t / rate * 1000.0) as i64);
         plugins::began(&h(|h| h.plan["queue"][i].clone()), !s.paused);
         if resume && (s.ended || !s.has_source) {
-            spawn_once(start_index(i, 0.0));
+            spawn_once(start_index(i, 0.0, None));
         }
     }
 
@@ -1365,21 +1400,27 @@ pub mod headless {
         announce(true);
     }
 
-    async fn start_index(i: usize, fade: f64) {
+    async fn start_index(i: usize, fade: f64, again: Option<String>) {
         let Some(id) = h(|h| track_id(&h.plan, i)) else {
             return;
         };
         let headless_at_start = is_headless();
         let listened = h(|h| h.cur_t);
         let manual_at_start = MANUAL.load(Ordering::SeqCst);
-        let mut url = resolve(&id).await;
+        let mut url = match again {
+            Some(u) => Some(u),
+            None => resolve(&id).await,
+        };
         if url.is_none() {
             url = resolve(&id).await;
         }
-        if (headless_at_start && !is_headless())
-            || !driving()
-            || MANUAL.load(Ordering::SeqCst) != manual_at_start
-        {
+        let overtaken = || {
+            (headless_at_start && !is_headless())
+                || !driving()
+                || MANUAL.load(Ordering::SeqCst) != manual_at_start
+        };
+        if overtaken() {
+            h(|h| h.fade_started_for = None);
             return;
         }
         if url.is_none() && !is_headless() {
@@ -1393,7 +1434,17 @@ pub mod headless {
             return;
         }
         let started = match url {
-            Some(url) if fade > 0.0 && crossfade(url.clone(), fade).await.is_ok() => true,
+            Some(url) if fade > 0.0 => match crossfade(url.clone(), fade).await {
+                Ok(_) => true,
+                Err(_) if overtaken() => {
+                    h(|h| h.fade_started_for = None);
+                    return;
+                }
+                Err(_) => {
+                    run_cmd(Cmd::SetSrc { url });
+                    play().await.is_ok()
+                }
+            },
             Some(url) => {
                 run_cmd(Cmd::SetSrc { url });
                 play().await.is_ok()
@@ -1418,7 +1469,7 @@ pub mod headless {
             next_index(&h.plan)
         }) {
             if n != i {
-                Box::pin(start_index(n, 0.0)).await;
+                Box::pin(start_index(n, 0.0, None)).await;
             }
         }
     }
@@ -1465,18 +1516,22 @@ pub mod headless {
                 h.tail,
             )
         });
-        let Some(next) = next else { return };
-        if loop_one {
+        let Some(next) = (if loop_one { Some(cur) } else { next }) else {
             return;
-        }
+        };
         let gapless = gapless
             && (cf <= 0.0 || !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next])));
-        let tail_end = tail.filter(|t| t.0 == cur).and_then(|t| t.1);
-        let remaining = match tail_end {
-            Some(end) if !gapless && end > 0.0 => end.min(d) - s.t,
-            _ => d - s.t,
-        };
-        if cf > 0.0 && !gapless && remaining < cf + 25.0 && tail.map(|t| t.0) != Some(cur) {
+        let fading = cf > 0.0 && !gapless;
+        if loop_one && !fading && !gapless {
+            return;
+        }
+        let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
+        let known_end = tail.filter(|t| t.0 == cur).and_then(|t| t.1);
+        let end = known_end
+            .filter(|e| fading && *e > 0.0)
+            .map_or(d, |e| e.min(d));
+        let remaining = (end - s.t) / rate;
+        if fading && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(cur) {
             h(|h| h.tail = Some((cur, None)));
             let src = s.src.clone();
             tauri::async_runtime::spawn(async move {
@@ -1488,28 +1543,34 @@ pub mod headless {
                 });
             });
         }
-        let lead = if gapless || cf <= 0.0 {
-            12.0
-        } else {
-            cf + 20.0
-        };
+        let again = Some(s.src.clone()).filter(|u| loop_one && !u.is_empty());
+        let lead = if fading { cf + 20.0 } else { 12.0 };
         if remaining < lead && pre_for != Some(next) {
             h(|h| h.prefetched_for = Some(next));
-            if let Some(id) = h(|h| track_id(&h.plan, next)) {
+            if let Some(u) = &again {
+                preroll(u, fading);
+            } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
                 tauri::async_runtime::spawn(async move {
                     if let Some(u) = resolve(&id).await {
-                        preroll(&u);
+                        preroll(&u, fading);
                     }
                 });
             }
         }
-        let fade = auto_fade(cf, gapless, remaining);
+        let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
+        let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
+        let fade = auto_fade(cap, gapless, remaining);
         if let Some(fade) = fade {
             if !s.crossfading && fade_for != Some(next) {
                 h(|h| h.fade_started_for = Some(next));
-                spawn_once(start_index(next, fade));
+                spawn_once(start_index(next, fade, again));
             }
         }
+    }
+
+    pub fn fade_cap(cf: f64, cur: f64, next: Option<f64>) -> f64 {
+        let c = cf.min(cur / 4.0);
+        next.filter(|n| *n > 0.0).map_or(c, |n| c.min(n / 4.0))
     }
 
     pub fn auto_fade(cf: f64, gapless: bool, remaining: f64) -> Option<f64> {
@@ -1531,7 +1592,7 @@ pub mod headless {
             return;
         }
         match h(|h| next_index(&h.plan)) {
-            Some(n) => spawn_once(start_index(n, 0.0)),
+            Some(n) => spawn_once(start_index(n, 0.0, None)),
             None => {
                 save_state();
                 announce(false);
@@ -1572,7 +1633,7 @@ pub mod headless {
             return;
         }
         match next {
-            Some(n) => spawn_once(start_index(n, 0.0)),
+            Some(n) => spawn_once(start_index(n, 0.0, None)),
             None => {
                 save_state();
                 announce(false);
@@ -1587,7 +1648,7 @@ pub mod headless {
                     if !snapshot().has_source {
                         let i = h(|h| index(&h.plan));
                         spawn_once(async move {
-                            start_index(i, 0.0).await;
+                            start_index(i, 0.0, None).await;
                             save_state();
                             announce(true);
                         });
@@ -1607,7 +1668,11 @@ pub mod headless {
             "next" => {
                 if let Some(n) = h(|h| next_index(&h.plan)) {
                     let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
-                    spawn_once(start_index(n, if snapshot().has_source { cf } else { 0.0 }));
+                    spawn_once(start_index(
+                        n,
+                        if snapshot().has_source { cf } else { 0.0 },
+                        None,
+                    ));
                 }
             }
             "prev" => {
@@ -1615,7 +1680,11 @@ pub mod headless {
                     seek_to(0.0);
                 } else if let Some(p) = h(|h| prev_index(&h.plan)) {
                     let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
-                    spawn_once(start_index(p, if snapshot().has_source { cf } else { 0.0 }));
+                    spawn_once(start_index(
+                        p,
+                        if snapshot().has_source { cf } else { 0.0 },
+                        None,
+                    ));
                 }
             }
             "seek-forward" => {
@@ -1851,6 +1920,36 @@ mod fade_tests {
     }
 
     #[test]
+    fn short_tracks_keep_most_of_their_time_at_full_volume() {
+        use super::headless::fade_cap;
+        assert_eq!(fade_cap(6.0, 200.0, Some(180.0)), 6.0);
+        assert_eq!(fade_cap(12.0, 20.0, None), 5.0);
+        assert_eq!(fade_cap(12.0, 200.0, Some(8.0)), 2.0);
+        assert_eq!(
+            fade_cap(6.0, 200.0, Some(0.0)),
+            6.0,
+            "unknown length is not zero"
+        );
+        assert_eq!(fade_cap(0.0, 200.0, None), 0.0);
+        assert_eq!(auto_fade(fade_cap(12.0, 8.0, None), false, 5.0), None);
+        assert_eq!(auto_fade(fade_cap(12.0, 8.0, None), false, 1.5), Some(1.5));
+    }
+
+    #[test]
+    fn fade_never_outlasts_the_outgoing_track() {
+        use super::fade_len;
+        assert_eq!(fade_len(6.0, Some(f64::INFINITY)), 6.0);
+        assert_eq!(
+            fade_len(6.0, Some(2.5)),
+            2.5,
+            "late start fits what is left"
+        );
+        assert_eq!(fade_len(1.0, Some(0.6)), 0.6);
+        assert_eq!(fade_len(6.0, Some(0.02)), 0.18, "still a ramp, no click");
+        assert_eq!(fade_len(6.0, None), 0.18, "after silence no slow creep in");
+    }
+
+    #[test]
     fn gapless_album_stitches_at_the_very_end() {
         assert_eq!(auto_fade(6.0, true, 5.0), None);
         assert_eq!(auto_fade(0.0, true, 0.5), Some(0.08));
@@ -2011,7 +2110,7 @@ mod engine_tests {
         let t = until(1.0, |s| s.t > 0.2).await.t;
         assert!(t < 1.0, "play after end restarts: {t}");
 
-        assert!(preroll(&url("tone.m4a")));
+        assert!(preroll(&url("tone.m4a"), true));
         crossfade(url("tone.m4a"), 0.6).await.unwrap();
         let s = snapshot();
         assert!(s.crossfading && s.src.ends_with("tone.m4a"));
@@ -2030,6 +2129,17 @@ mod engine_tests {
         crossfade(url("tone.webm"), 0.3).await.unwrap();
         let s = until(2.0, |s| !s.crossfading).await;
         assert!(s.src.ends_with("tone.webm") && !s.paused);
+
+        let me = url("tone.webm");
+        run_cmd(Cmd::Seek { t: 2.6 });
+        assert!(preroll(&me, true));
+        let t0 = Instant::now();
+        crossfade(me.clone(), 4.0).await.unwrap();
+        let s = until(3.0, |s| !s.crossfading).await;
+        let took = t0.elapsed();
+        assert!(took < Duration::from_millis(1500), "fade took {took:?}");
+        assert!(s.src == me && !s.paused && s.t < 1.5, "repeat at {}", s.t);
+        assert!(with(|st| st.decks[1 - st.active].src.is_empty()).unwrap());
 
         run_cmd(Cmd::SetSrc {
             url: "file:///nope/missing.webm".into(),

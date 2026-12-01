@@ -2592,13 +2592,16 @@ export default function App() {
         if (near < 0) return;
         i = near;
       }
-      if (i === queueIndexRef.current && currentTrackIdRef.current === track.id) return;
+      if (i === queueIndexRef.current && currentTrackIdRef.current === track.id) {
+        if (loopModeRef.current !== 'off') playLogRepeat();
+        return;
+      }
       playHistoryRef.current = pushPlayHistory(playHistoryRef.current, currentTrackIdRef.current);
       queueIndexRef.current = i;
       setQueueIndex(i);
       void loadTrack(q[i], true, undefined, 0, true);
     },
-    [loadTrack, currentTrackIdRef, queueIndexRef, queueRef]
+    [loadTrack, currentTrackIdRef, loopModeRef, queueIndexRef, queueRef]
   );
   const adoptByIndexRef = useLatest(adoptByIndex);
 
