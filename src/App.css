@@ -1361,10 +1361,20 @@ button.nav-item {
 
 @media (min-width: 1025px) {
   .player-view-inner {
-    grid-template-columns: clamp(300px, min(26vw, calc(100vh - 646px)), 460px) 1fr;
+    --cover-h: max(120px, 100vh - 646px);
+    grid-template-columns: clamp(300px, 26vw, 460px) 1fr;
     grid-template-rows: auto minmax(140px, 1fr);
     height: calc(100vh - 220px);
     min-height: 420px;
+  }
+  .player-view-inner .player-view-cover-wrap {
+    width: min(100%, var(--cover-h));
+  }
+  .player-view-inner .player-view-cover-wrap.has-video {
+    width: min(100%, var(--cover-h) * 16 / 9);
+  }
+  .player-view-inner .cover-vol-badge {
+    font-size: min(56px, var(--cover-h) * 0.3);
   }
   .player-col-upnext {
     height: 100%;
