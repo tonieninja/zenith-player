@@ -878,7 +878,8 @@ export async function getForYou(
   const pick = () =>
     pickForYou(
       dedupeSections([...feed.sections, ...(homeMore.get(feed.key) ?? [])]),
-      quick.length ? { title: translations[lang].quickPicks, items: quick } : null
+      quick.length ? { title: translations[lang].quickPicks, items: quick } : null,
+      translations[lang]
     );
   onUpdate(pick());
   for (let i = 0, more = feed.more; more && i < 8 && !cancelled(); i++) {
