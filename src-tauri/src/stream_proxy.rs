@@ -311,14 +311,23 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
     let Some((px, url)) = crate::cover_cache::parse_path(&format!("/{px}/{url}")) else {
         return status(400);
     };
-    if let Some(bytes) = crate::cover_cache::cached(px, &url).await {
-        return Response::builder()
+    let jpeg = |bytes: Vec<u8>| {
+        Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/jpeg")
             .header(header::CACHE_CONTROL, "max-age=604800, immutable")
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(Body::from(bytes))
-            .unwrap_or_default();
+            .unwrap_or_default()
+    };
+    if let Some(bytes) = crate::cover_cache::cached(px, &url).await {
+        return jpeg(bytes);
+    }
+    // duża okładka stoi na ekranie sama: CDN dałby szarą zaślepkę, gdy brak hq720, a tu działa zamiana rozmiarów
+    if px == 544 {
+        return crate::cover_cache::get(px, url)
+            .await
+            .map_or_else(status, jpeg);
     }
     crate::cover_cache::fill_later(px, url.clone());
     cover_redirect(&url)

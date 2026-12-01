@@ -91,9 +91,29 @@ export function coverAttrs(
   };
 }
 
+// YouTube na brakujący rozmiar oddaje 404 z szarą zaślepką 120×90, którą przeglądarka bierze za udany obrazek
+const YT_STUB = /ytimg\.com\/vi\/[\w-]+\/(maxresdefault|hq720|sddefault|hqdefault|mqdefault)\./;
+
+const decoded = (u: string) => {
+  try {
+    return decodeURIComponent(u);
+  } catch {
+    return u;
+  }
+};
+
 // do pierwszego load ramka okładki mieni się w CSS, więc nuta z imgErr znaczy tylko brak albo błąd obrazka
 export function imgLoaded(e: React.SyntheticEvent<HTMLImageElement>) {
-  e.currentTarget.dataset.loaded = '1';
+  const el = e.currentTarget;
+  if (
+    el.naturalWidth === 120 &&
+    el.naturalHeight === 90 &&
+    YT_STUB.test(decoded(el.currentSrc || el.src))
+  ) {
+    imgErr(e);
+    return;
+  }
+  el.dataset.loaded = '1';
 }
 
 export function imgErr(e: React.SyntheticEvent<HTMLImageElement>) {

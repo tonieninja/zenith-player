@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type React from 'react';
-import { coverAttrs, imgErr, isPlaceholderCover, letterCover, localCover } from '../utils/covers';
+import {
+  coverAttrs,
+  imgErr,
+  imgLoaded,
+  isPlaceholderCover,
+  letterCover,
+  localCover,
+} from '../utils/covers';
 
 const svgOf = (u: string) => decodeURIComponent(u.split(',')[1]);
 
@@ -59,6 +66,23 @@ describe('coverAttrs', () => {
     img.src = 'https://i.ytimg.com/vi/abcdefghijk/hq720.jpg';
     imgErr({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
     expect(img.src).toBe('https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg');
+  });
+
+  it('treats the gray 120x90 YouTube stub as a missing image, but not default.jpg', () => {
+    const load = (src: string) => {
+      const img = document.createElement('img');
+      img.src = src;
+      Object.defineProperty(img, 'naturalWidth', { value: 120 });
+      Object.defineProperty(img, 'naturalHeight', { value: 90 });
+      imgLoaded({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
+      return img;
+    };
+    const stub = load('https://i.ytimg.com/vi/K4DyBUG242c/hq720.jpg');
+    expect(stub.src).toBe('https://i.ytimg.com/vi/K4DyBUG242c/hqdefault.jpg');
+    expect(stub.dataset.loaded).toBeUndefined();
+    const real = load('https://i.ytimg.com/vi/K4DyBUG242c/default.jpg');
+    expect(real.src).toBe('https://i.ytimg.com/vi/K4DyBUG242c/default.jpg');
+    expect(real.dataset.loaded).toBe('1');
   });
 
   it('never leaves src empty, so the loading shimmer always ends', () => {
