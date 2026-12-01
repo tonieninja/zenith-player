@@ -67,6 +67,14 @@ describe('discord presence', () => {
     expect(updates()).toHaveLength(1);
   });
 
+  it('sends the album and the pause label in the app language', () => {
+    localStorage.setItem('zenith_lang', 'pl');
+    invoke.mockResolvedValue(undefined);
+    discordPresencePlugin.onNowPlaying?.({ ...info, isPlaying: false, album: 'Mutter' });
+    localStorage.removeItem('zenith_lang');
+    expect(updates()[0][1].payload).toMatchObject({ album: 'Mutter', pausedText: 'Wstrzymano' });
+  });
+
   it('ignores a half-typed or junk app ID', () => {
     localStorage.setItem('zenith_discord_client_id', '15143');
     expect(getDiscordClientId()).toBe(DEFAULT_CLIENT_ID);

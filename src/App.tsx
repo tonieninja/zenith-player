@@ -4097,6 +4097,7 @@ export default function App() {
         playingFrom,
         playingFromId: playingFromIdRef.current,
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
+        discordPaused: translations[uiLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
         plugins: {
           lastfm: pluginManager.isEnabled('lastfm-scrobbler'),
@@ -4439,6 +4440,7 @@ export default function App() {
       coverUrl: currentTrack.coverLarge || currentTrack.cover,
       context: playingFrom || undefined,
       artistId: currentTrack.artistId,
+      album: currentTrack.album,
     };
     pluginManager.notifyNowPlaying(info);
     pluginManager.notifyTrackChange(info);
