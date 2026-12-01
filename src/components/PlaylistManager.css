@@ -235,6 +235,14 @@
 .pm-field textarea:focus {
   border-color: rgba(255, 255, 255, 0.3);
 }
+.pm-field .zen-select-list {
+  max-width: 100%;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.pm-field .zen-select-option {
+  white-space: normal;
+}
 .pm-field-row {
   display: flex;
   align-items: flex-end;
