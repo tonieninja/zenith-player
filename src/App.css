@@ -6495,6 +6495,17 @@ html.window-occluded *::after {
   flex: 1;
 }
 
+.local-files-pick {
+  align-self: flex-start;
+}
+
+.local-files-folder .local-files-n {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 .modal-body > .local-files-row {
   flex-direction: column;
   flex-wrap: nowrap;

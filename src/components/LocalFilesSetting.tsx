@@ -37,23 +37,32 @@ export function LocalFilesSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [folders, setFolders] = useState(readFolders);
   const [path, setPath] = useState('');
+  const [manual, setManual] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [count, setCount] = useState(0);
+  const [counts, setCounts] = useState<number[]>([]);
+  const [skipped, setSkipped] = useState(0);
   const [scan, setScan] = useState<{ seen: number; total: number } | null>(null);
 
   useEffect(() => {
-    void invoke<{ count: number }>('local_status').then(
-      (s) => setCount(s?.count ?? 0),
-      () => undefined
-    );
-    const off = listen<{ done: boolean; seen: number; total: number; count?: number }>(
-      'local-scan',
-      (e) => {
-        if (e.payload.done) {
-          setScan(null);
-          setCount(e.payload.count ?? 0);
-        } else setScan(e.payload);
-      }
-    );
+    const status = () =>
+      void invoke<{ count: number; folders: number[]; skipped: number }>('local_status', {
+        folders: readFolders(),
+      }).then(
+        (s) => {
+          setCount(s?.count ?? 0);
+          setCounts(s?.folders ?? []);
+          setSkipped(s?.skipped ?? 0);
+        },
+        () => undefined
+      );
+    status();
+    const off = listen<{ done: boolean; seen: number; total: number }>('local-scan', (e) => {
+      if (e.payload.done) {
+        setScan(null);
+        status();
+      } else setScan(e.payload);
+    });
     return () => void off.then((f) => f());
   }, []);
 
@@ -65,6 +74,11 @@ export function LocalFilesSetting({ lang }: { lang: Language }) {
       setScan(null);
       pushToast(errorText(t, e), 'error');
     });
+  };
+
+  const add = (p: string) => {
+    const v = p.trim();
+    if (v && !folders.includes(v)) save([...folders, v]);
   };
 
   return (
@@ -79,10 +93,18 @@ export function LocalFilesSetting({ lang }: { lang: Language }) {
                 .replace('{total}', String(scan.total))
             : t.localCount.replace('{n}', String(count))}
         </span>
+        {!scan && skipped > 0 && (
+          <span className="plugin-desc">{t.localSkipped.replace('{n}', String(skipped))}</span>
+        )}
       </div>
-      {folders.map((f) => (
+      {folders.map((f, i) => (
         <div key={f} className="local-files-folder">
           <span title={f}>{f}</span>
+          {!scan && counts.length === folders.length && (
+            <span className="local-files-n">
+              {t.localFolderCount.replace('{n}', String(counts[i]))}
+            </span>
+          )}
           <button
             type="button"
             className="local-lib-icon"
@@ -94,27 +116,48 @@ export function LocalFilesSetting({ lang }: { lang: Language }) {
           </button>
         </div>
       ))}
-      <form
-        className="local-files-add"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const p = path.trim();
-          if (!p || folders.includes(p)) return;
-          setPath('');
-          save([...folders, p]);
-        }}
-      >
-        <input
-          className="lib-input"
-          aria-label={t.localPathPlaceholder}
-          placeholder={t.localPathPlaceholder}
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-        />
-        <button type="submit" className="np-cancel-btn" disabled={!path.trim()}>
+      {manual ? (
+        <form
+          className="local-files-add"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setPath('');
+            add(path);
+          }}
+        >
+          <input
+            autoFocus
+            className="lib-input"
+            aria-label={t.localPathPlaceholder}
+            placeholder={t.localPathPlaceholder}
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+          />
+          <button type="submit" className="np-cancel-btn" disabled={!path.trim()}>
+            {t.localAdd}
+          </button>
+        </form>
+      ) : (
+        <button
+          type="button"
+          className="np-cancel-btn local-files-pick"
+          disabled={picking}
+          onClick={() => {
+            setPicking(true);
+            void invoke<string | null>('local_pick_folder')
+              .then(
+                (p) => p && add(p),
+                (e) => {
+                  setManual(true);
+                  pushToast(`${t.localPickFailed} ${errorText(t, e)}`, 'error');
+                }
+              )
+              .finally(() => setPicking(false));
+          }}
+        >
           {t.localAdd}
         </button>
-      </form>
+      )}
     </div>
   );
 }
