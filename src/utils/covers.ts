@@ -103,66 +103,60 @@ export function imgLoaded(e: React.SyntheticEvent<HTMLImageElement>) {
     el.naturalHeight === 90 &&
     YT_STUB.test(decoded(el.currentSrc || el.src))
   ) {
-    imgErr(e);
+    imgErr(e, true);
     return;
   }
   el.dataset.loaded = '1';
 }
 
-export function imgErr(e: React.SyntheticEvent<HTMLImageElement>) {
-  const el = e.currentTarget;
-  if (el.dataset.coverFail === '1') return;
+const YT_BIG = /\/(maxresdefault|hq720|sddefault)\.jpg/;
 
-  const orig = el.dataset.orig;
-  if (orig && (el.getAttribute('src') || '') !== orig && el.dataset.origTried !== orig) {
-    el.dataset.origTried = orig;
-    el.src = orig;
-    return;
-  }
-
-  const src = el.getAttribute('src') || el.src || '';
-  const videoId = el.dataset.videoId || '';
-
-  if (src.includes('maxresdefault') || src.includes('/hq720.jpg')) {
-    el.src = src.replace(/maxresdefault|hq720/, 'hqdefault');
-    return;
-  }
-
+export function nextCover(src: string, videoId = '', stub = false): string | null {
+  if (YT_BIG.test(src)) return src.replace(YT_BIG, '/hqdefault.jpg');
   const size = src.match(/=w(\d+)-h\d+/i);
   if (size) {
     const w = Number(size[1]);
-    if (w > 544) {
-      el.src = src.replace(/=w\d+-h\d+/i, '=w544-h544');
-      return;
-    }
-    if (w > 226) {
-      el.src = src.replace(/=w\d+-h\d+/i, '=w226-h226');
-      return;
-    }
+    if (w > 544) return src.replace(/=w\d+-h\d+/i, '=w544-h544');
+    if (w > 226) return src.replace(/=w\d+-h\d+/i, '=w226-h226');
   }
-
   const sSize = src.match(/=s(\d+)/i);
-  if (sSize && Number(sSize[1]) > 226) {
-    el.src = src.replace(/=s\d+/i, '=s226');
-    return;
+  if (sSize && Number(sSize[1]) > 226) return src.replace(/=s\d+/i, '=s226');
+  if (!stub && src.includes('hqdefault')) return src.replace('hqdefault', 'mqdefault');
+  if (!stub && src.includes('mqdefault')) return src.replace('mqdefault', 'default');
+  if (videoId && !src.includes(`/vi/${videoId}/`)) return `${YTIMG}${videoId}/hqdefault.jpg`;
+  return null;
+}
+
+export function imgErr(e: React.SyntheticEvent<HTMLImageElement>, stub = false) {
+  const el = e.currentTarget;
+  const src = el.getAttribute('src') || el.src || '';
+  if (el.dataset.coverSet !== undefined && el.dataset.coverSet !== src) {
+    delete el.dataset.coverFail;
+    delete el.dataset.origTried;
+  }
+  if (el.dataset.coverFail === '1') return;
+  const go = (url: string) => {
+    el.dataset.coverSet = url;
+    el.src = url;
+  };
+
+  let base = src;
+  const orig = el.dataset.orig;
+  if (orig && src !== orig && el.dataset.origTried !== orig) {
+    el.dataset.origTried = orig;
+    if (!stub) {
+      go(orig);
+      return;
+    }
+    base = orig;
   }
 
-  if (src.includes('hqdefault')) {
-    el.src = src.replace('hqdefault', 'mqdefault');
+  const next = nextCover(base, el.dataset.videoId, stub);
+  if (next) {
+    go(next);
     return;
   }
-  if (src.includes('mqdefault')) {
-    el.src = src.replace('mqdefault', 'default');
-    return;
-  }
-
-  if (videoId && !src.includes(`/vi/${videoId}/`)) {
-    el.src = `${YTIMG}${videoId}/hqdefault.jpg`;
-    return;
-  }
-
   el.dataset.coverFail = '1';
-  if (!isPlaceholderCover(src)) {
-    el.src = FALLBACK_AVATAR;
-  }
+  el.dataset.coverSet = src;
+  if (!isPlaceholderCover(src)) go(FALLBACK_AVATAR);
 }
