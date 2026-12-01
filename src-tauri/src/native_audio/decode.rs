@@ -17,6 +17,7 @@ use symphonia::core::units::{Time, TimeBase};
 pub static NORM_ON: AtomicBool = AtomicBool::new(false);
 pub static PITCH_CENTS: AtomicI32 = AtomicI32::new(0);
 pub static SKIP_SILENCE: AtomicBool = AtomicBool::new(false);
+pub static TRIM_TAILS: AtomicBool = AtomicBool::new(false);
 const SILENCE_PEAK: f32 = 0.0032;
 const SILENCE_KEEP_SECS: f64 = 0.3;
 
@@ -231,7 +232,7 @@ fn make_dec(fmt: &dyn FormatReader) -> Result<(Dec, u32, TimeBase, u32, Option<f
 const TAIL_SPAN: f64 = 25.0;
 const TAIL_BLOCK: f64 = 0.1;
 
-pub fn audible_end(buf: Arc<Buf>, d: f64) -> Result<Option<f64>, String> {
+pub fn audible_end(buf: Arc<Buf>, d: f64, fade: bool, trim: bool) -> Result<Option<f64>, String> {
     let from = (d - TAIL_SPAN).max(0.0);
     let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
     if from > 0.0 {
@@ -266,7 +267,9 @@ pub fn audible_end(buf: Arc<Buf>, d: f64) -> Result<Option<f64>, String> {
             }
         }
     }
-    Ok(pick_end(&blocks, d))
+    let fade_end = fade.then(|| pick_end(&blocks, d)).flatten();
+    let trim_end = trim.then(|| quiet_end(&blocks, d)).flatten();
+    Ok(fade_end.into_iter().chain(trim_end).reduce(f64::min))
 }
 
 pub fn pick_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
@@ -278,6 +281,15 @@ pub fn pick_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
     let last = blocks.iter().rev().find(|b| b.1 > floor)?;
     let end = (last.0 + TAIL_BLOCK).max(d - 20.0);
     (d - end >= 1.0).then_some(end)
+}
+
+const QUIET_TAIL_DB: f64 = -45.0;
+const QUIET_TAIL_SECS: f64 = 1.5;
+
+pub fn quiet_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
+    let last = blocks.iter().rev().find(|b| b.1 > QUIET_TAIL_DB)?;
+    let end = last.0 + TAIL_BLOCK;
+    (d - end >= QUIET_TAIL_SECS).then_some(end)
 }
 
 impl Session {
@@ -943,6 +955,49 @@ mod tests {
         s.seek(0.5, out.queue().flush(), 1.0, 48000).unwrap();
         drain(&mut s, &out);
         assert_eq!(out.queue().chunks[0].t0, 0.5, "seek keeps the quiet start");
+    }
+
+    #[test]
+    fn quiet_tail_needs_a_long_stretch_under_minus_45_db() {
+        let at = |db: &[f64]| -> Vec<(f64, f64)> {
+            db.iter()
+                .enumerate()
+                .map(|(i, v)| (i as f64 * 0.1, *v))
+                .collect()
+        };
+        let mut b = vec![-14.0; 50];
+        b.extend([-30.0, -44.0, -46.0, -52.0]);
+        b.extend(vec![-70.0; 26]);
+        assert_eq!(
+            quiet_end(&at(&b), 8.0).map(|e| (e * 10.0).round()),
+            Some(52.0)
+        );
+        b.truncate(64);
+        assert_eq!(quiet_end(&at(&b), 6.4), None, "1.2 s of quiet stays");
+        assert_eq!(quiet_end(&at(&[-60.0; 80]), 8.0), None, "all quiet: no cut");
+        let mut late = vec![-14.0; 50];
+        late.extend(vec![-70.0; 30]);
+        late[70] = -40.0;
+        assert_eq!(
+            quiet_end(&at(&late), 8.0),
+            None,
+            "a sound 1 s before the end keeps the tail"
+        );
+    }
+
+    #[test]
+    fn reverb_tail_is_found_in_decoded_audio() {
+        let mut pcm = tone(5.0, |_| 0.3);
+        pcm.extend(tone(2.0, |t| 0.3 * 10f64.powf(-1.5 * t)));
+        pcm.extend(hiss(3.0));
+        let trim = audible_end(wav(&pcm), 10.0, false, true).unwrap().unwrap();
+        assert!((trim - 6.05).abs() < 0.15, "{trim}");
+        let both = audible_end(wav(&pcm), 10.0, true, true).unwrap().unwrap();
+        assert!(both <= trim && both > 5.5, "{both}");
+        assert_eq!(audible_end(wav(&pcm), 10.0, false, false).unwrap(), None);
+        let mut short = tone(8.0, |_| 0.3);
+        short.extend(hiss(1.0));
+        assert_eq!(audible_end(wav(&short), 9.0, false, true).unwrap(), None);
     }
 
     #[test]
