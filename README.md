@@ -139,8 +139,8 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 <summary>What doesn't work yet?</summary>
 <br>
 
-- No light theme. There used to be one, but the UI is going to be ported to GPUI and I'd rather not rebuild
-  themes twice.
+- No light theme. There used to be one, but the UI will move to a native toolkit, picked after prototypes, and I'd
+  rather not rebuild themes twice.
 - No AirPlay or DLNA, only Chromecast. The Listening Room only works on one network.
 - Downloads are the `.webm` or `.m4a` files YouTube streams, not MP3s.
 - No Linux build for ARM, and I can't test the macOS build myself.
