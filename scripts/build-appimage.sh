@@ -43,7 +43,7 @@ export DEPLOY_PIPEWIRE=1
 echo 'unset GST_PLUGIN_PATH_1_0 GST_PLUGIN_SCANNER_1_0 GST_PTP_HELPER_1_0' >> "$APPDIR/.env"
 cp "$ROOT/src-tauri/linux/xdg-open" "$APPDIR/bin/xdg-open"
 mkdir -p "$APPDIR/lib/Zenith"
-cp "$ROOT/LICENSE" "$APPDIR/lib/Zenith/LICENSE"
+cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD_PARTY_NOTICES.md" "$APPDIR/lib/Zenith/"
 
 ./quick-sharun --make-appimage
 if [ ! -f "$APP" ]; then

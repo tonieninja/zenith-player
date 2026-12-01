@@ -16,6 +16,6 @@ sha256sums_x86_64=('000000000000000000000000000000000000000000000000000000000000
 
 package() {
   bsdtar -xf data.tar.* -C "$pkgdir"
-  install -Dm644 "$pkgdir/usr/lib/Zenith/LICENSE" -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 "$pkgdir"/usr/lib/Zenith/{LICENSE,NOTICE,THIRD_PARTY_NOTICES.md} -t "$pkgdir/usr/share/licenses/$pkgname"
   install -Dm644 /dev/null "$pkgdir/usr/lib/Zenith/managed-by-pacman"
 }
