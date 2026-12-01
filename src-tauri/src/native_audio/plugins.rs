@@ -138,9 +138,16 @@ fn maybe_scrobble(s: &mut St) {
     let body = scrobble_json(c);
     let lastfm = on(&s.cfg, "lastfm");
     let lb = on(&s.cfg, "listenbrainz");
+    let ytm = on(&s.cfg, "ytmHistory").then(|| c.id.clone());
     let Some(app) = super::engine().and_then(|e| e.app.clone()) else {
         return;
     };
+    if let Some(id) = ytm {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = crate::ytm_api::report_play(&app, &id).await;
+        });
+    }
     tauri::async_runtime::spawn(async move {
         let mut failed = Vec::new();
         if lastfm {

@@ -827,6 +827,16 @@ async fn player_request(
     Some(data)
 }
 
+pub async fn playback_stats_url(video_id: &str, auth: &Auth) -> Option<String> {
+    if rate_limited() {
+        return None;
+    }
+    let data = player_request(video_id, &spec(Client::WebMusic), None, None, Some(auth)).await?;
+    data.pointer("/playbackTracking/videostatsPlaybackUrl/baseUrl")?
+        .as_str()
+        .map(String::from)
+}
+
 fn loudness_map() -> &'static Mutex<HashMap<String, f64>> {
     static MAP: OnceLock<Mutex<HashMap<String, f64>>> = OnceLock::new();
     MAP.get_or_init(Default::default)

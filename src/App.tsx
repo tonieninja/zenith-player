@@ -215,6 +215,7 @@ import {
 import { padNeedsWindow, registerDualSenseHandler } from './plugins/dualSense';
 import { lastfmPlugin } from './plugins/lastfm';
 import { listenbrainzPlugin } from './plugins/listenbrainz';
+import { ytmHistoryPlugin } from './plugins/ytmHistory';
 import { applyListenDelta } from './plugins/statsTracker';
 import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
 import { isAiArtist } from './plugins/skipAiMusic';
@@ -3986,6 +3987,7 @@ export default function App() {
       listenbrainzPlugin.enqueue(failed('listenbrainz'));
       lastfmPlugin.adopt(r.ext.handoff);
       listenbrainzPlugin.adopt(r.ext.handoff);
+      ytmHistoryPlugin.adopt(r.ext.handoff);
       applyListenDelta(r.ext.stats, r.ext.handoff?.id ?? null);
       markWebhookSent(r.ext.handoff?.id ?? null);
       if (pluginManager.isEnabled('sleep-timer')) adoptSleepEndsAt(r.ext.sleepEndsAt ?? 0);
@@ -4102,6 +4104,7 @@ export default function App() {
         plugins: {
           lastfm: pluginManager.isEnabled('lastfm-scrobbler'),
           listenbrainz: pluginManager.isEnabled('listenbrainz-scrobbler'),
+          ytmHistory: pluginManager.isEnabled('ytm-history'),
           webhook: pluginManager.isEnabled('webhook') ? getWebhookUrl() || null : null,
           stats: pluginManager.isEnabled('stats-tracker'),
           sponsorblock: pluginManager.isEnabled('sponsorblock'),
@@ -4115,9 +4118,10 @@ export default function App() {
                 (skipAi && isAiArtist(t.artistId))
             )
             .map((t) => t.id),
-          handoff: (pluginManager.isEnabled('lastfm-scrobbler')
-            ? lastfmPlugin
-            : listenbrainzPlugin
+          handoff: (
+            [lastfmPlugin, listenbrainzPlugin, ytmHistoryPlugin].find((p) =>
+              pluginManager.isEnabled(p.id)
+            ) ?? listenbrainzPlugin
           ).handoff(),
         },
         playing: isPlayingRef.current || trackSwitchingRef.current,
