@@ -167,7 +167,7 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
       if (!cur || !info || info.id !== cur.info.id) return;
       tally();
       const d = info.duration || cur.info.duration;
-      if (cur.done && info.position < 3 && (Date.now() - cur.start) / 1000 >= d - 5) begin(info);
+      if (cur.done && info.position < 6 && (Date.now() - cur.start) / 1000 >= d / 3) begin(info);
       setPlaying(info.isPlaying);
       if (cur && info.duration) cur.info = { ...cur.info, duration: info.duration };
       maybeScrobble();
