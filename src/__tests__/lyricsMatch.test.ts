@@ -108,6 +108,9 @@ describe('lyrics title/artist/duration matching', () => {
     expect(
       titleSimilarity('First Song - Remastered 2011', 'Other Tune - Remastered 2011')
     ).toBeLessThan(7);
+    const wall = 'Another Brick in the Wall';
+    expect(titleSimilarity(`${wall} - Part 2`, `${wall} - Part 1`)).toBeLessThan(7);
+    expect(titleSimilarity('Hold On', 'Hold On - Reprise')).toBeLessThan(7);
   });
 
   it('trusts title and length when the artist is written in another script', () => {

@@ -235,6 +235,18 @@ describe('LRCLib version picking', () => {
     expect(urls.filter((u) => u.includes('lrclib.net'))).toHaveLength(2);
   });
 
+  it('keeps plain text of the right artist over timed lyrics of another song with the same title', async () => {
+    serve((u) =>
+      u.includes('artist_name=')
+        ? [{ trackName: 'Stay', artistName: 'Zedd', duration: 210, plainLyrics: 'plain' }]
+        : [{ trackName: 'Stay', artistName: 'Someone Else', duration: 211, syncedLyrics: LRC }]
+    );
+    const song = { ...track, id: 'lrcVersion4x', title: 'Stay', artist: 'Zedd', durationSec: 210 };
+    const res = await getLyrics(song, 'en', 'LRCLib');
+    expect(res?.synced).toBeUndefined();
+    expect(res?.text).toBe('plain');
+  });
+
   it('falls back to the title without the mix note and keeps plain text when nothing is timed', async () => {
     const urls = serve((u) =>
       u.includes('track_name=Stay With Me&')

@@ -5,10 +5,12 @@ import { moodLabel } from '../i18n/plugins';
 import { resolveFeedItem, bylineFromRuns, refsFromRuns, pickForYou } from '../utils/feed';
 import { isPlaceholderCover, isYouTubeVideoId, letterCover, localCover } from '../utils/covers';
 import {
+  artistSimilarity,
   captionsMatchLyrics,
   durationDeltaSec,
   isAcceptableLyricsMatch,
   lyricsTitleVariants,
+  normalizeLyricsText,
   pickBestSyncedLyrics,
   syncAgrees,
   scoreLyricsMatch,
@@ -2998,7 +3000,14 @@ const LRCLIB_SYNC_SEARCH_MS = 4000;
 function lrclibBetter(a: LrclibHit, b: LrclibHit | null): boolean {
   if (!b) return true;
   const lines = (h: LrclibHit) => h.synced?.length ?? 0;
-  return (Number(!!a.timed) - Number(!!b.timed) || a.score - b.score || lines(a) - lines(b)) > 0;
+  const timed = Math.abs(a.score - b.score) <= 4 ? Number(!!a.timed) - Number(!!b.timed) : 0;
+  return (timed || a.score - b.score || lines(a) - lines(b)) > 0;
+}
+
+function otherArtist(a: string, b: string): boolean {
+  const [x, y] = [normalizeLyricsText(a), normalizeLyricsText(b)];
+  const latin = (v: string) => /^[a-z0-9 ]+$/.test(v);
+  return !!x && !!y && latin(x) === latin(y) && artistSimilarity(x, y) === 0;
 }
 
 function pickLrclibHit(
@@ -3024,7 +3033,8 @@ function pickLrclibHit(
     }
     if (item?.syncedLyrics && syncedDurationFits(duration, durationSec)) {
       const synced = stripCredits(parseLrc(String(item.syncedLyrics)), candTitle);
-      const timed = durationDeltaSec(duration, durationSec) != null;
+      const timed =
+        durationDeltaSec(duration, durationSec) != null && !otherArtist(artist, candArtist);
       if (synced.length >= 2) take({ score, synced, timed });
     } else if (item?.plainLyrics) {
       take({
@@ -3057,7 +3067,13 @@ async function getLrclibLyrics(track: Track): Promise<LyricsResult | null> {
     if (kept && Date.now() - started > LRCLIB_SYNC_SEARCH_MS) break;
     try {
       const url = `https://lrclib.net/api/search?${qs}`;
-      const response = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
+      const left = LRCLIB_SYNC_SEARCH_MS - (Date.now() - started);
+      const signal = kept ? AbortSignal.timeout(Math.max(1, left)) : undefined;
+      const response = await fetch(url, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal,
+      });
       if (!response.ok) throw new Error(`LRCLib HTTP ${response.status}`);
       const data = JSON.parse(await response.text());
       if (!Array.isArray(data) || data.length === 0) {
