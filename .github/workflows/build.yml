@@ -105,13 +105,16 @@ jobs:
             -f Dockerfile.linux -t zenith-appimage .
           docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI zenith-appimage
       - run: |
-          mkdir -p out/appimage
-          cp --no-dereference src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
-          test ! -L out/appimage/*.AppImage
+          out="$RUNNER_TEMP/out"
+          rm -rf "$out" && mkdir -p "$out/appimage"
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage; do
+            [ -f "$f" ] && [ ! -L "$f" ] || { echo "nie zwykły plik: $f"; exit 1; }
+            cp "$f" "$out/appimage/"
+          done
       - name: sign AppImage for the updater
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         run: |
-          out="$PWD/out/appimage"
+          out="$RUNNER_TEMP/out/appimage"
           cd "$(mktemp -d)"
           for f in "$out"/*.AppImage; do
             npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
@@ -120,7 +123,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
-          path: out
+          path: ${{ runner.temp }}/out
 
   linux-appimage-smoke:
     needs: linux-appimage
