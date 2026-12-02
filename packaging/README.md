@@ -17,7 +17,7 @@ first run.
 ### From CI
 
 `.github/workflows/packages.yml` does the same when a release is published (or by hand: Actions → packages →
-Run workflow, with the tag). It uploads the filled `packaging/` folder as an artifact, and each store step runs
+Run workflow, with the tag, v4.10.0 or newer: older releases have no arm64 `.deb` and no NOTICE files). It uploads the filled `packaging/` folder as an artifact, and each store step runs
 only when its secret is set in Settings → Secrets and variables → Actions:
 
 | Secret               | What it does                                                                | What it needs                                                                                                                                                                                                                                        |
