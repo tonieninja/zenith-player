@@ -20,7 +20,7 @@ const TEXT = {
 };
 
 function uiText() {
-  return localStorage.getItem('zenith_lang') === 'pl' ? TEXT.pl : TEXT.en;
+  return TEXT[localStorage.getItem('zenith_lang') as keyof typeof TEXT] ?? TEXT.en;
 }
 type State = { error: Error | null; copied?: boolean };
 
