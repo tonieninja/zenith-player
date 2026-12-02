@@ -76,6 +76,24 @@ export const AUX_STRINGS = {
     lyricsShow: 'Mostrar letra',
     lyricsHide: 'Ocultar letra',
   },
+  fr: {
+    lyricsIdle: 'Les paroles apparaîtront ici',
+    lyricsIdleHint: 'Lancez quelque chose dans Zenith',
+    lyricsNone: 'Pas de paroles pour ce titre',
+    lyricsUnsynced: 'Paroles non synchronisées uniquement',
+    lyricsLoading: 'Chargement des paroles',
+    miniIdle: 'Rien en cours de lecture',
+    close: 'Fermer',
+    drag: 'Faire glisser pour déplacer',
+    prev: 'Précédent',
+    next: 'Suivant',
+    play: 'Lire',
+    pause: 'Pause',
+    like: "J'aime",
+    seek: 'Avancer',
+    lyricsShow: 'Afficher les paroles',
+    lyricsHide: 'Masquer les paroles',
+  },
 } as const;
 
 export type AuxLang = keyof typeof AUX_STRINGS;
