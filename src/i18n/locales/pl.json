@@ -731,5 +731,11 @@
   "working": "Chwilka…",
   "saveChanges": "Zapisz",
   "feedLoadFailedTitle": "Nie udało się wczytać tej strony",
-  "feedLoadFailedDesc": "YouTube Music nie odpowiada. Sprawdź internet i spróbuj jeszcze raz."
+  "feedLoadFailedDesc": "YouTube Music nie odpowiada. Sprawdź internet i spróbuj jeszcze raz.",
+  "pluginCat_playback": "Odtwarzanie",
+  "pluginCat_sound": "Dźwięk",
+  "pluginCat_lyrics": "Teksty",
+  "pluginCat_control": "Sterowanie i pilot",
+  "pluginCat_integrations": "Udostępnianie i usługi",
+  "pluginCat_interface": "Okno i statystyki"
 }
