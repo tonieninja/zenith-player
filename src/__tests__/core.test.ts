@@ -20,7 +20,7 @@ import {
 } from '../i18n';
 import { getActiveLyricIndex } from '../lyrics/active';
 import { localizeLyricsReason } from '../lyrics/reasons';
-import { pluginText } from '../i18n/plugins';
+import { getExploreLayout, pluginText } from '../i18n/plugins';
 import { smartShuffle } from '../utils/smartShuffle';
 import { getListenStats } from '../plugins/statsTracker';
 import { getListeningHistory } from '../plugins/listeningHistory';
@@ -343,5 +343,16 @@ describe('smart shuffle', () => {
     const q = Array.from({ length: 30 }, (_, i) => track(String(i), i % 3 ? 'X' : 'Y'));
     const s = smartShuffle(q);
     expect(s.map((t) => t.id).sort()).toEqual(q.map((t) => t.id).sort());
+  });
+});
+
+describe('explore shelf layout', () => {
+  it('recognises shelf titles in every interface language', () => {
+    expect(getExploreLayout('Top-Musikvideos')).toBe('trending');
+    expect(getExploreLayout('Clipes em alta')).toBe('trending');
+    expect(getExploreLayout('Vidéos musicales')).toBe('videos');
+    expect(getExploreLayout('Neue Alben und Singles')).toBe('albums');
+    expect(getExploreLayout('Nuevos lanzamientos')).toBe('albums');
+    expect(getExploreLayout('Mood e generi')).toBe('carousel');
   });
 });
