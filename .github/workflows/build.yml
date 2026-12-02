@@ -90,7 +90,11 @@ jobs:
       matrix:
         include:
           - { arch: amd64, runner: ubuntu-24.04, base: 'archlinux:base-devel' }
-          - { arch: arm64, runner: ubuntu-24.04-arm, base: 'ghcr.io/pkgforge-dev/archlinux:latest' }
+          - {
+              arch: arm64,
+              runner: ubuntu-24.04-arm,
+              base: 'ghcr.io/pkgforge-dev/archlinux@sha256:f38f60df50f4ccf5a2ff93603f60cdce3809c7d637c5ab8a82f65b85984c8440',
+            }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -98,12 +102,13 @@ jobs:
         run: |
           docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
             -f Dockerfile.linux -t zenith-appimage .
-          docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI \
-            -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
-            zenith-appimage
+          docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI zenith-appimage
       - run: |
           mkdir -p out/appimage
-          cp src-tauri/target/release/bundle/appimage/*.AppImage* out/appimage/
+          cp src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
+      - name: sign AppImage for the updater
+        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        run: for f in out/appimage/*.AppImage; do npx --yes @tauri-apps/cli@2.12.5 signer sign "$f"; done
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
@@ -325,6 +330,7 @@ jobs:
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
           cat bundle/latest.json
+          node -e "const p = require('./bundle/latest.json').platforms || {}; for (const k of ['windows-x86_64-nsis', 'linux-x86_64-appimage', 'darwin-aarch64']) if (!p[k]) throw new Error('latest.json: no ' + k)"
       - name: checksums
         run: |
           cd bundle
