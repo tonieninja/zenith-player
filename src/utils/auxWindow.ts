@@ -94,6 +94,24 @@ export const AUX_STRINGS = {
     lyricsShow: 'Afficher les paroles',
     lyricsHide: 'Masquer les paroles',
   },
+  'pt-BR': {
+    lyricsIdle: 'A letra vai aparecer aqui',
+    lyricsIdleHint: 'Toque algo no Zenith',
+    lyricsNone: 'Sem letra para esta música',
+    lyricsUnsynced: 'Só letra sem sincronia',
+    lyricsLoading: 'Carregando a letra',
+    miniIdle: 'Nada tocando',
+    close: 'Fechar',
+    drag: 'Arraste para mover',
+    prev: 'Anterior',
+    next: 'Próxima',
+    play: 'Tocar',
+    pause: 'Pausar',
+    like: 'Curtir',
+    seek: 'Avançar',
+    lyricsShow: 'Mostrar letra',
+    lyricsHide: 'Ocultar letra',
+  },
 } as const;
 
 export type AuxLang = keyof typeof AUX_STRINGS;
