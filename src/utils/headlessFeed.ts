@@ -1,7 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LyricsResult, Track } from '../api/youtube';
-import { currentLang } from '../i18n';
+import type { Language } from '../i18n';
 import { FAVORITES_MAX, persistFavorites, readSavedTracks } from './favorites';
 
 export interface HeadlessNow {
@@ -32,7 +32,7 @@ function youtubeApi(): Promise<YoutubeApi> {
   return api;
 }
 
-const lang = currentLang;
+const lang = async (): Promise<Language> => (await import('../i18n')).currentLang();
 
 const SHARED = 'zh_headless_lyrics';
 
@@ -56,7 +56,7 @@ export async function headlessLyrics(now: HeadlessNow): Promise<LyricsResult | n
     const m = await youtubeApi();
     const track =
       !now.track.durationSec && now.d ? { ...now.track, durationSec: now.d } : now.track;
-    const res = await m.getLyrics(track, lang(), 'Auto').catch(() => null);
+    const res = await m.getLyrics(track, await lang(), 'Auto').catch(() => null);
     try {
       localStorage.setItem(SHARED, JSON.stringify({ id, res }));
     } catch {
@@ -96,6 +96,8 @@ export async function headlessToggleLike(track: Track, want?: boolean): Promise<
     artist: track.artist,
   }).catch(() => undefined);
   const m = await youtubeApi();
-  await m.setTrackRating(track.id, liked ? 'LIKE' : 'INDIFFERENT', lang()).catch(() => undefined);
+  await m
+    .setTrackRating(track.id, liked ? 'LIKE' : 'INDIFFERENT', await lang())
+    .catch(() => undefined);
   return liked;
 }
