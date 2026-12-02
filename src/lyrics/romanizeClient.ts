@@ -3,7 +3,8 @@ import { romanizeLines } from './romanize';
 type Lines = (string | undefined)[];
 type Reply = { id: number; out?: Lines; err?: string };
 
-const STORE_KEY = 'zenith_romanized_v1';
+const STORE_KEY = 'zenith_romanized_v2';
+localStorage.removeItem('zenith_romanized_v1');
 const STORE_MAX = 60;
 const JOB_TIMEOUT_MS = 60_000;
 
