@@ -1,5 +1,3 @@
-@import url('fonts/fonts.css');
-
 :root {
   color-scheme: dark;
   --paper: #0b0c0f;
@@ -13,7 +11,7 @@
   --blue: #4d8cff;
   --blue-hi: #6a9fff;
   --serif: 'Newsreader', 'Iowan Old Style', Georgia, serif;
-  --mono: 'IBM Plex Mono', ui-monospace, 'Cascadia Mono', monospace;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
   --sheet: min(1120px, 100% - 2 * var(--edge));
   --edge: clamp(16px, 4vw, 40px);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
