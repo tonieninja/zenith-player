@@ -1,5 +1,26 @@
 # Changelog
 
+## 4.10.0
+
+- signed in with YouTube Premium, songs play in 256 kb/s Opus (or AAC) like in the official app; without Premium Zenith takes the best free format
+- crossfade also covers repeat one, late-loading streams, short songs and silent intros, never outlasts the outgoing song, and no longer starts the next song when you pause right before a transition
+- Trim quiet endings, next to Skip silence in the Playback speed plugin: moves on when a song fades into a long, very quiet tail
+- Settings, Logs: the last 1000 events with a level filter and a button that copies them anonymized, without cookies, tokens, e-mails, your user name or stream addresses, so ZENITH_DEBUG is no longer needed. Shift+I or a right-click on the cover opens stats for nerds: codec, itag, bitrate, sample rate, buffer, output latency, underruns and the client that got the stream
+- a switch in Settings, off by default, adds songs you play to your YouTube Music history after half of the song, like the official app. Only when signed in, not for local files or offline plays
+- Last.fm and ListenBrainz get titles without (Official Video), [4K] or - Remastered 2009 and artists without - Topic, while Live, Remix, Acoustic and feat. stay. Every loop of repeat one is scrobbled
+- Discord keeps your card on pause, marked as paused with a pause icon and no running bar, and shows the album name on the cover while playing
+- lyrics: search also tries the title without the mix note and each name around ~ or /, prefers synced lyrics that fit the song length, and keeps plain lyrics of the right artist over timed lyrics of another song with the same title. Romanized lyrics also cover Arabic, Persian and Urdu
+- the lyrics view uses about 40% less CPU on high refresh rate monitors: line changes move in 60 steps a second instead of on every screen refresh
+- For you gives mixes, Quick picks, albums, music videos, community playlists, songs and artists their own sections
+- covers in the mini player and the lyrics overlay no longer show YouTube's gray placeholder
+- the Now Playing cover shrinks with the window height, so Up next stays visible, also at 125% and 150% scaling
+- mini player: the seek bar no longer nudges the title on hover, buttons show a focus ring, and the artist and lyric hints are easier to read
+- Import from Spotify keeps long playlist names inside the dialog
+- local music: folders are picked in a system window, and files without tags are recognized in flat folders, Genre/Artist/Album trees, multi-disc albums, Various Artists compilations and playlist folders
+- Linux on ARM64: deb, rpm and AppImage for aarch64 that update themselves like the x86_64 builds
+- the release workflow can update winget, the AUR and a Homebrew tap, and there is a Nix package
+- Settings, Source and license links to the code, the phone remote pages do too, and every package carries the NOTICE and third-party notices next to the license
+
 ## 4.9.0
 
 - a Back button in the sidebar on every page, not only in the player: from an artist or album back to your search, a playlist or Home, where you left them. The back button on the mouse works too

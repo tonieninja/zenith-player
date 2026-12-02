@@ -98,6 +98,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - name: build AppImage (Arch Linux, glibc bundled by quick-sharun)
         run: |
           docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
@@ -105,10 +106,17 @@ jobs:
           docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI zenith-appimage
       - run: |
           mkdir -p out/appimage
-          cp src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
+          cp --no-dereference src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
+          test ! -L out/appimage/*.AppImage
       - name: sign AppImage for the updater
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
-        run: for f in out/appimage/*.AppImage; do npx --yes @tauri-apps/cli@2.12.5 signer sign "$f"; done
+        run: |
+          out="$PWD/out/appimage"
+          cd "$(mktemp -d)"
+          for f in "$out"/*.AppImage; do
+            npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
+              tauri signer sign "$f"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
