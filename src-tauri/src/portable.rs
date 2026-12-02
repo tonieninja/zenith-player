@@ -20,7 +20,9 @@ pub fn cleanup_old_exe() {
     }
 }
 
-async fn find_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+pub(crate) async fn find_update(
+    app: &AppHandle,
+) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt;
     let target = tauri_plugin_updater::target()
         .map(|t| format!("{t}-portable"))
@@ -52,6 +54,7 @@ pub async fn portable_update_install(
         return Err("not portable".into());
     }
     let update = find_update(&app).await?.ok_or("no update")?;
+    crate::auto_update::auto_update_forget();
     let (mut got, mut last) = (0u64, None);
     let bytes = update
         .download(
@@ -83,7 +86,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = with_suffix(exe, "new");
     let old = with_suffix(exe, "old");
     if let Err(e) = std::fs::write(&new, bytes) {
@@ -103,7 +106,7 @@ fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-fn relaunch_after_exit(exe: &Path) {
+pub(crate) fn relaunch_after_exit(exe: &Path) {
     #[cfg(windows)]
     {
         let script = format!(
@@ -115,8 +118,16 @@ fn relaunch_after_exit(exe: &Path) {
             .env("ZENITH_RELAUNCH", exe)
             .spawn();
     }
-    #[cfg(not(windows))]
-    let _ = exe;
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2""#)
+            .arg("sh")
+            .arg(std::process::id().to_string())
+            .arg(exe)
+            .spawn();
+    }
 }
 
 #[cfg(test)]

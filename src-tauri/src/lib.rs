@@ -1,4 +1,5 @@
 mod auth_store;
+mod auto_update;
 mod autostart;
 mod backup;
 mod cast;
@@ -1022,6 +1023,10 @@ pub fn run() {
             portable::app_is_portable,
             portable::portable_update_check,
             portable::portable_update_install,
+            auto_update::auto_update_supported,
+            auto_update::auto_update_prepare,
+            auto_update::auto_update_forget,
+            auto_update::auto_update_restart,
             room::room_create,
             room::room_join,
             room::room_leave,
@@ -1088,6 +1093,7 @@ pub fn run() {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
                 let _ = app_handle.global_shortcut().unregister_all();
                 windows::close_auxiliary_windows(app_handle);
+                auto_update::apply_on_exit();
             }
         });
 }
