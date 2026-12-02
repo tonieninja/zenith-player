@@ -3582,7 +3582,12 @@ export default function App() {
           radioForRef.current = nearId;
           void extendQueueWithRadio();
         }
-        if (crossfadeEnabledRef.current && left <= cfsNow + 25 && tailRef.current?.id !== nearId) {
+        if (
+          !isNativeAudio() &&
+          crossfadeEnabledRef.current &&
+          left <= cfsNow + 25 &&
+          tailRef.current?.id !== nearId
+        ) {
           tailRef.current = { id: nearId, end: null };
           const src = audio.src;
           if (src) {
