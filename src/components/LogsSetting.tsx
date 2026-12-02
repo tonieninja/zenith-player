@@ -29,10 +29,15 @@ export function LogsSetting({ lang }: { lang: Language }) {
 
   useEffect(() => {
     if (!open) return;
-    const load = () => void invoke<LogEntry[]>('diag_logs').then(setLogs, () => undefined);
+    const load = () =>
+      document.hidden || void invoke<LogEntry[]>('diag_logs').then(setLogs, () => undefined);
     load();
     const id = window.setInterval(load, 2000);
-    return () => window.clearInterval(id);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', load);
+    };
   }, [open]);
 
   const copy = () =>
