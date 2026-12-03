@@ -1,4 +1,5 @@
 use super::dsp::{Eq, Limiter, Peq, PeqBand, Reverb};
+use super::exclusive::{self, OutFmt, Sample};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -39,9 +40,28 @@ pub struct DeckOut {
     pub starved: AtomicBool,
     pub drained: AtomicBool,
     pub armed: AtomicBool,
+    key: AtomicU64,
+}
+
+pub fn key(rate: u32, bits: u32) -> u64 {
+    (rate as u64) << 8 | (bits as u64 & 0xff)
+}
+
+pub fn key_rate(k: u64) -> u32 {
+    (k >> 8) as u32
+}
+
+pub fn key_bits(k: u64) -> u32 {
+    (k & 0xff) as u32
 }
 
 impl DeckOut {
+    pub fn set_key(&self, k: u64) {
+        self.key.store(k, Ordering::SeqCst);
+    }
+    fn key(&self) -> u64 {
+        self.key.load(Ordering::Relaxed)
+    }
     pub fn queue(&self) -> std::sync::MutexGuard<'_, Queue> {
         self.q.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -105,6 +125,8 @@ pub struct Mixer {
     lim: Limiter,
     rev: Reverb,
     sr: u32,
+    excl: Option<u64>,
+    held: bool,
 }
 
 static REVERB_WET: AtomicU32 = AtomicU32::new(0);
@@ -153,6 +175,21 @@ impl Mixer {
             lim: Limiter::new(sr),
             rev: Reverb::new(sr),
             sr,
+            excl: None,
+            held: false,
+        }
+    }
+
+    pub fn exclusive(mut self, key: u64) -> Self {
+        self.excl = Some(key);
+        self
+    }
+
+    fn plays(&self, d: &DeckOut) -> bool {
+        let k = d.key();
+        match self.excl {
+            Some(x) => k == x,
+            None => k == 0 || key_rate(k) == self.sr,
         }
     }
 
@@ -183,7 +220,9 @@ impl Mixer {
         self.sync_peq();
         let frames = out.len() / 2;
         let k = 1.0 - (-1.0 / (0.006 * self.sr as f32)).exp();
+        let unity = self.excl.is_some();
         let mut any = false;
+        let mut held = false;
         let mut ends = [None; 2];
         for (i, d) in self.decks.iter().enumerate() {
             any |= self.dc[i].run(out, k);
@@ -220,8 +259,12 @@ impl Mixer {
                 continue;
             }
             self.tail[i] = 0;
+            if !self.plays(d) {
+                held = true;
+                continue;
+            }
             any = true;
-            ends[i] = fill(d, &mut self.cur[i], &mut self.dc[i], out, k);
+            ends[i] = fill(d, &mut self.cur[i], &mut self.dc[i], out, k, unity);
         }
         for i in 0..2 {
             let d = &self.decks[i];
@@ -235,13 +278,28 @@ impl Mixer {
             };
             if d.armed.swap(false, Ordering::SeqCst) {
                 d.playing.store(true, Ordering::SeqCst);
-                self.cur[i] = d.gain();
+                if !self.plays(d) {
+                    held = true;
+                    continue;
+                }
+                self.cur[i] = target(d, unity);
                 self.tail[i] = 0;
                 any = true;
-                fill(d, &mut self.cur[i], &mut self.dc[i], &mut out[at * 2..], k);
+                fill(
+                    d,
+                    &mut self.cur[i],
+                    &mut self.dc[i],
+                    &mut out[at * 2..],
+                    k,
+                    unity,
+                );
             }
         }
-        if any {
+        if held && !self.held {
+            wake();
+        }
+        self.held = held;
+        if any && !unity {
             self.peq.process(out);
             self.eq.process(out);
             let wet = f32::from_bits(REVERB_WET.load(Ordering::Relaxed));
@@ -254,16 +312,31 @@ impl Mixer {
             for s in out.iter_mut() {
                 *s = s.clamp(-1.0, 1.0);
             }
-        } else {
+        } else if !any {
             self.lim.reset();
         }
         any
     }
 }
 
-fn fill(d: &DeckOut, cur: &mut f32, dc: &mut Declick, out: &mut [f32], k: f32) -> Option<usize> {
+fn target(d: &DeckOut, unity: bool) -> f32 {
+    match unity {
+        true if d.gain() > 0.0 => 1.0,
+        true => 0.0,
+        false => d.gain(),
+    }
+}
+
+fn fill(
+    d: &DeckOut,
+    cur: &mut f32,
+    dc: &mut Declick,
+    out: &mut [f32],
+    k: f32,
+    unity: bool,
+) -> Option<usize> {
     let frames = out.len() / 2;
-    let target = d.gain();
+    let target = target(d, unity);
     let mut g = *cur;
     let mut q = d.queue();
     let mut n = 0;
@@ -290,7 +363,11 @@ fn fill(d: &DeckOut, cur: &mut f32, dc: &mut Declick, out: &mut [f32], k: f32) -
     }
     q.frames = q.frames.saturating_sub(n);
     if n > 0 {
-        *cur = g;
+        *cur = if unity && (target - g).abs() < 1e-3 {
+            target
+        } else {
+            g
+        };
     }
     if n == frames {
         d.starved.store(false, Ordering::Relaxed);
@@ -336,6 +413,7 @@ static PREFERRED: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn set_preferred(name: Option<String>) {
     *PREFERRED.lock().unwrap_or_else(|p| p.into_inner()) = name.filter(|n| !n.is_empty());
+    exclusive::retry();
     wake();
 }
 
@@ -371,6 +449,19 @@ fn any_playing(d: &[Arc<DeckOut>; 2]) -> bool {
     d.iter().any(|d| d.playing.load(Ordering::Relaxed))
 }
 
+fn wanted(decks: &[Arc<DeckOut>; 2], cur: Option<u64>) -> Option<u64> {
+    if !exclusive::active() {
+        return None;
+    }
+    decks
+        .iter()
+        .filter(|d| d.playing.load(Ordering::Relaxed) && !d.drained.load(Ordering::Relaxed))
+        .filter(|d| d.key() != 0)
+        .map(|d| exclusive::target(d.key()))
+        .find(|k| Some(*k) != cur)
+        .or(cur)
+}
+
 pub fn start() -> bool {
     if OUT.get().is_some() {
         return true;
@@ -401,11 +492,16 @@ pub fn start() -> bool {
                 let playing = any_playing(&decks);
                 if playing {
                     idle_since = None;
-                    if dev.as_ref().is_some_and(|d| d.broken() || d.moved()) {
+                    let cur = dev.as_ref().and_then(|d| d.key);
+                    let want = if fake { None } else { wanted(&decks, cur) };
+                    if dev
+                        .as_ref()
+                        .is_some_and(|d| d.broken() || d.moved() || d.key != want)
+                    {
                         dev = None;
                     }
                     if dev.is_none() {
-                        dev = Device::open(&decks, fake);
+                        dev = Device::open(&decks, fake, want);
                         NO_DEVICE.store(dev.is_none(), Ordering::SeqCst);
                         if let (Some(d), Some(o)) = (&dev, OUT.get()) {
                             o.sr.store(d.sr, Ordering::Relaxed);
@@ -416,6 +512,7 @@ pub fn start() -> bool {
                     if since.elapsed() > Duration::from_secs(4) {
                         dev = None;
                         idle_since = None;
+                        exclusive::retry();
                     }
                 }
                 let wait = if dev.is_some() || playing {
@@ -445,6 +542,8 @@ enum Device {
         _stream: cpal::Stream,
         broken: Arc<AtomicBool>,
     },
+    #[cfg(windows)]
+    Excl(exclusive::device::Stream),
     Fake {
         stop: Arc<AtomicBool>,
     },
@@ -462,6 +561,7 @@ struct Opened {
     dev: Device,
     sr: u32,
     name: Option<String>,
+    key: Option<u64>,
 }
 
 impl Opened {
@@ -489,11 +589,14 @@ impl Device {
     fn broken(&self) -> bool {
         match self {
             Device::Real { broken, .. } => broken.load(Ordering::Relaxed),
+            #[cfg(windows)]
+            Device::Excl(s) => s.broken.load(Ordering::Relaxed),
             Device::Fake { .. } => false,
         }
     }
 
-    fn open(decks: &[Arc<DeckOut>; 2], fake: bool) -> Option<Opened> {
+    #[cfg_attr(not(windows), allow(unused_variables))]
+    fn open(decks: &[Arc<DeckOut>; 2], fake: bool, want: Option<u64>) -> Option<Opened> {
         if fake {
             let stop = Arc::new(AtomicBool::new(false));
             let s = stop.clone();
@@ -514,13 +617,44 @@ impl Device {
                     }
                 })
                 .ok()?;
+            exclusive::set_out(OutFmt {
+                exclusive: false,
+                rate: 48000,
+                sample: Sample::F32,
+            });
             return Some(Opened {
                 dev: Device::Fake { stop },
                 sr: 48000,
                 name: None,
+                key: None,
             });
         }
+        #[cfg(windows)]
+        if let Some(o) = want.and_then(|k| open_exclusive(decks, k)) {
+            return Some(o);
+        }
         open_cpal(decks)
+    }
+}
+
+#[cfg(windows)]
+fn open_exclusive(decks: &[Arc<DeckOut>; 2], want: u64) -> Option<Opened> {
+    use cpal::traits::DeviceTrait;
+    let name = pick_output(&cpal::default_host())?.name().ok()?;
+    match exclusive::device::open(decks.clone(), name.clone(), want) {
+        Ok((stream, o)) => {
+            exclusive::set_out(o);
+            Some(Opened {
+                dev: Device::Excl(stream),
+                sr: o.rate,
+                name: Some(name),
+                key: Some(key(o.rate, key_bits(want))),
+            })
+        }
+        Err(reason) => {
+            exclusive::fail(reason);
+            None
+        }
     }
 }
 
@@ -571,6 +705,15 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         crate::diag::error(format!("[zaudio] output play failed: {e}"));
         return None;
     }
+    exclusive::set_out(OutFmt {
+        exclusive: false,
+        rate: sr,
+        sample: match sup.sample_format() {
+            cpal::SampleFormat::F32 => Sample::F32,
+            cpal::SampleFormat::I32 => Sample::I32,
+            _ => Sample::I16,
+        },
+    });
     Some(Opened {
         dev: Device::Real {
             _stream: stream,
@@ -578,6 +721,7 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         },
         sr,
         name,
+        key: None,
     })
 }
 
@@ -782,6 +926,98 @@ mod tests {
             max_step(&all[300..])
         );
         assert!((all.last().unwrap() + 0.5).abs() < 0.01);
+    }
+
+    fn ramp_deck(frames: usize, k: u64) -> Arc<DeckOut> {
+        let d = deck_with(frames, 0.0);
+        let mut q = d.queue();
+        for (j, s) in q.chunks[0].data.iter_mut().enumerate() {
+            *s = ((j * 7919) % 65536) as f32 / 32768.0 - 1.0;
+        }
+        drop(q);
+        d.set_key(k);
+        d
+    }
+
+    #[test]
+    fn exclusive_mixer_passes_samples_untouched() {
+        let k = key(44100, 16);
+        let a = ramp_deck(48000, k);
+        let want = a.queue().chunks[0].data.clone();
+        a.set_gain(0.3);
+        a.playing.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), Arc::new(DeckOut::default())], 44100).exclusive(k);
+        let mut out = vec![0f32; 480 * 2];
+        for _ in 0..20 {
+            m.render(&mut out);
+        }
+        assert_eq!(
+            out,
+            want[19 * 960..20 * 960],
+            "after the ramp-in every bit is kept"
+        );
+        a.set_gain(0.0);
+        for _ in 0..20 {
+            m.render(&mut out);
+        }
+        assert!(
+            out.iter().all(|s| s.abs() < 1e-3),
+            "zero volume still mutes"
+        );
+    }
+
+    #[test]
+    fn exclusive_gapless_is_exact_and_a_new_format_waits_for_its_stream() {
+        let k = key(44100, 16);
+        let a = ramp_deck(100, k);
+        a.queue().eof = true;
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let b = ramp_deck(1000, key(96000, 24));
+        b.set_gain(1.0);
+        b.armed.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), b.clone()], 44100).exclusive(k);
+        m.cur[0] = 1.0;
+        let mut out = vec![0f32; 480 * 2];
+        m.render(&mut out);
+        assert!(b.playing.load(Ordering::Relaxed), "the album moves on");
+        assert_eq!(
+            b.queue().frames,
+            1000,
+            "nothing of it played at the wrong rate"
+        );
+        assert!(out[200..].iter().all(|s| *s == 0.0));
+
+        let a = ramp_deck(100, k);
+        a.queue().eof = true;
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let b = ramp_deck(1000, k);
+        let next = b.queue().chunks[0].data.clone();
+        b.set_gain(1.0);
+        b.armed.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), b.clone()], 44100).exclusive(k);
+        m.cur[0] = 1.0;
+        m.render(&mut out);
+        assert_eq!(
+            out[200..],
+            next[..760],
+            "same format follows on the next sample"
+        );
+    }
+
+    #[test]
+    fn shared_mixer_holds_a_deck_decoded_for_another_rate() {
+        let a = deck_with(4800, 0.5);
+        a.set_key(key(44100, 0));
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), Arc::new(DeckOut::default())], 48000);
+        let mut out = vec![0f32; 480 * 2];
+        assert!(!m.render(&mut out));
+        assert_eq!(a.queue().frames, 4800);
+        a.set_key(key(48000, 0));
+        assert!(m.render(&mut out));
     }
 
     #[test]
