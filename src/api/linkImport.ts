@@ -1,0 +1,63 @@
+import { invoke } from '@tauri-apps/api/core';
+import { canReadSpotifyPlaylists, spotifyPlaylistTracks, type SpotifyTrack } from './spotify';
+
+export type LinkService = 'spotify' | 'deezer' | 'apple' | 'tidal';
+
+export interface LinkList {
+  service: LinkService;
+  kind: 'playlist' | 'album';
+  id: string;
+  name: string;
+  tracks: SpotifyTrack[];
+  total: number | null;
+  partial: boolean;
+}
+
+export const SERVICE_NAMES: Record<LinkService, string> = {
+  spotify: 'Spotify',
+  deezer: 'Deezer',
+  apple: 'Apple Music',
+  tidal: 'TIDAL',
+};
+
+export const LINK_ERRORS = ['unsupported', 'amazon', 'not_found', 'empty', 'network'] as const;
+
+export async function readPlaylistLink(url: string): Promise<LinkList> {
+  const list = await invoke<LinkList>('playlist_import_link', { url });
+  if (list.service === 'spotify' && list.partial && canReadSpotifyPlaylists()) {
+    const full = await spotifyPlaylistTracks(list.id).catch(() => []);
+    if (full.length > list.tracks.length) return { ...list, tracks: full, partial: false };
+  }
+  return list;
+}
+
+const SEP = /\s+[-–—]\s+|\t/;
+
+export function parseTrackList(text: string): SpotifyTrack[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) =>
+      l
+        .replace(/^\s*\d+[.)]?\s+/, '')
+        .replace(/\s+\(?\d{1,2}:\d{2}(:\d{2})?\)?\s*$/, '')
+        .trim()
+    )
+    .filter(Boolean)
+    .map((l) => {
+      const parts = l.split(SEP);
+      if (parts.length < 2) return { title: l, artist: '', durationSec: null };
+      return {
+        artist: parts[0].trim(),
+        title: parts.slice(1).join(' - ').trim(),
+        durationSec: null,
+      };
+    })
+    .filter((t) => t.title)
+    .slice(0, 5000);
+}
+
+const LINK = /^(https?:\/\/|spotify:|[\w-]+(\.[\w-]+)+\/)\S*$/i;
+
+export function isTrackListText(text: string): boolean {
+  return !LINK.test(text.trim());
+}

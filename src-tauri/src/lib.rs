@@ -19,6 +19,7 @@ mod export_file;
 mod jsc;
 mod lastfm;
 mod library;
+mod link_import;
 mod listenbrainz;
 mod local_api;
 mod local_files;
@@ -1072,6 +1073,7 @@ pub fn run() {
             deps::refresh_playback_deps,
             deps::get_innertube_config,
             ytm_api::ytm_browse,
+            link_import::playlist_import_link,
             lyrics::lyrics_get,
             lyrics::lyrics_clear_cache,
             ytm_api::ytm_report_play,
