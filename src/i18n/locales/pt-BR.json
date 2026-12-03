@@ -819,5 +819,13 @@
   "recapTopArtists": "Artistas mais ouvidos",
   "recapTopTracks": "Músicas mais ouvidas",
   "recapHours": "Quando você ouve",
-  "recapHourTip": "{hour} · {n} min"
+  "recapHourTip": "{hour} · {n} min",
+  "automix": "Automix",
+  "automixDesc": "As transições começam na batida e duram compassos inteiros; com andamentos parecidos, ficam mais longas.",
+  "queueSort": "Ordenar",
+  "queueSortTempo": "Por andamento",
+  "queueSortGenre": "Por gênero",
+  "queueSortProgress": "Analisando {done}/{total}",
+  "queueSorted": "As próximas {n} músicas foram ordenadas",
+  "queueSortNone": "Não foi possível obter o andamento nem o gênero dessas músicas"
 }

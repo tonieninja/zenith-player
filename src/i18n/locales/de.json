@@ -819,5 +819,13 @@
   "recapTopArtists": "Top-Künstler",
   "recapTopTracks": "Top-Songs",
   "recapHours": "Wann du hörst",
-  "recapHourTip": "{hour} · {n} Min."
+  "recapHourTip": "{hour} · {n} Min.",
+  "automix": "Automix",
+  "automixDesc": "Überblendungen starten auf dem Beat und dauern ganze Takte; bei passendem Tempo länger.",
+  "queueSort": "Sortieren",
+  "queueSortTempo": "Nach Tempo",
+  "queueSortGenre": "Nach Genre",
+  "queueSortProgress": "Analyse {done}/{total}",
+  "queueSorted": "Die nächsten {n} Titel wurden sortiert",
+  "queueSortNone": "Tempo oder Genre dieser Titel ließ sich nicht ermitteln"
 }

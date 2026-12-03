@@ -53,6 +53,7 @@ To delete everything: sign out in the app, then remove the folder above.
 | Cast                  | the stream address, to your Chromecast or Google TV                                                 |
 | Lyrics translation    | the lyric lines, to Google Translate                                                                |
 | Discover              | the names of your top artists, to Deezer                                                            |
+| Sort queue by genre   | the artist and title of the next songs in your queue, to Deezer                                     |
 | SponsorBlock          | the first 4 characters of a hash of the video id                                                    |
 | Skip AI music         | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
 | Japanese romanization | downloads its dictionary from jsDelivr once; nothing is sent                                        |

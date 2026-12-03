@@ -25,6 +25,18 @@ export function saveCrossfadeSeconds(secs: number) {
   localStorage.setItem(CROSSFADE_SECS_KEY, String(secs));
 }
 
+export const AUTOMIX_KEY = 'zenith_automix';
+
+export function getAutomix(): boolean {
+  return localStorage.getItem(AUTOMIX_KEY) === '1';
+}
+
+export function saveAutomix(on: boolean) {
+  localStorage.setItem(AUTOMIX_KEY, on ? '1' : '0');
+}
+
+export const PLAN_CHANGED_EVENT = 'zenith-plan-changed';
+
 export const GAPLESS_ALBUMS_KEY = 'zenith_gapless_albums';
 export const GAPLESS_LEAD_SECS = 0.6;
 export const GAPLESS_BLEND_SECS = 0.08;
