@@ -297,6 +297,42 @@ pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
     Ok(wave_levels(&acc))
 }
 
+pub struct FileDecoder {
+    s: Session,
+    skipped: u32,
+}
+
+impl FileDecoder {
+    pub fn open(path: &std::path::Path) -> Result<Self, String> {
+        if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > 1 << 30 {
+            return Err("file too big".into());
+        }
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let mime = crate::downloads::sniff_mime(&bytes[..bytes.len().min(12)]);
+        let s = Session::open(Buf::from_bytes(bytes, mime), 0, 0, 1.0, 48000)?;
+        Ok(Self { s, skipped: 0 })
+    }
+
+    pub fn sample_rate(&self) -> u32 {
+        self.s.src_sr
+    }
+
+    pub fn next_packet(&mut self) -> Result<Option<&[f32]>, String> {
+        loop {
+            match self.s.decode_packet()? {
+                None => return Ok(None),
+                Some(pts) if pts < 0.0 => {
+                    self.skipped += 1;
+                    if self.skipped > 10_000 {
+                        return Ok(None);
+                    }
+                }
+                Some(_) => return Ok(Some(&self.s.stereo)),
+            }
+        }
+    }
+}
+
 fn wave_levels(acc: &[(f64, u32)]) -> Vec<u8> {
     let rms: Vec<f64> = acc
         .iter()

@@ -859,5 +859,11 @@
   "waveSeekDesc": "Pokazuje w pasku przewijania głośność całego utworu, więc widać, gdzie jest refren albo cichy fragment. Liczona z pliku, który już gra.",
   "libLocal": "Z komputera",
   "libEmptyLocal": "Dodaj poniżej folder z muzyką. Zenith odczyta tagi i zagra pliki prosto z dysku.",
-  "libLocalSection": "Pliki z komputera"
+  "libLocalSection": "Pliki z komputera",
+  "dlExportFormat": "Format kopii",
+  "dlFormatOriginal": "Oryginalny (Opus lub AAC)",
+  "dlExportAll": "Zapisz wszystkie jako kopie…",
+  "dlExportOne": "Zapisz jako…",
+  "dlExporting": "Zapisywanie {n} z {total}…",
+  "dlExported": "Zapisano {n} w {dir}"
 }

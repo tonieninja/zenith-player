@@ -5,6 +5,7 @@ mod output;
 mod plugins;
 mod source;
 
+pub use decode::FileDecoder;
 pub use dsp::{parse_equalizer_apo, PeqBand};
 
 pub use source::set_spool_dir;

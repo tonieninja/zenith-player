@@ -771,5 +771,11 @@
   "waveSeekDesc": "Zeigt die Lautstärke des ganzen Titels in der Zeitleiste, damit du siehst, wo der Refrain oder ein leiser Teil liegt. Berechnet aus der Datei, die gerade läuft.",
   "libLocal": "Auf diesem Computer",
   "libEmptyLocal": "Füge unten einen Ordner mit Musik hinzu. Zenith liest die Tags und spielt die Dateien direkt von der Festplatte.",
-  "libLocalSection": "Dateien auf diesem Computer"
+  "libLocalSection": "Dateien auf diesem Computer",
+  "dlExportFormat": "Format der Kopien",
+  "dlFormatOriginal": "Original (Opus oder AAC)",
+  "dlExportAll": "Alle als Kopie speichern…",
+  "dlExportOne": "Speichern unter…",
+  "dlExporting": "Speichere {n} von {total}…",
+  "dlExported": "{n} gespeichert in {dir}"
 }

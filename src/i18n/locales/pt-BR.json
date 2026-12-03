@@ -771,5 +771,11 @@
   "waveSeekDesc": "Mostra o volume da faixa inteira na barra de progresso, para ver onde está o refrão ou a parte calma. Calculado a partir do arquivo que já está tocando.",
   "libLocal": "Neste computador",
   "libEmptyLocal": "Adicione abaixo uma pasta com músicas. O Zenith lê as tags e toca os arquivos direto do disco.",
-  "libLocalSection": "Arquivos deste computador"
+  "libLocalSection": "Arquivos deste computador",
+  "dlExportFormat": "Formato das cópias",
+  "dlFormatOriginal": "Original (Opus ou AAC)",
+  "dlExportAll": "Salvar tudo como cópias…",
+  "dlExportOne": "Salvar como…",
+  "dlExporting": "Salvando {n} de {total}…",
+  "dlExported": "{n} salvos em {dir}"
 }
