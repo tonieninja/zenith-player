@@ -758,5 +758,13 @@
   "apiCopyMcp": "Copiar configuración MCP",
   "apiCopyToken": "Copiar token",
   "apiNewToken": "Nuevo token",
-  "apiError": "La API local no se inició"
+  "apiError": "La API local no se inició",
+  "peqTitle": "Corrección de auriculares",
+  "peqDesc": "Un ecualizador paramétrico de AutoEq que equilibra tus auriculares. Búscalos por nombre o carga un ParametricEQ.txt de EqualizerAPO. Se aplica antes de los controles.",
+  "peqSearch": "Buscar auriculares",
+  "peqLoad": "Cargar archivo",
+  "peqNone": "Sin perfil",
+  "peqRemove": "Quitar",
+  "peqFailed": "No se pudo cargar el perfil",
+  "peqNoHits": "No hay auriculares con ese nombre"
 }

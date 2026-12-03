@@ -1,3 +1,4 @@
+import { HeadphoneProfile } from './plugins/HeadphoneProfile';
 import {
   lastfmErrorText,
   lastfmStatus,
@@ -969,6 +970,7 @@ export function PluginsPanel({
                 </label>
               ))}
             </div>
+            <HeadphoneProfile lang={lang} />
           </>
         );
       case 'loudness-normalization':
