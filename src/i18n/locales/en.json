@@ -856,5 +856,8 @@
   "peqFailed": "Couldn't load the profile",
   "peqNoHits": "No headphones with that name",
   "waveSeek": "Waveform seek bar",
-  "waveSeekDesc": "Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing."
+  "waveSeekDesc": "Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing.",
+  "libLocal": "On this computer",
+  "libEmptyLocal": "Add a folder with music below. Zenith reads the tags and plays the files straight from disk.",
+  "libLocalSection": "Files on this computer"
 }

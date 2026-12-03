@@ -1,5 +1,6 @@
 import { fetch } from '@tauri-apps/plugin-http';
 import { ZenithPlugin } from './types';
+import { isYouTubeVideoId } from '../utils/covers';
 
 const API = 'https://sponsor.ajay.app/api/skipSegments/';
 const CATEGORIES = ['music_offtopic', 'sponsor', 'selfpromo', 'interaction'];
@@ -65,7 +66,7 @@ function usable(s: Segment, d: number): boolean {
 }
 
 export function sponsorBlockJump(id: string, t: number, d: number): number | null {
-  if (!/^[\w-]{11}$/.test(id) || !(d > 0) || !Number.isFinite(t)) return null;
+  if (!isYouTubeVideoId(id) || !(d > 0) || !Number.isFinite(t)) return null;
   if (id !== lastId) {
     lastId = id;
     lastJump = Number.NaN;

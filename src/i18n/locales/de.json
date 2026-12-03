@@ -768,5 +768,8 @@
   "peqFailed": "Profil konnte nicht geladen werden",
   "peqNoHits": "Keine Kopfhörer mit diesem Namen",
   "waveSeek": "Wellenform in der Zeitleiste",
-  "waveSeekDesc": "Zeigt die Lautstärke des ganzen Titels in der Zeitleiste, damit du siehst, wo der Refrain oder ein leiser Teil liegt. Berechnet aus der Datei, die gerade läuft."
+  "waveSeekDesc": "Zeigt die Lautstärke des ganzen Titels in der Zeitleiste, damit du siehst, wo der Refrain oder ein leiser Teil liegt. Berechnet aus der Datei, die gerade läuft.",
+  "libLocal": "Auf diesem Computer",
+  "libEmptyLocal": "Füge unten einen Ordner mit Musik hinzu. Zenith liest die Tags und spielt die Dateien direkt von der Festplatte.",
+  "libLocalSection": "Dateien auf diesem Computer"
 }

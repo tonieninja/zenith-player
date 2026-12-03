@@ -35,8 +35,12 @@ const FALLBACK_AVATAR =
 
 const YTIMG = 'https://i.ytimg.com/vi/';
 
+export function isLocalTrackId(id: string | undefined | null): boolean {
+  return !!id && /^[\w-]{10}L$/.test(id);
+}
+
 export function isYouTubeVideoId(id: string | undefined | null): boolean {
-  return !!id && /^[\w-]{11}$/.test(id);
+  return !!id && /^[\w-]{11}$/.test(id) && !isLocalTrackId(id);
 }
 
 const COVER_HOSTS =

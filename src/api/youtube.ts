@@ -1585,10 +1585,6 @@ function normalizeStreamUrl(raw: unknown): string | null {
   return line;
 }
 
-function isYoutubeVideoId(id: string): boolean {
-  return /^[A-Za-z0-9_-]{11}$/.test(id);
-}
-
 const STREAM_INVOKE_TIMEOUT_MS = 125_000;
 
 export async function getAudioStream(
@@ -1596,7 +1592,7 @@ export async function getAudioStream(
   _lang: Language,
   fresh = false
 ): Promise<string | null> {
-  if (!videoId?.trim() || !isYoutubeVideoId(videoId)) return null;
+  if (!videoId?.trim() || !/^[\w-]{11}$/.test(videoId)) return null;
 
   if (!fresh) {
     const existing = inflightStreams.get(videoId);
@@ -1734,7 +1730,7 @@ export async function getRadioTracks(
   keepSeed = false,
   tune: RadioTune = { playlistId: `RDAMVM${videoId}`, params: 'wAEB' }
 ): Promise<Track[]> {
-  if (!isYoutubeVideoId(videoId)) return [];
+  if (!isYouTubeVideoId(videoId)) return [];
   const data = await fetchRadio(videoId, lang, tune);
   if (!data) return [];
   return extractAllTracks(data, translations[lang]).filter(
@@ -1747,7 +1743,7 @@ export async function getRadioChips(
   playlistId: string,
   lang: Language
 ): Promise<RadioChip[]> {
-  if (!isYoutubeVideoId(videoId)) return [];
+  if (!isYouTubeVideoId(videoId)) return [];
   return parseRadioChips(await fetchRadio(videoId, lang, { playlistId, params: 'wAEB' }));
 }
 
@@ -1920,6 +1916,7 @@ export async function loadPlaylistItems(
 }
 
 export type LibraryCategory =
+  | 'local'
   | 'landing'
   | 'playlists'
   | 'songs'
@@ -1929,7 +1926,9 @@ export type LibraryCategory =
   | 'history'
   | 'podcasts';
 
-export const LIBRARY_BROWSE_IDS: Record<LibraryCategory, string> = {
+export type YtLibraryCategory = Exclude<LibraryCategory, 'local'>;
+
+export const LIBRARY_BROWSE_IDS: Record<YtLibraryCategory, string> = {
   landing: 'FEmusic_library_landing',
   playlists: 'FEmusic_liked_playlists',
   songs: 'FEmusic_liked_videos',
@@ -1986,7 +1985,7 @@ async function appendLibraryPages(
 }
 
 export async function extendLibrarySections(
-  category: LibraryCategory,
+  category: YtLibraryCategory,
   lang: Language,
   sections: Section[],
   maxPages: number = LIBRARY_BACKGROUND_PAGE_LIMIT
@@ -2011,7 +2010,7 @@ export function peekLibraryCache(category: LibraryCategory, lang: Language): Sec
   return hit.sections.map((sec) => ({ ...sec, items: applyPlaylistOverrides(sec.items) }));
 }
 
-const LIBRARY_PREFETCH_ORDER: LibraryCategory[] = [
+const LIBRARY_PREFETCH_ORDER: YtLibraryCategory[] = [
   'playlists',
   'songs',
   'albums',
@@ -2033,7 +2032,7 @@ export function prefetchLibrary(lang: Language, except?: LibraryCategory) {
 const libraryInflight = new Map<string, Promise<Section[]>>();
 
 export async function getLibrary(
-  category: LibraryCategory,
+  category: YtLibraryCategory,
   lang: Language,
   opts: { maxPages?: number; bypassCache?: boolean; strict?: boolean } = {}
 ): Promise<Section[]> {
@@ -2055,7 +2054,7 @@ export async function getLibrary(
 }
 
 async function getLibraryUncached(
-  category: LibraryCategory,
+  category: YtLibraryCategory,
   lang: Language,
   cacheKey: string,
   opts: { maxPages?: number; strict?: boolean }
@@ -2331,7 +2330,7 @@ export async function addToPlaylist(
   lang: Language,
   opts: { allowDuplicate?: boolean } = {}
 ): Promise<void> {
-  if (!isYoutubeVideoId(videoId)) throw new Error('not a track');
+  if (!isYouTubeVideoId(videoId)) throw new Error('not a track');
   if (!opts.allowDuplicate) {
     const current = await loadPlaylistItems(
       toPlaylistBrowseId(toPlainPlaylistId(playlistId)),
@@ -2373,7 +2372,7 @@ export async function setTrackRating(
   status: TrackLikeStatus,
   lang: Language
 ): Promise<void> {
-  if (!isYoutubeVideoId(videoId)) throw new Error('not a track');
+  if (!isYouTubeVideoId(videoId)) throw new Error('not a track');
   await ytmAction(likeEndpointFor(status), { target: { videoId } }, lang);
   invalidateLibraryCache();
 }
@@ -2401,7 +2400,7 @@ export async function getTrackLikeStatus(
   videoId: string,
   lang: Language
 ): Promise<TrackLikeStatus | null> {
-  if (!isYoutubeVideoId(videoId)) return null;
+  if (!isYouTubeVideoId(videoId)) return null;
   const headers = await buildAuthHeaders(lang);
   if (!headers.Authorization) return null;
   const response = await fetchWithTimeout(
@@ -2926,7 +2925,7 @@ async function fetchTimedtextVtt(url: string, videoId: string): Promise<LyricsLi
 }
 
 async function getYoutubeTimedtext(videoId: string, lang: Language): Promise<LyricsLine[] | null> {
-  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  if (!isYouTubeVideoId(videoId)) return null;
   const langs = [...new Set([regionOf(lang).hl, 'en', 'en-US', 'en-GB', 'pl'])];
   for (const trackLang of langs) {
     const url = `https://www.youtube.com/api/timedtext?v=${encodeURIComponent(videoId)}&fmt=vtt&lang=${trackLang}`;

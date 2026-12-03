@@ -856,5 +856,8 @@
   "peqFailed": "Nie udało się wczytać profilu",
   "peqNoHits": "Brak słuchawek o tej nazwie",
   "waveSeek": "Pasek z falą",
-  "waveSeekDesc": "Pokazuje w pasku przewijania głośność całego utworu, więc widać, gdzie jest refren albo cichy fragment. Liczona z pliku, który już gra."
+  "waveSeekDesc": "Pokazuje w pasku przewijania głośność całego utworu, więc widać, gdzie jest refren albo cichy fragment. Liczona z pliku, który już gra.",
+  "libLocal": "Z komputera",
+  "libEmptyLocal": "Dodaj poniżej folder z muzyką. Zenith odczyta tagi i zagra pliki prosto z dysku.",
+  "libLocalSection": "Pliki z komputera"
 }

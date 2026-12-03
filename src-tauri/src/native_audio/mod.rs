@@ -1916,6 +1916,7 @@ pub mod headless {
             paused_text,
             track_url: track["id"]
                 .as_str()
+                .filter(|id| !crate::local_files::is_local_id(id))
                 .map(|id| format!("https://music.youtube.com/watch?v={id}")),
         };
         static LATEST: Mutex<Option<crate::discord::PresencePayload>> = Mutex::new(None);

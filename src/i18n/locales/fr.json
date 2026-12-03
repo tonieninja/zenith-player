@@ -768,5 +768,8 @@
   "peqFailed": "Impossible de charger le profil",
   "peqNoHits": "Aucun casque de ce nom",
   "waveSeek": "Barre avec forme d'onde",
-  "waveSeekDesc": "Affiche le volume de tout le morceau dans la barre de progression, pour voir où se trouvent le refrain ou les passages calmes. Calculé à partir du fichier en cours de lecture."
+  "waveSeekDesc": "Affiche le volume de tout le morceau dans la barre de progression, pour voir où se trouvent le refrain ou les passages calmes. Calculé à partir du fichier en cours de lecture.",
+  "libLocal": "Sur cet ordinateur",
+  "libEmptyLocal": "Ajoutez ci-dessous un dossier de musique. Zenith lit les tags et joue les fichiers directement depuis le disque.",
+  "libLocalSection": "Fichiers de cet ordinateur"
 }
