@@ -10,6 +10,7 @@ src/assets/fonts: Outfit (SIL Open Font License 1.1, Copyright 2021 The Outfit P
 src/assets/fonts/OFL.txt.
 MP3 copies: LAME, built from source by the mp3lame-sys crate (LGPL; the complete source of Zenith and LAME is
 public, so the combined program can be rebuilt with a modified LAME). FLAC copies: flacenc (Apache-2.0).
+Bit-perfect output on Windows: the wasapi crate (MIT, Copyright (c) 2020 Henrik Enquist).
 Other crates and npm packages keep their own licenses.
 
 Zenith's AGPL-3.0-only license does not cover YouTube or Google trademarks, music, artwork or lyrics.
