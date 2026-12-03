@@ -23,6 +23,7 @@ mod listenbrainz;
 mod local_api;
 mod local_files;
 mod login_nav;
+mod lyrics;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
