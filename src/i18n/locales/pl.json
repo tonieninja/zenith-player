@@ -868,5 +868,11 @@
   "dlExported": "Zapisano {n} w {dir}",
   "recsSongs": "Nowe dla Ciebie, z tego, czego słuchasz",
   "recsAlbums": "Albumy wykonawców, których słuchasz",
-  "recsVideos": "Teledyski wykonawców, których słuchasz"
+  "recsVideos": "Teledyski wykonawców, których słuchasz",
+  "accounts": "Konta",
+  "accountAdd": "Dodaj kolejne konto",
+  "accountSwitchTo": "Przełącz na {name}",
+  "accountForget": "Usuń {name} z tej listy",
+  "accountSwitched": "Przełączono na {name}",
+  "accountSwitchFailed": "Nie udało się przełączyć konta. Zaloguj się na nie ponownie."
 }
