@@ -131,6 +131,9 @@
   const stamp = (s) =>
     `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
   const pause = $('.pause');
+  const video = $('.photo video');
+  // film ma najazdy kamery, więc przy ograniczonym ruchu stoi na posterze, dopóki ktoś go nie puści
+  if (video && matchMedia('(prefers-reduced-motion: reduce)').matches) video.pause();
   let clock = 0;
   let last = performance.now();
   let paused = false;
@@ -139,6 +142,8 @@
   pause.addEventListener('click', () => {
     paused = !paused;
     pause.setAttribute('aria-pressed', String(paused));
+    if (paused) video?.pause();
+    else video?.play().catch(() => {});
   });
 
   // jeden zegar zamiast łańcucha timerów, więc pauza zatrzymuje linijki i licznik w tym samym miejscu
