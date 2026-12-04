@@ -336,4 +336,4 @@ class PluginManager {
 
 export const pluginManager = new PluginManager(ALL_PLUGINS);
 export type { NowPlayingInfo, ZenithPlugin, PluginCategory };
-export { PLUGIN_CATEGORY_LABELS, PLUGIN_CATEGORY_ORDER } from './types';
+export { PLUGIN_CATEGORY_ORDER } from './types';

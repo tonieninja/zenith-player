@@ -39,12 +39,3 @@ export interface ZenithPlugin {
   onEnable?(): void;
   onDisable?(): void;
 }
-
-export const PLUGIN_CATEGORY_LABELS: Record<PluginCategory, { en: string; pl: string }> = {
-  playback: { en: 'Playback', pl: 'Odtwarzanie' },
-  sound: { en: 'Sound', pl: 'Dźwięk' },
-  lyrics: { en: 'Lyrics', pl: 'Teksty' },
-  control: { en: 'Control and remote', pl: 'Sterowanie i pilot' },
-  integrations: { en: 'Sharing and services', pl: 'Udostępnianie i usługi' },
-  interface: { en: 'Window and stats', pl: 'Okno i statystyki' },
-};

@@ -172,12 +172,7 @@ import {
   translations,
   type Language,
 } from './i18n';
-import {
-  AUX_WINDOW_PLUGINS,
-  CORE_SETTINGS_IDS,
-  PLUGIN_CATEGORY_LABELS,
-  pluginManager,
-} from './plugins';
+import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
 import { syncCloseToTray } from './plugins/systemTray';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
@@ -7493,7 +7488,7 @@ export default function App() {
                   })}
                 </div>
               )}
-              <h3 className="settings-group-title">{PLUGIN_CATEGORY_LABELS.playback[lang]}</h3>
+              <h3 className="settings-group-title">{t.pluginCat_playback}</h3>
               <PluginsPanel
                 lang={lang}
                 pluginStates={pluginStates}
