@@ -1,15 +1,36 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { translations, type Language } from '../i18n';
-import { OUTPUT_DEVICE_KEY } from '../audio/engine';
+import { translations, type Language, type Strings } from '../i18n';
+import { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY } from '../audio/engine';
+import { Toggle } from './AutostartSetting';
+import { khz } from './player/NerdStats';
 import { Select } from './ui/Select';
 
 const SYSTEM = '';
+
+// shortcut: bit-perfect tylko przez WASAPI na Windows; na Linuksie następny krok to bezpośrednie ALSA hw:
+export const exclusiveAvailable = () => /\bWindows\b/.test(navigator.userAgent);
+
+export type ExclusiveNote = { reason: string; from: number; to: number };
+
+/** Komunikat o tym, że silnik nie gra bit-perfect: odmowa trybu wyłącznego albo resampling. */
+export function exclusiveNote(t: Strings, n: ExclusiveNote): string {
+  const text: Record<string, string> = {
+    busy: t.audioExclusiveBusy,
+    denied: t.audioExclusiveDenied,
+    format: t.audioExclusiveFormat,
+    resampled: t.audioExclusiveResampled
+      .replace('{from}', () => khz(n.from))
+      .replace('{to}', () => khz(n.to)),
+  };
+  return text[n.reason] ?? t.audioExclusiveError;
+}
 
 export function AudioOutputSettings({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [devices, setDevices] = useState<string[] | null>(null);
   const [value, setValue] = useState(() => localStorage.getItem(OUTPUT_DEVICE_KEY) ?? SYSTEM);
+  const [exclusive, setExclusive] = useState(() => localStorage.getItem(EXCLUSIVE_KEY) === '1');
 
   useEffect(() => {
     let alive = true;
@@ -28,6 +49,14 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
     void invoke('zaudio_set_output_device', { name: name || null });
   };
 
+  const toggleExclusive = () => {
+    const on = !exclusive;
+    setExclusive(on);
+    if (on) localStorage.setItem(EXCLUSIVE_KEY, '1');
+    else localStorage.removeItem(EXCLUSIVE_KEY);
+    void invoke('zaudio_set_exclusive', { on });
+  };
+
   const names = devices ?? [];
   // odłączone urządzenie zostaje na liście z dopiskiem, żeby zapisany wybór nie znikał po cichu
   const missing = devices !== null && value !== SYSTEM && !names.includes(value);
@@ -38,12 +67,22 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
   ];
 
   return (
-    <div className="settings-row-item settings-toggle-row">
-      <div className="settings-account-info">
-        <span className="setting-label">{t.audioOutput}</span>
-        <span className="plugin-desc">{t.audioOutputDesc}</span>
+    <>
+      <div className="settings-row-item settings-toggle-row">
+        <div className="settings-account-info">
+          <span className="setting-label">{t.audioOutput}</span>
+          <span className="plugin-desc">{t.audioOutputDesc}</span>
+        </div>
+        <Select value={value} options={options} onChange={choose} ariaLabel={t.audioOutput} />
       </div>
-      <Select value={value} options={options} onChange={choose} ariaLabel={t.audioOutput} />
-    </div>
+      {exclusiveAvailable() && (
+        <Toggle
+          label={t.audioExclusive}
+          desc={t.audioExclusiveDesc}
+          on={exclusive}
+          onChange={toggleExclusive}
+        />
+      )}
+    </>
   );
 }

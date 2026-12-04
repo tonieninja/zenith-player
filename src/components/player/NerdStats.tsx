@@ -17,11 +17,22 @@ export type NerdData = {
   downloadedPct?: number | null;
   latencyMs?: number;
   underruns?: number;
+  outputBits?: number;
+  outputFloat?: boolean;
+  exclusive?: boolean;
+  bitPerfect?: boolean;
 };
 
 type Strings = (typeof translations)['en'];
 const DASH = '—';
-const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`;
+export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`;
+
+function outputMode(s: NerdData, t: Strings): string {
+  const mode = s.exclusive ? t.nerdExclusive : t.nerdShared;
+  if (!s.outputBits) return mode;
+  const bits = (s.outputFloat ? t.nerdBitsFloat : t.nerdBits).replace('{n}', String(s.outputBits));
+  return `${mode} · ${bits}`;
+}
 
 // pola silnika przychodzą tylko z natywnego dźwięku; w WebView zostaje źródło, klient i itag
 export function nerdRows(s: NerdData, t: Strings): [string, string][] {
@@ -41,6 +52,8 @@ export function nerdRows(s: NerdData, t: Strings): [string, string][] {
     [t.nerdCodec, [s.codec, s.mime].filter(Boolean).join(' · ') || DASH],
     [t.nerdBitrate, s.bitrateKbps ? `${s.bitrateKbps} kb/s` : DASH],
     [t.nerdSampleRate, !sr ? DASH : sr === out ? khz(sr) : `${khz(sr)} → ${khz(out)}`],
+    [t.nerdOutput, outputMode(s, t)],
+    [t.nerdBitPerfect, s.bitPerfect ? t.nerdYes : t.nerdNo],
     [t.nerdChannels, s.channels ? String(s.channels) : DASH],
     [
       t.nerdBuffer,
