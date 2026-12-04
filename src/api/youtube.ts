@@ -60,7 +60,7 @@ export async function waitForLogin(lang: Language, attempts = 5, gapMs = 700): P
   return false;
 }
 
-const labels = (lang: Language) => {
+export const labels = (lang: Language) => {
   const t = translations[lang];
   return {
     unknownTrack: t.unknownTrack,

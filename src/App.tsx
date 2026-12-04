@@ -71,6 +71,7 @@ import {
   getUserPlaylists,
   getWatchRelated,
   getRadioTracks,
+  labels as ytmLabels,
   getRadioChips,
   isGeneratedMixId,
   getHomeNextPage,
@@ -3134,7 +3135,6 @@ export default function App() {
     });
     return job;
   }, [queueIndexRef, queueRef, radioLangRef, radioRef]);
-  const extendRadioLatest = useLatest(extendQueueWithRadio);
   extendRadioRef.current = extendQueueWithRadio;
 
   const playNext = useCallback(
@@ -4316,6 +4316,14 @@ export default function App() {
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
         discordPaused: translations[uiLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
+        radio: {
+          lang: radioLangRef.current,
+          labels: ytmLabels(radioLangRef.current),
+          tune: radioRef.current?.tuned
+            ? (radioRef.current.chips[radioRef.current.active] ?? null)
+            : null,
+          blocked: readBlocked(),
+        },
         lyrics: pluginManager.isEnabled('remote-control')
           ? {
               lang: langRef.current,
@@ -4528,20 +4536,8 @@ export default function App() {
         (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
         (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
         (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost());
-      const q = queueRef.current;
-      const radio = loopModeRef.current !== 'all' && q.length - queueIndexRef.current <= 10;
-      if (!radio) {
-        if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
-        void invoke('ui_keep', { keep }).catch(() => undefined);
-        return;
-      }
-      void invoke('ui_keep', { keep: true }).catch(() => undefined);
-      void extendRadioLatest.current().finally(() => {
-        window.setTimeout(() => {
-          if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
-          void invoke('ui_keep', { keep }).catch(() => undefined);
-        }, 500);
-      });
+      if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
+      void invoke('ui_keep', { keep }).catch(() => undefined);
     }).then((fn) => {
       unlistenHidden = fn;
     });
@@ -4555,9 +4551,7 @@ export default function App() {
   }, [
     activeTabRef,
     durationRef,
-    extendRadioLatest,
     isPlayingRef,
-    loopModeRef,
     playingFromRef,
     queueIndexRef,
     queueRef,
