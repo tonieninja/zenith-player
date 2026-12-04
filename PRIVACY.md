@@ -47,6 +47,7 @@ To delete everything: sign out in the app, then remove the folder above.
 | Discord               | the song you're playing, to the Discord app on your computer                                        |
 | Last.fm, ListenBrainz | the songs you play, to your account there                                                           |
 | Spotify               | your playlists, when you export them to your account                                                |
+| Playlist import       | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
 | Webhook               | the song you're playing, to the address you enter                                                   |
 | Phone remote          | the player state, to devices on your own network that you pair with the code                        |
 | Cast                  | the stream address, to your Chromecast or Google TV                                                 |

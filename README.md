@@ -80,7 +80,8 @@ every release.
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
   from the disk, with the same playlists and covers
-- Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON
+- Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON. A public link
+  from Spotify, Apple Music, Deezer or TIDAL, or a pasted list of songs, becomes a YouTube Music playlist
 
 ### Around the player
 

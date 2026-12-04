@@ -14,7 +14,7 @@ macro_rules! re {
 }
 
 mod auto;
-mod http;
+pub(crate) mod http;
 mod matching;
 mod musixmatch;
 mod parse;
