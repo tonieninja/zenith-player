@@ -102,7 +102,9 @@ jobs:
             }
     runs-on: ${{ matrix.runner }}
     steps:
+      # kontener widzi cały katalog roboczy, więc token GitHuba nie może zostać w .git/config
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
       - name: build AppImage (Arch Linux, glibc bundled by quick-sharun)
         run: |
           docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
@@ -111,11 +113,18 @@ jobs:
       # osobny katalog zachowuje podfolder appimage/ w artefakcie, po nim job release rozpoznaje pliki
       - run: |
           mkdir -p out/appimage
-          cp src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
-      # klucz aktualizacji nie wchodzi do kontenera z obcego obrazu, więc podpis powstaje dopiero na runnerze
+          cp --no-dereference src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
+          test ! -L out/appimage/*.AppImage
+      # klucz nie wchodzi do kontenera, a podpis rusza z pustego katalogu, bo kontener mógł podłożyć .npmrc i node_modules
       - name: sign AppImage for the updater
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
-        run: for f in out/appimage/*.AppImage; do npx --yes @tauri-apps/cli@2.12.5 signer sign "$f"; done
+        run: |
+          out="$PWD/out/appimage"
+          cd "$(mktemp -d)"
+          for f in "$out"/*.AppImage; do
+            npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
+              tauri signer sign "$f"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
