@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import appCss from '../App.css?raw';
+
+const rule = (css: string, sel: string) => {
+  const esc = sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const body = new RegExp(`(?:^|\\n)\\s*${esc} \\{([^}]*)\\}`).exec(css)?.[1];
+  expect(body, sel).toBeDefined();
+  return body!;
+};
+
+describe('now playing cover', () => {
+  const desktop = appCss.slice(appCss.indexOf('@media (min-width: 1025px)'));
+
+  it('keeps the left column width independent of the window height', () => {
+    const cols = /grid-template-columns:([^;]*);/.exec(rule(desktop, '.player-view-inner'))?.[1];
+    expect(cols).toContain('26vw');
+    expect(cols).not.toContain('100vh');
+  });
+
+  it('shrinks the cover with the window height below the old 300px floor', () => {
+    const budget = /--cover-h:\s*max\((\d+)px,\s*100vh - 646px\)/.exec(
+      rule(desktop, '.player-view-inner')
+    );
+    expect(Number(budget?.[1])).toBeLessThan(300);
+    expect(rule(desktop, '.player-view-inner .player-view-cover-wrap')).toMatch(
+      /width:\s*min\(100%,\s*var\(--cover-h\)\)/
+    );
+    // teledysk ma tę samą wysokość co kwadratowa okładka, więc szerokość rośnie o 16:9
+    expect(rule(desktop, '.player-view-inner .player-view-cover-wrap.has-video')).toMatch(
+      /var\(--cover-h\) \* 16 \/ 9/
+    );
+  });
+});
