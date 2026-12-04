@@ -392,6 +392,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
         if let Ok(mut b) = BOUND.lock() {
             *b = None;
         }
+        forget_ids();
         let count = with(|c| {
             c.query_row("SELECT COUNT(*) FROM local_files", [], |r| {
                 r.get::<_, i64>(0)
@@ -462,6 +463,7 @@ pub fn local_forget() -> Result<(), String> {
     if let Ok(mut b) = BOUND.lock() {
         *b = None;
     }
+    forget_ids();
     with(|c| c.execute("DELETE FROM local_files", []).map(|_| ()))
 }
 
@@ -503,7 +505,87 @@ pub fn has_files() -> bool {
     .unwrap_or(true)
 }
 
+/// 11 znaków jak id z YouTube (kolejka i proxy działają bez zmian), z „L” na końcu, którego YouTube nie daje:
+/// tam ostatni znak niesie 4 z 64 bitów, więc zawsze jest jednym z AEIMQUYcgkosw048.
+pub fn local_id(path: &str) -> String {
+    const ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let h = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let mut id: String = (0..10)
+        .map(|i| ALPHA[((h >> (i * 6)) & 63) as usize] as char)
+        .collect();
+    id.push('L');
+    id
+}
+
+pub fn is_local_id(id: &str) -> bool {
+    crate::downloads::valid_id(id) && id.ends_with('L')
+}
+
+// id pliku -> ścieżka; czytane z bazy na nowo, gdy id brakuje, bo skan w toku dopisuje pliki
+static IDS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
+fn forget_ids() {
+    if let Ok(mut g) = IDS.lock() {
+        *g = None;
+    }
+}
+
+fn local_path(id: &str) -> Option<PathBuf> {
+    let mut g = IDS.lock().ok()?;
+    if !g.as_ref().is_some_and(|m| m.contains_key(id)) {
+        let paths: Vec<String> = with(|c| {
+            let mut q = c.prepare("SELECT path FROM local_files")?;
+            let rows = q.query_map([], |r| r.get(0))?;
+            Ok(rows.flatten().collect())
+        })
+        .ok()?;
+        *g = Some(
+            paths
+                .into_iter()
+                .map(|p| (local_id(&p), PathBuf::from(p)))
+                .collect(),
+        );
+    }
+    g.as_ref()?.get(id).cloned().filter(|p| p.is_file())
+}
+
+#[derive(Serialize)]
+pub struct LocalTrack {
+    id: String,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    duration: Option<f64>,
+}
+
+// shortcut: bez okładek z plików, lista pokazuje zastępczą; dodać, gdy ktoś poprosi o okładki z tagów
+#[tauri::command(async)]
+pub fn local_list() -> Result<Vec<LocalTrack>, String> {
+    with(|c| {
+        let mut q = c.prepare(
+            "SELECT path, title, artist, album, duration FROM local_files
+             ORDER BY artist_key, album COLLATE NOCASE, path LIMIT 50000",
+        )?;
+        let rows = q.query_map([], |r| {
+            Ok(LocalTrack {
+                id: local_id(&r.get::<_, String>(0)?),
+                title: r.get(1)?,
+                artist: r.get(2)?,
+                album: r.get(3)?,
+                duration: r.get(4)?,
+            })
+        })?;
+        Ok(rows.flatten().collect())
+    })
+    .map_err(|e| e.to_string())
+}
+
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
+    if is_local_id(id) {
+        return local_path(id).is_some();
+    }
     if !crate::downloads::valid_id(id) {
         return false;
     }
@@ -536,6 +618,9 @@ pub fn local_bind(id: String, artist: String, title: String, duration: Option<f6
 }
 
 pub fn bound(id: &str) -> Option<PathBuf> {
+    if is_local_id(id) {
+        return local_path(id);
+    }
     BOUND
         .lock()
         .ok()?
@@ -548,6 +633,17 @@ pub fn bound(id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_ids_are_stable_and_never_youtube_ids() {
+        let a = local_id(r"D:\Music\Artist\01 Song.flac");
+        assert_eq!(a, local_id(r"D:\Music\Artist\01 Song.flac"));
+        assert_ne!(a, local_id(r"D:\Music\Artist\02 Song.flac"));
+        assert!(crate::downloads::valid_id(&a) && is_local_id(&a));
+        for yt in ["dQw4w9WgXcQ", "HyHNuVaZJ-k", "StZcUAPRRac", "4NRXx6U8ABQ"] {
+            assert!(!is_local_id(yt), "{yt}");
+        }
+    }
 
     #[test]
     #[ignore = "needs ZENITH_TEST_WEBM pointing at a downloaded track"]

@@ -10,7 +10,8 @@ export const LIBRARY_CATEGORIES: {
     | 'libArtists'
     | 'libSubscriptions'
     | 'libHistory'
-    | 'libPodcasts';
+    | 'libPodcasts'
+    | 'libLocal';
 }[] = [
   { id: 'landing', labelKey: 'libAll' },
   { id: 'playlists', labelKey: 'libPlaylists' },
@@ -20,6 +21,7 @@ export const LIBRARY_CATEGORIES: {
   { id: 'subscriptions', labelKey: 'libSubscriptions' },
   { id: 'history', labelKey: 'libHistory' },
   { id: 'podcasts', labelKey: 'libPodcasts' },
+  { id: 'local', labelKey: 'libLocal' },
 ];
 
 export const LIB_EMPTY_KEYS: Record<
@@ -32,6 +34,7 @@ export const LIB_EMPTY_KEYS: Record<
   | 'libEmptyPodcasts'
   | 'libEmptySubscriptions'
   | 'libEmptyHistory'
+  | 'libEmptyLocal'
 > = {
   landing: 'libraryNoItems',
   playlists: 'libEmptyPlaylists',
@@ -41,6 +44,7 @@ export const LIB_EMPTY_KEYS: Record<
   subscriptions: 'libEmptySubscriptions',
   history: 'libEmptyHistory',
   podcasts: 'libEmptyPodcasts',
+  local: 'libEmptyLocal',
 };
 
 export function nextLibraryViewState(

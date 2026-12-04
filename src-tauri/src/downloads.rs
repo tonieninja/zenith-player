@@ -318,7 +318,7 @@ pub async fn downloads_add(
     meta: DownloadMeta,
     tags: Option<bool>,
 ) -> Result<DownloadMeta, String> {
-    if !valid_id(&meta.id) {
+    if !valid_id(&meta.id) || crate::local_files::is_local_id(&meta.id) {
         return Err("bad id".into());
     }
     let dir = DIR.get().cloned().ok_or("downloads folder unavailable")?;
