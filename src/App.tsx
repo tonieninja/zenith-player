@@ -146,7 +146,8 @@ import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
-import { AutostartSetting } from './components/AutostartSetting';
+import { AutostartSetting, Toggle } from './components/AutostartSetting';
+import { WAVE_SEEK_KEY, waveMask } from './utils/waveform';
 import { AudioOutputSettings } from './components/AudioOutputSettings';
 import { PlainLyrics } from './components/PlainLyrics';
 import { LIB_EMPTY_KEYS, LIBRARY_CATEGORIES, nextLibraryViewState } from './constants/library';
@@ -537,6 +538,8 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [showRemaining, setShowRemaining] = useState(false);
   const showRemainingRef = useLatest(showRemaining);
+  const [waveSeek, setWaveSeek] = useState(() => localStorage.getItem(WAVE_SEEK_KEY) === '1');
+  const [wave, setWave] = useState<string | null>(null);
   const [volume, setVolume] = useState(() => {
     if (pluginManager.isEnabled('remember-volume')) {
       const saved = startupVolume();
@@ -884,6 +887,21 @@ export default function App() {
   const libAuthedRef = useLatest(libAuthed);
   const activeTabRef = useLatest<ViewTab>(activeTab);
   const currentTrackIdRef = useLatest<string | null>(currentTrack?.id ?? null);
+  useEffect(() => {
+    setWave(null);
+    // silnik natywny czyta falę ze spoolu decku; w trybie przeglądarki plik pobierałby się drugi raz
+    const src = audioRef.current?.src;
+    if (!waveSeek || !isNativeAudio() || !src || duration < 5) return;
+    let live = true;
+    void invoke<number[] | null>('zaudio_waveform', { url: src, d: duration })
+      .catch(() => null)
+      .then((w) => {
+        if (live && w?.length && audioRef.current?.src === src) setWave(waveMask(w));
+      });
+    return () => {
+      live = false;
+    };
+  }, [waveSeek, currentTrack?.id, duration]);
   const loopModeRef = useLatest<LoopMode>(loopMode);
   const lyricsRef = useLatest<LyricsResult | null>(lyrics);
   const [speedRate] = useState(() => getPlaybackSpeed(pluginManager.isEnabled('playback-speed')));
@@ -2273,6 +2291,7 @@ export default function App() {
       const setAttr = (el: Element | null | undefined, name: string, value: string) => {
         if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
       };
+      seekTrack?.style.setProperty('--progress', `${pct}%`);
       setAttr(seekTrack, 'aria-valuenow', String(Math.round(t)));
       setAttr(seekTrack, 'aria-valuetext', `${formatTime(t)} / ${formatTime(d)}`);
       progressHandleRef.current?.style.setProperty('left', `${pct}%`);
@@ -7126,7 +7145,7 @@ export default function App() {
                 <span ref={progressTimeElRef} className="progress-time-text" />
                 <div
                   ref={progressTrackRef}
-                  className="progress-bar-track"
+                  className={`progress-bar-track${wave ? ' has-wave' : ''}`}
                   role="slider"
                   tabIndex={duration > 0 ? 0 : -1}
                   aria-label={t.seekLabel}
@@ -7146,6 +7165,12 @@ export default function App() {
                   onPointerCancel={onProgressPointerCancel}
                 >
                   <div ref={progressFillRef} className="progress-bar-fill" />
+                  {wave && (
+                    <div
+                      className="progress-wave"
+                      style={{ maskImage: wave, WebkitMaskImage: wave }}
+                    />
+                  )}
                   {pluginStates['ab-loop'] && abLoop.a !== null && duration > 0 && (
                     <div
                       className="ab-marker ab-a"
@@ -7490,6 +7515,17 @@ export default function App() {
                 </button>
               </div>
               {isNativeAudio() && <AudioOutputSettings lang={lang} />}
+              {isNativeAudio() && (
+                <Toggle
+                  label={t.waveSeek}
+                  desc={t.waveSeekDesc}
+                  on={waveSeek}
+                  onChange={() => {
+                    localStorage.setItem(WAVE_SEEK_KEY, waveSeek ? '0' : '1');
+                    setWaveSeek(!waveSeek);
+                  }}
+                />
+              )}
               <PanelGapSetting lang={lang} />
               <AutostartSetting lang={lang} />
               <LocalFilesSetting lang={lang} />

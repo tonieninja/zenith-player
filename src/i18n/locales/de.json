@@ -766,5 +766,7 @@
   "peqNone": "Kein Profil",
   "peqRemove": "Entfernen",
   "peqFailed": "Profil konnte nicht geladen werden",
-  "peqNoHits": "Keine Kopfhörer mit diesem Namen"
+  "peqNoHits": "Keine Kopfhörer mit diesem Namen",
+  "waveSeek": "Wellenform in der Zeitleiste",
+  "waveSeekDesc": "Zeigt die Lautstärke des ganzen Titels in der Zeitleiste, damit du siehst, wo der Refrain oder ein leiser Teil liegt. Berechnet aus der Datei, die gerade läuft."
 }
