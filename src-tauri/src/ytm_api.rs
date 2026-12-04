@@ -726,9 +726,116 @@ fn browse_error(text: &str) -> Result<(), String> {
     ))
 }
 
+const CPN_CHARS: &[u8; 64] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+
+fn new_cpn() -> Option<String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).ok()?;
+    Some(
+        b.iter()
+            .map(|x| CPN_CHARS[usize::from(x & 63)] as char)
+            .collect(),
+    )
+}
+
+// ciasteczka konta idą tylko do domen Google, nawet gdyby odpowiedź /player podała inny adres
+fn stats_ping_url(base: &str, cpn: &str) -> Option<String> {
+    let mut u = url::Url::parse(base).ok()?;
+    let host = u.host_str()?;
+    let google = ["youtube.com", "google.com"]
+        .iter()
+        .any(|d| host_matches_cookie_domain(host, d));
+    if u.scheme() != "https" || !google {
+        return None;
+    }
+    u.query_pairs_mut()
+        .append_pair("ver", "2")
+        .append_pair("c", "WEB_REMIX")
+        .append_pair("cpn", cpn);
+    Some(u.into())
+}
+
+fn play_report_auth(id: &str, cookie: &str, local: bool) -> Option<crate::player::Auth> {
+    if local || !crate::downloads::valid_id(id) {
+        return None;
+    }
+    crate::player::Auth::from_cookie_header(cookie)
+}
+
+/// Dopisuje odsłuch do historii konta YouTube Music; Ok(false), gdy gość albo utwór gra z pliku lokalnego.
+pub async fn report_play(app: &AppHandle, id: &str) -> Result<bool, String> {
+    let local = crate::local_files::bound(id).is_some();
+    let Some(auth) = play_report_auth(id, &resolve_cookies(app), local) else {
+        return Ok(false);
+    };
+    let base = crate::player::playback_stats_url(id, &auth)
+        .await
+        .ok_or("no playback tracking")?;
+    let cpn = new_cpn().ok_or("no randomness")?;
+    let url = stats_ping_url(&base, &cpn).ok_or("stats url outside google")?;
+    let http =
+        crate::player::client(crate::login_nav::user_agent(), 10, false).ok_or("http client")?;
+    let res = http
+        .get(url)
+        .header("Cookie", auth.cookie.as_str())
+        .header(
+            "Authorization",
+            sapisid_authorization(&auth.cookie, MUSIC_ORIGIN, now_secs()),
+        )
+        .header("X-Goog-AuthUser", "0")
+        .header("Origin", MUSIC_ORIGIN)
+        .send()
+        .await
+        .map_err(|e| format!("stats send: {e}"))?;
+    if !res.status().is_success() {
+        return Err(format!("stats http {}", res.status().as_u16()));
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+pub async fn ytm_report_play(app: AppHandle, id: String) -> Result<bool, String> {
+    report_play(&app, &id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_report_needs_a_signed_in_youtube_track_that_is_not_a_local_file() {
+        let signed = "SAPISID=a; SID=b";
+        assert!(play_report_auth("abcdefghijk", signed, false).is_some());
+        assert!(play_report_auth("abcdefghijk", "NID=1; VISITOR_INFO1_LIVE=x", false).is_none());
+        assert!(play_report_auth("abcdefghijk", "", false).is_none());
+        assert!(play_report_auth("abcdefghijk", signed, true).is_none());
+        assert!(play_report_auth("local:song", signed, false).is_none());
+    }
+
+    #[test]
+    fn stats_ping_gets_client_params_and_stays_on_google() {
+        let u = stats_ping_url(
+            "https://s.youtube.com/api/stats/playback?ns=yt&docid=abcdefghijk",
+            "AbCdEfGhIjKlMn-_",
+        );
+        assert_eq!(
+            u.as_deref(),
+            Some("https://s.youtube.com/api/stats/playback?ns=yt&docid=abcdefghijk&ver=2&c=WEB_REMIX&cpn=AbCdEfGhIjKlMn-_")
+        );
+        assert!(stats_ping_url("https://www.google.com/api/stats/playback", "x").is_some());
+        assert!(stats_ping_url("https://evil.example/api/stats/playback", "x").is_none());
+        assert!(stats_ping_url("https://notyoutube.com/api/stats/playback", "x").is_none());
+        assert!(stats_ping_url("https://youtube.com.evil.example/x", "x").is_none());
+        assert!(stats_ping_url("http://s.youtube.com/api/stats/playback", "x").is_none());
+        assert!(stats_ping_url("not a url", "x").is_none());
+    }
+
+    #[test]
+    fn cpn_is_sixteen_url_safe_chars() {
+        let c = new_cpn().unwrap();
+        assert_eq!(c.len(), 16);
+        assert!(c.bytes().all(|b| CPN_CHARS.contains(&b)));
+    }
 
     #[test]
     fn continuation_tokens_cannot_inject_query_params() {

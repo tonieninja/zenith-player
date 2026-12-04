@@ -10,6 +10,7 @@ import { duckOnVoicePlugin } from './duckOnVoice';
 import { equalizerPlugin, loudnessPlugin } from './equalizer';
 import { lastfmPlugin } from './lastfm';
 import { listenbrainzPlugin } from './listenbrainz';
+import { ytmHistoryPlugin } from './ytmHistory';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { globalHotkeysPlugin } from './globalHotkeys';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
@@ -75,6 +76,7 @@ export const PLUGIN_ORDER = [
   'webhook',
   'lastfm-scrobbler',
   'listenbrainz-scrobbler',
+  'ytm-history',
   'discover',
   'discord-rpc',
   'listening-room',
@@ -99,6 +101,7 @@ export const CORE_SETTINGS_IDS = [
   'media-session',
   'keyboard-shortcuts',
   'system-tray',
+  'ytm-history',
 ];
 
 function pluginRank(id: string): number {
@@ -156,6 +159,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   webhookPlugin,
   windowTitlePlugin,
   discoverPlugin,
+  ytmHistoryPlugin,
   zenithLinksPlugin,
   zenithStagePlugin,
 ];

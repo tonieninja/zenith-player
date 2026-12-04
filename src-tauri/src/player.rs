@@ -842,6 +842,18 @@ async fn player_request(
     Some(data)
 }
 
+/// Adres pingu odsłuchu z /player klienta WEB_REMIX z ciasteczkami, jak w ytmusicapi `get_song`.
+pub async fn playback_stats_url(video_id: &str, auth: &Auth) -> Option<String> {
+    // po limicie każde zapytanie przedłuża blokadę, a historia nie jest warta przerwy w odtwarzaniu
+    if rate_limited() {
+        return None;
+    }
+    let data = player_request(video_id, &spec(Client::WebMusic), None, None, Some(auth)).await?;
+    data.pointer("/playbackTracking/videostatsPlaybackUrl/baseUrl")?
+        .as_str()
+        .map(String::from)
+}
+
 fn loudness_map() -> &'static Mutex<HashMap<String, f64>> {
     static MAP: OnceLock<Mutex<HashMap<String, f64>>> = OnceLock::new();
     MAP.get_or_init(Default::default)

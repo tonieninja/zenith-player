@@ -88,6 +88,16 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
     en: { name: 'ListenBrainz', desc: 'Sends what you listen to to your ListenBrainz profile.' },
     pl: { name: 'ListenBrainz', desc: 'Wysyła to, czego słuchasz, na twój profil ListenBrainz.' },
   },
+  'ytm-history': {
+    en: {
+      name: 'Send listening history to YouTube Music',
+      desc: 'After you hear half a song (4 minutes at most), Zenith reports the play to YouTube Music like the official app, so it lands in your account history and shapes recommendations. Works only when signed in; local files and plays without internet are never sent. Off by default.',
+    },
+    pl: {
+      name: 'Wysyłaj historię do YouTube Music',
+      desc: 'Gdy przesłuchasz połowę utworu (najwyżej 4 minuty), Zenith zgłasza odtworzenie do YouTube Music tak jak oficjalna aplikacja, więc trafia ono do historii konta i wpływa na rekomendacje. Działa tylko po zalogowaniu; pliki lokalne i odsłuchy bez internetu nigdy nie są wysyłane. Domyślnie wyłączone.',
+    },
+  },
   'loudness-normalization': {
     en: {
       name: 'Loudness normalization',
