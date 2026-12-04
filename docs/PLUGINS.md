@@ -223,7 +223,8 @@ and the Rust engine plays the queue on its own. These plugins keep working there
 global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube Music history, the webhook, listening stats,
 SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone remote (playback, volume, seek,
 jumping in the queue, adding songs, search and lyrics) and hosting a listening room. Two songs before
-the queue runs out, the engine adds more from the current song's radio, like the window does. A like, shuffle,
+the queue runs out, the engine adds more from the current song's radio, like the window does. While
+casting, the engine loads the next song on the TV and sends play, pause, seek and volume there. A like, shuffle,
 "play now" or the sleep timer from the phone brings the window back hidden, and it goes away again
 when it's done. Only a pad that isn't a DualSense over HID, voice ducking with the browser audio
 engine and joining someone else's listening room keep the window around.

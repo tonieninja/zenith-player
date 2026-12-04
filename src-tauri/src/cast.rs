@@ -728,6 +728,49 @@ pub fn send(cmd: Cmd) -> Result<(), String> {
         .map_err(|_| "not casting".to_string())
 }
 
+// ostatni stan bieżącej sesji z chwilą odebrania; bez okna steruje nim silnik
+static LAST: Mutex<Option<(std::time::Instant, Status)>> = Mutex::new(None);
+
+fn remember(s: &Status) {
+    let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    *g = (s.conn != "closed").then(|| (std::time::Instant::now(), s.clone()));
+}
+
+/// Stan telewizora z pozycją liczoną od ostatniego zgłoszenia, jak castPosition w oknie; None, gdy nic nie castujemy.
+pub fn live() -> Option<Status> {
+    let g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let (at, s) = g.as_ref()?;
+    let mut s = s.clone();
+    if s.player == "PLAYING" {
+        s.time += at.elapsed().as_secs_f64();
+    }
+    if s.duration > 0.0 {
+        s.time = s.time.min(s.duration);
+    }
+    Some(s)
+}
+
+/// Utwór z kolejki silnika na telewizor, tą samą drogą co z okna.
+pub async fn load_track(app: AppHandle, t: &Value) -> Result<Status, String> {
+    let text = |k: &str| t[k].as_str().unwrap_or("").to_string();
+    let cover = t["coverLarge"]
+        .as_str()
+        .or(t["cover"].as_str())
+        .map(str::to_string);
+    let album = t["album"].as_str().map(str::to_string);
+    cast_load(
+        app,
+        text("id"),
+        text("title"),
+        text("artist"),
+        album,
+        cover,
+        0.0,
+        true,
+    )
+    .await
+}
+
 pub fn disconnect() {
     if let Some(tx) = SESSION.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let _ = tx.send(Cmd::Close);
@@ -850,6 +893,8 @@ pub fn cast_connect(webview: tauri::Webview, app: AppHandle, id: String) -> Resu
         Arc::new(move |s: &Status| {
             // zdarzenia zamykanej sesji po przełączeniu urządzenia zakończyłyby w oknie nową
             if s.session == CURRENT.load(Ordering::SeqCst) {
+                remember(s);
+                crate::native_audio::headless::on_cast(s);
                 let _ = app.emit("cast", s);
             }
         }),
@@ -914,6 +959,27 @@ pub fn cast_disconnect() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_state_runs_the_clock_only_while_playing_and_ends_with_the_session() {
+        let mut s = Status {
+            conn: "connected",
+            player: "PLAYING".into(),
+            time: 10.0,
+            duration: 10.5,
+            ..Default::default()
+        };
+        remember(&s);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let t = live().unwrap().time;
+        assert!(t > 10.0 && t <= 10.5, "{t}");
+        s.player = "PAUSED".into();
+        remember(&s);
+        assert_eq!(live().unwrap().time, 10.0);
+        s.conn = "closed";
+        remember(&s);
+        assert!(live().is_none());
+    }
 
     #[test]
     fn cast_message_round_trip() {
