@@ -63,7 +63,7 @@ export async function waitForLogin(lang: Language, attempts = 5, gapMs = 700): P
 }
 
 // tłumaczenia ma tylko frontend, a parser w backendzie potrzebuje kilku tekstów zastępczych
-const labels = (lang: Language) => {
+export const labels = (lang: Language) => {
   const t = translations[lang];
   return {
     unknownTrack: t.unknownTrack,
