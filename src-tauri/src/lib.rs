@@ -16,6 +16,7 @@ mod discover;
 mod downloads;
 mod dualsense;
 mod export_file;
+mod innertube;
 mod jsc;
 mod lastfm;
 mod library;
@@ -1106,6 +1107,19 @@ pub fn run() {
             deps::refresh_playback_deps,
             deps::get_innertube_config,
             ytm_api::ytm_browse,
+            innertube::ytm_browse_page,
+            innertube::ytm_mood_groups,
+            innertube::ytm_playlist_page,
+            innertube::ytm_playlist_details,
+            innertube::ytm_next_queue,
+            innertube::ytm_like_status,
+            innertube::ytm_related,
+            innertube::ytm_search,
+            innertube::ytm_suggestions,
+            innertube::ytm_signed_in,
+            innertube::ytm_session,
+            innertube::ytm_account,
+            innertube::ytm_action,
             link_import::playlist_import_link,
             user_plugins::user_plugins_list,
             user_plugins::user_plugins_install,
