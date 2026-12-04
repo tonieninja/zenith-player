@@ -3656,7 +3656,13 @@ export default function App() {
           radioForRef.current = nearId;
           void extendQueueWithRadio();
         }
-        if (crossfadeEnabledRef.current && left <= cfsNow + 25 && tailRef.current?.id !== nearId) {
+        // silnik natywny sam mierzy koniec utworu przed przejściem; drugie pobranie końca tylko dubluje ruch
+        if (
+          !isNativeAudio() &&
+          crossfadeEnabledRef.current &&
+          left <= cfsNow + 25 &&
+          tailRef.current?.id !== nearId
+        ) {
           tailRef.current = { id: nearId, end: null };
           const src = audio.src;
           if (src) {
