@@ -180,6 +180,7 @@ impl Mixer {
         }
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub fn exclusive(mut self, key: u64) -> Self {
         self.excl = Some(key);
         self
