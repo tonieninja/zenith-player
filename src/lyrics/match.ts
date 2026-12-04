@@ -39,6 +39,9 @@ const TITLE_SEP = /\s*[〜～~/／]\s*|\s+[-–—]\s+/;
 const VERSION_NOTE =
   /\b(?:mix|remix|edit|version|ver|remaster(?:ed)?|live|acoustic|instrumental|demo|from|feat|ft)\b/i;
 
+// druga nazwa z numerem części albo reprise to inny utwór pod wspólnym tytułem, nie jego drugi zapis
+const OTHER_PIECE = /\b(?:part|pt|reprise|intro|outro|interlude)\b/;
+
 const bareTitle = (title: string) =>
   title
     .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
@@ -65,8 +68,10 @@ export function titleSimilarity(queryTitle: string, candidateTitle: string): num
   const ct = normalizeLyricsText(candidateTitle);
   if (!t || !ct) return 0;
   if (ct === t) return 8;
-  const names = new Set(titleNames(candidateTitle).map(normalizeLyricsText));
-  if (titleNames(queryTitle).some((n) => names.has(normalizeLyricsText(n)))) return 7;
+  const qn = titleNames(queryTitle).map(normalizeLyricsText);
+  const cn = titleNames(candidateTitle).map(normalizeLyricsText);
+  const extra = [...qn.filter((n) => !cn.includes(n)), ...cn.filter((n) => !qn.includes(n))];
+  if (qn.some((n) => cn.includes(n)) && !extra.some((n) => OTHER_PIECE.test(n))) return 7;
   if (ct.includes(t) || t.includes(ct)) {
     const shorter = t.length < ct.length ? t : ct;
     if (shorter.length >= 8 || shorter.split(' ').filter(Boolean).length >= 2) return 4;
