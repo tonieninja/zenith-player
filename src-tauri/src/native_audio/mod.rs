@@ -62,6 +62,9 @@ struct Deck {
     norm: f64,
     loud_sum: f64,
     loud_n: u32,
+    // przerwy w trakcie grania tego utworu; ładowanie i dobieranie danych po przewinięciu się nie liczą
+    underruns: u32,
+    seek_at: Option<Instant>,
 }
 
 struct State {
@@ -98,7 +101,7 @@ pub fn available() -> bool {
 
 pub fn init(app: &AppHandle) {
     if start(Some(app.clone())).is_none() {
-        eprintln!("[zaudio] no audio output device, using webview audio");
+        crate::diag::warn("[zaudio] no audio output device, using webview audio".into());
         let _ = ENGINE.set(None);
     }
 }
@@ -132,6 +135,8 @@ fn start(app: Option<AppHandle>) -> Option<&'static Engine> {
             norm: 1.0,
             loud_sum: 0.0,
             loud_n: 0,
+            underruns: 0,
+            seek_at: None,
         })
         .collect();
     let st = State {
@@ -266,6 +271,8 @@ fn stop_deck(d: &mut Deck) {
     d.pending_seek = None;
     d.errored = false;
     d.last_t = 0.0;
+    d.underruns = 0;
+    d.seek_at = None;
     d.gen = GEN.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -301,6 +308,7 @@ fn do_seek(d: &mut Deck, t: f64, rate: f64) {
         return;
     }
     d.pending_seek = None;
+    d.seek_at = Some(Instant::now());
     let epoch = d.out.queue().flush();
     d.out.set_pos(t);
     d.out.drained.store(false, Ordering::SeqCst);
@@ -356,7 +364,7 @@ fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
             }
             DeckEv::Error(msg) => {
                 if !d.src.is_empty() && !d.errored {
-                    eprintln!("[zaudio] deck{i} error: {msg}");
+                    crate::diag::error(format!("[zaudio] deck{i} error: {msg}"));
                     d.errored = true;
                     d.want_play = false;
                     set_playing(d, false);
@@ -411,6 +419,10 @@ fn watch_decks(e: &Engine) {
         let starved = d.out.starved.load(Ordering::SeqCst) || no_dev;
         if starved && !d.buffering {
             d.buffering = true;
+            let seeked = d
+                .seek_at
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+            d.underruns += u32::from(!no_dev && !seeked);
             out.push("waiting");
         } else if d.buffering {
             let q = d.out.queue();
@@ -1113,6 +1125,55 @@ pub fn zaudio_snapshot() -> Snapshot {
     snapshot()
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Nerd {
+    codec: Option<&'static str>,
+    sample_rate: Option<u32>,
+    channels: Option<usize>,
+    output_rate: u32,
+    bitrate_kbps: Option<u32>,
+    mime: String,
+    buffered_secs: f64,
+    downloaded_pct: Option<f64>,
+    latency_ms: f64,
+    underruns: u32,
+}
+
+// średnia z rozmiaru pliku i długości: kontener dokłada ~1%, a VBR i tak nie ma jednej wartości
+fn avg_kbps(bytes: Option<u64>, secs: Option<f64>) -> Option<u32> {
+    let (b, s) = bytes.zip(secs.filter(|s| *s > 0.0))?;
+    Some((b as f64 * 8.0 / s / 1000.0).round() as u32)
+}
+
+pub fn nerd(src: &str) -> Option<Nerd> {
+    let e = engine()?;
+    let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let (i, d) = st
+        .decks
+        .iter()
+        .enumerate()
+        .find(|(_, d)| !src.is_empty() && d.src == src)?;
+    let fmt = decode::fmt_of(i);
+    let out_sr = output::sample_rate();
+    let (have, total) = d.buf.as_ref().map_or((0, None), |b| b.progress());
+    let frames = d.out.queue().frames;
+    Some(Nerd {
+        codec: fmt.map(|f| f.codec),
+        sample_rate: fmt.map(|f| f.sr),
+        channels: fmt.map(|f| f.ch).filter(|c| *c > 0),
+        output_rate: out_sr,
+        bitrate_kbps: avg_kbps(total, d.dur),
+        mime: d.buf.as_ref().map(|b| b.mime()).unwrap_or_default(),
+        buffered_secs: frames as f64 / out_sr.max(1) as f64,
+        downloaded_pct: total
+            .filter(|t| *t > 0)
+            .map(|t| (have as f64 * 100.0 / t as f64).min(100.0)),
+        latency_ms: output::LATENCY_US.load(Ordering::Relaxed) as f64 / 1000.0,
+        underruns: d.underruns,
+    })
+}
+
 pub fn is_headless() -> bool {
     HEADLESS.load(Ordering::SeqCst)
 }
@@ -1326,7 +1387,7 @@ pub mod headless {
             }
             return;
         }
-        eprintln!("[zaudio] headless: started queue index {i}");
+        crate::diag::log(format!("[zaudio] headless: started queue index {i}"));
         log_current(listened);
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1384,7 +1445,7 @@ pub mod headless {
                 play().await.is_ok()
             }
             None => {
-                eprintln!("[zaudio] headless: no stream for {id}, skipping");
+                crate::diag::warn(format!("[zaudio] headless: no stream for {id}, skipping"));
                 false
             }
         };
@@ -1943,6 +2004,11 @@ mod engine_tests {
         tokio::time::sleep(Duration::from_millis(600)).await;
         let t = snapshot().t;
         assert!(t > 0.35 && t < 0.9, "position moves in real time: {t}");
+        let n = nerd(&s.src).expect("stats for the playing deck");
+        assert_eq!((n.codec, n.sample_rate), (Some("opus"), Some(48000)));
+        assert!(n.channels.is_some() && n.bitrate_kbps.is_some_and(|k| k > 0));
+        assert_eq!(n.downloaded_pct, Some(100.0));
+        assert!(nerd("").is_none());
 
         output::NO_DEVICE.store(true, Ordering::SeqCst);
         let s = until(1.0, |s| s.buffering).await;
@@ -1952,6 +2018,11 @@ mod engine_tests {
         output::NO_DEVICE.store(false, Ordering::SeqCst);
         let s = until(1.0, |s| !s.buffering).await;
         assert!(!s.buffering && !s.paused, "device back resumes");
+        assert_eq!(
+            nerd(&s.src).map(|n| n.underruns),
+            Some(0),
+            "no device is not an underrun"
+        );
         run_cmd(Cmd::Seek { t: 0.4 });
 
         run_cmd(Cmd::Pause);

@@ -3,7 +3,7 @@ use super::output::{Chunk, DeckOut};
 use super::source::{Buf, Reader};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS};
@@ -340,6 +340,24 @@ impl Session {
         self.dur
     }
 
+    fn describe(&self) -> Fmt {
+        let (codec, ch) = match &self.dec {
+            Dec::Opus { ch, .. } => ("opus", *ch),
+            Dec::Sym(d) => {
+                let p = d.codec_params();
+                let name = symphonia::default::get_codecs()
+                    .get_codec(p.codec)
+                    .map_or("?", |c| c.short_name);
+                (name, p.channels.map_or(0, |c| c.count()))
+            }
+        };
+        Fmt {
+            codec,
+            sr: self.src_sr,
+            ch,
+        }
+    }
+
     pub fn seek(&mut self, t: f64, epoch: u64, rate: f64, out_sr: u32) -> Result<(), String> {
         self.epoch = epoch;
         self.rate = rate;
@@ -423,7 +441,7 @@ impl Session {
                 if self.buf.cancelled() {
                     return Err("cancelled".into());
                 }
-                crate::diag::log(format!("[zaudio] demux stopped: {e}"));
+                crate::diag::warn(format!("[zaudio] demux stopped: {e}"));
                 return Ok(None);
             }
         };
@@ -569,6 +587,26 @@ pub fn spawn(i: usize, out: Arc<DeckOut>, sink: Sink) -> Sender<DecCmd> {
 // częstotliwość, z jaką dekodery ostatnio otwierały sesję; inna niż urządzenia = utwór gra wolniej i niżej
 pub static DEC_SR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fmt {
+    pub codec: &'static str,
+    pub sr: u32,
+    pub ch: usize,
+}
+
+// format otwartej sesji każdego decka; Nerd Stats czyta go bez pytania wątku dekodera
+static FMT: [Mutex<Option<Fmt>>; 2] = [const { Mutex::new(None) }; 2];
+
+pub fn fmt_of(i: usize) -> Option<Fmt> {
+    *FMT.get(i)?.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn set_fmt(i: usize, f: Option<Fmt>) {
+    if let Some(m) = FMT.get(i) {
+        *m.lock().unwrap_or_else(|p| p.into_inner()) = f;
+    }
+}
+
 fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
     let mut s: Option<Session> = None;
     let mut levels = Vec::new();
@@ -603,15 +641,17 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                 rate,
             }) => {
                 s = None;
+                set_fmt(i, None);
                 let sr = super::output::sample_rate();
                 match Session::open(buf.clone(), gen, epoch, rate, sr) {
                     Ok(n) => {
                         DEC_SR.store(sr, Ordering::Relaxed);
+                        set_fmt(i, Some(n.describe()));
                         s = Some(n)
                     }
                     Err(e) => {
                         if !buf.cancelled() {
-                            crate::diag::log(format!("[zaudio] deck{i} open failed: {e}"));
+                            crate::diag::warn(format!("[zaudio] deck{i} open failed: {e}"));
                             sink(i, gen, DeckEv::Error(e));
                         }
                     }
@@ -638,12 +678,10 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                             cur.ready = true;
                             sink(i, cur.gen, DeckEv::Ready(cur.duration()));
                         }
-                        if crate::debug_log_enabled() {
-                            crate::diag::log(format!(
-                                "[zaudio] deck{i} seek {t:.2} took {:?}",
-                                started.elapsed()
-                            ));
-                        }
+                        crate::diag::debug(format!(
+                            "[zaudio] deck{i} seek {t:.2} took {:?}",
+                            started.elapsed()
+                        ));
                     }
                 }
                 continue;
@@ -679,7 +717,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
             }
             Err(e) => {
                 if !cur.buf.cancelled() {
-                    crate::diag::log(format!("[zaudio] deck{i} decode failed: {e}"));
+                    crate::diag::error(format!("[zaudio] deck{i} decode failed: {e}"));
                     sink(i, gen, DeckEv::Error(e));
                 }
                 s = None;

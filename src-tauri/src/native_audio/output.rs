@@ -305,6 +305,8 @@ static OUT: OnceLock<Out> = OnceLock::new();
 
 // bez strumienia mikser nie rusza, więc nikt inny nie zgłosi, że deck gra w ciszy
 pub static NO_DEVICE: AtomicBool = AtomicBool::new(false);
+// od wywołania callbacku do chwili, w której karta zagra te próbki, wg zegara sterownika (µs)
+pub static LATENCY_US: AtomicU32 = AtomicU32::new(0);
 
 pub fn decks() -> Option<[Arc<DeckOut>; 2]> {
     OUT.get().map(|o| o.decks.clone())
@@ -525,7 +527,7 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
     let build_with = |cfg: &cpal::StreamConfig| {
         let b = broken.clone();
         let err = move |e: cpal::StreamError| {
-            eprintln!("[zaudio] output error: {e}");
+            crate::diag::warn(format!("[zaudio] output error: {e}"));
             b.store(true, Ordering::Relaxed);
         };
         let mixer = Mixer::new(decks.clone(), sr);
@@ -535,7 +537,7 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
             cpal::SampleFormat::U16 => build::<u16>(&dev, cfg, ch, mixer, err),
             cpal::SampleFormat::I32 => build::<i32>(&dev, cfg, ch, mixer, err),
             other => {
-                eprintln!("[zaudio] unsupported sample format {other:?}");
+                crate::diag::error(format!("[zaudio] unsupported sample format {other:?}"));
                 None
             }
         }
@@ -559,7 +561,7 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         None => build_with(&base)?,
     };
     if let Err(e) = stream.play() {
-        eprintln!("[zaudio] output play failed: {e}");
+        crate::diag::error(format!("[zaudio] output play failed: {e}"));
         return None;
     }
     Some(Opened {
@@ -586,7 +588,14 @@ where
     let mut scratch: Vec<f32> = vec![0.0; 4096 * 2];
     dev.build_output_stream(
         cfg,
-        move |data: &mut [T], _| {
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            let ts = info.timestamp();
+            if let Some(l) = ts.playback.duration_since(&ts.callback) {
+                LATENCY_US.store(
+                    l.as_micros().min(u32::MAX as u128) as u32,
+                    Ordering::Relaxed,
+                );
+            }
             let frames = data.len() / ch.max(1);
             if scratch.len() < frames * 2 {
                 scratch.resize(frames * 2, 0.0);
@@ -610,7 +619,7 @@ where
         err,
         None,
     )
-    .map_err(|e| eprintln!("[zaudio] output open failed: {e}"))
+    .map_err(|e| crate::diag::error(format!("[zaudio] output open failed: {e}")))
     .ok()
 }
 

@@ -306,10 +306,10 @@ pub fn capture_login_session(app: &AppHandle) -> Result<bool, String> {
     let total = all.len();
     let cookies: Vec<StoredCookie> = all.into_iter().filter(is_session_cookie).collect();
     let marker = has_auth_marker(&cookies);
-    eprintln!(
+    crate::diag::log(format!(
         "[zenith] login capture: {total} cookies, {} google/youtube, auth marker: {marker}",
         cookies.len()
-    );
+    ));
     if cookies.is_empty() || !marker {
         return Ok(false);
     }

@@ -90,7 +90,7 @@ async fn ensure_ws_server() -> Result<u16, String> {
 
             tokio::spawn(async move {
                 if let Err(e) = axum::serve(listener, app).await {
-                    eprintln!("[Zenith] room ws error: {e}");
+                    crate::diag::error(format!("[Zenith] room ws error: {e}"));
                 }
             });
 

@@ -524,7 +524,7 @@ fn rebuild_main(app: &AppHandle, show: bool) -> bool {
                         let _ = win.set_focus();
                     }
                 }
-                Err(e) => eprintln!("[zenith] main webview rebuild failed: {e}"),
+                Err(e) => crate::diag::error(format!("[zenith] main webview rebuild failed: {e}")),
             }
             REBUILDING.store(false, Ordering::SeqCst);
             return;
@@ -556,7 +556,7 @@ fn rebuild_main(app: &AppHandle, show: bool) -> bool {
                     let _ = w.set_focus();
                 }
             }
-            Err(e) => eprintln!("[zenith] main window rebuild failed: {e}"),
+            Err(e) => crate::diag::error(format!("[zenith] main window rebuild failed: {e}")),
         }
         REBUILDING.store(false, Ordering::SeqCst);
     });
@@ -618,9 +618,7 @@ pub(crate) fn kwin_pin_aux_windows() {
             Ok(())
         };
         if let Err(e) = run() {
-            if crate::debug_log_enabled() {
-                eprintln!("[zenith] kwin pin unavailable: {e}");
-            }
+            crate::diag::debug(format!("[zenith] kwin pin unavailable: {e}"));
         }
     });
 }

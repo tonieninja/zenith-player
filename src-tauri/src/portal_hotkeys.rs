@@ -50,7 +50,7 @@ pub fn sync(app: &tauri::AppHandle, bindings: Vec<(String, String)>) {
         let app = app.clone();
         std::thread::spawn(move || {
             if let Err(e) = run(&app, &bindings) {
-                eprintln!("[zenith] global shortcuts portal unavailable: {e}");
+                crate::diag::warn(format!("[zenith] global shortcuts portal unavailable: {e}"));
             }
         });
         return;

@@ -551,7 +551,7 @@ async fn get_stream_url_locked(
             "bot"
         };
         player::note_kind(&video_id, kind);
-        crate::diag::log(format!(
+        crate::diag::warn(format!(
             "[Zenith] {video_id} skipped during {kind} cooldown"
         ));
         return Ok(None);
@@ -642,7 +642,7 @@ async fn get_stream_url_locked(
             },
         );
     }
-    crate::diag::log(format!(
+    crate::diag::error(format!(
         "[Zenith] no stream for {video_id}: {}",
         player::failure_of(&video_id).unwrap_or("?")
     ));

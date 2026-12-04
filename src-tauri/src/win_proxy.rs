@@ -51,7 +51,7 @@ fn apply(p: String) {
     } else {
         format!("http://{p}")
     };
-    eprintln!("[zenith] using windows proxy for rust http: {url}");
+    crate::diag::log(format!("[zenith] using windows proxy for rust http: {url}"));
     std::env::set_var("HTTPS_PROXY", &url);
     std::env::set_var("HTTP_PROXY", &url);
     if !has_env("NO_PROXY") {

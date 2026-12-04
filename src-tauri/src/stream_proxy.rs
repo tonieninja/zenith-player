@@ -66,7 +66,7 @@ pub(crate) fn cached_client(
             static LOGGED: std::sync::atomic::AtomicBool =
                 std::sync::atomic::AtomicBool::new(false);
             if !LOGGED.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                crate::diag::log(format!("[Zenith] http client build failed: {e}"));
+                crate::diag::error(format!("[Zenith] http client build failed: {e}"));
             }
             None
         }
@@ -176,7 +176,7 @@ async fn send_upstream(
     match first_try.await {
         Ok(r) => Ok(r),
         Err(e) => {
-            crate::diag::log(format!(
+            crate::diag::warn(format!(
                 "[Zenith] upstream route failed ({}), trying the other one",
                 e
             ));
@@ -444,7 +444,7 @@ pub async fn start_background() {
 
                 tokio::spawn(async move {
                     if let Err(e) = axum::serve(listener, app).await {
-                        crate::diag::log(format!("[Zenith] stream proxy error: {}", e));
+                        crate::diag::warn(format!("[Zenith] stream proxy error: {}", e));
                     }
                 });
                 return;
@@ -455,7 +455,7 @@ pub async fn start_background() {
             }
         }
     }
-    crate::diag::log(format!("[Zenith] stream proxy bind failed: {last_err}"));
+    crate::diag::error(format!("[Zenith] stream proxy bind failed: {last_err}"));
 }
 
 async fn proxy_stream(
@@ -480,7 +480,7 @@ async fn proxy_stream(
             .ok_or(StatusCode::NOT_FOUND)?,
     };
     if !allowed_upstream(&upstream.url) {
-        crate::diag::log(format!("[Zenith] refused non-YouTube upstream for {}", id));
+        crate::diag::warn(format!("[Zenith] refused non-YouTube upstream for {}", id));
         remove_direct_url(&id);
         return Err(StatusCode::BAD_GATEWAY);
     }
@@ -673,7 +673,7 @@ async fn fetch_upstream(
         };
         if !refused {
             if let Err(e) = &res {
-                crate::diag::log(format!("[Zenith] proxy upstream error ({}): {}", id, e));
+                crate::diag::warn(format!("[Zenith] proxy upstream error ({}): {}", id, e));
             }
             return res.map_err(|_| StatusCode::BAD_GATEWAY);
         }

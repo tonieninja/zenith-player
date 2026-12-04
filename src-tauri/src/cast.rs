@@ -668,7 +668,7 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
                         break;
                     }
                     Flow::Lost(e) => {
-                        crate::diag::log(format!("[Zenith] cast link lost: {e}"));
+                        crate::diag::warn(format!("[Zenith] cast link lost: {e}"));
                         // zapytanie wysłane przed zerwaniem nie dostanie już odpowiedzi
                         if let Some((_, r, _)) = s.waiting.take() {
                             let _ = r.send(Err("connection lost".into()));

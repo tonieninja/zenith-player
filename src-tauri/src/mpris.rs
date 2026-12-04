@@ -309,7 +309,7 @@ fn conn(app: &AppHandle) -> Option<&'static zbus::blocking::Connection> {
         match r {
             Ok(c) => Some(c),
             Err(e) => {
-                eprintln!("[Zenith] mpris unavailable: {e}");
+                crate::diag::warn(format!("[Zenith] mpris unavailable: {e}"));
                 None
             }
         }

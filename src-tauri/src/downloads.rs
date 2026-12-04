@@ -576,7 +576,7 @@ async fn tag_file(part: &std::path::Path, meta: &DownloadMeta, ext: &str) -> Opt
     match size {
         Ok(n) => Some(n),
         Err(e) => {
-            eprintln!("[downloads] tags skipped for {}: {e}", meta.id);
+            crate::diag::warn(format!("[downloads] tags skipped for {}: {e}", meta.id));
             let _ = std::fs::remove_file(&dst);
             None
         }

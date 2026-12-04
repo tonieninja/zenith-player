@@ -1,0 +1,130 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+const at = (h: number, m: number, s: number) => new Date(2026, 0, 1, h, m, s).getTime() / 1000;
+const LOGS = [
+  { t: at(1, 2, 5), level: 'debug', msg: '[zaudio] download complete' },
+  { t: at(1, 2, 6), level: 'info', msg: '[Zenith] innertube VISIONOS ok for abc' },
+  { t: at(1, 2, 7), level: 'warn', msg: '[Zenith] upstream route failed' },
+  { t: at(1, 2, 8), level: 'error', msg: '[zaudio] deck0 decode failed: eof' },
+];
+const NATIVE = {
+  source: 'stream',
+  client: 'WEB_REMIX',
+  itag: '251',
+  codec: 'opus',
+  sampleRate: 48000,
+  channels: 2,
+  outputRate: 44100,
+  bitrateKbps: 141,
+  mime: 'audio/webm',
+  bufferedSecs: 2.96,
+  downloadedPct: 37.4,
+  latencyMs: 21.6,
+  underruns: 1,
+};
+
+const invoke = vi.fn(async (cmd: string, _args?: unknown): Promise<unknown> =>
+  cmd === 'diag_logs' ? LOGS : cmd === 'nerd_stats' ? NATIVE : undefined
+);
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (...a: unknown[]) => invoke(...(a as [string])),
+}));
+
+const { LogsSetting, filterLogs, formatLog } = await import('../components/LogsSetting');
+const { NerdStats, nerdRows } = await import('../components/player/NerdStats');
+const { translations } = await import('../i18n');
+type Entry = Parameters<typeof formatLog>[0];
+
+beforeAll(() => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+});
+afterEach(() => {
+  vi.useRealTimers();
+  invoke.mockClear();
+  document.body.innerHTML = '';
+});
+
+const flush = () => act(async () => {});
+
+describe('logs', () => {
+  it('filters by threshold and formats local time', () => {
+    const list = LOGS as Entry[];
+    expect(filterLogs(list, 'debug')).toHaveLength(4);
+    expect(filterLogs(list, 'info').map((e) => e.level)).toEqual(['info', 'warn', 'error']);
+    expect(filterLogs(list, 'warn').map((e) => e.level)).toEqual(['warn', 'error']);
+    expect(filterLogs(list, 'error').map((e) => e.level)).toEqual(['error']);
+    expect(formatLog(list[2])).toBe('01:02:07 WARN  [Zenith] upstream route failed');
+  });
+
+  it('copies the chosen level oldest first and shows the list newest first', async () => {
+    const writeText = vi.fn(async (_: string) => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    await act(async () => createRoot(el).render(<LogsSetting lang="en" />));
+    const button = (label: string) =>
+      [...el.querySelectorAll('button')].find((b) => b.textContent === label)!;
+
+    act(() => el.querySelector<HTMLElement>('.zen-select-trigger')!.click());
+    act(() => [...el.querySelectorAll<HTMLElement>('[role="option"]')][2].click());
+    act(() => button('Copy anonymized logs').click());
+    await flush();
+    expect(writeText).toHaveBeenCalledWith(
+      '01:02:07 WARN  [Zenith] upstream route failed\n01:02:08 ERROR [zaudio] deck0 decode failed: eof'
+    );
+
+    expect(el.querySelector('[role="log"]')).toBeNull();
+    act(() => button('Show').click());
+    await flush();
+    const rows = [...el.querySelectorAll('.diag-log-row')].map((r) => r.className);
+    expect(rows).toEqual(['diag-log-row is-error', 'diag-log-row is-warn']);
+  });
+});
+
+describe('stats for nerds', () => {
+  const t = translations.en;
+
+  it('describes the native engine and falls back for webview audio', () => {
+    expect(Object.fromEntries(nerdRows(NATIVE as never, t))).toEqual({
+      Source: 'YouTube stream',
+      'Innertube client': 'WEB_REMIX',
+      itag: '251',
+      Codec: 'opus · audio/webm',
+      Bitrate: '141 kb/s',
+      'Sample rate': '48.0 kHz → 44.1 kHz',
+      Channels: '2',
+      Buffer: '3.0 s · 37%',
+      'Output latency': '22 ms',
+      'Buffer underruns': '1',
+    });
+    expect(nerdRows({ source: 'local' }, t)).toEqual([
+      ['Source', 'Local file'],
+      ['Innertube client', '—'],
+      ['itag', '—'],
+    ]);
+  });
+
+  it('polls once a second only while open and visible', async () => {
+    vi.useFakeTimers();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    const src = () => 'http://127.0.0.1:1/zenith/t/abc';
+    await act(async () => root.render(<NerdStats lang="en" getSrc={src} onClose={() => {}} />));
+    expect(invoke).toHaveBeenCalledWith('nerd_stats', { src: 'http://127.0.0.1:1/zenith/t/abc' });
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(el.textContent).toContain('WEB_REMIX');
+
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    await act(async () => vi.advanceTimersByTime(2000));
+    expect(invoke).toHaveBeenCalledTimes(3);
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+
+    act(() => root.unmount());
+    await act(async () => vi.advanceTimersByTime(3000));
+    expect(invoke).toHaveBeenCalledTimes(3);
+  });
+});
