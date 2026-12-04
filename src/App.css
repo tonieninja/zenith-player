@@ -4769,6 +4769,18 @@ html.has-cover-theme .main-play-pause-circle {
   color: #fff;
 }
 
+.queue-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.queue-sort-progress {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  font-variant-numeric: tabular-nums;
+}
+
 .queue-drawer-item {
   display: flex;
   align-items: center;

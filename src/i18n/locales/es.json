@@ -819,5 +819,13 @@
   "recapTopArtists": "Artistas más escuchados",
   "recapTopTracks": "Canciones más escuchadas",
   "recapHours": "Cuándo escuchas",
-  "recapHourTip": "{hour} · {n} min"
+  "recapHourTip": "{hour} · {n} min",
+  "automix": "Automix",
+  "automixDesc": "Los fundidos empiezan en el pulso y duran compases completos; con tempos parecidos, más largos.",
+  "queueSort": "Ordenar",
+  "queueSortTempo": "Por tempo",
+  "queueSortGenre": "Por género",
+  "queueSortProgress": "Analizando {done}/{total}",
+  "queueSorted": "Se ordenaron las próximas {n} canciones",
+  "queueSortNone": "No se pudo obtener el tempo ni el género de estas canciones"
 }
