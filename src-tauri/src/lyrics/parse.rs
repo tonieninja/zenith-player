@@ -1,0 +1,608 @@
+use base64::Engine;
+use serde_json::Value;
+
+use super::{js_len, js_num, js_num_str, js_string, line, squash, Line};
+
+const BREAK_MARK: &str = "♪";
+// krótsza cisza między linijkami to oddech, nie przerwa instrumentalna
+const BREAK_MIN_S: f64 = 5.0;
+
+fn blank(text: &str) -> bool {
+    re!(r"^[♪♫*\-_.\s]*$").is_match(text)
+}
+
+// pusta linijka to koniec wokalu: przed dłuższą przerwą wstawiamy ♪, żeby poprzednia linia zgasła
+pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
+    lines.sort_by(|a, b| a.time.total_cmp(&b.time));
+    let mut out: Vec<Line> = Vec::new();
+    let mut pause: Option<f64> = None;
+    for l in lines {
+        let text = squash(&l.text);
+        if blank(&text) {
+            if let Some(last) = out.last() {
+                if pause.is_none() && l.time - last.time >= 1.0 {
+                    pause = Some(l.time);
+                }
+            }
+            continue;
+        }
+        if let Some(p) = pause {
+            if l.time - p >= BREAK_MIN_S {
+                out.push(line(p, BREAK_MARK));
+            }
+        }
+        pause = None;
+        if let Some(prev) = out.last_mut() {
+            if prev.text == text && l.time - prev.time < 0.45 {
+                continue;
+            }
+            // duet w jednym znaczniku: druga linijka nigdy nie zostałaby aktywna, więc łączymy obie
+            if prev.time == l.time {
+                prev.text = format!("{} / {}", prev.text, text);
+                continue;
+            }
+        }
+        out.push(Line { time: l.time, text });
+    }
+    if let Some(p) = pause {
+        out.push(line(p, BREAK_MARK));
+    }
+    out
+}
+
+pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
+    // dodatni [offset:] w LRC znaczy, że tekst ma wejść wcześniej
+    let offset = re!(r"(?im)^\s*\[offset:\s*([+-]?[0-9]+)\s*\]")
+        .captures(text)
+        .map(|c| js_num_str(&c[1]))
+        .unwrap_or(0.0)
+        / 1000.0;
+    let mut lines = Vec::new();
+    for row in text.split('\n') {
+        let row = row.strip_suffix('\r').unwrap_or(row);
+        let stamps: Vec<_> = re!(r"\[([0-9]+):([0-9]+)(?:[.:]([0-9]+))?\]")
+            .captures_iter(row)
+            .collect();
+        if stamps.is_empty() {
+            continue;
+        }
+        let no_tags = re!(r"\[[^\]]+\]").replace_all(row, "");
+        let lyric = re!(r"<[^>]+>").replace_all(&no_tags, "");
+        let lyric = lyric.trim();
+        for m in stamps {
+            let frac = m.get(3).map_or(0.0, |f| {
+                js_num_str(f.as_str()) / 10f64.powi(f.as_str().len() as i32)
+            });
+            let t = js_num_str(&m[1]) * 60.0 + js_num_str(&m[2]) + frac;
+            lines.push(line((t - offset).max(0.0), lyric));
+        }
+    }
+    normalize_synced(lines)
+}
+
+fn first_set<'a>(vals: &[Option<&'a Value>]) -> Option<&'a Value> {
+    vals.iter().copied().flatten().find(|v| !v.is_null())
+}
+
+fn text_of(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        v => js_string(v),
+    }
+}
+
+pub(crate) fn parse_richsync(text: &str) -> Vec<Line> {
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    for row in &rows {
+        let time_v = row.get("time");
+        let t = match first_set(&[row.get("ts"), time_v.and_then(|t| t.get("total"))]) {
+            Some(v) => js_num(Some(v)),
+            None => js_num(time_v),
+        };
+        let text = match row.get("l") {
+            Some(Value::Array(words)) => words
+                .iter()
+                .map(|w| text_of(first_set(&[w.get("c"), w.get("text")])))
+                .collect(),
+            _ => text_of(first_set(&[row.get("x"), row.get("text")])),
+        };
+        if !t.is_finite() {
+            continue;
+        }
+        lines.push(Line { time: t, text });
+        // pole te to koniec śpiewanej linii, po nim może zacząć się przerwa instrumentalna
+        let end = js_num(row.get("te"));
+        if end.is_finite() && end > t {
+            lines.push(line(end, ""));
+        }
+    }
+    normalize_synced(lines)
+}
+
+pub(crate) fn parse_mxm_subtitles(text: &str) -> Vec<Line> {
+    let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(text) else {
+        return Vec::new();
+    };
+    let mut lines = Vec::new();
+    for row in &rows {
+        let time_v = row.get("time");
+        let t = match first_set(&[time_v.and_then(|t| t.get("total")), row.get("ts")]) {
+            Some(v) => js_num(Some(v)),
+            None => js_num(time_v),
+        };
+        if t.is_finite() {
+            let text = text_of(first_set(&[row.get("text"), row.get("x")]));
+            lines.push(Line { time: t, text });
+        }
+    }
+    normalize_synced(lines)
+}
+
+pub(crate) fn parse_musixmatch_synced(body: &str) -> Vec<Line> {
+    let trimmed = body.trim();
+    if trimmed.starts_with('[') && trimmed.contains('{') {
+        let rich = parse_richsync(trimmed);
+        if !rich.is_empty() {
+            return rich;
+        }
+        let mxm = parse_mxm_subtitles(trimmed);
+        if !mxm.is_empty() {
+            return mxm;
+        }
+    }
+    parse_lrc(body)
+}
+
+fn entity(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "amp" => "&",
+        "lt" => "<",
+        "gt" => ">",
+        "quot" => "\"",
+        "apos" => "'",
+        "nbsp" => " ",
+        _ => return None,
+    })
+}
+
+fn code_point(n: f64) -> Option<String> {
+    if !n.is_finite() || n < 0.0 || n > u32::MAX as f64 {
+        return None;
+    }
+    char::from_u32(n as u32).map(String::from)
+}
+
+fn parse_int(digits: &str, radix: u32) -> f64 {
+    digits.chars().fold(0.0, |acc, c| {
+        acc * f64::from(radix) + f64::from(c.to_digit(radix).unwrap_or(0))
+    })
+}
+
+pub(crate) fn decode_entities(s: &str) -> String {
+    re!(r"(?i)&(#x[0-9a-f]+|#[0-9]+|[a-z]+);")
+        .replace_all(s, |c: &regex::Captures| {
+            let e = &c[1];
+            let decoded = if let Some(num) = e.strip_prefix('#') {
+                match num.strip_prefix(['x', 'X']) {
+                    Some(hex) => code_point(parse_int(hex, 16)),
+                    None => code_point(parse_int(num, 10)),
+                }
+            } else {
+                entity(&e.to_lowercase()).map(String::from)
+            };
+            decoded.unwrap_or_else(|| c[0].to_string())
+        })
+        .into_owned()
+}
+
+// TTML podaje czas jako 12.3, 12.3s, 1:02.5 albo 0:01:02.5
+pub(crate) fn ttml_time(v: Option<&str>) -> Option<f64> {
+    let v = v.filter(|v| !v.is_empty())?;
+    let s = v.trim();
+    let s = s.strip_suffix('s').unwrap_or(s);
+    let mut acc = 0.0;
+    for part in s.split(':') {
+        let x = js_num_str(part);
+        if !x.is_finite() {
+            return None;
+        }
+        acc = acc * 60.0 + x;
+    }
+    Some(acc)
+}
+
+// chórki (x-bg) wycinamy, bo w jednej linii zlewałyby się z głównym wokalem
+pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
+    let body = &xml[xml.find("<body").unwrap_or(0)..];
+    let mut lines = Vec::new();
+    for m in re!(r"<p(?-u:\b)([^>]*)>((?s:.)*?)</p>").captures_iter(body) {
+        let attrs = &m[1];
+        let attr = |name: &regex::Regex| name.captures(attrs).map(|c| c[1].to_string());
+        let Some(begin) = ttml_time(attr(re!(r#"(?-u:\b)begin="([^"]+)""#)).as_deref()) else {
+            continue;
+        };
+        let mut text = String::new();
+        let mut bg_depth = 0u32;
+        for tok in re!(r"</?span(?-u:\b)[^>]*>|<br\s*/?>|[^<]+|<[^>]*>").find_iter(&m[2]) {
+            let t = tok.as_str();
+            if t.starts_with("<span") {
+                if bg_depth > 0 || t.contains("x-bg") {
+                    bg_depth += 1;
+                }
+            } else if t.starts_with("</span") {
+                bg_depth = bg_depth.saturating_sub(1);
+            } else if t.starts_with("<br") {
+                if bg_depth == 0 {
+                    text.push(' ');
+                }
+            } else if !t.starts_with('<') && bg_depth == 0 {
+                text.push_str(t);
+            }
+        }
+        let text = squash(&decode_entities(&text));
+        if text.is_empty() {
+            continue;
+        }
+        lines.push(Line { time: begin, text });
+        // pusty wpis na końcu linii pozwala normalize_synced wykryć przerwę instrumentalną
+        if let Some(end) = ttml_time(attr(re!(r#"(?-u:\b)end="([^"]+)""#)).as_deref()) {
+            if end > begin {
+                lines.push(line(end, ""));
+            }
+        }
+    }
+    normalize_synced(lines)
+}
+
+// chińskie serwisy wstawiają na początek linijki z autorami, w tekście nie mają czego szukać
+fn is_credit(text: &str) -> bool {
+    re!(r"(?i)^\s*(作词|作詞|作曲|编曲|編曲|制作人|製作人|监制|監製|混音|母带|母帶|录音|錄音|和声|和聲|吉他|贝斯|鼓|弦乐|出品|发行|發行|OP|SP|词|詞|曲|lyrics?\s*by|written\s*by|composed\s*by|produced\s*by|producer|composer|lyricist|arranged\s*by|mixed\s*by|mastered\s*by)\s*[:：]")
+        .is_match(text)
+}
+
+// krótka etykieta, dwukropek i nazwisko, np. "Drums：David Stewart"
+fn is_label(text: &str) -> bool {
+    re!(r"^[^:：]{1,24}\s*[:：]\s*\S").is_match(text)
+        && re!(r"[:：]")
+            .split(text)
+            .next()
+            .unwrap_or("")
+            .split_whitespace()
+            .count()
+            <= 4
+}
+
+fn is_name_list(text: &str) -> bool {
+    let parts: Vec<&str> = text.split('/').collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| re!(r"^\S+( \S+){0,3}$").is_match(p.trim()) && p.trim() == *p)
+}
+
+pub(crate) fn strip_credits(lines: Vec<Line>, title: &str) -> Vec<Line> {
+    let t = title.trim().to_lowercase();
+    let mut head = true;
+    lines
+        .into_iter()
+        .enumerate()
+        .filter(|(i, l)| {
+            if is_credit(&l.text) {
+                return false;
+            }
+            // pierwsza linijka bywa samym "Tytuł - Wykonawca"
+            if *i == 0
+                && !t.is_empty()
+                && l.text.to_lowercase().starts_with(&t)
+                && re!(r"\s[-–]\s").is_match(&l.text)
+            {
+                return false;
+            }
+            // blok opisów przed pierwszą prawdziwą linijką tekstu, też sama lista autorów "A/B/C"
+            if head && (is_label(&l.text) || is_name_list(&l.text)) {
+                return false;
+            }
+            head = false;
+            true
+        })
+        .map(|(_, l)| l)
+        .collect()
+}
+
+/// `atob` z JS (bez paddingu, z ignorowaniem bitów na końcu), potem UTF-8.
+pub(crate) fn atob(s: &str) -> Option<Vec<u8>> {
+    use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+    const LENIENT: GeneralPurpose = GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        GeneralPurposeConfig::new()
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+            .with_decode_allow_trailing_bits(true),
+    );
+    let clean: String = s.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    LENIENT.decode(clean).ok()
+}
+
+pub(crate) fn base64_utf8(s: &str) -> Option<String> {
+    let clean: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    atob(&clean).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+
+pub(crate) const NAMED_HTML: [(&str, &str); 13] = [
+    ("amp", "&"),
+    ("lt", "<"),
+    ("gt", ">"),
+    ("quot", "\""),
+    ("apos", "'"),
+    ("nbsp", " "),
+    ("hellip", "…"),
+    ("mdash", "\u{2014}"),
+    ("ndash", "–"),
+    ("lsquo", "\u{2018}"),
+    ("rsquo", "\u{2019}"),
+    ("ldquo", "\u{201C}"),
+    ("rdquo", "\u{201D}"),
+];
+
+/// Wariant z modułu YouTube: trzy przebiegi po kolei, nazwy z szerszej tabeli.
+pub(crate) fn decode_html_entities(input: &str) -> String {
+    let s = re!(r"(?i)&#x([0-9a-f]+);").replace_all(input, |c: &regex::Captures| {
+        code_point(parse_int(&c[1], 16)).unwrap_or_else(|| c[0].to_string())
+    });
+    let s = re!(r"&#([0-9]+);").replace_all(&s, |c: &regex::Captures| {
+        code_point(parse_int(&c[1], 10)).unwrap_or_else(|| c[0].to_string())
+    });
+    re!(r"(?i)&([a-z]+);")
+        .replace_all(&s, |c: &regex::Captures| {
+            let name = c[1].to_lowercase();
+            NAMED_HTML
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, v)| v.to_string())
+                .unwrap_or_else(|| c[0].to_string())
+        })
+        .into_owned()
+}
+
+pub(crate) fn parse_vtt(text: &str) -> Vec<Line> {
+    let text = text.replace('\r', "");
+    let mut lines = Vec::new();
+    for block in re!(r"\n\n+").split(&text) {
+        let Some(m) =
+            re!(r"(?:([0-9]{2}):)?([0-9]{2}):([0-9]{2})[.,]([0-9]{3})\s*-->").captures(block)
+        else {
+            continue;
+        };
+        let hours = m.get(1).map_or(0.0, |h| js_num_str(h.as_str()));
+        let time = hours * 3600.0
+            + js_num_str(&m[2]) * 60.0
+            + js_num_str(&m[3])
+            + js_num_str(&m[4]) / 1000.0;
+        let joined = block
+            .split('\n')
+            .filter(|l| {
+                !l.is_empty()
+                    && !l.contains("-->")
+                    && *l != "WEBVTT"
+                    && !re!(r"^[0-9]+$").is_match(l.trim())
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        let no_tags = re!(r"<[^>]+>").replace_all(&joined, "");
+        let payload = decode_html_entities(&no_tags.replace("&nbsp;", " "));
+        let payload = payload.trim();
+        if payload.is_empty() || re!(r"^[♪♫*\-_.\s]+$").is_match(payload) {
+            continue;
+        }
+        lines.push(line(time, payload));
+    }
+    normalize_synced(merge_caption_phrases(lines))
+}
+
+pub(crate) fn merge_caption_phrases(lines: Vec<Line>) -> Vec<Line> {
+    if lines.len() < 10 {
+        return lines;
+    }
+    let mut gaps: Vec<f64> = lines.windows(2).map(|w| w[1].time - w[0].time).collect();
+    gaps.sort_by(f64::total_cmp);
+    if gaps[gaps.len() / 2] > 1.05 {
+        return lines;
+    }
+    let mut out = Vec::new();
+    let mut buf = String::new();
+    let mut start = 0.0;
+    for (i, l) in lines.iter().enumerate() {
+        let next_gap = lines.get(i + 1).map_or(99.0, |n| n.time - l.time);
+        if buf.is_empty() {
+            start = l.time;
+            buf = l.text.clone();
+        } else {
+            buf = format!("{buf} {}", l.text);
+        }
+        let long = js_len(&buf) >= 42 || buf.split(' ').count() >= 8;
+        if next_gap > 1.2 || long {
+            out.push(Line {
+                time: start,
+                text: squash(&buf),
+            });
+            buf.clear();
+        }
+    }
+    if !buf.trim().is_empty() {
+        out.push(Line {
+            time: start,
+            text: squash(&buf),
+        });
+    }
+    if out.len() >= 4 {
+        out
+    } else {
+        lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn l(time: f64, text: &str) -> Line {
+        line(time, text)
+    }
+
+    #[test]
+    fn lrc_turns_a_blank_stamp_before_a_long_solo_into_a_break() {
+        let lrc =
+            "[00:10.00]before the solo\n[00:13.00]\n[00:45.00]after\n[00:47.00] \n[00:49.00]next";
+        assert_eq!(
+            parse_lrc(lrc),
+            vec![
+                l(10.0, "before the solo"),
+                l(13.0, "♪"),
+                l(45.0, "after"),
+                l(49.0, "next")
+            ]
+        );
+        assert_eq!(
+            parse_lrc("[00:01.00]one\n[00:02.00]two\n[00:04.00]♪"),
+            vec![l(1.0, "one"), l(2.0, "two"), l(4.0, "♪")]
+        );
+    }
+
+    #[test]
+    fn lrc_joins_duet_lines_and_applies_the_offset_tag() {
+        assert_eq!(
+            parse_lrc("[offset:+500]\n[00:05.00]me\n[00:05.00]you\n[00:07.00]us"),
+            vec![l(4.5, "me / you"), l(6.5, "us")]
+        );
+        assert_eq!(parse_lrc("[00:27.39]x\r\n[01:02]y")[1], l(62.0, "y"));
+        assert_eq!(parse_lrc("[00:27.39]x")[0].time, 27.39);
+    }
+
+    #[test]
+    fn richsync_line_end_starts_a_break() {
+        let body = r#"[{"ts":1,"te":3,"x":"first"},{"ts":20,"te":22,"x":"second"}]"#;
+        assert_eq!(
+            parse_richsync(body),
+            vec![
+                l(1.0, "first"),
+                l(3.0, "♪"),
+                l(20.0, "second"),
+                l(22.0, "♪")
+            ]
+        );
+        let words = r#"[{"ts":"2.5","l":[{"c":"wo"},{"c":"rd"}]}]"#;
+        assert_eq!(parse_richsync(words), vec![l(2.5, "word")]);
+        assert!(parse_richsync("not json").is_empty());
+    }
+
+    #[test]
+    fn musixmatch_body_falls_back_from_json_to_lrc() {
+        let subs =
+            r#"[{"text":"line one","time":{"total":1.5}},{"text":"line two","time":{"total":3}}]"#;
+        assert_eq!(
+            parse_musixmatch_synced(subs),
+            vec![l(1.5, "line one"), l(3.0, "line two")]
+        );
+        assert_eq!(
+            parse_musixmatch_synced("[00:01.00]one"),
+            vec![l(1.0, "one")]
+        );
+    }
+
+    #[test]
+    fn ttml_reads_every_time_format() {
+        assert_eq!(ttml_time(Some("27.395")), Some(27.395));
+        assert_eq!(ttml_time(Some("27.395s")), Some(27.395));
+        assert!((ttml_time(Some("3:21.570")).unwrap() - 201.57).abs() < 1e-9);
+        assert_eq!(ttml_time(Some("0:01:02.5")), Some(62.5));
+        assert_eq!(ttml_time(Some("x")), None);
+        assert_eq!(ttml_time(None), None);
+    }
+
+    #[test]
+    fn ttml_joins_word_spans_and_drops_background_vocals() {
+        let xml = r#"<tt><body><div><p begin="27.395" end="28.9"><span begin="27.395">line</span> <span begin="27.5">one</span></p><p begin="30.1"><span>t</span><span>wo</span> <span ttm:role="x-bg"><span>(ooh)</span></span> &amp; more</p><p begin="31">  </p></div></body></tt>"#;
+        assert_eq!(
+            parse_ttml(xml),
+            vec![l(27.395, "line one"), l(30.1, "two & more")]
+        );
+    }
+
+    #[test]
+    fn ttml_marks_the_gap_after_a_line_end_as_a_break() {
+        let xml = r#"<tt><body><p begin="10" end="12">verse</p><p begin="40" end="42">chorus</p></body></tt>"#;
+        assert_eq!(
+            parse_ttml(xml),
+            vec![
+                l(10.0, "verse"),
+                l(12.0, "♪"),
+                l(40.0, "chorus"),
+                l(42.0, "♪")
+            ]
+        );
+    }
+
+    #[test]
+    fn credits_and_title_header_are_removed() {
+        let lines = vec![
+            l(0.0, "Made Up Song - Some Artist"),
+            l(1.0, "作词 : Someone"),
+            l(2.0, "Lyrics by：Someone Else"),
+            l(3.0, "Drums：A Drummer"),
+            l(4.0, "Background Vocals : Someone"),
+            l(5.0, "Ann Example/Bob Example/Cy Example"),
+            l(27.0, "line one"),
+            l(40.0, "Note: line two"),
+        ];
+        assert_eq!(
+            strip_credits(lines, "Made Up Song"),
+            vec![l(27.0, "line one"), l(40.0, "Note: line two")]
+        );
+    }
+
+    #[test]
+    fn base64_decodes_utf8_and_tolerates_missing_padding() {
+        let enc = base64::engine::general_purpose::STANDARD.encode("[00:01.00]你好");
+        assert_eq!(base64_utf8(&enc).as_deref(), Some("[00:01.00]你好"));
+        assert_eq!(atob("YWI").as_deref(), Some(&b"ab"[..]));
+        assert!(base64_utf8("%%%").is_none());
+    }
+
+    #[test]
+    fn entities_decode_like_the_browser() {
+        assert_eq!(
+            decode_entities("a &amp; b &#65;&#x42; &bogus;"),
+            "a & b AB &bogus;"
+        );
+        assert_eq!(decode_html_entities("x&hellip;&NDASH;&#x1F600;"), "x…–😀");
+    }
+
+    const VTT: &str = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nraz\n\n00:00:02.000 --> 00:00:04.000\ndwa\n\n00:00:04.000 --> 00:00:06.000\n<c>trzy</c>\n\n2\n00:06.000 --> 00:08.000\ncztery &amp; pięć\n\n00:00:09.000 --> 00:00:10.000\n♪\n";
+
+    #[test]
+    fn vtt_reads_cues_and_skips_music_notes() {
+        assert_eq!(
+            parse_vtt(VTT),
+            vec![
+                l(0.0, "raz"),
+                l(2.0, "dwa"),
+                l(4.0, "trzy"),
+                l(6.0, "cztery & pięć")
+            ]
+        );
+    }
+
+    #[test]
+    fn fast_caption_fragments_merge_into_phrases() {
+        let words: Vec<Line> = (0..36).map(|i| l(f64::from(i) * 0.5, "word")).collect();
+        let merged = merge_caption_phrases(words);
+        assert_eq!(merged.len(), 5);
+        assert_eq!(merged[0].text, "word word word word word word word word");
+        assert_eq!(merged[1].time, 4.0);
+        assert_eq!(merged[4].text, "word word word word");
+        let slow: Vec<Line> = (0..12).map(|i| l(f64::from(i) * 3.0, "word")).collect();
+        assert_eq!(merge_caption_phrases(slow.clone()), slow);
+    }
+}
