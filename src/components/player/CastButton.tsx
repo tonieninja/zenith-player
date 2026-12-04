@@ -1,6 +1,6 @@
 import { Cast, Loader2 } from 'lucide-react';
 import { PopoverMenu, type PopoverItem } from '../ui/PopoverMenu';
-import type { CastDevice, CastStatus } from '../../hooks/useCast';
+import { castDeviceLabel, type CastDevice, type CastStatus } from '../../hooks/useCast';
 
 export function CastButton({
   status,
@@ -23,7 +23,7 @@ export function CastButton({
   const label = casting ? t.castingTo.replace('{device}', status.device) : t.castTo;
   const items: PopoverItem[] = devices
     .filter((d) => d.name !== status?.device)
-    .map((d) => ({ key: d.id, label: d.name, onSelect: () => onPick(d) }));
+    .map((d) => ({ key: d.id, label: castDeviceLabel(d), onSelect: () => onPick(d) }));
   if (casting) items.push({ key: 'stop', label: t.castStop, danger: true, onSelect: onStop });
   const header = scanning ? (
     <>

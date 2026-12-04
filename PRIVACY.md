@@ -50,7 +50,7 @@ To delete everything: sign out in the app, then remove the folder above.
 | Playlist import       | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
 | Webhook               | the song you're playing, to the address you enter                                                   |
 | Phone remote          | the player state, to devices on your own network that you pair with the code                        |
-| Cast                  | the stream address, to your Chromecast or Google TV                                                 |
+| Cast                  | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
 | Lyrics translation    | the lyric lines, to Google Translate                                                                |
 | Discover              | the names of your top artists, to Deezer                                                            |
 | Sort queue by genre   | the artist and title of the next songs in your queue, to Deezer                                     |

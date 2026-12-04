@@ -478,6 +478,7 @@
   "castConnectFailed": "Impossible de se connecter à {device}",
   "castLost": "Connexion perdue avec {device}",
   "castLoadFailed": "Impossible de lire ce morceau sur {device}",
+  "castNeedsPairing": "{device} exige un jumelage AirPlay, que Zenith ne prend pas en charge",
   "castNotCastable": "Ce morceau ne peut pas être casté",
   "closeQueue": "Fermer la file d'attente",
   "clearQueue": "Vider",

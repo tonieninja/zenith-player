@@ -478,6 +478,7 @@
   "castConnectFailed": "Keine Verbindung zu {device}",
   "castLost": "Verbindung zu {device} verloren",
   "castLoadFailed": "Dieser Song konnte auf {device} nicht abgespielt werden",
+  "castNeedsPairing": "{device} erfordert AirPlay-Kopplung, die Zenith nicht unterstützt",
   "castNotCastable": "Dieser Song kann nicht gestreamt werden",
   "closeQueue": "Warteschlange schließen",
   "clearQueue": "Leeren",

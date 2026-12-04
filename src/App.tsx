@@ -180,7 +180,14 @@ import { clickOnKey, sliderKeyValue } from './components/ui/keyboard';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { CastButton } from './components/player/CastButton';
 import { NerdStats } from './components/player/NerdStats';
-import { castCmd, castLoad, castPosition, useCast, type CastDevice } from './hooks/useCast';
+import {
+  castCmd,
+  castErrorText,
+  castLoad,
+  castPosition,
+  useCast,
+  type CastDevice,
+} from './hooks/useCast';
 import {
   currentLang,
   errorText,
@@ -2419,7 +2426,7 @@ export default function App() {
         pushToast(
           String(e) === 'not castable'
             ? tr.castNotCastable
-            : tr.castLoadFailed.replace('{device}', device),
+            : castErrorText(String(e), device, tr.castLoadFailed, tr),
           'error'
         );
       } finally {
@@ -3198,7 +3205,7 @@ export default function App() {
     if (error && last) {
       const tr = translations[uiLang()];
       const msg = last.conn === 'connecting' ? tr.castConnectFailed : tr.castLost;
-      pushToast(msg.replace('{device}', last.device), 'error');
+      pushToast(castErrorText(error, last.device, msg, tr), 'error');
     }
     castBusyRef.current = false;
     setIsPlaying(false);

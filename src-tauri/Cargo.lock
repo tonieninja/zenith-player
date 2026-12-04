@@ -7455,6 +7455,7 @@ dependencies = [
  "mp3lame-encoder",
  "mp4ameta",
  "opusic-sys",
+ "plist",
  "qrcode",
  "regex",
  "reqwest 0.12.28",
