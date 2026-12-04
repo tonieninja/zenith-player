@@ -144,7 +144,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
   rather not rebuild themes twice.
 - No AirPlay or DLNA, only Chromecast. The Listening Room only works on one network.
 - Downloads are the `.webm` or `.m4a` files YouTube streams, not MP3s.
-- No Linux build for ARM, and I can't test the macOS build myself.
+- I can't test the macOS build myself.
 - Flatpak, AUR and Homebrew packages are prepared in [packaging](packaging/README.md) but not published.
 
 </details>
