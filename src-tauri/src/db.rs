@@ -298,8 +298,12 @@ pub struct Taste {
 const DAY_MS: i64 = 86_400_000;
 
 fn load_taste(now: i64) -> Taste {
+    with(|c| taste_in(c, now)).unwrap_or_default()
+}
+
+fn taste_in(c: &Connection, now: i64) -> rusqlite::Result<Taste> {
     let mut t = Taste::default();
-    let _ = with(|c| {
+    {
         let mut q = c.prepare(
             "SELECT video_id, title_key, artist_key, skipped, at FROM plays WHERE at > ?1",
         )?;
@@ -340,13 +344,132 @@ fn load_taste(now: i64) -> Taste {
                 *t.artist_score.entry(ak).or_default() += 0.6;
             }
         }
-        Ok(())
-    });
+    }
     // wykonawca słuchany setki razy nie może zagłuszyć reszty radia
     for v in t.artist_score.values_mut() {
         *v = v.clamp(-4.0, 3.0);
     }
-    t
+    Ok(t)
+}
+
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub struct TasteProfile {
+    plays: i64,
+    seeds: Vec<String>,
+    artists: Vec<String>,
+}
+
+/// Zalążki rekomendacji: najczęściej grane utwory (po jednym na wykonawcę) i ulubieni wykonawcy z 90 dni.
+fn profile_in(c: &Connection, now: i64) -> rusqlite::Result<TasteProfile> {
+    let taste = taste_in(c, now)?;
+    let since = now - 90 * DAY_MS;
+    let plays = c.query_row(
+        "SELECT COUNT(*) FROM plays WHERE at > ?1 AND skipped = 0",
+        [since],
+        |r| r.get(0),
+    )?;
+    // odsłuchanie sprzed miesiąca waży połowę dzisiejszego, więc zalążki idą za obecnym gustem
+    let mut q = c.prepare(
+        "SELECT video_id, artist_key, SUM(1.0 / (1.0 + (?2 - at) / (30.0 * 86400000.0))) AS w
+         FROM plays WHERE at > ?1 AND skipped = 0 AND length(video_id) = 11
+         GROUP BY video_id ORDER BY w DESC LIMIT 300",
+    )?;
+    let rows = q.query_map(params![since, now], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut seen = HashSet::new();
+    let mut seeds = Vec::new();
+    for (id, ak) in rows.flatten() {
+        if seeds.len() >= 5
+            || crate::local_files::is_local_id(&id)
+            || taste.disliked_ids.contains(&id)
+            || taste.artist_score.get(&ak).is_some_and(|s| *s < 0.0)
+            || !seen.insert(ak)
+        {
+            continue;
+        }
+        seeds.push(id);
+    }
+    let mut liked: Vec<(&String, &f64)> = taste
+        .artist_score
+        .iter()
+        .filter(|(k, s)| **s > 0.0 && !k.is_empty())
+        .collect();
+    liked.sort_by(|a, b| b.1.total_cmp(a.1).then_with(|| a.0.cmp(b.0)));
+    let mut artists = Vec::new();
+    for (ak, _) in liked.into_iter().take(6) {
+        let name: Option<String> = c
+            .query_row(
+                "SELECT artist FROM plays WHERE artist_key = ?1 ORDER BY at DESC LIMIT 1",
+                [ak],
+                |r| r.get(0),
+            )
+            .ok();
+        if let Some(n) = name.filter(|n| !n.trim().is_empty()) {
+            artists.push(n);
+        }
+    }
+    Ok(TasteProfile {
+        plays,
+        seeds,
+        artists,
+    })
+}
+
+#[tauri::command(async)]
+pub fn taste_profile() -> TasteProfile {
+    with(|c| profile_in(c, now_ms())).unwrap_or_default()
+}
+
+// id utworów i pary (wykonawca, tytuł), bo ta sama piosenka bywa pod kilkoma id
+type Heard = (Vec<String>, HashSet<(String, String)>);
+
+/// Utwory i wersje grane w ostatnich 90 dniach, żeby rekomendacje pokazywały tylko nowe rzeczy.
+fn heard_in(c: &Connection, now: i64) -> rusqlite::Result<Heard> {
+    let mut q = c.prepare("SELECT video_id, artist_key, title_key FROM plays WHERE at > ?1")?;
+    let rows = q.query_map([now - 90 * DAY_MS], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut ids = Vec::new();
+    let mut songs = HashSet::new();
+    for (id, ak, tk) in rows.flatten() {
+        ids.push(id);
+        songs.insert((ak, tk));
+    }
+    Ok((ids, songs))
+}
+
+#[tauri::command(async)]
+pub fn taste_discover(
+    candidates: Vec<Cand>,
+    blocked_artists: Vec<String>,
+    limit: usize,
+) -> Vec<String> {
+    let now = now_ms();
+    let Ok((taste, (heard, songs))) = with(|c| Ok((taste_in(c, now)?, heard_in(c, now)?))) else {
+        return Vec::new();
+    };
+    let fresh: Vec<Cand> = candidates
+        .into_iter()
+        .filter(|c| !songs.contains(&(artist_key(&c.artist), title_key(&c.title))))
+        .collect();
+    let none = Cand {
+        id: String::new(),
+        title: String::new(),
+        artist: String::new(),
+    };
+    rank(
+        &none,
+        &fresh,
+        &heard,
+        &blocked_artists,
+        &taste,
+        limit.clamp(1, 50),
+    )
 }
 
 /// Dobiera do kolejki utwory z radia: bez wersji tego samego utworu, bez świeżo granych i pomijanych,
@@ -462,6 +585,43 @@ mod tests {
         c.execute_batch(SCHEMA).unwrap();
         upgrade(&c).unwrap();
         c
+    }
+
+    fn play(c: &Connection, id: &str, title: &str, artist: &str, at: i64, skipped: bool) {
+        c.execute(
+            "INSERT INTO plays(video_id,title,artist,at,skipped,artist_key,title_key) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![id, title, artist, at, skipped, artist_key(artist), title_key(title)],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn profile_seeds_one_track_per_artist_and_skips_what_was_skipped() {
+        let c = mem();
+        let now = 200 * DAY_MS;
+        for d in 0..5 {
+            play(&c, "aaaaaaaaaaA", "Song A", "Band", now - d * DAY_MS, false);
+        }
+        play(&c, "bbbbbbbbbbA", "Song B", "Band", now - DAY_MS, false);
+        play(&c, "cccccccccc0", "Song C", "Other", now - DAY_MS, false);
+        play(&c, "ddddddddddA", "Song D", "Skipper", now - DAY_MS, true);
+        play(&c, "eeeeeeeeeeA", "Old", "Gone", now - 120 * DAY_MS, false);
+        play(&c, "ffffffffffL", "Disk", "Local", now - DAY_MS, false);
+        let p = profile_in(&c, now).unwrap();
+        assert_eq!(p.plays, 8);
+        assert_eq!(p.seeds, vec!["aaaaaaaaaaA", "cccccccccc0"]);
+        assert_eq!(p.artists[0], "Band");
+        assert!(!p.artists.iter().any(|a| a == "Skipper" || a == "Gone"));
+    }
+
+    #[test]
+    fn discovery_leaves_out_songs_heard_under_another_id() {
+        let c = mem();
+        let now = 200 * DAY_MS;
+        play(&c, "aaaaaaaaaaA", "Song A", "Band", now - DAY_MS, false);
+        let (heard, songs) = heard_in(&c, now).unwrap();
+        assert_eq!(heard, vec!["aaaaaaaaaaA"]);
+        assert!(songs.contains(&(artist_key("Band"), title_key("Song A (Official Video)"))));
     }
 
     #[test]

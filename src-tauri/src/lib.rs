@@ -972,6 +972,8 @@ pub fn run() {
             db::db_log_play,
             db::db_rate,
             db::smart_queue,
+            db::taste_profile,
+            db::taste_discover,
             backup::backup_export,
             backup::backup_import,
             discover::discover_picks,
