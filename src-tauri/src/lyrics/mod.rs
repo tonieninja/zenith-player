@@ -13,6 +13,7 @@ macro_rules! re {
 
 mod http;
 mod matching;
+mod musixmatch;
 mod parse;
 mod sources;
 mod youtube;
@@ -336,6 +337,7 @@ pub(crate) struct Ctx {
     pub cookie: String,
     pub client_version: String,
     pub api_key: String,
+    pub mxm: std::sync::Arc<musixmatch::Mxm>,
 }
 
 #[cfg(test)]
@@ -348,6 +350,7 @@ impl Ctx {
             cookie: String::new(),
             client_version: "1.20260101.01.00".into(),
             api_key: "test-key".into(),
+            mxm: std::sync::Arc::new(musixmatch::Mxm::new(None)),
         }
     }
 }
@@ -375,7 +378,7 @@ pub(crate) async fn provider_lyrics(
         Provider::Lrclib => return sources::lrclib(http, &q).await,
         Provider::LyricsOvh => return sources::lyrics_ovh(http, &q).await,
         Provider::Genius => return sources::genius(http, &q).await,
-        Provider::Musixmatch => return Ok(None),
+        Provider::Musixmatch => return musixmatch_lyrics(ctx, track).await,
         Provider::LyricsPlus => sources::lyrics_plus(http, &q).await?,
         Provider::Boidu => sources::boidu(http, &q).await?,
         Provider::Unison => sources::unison(http, &q).await?,
@@ -384,4 +387,28 @@ pub(crate) async fn provider_lyrics(
         Provider::Kugou => sources::kugou(http, &q).await?,
     };
     Ok(sources::source_result(p.name(), hit))
+}
+
+async fn musixmatch_lyrics(ctx: &Ctx, track: &TrackIn) -> Result<Option<LyricsResult>, String> {
+    let q = musixmatch::MxmQuery {
+        title: matching::search_title(&track.title, &track.artist, ctx.smart),
+        artist: matching::credit_artist(&track.artist),
+        duration: track.duration(),
+    };
+    let res = ctx
+        .mxm
+        .lyrics(ctx.http.clone(), q)
+        .await
+        .map_err(|e| e.message().to_string())?;
+    let mut out = LyricsResult {
+        provider: "Musixmatch".into(),
+        match_score: Some(res.score),
+        via: Some(res.source),
+        ..Default::default()
+    };
+    match res.synced.filter(|s| !s.is_empty()) {
+        Some(lines) => out.synced = Some(lines),
+        None => out.text = res.text,
+    }
+    Ok(Some(out))
 }
