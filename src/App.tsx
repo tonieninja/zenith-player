@@ -304,6 +304,7 @@ import {
   checkSignedUpdate,
   DONATE_URL,
   GITHUB_RELEASES,
+  GITHUB_REPO,
   installPendingUpdate,
   isPortableApp,
   isRpmUpdateBlocked,
@@ -7633,6 +7634,19 @@ export default function App() {
                   onClick={() => void openUrl(updateStatus?.url || GITHUB_RELEASES)}
                 >
                   {t.openRelease}
+                </button>
+              </div>
+              <div className="settings-row-item settings-toggle-row">
+                <div className="settings-account-info">
+                  <span className="setting-label">{t.licenseTitle}</span>
+                  <span className="plugin-desc">{t.licenseDesc}</span>
+                </div>
+                <button
+                  type="button"
+                  className="lang-option-btn settings-action-btn"
+                  onClick={() => void openUrl(`https://github.com/${GITHUB_REPO}`)}
+                >
+                  {t.licenseView}
                 </button>
               </div>
               <div className="settings-row-item settings-toggle-row">

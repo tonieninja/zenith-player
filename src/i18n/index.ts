@@ -583,6 +583,10 @@ const en = {
   updateNotPublished: 'No GitHub releases yet.',
   openRelease: 'Open download page',
   aboutLegal: 'Independent player. Not affiliated with Google or YouTube.',
+  licenseTitle: 'License',
+  licenseDesc:
+    'Zenith by tonieninja, https://github.com/tonieninja/zenith-player. Copyright (C) 2026 tonieninja and contributors. Free software under the GNU AGPL 3.0 only: you can share and change it under its terms. It comes with no warranty.',
+  licenseView: 'Source and license',
   supportApp: 'Support Zenith',
   supportAppDesc: 'Zenith is free. If you like it, you can buy me a coffee.',
   supportAppBtn: 'Buy me a coffee',
@@ -1350,6 +1354,10 @@ const pl: Record<keyof typeof en, string> = {
   updateNotPublished: 'Na GitHubie nie ma jeszcze wydania.',
   openRelease: 'Otwórz stronę pobierania',
   aboutLegal: 'Niezależny odtwarzacz, niepowiązany z Google ani YouTube.',
+  licenseTitle: 'Licencja',
+  licenseDesc:
+    'Zenith by tonieninja, https://github.com/tonieninja/zenith-player. Copyright (C) 2026 tonieninja i współtwórcy. Wolne oprogramowanie na licencji GNU AGPL 3.0 (tylko ta wersja): możesz je udostępniać i zmieniać na jej warunkach. Bez żadnej gwarancji.',
+  licenseView: 'Kod i licencja',
   supportApp: 'Wesprzyj Zenith',
   supportAppDesc: 'Zenith jest darmowy. Jeśli ci się podoba, możesz postawić mi kawę.',
   supportAppBtn: 'Postaw kawę',
