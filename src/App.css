@@ -6737,3 +6737,10 @@ html.window-occluded *::after {
   gap: 8px;
   margin: 12px 0;
 }
+
+.local-api-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}

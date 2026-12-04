@@ -87,8 +87,10 @@ every release.
 - Last.fm and ListenBrainz scrobbling, Discord presence, DualSense, global hotkeys you can rebind
 - A Listening Room for friends on the same network, a now playing card, and a webhook for Stream Deck or Home
   Assistant
-- Optional Google sign-in for your library, the session stays on your machine
-- English and Polish
+- Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
+  or a Chromium browser
+- A local REST API and an MCP server for scripts and automation, off until you turn it on
+- English, Polish, German, Spanish, French, Brazilian Portuguese and Italian
 
 Every plugin is described in [docs/PLUGINS.md](docs/PLUGINS.md).
 
@@ -155,6 +157,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
   [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
 - Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
 - Phone remote setup: [docs/REMOTE.md](docs/REMOTE.md).
+- Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md).
 - Building it and sending a PR: [docs/BUILDING.md](docs/BUILDING.md) and
   [CONTRIBUTING](.github/CONTRIBUTING.md).
 

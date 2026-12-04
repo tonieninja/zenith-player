@@ -1818,6 +1818,54 @@ pub mod headless {
         }
     }
 
+    /// Stan dla lokalnego API: utwór z planu i zegar silnika, z oknem i bez niego.
+    pub fn api_state() -> Value {
+        let (track, i, n) = h(|h| {
+            let i = index(&h.plan);
+            (h.plan["queue"][i].clone(), i, queue_len(&h.plan))
+        });
+        let s = snapshot();
+        let cover = track["coverLarge"].as_str().or(track["cover"].as_str());
+        serde_json::json!({
+            "track": track.is_object().then(|| serde_json::json!({
+                "id": track["id"], "title": track["title"], "artist": track["artist"],
+                "album": track["album"], "cover": cover,
+            })),
+            "position": s.t,
+            "duration": s.d,
+            "playing": !s.paused && s.has_source,
+            "muted": s.muted,
+            "volume": with(|st| st.master).unwrap_or(0.8),
+            "index": i,
+            "queueLength": n,
+        })
+    }
+
+    /// Komendy lokalnego API bez okna; zmiana kolejki potrzebuje okna, więc wtedy false.
+    pub fn api_command(c: &Value) -> bool {
+        let v = c["value"].as_f64().unwrap_or(0.0);
+        let paused = snapshot().paused;
+        match c["cmd"].as_str().unwrap_or("") {
+            "toggle" => action("toggle-play"),
+            "play" | "pause" => {
+                if paused == (c["cmd"] == "play") {
+                    action("toggle-play");
+                }
+            }
+            "next" => action("next"),
+            "prev" => action("prev"),
+            "mute" => action("mute"),
+            "seek" => seek_to(snapshot().d.map_or(v, |d| v.min(d))),
+            "volume" => {
+                run_cmd(Cmd::Volume {
+                    v: v.clamp(0.0, 1.0),
+                });
+            }
+            _ => return false,
+        }
+        true
+    }
+
     // pasek i tekst w mini liczą czas od ostatniego wpisu, więc po skoku muszą go dostać od razu
     fn seek_to(t: f64) {
         plugins::on_seek(t);

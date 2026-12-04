@@ -119,13 +119,13 @@ fn lan_ip() -> Option<Ipv4Addr> {
 }
 
 // bez losowości token byłby samymi zerami, więc lepiej odmówić parowania
-fn random_hex(n: usize) -> Option<String> {
+pub(crate) fn random_hex(n: usize) -> Option<String> {
     let mut b = vec![0u8; n];
     getrandom::getrandom(&mut b).ok()?;
     Some(b.iter().map(|x| format!("{x:02x}")).collect())
 }
 
-fn ct_eq(a: &str, b: &str) -> bool {
+pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     let mut diff = (a.len() ^ b.len()) as u8;
     for (i, x) in b.iter().enumerate() {
@@ -374,7 +374,7 @@ async fn icon512() -> Response {
         .into_response()
 }
 
-fn sanitize(v: &Value) -> Option<Value> {
+pub(crate) fn sanitize(v: &Value) -> Option<Value> {
     let cmd = v.get("cmd")?.as_str()?;
     let num = |k: &str| v.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite());
     let s = |k: &str, max: usize| {
