@@ -181,6 +181,20 @@ Big thanks to [melo](https://github.com/melo-foundation/) for all his help with 
 debugging Zenith on Linux on his own machine: Fedora KDE on Wayland, a laptop RTX 3080 Ti and a 4K screen at
 200% scale.
 
+Thanks to tali _(talixces)_ for telling me what's broken and what works, for testing, and for his honest
+opinion on everything I added or changed.
+
+Thanks to bdj _(bedziejadl)_ for refusing to believe Zenith was safe and not a virus. Every app needs at
+least one user that suspicious.
+
+Thanks to kulson _(culiouscezarus)_ for giving me a bass EQ preset when I asked. It didn't end up in Zenith, but thanks for
+the time spent on it.
+
+Thanks to Krzyś _(kśek)_ for just being around. Even when he isn't around, he's there, somewhere...
+
+And thanks to Olvi, my mooshroom girlfriend, for sticking with me even though I spend way too much time at
+my PC, and for holding me even when my math grades went down.
+
 Zenith is free and stays free. If you like it and want to say thanks,
 [buy me a coffee](https://buymeacoffee.com/tonieninja). There's the same link in Settings, About.
 
