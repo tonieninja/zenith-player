@@ -377,6 +377,8 @@ pub(crate) async fn provider_lyrics(
     let q = source_query(ctx, track);
     let http = &ctx.http;
     let hit = match p {
+        // plik z dysku nie ma filmu, a jego id przeszłoby sprawdzenie 11 znaków
+        Provider::YouTubeMusic if crate::local_files::is_local_id(&track.id) => return Ok(None),
         Provider::YouTubeMusic => return youtube::ytm_lyrics(ctx, &track.id).await,
         Provider::Lrclib => return sources::lrclib(http, &q).await,
         Provider::LyricsOvh => return sources::lyrics_ovh(http, &q).await,
