@@ -163,8 +163,10 @@ import { CastButton } from './components/player/CastButton';
 import { NerdStats } from './components/player/NerdStats';
 import { castCmd, castLoad, castPosition, useCast, type CastDevice } from './hooks/useCast';
 import {
+  currentLang,
   errorText,
   isDefiniteStreamFailure,
+  LANGUAGES,
   streamStuckAsksSignIn,
   streamStuckMessage,
   translations,
@@ -414,7 +416,7 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
   coverLarge: p.avatar.coverLarge,
 });
 const MANUAL_FADE_SECS = 0.35;
-const uiLang = () => (localStorage.getItem('zenith_lang') as Language) || 'en';
+const uiLang = currentLang;
 
 const auxWindowExists = (label: string) =>
   WebviewWindow.getByLabel(label).then(Boolean, () => false);
@@ -673,9 +675,7 @@ export default function App() {
   }, [savedTracks, accountLikes]);
   const likedIdSetRef = useLatest(likedIdSet);
 
-  const [lang, setLang] = useState<Language>(() => {
-    return (localStorage.getItem('zenith_lang') as Language) || 'en';
-  });
+  const [lang, setLang] = useState<Language>(currentLang);
   const langRef = useLatest(lang);
   const [rememberLogin, setRememberLoginState] = useState(() => getRememberLogin());
   const [ageBypass, setAgeBypassState] = useState(getAgeBypass);
@@ -792,8 +792,7 @@ export default function App() {
       void (async () => {
         const version = await getVersion().catch(() => '');
         const u = await checkSignedUpdate(version || undefined);
-        const stored = localStorage.getItem('zenith_lang');
-        const tr = translations[stored === 'pl' ? 'pl' : 'en'];
+        const tr = translations[currentLang()];
         if (!u) {
           // rpm na Fedorze 45+ nie zainstaluje się sam, więc zostaje sam link do wydania
           if (!version || !(await isRpmUpdateBlocked())) return;
@@ -2369,7 +2368,7 @@ export default function App() {
 
       async function loadTrackInner() {
         const skipOnFail = () => {
-          const L = (localStorage.getItem('zenith_lang') as Language) || 'en';
+          const L = currentLang();
           // po starcie bez autoodtwarzania i bez sieci zostajemy na utworze, żeby kolejka nie uciekła
           if (!autoPlay || !navigator.onLine) {
             setBuffering(false);
@@ -2481,10 +2480,7 @@ export default function App() {
             if (stale()) return;
             // limit albo „not a bot” dotyczy całego połączenia; przeskakiwanie kolejki tylko przedłużałoby blokadę
             if (kind === 'ratelimit' || kind === 'bot') {
-              void showStreamStuck(
-                (localStorage.getItem('zenith_lang') as Language) || 'en',
-                track.id
-              );
+              void showStreamStuck(currentLang(), track.id);
               return;
             }
             skipOnFail();
@@ -3881,7 +3877,7 @@ export default function App() {
         setIsPlaying(false);
         setBuffering(false);
         if (!navigator.onLine) {
-          void showStreamStuck((localStorage.getItem('zenith_lang') as Language) || 'en', id);
+          void showStreamStuck(currentLang(), id);
           return;
         }
         const qi = queueIndexRef.current;
@@ -3889,7 +3885,7 @@ export default function App() {
         prefetchPausedUntilRef.current = Date.now() + PREFETCH_PAUSE_AFTER_FAIL_MS;
         streamFailStreakRef.current += 1;
         if (streamFailStreakRef.current >= 3) {
-          const L = (localStorage.getItem('zenith_lang') as Language) || 'en';
+          const L = currentLang();
           void showStreamStuck(L, id);
           return;
         }
@@ -4050,7 +4046,7 @@ export default function App() {
   const restoreUiRef = useLatest((): boolean => {
     const ui = isRestoredUi() ? takeUiSnapshot() : null;
     if (!ui) return false;
-    const bootLang = (localStorage.getItem('zenith_lang') as Language) || 'en';
+    const bootLang = currentLang();
     setSections(ui.sections);
     setHomeSections(ui.homeSections);
     setExploreSections(ui.exploreSections);
@@ -4146,7 +4142,7 @@ export default function App() {
       setBuffering(false);
       paintProgressUiRef.current(snap.t, d);
       const tab = localStorage.getItem('zenith_ui_tab');
-      const bootLang = (localStorage.getItem('zenith_lang') as Language) || 'en';
+      const bootLang = currentLang();
       if (!restoreUiRef.current()) {
         if (tab === 'player' || !isRestoredUi()) {
           openPlayerRef.current();
@@ -4314,7 +4310,7 @@ export default function App() {
             progressRef.current = saved.progress || 0;
             if (!restoreUiRef.current()) {
               openPlayerRef.current();
-              loadHomeRef.current((localStorage.getItem('zenith_lang') as Language) || 'en', false);
+              loadHomeRef.current(currentLang(), false);
             }
             hydratePanelsRef.current(track);
             saved.queue.slice(idx, idx + 3).forEach((t) => prefetchStreamRef.current?.(t));
@@ -7533,30 +7529,12 @@ export default function App() {
                   </span>
                   <span className="plugin-desc">{t.languageDesc}</span>
                 </div>
-                <div
-                  className="language-selector-group"
-                  role="radiogroup"
-                  aria-labelledby="settings-language-label"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={lang === 'en'}
-                    className={`lang-option-btn ${lang === 'en' ? 'active' : ''}`}
-                    onClick={() => changeLanguage('en')}
-                  >
-                    {t.langEn}
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={lang === 'pl'}
-                    className={`lang-option-btn ${lang === 'pl' ? 'active' : ''}`}
-                    onClick={() => changeLanguage('pl')}
-                  >
-                    {t.langPl}
-                  </button>
-                </div>
+                <Select
+                  value={lang}
+                  ariaLabel={t.language}
+                  options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))}
+                  onChange={changeLanguage}
+                />
               </div>
               {libAuthed && (
                 <div className="settings-row-item settings-account-row">

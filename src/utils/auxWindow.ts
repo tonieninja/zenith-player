@@ -3,8 +3,6 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
-export type AuxLang = 'en' | 'pl';
-
 export const AUX_STRINGS = {
   en: {
     lyricsIdle: 'Lyrics will appear here',
@@ -44,8 +42,12 @@ export const AUX_STRINGS = {
   },
 } as const;
 
+export type AuxLang = keyof typeof AUX_STRINGS;
+
+// okna mini i nakładki nie ładują całych plików tłumaczeń; język bez tych napisów dostaje angielskie
 function readLang(): AuxLang {
-  return localStorage.getItem('zenith_lang') === 'pl' ? 'pl' : 'en';
+  const v = localStorage.getItem('zenith_lang') ?? '';
+  return Object.hasOwn(AUX_STRINGS, v) ? (v as AuxLang) : 'en';
 }
 
 export function useAuxLang(): AuxLang {
