@@ -205,9 +205,10 @@ pub struct ScrobbleTrack {
 }
 
 fn track_params(t: &ScrobbleTrack) -> BTreeMap<String, String> {
+    let (artist, track) = crate::scrobble_clean::tidy(&t.artist, &t.track);
     let mut p = BTreeMap::new();
-    p.insert("artist".into(), t.artist.chars().take(300).collect());
-    p.insert("track".into(), t.track.chars().take(300).collect());
+    p.insert("artist".into(), artist.chars().take(300).collect());
+    p.insert("track".into(), track.chars().take(300).collect());
     if let Some(a) = t.album.as_ref().filter(|a| !a.is_empty()) {
         p.insert("album".into(), a.chars().take(300).collect());
     }
@@ -256,5 +257,18 @@ mod tests {
         h.update(b"api_keyxxxmethodauth.getSessiontokenyyysecret");
         let want: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(sign(&p, "secret"), want);
+    }
+
+    #[test]
+    fn scrobbles_go_out_without_youtube_tags() {
+        let p = track_params(&ScrobbleTrack {
+            artist: "Rammstein - Topic".into(),
+            track: "Sonne (Official Video)".into(),
+            album: None,
+            duration: Some(272),
+            timestamp: None,
+        });
+        assert_eq!(p["artist"], "Rammstein");
+        assert_eq!(p["track"], "Sonne");
     }
 }

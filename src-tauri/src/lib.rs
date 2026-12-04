@@ -32,6 +32,7 @@ mod prefs;
 mod remote;
 mod resolve_plan;
 mod room;
+mod scrobble_clean;
 mod secret_store;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
