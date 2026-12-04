@@ -7,7 +7,7 @@ import { useLyricsExtras, type LineExtras } from '../lyrics/extras';
 import { PlainLyrics } from '../components/PlainLyrics';
 import { headlessLyrics, listenHeadless } from '../utils/headlessFeed';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
-import { imgErr, isYouTubeVideoId } from '../utils/covers';
+import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import {
   AUX_STRINGS,
   closeThisWindow,
@@ -126,6 +126,7 @@ function TrackMeta({ data }: { data: OverlayPayload }) {
           alt=""
           className="overlay-cover"
           decoding="async"
+          onLoad={imgLoaded}
           onError={imgErr}
           {...(isYouTubeVideoId(data.trackId) ? { 'data-video-id': data.trackId } : {})}
         />

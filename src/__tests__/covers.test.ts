@@ -7,6 +7,7 @@ import {
   isPlaceholderCover,
   letterCover,
   localCover,
+  nextCover,
 } from '../utils/covers';
 
 const svgOf = (u: string) => decodeURIComponent(u.split(',')[1]);
@@ -103,5 +104,81 @@ describe('coverAttrs', () => {
     const placeholder = img.src;
     err();
     expect(img.src).toBe(placeholder);
+  });
+
+  it('does not settle on default.jpg once hqdefault turned out to be the stub', () => {
+    const img = document.createElement('img');
+    img.src = 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg';
+    img.dataset.videoId = 'abcdefghijk';
+    Object.defineProperty(img, 'naturalWidth', { value: 120 });
+    Object.defineProperty(img, 'naturalHeight', { value: 90 });
+    imgLoaded({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
+    expect(isPlaceholderCover(img.src)).toBe(true);
+  });
+
+  it('skips the pointless direct retry when the cached cover redirected to the stub', () => {
+    const img = document.createElement('img');
+    const orig = 'https://i.ytimg.com/vi/K4DyBUG242c/sddefault.jpg';
+    img.src = `http://127.0.0.1:9/cover/t/240/${encodeURIComponent(orig)}`;
+    img.dataset.orig = orig;
+    Object.defineProperty(img, 'naturalWidth', { value: 120 });
+    Object.defineProperty(img, 'naturalHeight', { value: 90 });
+    imgLoaded({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
+    expect(img.src).toBe('https://i.ytimg.com/vi/K4DyBUG242c/hqdefault.jpg');
+  });
+
+  it('falls back again when the same element gets the next track after a failure', () => {
+    const img = document.createElement('img');
+    const err = () =>
+      imgErr({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>);
+    img.setAttribute('src', 'https://lh3.googleusercontent.com/x=s100');
+    err();
+    expect(isPlaceholderCover(img.src)).toBe(true);
+    img.setAttribute('src', 'https://i.ytimg.com/vi/K4DyBUG242c/hq720.jpg');
+    err();
+    expect(img.src).toBe('https://i.ytimg.com/vi/K4DyBUG242c/hqdefault.jpg');
+  });
+});
+
+describe('nextCover', () => {
+  const chain = (src: string, videoId = '', stub = false) => {
+    const out: string[] = [];
+    for (let u: string | null = src; u && out.length < 10; u = nextCover(u, videoId, stub)) {
+      out.push(u);
+    }
+    return out;
+  };
+  const yt = (f: string, id = 'K4DyBUG242c') => `https://i.ytimg.com/vi/${id}/${f}.jpg`;
+
+  it('walks big YouTube sizes down to the ones every video has', () => {
+    expect(chain(yt('hq720'))).toEqual([
+      yt('hq720'),
+      yt('hqdefault'),
+      yt('mqdefault'),
+      yt('default'),
+    ]);
+    expect(nextCover(yt('sddefault'))).toBe(yt('hqdefault'));
+    expect(nextCover(yt('maxresdefault'))).toBe(yt('hqdefault'));
+  });
+
+  it('after a stub on a base size goes to the video frame, never to default.jpg', () => {
+    expect(nextCover(yt('hqdefault'), 'K4DyBUG242c', true)).toBeNull();
+    expect(nextCover(yt('mqdefault'), 'K4DyBUG242c', true)).toBeNull();
+    expect(nextCover(yt('hqdefault', 'otherVideo1'), 'K4DyBUG242c', true)).toBe(yt('hqdefault'));
+    // brak hq720 to nie brak całego filmu
+    expect(nextCover(yt('hq720'), '', true)).toBe(yt('hqdefault'));
+  });
+
+  it('shrinks Google covers before trying the video frame', () => {
+    expect(chain('https://lh3.googleusercontent.com/a=w1200-h1200-l90-rj', 'K4DyBUG242c')).toEqual([
+      'https://lh3.googleusercontent.com/a=w1200-h1200-l90-rj',
+      'https://lh3.googleusercontent.com/a=w544-h544-l90-rj',
+      'https://lh3.googleusercontent.com/a=w226-h226-l90-rj',
+      yt('hqdefault'),
+      yt('mqdefault'),
+      yt('default'),
+    ]);
+    expect(nextCover('https://yt3.ggpht.com/a=s900')).toBe('https://yt3.ggpht.com/a=s226');
+    expect(nextCover('https://yt3.ggpht.com/a=s100')).toBeNull();
   });
 });
