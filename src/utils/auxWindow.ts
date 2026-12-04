@@ -40,6 +40,24 @@ export const AUX_STRINGS = {
     lyricsShow: 'Pokaż tekst',
     lyricsHide: 'Ukryj tekst',
   },
+  de: {
+    lyricsIdle: 'Hier erscheint der Songtext',
+    lyricsIdleHint: 'Spiel etwas in Zenith ab',
+    lyricsNone: 'Kein Songtext für diesen Titel',
+    lyricsUnsynced: 'Nur unsynchronisierter Songtext',
+    lyricsLoading: 'Songtext wird geladen',
+    miniIdle: 'Es läuft nichts',
+    close: 'Schließen',
+    drag: 'Zum Verschieben ziehen',
+    prev: 'Zurück',
+    next: 'Weiter',
+    play: 'Abspielen',
+    pause: 'Pause',
+    like: 'Mag ich',
+    seek: 'Spulen',
+    lyricsShow: 'Songtext anzeigen',
+    lyricsHide: 'Songtext ausblenden',
+  },
 } as const;
 
 export type AuxLang = keyof typeof AUX_STRINGS;

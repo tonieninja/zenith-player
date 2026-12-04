@@ -26,7 +26,7 @@ import {
   LayoutDashboard,
   Search,
 } from 'lucide-react';
-import { pluginManager, PLUGIN_CATEGORY_LABELS, PLUGIN_CATEGORY_ORDER } from '../plugins';
+import { pluginManager, PLUGIN_CATEGORY_ORDER } from '../plugins';
 import type { PluginCategory, ZenithPlugin } from '../plugins/types';
 import { Select } from './ui/Select';
 import { ModalOverlay } from './ui/ModalOverlay';
@@ -1661,7 +1661,7 @@ export function PluginsPanel({
                     <span className="plugin-category-icon">
                       <Icon size={15} aria-hidden />
                     </span>
-                    <h3 className="plugin-category-label">{PLUGIN_CATEGORY_LABELS[cat][lang]}</h3>
+                    <h3 className="plugin-category-label">{t[`pluginCat_${cat}`]}</h3>
                     <span className="plugin-category-count">
                       {t.pluginOnCount
                         .replace('{on}', String(onCount))

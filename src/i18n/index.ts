@@ -1,5 +1,6 @@
 import en from './locales/en.json';
 import pl from './locales/pl.json';
+import de from './locales/de.json';
 
 export type Strings = typeof en;
 
@@ -52,13 +53,18 @@ export function errorText(t: Strings, e: unknown): string {
 export const LANGUAGES = [
   { code: 'en', name: 'English', locale: 'en-GB', hl: 'en', gl: 'US' },
   { code: 'pl', name: 'Polski', locale: 'pl-PL', hl: 'pl', gl: 'PL' },
+  { code: 'de', name: 'Deutsch', locale: 'de-DE', hl: 'de', gl: 'DE' },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]['code'];
 
 // tłumaczenie z Weblate bywa niepełne; brakujący klucz pokazuje angielski tekst zamiast pustego miejsca
 const withFallback = (part: Partial<Strings>): Strings => ({ ...en, ...part });
 
-export const translations: Record<Language, Strings> = { en, pl: withFallback(pl) };
+export const translations: Record<Language, Strings> = {
+  en,
+  pl: withFallback(pl),
+  de: withFallback(de),
+};
 
 export function isLanguage(v: unknown): v is Language {
   return LANGUAGES.some((l) => l.code === v);

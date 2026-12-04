@@ -731,5 +731,11 @@
   "working": "Working…",
   "saveChanges": "Save",
   "feedLoadFailedTitle": "Couldn't load this page",
-  "feedLoadFailedDesc": "YouTube Music isn't responding. Check your internet connection and try again."
+  "feedLoadFailedDesc": "YouTube Music isn't responding. Check your internet connection and try again.",
+  "pluginCat_playback": "Playback",
+  "pluginCat_sound": "Sound",
+  "pluginCat_lyrics": "Lyrics",
+  "pluginCat_control": "Control and remote",
+  "pluginCat_integrations": "Sharing and services",
+  "pluginCat_interface": "Window and stats"
 }
