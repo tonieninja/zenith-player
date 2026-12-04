@@ -829,5 +829,15 @@
   "autoUpdateTitle": "Install updates automatically",
   "autoUpdateDesc": "New versions download in the background and install when you close Zenith, so the next start runs the new one.",
   "updateStaged": "Zenith {tag} is downloaded and installs when you close the app",
-  "updateRestart": "Restart now"
+  "updateRestart": "Restart now",
+  "biButton": "Import from browser",
+  "biTitle": "Sign in with a browser session",
+  "biDesc": "Pick a browser profile where you're signed in to YouTube. Zenith copies only the Google and YouTube cookies from it; nothing else leaves the browser.",
+  "biNone": "No supported browser profiles found (Firefox, LibreWolf, Chrome, Edge, Brave, Chromium, Vivaldi).",
+  "biLocked": "{browser} keeps its cookies locked while it runs. Close it and try again.",
+  "biAppBound": "{browser} protects its cookies so other apps can't read them. Sign in in Zenith or import from Firefox.",
+  "biNoGoogle": "This {browser} profile isn't signed in to Google.",
+  "biKeyring": "Zenith couldn't get the {browser} key from the system keychain.",
+  "biFailed": "Couldn't read the {browser} profile.",
+  "biExpired": "Google didn't accept the session from {browser}. Open YouTube there, check you're still signed in and try again."
 }

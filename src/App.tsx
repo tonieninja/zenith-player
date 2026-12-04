@@ -140,6 +140,7 @@ import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
+import { BrowserImport } from './components/BrowserImport';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
@@ -1891,6 +1892,12 @@ export default function App() {
     persistSessionIfWanted,
     refreshAccountProfile,
   ]);
+
+  const importBrowserSession = useCallback(async () => {
+    loginDoneRef.current = false;
+    await completeLogin();
+    return loginDoneRef.current;
+  }, [completeLogin]);
 
   const finalizeLoginFromPopup = useCallback(async () => {
     if (loginFinishingRef.current || loginDoneRef.current) return;
@@ -6641,6 +6648,11 @@ export default function App() {
                         <RefreshCw size={14} />
                         {t.checkAgain}
                       </button>
+                      <BrowserImport
+                        lang={lang}
+                        className="library-refresh-btn"
+                        onImported={importBrowserSession}
+                      />
                     </div>
                   ) : (
                     <div className="library-view">
@@ -7569,6 +7581,19 @@ export default function App() {
                     <LogOut size={16} />
                     {t.logout}
                   </button>
+                </div>
+              )}
+              {libAuthed === false && (
+                <div className="settings-row-item settings-toggle-row">
+                  <div className="settings-account-info">
+                    <span className="setting-label">{t.biTitle}</span>
+                    <span className="plugin-desc">{t.biDesc}</span>
+                  </div>
+                  <BrowserImport
+                    lang={lang}
+                    className="lang-option-btn settings-action-btn"
+                    onImported={importBrowserSession}
+                  />
                 </div>
               )}
               <div className="settings-row-item settings-toggle-row">

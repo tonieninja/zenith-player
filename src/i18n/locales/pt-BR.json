@@ -741,5 +741,15 @@
   "autoUpdateTitle": "Instalar atualizações automaticamente",
   "autoUpdateDesc": "As novas versões são baixadas em segundo plano e instaladas quando você fecha o Zenith, então a próxima abertura já usa a nova.",
   "updateStaged": "O Zenith {tag} foi baixado e será instalado quando você fechar o app",
-  "updateRestart": "Reiniciar agora"
+  "updateRestart": "Reiniciar agora",
+  "biButton": "Importar do navegador",
+  "biTitle": "Entrar com a sessão do navegador",
+  "biDesc": "Escolha um perfil do navegador em que você esteja conectado ao YouTube. O Zenith copia só os cookies do Google e do YouTube; nada mais sai do navegador.",
+  "biNone": "Nenhum perfil de navegador compatível encontrado (Firefox, LibreWolf, Chrome, Edge, Brave, Chromium, Vivaldi).",
+  "biLocked": "O {browser} bloqueia os cookies enquanto está aberto. Feche-o e tente de novo.",
+  "biAppBound": "O {browser} protege os cookies contra outros apps. Entre no Zenith ou importe do Firefox.",
+  "biNoGoogle": "Este perfil do {browser} não está conectado ao Google.",
+  "biKeyring": "O Zenith não conseguiu pegar a chave do {browser} no chaveiro do sistema.",
+  "biFailed": "Não foi possível ler o perfil do {browser}.",
+  "biExpired": "O Google não aceitou a sessão do {browser}. Abra o YouTube nele, confira se você continua conectado e tente de novo."
 }

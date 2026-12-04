@@ -323,6 +323,36 @@ pub fn capture_login_session(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
+// ciasteczka z profilu przeglądarki idą tą samą drogą co przechwycone z okna logowania
+pub fn import_cookies(
+    app: &AppHandle,
+    raw: Vec<crate::browser_cookies::RawCookie>,
+) -> Result<bool, String> {
+    let cookies: Vec<StoredCookie> = raw
+        .into_iter()
+        .map(|c| StoredCookie {
+            name: c.name,
+            value: c.value,
+            domain: Some(c.host),
+            path: Some(c.path),
+            secure: c.secure,
+            http_only: c.http_only,
+        })
+        .filter(is_session_cookie)
+        .collect();
+    if !has_auth_marker(&cookies) {
+        return Err("no_google".into());
+    }
+    let header = stored_to_header(&cookies);
+    crate::ytm_api::clear_cookie_cache();
+    let applied = with_webview_on_main(app, move |app| Ok(apply_to_main(app, &cookies)))?;
+    if applied == 0 {
+        return Ok(false);
+    }
+    crate::ytm_api::warm_cookie_cache(header);
+    Ok(true)
+}
+
 pub fn sync_auth_from_login_popup(app: &AppHandle) -> Result<bool, String> {
     capture_login_session(app)
 }

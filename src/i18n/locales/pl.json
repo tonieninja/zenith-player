@@ -829,5 +829,15 @@
   "autoUpdateTitle": "Instaluj aktualizacje automatycznie",
   "autoUpdateDesc": "Nowa wersja pobiera się w tle i instaluje przy zamknięciu Zenith, więc kolejne uruchomienie to już nowa wersja.",
   "updateStaged": "Zenith {tag} jest pobrany i zainstaluje się przy zamknięciu aplikacji",
-  "updateRestart": "Uruchom ponownie teraz"
+  "updateRestart": "Uruchom ponownie teraz",
+  "biButton": "Importuj z przeglądarki",
+  "biTitle": "Logowanie sesją z przeglądarki",
+  "biDesc": "Wybierz profil przeglądarki, w którym jesteś zalogowany do YouTube. Zenith kopiuje z niego tylko ciasteczka Google i YouTube; nic innego nie opuszcza przeglądarki.",
+  "biNone": "Nie znaleziono profili obsługiwanych przeglądarek (Firefox, LibreWolf, Chrome, Edge, Brave, Chromium, Vivaldi).",
+  "biLocked": "{browser} blokuje ciasteczka, dopóki działa. Zamknij ją i spróbuj ponownie.",
+  "biAppBound": "{browser} chroni ciasteczka przed innymi aplikacjami. Zaloguj się w Zenith albo zaimportuj z Firefoksa.",
+  "biNoGoogle": "Ten profil {browser} nie jest zalogowany do Google.",
+  "biKeyring": "Zenith nie dostał klucza {browser} z pęku kluczy systemu.",
+  "biFailed": "Nie udało się odczytać profilu {browser}.",
+  "biExpired": "Google nie przyjął sesji z {browser}. Otwórz tam YouTube, sprawdź, czy dalej jesteś zalogowany, i spróbuj ponownie."
 }
