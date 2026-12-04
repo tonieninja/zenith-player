@@ -771,5 +771,11 @@
   "waveSeekDesc": "Affiche le volume de tout le morceau dans la barre de progression, pour voir où se trouvent le refrain ou les passages calmes. Calculé à partir du fichier en cours de lecture.",
   "libLocal": "Sur cet ordinateur",
   "libEmptyLocal": "Ajoutez ci-dessous un dossier de musique. Zenith lit les tags et joue les fichiers directement depuis le disque.",
-  "libLocalSection": "Fichiers de cet ordinateur"
+  "libLocalSection": "Fichiers de cet ordinateur",
+  "dlExportFormat": "Format des copies",
+  "dlFormatOriginal": "Original (Opus ou AAC)",
+  "dlExportAll": "Tout enregistrer en copie…",
+  "dlExportOne": "Enregistrer sous…",
+  "dlExporting": "Enregistrement {n} sur {total}…",
+  "dlExported": "{n} enregistrés dans {dir}"
 }

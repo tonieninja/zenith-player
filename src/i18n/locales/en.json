@@ -859,5 +859,11 @@
   "waveSeekDesc": "Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing.",
   "libLocal": "On this computer",
   "libEmptyLocal": "Add a folder with music below. Zenith reads the tags and plays the files straight from disk.",
-  "libLocalSection": "Files on this computer"
+  "libLocalSection": "Files on this computer",
+  "dlExportFormat": "Copies in format",
+  "dlFormatOriginal": "Original (Opus or AAC)",
+  "dlExportAll": "Save all as copies…",
+  "dlExportOne": "Save as…",
+  "dlExporting": "Saving {n} of {total}…",
+  "dlExported": "Saved {n} in {dir}"
 }

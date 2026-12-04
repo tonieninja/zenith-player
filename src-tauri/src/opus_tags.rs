@@ -90,17 +90,24 @@ fn write_ogg<W: Write>(
 }
 
 fn opus_tags(t: &Tags) -> Vec<u8> {
+    let mut p = b"OpusTags".to_vec();
+    p.extend(vorbis_comment(t, true));
+    p
+}
+
+/// Komentarz Vorbis; FLAC trzyma okładkę we własnym bloku PICTURE, więc tam bez niej.
+pub fn vorbis_comment(t: &Tags, with_cover: bool) -> Vec<u8> {
     let mut c: Vec<String> = [("TITLE", t.title), ("ARTIST", t.artist), ("ALBUM", t.album)]
         .into_iter()
         .filter(|(_, v)| !v.is_empty())
         .map(|(k, v)| format!("{k}={v}"))
         .collect();
-    if let Some(img) = t.cover_jpeg {
+    if let Some(img) = t.cover_jpeg.filter(|_| with_cover) {
         let b64 = base64::engine::general_purpose::STANDARD.encode(picture(img));
         c.push(format!("METADATA_BLOCK_PICTURE={b64}"));
     }
     let vendor = b"Zenith";
-    let mut p = b"OpusTags".to_vec();
+    let mut p = Vec::new();
     p.extend((vendor.len() as u32).to_le_bytes());
     p.extend(vendor);
     p.extend((c.len() as u32).to_le_bytes());
@@ -112,7 +119,7 @@ fn opus_tags(t: &Tags) -> Vec<u8> {
 }
 
 // blok PICTURE z FLAC: typ 3 to przednia okładka
-fn picture(jpeg: &[u8]) -> Vec<u8> {
+pub fn picture(jpeg: &[u8]) -> Vec<u8> {
     let (w, h) = image::ImageReader::new(std::io::Cursor::new(jpeg))
         .with_guessed_format()
         .ok()

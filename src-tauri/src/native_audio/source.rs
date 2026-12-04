@@ -269,7 +269,6 @@ impl Buf {
         (d.filled.iter().map(|(a, b)| b - a).sum(), d.total)
     }
 
-    #[cfg(test)]
     pub fn from_bytes(bytes: Vec<u8>, mime: &str) -> Arc<Buf> {
         let b = Buf::default();
         {

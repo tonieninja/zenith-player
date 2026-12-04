@@ -771,5 +771,11 @@
   "waveSeekDesc": "Muestra el volumen de toda la canción en la barra de progreso, para ver dónde está el estribillo o la parte tranquila. Se calcula del archivo que ya suena.",
   "libLocal": "En este equipo",
   "libEmptyLocal": "Añade abajo una carpeta con música. Zenith lee las etiquetas y reproduce los archivos directamente desde el disco.",
-  "libLocalSection": "Archivos de este equipo"
+  "libLocalSection": "Archivos de este equipo",
+  "dlExportFormat": "Formato de las copias",
+  "dlFormatOriginal": "Original (Opus o AAC)",
+  "dlExportAll": "Guardar todo como copias…",
+  "dlExportOne": "Guardar como…",
+  "dlExporting": "Guardando {n} de {total}…",
+  "dlExported": "Guardados {n} en {dir}"
 }

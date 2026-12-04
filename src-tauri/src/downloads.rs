@@ -246,6 +246,10 @@ pub fn source_for(id: &str) -> Option<PathBuf> {
     file_for(id).or_else(|| crate::local_files::bound(id))
 }
 
+pub fn meta_for(id: &str) -> Option<DownloadMeta> {
+    index().lock().ok()?.get(id).cloned()
+}
+
 pub fn has_file(id: &str) -> bool {
     source_for(id).is_some()
 }

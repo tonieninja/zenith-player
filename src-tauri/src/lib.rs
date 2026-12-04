@@ -1,3 +1,4 @@
+mod audio_export;
 mod auth_store;
 mod auto_update;
 mod autoeq;
@@ -999,6 +1000,7 @@ pub fn run() {
             spotify_auth::spotify_token_load,
             spotify_auth::spotify_token_save,
             export_file::save_playlist_export,
+            audio_export::downloads_export,
             post_webhook,
             prefs::prefs_load,
             prefs::prefs_apply,

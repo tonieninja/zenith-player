@@ -44,6 +44,29 @@ export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
   });
 }
 
+export type ExportFormat = 'original' | 'mp3' | 'flac' | 'wav';
+export const EXPORT_FORMATS: ExportFormat[] = ['original', 'mp3', 'flac', 'wav'];
+const EXPORT_KEY = 'zenith_export_format';
+
+export function getExportFormat(): ExportFormat {
+  const v = localStorage.getItem(EXPORT_KEY) as ExportFormat | null;
+  return v && EXPORT_FORMATS.includes(v) ? v : 'mp3';
+}
+
+export function setExportFormat(f: ExportFormat) {
+  localStorage.setItem(EXPORT_KEY, f);
+}
+
+/** Systemowe okno wyboru folderu; null, gdy zamknięte bez wyboru. */
+export function pickExportFolder(): Promise<string | null> {
+  return invoke<string | null>('local_pick_folder');
+}
+
+/** Kopia pobranego utworu w folderze użytkownika; zwraca ścieżkę zapisanego pliku. */
+export function exportDownload(id: string, format: ExportFormat, dir: string): Promise<string> {
+  return invoke<string>('downloads_export', { id, format, dir });
+}
+
 export function deleteDownload(id: string): Promise<void> {
   return invoke<void>('downloads_delete', { id });
 }
