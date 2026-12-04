@@ -61,14 +61,19 @@ fn dispatch(c: &Value) -> Result<(), &'static str> {
     if clean["cmd"] == "search" {
         return Err("use the search endpoint");
     }
+    let app = lock(&APP).clone().ok_or("not ready")?;
+    run(&app, &clean)
+}
+
+/// Sprawdzona komenda trafia do okna, a bez okna prosto do silnika; tej samej drogi używają wtyczki użytkownika.
+pub(crate) fn run(app: &AppHandle, clean: &Value) -> Result<(), &'static str> {
     if crate::native_audio::is_headless() {
-        return if crate::native_audio::headless::api_command(&clean) {
+        return if crate::native_audio::headless::api_command(clean) {
             Ok(())
         } else {
             Err("open the Zenith window to change the queue")
         };
     }
-    let app = lock(&APP).clone().ok_or("not ready")?;
     app.emit_to("main", "zenith-api-cmd", clean)
         .map_err(|_| "window unavailable")
 }

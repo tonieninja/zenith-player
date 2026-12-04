@@ -842,5 +842,13 @@
   "queueSortGenre": "Par genre",
   "queueSortProgress": "Analyse {done}/{total}",
   "queueSorted": "Les {n} prochains titres ont été triés",
-  "queueSortNone": "Impossible de déterminer le tempo ou le genre de ces titres"
+  "queueSortNone": "Impossible de déterminer le tempo ou le genre de ces titres",
+  "userPlugins": "Vos plugins",
+  "userPluginsDesc": "Scripts ajoutés depuis un dossier contenant manifest.json et un fichier .js. Chacun s'exécute dans son propre bac à sable, avec uniquement les autorisations indiquées ci-dessous. Un plugin nouveau ou mis à jour démarre désactivé.",
+  "userPluginInstall": "Ajouter depuis un dossier",
+  "userPluginRemove": "Supprimer",
+  "userPluginPerms": "Peut",
+  "userPluginPermNone": "seulement voir le titre et l'état de lecture",
+  "userPluginPerm_player": "contrôler la lecture",
+  "userPluginPerm_storage": "enregistrer ses propres réglages"
 }
