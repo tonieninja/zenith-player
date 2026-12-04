@@ -629,7 +629,7 @@ const en = {
     'Lyrics scroll and the current line gets highlighted, minus the karaoke animation. Easier on the CPU.',
   lyricsRomanize: 'Romanized lyrics',
   lyricsRomanizeDesc:
-    'Adds a Latin-letter line under Japanese, Korean, Chinese and Cyrillic lyrics and fills it with the karaoke. Done on your computer; Japanese downloads a 12 MB dictionary once.',
+    'Adds a Latin-letter line under Japanese, Korean, Chinese, Cyrillic and Arabic-script lyrics and fills it with the karaoke. Done on your computer; Japanese downloads a 12 MB dictionary once.',
   lyricsTranslate: 'Translated lyrics',
   lyricsTranslateDesc:
     'Adds a translation into the app language under each line in another language. Lines go to Google Translate.',
@@ -1432,7 +1432,7 @@ const pl: Record<keyof typeof en, string> = {
     'Tekst się przewija, a bieżąca linijka jest podświetlona, ale bez animacji karaoke. Mniej obciąża CPU.',
   lyricsRomanize: 'Romanizacja tekstu',
   lyricsRomanizeDesc:
-    'Dodaje linię alfabetem łacińskim pod tekstem japońskim, koreańskim, chińskim i cyrylicą, z wypełnieniem karaoke. Liczy się na komputerze; japoński raz pobiera słownik 12 MB.',
+    'Dodaje linię alfabetem łacińskim pod tekstem japońskim, koreańskim, chińskim, cyrylicą i pismem arabskim, z wypełnieniem karaoke. Liczy się na komputerze; japoński raz pobiera słownik 12 MB.',
   lyricsTranslate: 'Tłumaczenie tekstu',
   lyricsTranslateDesc:
     'Dodaje tłumaczenie na język aplikacji pod każdą linią w innym języku. Linie trafiają do Google Translate.',

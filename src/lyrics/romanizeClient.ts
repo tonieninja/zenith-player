@@ -3,7 +3,9 @@ import { romanizeLines } from './romanize';
 type Lines = (string | undefined)[];
 type Reply = { id: number; out?: Lines; err?: string };
 
-const STORE_KEY = 'zenith_romanized_v1';
+// v1 trzymał puste wyniki dla tekstów arabskich sprzed ich romanizacji
+const STORE_KEY = 'zenith_romanized_v2';
+localStorage.removeItem('zenith_romanized_v1');
 const STORE_MAX = 60;
 // wolny CDN ze słownikiem nie może zawiesić obietnicy (i workera) do restartu
 const JOB_TIMEOUT_MS = 60_000;
