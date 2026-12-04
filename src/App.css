@@ -1377,10 +1377,22 @@ button.nav-item {
 /* lewa kolumna kończy się z panelem tekstów; 646px = 220px panelu + opis utworu i dwa wiersze listy pod okładką */
 @media (min-width: 1025px) {
   .player-view-inner {
-    grid-template-columns: clamp(300px, min(26vw, calc(100vh - 646px)), 460px) 1fr;
+    --cover-h: max(120px, 100vh - 646px);
+    grid-template-columns: clamp(300px, 26vw, 460px) 1fr;
     grid-template-rows: auto minmax(140px, 1fr);
     height: calc(100vh - 220px);
     min-height: 420px;
+  }
+  /* w niskim oknie maleje sama okładka, a nie kolumna z tytułem i listą; podłoga 300px chowała „Następne” */
+  .player-view-inner .player-view-cover-wrap {
+    width: min(100%, var(--cover-h));
+  }
+  .player-view-inner .player-view-cover-wrap.has-video {
+    width: min(100%, var(--cover-h) * 16 / 9);
+  }
+  /* „100%” ma ok. 2,8em szerokości, więc przy małej okładce wychodził poza nią */
+  .player-view-inner .cover-vol-badge {
+    font-size: min(56px, var(--cover-h) * 0.3);
   }
   .player-col-upnext {
     height: 100%;

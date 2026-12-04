@@ -5,7 +5,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'],
     setupFiles: ['src/__tests__/setup.ts'],
-    // bez tego import App.css?raw jest pusty, a test warstw menu i okien porównuje z-index z tego pliku
-    css: { include: [/App\.css/] },
+    // bez tego import *.css?raw jest pusty, a testy warstw i układu czytają reguły z plików CSS
+    css: { include: [/App\.css/, /\.css\?raw$/] },
   },
 });
