@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::AppHandle;
+use tauri::{Manager, Webview};
 
 use crate::lyrics::http::{Http, Reply};
 use crate::lyrics::{truthy, Lang};
@@ -39,14 +39,27 @@ pub(crate) struct Ctx {
     api_key: String,
 }
 
+// sesję dostają tylko okno główne i mini; nakładki tekstu jej nie potrzebują, więc pytają jako gość
+fn signs_for(label: &str) -> bool {
+    matches!(label, "main" | "mini-player")
+}
+
+fn session_cookie(webview: &Webview) -> String {
+    if signs_for(webview.label()) {
+        crate::ytm_api::resolve_cookies_public(webview.app_handle())
+    } else {
+        String::new()
+    }
+}
+
 impl Ctx {
-    fn new(app: &AppHandle, lang: &str) -> Result<Ctx, String> {
-        crate::ytm_api::hydrate_innertube(app);
+    fn new(webview: &Webview, lang: &str) -> Result<Ctx, String> {
+        crate::ytm_api::hydrate_innertube(webview.app_handle());
         let cfg = crate::ytm_api::current_innertube();
         Ok(Ctx {
             http: Http::net().ok_or("HTTP client unavailable")?,
             lang: Lang::of(lang),
-            cookie: crate::ytm_api::resolve_cookies_public(app),
+            cookie: session_cookie(webview),
             client_version: cfg.client_version,
             api_key: cfg.api_key,
         })
@@ -186,7 +199,7 @@ async fn browse_page(
 /// Strona browse już rozłożona na półki; JS dostaje gotowe kształty zamiast surowego JSON-a.
 #[tauri::command]
 pub async fn ytm_browse_page(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     browse_id: Option<String>,
@@ -194,13 +207,13 @@ pub async fn ytm_browse_page(
     continuation: Option<String>,
     visitor: Option<String>,
 ) -> Result<BrowsePage, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     browse_page(&ctx, &labels, browse_id, params, continuation, visitor).await
 }
 
 #[tauri::command]
-pub async fn ytm_mood_groups(app: AppHandle, lang: String) -> Result<Vec<MoodGroup>, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+pub async fn ytm_mood_groups(webview: Webview, lang: String) -> Result<Vec<MoodGroup>, String> {
+    let ctx = Ctx::new(&webview, &lang)?;
     let data = browse(
         &ctx,
         json!({ "browseId": "FEmusic_moods_and_genres" }),
@@ -267,13 +280,13 @@ async fn playlist_page(
 /// Pierwsza strona albumu lub playlisty albo jej kontynuacja; pusta lista to `empty`, a błąd to Err.
 #[tauri::command]
 pub async fn ytm_playlist_page(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     browse_id: Option<String>,
     continuation: Option<String>,
 ) -> Result<PlaylistPage, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     playlist_page(
         &ctx,
         &labels,
@@ -311,12 +324,12 @@ async fn details_page(
 /// Wpisy playlisty z id slotów do edycji, bez półki propozycji.
 #[tauri::command]
 pub async fn ytm_playlist_details(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     browse_id: Option<String>,
     continuation: Option<String>,
 ) -> Result<DetailsPage, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     details_page(&ctx, browse_id, continuation).await
 }
 
@@ -357,14 +370,14 @@ async fn next_queue(
 /// Kolejka radia, miksu lub strojenia z endpointu next razem z przełącznikami nad „Następne”.
 #[tauri::command]
 pub async fn ytm_next_queue(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     video_id: Option<String>,
     playlist_id: String,
     params: Option<String>,
 ) -> Result<NextQueue, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     next_queue(&ctx, &labels, video_id, playlist_id, params).await
 }
 
@@ -384,11 +397,11 @@ async fn like_of(ctx: &Ctx, video_id: &str) -> Result<Option<&'static str>, Stri
 
 #[tauri::command]
 pub async fn ytm_like_status(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     video_id: String,
 ) -> Result<Option<&'static str>, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     like_of(&ctx, &video_id).await
 }
 
@@ -412,12 +425,12 @@ async fn related(ctx: &Ctx, l: &Labels, video_id: &str) -> Result<Related, Strin
 
 #[tauri::command]
 pub async fn ytm_related(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     video_id: String,
 ) -> Related {
-    match Ctx::new(&app, &lang) {
+    match Ctx::new(&webview, &lang) {
         Ok(ctx) => related(&ctx, &labels, &video_id).await.unwrap_or_default(),
         Err(_) => Related::default(),
     }
@@ -465,25 +478,25 @@ async fn search(
 /// Wyszukiwanie z chipami filtrów; z tokenem kolejna strona tego samego filtra.
 #[tauri::command]
 pub async fn ytm_search(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     query: Option<String>,
     params: Option<String>,
     continuation: Option<String>,
 ) -> Result<SearchPage, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     search(&ctx, &labels, query, params, continuation).await
 }
 
 #[tauri::command]
 pub async fn ytm_suggestions(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     labels: Labels,
     input: String,
 ) -> Result<Suggestions, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     let data = api_json(
         &ctx,
         "music/get_search_suggestions",
@@ -495,8 +508,8 @@ pub async fn ytm_suggestions(
 }
 
 #[tauri::command]
-pub fn ytm_signed_in(app: AppHandle) -> bool {
-    let cookie = crate::ytm_api::resolve_cookies_public(&app);
+pub fn ytm_signed_in(webview: Webview) -> bool {
+    let cookie = session_cookie(&webview);
     !crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0).is_empty()
 }
 
@@ -534,8 +547,8 @@ async fn session_state(ctx: &Ctx) -> &'static str {
 
 /// Stan sesji Google: in, out, network albo inconclusive.
 #[tauri::command]
-pub async fn ytm_session(app: AppHandle, lang: String) -> Result<&'static str, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+pub async fn ytm_session(webview: Webview, lang: String) -> Result<&'static str, String> {
+    let ctx = Ctx::new(&webview, &lang)?;
     Ok(session_state(&ctx).await)
 }
 
@@ -554,8 +567,8 @@ async fn account(ctx: &Ctx) -> Option<AccountProfile> {
 }
 
 #[tauri::command]
-pub async fn ytm_account(app: AppHandle, lang: String) -> Option<AccountProfile> {
-    account(&Ctx::new(&app, &lang).ok()?).await
+pub async fn ytm_account(webview: Webview, lang: String) -> Option<AccountProfile> {
+    account(&Ctx::new(&webview, &lang).ok()?).await
 }
 
 async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<String>, String> {
@@ -590,12 +603,12 @@ async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<Strin
 /// Zmiana na koncie YouTube Music; zwraca id utworzonej playlisty, a wygasła sesja to błąd „session expired”.
 #[tauri::command]
 pub async fn ytm_action(
-    app: AppHandle,
+    webview: Webview,
     lang: String,
     endpoint: String,
     body: Value,
 ) -> Result<Option<String>, String> {
-    let ctx = Ctx::new(&app, &lang)?;
+    let ctx = Ctx::new(&webview, &lang)?;
     action(&ctx, &endpoint, body).await
 }
 
