@@ -6099,6 +6099,12 @@ html.window-occluded *::after {
   flex: 1;
   min-width: 0;
 }
+.dl-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
 .titlebar-pill-btn.offline {
   opacity: 0.75;
   border-style: dashed;

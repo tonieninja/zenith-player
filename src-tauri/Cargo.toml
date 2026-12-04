@@ -56,6 +56,8 @@ ring = "0.17"
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
 rfd = { version = "0.17", default-features = false, features = ["gtk3"] }
+flacenc = { version = "0.5", default-features = false, features = ["par"] }
+mp3lame-encoder = "0.3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "=2.0.2"
