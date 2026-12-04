@@ -181,6 +181,7 @@ fn set_premium(key: u64, p: bool) {
     if let Ok(mut g) = PREMIUM.lock() {
         *g = Some((key, p));
     }
+    PREMIUM_MISSES.store(0, Ordering::SeqCst);
     crate::diag::log(format!("[Zenith] premium audio: {p}"));
 }
 
@@ -206,6 +207,10 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
     match premium_known(&a) {
         Some(true) => {
             crate::potoken::want();
+            // zimne okno BotGuard nie zdąży w 6 s, a urwany mint ginie; okno grzeje się w tle na następny utwór
+            if !crate::potoken::ready() {
+                return None;
+            }
             let got = tokio::time::timeout(
                 PREMIUM_WAIT,
                 run_clients(video_id, &[Client::WebMusic], Some(&a)),
@@ -326,6 +331,8 @@ pub async fn recover_upstream(
     };
     let got = match again {
         Some(g) => g,
+        // gość dałby 251 o innym rozmiarze i źródło padłoby na „stream changed size”; front rozwiąże utwór od nowa
+        None if premium_failed => return None,
         None => run_clients(video_id, clients, a.as_ref()).await?,
     };
     if got.url == failed_url {
