@@ -292,6 +292,40 @@ pub fn room_broadcast(app: AppHandle, state: RoomState) -> Result<(), String> {
     Ok(())
 }
 
+/// Bez okna gospodarz pokoju nadaje dalej z silnika; gość potrzebuje okna, więc tu go nie ma.
+pub fn broadcast_headless(st: &serde_json::Value) {
+    let Ok(mut guard) = HUB.room.lock() else {
+        return;
+    };
+    let Some(room) = guard.as_mut() else {
+        return;
+    };
+    let (Some(host), Some(id)) = (
+        room.state.as_ref().map(|s| s.host_id.clone()),
+        st["track"]["id"].as_str(),
+    ) else {
+        return;
+    };
+    let text = |k: &str| st["track"][k].as_str().unwrap_or("").to_string();
+    let state = RoomState {
+        track_id: id.to_string(),
+        title: text("title"),
+        artist: text("artist"),
+        cover_url: st["track"]["cover"].as_str().map(str::to_string),
+        position: st["position"].as_f64().unwrap_or(0.0),
+        is_playing: st["playing"].as_bool().unwrap_or(false),
+        host_id: host,
+        sent_at: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .map(|d| d.as_millis() as u64),
+    };
+    if let Ok(json) = serde_json::to_string(&state) {
+        room.state = Some(state);
+        let _ = HUB.tx.send(json);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

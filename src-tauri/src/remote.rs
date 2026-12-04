@@ -442,10 +442,107 @@ fn forward(v: &Value) -> bool {
             let _ = writeln!(f, "{clean}");
         }
     }
-    if let Some(app) = APP.lock().ok().and_then(|g| g.clone()) {
+    let Some(app) = APP.lock().ok().and_then(|g| g.clone()) else {
+        return true;
+    };
+    if !crate::native_audio::is_headless() {
         let _ = app.emit("zenith-remote-cmd", clean);
+    } else if clean["cmd"] == "search" {
+        tauri::async_runtime::spawn(search_headless(clean));
+    } else if !crate::native_audio::headless::api_command(&clean) {
+        // polubienie potrzebuje konta, a tasowanie i „graj teraz” żyją w oknie, więc ono wstaje na tę jedną komendę
+        crate::windows::wake_for(&app, "zenith-api-cmd", &clean.to_string());
     }
     true
+}
+
+/// Bez okna stan dla telefonu składa silnik; polubienie zna tylko okno, więc zostaje z jego ostatniego stanu tego utworu.
+pub fn publish_headless() {
+    if !crate::native_audio::is_headless() || SERVER.lock().map(|g| g.is_none()).unwrap_or(true) {
+        return;
+    }
+    let mut st = crate::native_audio::headless::remote_state();
+    let last: Value = LAST_STATE
+        .lock()
+        .ok()
+        .and_then(|g| serde_json::from_str(&g).ok())
+        .unwrap_or_default();
+    if last["track"]["id"] == st["track"]["id"] {
+        st["liked"] = last["liked"].as_bool().unwrap_or(false).into();
+    }
+    let id = st["track"]["id"].as_str().unwrap_or("").to_string();
+    remote_push(st.to_string());
+    let sent: Value = LAST_LYRICS
+        .lock()
+        .ok()
+        .and_then(|g| serde_json::from_str(&g).ok())
+        .unwrap_or_default();
+    if !id.is_empty() && sent["trackId"].as_str() != Some(id.as_str()) {
+        lyrics_headless(id, &st["track"]);
+    }
+}
+
+static LYRICS_FOR: Mutex<String> = Mutex::new(String::new());
+
+fn lyrics_headless(id: String, track: &Value) {
+    {
+        let mut g = LYRICS_FOR.lock().unwrap_or_else(|p| p.into_inner());
+        if *g == id {
+            return;
+        }
+        *g = id.clone();
+    }
+    let Some(app) = APP.lock().ok().and_then(|g| g.clone()) else {
+        return;
+    };
+    let t = crate::lyrics::TrackIn {
+        id: id.clone(),
+        title: track["title"].as_str().unwrap_or("").into(),
+        artist: track["artist"].as_str().unwrap_or("").into(),
+        duration_sec: None,
+    };
+    let cfg = crate::native_audio::headless::plan_value("lyrics");
+    tauri::async_runtime::spawn(async move {
+        let r = crate::lyrics::for_remote(&app, t, &cfg).await;
+        if crate::native_audio::headless::api_state()["track"]["id"] == id.as_str() {
+            remote_push(lyrics_payload(&id, r.as_ref()));
+        }
+    });
+}
+
+/// Ten sam kształt co pushRemoteLyrics w oknie: do 400 linii z czasem albo zwykły tekst do 20 tys. znaków.
+fn lyrics_payload(id: &str, r: Option<&crate::lyrics::LyricsResult>) -> String {
+    let synced: Vec<Value> = r
+        .and_then(|r| r.synced.as_ref())
+        .map(|l| {
+            l.iter()
+                .take(400)
+                .map(|l| json!({ "t": (l.time * 100.0).round() / 100.0, "x": l.text }))
+                .collect()
+        })
+        .unwrap_or_default();
+    let plain = synced.is_empty().then(|| {
+        r.and_then(|r| r.text.as_deref())
+            .unwrap_or("")
+            .chars()
+            .take(20_000)
+            .collect::<String>()
+    });
+    json!({ "type": "lyrics", "trackId": id, "synced": synced, "plain": plain }).to_string()
+}
+
+// shortcut: okładka z miniatury filmu, a nie z YouTube Music; wystarczy do listy wyników w telefonie
+async fn search_headless(c: Value) {
+    let items: Vec<Value> = crate::stream::yt_search(c["query"].as_str().unwrap_or(""), 30)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| {
+            let cover = format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", f.id);
+            json!({ "id": f.id, "title": f.title, "artist": f.channel, "cover": cover })
+        })
+        .collect();
+    remote_push(json!({ "type": "search", "req": c["req"], "items": items }).to_string());
 }
 
 async fn page() -> Response {
@@ -522,9 +619,7 @@ async fn client(socket: WebSocket, q: PinQuery) {
     if let Ok(mut c) = CLIENTS.lock() {
         *c += 1;
     }
-    if let Some(app) = APP.lock().ok().and_then(|g| g.clone()) {
-        crate::windows::wake_hidden(&app);
-    }
+    publish_headless();
     let first = LAST_STATE.lock().map(|g| g.clone()).unwrap_or_default();
     let lyrics = LAST_LYRICS.lock().map(|g| g.clone()).unwrap_or_default();
     let mut ok = sink.send(Message::Text(first.into())).await.is_ok();
@@ -582,10 +677,6 @@ async fn client(socket: WebSocket, q: PinQuery) {
             }
         }
     }
-}
-
-pub fn has_clients() -> bool {
-    CLIENTS.lock().map(|c| *c > 0).unwrap_or(false)
 }
 
 #[derive(serde::Serialize)]
@@ -1048,6 +1139,28 @@ pub async fn remote_firewall_allow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn headless_lyrics_have_the_window_shape() {
+        let r = crate::lyrics::LyricsResult {
+            synced: Some(vec![crate::lyrics::Line {
+                time: 1.234,
+                text: "a".into(),
+            }]),
+            text: Some("a".into()),
+            ..Default::default()
+        };
+        let v: Value = serde_json::from_str(&lyrics_payload("id1", Some(&r))).unwrap();
+        assert_eq!(
+            v,
+            json!({"type": "lyrics", "trackId": "id1", "synced": [{"t": 1.23, "x": "a"}], "plain": null})
+        );
+        let v: Value = serde_json::from_str(&lyrics_payload("id1", None)).unwrap();
+        assert_eq!(
+            (v["synced"].as_array().map(Vec::len), v["plain"].as_str()),
+            (Some(0), Some(""))
+        );
+    }
     #[cfg(windows)]
     #[test]
     fn shell_wait_exit_code() {

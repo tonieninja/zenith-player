@@ -302,6 +302,12 @@ pub fn play_state(playing: bool) {
     });
 }
 
+/// Sekundy do końca wyłącznika czasowego dla telefonu z pilotem; 0, gdy nie odlicza.
+pub fn sleep_left() -> u64 {
+    let ends = st(|s| s.sleep_ends);
+    ends.saturating_sub(now_ms()).div_ceil(1000)
+}
+
 /// Mini odtwarzacz przewinął w środek fragmentu: użytkownik chce go usłyszeć.
 pub fn on_seek(t: f64) {
     st(|s| {

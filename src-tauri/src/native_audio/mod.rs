@@ -2066,24 +2066,14 @@ pub mod headless {
             }
             "next" => {
                 if let Some(n) = h(|h| next_index(&h.plan)) {
-                    let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
-                    spawn_once(start_index(
-                        n,
-                        if snapshot().has_source { cf } else { 0.0 },
-                        None,
-                    ));
+                    play_at(n);
                 }
             }
             "prev" => {
                 if snapshot().t > 3.0 {
                     seek_to(0.0);
                 } else if let Some(p) = h(|h| prev_index(&h.plan)) {
-                    let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
-                    spawn_once(start_index(
-                        p,
-                        if snapshot().has_source { cf } else { 0.0 },
-                        None,
-                    ));
+                    play_at(p);
                 }
             }
             "seek-forward" => {
@@ -2135,6 +2125,124 @@ pub mod headless {
         }
     }
 
+    fn play_at(i: usize) {
+        let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
+        spawn_once(start_index(
+            i,
+            if snapshot().has_source { cf } else { 0.0 },
+            None,
+        ));
+    }
+
+    pub fn plan_value(key: &str) -> Value {
+        h(|h| h.plan[key].clone())
+    }
+
+    /// Stan dla pilota w telefonie, gdy okna nie ma: ten sam kształt, który wysyła okno.
+    pub fn remote_state() -> Value {
+        let mut v = h(|h| remote_view(&h.plan));
+        let s = snapshot();
+        v["isPlaying"] = (!s.paused && s.has_source).into();
+        v["position"] = s.t.into();
+        v["duration"] = s.d.unwrap_or(0.0).into();
+        v["volume"] = with(|st| st.master).unwrap_or(0.8).into();
+        v["muted"] = s.muted.into();
+        v["sleepLeft"] = plugins::sleep_left().into();
+        v
+    }
+
+    /// Część z planu: bieżący utwór z dużą okładką i okno 300 utworów kolejki wokół niego, jak w oknie.
+    pub fn remote_view(plan: &Value) -> Value {
+        let small = |t: &Value| {
+            let cover = t["coverSmall"].as_str().or(t["cover"].as_str());
+            serde_json::json!({ "id": t["id"], "title": t["title"], "artist": t["artist"], "cover": cover.unwrap_or("") })
+        };
+        let q = plan["queue"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        let i = index(plan);
+        let start = if q.len() > 300 {
+            i.saturating_sub(50).min(q.len() - 300)
+        } else {
+            0
+        };
+        let track = q.get(i).filter(|t| t.is_object()).map(|t| {
+            let mut r = small(t);
+            r["cover"] = t["coverLarge"]
+                .as_str()
+                .or(t["cover"].as_str())
+                .unwrap_or("")
+                .into();
+            r
+        });
+        serde_json::json!({
+            "type": "state",
+            "track": track,
+            "isPlaying": false,
+            "position": 0.0,
+            "duration": 0.0,
+            "volume": 0.8,
+            "muted": false,
+            "liked": false,
+            "shuffle": plan["shuffle"].as_bool().unwrap_or(false),
+            "queue": q.iter().skip(start).take(300).map(small).collect::<Vec<_>>(),
+            "queueOffset": start,
+            "queueIndex": i,
+            "sleepLeft": 0,
+        })
+    }
+
+    // id chroni przed skokiem w zły utwór, gdy kolejka zmieniła się, zanim telefon dostał stan
+    pub fn jump_target(q: &[Value], at: Option<usize>, id: Option<&str>) -> Option<usize> {
+        match (at, id) {
+            (Some(i), Some(id)) if q.get(i).and_then(|t| t["id"].as_str()) == Some(id) => Some(i),
+            (_, Some(id)) => q.iter().position(|t| t["id"].as_str() == Some(id)),
+            (Some(i), None) => (i < q.len()).then_some(i),
+            _ => None,
+        }
+    }
+
+    // pusta kolejka nie ma „po bieżącym”, więc utwór staje się jedynym i zaczyna grać, jak w oknie
+    fn insert_track(t: &Value, next: bool) {
+        let track = serde_json::json!({
+            "id": t["id"], "type": "track", "title": t["title"], "artist": t["artist"],
+            "cover": t["cover"], "coverSmall": t["cover"], "coverLarge": t["cover"],
+        });
+        let loaded = snapshot().has_source;
+        let (empty, ok) = h(|h| {
+            let n = queue_len(&h.plan);
+            let empty = n == 0 || !loaded;
+            let (start, delete) = if empty {
+                (0, n)
+            } else if next {
+                ((index(&h.plan) + 1).min(n), 0)
+            } else {
+                (n, 0)
+            };
+            let e = QueueEdit {
+                base: h.queue_rev,
+                full: false,
+                start,
+                delete,
+                insert: vec![track],
+                index: empty.then_some(0),
+            };
+            let ok = apply_edit(&mut h.plan, &mut h.queue_rev, e).is_ok();
+            if ok {
+                h.fade_started_for = None;
+                h.prefetched_for = None;
+                h.tail = None;
+            }
+            (empty, ok)
+        });
+        save_state();
+        if empty && ok {
+            spawn_once(async {
+                start_index(0, 0.0, None).await;
+                save_state();
+                announce(true);
+            });
+        }
+    }
+
     /// Stan dla lokalnego API: utwór z planu i zegar silnika, z oknem i bez niego.
     pub fn api_state() -> Value {
         let (track, i, n) = h(|h| {
@@ -2158,7 +2266,7 @@ pub mod headless {
         })
     }
 
-    /// Komendy lokalnego API bez okna; zmiana kolejki potrzebuje okna, więc wtedy false.
+    /// Komendy pilota, wtyczek i lokalnego API bez okna; polubienie, tasowanie i „graj teraz” potrzebują okna, więc false.
     pub fn api_command(c: &Value) -> bool {
         let v = c["value"].as_f64().unwrap_or(0.0);
         let paused = snapshot().paused;
@@ -2178,8 +2286,25 @@ pub mod headless {
                     v: v.clamp(0.0, 1.0),
                 });
             }
+            "loop" => {
+                let next = match h(|h| h.plan["loopMode"].as_str().map(str::to_string)).as_deref() {
+                    Some("all") => "one",
+                    Some("one") => "off",
+                    _ => "all",
+                };
+                action(&format!("loop:{next}"));
+            }
+            "jump" => {
+                let at = c["index"].as_u64().map(|i| i as usize);
+                let i = h(|h| jump_target(h.plan["queue"].as_array()?, at, c["id"].as_str()));
+                if let Some(i) = i {
+                    play_at(i);
+                }
+            }
+            "addTrack" | "playNextTrack" => insert_track(&c["track"], c["cmd"] == "playNextTrack"),
             _ => return false,
         }
+        crate::remote::publish_headless();
         true
     }
 
@@ -2195,6 +2320,8 @@ pub mod headless {
         if !is_headless() {
             return;
         }
+        crate::remote::publish_headless();
+        crate::room::broadcast_headless(&api_state());
         plugins::play_state(playing);
         discord_presence(playing);
         media_meta(playing);
@@ -2366,7 +2493,33 @@ pub mod headless {
 
 #[cfg(test)]
 mod fade_tests {
-    use super::headless::{apply_edit, auto_fade, QueueEdit};
+    use super::headless::{apply_edit, auto_fade, jump_target, remote_view, QueueEdit};
+
+    #[test]
+    fn the_phone_sees_a_300_track_window_around_the_current_song_and_jumps_by_id() {
+        use serde_json::json;
+        let q: Vec<_> = (0..400)
+            .map(|i| json!({"id": format!("t{i}"), "title": "x", "cover": "s", "coverLarge": "L"}))
+            .collect();
+        let v = remote_view(&json!({ "queue": q, "index": 360, "shuffle": true }));
+        assert!(v.to_string().starts_with(r#"{"type":"state""#));
+        assert_eq!(
+            (v["queueOffset"].as_u64(), v["queueIndex"].as_u64()),
+            (Some(100), Some(360))
+        );
+        assert_eq!(v["queue"].as_array().unwrap().len(), 300);
+        assert_eq!(
+            (v["track"]["id"].as_str(), v["track"]["cover"].as_str()),
+            (Some("t360"), Some("L"))
+        );
+        assert_eq!(v["queue"][0]["cover"], "s");
+        assert!(remote_view(&json!({}))["track"].is_null());
+
+        assert_eq!(jump_target(&q, Some(5), Some("t5")), Some(5));
+        assert_eq!(jump_target(&q, Some(5), Some("t9")), Some(9));
+        assert_eq!(jump_target(&q, Some(5), Some("gone")), None);
+        assert_eq!(jump_target(&q, Some(400), None), None);
+    }
 
     #[test]
     fn queue_edits_splice_shift_the_current_track_and_reject_stale_bases() {

@@ -221,7 +221,8 @@ export const myPlugin: ZenithPlugin = {
 Closing to the tray, or keeping Zenith minimized for 90 seconds on Windows, lets go of the WebView
 and the Rust engine plays the queue on its own. These plugins keep working there: media session,
 global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube Music history, the webhook, listening stats,
-SponsorBlock, the sleep timer, Block artists and Skip AI music. A like from a hotkey or the tray,
-shuffle, or a phone opening the remote page brings the window back hidden, and it goes away again
+SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone remote (playback, volume, seek,
+jumping in the queue, adding songs, search and lyrics) and hosting a listening room. A like, shuffle,
+"play now" or the sleep timer from the phone brings the window back hidden, and it goes away again
 when it's done. Only a pad that isn't a DualSense over HID, voice ducking with the browser audio
-engine and an open listening room keep the window around.
+engine and joining someone else's listening room keep the window around.

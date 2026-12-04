@@ -317,13 +317,6 @@ pub fn wake_for(app: &AppHandle, event: &'static str, payload: &str) {
     defer_ui_event(event, payload);
 }
 
-pub fn wake_hidden(app: &AppHandle) {
-    if app.get_webview_window("main").is_none() {
-        WAKING.store(true, Ordering::SeqCst);
-        rebuild_main(app, false);
-    }
-}
-
 /// Pierwsze pokazanie okna zbudowanego w ukryciu: maksymalizacja, której wtedy nie dało się zrobić.
 pub fn reveal_woken(w: &tauri::WebviewWindow) {
     if WOKE_HIDDEN.swap(false, Ordering::SeqCst)
@@ -421,9 +414,8 @@ pub fn main_hidden(app: &AppHandle) {
 }
 
 pub fn drop_main(app: &AppHandle) {
-    // okna wtyczek nie trzymają okna głównego: bez niego utwór i zegar podaje im headless::now_playing
-    // podłączony telefon pilota dostaje stan, tekst i wyszukiwarkę z JS
-    if KEEP_UI.load(Ordering::SeqCst) || crate::remote::has_clients() {
+    // okna wtyczek i telefon z pilotem nie trzymają okna: stan, tekst i wyszukiwarkę daje im wtedy Rust
+    if KEEP_UI.load(Ordering::SeqCst) {
         return;
     }
     if let Some(w) = app.get_webview_window("main") {
