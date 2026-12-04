@@ -38,12 +38,10 @@ import {
 import { DualAudio } from '../audio/dualAudio';
 import { ALL_PLUGINS } from '../plugins';
 import {
-  extractCreatedPlaylistId,
   isEditablePlaylist,
   moodBrowseIdFor,
   MOODS_AND_MOMENTS,
   GENRES,
-  parseClockDuration,
   toPlainPlaylistId,
   type Track,
 } from '../api/youtube';
@@ -167,12 +165,6 @@ describe('youtube ids', () => {
   it('playlist ids', () => {
     expect(toPlainPlaylistId('VLPL123')).toBe('PL123');
     expect(toPlainPlaylistId('PL123')).toBe('PL123');
-    expect(parseClockDuration('6:09')).toBe(369);
-    expect(parseClockDuration('1:02:03')).toBe(3723);
-    expect(parseClockDuration('2013')).toBeUndefined();
-    expect(extractCreatedPlaylistId({ playlistId: 'VLPLmine' })).toBe('PLmine');
-    expect(extractCreatedPlaylistId({ actions: [{ playlistId: 'PLnested' }] })).toBe('PLnested');
-    expect(extractCreatedPlaylistId({ status: 'STATUS_SUCCEEDED' })).toBeNull();
     expect(knownDurationSec({ durationSec: 248 })).toBe(248);
     expect(knownDurationSec({ durationSec: 0 }, 201)).toBe(201);
     expect(knownDurationSec({})).toBe(0);

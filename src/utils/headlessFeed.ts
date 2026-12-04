@@ -25,13 +25,7 @@ let api: Promise<YoutubeApi> | null = null;
 
 // moduł API ładujemy dopiero bez okna głównego; zwykle to ono przysyła gotowy tekst
 function youtubeApi(): Promise<YoutubeApi> {
-  api ??= import('../api/youtube').then(async (m) => {
-    const cfg = await invoke<{ clientVersion?: string; apiKey?: string } | null>(
-      'get_innertube_config'
-    ).catch(() => null);
-    if (cfg) m.applyInnertubeConfig(cfg);
-    return m;
-  });
+  api ??= import('../api/youtube');
   return api;
 }
 

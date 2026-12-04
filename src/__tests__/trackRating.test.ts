@@ -1,14 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args?: unknown) => invoke(cmd, args),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn(async () => {}),
   emitTo: vi.fn(async () => {}),
   listen: vi.fn(async () => () => {}),
 }));
-vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
-import { findLikeStatus, likeEndpointFor, nextLikeStatus } from '../api/youtube';
+import {
+  getTrackLikeStatus,
+  likeEndpointFor,
+  nextLikeStatus,
+  SessionExpiredError,
+  setTrackRating,
+} from '../api/youtube';
 
 describe('YouTube Music like / dislike', () => {
   it('uses like, dislike and removelike endpoints', () => {
@@ -26,21 +34,26 @@ describe('YouTube Music like / dislike', () => {
   });
 });
 
-describe('like state from the player data', () => {
-  it('reads the thumb of the playing track out of playerOverlays', () => {
-    const overlays = {
-      playerOverlayRenderer: {
-        actions: [{ likeButtonRenderer: { likeStatus: 'LIKE', likesAllowed: true } }],
-      },
-    };
-    expect(findLikeStatus(overlays)).toBe('LIKE');
-    expect(findLikeStatus({ actions: [{ likeButtonRenderer: { likeStatus: 'DISLIKE' } }] })).toBe(
-      'DISLIKE'
-    );
+describe('like state through the backend', () => {
+  it('asks only for YouTube tracks', async () => {
+    invoke.mockResolvedValueOnce('LIKE');
+    expect(await getTrackLikeStatus('abcdefghijk', 'en')).toBe('LIKE');
+    expect(invoke).toHaveBeenCalledWith('ytm_like_status', { lang: 'en', videoId: 'abcdefghijk' });
+    expect(await getTrackLikeStatus('abcdefghijL', 'en')).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
-  it('gives null when the answer has no like button', () => {
-    expect(findLikeStatus(undefined)).toBeNull();
-    expect(findLikeStatus({ playerOverlayRenderer: {} })).toBeNull();
+  it('sends the rating as an action and turns a lost session into SessionExpiredError', async () => {
+    invoke.mockReset();
+    invoke.mockResolvedValueOnce(null).mockRejectedValueOnce('session expired');
+    await setTrackRating('abcdefghijk', 'DISLIKE', 'en');
+    expect(invoke).toHaveBeenCalledWith('ytm_action', {
+      lang: 'en',
+      endpoint: 'like/dislike',
+      body: { target: { videoId: 'abcdefghijk' } },
+    });
+    await expect(setTrackRating('abcdefghijk', 'LIKE', 'en')).rejects.toBeInstanceOf(
+      SessionExpiredError
+    );
   });
 });

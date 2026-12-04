@@ -117,15 +117,6 @@ pub(crate) async fn send_webhook(url: &str, body: String) -> Result<u16, String>
     Ok(res.status().as_u16())
 }
 
-#[tauri::command]
-async fn get_ytm_cookies(app: tauri::AppHandle, webview: tauri::Webview) -> Result<String, String> {
-    // mini bez okna głównego sam wysyła polubienia na konto, więc też dostaje ciasteczka
-    if webview.label() != "mini-player" {
-        auth_store::main_window_only(&webview)?;
-    }
-    Ok(ytm_api::resolve_cookies_public(&app))
-}
-
 static LOGIN_SYNC_SCHEDULED: AtomicBool = AtomicBool::new(false);
 static LOGIN_CAPTURE_GEN: AtomicU64 = AtomicU64::new(0);
 
@@ -1007,7 +998,6 @@ pub fn run() {
             native_audio::zaudio_snapshot,
             windows::ui_ready,
             cover_cache_base,
-            get_ytm_cookies,
             spotify_auth::spotify_wait_for_code,
             spotify_auth::spotify_token_load,
             spotify_auth::spotify_token_save,
@@ -1105,8 +1095,6 @@ pub fn run() {
             stream::search_videos,
             stream::resolve_alternate_stream,
             deps::refresh_playback_deps,
-            deps::get_innertube_config,
-            ytm_api::ytm_browse,
             innertube::ytm_browse_page,
             innertube::ytm_mood_groups,
             innertube::ytm_playlist_page,

@@ -1,27 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const invokeMock = vi.fn(async (cmd: string) => {
-  if (cmd === 'get_ytm_cookies') return 'SAPISID=test-sapisid; __Secure-3PSID=test-psid';
-  return null;
-});
-vi.mock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => invokeMock(cmd) }));
+// rozkład stron playlist i kolejek radia sprawdzają testy w src-tauri/src/innertube/tests.rs
+const invokeMock = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args?: unknown) => invokeMock(cmd, args),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn(async () => {}),
   emitTo: vi.fn(async () => {}),
   listen: vi.fn(async () => () => {}),
 }));
-const fetchMock = vi.fn();
-vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMock(...a) }));
 
+import type { Track } from '../api/youtube';
 import {
   addToPlaylist,
   AlreadyInPlaylistError,
   applyPlaylistOverrides,
   getRadioTracks,
+  invalidateLibraryCache,
   isGeneratedMixId,
   loadPlaylistItems,
   playlistBrowseCandidates,
-  playlistContentRoot,
   rememberPlaylistDeleted,
   rememberPlaylistRenamed,
   pickSongTwins,
@@ -29,130 +28,49 @@ import {
   toPlaylistBrowseId,
 } from '../api/youtube';
 import { addMissingTracks } from '../api/playlistManager';
+import { translations } from '../i18n';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
-const item = (videoId: string, title: string) => ({
-  musicResponsiveListItemRenderer: {
-    playlistItemData: { videoId },
-    flexColumns: [
-      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: title }] } } },
-      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Artist' }] } } },
-    ],
-  },
+type Args = Record<string, unknown>;
+const track = (id: string, artist = 'Artist'): Track => ({
+  id,
+  type: 'track',
+  title: id,
+  artist,
+  cover: '',
 });
-
-const playlistPage = (own: unknown[], suggestions: unknown[] = []) => ({
-  contents: {
-    twoColumnBrowseResultsRenderer: {
-      secondaryContents: {
-        sectionListRenderer: {
-          contents: [
-            ...(own.length ? [{ musicPlaylistShelfRenderer: { contents: own } }] : []),
-            ...(suggestions.length ? [{ musicShelfRenderer: { contents: suggestions } }] : []),
-          ],
-        },
-      },
-    },
-  },
+const page = (tracks: Track[], next: string | null = null, albumArtist = '') => ({
+  tracks,
+  next,
+  empty: false,
+  albumArtist,
 });
+const ids = (n: number, from = 0) =>
+  Array.from({ length: n }, (_, i) => `mix${String(i + from).padStart(8, '0')}`);
+const route = (handler: (cmd: string, args: Args) => unknown) =>
+  invokeMock.mockImplementation(async (cmd: string, args: Args = {}) => handler(cmd, args));
+const calls = (cmd: string) =>
+  invokeMock.mock.calls.filter(([c]) => c === cmd).map(([, a]) => a as Args);
 
-const jsonResponse = (body: unknown) => ({
-  ok: true,
-  status: 200,
-  text: async () => JSON.stringify(body),
+beforeEach(() => {
+  invokeMock.mockReset();
+  invalidateLibraryCache();
 });
 
 describe('playlist content', () => {
-  it('reads only the playlist shelf, not the suggestions', () => {
-    const page = playlistPage([item('aaaaaaaaaaa', 'Mine')], [item('bbbbbbbbbbb', 'Suggested')]);
-    const root = playlistContentRoot(page, 'VLPLxyz');
-    expect(JSON.stringify(root)).toContain('aaaaaaaaaaa');
-    expect(JSON.stringify(root)).not.toContain('bbbbbbbbbbb');
-  });
-
-  it('treats a playlist with only suggestions as empty', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue(jsonResponse(playlistPage([], [item('bbbbbbbbbbb', 'Sug')])));
-    const res = await loadPlaylistItems('VLPLempty', 'en');
-    expect(res.status).toBe('empty');
-    expect(res.items).toEqual([]);
-  });
-
-  it('reads podcast episodes from the episodes-for-later list', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        contents: {
-          sectionListRenderer: {
-            contents: [
-              {
-                musicShelfRenderer: {
-                  contents: [
-                    {
-                      musicMultiRowListItemRenderer: {
-                        title: { runs: [{ text: 'Episode 1' }] },
-                        subtitle: { runs: [{ text: 'Show' }] },
-                        onTap: { watchEndpoint: { videoId: 'ccccccccccc' } },
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        },
-      })
-    );
-    const res = await loadPlaylistItems('VLSE', 'en');
-    expect(res.status).toBe('ok');
-    expect(res.items.map((t) => t.id)).toEqual(['ccccccccccc']);
-  });
-
-  it('reports a failed request as failed, not empty', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue({ ok: false, status: 500, text: async () => '' });
+  it('tells an empty playlist from a failed request', async () => {
+    route(() => ({ ...page([]), empty: true }));
+    expect(await loadPlaylistItems('VLPLempty', 'en')).toEqual({ items: [], status: 'empty' });
+    route(() => Promise.reject('playlist HTTP 500'));
     expect((await loadPlaylistItems('VLPLx', 'en')).status).toBe('failed');
   });
 
-  it('takes the album artist from the album header when tracks have none', async () => {
-    fetchMock.mockReset();
-    const noArtist = {
-      musicResponsiveListItemRenderer: {
-        playlistItemData: { videoId: 'aaaaaaaaaaa' },
-        flexColumns: [
-          { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: 'Usseewa' }] } } },
-        ],
-      },
-    };
-    const header = { straplineTextOne: { runs: [{ text: 'Ado' }] } };
-    fetchMock.mockResolvedValue(
-      jsonResponse({
-        contents: {
-          twoColumnBrowseResultsRenderer: {
-            tabs: [
-              {
-                tabRenderer: {
-                  content: {
-                    sectionListRenderer: {
-                      contents: [{ musicResponsiveHeaderRenderer: header }],
-                    },
-                  },
-                },
-              },
-            ],
-            secondaryContents: {
-              sectionListRenderer: {
-                contents: [
-                  { musicShelfRenderer: { contents: [noArtist, item('bbbbbbbbbbb', 'B')] } },
-                ],
-              },
-            },
-          },
-        },
-      })
-    );
+  it('gives tracks without an artist the album artist from the header', async () => {
+    const various = translations.en.variousArtists;
+    route(() => page([track('aaaaaaaaaaa', various), track('bbbbbbbbbbb')], null, 'Ado'));
     const res = await loadPlaylistItems('MPREb_album', 'en');
     expect(res.items.map((t) => t.artist)).toEqual(['Ado', 'Artist']);
+    expect(calls('ytm_playlist_page')[0]).toMatchObject({ browseId: 'MPREb_album' });
   });
 
   it('browses generated mix / supermix ids as VLRD..., never the bare RD id', () => {
@@ -166,58 +84,19 @@ describe('playlist content', () => {
     expect(playlistBrowseCandidates('RDTMAK5uyEnergy')).toEqual(['VLRDTMAK5uyEnergy']);
   });
 
-  it('reads Energy Supermix tracks from a plain music shelf, even on a VLRD id', () => {
-    const page = {
-      contents: {
-        sectionListRenderer: {
-          contents: [{ musicShelfRenderer: { contents: [item('ddddddddddd', 'High Energy')] } }],
-        },
-      },
-    };
-    const root = playlistContentRoot(page, 'VLRDTMAK5uyEnergy');
-    expect(JSON.stringify(root)).toContain('ddddddddddd');
-  });
-
-  const continuation = (token: string) => ({
-    continuationItemRenderer: {
-      continuationEndpoint: { continuationCommand: { token } },
-    },
-  });
-  const contPage = (items: unknown[], next?: string) => ({
-    onResponseReceivedActions: [
-      {
-        appendContinuationItemsAction: {
-          continuationItems: [...items, ...(next ? [continuation(next)] : [])],
-        },
-      },
-    ],
-  });
-  const ids = (n: number, from = 0) =>
-    Array.from({ length: n }, (_, i) => `mix${String(i + from).padStart(8, '0')}`);
-
   it('loads a supermix from VLRD... and stops when the next pages only repeat', async () => {
-    fetchMock.mockReset();
     const first = ids(100);
-    let continuations = 0;
-    fetchMock.mockImplementation(async (_url: unknown, init?: { body?: string }) => {
-      const body = JSON.parse(String(init?.body || '{}'));
-      if (body.browseId === 'RDTMAK5uyEnergy') {
-        return { ok: false, status: 400, text: async () => '{"error":{"code":400}}' };
-      }
-      if (body.browseId === 'VLRDTMAK5uyEnergy') {
-        return jsonResponse(playlistPage([...first.map((id) => item(id, id)), continuation('c1')]));
-      }
-      if (body.continuation) {
-        continuations += 1;
-        return jsonResponse(
-          contPage(
-            first.slice(0, 50).map((id) => item(id, id)),
+    route((_cmd, args) =>
+      args.continuation
+        ? page(
+            first.slice(0, 50).map((id) => track(id)),
             'cN'
           )
-        );
-      }
-      return { ok: false, status: 404, text: async () => '' };
-    });
+        : page(
+            first.map((id) => track(id)),
+            'c1'
+          )
+    );
     const pages: number[] = [];
     const res = await loadPlaylistItems('VLRDTMAK5uyEnergy', 'en', (items) =>
       pages.push(items.length)
@@ -225,27 +104,23 @@ describe('playlist content', () => {
     expect(res.status).toBe('ok');
     expect(res.items).toHaveLength(100);
     expect(pages[0]).toBe(100);
-    expect(continuations).toBe(1);
-    const firstBrowse = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body || '{}'));
-    expect(firstBrowse.browseId).toBe('VLRDTMAK5uyEnergy');
+    const sent = calls('ytm_playlist_page');
+    expect(sent.map((a) => a.browseId)).toEqual(['VLRDTMAK5uyEnergy', null]);
+    expect(sent[1].continuation).toBe('c1');
   });
 
   it('caps a generated mix at a few continuation pages', async () => {
-    fetchMock.mockReset();
     let n = 0;
-    fetchMock.mockImplementation(async (_url: unknown, init?: { body?: string }) => {
-      const body = JSON.parse(String(init?.body || '{}'));
-      if (body.browseId) {
-        return jsonResponse(
-          playlistPage([...ids(100).map((id) => item(id, id)), continuation('c')])
+    route((_cmd, args) => {
+      if (!args.continuation)
+        return page(
+          ids(100).map((id) => track(id)),
+          'c'
         );
-      }
       n += 1;
-      return jsonResponse(
-        contPage(
-          ids(100, n * 100).map((id) => item(id, id)),
-          `c${n}`
-        )
+      return page(
+        ids(100, n * 100).map((id) => track(id)),
+        `c${n}`
       );
     });
     const res = await loadPlaylistItems('RDTMAK5uyEnergy', 'en');
@@ -254,106 +129,98 @@ describe('playlist content', () => {
   });
 
   it('keeps the first page when a later page fails', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockImplementation(async (_url: unknown, init?: { body?: string }) => {
-      const body = JSON.parse(String(init?.body || '{}'));
-      if (body.browseId) {
-        return jsonResponse(playlistPage([item('aaaaaaaaaaa', 'A'), continuation('c')]));
-      }
-      throw new Error('timed out');
-    });
+    route((_cmd, args) =>
+      args.continuation ? Promise.reject('timed out') : page([track('aaaaaaaaaaa')], 'c')
+    );
     const res = await loadPlaylistItems('VLPLlong', 'en');
     expect(res.status).toBe('ok');
     expect(res.items.map((t) => t.id)).toEqual(['aaaaaaaaaaa']);
   });
 
   it('falls back to the watch queue for a radio mix without a browse page', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockImplementation(async (url: unknown, init?: { body?: string }) => {
-      const body = JSON.parse(String(init?.body || '{}'));
-      if (String(url).includes('/browse')) return jsonResponse({ responseContext: {} });
-      if (String(url).includes('/next') && body.playlistId === 'RDAMVMZP69PLBqFUo') {
-        return jsonResponse({
-          contents: {
-            playlistPanelRenderer: {
-              contents: [
-                {
-                  playlistPanelVideoRenderer: {
-                    videoId: 'ZP69PLBqFUo',
-                    title: { runs: [{ text: 'Song' }] },
-                    longBylineText: {
-                      runs: [{ text: 'Some Artist' }, { text: ' • ' }, { text: 'Album' }],
-                    },
-                    lengthText: { runs: [{ text: '3:21' }] },
-                  },
-                },
-              ],
-            },
-          },
-        });
-      }
-      return { ok: false, status: 404, text: async () => '' };
-    });
+    route((cmd) =>
+      cmd === 'ytm_next_queue'
+        ? { tracks: [track('ZP69PLBqFUo', 'Some Artist')], chips: [] }
+        : Promise.reject('playlist without contents')
+    );
     const res = await loadPlaylistItems('RDAMVMZP69PLBqFUo', 'en');
-    expect(res.status).toBe('ok');
-    expect(res.items[0]).toMatchObject({
-      id: 'ZP69PLBqFUo',
-      title: 'Song',
-      artist: 'Some Artist',
-      durationSec: 201,
+    expect(res).toEqual({ items: [track('ZP69PLBqFUo', 'Some Artist')], status: 'ok' });
+    expect(calls('ytm_next_queue')[0]).toMatchObject({
+      playlistId: 'RDAMVMZP69PLBqFUo',
+      videoId: null,
+      params: null,
     });
   });
 });
 
 describe('add to playlist', () => {
-  beforeEach(() => fetchMock.mockReset());
+  const editsOf = () => calls('ytm_action').filter((a) => a.endpoint === 'browse/edit_playlist');
+  const target = () =>
+    route((cmd) => (cmd === 'ytm_action' ? null : page([track('aaaaaaaaaaa', 'Mine')])));
 
   it('refuses a duplicate and does not call edit_playlist', async () => {
-    fetchMock.mockResolvedValue(jsonResponse(playlistPage([item('aaaaaaaaaaa', 'Mine')])));
+    target();
     await expect(addToPlaylist('PLxyz', 'aaaaaaaaaaa', 'en')).rejects.toBeInstanceOf(
       AlreadyInPlaylistError
     );
-    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('edit_playlist'))).toBe(false);
+    expect(editsOf()).toHaveLength(0);
+    expect(calls('ytm_playlist_page')[0]).toMatchObject({ browseId: 'VLPLxyz' });
   });
 
   it('adds a new track, and a duplicate when asked to', async () => {
-    fetchMock.mockImplementation(async (url: string) =>
-      String(url).includes('edit_playlist')
-        ? jsonResponse({ status: 'STATUS_SUCCEEDED' })
-        : jsonResponse(playlistPage([item('aaaaaaaaaaa', 'Mine')]))
-    );
+    target();
     await addToPlaylist('PLxyz', 'ddddddddddd', 'en');
     await addToPlaylist('PLxyz', 'aaaaaaaaaaa', 'en', { allowDuplicate: true });
-    const edits = fetchMock.mock.calls.filter((c) => String(c[0]).includes('edit_playlist'));
+    const edits = editsOf();
     expect(edits).toHaveLength(2);
-    expect(String(edits[0][1].body)).not.toContain('DEDUPE_OPTION_SKIP');
-    expect(String(edits[1][1].body)).toContain('DEDUPE_OPTION_SKIP');
+    expect(edits[0].body).toEqual({
+      playlistId: 'PLxyz',
+      actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'ddddddddddd' }],
+    });
+    expect(JSON.stringify(edits[1].body)).toContain('DEDUPE_OPTION_SKIP');
   });
 
   it('sends only tracks the target does not have yet', async () => {
-    fetchMock.mockImplementation(async (url: string) =>
-      String(url).includes('edit_playlist')
-        ? jsonResponse({ status: 'STATUS_SUCCEEDED' })
-        : jsonResponse(playlistPage([item('aaaaaaaaaaa', 'Mine')]))
+    route((cmd) =>
+      cmd === 'ytm_action'
+        ? null
+        : {
+            title: 'Mine',
+            description: '',
+            privacy: 'PRIVATE',
+            owned: true,
+            next: null,
+            entries: [{ videoId: 'aaaaaaaaaaa' }],
+          }
     );
     expect(
       await addMissingTracks('PLxyz', ['aaaaaaaaaaa', 'bbbbbbbbbbb', 'bbbbbbbbbbb'], 'en')
     ).toBe(1);
     expect(await addMissingTracks('PLxyz', ['aaaaaaaaaaa'], 'en')).toBe(0);
-    const edits = fetchMock.mock.calls.filter((c) => String(c[0]).includes('edit_playlist'));
+    const edits = editsOf();
     expect(edits).toHaveLength(1);
-    const body = String(edits[0][1].body);
-    expect(body).not.toContain('aaaaaaaaaaa');
-    expect(body.match(/bbbbbbbbbbb/g)).toHaveLength(1);
+    expect(edits[0].body).toEqual({
+      playlistId: 'PLxyz',
+      actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'bbbbbbbbbbb' }],
+    });
   });
 });
 
 describe('import search', () => {
   it('fails loudly on a rate limit instead of returning no songs', async () => {
-    fetchMock.mockReset();
-    fetchMock.mockResolvedValue({ ok: false, status: 429, text: async () => '' });
+    route(() => Promise.reject('search HTTP 429'));
     await expect(searchSongsStrict('Hello Adele', 'en')).rejects.toThrow(/429/);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(calls('ytm_search')).toHaveLength(1);
+  });
+});
+
+describe('radio', () => {
+  it('drops the seed unless asked to keep it', async () => {
+    route(() => ({ tracks: [track('aaaaaaaaaaa'), track('ccccccccccc')], chips: [] }));
+    const plain = await getRadioTracks('aaaaaaaaaaa', 'en');
+    const kept = await getRadioTracks('aaaaaaaaaaa', 'en', true);
+    expect(plain.map((t) => t.id)).toEqual(['ccccccccccc']);
+    expect(kept.map((t) => t.id)).toEqual(['aaaaaaaaaaa', 'ccccccccccc']);
   });
 });
 
@@ -386,44 +253,6 @@ describe('queue persistence', () => {
       'PLmine'
     );
     expect(loadPersistedQueue()?.playingFromId).toBe('PLmine');
-  });
-});
-
-describe('radio', () => {
-  beforeEach(() => fetchMock.mockReset());
-
-  it('keeps the song and skips its music video twin', async () => {
-    const panel = (videoId: string, title: string) => ({
-      playlistPanelVideoRenderer: { videoId, title: { runs: [{ text: title }] } },
-    });
-    fetchMock.mockResolvedValueOnce(
-      jsonResponse({
-        contents: [
-          {
-            playlistPanelVideoWrapperRenderer: {
-              primaryRenderer: panel('aaaaaaaaaaa', 'Song'),
-              counterpart: [{ counterpartRenderer: panel('bbbbbbbbbbb', 'Song (Video)') }],
-            },
-          },
-          panel('ccccccccccc', 'Other'),
-        ],
-      })
-    );
-    const tracks = await getRadioTracks('zzzzzzzzzzz', 'en');
-    expect(tracks.map((t) => t.id)).toEqual(['aaaaaaaaaaa', 'ccccccccccc']);
-  });
-
-  it('drops the seed unless asked to keep it', async () => {
-    const panel = (videoId: string) => ({
-      playlistPanelVideoRenderer: { videoId, title: { runs: [{ text: videoId }] } },
-    });
-    const body = { contents: [panel('aaaaaaaaaaa'), panel('ccccccccccc')] };
-    fetchMock.mockResolvedValueOnce(jsonResponse(body));
-    fetchMock.mockResolvedValueOnce(jsonResponse(body));
-    const plain = await getRadioTracks('aaaaaaaaaaa', 'en');
-    const kept = await getRadioTracks('aaaaaaaaaaa', 'en', true);
-    expect(plain.map((t) => t.id)).toEqual(['ccccccccccc']);
-    expect(kept.map((t) => t.id)).toEqual(['aaaaaaaaaaa', 'ccccccccccc']);
   });
 });
 

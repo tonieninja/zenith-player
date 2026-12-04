@@ -1,7 +1,7 @@
+import { invoke } from '@tauri-apps/api/core';
 import type { Language } from '../i18n';
 import {
   createPlaylist,
-  findContinuationToken,
   getUserPlaylists,
   invalidateLibraryCache,
   isEditablePlaylist,
@@ -9,7 +9,6 @@ import {
   toPlainPlaylistId,
   toPlaylistBrowseId,
   ytmAction,
-  ytmBrowseRaw,
   type PlaylistPrivacy,
   type Track,
 } from './youtube';
@@ -105,94 +104,15 @@ export function filterAndSort(
   return out;
 }
 
-const runsText = (node: any): string =>
-  Array.isArray(node?.runs) ? node.runs.map((r: any) => r?.text ?? '').join('') : '';
-
-export function parseDuration(text: string): number | null {
-  if (!/^\d+(:\d{1,2}){1,2}$/.test(text.trim())) return null;
-  return text
-    .trim()
-    .split(':')
-    .reduce((acc, part) => acc * 60 + Number(part), 0);
-}
-
-function entryFromRow(r: any): PlaylistEntry | null {
-  const data = r?.playlistItemData;
-  const videoId = data?.videoId;
-  if (typeof videoId !== 'string' || !videoId) return null;
-  const col = (i: number) => r.flexColumns?.[i]?.musicResponsiveListItemFlexColumnRenderer?.text;
-  const fixed = runsText(r.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text);
-  const thumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-  return {
-    videoId,
-    setVideoId: typeof data.playlistSetVideoId === 'string' ? data.playlistSetVideoId : null,
-    title: runsText(col(0)),
-    artist: runsText(col(1)),
-    album: runsText(col(2)),
-    durationSec: parseDuration(fixed),
-    cover: Array.isArray(thumbs) && thumbs.length ? thumbs[thumbs.length - 1].url : '',
-  };
-}
-
-export function collectEntries(data: any): PlaylistEntry[] {
-  const out: PlaylistEntry[] = [];
-  const walk = (n: any, inSuggestions: boolean) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) {
-      n.forEach((x) => walk(x, inSuggestions));
-      return;
-    }
-    if (n.musicResponsiveListItemRenderer) {
-      if (!inSuggestions) {
-        const e = entryFromRow(n.musicResponsiveListItemRenderer);
-        if (e) out.push(e);
-      }
-      return;
-    }
-    for (const [k, v] of Object.entries(n)) {
-      const sugg =
-        inSuggestions ||
-        (k === 'musicShelfRenderer' &&
-          /suggest|sugest|propozy/i.test(runsText((v as any)?.title) || ''));
-      walk(v, sugg);
-    }
-  };
-  walk(data, false);
-  return out;
-}
-
-export function findHeader(data: any): {
-  title: string;
-  description: string;
-  privacy: PlaylistPrivacy | null;
-  owned: boolean;
-} {
-  let owned = false;
-  let title = '';
-  let description = '';
-  let privacy: PlaylistPrivacy | null = null;
-  const walk = (n: any) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) return n.forEach(walk);
-    const edit = n.musicPlaylistEditHeaderRenderer;
-    if (edit) {
-      owned = true;
-      const p = edit.privacy;
-      if (p === 'PRIVATE' || p === 'PUBLIC' || p === 'UNLISTED') privacy = p;
-      if (!title) title = runsText(edit.title);
-      if (!description) description = runsText(edit.description);
-    }
-    const head = n.musicResponsiveHeaderRenderer || n.musicDetailHeaderRenderer;
-    if (head) {
-      if (!title) title = runsText(head.title);
-      const d = head.description?.musicDescriptionShelfRenderer?.description ?? head.description;
-      if (!description) description = runsText(d);
-    }
-    Object.values(n).forEach(walk);
-  };
-  walk(data);
-  return { title, description, privacy, owned };
-}
+// wpisy z id slotów rozkłada backend; półka propozycji pod playlistą do nich nie trafia
+const detailsPage = (lang: Language, browseId: string | null, continuation: string | null) =>
+  invoke<PlaylistDetails & { next: string | null }>('ytm_playlist_details', {
+    lang,
+    browseId,
+    continuation,
+  }).catch((e: unknown) => {
+    throw e instanceof Error ? e : new Error(String(e));
+  });
 
 export async function loadPlaylistDetails(
   id: string,
@@ -201,17 +121,15 @@ export async function loadPlaylistDetails(
   onPage?: (partial: PlaylistDetails) => void,
   stop?: () => boolean
 ): Promise<PlaylistDetails> {
-  const first = await ytmBrowseRaw({ browseId: toPlaylistBrowseId(toPlainPlaylistId(id)) }, lang);
-  const head = findHeader(first);
-  const entries = collectEntries(first);
-  let token = findContinuationToken(first);
+  const first = await detailsPage(lang, toPlaylistBrowseId(toPlainPlaylistId(id)), null);
+  const { next: firstNext, entries, ...head } = first;
+  let token = firstNext;
   if (token) onPage?.({ ...head, entries: [...entries] });
   for (let i = 0; token && i < maxPages && !stop?.(); i += 1) {
-    const page = await ytmBrowseRaw({ continuation: token }, lang);
-    entries.push(...collectEntries(page));
+    const page = await detailsPage(lang, null, token);
+    entries.push(...page.entries);
     onPage?.({ ...head, entries: [...entries] });
-    const next = findContinuationToken(page);
-    token = next && next !== token ? next : null;
+    token = page.next && page.next !== token ? page.next : null;
   }
   return { ...head, entries };
 }

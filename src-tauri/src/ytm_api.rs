@@ -3,14 +3,12 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
 use sha1::{Digest, Sha1};
 use tauri::{AppHandle, Manager};
 
 use crate::now_secs;
 
 const YTM_KEY_FALLBACK: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
-const YTM_BROWSE: &str = "https://music.youtube.com/youtubei/v1/browse";
 const YTM_HOME: &str = "https://music.youtube.com/";
 
 // sesja żyje tylko tu i w zaszyfrowanym pliku; słoik webview jej nie ma, więc nic jej nie rotuje
@@ -256,14 +254,6 @@ pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
     }
 }
 
-fn client_version() -> String {
-    current_innertube().client_version
-}
-
-fn innertube_api_key() -> String {
-    current_innertube().api_key
-}
-
 const MUSIC_HOST: &str = "music.youtube.com";
 const MUSIC_ORIGIN: &str = "https://music.youtube.com";
 
@@ -482,141 +472,6 @@ pub fn clear_cookie_cache() {
     }
 }
 
-#[tauri::command]
-pub async fn ytm_browse(
-    app: AppHandle,
-    browse_id: String,
-    hl: String,
-    gl: String,
-    params: Option<String>,
-    continuation: Option<String>,
-    visitor: Option<String>,
-) -> Result<String, String> {
-    hydrate_innertube(&app);
-    let cookie = resolve_cookies(&app);
-    let version = client_version();
-    let mut body = json!({
-        "context": {
-            "client": {
-                "clientName": "WEB_REMIX",
-                "clientVersion": version,
-                "hl": hl,
-                "gl": gl,
-            }
-        },
-        "browseId": browse_id,
-    });
-    if let Some(params) = params.filter(|p| !p.trim().is_empty()) {
-        body["params"] = json!(params);
-    }
-
-    let client = crate::player::client("", 12, true).ok_or("http client")?;
-    let base = format!("{YTM_BROWSE}?prettyPrint=false&key={}", innertube_api_key());
-    // bez visitorData z pierwszej odpowiedzi gość dostaje pustą kontynuację i puste podstrony wykonawcy
-    if let Some(v) = visitor.filter(|v| valid_token(v)) {
-        body["context"]["client"]["visitorData"] = json!(v);
-    }
-    // kolejne półki strony głównej (miksy, albumy dla ciebie, teledyski) przychodzą w kontynuacjach
-    let url = match continuation.as_deref() {
-        Some(t) if valid_token(t) => format!("{base}&ctoken={t}&continuation={t}"),
-        Some(_) => return Err("bad continuation".into()),
-        None => base,
-    };
-    let text = browse_post(&client, &url, &body, &cookie, &hl).await?;
-    browse_error(&text)?;
-    // surową odpowiedź parsuje JS: uproszczona kopia parsera gubiła karty radia, odcinki i typy
-    Ok(text)
-}
-
-fn valid_token(t: &str) -> bool {
-    !t.is_empty()
-        && t.len() < 4096
-        && t.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_%=".contains(c))
-}
-
-// hl przychodzi z okna, więc do nagłówka trafiają tylko litery i myślnik
-fn accept_language(hl: &str) -> String {
-    let code: String = hl
-        .chars()
-        .filter(|c| c.is_ascii_alphabetic() || *c == '-')
-        .take(12)
-        .collect();
-    if code.is_empty() || code.starts_with("en") {
-        "en-US,en;q=0.9".into()
-    } else {
-        format!("{code},en-US;q=0.8,en;q=0.7")
-    }
-}
-
-async fn browse_post(
-    client: &crate::player::Http,
-    url: &str,
-    body: &Value,
-    cookie: &str,
-    hl: &str,
-) -> Result<String, String> {
-    let mut req = client
-        .post(url)
-        .header("Content-Type", "application/json")
-        .header("Origin", "https://music.youtube.com")
-        .header("X-Origin", "https://music.youtube.com")
-        .header(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        )
-        .header("Accept-Language", accept_language(hl))
-        .json(body);
-
-    if !cookie.is_empty() {
-        req = req.header("Cookie", cookie);
-        let auth = sapisid_authorization(cookie, MUSIC_ORIGIN, now_secs());
-        if !auth.is_empty() {
-            req = req
-                .header("Authorization", auth)
-                .header("X-Goog-AuthUser", "0");
-        }
-    }
-
-    let res = match req.try_clone().map(|r| r.send()) {
-        Some(fut) => match fut.await {
-            Ok(r) => r,
-            Err(e) => {
-                crate::diag::warn(format!("[ytm_browse] send failed, retrying once: {e}"));
-                tokio::time::sleep(std::time::Duration::from_millis(800)).await;
-                req.send().await.map_err(|e| format!("browse send: {e}"))?
-            }
-        },
-        None => req.send().await.map_err(|e| format!("browse send: {e}"))?,
-    };
-    let status = res.status();
-    let text = res.text().await.map_err(|e| format!("browse body: {e}"))?;
-    if !status.is_success() {
-        return Err(format!(
-            "HTTP {status}: {}",
-            text.chars().take(240).collect::<String>()
-        ));
-    }
-    Ok(text)
-}
-
-// pełne drzewo Value z odpowiedzi rzędu 1 MB tylko po to, by znaleźć klucz error, kosztowało kilka MB i milisekund
-fn browse_error(text: &str) -> Result<(), String> {
-    #[derive(Deserialize)]
-    struct ErrorKey {
-        error: Option<serde::de::IgnoredAny>,
-    }
-    let probe: ErrorKey = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    if probe.error.is_none() {
-        return Ok(());
-    }
-    let data: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    Err(format!(
-        "ytm error: {}",
-        data.get("error").unwrap_or(&Value::Null)
-    ))
-}
-
 const CPN_CHARS: &[u8; 64] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
 
 fn new_cpn() -> Option<String> {
@@ -708,15 +563,6 @@ mod tests {
     }
 
     #[test]
-    fn accept_language_follows_hl_and_drops_header_tricks() {
-        assert_eq!(accept_language("en"), "en-US,en;q=0.9");
-        assert_eq!(accept_language("de"), "de,en-US;q=0.8,en;q=0.7");
-        assert_eq!(accept_language("pt-BR"), "pt-BR,en-US;q=0.8,en;q=0.7");
-        assert_eq!(accept_language("pl\r\nX: 1"), "plX,en-US;q=0.8,en;q=0.7");
-        assert_eq!(accept_language(""), "en-US,en;q=0.9");
-    }
-
-    #[test]
     fn play_report_needs_a_signed_in_youtube_track_that_is_not_a_local_file() {
         let signed = "SAPISID=a; SID=b";
         assert!(play_report_auth("abcdefghijk", signed, false).is_some());
@@ -749,23 +595,6 @@ mod tests {
         let c = new_cpn().unwrap();
         assert_eq!(c.len(), 16);
         assert!(c.bytes().all(|b| CPN_CHARS.contains(&b)));
-    }
-
-    #[test]
-    fn continuation_tokens_cannot_inject_query_params() {
-        assert!(valid_token("4qmFsgK_A%3D"));
-        assert!(!valid_token("a&key=b"));
-        assert!(!valid_token(""));
-    }
-
-    #[test]
-    fn browse_error_finds_only_the_error_key() {
-        assert!(browse_error(r#"{"contents":{"error":1},"x":[1,2]}"#).is_ok());
-        assert_eq!(
-            browse_error(r#"{"error":{"code":400}}"#).unwrap_err(),
-            r#"ytm error: {"code":400}"#
-        );
-        assert!(browse_error("{\"contents\":").is_err());
     }
 
     #[test]

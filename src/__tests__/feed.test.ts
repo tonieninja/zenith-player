@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Section, Track } from '../api/youtube';
 import { translations } from '../i18n';
 import {
-  resolveFeedItem,
-  bylineFromRuns,
   tidyByline,
   upsertSections,
   shelfKey,
@@ -23,80 +21,6 @@ import {
   itemClickPlan,
   sidebarClickPlan,
 } from '../utils/tracks';
-
-describe('search / feed item identity', () => {
-  it('opens an artist page rather than playing the overlay song (Instant Crush)', () => {
-    const artist = resolveFeedItem({
-      videoId: 'a5uQMwRMHcs',
-      browseId: 'UC_x5XG1OV2P6uZZ5FSM9Ttw',
-      pageType: 'MUSIC_PAGE_TYPE_ARTIST',
-      subtitle: 'Artist',
-      primaryIsBrowse: true,
-    });
-    expect(artist).toEqual({ id: 'UC_x5XG1OV2P6uZZ5FSM9Ttw', type: 'artist' });
-    expect(itemClickPlan(artist!).kind).toBe('browse-page');
-  });
-
-  it('still treats a song row as a track even when the subtitle links the artist channel', () => {
-    const track = resolveFeedItem({
-      videoId: 'anHK6aMMcOM',
-      browseId: 'UC_x5XG1OV2P6uZZ5FSM9Ttw',
-      pageType: null,
-      subtitle: 'Daft Punk • Song',
-      primaryIsBrowse: false,
-    });
-    expect(track).toEqual({ id: 'anHK6aMMcOM', type: 'track' });
-    expect(itemClickPlan(track!).kind).toBe('play-track');
-  });
-
-  it('classifies albums and playlists from page type / id prefix', () => {
-    expect(
-      resolveFeedItem({
-        browseId: 'MPREb_albumId',
-        pageType: 'MUSIC_PAGE_TYPE_ALBUM',
-        primaryIsBrowse: true,
-      })
-    ).toEqual({ id: 'MPREb_albumId', type: 'album' });
-    expect(
-      resolveFeedItem({
-        browseId: 'VLPLxxxx',
-        pageType: 'MUSIC_PAGE_TYPE_PLAYLIST',
-        primaryIsBrowse: true,
-      })
-    ).toEqual({ id: 'VLPLxxxx', type: 'playlist' });
-    expect(itemClickPlan({ id: 'MPREb_albumId', type: 'album' }).kind).toBe('browse-page');
-  });
-
-  it('opens an album page rather than playing the overlay first track (Random Access Memories)', () => {
-    const album = resolveFeedItem({
-      videoId: 'anHK6aMMcOM',
-      browseId: 'MPREb_ramAlbum',
-      pageType: 'MUSIC_PAGE_TYPE_ALBUM',
-      subtitle: 'Daft Punk • 2013',
-      primaryIsBrowse: true,
-    });
-    expect(album).toEqual({ id: 'MPREb_ramAlbum', type: 'album' });
-    expect(itemClickPlan(album!).kind).toBe('browse-page');
-  });
-
-  it('still classifies MPREb rows as albums when the overlay videoId is present without pageType', () => {
-    const album = resolveFeedItem({
-      videoId: 'anHK6aMMcOM',
-      browseId: 'MPREb_ramAlbum',
-      primaryIsBrowse: true,
-    });
-    expect(album).toEqual({ id: 'MPREb_ramAlbum', type: 'album' });
-  });
-
-  it('strips MPLAUC library prefix so the artist page gets a plain channel id', () => {
-    expect(
-      resolveFeedItem({
-        browseId: 'MPLAUC_x5XG1OV2P6uZZ5FSM9Ttw',
-        primaryIsBrowse: true,
-      })
-    ).toEqual({ id: 'UC_x5XG1OV2P6uZZ5FSM9Ttw', type: 'artist' });
-  });
-});
 
 describe('optimistic click routing', () => {
   it('sends artist/profile/album clicks to a browse page, not the player', () => {
@@ -144,22 +68,6 @@ describe('optimistic click routing', () => {
     );
   });
 
-  it('classifies generated mix / supermix browse ids as playlists', () => {
-    expect(
-      resolveFeedItem({
-        browseId: 'RDTMAK5uyEnergy',
-        primaryIsBrowse: true,
-      })
-    ).toEqual({ id: 'RDTMAK5uyEnergy', type: 'playlist' });
-    expect(
-      resolveFeedItem({
-        browseId: 'RDTMAK5uyEnergy',
-        videoId: 'anHK6aMMcOM',
-        primaryIsBrowse: true,
-      })
-    ).toEqual({ id: 'RDTMAK5uyEnergy', type: 'playlist' });
-  });
-
   it('leaves a deleted playlist view and ignores a different open playlist', () => {
     const open = browseMoodId('VLPL123');
     expect(isViewingPlaylist('mood', open, 'PL123')).toBe(true);
@@ -171,61 +79,12 @@ describe('optimistic click routing', () => {
 });
 
 describe('artist bylines from YouTube Music', () => {
-  const runs = [
-    { text: 'Daft Punk' },
-    { text: ', ' },
-    { text: 'Pharrell Williams' },
-    { text: ' & ' },
-    { text: 'Nile Rodgers' },
-  ];
-
-  it('joins artist runs into one credit instead of one entry per separator', () => {
-    expect(bylineFromRuns(runs)).toBe('Daft Punk, Pharrell Williams & Nile Rodgers');
-    expect(bylineFromRuns([{ text: 'A' }, { text: ' / ' }, { text: 'B' }])).toBe('A / B');
-    expect(
-      bylineFromRuns([{ text: 'Singiel' }, { text: ' • ' }, { text: 'X' }, { text: ' • 2023' }])
-    ).toBe('X • 2023');
-    expect(bylineFromRuns([{ text: 'Odcinek' }, { text: ' • ' }, { text: 'Pod' }])).toBe('Pod');
-    expect(bylineFromRuns([{ text: 'AC/DC' }])).toBe('AC/DC');
-    expect(bylineFromRuns([])).toBe('');
-  });
-
-  it('keeps the album but drops the length, which the row carries separately', () => {
-    expect(
-      bylineFromRuns([
-        { text: 'Song' },
-        { text: ' • ' },
-        ...runs,
-        { text: ' • ' },
-        { text: 'Random Access Memories' },
-        { text: ' • ' },
-        { text: '4:08' },
-      ])
-    ).toBe('Daft Punk, Pharrell Williams & Nile Rodgers • Random Access Memories');
-  });
-
   it('repairs bylines saved by older builds', () => {
     expect(tidyByline('Daft Punk • , • Pharrell Williams • & • Nile Rodgers')).toBe(
       'Daft Punk, Pharrell Williams & Nile Rodgers'
     );
     expect(tidyByline('A • / • B • Album • 2013')).toBe('A / B • Album • 2013');
     expect(tidyByline('Queen • A Night at the Opera')).toBe('Queen • A Night at the Opera');
-  });
-
-  it('repairs separator bullets already present in the runs', () => {
-    expect(
-      bylineFromRuns([
-        { text: 'Daft Punk' },
-        { text: ' • ' },
-        { text: ', ' },
-        { text: ' • ' },
-        { text: 'Pharrell Williams' },
-        { text: ' • ' },
-        { text: '& ' },
-        { text: ' • ' },
-        { text: 'Nile Rodgers' },
-      ])
-    ).toBe('Daft Punk, Pharrell Williams & Nile Rodgers');
   });
 });
 
@@ -241,17 +100,6 @@ describe('byline play counts', () => {
     expect(tidyByline('Mix • 1:02:33')).toBe('Mix');
     expect(tidyByline('7 min 9 sec • DJ Vini')).toBe('DJ Vini');
     expect(tidyByline('1.5B plays • 4:09')).toBe('1.5B plays • 4:09');
-  });
-
-  it('plays an episode card (MPED + video id) instead of opening an empty album', () => {
-    expect(resolveFeedItem({ browseId: 'MPED_JTOeHJLkhM' })).toEqual({
-      id: '_JTOeHJLkhM',
-      type: 'track',
-    });
-    expect(resolveFeedItem({ browseId: 'MPEDi_ZUw4sB7RE', videoId: 'i_ZUw4sB7RE' })).toEqual({
-      id: 'i_ZUw4sB7RE',
-      type: 'track',
-    });
   });
 });
 
