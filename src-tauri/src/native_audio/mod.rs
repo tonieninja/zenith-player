@@ -7,7 +7,7 @@ mod plugins;
 mod source;
 pub mod tempo;
 
-pub use decode::FileDecoder;
+pub use decode::{pcm, FileDecoder};
 pub use dsp::{parse_equalizer_apo, PeqBand};
 
 pub use source::set_spool_dir;
@@ -53,6 +53,7 @@ struct Deck {
     tx: Sender<DecCmd>,
     buf: Option<Arc<Buf>>,
     src: String,
+    alt: bool,
     ready: u8,
     dur: Option<f64>,
     ended: bool,
@@ -125,6 +126,7 @@ fn start(app: Option<AppHandle>) -> Option<&'static Engine> {
             out,
             buf: None,
             src: String::new(),
+            alt: false,
             ready: 0,
             dur: None,
             ended: false,
@@ -264,6 +266,7 @@ fn stop_deck(d: &mut Deck) {
     d.out.drained.store(false, Ordering::SeqCst);
     let _ = d.tx.send(DecCmd::Stop);
     d.src.clear();
+    d.alt = false;
     d.ready = 0;
     d.dur = None;
     d.ended = false;
@@ -277,16 +280,22 @@ fn stop_deck(d: &mut Deck) {
     d.gen = GEN.fetch_add(1, Ordering::SeqCst);
 }
 
-fn open_src(st: &State, url: &str) -> Arc<Buf> {
-    st.decks
+fn open_src(st: &State, url: &str) -> (Arc<Buf>, bool) {
+    if let Some(alt) = crate::karaoke::swap(url) {
+        return (source::open(&alt), true);
+    }
+    let buf = st
+        .decks
         .iter()
-        .filter(|d| d.src == url && !d.errored)
+        .filter(|d| d.src == url && !d.errored && !d.alt)
         .find_map(|d| d.buf.as_ref()?.fork())
-        .unwrap_or_else(|| source::open(url))
+        .unwrap_or_else(|| source::open(url));
+    (buf, false)
 }
 
-fn load_deck(d: &mut Deck, url: &str, buf: Arc<Buf>, rate: f64, lead: bool) {
+fn load_deck(d: &mut Deck, url: &str, (buf, alt): (Arc<Buf>, bool), rate: f64, lead: bool) {
     clear_deck(d);
+    d.alt = alt;
     let known = url
         .rsplit('/')
         .next()
@@ -761,12 +770,14 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 st.ab_hold_until = None;
             }
             Cmd::Load => {
-                let d = &mut st.decks[a];
+                let d = &st.decks[a];
                 let alive = !d.errored && d.buf.as_ref().is_some_and(|b| b.healthy());
                 if !d.src.is_empty() && !alive {
                     let url = d.src.clone();
                     let wp = d.want_play;
-                    load_deck(d, &url, source::open(&url), rate, false);
+                    let src = open_src(&st, &url);
+                    let d = &mut st.decks[a];
+                    load_deck(d, &url, src, rate, false);
                     d.want_play = wp;
                 }
             }

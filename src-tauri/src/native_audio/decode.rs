@@ -301,6 +301,49 @@ pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
     Ok(wave_levels(&acc))
 }
 
+pub fn pcm(url: &str, sr: u32, max_secs: u32, stop: &dyn Fn() -> bool) -> Result<Vec<f32>, String> {
+    let buf = super::source::open(url);
+    let r = pcm_from(buf.clone(), sr, max_secs, stop);
+    buf.cancel();
+    r
+}
+
+fn pcm_from(
+    buf: Arc<Buf>,
+    sr: u32,
+    max_secs: u32,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<f32>, String> {
+    let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
+    let mut rs = match s.src_sr == sr {
+        true => None,
+        false => Some(super::dsp::Resampler::new(s.src_sr, sr).ok_or("resampler")?),
+    };
+    let cap = 2 * sr as usize * max_secs as usize;
+    let mut out = Vec::new();
+    let mut skipped = 0u32;
+    while let Some(pts) = s.decode_packet()? {
+        if stop() {
+            return Err("cancelled".into());
+        }
+        if pts < 0.0 {
+            skipped += 1;
+            if skipped > 10_000 {
+                break;
+            }
+            continue;
+        }
+        match rs.as_mut() {
+            Some(r) => r.process(&s.stereo, &mut out),
+            None => out.extend_from_slice(&s.stereo),
+        }
+        if out.len() > cap {
+            return Err("too long".into());
+        }
+    }
+    Ok(out)
+}
+
 pub fn tempo(buf: Arc<Buf>, from: f64, span: f64) -> Result<Option<super::tempo::Tempo>, String> {
     let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
     if from > 0.0 {
@@ -999,6 +1042,35 @@ mod tests {
                 "{name}: seek past the end must end the track"
             );
         }
+    }
+
+    #[test]
+    fn karaoke_mp3_opens_from_a_file_url_and_seeks() {
+        let pcm: Vec<f32> = (0..44_100 * 10)
+            .flat_map(|i| {
+                let v = (i as f32 * 0.05).sin() * 0.3;
+                [v, v]
+            })
+            .collect();
+        let dir = std::env::temp_dir().join(format!("zk-mp3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.mp3");
+        crate::audio_export::mp3_from_pcm(&pcm, 44_100, &p).unwrap();
+        let buf = super::super::source::open(&format!("file://{}", p.display()));
+        let mut s = Session::open(buf.clone(), 1, 0, 1.0, 48000).unwrap();
+        assert_eq!(s.src_sr, 44_100);
+        s.seek(5.0, 0, 1.0, 48000).unwrap();
+        let pts = loop {
+            match s.decode_packet().unwrap() {
+                Some(t) if t >= 0.0 => break t,
+                Some(_) => continue,
+                None => panic!("no audio after seek"),
+            }
+        };
+        assert!(pts <= 5.0 && pts > 5.0 - PREROLL_SECS - 0.05, "pts {pts}");
+        buf.cancel();
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
