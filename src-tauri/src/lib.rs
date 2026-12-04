@@ -176,7 +176,6 @@ fn schedule_login_cookie_sync(app: &tauri::AppHandle) {
                 .recv_timeout(std::time::Duration::from_secs(8))
                 .unwrap_or(false)
             {
-                crate::ytm_api::refresh_cookie_cache_from_webview(&app);
                 emit_login_synced(&app);
                 return;
             }
@@ -214,7 +213,6 @@ fn queue_login_capture(app: &tauri::AppHandle) {
             return;
         }
         if captured {
-            crate::ytm_api::refresh_cookie_cache_from_webview(&app);
             emit_login_synced(&app);
             return;
         }
@@ -330,7 +328,7 @@ async fn clear_ytm_auth(app: tauri::AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())??;
-    ytm_api::clear_cookie_cache();
+    auth_store::forget_session();
     stream::wipe_netscape_cookie_file(&app);
     Ok(())
 }

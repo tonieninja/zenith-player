@@ -1,6 +1,6 @@
 use std::fs;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -13,9 +13,8 @@ const YTM_KEY_FALLBACK: &str = "AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30";
 const YTM_BROWSE: &str = "https://music.youtube.com/youtubei/v1/browse";
 const YTM_HOME: &str = "https://music.youtube.com/";
 
-static COOKIE_CACHE: Mutex<Option<(String, Instant)>> = Mutex::new(None);
-static COOKIE_REFRESH_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-const COOKIE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+// sesja żyje tylko tu i w zaszyfrowanym pliku; słoik webview jej nie ma, więc nic jej nie rotuje
+static COOKIE_CACHE: Mutex<Option<String>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -434,14 +433,12 @@ fn merge_cookie_headers(a: &str, b: &str) -> String {
 }
 
 fn resolve_cookies(app: &AppHandle) -> String {
-    let cached = if let Ok(guard) = COOKIE_CACHE.lock() {
-        guard.as_ref().map(|(c, _)| c.clone()).unwrap_or_default()
-    } else {
-        String::new()
-    };
-
+    let cached = COOKIE_CACHE
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_default();
     if auth_cookie_score(&cached) > 0 {
-        refresh_in_background(app);
         return cached;
     }
     // odszyfrowanie pliku sesji przy każdym zapytaniu kosztowało, a cache z logowaniem ma pierwszeństwo
@@ -450,24 +447,7 @@ fn resolve_cookies(app: &AppHandle) -> String {
         warm_cookie_cache(from_file.clone());
         return from_file;
     }
-    let merged = merge_cookie_headers(&from_file, &cached);
-    if !merged.is_empty() {
-        return merged;
-    }
-
-    if let Ok(guard) = COOKIE_CACHE.lock() {
-        if let Some((cookie, at)) = guard.as_ref() {
-            if at.elapsed() < COOKIE_TTL && !cookie.is_empty() {
-                return cookie.clone();
-            }
-        }
-        if let Some((cookie, _)) = guard.as_ref() {
-            if !cookie.is_empty() {
-                return cookie.clone();
-            }
-        }
-    }
-    String::new()
+    merge_cookie_headers(&from_file, &cached)
 }
 
 pub fn warm_cookie_cache(cookie_header: String) {
@@ -476,119 +456,20 @@ pub fn warm_cookie_cache(cookie_header: String) {
         return;
     }
     if let Ok(mut guard) = COOKIE_CACHE.lock() {
-        if let Some((existing, _)) = guard.as_ref() {
-            if auth_cookie_score(existing) > score {
-                return;
-            }
+        if guard
+            .as_ref()
+            .is_some_and(|existing| auth_cookie_score(existing) > score)
+        {
+            return;
         }
-        *guard = Some((cookie_header, Instant::now()));
+        *guard = Some(cookie_header);
     }
 }
 
-static COOKIE_COLLECT_LOCK: Mutex<()> = Mutex::new(());
-
-// okno tokenów PO i strony Google rotują ciasteczka w profilu; kopia sprzed godzin daje odpowiedzi „wylogowany”
-fn refresh_in_background(app: &AppHandle) {
-    let stale = COOKIE_CACHE
-        .lock()
-        .ok()
-        .and_then(|g| g.as_ref().map(|(_, at)| at.elapsed() >= COOKIE_TTL))
-        .unwrap_or(false);
-    let now = crate::now_secs();
-    let last = COOKIE_REFRESH_AT.load(std::sync::atomic::Ordering::Relaxed);
-    if !stale || now.saturating_sub(last) < COOKIE_TTL.as_secs() {
-        return;
-    }
-    COOKIE_REFRESH_AT.store(now, std::sync::atomic::Ordering::Relaxed);
-    let app = app.clone();
-    std::thread::spawn(move || refresh_cookie_cache_from_webview(&app));
-}
-
-pub fn refresh_cookie_cache_from_webview(app: &AppHandle) {
-    let _guard = match COOKIE_COLLECT_LOCK.lock() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
-    let cookie = collect_cookies_sync(app);
-    warm_cookie_cache(cookie);
-}
-
-fn collect_cookies_sync(app: &AppHandle) -> String {
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    let handle = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        let urls: Vec<tauri::Url> = [
-            "https://music.youtube.com/",
-            "https://www.youtube.com/",
-            "https://youtube.com/",
-            "https://accounts.google.com/",
-            "https://www.google.com/",
-        ]
-        .iter()
-        .filter_map(|s| s.parse().ok())
-        .collect();
-        let mut best_auth = String::new();
-        let mut best_other = String::new();
-        let mut login_auth = String::new();
-        for (label, webview) in handle.webview_windows() {
-            if label == crate::potoken::LABEL {
-                continue;
-            }
-            let mut triples: Vec<(String, String, String)> = Vec::new();
-            let take = |c: tauri::webview::Cookie<'_>, into: &mut Vec<(String, String, String)>| {
-                into.push((
-                    c.name().to_string(),
-                    c.value().to_string(),
-                    c.domain().unwrap_or("").to_string(),
-                ));
-            };
-            if let Ok(all) = webview.cookies() {
-                for c in all {
-                    take(c, &mut triples);
-                }
-            }
-            if triples.is_empty() {
-                for url in &urls {
-                    if let Ok(cookies) = webview.cookies_for_url(url.clone()) {
-                        for c in cookies {
-                            take(c, &mut triples);
-                        }
-                    }
-                }
-            }
-            if triples.is_empty() {
-                continue;
-            }
-            let refs: Vec<(&str, &str, &str)> = triples
-                .iter()
-                .map(|(n, v, d)| (n.as_str(), v.as_str(), d.as_str()))
-                .collect();
-            let joined = music_cookie_header(&refs);
-            let has_auth = auth_cookie_score(&joined) > 0;
-            if has_auth {
-                if label == "google-login"
-                    && auth_cookie_score(&joined) >= auth_cookie_score(&login_auth)
-                {
-                    login_auth = joined.clone();
-                }
-                if auth_cookie_score(&joined) >= auth_cookie_score(&best_auth) {
-                    best_auth = joined;
-                }
-            } else if joined.len() > best_other.len() {
-                best_other = joined;
-            }
-        }
-        let best = if !login_auth.is_empty() {
-            login_auth
-        } else if !best_auth.is_empty() {
-            best_auth
-        } else {
-            best_other
-        };
-        let _ = tx.send(best);
-    });
-    rx.recv_timeout(std::time::Duration::from_millis(2000))
-        .unwrap_or_default()
+/// Nowe logowanie zastępuje sesję nawet wtedy, gdy poprzednie konto miało więcej ciasteczek.
+pub fn replace_cookie_cache(cookie_header: String) {
+    clear_cookie_cache();
+    warm_cookie_cache(cookie_header);
 }
 
 pub fn resolve_cookies_public(app: &AppHandle) -> String {
@@ -811,6 +692,17 @@ pub async fn ytm_report_play(app: AppHandle, id: String) -> Result<bool, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_login_replaces_a_richer_session_but_refresh_does_not() {
+        let rich = "SAPISID=a; SID=b; HSID=c; SSID=d".to_string();
+        warm_cookie_cache(rich.clone());
+        warm_cookie_cache("SAPISID=z".into());
+        assert_eq!(COOKIE_CACHE.lock().unwrap().clone(), Some(rich));
+        replace_cookie_cache("SAPISID=z".into());
+        assert_eq!(COOKIE_CACHE.lock().unwrap().clone().as_deref(), Some("SAPISID=z"));
+        clear_cookie_cache();
+    }
 
     #[test]
     fn accept_language_follows_hl_and_drops_header_tricks() {
