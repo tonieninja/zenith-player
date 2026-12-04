@@ -16,6 +16,7 @@ import {
   useAuxLang,
 } from '../utils/auxWindow';
 import { attachOverlayWindowFit } from './windowFit';
+import { slideEase } from '../utils/steppedEase';
 import './overlay.css';
 
 const STORAGE_KEY = 'zenith_overlay_last';
@@ -368,6 +369,7 @@ export default function OverlayApp() {
       style={
         {
           '--overlay-opacity': data.opacity,
+          '--ov-ease': slideEase(520),
         } as CSSProperties
       }
     >

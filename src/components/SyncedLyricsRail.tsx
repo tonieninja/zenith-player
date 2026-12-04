@@ -3,6 +3,7 @@ import { LyricKaraokeText } from './LyricKaraokeText';
 import { lyricLineEnd } from '../lyrics/active';
 import { useLightLyrics } from '../lyrics/light';
 import { useLyricsExtras } from '../lyrics/extras';
+import { slideEase } from '../utils/steppedEase';
 import './SyncedLyricsRail.css';
 
 const SYNCED_LYRICS_SLIDE_MS = 600;
@@ -36,7 +37,7 @@ function smoothScrollToCenter(
     container,
     track.animate([{ transform: `translate3d(0, ${from}px, 0)` }, { transform: 'none' }], {
       duration,
-      easing: SLIDE_EASE,
+      easing: slideEase(duration) ?? SLIDE_EASE,
     })
   );
 }
@@ -102,7 +103,7 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
   return (
     <div
       className={`synced-lyrics-rail${light ? ' synced-lyrics-rail--light' : ''} ${className}`.trim()}
-      style={{ '--slide-ms': `${slideMs}ms` } as CSSProperties}
+      style={{ '--slide-ms': `${slideMs}ms`, '--slide-ease': slideEase(slideMs) } as CSSProperties}
     >
       <div className="synced-lyrics-full-list" ref={listRef}>
         <div className="synced-lyrics-track" ref={trackRef}>

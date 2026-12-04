@@ -10,6 +10,8 @@ export default defineConfig({
   build: {
     outDir: resolve('e2e/harness/dist'),
     emptyOutDir: true,
-    rollupOptions: { input: resolve('e2e/harness/karaoke.html') },
+    rollupOptions: {
+      input: [resolve('e2e/harness/karaoke.html'), resolve('e2e/harness/rail.html')],
+    },
   },
 });
