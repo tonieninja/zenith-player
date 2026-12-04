@@ -3,6 +3,7 @@ import pl from './locales/pl.json';
 import de from './locales/de.json';
 import es from './locales/es.json';
 import fr from './locales/fr.json';
+import ptBR from './locales/pt-BR.json';
 
 export type Strings = typeof en;
 
@@ -58,6 +59,7 @@ export const LANGUAGES = [
   { code: 'de', name: 'Deutsch', locale: 'de-DE', hl: 'de', gl: 'DE' },
   { code: 'es', name: 'Español', locale: 'es-ES', hl: 'es', gl: 'ES' },
   { code: 'fr', name: 'Français', locale: 'fr-FR', hl: 'fr', gl: 'FR' },
+  { code: 'pt-BR', name: 'Português (Brasil)', locale: 'pt-BR', hl: 'pt', gl: 'BR' },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]['code'];
 
@@ -70,6 +72,7 @@ export const translations: Record<Language, Strings> = {
   de: withFallback(de),
   es: withFallback(es),
   fr: withFallback(fr),
+  'pt-BR': withFallback(ptBR),
 };
 
 export function isLanguage(v: unknown): v is Language {
