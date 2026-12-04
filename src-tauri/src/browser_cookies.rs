@@ -561,18 +561,13 @@ pub async fn browser_profiles() -> Vec<BrowserProfile> {
 }
 
 #[tauri::command]
-pub async fn browser_import_session(app: tauri::AppHandle, path: String) -> Result<bool, String> {
+pub async fn browser_import_session(path: String) -> Result<bool, String> {
     let cookies = tauri::async_runtime::spawn_blocking(move || read_profile(&path))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.code())?;
     let total = cookies.len();
-    let app2 = app.clone();
-    let ok = tauri::async_runtime::spawn_blocking(move || {
-        crate::auth_store::import_cookies(&app2, cookies)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    let ok = crate::auth_store::import_cookies(cookies)?;
     crate::diag::log(format!(
         "[zenith] browser import: {total} google cookies, signed in: {ok}"
     ));
