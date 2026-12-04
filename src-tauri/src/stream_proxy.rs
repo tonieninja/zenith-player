@@ -212,6 +212,10 @@ fn url_map() -> &'static Mutex<HashMap<String, Upstream>> {
     DIRECT_URLS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+pub(crate) fn token_if_set() -> Option<&'static str> {
+    PROXY_TOKEN.get().map(String::as_str)
+}
+
 fn proxy_token() -> &'static str {
     PROXY_TOKEN.get_or_init(|| {
         let mut bytes = [0u8; 16];
