@@ -2,6 +2,7 @@ mod auth_store;
 mod auto_update;
 mod autostart;
 mod backup;
+mod browser_cookies;
 mod cast;
 mod cover_cache;
 mod db;
@@ -1053,6 +1054,8 @@ pub fn run() {
             auto_update::auto_update_prepare,
             auto_update::auto_update_forget,
             auto_update::auto_update_restart,
+            browser_cookies::browser_profiles,
+            browser_cookies::browser_import_session,
             room::room_create,
             room::room_join,
             room::room_leave,

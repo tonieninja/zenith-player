@@ -6730,3 +6730,10 @@ html.window-occluded *::after {
   color: var(--text-secondary);
   white-space: nowrap;
 }
+
+.browser-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0;
+}
