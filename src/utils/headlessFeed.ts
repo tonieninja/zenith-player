@@ -23,13 +23,7 @@ type YoutubeApi = typeof import('../api/youtube');
 let api: Promise<YoutubeApi> | null = null;
 
 function youtubeApi(): Promise<YoutubeApi> {
-  api ??= import('../api/youtube').then(async (m) => {
-    const cfg = await invoke<{ clientVersion?: string; apiKey?: string } | null>(
-      'get_innertube_config'
-    ).catch(() => null);
-    if (cfg) m.applyInnertubeConfig(cfg);
-    return m;
-  });
+  api ??= import('../api/youtube');
   return api;
 }
 

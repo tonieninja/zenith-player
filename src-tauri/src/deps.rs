@@ -57,12 +57,6 @@ pub fn refresh_all(app: &AppHandle) -> DepReport {
 }
 
 #[tauri::command]
-pub fn get_innertube_config(app: AppHandle) -> ytm_api::InnertubeConfig {
-    ytm_api::hydrate_innertube(&app);
-    ytm_api::current_innertube()
-}
-
-#[tauri::command]
 pub async fn refresh_playback_deps(app: AppHandle) -> Result<DepReport, String> {
     let app2 = app.clone();
     tokio::task::spawn_blocking(move || refresh_all(&app2))
