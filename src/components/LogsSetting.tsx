@@ -30,10 +30,16 @@ export function LogsSetting({ lang }: { lang: Language }) {
 
   useEffect(() => {
     if (!open) return;
-    const load = () => void invoke<LogEntry[]>('diag_logs').then(setLogs, () => undefined);
+    // zminimalizowane okno nie musi co 2 s przerysowywać tysiąca wierszy
+    const load = () =>
+      document.hidden || void invoke<LogEntry[]>('diag_logs').then(setLogs, () => undefined);
     load();
     const id = window.setInterval(load, 2000);
-    return () => window.clearInterval(id);
+    document.addEventListener('visibilitychange', load);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', load);
+    };
   }, [open]);
 
   // Rust anonimizuje wpisy przy zapisie, więc kopia jest bezpieczna także bez otwierania listy
