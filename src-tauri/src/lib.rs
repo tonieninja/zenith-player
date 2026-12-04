@@ -968,6 +968,7 @@ pub fn run() {
             native_audio::zaudio_tail,
             native_audio::zaudio_output_devices,
             native_audio::zaudio_set_output_device,
+            native_audio::zaudio_set_exclusive,
             thumbbar::thumbbar_update,
             deeplink::deeplink_register,
             native_audio::zaudio_plan,
