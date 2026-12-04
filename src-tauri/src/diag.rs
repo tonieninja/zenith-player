@@ -118,7 +118,15 @@ fn scrub_pairs(s: &str) -> String {
             i += 1;
             continue;
         }
-        let k_end = if i > 0 && b[i - 1] == b'"' { i - 1 } else { i };
+        // klucz bywa w cudzysłowie, także escapowanym, gdy JSON siedzi w stringu wypisanym przez {:?}
+        let k_end = match (
+            i.checked_sub(2).map(|j| b[j]),
+            i.checked_sub(1).map(|j| b[j]),
+        ) {
+            (Some(b'\\'), Some(b'"')) => i - 2,
+            (_, Some(b'"')) => i - 1,
+            _ => i,
+        };
         let k_start = b[..k_end]
             .iter()
             .rposition(|&c| !(c.is_ascii_alphanumeric() || c == b'_' || c == b'-'))
@@ -131,14 +139,21 @@ fn scrub_pairs(s: &str) -> String {
         while v < b.len() && b[v] == b' ' {
             v += 1;
         }
-        let quoted = b.get(v) == Some(&b'"');
+        // {:?} na Option<String> i serde Value daje Some("…") i String("…")
+        for wrap in ["Some(", "String("] {
+            if s[v..].starts_with(wrap) {
+                v += wrap.len();
+            }
+        }
+        let escaped = s[v..].starts_with("\\\"");
+        let quoted = escaped || b.get(v) == Some(&b'"');
         if quoted {
-            v += 1;
+            v += if escaped { 2 } else { 1 };
         }
         let end = b[v..]
             .iter()
             .position(|&c| match (quoted, whole) {
-                (true, _) => c == b'"',
+                (true, _) => c == if escaped { b'\\' } else { b'"' },
                 (false, true) => c == b'\n',
                 (false, false) => value_end(c),
             })
@@ -231,7 +246,7 @@ fn scrub_home(s: &str) -> String {
     let mut copied = 0;
     let mut i = 0;
     while i < b.len() {
-        let dir = ["users", "home"]
+        let dir = ["users", "home", "media"]
             .into_iter()
             .find(|d| sep(b[i]) && low[i + 1..].starts_with(d));
         let Some(dir) = dir else {
@@ -266,7 +281,11 @@ fn push(level: Level, line: String) {
     if level != Level::Debug || crate::debug_log_enabled() {
         eprintln!("{line}");
     }
-    let msg = anonymize(&line);
+    let mut msg = anonymize(&line);
+    // adres lokalnego proxy ma w ścieżce token, który otwiera strumienie każdemu procesowi na tym komputerze
+    if let Some(t) = crate::stream_proxy::token_if_set() {
+        msg = msg.replace(t, MASK);
+    }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
     if g.len() >= MAX_LINES {
         g.pop_front();
@@ -403,6 +422,22 @@ mod tests {
             (
                 "file:///home/jan/Music/x.opus and /Users/ola/Music",
                 "file:///home/<user>/Music/x.opus and /Users/<user>/Music",
+            ),
+            (
+                r#"req po_token: Some("MnQxYTJi"), hl: "pl""#,
+                r#"req po_token: Some("<redacted>"), hl: "pl""#,
+            ),
+            (
+                r#"ctx {"visitorData": String("Cgt0ab"), "a": 1}"#,
+                r#"ctx {"visitorData": String("<redacted>"), "a": 1}"#,
+            ),
+            (
+                r#"body "{\"visitorData\":\"Cgt0ab\",\"hl\":\"pl\"}""#,
+                r#"body "{\"visitorData\":\"<redacted>\",\"hl\":\"pl\"}""#,
+            ),
+            (
+                "/run/media/jan/Muzyka/a.flac",
+                "/run/media/<user>/Muzyka/a.flac",
             ),
             (
                 "[zaudio] deck0 seek 12.50 took 30ms",
