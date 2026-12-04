@@ -142,7 +142,45 @@ file elsewhere) and every request is signed in Rust (`src-tauri/src/lastfm.rs`);
 sees them. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
 length or 4 minutes. Failed scrobbles wait in `localStorage` `zenith.lastfm.queue` (max 50).
 
-## Writing a plugin
+## Your own plugins
+
+You can add a plugin without building Zenith: a folder with `manifest.json` and one `.js` file,
+added under **Plugins → Your plugins → Add from folder** (Windows, macOS and Linux with the
+built-in audio engine). Zenith copies those two files, and the plugin stays off until you turn it on,
+so you see its permissions first. It keeps running when the window is closed to the tray.
+
+```json
+{
+  "id": "skip-intros",
+  "name": "Skip intros",
+  "version": "1.0.0",
+  "author": "you",
+  "description": "Jumps 10 seconds into every song.",
+  "permissions": ["player"],
+  "main": "main.js"
+}
+```
+
+```js
+zenith.on('track', (track) => {
+  zenith.log('now playing', track.title);
+  zenith.player.seek(10);
+});
+```
+
+- `id`: 1-40 characters, `a-z`, `0-9` and `-`. Installing the same id again replaces the plugin.
+- `permissions`: `player` adds `zenith.player` (`play`, `pause`, `toggle`, `next`, `previous`,
+  `seek(seconds)`, `setVolume(0..1)`, `toggleMute`); `storage` adds `zenith.storage.get(key)` and
+  `set(key, value)`, up to 64 KB of JSON per plugin.
+- Events for `zenith.on`: `track` (`id`, `title`, `artist`, `album`, `cover`), `state`
+  (`playing`, `position`, `duration`) and `tick` (`position`, `duration`, once a second while playing).
+- `zenith.log(...)` writes to the app log (Settings → Logs), at most 30 lines a minute.
+
+The script runs in QuickJS with no file, network or window access. Each plugin gets 16 MB of memory
+and 100 ms per event; after three overruns it is stopped until you turn it on again.
+Player commands are limited to 10 a second.
+
+## Writing a built-in plugin
 
 1. Create `src/plugins/myPlugin.ts` exporting an object that implements `ZenithPlugin`
    (`src/plugins/types.ts`):

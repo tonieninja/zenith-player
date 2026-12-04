@@ -42,6 +42,7 @@ import { DEFAULT_CLIENT_ID } from '../plugins/discordPresence';
 import type { Track } from '../api/youtube';
 import { getListenStats, resetListenStats } from '../plugins/statsTracker';
 import { clearListeningHistory, getListeningHistory } from '../plugins/listeningHistory';
+import { UserPlugins } from './UserPlugins';
 import {
   getCrossfadeSeconds,
   saveCrossfadeSeconds,
@@ -1706,6 +1707,7 @@ export function PluginsPanel({
             });
             return shown ? blocks : <p className="plugin-desc plugins-empty">{t.pluginNoMatch}</p>;
           })()}
+          {!deferredQuery.trim() && isNativeAudio() && <UserPlugins t={t} />}
         </div>
       </div>
     </ModalOverlay>

@@ -48,6 +48,7 @@ mod spotify_auth;
 mod stream;
 mod stream_proxy;
 mod thumbbar;
+mod user_plugins;
 #[cfg(windows)]
 mod webview2_check;
 mod webview_tuning;
@@ -825,6 +826,7 @@ pub fn run() {
             }
             downloads::init(app.handle());
             db::init(app.handle());
+            user_plugins::init(app.handle());
             #[cfg(windows)]
             if let Err(e) = install_edit_menu(app.handle()) {
                 diag::warn(format!("[zenith] edit menu unavailable: {e}"));
@@ -1105,6 +1107,10 @@ pub fn run() {
             deps::get_innertube_config,
             ytm_api::ytm_browse,
             link_import::playlist_import_link,
+            user_plugins::user_plugins_list,
+            user_plugins::user_plugins_install,
+            user_plugins::user_plugins_set_enabled,
+            user_plugins::user_plugins_remove,
             lyrics::lyrics_get,
             lyrics::lyrics_clear_cache,
             ytm_api::ytm_report_play,

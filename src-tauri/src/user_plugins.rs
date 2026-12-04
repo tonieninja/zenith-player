@@ -1,0 +1,678 @@
+use rquickjs::function::Opt;
+use rquickjs::{Context, Function, Runtime};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Manager};
+
+const MEM_LIMIT: usize = 16 << 20;
+const STACK: usize = 256 << 10;
+// obsługa zdarzenia blokuje wątek wszystkich wtyczek, więc dostaje ułamek sekundy
+const CALL_BUDGET_MS: u64 = 100;
+const LOAD_BUDGET_MS: u64 = 1000;
+const MAX_SOURCE: u64 = 512 << 10;
+const MAX_STORAGE: usize = 64 << 10;
+// po trzech przekroczeniach czasu albo pamięci wtyczka zostaje zatrzymana do następnego włączenia
+const STRIKES: u32 = 3;
+pub const PERMISSIONS: [&str; 2] = ["player", "storage"];
+const PLAYER_CMDS: [&str; 8] = [
+    "toggle", "play", "pause", "next", "prev", "seek", "volume", "mute",
+];
+
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static TX: Mutex<Option<Sender<()>>> = Mutex::new(None);
+static ERRORS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Manifest {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub permissions: Vec<String>,
+    #[serde(default = "default_main")]
+    pub main: String,
+}
+
+fn default_main() -> String {
+    "main.js".into()
+}
+
+/// Manifest decyduje o ścieżkach na dysku i o tym, co pokażemy użytkownikowi przed włączeniem.
+pub fn validate(m: &Manifest) -> Result<(), String> {
+    let id_ok = (1..=40).contains(&m.id.len())
+        && m.id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && !m.id.starts_with('-');
+    if !id_ok {
+        return Err("id: 1-40 characters a-z, 0-9 and -".into());
+    }
+    if m.name.trim().is_empty() || m.name.len() > 60 || m.version.len() > 20 {
+        return Err("name or version".into());
+    }
+    if m.author.len() > 60 || m.description.len() > 300 {
+        return Err("author or description too long".into());
+    }
+    if let Some(p) = m
+        .permissions
+        .iter()
+        .find(|p| !PERMISSIONS.contains(&p.as_str()))
+    {
+        return Err(format!("unknown permission: {p}"));
+    }
+    let main_ok = m.main.ends_with(".js")
+        && m.main.len() <= 60
+        && m.main
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        && !m.main.starts_with('.');
+    if !main_ok {
+        return Err("main must be a .js file next to manifest.json".into());
+    }
+    Ok(())
+}
+
+fn read_manifest(dir: &Path) -> Result<Manifest, String> {
+    let raw = std::fs::read(dir.join("manifest.json")).map_err(|_| "manifest.json not found")?;
+    if raw.len() > 16 << 10 {
+        return Err("manifest.json too big".into());
+    }
+    let m: Manifest = serde_json::from_slice(&raw).map_err(|e| format!("manifest.json: {e}"))?;
+    validate(&m)?;
+    Ok(m)
+}
+
+fn read_source(dir: &Path, m: &Manifest) -> Result<String, String> {
+    let path = dir.join(&m.main);
+    let len = std::fs::metadata(&path)
+        .map_err(|_| format!("{} not found", m.main))?
+        .len();
+    if len > MAX_SOURCE {
+        return Err(format!("{} is over 512 KB", m.main));
+    }
+    std::fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+fn root() -> Option<PathBuf> {
+    APP.get()?
+        .path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("plugins"))
+}
+
+fn enabled(root: &Path) -> Vec<String> {
+    std::fs::read(root.join("enabled.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_enabled(root: &Path, ids: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    std::fs::write(root.join("enabled.json"), json!(ids).to_string()).map_err(|e| e.to_string())
+}
+
+fn installed(root: &Path) -> Vec<Manifest> {
+    let mut out: Vec<Manifest> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| {
+            read_manifest(&e.path())
+                .ok()
+                .filter(|m| e.file_name() == m.id.as_str())
+        })
+        .collect();
+    out.sort_by_key(|m| m.name.to_lowercase());
+    out
+}
+
+fn set_error(id: &str, e: Option<String>) {
+    let mut g = lock(&ERRORS);
+    let map = g.get_or_insert_with(HashMap::new);
+    match e {
+        Some(e) => {
+            crate::diag::warn(format!("[plugin {id}] {e}"));
+            map.insert(id.to_string(), e.chars().take(300).collect());
+        }
+        None => {
+            map.remove(id);
+        }
+    }
+}
+
+/// Co wtyczka może zrobić poza swoją piaskownicą; każde wywołanie sprawdza uprawnienie tutaj, a nie tylko w JS.
+struct Host {
+    id: String,
+    player: bool,
+    storage: Option<(PathBuf, Mutex<Map<String, Value>>)>,
+    // okno 1 s dla komend i 1 min dla logów, żeby pętla w wtyczce nie zalała odtwarzacza ani dziennika
+    budget: Mutex<(Instant, u32, Instant, u32)>,
+}
+
+impl Host {
+    fn call(
+        &self,
+        op: &str,
+        a: Option<String>,
+        b: Option<String>,
+    ) -> Result<Option<String>, String> {
+        match op {
+            "log" => {
+                let mut g = lock(&self.budget);
+                if g.2.elapsed() > Duration::from_secs(60) {
+                    (g.2, g.3) = (Instant::now(), 0);
+                }
+                g.3 += 1;
+                if g.3 <= 30 {
+                    let line: String = a.unwrap_or_default().chars().take(500).collect();
+                    crate::diag::log(format!("[plugin {}] {line}", self.id));
+                }
+                Ok(None)
+            }
+            "cmd" if self.player => {
+                {
+                    let mut g = lock(&self.budget);
+                    if g.0.elapsed() > Duration::from_secs(1) {
+                        (g.0, g.1) = (Instant::now(), 0);
+                    }
+                    g.1 += 1;
+                    if g.1 > 10 {
+                        return Err("too many player commands".into());
+                    }
+                }
+                let raw: Value =
+                    serde_json::from_str(&a.unwrap_or_default()).map_err(|_| "bad command")?;
+                let clean = crate::remote::sanitize(&raw)
+                    .filter(|c| PLAYER_CMDS.contains(&c["cmd"].as_str().unwrap_or("")))
+                    .ok_or("unknown command")?;
+                let app = APP.get().ok_or("not ready")?;
+                crate::local_api::run(app, &clean).map_err(str::to_string)?;
+                Ok(None)
+            }
+            "get" | "set" => {
+                let (path, map) = self.storage.as_ref().ok_or("no storage permission")?;
+                let key: String = a.unwrap_or_default().chars().take(100).collect();
+                let mut m = lock(map);
+                if op == "get" {
+                    return Ok(m.get(&key).map(Value::to_string));
+                }
+                let v: Value =
+                    serde_json::from_str(&b.unwrap_or_default()).map_err(|_| "bad value")?;
+                let old = m.insert(key.clone(), v);
+                let text = Value::Object(m.clone()).to_string();
+                if text.len() > MAX_STORAGE {
+                    match old {
+                        Some(o) => m.insert(key, o),
+                        None => m.remove(&key),
+                    };
+                    return Err("storage is full (64 KB)".into());
+                }
+                drop(m);
+                if !path.as_os_str().is_empty() {
+                    std::fs::write(path, text).map_err(|e| e.to_string())?;
+                }
+                Ok(None)
+            }
+            _ => Err(format!("no permission for {op}")),
+        }
+    }
+}
+
+// natywny most znika z globalnego zakresu, zanim ruszy kod wtyczki; uprawnienia i tak sprawdza Host
+const PRELUDE: &str = r#"
+(() => {
+  const native = globalThis.__native;
+  delete globalThis.__native;
+  const perms = JSON.parse(globalThis.__perms);
+  delete globalThis.__perms;
+  const handlers = {};
+  const z = {
+    on(event, fn) {
+      if (typeof fn === 'function') (handlers[event] ||= []).push(fn);
+    },
+    log(...args) {
+      native('log', args.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    },
+  };
+  if (perms.includes('player')) {
+    const cmd = (c) => native('cmd', JSON.stringify(c));
+    z.player = {
+      play: () => cmd({ cmd: 'play' }),
+      pause: () => cmd({ cmd: 'pause' }),
+      toggle: () => cmd({ cmd: 'toggle' }),
+      next: () => cmd({ cmd: 'next' }),
+      previous: () => cmd({ cmd: 'prev' }),
+      seek: (seconds) => cmd({ cmd: 'seek', value: Number(seconds) }),
+      setVolume: (v) => cmd({ cmd: 'volume', value: Number(v) }),
+      toggleMute: () => cmd({ cmd: 'mute' }),
+    };
+  }
+  if (perms.includes('storage')) {
+    z.storage = {
+      get(key) {
+        const v = native('get', String(key));
+        return v == null ? null : JSON.parse(v);
+      },
+      set(key, value) {
+        native('set', String(key), JSON.stringify(value === undefined ? null : value));
+      },
+    };
+  }
+  globalThis.zenith = Object.freeze(z);
+  globalThis.__zenithEmit = (event, json) => {
+    const payload = JSON.parse(json);
+    for (const fn of handlers[event] || []) {
+      try {
+        fn(payload);
+      } catch (e) {
+        z.log('error in ' + event + ' handler: ' + e);
+      }
+    }
+  };
+})();
+"#;
+
+struct Loaded {
+    id: String,
+    rt: Runtime,
+    ctx: Context,
+    // termin osobny dla każdej wtyczki: wspólny zerowałby się w trakcie cudzego wywołania
+    deadline: Arc<AtomicU64>,
+    strikes: u32,
+}
+
+fn js_err(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
+    if matches!(e, rquickjs::Error::Exception) {
+        let v = ctx.catch();
+        if let Some(ex) = v.as_exception() {
+            return ex.message().unwrap_or_default();
+        }
+        if let Some(s) = v.as_string().and_then(|s| s.to_string().ok()) {
+            return s;
+        }
+    }
+    e.to_string()
+}
+
+/// Osobny runtime na wtyczkę: limit pamięci jednej nie zabiera jej innym, a błąd nie psuje cudzego stanu.
+fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loaded, String> {
+    let rt = Runtime::new().map_err(|e| e.to_string())?;
+    rt.set_memory_limit(MEM_LIMIT);
+    rt.set_max_stack_size(STACK);
+    let deadline = Arc::new(AtomicU64::new(now_ms() + LOAD_BUDGET_MS));
+    let d = deadline.clone();
+    rt.set_interrupt_handler(Some(Box::new(move || now_ms() > d.load(Ordering::Relaxed))));
+    let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
+    let storage = m.permissions.iter().any(|p| p == "storage").then(|| {
+        let path = storage_path.unwrap_or_default();
+        let map = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok())
+            .unwrap_or_default();
+        (path, Mutex::new(map))
+    });
+    let host = Arc::new(Host {
+        id: m.id.clone(),
+        player: m.permissions.iter().any(|p| p == "player"),
+        storage,
+        budget: Mutex::new((Instant::now(), 0, Instant::now(), 0)),
+    });
+    let r = ctx.with(|ctx| -> Result<(), String> {
+        let g = ctx.globals();
+        let native = Function::new(
+            ctx.clone(),
+            move |ctx: rquickjs::Ctx<'_>, op: String, a: Opt<String>, b: Opt<String>| {
+                host.call(&op, a.0, b.0)
+                    .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        g.set("__native", native).map_err(|e| e.to_string())?;
+        g.set("__perms", json!(m.permissions).to_string())
+            .map_err(|e| e.to_string())?;
+        ctx.eval::<(), _>(PRELUDE).map_err(|e| js_err(&ctx, e))?;
+        ctx.eval::<(), _>(code).map_err(|e| js_err(&ctx, e))?;
+        Ok(())
+    });
+    deadline.store(u64::MAX, Ordering::Relaxed);
+    r?;
+    Ok(Loaded {
+        id: m.id.clone(),
+        rt,
+        ctx,
+        deadline,
+        strikes: 0,
+    })
+}
+
+fn emit(p: &mut Loaded, event: &str, payload: &Value) {
+    p.deadline
+        .store(now_ms() + CALL_BUDGET_MS, Ordering::Relaxed);
+    let mut r = p.ctx.with(|ctx| -> Result<(), String> {
+        let f: Function = ctx
+            .globals()
+            .get("__zenithEmit")
+            .map_err(|e| e.to_string())?;
+        f.call::<_, ()>((event, payload.to_string()))
+            .map_err(|e| js_err(&ctx, e))
+    });
+    // async w obsłudze zdarzenia dokańcza się tutaj, w tym samym limicie czasu
+    while r.is_ok() && p.rt.is_job_pending() {
+        if let Err(e) = p.rt.execute_pending_job() {
+            r = Err(e.to_string());
+        }
+    }
+    p.deadline.store(u64::MAX, Ordering::Relaxed);
+    if let Err(e) = r {
+        p.strikes += 1;
+        set_error(&p.id, Some(e));
+    }
+}
+
+fn load_enabled() -> Vec<Loaded> {
+    let Some(root) = root() else {
+        return Vec::new();
+    };
+    let on = enabled(&root);
+    installed(&root)
+        .into_iter()
+        .filter(|m| on.contains(&m.id))
+        .filter_map(|m| {
+            let dir = root.join(&m.id);
+            let r = read_source(&dir, &m)
+                .and_then(|code| load(&m, &code, Some(dir.join("storage.json"))));
+            set_error(&m.id, r.as_ref().err().cloned());
+            r.ok()
+        })
+        .collect()
+}
+
+fn worker(rx: std::sync::mpsc::Receiver<()>) {
+    let mut loaded: Vec<Loaded> = Vec::new();
+    let mut last: (Option<String>, bool) = (None, false);
+    loop {
+        let wait = if loaded.is_empty() {
+            Duration::from_secs(3600)
+        } else {
+            Duration::from_secs(1)
+        };
+        match rx.recv_timeout(wait) {
+            Ok(()) => {
+                loaded = load_enabled();
+                last = (None, false);
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if loaded.is_empty() {
+            continue;
+        }
+        let st = crate::native_audio::headless::api_state();
+        let id = st["track"]["id"].as_str().map(str::to_string);
+        let playing = st["playing"].as_bool().unwrap_or(false);
+        let time = json!({ "position": st["position"], "duration": st["duration"] });
+        for p in loaded.iter_mut() {
+            if id.is_some() && id != last.0 {
+                emit(p, "track", &st["track"]);
+            }
+            if playing != last.1 {
+                emit(
+                    p,
+                    "state",
+                    &json!({ "playing": playing, "position": st["position"], "duration": st["duration"] }),
+                );
+            }
+            if playing {
+                emit(p, "tick", &time);
+            }
+        }
+        last = (id, playing);
+        loaded.retain(|p| {
+            if p.strikes >= STRIKES {
+                set_error(
+                    &p.id,
+                    Some("stopped: it ran too long or used too much memory".into()),
+                );
+            }
+            p.strikes < STRIKES
+        });
+    }
+}
+
+/// Wątek wtyczek startuje dopiero, gdy jest coś włączone; kolejne wywołania przeładowują listę.
+fn reload() {
+    let mut g = lock(&TX);
+    if g.as_ref().is_none_or(|tx| tx.send(()).is_err()) {
+        let (tx, rx) = channel();
+        let _ = tx.send(());
+        let _ = std::thread::Builder::new()
+            .name("user-plugins".into())
+            .spawn(move || worker(rx));
+        *g = Some(tx);
+    }
+}
+
+pub fn init(app: &AppHandle) {
+    let _ = APP.set(app.clone());
+    if root().is_some_and(|r| !enabled(&r).is_empty()) {
+        reload();
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginInfo {
+    #[serde(flatten)]
+    manifest: Manifest,
+    enabled: bool,
+    error: Option<String>,
+}
+
+fn infos(root: &Path) -> Vec<PluginInfo> {
+    let on = enabled(root);
+    let errors = lock(&ERRORS).clone().unwrap_or_default();
+    installed(root)
+        .into_iter()
+        .map(|m| PluginInfo {
+            enabled: on.contains(&m.id),
+            error: errors.get(&m.id).cloned(),
+            manifest: m,
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn user_plugins_list(webview: tauri::Webview) -> Result<Vec<PluginInfo>, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    Ok(root().map(|r| infos(&r)).unwrap_or_default())
+}
+
+/// Kopiuje tylko manifest i plik główny; nowa albo zaktualizowana wtyczka startuje wyłączona,
+/// żeby użytkownik zobaczył uprawnienia, zanim jej kod ruszy.
+#[tauri::command]
+pub fn user_plugins_install(
+    webview: tauri::Webview,
+    path: String,
+) -> Result<Vec<PluginInfo>, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    let src = PathBuf::from(path);
+    let m = read_manifest(&src)?;
+    let code = read_source(&src, &m)?;
+    let root = root().ok_or("not ready")?;
+    let dest = root.join(&m.id);
+    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+    std::fs::write(
+        dest.join("manifest.json"),
+        serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())?;
+    std::fs::write(dest.join(&m.main), code).map_err(|e| e.to_string())?;
+    let mut on = enabled(&root);
+    if on.contains(&m.id) {
+        on.retain(|x| x != &m.id);
+        save_enabled(&root, &on)?;
+        reload();
+    }
+    set_error(&m.id, None);
+    Ok(infos(&root))
+}
+
+#[tauri::command]
+pub fn user_plugins_set_enabled(
+    webview: tauri::Webview,
+    id: String,
+    on: bool,
+) -> Result<Vec<PluginInfo>, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    let root = root().ok_or("not ready")?;
+    if !installed(&root).iter().any(|m| m.id == id) {
+        return Err("not installed".into());
+    }
+    let mut ids = enabled(&root);
+    ids.retain(|x| x != &id);
+    if on {
+        ids.push(id.clone());
+    }
+    save_enabled(&root, &ids)?;
+    set_error(&id, None);
+    reload();
+    // błąd ładowania pojawia się dopiero po wczytaniu, więc lista chwilę na niego czeka
+    std::thread::sleep(Duration::from_millis(if on { 300 } else { 0 }));
+    Ok(infos(&root))
+}
+
+#[tauri::command]
+pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<PluginInfo>, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    let root = root().ok_or("not ready")?;
+    let m = installed(&root)
+        .into_iter()
+        .find(|m| m.id == id)
+        .ok_or("not installed")?;
+    let mut ids = enabled(&root);
+    ids.retain(|x| x != &m.id);
+    save_enabled(&root, &ids)?;
+    reload();
+    std::fs::remove_dir_all(root.join(&m.id)).map_err(|e| e.to_string())?;
+    set_error(&m.id, None);
+    Ok(infos(&root))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(perms: &[&str]) -> Manifest {
+        Manifest {
+            id: "test-plugin".into(),
+            name: "Test".into(),
+            version: "1.0.0".into(),
+            author: String::new(),
+            description: String::new(),
+            permissions: perms.iter().map(|p| p.to_string()).collect(),
+            main: "main.js".into(),
+        }
+    }
+
+    fn storage(p: &Loaded, key: &str) -> Option<String> {
+        p.ctx
+            .with(|ctx| {
+                ctx.eval::<Option<String>, _>(format!(
+                    "JSON.stringify(zenith.storage.get('{key}'))"
+                ))
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn manifests_cannot_reach_outside_their_folder() {
+        assert!(validate(&manifest(&["player", "storage"])).is_ok());
+        let bad = |f: &dyn Fn(&mut Manifest)| {
+            let mut m = manifest(&[]);
+            f(&mut m);
+            validate(&m).is_err()
+        };
+        assert!(bad(&|m| m.id = "../x".into()));
+        assert!(bad(&|m| m.id = "Upper".into()));
+        assert!(bad(&|m| m.main = "../evil.js".into()));
+        assert!(bad(&|m| m.main = "sub/main.js".into()));
+        assert!(bad(&|m| m.permissions = vec!["fs".into()]));
+    }
+
+    #[test]
+    fn plugins_get_only_the_api_they_asked_for() {
+        let code = "zenith.on('track', (t) => zenith.storage.set('last', t.title));";
+        let mut p = load(&manifest(&["storage"]), code, None).unwrap();
+        emit(&mut p, "track", &json!({ "title": "Song" }));
+        assert_eq!(storage(&p, "last").as_deref(), Some("\"Song\""));
+        assert_eq!(p.strikes, 0);
+        let bare = load(&manifest(&[]), "", None).unwrap();
+        let seen = bare.ctx.with(|ctx| {
+            ctx.eval::<String, _>(
+                "[typeof zenith.player, typeof zenith.storage, typeof __native].join()",
+            )
+            .unwrap()
+        });
+        assert_eq!(seen, "undefined,undefined,undefined");
+    }
+
+    #[test]
+    fn a_runaway_handler_is_interrupted_and_counted() {
+        let mut p = load(
+            &manifest(&[]),
+            "zenith.on('tick', () => { for (;;) {} });",
+            None,
+        )
+        .unwrap();
+        let t = Instant::now();
+        emit(&mut p, "tick", &json!({}));
+        assert!(t.elapsed() < Duration::from_secs(2));
+        assert_eq!(p.strikes, 1);
+        // zwykły wyjątek w obsłudze to błąd wtyczki, nie przekroczenie limitu
+        let mut q = load(
+            &manifest(&[]),
+            "zenith.on('tick', () => { throw new Error('x'); });",
+            None,
+        )
+        .unwrap();
+        emit(&mut q, "tick", &json!({}));
+        assert_eq!(q.strikes, 0);
+        assert!(load(&manifest(&[]), "for (;;) {}", None).is_err());
+    }
+
+    #[test]
+    fn storage_is_capped() {
+        let p = load(&manifest(&["storage"]), "", None).unwrap();
+        let r = p.ctx.with(|ctx| {
+            ctx.eval::<String, _>(
+                "try { zenith.storage.set('a', 'x'.repeat(70000)); 'saved' } catch (e) { String(e) }",
+            )
+            .unwrap()
+        });
+        assert!(r.contains("storage is full"), "{r}");
+    }
+}

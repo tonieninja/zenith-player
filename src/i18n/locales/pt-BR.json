@@ -842,5 +842,13 @@
   "queueSortGenre": "Por gênero",
   "queueSortProgress": "Analisando {done}/{total}",
   "queueSorted": "As próximas {n} músicas foram ordenadas",
-  "queueSortNone": "Não foi possível obter o andamento nem o gênero dessas músicas"
+  "queueSortNone": "Não foi possível obter o andamento nem o gênero dessas músicas",
+  "userPlugins": "Seus plugins",
+  "userPluginsDesc": "Scripts adicionados de uma pasta com manifest.json e um arquivo .js. Cada um roda em sua própria sandbox, só com as permissões listadas abaixo. Um plugin novo ou atualizado começa desativado.",
+  "userPluginInstall": "Adicionar de uma pasta",
+  "userPluginRemove": "Remover",
+  "userPluginPerms": "Pode",
+  "userPluginPermNone": "apenas ver a música e o estado da reprodução",
+  "userPluginPerm_player": "controlar a reprodução",
+  "userPluginPerm_storage": "salvar as próprias configurações"
 }

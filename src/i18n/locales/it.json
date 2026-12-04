@@ -842,5 +842,13 @@
   "queueSortGenre": "Per genere",
   "queueSortProgress": "Analisi {done}/{total}",
   "queueSorted": "Ordinati i prossimi {n} brani",
-  "queueSortNone": "Impossibile rilevare tempo o genere di questi brani"
+  "queueSortNone": "Impossibile rilevare tempo o genere di questi brani",
+  "userPlugins": "I tuoi plugin",
+  "userPluginsDesc": "Script aggiunti da una cartella con manifest.json e un file .js. Ognuno gira nella propria sandbox, solo con i permessi elencati sotto. Un plugin nuovo o aggiornato parte disattivato.",
+  "userPluginInstall": "Aggiungi da cartella",
+  "userPluginRemove": "Rimuovi",
+  "userPluginPerms": "Può",
+  "userPluginPermNone": "solo vedere il brano e lo stato di riproduzione",
+  "userPluginPerm_player": "controllare la riproduzione",
+  "userPluginPerm_storage": "salvare le proprie impostazioni"
 }
