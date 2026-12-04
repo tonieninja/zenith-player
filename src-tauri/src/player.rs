@@ -626,6 +626,8 @@ fn format_score(fmt: &Value) -> i32 {
         .to_ascii_lowercase();
     if crate::native_audio::available() {
         match itag {
+            // 774 to Opus ~256 kb/s, YouTube podaje go tylko kontom Premium
+            774 => return 125,
             251 => return 120,
             250 => return 115,
             249 => return 112,
@@ -634,6 +636,7 @@ fn format_score(fmt: &Value) -> i32 {
     }
     match itag {
         141 => 110,
+        774 => 105,
         140 => 100,
         251 => 90,
         250 => 80,
@@ -1516,6 +1519,16 @@ mod tests {
         let c = super::candidates(&data);
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].url, "https://g.example/m4a");
+    }
+
+    #[test]
+    fn premium_opus_beats_free_formats() {
+        let data = json!({"streamingData": {"adaptiveFormats": [
+            { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/251" },
+            { "itag": 774, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/774" },
+            { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://g.example/140" }
+        ]}});
+        assert_eq!(super::candidates(&data)[0].url, "https://g.example/774");
     }
 
     fn video_fixture() -> serde_json::Value {
