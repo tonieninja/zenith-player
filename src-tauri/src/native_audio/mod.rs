@@ -1087,6 +1087,45 @@ pub fn preroll(url: &str, lead: bool) -> bool {
     true
 }
 
+static WAVES: Mutex<Vec<(String, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// Fala do paska przewijania; grający plik bierzemy ze spoolu decku, więc nic nie pobiera się drugi raz.
+#[tauri::command]
+pub async fn zaudio_waveform(url: String, d: f64) -> Option<Vec<u8>> {
+    if url.is_empty() || !d.is_finite() || !(5.0..=4.0 * 3600.0).contains(&d) {
+        return None;
+    }
+    if let Some((_, w)) = WAVES.lock().ok()?.iter().find(|(u, _)| *u == url) {
+        return Some(w.clone());
+    }
+    let shared = engine().and_then(|e| {
+        let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+        st.decks
+            .iter()
+            .find(|deck| deck.src == url)
+            .and_then(|deck| deck.buf.clone())
+    });
+    let key = url.clone();
+    let w = tauri::async_runtime::spawn_blocking(move || {
+        let own = shared.is_none();
+        let buf = shared.unwrap_or_else(|| source::open(&url));
+        let r = decode::waveform(buf.clone(), d, 240);
+        if own {
+            buf.cancel();
+        }
+        r.ok()
+    })
+    .await
+    .ok()
+    .flatten()?;
+    if let Ok(mut g) = WAVES.lock() {
+        g.push((key, w.clone()));
+        let n = g.len();
+        g.drain(..n.saturating_sub(16));
+    }
+    Some(w)
+}
+
 #[tauri::command]
 pub async fn zaudio_tail(url: String, d: f64) -> Option<f64> {
     tail_end(url, d, true, false).await

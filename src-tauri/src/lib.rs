@@ -1063,6 +1063,7 @@ pub fn run() {
             autoeq::autoeq_fetch,
             autoeq::peq_parse,
             native_audio::zaudio_set_peq,
+            native_audio::zaudio_waveform,
             room::room_create,
             room::room_join,
             room::room_leave,

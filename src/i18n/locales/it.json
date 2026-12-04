@@ -766,5 +766,7 @@
   "peqNone": "Nessun profilo",
   "peqRemove": "Rimuovi",
   "peqFailed": "Impossibile caricare il profilo",
-  "peqNoHits": "Nessuna cuffia con questo nome"
+  "peqNoHits": "Nessuna cuffia con questo nome",
+  "waveSeek": "Barra con forma d'onda",
+  "waveSeekDesc": "Mostra il volume dell'intero brano nella barra di avanzamento, così vedi dove sono il ritornello o le parti tranquille. Calcolato dal file già in riproduzione."
 }

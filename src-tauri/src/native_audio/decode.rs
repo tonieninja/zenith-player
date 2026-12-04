@@ -278,6 +278,53 @@ pub fn audible_end(buf: Arc<Buf>, d: f64, fade: bool, trim: bool) -> Result<Opti
     Ok(fade_end.into_iter().chain(trim_end).reduce(f64::min))
 }
 
+/// Głośność (RMS) w `bins` równych odcinkach czasu, 0..255 względem najgłośniejszego, do paska z falą.
+pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
+    let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
+    let sr = s.src_sr as f64;
+    let mut acc = vec![(0.0f64, 0u32); bins];
+    let mut skipped = 0u32;
+    while let Some(pts) = s.decode_packet()? {
+        if pts < 0.0 {
+            skipped += 1;
+            if skipped > 10_000 {
+                break;
+            }
+            continue;
+        }
+        for (i, fr) in s.stereo.as_chunks::<2>().0.iter().enumerate() {
+            let b = ((pts + i as f64 / sr) / d * bins as f64) as usize;
+            let Some(slot) = acc.get_mut(b) else {
+                break;
+            };
+            slot.0 += (fr[0] as f64).powi(2) + (fr[1] as f64).powi(2);
+            slot.1 += 2;
+        }
+    }
+    Ok(wave_levels(&acc))
+}
+
+// pierwiastek z RMS podnosi ciche fragmenty, żeby głośny master nie wyglądał jak jednolity klocek
+fn wave_levels(acc: &[(f64, u32)]) -> Vec<u8> {
+    let rms: Vec<f64> = acc
+        .iter()
+        .map(|(sum, n)| {
+            if *n > 0 {
+                (sum / *n as f64).sqrt()
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let max = rms.iter().cloned().fold(0.0, f64::max);
+    if max <= 1e-6 {
+        return vec![0; acc.len()];
+    }
+    rms.iter()
+        .map(|r| ((r / max).sqrt() * 255.0).round() as u8)
+        .collect()
+}
+
 // crossfade startuje tam, gdzie muzyka cichnie, a nie na końcu pliku z ciszą
 pub fn pick_end(blocks: &[(f64, f64)], d: f64) -> Option<f64> {
     let peak = blocks.iter().map(|b| b.1).fold(f64::MIN, f64::max);
@@ -764,6 +811,23 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wave_levels_scale_to_the_loudest_bin() {
+        let w = wave_levels(&[(0.0, 0), (1.0, 4), (4.0, 4), (16.0, 4)]);
+        assert_eq!(w[0], 0);
+        assert_eq!(w[3], 255);
+        assert!(w[1] < w[2] && w[2] < w[3]);
+        assert_eq!(wave_levels(&[(0.0, 2); 3]), vec![0, 0, 0]);
+    }
+
+    #[test]
+    fn waveform_of_a_steady_tone_is_flat_and_ends_with_the_file() {
+        let w = waveform(fixture("tone.webm"), 6.0, 60).unwrap();
+        assert_eq!(w.len(), 60);
+        assert!(w[2..25].iter().all(|&v| v > 240), "{w:?}");
+        assert!(w[35..].iter().all(|&v| v == 0), "{w:?}");
+    }
 
     fn fixture(name: &str) -> Arc<Buf> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

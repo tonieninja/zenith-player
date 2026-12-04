@@ -766,5 +766,7 @@
   "peqNone": "Sin perfil",
   "peqRemove": "Quitar",
   "peqFailed": "No se pudo cargar el perfil",
-  "peqNoHits": "No hay auriculares con ese nombre"
+  "peqNoHits": "No hay auriculares con ese nombre",
+  "waveSeek": "Barra con forma de onda",
+  "waveSeekDesc": "Muestra el volumen de toda la canción en la barra de progreso, para ver dónde está el estribillo o la parte tranquila. Se calcula del archivo que ya suena."
 }

@@ -2390,6 +2390,38 @@ svg.lucide {
   user-select: none;
 }
 
+.progress-bar-track.has-wave,
+.progress-bar-wrapper:hover .progress-bar-track.has-wave,
+.progress-bar-wrapper.scrubbing .progress-bar-track.has-wave {
+  height: 22px;
+  background-color: transparent;
+  overflow: visible;
+}
+
+.progress-bar-track.has-wave .progress-bar-fill {
+  visibility: hidden;
+}
+
+.progress-wave {
+  --wave-on: #ffffff;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    var(--wave-on) var(--progress, 0%),
+    rgba(255, 255, 255, 0.22) var(--progress, 0%)
+  );
+  mask-size: 100% 100%;
+  -webkit-mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+}
+
+:root.has-cover-theme .progress-wave {
+  --wave-on: var(--theme-accent);
+}
+
 .plugin-category-block {
   margin-bottom: 20px;
 }
