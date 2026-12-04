@@ -1503,3 +1503,9 @@ fn track_json_matches_the_frontend_shape() {
     );
     assert!(v.get("more").is_none() && v.get("layout").is_none());
 }
+
+#[test]
+fn only_the_main_and_mini_windows_use_the_account() {
+    assert!(signs_for("main") && signs_for("mini-player"));
+    assert!(!signs_for("lyrics-overlay") && !signs_for("lyrics-second") && !signs_for(""));
+}
