@@ -930,5 +930,13 @@
   "queueSortGenre": "Według gatunku",
   "queueSortProgress": "Analiza {done}/{total}",
   "queueSorted": "Ułożono {n} najbliższych utworów",
-  "queueSortNone": "Nie udało się ustalić tempa ani gatunku tych utworów"
+  "queueSortNone": "Nie udało się ustalić tempa ani gatunku tych utworów",
+  "userPlugins": "Twoje wtyczki",
+  "userPluginsDesc": "Skrypty dodane z folderu z manifest.json i plikiem .js. Każdy działa we własnej piaskownicy i ma tylko uprawnienia wymienione niżej. Nowa lub zaktualizowana wtyczka startuje wyłączona.",
+  "userPluginInstall": "Dodaj z folderu",
+  "userPluginRemove": "Usuń",
+  "userPluginPerms": "Może",
+  "userPluginPermNone": "tylko widzieć utwór i stan odtwarzania",
+  "userPluginPerm_player": "sterować odtwarzaniem",
+  "userPluginPerm_storage": "zapisywać własne ustawienia"
 }

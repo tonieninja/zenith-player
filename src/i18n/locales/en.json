@@ -930,5 +930,13 @@
   "queueSortGenre": "By genre",
   "queueSortProgress": "Analyzing {done}/{total}",
   "queueSorted": "Sorted the next {n} songs",
-  "queueSortNone": "Couldn't read the tempo or genre of these songs"
+  "queueSortNone": "Couldn't read the tempo or genre of these songs",
+  "userPlugins": "Your plugins",
+  "userPluginsDesc": "Scripts you add from a folder with manifest.json and a .js file. Each runs in its own sandbox with only the permissions listed below. A new or updated plugin starts turned off.",
+  "userPluginInstall": "Add from folder",
+  "userPluginRemove": "Remove",
+  "userPluginPerms": "Can",
+  "userPluginPermNone": "only see the song and playback state",
+  "userPluginPerm_player": "control playback",
+  "userPluginPerm_storage": "save its own settings"
 }

@@ -842,5 +842,13 @@
   "queueSortGenre": "Por género",
   "queueSortProgress": "Analizando {done}/{total}",
   "queueSorted": "Se ordenaron las próximas {n} canciones",
-  "queueSortNone": "No se pudo obtener el tempo ni el género de estas canciones"
+  "queueSortNone": "No se pudo obtener el tempo ni el género de estas canciones",
+  "userPlugins": "Tus complementos",
+  "userPluginsDesc": "Scripts que añades desde una carpeta con manifest.json y un archivo .js. Cada uno se ejecuta en su propio entorno aislado y solo tiene los permisos que se indican abajo. Un complemento nuevo o actualizado empieza desactivado.",
+  "userPluginInstall": "Añadir desde carpeta",
+  "userPluginRemove": "Quitar",
+  "userPluginPerms": "Puede",
+  "userPluginPermNone": "solo ver la canción y el estado de reproducción",
+  "userPluginPerm_player": "controlar la reproducción",
+  "userPluginPerm_storage": "guardar sus propios ajustes"
 }
