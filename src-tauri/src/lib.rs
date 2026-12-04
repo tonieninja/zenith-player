@@ -1000,7 +1000,7 @@ pub fn run() {
             export_file::save_playlist_export,
             post_webhook,
             prefs::prefs_load,
-            prefs::prefs_save,
+            prefs::prefs_apply,
             prefs::favorites_load,
             prefs::favorites_save,
             clear_ytm_auth,

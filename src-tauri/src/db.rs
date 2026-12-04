@@ -34,6 +34,10 @@ CREATE TABLE IF NOT EXISTS ratings(
   artist_key TEXT NOT NULL DEFAULT '',
   at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS prefs(
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 ";
 
 pub fn init(app: &AppHandle) {

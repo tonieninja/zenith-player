@@ -1,11 +1,11 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use rusqlite::{params, Connection};
 use tauri::{AppHandle, Manager};
 
 static LOCK: Mutex<()> = Mutex::new(());
-static PREFS_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 static FAVORITES_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
 
 // komenda zostaje synchroniczna, więc kolejność treści to kolejność wywołań; zapis pliku idzie poza wątek okna
@@ -31,7 +31,8 @@ fn write_later(slot: &'static Mutex<Option<(PathBuf, String)>>, path: PathBuf, b
 }
 
 const MAX_KEYS: usize = 400;
-const MAX_VALUE: usize = 4096;
+// kolejka z setkami utworów ma kilkaset KB; limit chroni bazę przed przypadkowym zrzutem pamięci podręcznej
+const MAX_VALUE: usize = 1 << 20;
 const FAVORITES_MAX_BYTES: usize = 4_000_000;
 pub const FAVORITES_MAX_TRACKS: usize = 2000;
 
@@ -81,50 +82,108 @@ pub fn favorites_save(app: AppHandle, body: String) -> Result<(), String> {
     Ok(())
 }
 
+fn allowed_key(k: &str) -> bool {
+    let l = k.to_ascii_lowercase();
+    !k.is_empty()
+        && k.len() <= 128
+        && ![
+            "token",
+            "secret",
+            "session",
+            "password",
+            "apikey",
+            "api_key",
+            "cookie",
+            "webhook_url",
+        ]
+        .iter()
+        .any(|s| l.contains(s))
+        && !l.ends_with("_pin")
+}
+
 pub fn sanitize(map: HashMap<String, String>) -> HashMap<String, String> {
     map.into_iter()
-        .filter(|(k, v)| !k.is_empty() && k.len() <= 128 && v.len() <= MAX_VALUE)
-        .filter(|(k, _)| {
-            let l = k.to_ascii_lowercase();
-            ![
-                "token",
-                "secret",
-                "session",
-                "password",
-                "apikey",
-                "api_key",
-                "cookie",
-                "webhook_url",
-            ]
-            .iter()
-            .any(|s| l.contains(s))
-                && !l.ends_with("_pin")
-        })
+        .filter(|(k, v)| allowed_key(k) && v.len() <= MAX_VALUE)
         .take(MAX_KEYS)
         .collect()
 }
 
-#[tauri::command(async)]
-pub fn prefs_load(app: AppHandle) -> HashMap<String, String> {
-    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    file(&app)
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
-        .map(sanitize)
-        .unwrap_or_default()
+/// Ustawienia z prefs.json (do 4.10) trafiają do bazy raz; plik zostaje obok jako kopia .bak.
+fn migrate_file(c: &Connection, legacy: &Path) -> rusqlite::Result<()> {
+    let Ok(raw) = std::fs::read_to_string(legacy) else {
+        return Ok(());
+    };
+    let map = serde_json::from_str::<HashMap<String, String>>(&raw).unwrap_or_default();
+    let tx = c.unchecked_transaction()?;
+    for (k, v) in sanitize(map) {
+        tx.execute(
+            "INSERT OR IGNORE INTO prefs(key, value) VALUES (?1, ?2)",
+            params![k, v],
+        )?;
+    }
+    tx.commit()?;
+    if let Err(e) = std::fs::rename(legacy, legacy.with_extension("json.bak")) {
+        crate::diag::warn(format!("[Zenith] prefs.json kept after migration: {e}"));
+    }
+    Ok(())
 }
 
-#[tauri::command]
-pub fn prefs_save(
-    app: AppHandle,
+fn load(c: &Connection) -> rusqlite::Result<HashMap<String, String>> {
+    let mut stmt = c.prepare("SELECT key, value FROM prefs")?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(sanitize(rows.collect::<rusqlite::Result<_>>()?))
+}
+
+/// None usuwa klucz; za duża wartość też go usuwa, żeby przywracanie nie wskrzesiło starej wersji.
+fn apply(c: &Connection, changes: HashMap<String, Option<String>>) -> rusqlite::Result<()> {
+    let tx = c.unchecked_transaction()?;
+    for (k, v) in changes.into_iter().filter(|(k, _)| allowed_key(k)) {
+        match v.filter(|v| v.len() <= MAX_VALUE) {
+            None => {
+                tx.execute("DELETE FROM prefs WHERE key = ?1", [&k])?;
+            }
+            Some(v) => {
+                tx.execute(
+                    "INSERT INTO prefs(key, value) SELECT ?1, ?2
+                       WHERE EXISTS (SELECT 1 FROM prefs WHERE key = ?1)
+                          OR (SELECT COUNT(*) FROM prefs) < ?3
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    params![k, v, MAX_KEYS as i64],
+                )?;
+            }
+        }
+    }
+    tx.commit()
+}
+
+#[tauri::command(async)]
+pub fn prefs_load(app: AppHandle) -> HashMap<String, String> {
+    let legacy = file(&app);
+    let from_db = crate::db::with(|c| {
+        if let Some(p) = legacy.as_deref() {
+            migrate_file(c, p)?;
+        }
+        load(c)
+    });
+    from_db.unwrap_or_else(|e| {
+        crate::diag::warn(format!(
+            "[Zenith] prefs read from file, database unavailable: {e}"
+        ));
+        legacy
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str::<HashMap<String, String>>(&s).ok())
+            .map(sanitize)
+            .unwrap_or_default()
+    })
+}
+
+#[tauri::command(async)]
+pub fn prefs_apply(
     webview: tauri::Webview,
-    prefs: HashMap<String, String>,
+    changes: HashMap<String, Option<String>>,
 ) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
-    let path = file(&app).ok_or("no data dir")?;
-    let body = serde_json::to_string(&sanitize(prefs)).map_err(|e| e.to_string())?;
-    write_later(&PREFS_PENDING, path, body);
-    Ok(())
+    crate::db::with(|c| apply(c, changes))
 }
 
 #[cfg(test)]
@@ -154,11 +213,66 @@ mod tests {
     fn drops_big_values() {
         let mut m = std::collections::HashMap::new();
         m.insert("zenith_legal_ack".to_string(), "1".to_string());
-        m.insert("zenith_saved_tracks".to_string(), "x".repeat(5000));
+        m.insert(
+            "zenith_queue_persist".to_string(),
+            "x".repeat(super::MAX_VALUE + 1),
+        );
         m.insert("zenith_mxm_usertoken".to_string(), "t".to_string());
         let s = super::sanitize(m);
         assert_eq!(s.len(), 1);
         assert!(s.contains_key("zenith_legal_ack"));
+    }
+
+    #[test]
+    fn migrates_file_once_then_applies_changes() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        let dir = std::env::temp_dir().join(format!("zprefs_mig_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = dir.join("prefs.json");
+        std::fs::write(
+            &legacy,
+            r#"{"zenith_lang":"pl","zenith_spotify_token":"x"}"#,
+        )
+        .unwrap();
+        c.execute("INSERT INTO prefs VALUES ('zenith_lang', 'de')", [])
+            .unwrap();
+        super::migrate_file(&c, &legacy).unwrap();
+        assert!(!legacy.exists() && legacy.with_extension("json.bak").exists());
+        let got = super::load(&c).unwrap();
+        // baza wygrywa z plikiem, a sekret z pliku nie trafia do bazy
+        assert_eq!(got.get("zenith_lang").map(String::as_str), Some("de"));
+        assert_eq!(got.len(), 1);
+        let big = "q".repeat(200_000);
+        let changes = [
+            ("zenith_queue_persist".to_string(), Some(big.clone())),
+            ("zenith_lang".to_string(), None),
+            ("zenith_session_x".to_string(), Some("s".to_string())),
+        ];
+        super::apply(&c, changes.into_iter().collect()).unwrap();
+        let got = super::load(&c).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got["zenith_queue_persist"], big);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn caps_key_count_but_updates_existing() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        let many =
+            (0..super::MAX_KEYS + 5).map(|i| (format!("zenith_k{i}"), Some("v".to_string())));
+        super::apply(&c, many.collect()).unwrap();
+        assert_eq!(super::load(&c).unwrap().len(), super::MAX_KEYS);
+        let first = super::load(&c).unwrap().into_keys().next().unwrap();
+        super::apply(
+            &c,
+            [(first.clone(), Some("w".to_string()))]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
+        assert_eq!(super::load(&c).unwrap()[&first], "w");
     }
 
     #[test]
