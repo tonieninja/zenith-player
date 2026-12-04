@@ -15,7 +15,9 @@ pnpm typecheck
 bash "$ROOT/scripts/build-appimage.sh"
 
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-APP="src-tauri/target/release/bundle/appimage/Zenith_${VERSION}_amd64.AppImage"
+# build-appimage.sh czyści ten katalog, więc zostaje dokładnie jeden obraz, amd64 albo aarch64
+apps=(src-tauri/target/release/bundle/appimage/Zenith_"${VERSION}"_*.AppImage)
+APP="${apps[0]}"
 if [[ ! -f "$APP" ]]; then
   echo "AppImage missing: $APP" >&2
   ls -la src-tauri/target/release/bundle || true

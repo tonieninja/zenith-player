@@ -20,7 +20,14 @@ env:
   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 jobs:
   linux:
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        # arm64 dochodzi tylko przy paczkach; testy nie zależą od architektury, więc idą raz, na x64
+        runner: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-22.04", "ubuntu-22.04-arm"]') || fromJSON('["ubuntu-22.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      TESTS: ${{ matrix.runner == 'ubuntu-22.04' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v5
@@ -41,14 +48,22 @@ jobs:
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav libasound2-dev \
             rpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
-      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - if: env.TESTS == 'true'
+        run: pnpm test
+      - if: env.TESTS == 'true'
+        run: pnpm typecheck
+      - if: env.TESTS == 'true'
+        run: pnpm lint
+      - if: env.TESTS == 'true'
+        run: pnpm format:check
+      - if: env.TESTS == 'true'
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - if: env.TESTS == 'true'
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - if: env.TESTS == 'true'
+        run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: e2e (phone remote page, Playwright)
+        if: env.TESTS == 'true'
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm e2e
@@ -64,7 +79,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: env.BUNDLE == 'true'
         with:
-          name: bundle-linux
+          name: bundle-${{ matrix.runner }}
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/deb/*.sig
@@ -74,13 +89,20 @@ jobs:
   # Ubuntu i Debian wyłączają łatką dmabuf WebKitGTK na NVIDII (całe UI na CPU), a jammy stoi na WebKitGTK 2.50.4
   linux-appimage:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04, base: 'archlinux:base-devel' }
+          - { arch: arm64, runner: ubuntu-24.04-arm, base: 'ghcr.io/pkgforge-dev/archlinux:latest' }
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
       - name: build AppImage (Arch Linux, glibc bundled by quick-sharun)
         run: |
-          docker build --platform linux/amd64 -f Dockerfile.linux -t zenith-appimage .
-          docker run --rm --platform linux/amd64 -v "$PWD:/src" -e CI \
+          docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
+            -f Dockerfile.linux -t zenith-appimage .
+          docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI \
             -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
             zenith-appimage
       # osobny katalog zachowuje podfolder appimage/ w artefakcie, po nim job release rozpoznaje pliki
@@ -89,7 +111,7 @@ jobs:
           cp src-tauri/target/release/bundle/appimage/*.AppImage* out/appimage/
       - uses: actions/upload-artifact@v7
         with:
-          name: bundle-linux-appimage
+          name: bundle-linux-appimage-${{ matrix.arch }}
           path: out
 
   # najstarsze obsługiwane systemy, bez bibliotek pulpitu: start musi się udać na glibc z paczki, nie z hosta
@@ -99,13 +121,14 @@ jobs:
       fail-fast: false
       matrix:
         image: ['ubuntu:22.04', 'debian:12', 'ubuntu:24.04']
-    runs-on: ubuntu-24.04
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: bundle-linux-appimage, path: dl }
-      - name: start AppImage on ${{ matrix.image }}
+        with: { name: 'bundle-linux-appimage-${{ matrix.arch }}', path: dl }
+      - name: start AppImage (${{ matrix.arch }}) on ${{ matrix.image }}
         run: bash scripts/appimage-smoke.sh dl/appimage/*.AppImage
 
   macos:

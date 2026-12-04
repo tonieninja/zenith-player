@@ -1,8 +1,10 @@
 # Arch: WebKitGTK z upstreamu bez łatki Debiana na NVIDII i układ katalogów, którego oczekuje quick-sharun
-FROM archlinux:base-devel
+# oficjalny obraz Archa jest tylko amd64, więc na arm64 CI bierze obraz autorów quick-sharun
+ARG BASE=archlinux:base-devel
+FROM ${BASE}
 
 RUN pacman -Syu --noconfirm --needed \
-    git curl wget file patchelf cmake xorg-server-xvfb xorg-xauth dbus ttf-dejavu \
+    base-devel git curl wget file patchelf cmake xorg-server-xvfb xorg-xauth dbus ttf-dejavu \
     rustup nodejs npm \
     webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg openssl systemd-libs alsa-lib \
     gstreamer gst-plugins-base gst-plugins-good gst-libav pipewire-alsa alsa-plugins \

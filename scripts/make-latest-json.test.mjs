@@ -1,0 +1,46 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
+import { updaterPlatforms } from './make-latest-json.mjs';
+
+const dir = mkdtempSync(join(tmpdir(), 'zenith-latest-'));
+const put = (sub, name, signed = true) => {
+  mkdirSync(join(dir, sub), { recursive: true });
+  writeFileSync(join(dir, sub, name), '');
+  if (signed) writeFileSync(join(dir, sub, `${name}.sig`), `sig ${name}\n`);
+};
+put('appimage', 'Zenith_9.8.7_aarch64.AppImage');
+put('appimage', 'Zenith_9.8.7_amd64.AppImage');
+put('deb', 'Zenith_9.8.7_amd64.deb');
+put('deb', 'Zenith_9.8.7_arm64.deb');
+put('rpm', 'Zenith-9.8.7-1.aarch64.rpm');
+put('rpm', 'Zenith-9.8.7-1.x86_64.rpm');
+put('nsis', 'Zenith_9.8.7_x64-setup.exe');
+put('nsis', 'Zenith_9.8.7_arm64-setup.exe', false);
+put('macos', 'Zenith.app.tar.gz');
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+const platforms = updaterPlatforms(dir, 'https://dl');
+const file = (key) => platforms[key]?.url.replace('https://dl/', '');
+
+describe('updaterPlatforms', () => {
+  it('gives each Linux architecture its own AppImage, deb and rpm', () => {
+    expect(file('linux-x86_64')).toBe('Zenith_9.8.7_amd64.AppImage');
+    expect(file('linux-x86_64-appimage')).toBe('Zenith_9.8.7_amd64.AppImage');
+    expect(file('linux-x86_64-deb')).toBe('Zenith_9.8.7_amd64.deb');
+    expect(file('linux-x86_64-rpm')).toBe('Zenith-9.8.7-1.x86_64.rpm');
+    expect(file('linux-aarch64')).toBe('Zenith_9.8.7_aarch64.AppImage');
+    expect(file('linux-aarch64-appimage')).toBe('Zenith_9.8.7_aarch64.AppImage');
+    expect(file('linux-aarch64-deb')).toBe('Zenith_9.8.7_arm64.deb');
+    expect(file('linux-aarch64-rpm')).toBe('Zenith-9.8.7-1.aarch64.rpm');
+    expect(platforms['linux-aarch64-deb'].signature).toBe('sig Zenith_9.8.7_arm64.deb');
+  });
+
+  it('skips files without a signature and keeps Windows and macOS keys', () => {
+    expect(file('windows-x86_64-nsis')).toBe('Zenith_9.8.7_x64-setup.exe');
+    expect(platforms['windows-aarch64-nsis']).toBeUndefined();
+    expect(platforms['windows-x86_64']).toBeUndefined();
+    expect(file('darwin-aarch64')).toBe('Zenith.app.tar.gz');
+  });
+});

@@ -13,10 +13,12 @@ const files = {
 const DEB = 'a'.repeat(64);
 const DMG = 'b'.repeat(64);
 const PNPM = 'c'.repeat(64);
+const DEB_ARM = 'd'.repeat(64);
 const fill = (f = files) =>
   fillPackaging(f, {
     version: '9.8.7',
     deb: DEB,
+    debArm: DEB_ARM,
     dmg: DMG,
     pnpm: { version: '11.0.1', sha256: PNPM },
   });
@@ -38,6 +40,11 @@ describe('update-packaging', () => {
       '\tsource_x86_64 = zenith-player-bin-9.8.7.deb::https://github.com/tonieninja/zenith-player/releases/download/v9.8.7/Zenith_9.8.7_amd64.deb\n'
     );
     expect(srcinfo).toContain(`\tsha256sums_x86_64 = ${DEB}\n`);
+    expect(pkgbuild).toContain(`sha256sums_aarch64=('${DEB_ARM}')`);
+    expect(srcinfo).toContain(
+      '\tsource_aarch64 = zenith-player-bin-9.8.7-aarch64.deb::https://github.com/tonieninja/zenith-player/releases/download/v9.8.7/Zenith_9.8.7_arm64.deb\n'
+    );
+    expect(srcinfo).toContain(`\tsha256sums_aarch64 = ${DEB_ARM}\n`);
   });
 
   it('fills the cask with the dmg hash', () => {
