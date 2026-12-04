@@ -780,5 +780,11 @@
   "dlExported": "{n} salvati in {dir}",
   "recsSongs": "Novità per te, da ciò che ascolti",
   "recsAlbums": "Album degli artisti che ascolti",
-  "recsVideos": "Video degli artisti che ascolti"
+  "recsVideos": "Video degli artisti che ascolti",
+  "accounts": "Account",
+  "accountAdd": "Aggiungi un altro account",
+  "accountSwitchTo": "Passa a {name}",
+  "accountForget": "Rimuovi {name} da questo elenco",
+  "accountSwitched": "Passato a {name}",
+  "accountSwitchFailed": "Impossibile cambiare account. Accedi di nuovo a quell'account."
 }

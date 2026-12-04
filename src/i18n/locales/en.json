@@ -868,5 +868,11 @@
   "dlExported": "Saved {n} in {dir}",
   "recsSongs": "New for you, from what you play",
   "recsAlbums": "Albums from artists you play",
-  "recsVideos": "Videos from artists you play"
+  "recsVideos": "Videos from artists you play",
+  "accounts": "Accounts",
+  "accountAdd": "Add another account",
+  "accountSwitchTo": "Switch to {name}",
+  "accountForget": "Remove {name} from this list",
+  "accountSwitched": "Switched to {name}",
+  "accountSwitchFailed": "Couldn't switch accounts. Sign in to that account again."
 }

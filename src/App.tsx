@@ -21,6 +21,13 @@ import { createPortal, flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { isLocalTrackId, isYouTubeVideoId } from './utils/covers';
+import {
+  forgetAccount,
+  listAccounts,
+  rememberAccount,
+  switchAccount,
+  type AccountInfo,
+} from './api/accounts';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
 import { getLocalLibrary } from './api/localLibrary';
 import { listen } from '@tauri-apps/api/event';
@@ -614,6 +621,10 @@ export default function App() {
   const [authBootstrapping, setAuthBootstrapping] = useState(true);
   const [libError, setLibError] = useState<string | null>(null);
   const [libAccount, setLibAccount] = useState<AccountProfile | null>(null);
+  const [accounts, setAccounts] = useState<AccountInfo[]>([]);
+  useEffect(() => {
+    void listAccounts().then(setAccounts);
+  }, []);
   const [pmOpen, setPmOpen] = useState(false);
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
@@ -641,6 +652,8 @@ export default function App() {
   const loginFinishingRef = useRef(false);
   const loginClosingRef = useRef(false);
   const loginDoneRef = useRef(false);
+  // „Dodaj konto” otwiera logowanie mimo ważnej sesji obecnego konta
+  const addingAccountRef = useRef(false);
 
   const [npOpen, setNpOpen] = useState(false);
   const [plEdit, setPlEdit] = useState<{ mode: 'rename' | 'delete'; pl: Track } | null>(null);
@@ -1735,7 +1748,13 @@ export default function App() {
       return;
     }
     const profile = await getAccountProfile(lang);
-    if (profile) setLibAccount(profile);
+    if (!profile) return;
+    setLibAccount(profile);
+    // każde wczytanie profilu odświeża zapis konta, więc lista zna też sesję sprzed dodania nowego
+    void rememberAccount(profile)
+      .then(listAccounts)
+      .then(setAccounts)
+      .catch(() => undefined);
   }, [lang]);
 
   const loadLibrary = useCallback(
@@ -2001,6 +2020,10 @@ export default function App() {
     pushToast(translations[lang].loggedOut, 'info');
 
     void (async () => {
+      // wylogowanie dotyczy bieżącego konta; pozostałe zostają na liście do przełączenia
+      const active = (await listAccounts()).find((a) => a.active);
+      if (active) await forgetAccount(active.id).catch(() => undefined);
+      setAccounts(await listAccounts());
       for (const cmd of [
         'clear_stream_cache',
         'clear_ytm_auth',
@@ -2028,13 +2051,15 @@ export default function App() {
 
   const handleLogin = useCallback(async () => {
     clearAuthCache();
-    const valid = await resolveLoginState(lang);
-    if (!valid && lastSessionCheckWasNetworkError()) {
+    const adding = addingAccountRef.current;
+    addingAccountRef.current = false;
+    const valid = !adding && (await resolveLoginState(lang));
+    if (!adding && !valid && lastSessionCheckWasNetworkError()) {
       setIsOffline(true);
       return;
     }
     setIsOffline(false);
-    setLibAuthed(valid);
+    if (!adding) setLibAuthed(valid);
     if (valid) {
       setSessionExpired(false);
       clearHomeBrowseCache();
@@ -2115,6 +2140,55 @@ export default function App() {
     loadLibrary,
     refreshAccountProfile,
   ]);
+
+  const addAccount = useCallback(async () => {
+    if (libAccount) await rememberAccount(libAccount).catch(() => undefined);
+    // czysty profil okna logowania, inaczej Google od razu wpuściłby na obecne konto
+    await invoke('clear_login_webview_data').catch(() => undefined);
+    addingAccountRef.current = true;
+    await handleLogin();
+  }, [handleLogin, libAccount]);
+
+  const switchToAccount = useCallback(
+    async (a: AccountInfo) => {
+      try {
+        await switchAccount(a.id);
+      } catch {
+        pushToast(translations[lang].accountSwitchFailed, 'error');
+        return;
+      }
+      feedSeqRef.current.home += 1;
+      feedSeqRef.current.mood += 1;
+      libReqIdRef.current += 1;
+      userPlaylistsSeqRef.current += 1;
+      clearAuthCache();
+      clearCaches();
+      clearHomeBrowseCache();
+      invalidateLibraryCache();
+      streamCacheRef.current.clear();
+      homeKeyRef.current = '';
+      setUserPlaylists([]);
+      setAccountLikes([]);
+      setLibSections([]);
+      setLibAccount(null);
+      setAccounts(await listAccounts());
+      if (!(await resolveLoginState(lang, true))) {
+        setLibAuthed(false);
+        setSessionExpired(true);
+        pushToast(translations[lang].accountSwitchFailed, 'error');
+        return;
+      }
+      setLibAuthed(true);
+      setSessionExpired(false);
+      pushToast(translations[lang].accountSwitched.replace('{name}', a.name), 'success');
+      loadHome(lang);
+      setLibCategory('landing');
+      void loadLibrary('landing');
+      void loadUserPlaylists();
+      void refreshAccountProfile();
+    },
+    [lang, loadHome, loadLibrary, loadUserPlaylists, refreshAccountProfile]
+  );
 
   const cancelLogin = useCallback(async () => {
     loginDoneRef.current = true;
@@ -6089,20 +6163,74 @@ export default function App() {
           />
         </div>
         <div className="titlebar-actions">
-          <button
-            type="button"
-            className={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}${isOffline ? ' offline' : ''}`}
-            onClick={handleLogin}
-            title={
-              isOffline ? t.offlineHint : libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login
-            }
-            data-tour="login"
-          >
-            <UserCircle size={17} />
-            <span className="hide-on-mobile titlebar-user-name">
-              {isOffline ? t.offlineBadge : libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login}
-            </span>
-          </button>
+          {(libAuthed || accounts.length > 0) && !isOffline ? (
+            <div className="account-menu-anchor" data-tour="login">
+              <PopoverMenu
+                ariaLabel={t.accounts}
+                align="right"
+                triggerClassName={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}`}
+                trigger={
+                  <>
+                    <UserCircle size={17} />
+                    <span className="hide-on-mobile titlebar-user-name">
+                      {libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login}
+                    </span>
+                  </>
+                }
+                header={
+                  libAuthed && libAccount ? (
+                    <span className="account-menu-current">
+                      {libAccount.name}
+                      {libAccount.email ? ` · ${libAccount.email}` : ''}
+                    </span>
+                  ) : undefined
+                }
+                items={[
+                  ...accounts
+                    .filter((a) => !(libAuthed && a.active))
+                    .map((a) => ({
+                      key: `use-${a.id}`,
+                      label: t.accountSwitchTo.replace('{name}', a.email || a.name),
+                      onSelect: () => void switchToAccount(a),
+                    })),
+                  libAuthed
+                    ? { key: 'add', label: t.accountAdd, onSelect: () => void addAccount() }
+                    : { key: 'login', label: t.login, onSelect: () => void handleLogin() },
+                  ...accounts
+                    .filter((a) => !(libAuthed && a.active))
+                    .map((a) => ({
+                      key: `forget-${a.id}`,
+                      label: t.accountForget.replace('{name}', a.email || a.name),
+                      danger: true,
+                      onSelect: () =>
+                        void forgetAccount(a.id)
+                          .then(listAccounts)
+                          .then(setAccounts)
+                          .catch(() => undefined),
+                    })),
+                ]}
+              />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}${isOffline ? ' offline' : ''}`}
+              onClick={handleLogin}
+              title={
+                isOffline ? t.offlineHint : libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login
+              }
+              data-tour="login"
+            >
+              <UserCircle size={17} />
+              <span className="hide-on-mobile titlebar-user-name">
+                {isOffline
+                  ? t.offlineBadge
+                  : libAuthed
+                    ? (libAccount?.name ?? t.loggedIn)
+                    : t.login}
+              </span>
+            </button>
+          )}
           {libAuthed && (
             <button
               type="button"

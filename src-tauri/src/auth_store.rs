@@ -495,3 +495,236 @@ mod tests {
         assert!(!is_session_cookie(&c("x", ".example.com")));
     }
 }
+
+// zapamiętane konta Google; w pliku tylko przy „zapamiętaj logowanie”, inaczej do zamknięcia aplikacji
+#[derive(Serialize, Deserialize, Clone)]
+struct Account {
+    id: String,
+    name: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    avatar: String,
+    cookies: Vec<StoredCookie>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Accounts {
+    list: Vec<Account>,
+    active: Option<String>,
+}
+
+static ACCOUNTS: Mutex<Option<Accounts>> = Mutex::new(None);
+
+#[derive(Serialize)]
+pub struct AccountInfo {
+    id: String,
+    name: String,
+    email: String,
+    avatar: String,
+    active: bool,
+}
+
+fn accounts_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("ytm_accounts.json"))
+}
+
+fn with_accounts<R>(app: &AppHandle, f: impl FnOnce(&mut Accounts) -> R) -> R {
+    let mut g = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let acc = g.get_or_insert_with(|| {
+        accounts_path(app)
+            .ok()
+            .filter(|p| p.exists())
+            .and_then(|p| crate::secret_store::read_session(&p).ok())
+            .and_then(|(raw, _)| serde_json::from_str(&raw).ok())
+            .unwrap_or_default()
+    });
+    f(acc)
+}
+
+fn save_accounts(app: &AppHandle, acc: &Accounts, persist: bool) -> Result<(), String> {
+    let path = accounts_path(app)?;
+    if !persist || acc.list.is_empty() {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let json = serde_json::to_string(acc).map_err(|e| e.to_string())?;
+    crate::secret_store::write_session(&path, &json)
+}
+
+fn sapisid(cookies: &[StoredCookie]) -> Option<&str> {
+    cookies
+        .iter()
+        .find(|c| c.name == "SAPISID" || c.name == "__Secure-3PAPISID")
+        .map(|c| c.value.as_str())
+}
+
+/// To samo konto po e-mailu albo po tym samym logowaniu Google; nazwa tylko, gdy e-maila brak.
+fn same_account(a: &Account, name: &str, email: &str, cookies: &[StoredCookie]) -> bool {
+    if !email.is_empty() && a.email.eq_ignore_ascii_case(email) {
+        return true;
+    }
+    if sapisid(&a.cookies).is_some() && sapisid(&a.cookies) == sapisid(cookies) {
+        return true;
+    }
+    email.is_empty() && a.email.is_empty() && a.name == name
+}
+
+fn remember_in(
+    acc: &mut Accounts,
+    name: &str,
+    email: &str,
+    avatar: &str,
+    cookies: Vec<StoredCookie>,
+) -> String {
+    let id = match acc
+        .list
+        .iter_mut()
+        .find(|a| same_account(a, name, email, &cookies))
+    {
+        Some(a) => {
+            a.name = name.into();
+            a.email = email.into();
+            a.avatar = avatar.into();
+            a.cookies = cookies;
+            a.id.clone()
+        }
+        None => {
+            let id = crate::remote::random_hex(8)
+                .unwrap_or_else(|| format!("{:x}-{}", crate::now_secs(), acc.list.len()));
+            acc.list.push(Account {
+                id: id.clone(),
+                name: name.into(),
+                email: email.into(),
+                avatar: avatar.into(),
+                cookies,
+            });
+            id
+        }
+    };
+    acc.active = Some(id.clone());
+    id
+}
+
+fn infos(acc: &Accounts) -> Vec<AccountInfo> {
+    acc.list
+        .iter()
+        .map(|a| AccountInfo {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            email: a.email.clone(),
+            avatar: a.avatar.clone(),
+            active: acc.active.as_deref() == Some(a.id.as_str()),
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn accounts_list(app: AppHandle, webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
+    main_window_only(&webview)?;
+    Ok(with_accounts(&app, |acc| infos(acc)))
+}
+
+/// Zapisuje bieżącą sesję pod kontem z profilu; wołane po każdym wczytaniu profilu.
+#[tauri::command]
+pub fn accounts_remember(
+    app: AppHandle,
+    webview: tauri::Webview,
+    name: String,
+    email: String,
+    avatar: String,
+    persist: bool,
+) -> Result<String, String> {
+    main_window_only(&webview)?;
+    let cookies = session();
+    if !has_auth_marker(&cookies) || name.trim().is_empty() {
+        return Err("not signed in".into());
+    }
+    with_accounts(&app, |acc| {
+        let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies);
+        save_accounts(&app, acc, persist).map(|()| id)
+    })
+}
+
+#[tauri::command]
+pub fn accounts_switch(
+    app: AppHandle,
+    webview: tauri::Webview,
+    id: String,
+    persist: bool,
+) -> Result<(), String> {
+    main_window_only(&webview)?;
+    let cookies = with_accounts(&app, |acc| {
+        let a = acc.list.iter().find(|a| a.id == id)?;
+        let c = a.cookies.clone();
+        acc.active = Some(id.clone());
+        Some(c)
+    })
+    .ok_or("unknown account")?;
+    if !has_auth_marker(&cookies) {
+        return Err("no auth cookies".into());
+    }
+    adopt(cookies.clone());
+    let path = session_path(&app)?;
+    if persist {
+        let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
+        crate::secret_store::write_session(&path, &json)?;
+    }
+    with_accounts(&app, |acc| save_accounts(&app, acc, persist))
+}
+
+/// Usuwa konto z listy; sesja bieżąca zostaje, wylogowanie to osobny krok.
+#[tauri::command]
+pub fn accounts_forget(
+    app: AppHandle,
+    webview: tauri::Webview,
+    id: String,
+    persist: bool,
+) -> Result<(), String> {
+    main_window_only(&webview)?;
+    with_accounts(&app, |acc| {
+        acc.list.retain(|a| a.id != id);
+        if acc.active.as_deref() == Some(id.as_str()) {
+            acc.active = None;
+        }
+        save_accounts(&app, acc, persist)
+    })
+}
+
+#[cfg(test)]
+mod account_tests {
+    use super::*;
+
+    fn cookie(v: &str) -> Vec<StoredCookie> {
+        vec![StoredCookie {
+            name: "SAPISID".into(),
+            value: v.into(),
+            domain: Some(".youtube.com".into()),
+            path: Some("/".into()),
+            secure: true,
+            http_only: false,
+        }]
+    }
+
+    #[test]
+    fn remembering_updates_the_same_account_and_adds_others() {
+        let mut acc = Accounts::default();
+        let a = remember_in(&mut acc, "Ala", "ala@example.com", "", cookie("1"));
+        let again = remember_in(&mut acc, "Ala K.", "ALA@example.com", "pic", cookie("2"));
+        assert_eq!(a, again);
+        assert_eq!(acc.list.len(), 1);
+        assert_eq!(acc.list[0].name, "Ala K.");
+        assert_eq!(sapisid(&acc.list[0].cookies), Some("2"));
+        let b = remember_in(&mut acc, "Bob", "bob@example.com", "", cookie("3"));
+        assert_ne!(a, b);
+        assert_eq!(acc.active.as_deref(), Some(b.as_str()));
+        // ta sama sesja bez e-maila w profilu to nadal to samo konto
+        assert_eq!(remember_in(&mut acc, "Bob", "", "", cookie("3")), b);
+        let shown = infos(&acc);
+        assert_eq!(shown.iter().filter(|i| i.active).count(), 1);
+        assert_eq!(shown.len(), 2);
+    }
+}
