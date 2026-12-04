@@ -278,6 +278,7 @@ import {
   getPlaybackReverb,
   getPlaybackSpeed,
   getSkipSilence,
+  getTrimTails,
 } from './plugins/playbackSpeed';
 import { cancelRamps, rampVolume, rampVolumeAsync } from './plugins/smoothVolume';
 import type { LoopMode, ViewTab } from './types/views';
@@ -4578,6 +4579,7 @@ export default function App() {
     audio.setPitch(getPlaybackPitch(speedOn));
     audio.setReverb(getPlaybackReverb(speedOn));
     audio.setSkipSilence(getSkipSilence(speedOn));
+    audio.setTrimTails(getTrimTails(speedOn));
   }, [audio, pluginStates, speedRate]);
 
   useEffect(() => {

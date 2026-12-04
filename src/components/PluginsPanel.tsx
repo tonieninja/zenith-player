@@ -60,7 +60,9 @@ import {
   getPlaybackReverb,
   getPlaybackSpeed,
   getSkipSilence,
+  getTrimTails,
   saveSkipSilence,
+  saveTrimTails,
   setPlaybackPitch,
   setPlaybackReverb,
   setPlaybackSpeed,
@@ -250,6 +252,9 @@ export function PluginsPanel({
   const [reverb, setReverb] = useState(() => getPlaybackReverb(pluginStates['playback-speed']));
   const [skipSilence, setSkipSilenceState] = useState(() =>
     getSkipSilence(pluginStates['playback-speed'])
+  );
+  const [trimTails, setTrimTailsState] = useState(() =>
+    getTrimTails(pluginStates['playback-speed'])
   );
   const [overlayFont, setOverlayFont] = useState<OverlayFontSize>(getOverlayFontSize);
   const [overlayAlign, setOverlayAlignState] = useState(getOverlayAlign);
@@ -547,6 +552,29 @@ export function PluginsPanel({
                     setSkipSilenceState(next);
                     saveSkipSilence(next);
                     audio.setSkipSilence(next);
+                  }}
+                >
+                  <span className="plugin-toggle-knob" />
+                </button>
+              </div>
+            )}
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.trimTails}</span>
+                  <span className="plugin-desc">{t.trimTailsDesc}</span>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={trimTails}
+                  aria-label={t.trimTails}
+                  type="button"
+                  className={`plugin-toggle ${trimTails ? 'on' : ''}`}
+                  onClick={() => {
+                    const next = !trimTails;
+                    setTrimTailsState(next);
+                    saveTrimTails(next);
+                    audio.setTrimTails(next);
                   }}
                 >
                   <span className="plugin-toggle-knob" />

@@ -636,6 +636,9 @@ pub enum Cmd {
     SkipSilence {
         on: bool,
     },
+    TrimTails {
+        on: bool,
+    },
     AbortAll,
     ReleaseInactive,
     Load,
@@ -742,6 +745,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             Cmd::Eq { bands, bass } => output::set_eq(&bands, bass),
             Cmd::Reverb { wet } => output::set_reverb(wet),
             Cmd::SkipSilence { on } => decode::SKIP_SILENCE.store(on, Ordering::SeqCst),
+            Cmd::TrimTails { on } => decode::TRIM_TAILS.store(on, Ordering::SeqCst),
             Cmd::Norm { on } => {
                 st.norm_on = on;
                 decode::NORM_ON.store(on, Ordering::SeqCst);
@@ -1078,6 +1082,11 @@ pub fn preroll(url: &str, lead: bool) -> bool {
 
 #[tauri::command]
 pub async fn zaudio_tail(url: String, d: f64) -> Option<f64> {
+    tail_end(url, d, true, false).await
+}
+
+/// Koniec słyszalnej muzyki: `fade` szuka wygaszenia pod crossfade, `trim` długiego cichego ogona.
+pub async fn tail_end(url: String, d: f64, fade: bool, trim: bool) -> Option<f64> {
     if url.is_empty() || !d.is_finite() || d < 30.0 {
         return None;
     }
@@ -1092,7 +1101,7 @@ pub async fn zaudio_tail(url: String, d: f64) -> Option<f64> {
     tauri::async_runtime::spawn_blocking(move || {
         let own = shared.is_none();
         let buf = shared.unwrap_or_else(|| source::open(&url));
-        let r = decode::audible_end(buf.clone(), d);
+        let r = decode::audible_end(buf.clone(), d, fade, trim);
         if own {
             buf.cancel();
         }
@@ -1238,8 +1247,8 @@ pub mod headless {
         fade_started_for: Option<usize>,
         prefetched_for: Option<usize>,
         busy: bool,
-        // (indeks, koniec słyszalnego dźwięku): cisza na końcu pliku nie wydłuża crossfade
-        tail: Option<(usize, Option<f64>)>,
+        // ((indeks, crossfade, cichy ogon), koniec słyszalnego dźwięku): cisza na końcu pliku nie wydłuża przejścia
+        tail: Option<((usize, bool, bool), Option<f64>)>,
         // pozycja z ostatniego tyknięcia: tyle przesłuchano utworu, który właśnie się zmienia
         cur_t: f64,
         // historia i dopasowanie scrobbli z Last.fm liczą odtworzenie od startu, jak zapis z okna
@@ -1583,25 +1592,25 @@ pub mod headless {
         let gapless = gapless
             && (cf <= 0.0 || !h(|h| other_album(&h.plan["queue"][cur], &h.plan["queue"][next])));
         let fading = cf > 0.0 && !gapless;
+        let trim = decode::TRIM_TAILS.load(Ordering::Relaxed);
         // zwykłą powtórkę bez przenikania robi seek w on_ended, więc nie ma czego wczytywać
-        if loop_one && !fading && !gapless {
+        if loop_one && !fading && !gapless && !trim {
             return;
         }
         let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
-        let known_end = tail.filter(|t| t.0 == cur).and_then(|t| t.1);
-        let end = known_end
-            .filter(|e| fading && *e > 0.0)
-            .map_or(d, |e| e.min(d));
+        let key = (cur, fading, trim);
+        let known_end = tail.filter(|t| t.0 == key).and_then(|t| t.1);
+        let end = known_end.filter(|e| *e > 0.0).map_or(d, |e| e.min(d));
         // czas ścienny: przy 2× prędkości 6 s utworu mija w 3 s, a crossfade liczy się w sekundach zegara
         let remaining = (end - s.t) / rate;
-        if fading && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(cur) {
-            h(|h| h.tail = Some((cur, None)));
+        if (fading || trim) && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(key) {
+            h(|h| h.tail = Some((key, None)));
             let src = s.src.clone();
             tauri::async_runtime::spawn(async move {
-                let end = zaudio_tail(src, d).await;
+                let end = tail_end(src, d, fading, trim).await;
                 h(|h| {
-                    if h.tail.is_some_and(|t| t.0 == cur) {
-                        h.tail = Some((cur, end));
+                    if h.tail.is_some_and(|t| t.0 == key) {
+                        h.tail = Some((key, end));
                     }
                 });
             });
@@ -1623,7 +1632,12 @@ pub mod headless {
         }
         let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
         let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
-        let fade = auto_fade(cap, gapless, remaining);
+        // cichy ogon bez crossfade (album bez przerw, zwykłe przejście) kończy szybkie cięcie tam, gdzie muzyka gaśnie
+        let fade = if trim && !fading && end < d {
+            (remaining <= 0.0).then_some(0.0)
+        } else {
+            auto_fade(cap, gapless, remaining)
+        };
         if let Some(fade) = fade {
             if !s.crossfading && fade_for != Some(next) {
                 h(|h| h.fade_started_for = Some(next));
@@ -2025,6 +2039,13 @@ mod fade_tests {
         assert_eq!(fade_len(1.0, Some(0.6)), 0.6);
         assert_eq!(fade_len(6.0, Some(0.02)), 0.18, "still a ramp, no click");
         assert_eq!(fade_len(6.0, None), 0.18, "after silence no slow creep in");
+    }
+
+    #[test]
+    fn trim_tails_switch_comes_from_the_window() {
+        let cmd: super::Cmd =
+            serde_json::from_value(serde_json::json!({ "op": "trimTails", "on": true })).unwrap();
+        assert!(matches!(cmd, super::Cmd::TrimTails { on: true }));
     }
 
     #[test]

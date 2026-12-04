@@ -145,6 +145,7 @@ export class DualAudio {
   setPitch(_semitones: number) {}
   setReverb(_wet: number) {}
   setSkipSilence(_on: boolean) {}
+  setTrimTails(_on: boolean) {}
 
   setLoop(a: number | null, b: number | null) {
     this.loop = a != null && b != null && b > a + 0.2 ? { a, b } : null;

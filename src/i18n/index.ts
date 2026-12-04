@@ -256,6 +256,9 @@ const en = {
   skipSilence: 'Skip silence',
   skipSilenceDesc:
     'Cuts quiet stretches longer than a third of a second, including at the start and end of a track.',
+  trimTails: 'Trim quiet endings',
+  trimTailsDesc:
+    'Moves on to the next track when the end fades into a long, very quiet tail (under -45 dB for at least 1.5 s).',
   pluginNoSettings: 'No extra options. Just turn it on or off.',
   overlayFontSize: 'Font size',
   overlayFontSizeDesc: 'How big synced lyrics look on screen.',
@@ -1052,6 +1055,9 @@ const pl: Record<keyof typeof en, string> = {
   reverbStrong: 'Mocny',
   skipSilence: 'Pomijaj ciszę',
   skipSilenceDesc: 'Wycina ciche fragmenty dłuższe niż 0,3 s, także na początku i na końcu utworu.',
+  trimTails: 'Ucinaj ciche końcówki',
+  trimTailsDesc:
+    'Przechodzi do następnego utworu, gdy koniec gaśnie w długi, bardzo cichy pogłos (poniżej -45 dB przez co najmniej 1,5 s).',
   pluginNoSettings: 'Nie ma tu nic do ustawiania, po prostu włącz albo wyłącz.',
   overlayFontSize: 'Rozmiar czcionki',
   overlayFontSizeDesc: 'Jak duży jest zsynchronizowany tekst na ekranie.',

@@ -50,6 +50,16 @@ export function saveSkipSilence(on: boolean) {
   localStorage.setItem(SKIP_SILENCE_KEY, on ? '1' : '0');
 }
 
+export const TRIM_TAILS_KEY = 'zenith_trim_tails';
+
+export function getTrimTails(enabled: boolean): boolean {
+  return enabled && localStorage.getItem(TRIM_TAILS_KEY) === '1';
+}
+
+export function saveTrimTails(on: boolean) {
+  localStorage.setItem(TRIM_TAILS_KEY, on ? '1' : '0');
+}
+
 export const playbackSpeedPlugin: ZenithPlugin = {
   id: 'playback-speed',
   name: 'Variable speed',
