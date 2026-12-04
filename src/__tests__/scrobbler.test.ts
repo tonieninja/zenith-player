@@ -68,6 +68,30 @@ describe('scrobbler', () => {
     expect(submit.mock.calls[0][0]).toMatchObject({ track: 'Blinding Lights', duration: 200 });
   });
 
+  it('counts every loop of repeat one, also when crossfade restarts it before the end', () => {
+    const submit = vi.fn().mockResolvedValue(undefined);
+    const p = createScrobbler({
+      id: 'x',
+      name: 'x',
+      description: 'x',
+      queueKey: 'test.queue.loop',
+      nowPlaying: vi.fn().mockResolvedValue(undefined),
+      submit,
+    });
+    p.onTrackChange?.(info(0), null);
+    for (let lap = 1; lap <= 2; lap++) {
+      for (let t = 3; t <= 186; t += 3) {
+        listen(3);
+        p.onNowPlaying?.(info(t));
+      }
+      listen(4);
+      p.onNowPlaying?.(info(2));
+    }
+    listen(120);
+    p.onNowPlaying?.(info(122));
+    expect(submit).toHaveBeenCalledTimes(3);
+  });
+
   it('queues a failed listen and sends it on the next enable', async () => {
     localStorage.removeItem('test.q2');
     const submit = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined);
