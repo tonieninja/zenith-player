@@ -70,6 +70,8 @@ every release.
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
+- Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, and use the
+  phone remote away from home. Both go encrypted through an ntfy relay
 - Block artists you don't want to hear, or skip AI-generated music with a community list
   ([Soul Over AI](https://souloverai.com) and [Spotify AI Blocker](https://github.com/CennoxX/spotify-ai-blocker))
 

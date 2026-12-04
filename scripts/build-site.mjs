@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -37,6 +37,12 @@ async function main() {
   const release = await res.json();
   rmSync(out, { recursive: true, force: true });
   cpSync(src, out, { recursive: true });
+  const remote = join(out, 'remote');
+  mkdirSync(remote, { recursive: true });
+  for (const f of ['index.html', 'manifest.webmanifest']) cpSync(`src-tauri/remote/${f}`, join(remote, f));
+  cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
+  cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
+  cpSync('src-tauri/icons/icon.png', join(remote, 'icon-512.png'));
   const pages = readdirSync(out, { recursive: true }).filter((f) => f.endsWith('.html'));
   for (const page of pages) {
     const file = join(out, page);
