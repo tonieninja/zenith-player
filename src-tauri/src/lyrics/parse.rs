@@ -1,7 +1,7 @@
 use base64::Engine;
 use serde_json::Value;
 
-use super::{js_len, js_num, js_num_str, js_string, line, squash, Line};
+use super::{js_len, js_num, js_num_str, js_text, line, squash, Line};
 
 const BREAK_MARK: &str = "♪";
 // krótsza cisza między linijkami to oddech, nie przerwa instrumentalna
@@ -84,13 +84,6 @@ fn first_set<'a>(vals: &[Option<&'a Value>]) -> Option<&'a Value> {
     vals.iter().copied().flatten().find(|v| !v.is_null())
 }
 
-fn text_of(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        v => js_string(v),
-    }
-}
-
 pub(crate) fn parse_richsync(text: &str) -> Vec<Line> {
     let Ok(Value::Array(rows)) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
@@ -105,9 +98,9 @@ pub(crate) fn parse_richsync(text: &str) -> Vec<Line> {
         let text = match row.get("l") {
             Some(Value::Array(words)) => words
                 .iter()
-                .map(|w| text_of(first_set(&[w.get("c"), w.get("text")])))
+                .map(|w| js_text(first_set(&[w.get("c"), w.get("text")])))
                 .collect(),
-            _ => text_of(first_set(&[row.get("x"), row.get("text")])),
+            _ => js_text(first_set(&[row.get("x"), row.get("text")])),
         };
         if !t.is_finite() {
             continue;
@@ -134,7 +127,7 @@ pub(crate) fn parse_mxm_subtitles(text: &str) -> Vec<Line> {
             None => js_num(time_v),
         };
         if t.is_finite() {
-            let text = text_of(first_set(&[row.get("text"), row.get("x")]));
+            let text = js_text(first_set(&[row.get("text"), row.get("x")]));
             lines.push(Line { time: t, text });
         }
     }
