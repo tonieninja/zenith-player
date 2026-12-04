@@ -2146,6 +2146,9 @@ pub mod headless {
     }
 
     pub fn action(action: &str) {
+        if cast_action(action) {
+            return;
+        }
         match action {
             "toggle-play" => {
                 if snapshot().paused {
@@ -2232,12 +2235,93 @@ pub mod headless {
     }
 
     fn play_at(i: usize) {
+        if crate::cast::live().is_some() {
+            cast_at(i);
+            return;
+        }
         let cf = h(|h| h.plan["crossfade"].as_f64().unwrap_or(0.0));
         spawn_once(start_index(
             i,
             if snapshot().has_source { cf } else { 0.0 },
             None,
         ));
+    }
+
+    static CAST_DONE: AtomicBool = AtomicBool::new(false);
+
+    /// Bez okna kolejkę na telewizorze prowadzi silnik; telewizor powtarza stan co kilka sekund, więc koniec liczy się raz.
+    pub fn on_cast(s: &crate::cast::Status) {
+        let finished = s.player == "IDLE" && s.idle == "FINISHED";
+        if !finished {
+            CAST_DONE.store(false, Ordering::SeqCst);
+            return;
+        }
+        // koniec obsłużony już przez okno nie może przeskoczyć drugi raz, gdy okno zaraz potem zniknie
+        if CAST_DONE.swap(true, Ordering::SeqCst) || !is_headless() {
+            return;
+        }
+        let n = h(|h| match loop_mode(&h.plan).as_str() {
+            "one" => Some(index(&h.plan)),
+            _ => next_index(&h.plan),
+        });
+        if let Some(n) = n {
+            cast_at(n);
+        }
+    }
+
+    fn cast_at(i: usize) {
+        let Some(app) = engine().and_then(|e| e.app.clone()) else {
+            return;
+        };
+        let track = h(|h| h.plan["queue"][i].clone());
+        let listened = crate::cast::live().map_or(0.0, |c| c.time);
+        tauri::async_runtime::spawn(async move {
+            match crate::cast::load_track(app, &track).await {
+                Ok(_) => mark_started(i, listened),
+                Err(e) => crate::diag::warn(format!("[zaudio] headless: cast load failed: {e}")),
+            }
+        });
+    }
+
+    // telewizor gra zamiast komputera, więc pauza, przewijanie i głośność idą do niego; lokalny silnik stoi
+    fn cast_action(action: &str) -> bool {
+        let Some(c) = crate::cast::live() else {
+            return false;
+        };
+        let cmd = |op: &str, v: f64| {
+            let _ = crate::cast::cast_cmd(op.into(), Some(v));
+        };
+        let seek = |t: f64| {
+            cmd(
+                "seek",
+                if c.duration > 0.0 {
+                    t.min(c.duration)
+                } else {
+                    t
+                },
+            )
+        };
+        let playing = c.player == "PLAYING" || c.player == "BUFFERING";
+        match action {
+            "toggle-play" => cmd(if playing { "pause" } else { "play" }, 0.0),
+            "prev" if c.time > 3.0 => seek(0.0),
+            "seek-forward" => seek(c.time + 10.0),
+            "seek-back" => seek((c.time - 10.0).max(0.0)),
+            "volume-up" => cmd("volume", (c.volume + 0.05).min(1.0)),
+            "volume-down" => cmd("volume", (c.volume - 0.05).max(0.0)),
+            "mute" => cmd("mute", if c.muted { 0.0 } else { 1.0 }),
+            _ => {
+                let num = |p: &str| action.strip_prefix(p).and_then(|v| v.parse::<f64>().ok());
+                if let Some(t) = num("seek:").filter(|t| t.is_finite() && *t >= 0.0) {
+                    seek(t);
+                } else if let Some(v) = num("volume:") {
+                    cmd("volume", v.clamp(0.0, 1.0));
+                } else {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub fn plan_value(key: &str) -> Value {
@@ -2247,6 +2331,15 @@ pub mod headless {
     /// Stan dla pilota w telefonie, gdy okna nie ma: ten sam kształt, który wysyła okno.
     pub fn remote_state() -> Value {
         let mut v = h(|h| remote_view(&h.plan));
+        if let Some(c) = crate::cast::live() {
+            v["isPlaying"] = (c.player == "PLAYING" || c.player == "BUFFERING").into();
+            v["position"] = c.time.into();
+            v["duration"] = c.duration.into();
+            v["volume"] = c.volume.into();
+            v["muted"] = c.muted.into();
+            v["sleepLeft"] = plugins::sleep_left().into();
+            return v;
+        }
         let s = snapshot();
         v["isPlaying"] = (!s.paused && s.has_source).into();
         v["position"] = s.t.into();
@@ -2375,7 +2468,10 @@ pub mod headless {
     /// Komendy pilota, wtyczek i lokalnego API bez okna; polubienie, tasowanie i „graj teraz” potrzebują okna, więc false.
     pub fn api_command(c: &Value) -> bool {
         let v = c["value"].as_f64().unwrap_or(0.0);
-        let paused = snapshot().paused;
+        let paused = match crate::cast::live() {
+            Some(c) => c.player != "PLAYING" && c.player != "BUFFERING",
+            None => snapshot().paused,
+        };
         match c["cmd"].as_str().unwrap_or("") {
             "toggle" => action("toggle-play"),
             "play" | "pause" => {
@@ -2386,7 +2482,9 @@ pub mod headless {
             "next" => action("next"),
             "prev" => action("prev"),
             "mute" => action("mute"),
+            "seek" if crate::cast::live().is_some() => action(&format!("seek:{v}")),
             "seek" => seek_to(snapshot().d.map_or(v, |d| v.min(d))),
+            "volume" if crate::cast::live().is_some() => action(&format!("volume:{v}")),
             "volume" => {
                 run_cmd(Cmd::Volume {
                     v: v.clamp(0.0, 1.0),
