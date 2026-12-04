@@ -11,8 +11,11 @@ macro_rules! re {
     }};
 }
 
+mod http;
 mod matching;
 mod parse;
+mod sources;
+mod youtube;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Line {
@@ -281,6 +284,14 @@ pub(crate) fn js_string(v: Option<&Value>) -> String {
     }
 }
 
+/// `String(x ?? '')`: brak pola i null dają pusty tekst.
+pub(crate) fn js_text(v: Option<&Value>) -> String {
+    match v {
+        None | Some(Value::Null) => String::new(),
+        v => js_string(v),
+    }
+}
+
 /// `String(a || b || '')`: pierwsza prawdziwa wartość jako tekst.
 pub(crate) fn js_or_str(vals: &[Option<&Value>]) -> String {
     vals.iter()
@@ -315,4 +326,62 @@ pub(crate) fn now_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// Wszystko, czego dostawcy potrzebują poza samym utworem.
+pub(crate) struct Ctx {
+    pub http: http::Http,
+    pub lang: Lang,
+    pub smart: bool,
+    pub cookie: String,
+    pub client_version: String,
+    pub api_key: String,
+}
+
+#[cfg(test)]
+impl Ctx {
+    pub(crate) fn test(http: http::Http) -> Ctx {
+        Ctx {
+            http,
+            lang: Lang::of("en"),
+            smart: true,
+            cookie: String::new(),
+            client_version: "1.20260101.01.00".into(),
+            api_key: "test-key".into(),
+        }
+    }
+}
+
+fn source_query(ctx: &Ctx, track: &TrackIn) -> sources::Query {
+    sources::Query {
+        title: matching::search_title(&track.title, &track.artist, ctx.smart),
+        artist: matching::search_artist(&track.artist, ctx.smart),
+        duration: track.duration(),
+        video_id: re!(r"^[A-Za-z0-9_-]{11}$")
+            .is_match(&track.id)
+            .then(|| track.id.clone()),
+    }
+}
+
+pub(crate) async fn provider_lyrics(
+    ctx: &Ctx,
+    track: &TrackIn,
+    p: Provider,
+) -> Result<Option<LyricsResult>, String> {
+    let q = source_query(ctx, track);
+    let http = &ctx.http;
+    let hit = match p {
+        Provider::YouTubeMusic => return youtube::ytm_lyrics(ctx, &track.id).await,
+        Provider::Lrclib => return sources::lrclib(http, &q).await,
+        Provider::LyricsOvh => return sources::lyrics_ovh(http, &q).await,
+        Provider::Genius => return sources::genius(http, &q).await,
+        Provider::Musixmatch => return Ok(None),
+        Provider::LyricsPlus => sources::lyrics_plus(http, &q).await?,
+        Provider::Boidu => sources::boidu(http, &q).await?,
+        Provider::Unison => sources::unison(http, &q).await?,
+        Provider::Netease => sources::netease(http, &q).await?,
+        Provider::QqMusic => sources::qq_music(http, &q).await?,
+        Provider::Kugou => sources::kugou(http, &q).await?,
+    };
+    Ok(sources::source_result(p.name(), hit))
 }
