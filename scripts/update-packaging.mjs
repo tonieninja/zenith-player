@@ -15,28 +15,35 @@ export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 export const assetUrls = (version) => ({
   deb: `${RELEASES}/v${version}/Zenith_${version}_amd64.deb`,
+  debArm: `${RELEASES}/v${version}/Zenith_${version}_arm64.deb`,
   dmg: `${RELEASES}/v${version}/Zenith_${version}_universal.dmg`,
 });
 
 export const pnpmUrl = (version) => `https://registry.npmjs.org/pnpm/-/pnpm-${version}.tgz`;
 
 // rzuca przy braku wzorca, bo cicho pominięta suma lub wersja dałaby paczkę ze starym plikiem
-export function fillPackaging(files, { version, deb, dmg, pnpm }) {
-  const debUrl = assetUrls(version).deb;
+export function fillPackaging(files, { version, deb, debArm, dmg, pnpm }) {
+  const urls = assetUrls(version);
   const rules = {
     pkgbuild: [
       [/^pkgver=.*$/m, () => `pkgver=${version}`],
       [/^pkgrel=.*$/m, () => 'pkgrel=1'],
       [/^sha256sums_x86_64=.*$/m, () => `sha256sums_x86_64=('${deb}')`],
+      [/^sha256sums_aarch64=.*$/m, () => `sha256sums_aarch64=('${debArm}')`],
     ],
     srcinfo: [
       [/^\tpkgver = .*$/m, () => `\tpkgver = ${version}`],
       [/^\tpkgrel = .*$/m, () => '\tpkgrel = 1'],
       [
         /^\tsource_x86_64 = .*$/m,
-        () => `\tsource_x86_64 = zenith-player-bin-${version}.deb::${debUrl}`,
+        () => `\tsource_x86_64 = zenith-player-bin-${version}.deb::${urls.deb}`,
       ],
       [/^\tsha256sums_x86_64 = .*$/m, () => `\tsha256sums_x86_64 = ${deb}`],
+      [
+        /^\tsource_aarch64 = .*$/m,
+        () => `\tsource_aarch64 = zenith-player-bin-${version}-aarch64.deb::${urls.debArm}`,
+      ],
+      [/^\tsha256sums_aarch64 = .*$/m, () => `\tsha256sums_aarch64 = ${debArm}`],
     ],
     cask: [
       [/^ {2}version ".*"$/m, () => `  version "${version}"`],
@@ -78,19 +85,24 @@ async function main() {
   const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
   const pnpmVersion = pkg.packageManager.replace(/^pnpm@/, '').split('+')[0];
   const urls = assetUrls(version);
-  const [deb, dmg, pnpmHash] = await Promise.all(
-    [urls.deb, urls.dmg, pnpmUrl(pnpmVersion)].map(async (u) => sha256(await download(u)))
+  const [deb, debArm, dmg, pnpmHash] = await Promise.all(
+    [urls.deb, urls.debArm, urls.dmg, pnpmUrl(pnpmVersion)].map(async (u) =>
+      sha256(await download(u))
+    )
   );
   const read = (p) => readFileSync(new URL(p, root), 'utf8');
   const files = Object.fromEntries(Object.entries(FILES).map(([k, p]) => [k, read(p)]));
   const filled = fillPackaging(files, {
     version,
     deb,
+    debArm,
     dmg,
     pnpm: { version: pnpmVersion, sha256: pnpmHash },
   });
   for (const [k, p] of Object.entries(FILES)) writeFileSync(new URL(p, root), filled[k]);
-  process.stdout.write(`deb ${deb}\ndmg ${dmg}\npnpm ${pnpmVersion} ${pnpmHash}\n`);
+  process.stdout.write(
+    `deb ${deb}\ndeb arm64 ${debArm}\ndmg ${dmg}\npnpm ${pnpmVersion} ${pnpmHash}\n`
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

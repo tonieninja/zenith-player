@@ -17,7 +17,16 @@ QS_SHA256=6fc4f4561288297a7f8237f92b872656be1b7a4ba534f2b6cb9cfecabcddfd9d
 VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
 OUT="$ROOT/src-tauri/target/release/bundle/appimage"
 WORK="$ROOT/src-tauri/target/release/anylinux"
-APP="$OUT/Zenith_${VERSION}_amd64.AppImage"
+# nazwy jak z bundlera Tauri, bo po nich make-latest-json.mjs i strona rozpoznają architekturę
+case "$(uname -m)" in
+  x86_64) PKG_ARCH=amd64 ;;
+  aarch64) PKG_ARCH=aarch64 ;;
+  *)
+    echo "unsupported architecture: $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+APP="$OUT/Zenith_${VERSION}_${PKG_ARCH}.AppImage"
 
 # bez bitu wykonywania AppImage nie otworzy żadnego linku; repo nie zawsze go przechowuje
 chmod +x src-tauri/linux/xdg-open

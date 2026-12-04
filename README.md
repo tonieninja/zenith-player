@@ -48,6 +48,7 @@ is being set up ([code signing policy](CODE_SIGNING.md)).
 | Debian, Ubuntu, Mint | `Zenith_<version>_amd64.deb`                                                        |
 | Fedora, openSUSE     | `Zenith-<version>-1.x86_64.rpm`                                                     |
 | Any Linux            | `Zenith_<version>_amd64.AppImage`                                                   |
+| Linux on ARM64       | `Zenith_<version>_arm64.deb`, `Zenith-<version>-1.aarch64.rpm`, `_aarch64.AppImage` |
 | macOS 11+            | `Zenith_<version>_universal.dmg` (built by CI, I don't have a Mac to test it)       |
 
 On macOS open it once, then System Settings → Privacy & Security → Open Anyway. `SHA256SUMS` is attached to

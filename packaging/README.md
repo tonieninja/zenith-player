@@ -10,8 +10,8 @@ Once the GitHub release is published (draft assets can't be downloaded without a
 node scripts/update-packaging.mjs 4.8.0
 ```
 
-It downloads the `.deb`, the universal `.dmg` and the pnpm tarball, then writes the version and sha256
-into all three. The hashes in git stay zeros until the first run.
+It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the pnpm tarball, then writes
+the version and sha256 into all three. The hashes in git stay zeros until the first run.
 
 ## Flatpak (Flathub)
 
@@ -50,8 +50,8 @@ Start with the system; drop it if a reviewer prefers the Background portal.
 
 ## AUR
 
-`zenith-bin` is taken (the zenith system monitor), so the package is `zenith-player-bin`. It's x86_64
-only, because CI builds no arm64 `.deb`.
+`zenith-bin` is taken (the zenith system monitor), so the package is `zenith-player-bin`. It repackages
+the x86_64 `.deb` or, on Arch Linux ARM, the arm64 one.
 
 ```
 git clone ssh://aur@aur.archlinux.org/zenith-player-bin.git

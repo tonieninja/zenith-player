@@ -4,6 +4,7 @@ pkgbase = zenith-player-bin
 	pkgrel = 1
 	url = https://github.com/tonieninja/zenith-player
 	arch = x86_64
+	arch = aarch64
 	license = AGPL-3.0-only
 	depends = alsa-lib
 	depends = gst-libav
@@ -18,5 +19,7 @@ pkgbase = zenith-player-bin
 	options = !debug
 	source_x86_64 = zenith-player-bin-4.7.0.deb::https://github.com/tonieninja/zenith-player/releases/download/v4.7.0/Zenith_4.7.0_amd64.deb
 	sha256sums_x86_64 = 0000000000000000000000000000000000000000000000000000000000000000
+	source_aarch64 = zenith-player-bin-4.7.0-aarch64.deb::https://github.com/tonieninja/zenith-player/releases/download/v4.7.0/Zenith_4.7.0_arm64.deb
+	sha256sums_aarch64 = 0000000000000000000000000000000000000000000000000000000000000000
 
 pkgname = zenith-player-bin
