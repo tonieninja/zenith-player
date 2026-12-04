@@ -751,5 +751,12 @@
   "biNoGoogle": "Ce profil {browser} n'est pas connecté à Google.",
   "biKeyring": "Zenith n'a pas pu obtenir la clé de {browser} depuis le trousseau du système.",
   "biFailed": "Impossible de lire le profil {browser}.",
-  "biExpired": "Google n'a pas accepté la session de {browser}. Ouvrez-y YouTube, vérifiez que vous êtes toujours connecté et réessayez."
+  "biExpired": "Google n'a pas accepté la session de {browser}. Ouvrez-y YouTube, vérifiez que vous êtes toujours connecté et réessayez.",
+  "apiTitle": "API locale et serveur MCP",
+  "apiDesc": "Permet aux scripts, widgets de stream et clients MCP de cet ordinateur de voir ce qui joue et de piloter la lecture. N'écoute que sur 127.0.0.1 et exige le jeton.",
+  "apiHint": "REST sous /api/v1, MCP sous /mcp. Chaque requête envoie l'en-tête Authorization: Bearer <token>.",
+  "apiCopyMcp": "Copier la config MCP",
+  "apiCopyToken": "Copier le jeton",
+  "apiNewToken": "Nouveau jeton",
+  "apiError": "L'API locale n'a pas démarré"
 }

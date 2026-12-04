@@ -18,6 +18,7 @@ mod jsc;
 mod lastfm;
 mod library;
 mod listenbrainz;
+mod local_api;
 mod local_files;
 mod login_nav;
 #[cfg(target_os = "linux")]
@@ -1054,6 +1055,9 @@ pub fn run() {
             auto_update::auto_update_restart,
             browser_cookies::browser_profiles,
             browser_cookies::browser_import_session,
+            local_api::local_api_start,
+            local_api::local_api_stop,
+            local_api::local_api_new_token,
             room::room_create,
             room::room_join,
             room::room_leave,

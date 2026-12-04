@@ -700,7 +700,10 @@ mod tests {
         warm_cookie_cache("SAPISID=z".into());
         assert_eq!(COOKIE_CACHE.lock().unwrap().clone(), Some(rich));
         replace_cookie_cache("SAPISID=z".into());
-        assert_eq!(COOKIE_CACHE.lock().unwrap().clone().as_deref(), Some("SAPISID=z"));
+        assert_eq!(
+            COOKIE_CACHE.lock().unwrap().clone().as_deref(),
+            Some("SAPISID=z")
+        );
         clear_cookie_cache();
     }
 

@@ -140,6 +140,7 @@ import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
+import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
@@ -5116,114 +5117,120 @@ export default function App() {
     // wyłącznik włączony w aplikacji ma od razu pokazać odliczanie na telefonie
     sleepTimerOn,
   ]);
+  // pilot w telefonie i lokalne API sterują odtwarzaczem tym samym kodem
+  const setVol = (v: number) => {
+    if (castActiveRef.current) return castSetVolume(v);
+    setVolume(v);
+    rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
+    if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(v);
+    if (audio.muted && v > 0) {
+      audio.muted = false;
+      setIsMuted(false);
+    }
+  };
+  const asTrack = (r: RemoteTrack): Track => ({
+    id: r.id,
+    type: 'track',
+    title: r.title || 'Unknown',
+    artist: r.artist || '',
+    cover: r.cover,
+    coverSmall: r.cover,
+    coverLarge: r.cover,
+  });
+  const remoteCommand = (c: RemoteCommand) => {
+    switch (c.cmd) {
+      case 'toggle':
+        void togglePlayRef.current();
+        break;
+      case 'play':
+        if (!isPlayingRef.current) void togglePlayRef.current();
+        break;
+      case 'pause':
+        if (isPlayingRef.current) void togglePlayRef.current();
+        break;
+      case 'next':
+        playNextRef.current();
+        break;
+      case 'prev':
+        playPrevRef.current();
+        break;
+      case 'seek':
+        seekToRef.current(Math.min(c.value, durationRef.current || c.value));
+        break;
+      case 'volume':
+        setVol(c.value);
+        break;
+      case 'mute':
+        toggleMuteRef.current();
+        break;
+      case 'like':
+        toggleSaveRef.current();
+        break;
+      case 'shuffle':
+        toggleShuffleRef.current();
+        break;
+      case 'loop':
+        cycleLoopRef.current();
+        break;
+      case 'jump': {
+        const q = queueRef.current;
+        const i = c.id && q[c.index]?.id !== c.id ? q.findIndex((t) => t.id === c.id) : c.index;
+        if (i >= 0) void playByIndexRef.current?.(i);
+        break;
+      }
+      case 'sleep':
+        if (c.minutes > 0) {
+          setSleepTimerMinutes(c.minutes);
+          if (pluginManager.isEnabled('sleep-timer')) rearmSleepTimer();
+          else pluginManager.setEnabled('sleep-timer', true);
+        } else {
+          pluginManager.setEnabled('sleep-timer', false);
+        }
+        remoteSnapRef.current();
+        break;
+      case 'playTrack':
+        void handleItemClickRef.current(asTrack(c.track));
+        break;
+      case 'addTrack':
+        insertTrack(asTrack(c.track), false);
+        break;
+      case 'playNextTrack':
+        insertTrack(asTrack(c.track), true);
+        break;
+      case 'search':
+        searchMusic(c.query, langRef.current)
+          .then((sections) => {
+            const seen = new Set<string>();
+            const items: RemoteTrack[] = [];
+            for (const sec of sections)
+              for (const x of sec.items) {
+                if (items.length >= 30) break;
+                const playable = x.type === 'track' || /^[\w-]{11}$/.test(x.id);
+                if (!playable || seen.has(x.id)) continue;
+                seen.add(x.id);
+                items.push({
+                  id: x.id,
+                  title: x.title,
+                  artist: x.artist,
+                  cover: x.coverSmall || x.cover || '',
+                });
+              }
+            pushRemoteMessage({ type: 'search', req: c.req, items });
+          })
+          .catch(() => pushRemoteMessage({ type: 'search', req: c.req, items: [] }));
+        break;
+    }
+  };
+  const remoteCommandRef = useLatest(remoteCommand);
+  useEffect(() => {
+    const un = listen<RemoteCommand>('zenith-api-cmd', (e) => remoteCommandRef.current(e.payload));
+    return () => void un.then((f) => f());
+  }, [remoteCommandRef]);
   useEffect(() => {
     if (!remoteEnabled) return;
-    const setVol = (v: number) => {
-      if (castActiveRef.current) return castSetVolume(v);
-      setVolume(v);
-      rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
-      if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(v);
-      if (audio.muted && v > 0) {
-        audio.muted = false;
-        setIsMuted(false);
-      }
-    };
-    const asTrack = (r: RemoteTrack): Track => ({
-      id: r.id,
-      type: 'track',
-      title: r.title || 'Unknown',
-      artist: r.artist || '',
-      cover: r.cover,
-      coverSmall: r.cover,
-      coverLarge: r.cover,
-    });
-    const handler = (c: RemoteCommand) => {
-      switch (c.cmd) {
-        case 'toggle':
-          void togglePlayRef.current();
-          break;
-        case 'play':
-          if (!isPlayingRef.current) void togglePlayRef.current();
-          break;
-        case 'pause':
-          if (isPlayingRef.current) void togglePlayRef.current();
-          break;
-        case 'next':
-          playNextRef.current();
-          break;
-        case 'prev':
-          playPrevRef.current();
-          break;
-        case 'seek':
-          seekToRef.current(Math.min(c.value, durationRef.current || c.value));
-          break;
-        case 'volume':
-          setVol(c.value);
-          break;
-        case 'mute':
-          toggleMuteRef.current();
-          break;
-        case 'like':
-          toggleSaveRef.current();
-          break;
-        case 'shuffle':
-          toggleShuffleRef.current();
-          break;
-        case 'loop':
-          cycleLoopRef.current();
-          break;
-        case 'jump': {
-          const q = queueRef.current;
-          const i = c.id && q[c.index]?.id !== c.id ? q.findIndex((t) => t.id === c.id) : c.index;
-          if (i >= 0) void playByIndexRef.current?.(i);
-          break;
-        }
-        case 'sleep':
-          if (c.minutes > 0) {
-            setSleepTimerMinutes(c.minutes);
-            if (pluginManager.isEnabled('sleep-timer')) rearmSleepTimer();
-            else pluginManager.setEnabled('sleep-timer', true);
-          } else {
-            pluginManager.setEnabled('sleep-timer', false);
-          }
-          remoteSnapRef.current();
-          break;
-        case 'playTrack':
-          void handleItemClickRef.current(asTrack(c.track));
-          break;
-        case 'addTrack':
-          insertTrack(asTrack(c.track), false);
-          break;
-        case 'playNextTrack':
-          insertTrack(asTrack(c.track), true);
-          break;
-        case 'search':
-          searchMusic(c.query, langRef.current)
-            .then((sections) => {
-              const seen = new Set<string>();
-              const items: RemoteTrack[] = [];
-              for (const sec of sections)
-                for (const x of sec.items) {
-                  if (items.length >= 30) break;
-                  const playable = x.type === 'track' || /^[\w-]{11}$/.test(x.id);
-                  if (!playable || seen.has(x.id)) continue;
-                  seen.add(x.id);
-                  items.push({
-                    id: x.id,
-                    title: x.title,
-                    artist: x.artist,
-                    cover: x.coverSmall || x.cover || '',
-                  });
-                }
-              pushRemoteMessage({ type: 'search', req: c.req, items });
-            })
-            .catch(() => pushRemoteMessage({ type: 'search', req: c.req, items: [] }));
-          break;
-      }
-    };
     registerRemotePusher(() => remoteSnapRef.current());
     let cancelled = false;
-    startRemote(handler)
+    startRemote((c) => remoteCommandRef.current(c))
       .then(() => {
         if (!cancelled) remoteSnapRef.current();
       })
@@ -5236,29 +5243,7 @@ export default function App() {
       registerRemotePusher(null);
       void stopRemote();
     };
-  }, [
-    remoteEnabled,
-    castActiveRef,
-    castSetVolume,
-    audio,
-    currentTrackIdRef,
-    cycleLoopRef,
-    durationRef,
-    handleItemClickRef,
-    insertTrack,
-    isPlayingRef,
-    langRef,
-    playNextRef,
-    playPrevRef,
-    queueIndexRef,
-    queueRef,
-    remoteSnapRef,
-    seekToRef,
-    toggleMuteRef,
-    togglePlayRef,
-    toggleSaveRef,
-    toggleShuffleRef,
-  ]);
+  }, [remoteEnabled, remoteCommandRef, remoteSnapRef, langRef]);
 
   useEffect(() => {
     if (!pluginManager.isEnabled('listening-room')) {
@@ -7656,6 +7641,7 @@ export default function App() {
                 )}
               </div>
               <AutoUpdateSetting lang={lang} />
+              <LocalApiSetting lang={lang} />
               <LogsSetting lang={lang} />
               <div className="settings-row-item settings-toggle-row">
                 <div className="settings-account-info">
