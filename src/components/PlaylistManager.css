@@ -634,3 +634,16 @@
 .pm-actions {
   overflow: visible;
 }
+
+.pm-import-account {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.pm-import-account summary {
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.8;
+  margin-bottom: 8px;
+}
