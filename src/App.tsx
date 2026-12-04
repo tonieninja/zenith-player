@@ -28,6 +28,7 @@ import {
   switchAccount,
   type AccountInfo,
 } from './api/accounts';
+import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
 import { getLocalLibrary } from './api/localLibrary';
 import { listen } from '@tauri-apps/api/event';
@@ -348,6 +349,7 @@ import {
   Home,
   Compass,
   Sparkles,
+  ChartColumn,
   Library,
   Play,
   Pause,
@@ -6344,6 +6346,20 @@ export default function App() {
                 <span>{t.forYou}</span>
               </div>
             )}
+            {hasTaste && (
+              <div
+                className={`nav-item ${activeTab === 'recap' ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-label={t.recapTitle}
+                title={t.recapTitle}
+                onKeyDown={clickOnKey}
+                onClick={() => navigateTo('recap')}
+              >
+                <ChartColumn size={22} />
+                <span>{t.recapTitle}</span>
+              </div>
+            )}
             <div
               className={`nav-item ${activeTab === 'library' ? 'active' : ''}`}
               role="button"
@@ -6808,7 +6824,14 @@ export default function App() {
 
             {isContentTab && (
               <div className="content-scrollable">
-                {activeTab === 'library' ? (
+                {activeTab === 'recap' ? (
+                  <RecapView
+                    lang={lang}
+                    onPlay={(track, list) =>
+                      void handleItemClick(track, t.recapTopTracks, list, true)
+                    }
+                  />
+                ) : activeTab === 'library' ? (
                   libAuthed === false && libCategory !== 'local' ? (
                     <div className="library-empty-view">
                       <div className="library-empty-icon">

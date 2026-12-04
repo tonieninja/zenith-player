@@ -36,6 +36,7 @@ mod portable;
 mod portal_hotkeys;
 mod potoken;
 mod prefs;
+mod recap;
 mod remote;
 mod resolve_plan;
 mod room;
@@ -976,6 +977,7 @@ pub fn run() {
             db::smart_queue,
             db::taste_profile,
             db::taste_discover,
+            recap::listening_recap,
             backup::backup_export,
             backup::backup_import,
             discover::discover_picks,
