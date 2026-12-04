@@ -1258,6 +1258,11 @@ async fn actions_map_a_lost_session_and_api_errors() {
     let (http, _) = server(|_, _| fake::reply(200, "<html>"));
     let res = action(&ctx(SIGNED, http, "en"), "like/like", json!({})).await;
     assert_eq!(res, Err("like/like: bad response".into()));
+    let (http, log) = server(|_, _| fake::reply(200, "{}"));
+    let spoofed = json!({ "context": { "client": { "clientName": "X" } } });
+    let res = action(&ctx(SIGNED, http, "en"), "like/like", spoofed).await;
+    assert_eq!(res, Err("like/like: not allowed".into()));
+    assert!(log.lock().unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -1505,7 +1510,7 @@ fn track_json_matches_the_frontend_shape() {
 }
 
 #[test]
-fn only_the_main_and_mini_windows_use_the_account() {
-    assert!(signs_for("main") && signs_for("mini-player"));
-    assert!(!signs_for("lyrics-overlay") && !signs_for("lyrics-second") && !signs_for(""));
+fn only_the_main_window_uses_the_account() {
+    assert!(signs_for("main"));
+    assert!(!signs_for("mini-player") && !signs_for("lyrics-overlay") && !signs_for(""));
 }

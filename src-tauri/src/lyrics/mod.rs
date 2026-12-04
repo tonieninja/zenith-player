@@ -484,6 +484,7 @@ static MXM: OnceLock<Arc<musixmatch::Mxm>> = OnceLock::new();
 #[allow(clippy::too_many_arguments)]
 pub async fn lyrics_get(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     track: TrackIn,
     lang: String,
     preferred: Option<String>,
@@ -527,7 +528,11 @@ pub async fn lyrics_get(
         http,
         lang: Lang::of(&lang),
         smart,
-        cookie: crate::ytm_api::resolve_cookies_public(&app),
+        cookie: if crate::innertube::signs_for(webview.label()) {
+            crate::ytm_api::resolve_cookies_public(&app)
+        } else {
+            String::new()
+        },
         client_version: cfg.client_version,
         api_key: cfg.api_key,
         mxm,

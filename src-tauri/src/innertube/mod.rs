@@ -39,9 +39,9 @@ pub(crate) struct Ctx {
     api_key: String,
 }
 
-// sesję dostają tylko okno główne i mini; nakładki tekstu jej nie potrzebują, więc pytają jako gość
-fn signs_for(label: &str) -> bool {
-    matches!(label, "main" | "mini-player")
+// sesję dostaje tylko okno główne; mini i nakładki tekstu jej nie potrzebują, więc pytają jako gość
+pub(crate) fn signs_for(label: &str) -> bool {
+    label == "main"
 }
 
 fn session_cookie(webview: &Webview) -> String {
@@ -57,7 +57,7 @@ impl Ctx {
         crate::ytm_api::hydrate_innertube(webview.app_handle());
         let cfg = crate::ytm_api::current_innertube();
         Ok(Ctx {
-            http: Http::net().ok_or("HTTP client unavailable")?,
+            http: Http::api().ok_or("HTTP client unavailable")?,
             lang: Lang::of(lang),
             cookie: session_cookie(webview),
             client_version: cfg.client_version,
@@ -98,11 +98,13 @@ async fn post(ctx: &Ctx, action: &str, body: &Value, secs: u64) -> Result<Reply,
         ("Accept", "*/*"),
         ("Accept-Language", accept.as_str()),
     ];
-    if !ctx.cookie.is_empty() {
-        headers.push(("Cookie", ctx.cookie.as_str()));
-    }
+    // ciasteczka bez podpisu dałyby pół-zalogowaną sesję zamiast gościa
     if !auth.is_empty() {
-        headers.extend([("Authorization", auth.as_str()), ("X-Goog-AuthUser", "0")]);
+        headers.extend([
+            ("Cookie", ctx.cookie.as_str()),
+            ("Authorization", auth.as_str()),
+            ("X-Goog-AuthUser", "0"),
+        ]);
     }
     let send = ctx.http.post(&url, &headers, body.to_string());
     tokio::time::timeout(Duration::from_secs(secs), send)
@@ -139,6 +141,8 @@ async fn browse(ctx: &Ctx, fields: Value, visitor: Option<&str>) -> Result<Value
     }
     let reply = match post(ctx, "browse", &body, 14).await {
         Ok(r) => r,
+        // po przekroczeniu czasu wywołujący już zrezygnował, więc druga próba tylko by wisiała
+        Err(e) if e.ends_with("timed out") => return Err(e),
         Err(e) => {
             crate::diag::warn(format!("[ytm_browse] send failed, retrying once: {e}"));
             tokio::time::sleep(Duration::from_millis(800)).await;
@@ -572,7 +576,8 @@ pub async fn ytm_account(webview: Webview, lang: String) -> Option<AccountProfil
 }
 
 async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<String>, String> {
-    if !ACTIONS.contains(&endpoint) || !fields.is_object() {
+    // własny context w treści podmieniłby klienta, w którego imieniu idzie podpisane żądanie
+    if !ACTIONS.contains(&endpoint) || !fields.is_object() || fields.get("context").is_some() {
         return Err(format!("{endpoint}: not allowed"));
     }
     if ctx.authorization().is_empty() {
