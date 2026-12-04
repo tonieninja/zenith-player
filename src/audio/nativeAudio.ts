@@ -31,6 +31,7 @@ type Cmd =
   | { op: 'norm'; on: boolean }
   | { op: 'reverb'; wet: number }
   | { op: 'skipSilence'; on: boolean }
+  | { op: 'trimTails'; on: boolean }
   | { op: 'loop'; a: number | null; b: number | null };
 
 function domError(name: string, message: string) {
@@ -155,6 +156,10 @@ export class NativeAudio {
 
   setSkipSilence(on: boolean) {
     this.send({ op: 'skipSilence', on });
+  }
+
+  setTrimTails(on: boolean) {
+    this.send({ op: 'trimTails', on });
   }
 
   setFx(bands: number[] | null, norm: boolean, bass = 0) {
