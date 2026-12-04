@@ -30,10 +30,16 @@ pub struct PresencePayload {
     pub track_url: Option<String>,
     #[serde(default)]
     pub context: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    #[serde(default)]
+    pub paused_text: Option<String>,
 }
 
 const ICON: &str =
     "https://raw.githubusercontent.com/tonieninja/zenith-player/main/src-tauri/icons/128x128@2x.png";
+// URL zamiast klucza assetu, bo własne ID aplikacji z ustawień nie ma naszych assetów; plik to site/img
+const PAUSED_ICON: &str = "https://zenithplayer.me/img/discord-paused.png";
 const REPO: &str = "https://github.com/tonieninja/zenith-player";
 // Discord nie podaje limitów obrazów i linków; po 256 znakach inne klienty widzą odrzucone SET_ACTIVITY
 const URL_MAX: usize = 256;
@@ -183,10 +189,6 @@ fn big_cover(u: &str) -> String {
 }
 
 fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
-    // karta bez timestamps dostaje od Discorda własny licznik, który leci dalej, a zatrzymanego nie da się pokazać
-    if !p.is_playing {
-        return Value::Null;
-    }
     let link = |u: Option<&str>, max: usize| {
         u.filter(|u| u.starts_with("https://") && u.len() <= max)
             .map(str::to_string)
@@ -196,10 +198,10 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
     let artist_url = (!artist.is_empty())
         .then(|| format!("https://music.youtube.com/search?q={}", url_encode(artist)))
         .filter(|u| u.len() <= URL_MAX);
-    let context = p
-        .context
-        .as_deref()
-        .filter(|c| !c.trim().is_empty())
+    let caption = [p.album.as_deref(), p.context.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|c| !c.trim().is_empty())
         .unwrap_or("Zenith");
     let cover = link(p.cover_url.as_deref(), URL_MAX)
         .map(|c| big_cover(&c))
@@ -213,10 +215,25 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
         "state": fit(artist),
         "assets": {
             "large_image": cover.as_deref().unwrap_or(ICON),
-            "large_text": fit(context),
+            "large_text": fit(caption),
         },
     });
-    if cover.is_some() {
+    if !p.is_playing {
+        // Discord nie umie zatrzymać paska, więc pauza to karta bez timestamps z ikoną i napisem w linii wykonawcy
+        let paused = p
+            .paused_text
+            .as_deref()
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or("Paused");
+        let state = if artist.is_empty() {
+            paused.to_string()
+        } else {
+            format!("{paused} · {artist}")
+        };
+        a["state"] = json!(fit(&state));
+        a["assets"]["small_image"] = json!(PAUSED_ICON);
+        a["assets"]["small_text"] = json!(fit(paused));
+    } else if cover.is_some() {
         a["assets"]["small_image"] = json!(ICON);
         a["assets"]["small_text"] = json!("Zenith");
     }
@@ -227,7 +244,7 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
     if let Some(u) = &artist_url {
         a["state_url"] = json!(u);
     }
-    if p.duration.is_finite() && p.duration > 0.0 {
+    if p.is_playing && p.duration.is_finite() && p.duration > 0.0 {
         let start = now_ms - (p.position.max(0.0) * 1000.0) as i64;
         let end = start + (p.duration * 1000.0) as i64;
         a["timestamps"] = json!({ "start": start, "end": end });
@@ -357,6 +374,8 @@ mod tests {
             cover_url: Some("https://lh3.googleusercontent.com/abc=w544-h544-l90-rj".into()),
             track_url: Some("https://music.youtube.com/watch?v=StZcUAPRRac".into()),
             context: Some("Liked songs".into()),
+            album: None,
+            paused_text: Some("Wstrzymano".into()),
         }
     }
 
@@ -437,8 +456,34 @@ mod tests {
     }
 
     #[test]
-    fn pause_clears_the_card() {
-        assert!(build_activity(&payload(false), 1_000_000).is_null());
+    fn pause_keeps_the_card_without_a_running_bar() {
+        let a = build_activity(&payload(false), 1_000_000);
+        assert_eq!(a["type"], 2);
+        assert!(a.get("timestamps").is_none());
+        assert_eq!(a["details"], "Sonne");
+        assert_eq!(a["state"], "Wstrzymano · Rammstein");
+        assert_eq!(a["assets"]["small_image"], PAUSED_ICON);
+        assert_eq!(a["assets"]["small_text"], "Wstrzymano");
+        assert!(a["assets"]["large_image"]
+            .as_str()
+            .unwrap()
+            .ends_with("=w1024-h1024-l90-rj"));
+        assert_eq!(a["buttons"].as_array().unwrap().len(), 2);
+        let mut p = payload(false);
+        p.paused_text = None;
+        p.artist = String::new();
+        assert_eq!(build_activity(&p, 0)["state"], "Paused");
+    }
+
+    #[test]
+    fn album_names_the_cover_before_the_queue_source() {
+        let mut p = payload(true);
+        p.album = Some("Mutter".into());
+        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Mutter");
+        p.album = Some("  ".into());
+        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Liked songs");
+        p.context = None;
+        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Zenith");
     }
 
     #[test]

@@ -8,6 +8,7 @@ export interface NowPlayingInfo {
   coverUrl?: string;
   context?: string;
   artistId?: string;
+  album?: string;
 }
 
 export type PluginCategory =
