@@ -1175,26 +1175,21 @@ pub fn zaudio_set_output_device(name: Option<String>) {
     output::set_preferred(name);
 }
 
-#[tauri::command]
-pub fn zaudio_plan(plan: Value) {
-    // kolejka bez okna sama dobiera lokalne pliki, bo JS nie przypnie ich przy starcie utworu
+// kolejka bez okna sama dobiera lokalne pliki, bo JS nie przypnie ich przy starcie utworu
+fn bind_local(tracks: &[Value]) {
     let field = |t: &Value, k: &str| t[k].as_str().unwrap_or("").to_string();
-    let queue: Vec<_> = plan["queue"]
-        .as_array()
-        .map(|a| {
-            a.iter()
-                .take(500)
-                .map(|t| {
-                    (
-                        field(t, "id"),
-                        field(t, "artist"),
-                        field(t, "title"),
-                        t["durationSec"].as_f64(),
-                    )
-                })
-                .collect()
+    let queue: Vec<_> = tracks
+        .iter()
+        .take(500)
+        .map(|t| {
+            (
+                field(t, "id"),
+                field(t, "artist"),
+                field(t, "title"),
+                t["durationSec"].as_f64(),
+            )
         })
-        .unwrap_or_default();
+        .collect();
     std::thread::spawn(move || {
         if !crate::local_files::has_files() {
             return;
@@ -1203,7 +1198,21 @@ pub fn zaudio_plan(plan: Value) {
             crate::local_files::bind(id, artist, title, *dur);
         }
     });
+}
+
+#[tauri::command]
+pub fn zaudio_plan(plan: Value) {
+    if let Some(q) = plan["queue"].as_array() {
+        bind_local(q);
+    }
     headless::set_plan(plan);
+}
+
+/// Zmiana kolejki od okna; Err niesie bieżącą wersję, gdy okno liczyło zmianę od innej i musi wysłać całość.
+#[tauri::command]
+pub fn zaudio_queue(edit: headless::QueueEdit) -> Result<u64, u64> {
+    bind_local(&edit.insert);
+    headless::edit_queue(edit)
 }
 
 #[tauri::command]
@@ -1300,6 +1309,8 @@ pub mod headless {
         cur_t: f64,
         // historia i dopasowanie scrobbli z Last.fm liczą odtworzenie od startu, jak zapis z okna
         started_ms: i64,
+        // wersja listy utworów; okno liczy swoje edycje od niej
+        queue_rev: u64,
     }
     static H_: Mutex<Option<H>> = Mutex::new(None);
 
@@ -1320,13 +1331,91 @@ pub mod headless {
         MANUAL.fetch_add(1, Ordering::SeqCst);
     }
 
-    pub fn set_plan(plan: Value) {
+    pub fn set_plan(mut plan: Value) {
         plugins::configure(&plan["plugins"]);
         h(|h| {
+            // plan od okna niesie już same ustawienia; kolejka przychodzi edycjami przez edit_queue
+            if plan.is_object() && plan.get("queue").is_none() {
+                for k in ["queue", "index", "offset"] {
+                    if let Some(v) = h.plan.get(k) {
+                        plan[k] = v.clone();
+                    }
+                }
+            } else {
+                h.queue_rev += 1;
+            }
             h.plan = plan;
             h.fade_started_for = None;
             h.prefetched_for = None;
         });
+    }
+
+    // dłuższej kolejki nikt nie przewinie, a każdy zapis stanu niesie ją całą
+    const MAX_QUEUE: usize = 10_000;
+
+    #[derive(serde::Deserialize, Debug)]
+    #[serde(rename_all = "camelCase")]
+    pub struct QueueEdit {
+        pub base: u64,
+        #[serde(default)]
+        pub full: bool,
+        #[serde(default)]
+        pub start: usize,
+        #[serde(default)]
+        pub delete: usize,
+        #[serde(default)]
+        pub insert: Vec<Value>,
+        pub index: Option<usize>,
+    }
+
+    /// Indeks przychodzi tylko, gdy zmieniło go okno: przejście zrobione właśnie przez Rust nie może się cofnąć.
+    pub fn edit_queue(e: QueueEdit) -> Result<u64, u64> {
+        h(|h| {
+            let (rev, reset) = apply_edit(&mut h.plan, &mut h.queue_rev, e)?;
+            if reset {
+                h.fade_started_for = None;
+                h.prefetched_for = None;
+                h.tail = None;
+            }
+            Ok(rev)
+        })
+    }
+
+    /// Zwraca nową wersję i to, czy przygotowane przejście dotyczy już innego utworu.
+    pub fn apply_edit(plan: &mut Value, rev: &mut u64, e: QueueEdit) -> Result<(u64, bool), u64> {
+        if !e.full && e.base != *rev {
+            return Err(*rev);
+        }
+        if !plan.is_object() {
+            *plan = Value::Object(Default::default());
+        }
+        if !plan["queue"].is_array() {
+            plan["queue"] = Value::Array(Vec::new());
+        }
+        let cur = index(plan);
+        let q = plan["queue"].as_array_mut().expect("ustawione wyżej");
+        let touched = e.full || e.delete > 0 || !e.insert.is_empty();
+        let mut i = cur;
+        if e.full {
+            *q = e.insert;
+        } else if touched {
+            let start = e.start.min(q.len());
+            let end = start.saturating_add(e.delete).min(q.len());
+            let added = e.insert.len();
+            q.splice(start..end, e.insert);
+            // wstawka przed bieżącym utworem przesuwa go, nawet gdy okno nie podało nowego indeksu
+            if cur >= end {
+                i = cur + added - (end - start);
+            }
+        }
+        q.truncate(MAX_QUEUE);
+        let i = e.index.unwrap_or(i).min(q.len().saturating_sub(1));
+        plan["index"] = Value::from(i as u64);
+        plan["offset"] = Value::from(0u64);
+        if touched {
+            *rev += 1;
+        }
+        Ok((*rev, touched || i != cur))
     }
 
     pub fn began() {
@@ -2096,7 +2185,87 @@ pub mod headless {
 
 #[cfg(test)]
 mod fade_tests {
-    use super::headless::auto_fade;
+    use super::headless::{apply_edit, auto_fade, QueueEdit};
+
+    #[test]
+    fn queue_edits_splice_shift_the_current_track_and_reject_stale_bases() {
+        use serde_json::{json, Value};
+        let t = |id: &str| json!({"id": id});
+        let ids = |p: &Value| -> Vec<String> {
+            p["queue"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let edit = |base, full, start, delete, insert: Vec<Value>, index| QueueEdit {
+            base,
+            full,
+            start,
+            delete,
+            insert,
+            index,
+        };
+        let index = |p: &Value| p["index"].as_u64().unwrap() as usize;
+        let (mut plan, mut rev) = (Value::Null, 0u64);
+        assert_eq!(
+            apply_edit(
+                &mut plan,
+                &mut rev,
+                edit(9, true, 0, 0, vec![t("a"), t("b"), t("c")], Some(1))
+            ),
+            Ok((1, true))
+        );
+        assert_eq!(ids(&plan), ["a", "b", "c"]);
+        // dwa utwory wstawione przed bieżącym przesuwają go o dwa
+        assert_eq!(
+            apply_edit(
+                &mut plan,
+                &mut rev,
+                edit(1, false, 0, 0, vec![t("x"), t("y")], None)
+            ),
+            Ok((2, true))
+        );
+        assert_eq!(
+            (ids(&plan), index(&plan)),
+            (
+                vec!["x".into(), "y".into(), "a".into(), "b".into(), "c".into()],
+                3
+            )
+        );
+        // dopisanie na końcu nie rusza bieżącego, więc przygotowane przejście zostaje
+        assert_eq!(
+            apply_edit(
+                &mut plan,
+                &mut rev,
+                edit(2, false, 5, 0, vec![t("z")], None)
+            ),
+            Ok((3, true))
+        );
+        assert_eq!(index(&plan), 3);
+        // sam skok nie zmienia wersji listy
+        assert_eq!(
+            apply_edit(&mut plan, &mut rev, edit(3, false, 0, 0, vec![], Some(5))),
+            Ok((3, true))
+        );
+        assert_eq!(
+            apply_edit(&mut plan, &mut rev, edit(3, false, 0, 0, vec![], None)),
+            Ok((3, false))
+        );
+        // stara baza: okno musi wysłać całość
+        assert_eq!(
+            apply_edit(&mut plan, &mut rev, edit(1, false, 0, 1, vec![], None)),
+            Err(3)
+        );
+        assert_eq!(ids(&plan).len(), 6);
+        // usunięcie bieżącego zostawia indeks w zakresie
+        assert_eq!(
+            apply_edit(&mut plan, &mut rev, edit(3, false, 4, 99, vec![], None)),
+            Ok((4, true))
+        );
+        assert_eq!((ids(&plan).len(), index(&plan)), (4, 3));
+    }
 
     #[test]
     fn crossfade_starts_inside_the_window_and_takes_the_rest() {

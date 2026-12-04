@@ -971,6 +971,7 @@ pub fn run() {
             thumbbar::thumbbar_update,
             deeplink::deeplink_register,
             native_audio::zaudio_plan,
+            native_audio::zaudio_queue,
             native_audio::zaudio_manual,
             db::db_log_play,
             db::db_rate,

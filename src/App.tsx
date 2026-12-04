@@ -340,6 +340,7 @@ import {
   stableOrderSections,
   upsertSections,
 } from './utils/feed';
+import { queueSplice } from './utils/queueSync';
 import { streamCacheSet } from './utils/streamCache';
 import {
   installMaximizeStateHandler,
@@ -4338,26 +4339,53 @@ export default function App() {
     return false;
   });
 
-  // zwykle wycinek 200 utworów; przed zasobnikiem cała kolejka, bo po odbudowie okna zna ją tylko Rust
-  const sendPlanRef = useLatest((full: boolean) => {
-    const LIMIT = 200;
-    const safeIndex = Math.max(0, Math.min(queueIndex, queue.length - 1));
-    const start =
-      !full && queue.length > LIMIT
-        ? Math.max(0, Math.min(safeIndex - 20, queue.length - LIMIT))
-        : 0;
-    const sent = full ? queue : queue.slice(start, start + LIMIT);
+  // Rust trzyma całą kolejkę i dostaje ją edycjami; wersja odrzuconej edycji wymusza wysłanie całości
+  const sentQueueRef = useRef<{ tracks: Track[]; index: number; rev: number } | null>(null);
+  const queueChainRef = useRef<Promise<void>>(Promise.resolve());
+  const syncQueueRef = useLatest(() => {
+    queueChainRef.current = queueChainRef.current.then(async () => {
+      const tracks = queueRef.current;
+      const index = Math.max(0, Math.min(queueIndexRef.current, tracks.length - 1));
+      const sent = sentQueueRef.current;
+      const diff = sent ? queueSplice(sent.tracks, tracks) : null;
+      if (sent && !diff && sent.index === index) return;
+      const full = (base: number) =>
+        invoke<number>('zaudio_queue', { edit: { base, full: true, insert: tracks, index } });
+      let rev: number;
+      try {
+        rev = sent
+          ? await invoke<number>('zaudio_queue', {
+              edit: {
+                base: sent.rev,
+                ...(diff ?? { start: 0, delete: 0, insert: [] }),
+                index: index === sent.index ? null : index,
+              },
+            })
+          : await full(0);
+      } catch (cur) {
+        if (typeof cur !== 'number') return;
+        rev = await full(cur).catch(() => -1);
+        if (rev < 0) return;
+      }
+      sentQueueRef.current = { tracks, index, rev };
+    });
+    return queueChainRef.current;
+  });
+
+  useEffect(() => {
+    if (isNativeAudio()) void syncQueueRef.current();
+  }, [queue, queueIndex, syncQueueRef]);
+
+  const sendPlanRef = useLatest(() => {
+    const sent = queue;
     const blockArtists = pluginManager.isEnabled('block-artists') ? readBlocked() : null;
     const skipAi = pluginManager.isEnabled('skip-ai-music');
     return invoke('zaudio_plan', {
       plan: {
         drive: true,
-        offset: start,
         gapless:
           getGaplessAlbums() &&
           (playingAlbumRef.current || !(crossfadeEnabled && pluginManager.isEnabled('crossfade'))),
-        queue: sent,
-        index: safeIndex - start,
         loopMode,
         shuffle: shuffleOn,
         crossfade: crossfadeEnabled && pluginManager.isEnabled('crossfade') ? crossfadeSecs : 0,
@@ -4397,11 +4425,10 @@ export default function App() {
 
   useEffect(() => {
     if (!isNativeAudio()) return;
-    const handle = window.setTimeout(() => void sendPlanRef.current(document.hidden), 150);
+    const handle = window.setTimeout(() => void sendPlanRef.current(), 150);
     return () => window.clearTimeout(handle);
   }, [
     queue,
-    queueIndex,
     loopMode,
     shuffleOn,
     crossfadeEnabled,
@@ -4585,7 +4612,7 @@ export default function App() {
       // bez okna nikt nie dociągnie radia, więc robimy to przed zwolnieniem, póki JS jeszcze żyje
       const radio = loopModeRef.current !== 'all' && q.length - queueIndexRef.current <= 10;
       if (!radio) {
-        if (isNativeAudio()) void sendPlanRef.current(true);
+        if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
         void invoke('ui_keep', { keep }).catch(() => undefined);
         return;
       }
@@ -4593,7 +4620,7 @@ export default function App() {
       void extendRadioLatest.current().finally(() => {
         // plan kolejki idzie do Rusta po 150 ms, więc puszczamy okno dopiero po nim
         window.setTimeout(() => {
-          if (isNativeAudio()) void sendPlanRef.current(true);
+          if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
           void invoke('ui_keep', { keep }).catch(() => undefined);
         }, 500);
       });
@@ -4617,6 +4644,7 @@ export default function App() {
     queueIndexRef,
     queueRef,
     sendPlanRef,
+    syncQueueRef,
     uiSnapRef,
   ]);
 
