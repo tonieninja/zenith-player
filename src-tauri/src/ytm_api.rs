@@ -817,8 +817,7 @@ mod tests {
         assert_eq!(accept_language("en"), "en-US,en;q=0.9");
         assert_eq!(accept_language("de"), "de,en-US;q=0.8,en;q=0.7");
         assert_eq!(accept_language("pt-BR"), "pt-BR,en-US;q=0.8,en;q=0.7");
-        assert_eq!(accept_language("pl
-X: 1"), "plX,en-US;q=0.8,en;q=0.7");
+        assert_eq!(accept_language("pl\r\nX: 1"), "plX,en-US;q=0.8,en;q=0.7");
         assert_eq!(accept_language(""), "en-US,en;q=0.9");
     }
 

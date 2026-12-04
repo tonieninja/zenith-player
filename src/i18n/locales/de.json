@@ -737,5 +737,9 @@
   "pluginCat_lyrics": "Songtexte",
   "pluginCat_control": "Steuerung und Fernbedienung",
   "pluginCat_integrations": "Teilen und Dienste",
-  "pluginCat_interface": "Fenster und Statistik"
+  "pluginCat_interface": "Fenster und Statistik",
+  "autoUpdateTitle": "Updates automatisch installieren",
+  "autoUpdateDesc": "Neue Versionen laden im Hintergrund und werden beim Schließen von Zenith installiert, der nächste Start ist schon die neue.",
+  "updateStaged": "Zenith {tag} ist geladen und wird beim Schließen installiert",
+  "updateRestart": "Jetzt neu starten"
 }

@@ -825,5 +825,9 @@
   "pluginName_copy-track-link": "Kopiowanie linku",
   "pluginDesc_copy-track-link": "Kliknij prawym na okładkę w odtwarzaczu i skopiuj czysty link, też od bieżącego momentu.",
   "pluginName_system-tray": "Zasobnik systemowy",
-  "pluginDesc_system-tray": "Po zamknięciu okna Zenith dalej gra w zasobniku systemowym."
+  "pluginDesc_system-tray": "Po zamknięciu okna Zenith dalej gra w zasobniku systemowym.",
+  "autoUpdateTitle": "Instaluj aktualizacje automatycznie",
+  "autoUpdateDesc": "Nowa wersja pobiera się w tle i instaluje przy zamknięciu Zenith, więc kolejne uruchomienie to już nowa wersja.",
+  "updateStaged": "Zenith {tag} jest pobrany i zainstaluje się przy zamknięciu aplikacji",
+  "updateRestart": "Uruchom ponownie teraz"
 }
