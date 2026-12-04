@@ -1,7 +1,9 @@
-#![allow(dead_code)]
+use std::sync::{Arc, Mutex, OnceLock};
 
+use futures_util::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tauri::Manager;
 
 macro_rules! re {
     ($s:expr) => {{
@@ -11,6 +13,7 @@ macro_rules! re {
     }};
 }
 
+mod auto;
 mod http;
 mod matching;
 mod musixmatch;
@@ -337,7 +340,7 @@ pub(crate) struct Ctx {
     pub cookie: String,
     pub client_version: String,
     pub api_key: String,
-    pub mxm: std::sync::Arc<musixmatch::Mxm>,
+    pub mxm: Arc<musixmatch::Mxm>,
 }
 
 #[cfg(test)]
@@ -350,7 +353,7 @@ impl Ctx {
             cookie: String::new(),
             client_version: "1.20260101.01.00".into(),
             api_key: "test-key".into(),
-            mxm: std::sync::Arc::new(musixmatch::Mxm::new(None)),
+            mxm: Arc::new(musixmatch::Mxm::new(None)),
         }
     }
 }
@@ -411,4 +414,167 @@ async fn musixmatch_lyrics(ctx: &Ctx, track: &TrackIn) -> Result<Option<LyricsRe
         None => out.text = res.text,
     }
     Ok(Some(out))
+}
+
+#[derive(Deserialize, Default)]
+pub struct Prefs {
+    #[serde(default)]
+    order: Vec<String>,
+    #[serde(default)]
+    off: Vec<String>,
+}
+
+fn providers(names: &[String]) -> Vec<Provider> {
+    let mut out = Vec::new();
+    for p in names.iter().filter_map(|n| Provider::parse(n)) {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+struct Cached {
+    key: String,
+    data: LyricsResult,
+    at: u64,
+    ok: bool,
+}
+
+static CACHE: Mutex<Vec<Cached>> = Mutex::new(Vec::new());
+const CACHE_LIMIT: usize = 20;
+const OK_TTL_MS: u64 = 20 * 60 * 1000;
+const FAIL_TTL_MS: u64 = 2 * 60 * 1000;
+
+fn cache() -> std::sync::MutexGuard<'static, Vec<Cached>> {
+    CACHE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn cache_get(key: &str) -> Option<LyricsResult> {
+    let now = now_ms();
+    cache()
+        .iter()
+        .find(|c| c.key == key)
+        .filter(|c| now.saturating_sub(c.at) < if c.ok { OK_TTL_MS } else { FAIL_TTL_MS })
+        .map(|c| c.data.clone())
+}
+
+fn cache_put(key: String, data: LyricsResult) {
+    let entry = Cached {
+        ok: data.has_synced() || data.has_text(),
+        key,
+        data,
+        at: now_ms(),
+    };
+    let mut c = cache();
+    match c.iter_mut().find(|c| c.key == entry.key) {
+        Some(old) => *old = entry,
+        None => c.push(entry),
+    }
+    let extra = c.len().saturating_sub(CACHE_LIMIT);
+    c.drain(..extra);
+}
+
+static MXM: OnceLock<Arc<musixmatch::Mxm>> = OnceLock::new();
+
+/// Tekst piosenki z kolejnych źródeł; lepszy wynik, który dotrze później, idzie przez `on_update`.
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn lyrics_get(
+    app: tauri::AppHandle,
+    track: TrackIn,
+    lang: String,
+    preferred: Option<String>,
+    prefs: Prefs,
+    smart: bool,
+    upgrade: bool,
+    listen: bool,
+    on_update: tauri::ipc::Channel<LyricsResult>,
+) -> Result<LyricsResult, String> {
+    let preferred = preferred
+        .filter(|p| !p.is_empty())
+        .unwrap_or_else(|| "Auto".into());
+    let order = providers(&prefs.order);
+    let off = providers(&prefs.off);
+    let enabled: Vec<Provider> = order.iter().copied().filter(|p| !off.contains(p)).collect();
+    let names: Vec<&str> = enabled.iter().map(|p| p.name()).collect();
+    // zmiana źródeł albo podmian musi pobrać tekst od nowa
+    let key = format!(
+        "{}:{preferred}:{lang}:{}:{}:{}",
+        track.id,
+        u8::from(smart),
+        names.join(","),
+        u8::from(upgrade)
+    );
+    if let Some(hit) = cache_get(&key) {
+        return Ok(hit);
+    }
+    let http = http::Http::net().ok_or("HTTP client unavailable")?;
+    crate::ytm_api::hydrate_innertube(&app);
+    let cfg = crate::ytm_api::current_innertube();
+    let mxm = MXM
+        .get_or_init(|| {
+            let dir = app.path().app_data_dir().ok();
+            if let Some(d) = &dir {
+                let _ = std::fs::create_dir_all(d);
+            }
+            Arc::new(musixmatch::Mxm::new(dir.map(|d| d.join("musixmatch.bin"))))
+        })
+        .clone();
+    let ctx = Arc::new(Ctx {
+        http,
+        lang: Lang::of(&lang),
+        smart,
+        cookie: crate::ytm_api::resolve_cookies_public(&app),
+        client_version: cfg.client_version,
+        api_key: cfg.api_key,
+        mxm,
+    });
+    let track = Arc::new(track);
+    let fetch: auto::Fetch = Arc::new(move |p| {
+        let (ctx, track) = (ctx.clone(), track.clone());
+        async move { provider_lyrics(&ctx, &track, p).await }.boxed()
+    });
+    let notify = listen.then(|| -> auto::Notify {
+        Arc::new(move |r| {
+            let _ = on_update.send(r);
+        })
+    });
+    let req = auto::Request {
+        preferred,
+        enabled,
+        order,
+        upgrade,
+    };
+    let result = auto::get_lyrics(fetch, notify, req).await;
+    cache_put(key, result.clone());
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn lyrics_clear_cache() {
+    cache().clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_keeps_the_newest_twenty_and_drops_unknown_sources() {
+        lyrics_clear_cache();
+        for i in 0..21 {
+            cache_put(
+                format!("k{i}"),
+                LyricsResult::plain("LRCLib", "x".into(), None),
+            );
+        }
+        assert!(cache_get("k0").is_none());
+        assert!(cache_get("k20").is_some());
+        cache_put("k1".into(), LyricsResult::default());
+        assert_eq!(cache()[0].key, "k1");
+        lyrics_clear_cache();
+        let names = ["Boidu", "Nope", "Boidu", "LRCLib"].map(String::from);
+        assert_eq!(providers(&names), [Provider::Boidu, Provider::Lrclib]);
+    }
 }

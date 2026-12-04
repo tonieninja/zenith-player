@@ -78,7 +78,6 @@ impl Http {
             #[cfg(test)]
             Http::Fake(f) => {
                 let req = fake::Req {
-                    post,
                     url: url.to_string(),
                     headers: headers
                         .iter()
@@ -103,7 +102,6 @@ pub(crate) mod fake {
     use super::{Http, Reply};
 
     pub(crate) struct Req {
-        pub post: bool,
         pub url: String,
         pub headers: Vec<(String, String)>,
         pub body: Option<String>,
