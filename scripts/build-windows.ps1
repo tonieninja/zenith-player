@@ -17,7 +17,9 @@ $arches = @(
 )
 
 function Copy-Legal([string]$DestDir) {
-  Copy-Item (Join-Path $root 'LICENSE') (Join-Path $DestDir 'LICENSE') -ErrorAction SilentlyContinue
+  foreach ($f in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') {
+    Copy-Item (Join-Path $root $f) (Join-Path $DestDir $f) -ErrorAction SilentlyContinue
+  }
 }
 
 foreach ($arch in $arches) {

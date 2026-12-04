@@ -51,7 +51,7 @@ echo 'unset GST_PLUGIN_PATH_1_0 GST_PLUGIN_SCANNER_1_0 GST_PTP_HELPER_1_0' >> "$
 cp "$ROOT/src-tauri/linux/xdg-open" "$APPDIR/bin/xdg-open"
 # resource_dir Tauri to <katalog exe>/../lib/<productName>, a sharun uruchamia program z $APPDIR/bin
 mkdir -p "$APPDIR/lib/Zenith"
-cp "$ROOT/LICENSE" "$APPDIR/lib/Zenith/LICENSE"
+cp "$ROOT/LICENSE" "$ROOT/NOTICE" "$ROOT/THIRD_PARTY_NOTICES.md" "$APPDIR/lib/Zenith/"
 
 ./quick-sharun --make-appimage
 if [ ! -f "$APP" ]; then
