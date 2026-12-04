@@ -1163,6 +1163,24 @@ pub async fn fetch_direct_audio(video_id: &str) -> Option<DirectAudio> {
     client_once(video_id, Client::Visionos, visitor.as_deref(), None).await
 }
 
+fn lists_premium_audio(data: &Value) -> bool {
+    data.pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .is_some_and(|a| {
+            a.iter()
+                .any(|f| matches!(f.get("itag").and_then(Value::as_i64), Some(141 | 774)))
+        })
+}
+
+// formaty 141 i 774 pokazuje tylko zalogowany WEB_REMIX; sama lista formatów nie potrzebuje tokenu PO
+pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
+    let spec = spec(Client::WebMusic);
+    let sts = crate::player_js::current().await.and_then(|p| p.sts);
+    let visitor = visitor_data().await;
+    let data = player_request(video_id, &spec, visitor.as_deref(), sts, Some(auth)).await?;
+    playable(&data).then(|| lists_premium_audio(&data))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{is_bot_check, is_progressive_url, parse_visitor_data, pick_audio_url};
@@ -1529,6 +1547,10 @@ mod tests {
             { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://g.example/140" }
         ]}});
         assert_eq!(super::candidates(&data)[0].url, "https://g.example/774");
+        assert!(super::lists_premium_audio(&data));
+        let free =
+            json!({"streamingData": {"adaptiveFormats": [{ "itag": 251 }, { "itag": 140 }]}});
+        assert!(!super::lists_premium_audio(&free));
     }
 
     fn video_fixture() -> serde_json::Value {
