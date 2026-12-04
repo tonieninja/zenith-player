@@ -85,7 +85,11 @@ fn looks_like_client_version(s: &str) -> bool {
 }
 
 fn looks_like_api_key(s: &str) -> bool {
-    s.starts_with("AIza") && s.len() >= 20 && s.len() < 80
+    s.starts_with("AIza")
+        && s.len() >= 20
+        && s.len() < 80
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn extract_quoted_field(html: &str, key: &str) -> Option<String> {
@@ -534,13 +538,24 @@ pub async fn report_play(app: &AppHandle, id: &str) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub async fn ytm_report_play(app: AppHandle, id: String) -> Result<bool, String> {
+pub async fn ytm_report_play(
+    app: AppHandle,
+    webview: tauri::Webview,
+    id: String,
+) -> Result<bool, String> {
+    crate::auth_store::main_window_only(&webview)?;
     report_play(&app, &id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_keys_with_url_characters_are_refused() {
+        assert!(looks_like_api_key("AIzaSyA-bcdefghij_klmnop"));
+        assert!(!looks_like_api_key("AIzaSyAbcdefghij&x=1#zz"));
+    }
 
     #[test]
     fn new_login_replaces_a_richer_session_but_refresh_does_not() {
