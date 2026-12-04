@@ -17,15 +17,21 @@ jobs:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
     env:
-      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+      HAS_WINGET: ${{ secrets.WINGET_TOKEN != '' }}
     steps:
       - name: update ZenithPlayer.Zenith in winget-pkgs
-        if: env.WINGET_TOKEN != ''
+        if: env.HAS_WINGET == 'true'
         shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
           $v = $env:TAG -replace '^v'
-          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
-          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$v"
+          # przypięta wersja z sumą: plik spod aka.ms/latest dostałby token bez żadnej weryfikacji
+          $exe = 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe'
+          Invoke-WebRequest $exe -OutFile wingetcreate.exe
+          $sum = (Get-FileHash wingetcreate.exe -Algorithm SHA256).Hash.ToLower()
+          if ($sum -ne '63d980ba79e97042395bd6eb5992c2db9e01e9e7a8a22958a95c288f27310413') { throw "wingetcreate sha256 $sum" }
           .\wingetcreate.exe update ZenithPlayer.Zenith --version $v --submit --token $env:WINGET_TOKEN `
             --urls "$base/Zenith_${v}_x64-setup.exe|x64" "$base/Zenith_${v}_x86-setup.exe|x86" `
             "$base/Zenith_${v}_arm64-setup.exe|arm64"
@@ -33,9 +39,10 @@ jobs:
   aur-and-homebrew:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    # sekrety tylko w krokach, które pushują, a nie w środowisku akcji i skryptu pobierającego pliki
     env:
-      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      HAS_AUR: ${{ secrets.AUR_SSH_KEY != '' }}
+      HAS_TAP: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
       GIT_AUTHOR_NAME: ${{ github.repository_owner }}
       GIT_AUTHOR_EMAIL: ${{ github.repository_owner }}@users.noreply.github.com
       GIT_COMMITTER_NAME: ${{ github.repository_owner }}
@@ -46,6 +53,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - name: versions and sha256 from the release
+        id: versions
         run: node scripts/update-packaging.mjs "$TAG"
       # wypełnione szablony Flathub i Nix do ręcznego zgłoszenia
       - uses: actions/upload-artifact@v7
@@ -54,7 +62,9 @@ jobs:
           path: packaging
           include-hidden-files: true
       - name: push PKGBUILD and .SRCINFO to the AUR
-        if: env.AUR_SSH_KEY != ''
+        if: env.HAS_AUR == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: |
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
@@ -67,8 +77,11 @@ jobs:
           git add PKGBUILD .SRCINFO
           git diff --cached --quiet || git commit -m "${TAG#v}"
           git push origin HEAD:master
+      # awaria AUR nie blokuje Homebrew, ale niewypełniony szablon nie może trafić do tapa
       - name: push the cask to the Homebrew tap
-        if: env.HOMEBREW_TAP_TOKEN != ''
+        if: ${{ !cancelled() && steps.versions.outcome == 'success' && env.HAS_TAP == 'true' }}
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: |
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" tap
           mkdir -p tap/Casks
