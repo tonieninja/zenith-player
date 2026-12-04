@@ -35,5 +35,5 @@ container and carries its own glibc (`Dockerfile.linux`, `pnpm dist:linux`).
 - `src/api/youtube.ts`: talking to YouTube Music.
 - `src/lyrics`: the lyrics sources and matching.
 - `src/plugins`: one file per plugin, listed in [PLUGINS.md](PLUGINS.md).
-- `src/App.tsx`: most of the UI state. Yes, it's about 8000 lines. The UI is going to be ported to GPUI, and
+- `src/App.tsx`: most of the UI state. Yes, it's about 8000 lines. The UI will move to a native toolkit, and
   that's when it gets split up.
