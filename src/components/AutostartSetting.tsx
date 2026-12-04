@@ -4,7 +4,7 @@ import { translations, type Language } from '../i18n';
 
 type State = { enabled: boolean; minimized: boolean };
 
-function Toggle({
+export function Toggle({
   label,
   desc,
   on,

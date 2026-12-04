@@ -140,6 +140,7 @@ import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
+import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
@@ -307,6 +308,7 @@ import {
   GITHUB_RELEASES,
   GITHUB_REPO,
   installPendingUpdate,
+  stageUpdateSilently,
   isPortableApp,
   isRpmUpdateBlocked,
 } from './utils/appUpdate';
@@ -783,11 +785,28 @@ export default function App() {
 
   useEffect(() => {
     if (import.meta.env.DEV || localStorage.getItem('zenith_auto_update_check') === '0') return;
-    const id = window.setTimeout(() => {
+    const run = () =>
       void (async () => {
+        const tr = translations[currentLang()];
+        const staged = await stageUpdateSilently();
+        if (staged) {
+          setUpdateStatus({ kind: 'newer', tag: staged.version, installable: true });
+          if (!staged.fresh) return;
+          pushToast(
+            tr.updateStaged.replace('{tag}', staged.version),
+            'info',
+            8000,
+            {
+              label: tr.updateRestart,
+              labelKey: 'updateRestart',
+              onClick: () => void installAppUpdateRef.current(),
+            },
+            { key: 'updateStaged', vars: { tag: staged.version } }
+          );
+          return;
+        }
         const version = await getVersion().catch(() => '');
         const u = await checkSignedUpdate(version || undefined);
-        const tr = translations[currentLang()];
         if (!u) {
           // rpm na Fedorze 45+ nie zainstaluje się sam, więc zostaje sam link do wydania
           if (!version || !(await isRpmUpdateBlocked())) return;
@@ -813,8 +832,13 @@ export default function App() {
           { key: 'updateAvailableTag', vars: { tag: u.version } }
         );
       })();
-    }, 20000);
-    return () => window.clearTimeout(id);
+    // aplikacja potrafi wisieć w zasobniku tygodniami, więc samo sprawdzenie przy starcie by nie wystarczyło
+    const first = window.setTimeout(run, 20000);
+    const every = window.setInterval(run, 6 * 3600 * 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
   }, [installAppUpdateRef]);
 
   const [pluginStates, setPluginStates] = useState<Record<string, boolean>>(() =>
@@ -7600,6 +7624,7 @@ export default function App() {
                   </button>
                 )}
               </div>
+              <AutoUpdateSetting lang={lang} />
               <LogsSetting lang={lang} />
               <div className="settings-row-item settings-toggle-row">
                 <div className="settings-account-info">

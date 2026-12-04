@@ -737,5 +737,9 @@
   "pluginCat_lyrics": "Testi",
   "pluginCat_control": "Controllo e telecomando",
   "pluginCat_integrations": "Condivisione e servizi",
-  "pluginCat_interface": "Finestra e statistiche"
+  "pluginCat_interface": "Finestra e statistiche",
+  "autoUpdateTitle": "Installa gli aggiornamenti automaticamente",
+  "autoUpdateDesc": "Le nuove versioni si scaricano in background e si installano quando chiudi Zenith, così al prossimo avvio parte già quella nuova.",
+  "updateStaged": "Zenith {tag} è stato scaricato e si installerà alla chiusura dell'app",
+  "updateRestart": "Riavvia ora"
 }

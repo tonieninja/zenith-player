@@ -21,7 +21,9 @@ pub fn cleanup_old_exe() {
     }
 }
 
-async fn find_update(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+pub(crate) async fn find_update(
+    app: &AppHandle,
+) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt;
     // bez własnego klucza aktualizator bierze instalator NSIS, który instaluje obok i zostawia portable stary
     let target = tauri_plugin_updater::target()
@@ -54,6 +56,7 @@ pub async fn portable_update_install(
         return Err("not portable".into());
     }
     let update = find_update(&app).await?.ok_or("no update")?;
+    crate::auto_update::auto_update_forget();
     let (mut got, mut last) = (0u64, None);
     let bytes = update
         .download(
@@ -86,7 +89,7 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
 }
 
 // działający exe na Windows da się przemianować, ale nie nadpisać, więc stary odchodzi na bok jako .old
-fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
+pub(crate) fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = with_suffix(exe, "new");
     let old = with_suffix(exe, "old");
     if let Err(e) = std::fs::write(&new, bytes) {
@@ -107,7 +110,7 @@ fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 // nowa wersja wystartowana przed wyjściem starej trafiłaby na blokadę jednej instancji i od razu się zamknęła
-fn relaunch_after_exit(exe: &Path) {
+pub(crate) fn relaunch_after_exit(exe: &Path) {
     #[cfg(windows)]
     {
         // ścieżka idzie przez zmienną, bo cudzysłów ’ w nazwie folderu zamknąłby napis w skrypcie
@@ -120,8 +123,16 @@ fn relaunch_after_exit(exe: &Path) {
             .env("ZENITH_RELAUNCH", exe)
             .spawn();
     }
-    #[cfg(not(windows))]
-    let _ = exe;
+    #[cfg(unix)]
+    {
+        let _ = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec "$2""#)
+            .arg("sh")
+            .arg(std::process::id().to_string())
+            .arg(exe)
+            .spawn();
+    }
 }
 
 #[cfg(test)]

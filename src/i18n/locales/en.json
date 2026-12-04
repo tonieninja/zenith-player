@@ -825,5 +825,9 @@
   "pluginName_copy-track-link": "Copy track link",
   "pluginDesc_copy-track-link": "Right-click the cover in the player to copy a clean link, or one that starts at the current time.",
   "pluginName_system-tray": "System tray",
-  "pluginDesc_system-tray": "Closing the window keeps Zenith playing in the tray."
+  "pluginDesc_system-tray": "Closing the window keeps Zenith playing in the tray.",
+  "autoUpdateTitle": "Install updates automatically",
+  "autoUpdateDesc": "New versions download in the background and install when you close Zenith, so the next start runs the new one.",
+  "updateStaged": "Zenith {tag} is downloaded and installs when you close the app",
+  "updateRestart": "Restart now"
 }

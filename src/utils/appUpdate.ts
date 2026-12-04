@@ -107,9 +107,37 @@ export async function checkSignedUpdate(
   }
 }
 
+const AUTO_INSTALL_KEY = 'zenith_auto_update_install';
+let staged: string | null = null;
+
+export function getAutoInstall(): boolean {
+  return localStorage.getItem(AUTO_INSTALL_KEY) !== '0';
+}
+
+export function setAutoInstall(on: boolean): void {
+  localStorage.setItem(AUTO_INSTALL_KEY, on ? '1' : '0');
+  if (on) return;
+  staged = null;
+  void invoke('auto_update_forget').catch(() => undefined);
+}
+
+// null, gdy wyłączone albo paczka instaluje się tylko z hasłem (deb, rpm, msi); wtedy zostaje zwykły przycisk
+export async function stageUpdateSilently(): Promise<{ version: string; fresh: boolean } | null> {
+  if (!getAutoInstall()) return null;
+  const version = await invoke<string | null>('auto_update_prepare').catch(() => null);
+  const fresh = !!version && version !== staged;
+  staged = version;
+  return version ? { version, fresh } : null;
+}
+
 export async function installPendingUpdate(
   onProgress?: (pct: number | null) => void
 ): Promise<void> {
+  // pobrana już wersja instaluje się przy wyjściu, więc wystarczy zamknąć i uruchomić ponownie
+  if (staged) {
+    await invoke('auto_update_restart');
+    return;
+  }
   if (portablePending) {
     const progress = new Channel<number | null>();
     progress.onmessage = (pct) => onProgress?.(pct);
