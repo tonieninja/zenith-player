@@ -680,6 +680,10 @@ const en = {
   localScanning: 'Scanning: {seen} of {total} files',
   localPathPlaceholder: 'Folder path, for example D:\\Music or ~/Music',
   localAdd: 'Add folder',
+  localPickFailed: "Couldn't open the folder picker, type the path below.",
+  localFolderCount: '{n} files',
+  localSkipped:
+    '{n} files skipped: no artist or title in their tags. Name them "Artist - Title" or keep them in an artist folder.',
   localRemove: 'Remove folder',
   autostartTitle: 'Start with the system',
   autostartDesc: 'Zenith opens when you sign in to your computer.',
@@ -1477,6 +1481,10 @@ const pl: Record<keyof typeof en, string> = {
   localScanning: 'Skanowanie: {seen} z {total} plików',
   localPathPlaceholder: 'Ścieżka folderu, np. D:\\Muzyka albo ~/Muzyka',
   localAdd: 'Dodaj folder',
+  localPickFailed: 'Nie udało się otworzyć okna wyboru folderu, wpisz ścieżkę poniżej.',
+  localFolderCount: 'Pliki: {n}',
+  localSkipped:
+    'Pominięte pliki: {n}, bo w tagach brak wykonawcy lub tytułu. Nazwij je „Wykonawca - Tytuł” albo trzymaj w folderze wykonawcy.',
   localRemove: 'Usuń folder',
   autostartTitle: 'Uruchamiaj razem z systemem',
   autostartDesc: 'Zenith otwiera się po zalogowaniu do komputera.',

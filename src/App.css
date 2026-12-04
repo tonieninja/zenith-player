@@ -6553,6 +6553,17 @@ html.window-occluded *::after {
   flex: 1;
 }
 
+.local-files-pick {
+  align-self: flex-start;
+}
+
+.local-files-folder .local-files-n {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* ogólna reguła wierszy modala wyśrodkowywała formularz, a flex-basis 170px dawał opisowi pustą wysokość */
 .modal-body > .local-files-row {
   flex-direction: column;
