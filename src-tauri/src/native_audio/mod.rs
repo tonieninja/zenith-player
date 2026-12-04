@@ -280,7 +280,7 @@ fn stop_deck(d: &mut Deck) {
 fn open_src(st: &State, url: &str) -> Arc<Buf> {
     st.decks
         .iter()
-        .filter(|d| d.src == url)
+        .filter(|d| d.src == url && !d.errored)
         .find_map(|d| d.buf.as_ref()?.fork())
         .unwrap_or_else(|| source::open(url))
 }

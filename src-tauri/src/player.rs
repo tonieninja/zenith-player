@@ -1184,13 +1184,27 @@ fn lists_premium_audio(data: &Value) -> bool {
         })
 }
 
+// zwykły film albo podcast nie ma 141/774 także na Premium, więc „nie” rozstrzyga tylko utwór muzyczny
+fn premium_verdict(data: &Value) -> Option<bool> {
+    if !playable(data) {
+        return None;
+    }
+    if lists_premium_audio(data) {
+        return Some(true);
+    }
+    let kind = data
+        .pointer("/videoDetails/musicVideoType")
+        .and_then(Value::as_str);
+    matches!(kind, Some("MUSIC_VIDEO_TYPE_ATV" | "MUSIC_VIDEO_TYPE_OMV")).then_some(false)
+}
+
 // formaty 141 i 774 pokazuje tylko zalogowany WEB_REMIX; sama lista formatów nie potrzebuje tokenu PO
 pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
     let spec = spec(Client::WebMusic);
     let sts = crate::player_js::current().await.and_then(|p| p.sts);
     let visitor = visitor_data().await;
     let data = player_request(video_id, &spec, visitor.as_deref(), sts, Some(auth)).await?;
-    playable(&data).then(|| lists_premium_audio(&data))
+    premium_verdict(&data)
 }
 
 #[cfg(test)]
@@ -1563,6 +1577,30 @@ mod tests {
         let free =
             json!({"streamingData": {"adaptiveFormats": [{ "itag": 251 }, { "itag": 140 }]}});
         assert!(!super::lists_premium_audio(&free));
+        let ok = json!({"playabilityStatus": {"status": "OK"}});
+        let with = |kind: &str, itags: serde_json::Value| {
+            let mut d = ok.clone();
+            d["videoDetails"] = json!({ "musicVideoType": kind });
+            d["streamingData"] = json!({ "adaptiveFormats": itags });
+            d
+        };
+        let free_itags = json!([{ "itag": 251 }]);
+        assert_eq!(
+            super::premium_verdict(&with("MUSIC_VIDEO_TYPE_ATV", json!([{ "itag": 774 }]))),
+            Some(true)
+        );
+        assert_eq!(
+            super::premium_verdict(&with("MUSIC_VIDEO_TYPE_ATV", free_itags.clone())),
+            Some(false)
+        );
+        assert_eq!(
+            super::premium_verdict(&with("MUSIC_VIDEO_TYPE_UGC", free_itags.clone())),
+            None
+        );
+        assert_eq!(
+            super::premium_verdict(&with("MUSIC_VIDEO_TYPE_PODCAST_EPISODE", free_itags)),
+            None
+        );
     }
 
     fn video_fixture() -> serde_json::Value {
