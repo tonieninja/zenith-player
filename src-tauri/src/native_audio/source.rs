@@ -233,6 +233,28 @@ impl Buf {
         !self.cancelled() && self.lock().err.is_none()
     }
 
+    // niezależna kopia pobranego pliku: anulowanie jednego decku nie zrywa odczytu drugiemu
+    pub fn fork(&self) -> Option<Arc<Buf>> {
+        let d = self.lock();
+        if !d.done || d.err.is_some() || self.cancelled() {
+            return None;
+        }
+        let bytes = match &d.bytes {
+            Store::Mem(v) => Store::Mem(v.clone()),
+            Store::Disk(f, n) => Store::Disk(f.try_clone().ok()?, *n),
+        };
+        let b = Buf::default();
+        {
+            let mut n = b.lock();
+            n.bytes = bytes;
+            n.total = d.total;
+            n.filled = d.filled.clone();
+            n.done = true;
+            n.mime = d.mime.clone();
+        }
+        Some(Arc::new(b))
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Data> {
         self.d.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -729,6 +751,24 @@ mod tests {
     }
 
     #[test]
+    fn fork_reads_on_after_the_original_is_cancelled() {
+        let body: Vec<u8> = (0..300_000u32).map(|i| (i % 239) as u8).collect();
+        let b = Buf::from_bytes(body.clone(), "audio/webm");
+        let f = b.fork().unwrap();
+        b.cancel();
+        assert!(b.fork().is_none(), "cancelled buffer is not copied");
+        assert_eq!(f.mime(), "audio/webm");
+        let mut r = Reader::new(f);
+        let mut all = Vec::new();
+        r.read_to_end(&mut all).unwrap();
+        assert_eq!(all, body);
+        assert!(
+            Buf::default().fork().is_none(),
+            "unfinished download is not copied"
+        );
+    }
+
+    #[test]
     fn spooled_download_reads_back_from_disk() {
         let dir = std::env::temp_dir().join(format!("zspool-{}", std::process::id()));
         set_spool_dir(dir.clone());
@@ -745,7 +785,17 @@ mod tests {
         let mut all = Vec::new();
         r.read_to_end(&mut all).unwrap();
         assert_eq!(all, body);
+        let f = b.fork().unwrap();
         b.cancel();
+        let mut r2 = Reader::new(f.clone());
+        r2.seek(SeekFrom::Start(700_000)).unwrap();
+        r2.read_exact(&mut x).unwrap();
+        assert_eq!(
+            &x[..],
+            &body[700_000..705_000],
+            "fork reads the same spool file"
+        );
+        drop((r2, f));
         drop(r);
         drop(b);
         let left = || std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0);
