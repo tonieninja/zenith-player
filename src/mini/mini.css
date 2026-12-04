@@ -117,6 +117,8 @@ html.opaque-window .mini-root {
   object-fit: cover;
   flex-shrink: 0;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  /* zanim obrazek dojdzie, w miejscu okładki widać kafel, a nie prześwit tła */
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .mini-info {
@@ -183,17 +185,19 @@ html.opaque-window .mini-root {
 .mini-artist {
   font-size: 11px;
   font-weight: 600;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.6);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 2px;
 }
 
-/* pasek ma 3 px, ale łapie się w 15 px wysokości, bo w małym oknie trudno trafić w kreskę */
+/* pasek ma 3 px, ale łapie się w stałych 15 px: trudno trafić w kreskę, a pogrubienie nie przesuwa tytułu */
 .mini-seek {
   position: relative;
-  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  height: 15px;
   margin-top: 2px;
   cursor: pointer;
   touch-action: none;
@@ -205,6 +209,7 @@ html.opaque-window .mini-root {
 }
 
 .mini-progress {
+  flex: 1;
   height: 3px;
   background: rgba(255, 255, 255, 0.12);
   border-radius: 2px;
@@ -310,6 +315,14 @@ html.opaque-window .mini-root {
   background: #f0f0f5;
 }
 
+/* domyślny pierścień fokusu zależy od silnika (WebView2, WebKitGTK); własny wygląda wszędzie tak samo */
+.mini-btn:focus-visible,
+.mini-like:focus-visible,
+.mini-chip:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 2px;
+}
+
 .mini-idle {
   margin: auto;
   color: rgba(255, 255, 255, 0.6);
@@ -363,7 +376,7 @@ html.opaque-window .mini-root {
   display: flex;
   justify-content: center;
   align-items: center;
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 255, 255, 0.5);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 1.2px;
@@ -412,7 +425,7 @@ html.opaque-window .mini-root {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
-  color: rgba(255, 255, 255, 0.4);
+  color: rgba(255, 255, 255, 0.45);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
