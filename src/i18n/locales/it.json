@@ -819,5 +819,13 @@
   "recapTopArtists": "Artisti più ascoltati",
   "recapTopTracks": "Brani più ascoltati",
   "recapHours": "Quando ascolti",
-  "recapHourTip": "{hour} · {n} min"
+  "recapHourTip": "{hour} · {n} min",
+  "automix": "Automix",
+  "automixDesc": "Le dissolvenze partono sul battito e durano battute intere; con tempi simili sono più lunghe.",
+  "queueSort": "Ordina",
+  "queueSortTempo": "Per tempo",
+  "queueSortGenre": "Per genere",
+  "queueSortProgress": "Analisi {done}/{total}",
+  "queueSorted": "Ordinati i prossimi {n} brani",
+  "queueSortNone": "Impossibile rilevare tempo o genere di questi brani"
 }

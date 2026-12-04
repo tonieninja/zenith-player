@@ -328,6 +328,34 @@ async fn get(http: &Http, url: &str) -> Result<String, String> {
     }
 }
 
+/// Gatunek albumu z Deezera (wyszukiwanie po wykonawcy i tytule); Err tylko przy braku sieci, żeby nie zapamiętać pustki.
+pub async fn deezer_genre(artist: &str, title: &str) -> Result<Option<String>, String> {
+    let http = Http::net().ok_or("network")?;
+    let q = format!(
+        "artist:\"{}\" track:\"{}\"",
+        artist.replace('"', ""),
+        title.replace('"', "")
+    );
+    let url = Url::parse_with_params(
+        "https://api.deezer.com/search",
+        &[("q", q.as_str()), ("limit", "1")],
+    )
+    .map_err(|_| "network")?;
+    let found: Value =
+        serde_json::from_str(&get(&http, url.as_str()).await?).map_err(|_| "network")?;
+    let Some(album) = found["data"][0]["album"]["id"].as_u64() else {
+        return Ok(None);
+    };
+    let album: Value =
+        serde_json::from_str(&get(&http, &format!("https://api.deezer.com/album/{album}")).await?)
+            .map_err(|_| "network")?;
+    Ok(album["genres"]["data"][0]["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+        .map(str::to_string))
+}
+
 async fn deezer(http: &Http, kind: &'static str, id: &str) -> Result<LinkList, String> {
     let head: Value =
         serde_json::from_str(&get(http, &format!("https://api.deezer.com/{kind}/{id}")).await?)

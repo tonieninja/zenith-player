@@ -819,5 +819,13 @@
   "recapTopArtists": "Artistes les plus écoutés",
   "recapTopTracks": "Titres les plus écoutés",
   "recapHours": "Quand vous écoutez",
-  "recapHourTip": "{hour} · {n} min"
+  "recapHourTip": "{hour} · {n} min",
+  "automix": "Automix",
+  "automixDesc": "Les fondus démarrent sur le temps et durent des mesures entières ; plus longs quand les tempos concordent.",
+  "queueSort": "Trier",
+  "queueSortTempo": "Par tempo",
+  "queueSortGenre": "Par genre",
+  "queueSortProgress": "Analyse {done}/{total}",
+  "queueSorted": "Les {n} prochains titres ont été triés",
+  "queueSortNone": "Impossible de déterminer le tempo ou le genre de ces titres"
 }

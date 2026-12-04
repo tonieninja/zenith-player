@@ -38,6 +38,14 @@ CREATE TABLE IF NOT EXISTS prefs(
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS feel(
+  video_id TEXT PRIMARY KEY,
+  analyzed INTEGER NOT NULL DEFAULT 0,
+  bpm REAL,
+  beat REAL,
+  genre TEXT,
+  at INTEGER NOT NULL
+);
 ";
 
 pub fn init(app: &AppHandle) {
@@ -111,6 +119,57 @@ pub fn with_read<R>(f: impl FnOnce(&Connection) -> rusqlite::Result<R>) -> Resul
     let Some(m) = READ.get() else { return with(f) };
     let c = m.lock().unwrap_or_else(|p| p.into_inner());
     f(&c).map_err(|e| e.to_string())
+}
+
+/// Tempo i gatunek z poprzednich analiz; `analyzed` bez `bpm` to utwór bez wyraźnego pulsu, `genre` "" to brak w Deezerze.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Feel {
+    pub analyzed: bool,
+    pub bpm: Option<f64>,
+    pub beat: Option<f64>,
+    pub genre: Option<String>,
+}
+
+pub fn feel_get(c: &Connection, id: &str) -> rusqlite::Result<Feel> {
+    let r = c.query_row(
+        "SELECT analyzed, bpm, beat, genre FROM feel WHERE video_id=?1",
+        params![id],
+        |r| {
+            Ok(Feel {
+                analyzed: r.get::<_, i64>(0)? != 0,
+                bpm: r.get(1)?,
+                beat: r.get(2)?,
+                genre: r.get(3)?,
+            })
+        },
+    );
+    match r {
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(Feel::default()),
+        r => r,
+    }
+}
+
+pub fn feel_put_tempo(
+    c: &Connection,
+    id: &str,
+    bpm: Option<f64>,
+    beat: Option<f64>,
+) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO feel(video_id, analyzed, bpm, beat, at) VALUES(?1, 1, ?2, ?3, ?4)
+         ON CONFLICT(video_id) DO UPDATE SET analyzed=1, bpm=?2, beat=?3, at=?4",
+        params![id, bpm, beat, now_ms()],
+    )
+    .map(|_| ())
+}
+
+pub fn feel_put_genre(c: &Connection, id: &str, genre: &str) -> rusqlite::Result<()> {
+    c.execute(
+        "INSERT INTO feel(video_id, genre, at) VALUES(?1, ?2, ?3)
+         ON CONFLICT(video_id) DO UPDATE SET genre=?2, at=?3",
+        params![id, genre, now_ms()],
+    )
+    .map(|_| ())
 }
 
 pub fn now_ms() -> i64 {
@@ -585,6 +644,22 @@ mod tests {
         c.execute_batch(SCHEMA).unwrap();
         upgrade(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn feel_keeps_tempo_and_genre_apart() {
+        let c = mem();
+        assert_eq!(feel_get(&c, "x").unwrap(), Feel::default());
+        feel_put_genre(&c, "x", "Pop").unwrap();
+        feel_put_tempo(&c, "x", Some(128.0), Some(0.3)).unwrap();
+        let f = feel_get(&c, "x").unwrap();
+        assert_eq!(
+            (f.analyzed, f.bpm, f.genre.as_deref()),
+            (true, Some(128.0), Some("Pop"))
+        );
+        // utwór bez pulsu zostaje zapamiętany, żeby nie analizować go co raz
+        feel_put_tempo(&c, "y", None, None).unwrap();
+        assert!(feel_get(&c, "y").unwrap().analyzed);
     }
 
     fn play(c: &Connection, id: &str, title: &str, artist: &str, at: i64, skipped: bool) {

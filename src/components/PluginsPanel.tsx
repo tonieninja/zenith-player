@@ -49,6 +49,9 @@ import {
   CROSSFADE_MAX_SECS,
   getGaplessAlbums,
   saveGaplessAlbums,
+  getAutomix,
+  saveAutomix,
+  PLAN_CHANGED_EVENT,
 } from '../plugins/crossfade';
 import {
   getSleepTimerMinutes,
@@ -245,6 +248,7 @@ export function PluginsPanel({
   const t = translations[lang];
   const [crossfadeSecs, setCrossfadeSecs] = useState(getCrossfadeSeconds);
   const [gapless, setGapless] = useState(getGaplessAlbums);
+  const [automix, setAutomix] = useState(getAutomix);
   const [sleepMins, setSleepMins] = useState(getSleepTimerMinutes);
   const [speedRate, setSpeedRate] = useState(() =>
     getPlaybackSpeed(pluginStates['playback-speed'])
@@ -410,11 +414,35 @@ export function PluginsPanel({
                   const next = !gapless;
                   setGapless(next);
                   saveGaplessAlbums(next);
+                  window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
                 }}
               >
                 <span className="plugin-toggle-knob" />
               </button>
             </div>
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.automix}</span>
+                  <span className="plugin-desc">{t.automixDesc}</span>
+                </div>
+                <button
+                  role="switch"
+                  aria-checked={automix}
+                  aria-label={t.automix}
+                  type="button"
+                  className={`plugin-toggle ${automix ? 'on' : ''}`}
+                  onClick={() => {
+                    const next = !automix;
+                    setAutomix(next);
+                    saveAutomix(next);
+                    window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
+                  }}
+                >
+                  <span className="plugin-toggle-knob" />
+                </button>
+              </div>
+            )}
           </>
         );
       case 'offline-downloads':

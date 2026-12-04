@@ -304,6 +304,32 @@ pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
     Ok(wave_levels(&acc))
 }
 
+/// Tempo z `span` sekund od `from`; intro i outro często nie mają bębnów, więc analiza bierze środek utworu.
+pub fn tempo(buf: Arc<Buf>, from: f64, span: f64) -> Result<Option<super::tempo::Tempo>, String> {
+    let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
+    if from > 0.0 {
+        s.seek(from, 0, 1.0, 48000)?;
+    }
+    let mut o = super::tempo::Onsets::new(s.src_sr);
+    let mut skipped = 0u32;
+    while let Some(pts) = s.decode_packet()? {
+        if pts < 0.0 {
+            skipped += 1;
+            if skipped > 10_000 {
+                break;
+            }
+            continue;
+        }
+        if pts >= from + span {
+            break;
+        }
+        if pts >= from {
+            o.feed(&s.stereo, pts);
+        }
+    }
+    Ok(o.finish())
+}
+
 /// Cały plik z dysku jako kolejne pakiety stereo f32 w częstotliwości źródła, do zapisu w innym formacie.
 pub struct FileDecoder {
     s: Session,

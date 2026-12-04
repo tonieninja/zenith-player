@@ -907,5 +907,13 @@
   "recapTopArtists": "Top artists",
   "recapTopTracks": "Top songs",
   "recapHours": "When you listen",
-  "recapHourTip": "{hour} · {n} min"
+  "recapHourTip": "{hour} · {n} min",
+  "automix": "Automix",
+  "automixDesc": "Starts crossfades on the beat and fades over whole bars; matching tempos get a longer blend.",
+  "queueSort": "Sort",
+  "queueSortTempo": "By tempo",
+  "queueSortGenre": "By genre",
+  "queueSortProgress": "Analyzing {done}/{total}",
+  "queueSorted": "Sorted the next {n} songs",
+  "queueSortNone": "Couldn't read the tempo or genre of these songs"
 }

@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { GripVertical, Trash2, X } from 'lucide-react';
+import { ArrowDownUp, GripVertical, Trash2, X } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
 import { useWindowedList } from '../../hooks/useWindowedList';
 import { RadioChips, type RadioState } from './RadioChips';
+import { PopoverMenu } from '../ui/PopoverMenu';
+import type { QueueSortBy } from '../../api/feel';
 
 type QueueDrawerProps = {
   open: boolean;
@@ -16,6 +18,9 @@ type QueueDrawerProps = {
   onRemoveTrack?: (index: number) => void;
   onClearQueue?: () => void;
   onReorder?: (from: number, to: number) => void;
+  onSort?: (by: QueueSortBy) => void;
+  sortProgress?: { done: number; total: number } | null;
+  tempoSort?: boolean;
   radio?: RadioState | null;
   onTuneRadio?: (index: number) => void;
 };
@@ -32,6 +37,9 @@ export const QueueDrawer = memo(function QueueDrawer({
   onRemoveTrack,
   onClearQueue,
   onReorder,
+  onSort,
+  sortProgress = null,
+  tempoSort = false,
   radio = null,
   onTuneRadio,
 }: QueueDrawerProps) {
@@ -153,6 +161,33 @@ export const QueueDrawer = memo(function QueueDrawer({
         <div className="queue-drawer-head">
           <h3>{t.openQueue}</h3>
           <div className="queue-drawer-head-actions">
+            {sortProgress ? (
+              <span className="queue-sort-progress" role="status">
+                {t.queueSortProgress
+                  .replace('{done}', String(sortProgress.done))
+                  .replace('{total}', String(sortProgress.total))}
+              </span>
+            ) : (
+              onSort &&
+              queue.length - queueIndex > 2 && (
+                <PopoverMenu
+                  ariaLabel={t.queueSort}
+                  triggerClassName="queue-clear-btn queue-sort-btn"
+                  trigger={
+                    <>
+                      <ArrowDownUp size={14} aria-hidden />
+                      {t.queueSort}
+                    </>
+                  }
+                  items={[
+                    ...(tempoSort
+                      ? [{ key: 'tempo', label: t.queueSortTempo, onSelect: () => onSort('tempo') }]
+                      : []),
+                    { key: 'genre', label: t.queueSortGenre, onSelect: () => onSort('genre') },
+                  ]}
+                />
+              )
+            )}
             {queue.length > 1 && onClearQueue && (
               <button
                 type="button"

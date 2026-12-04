@@ -218,8 +218,10 @@ import {
   isCommitKey,
 } from './utils/playlists';
 import {
+  getAutomix,
   getCrossfadeSeconds,
   getGaplessAlbums,
+  PLAN_CHANGED_EVENT,
   GAPLESS_LEAD_SECS,
   GAPLESS_PREROLL_SECS,
   isAlbumCollectionId,
@@ -341,6 +343,13 @@ import {
   upsertSections,
 } from './utils/feed';
 import { queueSplice } from './utils/queueSync';
+import {
+  QUEUE_SORT_MAX,
+  sortUpcoming,
+  trackFeel,
+  type QueueSortBy,
+  type TrackFeel,
+} from './api/feel';
 import { streamCacheSet } from './utils/streamCache';
 import {
   installMaximizeStateHandler,
@@ -498,6 +507,8 @@ export default function App() {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isPluginsOpen, setIsPluginsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [sortProgress, setSortProgress] = useState<{ done: number; total: number } | null>(null);
+  const sortBusyRef = useRef(false);
   const [nerdOpen, setNerdOpen] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [shareCardOk, setShareCardOk] = useState(false);
@@ -4389,6 +4400,7 @@ export default function App() {
         loopMode,
         shuffle: shuffleOn,
         crossfade: crossfadeEnabled && pluginManager.isEnabled('crossfade') ? crossfadeSecs : 0,
+        automix: getAutomix(),
         playingFrom,
         playingFromId: playingFromIdRef.current,
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
@@ -4439,6 +4451,13 @@ export default function App() {
     discordClientId,
     sendPlanRef,
   ]);
+
+  useEffect(() => {
+    if (!isNativeAudio()) return;
+    const resend = () => void sendPlanRef.current();
+    window.addEventListener(PLAN_CHANGED_EVENT, resend);
+    return () => window.removeEventListener(PLAN_CHANGED_EVENT, resend);
+  }, [sendPlanRef]);
 
   const pluginsBootstrappedRef = useRef(false);
 
@@ -6040,6 +6059,38 @@ export default function App() {
         setQueue(next);
         setQueueIndex(newIndex);
       },
+      sort: async (by: QueueSortBy) => {
+        const idx = queueIndexRef.current;
+        const part = queueRef.current.slice(idx + 1, idx + 1 + QUEUE_SORT_MAX);
+        if (sortBusyRef.current || part.length < 2) return;
+        sortBusyRef.current = true;
+        const feel = new Map<string, TrackFeel>();
+        let next = 0;
+        setSortProgress({ done: 0, total: part.length });
+        // trzy naraz: każdy utwór to pobranie minuty dźwięku albo dwa zapytania do Deezera
+        await Promise.all(
+          Array.from({ length: 3 }, async () => {
+            while (next < part.length) {
+              const track = part[next++];
+              const f = await trackFeel(track, by).catch(() => null);
+              if (f) feel.set(track.id, f);
+              setSortProgress({ done: feel.size, total: part.length });
+            }
+          })
+        );
+        sortBusyRef.current = false;
+        setSortProgress(null);
+        const known = [...feel.values()].some((f) => (by === 'tempo' ? f.bpm : f.genre) != null);
+        if (!known) {
+          pushToast(t.queueSortNone, 'error');
+          return;
+        }
+        // kolejka mogła się zmienić w trakcie analizy, więc układamy tę aktualną
+        const sorted = sortUpcoming(queueRef.current, queueIndexRef.current, feel, by);
+        queueRef.current = sorted;
+        setQueue(sorted);
+        pushToast(t.queueSorted.replace('{n}', String(part.length)), 'success');
+      },
       clear: () => {
         const before = queueRef.current;
         const beforeIndex = queueIndexRef.current;
@@ -7582,6 +7633,9 @@ export default function App() {
             onRemoveTrack={queueActions.remove}
             onReorder={queueActions.reorder}
             onClearQueue={queueActions.clear}
+            onSort={(by) => void queueActions.sort(by)}
+            sortProgress={sortProgress}
+            tempoSort={isNativeAudio()}
             radio={radio}
             onTuneRadio={tuneRadio}
           />

@@ -4,6 +4,7 @@ mod duck;
 mod output;
 mod plugins;
 mod source;
+pub mod tempo;
 
 pub use decode::FileDecoder;
 pub use dsp::{parse_equalizer_apo, PeqBand};
@@ -1099,13 +1100,7 @@ pub async fn zaudio_waveform(url: String, d: f64) -> Option<Vec<u8>> {
     if let Some((_, w)) = WAVES.lock().ok()?.iter().find(|(u, _)| *u == url) {
         return Some(w.clone());
     }
-    let shared = engine().and_then(|e| {
-        let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
-        st.decks
-            .iter()
-            .find(|deck| deck.src == url)
-            .and_then(|deck| deck.buf.clone())
-    });
+    let shared = shared_buf(&url);
     let key = url.clone();
     let w = tauri::async_runtime::spawn_blocking(move || {
         let own = shared.is_none();
@@ -1137,26 +1132,106 @@ pub async fn tail_end(url: String, d: f64, fade: bool, trim: bool) -> Option<f64
     if url.is_empty() || !d.is_finite() || d < 30.0 {
         return None;
     }
-    // grający plik leży już w spoolu decku; osobne pobieranie końca utworu dublowało ruch
-    let shared = engine().and_then(|e| {
-        let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
-        st.decks
-            .iter()
-            .find(|deck| deck.src == url)
-            .and_then(|deck| deck.buf.clone())
-    });
+    with_buf(url, move |buf| {
+        decode::audible_end(buf, d, fade, trim).ok().flatten()
+    })
+    .await
+}
+
+// grający albo przygotowany plik leży już w spoolu decku; osobne pobieranie dublowało ruch
+fn shared_buf(url: &str) -> Option<Arc<source::Buf>> {
+    let e = engine()?;
+    let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    st.decks
+        .iter()
+        .find(|deck| deck.src == url)
+        .and_then(|deck| deck.buf.clone())
+}
+
+async fn with_buf<R: Send + 'static>(
+    url: String,
+    f: impl FnOnce(Arc<source::Buf>) -> Option<R> + Send + 'static,
+) -> Option<R> {
+    let shared = shared_buf(&url);
     tauri::async_runtime::spawn_blocking(move || {
         let own = shared.is_none();
         let buf = shared.unwrap_or_else(|| source::open(&url));
-        let r = decode::audible_end(buf.clone(), d, fade, trim);
+        let r = f(buf.clone());
         if own {
             buf.cancel();
         }
-        r.ok().flatten()
+        r
     })
     .await
     .ok()
     .flatten()
+}
+
+#[derive(serde::Serialize, Clone, Debug, PartialEq)]
+pub struct Feel {
+    pub bpm: Option<f64>,
+    pub genre: Option<String>,
+}
+
+/// Tempo i gatunek utworu na życzenie; każdy liczy się raz, potem czyta z bazy.
+pub async fn feel(
+    id: &str,
+    duration: f64,
+    tempo: bool,
+    genre: Option<(&str, &str)>,
+) -> Result<Feel, String> {
+    let mut known = crate::db::with(|c| crate::db::feel_get(c, id))?;
+    if tempo && !known.analyzed {
+        let app = engine().and_then(|e| e.app.clone()).ok_or("no engine")?;
+        let url = crate::stream::get_stream_url(app, id.to_string(), None)
+            .await?
+            .ok_or("no stream")?;
+        // minuta od 30. sekundy omija intro; krótki utwór idzie od początku
+        let from = if duration > 100.0 { 30.0 } else { 0.0 };
+        let t = with_buf(url, move |buf| decode::tempo(buf, from, 60.0).ok())
+            .await
+            .ok_or("decode")?;
+        let id = id.to_string();
+        known.bpm = t.map(|t| t.bpm);
+        crate::db::with(move |c| {
+            crate::db::feel_put_tempo(c, &id, t.map(|t| t.bpm), t.map(|t| t.beat))
+        })?;
+    }
+    if let (Some((artist, title)), None) = (genre, &known.genre) {
+        let g = crate::link_import::deezer_genre(artist, title)
+            .await?
+            .unwrap_or_default();
+        let (id, g2) = (id.to_string(), g.clone());
+        crate::db::with(move |c| crate::db::feel_put_genre(c, &id, &g2))?;
+        known.genre = Some(g);
+    }
+    Ok(Feel {
+        bpm: known.bpm,
+        genre: known.genre.filter(|g| !g.is_empty()),
+    })
+}
+
+#[tauri::command]
+pub async fn track_feel(
+    webview: tauri::Webview,
+    id: String,
+    artist: String,
+    title: String,
+    duration: f64,
+    tempo: bool,
+    genre: bool,
+) -> Result<Feel, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    if id.is_empty() || id.len() > 64 || artist.len() > 512 || title.len() > 512 {
+        return Err("bad input".into());
+    }
+    feel(
+        &id,
+        duration,
+        tempo,
+        genre.then_some((artist.as_str(), title.as_str())),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -1311,6 +1386,9 @@ pub mod headless {
         started_ms: i64,
         // wersja listy utworów; okno liczy swoje edycje od niej
         queue_rev: u64,
+        // Automix: siatka uderzeń końcówki grającego pliku i tempo następnego utworu
+        beats: Option<(String, Option<super::tempo::Tempo>)>,
+        next_bpm: Option<(String, Option<f64>)>,
     }
     static H_: Mutex<Option<H>> = Mutex::new(None);
 
@@ -1768,6 +1846,12 @@ pub mod headless {
         }
         let next_d = h(|h| h.plan["queue"][next]["durationSec"].as_f64());
         let cap = fade_cap(cf, d / rate, next_d.map(|n| n / rate));
+        let automix = fading && h(|h| h.plan["automix"].as_bool().unwrap_or(false));
+        let cap = if automix && d - s.t < cf + 25.0 {
+            automix_cap(cap, rate, end, d, &s.src, next)
+        } else {
+            cap
+        };
         // cichy ogon bez crossfade (album bez przerw, zwykłe przejście) kończy szybkie cięcie tam, gdzie muzyka gaśnie
         let fade = if trim && !fading && end < d {
             (remaining <= 0.0).then_some(0.0)
@@ -1779,7 +1863,75 @@ pub mod headless {
                 h(|h| h.fade_started_for = Some(next));
                 spawn_once(start_index(next, fade, again));
             }
+        } else if automix
+            && !s.crossfading
+            && fade_for != Some(next)
+            && remaining > cap
+            && remaining - cap < 0.3
+        {
+            // tyknięcia co ~240 ms minęłyby uderzenie, więc start czeka na nie sam
+            let (wait, t0) = (remaining - cap, s.t);
+            h(|h| h.fade_started_for = Some(next));
+            spawn_once(async move {
+                tokio::time::sleep(Duration::from_secs_f64(wait)).await;
+                let now = snapshot();
+                if now.paused || (now.t - t0 - wait * rate).abs() > 0.3 {
+                    h(|h| h.fade_started_for = None);
+                    return;
+                }
+                start_index(next, cap, again).await
+            });
         }
+    }
+
+    /// Automix: przejście w pełnych taktach od uderzenia; dopóki tempo końcówki nie jest znane, zostaje zwykłe.
+    fn automix_cap(cap: f64, rate: f64, end: f64, d: f64, src: &str, next: usize) -> f64 {
+        let (beats, next_bpm, entry) = h(|h| {
+            (
+                h.beats.clone(),
+                h.next_bpm.clone(),
+                h.plan["queue"][next].clone(),
+            )
+        });
+        if beats.as_ref().map(|b| b.0.as_str()) != Some(src) {
+            let src = src.to_string();
+            h(|h| h.beats = Some((src.clone(), None)));
+            tauri::async_runtime::spawn(async move {
+                let from = (d - 30.0).max(0.0);
+                let t = with_buf(src.clone(), move |buf| {
+                    decode::tempo(buf, from, 30.0).ok().flatten()
+                })
+                .await;
+                h(|h| {
+                    if h.beats.as_ref().is_some_and(|b| b.0 == src) {
+                        h.beats = Some((src, t));
+                    }
+                });
+            });
+            return cap;
+        }
+        let id = entry["id"].as_str().unwrap_or("").to_string();
+        if !id.is_empty() && next_bpm.as_ref().map(|n| &n.0) != Some(&id) {
+            h(|h| h.next_bpm = Some((id.clone(), None)));
+            let dur = entry["durationSec"].as_f64().unwrap_or(0.0);
+            let id = id.clone();
+            tauri::async_runtime::spawn(async move {
+                let bpm = super::feel(&id, dur, true, None)
+                    .await
+                    .ok()
+                    .and_then(|f| f.bpm);
+                h(|h| {
+                    if h.next_bpm.as_ref().is_some_and(|n| n.0 == id) {
+                        h.next_bpm = Some((id, bpm));
+                    }
+                });
+            });
+        }
+        let Some(cur) = beats.and_then(|b| b.1) else {
+            return cap;
+        };
+        let next_bpm = next_bpm.filter(|n| n.0 == id).and_then(|n| n.1);
+        super::tempo::automix_fade(cap * rate, end, cur, next_bpm).map_or(cap, |f| f / rate)
     }
 
     /// Krótki utwór nie może być samym przenikaniem: najwyżej ćwierć długości bieżącego i następnego.
