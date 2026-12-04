@@ -175,8 +175,9 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
       if (!cur || !info || info.id !== cur.info.id) return;
       tally();
       const d = info.duration || cur.info.duration;
-      // pętla jednego utworu nie zmienia utworu, więc powrót na start po przesłuchaniu to nowe odtworzenie
-      if (cur.done && info.position < 3 && (Date.now() - cur.start) / 1000 >= d - 5) begin(info);
+      // pętla jednego utworu nie zmienia utworu; przenikanie, ucinanie ciszy i 2× skracają okrążenie,
+      // a odczyt co 3 s przy 2× widzi start dopiero ok. 6 s
+      if (cur.done && info.position < 6 && (Date.now() - cur.start) / 1000 >= d / 3) begin(info);
       setPlaying(info.isPlaying);
       if (cur && info.duration) cur.info = { ...cur.info, duration: info.duration };
       maybeScrobble();
