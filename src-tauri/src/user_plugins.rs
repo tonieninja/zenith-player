@@ -25,17 +25,47 @@ const PLAYER_CMDS: [&str; 8] = [
 ];
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
-static TX: Mutex<Option<Sender<()>>> = Mutex::new(None);
+static TX: Mutex<Option<Sender<Option<String>>>> = Mutex::new(None);
 static ERRORS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+// instalacja, przełączenie i usunięcie czytają i zapisują enabled.json; dwa naraz gubiłyby zmianę
+static OPS: Mutex<()> = Mutex::new(());
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+// zegar monotoniczny: przestawienie czasu systemu nie może przerwać wtyczki ani przedłużyć jej pętli
 fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
+// Windows nie utworzy folderu ani pliku o nazwie urządzenia
+fn reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && stem.as_bytes()[3].is_ascii_digit())
+}
+
+/// Tylko zwykły plik, nie dowiązanie, i nie więcej niż `max`: link do /dev/zero albo cudzego pliku nie trafi do wtyczki.
+fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let meta = std::fs::symlink_metadata(path).map_err(|_| "not found".to_string())?;
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    let mut buf = Vec::new();
+    std::fs::File::open(path)
+        .map_err(|e| e.to_string())?
+        .take(max + 1)
+        .read_to_end(&mut buf)
+        .map_err(|e| e.to_string())?;
+    if buf.len() as u64 > max {
+        return Err(format!("over {} KB", max >> 10));
+    }
+    Ok(buf)
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
@@ -64,7 +94,8 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
         && m.id
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && !m.id.starts_with('-');
+        && !m.id.starts_with('-')
+        && !reserved(&m.id);
     if !id_ok {
         return Err("id: 1-40 characters a-z, 0-9 and -".into());
     }
@@ -86,7 +117,8 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
         && m.main
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-        && !m.main.starts_with('.');
+        && !m.main.starts_with('.')
+        && !reserved(&m.main);
     if !main_ok {
         return Err("main must be a .js file next to manifest.json".into());
     }
@@ -94,24 +126,17 @@ pub fn validate(m: &Manifest) -> Result<(), String> {
 }
 
 fn read_manifest(dir: &Path) -> Result<Manifest, String> {
-    let raw = std::fs::read(dir.join("manifest.json")).map_err(|_| "manifest.json not found")?;
-    if raw.len() > 16 << 10 {
-        return Err("manifest.json too big".into());
-    }
+    let raw = read_capped(&dir.join("manifest.json"), 16 << 10)
+        .map_err(|e| format!("manifest.json: {e}"))?;
     let m: Manifest = serde_json::from_slice(&raw).map_err(|e| format!("manifest.json: {e}"))?;
     validate(&m)?;
     Ok(m)
 }
 
 fn read_source(dir: &Path, m: &Manifest) -> Result<String, String> {
-    let path = dir.join(&m.main);
-    let len = std::fs::metadata(&path)
-        .map_err(|_| format!("{} not found", m.main))?
-        .len();
-    if len > MAX_SOURCE {
-        return Err(format!("{} is over 512 KB", m.main));
-    }
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
+    let raw =
+        read_capped(&dir.join(&m.main), MAX_SOURCE).map_err(|e| format!("{}: {e}", m.main))?;
+    String::from_utf8(raw).map_err(|_| format!("{} is not UTF-8", m.main))
 }
 
 fn root() -> Option<PathBuf> {
@@ -168,12 +193,31 @@ fn set_error(id: &str, e: Option<String>) {
 struct Host {
     id: String,
     player: bool,
-    storage: Option<(PathBuf, Mutex<Map<String, Value>>)>,
+    storage: Option<Storage>,
     // okno 1 s dla komend i 1 min dla logów, żeby pętla w wtyczce nie zalała odtwarzacza ani dziennika
     budget: Mutex<(Instant, u32, Instant, u32)>,
 }
 
+// zapis na dysk raz po zdarzeniu, a nie przy każdym set: pętla w obsłudze tick mieliłaby dysk co sekundę
+struct Storage {
+    path: PathBuf,
+    map: Mutex<Map<String, Value>>,
+    dirty: std::sync::atomic::AtomicBool,
+}
+
 impl Host {
+    fn flush(&self) {
+        let Some(st) = &self.storage else { return };
+        if st.path.as_os_str().is_empty() || !st.dirty.swap(false, Ordering::Relaxed) {
+            return;
+        }
+        let text = Value::Object(lock(&st.map).clone()).to_string();
+        if let Err(e) = std::fs::write(&st.path, text) {
+            st.dirty.store(true, Ordering::Relaxed);
+            set_error(&self.id, Some(format!("storage: {e}")));
+        }
+    }
+
     fn call(
         &self,
         op: &str,
@@ -186,7 +230,7 @@ impl Host {
                 if g.2.elapsed() > Duration::from_secs(60) {
                     (g.2, g.3) = (Instant::now(), 0);
                 }
-                g.3 += 1;
+                g.3 = g.3.saturating_add(1);
                 if g.3 <= 30 {
                     let line: String = a.unwrap_or_default().chars().take(500).collect();
                     crate::diag::log(format!("[plugin {}] {line}", self.id));
@@ -199,7 +243,7 @@ impl Host {
                     if g.0.elapsed() > Duration::from_secs(1) {
                         (g.0, g.1) = (Instant::now(), 0);
                     }
-                    g.1 += 1;
+                    g.1 = g.1.saturating_add(1);
                     if g.1 > 10 {
                         return Err("too many player commands".into());
                     }
@@ -214,27 +258,23 @@ impl Host {
                 Ok(None)
             }
             "get" | "set" => {
-                let (path, map) = self.storage.as_ref().ok_or("no storage permission")?;
+                let st = self.storage.as_ref().ok_or("no storage permission")?;
                 let key: String = a.unwrap_or_default().chars().take(100).collect();
-                let mut m = lock(map);
+                let mut m = lock(&st.map);
                 if op == "get" {
                     return Ok(m.get(&key).map(Value::to_string));
                 }
                 let v: Value =
                     serde_json::from_str(&b.unwrap_or_default()).map_err(|_| "bad value")?;
                 let old = m.insert(key.clone(), v);
-                let text = Value::Object(m.clone()).to_string();
-                if text.len() > MAX_STORAGE {
+                if Value::Object(m.clone()).to_string().len() > MAX_STORAGE {
                     match old {
                         Some(o) => m.insert(key, o),
                         None => m.remove(&key),
                     };
                     return Err("storage is full (64 KB)".into());
                 }
-                drop(m);
-                if !path.as_os_str().is_empty() {
-                    std::fs::write(path, text).map_err(|e| e.to_string())?;
-                }
+                st.dirty.store(true, Ordering::Relaxed);
                 Ok(None)
             }
             _ => Err(format!("no permission for {op}")),
@@ -302,6 +342,7 @@ struct Loaded {
     ctx: Context,
     // termin osobny dla każdej wtyczki: wspólny zerowałby się w trakcie cudzego wywołania
     deadline: Arc<AtomicU64>,
+    host: Arc<Host>,
     strikes: u32,
 }
 
@@ -329,11 +370,15 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
     let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
     let storage = m.permissions.iter().any(|p| p == "storage").then(|| {
         let path = storage_path.unwrap_or_default();
-        let map = std::fs::read(&path)
+        let map = read_capped(&path, MAX_STORAGE as u64)
             .ok()
             .and_then(|b| serde_json::from_slice::<Map<String, Value>>(&b).ok())
             .unwrap_or_default();
-        (path, Mutex::new(map))
+        Storage {
+            path,
+            map: Mutex::new(map),
+            dirty: Default::default(),
+        }
     });
     let host = Arc::new(Host {
         id: m.id.clone(),
@@ -341,12 +386,14 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
         storage,
         budget: Mutex::new((Instant::now(), 0, Instant::now(), 0)),
     });
+    let bridge = host.clone();
     let r = ctx.with(|ctx| -> Result<(), String> {
         let g = ctx.globals();
         let native = Function::new(
             ctx.clone(),
             move |ctx: rquickjs::Ctx<'_>, op: String, a: Opt<String>, b: Opt<String>| {
-                host.call(&op, a.0, b.0)
+                bridge
+                    .call(&op, a.0, b.0)
                     .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
             },
         )
@@ -360,11 +407,13 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
     });
     deadline.store(u64::MAX, Ordering::Relaxed);
     r?;
+    host.flush();
     Ok(Loaded {
         id: m.id.clone(),
         rt,
         ctx,
         deadline,
+        host,
         strikes: 0,
     })
 }
@@ -387,31 +436,74 @@ fn emit(p: &mut Loaded, event: &str, payload: &Value) {
         }
     }
     p.deadline.store(u64::MAX, Ordering::Relaxed);
+    p.host.flush();
     if let Err(e) = r {
         p.strikes += 1;
         set_error(&p.id, Some(e));
     }
 }
 
-fn load_enabled() -> Vec<Loaded> {
+fn load_from(root: &Path, m: &Manifest) -> Option<Loaded> {
+    let dir = root.join(&m.id);
+    let r = read_source(&dir, m).and_then(|code| load(m, &code, Some(dir.join("storage.json"))));
+    set_error(&m.id, r.as_ref().err().cloned());
+    r.ok()
+}
+
+/// `only` przeładowuje jedną wtyczkę, żeby przełączenie innej nie zerowało stanu i ostrzeżeń pozostałych.
+fn load_enabled(loaded: &mut Vec<Loaded>, only: Option<&str>) -> Vec<String> {
     let Some(root) = root() else {
         return Vec::new();
     };
     let on = enabled(&root);
-    installed(&root)
-        .into_iter()
-        .filter(|m| on.contains(&m.id))
-        .filter_map(|m| {
-            let dir = root.join(&m.id);
-            let r = read_source(&dir, &m)
-                .and_then(|code| load(&m, &code, Some(dir.join("storage.json"))));
-            set_error(&m.id, r.as_ref().err().cloned());
-            r.ok()
-        })
-        .collect()
+    loaded.retain(|p| only.is_some_and(|id| id != p.id));
+    let mut fresh = Vec::new();
+    for m in installed(&root) {
+        if on.contains(&m.id) && only.is_none_or(|id| id == m.id) {
+            if let Some(p) = load_from(&root, &m) {
+                fresh.push(p.id.clone());
+                loaded.push(p);
+            }
+        }
+    }
+    fresh
 }
 
-fn worker(rx: std::sync::mpsc::Receiver<()>) {
+fn tick(loaded: &mut Vec<Loaded>, last: &mut (Option<String>, bool), fresh: &[String]) {
+    let st = crate::native_audio::headless::api_state();
+    let id = st["track"]["id"].as_str().map(str::to_string);
+    let playing = st["playing"].as_bool().unwrap_or(false);
+    let time = json!({ "position": st["position"], "duration": st["duration"] });
+    for p in loaded.iter_mut() {
+        // świeżo włączona wtyczka dostaje bieżący utwór i stan, nawet gdy nic się nie zmieniło
+        let new = fresh.contains(&p.id);
+        if id.is_some() && (new || id != last.0) {
+            emit(p, "track", &st["track"]);
+        }
+        if new || playing != last.1 {
+            emit(
+                p,
+                "state",
+                &json!({ "playing": playing, "position": st["position"], "duration": st["duration"] }),
+            );
+        }
+        if playing {
+            emit(p, "tick", &time);
+        }
+    }
+    *last = (id, playing);
+    loaded.retain(|p| {
+        if p.strikes >= STRIKES {
+            set_error(
+                &p.id,
+                Some("stopped: it ran too long or used too much memory".into()),
+            );
+        }
+        p.strikes < STRIKES
+    });
+}
+
+fn worker(rx: std::sync::mpsc::Receiver<Option<String>>) {
     let mut loaded: Vec<Loaded> = Vec::new();
     let mut last: (Option<String>, bool) = (None, false);
     loop {
@@ -420,55 +512,32 @@ fn worker(rx: std::sync::mpsc::Receiver<()>) {
         } else {
             Duration::from_secs(1)
         };
-        match rx.recv_timeout(wait) {
-            Ok(()) => {
-                loaded = load_enabled();
-                last = (None, false);
-            }
-            Err(RecvTimeoutError::Timeout) => {}
+        let fresh = match rx.recv_timeout(wait) {
+            Ok(only) => load_enabled(&mut loaded, only.as_deref()),
+            Err(RecvTimeoutError::Timeout) => Vec::new(),
             Err(RecvTimeoutError::Disconnected) => return,
-        }
+        };
         if loaded.is_empty() {
             continue;
         }
-        let st = crate::native_audio::headless::api_state();
-        let id = st["track"]["id"].as_str().map(str::to_string);
-        let playing = st["playing"].as_bool().unwrap_or(false);
-        let time = json!({ "position": st["position"], "duration": st["duration"] });
-        for p in loaded.iter_mut() {
-            if id.is_some() && id != last.0 {
-                emit(p, "track", &st["track"]);
-            }
-            if playing != last.1 {
-                emit(
-                    p,
-                    "state",
-                    &json!({ "playing": playing, "position": st["position"], "duration": st["duration"] }),
-                );
-            }
-            if playing {
-                emit(p, "tick", &time);
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            tick(&mut loaded, &mut last, &fresh)
+        }));
+        if run.is_err() {
+            for p in loaded.drain(..) {
+                set_error(&p.id, Some("stopped after an internal error".into()));
             }
         }
-        last = (id, playing);
-        loaded.retain(|p| {
-            if p.strikes >= STRIKES {
-                set_error(
-                    &p.id,
-                    Some("stopped: it ran too long or used too much memory".into()),
-                );
-            }
-            p.strikes < STRIKES
-        });
     }
 }
 
-/// Wątek wtyczek startuje dopiero, gdy jest coś włączone; kolejne wywołania przeładowują listę.
-fn reload() {
+/// Wątek wtyczek startuje dopiero, gdy jest coś włączone; `only` to wtyczka do przeładowania, None to wszystkie.
+fn reload(only: Option<&str>) {
+    let msg = only.map(str::to_string);
     let mut g = lock(&TX);
-    if g.as_ref().is_none_or(|tx| tx.send(()).is_err()) {
+    if g.as_ref().is_none_or(|tx| tx.send(msg).is_err()) {
         let (tx, rx) = channel();
-        let _ = tx.send(());
+        let _ = tx.send(None);
         let _ = std::thread::Builder::new()
             .name("user-plugins".into())
             .spawn(move || worker(rx));
@@ -479,7 +548,7 @@ fn reload() {
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
     if root().is_some_and(|r| !enabled(&r).is_empty()) {
-        reload();
+        reload(None);
     }
 }
 
@@ -524,20 +593,28 @@ pub fn user_plugins_install(
     let m = read_manifest(&src)?;
     let code = read_source(&src, &m)?;
     let root = root().ok_or("not ready")?;
-    let dest = root.join(&m.id);
-    std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
-    std::fs::write(
-        dest.join("manifest.json"),
-        serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    std::fs::write(dest.join(&m.main), code).map_err(|e| e.to_string())?;
+    let _ops = lock(&OPS);
+    // stara wersja gaśnie przed zapisem, żeby nowy manifest nie ruszył z uprawnieniami, których nikt nie widział
     let mut on = enabled(&root);
     if on.contains(&m.id) {
         on.retain(|x| x != &m.id);
         save_enabled(&root, &on)?;
-        reload();
+        reload(Some(&m.id));
     }
+    let dest = root.join(&m.id);
+    let tmp = root.join(format!("{}.new", m.id));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let io = |e: std::io::Error| e.to_string();
+    std::fs::create_dir_all(&tmp).map_err(io)?;
+    let pretty = serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?;
+    std::fs::write(tmp.join("manifest.json"), pretty).map_err(io)?;
+    std::fs::write(tmp.join(&m.main), code).map_err(io)?;
+    // zapisane ustawienia wtyczki przechodzą do nowej wersji
+    let _ = std::fs::rename(dest.join("storage.json"), tmp.join("storage.json"));
+    if dest.exists() {
+        std::fs::remove_dir_all(&dest).map_err(io)?;
+    }
+    std::fs::rename(&tmp, &dest).map_err(io)?;
     set_error(&m.id, None);
     Ok(infos(&root))
 }
@@ -550,6 +627,7 @@ pub fn user_plugins_set_enabled(
 ) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
     let root = root().ok_or("not ready")?;
+    let _ops = lock(&OPS);
     if !installed(&root).iter().any(|m| m.id == id) {
         return Err("not installed".into());
     }
@@ -560,7 +638,7 @@ pub fn user_plugins_set_enabled(
     }
     save_enabled(&root, &ids)?;
     set_error(&id, None);
-    reload();
+    reload(Some(&id));
     // błąd ładowania pojawia się dopiero po wczytaniu, więc lista chwilę na niego czeka
     std::thread::sleep(Duration::from_millis(if on { 300 } else { 0 }));
     Ok(infos(&root))
@@ -570,6 +648,7 @@ pub fn user_plugins_set_enabled(
 pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
     let root = root().ok_or("not ready")?;
+    let _ops = lock(&OPS);
     let m = installed(&root)
         .into_iter()
         .find(|m| m.id == id)
@@ -577,7 +656,7 @@ pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<Pl
     let mut ids = enabled(&root);
     ids.retain(|x| x != &m.id);
     save_enabled(&root, &ids)?;
-    reload();
+    reload(Some(&m.id));
     std::fs::remove_dir_all(root.join(&m.id)).map_err(|e| e.to_string())?;
     set_error(&m.id, None);
     Ok(infos(&root))
@@ -663,6 +742,48 @@ mod tests {
         emit(&mut q, "tick", &json!({}));
         assert_eq!(q.strikes, 0);
         assert!(load(&manifest(&[]), "for (;;) {}", None).is_err());
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("zenith-plugins-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn device_names_oversized_files_and_folders_are_refused() {
+        for (id, main) in [
+            ("con", "main.js"),
+            ("test-plugin", "nul.js"),
+            ("lpt1", "main.js"),
+        ] {
+            let mut m = manifest(&[]);
+            (m.id, m.main) = (id.into(), main.into());
+            assert!(validate(&m).is_err(), "{id} {main}");
+        }
+        let dir = temp("caps");
+        let big = dir.join("big.js");
+        std::fs::write(&big, vec![b' '; 2048]).unwrap();
+        assert!(read_capped(&big, 1024).is_err());
+        assert_eq!(read_capped(&big, 4096).unwrap().len(), 2048);
+        assert!(read_capped(&dir, 4096).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn storage_reaches_the_disk_after_the_event_not_on_every_set() {
+        let dir = temp("store");
+        let path = dir.join("storage.json");
+        let code = "zenith.on('tick', () => { for (let i = 0; i < 500; i++) zenith.storage.set('n', i); });";
+        let mut p = load(&manifest(&["storage"]), code, Some(path.clone())).unwrap();
+        assert!(!path.exists());
+        emit(&mut p, "tick", &json!({}));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":499}"#);
+        let again = load(&manifest(&["storage"]), "", Some(path)).unwrap();
+        assert_eq!(storage(&again, "n").as_deref(), Some("499"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
