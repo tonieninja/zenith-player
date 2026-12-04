@@ -33,7 +33,7 @@ import {
   listenHeadless,
   type HeadlessNow,
 } from '../utils/headlessFeed';
-import { imgErr, isYouTubeVideoId } from '../utils/covers';
+import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import { coverLedColor } from '../utils/coverTheme';
 import { formatTime } from '../utils/playback';
 import {
@@ -511,6 +511,7 @@ function MiniApp() {
             src={data.coverUrl}
             alt=""
             className="mini-cover"
+            onLoad={imgLoaded}
             onError={imgErr}
             {...(isYouTubeVideoId(data.trackId) ? { 'data-video-id': data.trackId } : {})}
           />
