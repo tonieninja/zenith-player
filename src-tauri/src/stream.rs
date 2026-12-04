@@ -157,6 +157,80 @@ fn auth() -> Option<Auth> {
     Some(a)
 }
 
+// klucz to SAPISID, bo reszta nagłówka zmienia się przy każdej rotacji ciasteczek, a konto zostaje to samo
+static PREMIUM: Mutex<Option<(u64, bool)>> = Mutex::new(None);
+const PREMIUM_WAIT: Duration = Duration::from_secs(6);
+static PREMIUM_PROBING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PREMIUM_MISSES: AtomicU64 = AtomicU64::new(0);
+
+fn account_key(cookie: &str) -> Option<u64> {
+    let sapisid = cookie.split(';').find_map(|p| {
+        let (k, v) = p.trim().split_once('=')?;
+        matches!(k, "SAPISID" | "__Secure-3PAPISID").then_some(v)
+    })?;
+    Some(cookie_fingerprint(sapisid))
+}
+
+fn premium_known(a: &Auth) -> Option<bool> {
+    let key = account_key(&a.cookie)?;
+    let g = PREMIUM.lock().ok()?;
+    g.filter(|(k, _)| *k == key).map(|(_, p)| p)
+}
+
+fn set_premium(key: u64, p: bool) {
+    if let Ok(mut g) = PREMIUM.lock() {
+        *g = Some((key, p));
+    }
+    crate::diag::log(format!("[Zenith] premium audio: {p}"));
+}
+
+fn check_premium_later(video_id: &str, a: Auth) {
+    let Some(key) = account_key(&a.cookie) else {
+        return;
+    };
+    if PREMIUM_PROBING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let vid = video_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        if let Some(p) = player::has_premium_audio(&vid, &a).await {
+            set_premium(key, p);
+        }
+        PREMIUM_PROBING.store(false, Ordering::SeqCst);
+    });
+}
+
+// Premium (141/774) daje tylko zalogowany WEB_REMIX z tokenem PO; gość dostałby co najwyżej Opus 251
+async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
+    let a = auth()?;
+    match premium_known(&a) {
+        Some(true) => {
+            crate::potoken::want();
+            let got = tokio::time::timeout(
+                PREMIUM_WAIT,
+                run_clients(video_id, &[Client::WebMusic], Some(&a)),
+            )
+            .await
+            .ok()
+            .flatten();
+            // dwie wpadki z rzędu (np. bez tokenu PO) wyłączają tę próbę, żeby nie dokładała 6 s do każdego startu
+            if got.is_some() {
+                PREMIUM_MISSES.store(0, Ordering::SeqCst);
+            } else if PREMIUM_MISSES.fetch_add(1, Ordering::SeqCst) + 1 >= 2 {
+                if let Some(key) = account_key(&a.cookie) {
+                    set_premium(key, false);
+                }
+            }
+            got
+        }
+        Some(false) => None,
+        None => {
+            check_premium_later(video_id, a);
+            None
+        }
+    }
+}
+
 static DATASYNC: Mutex<Option<(u64, String, u64)>> = Mutex::new(None);
 
 fn cookie_fingerprint(cookie: &str) -> u64 {
@@ -240,7 +314,20 @@ pub async fn recover_upstream(
     if signed && a.is_none() {
         return None;
     }
-    let got = run_clients(video_id, clients, a.as_ref()).await?;
+    // inny itag w połowie utworu to inny plik, więc przerwany strumień Premium najpierw próbuje znów Premium
+    let premium_failed = matches!(
+        player::query_param(failed_url, "itag").as_deref(),
+        Some("141" | "774")
+    );
+    let again = if attempt == 0 && premium_failed {
+        premium_audio(video_id).await
+    } else {
+        None
+    };
+    let got = match again {
+        Some(g) => g,
+        None => run_clients(video_id, clients, a.as_ref()).await?,
+    };
     if got.url == failed_url {
         return None;
     }
@@ -468,6 +555,10 @@ async fn get_stream_url_locked(
             "[Zenith] {video_id} skipped during {kind} cooldown"
         ));
         return Ok(None);
+    }
+    if let Some(got) = premium_audio(&video_id).await {
+        crate::mark(format!("layer premium {video_id}"));
+        return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
     }
     let struggling = innertube_struggling();
     let head_start = if struggling {
@@ -933,6 +1024,15 @@ fn pick_alternates(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn premium_state_survives_cookie_rotation() {
+        let a = super::account_key("SID=1; __Secure-1PSIDTS=old; SAPISID=abc");
+        let b = super::account_key("SAPISID=abc; __Secure-1PSIDTS=new; SID=1");
+        assert!(a.is_some() && a == b);
+        assert_ne!(a, super::account_key("SAPISID=other"));
+        assert_eq!(super::account_key("SID=1"), None);
+    }
+
     #[test]
     fn alternates_match_length_and_prefer_topic() {
         let found = vec![
