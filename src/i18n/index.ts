@@ -164,6 +164,8 @@ const en = {
   forYouEmptyDesc:
     'Your mixes, albums and videos picked by YouTube Music show up here. Listen for a while and check back.',
   mixesForYou: 'Mixes for you',
+  forYouVideos: 'Music videos',
+  forYouCommunity: 'Community playlists',
   hideShelf: 'Hide this shelf',
   hiddenShelves: 'Hidden home shelves',
   hiddenShelvesRestore: 'Show again',
@@ -933,6 +935,8 @@ const pl: Record<keyof typeof en, string> = {
   forYouEmptyDesc:
     'Tu trafiają składanki, albumy i teledyski dobrane przez YouTube Music. Posłuchaj trochę i zajrzyj później.',
   mixesForYou: 'Składanki dla ciebie',
+  forYouVideos: 'Teledyski',
+  forYouCommunity: 'Playlisty społeczności',
   hideShelf: 'Ukryj tę półkę',
   hiddenShelves: 'Ukryte półki na Głównej',
   hiddenShelvesRestore: 'Pokaż znowu',
