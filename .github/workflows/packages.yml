@@ -1,0 +1,79 @@
+name: packages
+# szkic wydania nie ma publicznych plików, więc sumy i zgłoszenia dopiero po publikacji; bez sekretu krok się pomija
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v4.10.0'
+        required: true
+permissions:
+  contents: read
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+jobs:
+  winget:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: windows-latest
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: update ZenithPlayer.Zenith in winget-pkgs
+        if: env.WINGET_TOKEN != ''
+        shell: pwsh
+        run: |
+          $v = $env:TAG -replace '^v'
+          $base = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          .\wingetcreate.exe update ZenithPlayer.Zenith --version $v --submit --token $env:WINGET_TOKEN `
+            --urls "$base/Zenith_${v}_x64-setup.exe|x64" "$base/Zenith_${v}_x86-setup.exe|x86" `
+            "$base/Zenith_${v}_arm64-setup.exe|arm64"
+
+  aur-and-homebrew:
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    env:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      GIT_AUTHOR_NAME: ${{ github.repository_owner }}
+      GIT_AUTHOR_EMAIL: ${{ github.repository_owner }}@users.noreply.github.com
+      GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+      GIT_COMMITTER_EMAIL: ${{ github.repository_owner }}@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - name: versions and sha256 from the release
+        run: node scripts/update-packaging.mjs "$TAG"
+      # wypełnione szablony Flathub i Nix do ręcznego zgłoszenia
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packaging-${{ env.TAG }}
+          path: packaging
+          include-hidden-files: true
+      - name: push PKGBUILD and .SRCINFO to the AUR
+        if: env.AUR_SSH_KEY != ''
+        run: |
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          printf '%s\n' "$AUR_SSH_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
+          # klucz hosta zgodny z odciskiem ED25519 ze strony aur.archlinux.org, ssh-keyscan przyjąłby każdy
+          echo 'aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN' >> ~/.ssh/known_hosts
+          export GIT_SSH_COMMAND='ssh -i ~/.ssh/aur -o IdentitiesOnly=yes'
+          git clone ssh://aur@aur.archlinux.org/zenith-player-bin.git aur
+          cp packaging/aur/PKGBUILD packaging/aur/.SRCINFO aur/
+          cd aur
+          git add PKGBUILD .SRCINFO
+          git diff --cached --quiet || git commit -m "${TAG#v}"
+          git push origin HEAD:master
+      - name: push the cask to the Homebrew tap
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        run: |
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          cp packaging/homebrew/zenith.rb tap/Casks/zenith.rb
+          cd tap
+          git add Casks/zenith.rb
+          git diff --cached --quiet || git commit -m "zenith ${TAG#v}"
+          git push origin HEAD

@@ -9,9 +9,13 @@ const FILES = {
   srcinfo: 'packaging/aur/.SRCINFO',
   cask: 'packaging/homebrew/zenith.rb',
   flatpak: 'packaging/flatpak/io.github.tonieninja.zenith-player.json',
+  nix: 'packaging/nix/package.nix',
 };
 
 export const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+// Nix chce sumę w formacie SRI (base64), a reszta paczek w hex
+const sri = (hex) => `sha256-${Buffer.from(hex, 'hex').toString('base64')}`;
 
 export const assetUrls = (version) => ({
   deb: `${RELEASES}/v${version}/Zenith_${version}_amd64.deb`,
@@ -55,6 +59,11 @@ export function fillPackaging(files, { version, deb, debArm, dmg, pnpm }) {
         /"url": "[^"]*\/pnpm-[^"]*\.tgz",(\s*)"sha256": "[0-9a-f]*"/,
         (_, gap) => `"url": "${pnpmUrl(pnpm.version)}",${gap}"sha256": "${pnpm.sha256}"`,
       ],
+    ],
+    nix: [
+      [/^ {2}version = ".*";$/m, () => `  version = "${version}";`],
+      [/(_amd64\.deb";\s*hash = ")[^"]*"/, (_, head) => `${head}${sri(deb)}"`],
+      [/(_arm64\.deb";\s*hash = ")[^"]*"/, (_, head) => `${head}${sri(debArm)}"`],
     ],
   };
   const out = {};

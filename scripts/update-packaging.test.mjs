@@ -9,6 +9,7 @@ const files = {
   srcinfo: read('aur/.SRCINFO'),
   cask: read('homebrew/zenith.rb'),
   flatpak: read('flatpak/io.github.tonieninja.zenith-player.json'),
+  nix: read('nix/package.nix'),
 };
 const DEB = 'a'.repeat(64);
 const DMG = 'b'.repeat(64);
@@ -61,6 +62,15 @@ describe('update-packaging', () => {
       url: 'https://registry.npmjs.org/pnpm/-/pnpm-11.0.1.tgz',
       sha256: PNPM,
     });
+  });
+
+  it('fills the Nix package with SRI hashes for each architecture', () => {
+    const { nix } = fill();
+    expect(nix).toContain('  version = "9.8.7";\n');
+    // hex aa… i dd… zapisane jako base64
+    expect(nix).toMatch(/_amd64\.deb";\s*hash = "sha256-qqqq[^"]*";/);
+    expect(nix).toMatch(/_arm64\.deb";\s*hash = "sha256-3d3d[^"]*";/);
+    expect(nix).toContain(`"sha256-${Buffer.from(DEB_ARM, 'hex').toString('base64')}"`);
   });
 
   it('is idempotent and leaves other lines alone', () => {
