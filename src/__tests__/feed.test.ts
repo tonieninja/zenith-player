@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Section, Track } from '../api/youtube';
+import { translations } from '../i18n';
 import {
   resolveFeedItem,
   bylineFromRuns,
@@ -262,32 +263,77 @@ const shelf = (title: string, n = 2, extra: Partial<Section> = {}): Section => (
 });
 
 describe('for you shelves', () => {
-  const item = (id: string): Track => ({ id, type: 'playlist', title: id, artist: '', cover: '' });
-  const shelf = (title: string, ...ids: string[]): Section => ({ title, items: ids.map(item) });
+  const t = translations.pl;
+  const yt = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  const lh3 = (id: string) => `https://lh3.googleusercontent.com/${id}=w226-h226`;
+  const item = (id: string, type: Track['type'] = 'playlist', cover = lh3(id)): Track => ({
+    id,
+    type,
+    title: id,
+    artist: '',
+    cover,
+  });
+  const shelf = (title: string, ...items: Track[]): Section => ({ title, items });
+  const ids = (s: Section[]) =>
+    Object.fromEntries(s.map((x) => [x.title, x.items.map((i) => i.id)]));
 
-  it('keeps only account shelves, mixes first, quick picks right after them', () => {
+  it('gives every kind its own section: mixes, quick picks, albums, videos, community and the rest', () => {
     const picked = pickForYou(
       [
-        shelf('Nowości', 'a'),
-        shelf('Albumy dla Ciebie', 'b'),
-        shelf('Posłuchaj ponownie', 'c'),
-        shelf('Mixed', 'RDTMAKabc'),
-        shelf('Od społeczności', 'd'),
+        shelf('Nowości', item('MPREb_new', 'album')),
+        shelf(
+          'Posłuchaj ponownie',
+          item('songAAAAAAA', 'track'),
+          item('MPREb_b', 'album'),
+          item('vidAAAAAAAA', 'track', yt('vidAAAAAAAA')),
+          item('VLPLmine'),
+          item('UCartist', 'artist'),
+          item('VLRDCLAK5uy_editorial')
+        ),
+        shelf('Albumy dla Ciebie', item('MPREb_a', 'album'), item('MPREb_b', 'album')),
+        shelf('Mixed', item('VLRDTMAK5uy_mix'), item('RDAMPLartist')),
+        shelf('Od społeczności', item('VLPLcommunity')),
         shelf('Puste dla Ciebie'),
       ],
-      shelf('Szybki wybór', 'q')
+      shelf(t.quickPicks, item('quickAAAAAA', 'track')),
+      t
     );
     expect(picked.map((s) => s.title)).toEqual([
-      'Mixed',
-      'Szybki wybór',
-      'Albumy dla Ciebie',
-      'Od społeczności',
-      'Posłuchaj ponownie',
+      t.mixesForYou,
+      t.quickPicks,
+      t.libAlbums,
+      t.forYouVideos,
+      t.forYouCommunity,
+      t.libSongs,
+      t.libPlaylists,
+      t.libArtists,
     ]);
+    expect(ids(picked)).toMatchObject({
+      [t.mixesForYou]: ['VLRDTMAK5uy_mix', 'RDAMPLartist'],
+      // półka albumów idzie przed albumami z „Posłuchaj ponownie”, a powtórka zostaje raz
+      [t.libAlbums]: ['MPREb_a', 'MPREb_b'],
+      [t.forYouVideos]: ['vidAAAAAAAA'],
+      [t.forYouCommunity]: ['VLPLcommunity'],
+      [t.libSongs]: ['songAAAAAAA'],
+      [t.libPlaylists]: ['VLPLmine', 'VLRDCLAK5uy_editorial'],
+      [t.libArtists]: ['UCartist'],
+    });
+  });
+
+  it('keeps a song that is already in quick picks out of the songs section', () => {
+    const song = item('songAAAAAAA', 'track');
+    const picked = pickForYou(
+      [shelf('Listen again', song, item('MPREb_a', 'album'))],
+      shelf(t.quickPicks, song),
+      t
+    );
+    expect(picked.map((s) => s.title)).toEqual([t.quickPicks, t.libAlbums]);
   });
 
   it('returns nothing for a guest feed', () => {
-    expect(pickForYou([shelf('Trending', 'a'), shelf('New albums', 'b')], null)).toEqual([]);
+    expect(
+      pickForYou([shelf('Trending', item('a')), shelf('New albums', item('b', 'album'))], null, t)
+    ).toEqual([]);
   });
 });
 

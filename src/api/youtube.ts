@@ -891,7 +891,8 @@ export async function getForYou(
   const pick = () =>
     pickForYou(
       dedupeSections([...feed.sections, ...(homeMore.get(feed.key) ?? [])]),
-      quick.length ? { title: translations[lang].quickPicks, items: quick } : null
+      quick.length ? { title: translations[lang].quickPicks, items: quick } : null,
+      translations[lang]
     );
   onUpdate(pick());
   // limit, żeby jedno wejście w zakładkę nie pobierało całego kanału Głównej

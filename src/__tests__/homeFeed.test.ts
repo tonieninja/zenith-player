@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import fx from './fixtures/ytm/home_feed.json';
+import { translations } from '../i18n';
 
 // prawdziwe odpowiedzi gościa (pl, en) przycięte do 3 pozycji na półkę
 type Args = { browseId: string; params: string | null; continuation?: string; hl: string };
@@ -189,6 +190,96 @@ describe('home feed', () => {
     expect(feed.key).toBe('FEmusic_home:en:1');
     expect(feed.chips.length).toBeGreaterThan(5);
     expect(feed.chips.every((c) => c.browseId.startsWith('FEmusic_home::'))).toBe(true);
+  });
+});
+
+describe('for you page', () => {
+  const card = (title: string, thumb: string, navigationEndpoint: object) => ({
+    musicTwoRowItemRenderer: {
+      title: { runs: [{ text: title }] },
+      subtitle: { runs: [{ text: 'Artist' }] },
+      thumbnailRenderer: {
+        musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: thumb, width: 226 }] } },
+      },
+      navigationEndpoint,
+    },
+  });
+  const watch = (videoId: string, musicVideoType: string) => ({
+    watchEndpoint: {
+      videoId,
+      watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType } },
+    },
+  });
+  const browse = (browseId: string, pageType: string) => ({
+    browseEndpoint: {
+      browseId,
+      browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } },
+    },
+  });
+  const lh3 = 'https://lh3.googleusercontent.com/cover=w226-h226-l90-rj';
+  const listenAgain = {
+    musicCarouselShelfRenderer: {
+      header: {
+        musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Listen again' }] } },
+      },
+      contents: [
+        card('Song', lh3, watch('songAAAAAAA', 'MUSIC_VIDEO_TYPE_ATV')),
+        card('Album', lh3, browse('MPREb_album', 'MUSIC_PAGE_TYPE_ALBUM')),
+        card(
+          'Video',
+          'https://i.ytimg.com/vi/vidAAAAAAAA/hqdefault.jpg?sqp=x',
+          watch('vidAAAAAAAA', 'MUSIC_VIDEO_TYPE_OMV')
+        ),
+        card('Artist', lh3, browse('UCartist', 'MUSIC_PAGE_TYPE_ARTIST')),
+      ],
+    },
+  };
+
+  it('signed in: parses a mixed shelf into one section per kind, mixes and quick picks on top', async () => {
+    cookie = SIGNED;
+    const first = structuredClone(fx.en[0]) as any;
+    const list = first.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content;
+    list.sectionListRenderer.contents.unshift(
+      listenAgain,
+      mixShelf('Mixed for you', ['RDTMAK5uy_mix1', 'RDTMAK5uy_mix2'])
+    );
+    route = homeRoute([first, ...fx.en.slice(1)]);
+    const t = translations.en;
+    const page = await yt.getForYou(
+      'en',
+      () => {},
+      () => false
+    );
+    expect(page.map((s) => s.title)).toEqual([
+      t.mixesForYou,
+      t.quickPicks,
+      t.libAlbums,
+      t.forYouVideos,
+      t.libSongs,
+      t.libArtists,
+    ]);
+    const ids = Object.fromEntries(page.map((s) => [s.title, s.items.map((i) => i.id)]));
+    // „New releases” z New Release Mix to półka konta, więc jej miks i albumy też trafiają na stronę
+    expect(ids[t.mixesForYou]).toEqual([
+      'VLRDTMAK5uy_mix1',
+      'VLRDTMAK5uy_mix2',
+      'VLRDTMAK5uy_lr0LWzGrq6FU9GIxWvFHTRPQD2LHMqlFA',
+    ]);
+    expect(ids[t.libAlbums]).toEqual(['MPREb_kg3qpcMo2vB', 'MPREb_TINpB57piQG', 'MPREb_album']);
+    expect(ids[t.forYouVideos]).toEqual(['vidAAAAAAAA']);
+    expect(ids[t.libSongs]).toEqual(['songAAAAAAA']);
+    expect(ids[t.libArtists]).toEqual(['UCartist']);
+  });
+
+  it('guest: stays empty', async () => {
+    route = homeRoute(fx.en);
+    expect(
+      await yt.getForYou(
+        'en',
+        () => {},
+        () => false
+      )
+    ).toEqual([]);
   });
 });
 

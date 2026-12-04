@@ -147,30 +147,87 @@ export function stableOrderSections(sections: Section[]): Section[] {
   });
 }
 
+const COMMUNITY_SHELF = /from the community|od społeczności/i;
+
 // YTM podaje tytuły półek w języku interfejsu, a Zenith ma tylko angielski i polski
 const FOR_YOU_GROUPS: RegExp[] = [
   /mixed for you|mixes for you|dla ciebie: składanki|składanki dla ciebie|miksy dla ciebie|supermix|replay|recap|podsumowani/i,
   /albums for you|albumy dla ciebie/i,
   /music videos for you|recommended music videos|teledyski dla ciebie|polecane teledyski/i,
-  /from the community|od społeczności/i,
+  COMMUNITY_SHELF,
   /listen again|posłuchaj ponownie|forgotten favou?rites|zapomniane|similar to|podobne do|more from|for you|dla ciebie|^your |^twoje |^twój |^twoja /i,
 ];
 
-/** Półki zależne od konta w stałym porządku: składanki, szybki wybór, albumy, teledyski, społeczność, reszta. */
-export function pickForYou(sections: Section[], quick: Section | null): Section[] {
+type ForYouKind =
+  | 'mixesForYou'
+  | 'libAlbums'
+  | 'forYouVideos'
+  | 'forYouCommunity'
+  | 'libSongs'
+  | 'libPlaylists'
+  | 'libArtists'
+  | 'podcasts';
+
+// rodzaj to od razu klucz tytułu sekcji w i18n; szybki wybór staje zaraz po składankach
+const FOR_YOU_ORDER: ForYouKind[] = [
+  'mixesForYou',
+  'libAlbums',
+  'forYouVideos',
+  'forYouCommunity',
+  'libSongs',
+  'libPlaylists',
+  'libArtists',
+  'podcasts',
+];
+
+function forYouKind(t: Track, community: boolean): ForYouKind {
+  // RDCLAK to playlisty redakcji YTM, reszta RD… to składanki i radia
+  if (t.type === 'playlist')
+    return /^(VL)?RD(?!CLAK)/.test(t.id)
+      ? 'mixesForYou'
+      : community
+        ? 'forYouCommunity'
+        : 'libPlaylists';
+  if (t.type === 'album') return 'libAlbums';
+  if (t.type === 'artist' || t.type === 'profile') return 'libArtists';
+  if (t.type === 'podcast') return 'podcasts';
+  // teledysk ma miniaturę z filmu, a utwór okładkę albumu, tak jak rozróżnia je FeedCarousel
+  return t.cover.includes('i.ytimg.com/vi/') ? 'forYouVideos' : 'libSongs';
+}
+
+/** Po jednej sekcji na rodzaj z półek zależnych od konta; w sekcji zostaje kolejność pozycji z YTM. */
+export function pickForYou(
+  sections: Section[],
+  quick: Section | null,
+  t: Record<ForYouKind, string>
+): Section[] {
   const ranked = sections
     .map((section, index) => ({
       section,
       index,
-      group: section.items.some((t) => /^(VL)?RDTMAK/.test(t.id))
+      group: section.items.some((i) => /^(VL)?RDTMAK/.test(i.id))
         ? 0
         : FOR_YOU_GROUPS.findIndex((re) => re.test(section.title)),
     }))
     .filter((e) => e.group >= 0 && e.section.items.length > 0)
     .sort((a, b) => a.group - b.group || a.index - b.index);
-  const mixes = ranked.filter((e) => e.group === 0).map((e) => e.section);
-  const rest = ranked.filter((e) => e.group > 0).map((e) => e.section);
-  return stableOrderSections([...mixes, ...(quick?.items.length ? [quick] : []), ...rest]);
+  const seen = new Set(quick?.items.map((i) => i.id));
+  const byKind = new Map<ForYouKind, Track[]>(FOR_YOU_ORDER.map((k) => [k, []]));
+  for (const { section } of ranked) {
+    const community = COMMUNITY_SHELF.test(section.title);
+    for (const item of section.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      byKind.get(forYouKind(item, community))!.push(item);
+    }
+  }
+  const out: Section[] = [];
+  for (const kind of FOR_YOU_ORDER) {
+    const items = byKind.get(kind)!;
+    if (items.length) out.push({ title: t[kind], items });
+    if (kind === 'mixesForYou' && quick?.items.length) out.push(quick);
+  }
+  return out;
 }
 
 /** Półki o tym samym tytule podmienia w miejscu, nowe dokleja na końcu; bez zmian zwraca tę samą tablicę. */
