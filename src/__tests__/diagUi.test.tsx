@@ -23,6 +23,10 @@ const NATIVE = {
   downloadedPct: 37.4,
   latencyMs: 21.6,
   underruns: 1,
+  outputBits: 32,
+  outputFloat: true,
+  exclusive: false,
+  bitPerfect: false,
 };
 
 const invoke = vi.fn(async (cmd: string, _args?: unknown): Promise<unknown> =>
@@ -94,11 +98,22 @@ describe('stats for nerds', () => {
       Codec: 'opus · audio/webm',
       Bitrate: '141 kb/s',
       'Sample rate': '48.0 kHz → 44.1 kHz',
+      Output: 'Shared · 32-bit float',
+      'Bit-perfect': 'No',
       Channels: '2',
       Buffer: '3.0 s · 37%',
       'Output latency': '22 ms',
       'Buffer underruns': '1',
     });
+    const exclusive = { ...NATIVE, outputRate: 48000, outputBits: 24, outputFloat: false };
+    const rows = Object.fromEntries(
+      nerdRows({ ...exclusive, exclusive: true, bitPerfect: true } as never, t)
+    );
+    expect([rows['Sample rate'], rows.Output, rows['Bit-perfect']]).toEqual([
+      '48.0 kHz',
+      'Exclusive · 24-bit',
+      'Yes',
+    ]);
     expect(nerdRows({ source: 'local' }, t)).toEqual([
       ['Source', 'Local file'],
       ['Innertube client', '—'],
