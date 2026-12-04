@@ -42,6 +42,7 @@ let native = false;
 let restore: AudioRestore | null = null;
 
 export const OUTPUT_DEVICE_KEY = 'zenith_audio_output';
+export const EXCLUSIVE_KEY = 'zenith_audio_exclusive';
 
 export async function initAudioBackend(): Promise<void> {
   if (!('__TAURI_INTERNALS__' in window)) return;
@@ -51,6 +52,9 @@ export async function initAudioBackend(): Promise<void> {
     // urządzenie otwiera się dopiero przy graniu, więc ustawienie zdąży przed pierwszym dźwiękiem
     const device = localStorage.getItem(OUTPUT_DEVICE_KEY);
     if (native && device) void invoke('zaudio_set_output_device', { name: device });
+    if (native && localStorage.getItem(EXCLUSIVE_KEY) === '1') {
+      void invoke('zaudio_set_exclusive', { on: true });
+    }
   } catch {
     native = false;
   }

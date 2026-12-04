@@ -159,7 +159,11 @@ import { addToCollection, listCollections, type Collection } from './api/library
 import { PanelGapSetting } from './components/PanelGapSetting';
 import { AutostartSetting, Toggle } from './components/AutostartSetting';
 import { WAVE_SEEK_KEY, waveMask } from './utils/waveform';
-import { AudioOutputSettings } from './components/AudioOutputSettings';
+import {
+  AudioOutputSettings,
+  exclusiveNote,
+  type ExclusiveNote,
+} from './components/AudioOutputSettings';
 import { PlainLyrics } from './components/PlainLyrics';
 import { LIB_EMPTY_KEYS, LIBRARY_CATEGORIES, nextLibraryViewState } from './constants/library';
 import {
@@ -2838,11 +2842,15 @@ export default function App() {
           : q.findIndex((t) => t.id === e.payload.id);
       if (i >= 0) void playByIndexRef.current(i);
     });
+    const output = listen<ExclusiveNote>('zaudio-output', (e) => {
+      pushToast(exclusiveNote(translations[langRef.current], e.payload), 'info');
+    });
     return () => {
       void advanced.then((off) => off());
       void failed.then((off) => off());
+      void output.then((off) => off());
     };
-  }, [adoptByIndexRef, queueRef]);
+  }, [adoptByIndexRef, queueRef, langRef]);
 
   const collectionReqRef = useRef(0);
   // przełączniki należą do swojej kolejki; licznik odrzuca odpowiedź, która przyszła po jej zmianie
