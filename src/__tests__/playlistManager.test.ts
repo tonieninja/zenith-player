@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: async () => '' }));
+const invokeMock = vi.fn(async (..._a: unknown[]): Promise<unknown> => '');
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn(async () => {}),
   emitTo: vi.fn(async () => {}),
@@ -11,17 +12,15 @@ vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
 import {
   classifyPlaylist,
-  collectEntries,
   detailActions,
   filterAndSort,
+  loadPlaylistDetails,
   moveAction,
-  parseDuration,
   parseTrackCount,
   reorder,
   toCsv,
   type PlaylistEntry,
   type PlaylistSummary,
-  findHeader,
   markOwned,
   preserveOwned,
 } from '../api/playlistManager';
@@ -35,19 +34,6 @@ import {
   splitArtists,
 } from '../api/spotify';
 
-const row = (videoId: string, setVideoId: string, title: string, artist: string, dur: string) => ({
-  musicResponsiveListItemRenderer: {
-    playlistItemData: { videoId, playlistSetVideoId: setVideoId },
-    flexColumns: [
-      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: title }] } } },
-      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: artist }] } } },
-    ],
-    fixedColumns: [
-      { musicResponsiveListItemFixedColumnRenderer: { text: { runs: [{ text: dur }] } } },
-    ],
-  },
-});
-
 const entry = (n: number): PlaylistEntry => ({
   videoId: `vid${n}`.padEnd(11, 'x'),
   setVideoId: `set${n}`,
@@ -59,37 +45,36 @@ const entry = (n: number): PlaylistEntry => ({
 });
 
 describe('playlist manager data', () => {
-  it('reads entries with their slot ids and skips the suggestions shelf', () => {
-    const page = {
-      contents: [
-        {
-          musicPlaylistShelfRenderer: {
-            contents: [
-              row('aaaaaaaaaaa', 's1', 'One', 'Ado', '3:05'),
-              row('bbbbbbbbbbb', 's2', 'Two', 'Ado', '1:02:03'),
-            ],
-          },
-        },
-        {
-          musicShelfRenderer: {
-            title: { runs: [{ text: 'Suggestions' }] },
-            contents: [row('ccccccccccc', 's3', 'Nope', 'X', '2:00')],
-          },
-        },
-      ],
-    };
-    const got = collectEntries(page);
-    expect(got.map((e) => e.title)).toEqual(['One', 'Two']);
-    expect(got[0]).toMatchObject({ setVideoId: 's1', artist: 'Ado', durationSec: 185 });
-    expect(got[1].durationSec).toBe(3723);
+  it('pages playlist details through the backend until the token repeats', async () => {
+    const head = { title: 'Mine', description: '', privacy: 'PRIVATE', owned: true };
+    const first = { ...head, entries: [entry(1)], next: 'T1' };
+    const later = { ...head, owned: false, entries: [entry(2)], next: 'T1' };
+    invokeMock.mockImplementation(async (_cmd, args) =>
+      (args as { continuation: string | null }).continuation ? later : first
+    );
+    const partial = vi.fn();
+    const got = await loadPlaylistDetails('PLmine', 'en', 60, partial);
+    expect(got).toEqual({ ...head, entries: [entry(1), entry(2)] });
+    expect(invokeMock).toHaveBeenNthCalledWith(1, 'ytm_playlist_details', {
+      lang: 'en',
+      browseId: 'VLPLmine',
+      continuation: null,
+    });
+    expect(invokeMock).toHaveBeenNthCalledWith(2, 'ytm_playlist_details', {
+      lang: 'en',
+      browseId: null,
+      continuation: 'T1',
+    });
+    expect(invokeMock).toHaveBeenCalledTimes(2);
+    expect(partial).toHaveBeenCalledTimes(2);
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue('');
   });
 
-  it('parses counts and durations in both languages', () => {
+  it('parses track counts in both languages', () => {
     expect(parseTrackCount('tonieninja • 28 tracks')).toBe(28);
     expect(parseTrackCount('Playlista • 1,204 utworów')).toBe(1204);
     expect(parseTrackCount('Auto playlist')).toBeNull();
-    expect(parseDuration('4:07')).toBe(247);
-    expect(parseDuration('soon')).toBeNull();
   });
 
   it('sorts out whose playlist is whose', () => {
@@ -213,13 +198,6 @@ describe('spotify matching', () => {
 });
 
 describe('ownership', () => {
-  it('treats an edit header as proof of ownership', () => {
-    const own = findHeader({ header: { musicPlaylistEditHeaderRenderer: { privacy: 'PRIVATE' } } });
-    expect(own.owned).toBe(true);
-    expect(own.privacy).toBe('PRIVATE');
-    expect(findHeader({ header: { musicResponsiveHeaderRenderer: {} } }).owned).toBe(false);
-  });
-
   it('flips a saved summary to editable once we know it is ours', () => {
     const list = [
       {

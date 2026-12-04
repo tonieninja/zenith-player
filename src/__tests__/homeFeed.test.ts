@@ -1,122 +1,133 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import fx from './fixtures/ytm/home_feed.json';
+import type { Section, Track } from '../api/youtube';
 import { translations } from '../i18n';
 
-// prawdziwe odpowiedzi gościa (pl, en) przycięte do 3 pozycji na półkę
-type Args = { browseId: string; params: string | null; continuation?: string; hl: string };
-let cookie = '';
-let route: (a: Args) => unknown | Promise<unknown> = () => ({});
+// półki z prawdziwych odpowiedzi rozkłada backend (src-tauri/src/innertube/tests.rs); tu zostaje składanie Głównej
+type Args = {
+  lang: string;
+  browseId: string | null;
+  params: string | null;
+  continuation: string | null;
+  visitor: string | null;
+};
+type Page = {
+  sections: Section[];
+  next: string | null;
+  visitor: string | null;
+  chips: { title: string; params: string }[];
+  header: null;
+};
+let signedIn = false;
+let route: (a: Args) => Page | Promise<Page> = () => page([]);
 const calls: Args[] = [];
+let groups: () => unknown = () => [];
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string, args: Args) => {
-    if (cmd === 'get_ytm_cookies') return cookie;
-    if (cmd !== 'ytm_browse') return null;
+    if (cmd === 'ytm_signed_in') return signedIn;
+    if (cmd === 'ytm_mood_groups') return groups();
+    if (cmd !== 'ytm_browse_page') return null;
     calls.push(args);
-    return JSON.stringify(await route(args));
-  },
-}));
-vi.mock('@tauri-apps/plugin-http', () => ({
-  fetch: async () => {
-    throw new Error('offline');
+    return route(args);
   },
 }));
 
-const SIGNED = 'SAPISID=test; __Secure-3PSID=test';
+const page = (
+  sections: Section[],
+  next: string | null = null,
+  chips: Page['chips'] = []
+): Page => ({ sections, next, visitor: 'VIS', chips, header: null });
+const tr = (id: string, cover = ''): Track => ({
+  id,
+  type: 'track',
+  title: id,
+  artist: 'A',
+  cover,
+});
+const of = (id: string, type: Track['type']): Track => ({
+  id,
+  type,
+  title: id,
+  artist: 'A',
+  cover: '',
+});
+const shelf = (title: string, items: Track[], extra: Partial<Section> = {}): Section => ({
+  title,
+  items,
+  ...extra,
+});
 
-const tokenOf = (node: unknown): string | null => {
-  if (!node || typeof node !== 'object') return null;
-  const n = node as Record<string, any>;
-  const t =
-    n.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token ??
-    n.nextContinuationData?.continuation;
-  if (typeof t === 'string') return t;
-  for (const v of Object.values(n)) {
-    const found = tokenOf(v);
-    if (found) return found;
-  }
-  return null;
-};
-
-/** Główna z kolejnymi stronami podpiętymi pod ich tokeny. */
-const homeRoute = (pages: unknown[], extra: (a: Args) => unknown = () => ({ error: 1 })) => {
-  const byToken = new Map(pages.slice(0, -1).map((p, i) => [tokenOf(p), pages[i + 1]]));
-  return (a: Args) => {
-    if (a.continuation) return byToken.get(a.continuation) ?? { error: 1 };
+const CHIPS = [
+  { title: 'Relaks', params: 'P_RELAX' },
+  { title: 'Podcasty', params: 'P_PODCASTS' },
+  { title: 'Energize', params: 'P_ENERGIZE' },
+];
+// Główna z dwiema stronami kontynuacji, jak u gościa po polsku
+const PL = [
+  page(
+    [
+      shelf('Składanki na bazie utworu', [tr('qp000000001'), of('VLRDCLAK5uy_x', 'playlist')]),
+      shelf('Muzyka na imprezę', [of('VLPLparty', 'playlist')], {
+        strapline: "IT'S THAT TIME OF THE WEEK",
+      }),
+    ],
+    'T1',
+    CHIPS
+  ),
+  page(
+    [
+      shelf('Nowości', [of('MPREb_new', 'album')], {
+        more: { browseId: 'FEmusic_new_releases_albums' },
+      }),
+    ],
+    'T2'
+  ),
+  page([shelf('Na koniec', [tr('last0000001')])]),
+];
+const homeRoute =
+  (pages: Page[], extra: (a: Args) => Page = () => page([])) =>
+  (a: Args) => {
+    if (a.continuation) return pages[Number(a.continuation.slice(1))] ?? page([]);
     if (a.browseId === 'FEmusic_home' && !a.params) return pages[0];
     return extra(a);
   };
-};
-
 const contCalls = () => calls.filter((c) => c.continuation).length;
-
-const mixShelf = (title: string, ids: string[]) => ({
-  musicCarouselShelfRenderer: {
-    header: { musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: title }] } } },
-    contents: ids.map((id, i) => ({
-      musicTwoRowItemRenderer: {
-        title: { runs: [{ text: `My Mix ${i + 1}` }] },
-        subtitle: { runs: [{ text: 'Artist' }] },
-        navigationEndpoint: {
-          browseEndpoint: {
-            browseId: `VL${id}`,
-            browseEndpointContextSupportedConfigs: {
-              browseEndpointContextMusicConfig: { pageType: 'MUSIC_PAGE_TYPE_PLAYLIST' },
-            },
-          },
-        },
-      },
-    })),
-  },
-});
-
-/** Kanał chipu w kształcie zalogowanego: gościnny kanał z półką osobistych miksów na górze. */
-const signedChipFeed = () => {
-  const feed = structuredClone(fx.chipEnergize) as any;
-  const list = feed.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content;
-  list.sectionListRenderer.contents.unshift(
-    mixShelf('Mixed for you: Energize', ['RDTMAK5uy_energize1', 'RDTMAK5uy_energize2'])
-  );
-  return feed;
-};
 
 let yt: typeof import('../api/youtube');
 
 beforeEach(async () => {
   vi.resetModules();
-  cookie = '';
+  signedIn = false;
   calls.length = 0;
-  route = () => ({});
+  route = () => page([]);
+  groups = () => [];
   yt = await import('../api/youtube');
 });
 
 describe('home feed', () => {
   it('turns the song-mix shelf into quick picks and keeps straplines, chips and "more"', async () => {
-    route = homeRoute(fx.pl);
+    route = homeRoute(PL);
     const feed = await yt.getHomeFeed('pl');
     expect(feed.key).toBe('FEmusic_home:pl:0');
-    expect(feed.quickPicks.length).toBeGreaterThan(0);
-    expect(feed.quickPicks.every((t) => t.type === 'track')).toBe(true);
-    expect(feed.sections.map((s) => s.title)).not.toContain('Składanki na bazie utworu');
-    expect(feed.sections[0]).toMatchObject({
-      title: 'Muzyka na imprezę',
-      strapline: "IT'S THAT TIME OF THE WEEK",
-    });
+    expect(feed.quickPicks.map((t) => t.id)).toEqual(['qp000000001']);
+    expect(feed.sections.map((s) => s.title)).toEqual(['Muzyka na imprezę']);
+    expect(feed.sections[0].strapline).toBe("IT'S THAT TIME OF THE WEEK");
     expect(feed.more).toBe(true);
     const chips = Object.fromEntries(feed.chips.map((c) => [c.title, c.browseId]));
     // gość: chip z odpowiednikiem w kategoriach otwiera kategorię, reszta kanał chipu
     expect(chips['Relaks']).toBe(yt.MOODS_AND_MOMENTS.find((m) => m.id === 'chill')!.browseId);
-    expect(chips['Podcasty']).toMatch(/^FEmusic_home::/);
+    expect(chips['Podcasty']).toBe('FEmusic_home::P_PODCASTS');
+    expect(calls[0]).toMatchObject({ lang: 'pl', browseId: 'FEmusic_home', params: null });
   });
 
   it('loads one continuation page per call and stops after the last one', async () => {
-    route = homeRoute(fx.pl);
+    route = homeRoute(PL);
     await yt.getHomeFeed('pl');
     const [a, b] = await Promise.all([yt.getHomeNextPage('pl'), yt.getHomeNextPage('pl')]);
     expect(a).toBe(b);
     expect(contCalls()).toBe(1);
-    const releases = a.sections.find((s) => s.title === 'Nowości');
-    expect(releases?.more?.browseId).toBe('FEmusic_new_releases_albums');
+    expect(calls[1]).toMatchObject({ continuation: 'T1', visitor: 'VIS', browseId: null });
+    expect(a.sections[0].more?.browseId).toBe('FEmusic_new_releases_albums');
     expect(a.more).toBe(true);
     const last = await yt.getHomeNextPage('pl');
     expect(last.sections.length).toBeGreaterThan(0);
@@ -130,30 +141,30 @@ describe('home feed', () => {
   });
 
   it('moves quick picks that arrive with a continuation page', async () => {
-    route = homeRoute(fx.en);
+    route = homeRoute([
+      page([shelf('Listen again', [tr('aaaaaaaaaaa')])], 'T1'),
+      page([shelf('Quick picks', [tr('qp000000001'), tr('qp000000002')])]),
+    ]);
     const feed = await yt.getHomeFeed('en');
     expect(feed.quickPicks).toEqual([]);
-    const page = await yt.getHomeNextPage('en');
-    expect(page.quickPicks.length).toBeGreaterThan(0);
-    expect(page.sections.map((s) => s.title)).not.toContain('Quick picks');
-    expect((await yt.getHomeFeed('en')).quickPicks).toEqual(page.quickPicks);
+    const next = await yt.getHomeNextPage('en');
+    expect(next.quickPicks.map((t) => t.id)).toEqual(['qp000000001', 'qp000000002']);
+    expect(next.sections.map((s) => s.title)).not.toContain('Quick picks');
+    expect((await yt.getHomeFeed('en')).quickPicks).toEqual(next.quickPicks);
   });
 
   it('does not invent quick picks from playlist shelves', async () => {
-    const first = structuredClone(fx.pl[0]) as any;
-    const list = first.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content;
-    list.sectionListRenderer.contents = list.sectionListRenderer.contents.filter(
-      (s: any) => !JSON.stringify(s).includes('Składanki na bazie utworu')
-    );
-    route = homeRoute([first, ...fx.pl.slice(1)]);
+    route = homeRoute([
+      page([shelf('Składanki na bazie utworu', [of('VLPLa', 'playlist')]), PL[0].sections[1]]),
+    ]);
     const feed = await yt.getHomeFeed('pl');
     expect(feed.quickPicks).toEqual([]);
-    expect(feed.sections.length).toBeGreaterThan(0);
+    expect(feed.sections).toHaveLength(2);
   });
 
   it('drops a continuation that belongs to a home feed fetched again meanwhile', async () => {
     let release: () => void = () => {};
-    const base = homeRoute(fx.pl);
+    const base = homeRoute(PL);
     route = (a) => (a.continuation ? new Promise((r) => (release = () => r(base(a)))) : base(a));
     await yt.getHomeFeed('pl');
     const pending = yt.getHomeNextPage('pl');
@@ -161,96 +172,77 @@ describe('home feed', () => {
     yt.clearHomeBrowseCache();
     await yt.getHomeFeed('pl');
     release();
-    const page = await pending;
-    expect(page.sections).toEqual([]);
-    expect(page.more).toBe(true);
+    const next = await pending;
+    expect(next.sections).toEqual([]);
+    expect(next.more).toBe(true);
   });
 
-  it('shows podcast episodes from the Podcasts chip with the show name', async () => {
-    route = () => fx.podcasts;
-    const [shelf] = await yt.getMoodPage('FEmusic_home::podcasts', 'Podcasts', 'en');
-    expect(shelf.title).toBe('History');
-    expect(shelf.items[0]).toMatchObject({ type: 'track', artist: 'Scandalous Women' });
-    expect(shelf.items[0].id).toMatch(/^[\w-]{11}$/);
-  });
-
-  it('keeps the grid title of a mood page and marks it as a wrapping grid', async () => {
-    route = () => fx.christmas;
-    const page = await yt.getMoodPage('FEmusic_moods_and_genres_category::xmas', 'Christmas', 'en');
-    expect(page.map((s) => [s.title, s.layout])).toEqual([
+  it('opens a chip feed and a mood grid with their params and keeps the grid layout', async () => {
+    const grid = [
+      shelf('Spotlight', [of('VLPLs', 'playlist')], { layout: 'grid' }),
+      shelf('Featured playlists', [of('VLPLf', 'playlist')]),
+    ];
+    route = () => page(grid);
+    await yt.getMoodPage('FEmusic_home::podcasts', 'Podcasts', 'en');
+    expect(calls[0]).toMatchObject({ browseId: 'FEmusic_home', params: 'podcasts' });
+    const xmas = await yt.getMoodPage('FEmusic_moods_and_genres_category::xmas', 'Xmas', 'en');
+    expect(xmas.map((s) => [s.title, s.layout])).toEqual([
       ['Spotlight', 'grid'],
       ['Featured playlists', undefined],
     ]);
+    expect(calls[1]).toMatchObject({
+      browseId: 'FEmusic_moods_and_genres_category',
+      params: 'xmas',
+    });
   });
 
   it('signed in: chips open the filtered home feed', async () => {
-    cookie = SIGNED;
-    route = homeRoute(fx.en);
+    signedIn = true;
+    route = homeRoute(PL);
     const feed = await yt.getHomeFeed('en');
     expect(feed.key).toBe('FEmusic_home:en:1');
-    expect(feed.chips.length).toBeGreaterThan(5);
-    expect(feed.chips.every((c) => c.browseId.startsWith('FEmusic_home::'))).toBe(true);
+    expect(feed.chips.map((c) => c.browseId)).toEqual([
+      'FEmusic_home::P_RELAX',
+      'FEmusic_home::P_PODCASTS',
+      'FEmusic_home::P_ENERGIZE',
+    ]);
   });
 });
 
 describe('for you page', () => {
-  const card = (title: string, thumb: string, navigationEndpoint: object) => ({
-    musicTwoRowItemRenderer: {
-      title: { runs: [{ text: title }] },
-      subtitle: { runs: [{ text: 'Artist' }] },
-      thumbnailRenderer: {
-        musicThumbnailRenderer: { thumbnail: { thumbnails: [{ url: thumb, width: 226 }] } },
-      },
-      navigationEndpoint,
-    },
-  });
-  const watch = (videoId: string, musicVideoType: string) => ({
-    watchEndpoint: {
-      videoId,
-      watchEndpointMusicSupportedConfigs: { watchEndpointMusicConfig: { musicVideoType } },
-    },
-  });
-  const browse = (browseId: string, pageType: string) => ({
-    browseEndpoint: {
-      browseId,
-      browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } },
-    },
-  });
   const lh3 = 'https://lh3.googleusercontent.com/cover=w226-h226-l90-rj';
-  const listenAgain = {
-    musicCarouselShelfRenderer: {
-      header: {
-        musicCarouselShelfBasicHeaderRenderer: { title: { runs: [{ text: 'Listen again' }] } },
-      },
-      contents: [
-        card('Song', lh3, watch('songAAAAAAA', 'MUSIC_VIDEO_TYPE_ATV')),
-        card('Album', lh3, browse('MPREb_album', 'MUSIC_PAGE_TYPE_ALBUM')),
-        card(
-          'Video',
-          'https://i.ytimg.com/vi/vidAAAAAAAA/hqdefault.jpg?sqp=x',
-          watch('vidAAAAAAAA', 'MUSIC_VIDEO_TYPE_OMV')
-        ),
-        card('Artist', lh3, browse('UCartist', 'MUSIC_PAGE_TYPE_ARTIST')),
-      ],
-    },
-  };
+  const listenAgain = shelf('Listen again', [
+    tr('songAAAAAAA', lh3),
+    of('MPREb_album', 'album'),
+    tr('vidAAAAAAAA', 'https://i.ytimg.com/vi/vidAAAAAAAA/hqdefault.jpg'),
+    of('UCartist', 'artist'),
+  ]);
+  const mixes = shelf('Mixed for you', [
+    of('VLRDTMAK5uy_mix1', 'playlist'),
+    of('VLRDTMAK5uy_mix2', 'playlist'),
+  ]);
+  // „New releases” z New Release Mix to półka konta, więc jej miks i albumy też trafiają na stronę
+  const releases = shelf('New releases', [
+    of('VLRDTMAK5uy_newmix', 'playlist'),
+    of('MPREb_new1', 'album'),
+  ]);
+  const feed = () =>
+    homeRoute([
+      page([listenAgain, mixes, releases, shelf('Charts', [tr('chart000001')])], 'T1'),
+      page([shelf('Quick picks', [tr('qp000000001')])]),
+    ]);
 
-  it('signed in: parses a mixed shelf into one section per kind, mixes and quick picks on top', async () => {
-    cookie = SIGNED;
-    const first = structuredClone(fx.en[0]) as any;
-    const list = first.contents.singleColumnBrowseResultsRenderer.tabs[0].tabRenderer.content;
-    list.sectionListRenderer.contents.unshift(
-      listenAgain,
-      mixShelf('Mixed for you', ['RDTMAK5uy_mix1', 'RDTMAK5uy_mix2'])
-    );
-    route = homeRoute([first, ...fx.en.slice(1)]);
+  it('signed in: one section per kind, mixes and quick picks on top', async () => {
+    signedIn = true;
+    route = feed();
     const t = translations.en;
-    const page = await yt.getForYou(
+    const updates: number[] = [];
+    const sections = await yt.getForYou(
       'en',
-      () => {},
+      (s) => updates.push(s.length),
       () => false
     );
-    expect(page.map((s) => s.title)).toEqual([
+    expect(sections.map((s) => s.title)).toEqual([
       t.mixesForYou,
       t.quickPicks,
       t.libAlbums,
@@ -258,21 +250,22 @@ describe('for you page', () => {
       t.libSongs,
       t.libArtists,
     ]);
-    const ids = Object.fromEntries(page.map((s) => [s.title, s.items.map((i) => i.id)]));
-    // „New releases” z New Release Mix to półka konta, więc jej miks i albumy też trafiają na stronę
+    const ids = Object.fromEntries(sections.map((s) => [s.title, s.items.map((i) => i.id)]));
     expect(ids[t.mixesForYou]).toEqual([
       'VLRDTMAK5uy_mix1',
       'VLRDTMAK5uy_mix2',
-      'VLRDTMAK5uy_lr0LWzGrq6FU9GIxWvFHTRPQD2LHMqlFA',
+      'VLRDTMAK5uy_newmix',
     ]);
-    expect(ids[t.libAlbums]).toEqual(['MPREb_kg3qpcMo2vB', 'MPREb_TINpB57piQG', 'MPREb_album']);
+    expect(ids[t.quickPicks]).toEqual(['qp000000001']);
+    expect(ids[t.libAlbums]).toEqual(['MPREb_new1', 'MPREb_album']);
     expect(ids[t.forYouVideos]).toEqual(['vidAAAAAAAA']);
     expect(ids[t.libSongs]).toEqual(['songAAAAAAA']);
     expect(ids[t.libArtists]).toEqual(['UCartist']);
+    expect(updates.length).toBeGreaterThan(1);
   });
 
   it('guest: stays empty', async () => {
-    route = homeRoute(fx.en);
+    route = feed();
     expect(
       await yt.getForYou(
         'en',
@@ -285,45 +278,63 @@ describe('for you page', () => {
 
 describe('mood page mixes', () => {
   const ENERGIZE = 'FEmusic_moods_and_genres_category::ggMPOg1uX1JOQWZFeDByc2Jm';
+  const category = page([shelf('Energize', [of('VLPLenergy', 'playlist')])]);
   const extra = (a: Args) =>
-    a.browseId === 'FEmusic_home' ? signedChipFeed() : (fx.chipEnergize as unknown);
+    a.browseId === 'FEmusic_home'
+      ? page([
+          shelf('Mixed for you: Energize', [
+            of('VLRDTMAK5uy_energize1', 'playlist'),
+            of('VLRDTMAK5uy_energize2', 'playlist'),
+          ]),
+        ])
+      : category;
 
   it('signed in: puts the mixes from the chip with the same name on top', async () => {
-    cookie = SIGNED;
-    route = homeRoute(fx.en, extra);
-    const page = await yt.getMoodPage(ENERGIZE, 'Energize', 'en');
-    expect(page[0].title).toBe('Mixes for you');
-    expect(page[0].items.map((t) => t.id.replace(/^VL/, ''))).toEqual([
-      'RDTMAK5uy_energize1',
-      'RDTMAK5uy_energize2',
+    signedIn = true;
+    route = homeRoute(PL, extra);
+    const sections = await yt.getMoodPage(ENERGIZE, 'Energize', 'en');
+    expect(sections[0].title).toBe(translations.en.mixesForYou);
+    expect(sections[0].items.map((t) => t.id)).toEqual([
+      'VLRDTMAK5uy_energize1',
+      'VLRDTMAK5uy_energize2',
     ]);
-    expect(page.length).toBeGreaterThan(1);
-    expect(calls.some((c) => c.browseId === 'FEmusic_home' && c.params)).toBe(true);
+    expect(sections.length).toBe(2);
+    expect(calls.some((c) => c.browseId === 'FEmusic_home' && c.params === 'P_ENERGIZE')).toBe(
+      true
+    );
   });
 
   it('guest: shows the category page as it is', async () => {
-    route = homeRoute(fx.en, extra);
-    const page = await yt.getMoodPage(ENERGIZE, 'Energize', 'en');
-    expect(page[0].title).not.toBe('Mixes for you');
+    route = homeRoute(PL, extra);
+    const sections = await yt.getMoodPage(ENERGIZE, 'Energize', 'en');
+    expect(sections).toEqual(category.sections);
     expect(calls.some((c) => c.browseId === 'FEmusic_home')).toBe(false);
   });
 });
 
 describe('moods and genres', () => {
-  it('reads groups, names and stripe colours from the live page', () => {
-    const groups = yt.parseMoodGroups(fx.moods);
-    expect(groups.map((g) => g.title)).toEqual(['Moods & moments', 'Genres']);
-    for (const g of groups) {
-      expect(g.items.length).toBeGreaterThan(0);
-      for (const c of g.items) {
-        expect(c.color).toMatch(/^#[0-9a-f]{6}$/);
-        expect(c.browseId).toMatch(/^FEmusic_moods_and_genres_category::/);
-      }
-    }
+  it('keeps the groups from the backend for the session', async () => {
+    const list = [
+      {
+        title: 'Genres',
+        items: [{ id: 'x', title: 'Rock', browseId: 'FEmusic_moods_and_genres_category::x' }],
+      },
+    ];
+    let asked = 0;
+    groups = () => {
+      asked += 1;
+      return list;
+    };
+    expect(await yt.getMoodGroups('en')).toEqual(list);
+    expect(await yt.getMoodGroups('en')).toEqual(list);
+    expect(yt.peekMoodGroups('en')).toEqual(list);
+    expect(asked).toBe(1);
   });
 
   it('falls back (null) when the page fails', async () => {
-    route = () => ({ error: 1 });
+    groups = () => Promise.reject('HTTP 500: x');
     expect(await yt.getMoodGroups('en')).toBeNull();
+    groups = () => [];
+    expect(await yt.getMoodGroups('pl')).toBeNull();
   });
 });

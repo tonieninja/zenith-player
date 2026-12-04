@@ -37,8 +37,6 @@
     {
       "identifier": "http:default",
       "allow": [
-        { "url": "https://*.youtube.com/*" },
-        { "url": "https://music.youtube.com/*" },
         { "url": "https://*.googlevideo.com/*" },
         { "url": "https://translate.googleapis.com/*" },
         { "url": "https://sponsor.ajay.app/*" },

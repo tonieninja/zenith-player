@@ -1,82 +1,75 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import songRadio from './fixtures/ytm/next_song_radio.json';
-import tunedRadio from './fixtures/ytm/next_radio_tuned.json';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
+const invokeMock = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args?: unknown) => invokeMock(cmd, args),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn(async () => {}),
   emitTo: vi.fn(async () => {}),
   listen: vi.fn(async () => () => {}),
 }));
-const fetchMock = vi.fn();
-vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMock(...a) }));
 
-const { getRadioChips, getRadioTracks, parseRadioChips } = await import('../api/youtube');
+const { getRadioChips, getRadioTracks } = await import('../api/youtube');
 const { RadioChips } = await import('../components/queue/RadioChips');
 const { QueueDrawer } = await import('../components/queue/QueueDrawer');
 const { replaceUpcoming } = await import('../utils/playback');
 
-const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
-const sentBody = (call: number) => JSON.parse(fetchMock.mock.calls[call][1].body as string);
+const chip = (label: string, playlistId: string, selected = false) => ({
+  label,
+  playlistId,
+  params: `P_${label}`,
+  selected,
+});
+const chips = [
+  chip('All', 'RDAMVM5NV6Rdv1a3I', true),
+  chip('Popular', 'RDATpYv5NV6Rdv1a3I'),
+  chip('Discover', 'RDATdYv5NV6Rdv1a3I'),
+  chip('Deep cuts', 'RDATcYv5NV6Rdv1a3I'),
+];
+const track = (id: string) => ({ id, type: 'track', title: id, artist: 'A', cover: '' });
+const queueArgs = (call: number) => invokeMock.mock.calls[call][1];
 
 beforeAll(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
-beforeEach(() => fetchMock.mockReset());
+beforeEach(() => invokeMock.mockReset());
 
-describe('radio chips from the next endpoint', () => {
-  it('reads labels, the selected chip and each tuned endpoint', () => {
-    const chips = parseRadioChips(songRadio);
-    expect(chips.map((c) => c.label).slice(0, 4)).toEqual([
-      'All',
-      'Popular',
-      'Discover',
-      'Deep cuts',
-    ]);
-    expect(chips.filter((c) => c.selected).map((c) => c.label)).toEqual(['All']);
-    expect(chips[0].playlistId).toBe('RDAMVM5NV6Rdv1a3I');
-    expect(chips[1].playlistId).toBe('RDATpYv5NV6Rdv1a3I');
-    expect(chips.every((c) => c.params.length > 0)).toBe(true);
-  });
-
-  it('has no chips for a tuned queue, an album or garbage', () => {
-    expect(parseRadioChips(tunedRadio)).toEqual([]);
-    expect(parseRadioChips({ contents: {} })).toEqual([]);
-    expect(parseRadioChips(null)).toEqual([]);
-  });
-
-  it('asks for the radio with the queue playlist and reads its chips', async () => {
-    fetchMock.mockResolvedValueOnce(json(songRadio));
-    const chips = await getRadioChips('5NV6Rdv1a3I', 'RDEMni3jl65KF37F9JYsJM8DGg', 'pl');
-    expect(chips).toHaveLength(13);
-    const body = sentBody(0);
-    expect(body.playlistId).toBe('RDEMni3jl65KF37F9JYsJM8DGg');
-    expect(body.videoId).toBe('5NV6Rdv1a3I');
-    expect(body.context.client.hl).toBe('pl');
+describe('radio from the next endpoint', () => {
+  it('asks for the radio with the queue playlist and returns its chips', async () => {
+    invokeMock.mockResolvedValueOnce({ tracks: [], chips });
+    expect(await getRadioChips('5NV6Rdv1a3I', 'RDEMni3jl65KF37F9JYsJM8DGg', 'pl')).toEqual(chips);
+    expect(invokeMock.mock.calls[0][0]).toBe('ytm_next_queue');
+    expect(queueArgs(0)).toMatchObject({
+      lang: 'pl',
+      videoId: '5NV6Rdv1a3I',
+      playlistId: 'RDEMni3jl65KF37F9JYsJM8DGg',
+      params: 'wAEB',
+    });
   });
 
   it('tunes from the playing song with the chip endpoint and drops that song', async () => {
-    const popular = parseRadioChips(songRadio)[1];
-    fetchMock.mockResolvedValueOnce(json(tunedRadio));
-    const tracks = await getRadioTracks('5NV6Rdv1a3I', 'en', false, popular);
-    const body = sentBody(0);
-    expect(body.playlistId).toBe(popular.playlistId);
-    expect(body.params).toBe(popular.params);
-    expect(tracks.length).toBeGreaterThan(0);
-    expect(tracks.some((t) => t.id === '5NV6Rdv1a3I')).toBe(false);
+    invokeMock.mockResolvedValueOnce({
+      tracks: [track('5NV6Rdv1a3I'), track('aaaaaaaaaaa')],
+      chips: [],
+    });
+    const tracks = await getRadioTracks('5NV6Rdv1a3I', 'en', false, chips[1]);
+    expect(queueArgs(0)).toMatchObject({ playlistId: chips[1].playlistId, params: 'P_Popular' });
+    expect(tracks.map((t) => t.id)).toEqual(['aaaaaaaaaaa']);
   });
 
-  it('keeps the plain song radio without a tune', async () => {
-    fetchMock.mockResolvedValueOnce(json(songRadio));
+  it('keeps the plain song radio without a tune and skips local files', async () => {
+    invokeMock.mockResolvedValueOnce({ tracks: [], chips: [] });
     await getRadioTracks('5NV6Rdv1a3I', 'en');
-    expect(sentBody(0)).toMatchObject({ playlistId: 'RDAMVM5NV6Rdv1a3I', params: 'wAEB' });
+    expect(queueArgs(0)).toMatchObject({ playlistId: 'RDAMVM5NV6Rdv1a3I', params: 'wAEB' });
+    expect(await getRadioChips('abcdefghijL', 'RDx', 'en')).toEqual([]);
+    expect(invokeMock).toHaveBeenCalledTimes(1);
   });
 });
 
 describe('radio chip row', () => {
-  const chips = parseRadioChips(songRadio);
   const render = (el: React.ReactElement) => {
     const host = document.createElement('div');
     document.body.appendChild(host);

@@ -87,7 +87,6 @@ import {
   waitForLogin,
   lastSessionCheckWasInconclusive,
   lastSessionCheckWasNetworkError,
-  applyInnertubeConfig,
   type LibraryCategory,
   type LyricsProvider,
   type LyricsResult,
@@ -4494,18 +4493,7 @@ export default function App() {
     }, 900);
 
     const bootstrap = async () => {
-      void (async () => {
-        const cached = await invoke<{ clientVersion?: string; apiKey?: string }>(
-          'get_innertube_config'
-        ).catch(() => null);
-        if (cached) applyInnertubeConfig(cached);
-        const report = await invoke<{
-          innertubeVersion?: string;
-          innertubeKey?: string;
-          playerVersion?: string;
-        }>('refresh_playback_deps').catch(() => null);
-        if (report) applyInnertubeConfig(report);
-      })();
+      void invoke('refresh_playback_deps').catch(() => null);
 
       if (adoptEngineRef.current()) return;
       if (pluginManager.isEnabled('queue-persist')) {

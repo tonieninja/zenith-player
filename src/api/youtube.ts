@@ -1,131 +1,31 @@
-import { fetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
-import { acceptLanguage, Language, LANGUAGES, regionOf, translations } from '../i18n';
+import { Language, LANGUAGES, translations } from '../i18n';
 import { moodLabel } from '../i18n/plugins';
-import { resolveFeedItem, bylineFromRuns, refsFromRuns, pickForYou } from '../utils/feed';
+import { pickForYou } from '../utils/feed';
 import { clearLyricsCache } from '../lyrics/fetch';
-import { isPlaceholderCover, isYouTubeVideoId, letterCover, localCover } from '../utils/covers';
+import { isYouTubeVideoId } from '../utils/covers';
 
-const DEFAULT_YTM_KEY = 'AIzaSyC9XL3ZjWddXya6X74dJoCTL-WEYFDNX30';
-let ytmKey = DEFAULT_YTM_KEY;
-
-const ytmUrl = (action: string) =>
-  `https://music.youtube.com/youtubei/v1/${action}?prettyPrint=false&key=${ytmKey}`;
-
-const dateClientVersion = () => {
-  const d = new Date();
-  const y = d.getUTCFullYear();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `1.${y}${m}${day}.01.00`;
-};
-
-const CLIENT_BASE = {
-  context: {
-    client: {
-      clientName: 'WEB_REMIX',
-      clientVersion: dateClientVersion(),
-    },
-  },
-};
-
-export function applyInnertubeConfig(cfg?: {
-  clientVersion?: string | null;
-  apiKey?: string | null;
-  innertubeVersion?: string | null;
-  innertubeKey?: string | null;
-}) {
-  if (!cfg) return;
-  const version = (cfg.clientVersion || cfg.innertubeVersion || '').trim();
-  const key = (cfg.apiKey || cfg.innertubeKey || '').trim();
-  if (version.startsWith('1.') && version.length >= 12) {
-    CLIENT_BASE.context.client.clientVersion = version;
-  }
-  if (key.startsWith('AIza') && key.length >= 20) {
-    ytmKey = key;
-  }
-}
-
-const buildClientContext = (lang: Language) => {
-  const client: Record<string, string> = {
-    ...CLIENT_BASE.context.client,
-    ...regionOf(lang),
-  };
-  return {
-    ...CLIENT_BASE,
-    context: { client },
-  };
-};
-
-const buildHeaders = (lang: Language) => ({
-  'Content-Type': 'application/json',
-  Origin: 'https://music.youtube.com',
-  'User-Agent':
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
-  Accept: '*/*',
-  'Accept-Language': acceptLanguage(lang),
-});
-
-let ytCookieCache: { cookie: string; ts: number } | null = null;
-const YT_COOKIE_TTL = 45 * 1000;
+// ciasteczko konta zna tylko backend, więc tu pamiętamy sam fakt zalogowania
+let signedInCache: { value: boolean; ts: number } | null = null;
+const SIGNED_IN_TTL = 45 * 1000;
 
 export function clearAuthCache() {
-  ytCookieCache = null;
+  signedInCache = null;
 }
 
 // null = IPC nie odpowiedział; takiego wyniku nie zapamiętujemy, bo udawałby wylogowanie przez 45 s
-const readYtmCookie = () =>
+const readSignedIn = () =>
   Promise.race([
-    invoke<string>('get_ytm_cookies'),
+    invoke<boolean>('ytm_signed_in'),
     new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 8000)),
   ]).catch(() => null);
 
-async function getYtmCookie(): Promise<string> {
-  if (ytCookieCache && Date.now() - ytCookieCache.ts < YT_COOKIE_TTL) return ytCookieCache.cookie;
-  let cookie = await readYtmCookie();
-  const hasSapi = Boolean(cookie && extractSapisid(cookie));
-  const hasPsid = Boolean(
-    cookie && (cookie.includes('__Secure-1PSID=') || cookie.includes('__Secure-3PSID='))
-  );
-  if (hasSapi && !hasPsid) {
-    clearAuthCache();
-    cookie = await readYtmCookie();
-  }
-  if (cookie == null) return '';
-  ytCookieCache = { cookie, ts: Date.now() };
-  return cookie;
-}
-
-function cookieValue(cookie: string, name: string): string | null {
-  const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = cookie.match(new RegExp(`(?:^|;\\s*)${esc}=([^;]+)`));
-  const value = m?.[1]?.trim();
-  return value ? value : null;
-}
-
-function extractSapisid(cookie: string): string | null {
-  return (
-    cookieValue(cookie, 'SAPISID') ||
-    cookieValue(cookie, '__Secure-3PAPISID') ||
-    cookieValue(cookie, '__Secure-1PAPISID')
-  );
-}
-
-const YTM_ORIGIN = 'https://music.youtube.com';
-
-export async function sapisidAuthorization(cookie: string, ts: number): Promise<string> {
-  const parts: string[] = [];
-  const sapi = cookieValue(cookie, 'SAPISID') || cookieValue(cookie, '__Secure-3PAPISID');
-  if (sapi) parts.push(`SAPISIDHASH ${ts}_${await sha1Hex(`${ts} ${sapi} ${YTM_ORIGIN}`)}`);
-  const p1 = cookieValue(cookie, '__Secure-1PAPISID');
-  if (p1) parts.push(`SAPISID1PHASH ${ts}_${await sha1Hex(`${ts} ${p1} ${YTM_ORIGIN}`)}`);
-  const p3 = cookieValue(cookie, '__Secure-3PAPISID');
-  if (p3) parts.push(`SAPISID3PHASH ${ts}_${await sha1Hex(`${ts} ${p3} ${YTM_ORIGIN}`)}`);
-  return parts.join(' ');
-}
-
 export async function isLoggedIn(): Promise<boolean> {
-  return Boolean(extractSapisid(await getYtmCookie()));
+  if (signedInCache && Date.now() - signedInCache.ts < SIGNED_IN_TTL) return signedInCache.value;
+  const value = await readSignedIn();
+  if (typeof value !== 'boolean') return false;
+  signedInCache = { value, ts: Date.now() };
+  return value;
 }
 
 let lastVerifyNetworkError = false;
@@ -137,68 +37,14 @@ export function lastSessionCheckWasInconclusive(): boolean {
   return lastVerifyInconclusive;
 }
 
-function loggedInFlag(raw: string): '0' | '1' | null {
-  const m = raw.match(/"key":"logged_in"\s*,\s*"value":\s*"(0|1)"/);
-  return m ? (m[1] as '0' | '1') : null;
-}
-
-function responseSaysLoggedOut(raw: string): boolean {
-  return loggedInFlag(raw) === '0';
-}
-
-function responseHasAccount(raw: string): boolean {
-  return (
-    raw.includes('activeAccountHeaderRenderer') ||
-    raw.includes('accountItemRenderer') ||
-    raw.includes('"accountItem"')
-  );
-}
-
-function responseSaysLoggedIn(raw: string): boolean {
-  if (responseSaysLoggedOut(raw)) return false;
-  return loggedInFlag(raw) === '1' || responseHasAccount(raw);
-}
-
 export async function verifyYtmSession(lang: Language): Promise<boolean> {
   lastVerifyNetworkError = false;
   lastVerifyInconclusive = false;
   if (!(await isLoggedIn())) return false;
-  const headers = await buildAuthHeaders(lang);
-  if (!headers.Authorization) return false;
-  try {
-    const response = await fetchWithTimeout(
-      ytmUrl('account/account_menu'),
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildClientContext(lang)),
-      },
-      6000
-    );
-    const raw = await response.text();
-    if (responseSaysLoggedOut(raw)) return false;
-    if (!response.ok) {
-      if (response.status === 401) return false;
-      if (response.status === 403) {
-        lastVerifyInconclusive = true;
-        return false;
-      }
-      lastVerifyNetworkError = true;
-      return false;
-    }
-    let data: unknown = null;
-    try {
-      data = raw ? JSON.parse(raw) : null;
-    } catch {
-      lastVerifyNetworkError = true;
-      return false;
-    }
-    if (data && typeof data === 'object' && (data as { error?: unknown }).error) return false;
-    return responseSaysLoggedIn(raw);
-  } catch {
-    lastVerifyNetworkError = true;
-    return false;
-  }
+  const state = await invoke<string>('ytm_session', { lang }).catch(() => 'network');
+  lastVerifyNetworkError = state === 'network';
+  lastVerifyInconclusive = state === 'inconclusive';
+  return state === 'in';
 }
 
 export async function resolveLoginState(lang: Language, force = false): Promise<boolean> {
@@ -216,25 +62,16 @@ export async function waitForLogin(lang: Language, attempts = 5, gapMs = 700): P
   return false;
 }
 
-async function sha1Hex(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(input));
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-async function buildAuthHeaders(lang: Language): Promise<Record<string, string>> {
-  const headers: Record<string, string> = { ...buildHeaders(lang) };
-  const cookie = await getYtmCookie();
-  const ts = Math.floor(Date.now() / 1000);
-  const authorization = await sapisidAuthorization(cookie, ts);
-  if (!authorization) return headers;
-  headers.Cookie = cookie;
-  headers.Authorization = authorization;
-  headers['X-Origin'] = YTM_ORIGIN;
-  headers['X-Goog-AuthUser'] = '0';
-  return headers;
-}
+// tłumaczenia ma tylko frontend, a parser w backendzie potrzebuje kilku tekstów zastępczych
+const labels = (lang: Language) => {
+  const t = translations[lang];
+  return {
+    unknownTrack: t.unknownTrack,
+    variousArtists: t.variousArtists,
+    sectionTitle: t.defaultSectionTitle,
+    searchResults: t.searchResults,
+  };
+};
 
 export interface Track {
   id: string;
@@ -527,7 +364,6 @@ const IMAGE_CACHE_LIMIT = 12;
 const BROWSE_CACHE_LIMIT = 6;
 const SEARCH_CACHE_LIMIT = 8;
 const IMAGE_CACHE_TTL = 30 * 60 * 1000;
-const YTIMG_BASE = 'https://i.ytimg.com/vi/';
 
 // TTL sprawdzany tylko przy odczycie zostawiał wygasłe listy w pamięci, dopóki nie wypchnął ich limit
 function dropExpired<T extends { ts: number }>(cache: Map<string, T>, ttl: number) {
@@ -672,28 +508,6 @@ async function invokeWithTimeout<T>(
   }
 }
 
-export function getOptimizedCover(
-  url: string | undefined,
-  size: 'small' | 'medium' | 'large'
-): string {
-  if (!url) return '';
-  if (isPlaceholderCover(url)) return localCover(url);
-  let u = url;
-  if (u.startsWith('//')) u = 'https:' + u;
-  if (u.includes('ytimg.com/vi')) {
-    const res = size === 'small' ? 'mqdefault' : 'hqdefault';
-    return u.replace(/\/[a-z0-9_]+\.jpg(\?.*)?$/i, `/${res}.jpg`);
-  }
-  const px = size === 'small' ? 120 : size === 'medium' ? 226 : 544;
-  if (/=w\d+-h\d+/i.test(u)) {
-    return u.replace(/=w\d+-h\d+/i, `=w${px}-h${px}`);
-  }
-  if (/=s\d+/i.test(u)) {
-    return u.replace(/=s\d+/i, `=s${px}`);
-  }
-  return u;
-}
-
 export interface HomeChip {
   id: string;
   title: string;
@@ -730,7 +544,7 @@ const homeChips = new Map<string, { title: string; params: string }[]>();
 const homePending = new Map<string, Promise<HomePage>>();
 
 export async function homeFeedKey(lang: Language): Promise<string> {
-  return `FEmusic_home:${lang}:${extractSapisid(await getYtmCookie()) ? '1' : '0'}`;
+  return `FEmusic_home:${lang}:${(await isLoggedIn()) ? '1' : '0'}`;
 }
 
 function splitQuickPicks(sections: Section[]): { sections: Section[]; quickPicks: Track[] } {
@@ -744,20 +558,6 @@ function splitQuickPicks(sections: Section[]): { sections: Section[]; quickPicks
     sections: sections.filter((_, i) => i !== at),
     quickPicks: sections[at].items.filter((i) => i.type === 'track'),
   };
-}
-
-function parseHomeChips(data: any): { title: string; params: string }[] {
-  const cloud = findRenderer(data?.contents, 'sectionListRenderer')?.header?.chipCloudRenderer;
-  const out: { title: string; params: string }[] = [];
-  for (const chip of cloud?.chips ?? []) {
-    const r = chip?.chipCloudChipRenderer;
-    const ep = r?.navigationEndpoint?.browseEndpoint;
-    const title = runsText(r?.text);
-    if (title && ep?.browseId === 'FEmusic_home' && typeof ep.params === 'string') {
-      out.push({ title, params: ep.params });
-    }
-  }
-  return out;
 }
 
 // nazwy chipów YTM różnią się od nazw kategorii o tych samych params
@@ -825,26 +625,13 @@ export async function getHomeNextPage(lang: Language): Promise<HomePage> {
 async function fetchHomePage(key: string, lang: Language): Promise<HomePage> {
   const next = homeNext.get(key);
   if (!next?.token) return { key, sections: [], quickPicks: [], more: false };
-  const json = JSON.parse(
-    await invokeWithTimeout<string>(
-      'ytm_browse',
-      {
-        browseId: 'FEmusic_home',
-        ...regionOf(lang),
-        params: null,
-        continuation: next.token,
-        visitor: next.visitor,
-      },
-      12000
-    )
-  );
-  if (json?.error) throw new Error('home continuation failed');
+  const cont = await browsePage(lang, { continuation: next.token, visitor: next.visitor });
   // Główna pobrana w międzyczasie od nowa ma własny token, a ta strona należy do poprzedniej
   if (homeNext.get(key) !== next) {
     return { key, sections: [], quickPicks: [], more: Boolean(homeNext.get(key)?.token) };
   }
-  next.token = findContinuationToken(json);
-  const page = splitQuickPicks(dedupeSections(parseShelves(json, translations[lang])));
+  next.token = cont.next;
+  const page = splitQuickPicks(dedupeSections(cont.sections));
   homeMore.set(key, dedupeSections([...(homeMore.get(key) ?? []), ...page.sections]));
   if (page.quickPicks.length && !homeQuick.has(key)) homeQuick.set(key, page.quickPicks);
   return { key, ...page, more: Boolean(next.token) };
@@ -951,41 +738,6 @@ export interface MoodGroup {
   items: MoodCategory[];
 }
 
-export function parseMoodGroups(data: unknown): MoodGroup[] {
-  const groups: MoodGroup[] = [];
-  const walk = (n: any) => {
-    if (!n || typeof n !== 'object') return;
-    if (Array.isArray(n)) {
-      n.forEach(walk);
-      return;
-    }
-    const grid = n.gridRenderer;
-    if (!grid) {
-      Object.values(n).forEach(walk);
-      return;
-    }
-    const items: MoodCategory[] = [];
-    for (const it of grid.items ?? []) {
-      const b = it?.musicNavigationButtonRenderer;
-      const ep = b?.clickCommand?.browseEndpoint;
-      const title = runsText(b?.buttonText);
-      if (!title || typeof ep?.browseId !== 'string') continue;
-      const browseId = ep.params ? `${ep.browseId}${BROWSE_PARAMS_SEP}${ep.params}` : ep.browseId;
-      const stripe = b.solid?.leftStripeColor;
-      // kolor przychodzi jako ARGB w jednej liczbie
-      const color =
-        typeof stripe === 'number'
-          ? `#${(stripe & 0xffffff).toString(16).padStart(6, '0')}`
-          : '#607D8B';
-      items.push({ id: browseId, title, browseId, color });
-    }
-    if (items.length)
-      groups.push({ title: runsText(grid.header?.gridHeaderRenderer?.title), items });
-  };
-  walk(data);
-  return groups;
-}
-
 const moodGroupsCache = new Map<string, { at: number; groups: MoodGroup[] }>();
 const lastMoodGroups = new Map<Language, MoodGroup[]>();
 
@@ -998,17 +750,9 @@ export async function getMoodGroups(lang: Language): Promise<MoodGroup[] | null>
   const key = await homeFeedKey(lang);
   const hit = moodGroupsCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.groups;
-  const groups = await invokeWithTimeout<string>(
-    'ytm_browse',
-    {
-      browseId: 'FEmusic_moods_and_genres',
-      ...regionOf(lang),
-      params: null,
-    },
-    12000
-  )
-    .then((text) => parseMoodGroups(JSON.parse(text)))
-    .catch(() => []);
+  const groups = await invokeWithTimeout<MoodGroup[]>('ytm_mood_groups', { lang }, 12000).catch(
+    () => []
+  );
   if (!groups.length) return null;
   moodGroupsCache.set(key, { at: Date.now(), groups });
   lastMoodGroups.set(lang, groups);
@@ -1029,36 +773,36 @@ export interface ArtistHeader {
 
 export type ArtistPage = { header: ArtistHeader | null; sections: Section[] };
 
-export function parseArtistHeader(data: any): ArtistHeader | null {
-  const h = data?.header?.musicImmersiveHeaderRenderer || data?.header?.musicVisualHeaderRenderer;
-  if (!h) return null;
-  const thumbs: { url?: string; width?: number }[] =
-    h.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
-  // baner ma proporcje 2,4:1, a getOptimizedCover przycina do kwadratu, więc bierzemy gotowy rozmiar do 1920 px
-  const byWidth = [...thumbs].sort((a, b) => (a.width || 0) - (b.width || 0));
-  const banner =
-    byWidth.filter((t) => (t.width || 0) <= 1920).at(-1)?.url || byWidth.at(-1)?.url || '';
-  const watch = (b: any) => b?.buttonRenderer?.navigationEndpoint?.watchEndpoint;
-  const shelf = findRenderer(data?.contents, 'musicShelfRenderer');
-  const songsId =
-    shelf?.bottomEndpoint?.browseEndpoint?.browseId ||
-    shelf?.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId;
-  return {
-    name: runsText(h.title),
-    description: runsText(h.description),
-    subscribers: runsText(h.subscriptionButton?.subscribeButtonRenderer?.subscriberCountText),
-    listeners: runsText(h.monthlyListenerCount),
-    banner,
-    songsId: typeof songsId === 'string' && songsId.startsWith('VL') ? songsId : null,
-    // ten sam tytuł co w parseShelves, żeby App znalazł sekcję najpopularniejszych utworów
-    songsTitle:
-      extractFirstText(shelf?.header?.musicShelfHeaderRenderer?.title) ||
-      extractFirstText(shelf?.title) ||
-      '',
-    shuffleId: watch(h.playButton)?.playlistId || null,
-    radioId: watch(h.startRadioButton)?.playlistId || null,
-  };
-}
+/** Strona browse rozłożona przez backend; chips to chipy Głównej, a header nagłówek wykonawcy. */
+type BrowsePage = {
+  sections: Section[];
+  next: string | null;
+  visitor: string | null;
+  chips: { title: string; params: string }[];
+  header: ArtistHeader | null;
+};
+
+type BrowseArgs = {
+  browseId?: string;
+  params?: string | null;
+  continuation?: string;
+  visitor?: string | null;
+};
+
+const browsePage = (lang: Language, args: BrowseArgs, ms = 12000) =>
+  invokeWithTimeout<BrowsePage>(
+    'ytm_browse_page',
+    {
+      lang,
+      labels: labels(lang),
+      browseId: null,
+      params: null,
+      continuation: null,
+      visitor: null,
+      ...args,
+    },
+    ms
+  );
 
 const artistCache = new Map<string, { data: ArtistPage; ts: number }>();
 const ARTIST_CACHE_MS = 120_000;
@@ -1080,19 +824,13 @@ export async function getArtistPage(browseId: string, lang: Language): Promise<A
 }
 
 async function fetchArtistPage(browseId: string, lang: Language, key: string): Promise<ArtistPage> {
-  const raw = await invokeWithTimeout<string>(
-    'ytm_browse',
-    { browseId, ...regionOf(lang), params: null },
-    12000
-  )
-    .then((text) => JSON.parse(text))
-    // jak getMoodPlaylist: błąd daje pustą stronę z przyciskiem „Ponów”, nie wyjątek
-    .catch(() => ytmBrowseRaw({ browseId }, lang).catch(() => null));
+  // jak getMoodPlaylist: błąd daje pustą stronę z przyciskiem „Ponów”, nie wyjątek
+  const raw = await browsePage(lang, { browseId }).catch(() => null);
   const page: ArtistPage = {
-    header: parseArtistHeader(raw),
-    sections: dedupeSections(parseShelves(raw, translations[lang])),
+    header: raw?.header ?? null,
+    sections: dedupeSections(raw?.sections ?? []),
   };
-  const visitor = raw?.responseContext?.visitorData;
+  const visitor = raw?.visitor;
   if (typeof visitor === 'string') {
     for (const s of page.sections) {
       if (s.more?.params) subpageVisitor.set(moreBrowseId(s.more), visitor);
@@ -1105,31 +843,6 @@ async function fetchArtistPage(browseId: string, lang: Language, key: string): P
     pruneOldest(artistCache, 20);
   }
   return page;
-}
-
-function findContinuationToken(node: any): string | null {
-  let found: string | null = null;
-  const walk = (n: any) => {
-    if (!n || found) return;
-    if (Array.isArray(n)) {
-      n.forEach(walk);
-      return;
-    }
-    if (typeof n !== 'object') return;
-    const modern = n.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
-    if (typeof modern === 'string' && modern) {
-      found = modern;
-      return;
-    }
-    const legacy = n.nextContinuationData?.continuation;
-    if (typeof legacy === 'string' && legacy) {
-      found = legacy;
-      return;
-    }
-    Object.values(n).forEach(walk);
-  };
-  walk(node);
-  return found;
 }
 
 function dedupeSections(sections: Section[]): Section[] {
@@ -1154,49 +867,6 @@ function dedupeSections(sections: Section[]): Section[] {
     });
 }
 
-async function fetchWithTimeout(
-  url: string,
-  init: RequestInit,
-  timeoutMs = 14000
-): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    return await fetch(url, { ...init, signal: controller.signal });
-  } finally {
-    window.clearTimeout(timer);
-  }
-}
-
-export async function ytmBrowseRaw(
-  body: { browseId?: string; continuation?: string },
-  lang: Language
-): Promise<any> {
-  const response = await fetchWithTimeout(ytmUrl('browse'), {
-    method: 'POST',
-    headers: await buildAuthHeaders(lang),
-    body: JSON.stringify({ ...buildClientContext(lang), ...body }),
-  });
-  if (!response.ok) throw new Error(`browse HTTP ${response.status}`);
-  return JSON.parse(await response.text());
-}
-
-export { findContinuationToken };
-
-async function fetchPlaylistContinuation(
-  token: string,
-  lang: Language
-): Promise<{ data: unknown; next: string | null }> {
-  const response = await fetchWithTimeout(ytmUrl('browse'), {
-    method: 'POST',
-    headers: await buildAuthHeaders(lang),
-    body: JSON.stringify({ ...buildClientContext(lang), continuation: token }),
-  });
-  if (!response.ok) throw new Error(`browse continuation HTTP ${response.status}`);
-  const data = JSON.parse(await response.text());
-  return { data, next: findContinuationToken(data) };
-}
-
 function isHomeExploreCacheKey(cacheKey: string): boolean {
   return (
     cacheKey.startsWith('FEmusic_home:') ||
@@ -1206,8 +876,7 @@ function isHomeExploreCacheKey(cacheKey: string): boolean {
 }
 
 async function fetchBrowse(browseId: string, lang: Language): Promise<Section[]> {
-  const cookie = await getYtmCookie();
-  const authed = extractSapisid(cookie) ? '1' : '0';
+  const authed = (await isLoggedIn()) ? '1' : '0';
   const cacheKey = `${browseId}:${lang}:${authed}`;
   const cached = browseCache.get(cacheKey);
   const ttl =
@@ -1226,6 +895,14 @@ async function fetchBrowse(browseId: string, lang: Language): Promise<Section[]>
   ]).catch(() => [] as Section[]);
 }
 
+// kod HTTP z błędu backendu; null to odpowiedź z kluczem error, a 0 brak odpowiedzi
+function failureStatus(e: unknown): number | null {
+  const text = e instanceof Error ? e.message : String(e);
+  const http = /^HTTP (\d{3})/.exec(text);
+  if (http) return Number(http[1]);
+  return text.startsWith('ytm error') ? null : 0;
+}
+
 async function fetchBrowseUncached(
   rawBrowseId: string,
   lang: Language,
@@ -1233,7 +910,6 @@ async function fetchBrowseUncached(
   epoch = browseEpoch
 ): Promise<Section[]> {
   const { browseId, params } = splitBrowseId(rawBrowseId);
-  const t = translations[lang];
 
   const libEpoch = libraryEpoch;
   const store = (result: Section[]) => {
@@ -1244,81 +920,36 @@ async function fetchBrowseUncached(
     return result;
   };
 
-  const parsePayload = (data: unknown): Section[] => {
-    if (!data || typeof data !== 'object') return [];
-    if ((data as Record<string, unknown>).error) return [];
-    let result = parseShelves(data, t);
-    if (!result.length && browseId === 'FEmusic_home') {
-      result = parseRichHome(data, t);
-    }
-    return dedupeSections(result);
-  };
-
   const isLibrary =
     browseId.includes('library') ||
     browseId.includes('liked') ||
     browseId.startsWith('FEmusic_library') ||
     browseId.startsWith('FEmusic_liked');
 
-  if (!isLibrary) {
-    const result = await invokeWithTimeout<string>(
-      'ytm_browse',
-      {
-        browseId,
-        ...regionOf(lang),
-        params: params ?? null,
-        visitor: subpageVisitor.get(rawBrowseId) ?? null,
-      },
-      12000
-    )
-      .then((rawText) => {
-        const json = JSON.parse(rawText);
-        if (browseId === 'FEmusic_home' && !params) {
-          homeNext.set(cacheKey, {
-            token: findContinuationToken(json),
-            visitor: json?.responseContext?.visitorData ?? null,
-          });
-          homeMore.delete(cacheKey);
-          homeQuick.delete(cacheKey);
-          homeChips.set(cacheKey, parseHomeChips(json));
-        }
-        return parsePayload(json);
-      })
-      .catch(() => []);
-    if (result.length) return store(result);
-  }
-
-  const headers = await buildAuthHeaders(lang);
+  let page: BrowsePage;
   try {
-    const response = await fetchWithTimeout(
-      ytmUrl('browse'),
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          ...buildClientContext(lang),
-          browseId,
-          ...(params ? { params } : {}),
-        }),
-      },
-      8000
+    page = await browsePage(
+      lang,
+      { browseId, params: params ?? null, visitor: subpageVisitor.get(rawBrowseId) ?? null },
+      isLibrary ? 8000 : 12000
     );
-    if (isLibrary) libraryFailures.set(browseId, response.ok ? null : response.status);
-    if (response.ok) {
-      const json = JSON.parse(await response.text());
-      if (isLibrary) {
-        libraryContinuations.delete(`${browseId}:${lang}:pending`);
-        libraryContinuations.set(cacheKey, findContinuationToken(json));
-      }
-      const result = parsePayload(json);
-      if (result.length) return store(result);
-    }
-  } catch {
-    if (isLibrary) libraryFailures.set(browseId, 0);
+  } catch (e) {
+    if (isLibrary) libraryFailures.set(browseId, failureStatus(e));
     return [];
   }
-
-  return [];
+  if (isLibrary) {
+    libraryFailures.set(browseId, null);
+    libraryContinuations.delete(`${browseId}:${lang}:pending`);
+    libraryContinuations.set(cacheKey, page.next);
+  }
+  if (browseId === 'FEmusic_home' && !params) {
+    homeNext.set(cacheKey, { token: page.next, visitor: page.visitor });
+    homeMore.delete(cacheKey);
+    homeQuick.delete(cacheKey);
+    homeChips.set(cacheKey, page.chips);
+  }
+  const result = dedupeSections(page.sections);
+  return result.length ? store(result) : [];
 }
 
 const SONGS_PARAMS = 'EgWKAQIIAWoKEAMQBBAJEAoQBQ==';
@@ -1343,62 +974,27 @@ export interface SearchSuggestions {
   items: Track[];
 }
 
-async function ytmPost(action: string, lang: Language, body: Record<string, unknown>, ms: number) {
-  const response = await fetchWithTimeout(
-    ytmUrl(action),
-    {
-      method: 'POST',
-      headers: await buildAuthHeaders(lang),
-      body: JSON.stringify({ ...buildClientContext(lang), ...body }),
-    },
-    ms
-  );
-  if (!response.ok) throw new Error(`${action} HTTP ${response.status}`);
-  const data = JSON.parse(await response.text());
-  if (data?.error) throw new Error(`${action}: ${data.error.message || 'api error'}`);
-  return data;
-}
-
-const searchBody = (q: string, params?: string) => (params ? { query: q, params } : { query: q });
-
-async function searchRequest(q: string, lang: Language, params?: string): Promise<Section[]> {
-  return parseShelves(
-    await ytmPost('search', lang, searchBody(q, params), 10000),
-    translations[lang]
-  );
-}
-
-// chip „Wyczyść filtry” nie ma ani tekstu, ani params, więc odpada sam
-export function parseSearchChips(data: unknown): SearchChip[] {
-  const chips = findRenderer(data, 'chipCloudRenderer')?.chips;
-  return (Array.isArray(chips) ? chips : []).flatMap((c: any) => {
-    const r = c?.chipCloudChipRenderer;
-    const title = extractFirstText(r?.text);
-    const params = r?.navigationEndpoint?.searchEndpoint?.params;
-    return title && typeof params === 'string' && params ? [{ title, params }] : [];
+// backend odrzuca zapytanie samym tekstem, a wywołujący czytają e.message
+const ytm = <T>(cmd: string, args: Record<string, unknown>) =>
+  invoke<T>(cmd, args).catch((e: unknown) => {
+    throw e instanceof Error ? e : new Error(String(e));
   });
-}
 
-export function parseSearchSuggestions(data: any, lang: Language): SearchSuggestions {
-  const texts: SearchSuggestion[] = [];
-  const rows: unknown[] = [];
-  for (const section of data?.contents ?? []) {
-    for (const c of section?.searchSuggestionsSectionRenderer?.contents ?? []) {
-      // historia konta przychodzi jako historySuggestionRenderer o tym samym kształcie
-      const s = c?.searchSuggestionRenderer ?? c?.historySuggestionRenderer;
-      const query = s?.navigationEndpoint?.searchEndpoint?.query;
-      if (typeof query === 'string' && query) {
-        const runs = (s.suggestion?.runs ?? []).map((r: any) => ({
-          text: String(r?.text ?? ''),
-          bold: Boolean(r?.bold),
-        }));
-        texts.push({ query, runs: runs.length ? runs : [{ text: query, bold: false }] });
-      } else if (c?.musicResponsiveListItemRenderer) rows.push(c);
-    }
-  }
-  const items = parseShelves({ musicShelfRenderer: { contents: rows } }, translations[lang]);
-  return { texts, items: items.flatMap((s) => s.items) };
-}
+type SearchResult = SearchPage & { next: string | null };
+
+const searchRequest = (
+  lang: Language,
+  query: string | null,
+  params?: string | null,
+  continuation?: string | null
+) =>
+  ytm<SearchResult>('ytm_search', {
+    lang,
+    labels: labels(lang),
+    query,
+    params: params ?? null,
+    continuation: continuation ?? null,
+  });
 
 export async function getSearchSuggestions(
   input: string,
@@ -1408,10 +1004,11 @@ export async function getSearchSuggestions(
   const key = `${q.toLowerCase()}:${lang}`;
   const hit = suggestCache.get(key);
   if (hit) return hit;
-  const data = parseSearchSuggestions(
-    await ytmPost('music/get_search_suggestions', lang, { input: q }, 6000),
-    lang
-  );
+  const data = await ytm<SearchSuggestions>('ytm_suggestions', {
+    lang,
+    labels: labels(lang),
+    input: q,
+  });
   suggestCache.set(key, data);
   pruneOldest(suggestCache, 60);
   return data;
@@ -1424,21 +1021,15 @@ export async function searchFilterPage(
   lang: Language,
   continuation?: string | null
 ): Promise<{ items: Track[]; next: string | null }> {
-  const data = await ytmPost(
-    'search',
-    lang,
-    continuation ? { continuation } : searchBody(query.trim(), params),
-    10000
-  );
-  // odpowiedź na token powtarza w `contents` nagłówek pierwszej strony, wyniki są tylko w continuationContents
-  const root = continuation ? data?.continuationContents : data;
-  const sections = parseShelves(root, translations[lang]);
-  return { items: sections.flatMap((s) => s.items), next: findContinuationToken(root) };
+  const page = continuation
+    ? await searchRequest(lang, null, null, continuation)
+    : await searchRequest(lang, query.trim(), params);
+  return { items: page.sections.flatMap((s) => s.items), next: page.next };
 }
 
 // import listy: 429 albo strona weryfikacji ma zatrzymać import, a nie liczyć się jako brak dopasowania
 export async function searchSongsStrict(query: string, lang: Language): Promise<Track[]> {
-  const sections = await searchRequest(query.trim(), lang, SONGS_PARAMS);
+  const { sections } = await searchRequest(lang, query.trim(), SONGS_PARAMS);
   return sections.flatMap((s) => s.items).filter((i) => i.type === 'track');
 }
 
@@ -1524,10 +1115,10 @@ async function runSearch(q: string, lang: Language, cacheKey: string): Promise<S
   let failed = 0;
   let chips: SearchChip[] = [];
   const run = (params?: string) =>
-    ytmPost('search', lang, searchBody(q, params), 10000).then(
-      (json) => {
-        if (!params) chips = parseSearchChips(json);
-        return parseShelves(json, t);
+    searchRequest(lang, q, params).then(
+      (page) => {
+        if (!params) chips = page.chips;
+        return page.sections;
       },
       () => {
         failed += 1;
@@ -1659,78 +1250,25 @@ export function playlistBrowseCandidates(browseId: string): string[] {
   return Array.from(new Set([toPlaylistBrowseId(raw), raw].filter(Boolean)));
 }
 
-const EMPTY_PLAYLIST = Symbol('empty-playlist');
-
-function findRenderer(node: any, key: string, depth = 0): any {
-  if (!node || typeof node !== 'object' || depth > 24) return null;
-  if (Array.isArray(node)) {
-    for (const n of node) {
-      const hit = findRenderer(n, key, depth + 1);
-      if (hit) return hit;
-    }
-    return null;
-  }
-  if (node[key]) return node[key];
-  for (const v of Object.values(node)) {
-    const hit = findRenderer(v, key, depth + 1);
-    if (hit) return hit;
-  }
-  return null;
-}
-
-export function playlistContentRoot(data: any, browseId: string): any {
-  const shelf = findRenderer(data, 'musicPlaylistShelfRenderer');
-  if (shelf) return shelf;
-  if (browseId.startsWith('VL') && !isGeneratedMixId(browseId)) {
-    if (browseId === 'VLSE') {
-      const plain = findRenderer(data, 'musicShelfRenderer');
-      if (plain) return plain;
-    }
-    return EMPTY_PLAYLIST;
-  }
-  return findRenderer(data, 'musicShelfRenderer') ?? data;
-}
-
 export type PlaylistLoad = { items: Track[]; status: 'ok' | 'empty' | 'failed' };
 
 /** Przełącznik strojenia radia nad „Następne” (Wszystko, Popularne…) z endpointem nowej kolejki. */
 export type RadioChip = { label: string; playlistId: string; params: string; selected: boolean };
 type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
 
-export function parseRadioChips(data: unknown): RadioChip[] {
-  const chips = findRenderer(data, 'musicQueueRenderer')?.subHeaderChipCloud?.chipCloudRenderer
-    ?.chips;
-  if (!Array.isArray(chips)) return [];
-  return chips.flatMap((c: any) => {
-    const r = c?.chipCloudChipRenderer;
-    const ep = r?.navigationEndpoint?.queueUpdateCommand?.fetchContentsCommand?.watchEndpoint;
-    const label = runsText(r?.text);
-    if (!label || typeof ep?.playlistId !== 'string') return [];
-    return [
-      { label, playlistId: ep.playlistId, params: ep.params ?? '', selected: !!r.isSelected },
-    ];
-  });
-}
+type NextQueue = { tracks: Track[]; chips: RadioChip[] };
 
-async function fetchRadio(videoId: string, lang: Language, tune: RadioTune): Promise<unknown> {
-  const response = await fetchWithTimeout(
-    ytmUrl('next'),
-    {
-      method: 'POST',
-      headers: await buildAuthHeaders(lang),
-      body: JSON.stringify({
-        ...buildClientContext(lang),
-        videoId,
-        playlistId: tune.playlistId,
-        params: tune.params,
-        enablePersistentPlaylistPanel: true,
-        isAudioOnly: true,
-      }),
-    },
-    15000
-  );
-  return response.ok ? JSON.parse(await response.text()) : null;
-}
+const nextQueue = (lang: Language, playlistId: string, videoId?: string, params?: string) =>
+  invoke<NextQueue>('ytm_next_queue', {
+    lang,
+    labels: labels(lang),
+    videoId: videoId ?? null,
+    playlistId,
+    params: params ?? null,
+  });
+
+const fetchRadio = (videoId: string, lang: Language, tune: RadioTune) =>
+  nextQueue(lang, tune.playlistId, videoId, tune.params);
 
 export async function getRadioTracks(
   videoId: string,
@@ -1739,11 +1277,8 @@ export async function getRadioTracks(
   tune: RadioTune = { playlistId: `RDAMVM${videoId}`, params: 'wAEB' }
 ): Promise<Track[]> {
   if (!isYouTubeVideoId(videoId)) return [];
-  const data = await fetchRadio(videoId, lang, tune);
-  if (!data) return [];
-  return extractAllTracks(data, translations[lang]).filter(
-    (t) => t.type === 'track' && (keepSeed || t.id !== videoId)
-  );
+  const { tracks } = await fetchRadio(videoId, lang, tune);
+  return tracks.filter((t) => t.type === 'track' && (keepSeed || t.id !== videoId));
 }
 
 /** Przełączniki radia lub miksu w języku interfejsu; album i zwykła playlista ich nie mają. */
@@ -1753,7 +1288,7 @@ export async function getRadioChips(
   lang: Language
 ): Promise<RadioChip[]> {
   if (!isYouTubeVideoId(videoId)) return [];
-  return parseRadioChips(await fetchRadio(videoId, lang, { playlistId, params: 'wAEB' }));
+  return (await fetchRadio(videoId, lang, { playlistId, params: 'wAEB' })).chips;
 }
 
 const refsCache = new Map<string, Pick<Track, 'artistId' | 'albumId' | 'album'>>();
@@ -1780,47 +1315,32 @@ const MIX_CONTINUATION_PAGES = 2;
 const PLAYLIST_CONTINUATION_PAGES = 50;
 
 async function loadWatchQueue(playlistId: string, lang: Language): Promise<Track[]> {
-  const response = await fetchWithTimeout(
-    ytmUrl('next'),
-    {
-      method: 'POST',
-      headers: await buildAuthHeaders(lang),
-      body: JSON.stringify({
-        ...buildClientContext(lang),
-        playlistId,
-        enablePersistentPlaylistPanel: true,
-        isAudioOnly: true,
-      }),
-    },
-    15000
-  );
-  if (!response.ok) return [];
-  return extractAllTracks(JSON.parse(await response.text()), translations[lang]);
+  return (await nextQueue(lang, playlistId)).tracks;
 }
+
+/** Strona albumu lub playlisty z backendu; `empty` to lista bez utworów, a nie błąd. */
+type PlaylistPage = { tracks: Track[]; next: string | null; empty: boolean; albumArtist: string };
+
+const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
+  invoke<PlaylistPage>('ytm_playlist_page', {
+    lang,
+    labels: labels(lang),
+    browseId,
+    continuation,
+  });
 
 // ponowne wejście w album lub playlistę nie czeka na YouTube; listy LM, SE, WL i miksy RD zmieniają się same
 const playlistCache = new Map<string, { res: PlaylistLoad; ts: number }>();
 // pierwsza strona pobrana po najechaniu na kartę; klik czeka na nią zamiast wysyłać to samo zapytanie
-const playlistHeads = new Map<string, { task: Promise<any>; ts: number }>();
+const playlistHeads = new Map<string, { task: Promise<PlaylistPage | null>; ts: number }>();
 const PLAYLIST_CACHE_MS = 120_000;
 
-async function fetchPlaylistHead(id: string, lang: Language, timeoutMs: number): Promise<any> {
+async function fetchPlaylistHead(id: string, lang: Language): Promise<PlaylistPage> {
   const key = `${id}:${lang}`;
   const pre = playlistHeads.get(key);
   playlistHeads.delete(key);
   const early = pre && Date.now() - pre.ts < PLAYLIST_CACHE_MS ? await pre.task : null;
-  if (early) return early;
-  const response = await fetchWithTimeout(
-    ytmUrl('browse'),
-    {
-      method: 'POST',
-      headers: await buildAuthHeaders(lang),
-      body: JSON.stringify({ ...buildClientContext(lang), browseId: id }),
-    },
-    timeoutMs
-  );
-  if (!response.ok) return null;
-  return JSON.parse(await response.text());
+  return early ?? playlistPage(lang, id, null);
 }
 
 /** Najechanie na kartę albumu lub playlisty: pierwsza strona rusza, zanim padnie klik. */
@@ -1830,10 +1350,10 @@ export function prefetchPlaylist(browseId: string, lang: Language) {
   const id = playlistBrowseCandidates(browseId)[0];
   if (!id || playlistHeads.has(`${id}:${lang}`)) return;
   const key = `${id}:${lang}`;
-  const task = fetchPlaylistHead(id, lang, 20000).catch(() => null);
+  const task = fetchPlaylistHead(id, lang).catch(() => null);
   playlistHeads.set(key, { task, ts: Date.now() });
   pruneOldest(playlistHeads, 8);
-  // nieklikniętą kartę trzymałby cały surowy JSON albumu do końca sesji
+  // nieklikniętą kartę trzymałby całą stronę albumu do końca sesji
   setTimeout(() => {
     if (playlistHeads.get(key)?.task === task) playlistHeads.delete(key);
   }, PLAYLIST_CACHE_MS);
@@ -1856,7 +1376,6 @@ export async function loadPlaylistItems(
   const epoch = libraryEpoch;
   const ids = playlistBrowseCandidates(browseId);
   const generated = isGeneratedMixId(browseId);
-  const timeoutMs = generated ? 15000 : 20000;
   const maxPages = generated ? MIX_CONTINUATION_PAGES : PLAYLIST_CONTINUATION_PAGES;
   let sawEmpty = false;
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -1865,23 +1384,18 @@ export async function loadPlaylistItems(
     }
     for (const id of ids) {
       try {
-        const data = await fetchPlaylistHead(id, lang, timeoutMs);
-        if (!data || data.error || !data.contents) continue;
-        const root = playlistContentRoot(data, id);
-        if (root === EMPTY_PLAYLIST) {
+        const head = await fetchPlaylistHead(id, lang);
+        if (head.empty) {
           sawEmpty = true;
           continue;
         }
         const tracks: Track[] = [];
         const seen = new Set<string>();
         const various = translations[lang].variousArtists;
-        // utwory albumu nie mają wykonawcy, a karta z artysty bywa samym „Album • 2019”; nagłówek go zna
-        const albumArtist = id.startsWith('MPRE')
-          ? runsText(findRenderer(data, 'musicResponsiveHeaderRenderer')?.straplineTextOne)
-          : '';
-        const addFrom = (payload: unknown) => {
+        const { albumArtist } = head;
+        const addFrom = (page: Track[]) => {
           let added = 0;
-          for (const t of extractAllTracks(payload, translations[lang])) {
+          for (const t of page) {
             if (!seen.has(t.id)) {
               seen.add(t.id);
               tracks.push(albumArtist && t.artist === various ? { ...t, artist: albumArtist } : t);
@@ -1890,20 +1404,20 @@ export async function loadPlaylistItems(
           }
           return added;
         };
-        addFrom(root);
+        addFrom(head.tracks);
         if (tracks.length) onPage?.(tracks.slice());
-        let token = findContinuationToken(root);
+        let token = head.next;
         let cut = false;
         // porzucony widok nie musi ściągać i parsować kolejnych 50 stron
         for (let round = 0; token && round < maxPages && !isStale?.(); round += 1) {
-          let cont: { data: unknown; next: string | null };
+          let cont: PlaylistPage;
           try {
-            cont = await fetchPlaylistContinuation(token, lang);
+            cont = await playlistPage(lang, null, token);
           } catch {
             cut = true;
             break;
           }
-          if (!addFrom(cont.data)) break;
+          if (!addFrom(cont.tracks)) break;
           onPage?.(tracks.slice());
           token = cont.next !== token ? cont.next : null;
         }
@@ -1982,11 +1496,10 @@ async function appendLibraryPages(
   if (key) libraryContinuations.delete(key);
   const target = sections[sections.length - 1];
   const seen = new Set(target.items.map((i) => i.id));
-  const t = translations[lang];
   for (let round = 0; token && round < maxPages; round += 1) {
     try {
-      const cont = await fetchPlaylistContinuation(token, lang);
-      for (const sec of parseShelves(cont.data, t)) {
+      const cont = await browsePage(lang, { continuation: token }, 14000);
+      for (const sec of cont.sections) {
         for (const item of sec.items) {
           if (!seen.has(item.id)) {
             seen.add(item.id);
@@ -2107,90 +1620,8 @@ export interface AccountProfile {
   avatarUrl?: string;
 }
 
-function runsText(node: unknown): string {
-  if (!node || typeof node !== 'object') return '';
-  const o = node as { runs?: { text?: string }[]; simpleText?: string };
-  if (Array.isArray(o.runs))
-    return o.runs
-      .map((r) => r?.text || '')
-      .join('')
-      .trim();
-  return typeof o.simpleText === 'string' ? o.simpleText.trim() : '';
-}
-
-function walkAccountProfile(node: unknown, depth = 0): AccountProfile | null {
-  if (!node || depth > 14) return null;
-  if (typeof node !== 'object') return null;
-  const o = node as Record<string, unknown>;
-
-  const active = o.activeAccountHeaderRenderer as Record<string, unknown> | undefined;
-  if (active) {
-    const name = runsText(active.accountName) || runsText(active.title);
-    if (name) {
-      const email = runsText(active.email) || runsText(active.accountByline) || undefined;
-      const thumbs = (active.accountPhoto as { thumbnails?: { url?: string }[] } | undefined)
-        ?.thumbnails;
-      const avatarUrl = thumbs?.[thumbs.length - 1]?.url;
-      return { name, email, avatarUrl };
-    }
-  }
-
-  const header = o.musicResponsiveHeaderRenderer as Record<string, unknown> | undefined;
-  if (header?.title) {
-    const runs = (header.title as { runs?: { text?: string }[] }).runs;
-    const name = runs?.[0]?.text?.trim();
-    if (name) {
-      const thumbs = (
-        header.thumbnail as {
-          musicThumbnailRenderer?: { thumbnail?: { thumbnails?: { url?: string }[] } };
-        }
-      )?.musicThumbnailRenderer?.thumbnail?.thumbnails;
-      const avatarUrl = thumbs?.[thumbs.length - 1]?.url;
-      return { name, avatarUrl };
-    }
-  }
-
-  const settings = o.accountSettingsPage as Record<string, unknown> | undefined;
-  if (settings?.title) {
-    const runs = (settings.title as { runs?: { text?: string }[] }).runs;
-    const name = runs?.[0]?.text?.trim();
-    if (name) return { name };
-  }
-
-  for (const v of Object.values(o)) {
-    if (Array.isArray(v)) {
-      for (const item of v) {
-        const found = walkAccountProfile(item, depth + 1);
-        if (found) return found;
-      }
-    } else {
-      const found = walkAccountProfile(v, depth + 1);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
 export async function getAccountProfile(lang: Language): Promise<AccountProfile | null> {
-  const headers = await buildAuthHeaders(lang);
-  if (!headers.Authorization) return null;
-  try {
-    const response = await fetchWithTimeout(
-      ytmUrl('account/account_menu'),
-      {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildClientContext(lang)),
-      },
-      8000
-    );
-    if (!response.ok) return null;
-    const data = JSON.parse(await response.text());
-    if (data?.error) return null;
-    return walkAccountProfile(data);
-  } catch {
-    return null;
-  }
+  return invoke<AccountProfile | null>('ytm_account', { lang }).catch(() => null);
 }
 
 export async function getUserPlaylists(lang: Language): Promise<Track[]> {
@@ -2235,59 +1666,19 @@ export class SessionExpiredError extends Error {
   }
 }
 
-export function extractCreatedPlaylistId(data: unknown): string | null {
-  const walk = (node: unknown, depth: number): string | null => {
-    if (!node || depth > 8 || typeof node !== 'object') return null;
-    if (Array.isArray(node)) {
-      for (const item of node) {
-        const found = walk(item, depth + 1);
-        if (found) return found;
-      }
-      return null;
-    }
-    const rec = node as Record<string, unknown>;
-    for (const key of ['playlistId', 'playlist_id']) {
-      const value = rec[key];
-      if (typeof value === 'string' && value.trim()) return toPlainPlaylistId(value.trim());
-    }
-    for (const value of Object.values(rec)) {
-      const found = walk(value, depth + 1);
-      if (found) return found;
-    }
-    return null;
-  };
-  return walk(data, 0);
-}
-
-export async function ytmAction(endpoint: string, body: Record<string, unknown>, lang: Language) {
-  const headers = await buildAuthHeaders(lang);
-  if (!headers.Authorization) throw new SessionExpiredError();
-  const response = await fetchWithTimeout(
-    ytmUrl(endpoint),
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ...buildClientContext(lang), ...body }),
-    },
-    12000
-  );
-  const text = await response.text();
-  if (responseSaysLoggedOut(text)) throw new SessionExpiredError();
-  if (!response.ok) {
-    if (response.status === 401) throw new SessionExpiredError();
-    throw new Error(`${endpoint} HTTP ${response.status}`);
-  }
-  let data: any;
+/** Zmiana na koncie; zwraca id utworzonej playlisty, jeśli odpowiedź je podała. */
+export async function ytmAction(
+  endpoint: string,
+  body: Record<string, unknown>,
+  lang: Language
+): Promise<string | null> {
   try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error(`${endpoint}: bad response`);
+    return await invoke<string | null>('ytm_action', { lang, endpoint, body });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    if (message === 'session expired') throw new SessionExpiredError();
+    throw new Error(message, { cause: e });
   }
-  if (data?.error) throw new Error(`${endpoint}: ${data.error.message || 'api error'}`);
-  if (typeof data?.status === 'string' && data.status !== 'STATUS_SUCCEEDED') {
-    throw new Error(`${endpoint}: ${data.status}`);
-  }
-  return data;
 }
 
 export function toPlainPlaylistId(id: string): string {
@@ -2307,12 +1698,11 @@ export async function createPlaylist(
 ): Promise<string | null> {
   const name = title.trim().slice(0, 150);
   if (!name) throw new Error('empty title');
-  const data = await ytmAction(
+  const id = await ytmAction(
     'playlist/create',
     { title: name, description: description.slice(0, 5000), privacyStatus: privacy },
     lang
   );
-  const id = extractCreatedPlaylistId(data);
   if (!id) throw new Error('no playlist id');
   invalidateLibraryCache();
   return id;
@@ -2402,50 +1792,12 @@ export async function setTrackRating(
   invalidateLibraryCache();
 }
 
-export function findLikeStatus(data: unknown): TrackLikeStatus | null {
-  let found: TrackLikeStatus | null = null;
-  const walk = (node: any, depth: number) => {
-    if (found || !node || typeof node !== 'object' || depth > 40) return;
-    if (Array.isArray(node)) {
-      for (const n of node) walk(n, depth + 1);
-      return;
-    }
-    const st = node.likeButtonRenderer?.likeStatus ?? node.likeStatus;
-    if (st === 'LIKE' || st === 'DISLIKE' || st === 'INDIFFERENT') {
-      found = st;
-      return;
-    }
-    for (const v of Object.values(node)) walk(v, depth + 1);
-  };
-  walk(data, 0);
-  return found;
-}
-
 export async function getTrackLikeStatus(
   videoId: string,
   lang: Language
 ): Promise<TrackLikeStatus | null> {
   if (!isYouTubeVideoId(videoId)) return null;
-  const headers = await buildAuthHeaders(lang);
-  if (!headers.Authorization) return null;
-  const response = await fetchWithTimeout(
-    ytmUrl('next'),
-    {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ...buildClientContext(lang), videoId, isAudioOnly: true }),
-    },
-    12000
-  );
-  if (!response.ok) return null;
-  const text = await response.text();
-  if (responseSaysLoggedOut(text)) return null;
-  try {
-    const data = JSON.parse(text);
-    return findLikeStatus(data?.playerOverlays);
-  } catch {
-    return null;
-  }
+  return invoke<TrackLikeStatus | null>('ytm_like_status', { lang, videoId });
 }
 
 export interface RelatedResult {
@@ -2453,75 +1805,10 @@ export interface RelatedResult {
   about: string | null;
 }
 
-function findRelatedBrowseId(data: any): string | null {
-  let found: string | null = null;
-  const walk = (node: any) => {
-    if (!node || found) return;
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (typeof node !== 'object') return;
-    const id = node.tabRenderer?.endpoint?.browseEndpoint?.browseId;
-    if (typeof id === 'string' && id.startsWith('MPTRt')) {
-      found = id;
-      return;
-    }
-    Object.values(node).forEach(walk);
-  };
-  walk(data);
-  return found;
-}
-
-function extractAboutText(data: any): string | null {
-  let about: string | null = null;
-  const walk = (node: any) => {
-    if (!node || about) return;
-    if (Array.isArray(node)) {
-      node.forEach(walk);
-      return;
-    }
-    if (typeof node !== 'object') return;
-    const shelf = node.musicDescriptionShelfRenderer;
-    if (shelf?.description) {
-      const text = extractFirstText(shelf.description);
-      if (text) {
-        about = text;
-        return;
-      }
-    }
-    Object.values(node).forEach(walk);
-  };
-  walk(data);
-  return about;
-}
-
 export async function getWatchRelated(videoId: string, lang: Language): Promise<RelatedResult> {
-  try {
-    const headers = await buildAuthHeaders(lang);
-    const nextRes = await fetchWithTimeout(ytmUrl('next'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ...buildClientContext(lang), videoId }),
-    });
-    if (!nextRes.ok) return { sections: [], about: null };
-    const nextData = JSON.parse(await nextRes.text());
-    const browseId = findRelatedBrowseId(nextData);
-    if (!browseId) return { sections: [], about: null };
-    const relRes = await fetchWithTimeout(ytmUrl('browse'), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ ...buildClientContext(lang), browseId }),
-    });
-    if (!relRes.ok) return { sections: [], about: null };
-    const relData = JSON.parse(await relRes.text());
-    return {
-      sections: parseShelves(relData, translations[lang]),
-      about: extractAboutText(relData),
-    };
-  } catch {
-    return { sections: [], about: null };
-  }
+  return invoke<RelatedResult>('ytm_related', { lang, labels: labels(lang), videoId }).catch(
+    () => ({ sections: [], about: null })
+  );
 }
 
 export async function getRelatedTracks(
@@ -2538,36 +1825,6 @@ export async function getRelatedTracks(
 }
 
 type TranslationBundle = (typeof translations)[Language];
-
-function extractFirstText(node: any): string | null {
-  if (!node) return null;
-  if (typeof node === 'string') return node.trim() || null;
-  if (Array.isArray(node)) {
-    for (const item of node) {
-      const text = extractFirstText(item);
-      if (text) return text;
-    }
-    return null;
-  }
-  if (typeof node !== 'object') return null;
-
-  if (typeof node.simpleText === 'string' && node.simpleText.trim()) return node.simpleText.trim();
-  if (typeof node.text === 'string' && node.text.trim()) return node.text.trim();
-  if (Array.isArray(node.runs)) {
-    const joined = node.runs
-      .map((run: any) => run?.text || '')
-      .join('')
-      .trim();
-    if (joined) return joined;
-  }
-
-  for (const value of Object.values(node)) {
-    const text = extractFirstText(value);
-    if (text) return text;
-  }
-
-  return null;
-}
 
 async function searchFallback(query: string, t: TranslationBundle): Promise<Section[]> {
   try {
@@ -2586,511 +1843,6 @@ async function searchFallback(query: string, t: TranslationBundle): Promise<Sect
   } catch {
     return [];
   }
-}
-
-function pickBestThumbnail(
-  thumbs: Array<{ url?: string; width?: number; height?: number }>
-): string | null {
-  const valid = thumbs.filter((t) => t?.url);
-  if (!valid.length) return null;
-  const best = valid.reduce(
-    (a, b) => ((b.width || 0) * (b.height || 0) > (a.width || 0) * (a.height || 0) ? b : a),
-    valid[0]
-  );
-  return best?.url || valid[valid.length - 1]?.url || null;
-}
-
-type Thumb = { url?: string; width?: number; height?: number };
-
-function asThumbList(v: unknown): Thumb[] {
-  if (!v) return [];
-  if (typeof v === 'string') return [{ url: v }];
-  if (Array.isArray(v)) {
-    const out: Thumb[] = [];
-    for (const item of v) {
-      if (typeof item === 'string' && item) out.push({ url: item });
-      else if (item && typeof item === 'object' && typeof (item as Thumb).url === 'string') {
-        out.push(item as Thumb);
-      }
-    }
-    return out;
-  }
-  if (typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    if (Array.isArray(o.thumbnails)) return asThumbList(o.thumbnails);
-    if (typeof o.url === 'string') return [o as Thumb];
-  }
-  return [];
-}
-
-function extractThumbnails(r: any): Thumb[] {
-  const paths = [
-    r?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails,
-    r?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail,
-    r?.thumbnailRenderer?.thumbnail?.thumbnails,
-    r?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails,
-    r?.thumbnail?.thumbnails,
-    r?.thumbnailRenderer?.thumbnails,
-    r?.customThumbnail?.thumbnails,
-    r?.thumbnail,
-    r?.thumbnails,
-  ];
-  for (const p of paths) {
-    const list = asThumbList(p);
-    if (list.length) return list;
-  }
-  return [];
-}
-
-function extractVideoId(r: any): string | undefined {
-  const candidates = [
-    r?.playlistItemData?.videoId,
-    r?.videoId,
-    r?.navigationEndpoint?.watchEndpoint?.videoId,
-    r?.playNavigationEndpoint?.watchEndpoint?.videoId,
-    r?.doubleTapCommand?.watchEndpoint?.videoId,
-    r?.onTap?.watchEndpoint?.videoId,
-    r?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
-      ?.playNavigationEndpoint?.watchEndpoint?.videoId,
-  ];
-  for (const id of candidates) {
-    if (typeof id === 'string' && /^[\w-]{11}$/.test(id)) return id;
-  }
-  const runLists = [
-    r?.title?.runs,
-    r?.subtitle?.runs,
-    ...((r?.flexColumns as any[]) || []).map(
-      (c) => c?.musicResponsiveListItemFlexColumnRenderer?.text?.runs
-    ),
-  ];
-  for (const runs of runLists) {
-    if (!Array.isArray(runs)) continue;
-    for (const run of runs) {
-      const id = run?.navigationEndpoint?.watchEndpoint?.videoId;
-      if (typeof id === 'string' && /^[\w-]{11}$/.test(id)) return id;
-    }
-  }
-  return undefined;
-}
-
-export function parseClockDuration(text: string): number | undefined {
-  const raw = text.trim();
-  if (!/^\d+:\d{2}(:\d{2})?$/.test(raw)) return undefined;
-  const parts = raw.split(':').map((n) => Number(n));
-  if (parts.some((n) => !Number.isFinite(n))) return undefined;
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return undefined;
-}
-
-function overlayTimeTexts(r: any): string[] {
-  const out: string[] = [];
-  const overlays = r?.thumbnailOverlays;
-  if (!Array.isArray(overlays)) return out;
-  for (const overlay of overlays) {
-    const node = overlay?.thumbnailOverlayTimeStatusRenderer?.text;
-    const simple = node?.simpleText;
-    if (typeof simple === 'string') out.push(simple);
-    const run = node?.runs?.[0]?.text;
-    if (typeof run === 'string') out.push(run);
-  }
-  return out;
-}
-
-function extractDurationSec(r: any): number | undefined {
-  const texts = [
-    r?.lengthText?.runs?.[0]?.text,
-    r?.lengthText?.simpleText,
-    r?.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text,
-    r?.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text?.simpleText,
-    r?.fixedColumns?.[1]?.musicResponsiveListItemFixedColumnRenderer?.text?.runs?.[0]?.text,
-    r?.fixedColumns?.[1]?.musicResponsiveListItemFixedColumnRenderer?.text?.simpleText,
-    ...overlayTimeTexts(r),
-    // wiersz piosenki w wyszukiwarce ma czas tylko w podpisie „Wykonawca • Album • 3:43”
-    r?.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.at(-1)?.text,
-  ];
-  for (const t of texts) {
-    if (typeof t === 'string') {
-      const sec = parseClockDuration(t);
-      if (sec) return sec;
-    }
-  }
-  const ms = Number(r?.lengthMs ?? r?.durationMs ?? r?.length?.milliseconds);
-  if (Number.isFinite(ms) && ms > 0) return Math.round(ms / 1000);
-  const sec = Number(r?.lengthSeconds ?? r?.duration?.seconds);
-  if (Number.isFinite(sec) && sec > 0) return sec;
-  return undefined;
-}
-
-function coversForItem(
-  thumbs: Thumb[],
-  videoId: string | undefined,
-  title: string
-): { cover: string; coverSmall: string; coverLarge: string } {
-  const bestThumb = thumbs.length > 0 ? pickBestThumbnail(thumbs) : null;
-  if (bestThumb) {
-    return {
-      cover: getOptimizedCover(bestThumb, 'medium') || bestThumb,
-      coverSmall: getOptimizedCover(bestThumb, 'small') || bestThumb,
-      coverLarge: getOptimizedCover(bestThumb, 'large') || bestThumb,
-    };
-  }
-  return buildFallbackCovers(videoId, title);
-}
-
-function buildFallbackCovers(
-  videoId: string | undefined,
-  title: string
-): { cover: string; coverSmall: string; coverLarge: string } {
-  if (videoId && videoId !== 'undefined' && videoId !== 'null') {
-    return {
-      cover: `${YTIMG_BASE}${videoId}/hqdefault.jpg`,
-      coverSmall: `${YTIMG_BASE}${videoId}/mqdefault.jpg`,
-      coverLarge: `${YTIMG_BASE}${videoId}/hqdefault.jpg`,
-    };
-  }
-  const cover = letterCover(title || '?');
-  return { cover, coverSmall: cover, coverLarge: cover };
-}
-
-// album wiersza playlisty siedzi w 2. lub 3. kolumnie, nie w podtytule
-function rowRuns(r: any): any[] {
-  const cols = (r.flexColumns || []).slice(1);
-  return [
-    ...(r.subtitle?.runs || []),
-    ...cols.flatMap((c: any) => c?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || []),
-  ];
-}
-
-function extractAllTracks(data: any, t: TranslationBundle): Track[] {
-  const items: Track[] = [];
-
-  function walk(obj: any) {
-    if (!obj) return;
-    if (Array.isArray(obj)) {
-      obj.forEach(walk);
-      return;
-    }
-    if (typeof obj !== 'object') return;
-
-    // para utwór/teledysk: drugi ma inne videoId, więc radio zagrałoby tę samą piosenkę dwa razy
-    const wrapped = obj.playlistPanelVideoWrapperRenderer;
-    if (wrapped) {
-      walk(wrapped.primaryRenderer);
-      return;
-    }
-
-    const panel = obj.playlistPanelVideoRenderer;
-    if (panel) {
-      const videoId = extractVideoId(panel);
-      if (videoId) {
-        const trackTitle =
-          (panel.title?.runs || []).map((x: any) => x.text).join('') || t.unknownTrack;
-        const bylineRuns = panel.longBylineText?.runs || panel.shortBylineText?.runs || [];
-        const byline = bylineRuns.map((x: any) => x.text).join('');
-        const artist = byline.split(' • ')[0]?.trim() || t.variousArtists;
-        items.push({
-          id: videoId,
-          type: 'track',
-          title: trackTitle,
-          artist,
-          ...coversForItem(extractThumbnails(panel), videoId, trackTitle),
-          durationSec: extractDurationSec(panel),
-          ...refsFromRuns(bylineRuns),
-        });
-      }
-      return;
-    }
-
-    const r =
-      obj.musicResponsiveListItemRenderer ||
-      obj.musicTwoRowItemRenderer ||
-      obj.musicMultiRowListItemRenderer;
-    if (r) {
-      const videoId = extractVideoId(r);
-      if (videoId) {
-        const titleRuns =
-          r.title?.runs ||
-          r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ||
-          [];
-        const trackTitle = titleRuns.map((x: any) => x.text).join('') || t.unknownTrack;
-
-        const subtitleRuns =
-          r.subtitle?.runs ||
-          r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ||
-          [];
-        const artist = bylineFromRuns(subtitleRuns) || t.variousArtists;
-
-        const { cover, coverSmall, coverLarge } = coversForItem(
-          extractThumbnails(r),
-          videoId,
-          trackTitle
-        );
-        items.push({
-          id: videoId,
-          type: 'track',
-          title: trackTitle,
-          artist,
-          cover,
-          coverSmall,
-          coverLarge,
-          durationSec: extractDurationSec(r),
-          ...refsFromRuns(rowRuns(r)),
-        });
-      }
-    }
-    Object.values(obj).forEach(walk);
-  }
-
-  walk(data);
-
-  const unique = new Map<string, Track>();
-  for (const item of items) {
-    if (!unique.has(item.id)) unique.set(item.id, item);
-  }
-  return Array.from(unique.values());
-}
-
-function parseShelves(data: any, t: TranslationBundle): Section[] {
-  const sections: Section[] = [];
-
-  function extractItems(contents: any[]): Track[] {
-    const items: Track[] = [];
-    for (const content of contents || []) {
-      const episode = content.musicMultiRowListItemRenderer;
-      const nested =
-        content.richItemRenderer?.content ||
-        content.musicResponsiveListItemRenderer ||
-        content.musicTwoRowItemRenderer ||
-        content.gridVideoRenderer ||
-        null;
-      // odcinek podcastu (chip „Podcasty”) ma nazwę audycji w secondTitle, a w subtitle tylko wyświetlenia i datę
-      const r =
-        (episode && { ...episode, subtitle: episode.secondTitle ?? episode.subtitle }) ||
-        nested?.musicResponsiveListItemRenderer ||
-        nested?.musicTwoRowItemRenderer ||
-        nested?.gridVideoRenderer ||
-        content.musicResponsiveListItemRenderer ||
-        content.musicTwoRowItemRenderer ||
-        content.gridVideoRenderer ||
-        (nested && !nested.musicTwoRowItemRenderer ? nested : null);
-      if (!r || typeof r !== 'object') continue;
-
-      const videoId = extractVideoId(r);
-      if (
-        !videoId &&
-        r.navigationEndpoint?.watchPlaylistEndpoint &&
-        Array.isArray(r.flexColumns) &&
-        r.flexColumns.length < 2
-      ) {
-        continue;
-      }
-      const playlistId =
-        r.navigationEndpoint?.watchPlaylistEndpoint?.playlistId ||
-        r.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId ||
-        r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
-          ?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId ||
-        r.doubleTapCommand?.watchPlaylistEndpoint?.playlistId ||
-        r.playlistId;
-      let browseId =
-        r.navigationEndpoint?.browseEndpoint?.browseId ||
-        r.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
-        r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]
-          ?.navigationEndpoint?.browseEndpoint?.browseId ||
-        r.browseEndpoint?.browseId;
-      if (!browseId && playlistId) {
-        browseId = toPlaylistBrowseId(String(playlistId));
-      }
-      if (typeof browseId === 'string' && browseId.startsWith('MPLAUC')) {
-        browseId = browseId.slice(4);
-      }
-
-      if (!videoId && !browseId) continue;
-
-      const titleRuns =
-        r.title?.runs ||
-        r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ||
-        [];
-      const trackTitle = titleRuns.map((x: any) => x.text).join('') || t.unknownTrack;
-
-      const subtitleRuns =
-        r.subtitle?.runs ||
-        r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs ||
-        [];
-      const artist = bylineFromRuns(subtitleRuns) || t.variousArtists;
-
-      const { cover, coverSmall, coverLarge } = coversForItem(
-        extractThumbnails(r),
-        videoId,
-        trackTitle
-      );
-      const rowBrowse =
-        r.navigationEndpoint?.browseEndpoint ||
-        r.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint ||
-        r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.[0]
-          ?.navigationEndpoint?.browseEndpoint ||
-        r.browseEndpoint;
-      const pageType =
-        rowBrowse?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig
-          ?.pageType;
-      const resolved = resolveFeedItem({
-        videoId,
-        browseId,
-        pageType,
-        subtitle: artist,
-        primaryIsBrowse: Boolean(rowBrowse?.browseId),
-      });
-      if (!resolved) continue;
-      const type = resolved.type;
-      items.push({
-        id: resolved.id,
-        type,
-        title: trackTitle,
-        artist,
-        cover,
-        coverSmall,
-        coverLarge,
-        durationSec: extractDurationSec(r),
-        ...(type === 'track' ? refsFromRuns(rowRuns(r)) : {}),
-      });
-    }
-    return items;
-  }
-
-  function findShelves(obj: any) {
-    if (!obj) return;
-    if (Array.isArray(obj)) {
-      obj.forEach(findShelves);
-      return;
-    }
-    if (typeof obj !== 'object') return;
-
-    const renderer =
-      obj.musicCarouselShelfRenderer ||
-      obj.musicShelfRenderer ||
-      obj.musicCardShelfRenderer ||
-      obj.musicImmersiveCarouselShelfRenderer ||
-      obj.musicPlaylistShelfRenderer ||
-      obj.musicGridRenderer ||
-      obj.gridRenderer ||
-      obj.richShelfRenderer ||
-      obj.musicShelfContinuation ||
-      obj.gridContinuation;
-    if (renderer) {
-      const head = renderer.header?.musicCarouselShelfBasicHeaderRenderer;
-      const title =
-        extractFirstText(head?.title) ||
-        extractFirstText(renderer.header?.musicShelfHeaderRenderer?.title) ||
-        extractFirstText(renderer.header?.gridHeaderRenderer?.title) ||
-        extractFirstText(renderer.title) ||
-        extractFirstText(renderer.header?.title) ||
-        t.defaultSectionTitle;
-      const meta: Partial<Section> = {};
-      const moreEp =
-        head?.moreContentButton?.buttonRenderer?.navigationEndpoint?.browseEndpoint ??
-        head?.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint;
-      if (typeof moreEp?.browseId === 'string') {
-        meta.more = moreEp.params
-          ? { browseId: moreEp.browseId, params: moreEp.params }
-          : { browseId: moreEp.browseId };
-      }
-      const strapline = extractFirstText(head?.strapline);
-      if (strapline) meta.strapline = strapline;
-      const contents: any[] = renderer.contents || [];
-      if (
-        obj.musicCarouselShelfRenderer &&
-        contents.length > 0 &&
-        contents.every((c) => c?.musicResponsiveListItemRenderer)
-      ) {
-        meta.layout = 'list';
-      } else if (obj.gridRenderer || obj.musicGridRenderer) {
-        meta.layout = 'grid';
-      }
-      if (obj.musicCardShelfRenderer) {
-        const card = obj.musicCardShelfRenderer;
-        const self = extractItems([
-          {
-            musicTwoRowItemRenderer: {
-              title: card.title,
-              subtitle: card.subtitle,
-              thumbnailRenderer: card.thumbnail,
-              thumbnail: card.thumbnail,
-              navigationEndpoint: card.onTap || card.navigationEndpoint,
-              overlay: card.thumbnailOverlay || card.overlay,
-              playlistItemData: card.playlistItemData,
-              playNavigationEndpoint:
-                card.onTap ||
-                card.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content
-                  ?.musicPlayButtonRenderer?.playNavigationEndpoint,
-            },
-          },
-        ]);
-        const more = extractItems(card.contents || []);
-        // utwory w karcie wykonawcy mają podpis „Utwór • 1:36”, więc parser brał czas za wykonawcę
-        const owner = self[0]?.type === 'artist' ? self[0].title : '';
-        for (const m of more) if (parseClockDuration(m.artist) !== undefined) m.artist = owner;
-        const all = [...self, ...more];
-        if (all.length > 0) sections.push({ title, items: all, ...meta });
-      } else {
-        const items = extractItems(renderer.contents || renderer.items);
-        if (items.length > 0) sections.push({ title, items, ...meta });
-      }
-    }
-
-    if (obj.itemSectionRenderer?.contents && !renderer) {
-      const nestedItems = extractItems(obj.itemSectionRenderer.contents);
-      if (nestedItems.length > 0) {
-        sections.push({ title: t.searchResults, items: nestedItems });
-      }
-    }
-
-    if (obj.richSectionRenderer?.content) {
-      findShelves(obj.richSectionRenderer.content);
-    }
-
-    const shelfKeys = [
-      'musicCarouselShelfRenderer',
-      'musicShelfRenderer',
-      'musicCardShelfRenderer',
-      'musicImmersiveCarouselShelfRenderer',
-      'musicPlaylistShelfRenderer',
-      'musicGridRenderer',
-      'gridRenderer',
-      'richShelfRenderer',
-      'musicShelfContinuation',
-      'gridContinuation',
-    ];
-    for (const key of Object.keys(obj)) {
-      if (!shelfKeys.includes(key)) {
-        findShelves(obj[key]);
-      }
-    }
-  }
-
-  findShelves(data);
-
-  const merged: Section[] = [];
-  const byTitle = new Map<string, Section>();
-  for (const section of sections) {
-    const existing = byTitle.get(section.title);
-    if (!existing) {
-      byTitle.set(section.title, section);
-      merged.push(section);
-      continue;
-    }
-    const seen = new Set(existing.items.map((i) => i.id));
-    for (const item of section.items) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id);
-        existing.items.push(item);
-      }
-    }
-  }
-  return merged;
-}
-
-function parseRichHome(data: any, t: TranslationBundle): Section[] {
-  return parseShelves(data, t);
 }
 
 const REMEMBER_LOGIN_KEY = 'zenith_remember_login';

@@ -1,209 +1,124 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }));
+// karty wyników, chipy i podpowiedzi rozkłada backend: src-tauri/src/innertube/tests.rs
+const invokeMock = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: (cmd: string, args?: unknown) => invokeMock(cmd, args),
+}));
 vi.mock('@tauri-apps/api/event', () => ({
   emit: vi.fn(async () => {}),
   emitTo: vi.fn(async () => {}),
   listen: vi.fn(async () => () => {}),
 }));
-const fetchMock = vi.fn();
-vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMock(...a) }));
 
+import type { Section, Track } from '../api/youtube';
 import {
-  parseSearchChips,
-  parseSearchSuggestions,
+  getSearchSuggestions,
   searchFilterPage,
   searchMusic,
   searchMusicPage,
 } from '../api/youtube';
 import { addSearchHistory, loadSearchHistory, removeSearchHistory } from '../utils/searchHistory';
 
-const text = (t: string) => ({ runs: [{ text: t }] });
-const row = (videoId: string, title: string, sub: string[]) => ({
-  musicResponsiveListItemRenderer: {
-    playlistItemData: { videoId },
-    flexColumns: [
-      { musicResponsiveListItemFlexColumnRenderer: { text: text(title) } },
-      {
-        musicResponsiveListItemFlexColumnRenderer: {
-          text: { runs: sub.map((s) => ({ text: s })) },
-        },
-      },
-    ],
-  },
+type Args = Record<string, unknown>;
+const song = (id: string, artist: string): Track => ({
+  id,
+  type: 'track',
+  title: id,
+  artist,
+  cover: '',
 });
-const browse = (browseId: string, pageType: string) => ({
-  browseEndpoint: {
-    browseId,
-    browseEndpointContextSupportedConfigs: { browseEndpointContextMusicConfig: { pageType } },
-  },
+const result = (sections: Section[], chips: unknown[] = [], next: string | null = null) => ({
+  sections,
+  chips,
+  next,
 });
-const page = (contents: unknown[]) => ({ contents: { sectionListRenderer: { contents } } });
-const topCard = (onTap: unknown, songs: unknown[]) =>
-  page([
-    {
-      musicCardShelfRenderer: {
-        header: { musicCardShelfHeaderBasicRenderer: { title: text('Top result') } },
-        title: text('Daft Punk'),
-        subtitle: { runs: [{ text: 'Artist' }, { text: ' • ' }, { text: '66M monthly audience' }] },
-        onTap,
-        contents: songs,
-      },
-    },
-  ]);
-const songsFilter = page([
-  {
-    musicShelfRenderer: {
-      title: text('Songs'),
-      contents: [
-        row('aaaaaaaaaaa', 'The Son of Flynn', ['Daft Punk', ' • ', 'TRON', ' • ', '1:36']),
-      ],
-    },
-  },
-]);
-const json = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body) });
-const isSongsFilter = (init?: { body?: string }) => Boolean(JSON.parse(init?.body || '{}').params);
+// drugie zapytanie runSearch idzie z params filtra utworów
+const searches = (mixed: unknown, songs: unknown) =>
+  invokeMock.mockImplementation(async (cmd: string, args: Args = {}) => {
+    if (cmd === 'search_videos') return [];
+    return args.params ? songs : mixed;
+  });
+const calls = (cmd: string) =>
+  invokeMock.mock.calls.filter(([c]) => c === cmd).map(([, a]) => a as Args);
 
 describe('searchMusic', () => {
-  beforeEach(() => fetchMock.mockReset());
+  beforeEach(() => invokeMock.mockReset());
 
-  it('gives top-result songs the artist instead of their length', async () => {
-    const card = topCard(browse('UCdaft', 'MUSIC_PAGE_TYPE_ARTIST'), [
-      row('aaaaaaaaaaa', 'The Son of Flynn', ['Song', ' • ', '1:36']),
-    ]);
-    fetchMock.mockImplementation(async (_u: string, init?: { body?: string }) =>
-      json(isSongsFilter(init) ? page([]) : card)
-    );
-    const items = (await searchMusic('daft punk artist card', 'en')).flatMap((s) => s.items);
-    const song = items.find((i) => i.id === 'aaaaaaaaaaa');
-    expect(song?.artist).toBe('Daft Punk');
-    expect(song?.durationSec).toBe(96);
-  });
-
-  it('takes the artist from the songs filter when the card has none', async () => {
-    const card = topCard(browse('MPREb_tron', 'MUSIC_PAGE_TYPE_ALBUM'), [
-      row('aaaaaaaaaaa', 'The Son of Flynn', ['Song', ' • ', '1:36']),
-    ]);
-    fetchMock.mockImplementation(async (_u: string, init?: { body?: string }) =>
-      json(isSongsFilter(init) ? songsFilter : card)
-    );
-    const items = (await searchMusic('tron album card', 'en')).flatMap((s) => s.items);
-    expect(items.find((i) => i.id === 'aaaaaaaaaaa')?.artist).toBe('Daft Punk • TRON');
+  it('runs the mixed and the songs search and fills a missing artist from the songs filter', async () => {
+    const card = result([{ title: 'Top result', items: [song('aaaaaaaaaaa', '')] }]);
+    const songs = result([{ title: 'Songs', items: [song('aaaaaaaaaaa', 'Daft Punk • TRON')] }]);
+    searches(card, songs);
+    const sections = await searchMusic('tron album card', 'en');
+    expect(sections.map((s) => s.title)).toEqual(['Top result']);
+    expect(sections[0].items[0].artist).toBe('Daft Punk • TRON');
+    const sent = calls('ytm_search');
+    expect(sent.map((a) => a.query)).toEqual(['tron album card', 'tron album card']);
+    expect(sent[0].params).toBeNull();
+    expect(sent[1].params).toBe('EgWKAQIIAWoKEAMQBBAJEAoQBQ==');
   });
 
   it('fails when both requests fail, so the view can offer a retry', async () => {
-    fetchMock.mockRejectedValue(new Error('error sending request'));
+    invokeMock.mockImplementation(async (cmd: string) =>
+      cmd === 'search_videos' ? [] : Promise.reject('search HTTP 429')
+    );
     await expect(searchMusic('offline query', 'en')).rejects.toThrow('search failed');
-    fetchMock.mockResolvedValue(json(page([])));
+    searches(result([]), result([]));
     await expect(searchMusic('nothing matches this', 'en')).resolves.toEqual([]);
   });
 
   it('shares one request between two calls for the same query', async () => {
-    fetchMock.mockImplementation(async () => json(songsFilter));
+    const songs = result([{ title: 'Songs', items: [song('aaaaaaaaaaa', 'Daft Punk')] }]);
+    searches(songs, songs);
     const [a, b] = await Promise.all([
       searchMusic('same query', 'en'),
       searchMusic('Same query ', 'en'),
     ]);
     expect(a).toBe(b);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-});
-
-const chip = (title: string, params?: string) => ({
-  chipCloudChipRenderer: {
-    text: text(title),
-    navigationEndpoint: params ? { searchEndpoint: { query: 'q', params } } : {},
-  },
-});
-const withChips = (body: { contents: unknown }, chips: unknown[]) => ({
-  ...body,
-  header: { chipCloudRenderer: { chips } },
-});
-const shelf = (rows: unknown[], next?: string) => ({
-  musicShelfRenderer: {
-    contents: rows,
-    ...(next ? { continuations: [{ nextContinuationData: { continuation: next } }] } : {}),
-  },
-});
-
-describe('search filters and suggestions', () => {
-  beforeEach(() => fetchMock.mockReset());
-
-  it('reads filter chips with their params and drops the clear-filters chip', () => {
-    const data = withChips(page([]), [chip('Songs', 'P_SONGS'), chip('Albums', 'P_ALB'), chip('')]);
-    expect(parseSearchChips(data)).toEqual([
-      { title: 'Songs', params: 'P_SONGS' },
-      { title: 'Albums', params: 'P_ALB' },
-    ]);
-    expect(parseSearchChips({})).toEqual([]);
+    expect(calls('ytm_search')).toHaveLength(2);
   });
 
   it('returns the chips of the unfiltered response with the results', async () => {
-    fetchMock.mockImplementation(async (_u: string, init?: { body?: string }) =>
-      json(isSongsFilter(init) ? songsFilter : withChips(songsFilter, [chip('Songs', 'P_SONGS')]))
-    );
+    const songs = result([{ title: 'Songs', items: [song('aaaaaaaaaaa', 'Daft Punk')] }]);
+    const chips = [{ title: 'Songs', params: 'P_SONGS' }];
+    searches({ ...songs, chips }, { ...songs, chips: [{ title: 'Other', params: 'x' }] });
     const res = await searchMusicPage('chips query', 'en');
-    expect(res.chips).toEqual([{ title: 'Songs', params: 'P_SONGS' }]);
+    expect(res.chips).toEqual(chips);
     expect(res.sections.length).toBeGreaterThan(0);
   });
+});
 
-  it('splits suggestions into bold text runs and quick results', () => {
-    const data = {
-      contents: [
-        {
-          searchSuggestionsSectionRenderer: {
-            contents: [
-              {
-                searchSuggestionRenderer: {
-                  suggestion: { runs: [{ text: 'daft', bold: true }, { text: ' punk' }] },
-                  navigationEndpoint: { searchEndpoint: { query: 'daft punk' } },
-                },
-              },
-            ],
-          },
-        },
-        {
-          searchSuggestionsSectionRenderer: {
-            contents: [row('bbbbbbbbbbb', 'Get Lucky', ['Song', ' • ', 'Daft Punk'])],
-          },
-        },
-      ],
-    };
-    const res = parseSearchSuggestions(data, 'en');
-    expect(res.texts).toEqual([
-      {
-        query: 'daft punk',
-        runs: [
-          { text: 'daft', bold: true },
-          { text: ' punk', bold: false },
-        ],
-      },
-    ]);
-    expect(res.items.map((i) => i.id)).toEqual(['bbbbbbbbbbb']);
-    expect(parseSearchSuggestions({}, 'en')).toEqual({ texts: [], items: [] });
-  });
+describe('search filters and suggestions', () => {
+  beforeEach(() => invokeMock.mockReset());
 
   it('pages a filter with continuation tokens and stops at the last page', async () => {
-    fetchMock
-      .mockResolvedValueOnce(json(page([shelf([row('ccccccccccc', 'One', ['Song'])], 'TOK1')])))
-      .mockResolvedValueOnce(
-        json({
-          // nagłówek pierwszej strony wraca w `contents`; jego wiersze nie mogą trafić drugi raz na listę
-          ...page([shelf([row('ccccccccccc', 'One', ['Song'])], 'TOK1')]),
-          continuationContents: {
-            musicShelfContinuation: { contents: [row('ddddddddddd', 'Two', ['Song'])] },
-          },
-        })
-      );
-    const first = await searchFilterPage('q', 'P_SONGS', 'en');
+    invokeMock
+      .mockResolvedValueOnce(result([{ title: '', items: [song('ccccccccccc', 'A')] }], [], 'TOK1'))
+      .mockResolvedValueOnce(result([{ title: '', items: [song('ddddddddddd', 'A')] }]));
+    const first = await searchFilterPage(' q ', 'P_SONGS', 'en');
     expect(first).toMatchObject({ next: 'TOK1', items: [{ id: 'ccccccccccc' }] });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
-      query: 'q',
-      params: 'P_SONGS',
-    });
     const second = await searchFilterPage('q', 'P_SONGS', 'en', first.next);
     expect(second).toEqual({ next: null, items: [expect.objectContaining({ id: 'ddddddddddd' })] });
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toMatchObject({ continuation: 'TOK1' });
+    const sent = calls('ytm_search');
+    expect(sent[0]).toMatchObject({ query: 'q', params: 'P_SONGS', continuation: null });
+    expect(sent[1]).toMatchObject({ query: null, params: null, continuation: 'TOK1' });
+  });
+
+  it('passes a backend error on with its message', async () => {
+    invokeMock.mockRejectedValueOnce('search HTTP 429');
+    await expect(searchFilterPage('q', 'P_SONGS', 'en')).rejects.toThrow('search HTTP 429');
+  });
+
+  it('asks for suggestions once per trimmed input and language', async () => {
+    const data = {
+      texts: [{ query: 'daft punk', runs: [{ text: 'daft', bold: true }] }],
+      items: [song('bbbbbbbbbbb', 'Daft Punk')],
+    };
+    invokeMock.mockResolvedValue(data);
+    expect(await getSearchSuggestions(' daft ', 'en')).toEqual(data);
+    expect(await getSearchSuggestions('daft', 'en')).toEqual(data);
+    expect(calls('ytm_suggestions')).toHaveLength(1);
+    expect(calls('ytm_suggestions')[0]).toMatchObject({ lang: 'en', input: 'daft' });
   });
 });
 
