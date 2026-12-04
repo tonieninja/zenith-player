@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, chromium, type Page } from '@playwright/test';
 import { execSync } from 'node:child_process';
 import { createServer, type Server } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
@@ -134,4 +134,33 @@ test('karaoke stops polling while the window is hidden', async ({ browser }) => 
   expect(visible).toBeGreaterThan(4);
   expect(hidden).toBeLessThanOrEqual(1);
   await ctx.close();
+});
+
+test('a line change draws about 60 frames a second, not one per screen refresh', async () => {
+  // bez vsync i limitu klatek Chromium rysuje każdą zmianę od razu, więc liczba klatek to tyle, ile zażąda strona
+  const browser = await chromium.launch({
+    args: ['--disable-gpu-vsync', '--disable-frame-rate-limit'],
+    executablePath: process.env.PW_CHROME || undefined,
+  });
+  const page = await browser.newPage({ viewport: { width: 800, height: 500 } });
+  await page.goto(`${base}/rail.html`);
+  await page.waitForSelector('.lyric-row.is-active');
+  await page.waitForTimeout(800);
+  const cdp = await page.context().newCDPSession(page);
+  const events: { name: string }[] = [];
+  cdp.on('Tracing.dataCollected', (e) => events.push(...(e.value as { name: string }[])));
+  await cdp.send('Tracing.start', {
+    categories: 'disabled-by-default-devtools.timeline.frame',
+    transferMode: 'ReportEvents',
+  });
+  await page.evaluate(() => ((window as unknown as { __pos: number }).__pos = 2.05));
+  await page.waitForTimeout(1000);
+  const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+  await cdp.send('Tracing.end');
+  await done;
+  const draws = events.filter((e) => e.name === 'DrawFrame').length;
+  // przejście 600 ms w schodkach co ~16 ms to 36 klatek; płynna krzywa dawała tu ponad tysiąc
+  expect(draws).toBeGreaterThan(20);
+  expect(draws).toBeLessThan(90);
+  await browser.close();
 });
