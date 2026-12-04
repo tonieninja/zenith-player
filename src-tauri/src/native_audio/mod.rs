@@ -5,6 +5,8 @@ mod output;
 mod plugins;
 mod source;
 
+pub use dsp::{parse_equalizer_apo, PeqBand};
+
 pub use source::set_spool_dir;
 
 use decode::{DecCmd, DeckEv};
@@ -1021,6 +1023,11 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
 #[tauri::command]
 pub fn zaudio_available() -> bool {
     available()
+}
+
+#[tauri::command]
+pub fn zaudio_set_peq(bands: Vec<PeqBand>, preamp: f64) {
+    output::set_peq(&bands, if preamp.is_finite() { preamp } else { 0.0 });
 }
 
 #[tauri::command]

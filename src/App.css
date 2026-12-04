@@ -6744,3 +6744,45 @@ html.window-occluded *::after {
   gap: 6px;
   justify-content: flex-end;
 }
+
+.peq-profile {
+  margin-top: 14px;
+}
+
+.peq-search-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.peq-search-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.peq-hits {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  margin-top: 8px;
+  overflow-y: auto;
+}
+
+.peq-hit {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.peq-hit:hover,
+.peq-hit:focus-visible {
+  background: var(--glass-bg-hover, rgba(255, 255, 255, 0.08));
+}

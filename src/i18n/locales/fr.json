@@ -758,5 +758,13 @@
   "apiCopyMcp": "Copier la config MCP",
   "apiCopyToken": "Copier le jeton",
   "apiNewToken": "Nouveau jeton",
-  "apiError": "L'API locale n'a pas démarré"
+  "apiError": "L'API locale n'a pas démarré",
+  "peqTitle": "Correction du casque",
+  "peqDesc": "Un égaliseur paramétrique issu d'AutoEq qui équilibre votre casque. Cherchez-le par son nom ou chargez un ParametricEQ.txt d'EqualizerAPO. Il agit avant les curseurs.",
+  "peqSearch": "Chercher un casque",
+  "peqLoad": "Charger un fichier",
+  "peqNone": "Aucun profil",
+  "peqRemove": "Retirer",
+  "peqFailed": "Impossible de charger le profil",
+  "peqNoHits": "Aucun casque de ce nom"
 }

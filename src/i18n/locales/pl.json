@@ -846,5 +846,13 @@
   "apiCopyMcp": "Kopiuj konfigurację MCP",
   "apiCopyToken": "Kopiuj token",
   "apiNewToken": "Nowy token",
-  "apiError": "Lokalne API nie wystartowało"
+  "apiError": "Lokalne API nie wystartowało",
+  "peqTitle": "Korekcja słuchawek",
+  "peqDesc": "Korektor parametryczny z AutoEq, który wyrównuje brzmienie słuchawek. Znajdź je po nazwie albo wczytaj ParametricEQ.txt z EqualizerAPO. Działa przed suwakami.",
+  "peqSearch": "Szukaj słuchawek",
+  "peqLoad": "Wczytaj plik",
+  "peqNone": "Brak profilu",
+  "peqRemove": "Usuń",
+  "peqFailed": "Nie udało się wczytać profilu",
+  "peqNoHits": "Brak słuchawek o tej nazwie"
 }

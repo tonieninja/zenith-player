@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { ZenithPlugin } from './types';
 
 export const EQ_BANDS_KEY = 'zenith_eq_bands';
@@ -88,8 +89,45 @@ let target: FxTarget | null = null;
 let eqOn = false;
 let normOn = false;
 
+export const PEQ_KEY = 'zenith_peq';
+
+export type PeqBand = {
+  kind: 'peak' | 'lowShelf' | 'highShelf';
+  freq: number;
+  gain: number;
+  q: number;
+};
+export type PeqProfile = { name: string; preamp: number; bands: PeqBand[] };
+
+export function getPeq(): PeqProfile | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(PEQ_KEY) || 'null') as PeqProfile | null;
+    return v && typeof v.name === 'string' && Array.isArray(v.bands) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let sentPeq = '';
+// profil słuchawek idzie do silnika tylko przy zmianie, bo przebudowa filtrów przy każdym suwaku trzaskałaby
+function pushPeq() {
+  const p = eqOn ? getPeq() : null;
+  const body = { bands: p?.bands ?? [], preamp: p?.preamp ?? 0 };
+  const key = JSON.stringify(body);
+  if (key === sentPeq) return;
+  sentPeq = key;
+  void invoke('zaudio_set_peq', body).catch(() => undefined);
+}
+
+export function setPeq(p: PeqProfile | null) {
+  if (p) localStorage.setItem(PEQ_KEY, JSON.stringify(p));
+  else localStorage.removeItem(PEQ_KEY);
+  pushPeq();
+}
+
 function push() {
   target?.setFx(eqOn ? getEqBands() : null, normOn, eqOn ? getEqBass() : 0);
+  pushPeq();
 }
 
 export function bindFx(audio: FxTarget, eq: boolean, norm: boolean) {

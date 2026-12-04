@@ -758,5 +758,13 @@
   "apiCopyMcp": "Copia configurazione MCP",
   "apiCopyToken": "Copia token",
   "apiNewToken": "Nuovo token",
-  "apiError": "L'API locale non è partita"
+  "apiError": "L'API locale non è partita",
+  "peqTitle": "Correzione cuffie",
+  "peqDesc": "Un equalizzatore parametrico di AutoEq che bilancia le tue cuffie. Cercale per nome o carica un ParametricEQ.txt di EqualizerAPO. Agisce prima dei cursori.",
+  "peqSearch": "Cerca cuffie",
+  "peqLoad": "Carica file",
+  "peqNone": "Nessun profilo",
+  "peqRemove": "Rimuovi",
+  "peqFailed": "Impossibile caricare il profilo",
+  "peqNoHits": "Nessuna cuffia con questo nome"
 }

@@ -1,5 +1,6 @@
 mod auth_store;
 mod auto_update;
+mod autoeq;
 mod autostart;
 mod backup;
 mod browser_cookies;
@@ -1058,6 +1059,10 @@ pub fn run() {
             local_api::local_api_start,
             local_api::local_api_stop,
             local_api::local_api_new_token,
+            autoeq::autoeq_search,
+            autoeq::autoeq_fetch,
+            autoeq::peq_parse,
+            native_audio::zaudio_set_peq,
             room::room_create,
             room::room_join,
             room::room_leave,

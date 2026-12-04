@@ -758,5 +758,13 @@
   "apiCopyMcp": "Copiar config do MCP",
   "apiCopyToken": "Copiar token",
   "apiNewToken": "Novo token",
-  "apiError": "A API local não iniciou"
+  "apiError": "A API local não iniciou",
+  "peqTitle": "Correção de fones",
+  "peqDesc": "Um equalizador paramétrico do AutoEq que equilibra seus fones. Procure pelo nome ou carregue um ParametricEQ.txt do EqualizerAPO. Ele atua antes dos controles.",
+  "peqSearch": "Buscar fones",
+  "peqLoad": "Carregar arquivo",
+  "peqNone": "Sem perfil",
+  "peqRemove": "Remover",
+  "peqFailed": "Não foi possível carregar o perfil",
+  "peqNoHits": "Nenhum fone com esse nome"
 }

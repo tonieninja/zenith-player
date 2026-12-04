@@ -74,6 +74,23 @@ pub fn low_shelf(freq: f64, q: f64, gain_db: f64, sr: f64) -> Coefs {
     )
 }
 
+pub fn high_shelf(freq: f64, q: f64, gain_db: f64, sr: f64) -> Coefs {
+    if gain_db.abs() < 0.01 || freq >= sr * 0.47 {
+        return UNITY;
+    }
+    let a = 10f64.powf(gain_db / 40.0);
+    let (s, c) = (2.0 * PI * freq / sr).sin_cos();
+    let k = 2.0 * a.sqrt() * s / (2.0 * q);
+    biquad(
+        a * ((a + 1.0) + (a - 1.0) * c + k),
+        -2.0 * a * ((a - 1.0) + (a + 1.0) * c),
+        a * ((a + 1.0) + (a - 1.0) * c - k),
+        (a + 1.0) - (a - 1.0) * c + k,
+        2.0 * ((a - 1.0) - (a + 1.0) * c),
+        (a + 1.0) - (a - 1.0) * c - k,
+    )
+}
+
 pub fn high_pass(freq: f64, q: f64, sr: f64) -> Coefs {
     let (s, c) = (2.0 * PI * freq / sr).sin_cos();
     let al = s / (2.0 * q);
@@ -181,6 +198,161 @@ impl Eq {
             }
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PeqKind {
+    Peak,
+    LowShelf,
+    HighShelf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PeqBand {
+    pub kind: PeqKind,
+    pub freq: f64,
+    pub gain: f64,
+    pub q: f64,
+}
+
+pub const PEQ_MAX: usize = 20;
+
+impl PeqBand {
+    /// Wartości z pliku albo z okna przycinamy do tego, co filtr zniesie bez niestabilności.
+    pub fn clamped(self) -> Self {
+        PeqBand {
+            kind: self.kind,
+            freq: if self.freq.is_finite() {
+                self.freq.clamp(10.0, 22_000.0)
+            } else {
+                1000.0
+            },
+            gain: if self.gain.is_finite() {
+                self.gain.clamp(-30.0, 30.0)
+            } else {
+                0.0
+            },
+            q: if self.q.is_finite() {
+                self.q.clamp(0.1, 20.0)
+            } else {
+                0.707
+            },
+        }
+    }
+
+    fn coefs(&self, sr: f64) -> Coefs {
+        match self.kind {
+            PeqKind::Peak => peaking(self.freq, self.q, self.gain, sr),
+            PeqKind::LowShelf => low_shelf(self.freq, self.q, self.gain, sr),
+            PeqKind::HighShelf => high_shelf(self.freq, self.q, self.gain, sr),
+        }
+    }
+}
+
+/// Profil słuchawek (AutoEq, EqualizerAPO): przedwzmocnienie i filtry przed korektorem graficznym.
+pub struct Peq {
+    sr: f64,
+    gain: f64,
+    coefs: Vec<Coefs>,
+    z: Vec<[[f64; 4]; 2]>,
+}
+
+impl Peq {
+    pub fn new(sr: f64) -> Self {
+        Peq {
+            sr,
+            gain: 1.0,
+            coefs: Vec::new(),
+            z: Vec::new(),
+        }
+    }
+
+    // shortcut: profil przełącza się bez płynnego przejścia (możliwy krótki trzask), wystarczy przy rzadkiej zmianie
+    pub fn set(&mut self, bands: &[PeqBand], preamp_db: f64) {
+        self.coefs = bands
+            .iter()
+            .take(PEQ_MAX)
+            .map(|b| b.clamped().coefs(self.sr))
+            .collect();
+        self.z = vec![[[0.0; 4]; 2]; self.coefs.len()];
+        self.gain = 10f64.powf(preamp_db.clamp(-30.0, 10.0) / 20.0);
+    }
+
+    pub fn process(&mut self, stereo: &mut [f32]) {
+        if self.coefs.is_empty() && self.gain == 1.0 {
+            return;
+        }
+        for fr in stereo.as_chunks_mut::<2>().0 {
+            for (ch, v) in fr.iter_mut().enumerate() {
+                let mut x = *v as f64 * self.gain;
+                for (c, z) in self.coefs.iter().zip(self.z.iter_mut()) {
+                    let s = &mut z[ch];
+                    let y = c.b0 * x + c.b1 * s[0] + c.b2 * s[1] - c.a1 * s[2] - c.a2 * s[3];
+                    s[1] = s[0];
+                    s[0] = x;
+                    s[3] = s[2];
+                    s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
+                    x = y;
+                }
+                *v = x as f32;
+            }
+        }
+    }
+}
+
+/// Plik EqualizerAPO, w jakim AutoEq podaje profile: „Preamp: -6 dB” i „Filter 1: ON PK Fc 105 Hz Gain 5.5 dB Q 0.70”.
+pub fn parse_equalizer_apo(text: &str) -> Result<(f64, Vec<PeqBand>), String> {
+    let num = |words: &[&str], key: &str| -> Option<f64> {
+        let i = words.iter().position(|w| w.eq_ignore_ascii_case(key))?;
+        words.get(i + 1)?.parse().ok()
+    };
+    let mut preamp: f64 = 0.0;
+    let mut bands = Vec::new();
+    for line in text.lines().map(str::trim) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        if let Some(rest) = line.strip_prefix("Preamp:") {
+            preamp = rest
+                .trim()
+                .trim_end_matches("dB")
+                .trim()
+                .parse()
+                .map_err(|_| "bad preamp")?;
+            continue;
+        }
+        if !line.starts_with("Filter") || !words.contains(&"ON") {
+            continue;
+        }
+        let kind = if words.contains(&"PK") || words.contains(&"PEQ") {
+            PeqKind::Peak
+        } else if words.contains(&"LSC") || words.contains(&"LS") {
+            PeqKind::LowShelf
+        } else if words.contains(&"HSC") || words.contains(&"HS") {
+            PeqKind::HighShelf
+        } else {
+            continue;
+        };
+        let (Some(freq), Some(gain)) = (num(&words, "Fc"), num(&words, "Gain")) else {
+            continue;
+        };
+        let q = num(&words, "Q").unwrap_or(0.707);
+        bands.push(
+            PeqBand {
+                kind,
+                freq,
+                gain,
+                q,
+            }
+            .clamped(),
+        );
+    }
+    if bands.is_empty() {
+        return Err("no filters".into());
+    }
+    if bands.len() > PEQ_MAX {
+        return Err(format!("more than {PEQ_MAX} filters"));
+    }
+    Ok((preamp.clamp(-30.0, 10.0), bands))
 }
 
 // -0.5 dBFS zostawia miejsce na szczyty między próbkami po przetworniku
@@ -650,6 +822,59 @@ impl Reverb {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_autoeq_file_and_skips_off_filters() {
+        let txt = "Preamp: -6.0 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 180 Hz Gain -3.3 dB Q 0.57\nFilter 3: OFF PK Fc 900 Hz Gain 3 dB Q 1\nFilter 4: ON HSC Fc 10000 Hz Gain -1.1 dB Q 0.70\n";
+        let (pre, b) = parse_equalizer_apo(txt).unwrap();
+        assert_eq!(pre, -6.0);
+        assert_eq!(b.len(), 3);
+        assert_eq!(b[0].kind, PeqKind::LowShelf);
+        assert_eq!((b[1].freq, b[1].gain, b[1].q), (180.0, -3.3, 0.57));
+        assert_eq!(b[2].kind, PeqKind::HighShelf);
+        assert!(parse_equalizer_apo("hello").is_err());
+    }
+
+    #[test]
+    fn peq_peak_boosts_its_frequency_and_preamp_scales() {
+        let sr = 48_000.0;
+        let tone = |f: f64| -> Vec<f32> {
+            (0..9600)
+                .flat_map(|i| {
+                    let v = (2.0 * PI * f * i as f64 / sr).sin() as f32 * 0.1;
+                    [v, v]
+                })
+                .collect()
+        };
+        let peak = |buf: &[f32]| buf[4800..].iter().fold(0f32, |m, v| m.max(v.abs()));
+        let mut p = Peq::new(sr);
+        p.set(
+            &[PeqBand {
+                kind: PeqKind::Peak,
+                freq: 1000.0,
+                gain: 6.0,
+                q: 1.0,
+            }],
+            -6.0,
+        );
+        let mut at = tone(1000.0);
+        p.process(&mut at);
+        // +6 dB filtra i -6 dB przedwzmocnienia dają prawie tę samą głośność w środku pasma
+        assert!((peak(&at) / 0.1 - 1.0).abs() < 0.05, "{}", peak(&at));
+        let mut p = Peq::new(sr);
+        p.set(
+            &[PeqBand {
+                kind: PeqKind::HighShelf,
+                freq: 8000.0,
+                gain: 6.0,
+                q: 0.7,
+            }],
+            0.0,
+        );
+        let mut low = tone(200.0);
+        p.process(&mut low);
+        assert!((peak(&low) / 0.1 - 1.0).abs() < 0.05);
+    }
 
     fn sine(freq: f64, sr: u32, secs: f64, amp: f32) -> Vec<f32> {
         let n = (sr as f64 * secs) as usize;

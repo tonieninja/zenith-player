@@ -1,4 +1,4 @@
-use super::dsp::{Eq, Limiter, Reverb};
+use super::dsp::{Eq, Limiter, Peq, PeqBand, Reverb};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -103,6 +103,8 @@ pub struct Mixer {
     dc: [Declick; 2],
     eq: Eq,
     eq_ver: u64,
+    peq: Peq,
+    peq_ver: u64,
     lim: Limiter,
     rev: Reverb,
     sr: u32,
@@ -120,6 +122,16 @@ pub fn set_reverb(wet: f64) {
 }
 
 static EQ_BANDS: Mutex<(u64, Vec<f64>, f64)> = Mutex::new((0, Vec::new(), 0.0));
+static PEQ: Mutex<(u64, Vec<PeqBand>, f64)> = Mutex::new((0, Vec::new(), 0.0));
+static PEQ_VER: AtomicU64 = AtomicU64::new(0);
+
+pub fn set_peq(bands: &[PeqBand], preamp: f64) {
+    let mut g = PEQ.lock().unwrap_or_else(|p| p.into_inner());
+    g.0 += 1;
+    g.1 = bands.to_vec();
+    g.2 = preamp;
+    PEQ_VER.store(g.0, Ordering::SeqCst);
+}
 static EQ_VER: AtomicU64 = AtomicU64::new(0);
 
 pub fn set_eq(bands: &[f64], bass: f64) {
@@ -139,6 +151,8 @@ impl Mixer {
             dc: [Declick::default(); 2],
             eq: Eq::new(&[], sr as f64),
             eq_ver: 0,
+            peq: Peq::new(sr as f64),
+            peq_ver: 0,
             lim: Limiter::new(sr),
             rev: Reverb::new(sr),
             sr,
@@ -156,9 +170,20 @@ impl Mixer {
         }
     }
 
+    fn sync_peq(&mut self) {
+        if PEQ_VER.load(Ordering::Relaxed) == self.peq_ver {
+            return;
+        }
+        if let Ok(g) = PEQ.try_lock() {
+            self.peq.set(&g.1, g.2);
+            self.peq_ver = g.0;
+        }
+    }
+
     pub fn render(&mut self, out: &mut [f32]) -> bool {
         out.fill(0.0);
         self.sync_eq();
+        self.sync_peq();
         let frames = out.len() / 2;
         let k = 1.0 - (-1.0 / (0.006 * self.sr as f32)).exp();
         let mut any = false;
@@ -223,6 +248,7 @@ impl Mixer {
             }
         }
         if any {
+            self.peq.process(out);
             self.eq.process(out);
             let wet = f32::from_bits(REVERB_WET.load(Ordering::Relaxed));
             if wet > 0.0 {
