@@ -1538,6 +1538,7 @@ pub mod headless {
         if resume && (s.ended || !s.has_source) {
             spawn_once(start_index(i, 0.0, None));
         }
+        extend_radio();
     }
 
     static LAST_NOW_MS: AtomicU64 = AtomicU64::new(0);
@@ -1694,6 +1695,111 @@ pub mod headless {
         plugins::track_started(&h(|h| h.plan["queue"][i].clone()));
         save_state();
         announce(true);
+        extend_radio();
+    }
+
+    static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
+
+    /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
+    // shortcut: bez zapasowego szukania podobnych, gdy radio jest puste; dodać, jeśli kolejka bez okna będzie stawać
+    fn extend_radio() {
+        let Some(app) = engine().and_then(|e| e.app.clone()) else {
+            return;
+        };
+        let (cfg, seed, wanted) = h(|h| {
+            let i = index(&h.plan);
+            let left = queue_len(&h.plan).saturating_sub(i + 1);
+            let wanted = left <= 2 && h.plan["loopMode"] != "all" && h.plan["radio"].is_object();
+            (h.plan["radio"].clone(), h.plan["queue"][i].clone(), wanted)
+        });
+        let Some(id) = seed["id"].as_str().map(str::to_string) else {
+            return;
+        };
+        if !wanted || RADIO_BUSY.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        tauri::async_runtime::spawn(async move {
+            let found = crate::innertube::radio_for(&app, &id, &cfg).await;
+            let picked = smart_pick(&seed, found, &cfg);
+            RADIO_BUSY.store(false, Ordering::SeqCst);
+            let added = h(|h| {
+                let (at, was_last) = append_radio(&mut h.plan, &mut h.queue_rev, &id, picked)?;
+                if was_last {
+                    h.fade_started_for = None;
+                    h.prefetched_for = None;
+                    h.tail = None;
+                }
+                was_last.then_some(at)
+            });
+            save_state();
+            // kolejka skończyła się w trakcie pobierania, więc gra pierwszy doklejony
+            if let Some(at) = added {
+                if snapshot().ended {
+                    spawn_once(start_index(at, 0.0, None));
+                }
+            }
+        });
+    }
+
+    // ten sam ranking co w oknie: bez remiksów tej samej piosenki, świeżo granych i blokowanych wykonawców
+    fn smart_pick(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
+        let cand = |t: &Value| crate::db::Cand {
+            id: t["id"].as_str().unwrap_or("").into(),
+            title: t["title"].as_str().unwrap_or("").into(),
+            artist: t["artist"].as_str().unwrap_or("").into(),
+        };
+        let exclude: Vec<String> = h(|h| {
+            let q = h.plan["queue"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            q.iter()
+                .skip(q.len().saturating_sub(200))
+                .filter_map(|t| t["id"].as_str().map(str::to_string))
+                .collect()
+        });
+        let blocked: Vec<String> =
+            serde_json::from_value(cfg["blocked"].clone()).unwrap_or_default();
+        let ids = crate::db::smart_queue(
+            cand(seed),
+            found.iter().map(cand).collect(),
+            exclude,
+            blocked,
+            25,
+        );
+        ids.iter()
+            .filter_map(|id| found.iter().find(|t| t["id"] == id.as_str()).cloned())
+            .collect()
+    }
+
+    /// Indeks pierwszego doklejonego i to, czy bieżący był ostatni; inna kolejka w międzyczasie nic nie dostaje.
+    pub fn append_radio(
+        plan: &mut Value,
+        rev: &mut u64,
+        seed: &str,
+        more: Vec<Value>,
+    ) -> Option<(usize, bool)> {
+        let q = plan["queue"].as_array()?;
+        if !q.iter().any(|t| t["id"] == seed) {
+            return None;
+        }
+        let fresh: Vec<Value> = more
+            .into_iter()
+            .filter(|t| !q.iter().any(|x| x["id"] == t["id"]))
+            .take(25)
+            .collect();
+        let n = q.len();
+        if fresh.is_empty() {
+            return None;
+        }
+        let was_last = index(plan) + 1 >= n;
+        let e = QueueEdit {
+            base: *rev,
+            full: false,
+            start: n,
+            delete: 0,
+            insert: fresh,
+            index: None,
+        };
+        apply_edit(plan, rev, e).ok()?;
+        Some((n, was_last))
     }
 
     // again: adres grającego utworu przy powtórce, żeby przejście czytało już pobrany plik
@@ -2493,7 +2599,32 @@ pub mod headless {
 
 #[cfg(test)]
 mod fade_tests {
-    use super::headless::{apply_edit, auto_fade, jump_target, remote_view, QueueEdit};
+    use super::headless::{
+        append_radio, apply_edit, auto_fade, jump_target, remote_view, QueueEdit,
+    };
+
+    #[test]
+    fn radio_appends_only_new_songs_and_only_to_the_queue_it_was_asked_for() {
+        use serde_json::json;
+        let mut plan = json!({ "queue": [{"id": "a"}, {"id": "b"}], "index": 1 });
+        let mut rev = 3;
+        let more = vec![json!({"id": "a"}), json!({"id": "c"}), json!({"id": "d"})];
+        assert_eq!(
+            append_radio(&mut plan, &mut rev, "b", more.clone()),
+            Some((2, true))
+        );
+        assert_eq!(plan["queue"].as_array().unwrap().len(), 4);
+        assert_eq!(
+            (plan["queue"][2]["id"].as_str(), rev, plan["index"].as_u64()),
+            (Some("c"), 4, Some(1))
+        );
+        assert_eq!(
+            append_radio(&mut plan, &mut rev, "gone", more.clone()),
+            None
+        );
+        assert_eq!(append_radio(&mut plan, &mut rev, "b", more), None);
+        assert_eq!(rev, 4);
+    }
 
     #[test]
     fn the_phone_sees_a_300_track_window_around_the_current_song_and_jumps_by_id() {

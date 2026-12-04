@@ -71,6 +71,7 @@ import {
   getUserPlaylists,
   getWatchRelated,
   getRadioTracks,
+  labels as ytmLabels,
   getRadioChips,
   isGeneratedMixId,
   getHomeNextPage,
@@ -3206,7 +3207,6 @@ export default function App() {
     });
     return job;
   }, [queueIndexRef, queueRef, radioLangRef, radioRef]);
-  const extendRadioLatest = useLatest(extendQueueWithRadio);
   extendRadioRef.current = extendQueueWithRadio;
 
   const playNext = useCallback(
@@ -4419,6 +4419,15 @@ export default function App() {
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
         discordPaused: translations[uiLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
+        // bez okna radio na końcu kolejki dociąga Rust, tym samym strojeniem i z tymi samymi blokadami
+        radio: {
+          lang: radioLangRef.current,
+          labels: ytmLabels(radioLangRef.current),
+          tune: radioRef.current?.tuned
+            ? (radioRef.current.chips[radioRef.current.active] ?? null)
+            : null,
+          blocked: readBlocked(),
+        },
         // bez okna tekst dla telefonu z pilotem pobiera Rust, z tymi samymi źródłami co okno
         lyrics: pluginManager.isEnabled('remote-control')
           ? {
@@ -4638,22 +4647,8 @@ export default function App() {
         (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
         // gospodarz pokoju nadaje bez okna z Rusta, a gość słucha przez gniazdo, które żyje w oknie
         (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost());
-      const q = queueRef.current;
-      // bez okna nikt nie dociągnie radia, więc robimy to przed zwolnieniem, póki JS jeszcze żyje
-      const radio = loopModeRef.current !== 'all' && q.length - queueIndexRef.current <= 10;
-      if (!radio) {
-        if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
-        void invoke('ui_keep', { keep }).catch(() => undefined);
-        return;
-      }
-      void invoke('ui_keep', { keep: true }).catch(() => undefined);
-      void extendRadioLatest.current().finally(() => {
-        // plan kolejki idzie do Rusta po 150 ms, więc puszczamy okno dopiero po nim
-        window.setTimeout(() => {
-          if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
-          void invoke('ui_keep', { keep }).catch(() => undefined);
-        }, 500);
-      });
+      if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
+      void invoke('ui_keep', { keep }).catch(() => undefined);
     }).then((fn) => {
       unlistenHidden = fn;
     });
@@ -4667,9 +4662,7 @@ export default function App() {
   }, [
     activeTabRef,
     durationRef,
-    extendRadioLatest,
     isPlayingRef,
-    loopModeRef,
     playingFromRef,
     queueIndexRef,
     queueRef,

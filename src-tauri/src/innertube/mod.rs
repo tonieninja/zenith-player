@@ -54,12 +54,16 @@ fn session_cookie(webview: &Webview) -> String {
 
 impl Ctx {
     fn new(webview: &Webview, lang: &str) -> Result<Ctx, String> {
-        crate::ytm_api::hydrate_innertube(webview.app_handle());
+        Ctx::with_cookie(webview.app_handle(), lang, session_cookie(webview))
+    }
+
+    fn with_cookie(app: &tauri::AppHandle, lang: &str, cookie: String) -> Result<Ctx, String> {
+        crate::ytm_api::hydrate_innertube(app);
         let cfg = crate::ytm_api::current_innertube();
         Ok(Ctx {
             http: Http::api().ok_or("HTTP client unavailable")?,
             lang: Lang::of(lang),
-            cookie: session_cookie(webview),
+            cookie,
             client_version: cfg.client_version,
             api_key: cfg.api_key,
         })
@@ -369,6 +373,31 @@ async fn next_queue(
         tracks: extract_all_tracks(&data, l),
         chips: radio_chips(&data),
     })
+}
+
+/// Radio dla silnika bez okna: to samo żądanie, strojenie i parser co w oknie, z sesją jak okno główne.
+pub(crate) async fn radio_for(app: &tauri::AppHandle, seed: &str, cfg: &Value) -> Vec<Value> {
+    let Ok(labels) = serde_json::from_value::<Labels>(cfg["labels"].clone()) else {
+        return Vec::new();
+    };
+    let lang = cfg["lang"].as_str().unwrap_or("en");
+    let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public(app)) else {
+        return Vec::new();
+    };
+    let tune = &cfg["tune"];
+    let (playlist, params) = match tune["playlistId"].as_str().filter(|p| !p.is_empty()) {
+        Some(p) => (p.to_string(), tune["params"].as_str().map(str::to_string)),
+        None => (format!("RDAMVM{seed}"), Some("wAEB".to_string())),
+    };
+    let tracks = next_queue(&ctx, &labels, Some(seed.into()), playlist, params)
+        .await
+        .map(|q| q.tracks)
+        .unwrap_or_default();
+    tracks
+        .into_iter()
+        .filter(|t| t.kind == "track" && t.id != seed)
+        .filter_map(|t| serde_json::to_value(t).ok())
+        .collect()
 }
 
 /// Kolejka radia, miksu lub strojenia z endpointu next razem z przełącznikami nad „Następne”.
