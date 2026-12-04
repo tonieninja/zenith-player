@@ -110,16 +110,19 @@ jobs:
           docker build --platform linux/${{ matrix.arch }} --build-arg BASE=${{ matrix.base }} \
             -f Dockerfile.linux -t zenith-appimage .
           docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD:/src" -e CI zenith-appimage
-      # osobny katalog zachowuje podfolder appimage/ w artefakcie, po nim job release rozpoznaje pliki
+      # wynik poza workspace, do którego kontener pisał, i tylko zwykłe pliki, żeby nie dorzucił nic do wydania
       - run: |
-          mkdir -p out/appimage
-          cp --no-dereference src-tauri/target/release/bundle/appimage/*.AppImage out/appimage/
-          test ! -L out/appimage/*.AppImage
+          out="$RUNNER_TEMP/out"
+          rm -rf "$out" && mkdir -p "$out/appimage"
+          for f in src-tauri/target/release/bundle/appimage/*.AppImage; do
+            [ -f "$f" ] && [ ! -L "$f" ] || { echo "nie zwykły plik: $f"; exit 1; }
+            cp "$f" "$out/appimage/"
+          done
       # klucz nie wchodzi do kontenera, a podpis rusza z pustego katalogu, bo kontener mógł podłożyć .npmrc i node_modules
       - name: sign AppImage for the updater
         if: env.TAURI_SIGNING_PRIVATE_KEY != ''
         run: |
-          out="$PWD/out/appimage"
+          out="$RUNNER_TEMP/out/appimage"
           cd "$(mktemp -d)"
           for f in "$out"/*.AppImage; do
             npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
@@ -128,7 +131,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
-          path: out
+          path: ${{ runner.temp }}/out
 
   # najstarsze obsługiwane systemy, bez bibliotek pulpitu: start musi się udać na glibc z paczki, nie z hosta
   linux-appimage-smoke:
