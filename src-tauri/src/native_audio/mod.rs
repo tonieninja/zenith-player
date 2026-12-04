@@ -1,6 +1,7 @@
 mod decode;
 mod dsp;
 mod duck;
+mod exclusive;
 mod output;
 mod plugins;
 mod source;
@@ -16,7 +17,7 @@ use output::DeckOut;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use source::Buf;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -521,20 +522,18 @@ fn tick_loop() {
             SLOW_TICK_MS
         }));
         watch_decks(e);
+        if let (Some(note), false, Some(app)) = (
+            exclusive::take_note(),
+            HEADLESS.load(Ordering::SeqCst),
+            &e.app,
+        ) {
+            let _ = app.emit("zaudio-output", note);
+        }
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
-        // nowe urządzenie z inną częstotliwością: dekoder bez ponownego seeka grałby wolniej i niżej;
-        // porównanie z sesjami dekoderów łapie też zmianę sprzed pierwszego tyknięcia tej pętli
-        static LAST_SR: AtomicU32 = AtomicU32::new(0);
-        let sr = output::sample_rate();
-        let prev = LAST_SR.swap(sr, Ordering::Relaxed);
-        let dec = decode::DEC_SR.swap(sr, Ordering::Relaxed);
-        if (prev != 0 && prev != sr) || (dec != 0 && dec != sr) {
-            let rate = st.rate;
-            for d in st
-                .decks
-                .iter_mut()
-                .filter(|d| !d.src.is_empty() && !d.ended)
-            {
+        // nowe urządzenie albo strumień wyłączny w innej częstotliwości: bez seeka dekoder grałby w złym tempie
+        let rate = st.rate;
+        for (i, d) in st.decks.iter_mut().enumerate() {
+            if !d.src.is_empty() && !d.ended && d.ready >= 4 && decode::retarget(i) {
                 let t = pos_of(d);
                 do_seek(d, t, rate);
             }
@@ -888,6 +887,11 @@ pub fn fade_len(want: f64, left: Option<f64>) -> f64 {
 }
 
 pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
+    // bit-perfect nie nakłada utworów: ręczne przejście to zmiana źródła, a album zszywa gapless (poniżej 0,1 s)
+    if seconds >= 0.1 && exclusive::active() {
+        run_cmd(Cmd::SetSrc { url });
+        return play().await;
+    }
     let e = engine().ok_or("no engine")?;
     let (token, gen, from_audible) = {
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
@@ -1307,6 +1311,12 @@ pub fn zaudio_snapshot() -> Snapshot {
     snapshot()
 }
 
+#[tauri::command]
+pub fn zaudio_set_exclusive(on: bool) {
+    exclusive::set_on(on);
+    output::wake();
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Nerd {
@@ -1314,6 +1324,10 @@ pub struct Nerd {
     sample_rate: Option<u32>,
     channels: Option<usize>,
     output_rate: u32,
+    output_bits: u32,
+    output_float: bool,
+    exclusive: bool,
+    bit_perfect: bool,
     bitrate_kbps: Option<u32>,
     mime: String,
     buffered_secs: f64,
@@ -1338,6 +1352,10 @@ pub fn nerd(src: &str) -> Option<Nerd> {
         .find(|(_, d)| !src.is_empty() && d.src == src)?;
     let fmt = decode::fmt_of(i);
     let out_sr = output::sample_rate();
+    let o = exclusive::out();
+    // tempo i tonacja przechodzą przez resampler i WSOLA, więc wtedy próbki też nie są oryginalne
+    let untouched =
+        (st.rate - 1.0).abs() < 1e-6 && decode::PITCH_CENTS.load(Ordering::Relaxed) == 0;
     let (have, total) = d.buf.as_ref().map_or((0, None), |b| b.progress());
     let frames = d.out.queue().frames;
     Some(Nerd {
@@ -1345,6 +1363,11 @@ pub fn nerd(src: &str) -> Option<Nerd> {
         sample_rate: fmt.map(|f| f.sr),
         channels: fmt.map(|f| f.ch).filter(|c| *c > 0),
         output_rate: out_sr,
+        output_bits: o.sample.bits(),
+        output_float: o.sample == exclusive::Sample::F32,
+        exclusive: o.exclusive,
+        bit_perfect: untouched
+            && fmt.is_some_and(|f| exclusive::bit_perfect(f.sr, f.bits, f.ch, o)),
         bitrate_kbps: avg_kbps(total, d.dur),
         mime: d.buf.as_ref().map(|b| b.mime()).unwrap_or_default(),
         buffered_secs: frames as f64 / out_sr.max(1) as f64,
@@ -1798,6 +1821,12 @@ pub mod headless {
                 h.tail,
             )
         });
+        // bit-perfect nie miesza dwóch utworów, więc zamiast przenikania przejście zszywa je bez przerwy
+        let (cf, gapless) = if exclusive::active() {
+            (0.0, gapless || cf > 0.0)
+        } else {
+            (cf, gapless)
+        };
         // powtórka utworu to też przejście: crossfade albo gapless w samego siebie
         let Some(next) = (if loop_one { Some(cur) } else { next }) else {
             return;

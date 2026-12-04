@@ -6,12 +6,16 @@ use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL, CODEC_TYPE_OPUS};
+use symphonia::core::codecs::{
+    DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+    CODEC_TYPE_VORBIS,
+};
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::sample::SampleFormat;
 use symphonia::core::units::{Time, TimeBase};
 
 pub static NORM_ON: AtomicBool = AtomicBool::new(false);
@@ -469,22 +473,44 @@ impl Session {
         self.dur
     }
 
+    // tryb wyłączny gra w częstotliwości źródła, którą znamy dopiero po otwarciu pliku
+    fn set_out_sr(&mut self, sr: u32) {
+        if sr != self.out_sr {
+            self.out_sr = sr;
+            self.reset_dsp();
+        }
+    }
+
     fn describe(&self) -> Fmt {
-        let (codec, ch) = match &self.dec {
-            Dec::Opus { ch, .. } => ("opus", *ch),
+        let (codec, ch, bits) = match &self.dec {
+            Dec::Opus { ch, .. } => ("opus", *ch, 0),
             Dec::Sym(d) => {
                 let p = d.codec_params();
                 let name = symphonia::default::get_codecs()
                     .get_codec(p.codec)
                     .map_or("?", |c| c.short_name);
-                (name, p.channels.map_or(0, |c| c.count()))
+                // stratne kodeki oddają f32, a mp4 i mkv i tak wpisują im głębię z nagłówka kontenera
+                let lossy = [CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_VORBIS].contains(&p.codec);
+                let bits = match p.sample_format {
+                    _ if lossy => 0,
+                    Some(SampleFormat::F32) => 0,
+                    Some(SampleFormat::F64) => 64,
+                    _ => p.bits_per_sample.unwrap_or(0),
+                };
+                (name, p.channels.map_or(0, |c| c.count()), bits)
             }
         };
         Fmt {
             codec,
             sr: self.src_sr,
             ch,
+            bits,
+            out_sr: self.out_sr,
         }
+    }
+
+    fn key(&self) -> u64 {
+        super::output::key(self.out_sr, self.describe().bits)
     }
 
     pub fn seek(&mut self, t: f64, epoch: u64, rate: f64, out_sr: u32) -> Result<(), String> {
@@ -729,14 +755,13 @@ pub fn spawn(i: usize, out: Arc<DeckOut>, sink: Sink) -> Sender<DecCmd> {
     tx
 }
 
-// częstotliwość, z jaką dekodery ostatnio otwierały sesję; inna niż urządzenia = utwór gra wolniej i niżej
-pub static DEC_SR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fmt {
     pub codec: &'static str,
     pub sr: u32,
     pub ch: usize,
+    pub bits: u32,
+    pub out_sr: u32,
 }
 
 // format otwartej sesji każdego decka; Nerd Stats czyta go bez pytania wątku dekodera
@@ -750,6 +775,18 @@ fn set_fmt(i: usize, f: Option<Fmt>) {
     if let Some(m) = FMT.get(i) {
         *m.lock().unwrap_or_else(|p| p.into_inner()) = f;
     }
+}
+
+/// Wyjście chce teraz innej częstotliwości dla źródła decku `i` (nowe urządzenie, tryb wyłączny); zapis od razu,
+/// żeby kolejne tyknięcie nie zlecało drugiego seeka, zanim dekoder zrobi pierwszy.
+pub fn retarget(i: usize) -> bool {
+    let Some(m) = FMT.get(i) else { return false };
+    let mut g = m.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(f) = g.as_mut() else { return false };
+    let want = super::exclusive::rate_for(f.sr);
+    let stale = f.out_sr != want;
+    f.out_sr = want;
+    stale
 }
 
 fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
@@ -788,11 +825,12 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
             }) => {
                 s = None;
                 set_fmt(i, None);
-                let sr = super::output::sample_rate();
-                match Session::open(buf.clone(), gen, epoch, rate, sr) {
+                out.set_key(0);
+                match Session::open(buf.clone(), gen, epoch, rate, super::output::sample_rate()) {
                     Ok(mut n) => {
-                        DEC_SR.store(sr, Ordering::Relaxed);
+                        n.set_out_sr(super::exclusive::rate_for(n.src_sr));
                         n.lead = lead;
+                        out.set_key(n.key());
                         set_fmt(i, Some(n.describe()));
                         s = Some(n)
                     }
@@ -808,8 +846,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
             Some(DecCmd::Seek { t, epoch, rate }) => {
                 if let Some(cur) = s.as_mut() {
                     let started = std::time::Instant::now();
-                    let sr = super::output::sample_rate();
-                    DEC_SR.store(sr, Ordering::Relaxed);
+                    let sr = super::exclusive::rate_for(cur.src_sr);
                     if let Err(e) = cur.seek(t, epoch, rate, sr) {
                         // nowszy seek przerwał ten w czasie czekania na sieć; zrobi go od nowa następna komenda
                         if out.queue().epoch != epoch {
@@ -820,6 +857,8 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                         }
                         s = None;
                     } else {
+                        out.set_key(cur.key());
+                        set_fmt(i, Some(cur.describe()));
                         cur.finish_if_past_end(&out);
                         if cur.eof && !cur.ready {
                             cur.ready = true;
