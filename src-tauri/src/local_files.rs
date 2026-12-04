@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -28,13 +28,18 @@ CREATE TABLE IF NOT EXISTS local_files(
 CREATE INDEX IF NOT EXISTS local_files_keys ON local_files(artist_key, title_key);
 ";
 const EXTS: [&str; 7] = ["flac", "mp3", "opus", "ogg", "m4a", "wav", "aac"];
+// wpis z niższą wersją skan czyta ponownie, bo stare odgadywanie z folderów dawało złego wykonawcę
+const PARSER: i64 = 1;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
+// pliki bez wykonawcy lub tytułu z ostatniego skanu; ustawienia pokazują je też po skanie przy starcie
+static SKIPPED: AtomicUsize = AtomicUsize::new(0);
 // id z YouTube Music -> lokalny plik tego samego utworu, ustalane przy starcie odtwarzania
 static BOUND: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
+    let _ = c.execute_batch("ALTER TABLE local_files ADD COLUMN parser INTEGER NOT NULL DEFAULT 0");
 }
 
 #[derive(Debug, PartialEq, Default)]
@@ -132,34 +137,116 @@ fn symphonia_tags(path: &Path) -> Tags {
     t
 }
 
-/// „Wykonawca - Tytuł.flac” albo „01 - Tytuł.mp3” z folderem wykonawcy wyżej.
-pub fn from_name(path: &Path) -> Tags {
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-    let stem = stem.trim_start_matches(|c: char| {
-        c.is_ascii_digit() || c == '.' || c == ' ' || c == '-' || c == '_'
-    });
-    let (artist, title) = match stem.split_once(" - ") {
-        Some((a, b)) => (Some(a.trim().to_string()), b.trim().to_string()),
-        None => {
-            let dir = |n: usize| {
-                path.ancestors()
-                    .nth(n)
-                    .and_then(|p| p.file_name())
-                    .and_then(|s| s.to_str())
-                    .map(String::from)
-            };
-            // shortcut: zakłada układ Wykonawca/Album/utwór; plik leżący wprost w folderze wykonawcy dostanie zły klucz
-            (dir(2), stem.trim().to_string())
+/// Nazwy folderów i tagów, które nie mówią, kto gra: składanki, playlisty, ogólne katalogi.
+fn generic(name: &str) -> bool {
+    const NAMES: [&str; 20] = [
+        "various artists",
+        "various",
+        "va",
+        "v.a.",
+        "unknown artist",
+        "unknown",
+        "compilations",
+        "compilation",
+        "soundtracks",
+        "soundtrack",
+        "playlists",
+        "playlist",
+        "music",
+        "my music",
+        "muzyka",
+        "różni wykonawcy",
+        "nieznany wykonawca",
+        "składanki",
+        "playlisty",
+        "singles",
+    ];
+    NAMES.contains(&name.trim().to_lowercase().as_str())
+}
+
+/// CD1, „Disc 2”: foldery płyt wewnątrz albumu nie są ani albumem, ani wykonawcą.
+fn disc_folder(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    ["cd", "disc", "disk"]
+        .iter()
+        .find_map(|p| n.strip_prefix(p))
+        .map(str::trim)
+        .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Zdejmuje numer ścieżki („03 ”, „1-01. ”, „07_”); gołą spację po liczbie bez zera
+/// przyjmuje tylko w tytule, bo „50 Cent” to wykonawca.
+fn strip_track_no(mut s: &str, bare_space: bool) -> &str {
+    for _ in 0..2 {
+        let n = s.bytes().take_while(u8::is_ascii_digit).count();
+        let rest = &s[n..];
+        let sep = rest.starts_with(['.', '-', '_', ')'])
+            || (rest.starts_with(' ') && (bare_space || s.starts_with('0')));
+        if n == 0
+            || n > 3
+            || !sep
+            || rest
+                .trim_start_matches(['.', '-', '_', ')', ' '])
+                .is_empty()
+        {
+            break;
         }
+        s = rest.trim_start_matches(['.', '-', '_', ')', ' ']);
+    }
+    s
+}
+
+/// Wykonawca i tytuł z nazwy pliku („Wykonawca - Tytuł”, „01 - Wykonawca - Tytuł”), a gdy jej brak,
+/// z folderów pod wskazanym korzeniem: płaski folder, Wykonawca/utwór, [Gatunek/]Wykonawca/Album/utwór.
+pub fn from_name(path: &Path, root: &Path) -> Tags {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .replace(" – ", " - ");
+    let parts: Vec<&str> = stem
+        .split(" - ")
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let parts = match parts.as_slice() {
+        [n, rest @ ..] if !rest.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => rest,
+        p => p,
     };
+    let (artist, title) = match parts {
+        [] => (None, String::new()),
+        [title] => (None, strip_track_no(title, true).to_string()),
+        [artist, title @ ..] => (
+            Some(strip_track_no(artist, false).to_string()),
+            title.join(" - "),
+        ),
+    };
+    let mut dirs: Vec<&str> = path
+        .parent()
+        .and_then(|p| p.strip_prefix(root).ok())
+        .map(|rel| rel.iter().rev().filter_map(|s| s.to_str()).collect())
+        .unwrap_or_default();
+    dirs.retain(|d| !disc_folder(d));
+    // plik leżący wprost w dodanym folderze: sam ten folder bywa folderem wykonawcy
+    if dirs.is_empty() {
+        dirs.extend(root.file_name().and_then(|s| s.to_str()));
+    }
+    let from_dirs = match dirs.as_slice() {
+        [d, ..] if d.contains(" - ") => d.split(" - ").next(),
+        [artist] | [_, artist, ..] => Some(*artist),
+        [] => None,
+    };
+    let known = |a: &&str| !a.is_empty() && !generic(a);
     Tags {
-        artist,
+        artist: artist
+            .filter(|a| known(&a.as_str()))
+            .or_else(|| from_dirs.map(str::trim).filter(known).map(String::from)),
         title: Some(title).filter(|t| !t.is_empty()),
         ..Default::default()
     }
 }
 
-fn read_tags(path: &Path) -> Tags {
+fn read_tags(path: &Path, root: &Path) -> Tags {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -177,8 +264,10 @@ fn read_tags(path: &Path) -> Tags {
             t.album = t.album.or(v.album);
         }
     }
+    // składanki bywają otagowane „Various Artists” zamiast wykonawcy utworu
+    t.artist = t.artist.filter(|a| !generic(a));
     if t.artist.is_none() || t.title.is_none() {
-        let n = from_name(path);
+        let n = from_name(path, root);
         t.artist = t.artist.or(n.artist);
         t.title = t.title.or(n.title);
     }
@@ -217,50 +306,62 @@ fn mtime(p: &Path) -> i64 {
         .unwrap_or(0)
 }
 
+fn expand(folders: &[String]) -> Vec<PathBuf> {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .unwrap_or_default();
+    folders
+        .iter()
+        .map(|f| match f.trim().strip_prefix('~') {
+            Some(rest) if !home.is_empty() => PathBuf::from(format!("{home}{rest}")),
+            _ => PathBuf::from(f.trim()),
+        })
+        .collect()
+}
+
 /// Skanuje foldery w tle; niezmienione pliki (ta sama data) nie są czytane drugi raz.
 #[tauri::command(async)]
 pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
     if SCANNING.swap(true, Ordering::SeqCst) {
         return Err("scan already running".into());
     }
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .unwrap_or_default();
-    let folders: Vec<String> = folders
-        .iter()
-        .map(|f| match f.trim().strip_prefix('~') {
-            Some(rest) if !home.is_empty() => format!("{home}{rest}"),
-            _ => f.trim().to_string(),
-        })
-        .collect();
+    let folders = expand(&folders);
     std::thread::spawn(move || {
         let mut files = Vec::new();
-        for f in folders.iter().map(PathBuf::from).filter(|p| p.is_dir()) {
-            walk(&f, &mut files, 0);
+        for f in folders.iter().filter(|p| p.is_dir()) {
+            walk(f, &mut files, 0);
         }
         let known: HashMap<String, i64> = with(|c| {
-            let mut q = c.prepare("SELECT path, mtime FROM local_files")?;
-            let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut q = c.prepare(
+                "SELECT path, CASE WHEN parser=?1 THEN mtime ELSE -1 END FROM local_files",
+            )?;
+            let rows = q.query_map([PARSER], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.flatten().collect())
         })
         .unwrap_or_default();
         let total = files.len();
-        let mut added = 0;
+        let (mut added, mut skipped) = (0, 0);
         for (i, p) in files.iter().enumerate() {
             let key = p.to_string_lossy().to_string();
             let m = mtime(p);
             if known.get(&key) == Some(&m) {
                 continue;
             }
-            let t = read_tags(p);
+            let root = folders.iter().find(|r| p.starts_with(r));
+            let t = read_tags(p, root.map_or(Path::new(""), |r| r.as_path()));
             let (Some(artist), Some(title)) = (t.artist, t.title) else {
+                skipped += 1;
+                // wpis zgadnięty starszą wersją nie może zostać, skoro dziś pliku nie da się rozpoznać
+                if known.contains_key(&key) {
+                    let _ = with(|c| c.execute("DELETE FROM local_files WHERE path=?1", [&key]));
+                }
                 continue;
             };
             let ok = with(|c| {
                 c.execute(
-                    "INSERT OR REPLACE INTO local_files(path,artist,title,album,duration,mtime,artist_key,title_key)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
-                    params![key, artist, title, t.album, t.duration, m, artist_key(&artist), title_key(&title)],
+                    "INSERT OR REPLACE INTO local_files(path,artist,title,album,duration,mtime,artist_key,title_key,parser)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                    params![key, artist, title, t.album, t.duration, m, artist_key(&artist), title_key(&title), PARSER],
                 )
             });
             added += usize::from(ok.is_ok());
@@ -276,7 +377,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
         let gone: Vec<&String> = known
             .keys()
             .filter(|p| {
-                !Path::new(p).is_file() || !folders.iter().any(|r| p.starts_with(r.as_str()))
+                !Path::new(p).is_file() || !folders.iter().any(|r| Path::new(p).starts_with(r))
             })
             .collect();
         if !gone.is_empty() {
@@ -297,25 +398,62 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
             })
         })
         .unwrap_or(0);
+        SKIPPED.store(skipped, Ordering::SeqCst);
         let _ = app.emit(
             "local-scan",
-            serde_json::json!({ "done": true, "seen": total, "total": total, "added": added, "count": count }),
+            serde_json::json!({ "done": true, "seen": total, "total": total, "added": added, "skipped": skipped, "count": count }),
         );
         SCANNING.store(false, Ordering::SeqCst);
     });
     Ok(())
 }
 
+/// Systemowe okno wyboru folderu; Ok(None), gdy użytkownik je zamknął bez wyboru.
+#[tauri::command]
+pub async fn local_pick_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    window
+        .run_on_main_thread(move || {
+            // GTK i AppKit tworzą okna tylko w głównym wątku; na wybór czekamy już poza nim
+            let _ = tx.send(
+                rfd::AsyncFileDialog::new()
+                    .set_parent(&parent)
+                    .pick_folder(),
+            );
+        })
+        .map_err(|e| e.to_string())?;
+    let picked = rx.await.map_err(|e| e.to_string())?.await;
+    Ok(picked.map(|h| h.path().to_string_lossy().into_owned()))
+}
+
 #[derive(Serialize)]
 pub struct LocalStatus {
-    count: i64,
+    count: usize,
+    folders: Vec<usize>,
+    skipped: usize,
+}
+
+/// Pliki pod każdym folderem po całych członach ścieżki, żeby D:\Music nie liczył D:\Music2.
+fn count_under(paths: &[String], roots: &[PathBuf]) -> Vec<usize> {
+    roots
+        .iter()
+        .map(|r| paths.iter().filter(|p| Path::new(p).starts_with(r)).count())
+        .collect()
 }
 
 #[tauri::command(async)]
-pub fn local_status() -> LocalStatus {
+pub fn local_status(folders: Vec<String>) -> LocalStatus {
+    let paths: Vec<String> = with(|c| {
+        let mut q = c.prepare("SELECT path FROM local_files")?;
+        let rows = q.query_map([], |r| r.get(0))?;
+        Ok(rows.flatten().collect())
+    })
+    .unwrap_or_default();
     LocalStatus {
-        count: with(|c| c.query_row("SELECT COUNT(*) FROM local_files", [], |r| r.get(0)))
-            .unwrap_or(0),
+        count: paths.len(),
+        skipped: SKIPPED.load(Ordering::SeqCst),
+        folders: count_under(&paths, &expand(&folders)),
     }
 }
 
@@ -423,7 +561,7 @@ mod tests {
             cover_jpeg: None,
         };
         crate::opus_tags::webm_to_ogg(Path::new(&src), &dst, &t).unwrap();
-        let got = read_tags(&dst);
+        let got = read_tags(&dst, &std::env::temp_dir());
         let _ = std::fs::remove_file(&dst);
         assert_eq!(got.artist.as_deref(), Some("Gorillaz"));
         assert_eq!(got.title.as_deref(), Some("Feel Good Inc"));
@@ -431,12 +569,18 @@ mod tests {
 
     #[test]
     fn names_and_vorbis_comments() {
-        let t = from_name(Path::new("/m/Daft Punk - One More Time.flac"));
+        let t = from_name(
+            Path::new("/m/Daft Punk - One More Time.flac"),
+            Path::new("/m"),
+        );
         assert_eq!(
             (t.artist.as_deref(), t.title.as_deref()),
             (Some("Daft Punk"), Some("One More Time"))
         );
-        let t = from_name(Path::new("/m/Justice/Cross/03 Genesis.mp3"));
+        let t = from_name(
+            Path::new("/m/Justice/Cross/03 Genesis.mp3"),
+            Path::new("/m"),
+        );
         assert_eq!(
             (t.artist.as_deref(), t.title.as_deref()),
             (Some("Justice"), Some("Genesis"))
@@ -463,9 +607,149 @@ mod tests {
         b.truncate(b.len() / 2);
         let p = std::env::temp_dir().join(format!("Air - Kyoto {}.opus", std::process::id()));
         std::fs::write(&p, b).unwrap();
-        let t = read_tags(&p);
+        let t = read_tags(&p, &std::env::temp_dir());
         let _ = std::fs::remove_file(&p);
         assert_eq!(t.artist.as_deref(), Some("Air"));
+    }
+
+    #[test]
+    fn track_numbers_and_disc_folders() {
+        assert_eq!(strip_track_no("03 Genesis", true), "Genesis");
+        assert_eq!(strip_track_no("1-01. Intro", true), "Intro");
+        assert_eq!(strip_track_no("07_Intro", false), "Intro");
+        assert_eq!(strip_track_no("01 Band", false), "Band");
+        assert_eq!(strip_track_no("50 Cent", false), "50 Cent");
+        assert_eq!(strip_track_no("10cc", false), "10cc");
+        assert_eq!(strip_track_no("1999", true), "1999");
+        assert_eq!(strip_track_no("01", true), "01");
+        assert!(disc_folder("CD1") && disc_folder("Disc 2") && !disc_folder("Cdelta"));
+        assert!(generic("Various Artists") && generic(" VA ") && !generic("Vanessa"));
+    }
+
+    /// Prawdziwe drzewo katalogów: puste pliki nie mają tagów, więc zostają nazwy plików i folderów.
+    #[test]
+    fn scans_common_folder_layouts() {
+        let base = std::env::temp_dir().join(format!("zenith-layouts-{}", std::process::id()));
+        let root = base.join("Muzyka");
+        let _ = std::fs::remove_dir_all(&base);
+        let untagged = [
+            "Wykonawca Plaski - Utwor Jeden.mp3",
+            "07 Bez Wykonawcy.flac",
+            "Rock/Kapela Testowa/Album Probny/01 - Utwor Dwa.flac",
+            "Kapela Testowa/Album Probny/CD2/03 Utwor Trzy.mp3",
+            "Solista/Utwor Cztery.ogg",
+            "Various Artists/Lato Mix/04 - Zespol Inny - Utwor Piec.mp3",
+            "Various Artists/Lato Mix/05 Utwor Szesc.mp3",
+            "Playlisty/Na Silownie/Duet Testowy - Utwor Siedem.m4a",
+            "Playlisty/Na Silownie/Utwor Osiem.wav",
+            "Kapela Testowa - Album Probny/02. Utwor Dziewiec.mp3",
+            "50 Procent - Utwor Dziesiec.aac",
+            "okladka.jpg",
+        ];
+        for f in untagged {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let webm = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.webm");
+        for (f, artist) in [
+            (
+                "Various Artists/Lato Mix/06 - Zespol Inny - Utwor Jedenascie.opus",
+                "Various Artists",
+            ),
+            ("Kapela Testowa/sciezka01.opus", "Otagowany Wykonawca"),
+        ] {
+            let tags = crate::opus_tags::Tags {
+                title: "Z Tagu",
+                artist,
+                album: "Lato Mix",
+                cover_jpeg: None,
+            };
+            crate::opus_tags::webm_to_ogg(&webm, &root.join(f), &tags).unwrap();
+        }
+
+        let mut files = Vec::new();
+        walk(&root, &mut files, 0);
+        let mut got: Vec<(String, Option<String>, Option<String>)> = files
+            .iter()
+            .map(|p| {
+                let t = read_tags(p, &root);
+                let rel = p
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                (rel, t.artist, t.title)
+            })
+            .collect();
+        got.sort();
+        let paths: Vec<String> = files.iter().map(|p| p.to_string_lossy().into()).collect();
+        let counts = count_under(&paths, &[root.join("Kapela Testowa"), base.join("Muz")]);
+        let _ = std::fs::remove_dir_all(&base);
+
+        let s = |v: &str| Some(v.to_string());
+        let want = [
+            ("07 Bez Wykonawcy.flac", None, s("Bez Wykonawcy")),
+            (
+                "50 Procent - Utwor Dziesiec.aac",
+                s("50 Procent"),
+                s("Utwor Dziesiec"),
+            ),
+            (
+                "Kapela Testowa - Album Probny/02. Utwor Dziewiec.mp3",
+                s("Kapela Testowa"),
+                s("Utwor Dziewiec"),
+            ),
+            (
+                "Kapela Testowa/Album Probny/CD2/03 Utwor Trzy.mp3",
+                s("Kapela Testowa"),
+                s("Utwor Trzy"),
+            ),
+            (
+                "Kapela Testowa/sciezka01.opus",
+                s("Otagowany Wykonawca"),
+                s("Z Tagu"),
+            ),
+            (
+                "Playlisty/Na Silownie/Duet Testowy - Utwor Siedem.m4a",
+                s("Duet Testowy"),
+                s("Utwor Siedem"),
+            ),
+            (
+                "Playlisty/Na Silownie/Utwor Osiem.wav",
+                None,
+                s("Utwor Osiem"),
+            ),
+            (
+                "Rock/Kapela Testowa/Album Probny/01 - Utwor Dwa.flac",
+                s("Kapela Testowa"),
+                s("Utwor Dwa"),
+            ),
+            ("Solista/Utwor Cztery.ogg", s("Solista"), s("Utwor Cztery")),
+            (
+                "Various Artists/Lato Mix/04 - Zespol Inny - Utwor Piec.mp3",
+                s("Zespol Inny"),
+                s("Utwor Piec"),
+            ),
+            (
+                "Various Artists/Lato Mix/05 Utwor Szesc.mp3",
+                None,
+                s("Utwor Szesc"),
+            ),
+            (
+                "Various Artists/Lato Mix/06 - Zespol Inny - Utwor Jedenascie.opus",
+                s("Zespol Inny"),
+                s("Z Tagu"),
+            ),
+            (
+                "Wykonawca Plaski - Utwor Jeden.mp3",
+                s("Wykonawca Plaski"),
+                s("Utwor Jeden"),
+            ),
+        ]
+        .map(|(p, a, t)| (p.to_string(), a, t));
+        assert_eq!(got, want);
+        assert_eq!(counts, [2, 0]);
     }
 
     #[test]
@@ -475,7 +759,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!("zenith-local-{}.flac", std::process::id()));
         std::fs::write(&p, b"fLaC").unwrap();
         c.execute(
-            "INSERT INTO local_files VALUES(?1,'Air','La Femme d''Argent',NULL,428,0,'air','la femme d argent')",
+            "INSERT INTO local_files VALUES(?1,'Air','La Femme d''Argent',NULL,428,0,'air','la femme d argent',1)",
             params![p.to_string_lossy()],
         )
         .unwrap();
