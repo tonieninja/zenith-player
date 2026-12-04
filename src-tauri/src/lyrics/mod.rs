@@ -494,6 +494,68 @@ pub async fn lyrics_get(
     listen: bool,
     on_update: tauri::ipc::Channel<LyricsResult>,
 ) -> Result<LyricsResult, String> {
+    let cookie = if crate::innertube::signs_for(webview.label()) {
+        crate::ytm_api::resolve_cookies_public(&app)
+    } else {
+        String::new()
+    };
+    let notify = listen.then(|| -> auto::Notify {
+        Arc::new(move |r| {
+            let _ = on_update.send(r);
+        })
+    });
+    let opts = Opts {
+        lang,
+        preferred,
+        prefs,
+        smart,
+        upgrade,
+    };
+    fetch(&app, track, opts, cookie, notify).await
+}
+
+pub(crate) struct Opts {
+    lang: String,
+    preferred: Option<String>,
+    prefs: Prefs,
+    smart: bool,
+    upgrade: bool,
+}
+
+/// Bez okna tekst dla telefonu pobiera Rust jako gość, z ustawieniami źródeł, które okno zostawiło w planie.
+pub(crate) async fn for_remote(
+    app: &tauri::AppHandle,
+    track: TrackIn,
+    cfg: &serde_json::Value,
+) -> Option<LyricsResult> {
+    // plan bez ustawień tekstu przyszedł ze starszego okna albo pilot jest wyłączony
+    if !cfg.is_object() {
+        return None;
+    }
+    let opts = Opts {
+        lang: cfg["lang"].as_str().unwrap_or("en").to_string(),
+        preferred: None,
+        prefs: serde_json::from_value(cfg["prefs"].clone()).unwrap_or_default(),
+        smart: cfg["smart"].as_bool().unwrap_or(true),
+        upgrade: false,
+    };
+    fetch(app, track, opts, String::new(), None).await.ok()
+}
+
+async fn fetch(
+    app: &tauri::AppHandle,
+    track: TrackIn,
+    o: Opts,
+    cookie: String,
+    notify: Option<auto::Notify>,
+) -> Result<LyricsResult, String> {
+    let Opts {
+        lang,
+        preferred,
+        prefs,
+        smart,
+        upgrade,
+    } = o;
     let preferred = preferred
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| "Auto".into());
@@ -513,7 +575,7 @@ pub async fn lyrics_get(
         return Ok(hit);
     }
     let http = http::Http::net().ok_or("HTTP client unavailable")?;
-    crate::ytm_api::hydrate_innertube(&app);
+    crate::ytm_api::hydrate_innertube(app);
     let cfg = crate::ytm_api::current_innertube();
     let mxm = MXM
         .get_or_init(|| {
@@ -528,11 +590,7 @@ pub async fn lyrics_get(
         http,
         lang: Lang::of(&lang),
         smart,
-        cookie: if crate::innertube::signs_for(webview.label()) {
-            crate::ytm_api::resolve_cookies_public(&app)
-        } else {
-            String::new()
-        },
+        cookie,
         client_version: cfg.client_version,
         api_key: cfg.api_key,
         mxm,
@@ -541,11 +599,6 @@ pub async fn lyrics_get(
     let fetch: auto::Fetch = Arc::new(move |p| {
         let (ctx, track) = (ctx.clone(), track.clone());
         async move { provider_lyrics(&ctx, &track, p).await }.boxed()
-    });
-    let notify = listen.then(|| -> auto::Notify {
-        Arc::new(move |r| {
-            let _ = on_update.send(r);
-        })
     });
     let req = auto::Request {
         preferred,

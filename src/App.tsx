@@ -317,7 +317,13 @@ import {
   replaceUpcoming,
 } from './utils/playback';
 import { localizeLyricsReason } from './lyrics/reasons';
-import { enabledSources, lyricsSourcesKey, lyricsUpgrade, useLyricsPrefs } from './lyrics/prefs';
+import {
+  enabledSources,
+  getLyricsPrefs,
+  lyricsSourcesKey,
+  lyricsUpgrade,
+  useLyricsPrefs,
+} from './lyrics/prefs';
 import { setLightLyrics, useLightLyrics } from './lyrics/light';
 import { romanizeLyrics, translateLyrics } from './lyrics/extras';
 import {
@@ -4413,6 +4419,14 @@ export default function App() {
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
         discordPaused: translations[uiLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
+        // bez okna tekst dla telefonu z pilotem pobiera Rust, z tymi samymi źródłami co okno
+        lyrics: pluginManager.isEnabled('remote-control')
+          ? {
+              lang: langRef.current,
+              prefs: getLyricsPrefs(),
+              smart: localStorage.getItem('zenith_smart_lyrics') !== '0',
+            }
+          : null,
         plugins: {
           lastfm: pluginManager.isEnabled('lastfm-scrobbler'),
           listenbrainz: pluginManager.isEnabled('listenbrainz-scrobbler'),
@@ -4617,12 +4631,13 @@ export default function App() {
         scrollTop:
           document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0,
       });
-      // resztę wtyczek bez okna robi Rust, a polubienie czy pilot z telefonem budzą ukryte okno na żądanie
+      // resztę wtyczek i pilota bez okna robi Rust, a polubienie czy tasowanie budzą ukryte okno na żądanie
       const keep =
         (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
         // wyciszanie przy mówieniu robi Rust, więc samo okno trzyma tylko silnik z przeglądarki
         (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
-        (pluginManager.isEnabled('listening-room') && !!getRoomCode());
+        // gospodarz pokoju nadaje bez okna z Rusta, a gość słucha przez gniazdo, które żyje w oknie
+        (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost());
       const q = queueRef.current;
       // bez okna nikt nie dociągnie radia, więc robimy to przed zwolnieniem, póki JS jeszcze żyje
       const radio = loopModeRef.current !== 'all' && q.length - queueIndexRef.current <= 10;
@@ -5400,7 +5415,10 @@ export default function App() {
   };
   const remoteCommandRef = useLatest(remoteCommand);
   useEffect(() => {
-    const un = listen<RemoteCommand>('zenith-api-cmd', (e) => remoteCommandRef.current(e.payload));
+    // komenda pilota odłożona na czas budzenia okna przychodzi jako tekst JSON
+    const un = listen<RemoteCommand | string>('zenith-api-cmd', (e) =>
+      remoteCommandRef.current(typeof e.payload === 'string' ? JSON.parse(e.payload) : e.payload)
+    );
     return () => void un.then((f) => f());
   }, [remoteCommandRef]);
   useEffect(() => {
