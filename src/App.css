@@ -2588,15 +2588,6 @@ button.modal-close-icon {
   white-space: normal;
 }
 
-.language-selector-group {
-  display: flex;
-  gap: 8px;
-  background-color: rgba(0, 0, 0, 0.4);
-  padding: 6px;
-  border-radius: 12px;
-  border: var(--glass-border);
-}
-
 .lang-option-btn {
   background: transparent;
   border: none;
@@ -5315,7 +5306,7 @@ html.has-cover-theme .main-play-pause-circle {
 }
 
 .modal-body > .settings-row-item > button,
-.modal-body > .settings-row-item > .language-selector-group {
+.modal-body > .settings-row-item > .zen-select {
   flex: 0 0 auto;
   white-space: nowrap;
 }

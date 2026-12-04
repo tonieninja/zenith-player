@@ -654,6 +654,20 @@ fn valid_token(t: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "-_%=".contains(c))
 }
 
+// hl przychodzi z okna, więc do nagłówka trafiają tylko litery i myślnik
+fn accept_language(hl: &str) -> String {
+    let code: String = hl
+        .chars()
+        .filter(|c| c.is_ascii_alphabetic() || *c == '-')
+        .take(12)
+        .collect();
+    if code.is_empty() || code.starts_with("en") {
+        "en-US,en;q=0.9".into()
+    } else {
+        format!("{code},en-US;q=0.8,en;q=0.7")
+    }
+}
+
 async fn browse_post(
     client: &crate::player::Http,
     url: &str,
@@ -670,14 +684,7 @@ async fn browse_post(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         )
-        .header(
-            "Accept-Language",
-            if hl.to_lowercase().starts_with("pl") {
-                "pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7"
-            } else {
-                "en-US,en;q=0.9,pl;q=0.7"
-            },
-        )
+        .header("Accept-Language", accept_language(hl))
         .json(body);
 
     if !cookie.is_empty() {
@@ -804,6 +811,16 @@ pub async fn ytm_report_play(app: AppHandle, id: String) -> Result<bool, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accept_language_follows_hl_and_drops_header_tricks() {
+        assert_eq!(accept_language("en"), "en-US,en;q=0.9");
+        assert_eq!(accept_language("de"), "de,en-US;q=0.8,en;q=0.7");
+        assert_eq!(accept_language("pt-BR"), "pt-BR,en-US;q=0.8,en;q=0.7");
+        assert_eq!(accept_language("pl
+X: 1"), "plX,en-US;q=0.8,en;q=0.7");
+        assert_eq!(accept_language(""), "en-US,en;q=0.9");
+    }
 
     #[test]
     fn play_report_needs_a_signed_in_youtube_track_that_is_not_a_local_file() {

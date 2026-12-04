@@ -145,7 +145,7 @@ import {
   refreshRoomPeerCount,
   roomPeerCount,
 } from '../plugins/listeningRoom';
-import { errorText, translations, Language } from '../i18n';
+import { errorText, translations, Language, LANGUAGES, localeOf } from '../i18n';
 import { pluginText } from '../i18n/plugins';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import type { PlayerAudio } from '../audio/engine';
@@ -1472,7 +1472,7 @@ export function PluginsPanel({
                       <span className="plugin-mini-list-title">{h.title}</span>
                       <span className="plugin-desc">
                         {h.artist} ·{' '}
-                        {new Date(h.playedAt).toLocaleString(lang === 'pl' ? 'pl-PL' : 'en-GB', {
+                        {new Date(h.playedAt).toLocaleString(localeOf(lang), {
                           dateStyle: 'short',
                           timeStyle: 'short',
                         })}
@@ -1639,13 +1639,17 @@ export function PluginsPanel({
                     desc: plugin.description,
                   }),
                 }))
-                .filter(({ plugin, text }) => {
+                .filter(({ plugin }) => {
                   if (!q) return true;
-                  const other = pluginText(lang === 'pl' ? 'en' : 'pl', plugin.id, {
-                    name: plugin.name,
-                    desc: plugin.description,
+                  // nazwę wtyczki da się znaleźć w każdym języku, nie tylko w bieżącym
+                  const all = LANGUAGES.flatMap(({ code }) => {
+                    const o = pluginText(code, plugin.id, {
+                      name: plugin.name,
+                      desc: plugin.description,
+                    });
+                    return [o.name, o.desc];
                   });
-                  return pluginQueryMatches([text.name, text.desc, other.name, other.desc], q);
+                  return pluginQueryMatches(all, q);
                 });
               if (items.length === 0) return null;
               shown += items.length;

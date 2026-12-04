@@ -1,6 +1,6 @@
 import { fetch } from '@tauri-apps/plugin-http';
 import { invoke } from '@tauri-apps/api/core';
-import { Language, translations } from '../i18n';
+import { acceptLanguage, Language, LANGUAGES, regionOf, translations } from '../i18n';
 import { moodLabel } from '../i18n/plugins';
 import { resolveFeedItem, bylineFromRuns, refsFromRuns, pickForYou } from '../utils/feed';
 import { isPlaceholderCover, isYouTubeVideoId, letterCover, localCover } from '../utils/covers';
@@ -80,11 +80,9 @@ export function applyInnertubeConfig(cfg?: {
 }
 
 const buildClientContext = (lang: Language) => {
-  const isPl = lang === 'pl';
   const client: Record<string, string> = {
     ...CLIENT_BASE.context.client,
-    hl: isPl ? 'pl' : 'en',
-    gl: isPl ? 'PL' : 'US',
+    ...regionOf(lang),
   };
   return {
     ...CLIENT_BASE,
@@ -98,8 +96,7 @@ const buildHeaders = (lang: Language) => ({
   'User-Agent':
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
   Accept: '*/*',
-  'Accept-Language':
-    lang === 'pl' ? 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7' : 'en-US,en;q=0.9,pl;q=0.7',
+  'Accept-Language': acceptLanguage(lang),
 });
 
 let ytCookieCache: { cookie: string; ts: number } | null = null;
@@ -808,8 +805,8 @@ function guestChipCategory(title: string): string | null {
     (c) =>
       c.id === alias ||
       c.title.toLowerCase() === name ||
-      (['en', 'pl'] as const).some(
-        (l) => moodLabel(l, c.id, c.title, translations[l]).toLowerCase() === name
+      LANGUAGES.some(
+        ({ code }) => moodLabel(code, c.id, c.title, translations[code]).toLowerCase() === name
       )
   );
   return hit?.browseId ?? null;
@@ -856,14 +853,12 @@ export async function getHomeNextPage(lang: Language): Promise<HomePage> {
 async function fetchHomePage(key: string, lang: Language): Promise<HomePage> {
   const next = homeNext.get(key);
   if (!next?.token) return { key, sections: [], quickPicks: [], more: false };
-  const isPl = lang === 'pl';
   const json = JSON.parse(
     await invokeWithTimeout<string>(
       'ytm_browse',
       {
         browseId: 'FEmusic_home',
-        hl: isPl ? 'pl' : 'en',
-        gl: isPl ? 'PL' : 'US',
+        ...regionOf(lang),
         params: null,
         continuation: next.token,
         visitor: next.visitor,
@@ -1031,13 +1026,11 @@ export async function getMoodGroups(lang: Language): Promise<MoodGroup[] | null>
   const key = await homeFeedKey(lang);
   const hit = moodGroupsCache.get(key);
   if (hit && Date.now() - hit.at < 30 * 60_000) return hit.groups;
-  const isPl = lang === 'pl';
   const groups = await invokeWithTimeout<string>(
     'ytm_browse',
     {
       browseId: 'FEmusic_moods_and_genres',
-      hl: isPl ? 'pl' : 'en',
-      gl: isPl ? 'PL' : 'US',
+      ...regionOf(lang),
       params: null,
     },
     12000
@@ -1115,10 +1108,9 @@ export async function getArtistPage(browseId: string, lang: Language): Promise<A
 }
 
 async function fetchArtistPage(browseId: string, lang: Language, key: string): Promise<ArtistPage> {
-  const isPl = lang === 'pl';
   const raw = await invokeWithTimeout<string>(
     'ytm_browse',
-    { browseId, hl: isPl ? 'pl' : 'en', gl: isPl ? 'PL' : 'US', params: null },
+    { browseId, ...regionOf(lang), params: null },
     12000
   )
     .then((text) => JSON.parse(text))
@@ -1269,7 +1261,6 @@ async function fetchBrowseUncached(
   epoch = browseEpoch
 ): Promise<Section[]> {
   const { browseId, params } = splitBrowseId(rawBrowseId);
-  const isPl = lang === 'pl';
   const t = translations[lang];
 
   const libEpoch = libraryEpoch;
@@ -1302,8 +1293,7 @@ async function fetchBrowseUncached(
       'ytm_browse',
       {
         browseId,
-        hl: isPl ? 'pl' : 'en',
-        gl: isPl ? 'PL' : 'US',
+        ...regionOf(lang),
         params: params ?? null,
         visitor: subpageVisitor.get(rawBrowseId) ?? null,
       },
@@ -2996,7 +2986,7 @@ async function fetchTimedtextVtt(url: string, videoId: string): Promise<LyricsLi
 
 async function getYoutubeTimedtext(videoId: string, lang: Language): Promise<LyricsLine[] | null> {
   if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
-  const langs = lang === 'pl' ? ['pl', 'en', 'en-US', 'en-GB'] : ['en', 'en-US', 'en-GB', 'pl'];
+  const langs = [...new Set([regionOf(lang).hl, 'en', 'en-US', 'en-GB', 'pl'])];
   // bez napisów ASR: rozpoznana mowa to nie tekst piosenki
   for (const trackLang of langs) {
     const url = `https://www.youtube.com/api/timedtext?v=${encodeURIComponent(videoId)}&fmt=vtt&lang=${trackLang}`;
@@ -3995,6 +3985,12 @@ function findLyricsBrowseId(obj: any, lang: Language): string | null {
     if (typeof node !== 'object') return;
 
     const tab = node.tabRenderer;
+    // identyfikator zakładki tekstu zaczyna się od MPLY w każdym języku interfejsu, a jej tytuł już nie
+    const tabId = tab?.endpoint?.browseEndpoint?.browseId;
+    if (typeof tabId === 'string' && tabId.startsWith('MPLY')) {
+      found = tabId;
+      return;
+    }
     if (
       tab?.title &&
       typeof tab.title === 'string' &&

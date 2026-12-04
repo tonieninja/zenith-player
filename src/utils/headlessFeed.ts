@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LyricsResult, Track } from '../api/youtube';
+import { currentLang } from '../i18n';
 import { FAVORITES_MAX, persistFavorites, readSavedTracks } from './favorites';
 
 /** Utwór i zegar od Rusta, gdy okno główne jest zwolnione w zasobniku. */
@@ -33,7 +34,7 @@ function youtubeApi(): Promise<YoutubeApi> {
   return api;
 }
 
-const lang = () => (localStorage.getItem('zenith_lang') === 'pl' ? 'pl' : 'en');
+const lang = currentLang;
 
 // klucz bez przedrostka zenith, żeby tekst nie trafiał do kopii ustawień na dysku
 const SHARED = 'zh_headless_lyrics';

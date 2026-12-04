@@ -2,7 +2,7 @@ import type { Language } from '.';
 
 type PluginText = { name: string; desc: string };
 
-const CATALOG: Record<string, Record<Language, PluginText>> = {
+const CATALOG: Record<string, { en: PluginText } & Partial<Record<Language, PluginText>>> = {
   crossfade: {
     en: { name: 'Crossfade', desc: 'Blends the end of one track into the next.' },
     pl: { name: 'Płynne przejścia', desc: 'Końcówka utworu płynnie przechodzi w następny.' },
@@ -344,7 +344,7 @@ const CATALOG: Record<string, Record<Language, PluginText>> = {
 };
 
 export function pluginText(lang: Language, id: string, fallback: PluginText): PluginText {
-  return CATALOG[id]?.[lang] ?? fallback;
+  return CATALOG[id]?.[lang] ?? CATALOG[id]?.en ?? fallback;
 }
 
 const GENRE_PL: Record<string, string> = {

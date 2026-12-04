@@ -12,6 +12,7 @@ vi.mock('@tauri-apps/api/webviewWindow', () => ({
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
 import {
+  LANGUAGES,
   translations,
   streamStuckMessage,
   streamStuckAsksSignIn,
@@ -79,6 +80,22 @@ describe('i18n', () => {
     expect(translations.en.sessionExpired.toLowerCase()).toContain('sign in');
     expect(translations.pl.sessionExpired.toLowerCase()).toContain('wygas');
     expect(translations.pl.sessionExpired).not.toBe(translations.en.sessionExpired);
+  });
+  it('every locale file is listed in LANGUAGES, knows only english keys and keeps placeholders', () => {
+    const files = import.meta.glob('../i18n/locales/*.json', {
+      eager: true,
+      import: 'default',
+    }) as Record<string, Record<string, string>>;
+    const en = translations.en as Record<string, string>;
+    const codes = Object.keys(files).map((p) => p.replace(/^.*\/|\.json$/g, ''));
+    expect(codes.sort()).toEqual(LANGUAGES.map((l) => l.code).sort());
+    for (const [path, file] of Object.entries(files)) {
+      for (const [key, value] of Object.entries(file)) {
+        expect(en[key], `${path} ${key}`).toBeDefined();
+        for (const p of en[key].match(/\{\w+\}/g) ?? [])
+          expect(value, `${path} ${key}`).toContain(p);
+      }
+    }
   });
   it('placeholders survive translation', () => {
     const en = translations.en as Record<string, string>;
