@@ -768,5 +768,8 @@
   "peqFailed": "No se pudo cargar el perfil",
   "peqNoHits": "No hay auriculares con ese nombre",
   "waveSeek": "Barra con forma de onda",
-  "waveSeekDesc": "Muestra el volumen de toda la canción en la barra de progreso, para ver dónde está el estribillo o la parte tranquila. Se calcula del archivo que ya suena."
+  "waveSeekDesc": "Muestra el volumen de toda la canción en la barra de progreso, para ver dónde está el estribillo o la parte tranquila. Se calcula del archivo que ya suena.",
+  "libLocal": "En este equipo",
+  "libEmptyLocal": "Añade abajo una carpeta con música. Zenith lee las etiquetas y reproduce los archivos directamente desde el disco.",
+  "libLocalSection": "Archivos de este equipo"
 }

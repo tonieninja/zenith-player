@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { currentT } from '../i18n';
 import { NowPlayingInfo, ZenithPlugin } from './types';
+import { isYouTubeVideoId } from '../utils/covers';
 
 export const DEFAULT_CLIENT_ID = '1514342633374486709';
 
@@ -38,7 +39,7 @@ function send(info: NowPlayingInfo) {
       position: info.position,
       isPlaying: info.isPlaying,
       coverUrl: info.coverUrl || null,
-      trackUrl: `https://music.youtube.com/watch?v=${info.id}`,
+      trackUrl: isYouTubeVideoId(info.id) ? `https://music.youtube.com/watch?v=${info.id}` : null,
       context: info.context || null,
       album: info.album || null,
       pausedText: currentT().discordPaused,

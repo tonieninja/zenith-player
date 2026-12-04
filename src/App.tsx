@@ -20,6 +20,8 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
+import { isLocalTrackId, isYouTubeVideoId } from './utils/covers';
+import { getLocalLibrary } from './api/localLibrary';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -372,6 +374,7 @@ import {
   Folder,
   FolderOpen,
   Archive,
+  HardDrive,
 } from 'lucide-react';
 import { useLatest } from './hooks/useLatest';
 import {
@@ -1718,6 +1721,14 @@ export default function App() {
     async (category: LibraryCategory = libCategory) => {
       const reqId = ++libReqIdRef.current;
       setLibError(null);
+      if (category === 'local') {
+        // pliki z dysku nie potrzebują konta YouTube Music
+        const local = await getLocalLibrary(translations[lang].libLocalSection).catch(() => []);
+        if (reqId !== libReqIdRef.current) return;
+        setLibSections(local);
+        setLibLoading(false);
+        return;
+      }
       const cached = peekLibraryCache(category, lang);
       if (cached?.length) {
         setLibSections(cached);
@@ -1780,10 +1791,17 @@ export default function App() {
     void loadLibrary(category);
   });
   useEffect(() => {
-    if (activeTab === 'library' && libAuthed && !authBootstrapping) {
+    if (activeTab === 'library' && (libAuthed || libCategory === 'local') && !authBootstrapping) {
       loadLibraryOnOpen(libCategory);
     }
   }, [activeTab, libAuthed, authBootstrapping, libCategory]);
+  useEffect(() => {
+    if (activeTab !== 'library' || libCategory !== 'local') return;
+    const off = listen<{ done: boolean }>('local-scan', (e) => {
+      if (e.payload.done) loadLibraryOnOpen('local');
+    });
+    return () => void off.then((f) => f());
+  }, [activeTab, libCategory]);
 
   const authBootRanRef = useRef(false);
   useEffect(() => {
@@ -3258,7 +3276,7 @@ export default function App() {
     const id = currentTrack?.id;
     const req = ++ratingReqRef.current;
     setTrackRatingState(id && likedIdSetRef.current.has(id) ? 'LIKE' : 'INDIFFERENT');
-    if (!id || !libAuthed || !/^[\w-]{11}$/.test(id)) return;
+    if (!id || !libAuthed || !isYouTubeVideoId(id)) return;
     fetchTrackRating(id, req);
   }, [currentTrack?.id, libAuthed, likedIdSetRef]);
 
@@ -3314,7 +3332,7 @@ export default function App() {
         setSavedTracks((prev) => prev.filter((x) => x.id !== track.id));
       }
       likesAtRef.current = 0;
-      if (libAuthed && /^[\w-]{11}$/.test(track.id)) {
+      if (libAuthed && isYouTubeVideoId(track.id)) {
         // szybkie podwójne kliknięcie wysłałoby like i removelike naraz; serwer mógłby skończyć na złym
         const want = ratingWantRef.current;
         want.set(track.id, next);
@@ -4921,7 +4939,7 @@ export default function App() {
     };
   }, [currentTrack, lookedUpRefs]);
   const refsTrackId =
-    currentTrack && !currentTrack.albumId && /^[\w-]{11}$/.test(currentTrack.id)
+    currentTrack && !currentTrack.albumId && isYouTubeVideoId(currentTrack.id)
       ? currentTrack.id
       : null;
   // starsze utwory i wiersze z półki wykonawcy nie mają albumu; dociągamy go tylko, gdy widać odtwarzacz
@@ -6421,7 +6439,7 @@ export default function App() {
                         fetchPriority="high"
                         {...coverAttrs(currentTrack, 'large')}
                       />
-                      {musicVideoOn && /^[\w-]{11}$/.test(currentTrack.id) && (
+                      {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
                         <CoverVideo
                           key={currentTrack.id}
                           audio={audioRef.current}
@@ -6473,7 +6491,7 @@ export default function App() {
                         <button className="primary-action-btn" onClick={toggleSave}>
                           {isSaved ? t.saved : t.save}
                         </button>
-                        {libAuthed && /^[\w-]{11}$/.test(currentTrack.id) && (
+                        {libAuthed && isYouTubeVideoId(currentTrack.id) && (
                           <PopoverMenu
                             align="left"
                             ariaLabel={t.addToPlaylist}
@@ -6642,7 +6660,7 @@ export default function App() {
             {isContentTab && (
               <div className="content-scrollable">
                 {activeTab === 'library' ? (
-                  libAuthed === false ? (
+                  libAuthed === false && libCategory !== 'local' ? (
                     <div className="library-empty-view">
                       <div className="library-empty-icon">
                         <Library size={56} strokeWidth={1.2} />
@@ -6663,6 +6681,13 @@ export default function App() {
                         className="library-refresh-btn"
                         onImported={importBrowserSession}
                       />
+                      <button
+                        className="library-refresh-btn"
+                        onClick={() => changeLibCategory('local')}
+                      >
+                        <HardDrive size={14} />
+                        {t.libLocal}
+                      </button>
                     </div>
                   ) : (
                     <div className="library-view">
@@ -6719,18 +6744,21 @@ export default function App() {
                           {t.newPlaylist}
                         </button>
                       </div>
+                      {libCategory === 'local' && <LocalFilesSetting lang={lang} />}
                       {authBootstrapping || libLoading ? (
                         <LibrarySkeleton />
                       ) : libSections.length === 0 ? (
                         <div className="empty-state-message">
                           <h2>{t.noResults}</h2>
                           <p>{t[LIB_EMPTY_KEYS[libCategory]]}</p>
-                          <div className="library-empty-actions">
-                            <button className="library-refresh-btn" onClick={refreshAuth}>
-                              <RefreshCw size={14} />
-                              {t.checkAgain}
-                            </button>
-                          </div>
+                          {libCategory !== 'local' && (
+                            <div className="library-empty-actions">
+                              <button className="library-refresh-btn" onClick={refreshAuth}>
+                                <RefreshCw size={14} />
+                                {t.checkAgain}
+                              </button>
+                            </div>
+                          )}
                         </div>
                       ) : (
                         libSections.map((section, sIdx) => (
@@ -7215,7 +7243,7 @@ export default function App() {
             </div>
 
             <div className="player-extra-controls-group">
-              {currentTrack && /^[\w-]{11}$/.test(currentTrack.id) && (
+              {currentTrack && isYouTubeVideoId(currentTrack.id) && (
                 <YtmRatingButtons
                   rating={trackRating}
                   onLike={toggleLike}
@@ -7857,7 +7885,7 @@ export default function App() {
               >
                 {t.ctxGoToArtist}
               </button>
-              {(ctxMenu.track.albumId || isVideoTrackId(ctxMenu.track.id)) && (
+              {(ctxMenu.track.albumId || isYouTubeVideoId(ctxMenu.track.id)) && (
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -7882,6 +7910,7 @@ export default function App() {
                 </button>
               )}
               {ctxMenu.at !== undefined &&
+                isYouTubeVideoId(ctxMenu.track.id) &&
                 [undefined, ctxMenu.at].map((sec) => (
                   <button
                     key={sec === undefined ? 'link' : 'link-at'}
@@ -7899,7 +7928,7 @@ export default function App() {
                       : t.ctxCopyLinkAt.replace('{time}', formatTime(sec))}
                   </button>
                 ))}
-              {pluginStates['offline-downloads'] && isVideoTrackId(ctxMenu.track.id) && (
+              {pluginStates['offline-downloads'] && isYouTubeVideoId(ctxMenu.track.id) && (
                 <button
                   role="menuitem"
                   data-testid="ctx-download"
@@ -7957,7 +7986,8 @@ export default function App() {
                 </>
               )}
               <div className="ctx-menu-label">{t.ctxAddToPlaylist}</div>
-              {userPlaylists.filter((p) => isEditablePlaylist(p.id)).length === 0 ? (
+              {isLocalTrackId(ctxMenu.track.id) ||
+              userPlaylists.filter((p) => isEditablePlaylist(p.id)).length === 0 ? (
                 <div className="ctx-menu-empty">{t.ctxNoPlaylists}</div>
               ) : (
                 userPlaylists

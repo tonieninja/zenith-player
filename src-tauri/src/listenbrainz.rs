@@ -132,7 +132,11 @@ fn listen_body(t: &Listen, playing_now: bool) -> Value {
     if let Some(d) = t.duration.filter(|d| *d > 0) {
         info["duration_ms"] = json!(d as u64 * 1000);
     }
-    if let Some(id) = t.video_id.as_ref().filter(|id| id.len() == 11) {
+    if let Some(id) = t
+        .video_id
+        .as_ref()
+        .filter(|id| id.len() == 11 && !crate::local_files::is_local_id(id))
+    {
         info["origin_url"] = json!(format!("https://music.youtube.com/watch?v={id}"));
     }
     let (artist, track) = crate::scrobble_clean::tidy(&t.artist, &t.track);
