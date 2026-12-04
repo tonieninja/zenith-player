@@ -65,6 +65,154 @@ export function romanizeCyrillic(text: string): string {
     .join('');
 }
 
+const ARABIC = /[\u0620-\u064A\u066E-\u06D3\u06FA-\u06FF\uFB50-\uFDFF\uFE70-\uFEFC]/;
+
+const AR: Record<string, string> = {
+  ء: "'",
+  ؤ: "'",
+  ئ: "'",
+  ب: 'b',
+  ت: 't',
+  ث: 'th',
+  ج: 'j',
+  ح: 'h',
+  خ: 'kh',
+  د: 'd',
+  ذ: 'dh',
+  ر: 'r',
+  ز: 'z',
+  س: 's',
+  ش: 'sh',
+  ص: 's',
+  ض: 'd',
+  ط: 't',
+  ظ: 'z',
+  ع: "'",
+  غ: 'gh',
+  ف: 'f',
+  ق: 'q',
+  ك: 'k',
+  ل: 'l',
+  م: 'm',
+  ن: 'n',
+  ه: 'h',
+  پ: 'p',
+  چ: 'ch',
+  ژ: 'zh',
+  گ: 'g',
+  ک: 'k',
+  ڤ: 'v',
+  ٹ: 't',
+  ڈ: 'd',
+  ڑ: 'r',
+  ں: 'n',
+  ہ: 'h',
+  ھ: 'h',
+};
+const AR_VOWEL_LETTERS = 'اآأإٱوىيیےةۃ';
+const AR_SUN = 'تثدذرزسشصضطظلن';
+const AR_PUNCT: Record<string, string> = {
+  '،': ',',
+  '؛': ';',
+  '؟': '?',
+  '۔': '.',
+  '٪': '%',
+  '٫': '.',
+  '٬': ',',
+};
+const FATHATAN = '\u064B';
+const SHADDA = '\u0651';
+const SUKUN = '\u0652';
+const AR_MARK = /[\u064B-\u0652\u0670]/;
+// znaki koraniczne, tatwil i znaczniki kierunku nie mają wymowy, a rozbijałyby słowo
+const AR_SILENT =
+  /[\u0610-\u061A\u0653-\u065F\u06D6-\u06ED\u061C\u0640\u200C-\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+function arabicVowel(marks: string): string {
+  if (marks.includes(FATHATAN)) return 'an';
+  if (marks.includes('\u064C')) return 'un';
+  if (marks.includes('\u064D')) return 'in';
+  if (marks.includes('\u064E') || marks.includes('\u0670')) return 'a';
+  if (marks.includes('\u064F')) return 'u';
+  if (marks.includes('\u0650')) return 'i';
+  return '';
+}
+
+type ArUnit = { c: string; m: string };
+
+function arabicWord(w: ArUnit[]): string {
+  if (!w.length) return '';
+  if (w.map((u) => u.c).join('') === 'الله') return 'allah';
+  let out = '';
+  let start = 0;
+  if ((w[0].c === 'ا' || w[0].c === 'ٱ') && w[1]?.c === 'ل' && w.length >= 4) {
+    const sun = w[2];
+    // asymilacja al- tylko, gdy szadda na literze słonecznej mówi to wprost (ALA-LC pisze al-)
+    if (AR_SUN.includes(sun.c) && sun.m.includes(SHADDA)) {
+      out = `a${AR[sun.c]}-`;
+      sun.m = sun.m.replace(SHADDA, '');
+    } else out = 'al-';
+    start = 2;
+  }
+  let last = '';
+  for (let k = start; k < w.length; k++) {
+    const { c, m } = w[k];
+    const first = k === start;
+    const next = w[k + 1]?.c ?? '';
+    const prev = w[k - 1];
+    const v = arabicVowel(m);
+    const dbl = m.includes(SHADDA);
+    // długa samogłoska po krótkiej tej samej nie podwaja się: kitab, nie kitaab
+    const long = (x: string) => (last === x ? '' : x);
+    // و i ي bez znaków to spółgłoska albo długa samogłoska; krótkich samogłosek nie zgadujemy
+    const glide = (cons: string, vow: string) => {
+      if (dbl || v) return cons + (dbl ? cons : '') + v;
+      if (m.includes(SUKUN) || last) return last === vow ? '' : cons;
+      return first || 'اآىةۃ'.includes(next || '-') || 'اآٱ'.includes(prev?.c ?? '-') ? cons : vow;
+    };
+    let s: string;
+    if (c === 'ا' || c === 'ٱ') {
+      if (prev?.m.includes(FATHATAN)) s = '';
+      else if (v === 'an') s = 'an';
+      else s = first ? v || 'a' : long('a');
+    } else if (c === 'آ') s = first ? 'a' : "'a";
+    else if (c === 'أ') s = (first ? '' : "'") + (v || (first ? 'a' : ''));
+    else if (c === 'إ') s = first ? 'i' : "'i";
+    else if (c === 'ى') s = v === 'an' ? 'an' : last === 'i' ? '' : long('a');
+    else if (c === 'ة' || c === 'ۃ') s = long('a') + (v ? `t${v}` : '');
+    else if (c === 'و') s = glide('w', 'u');
+    else if (c === 'ي' || c === 'ی') s = glide('y', 'i');
+    else if (c === 'ے') s = 'e';
+    else s = AR[c] + (dbl ? AR[c] : '') + v;
+    out += s;
+    last = v.length === 1 ? v : '';
+  }
+  return out;
+}
+
+/** Uproszczona ALA-LC bez znaków diakrytycznych; bez harakatów wynik jest przybliżony. */
+export function romanizeArabic(text: string): string {
+  let out = '';
+  let word: ArUnit[] = [];
+  for (const ch of text.normalize('NFKC').replace(AR_SILENT, '')) {
+    if (AR_MARK.test(ch)) {
+      if (word.length) word[word.length - 1].m += ch;
+      continue;
+    }
+    if (AR[ch] !== undefined || AR_VOWEL_LETTERS.includes(ch)) {
+      word.push({ c: ch, m: '' });
+      continue;
+    }
+    out += arabicWord(word);
+    word = [];
+    const code = ch.charCodeAt(0);
+    if (code >= 0x0660 && code <= 0x0669) out += code - 0x0660;
+    else if (code >= 0x06f0 && code <= 0x06f9) out += code - 0x06f0;
+    else out += AR_PUNCT[ch] ?? ch;
+  }
+  return out + arabicWord(word);
+}
+
 type Converter = { convert(text: string, opts: Record<string, string>): Promise<string> };
 let kuroshiro: Promise<Converter> | null = null;
 
@@ -115,6 +263,8 @@ export async function romanizeLines(lines: string[]): Promise<(string | undefine
       r = line.replace(HAN_RUN, (m) => ` ${zh.pinyin(m, { separator: ' ' })} `);
     } else if (CYRILLIC.test(line)) {
       r = romanizeCyrillic(line);
+    } else if (ARABIC.test(line)) {
+      r = romanizeArabic(line);
     }
     if (r === undefined) continue;
     const clean = tidy(r);
