@@ -176,7 +176,7 @@
   "quickPicks": "Scelte rapide",
   "forYou": "Per te",
   "forYouEmptyTitle": "Ancora niente qui",
-  "forYouEmptyDesc": "Qui compaiono mix, album e video scelti per te da YouTube Music. Ascolta un po' di musica e torna più tardi.",
+  "forYouEmptyDesc": "Qui trovi mix, album e video scelti da YouTube Music e in base a ciò che ascolti. Ascolta un po' e torna più tardi.",
   "mixesForYou": "Mix per te",
   "forYouVideos": "Video musicali",
   "forYouCommunity": "Playlist della community",
@@ -777,5 +777,8 @@
   "dlExportAll": "Salva tutto come copie…",
   "dlExportOne": "Salva come…",
   "dlExporting": "Salvataggio {n} di {total}…",
-  "dlExported": "{n} salvati in {dir}"
+  "dlExported": "{n} salvati in {dir}",
+  "recsSongs": "Novità per te, da ciò che ascolti",
+  "recsAlbums": "Album degli artisti che ascolti",
+  "recsVideos": "Video degli artisti che ascolti"
 }

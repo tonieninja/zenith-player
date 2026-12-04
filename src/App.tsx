@@ -21,6 +21,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { isLocalTrackId, isYouTubeVideoId } from './utils/covers';
+import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
 import { getLocalLibrary } from './api/localLibrary';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -591,6 +592,13 @@ export default function App() {
   });
 
   const [libAuthed, setLibAuthed] = useState(false);
+  // półki z własnej historii działają bez konta, więc „Dla Ciebie” pokazujemy też po samym słuchaniu
+  const [hasTaste, setHasTaste] = useState(false);
+  useEffect(() => {
+    void getTasteProfile()
+      .then((p) => setHasTaste(p.plays >= MIN_TASTE_PLAYS))
+      .catch(() => undefined);
+  }, []);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
   useEffect(() => {
@@ -1580,22 +1588,35 @@ export default function App() {
     setActiveMood(FOR_YOU_ID);
     setSections([]);
     const stale = () => seq !== feedSeqRef.current.mood;
-    getForYou(
+    let local: Section[] = [];
+    let yt: Section[] = [];
+    const show = () => {
+      if (stale() || !(local.length + yt.length)) return;
+      setSections([...local, ...yt]);
+      setFeedTabLoading('mood', false);
+    };
+    const fromHistory = getLocalRecs(lang)
+      .then((data) => {
+        local = data;
+        show();
+      })
+      .catch(() => undefined);
+    const fromYtm = getForYou(
       lang,
       (data) => {
-        if (stale() || !data.length) return;
-        setSections(data);
-        setFeedTabLoading('mood', false);
+        yt = data;
+        show();
       },
       stale
     )
       .then((data) => {
-        if (!stale()) setSections(data);
+        yt = data;
+        show();
       })
-      .catch(() => undefined)
-      .finally(() => {
-        if (!stale()) setFeedTabLoading('mood', false);
-      });
+      .catch(() => undefined);
+    void Promise.all([fromHistory, fromYtm]).finally(() => {
+      if (!stale()) setFeedTabLoading('mood', false);
+    });
   }, [lang, navigateTo, setFeedTabLoading, t.forYou]);
 
   const openMoodById = useCallback(
@@ -6181,7 +6202,7 @@ export default function App() {
               <Compass size={22} />
               <span>{t.explore}</span>
             </div>
-            {libAuthed && (
+            {(libAuthed || hasTaste) && (
               <div
                 className={`nav-item ${activeTab === 'mood' && activeMood === FOR_YOU_ID ? 'active' : ''}`}
                 role="button"

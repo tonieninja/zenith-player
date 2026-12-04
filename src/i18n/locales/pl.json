@@ -176,7 +176,7 @@
   "quickPicks": "Szybki wybór",
   "forYou": "Dla ciebie",
   "forYouEmptyTitle": "Na razie pusto",
-  "forYouEmptyDesc": "Tu trafiają składanki, albumy i teledyski dobrane przez YouTube Music. Posłuchaj trochę i zajrzyj później.",
+  "forYouEmptyDesc": "Tu trafiają składanki, albumy i teledyski dobrane przez YouTube Music i na podstawie tego, czego słuchasz. Posłuchaj trochę i zajrzyj później.",
   "mixesForYou": "Składanki dla ciebie",
   "forYouVideos": "Teledyski",
   "forYouCommunity": "Playlisty społeczności",
@@ -865,5 +865,8 @@
   "dlExportAll": "Zapisz wszystkie jako kopie…",
   "dlExportOne": "Zapisz jako…",
   "dlExporting": "Zapisywanie {n} z {total}…",
-  "dlExported": "Zapisano {n} w {dir}"
+  "dlExported": "Zapisano {n} w {dir}",
+  "recsSongs": "Nowe dla Ciebie, z tego, czego słuchasz",
+  "recsAlbums": "Albumy wykonawców, których słuchasz",
+  "recsVideos": "Teledyski wykonawców, których słuchasz"
 }
