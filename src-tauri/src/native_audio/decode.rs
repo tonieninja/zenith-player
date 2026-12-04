@@ -35,6 +35,7 @@ pub enum DecCmd {
         gen: u64,
         epoch: u64,
         rate: f64,
+        lead: bool,
     },
     Seek {
         t: f64,
@@ -119,6 +120,8 @@ pub struct Session {
     ws: Option<Wsola>,
     trim: Option<f64>,
     quiet: usize,
+    // utwór wchodzący w crossfade zaczyna od pierwszej słyszalnej próbki, inaczej w środku przejścia jest dziura
+    lead: bool,
     t_next: f64,
     dur: Option<f64>,
     guessed: bool,
@@ -310,6 +313,7 @@ impl Session {
             ws: None,
             trim: None,
             quiet: usize::MAX,
+            lead: false,
             t_next: 0.0,
             dur,
             guessed: false,
@@ -402,6 +406,7 @@ impl Session {
         }
         self.trim = (t > 0.0).then_some(t);
         self.quiet = usize::MAX;
+        self.lead &= t <= 0.0;
         self.t_next = t;
         self.reset_dsp();
         Ok(())
@@ -525,6 +530,21 @@ impl Session {
             src = &src[drop * 2..];
             self.trim = None;
         }
+        if self.lead {
+            let n = src.len() / 2;
+            let first = src
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .position(|f| f[0].abs().max(f[1].abs()) >= SILENCE_PEAK);
+            let skip = first.unwrap_or(n);
+            self.t_next += skip as f64 / self.src_sr as f64;
+            src = &src[skip * 2..];
+            if first.is_none() {
+                return Ok(true);
+            }
+            self.lead = false;
+        }
         if SKIP_SILENCE.load(Ordering::Relaxed) {
             let n = src.len() / 2;
             if src.iter().all(|s| s.abs() < SILENCE_PEAK) {
@@ -639,13 +659,15 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                 gen,
                 epoch,
                 rate,
+                lead,
             }) => {
                 s = None;
                 set_fmt(i, None);
                 let sr = super::output::sample_rate();
                 match Session::open(buf.clone(), gen, epoch, rate, sr) {
-                    Ok(n) => {
+                    Ok(mut n) => {
                         DEC_SR.store(sr, Ordering::Relaxed);
+                        n.lead = lead;
                         set_fmt(i, Some(n.describe()));
                         s = Some(n)
                     }
@@ -877,6 +899,68 @@ mod tests {
         assert_eq!(pick_end(&flat, 225.0), None);
         let quiet: Vec<(f64, f64)> = (0..250).map(|i| (200.0 + i as f64 * 0.1, -80.0)).collect();
         assert_eq!(pick_end(&quiet, 225.0), None);
+    }
+
+    // mono 16 bit 48 kHz, czyli bez resamplera: czasy w teście to wprost próbki
+    fn wav(samples: &[f32]) -> Arc<Buf> {
+        let data: Vec<u8> = samples
+            .iter()
+            .flat_map(|s| ((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes())
+            .collect();
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        for x in [16u32, 1 | (1 << 16), 48000, 96000, 2 | (16 << 16)] {
+            v.extend_from_slice(&x.to_le_bytes());
+        }
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        v.extend_from_slice(&data);
+        Buf::from_bytes(v, "audio/wav")
+    }
+
+    fn tone(secs: f64, amp: impl Fn(f64) -> f64) -> Vec<f32> {
+        (0..(secs * 48000.0) as usize)
+            .map(|i| {
+                let t = i as f64 / 48000.0;
+                (amp(t) * (t * 440.0 * std::f64::consts::TAU).sin()) as f32
+            })
+            .collect()
+    }
+
+    fn hiss(secs: f64) -> Vec<f32> {
+        (0..(secs * 48000.0) as usize)
+            .map(|i| ((i * 7919 % 13) as f32 / 13.0 - 0.5) * 0.002)
+            .collect()
+    }
+
+    #[test]
+    fn crossfade_deck_starts_at_the_first_audible_sample() {
+        let mut pcm = hiss(1.2);
+        pcm.extend(tone(1.0, |_| 0.5));
+        for lead in [true, false] {
+            let out = DeckOut::default();
+            let mut s = Session::open(wav(&pcm), 1, 0, 1.0, 48000).unwrap();
+            s.lead = lead;
+            let v = drain(&mut s, &out);
+            let secs = v.len() as f64 / 2.0 / 48000.0;
+            let t0 = out.queue().chunks[0].t0;
+            if lead {
+                assert!((t0 - 1.2).abs() < 0.002, "starts at the tone: {t0}");
+                assert!((secs - 1.0).abs() < 0.002, "{secs}");
+                assert!(v[0].abs() < 0.05, "no jump in: {}", v[0]);
+            } else {
+                assert_eq!(t0, 0.0);
+                assert!((secs - 2.2).abs() < 0.002, "{secs}");
+            }
+        }
+        let out = DeckOut::default();
+        let mut s = Session::open(wav(&pcm), 1, 0, 1.0, 48000).unwrap();
+        s.lead = true;
+        s.seek(0.5, out.queue().flush(), 1.0, 48000).unwrap();
+        drain(&mut s, &out);
+        assert_eq!(out.queue().chunks[0].t0, 0.5, "seek keeps the quiet start");
     }
 
     #[test]
