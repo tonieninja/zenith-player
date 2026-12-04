@@ -290,6 +290,11 @@ pub fn play_state(playing: bool) {
     });
 }
 
+pub fn sleep_left() -> u64 {
+    let ends = st(|s| s.sleep_ends);
+    ends.saturating_sub(now_ms()).div_ceil(1000)
+}
+
 pub fn on_seek(t: f64) {
     st(|s| {
         if t == s.last_jump {

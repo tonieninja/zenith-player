@@ -308,13 +308,6 @@ pub fn wake_for(app: &AppHandle, event: &'static str, payload: &str) {
     defer_ui_event(event, payload);
 }
 
-pub fn wake_hidden(app: &AppHandle) {
-    if app.get_webview_window("main").is_none() {
-        WAKING.store(true, Ordering::SeqCst);
-        rebuild_main(app, false);
-    }
-}
-
 pub fn reveal_woken(w: &tauri::WebviewWindow) {
     if WOKE_HIDDEN.swap(false, Ordering::SeqCst)
         && MAIN_GEO
@@ -406,7 +399,7 @@ pub fn main_hidden(app: &AppHandle) {
 }
 
 pub fn drop_main(app: &AppHandle) {
-    if KEEP_UI.load(Ordering::SeqCst) || crate::remote::has_clients() {
+    if KEEP_UI.load(Ordering::SeqCst) {
         return;
     }
     if let Some(w) = app.get_webview_window("main") {
