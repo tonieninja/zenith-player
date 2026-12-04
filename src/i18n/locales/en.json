@@ -846,5 +846,13 @@
   "apiCopyMcp": "Copy MCP config",
   "apiCopyToken": "Copy token",
   "apiNewToken": "New token",
-  "apiError": "Local API didn't start"
+  "apiError": "Local API didn't start",
+  "peqTitle": "Headphone correction",
+  "peqDesc": "A parametric EQ from AutoEq that evens out your headphones. Find them by name, or load a ParametricEQ.txt from EqualizerAPO. It runs before the sliders.",
+  "peqSearch": "Search headphones",
+  "peqLoad": "Load file",
+  "peqNone": "No profile",
+  "peqRemove": "Remove",
+  "peqFailed": "Couldn't load the profile",
+  "peqNoHits": "No headphones with that name"
 }

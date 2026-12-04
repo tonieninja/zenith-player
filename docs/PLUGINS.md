@@ -124,6 +124,10 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
   (Q 1.4) in `dsp.rs` with a preamp that keeps boosted bands from clipping.
 - `src/audio/webFx.ts` is only used when the Rust engine can't open an output device, and in the
   browser build used by the e2e tests.
+- Headphone correction: a parametric EQ (peak, low and high shelf, up to 20 filters plus a preamp)
+  runs before the sliders. Profiles come from the AutoEq index on GitHub, fetched only when you
+  search, or from an EqualizerAPO `ParametricEQ.txt` you load. It's off together with the
+  equalizer and needs the Rust engine.
 - Normalization starts from the `loudnessDb` YouTube sends with the stream, then measures the
   first ~12 s of each track (RMS, gated below -50 dB) and turns tracks louder than -16 dBFS down by
   up to 10 dB, 1 dB per step. Quiet tracks are never boosted.
