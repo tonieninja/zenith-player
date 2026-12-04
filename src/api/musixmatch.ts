@@ -1,6 +1,7 @@
 import { fetch } from '@tauri-apps/plugin-http';
 import {
   isAcceptableLyricsMatch,
+  lyricsTitleVariants,
   scoreLyricsMatch,
   syncLengthFits,
   type LyricsMatchQuery,
@@ -383,6 +384,8 @@ async function searchVersions(api: Caller, q: MxmQuery): Promise<{ track: any; s
     q_artist: a,
   }));
   shapes.push({ q_track_artist: `${q.title} ${q.artist}` });
+  // dopisek miksu albo drugi tytuł bywa przyczyną pudła, więc krótsze tytuły idą na końcu
+  for (const t of lyricsTitleVariants(q.title)) shapes.push({ q_track: t, q_artist: q.artist });
   for (const shape of shapes) {
     const m = await api('track.search', {
       ...shape,

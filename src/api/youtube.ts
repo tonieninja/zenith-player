@@ -6,7 +6,9 @@ import { resolveFeedItem, bylineFromRuns, refsFromRuns, pickForYou } from '../ut
 import { isPlaceholderCover, isYouTubeVideoId, letterCover, localCover } from '../utils/covers';
 import {
   captionsMatchLyrics,
+  durationDeltaSec,
   isAcceptableLyricsMatch,
+  lyricsTitleVariants,
   pickBestSyncedLyrics,
   syncAgrees,
   scoreLyricsMatch,
@@ -3051,13 +3053,26 @@ async function getYouTubeMusicLyrics(track: Track, lang: Language): Promise<Lyri
   throw tabError;
 }
 
+type LrclibHit = { score: number; synced?: LyricsLine[]; plain?: LyricsResult; timed?: boolean };
+const LRCLIB_SYNC_SEARCH_MS = 4000;
+
+// czasy, których długość zgadza się z utworem, biją zwykły tekst z lepszym tytułem (np. bez dopisku miksu)
+function lrclibBetter(a: LrclibHit, b: LrclibHit | null): boolean {
+  if (!b) return true;
+  const lines = (h: LrclibHit) => h.synced?.length ?? 0;
+  return (Number(!!a.timed) - Number(!!b.timed) || a.score - b.score || lines(a) - lines(b)) > 0;
+}
+
 function pickLrclibHit(
   data: any[],
   title: string,
   artist: string,
   duration?: number
-): { synced?: LyricsLine[]; plain?: LyricsResult; score: number } | null {
-  let best: { score: number; synced?: LyricsLine[]; plain?: LyricsResult } | null = null;
+): LrclibHit | null {
+  let best: LrclibHit | null = null;
+  const take = (hit: LrclibHit) => {
+    if (lrclibBetter(hit, best)) best = hit;
+  };
   for (const item of data) {
     if (item?.instrumental) continue;
     const candTitle = String(item?.trackName || item?.name || '');
@@ -3071,21 +3086,13 @@ function pickLrclibHit(
     }
     if (item?.syncedLyrics && syncedDurationFits(duration, durationSec)) {
       const synced = stripCredits(parseLrc(String(item.syncedLyrics)), candTitle);
-      if (
-        synced.length >= 2 &&
-        (!best ||
-          score > (best.score || 0) ||
-          (score === best.score && synced.length > (best.synced?.length || 0)))
-      ) {
-        best = { score, synced };
-      }
-    } else if (item?.plainLyrics && (!best || score > best.score || !best.synced)) {
-      if (!best || score > best.score) {
-        best = {
-          score,
-          plain: { provider: 'LRCLib', text: String(item.plainLyrics), matchScore: score },
-        };
-      }
+      const timed = durationDeltaSec(duration, durationSec) != null;
+      if (synced.length >= 2) take({ score, synced, timed });
+    } else if (item?.plainLyrics) {
+      take({
+        score,
+        plain: { provider: 'LRCLib', text: String(item.plainLyrics), matchScore: score },
+      });
     }
   }
   return best;
@@ -3094,16 +3101,23 @@ function pickLrclibHit(
 async function getLrclibLyrics(track: Track): Promise<LyricsResult | null> {
   const title = lyricsSearchTitle(track.title, track.artist);
   const artist = lyricsSearchArtist(track.artist);
+  const byName = (t: string) =>
+    `track_name=${encodeURIComponent(t)}&artist_name=${encodeURIComponent(artist)}`;
   const attempts = [
-    `track_name=${encodeURIComponent(title)}&artist_name=${encodeURIComponent(artist)}`,
+    byName(title),
     `q=${encodeURIComponent(`${title} ${artist}`)}`,
     `track_name=${encodeURIComponent(title)}`,
+    ...lyricsTitleVariants(title).map(byName),
   ];
   let lastErr: Error | null = null;
   const fetched: any[][] = [];
   const duration = queryDuration(track);
+  let kept: LrclibHit | null = null;
+  const started = Date.now();
 
   for (const qs of attempts) {
+    // zwykły tekst już jest, a dalsze zapytania szukają tylko czasów i nie mogą przekroczyć limitu źródła
+    if (kept && Date.now() - started > LRCLIB_SYNC_SEARCH_MS) break;
     try {
       const url = `https://lrclib.net/api/search?${qs}`;
       const response = await fetch(url, { method: 'GET', headers: { Accept: 'application/json' } });
@@ -3115,14 +3129,15 @@ async function getLrclibLyrics(track: Track): Promise<LyricsResult | null> {
       }
       fetched.push(data);
       const hit = pickLrclibHit(data, title, artist, duration);
-      if (hit?.synced?.length) {
-        return { provider: 'LRCLib', text: null, synced: hit.synced, matchScore: hit.score };
+      if (hit && lrclibBetter(hit, kept)) kept = hit;
+      if (kept?.synced?.length) {
+        return { provider: 'LRCLib', text: null, synced: kept.synced, matchScore: kept.score };
       }
-      if (hit?.plain) return hit.plain;
     } catch (e) {
       lastErr = e instanceof Error ? e : new Error(String(e));
     }
   }
+  if (kept?.plain) return kept.plain;
 
   if (duration != null) {
     for (const data of fetched) {

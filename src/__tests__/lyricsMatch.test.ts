@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   captionsMatchLyrics,
   isAcceptableLyricsMatch,
+  lyricsTitleVariants,
   pickBestSyncedLyrics,
   syncAgrees,
   syncAlignment,
   scoreLyricsMatch,
   shouldShowEarlyPlain,
   syncedDurationFits,
+  titleSimilarity,
 } from '../lyrics/match';
 import {
   collectMusixmatchBundleUrls,
@@ -83,6 +85,36 @@ describe('lyrics title/artist/duration matching', () => {
         { title: 'Around the World', artist: '', durationSec: 430 }
       )
     ).toBe(true);
+  });
+
+  it('tries the title without the mix note and each name around 〜, ~, / or a dash', () => {
+    expect(lyricsTitleVariants('Stay With Me (Club Mix)')).toEqual(['Stay With Me']);
+    expect(lyricsTitleVariants('真夜中のドア〜stay with me')).toEqual([
+      '真夜中のドア',
+      'stay with me',
+    ]);
+    expect(lyricsTitleVariants('Mayonaka no Door / Stay With Me - Club Mix')).toEqual([
+      'Mayonaka no Door',
+      'Stay With Me',
+    ]);
+    expect(lyricsTitleVariants('Some Song - Remastered 2011')).toEqual(['Some Song']);
+    expect(lyricsTitleVariants('Get Lucky')).toEqual([]);
+  });
+
+  it('matches one name of a two-name title, but not a shared version note', () => {
+    const club = 'Mayonaka no Door / Stay With Me (club mix)';
+    expect(titleSimilarity('Stay With Me (Club Mix)', club)).toBe(7);
+    expect(titleSimilarity('真夜中のドア〜stay with me', 'Mayonaka no Door~stay with me')).toBe(7);
+    expect(
+      titleSimilarity('First Song - Remastered 2011', 'Other Tune - Remastered 2011')
+    ).toBeLessThan(7);
+  });
+
+  it('trusts title and length when the artist is written in another script', () => {
+    const q = { title: 'Stay With Me (Club Mix)', artist: 'Miki Matsubara', durationSec: 346 };
+    const cand = { title: 'Mayonaka no Door / Stay With Me (club mix)', artist: '松原みき' };
+    expect(isAcceptableLyricsMatch(q, { ...cand, durationSec: 346 })).toBe(true);
+    expect(isAcceptableLyricsMatch(q, { ...cand, durationSec: 312 })).toBe(false);
   });
 
   it('accepts a radio-edit vs album duration gap when title and artist match', () => {
