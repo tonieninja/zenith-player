@@ -780,5 +780,11 @@
   "dlExported": "Guardados {n} en {dir}",
   "recsSongs": "Nuevo para ti, según lo que escuchas",
   "recsAlbums": "Álbumes de artistas que escuchas",
-  "recsVideos": "Videos de artistas que escuchas"
+  "recsVideos": "Videos de artistas que escuchas",
+  "accounts": "Cuentas",
+  "accountAdd": "Añadir otra cuenta",
+  "accountSwitchTo": "Cambiar a {name}",
+  "accountForget": "Quitar {name} de esta lista",
+  "accountSwitched": "Cambiado a {name}",
+  "accountSwitchFailed": "No se pudo cambiar de cuenta. Vuelve a iniciar sesión en ella."
 }
