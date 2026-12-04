@@ -165,3 +165,93 @@ describe('Auto lyrics upgrades', () => {
     expect(localizeLyricsReason(ALL_OFF, 'pl')).toContain('wyłączone');
   });
 });
+
+describe('LRCLib version picking', () => {
+  const LRC = '[00:01.00] a made up first line\n[00:05.00] a made up second line';
+  const club: Track = {
+    ...track,
+    title: 'Stay With Me (Club Mix)',
+    artist: 'Miki Matsubara',
+    durationSec: 343,
+  };
+  const serve = (pick: (u: string) => unknown[]) => {
+    const urls: string[] = [];
+    httpFetch.mockImplementation(async (url: string) => {
+      const u = decodeURIComponent(String(url));
+      urls.push(u);
+      return json(u.includes('lrclib.net') ? pick(u) : []);
+    });
+    return urls;
+  };
+
+  it('takes synced lyrics of the right length over plain text with a closer title', async () => {
+    serve(() => [
+      {
+        trackName: 'Stay With Me (Club Mix)',
+        artistName: 'Miki Matsubara',
+        duration: 343,
+        plainLyrics: 'plain',
+      },
+      {
+        trackName: 'Mayonaka no Door / Stay With Me (club mix)',
+        artistName: 'Miki Matsubara',
+        duration: 343,
+        syncedLyrics: LRC,
+      },
+    ]);
+    const res = await getLyrics({ ...club, id: 'lrcVersion1x' }, 'en', 'LRCLib');
+    expect(res?.synced?.length).toBe(2);
+  });
+
+  it('keeps asking past plain text when only another cut has timings', async () => {
+    const urls = serve((u) =>
+      u.includes('q=')
+        ? [
+            {
+              trackName: '真夜中のドア／Stay With Me',
+              artistName: '松原みき',
+              duration: 346,
+              syncedLyrics: LRC,
+            },
+          ]
+        : [
+            {
+              trackName: '真夜中のドア〜stay with me',
+              artistName: 'Miki Matsubara',
+              duration: 312,
+              syncedLyrics: LRC,
+              plainLyrics: 'plain',
+            },
+          ]
+    );
+    const song = {
+      ...club,
+      id: 'lrcVersion2x',
+      title: '真夜中のドア〜stay with me',
+      durationSec: 346,
+    };
+    const res = await getLyrics(song, 'en', 'LRCLib');
+    expect(res?.synced?.length).toBe(2);
+    expect(urls.filter((u) => u.includes('lrclib.net'))).toHaveLength(2);
+  });
+
+  it('falls back to the title without the mix note and keeps plain text when nothing is timed', async () => {
+    const urls = serve((u) =>
+      u.includes('track_name=Stay With Me&')
+        ? [
+            {
+              trackName: 'Stay With Me',
+              artistName: 'Miki Matsubara',
+              duration: 312,
+              syncedLyrics: LRC,
+              plainLyrics: 'plain',
+            },
+          ]
+        : []
+    );
+    const res = await getLyrics({ ...club, id: 'lrcVersion3x' }, 'en', 'LRCLib');
+    expect(res?.synced).toBeUndefined();
+    expect(res?.text).toBe('plain');
+    expect(urls.at(-1)).toContain('track_name=Stay With Me&artist_name=Miki Matsubara');
+  });
+});
