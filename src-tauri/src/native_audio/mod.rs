@@ -1716,11 +1716,12 @@ pub mod headless {
     }
 
     fn discord_presence(playing: bool) {
-        let (cid, track, context) = h(|h| {
+        let (cid, track, context, paused_text) = h(|h| {
             (
                 h.plan["discordClientId"].as_str().map(String::from),
                 h.plan["queue"][index(&h.plan)].clone(),
                 h.plan["playingFrom"].as_str().map(String::from),
+                h.plan["discordPaused"].as_str().map(String::from),
             )
         });
         let Some(client_id) = cid else { return };
@@ -1737,6 +1738,8 @@ pub mod headless {
                 .or_else(|| track["cover"].as_str())
                 .map(String::from),
             context,
+            album: track["album"].as_str().map(String::from),
+            paused_text,
             track_url: track["id"]
                 .as_str()
                 .map(|id| format!("https://music.youtube.com/watch?v={id}")),

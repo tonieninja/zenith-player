@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { currentT } from '../i18n';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 export const DEFAULT_CLIENT_ID = '1514342633374486709';
@@ -39,6 +40,8 @@ function send(info: NowPlayingInfo) {
       coverUrl: info.coverUrl || null,
       trackUrl: `https://music.youtube.com/watch?v=${info.id}`,
       context: info.context || null,
+      album: info.album || null,
+      pausedText: currentT().discordPaused,
     },
   }).catch((e: unknown) => {
     lastSentKey = '';
