@@ -26,6 +26,11 @@ impl Http {
         crate::player::client("", 20, true).map(Http::Net)
     }
 
+    // POST do API nie potrzebuje przekierowań, a przejście https→http na tym samym hoście wysłałoby ciasteczko jawnie
+    pub(crate) fn api() -> Option<Self> {
+        crate::player::client("", 20, false).map(Http::Net)
+    }
+
     pub(crate) async fn get(&self, url: &str, headers: &[(&str, &str)]) -> Result<Reply, String> {
         self.send(false, url, headers, None).await
     }
