@@ -234,7 +234,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
     let mut feature = [0u8; 128];
     feature[0] = 0x05;
     if let Err(e) = device.get_feature_report(&mut feature) {
-        eprintln!("[dualsense] feature report 0x05 failed: {e}");
+        crate::diag::warn(format!("[dualsense] feature report 0x05 failed: {e}"));
     }
 
     let mut tracker = GestureTracker::new();
@@ -265,7 +265,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
                 Ok(_) => last_led = Some(want),
                 Err(e) if !write_err_logged => {
                     write_err_logged = true;
-                    eprintln!("[dualsense] lightbar write failed (bt={bt}): {e}");
+                    crate::diag::warn(format!("[dualsense] lightbar write failed (bt={bt}): {e}"));
                 }
                 Err(_) => {}
             }
@@ -274,7 +274,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
         let n = match device.read_timeout(&mut buf, 100) {
             Ok(n) => n,
             Err(e) => {
-                eprintln!("[dualsense] read failed: {e}");
+                crate::diag::warn(format!("[dualsense] read failed: {e}"));
                 return alive;
             }
         };

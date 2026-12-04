@@ -241,6 +241,12 @@ impl Buf {
         self.lock().mime.clone()
     }
 
+    // (pobrane bajty, rozmiar pliku); po skoku w przód pobrane bywają dwa rozłączne zakresy
+    pub fn progress(&self) -> (u64, Option<u64>) {
+        let d = self.lock();
+        (d.filled.iter().map(|(a, b)| b - a).sum(), d.total)
+    }
+
     #[cfg(test)]
     pub fn from_bytes(bytes: Vec<u8>, mime: &str) -> Arc<Buf> {
         let b = Buf::default();
@@ -399,9 +405,7 @@ fn download(b: &Buf, url: &str) {
             }
             if d.done {
                 drop(d);
-                if crate::debug_log_enabled() {
-                    eprintln!("[zaudio] download complete");
-                }
+                crate::diag::debug("[zaudio] download complete".into());
                 b.cv.notify_all();
                 return;
             }

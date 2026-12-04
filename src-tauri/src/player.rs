@@ -236,7 +236,7 @@ pub fn fresh_start() {
 }
 
 fn mark_bot_blocked() {
-    crate::diag::log("[Zenith] guest cooldown: youtube asked to confirm not a bot".into());
+    crate::diag::warn("[Zenith] guest cooldown: youtube asked to confirm not a bot".into());
     if let Ok(mut g) = BOT_BLOCKED_AT.lock() {
         *g = Some(Instant::now());
     }
@@ -244,7 +244,7 @@ fn mark_bot_blocked() {
 }
 
 fn start_rate_cooldown(video_id: &str) {
-    crate::diag::log(format!("[Zenith] rate limited by youtube at {video_id}"));
+    crate::diag::warn(format!("[Zenith] rate limited by youtube at {video_id}"));
     if let Ok(mut g) = RATE_LIMITED_AT.lock() {
         *g = Some(Instant::now());
     }
@@ -893,7 +893,7 @@ async fn finish_url(
         let solved = match crate::player_js::solve(&p.id, n_in, sig_in).await {
             Ok(s) => s,
             Err(e) => {
-                crate::diag::log(format!("[Zenith] js challenge failed: {e}"));
+                crate::diag::warn(format!("[Zenith] js challenge failed: {e}"));
                 return None;
             }
         };
@@ -922,7 +922,7 @@ pub async fn client_once(
         return None;
     }
     if !take_call(video_id, Instant::now()) {
-        crate::diag::log(format!("[Zenith] innertube budget used up for {video_id}"));
+        crate::diag::warn(format!("[Zenith] innertube budget used up for {video_id}"));
         return None;
     }
     let player = if spec.needs_js {

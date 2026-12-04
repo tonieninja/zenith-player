@@ -358,9 +358,7 @@ async fn clear_login_webview_data(app: tauri::AppHandle) -> Result<(), String> {
         match std::fs::remove_dir_all(&data_dir) {
             Ok(()) => break,
             Err(e) if attempt == 4 => {
-                if debug_log_enabled() {
-                    eprintln!("[Zenith] could not wipe login profile: {e}");
-                }
+                diag::debug(format!("[Zenith] could not wipe login profile: {e}"));
             }
             Err(_) => tokio::time::sleep(std::time::Duration::from_millis(150)).await,
         }
@@ -673,11 +671,9 @@ fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
     for (shortcut, action) in zenith_shortcuts() {
         match gs.register(shortcut) {
             Ok(()) => live.push((shortcut, action)),
-            Err(e) => {
-                if debug_log_enabled() {
-                    eprintln!("[zenith] global shortcut {shortcut} unavailable: {e}");
-                }
-            }
+            Err(e) => diag::debug(format!(
+                "[zenith] global shortcut {shortcut} unavailable: {e}"
+            )),
         }
     }
     let n = live.len();
@@ -824,7 +820,7 @@ pub fn run() {
             db::init(app.handle());
             #[cfg(windows)]
             if let Err(e) = install_edit_menu(app.handle()) {
-                eprintln!("[zenith] edit menu unavailable: {e}");
+                diag::warn(format!("[zenith] edit menu unavailable: {e}"));
             }
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
@@ -839,17 +835,15 @@ pub fn run() {
             std::thread::spawn(move || {
                 crate::deps::hydrate(&handle);
                 let report = crate::deps::refresh_all(&handle);
-                eprintln!(
+                diag::log(format!(
                     "[Zenith] deps player={} innertube={} updated_it={}",
                     report.player_version.as_deref().unwrap_or("-"),
                     report.innertube_version.as_deref().unwrap_or("-"),
                     report.innertube_updated
-                );
+                ));
             });
             if let Err(e) = setup_tray(app) {
-                if debug_log_enabled() {
-                    eprintln!("[zenith] tray unavailable: {e}");
-                }
+                diag::debug(format!("[zenith] tray unavailable: {e}"));
             }
             if autostart::launched_minimized(&std::env::args().collect::<Vec<_>>()) {
                 if let Some(main) = app.get_webview_window("main") {
@@ -1081,7 +1075,8 @@ pub fn run() {
             discord::discord_clear_presence,
             discord::discord_disconnect,
             discord::discord_status,
-            diag::stream_diagnostics,
+            diag::diag_logs,
+            diag::nerd_stats,
             cast::cast_discover,
             cast::cast_connect,
             cast::cast_load,

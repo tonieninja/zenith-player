@@ -2,8 +2,10 @@
 
 - **Window doesn't open on Windows:** it needs the WebView2 Runtime. The installer sets it up, the portable
   exe installs it on first start.
-- **Home stays empty:** run Zenith with `ZENITH_DEBUG=1` and open an issue with the log, there are no cookies
-  in it. Proxies with their own root cert are fine.
+- **Home stays empty:** press _Copy anonymized logs_ in _Settings → Logs_ and open an issue with them, cookies,
+  tokens and your user name are already removed. Proxies with their own root cert are fine.
+- **Playback stutters:** _Shift+I_ (or right-click the cover) opens stats for nerds with the codec, buffer,
+  output latency and underruns. A screenshot of it helps in an issue.
 - **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks.
 - **Phone remote can't connect at school or in a hotel:** Windows marks that network as Public. Allow it in the
   plugin (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.

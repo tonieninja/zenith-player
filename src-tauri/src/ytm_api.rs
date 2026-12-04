@@ -238,7 +238,10 @@ pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
         store_innertube(next.clone());
         persist_innertube(app, &next);
         if updated {
-            eprintln!("[Zenith] innertube client {} key ok", next.client_version);
+            crate::diag::log(format!(
+                "[Zenith] innertube client {} key ok",
+                next.client_version
+            ));
         }
         return InnertubeRefresh {
             client_version: next.client_version,
@@ -691,7 +694,7 @@ async fn browse_post(
         Some(fut) => match fut.await {
             Ok(r) => r,
             Err(e) => {
-                eprintln!("[ytm_browse] send failed, retrying once: {e}");
+                crate::diag::warn(format!("[ytm_browse] send failed, retrying once: {e}"));
                 tokio::time::sleep(std::time::Duration::from_millis(800)).await;
                 req.send().await.map_err(|e| format!("browse send: {e}"))?
             }

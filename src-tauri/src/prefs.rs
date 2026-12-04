@@ -25,7 +25,7 @@ fn write_later(slot: &'static Mutex<Option<(PathBuf, String)>>, path: PathBuf, b
             std::fs::rename(&tmp, &path)
         };
         if let Err(e) = write() {
-            crate::diag::log(format!("[Zenith] {} not saved: {e}", path.display()));
+            crate::diag::error(format!("[Zenith] {} not saved: {e}", path.display()));
         }
     });
 }

@@ -75,7 +75,7 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
         hwnd: (!h.is_null()).then_some(h),
     };
     let mut mc = MediaControls::new(cfg)
-        .map_err(|e| eprintln!("[Zenith] media controls unavailable: {e:?}"))
+        .map_err(|e| crate::diag::warn(format!("[Zenith] media controls unavailable: {e:?}")))
         .ok()?;
     let a = app.clone();
     mc.attach(move |ev| {
@@ -96,7 +96,7 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
             crate::tray_action(&a, act);
         }
     })
-    .map_err(|e| eprintln!("[Zenith] media controls attach failed: {e:?}"))
+    .map_err(|e| crate::diag::warn(format!("[Zenith] media controls attach failed: {e:?}")))
     .ok()?;
     Some(mc)
 }

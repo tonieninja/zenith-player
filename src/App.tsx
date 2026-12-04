@@ -140,6 +140,7 @@ import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
+import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
 import { AutostartSetting } from './components/AutostartSetting';
@@ -159,6 +160,7 @@ import { ModalOverlay, escapeTopModal, modalOpen } from './components/ui/ModalOv
 import { clickOnKey, sliderKeyValue } from './components/ui/keyboard';
 import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { CastButton } from './components/player/CastButton';
+import { NerdStats } from './components/player/NerdStats';
 import { castCmd, castLoad, castPosition, useCast, type CastDevice } from './hooks/useCast';
 import {
   errorText,
@@ -479,6 +481,7 @@ export default function App() {
   const [isMaximized, setIsMaximized] = useState(false);
   const [isPluginsOpen, setIsPluginsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
+  const [nerdOpen, setNerdOpen] = useState(false);
   const [buffering, setBuffering] = useState(false);
   const [shareCardOk, setShareCardOk] = useState(false);
   const [abLoop, setAbLoop] = useState(getAbLoop);
@@ -507,6 +510,7 @@ export default function App() {
   const mountedRef = useRef(true);
 
   const audioRef = useRef<PlayerAudio | null>(null);
+  const nerdSrc = useCallback(() => audioRef.current?.src ?? '', []);
   const loadGenRef = useRef(0);
   const streamFailStreakRef = useRef(0);
   const streamErrorRetryRef = useRef<string | null>(null);
@@ -4742,6 +4746,13 @@ export default function App() {
         e.stopPropagation();
         return;
       }
+      // Shift+I jak statystyki w mpv; sama litera przełączałaby nakładkę przy przypadkowym wciśnięciu
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
+      if (plain && e.shiftKey && e.code === 'KeyI' && !e.repeat) {
+        e.preventDefault();
+        setNerdOpen((v) => !v);
+        return;
+      }
       const findCombo = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyF';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
       if (findCombo || slash) {
@@ -4767,9 +4778,8 @@ export default function App() {
       e.preventDefault();
       const row = target?.closest<HTMLElement>('[data-ctx-track]');
       const linkOn = pluginManager.isEnabled('copy-track-link');
-      const onCover =
-        (linkOn || pluginManager.isEnabled('offline-downloads')) &&
-        target?.closest('.player-view-cover-wrap, .player-mini-cover');
+      // okładka to menu odtwarzacza: zawsze ma co najmniej statystyki dla nerdów
+      const onCover = target?.closest('.player-view-cover-wrap, .player-mini-cover');
       const track = onCover ? currentTrackLatest.current : parseCtxTrackAttr(row?.dataset.ctxTrack);
       if (track) {
         e.stopPropagation();
@@ -7611,24 +7621,7 @@ export default function App() {
                   </button>
                 )}
               </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.playbackLog}</span>
-                  <span className="plugin-desc">{t.playbackLogDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() =>
-                    void invoke<string>('stream_diagnostics')
-                      .then((log) => navigator.clipboard.writeText(log || '-'))
-                      .then(() => pushToast(t.playbackLogCopied, 'success'))
-                      .catch(() => pushToast(t.loadFailed, 'error'))
-                  }
-                >
-                  {t.playbackLogCopy}
-                </button>
-              </div>
+              <LogsSetting lang={lang} />
               <div className="settings-row-item settings-toggle-row">
                 <div className="settings-account-info">
                   <span className="setting-label">{t.downloadPage}</span>
@@ -7731,6 +7724,7 @@ export default function App() {
           />
         </Suspense>
       )}
+      {nerdOpen && <NerdStats lang={lang} getSrc={nerdSrc} onClose={() => setNerdOpen(false)} />}
       {ctxMenu &&
         createPortal(
           <>
@@ -7819,6 +7813,17 @@ export default function App() {
                 </button>
               )}
               <div className="ctx-menu-sep" role="separator" />
+              {ctxMenu.track.id === currentTrack?.id && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    setNerdOpen((v) => !v);
+                  }}
+                >
+                  {t.nerdStats}
+                </button>
+              )}
               {ctxMenu.at !== undefined &&
                 [undefined, ctxMenu.at].map((sec) => (
                   <button

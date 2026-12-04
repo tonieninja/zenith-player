@@ -49,7 +49,7 @@ pub fn init(app: &AppHandle) {
         }
         std::thread::spawn(|| {
             if let Err(e) = with(upgrade) {
-                crate::diag::log(format!("[db] upgrade failed: {e}"));
+                crate::diag::error(format!("[db] upgrade failed: {e}"));
             }
         });
     }

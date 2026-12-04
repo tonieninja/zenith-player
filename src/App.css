@@ -6582,6 +6582,109 @@ html.window-occluded *::after {
   white-space: nowrap;
 }
 
+.local-files-add .settings-action-btn {
+  margin-left: auto;
+}
+
+.diag-log {
+  max-height: 280px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font:
+    11px/1.5 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+  color: var(--text-secondary);
+  user-select: text;
+}
+
+.diag-log-row {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diag-log-row.is-error {
+  color: #ff8a8a;
+}
+
+.diag-log-row.is-warn {
+  color: #f4c56a;
+}
+
+.diag-log-row.is-debug {
+  color: var(--text-muted);
+}
+
+.nerd-stats {
+  position: fixed;
+  top: calc(var(--titlebar-h) + 12px);
+  right: 16px;
+  z-index: 9500;
+  width: 300px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(10, 11, 14, 0.86);
+  border: var(--glass-border);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+  font:
+    11px/1.5 ui-monospace,
+    'Cascadia Mono',
+    Consolas,
+    monospace;
+  color: var(--text-secondary);
+}
+
+.nerd-stats header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: var(--text-primary);
+}
+
+.nerd-stats header button {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.nerd-stats header button:hover,
+.nerd-stats header button:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.nerd-stats dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nerd-stats dt {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.nerd-stats dd {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.nerd-stats p {
+  margin-top: 6px;
+  color: var(--text-muted);
+}
+
 .player-cast-line {
   display: flex;
   align-items: center;
