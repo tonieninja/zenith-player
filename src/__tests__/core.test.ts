@@ -18,7 +18,7 @@ import {
   streamStuckAsksSignIn,
   isDefiniteStreamFailure,
 } from '../i18n';
-import { getActiveLyricIndex } from '../lyrics/active';
+import { getActiveLyricIndex, lyricLineEnd } from '../lyrics/active';
 import { localizeLyricsReason } from '../lyrics/reasons';
 import { getExploreLayout, pluginText } from '../i18n/plugins';
 import { smartShuffle } from '../utils/smartShuffle';
@@ -40,8 +40,6 @@ import { ALL_PLUGINS } from '../plugins';
 import {
   extractCreatedPlaylistId,
   isEditablePlaylist,
-  lyricsSearchTitle,
-  lyricsSearchArtist,
   moodBrowseIdFor,
   MOODS_AND_MOMENTS,
   GENRES,
@@ -133,19 +131,29 @@ describe('lyrics helpers', () => {
     expect(localizeLyricsReason('No lyrics found for this track', 'pl')).not.toMatch(/found/);
     expect(localizeLyricsReason('', 'pl')).toBe('');
   });
-  it('smart title cleanup can be turned off', () => {
-    expect(lyricsSearchTitle('Artist - Song (Official Video) feat. X', 'Artist')).toBe('Song');
-    localStorage.setItem('zenith_smart_lyrics', '0');
-    expect(lyricsSearchTitle('Artist - Song (Official Video)', 'Artist')).toBe(
-      'Artist - Song (Official Video)'
-    );
-    localStorage.removeItem('zenith_smart_lyrics');
+  it('ends the karaoke fill when the line is sung, not at the next line after a solo', () => {
+    const lines = [
+      { time: 10, text: 'short' },
+      { time: 12, text: 'a line right before a thirty second guitar solo' },
+      { time: 45, text: 'back' },
+    ];
+    expect(lyricLineEnd(lines, 0)).toBe(12);
+    expect(lyricLineEnd(lines, 1)).toBeCloseTo(12 + 47 * 0.25);
+    expect(lyricLineEnd(lines, 2)).toBe(49);
   });
-
-  it('strips feat and Topic suffixes from the artist name', () => {
-    expect(lyricsSearchArtist('Daft Punk - Topic')).toBe('Daft Punk');
-    expect(lyricsSearchArtist('Daft Punk feat. Pharrell Williams')).toBe('Daft Punk');
-    expect(lyricsSearchArtist('Sanah - Topic')).toBe('Sanah');
+  it('explains backend lyrics failures in both languages', () => {
+    const raw = 'app API: token.get failed (captcha); web API: Musixmatch site HTTP 503';
+    expect(localizeLyricsReason(raw, 'en')).toBe(
+      'App API: Musixmatch is limiting requests right now, it will retry in a few minutes; web API: Server unavailable (HTTP 503)'
+    );
+    expect(localizeLyricsReason(raw, 'pl')).toMatch(/^API aplikacji: Musixmatch chwilowo/);
+    expect(localizeLyricsReason('Musixmatch request timed out', 'en')).toBe(
+      'Musixmatch did not answer in time'
+    );
+    expect(localizeLyricsReason('Musixmatch request timed out', 'pl')).toBe(
+      'Musixmatch nie odpowiedział na czas'
+    );
+    expect(localizeLyricsReason('All lyrics sources are turned off', 'pl')).toContain('wyłączone');
   });
 });
 
