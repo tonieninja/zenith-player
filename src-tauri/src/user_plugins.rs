@@ -505,7 +505,8 @@ fn infos(root: &Path) -> Vec<PluginInfo> {
         .collect()
 }
 
-#[tauri::command]
+// pliki i krótkie czekanie na wczytanie nie mogą blokować głównego wątku okna
+#[tauri::command(async)]
 pub fn user_plugins_list(webview: tauri::Webview) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
     Ok(root().map(|r| infos(&r)).unwrap_or_default())
@@ -513,7 +514,7 @@ pub fn user_plugins_list(webview: tauri::Webview) -> Result<Vec<PluginInfo>, Str
 
 /// Kopiuje tylko manifest i plik główny; nowa albo zaktualizowana wtyczka startuje wyłączona,
 /// żeby użytkownik zobaczył uprawnienia, zanim jej kod ruszy.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn user_plugins_install(
     webview: tauri::Webview,
     path: String,
@@ -541,7 +542,7 @@ pub fn user_plugins_install(
     Ok(infos(&root))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn user_plugins_set_enabled(
     webview: tauri::Webview,
     id: String,
@@ -565,7 +566,7 @@ pub fn user_plugins_set_enabled(
     Ok(infos(&root))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
     let root = root().ok_or("not ready")?;
