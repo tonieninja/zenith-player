@@ -18,6 +18,7 @@ mod dualsense;
 mod export_file;
 mod innertube;
 mod jsc;
+mod karaoke;
 mod lastfm;
 mod library;
 mod link_import;
@@ -822,6 +823,7 @@ pub fn run() {
             db::init(app.handle());
             user_plugins::init(app.handle());
             relay::init(app.handle());
+            karaoke::init(app.handle());
             #[cfg(windows)]
             if let Err(e) = install_edit_menu(app.handle()) {
                 diag::warn(format!("[zenith] edit menu unavailable: {e}"));
@@ -1138,7 +1140,11 @@ pub fn run() {
             relay::relay_group_join,
             relay::relay_group_leave,
             relay::relay_handoff_send,
-            relay::relay_handoff_pull
+            relay::relay_handoff_pull,
+            karaoke::karaoke_status,
+            karaoke::karaoke_install,
+            karaoke::karaoke_set,
+            karaoke::karaoke_remove
         ])
         .build(ctx)
         .unwrap_or_else(|e| {

@@ -77,6 +77,7 @@ import {
 } from '../plugins/playbackSpeed';
 import { isNativeAudio } from '../audio/engine';
 import { RelayRemoteSetting } from './RelaySettings';
+import { KaraokeSettings } from './plugins/KaraokeSettings';
 import { setMprisRate } from '../plugins/mediaSession';
 import {
   getOverlayFontSize,
@@ -447,6 +448,8 @@ export function PluginsPanel({
             )}
           </>
         );
+      case 'karaoke':
+        return <KaraokeSettings t={t} />;
       case 'offline-downloads':
         return <DownloadsSettings t={t} currentTrack={currentTrack} onPlayTrack={onPlayTrack} />;
       case 'global-hotkeys':
@@ -1569,6 +1572,7 @@ export function PluginsPanel({
       'dualsense-pad',
       'stats-tracker',
       'listening-history',
+      'karaoke',
     ].includes(id);
 
   const card = (plugin: ZenithPlugin, text: { name: string; desc: string }) => (

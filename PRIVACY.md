@@ -51,6 +51,7 @@ To delete everything: sign out in the app, then remove the folder above.
 | Webhook                        | the song you're playing, to the address you enter                                                   |
 | Phone remote                   | the player state, to devices on your own network that you pair with the code                        |
 | Cast                           | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
+| Karaoke                        | one download of the model from GitHub and ONNX Runtime from NuGet; songs are processed here         |
 | Internet remote, Play Anywhere | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content   |
 | Lyrics translation             | the lyric lines, to Google Translate                                                                |
 | Discover                       | the names of your top artists, to Deezer                                                            |

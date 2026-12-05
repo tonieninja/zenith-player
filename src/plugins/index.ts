@@ -1,4 +1,5 @@
 import { abLoopPlugin } from './abLoop';
+import { karaokePlugin } from './karaoke';
 import { ambientGlowPlugin } from './ambientGlow';
 import { musicVideoPlugin } from './musicVideo';
 import { autoPauseBlurPlugin } from './autoPauseBlur';
@@ -54,6 +55,7 @@ export const PLUGIN_ORDER = [
   'sleep-timer',
   'playback-speed',
   'ab-loop',
+  'karaoke',
   'sponsorblock',
   'block-artists',
   'skip-ai-music',
@@ -119,6 +121,7 @@ type PluginListener = (states: Record<string, boolean>) => void;
 
 export const ALL_PLUGINS: ZenithPlugin[] = [
   abLoopPlugin,
+  karaokePlugin,
   blockArtistsPlugin,
   skipAiMusicPlugin,
   ambientGlowPlugin,
