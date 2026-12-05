@@ -20,15 +20,15 @@ describe('now playing cover', () => {
   });
 
   it('shrinks the cover with the window height below the old 300px floor', () => {
-    const budget = /--cover-h:\s*max\((\d+)px,\s*100vh - 646px\)/.exec(
+    const budget = /--cover-h:\s*max\((\d+)px,\s*100vh - 626px\)/.exec(
       rule(desktop, '.player-view-inner')
     );
     expect(Number(budget?.[1])).toBeLessThan(300);
-    expect(rule(desktop, '.player-view-inner .player-view-cover-wrap')).toMatch(
+    expect(rule(desktop, '.player-view-inner .player-view-art')).toMatch(
       /width:\s*min\(100%,\s*var\(--cover-h\)\)/
     );
     // teledysk ma tę samą wysokość co kwadratowa okładka, więc szerokość rośnie o 16:9
-    expect(rule(desktop, '.player-view-inner .player-view-cover-wrap.has-video')).toMatch(
+    expect(rule(desktop, '.player-view-inner .player-view-art.has-video')).toMatch(
       /var\(--cover-h\) \* 16 \/ 9/
     );
   });

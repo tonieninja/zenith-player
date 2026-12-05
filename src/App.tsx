@@ -6798,69 +6798,92 @@ export default function App() {
                 <div className="player-view-inner">
                   <div className="player-col-cover">
                     <div
-                      className={`player-view-cover-wrap${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
-                      ref={coverWheelRef}
-                      title={`${Math.round(volume * 100)}%`}
+                      className={`player-view-art${isPlaying ? '' : ' is-paused'}${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
                     >
+                      {/* światło pod okładką to rozmyta ona sama, więc ma jej kolory bez liczenia palety */}
                       <img
-                        loading="eager"
-                        decoding="async"
+                        aria-hidden="true"
                         alt=""
-                        className="player-view-cover"
-                        fetchPriority="high"
+                        className="player-view-cover-glow"
+                        decoding="async"
                         {...coverAttrs(currentTrack, 'large')}
                       />
-                      {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
-                        <CoverVideo
-                          key={currentTrack.id}
-                          audio={audioRef.current}
-                          trackId={currentTrack.id}
-                          buffering={buffering}
-                          onShown={setCoverVideoShown}
+                      <div
+                        className={`player-view-cover-wrap${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
+                        ref={coverWheelRef}
+                        title={`${Math.round(volume * 100)}%`}
+                      >
+                        <img
+                          loading="eager"
+                          decoding="async"
+                          alt=""
+                          className="player-view-cover"
+                          fetchPriority="high"
+                          {...coverAttrs(currentTrack, 'large')}
                         />
-                      )}
-                      <div className={`cover-vol-badge ${coverVolHint !== null ? 'show' : ''}`}>
-                        {coverVolHint !== null
-                          ? `${coverVolHint}%`
-                          : `${Math.round(volume * 100)}%`}
+                        {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
+                          <CoverVideo
+                            key={currentTrack.id}
+                            audio={audioRef.current}
+                            trackId={currentTrack.id}
+                            buffering={buffering}
+                            onShown={setCoverVideoShown}
+                          />
+                        )}
+                        <div className={`cover-vol-badge ${coverVolHint !== null ? 'show' : ''}`}>
+                          {coverVolHint !== null
+                            ? `${coverVolHint}%`
+                            : `${Math.round(volume * 100)}%`}
+                        </div>
                       </div>
                     </div>
                     <div className="player-view-meta">
-                      <div className="player-view-label">{t.nowPlaying}</div>
-                      <h1 className="player-view-title" title={currentTrack.title}>
-                        {currentTrack.title}
-                      </h1>
-                      {refsTrackId || currentRefs?.artistId ? (
-                        <button
-                          type="button"
-                          className="player-view-artist link-btn"
-                          title={currentTrack.artist}
-                          onClick={() => void openTrackArtist()}
-                        >
-                          {currentTrack.artist}
-                        </button>
-                      ) : (
-                        <div className="player-view-artist" title={currentTrack.artist}>
-                          {currentTrack.artist}
-                        </div>
-                      )}
-                      {currentRefs?.albumId && currentRefs.album && (
-                        <button
-                          type="button"
-                          className="player-view-album link-btn"
-                          onClick={() => void openTrackAlbum()}
-                        >
-                          {currentRefs.album}
-                        </button>
-                      )}
+                      <div key={currentTrack.id} className="player-view-heading">
+                        <h1 className="player-view-title" title={currentTrack.title}>
+                          {currentTrack.title}
+                        </h1>
+                        {refsTrackId || currentRefs?.artistId ? (
+                          <button
+                            type="button"
+                            className="player-view-artist link-btn"
+                            title={currentTrack.artist}
+                            onClick={() => void openTrackArtist()}
+                          >
+                            {currentTrack.artist}
+                          </button>
+                        ) : (
+                          <div className="player-view-artist" title={currentTrack.artist}>
+                            {currentTrack.artist}
+                          </div>
+                        )}
+                        {currentRefs?.albumId && currentRefs.album && (
+                          <button
+                            type="button"
+                            className="player-view-album link-btn"
+                            onClick={() => void openTrackAlbum()}
+                          >
+                            {currentRefs.album}
+                          </button>
+                        )}
+                      </div>
                       {playingFrom && (
                         <div className="player-view-from">
+                          <ListMusic size={14} aria-hidden="true" />
                           {t.playingFrom} <strong>{playingFrom}</strong>
                         </div>
                       )}
                       <div className="player-view-actions">
-                        <button className="primary-action-btn" onClick={toggleSave}>
-                          {isSaved ? t.saved : t.save}
+                        <button
+                          className={`primary-action-btn${isSaved ? ' is-saved' : ''}`}
+                          aria-pressed={isSaved}
+                          onClick={toggleSave}
+                        >
+                          <Heart
+                            size={15}
+                            fill={isSaved ? 'currentColor' : 'none'}
+                            aria-hidden="true"
+                          />
+                          <span>{isSaved ? t.saved : t.save}</span>
                         </button>
                         {libAuthed && isYouTubeVideoId(currentTrack.id) && (
                           <PopoverMenu

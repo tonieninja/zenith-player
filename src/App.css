@@ -1374,20 +1374,20 @@ button.nav-item {
   align-items: flex-start;
 }
 
-/* lewa kolumna kończy się z panelem tekstów; 646px = 220px panelu + opis utworu i dwa wiersze listy pod okładką */
+/* lewa kolumna kończy się z panelem tekstów; 626px = 220px panelu + opis utworu i dwa wiersze listy pod okładką */
 @media (min-width: 1025px) {
   .player-view-inner {
-    --cover-h: max(120px, 100vh - 646px);
+    --cover-h: max(120px, 100vh - 626px);
     grid-template-columns: clamp(300px, 26vw, 460px) 1fr;
     grid-template-rows: auto minmax(140px, 1fr);
     height: calc(100vh - 220px);
     min-height: 420px;
   }
   /* w niskim oknie maleje sama okładka, a nie kolumna z tytułem i listą; podłoga 300px chowała „Następne” */
-  .player-view-inner .player-view-cover-wrap {
+  .player-view-inner .player-view-art {
     width: min(100%, var(--cover-h));
   }
-  .player-view-inner .player-view-cover-wrap.has-video {
+  .player-view-inner .player-view-art.has-video {
     width: min(100%, var(--cover-h) * 16 / 9);
   }
   /* „100%” ma ok. 2,8em szerokości, więc przy małej okładce wychodził poza nią */
@@ -1417,20 +1417,64 @@ button.nav-item {
   grid-row: 1;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  align-items: center;
+  gap: 22px;
+}
+
+/* przy pauzie okładka cofa się, a jej światło przygasa: stan widać bez patrzenia na pasek */
+.player-view-art {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  transition: transform 0.7s var(--ease-standard);
+}
+
+.player-view-art.is-paused {
+  transform: scale(0.93);
+}
+
+.player-view-cover-glow {
+  position: absolute;
+  z-index: -1;
+  left: 8%;
+  top: 8%;
+  width: 84%;
+  height: 86%;
+  object-fit: cover;
+  border-radius: 30%;
+  filter: blur(28px) saturate(1.8) brightness(1.15);
+  opacity: 0.75;
+  transform: translateY(8%);
+  pointer-events: none;
+  transition:
+    opacity 0.7s var(--ease-standard),
+    transform 0.7s var(--ease-standard);
+}
+
+.player-view-art.is-paused .player-view-cover-glow {
+  opacity: 0.35;
+  transform: translateY(2%) scale(0.92);
 }
 
 .player-view-cover-wrap {
   width: 100%;
   aspect-ratio: 1;
-  border-radius: 24px;
+  border-radius: clamp(10px, 6%, 22px);
   overflow: hidden;
   position: relative;
   box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.7),
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    inset 0 0 80px rgba(0, 0, 0, 0.1);
-  border: var(--glass-border);
+    0 1px 2px rgba(0, 0, 0, 0.45),
+    0 22px 44px -18px rgba(0, 0, 0, 0.75);
+}
+
+/* włoskowa krawędź nad obrazkiem, bo ciemna okładka zlewała się z tłem */
+.player-view-cover-wrap::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  pointer-events: none;
 }
 
 /* teledysk 16:9 w kwadracie byłby przycięty po bokach */
@@ -1489,37 +1533,45 @@ button.nav-item {
 }
 
 .player-view-cover-wrap:hover .player-view-cover {
-  transform: scale(1.04);
+  transform: scale(1.03);
 }
 
 .player-view-meta {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  width: 100%;
+  text-align: center;
 }
 
-.player-view-label {
-  font-size: 11px;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--text-muted);
-  font-weight: 700;
+.player-view-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  animation: player-heading-in 0.5s var(--ease-standard);
+}
+
+@keyframes player-heading-in {
+  from {
+    opacity: 0.35;
+    transform: translateY(6px);
+  }
 }
 
 /* długi tytuł teledysku bez limitu rósł do 10 linii i wchodził pod pasek odtwarzacza */
 .player-view-title {
-  font-size: clamp(24px, 2.4vw, 38px);
-  font-weight: 900;
-  letter-spacing: -1.5px;
-  line-height: 1.1;
+  margin: 0;
+  font-size: clamp(26px, 2.25vw, 40px);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  color: var(--text-primary);
+  text-wrap: balance;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  background: linear-gradient(135deg, #ffffff, rgba(246, 247, 255, 0.7));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
 }
 
 .link-btn {
@@ -1558,14 +1610,21 @@ button.nav-item {
 }
 
 .player-view-album {
+  margin-top: 2px;
   font-size: 14px;
   color: var(--text-muted);
   font-weight: 500;
-  margin-top: -4px;
+  text-align: center;
+}
+
+.player-view-artist.link-btn:hover,
+.player-view-album.link-btn:hover {
+  color: var(--theme-accent, var(--accent-1));
 }
 
 /* flex łamał etykietę „Leci z” w wąską kolumnę obok długiej nazwy źródła */
 .player-view-from {
+  margin-top: 10px;
   font-size: 13px;
   color: var(--text-muted);
   display: -webkit-box;
@@ -1574,10 +1633,54 @@ button.nav-item {
   overflow: hidden;
 }
 
+.player-view-from svg {
+  vertical-align: -2px;
+  margin-right: 6px;
+  opacity: 0.8;
+}
+
+.player-view-from strong {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .player-view-actions {
   display: flex;
-  gap: 12px;
-  margin-top: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.player-view-actions .primary-action-btn {
+  padding: 9px 18px 9px 15px;
+  border-radius: 999px;
+}
+
+.player-view-actions .primary-action-btn svg {
+  flex: none;
+}
+
+.player-view-actions .primary-action-btn.is-saved {
+  background: color-mix(in srgb, var(--theme-accent, var(--accent-1)) 20%, transparent);
+  border-color: color-mix(in srgb, var(--theme-accent, var(--accent-1)) 50%, transparent);
+}
+
+.player-view-actions .primary-action-btn.is-saved svg {
+  color: var(--theme-accent, var(--accent-1));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-view-art,
+  .player-view-cover-glow {
+    transition: none;
+  }
+  .player-view-art.is-paused {
+    transform: none;
+  }
+  .player-view-heading {
+    animation: none;
+  }
 }
 
 .primary-action-btn {
@@ -2733,9 +2836,8 @@ button.modal-close-icon {
     width: 100%;
     min-width: 0;
   }
-  .player-view-cover-wrap {
-    max-width: 320px;
-    margin: 0 auto;
+  .player-view-art {
+    width: min(100%, 320px);
   }
   /* Mikrofon otwiera ten widok dla tekstu, więc w jednej kolumnie tekst idzie przed okładką. */
   .player-col-lyrics {
