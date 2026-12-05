@@ -1646,19 +1646,42 @@ button.nav-item {
 
 .player-view-actions {
   display: flex;
+  align-self: stretch;
   justify-content: center;
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 16px;
 }
 
+/* po połowie wiersza, a dłuższe napisy (np. niemieckie) przechodzą pod siebie na całą szerokość */
+.player-view-actions > * {
+  display: flex;
+  flex: 1 1 calc(50% - 5px);
+  min-width: max-content;
+}
+
 .player-view-actions .primary-action-btn {
+  justify-content: center;
   padding: 9px 18px 9px 15px;
   border-radius: 999px;
 }
 
+.player-view-actions .zen-popover > .primary-action-btn {
+  flex: 1;
+}
+
 .player-view-actions .primary-action-btn svg {
   flex: none;
+}
+
+.player-view-actions .zen-popover.open .primary-action-btn {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.player-view-actions .primary-action-btn:focus-visible {
+  outline: 2px solid var(--theme-accent, var(--accent-1));
+  outline-offset: 2px;
 }
 
 .player-view-actions .primary-action-btn.is-saved {
@@ -6889,6 +6912,22 @@ html.window-occluded *::after {
 
 .cast-btn.active {
   color: var(--theme-accent, var(--accent-1));
+}
+
+.zen-popover-section {
+  padding: 10px 12px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.zen-popover-section:first-child {
+  padding-top: 6px;
 }
 
 .zen-popover-header {

@@ -11,6 +11,8 @@ function enabledItems(list: HTMLElement | null): HTMLElement[] {
 export type PopoverItem = {
   key: string;
   label: string;
+  /** Nagłówek grupy nad pierwszą pozycją z nową wartością; nie jest pozycją menu dla klawiatury. */
+  section?: string;
   danger?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -186,7 +188,12 @@ export function PopoverMenu({
             {emptyLabel}
           </li>
         )}
-        {items.map((item) => (
+        {items.map((item, i) => [
+          item.section && item.section !== items[i - 1]?.section && (
+            <li key={`section:${item.key}`} className="zen-popover-section" role="presentation">
+              {item.section}
+            </li>
+          ),
           <li
             key={item.key}
             role="menuitem"
@@ -204,8 +211,8 @@ export function PopoverMenu({
             }}
           >
             <span>{item.label}</span>
-          </li>
-        ))}
+          </li>,
+        ])}
       </ul>
     ) : null;
 
