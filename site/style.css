@@ -379,6 +379,53 @@ h2 em {
   font-weight: 350;
 }
 
+/* list od autora: wkładka między okładką a listą utworów, nie baner, żeby nie przykrywał pobierania */
+.letter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: clamp(24px, 6vw, 88px);
+  align-items: start;
+}
+
+.letter h2 {
+  margin: 0;
+}
+
+.letter-date {
+  margin: 0 0 14px;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
+.letter-body {
+  padding-left: clamp(0px, 3vw, 32px);
+  border-left: 1px solid var(--rule-2);
+}
+
+.letter-body p {
+  margin: 0;
+  max-width: 46ch;
+  font-size: clamp(1.15rem, 1.6vw, 1.3rem);
+  line-height: 1.6;
+}
+
+.letter-body .letter-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  max-width: none;
+  margin-top: 22px;
+  font-family: var(--mono);
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+
+.letter-body .letter-links a::after {
+  content: ' →';
+}
+
 .tracks {
   margin: 0;
   padding: 0;
@@ -761,6 +808,15 @@ h2 em {
 }
 
 @media (max-width: 760px) {
+  .letter {
+    grid-template-columns: 1fr;
+  }
+
+  .letter-body {
+    padding-left: 0;
+    border-left: 0;
+  }
+
   .top nav .hide-s {
     display: none;
   }
