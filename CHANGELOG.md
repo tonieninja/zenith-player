@@ -2,6 +2,28 @@
 
 ## 4.10.0
 
+- Karaoke plugin: the lead vocals come out on your own computer with the UVR-MDX-NET Karaoke 2 model from Ultimate Vocal Remover. The model and ONNX Runtime download once (about 58 MB, checked against fixed SHA-256 sums), a song takes about a minute, and the current song and the next two in the queue are prepared while you listen. On Windows it needs the Microsoft Visual C++ Redistributable
+- Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, or take it over from there. The phone remote also works away from home, through an end-to-end encrypted relay (ntfy.sh by default, or your own server)
+- Cast also reaches DLNA receivers (most smart TVs, Kodi) and AirPlay TVs that take a link without pairing
+- the Now Playing cover casts a soft light in its own colors and steps back when you pause; the title and artist sit centered under it, with Favorites and Add to playlist side by side. Add to playlist works without an account too: it offers your YouTube Music playlists and your collections in My Library
+- a waveform seek bar: the loudness of the whole song drawn in the progress bar, for the built-in audio engine (switch in Settings)
+- Listening recap: minutes, top artists and songs, streaks and the hours you listen, per year, month or all time
+- For you starts with shelves worked out from your own listening: new songs, albums and videos from the artists you play, also without a YouTube account
+- sort the next songs in the queue by tempo or genre, and Automix (in the Crossfade settings) picks the crossfade length from the songs' energy and starts it on the beat
+- headphone correction: a parametric EQ from the AutoEq index or an Equalizer APO file, before the 15 sliders
+- bit-perfect output on Windows: WASAPI exclusive mode at the song's own sample rate and bit depth, with a notice when the device refuses and Zenith falls back
+- import playlists and albums from a Spotify, Apple Music, Deezer or TIDAL link, or from a pasted song list
+- My Library: files from this computer get their own category and play without a YouTube account
+- downloads can be saved as copies in any folder: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover
+- several Google accounts, switched from the menu in the title bar
+- sign in with the Google session from a Firefox, LibreWolf or Chromium profile on this computer (Chrome profiles with app-bound encryption can't be read)
+- your own plugins: a folder with manifest.json and a script runs in a sandbox with only the permissions it declares ([docs/PLUGINS.md](docs/PLUGINS.md))
+- a local REST API and MCP server on 127.0.0.1 with a token, off until you turn it on ([docs/LOCAL-API.md](docs/LOCAL-API.md))
+- with the window closed to the tray, the phone remote, a hosted Listening Room, radio and casting keep going
+- updates download in the background and install when Zenith closes (switch in Settings)
+- interface in German, Spanish, French, Brazilian Portuguese and Italian, picked from a list in Settings
+- YouTube Music pages, lyrics and the Google session are handled by the app's backend: the window no longer holds the cookies, and lyrics results are cached
+- settings are stored in Zenith's database and saved per change; the old prefs.json is converted once and kept as prefs.json.bak
 - signed in with YouTube Premium, songs play in 256 kb/s Opus (or AAC) like in the official app; without Premium Zenith takes the best free format
 - crossfade also covers repeat one, late-loading streams, short songs and silent intros, never outlasts the outgoing song, and no longer starts the next song when you pause right before a transition
 - Trim quiet endings, next to Skip silence in the Playback speed plugin: moves on when a song fades into a long, very quiet tail
