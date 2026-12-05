@@ -14,6 +14,9 @@ const SUFFIXES = [
   'amd64.deb',
   '1.x86_64.rpm',
   'amd64.AppImage',
+  'arm64.deb',
+  '1.aarch64.rpm',
+  'aarch64.AppImage',
   'universal.dmg',
 ];
 const release = {
@@ -35,6 +38,7 @@ describe('fillRelease', () => {
       expect(html).toContain('href="https://dl/x64-setup.exe"');
       expect(html).not.toContain('.sig"');
       expect(html).toMatch(/<span data-size="x64-setup.exe">10\.1 MB<\/span>/);
+      expect(html).toContain('href="https://dl/aarch64.AppImage"');
       expect(html).not.toMatch(/<span data-version>(?!9\.8\.7<)/);
     });
   }
