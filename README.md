@@ -66,12 +66,18 @@ every release.
 - A queue with drag and drop, shuffle and loop, and a radio that keeps going after the last track. It skips
   remixes and sped-up copies of the song you just heard, songs you skipped or disliked, and anything played in
   the last two days
-- Crossfade, gapless playback, loudness normalization and a pick of the output device
+- Crossfade, gapless playback, loudness normalization and a pick of the output device. Automix picks the
+  crossfade length from the songs' energy and starts it on the beat, and the next songs can be sorted by tempo
+  or genre
+- Headphone correction from the AutoEq index or an Equalizer APO file, and bit-perfect output on Windows
+  (WASAPI exclusive, at the song's own sample rate and bit depth)
+- A waveform in the seek bar, drawn from the loudness of the whole song
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
 - Karaoke: the lead vocals come out on your own computer, with a model from
-  [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui)
+  [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui). Nothing is uploaded, and the
+  next songs in the queue are ready before they play
 - Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, and use the
   phone remote away from home. Both go encrypted through an ntfy relay
 - Block artists you don't want to hear, or skip AI-generated music with a community list
@@ -83,7 +89,11 @@ every release.
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
-  from the disk, with the same playlists and covers
+  from the disk, with the same playlists and covers. The files also get their own category in the Library
+- Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
+  with title, artist and cover
+- For you starts with shelves worked out from what you play, and a listening recap shows your minutes, top
+  artists and songs, streaks and the hours you listen, per year, month or all time. Both work without an account
 - Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON. A public link
   from Spotify, Apple Music, Deezer or TIDAL, or a pasted list of songs, becomes a YouTube Music playlist
 
@@ -93,8 +103,10 @@ every release.
 - A Listening Room for friends on the same network, a now playing card, and a webhook for Stream Deck or Home
   Assistant
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
-  or a Chromium browser
+  or a Chromium browser, and switch between several accounts from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
+- Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for
+- Updates download in the background and install when you close Zenith
 - English, Polish, German, Spanish, French, Brazilian Portuguese and Italian
 
 Every plugin is described in [docs/PLUGINS.md](docs/PLUGINS.md).
@@ -119,7 +131,8 @@ every Zenith and WebView2 process, added up. The tray numbers settle about a min
 <br>
 
 No. Without signing in you get everything except your own library, likes and playlists. Zenith plays the
-Opus stream YouTube Music serves, about 160 kbps; the higher bitrate that Premium gets isn't used yet.
+best free stream YouTube Music serves, Opus at about 160 kbps. Signed in with Premium, it gets the 256 kbps
+stream like the official app.
 
 </details>
 
@@ -151,11 +164,29 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
   rather not rebuild themes twice.
 - AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
   doesn't do. The Listening Room only works on one network.
-- Downloads are the `.webm` or `.m4a` files YouTube streams, not MP3s.
+- Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
+  folder.
 - I can't test the macOS build myself.
 - Flatpak, AUR and Homebrew packages are prepared in [packaging](packaging/README.md) but not published.
 
 </details>
+
+## What's next
+
+Planned for the next releases, roughly in this order:
+
+- VST3 effects in the audio chain
+- themes, including ones that look like Apple Music, Windows 11 and Windows 98
+- a new mini player and a visualizer plugin
+- cards to share what you're listening to, as an image or a GIF
+- YouTube comments, and your own covers for playlists
+- music videos up to 1440p with an Audio/Video switch, and animated covers in Now Playing
+- Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
+- a plugin store, where every plugin is checked before it's listed
+- one process in Task Manager instead of several
+- Android and iOS, and later a native interface instead of the web view
+
+Ideas and votes: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
 
 ## Help
 
