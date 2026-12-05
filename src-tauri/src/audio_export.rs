@@ -110,6 +110,38 @@ fn write_mp3(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), Strin
     f.flush().map_err(io)
 }
 
+/// Gotowe PCM (stereo przeplatane) do MP3 bez tagów, dla wersji bez wokalu.
+pub fn mp3_from_pcm(pcm: &[f32], sr: u32, out: &Path) -> Result<(), String> {
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality};
+    let e = |e: &dyn std::fmt::Debug| format!("mp3: {e:?}");
+    let mut enc = Builder::new()
+        .ok_or("mp3: no encoder")?
+        .with_num_channels(2)
+        .map_err(|x| e(&x))?
+        .with_sample_rate(sr)
+        .map_err(|x| e(&x))?
+        .with_brate(Bitrate::Kbps256)
+        .map_err(|x| e(&x))?
+        .with_quality(Quality::NearBest)
+        .map_err(|x| e(&x))?
+        .build()
+        .map_err(|x| e(&x))?;
+    let mut f = BufWriter::new(File::create(out).map_err(io)?);
+    let mut buf = Vec::new();
+    for p in pcm.chunks(2 * 8192) {
+        buf.clear();
+        buf.reserve(mp3lame_encoder::max_required_buffer_size(p.len() / 2));
+        enc.encode_to_vec(InterleavedPcm(p), &mut buf)
+            .map_err(|x| e(&x))?;
+        f.write_all(&buf).map_err(io)?;
+    }
+    buf.clear();
+    buf.reserve(7200);
+    enc.flush_to_vec::<FlushGap>(&mut buf).map_err(|x| e(&x))?;
+    f.write_all(&buf).map_err(io)?;
+    f.flush().map_err(io)
+}
+
 struct FlacSource<'a> {
     dec: &'a mut FileDecoder,
     pending: Vec<i32>,

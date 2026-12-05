@@ -1545,9 +1545,12 @@ button.nav-item {
 }
 
 .player-view-artist {
-  font-size: 18px;
+  margin-top: 8px;
+  font-size: 17px;
   color: var(--text-secondary);
   font-weight: 600;
+  text-align: center;
+  text-wrap: balance;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -3683,6 +3686,18 @@ button.modal-close-icon {
 @keyframes ab-loop-wait {
   50% {
     opacity: 0.35;
+  }
+}
+
+/* utwór jeszcze się liczy albo pobiera się model: ikona mruga jak A-B czekające na drugi punkt */
+.karaoke-btn.busy svg {
+  animation: ab-loop-wait 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .karaoke-btn.busy svg {
+    animation: none;
+    opacity: 0.6;
   }
 }
 
