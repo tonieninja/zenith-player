@@ -8,7 +8,11 @@ Only the latest release gets fixes.
 Things I care about most:
 
 - the Google session: the cookies Zenith keeps after you sign in, and where they can leak
-- the phone remote: a server on your local network, with pairing
+- the phone remote: a server on your local network, with pairing, and the encrypted relay used over the
+  internet and by Play Anywhere
+- the local API and MCP server on 127.0.0.1 and its token
+- the sandbox for your own plugins
+- the karaoke download: the model and ONNX Runtime are checked against fixed SHA-256 sums before they're used
 - the updater and the release files
 - the local proxy that streams audio and covers to the window
 

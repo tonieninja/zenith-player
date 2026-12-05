@@ -12,9 +12,10 @@ Placeholders like `{count}` or `{name}` must stay in the translation exactly as 
 1. Copy `en.json` to `<code>.json` (`de`, `pt-BR`, ...) and translate the values.
 2. Add the language to `LANGUAGES` in `src/i18n/index.ts` with its own name (`Deutsch`, not `German`), the locale
    used for dates, and `hl`/`gl` for YouTube Music (the language of shelf titles and the region of the charts).
-3. Import the file next to `en` and `pl` in the same file and add it to `translations`.
-4. Optional: the mini player and the lyrics overlay have 16 short texts in `src/utils/auxWindow.ts`, and plugin
-   names and descriptions are in `src/i18n/plugins.ts`. Without them those places stay in English.
+3. Import the file next to the other languages in the same file and add it to `translations`.
+4. Optional: the mini player and the lyrics overlay have 16 short texts in `AUX_STRINGS` in
+   `src/utils/auxWindow.ts`, and plugin names and descriptions are the `pluginName_<id>` and `pluginDesc_<id>` keys
+   in `en.json`. Without them those places stay in English.
 
 ## Weblate
 
