@@ -4,7 +4,32 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Track } from '../api/youtube';
 import { useLatest } from './useLatest';
 
-export type CastDevice = { id: string; name: string; host: string; port: number };
+export type CastDevice = {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  kind?: 'chromecast' | 'dlna' | 'airplay';
+};
+
+// ten sam telewizor bywa na liście jako Chromecast, DLNA i AirPlay, więc inne protokoły są podpisane
+export function castDeviceLabel(d: CastDevice): string {
+  if (d.kind === 'dlna') return `${d.name} · DLNA`;
+  if (d.kind === 'airplay') return `${d.name} · AirPlay`;
+  return d.name;
+}
+
+export function castErrorText(
+  error: string,
+  device: string,
+  fallback: string,
+  tr: { castNeedsPairing: string }
+) {
+  return (error.includes('pairing required') ? tr.castNeedsPairing : fallback).replace(
+    '{device}',
+    device
+  );
+}
 
 export type CastStatus = {
   session: number;

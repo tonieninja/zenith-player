@@ -547,6 +547,13 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
     out.into_iter().map(|(_, _, c)| c).collect()
 }
 
+fn aac_candidates(data: &Value) -> Vec<Candidate> {
+    candidates(data)
+        .into_iter()
+        .filter(|c| query_param(&c.url, "mime").as_deref() == Some("audio/mp4"))
+        .collect()
+}
+
 // ATV to nieruchoma okładka; goście nie podają musicVideoType, ale ATV zawsze wrzuca kanał „… - Topic”
 fn still_image_upload(data: &Value) -> bool {
     let field = |p: &str| data.pointer(p).and_then(Value::as_str).unwrap_or("");
@@ -1088,23 +1095,20 @@ fn video_calls() -> &'static Calls {
     C.get_or_init(Default::default)
 }
 
+type Pick<'a> = &'a (dyn Fn(&Value) -> Option<Vec<Candidate>> + Sync);
+
 // Err(true): nieruchoma okładka, pusty budżet albo przerwa dla gości, więc kolejny klient nic nie zmieni
-async fn video_once(
+async fn guest_once(
     video_id: &str,
     client: Client,
     visitor: Option<&str>,
-    max_h: u32,
-    avc: bool,
+    budget: &str,
+    pick: Pick<'_>,
 ) -> Result<DirectAudio, bool> {
     if bot_blocked() {
         return Err(true);
     }
-    if !take_from(
-        video_calls(),
-        VIDEO_CALLS_PER_VIDEO,
-        video_id,
-        Instant::now(),
-    ) {
+    if !take_from(video_calls(), VIDEO_CALLS_PER_VIDEO, budget, Instant::now()) {
         return Err(true);
     }
     let spec = spec(client);
@@ -1127,17 +1131,17 @@ async fn video_once(
     if !playable(&data) {
         return Err(false);
     }
-    if still_image_upload(&data) {
+    let Some(found) = pick(&data) else {
         return Err(true);
-    }
+    };
     let ready_at = tokio::time::Instant::now() + preroll_wait(&data);
-    for c in video_candidates(&data, max_h, avc).iter().take(2) {
+    for c in found.iter().take(2) {
         let Some(url) = finish_url(c, player.as_ref(), None).await else {
             continue;
         };
         tokio::time::sleep_until(ready_at).await;
         if stream_reachable(&url, spec.user_agent).await {
-            crate::diag::log(format!("[Zenith] video {} ok for {video_id}", spec.name));
+            crate::diag::log(format!("[Zenith] guest {} ok for {budget}", spec.name));
             return Ok(DirectAudio {
                 url,
                 user_agent: spec.user_agent.to_string(),
@@ -1149,12 +1153,23 @@ async fn video_once(
 
 /// Sam obraz teledysku (bez dźwięku) od klientów-gości: bez tokenu PO, ciasteczek i ukrytego okna.
 pub async fn fetch_video(video_id: &str, max_h: u32, avc: bool) -> Option<DirectAudio> {
+    let pick = |d: &Value| (!still_image_upload(d)).then(|| video_candidates(d, max_h, avc));
+    guest_fetch(video_id, video_id, &pick).await
+}
+
+/// Dźwięk AAC w MP4 dla telewizorów DLNA i AirPlay, które nie grają Opus w WebM; ta sama droga gości co obraz.
+pub async fn fetch_aac(video_id: &str) -> Option<DirectAudio> {
+    let aac = |d: &Value| Some(aac_candidates(d));
+    guest_fetch(video_id, &format!("aac:{video_id}"), &aac).await
+}
+
+async fn guest_fetch(video_id: &str, budget: &str, pick: Pick<'_>) -> Option<DirectAudio> {
     if bot_blocked() {
         return None;
     }
     let visitor = visitor_data().await;
     for c in VIDEO_CLIENTS {
-        match video_once(video_id, c, visitor.as_deref(), max_h, avc).await {
+        match guest_once(video_id, c, visitor.as_deref(), budget, pick).await {
             Ok(got) => return Some(got),
             Err(true) => return None,
             Err(false) => {}
