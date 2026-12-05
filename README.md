@@ -69,7 +69,7 @@ every release.
 - Crossfade, gapless playback, loudness normalization and a pick of the output device
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
-- Cast to a Chromecast or Google TV
+- Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
 - Block artists you don't want to hear, or skip AI-generated music with a community list
   ([Soul Over AI](https://souloverai.com) and [Spotify AI Blocker](https://github.com/CennoxX/spotify-ai-blocker))
 
@@ -145,7 +145,8 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 
 - No light theme. There used to be one, but the UI will move to a native toolkit, picked after prototypes, and I'd
   rather not rebuild themes twice.
-- No AirPlay or DLNA, only Chromecast. The Listening Room only works on one network.
+- AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
+  doesn't do. The Listening Room only works on one network.
 - Downloads are the `.webm` or `.m4a` files YouTube streams, not MP3s.
 - I can't test the macOS build myself.
 - Flatpak, AUR and Homebrew packages are prepared in [packaging](packaging/README.md) but not published.

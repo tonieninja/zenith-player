@@ -2,11 +2,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
+
+use crate::renderer;
 
 const NS_CONN: &str = "urn:x-cast:com.google.cast.tp.connection";
 const NS_BEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
@@ -27,6 +29,11 @@ pub struct Device {
     pub name: String,
     pub host: String,
     pub port: u16,
+    // "chromecast", "dlna" albo "airplay"; ten sam telewizor bywa na liście pod każdym z nich
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default, skip_serializing)]
+    pub path: String,
 }
 
 #[derive(Serialize, Clone, Debug, Default)]
@@ -43,7 +50,7 @@ pub struct Status {
     pub error: String,
 }
 
-type Emit = Arc<dyn Fn(&Status) + Send + Sync>;
+pub(crate) type Emit = Arc<dyn Fn(&Status) + Send + Sync>;
 type Reply = tokio::sync::oneshot::Sender<Result<Status, String>>;
 
 pub enum Cmd {
@@ -692,18 +699,21 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
             }
         }
     }
-    if CURRENT.load(Ordering::SeqCst) == session {
-        crate::player::PREFER_V4.store(false, Ordering::SeqCst);
-    }
 }
 
 static CURRENT: AtomicU64 = AtomicU64::new(0);
 static SESSION: Mutex<Option<Sender<Cmd>>> = Mutex::new(None);
+// DLNA i AirPlay dostają AAC, bo Opus w WebM gra tylko Chromecast
+static AAC: AtomicBool = AtomicBool::new(false);
 
 pub fn connect(dev: Device, emit: Emit) -> u64 {
     let session = CURRENT.fetch_add(1, Ordering::SeqCst) + 1;
     // googlevideo wiąże link z adresem pytającego, a telewizor wychodzi do sieci przez wspólne IPv4
     crate::player::PREFER_V4.store(true, Ordering::SeqCst);
+    AAC.store(
+        matches!(dev.kind.as_str(), "dlna" | "airplay"),
+        Ordering::SeqCst,
+    );
     let (tx, rx) = mpsc::channel();
     if let Some(old) = SESSION
         .lock()
@@ -714,7 +724,16 @@ pub fn connect(dev: Device, emit: Emit) -> u64 {
     }
     let _ = std::thread::Builder::new()
         .name("cast".into())
-        .spawn(move || run(dev, session, rx, emit));
+        .spawn(move || {
+            match dev.kind.as_str() {
+                "dlna" => renderer::run(dev, session, rx, emit, renderer::dlna::open),
+                "airplay" => renderer::run(dev, session, rx, emit, renderer::airplay::open),
+                _ => run(dev, session, rx, emit),
+            }
+            if CURRENT.load(Ordering::SeqCst) == session {
+                crate::player::PREFER_V4.store(false, Ordering::SeqCst);
+            }
+        });
     session
 }
 
@@ -803,6 +822,8 @@ pub fn discover(wait: Duration) -> Vec<Device> {
                         name: name.to_string(),
                         host: ip.to_string(),
                         port: s.get_port(),
+                        kind: "chromecast".into(),
+                        path: String::new(),
                     });
                 }
                 Ok(_) => {}
@@ -811,7 +832,6 @@ pub fn discover(wait: Duration) -> Vec<Device> {
         }
     }
     let _ = daemon.shutdown();
-    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -840,6 +860,14 @@ async fn direct_url(app: AppHandle, id: &str) -> Result<String, String> {
         .ok_or_else(|| "no stream".to_string())
 }
 
+async fn aac_url(app: AppHandle, id: &str) -> Result<String, String> {
+    match crate::player::fetch_aac(id).await {
+        Some(d) => Ok(d.url),
+        // odbiornik, który zna Opus (np. Kodi), zagra wtedy zwykły strumień
+        None => direct_url(app, id).await,
+    }
+}
+
 fn media(url: &str, title: &str, artist: &str, album: &str, cover: &str) -> Value {
     let mime = query_param(url, "mime").unwrap_or_else(|| "audio/mp4".into());
     let images: Vec<Value> = [cover]
@@ -866,9 +894,20 @@ static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 
 #[tauri::command]
 pub async fn cast_discover() -> Vec<Device> {
-    let found = tauri::async_runtime::spawn_blocking(|| discover(Duration::from_millis(2500)))
-        .await
-        .unwrap_or_default();
+    let wait = Duration::from_millis(2500);
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::scope(|s| {
+            let dlna = s.spawn(|| renderer::dlna::discover(wait));
+            let airplay = s.spawn(|| renderer::airplay::discover(wait));
+            let mut all = discover(wait);
+            all.extend(dlna.join().unwrap_or_default());
+            all.extend(airplay.join().unwrap_or_default());
+            all.sort_by_key(|a| (a.name.to_lowercase(), a.kind.clone()));
+            all
+        })
+    })
+    .await
+    .unwrap_or_default();
     let mut known = DEVICES.lock().unwrap_or_else(|e| e.into_inner());
     for d in &found {
         known.retain(|k| k.id != d.id);
@@ -914,7 +953,12 @@ pub async fn cast_load(
     autoplay: bool,
 ) -> Result<Status, String> {
     crate::stream::validate_video_id(&id).map_err(|_| "not castable".to_string())?;
-    let mut url = direct_url(app, &id).await?;
+    let aac = AAC.load(Ordering::SeqCst);
+    let mut url = if aac {
+        aac_url(app.clone(), &id).await?
+    } else {
+        direct_url(app.clone(), &id).await?
+    };
     let (album, cover) = (album.unwrap_or_default(), cover.unwrap_or_default());
     for retry in [false, true] {
         let (reply, rx) = tokio::sync::oneshot::channel();
@@ -927,10 +971,14 @@ pub async fn cast_load(
         match rx.await.map_err(|_| "cast closed".to_string())? {
             // link z pamięci mógł wygasnąć albo telewizor dostał 403; jedna próba ze świeżym
             Err(e) if !retry && e.starts_with("LOAD_FAILED") => {
-                url = crate::stream::recover_upstream(&id, 0, &url)
-                    .await
-                    .map(|u| u.url)
-                    .ok_or(e)?;
+                url = if aac {
+                    aac_url(app.clone(), &id).await?
+                } else {
+                    crate::stream::recover_upstream(&id, 0, &url)
+                        .await
+                        .map(|u| u.url)
+                        .ok_or(e)?
+                };
             }
             r => return r,
         }

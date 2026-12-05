@@ -39,6 +39,7 @@ mod potoken;
 mod prefs;
 mod recap;
 mod remote;
+mod renderer;
 mod resolve_plan;
 mod room;
 mod scrobble_clean;

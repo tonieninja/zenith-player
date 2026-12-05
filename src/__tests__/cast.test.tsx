@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { castPosition, type CastDevice, type CastStatus } from '../hooks/useCast';
+import { castErrorText, castPosition, type CastDevice, type CastStatus } from '../hooks/useCast';
 import { CastButton } from '../components/player/CastButton';
 import { translations } from '../i18n';
 
@@ -87,5 +87,29 @@ describe('cast picker', () => {
     expect(items.map((i) => i.textContent)).toEqual([box.name, t.castStop]);
     await act(async () => items[1].click());
     expect(all.onStop).toHaveBeenCalled();
+  });
+});
+
+describe('other receivers', () => {
+  it('labels DLNA and AirPlay entries so one tv seen three ways stays tellable apart', async () => {
+    const dlna: CastDevice = { ...tv, id: 'd', kind: 'dlna' };
+    const air: CastDevice = { ...tv, id: 'e', kind: 'airplay' };
+    const { menu } = await mount({ devices: [{ ...tv, kind: 'chromecast' }, dlna, air] });
+    const items = [...menu().querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.textContent)).toEqual([
+      tv.name,
+      `${tv.name} · DLNA`,
+      `${tv.name} · AirPlay`,
+    ]);
+  });
+
+  it('explains a refused AirPlay pairing instead of a generic failure', () => {
+    const tr = translations.en;
+    expect(castErrorText('pairing required', 'Den', tr.castLoadFailed, tr)).toBe(
+      tr.castNeedsPairing.replace('{device}', 'Den')
+    );
+    expect(castErrorText('LOAD_FAILED http 500', 'Den', tr.castLoadFailed, tr)).toBe(
+      tr.castLoadFailed.replace('{device}', 'Den')
+    );
   });
 });
