@@ -160,8 +160,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 <summary>What doesn't work yet?</summary>
 <br>
 
-- No light theme. There used to be one, but the UI will move to a native toolkit, picked after prototypes, and I'd
-  rather not rebuild themes twice.
+- No light theme yet. Themes are next on the list below.
 - AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
   doesn't do. The Listening Room only works on one network.
 - Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
