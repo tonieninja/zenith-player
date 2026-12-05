@@ -1654,7 +1654,8 @@ button.nav-item {
 }
 
 /* po połowie wiersza, a dłuższe napisy (np. niemieckie) przechodzą pod siebie na całą szerokość */
-.player-view-actions > * {
+.player-view-actions > .primary-action-btn,
+.player-view-actions > .zen-popover {
   display: flex;
   flex: 1 1 calc(50% - 5px);
   min-width: max-content;
