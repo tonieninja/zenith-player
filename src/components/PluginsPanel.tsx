@@ -76,6 +76,7 @@ import {
   PLAYBACK_SPEEDS,
 } from '../plugins/playbackSpeed';
 import { isNativeAudio } from '../audio/engine';
+import { RelayRemoteSetting } from './RelaySettings';
 import { setMprisRate } from '../plugins/mediaSession';
 import {
   getOverlayFontSize,
@@ -1299,6 +1300,7 @@ export function PluginsPanel({
             )}
             {remoteErr && <p className="plugin-desc">{remoteErr}</p>}
             <p className="plugin-desc">{t.remoteFirewall}</p>
+            {remoteOn && <RelayRemoteSetting lang={lang} />}
           </>
         );
       case 'duck-on-voice':

@@ -38,6 +38,7 @@ mod portal_hotkeys;
 mod potoken;
 mod prefs;
 mod recap;
+mod relay;
 mod remote;
 mod renderer;
 mod resolve_plan;
@@ -820,6 +821,7 @@ pub fn run() {
             downloads::init(app.handle());
             db::init(app.handle());
             user_plugins::init(app.handle());
+            relay::init(app.handle());
             #[cfg(windows)]
             if let Err(e) = install_edit_menu(app.handle()) {
                 diag::warn(format!("[zenith] edit menu unavailable: {e}"));
@@ -1127,7 +1129,16 @@ pub fn run() {
             cast::cast_connect,
             cast::cast_load,
             cast::cast_cmd,
-            cast::cast_disconnect
+            cast::cast_disconnect,
+            relay::relay_status,
+            relay::relay_set_server,
+            relay::relay_remote_set,
+            relay::relay_remote_reset,
+            relay::relay_group_code,
+            relay::relay_group_join,
+            relay::relay_group_leave,
+            relay::relay_handoff_send,
+            relay::relay_handoff_pull
         ])
         .build(ctx)
         .unwrap_or_else(|e| {

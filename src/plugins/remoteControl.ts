@@ -31,7 +31,19 @@ export type RemoteCommand =
   | { cmd: 'jump'; index: number; id?: string | null }
   | { cmd: 'sleep'; minutes: number }
   | { cmd: 'search'; query: string; req: number }
-  | { cmd: 'playTrack' | 'addTrack' | 'playNextTrack'; track: RemoteTrack };
+  | { cmd: 'playTrack' | 'addTrack' | 'playNextTrack'; track: RemoteTrack }
+  | { cmd: 'handoff'; from: string; track: HandoffTrack; next: HandoffTrack[]; position: number };
+
+/** Utwór przekazany z innego komputera; Rust przepuszcza tylko id z YouTube i okładki https. */
+export interface HandoffTrack {
+  id: string;
+  title: string;
+  artist: string;
+  album?: string;
+  cover?: string;
+  coverLarge?: string;
+  durationSec?: number;
+}
 
 export interface RemoteState {
   track: RemoteTrack | null;
