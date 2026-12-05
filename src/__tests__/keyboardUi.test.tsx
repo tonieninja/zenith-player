@@ -87,6 +87,47 @@ describe('popover menu keyboard', () => {
     await act(async () => root.unmount());
     host.remove();
   });
+
+  it('puts a section heading over each new group, and arrows skip the headings', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const item = (key: string, section: string) => ({
+      key,
+      label: key,
+      section,
+      onSelect: vi.fn(),
+    });
+    await act(async () => {
+      root.render(
+        <PopoverMenu
+          ariaLabel="Add to playlist"
+          trigger={<span>+</span>}
+          items={[
+            item('Gym', 'YouTube Music'),
+            item('Run', 'YouTube Music'),
+            item('Focus', 'My library'),
+          ]}
+        />
+      );
+    });
+    await act(async () => host.querySelector('button')!.click());
+    const menu = document.body.querySelector('[role="menu"]')!;
+    expect([...menu.querySelectorAll('.zen-popover-section')].map((h) => h.textContent)).toEqual([
+      'YouTube Music',
+      'My library',
+    ]);
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    expect(items.map((i) => i.textContent)).toEqual(['Gym', 'Run', 'Focus']);
+    await act(async () => {
+      items[1].focus();
+      items[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    });
+    expect(document.activeElement).toBe(items[2]);
+
+    await act(async () => root.unmount());
+    host.remove();
+  });
 });
 
 describe('toast lifetime', () => {

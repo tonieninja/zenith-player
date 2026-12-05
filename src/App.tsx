@@ -6885,25 +6885,51 @@ export default function App() {
                           />
                           <span>{isSaved ? t.saved : t.save}</span>
                         </button>
-                        {libAuthed && isYouTubeVideoId(currentTrack.id) && (
+                        {isVideoTrackId(currentTrack.id) && (
                           <PopoverMenu
                             align="left"
                             ariaLabel={t.addToPlaylist}
                             triggerClassName="primary-action-btn"
+                            onOpen={() => void listCollections().then(setLibCollections)}
                             trigger={
                               <>
-                                <ListPlus size={15} />
+                                <ListPlus size={15} aria-hidden="true" />
                                 <span>{t.addToPlaylist}</span>
                               </>
                             }
-                            emptyLabel={t.noEditablePlaylists}
-                            items={userPlaylists
-                              .filter((pl) => isEditablePlaylist(pl.id))
-                              .map((pl) => ({
-                                key: pl.id,
-                                label: pl.title,
-                                onSelect: () => void addCurrentToPlaylist(pl),
-                              }))}
+                            items={[
+                              // bez konta zostają kolekcje z Mojej biblioteki, więc przycisk jest zawsze
+                              ...(libAuthed && isYouTubeVideoId(currentTrack.id)
+                                ? userPlaylists
+                                    .filter((pl) => isEditablePlaylist(pl.id))
+                                    .map((pl) => ({
+                                      key: pl.id,
+                                      section: 'YouTube Music',
+                                      label: pl.title,
+                                      onSelect: () => void addCurrentToPlaylist(pl),
+                                    }))
+                                : []),
+                              ...libCollections.map((c) => ({
+                                key: `collection:${c.id}`,
+                                section: t.libMine,
+                                label: c.folder ? `${c.folder} / ${c.name}` : c.name,
+                                onSelect: () =>
+                                  void addToCollection(c.id, currentTrack).then(
+                                    () =>
+                                      pushToast(
+                                        t.ctxAddedToCollection.replace('{name}', c.name),
+                                        'success'
+                                      ),
+                                    (e) => pushToast(errorText(t, e), 'error')
+                                  ),
+                              })),
+                              {
+                                key: 'collection:new',
+                                section: t.libMine,
+                                label: t.libNewCollection,
+                                onSelect: () => setNewCollectionFor(currentTrack),
+                              },
+                            ]}
                           />
                         )}
                       </div>
