@@ -35,8 +35,14 @@ the mac dmg.
 
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). It also runs the
   queue when the window is gone.
-- `src/api/youtube.ts`: talking to YouTube Music.
-- `src/lyrics`: the lyrics sources and matching.
+- `src-tauri/src/innertube`: YouTube Music pages and the Google session; `src/api/youtube.ts` calls it from the
+  UI.
+- `src-tauri/src/lyrics`: the lyrics sources and matching; `src/lyrics` keeps romanization and the lyrics
+  settings.
+- `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
+  and AirPlay.
+- `src-tauri/src/karaoke.rs`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
+  plugins and the local API.
 - `src/plugins`: one file per plugin, listed in [PLUGINS.md](PLUGINS.md).
-- `src/App.tsx`: most of the UI state. Yes, it's about 8000 lines. The UI will move to a native toolkit, and
-  that's when it gets split up.
+- `src/App.tsx`: most of the UI state. Yes, it's about 8800 lines. It gets split up as more of it moves to Rust
+  and when the UI moves to a native toolkit.

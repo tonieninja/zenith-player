@@ -12,6 +12,10 @@
 - **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without
   the age check, those need a signed-in account that Google has age-verified.
 - **High CPU in lyrics:** turn on _Settings → Light lyrics mode_.
+- **Karaoke doesn't start on Windows:** it needs the Microsoft Visual C++ Redistributable. Install it and restart
+  Zenith.
+- **Bit-perfect turns itself off:** Windows doesn't allow exclusive mode for that device, or another app holds it.
+  Zenith says so and goes on playing in shared mode.
 - **The window takes a moment to come back after a long minimize**, and the taskbar preview is plain meanwhile:
   that's the WebView being let go to save memory. `ZENITH_MIN_DROP_MS=0` keeps it.
 - **SmartScreen or Gatekeeper blocks the app:** the builds aren't signed yet. On Windows click More info → Run
@@ -39,8 +43,8 @@ Downloaded tracks are plain files on your disk, so you can copy them to a USB st
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop/downloads`
 
 Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same audio YouTube Music streams, and
-most players and phones open them as they are. They aren't MP3s, so for an old MP3 player convert them first,
-for example `ffmpeg -i "Artist - Title [id].webm" -q:a 2 "Artist - Title.mp3"`.
+most players and phones open them as they are. For an MP3 player, _Plugins → Offline downloads_ saves copies
+into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
 
 ## Starting over
 

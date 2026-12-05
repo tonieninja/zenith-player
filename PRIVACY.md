@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 30 November 2026
+Last updated: 5 December 2026
 
 Zenith is a free, open source desktop player for YouTube Music, made by one person
 ([tonieninja](https://github.com/tonieninja)). This page says what data the app and its website touch, where that
@@ -22,11 +22,15 @@ Zenith keeps its data in its own folder:
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop`
 
 That folder holds your settings, listening history and stats, saved offline tracks, cached covers and lyrics,
-plugin settings, and a list of the last 20 crashes (error text only) to help when you report a bug.
+plugin settings and your own plugins, and a list of the last 20 crashes (error text only) to help when you report a bug.
 
 When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. On Windows the
 file is encrypted with your Windows account (DPAPI). On Linux and macOS it's readable only by your user. The
-cookies are only sent to Google and YouTube.
+cookies are only sent to Google and YouTube. With more than one account, the list of accounts is kept the same
+way, and only when you choose to stay signed in.
+
+Signing in from a browser profile reads that profile's cookie file on this computer and keeps only the Google
+and YouTube cookies from it.
 
 To delete everything: sign out in the app, then remove the folder above.
 
@@ -34,11 +38,11 @@ To delete everything: sign out in the app, then remove the folder above.
 
 **Always, while you use the app:**
 
-| Where                                          | What                                                    | Why                                              |
-| ---------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------ |
-| YouTube Music and Google                       | your requests, and your Google cookies if you signed in | music, search, your library, likes and playlists |
-| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                | finding the lyrics                               |
-| GitHub                                         | a request for the latest release, once on start         | update check                                     |
+| Where                                          | What                                                                                   | Why                                                                     |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| YouTube Music and Google                       | your requests, and your Google cookies if you signed in                                | music, search, your library, likes and playlists                        |
+| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                                               | finding the lyrics                                                      |
+| GitHub                                         | a request for the latest release, once on start, and the new version when there is one | update check, and the download in the background unless you turn it off |
 
 **Only after you turn it on:**
 
@@ -54,6 +58,11 @@ To delete everything: sign out in the app, then remove the folder above.
 | Karaoke                        | one download of the model from GitHub and ONNX Runtime from NuGet; songs are processed here         |
 | Internet remote, Play Anywhere | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content   |
 | Lyrics translation             | the lyric lines, to Google Translate                                                                |
+| YouTube Music history          | the songs you play, to your YouTube Music history after half of each song (signed in only)          |
+| Headphone correction           | your search in the AutoEq index on GitHub, and the download of the profile you pick                 |
+| Listening Room                 | the song and its position, to the people on your network who join the room                          |
+| Local API and MCP server       | nothing; it answers only on 127.0.0.1 and only with the token                                       |
+| Your own plugins               | nothing; they run with no file, network or window access                                            |
 | Discover                       | the names of your top artists, to Deezer                                                            |
 | Sort queue by genre            | the artist and title of the next songs in your queue, to Deezer                                     |
 | SponsorBlock                   | the first 4 characters of a hash of the video id                                                    |

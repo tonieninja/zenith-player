@@ -1,7 +1,9 @@
 # Releasing
 
-1. Bump the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json` and
-   `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry.
+1. Bump the version in `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json`
+   and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry. Run everything CI runs first: `pnpm test`,
+   `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
+warnings` and `cargo test` in `src-tauri`.
 2. Create the draft yourself first, so the release shows up under your name and not the bot's:
    `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`
 3. Tag and push. CI uploads everything into that draft.
@@ -10,3 +12,5 @@
    `HOMEBREW_TAP_TOKEN` secrets it updates winget, the AUR and the Homebrew tap, and it leaves the filled
    Flathub and Nix files as an artifact. Without the secrets run `node scripts/update-packaging.mjs X.Y.Z` and
    copy the results by hand ([packaging/README.md](../packaging/README.md)).
+6. The website takes its download links and sizes from the latest release. If the `site` workflow didn't deploy
+   after publishing, run it from `main`: `gh workflow run site.yml --ref main`.

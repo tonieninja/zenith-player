@@ -23,7 +23,7 @@ All of them use multi-factor authentication on GitHub and SignPath.
 
 This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it. What Zenith connects to and when is
-listed in [README → Privacy](README.md#privacy).
+listed in [PRIVACY.md](PRIVACY.md).
 
 ## Changes to the system
 

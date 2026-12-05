@@ -15,6 +15,8 @@ Karaoke: the UVR-MDX-NET Karaoke 2 model by Anjok07 and aufr33 of Ultimate Vocal
 (https://github.com/Anjok07/ultimatevocalremovergui, MIT, used with credit to UVR and its developers as they ask),
 run by ONNX Runtime 1.22.1 (MIT, Copyright (c) Microsoft Corporation) through the ort crate (MIT or Apache-2.0)
 and realfft (MIT). The model and ONNX Runtime are downloaded at runtime, not shipped.
+Headphone correction: profiles from the AutoEq project (https://github.com/jaakkopasanen/AutoEq), downloaded at
+runtime when you search, not shipped.
 Other crates and npm packages keep their own licenses.
 
 Zenith's AGPL-3.0-only license does not cover YouTube or Google trademarks, music, artwork or lyrics.

@@ -7,7 +7,7 @@ Templates for Flathub, the AUR, a Homebrew tap and Nix, plus the winget update.
 Once the GitHub release is published (draft assets can't be downloaded without a login):
 
 ```
-node scripts/update-packaging.mjs 4.8.0
+node scripts/update-packaging.mjs 4.10.0
 ```
 
 It downloads both `.deb` files (amd64 and arm64), the universal `.dmg` and the pnpm tarball, then writes
