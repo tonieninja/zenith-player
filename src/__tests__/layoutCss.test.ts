@@ -20,7 +20,7 @@ describe('now playing cover', () => {
   });
 
   it('shrinks the cover with the window height below the old 300px floor', () => {
-    const budget = /--cover-h:\s*max\((\d+)px,\s*100vh - 626px\)/.exec(
+    const budget = /--cover-h:\s*max\((\d+)px,\s*100vh - 672px\)/.exec(
       rule(desktop, '.player-view-inner')
     );
     expect(Number(budget?.[1])).toBeLessThan(300);
@@ -31,6 +31,15 @@ describe('now playing cover', () => {
     expect(rule(desktop, '.player-view-inner .player-view-art.has-video')).toMatch(
       /var\(--cover-h\) \* 16 \/ 9/
     );
+  });
+
+  // 4.10.0: 160px dolnego odstępu przewijało widok w pustkę, a „Następne” miało miejsce na jeden utwór
+  it('fits the window, with Up next and the lyrics reaching the player bar', () => {
+    expect(rule(desktop, '.player-view')).toMatch(/padding-bottom:\s*20px/);
+    expect(rule(desktop, '.player-view-inner')).toMatch(/\bheight:\s*100%/);
+    expect(rule(desktop, '.player-col-lyrics')).toMatch(/\bheight:\s*100%/);
+    expect(rule(desktop, '.player-col-lyrics > .player-view-section')).toMatch(/display:\s*flex/);
+    expect(rule(desktop, '.player-col-lyrics .lyrics-panel-full')).toMatch(/height:\s*auto/);
   });
 });
 
