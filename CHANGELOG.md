@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.10.1
+
+- Now Playing fits the window again: Up next and the lyrics reach down to the player bar, and the view no longer scrolls into an empty strip below them
+- the cover is a little smaller in a maximized window, which leaves room for more songs in Up next
+
 ## 4.10.0
 
 - Karaoke plugin: the lead vocals come out on your own computer with the UVR-MDX-NET Karaoke 2 model from Ultimate Vocal Remover. The model and ONNX Runtime download once (about 58 MB, checked against fixed SHA-256 sums), a song takes about a minute, and the current song and the next two in the queue are prepared while you listen. On Windows it needs the Microsoft Visual C++ Redistributable
