@@ -42,22 +42,23 @@ To delete everything: sign out in the app, then remove the folder above.
 
 **Only after you turn it on:**
 
-| Feature               | What goes where                                                                                     |
-| --------------------- | --------------------------------------------------------------------------------------------------- |
-| Discord               | the song you're playing, to the Discord app on your computer                                        |
-| Last.fm, ListenBrainz | the songs you play, to your account there                                                           |
-| Spotify               | your playlists, when you export them to your account                                                |
-| Playlist import       | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
-| Webhook               | the song you're playing, to the address you enter                                                   |
-| Phone remote          | the player state, to devices on your own network that you pair with the code                        |
-| Cast                  | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
-| Lyrics translation    | the lyric lines, to Google Translate                                                                |
-| Discover              | the names of your top artists, to Deezer                                                            |
-| Sort queue by genre   | the artist and title of the next songs in your queue, to Deezer                                     |
-| SponsorBlock          | the first 4 characters of a hash of the video id                                                    |
-| Skip AI music         | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
-| Japanese romanization | downloads its dictionary from jsDelivr once; nothing is sent                                        |
-| Voice ducking         | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent |
+| Feature                        | What goes where                                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| Discord                        | the song you're playing, to the Discord app on your computer                                        |
+| Last.fm, ListenBrainz          | the songs you play, to your account there                                                           |
+| Spotify                        | your playlists, when you export them to your account                                                |
+| Playlist import                | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
+| Webhook                        | the song you're playing, to the address you enter                                                   |
+| Phone remote                   | the player state, to devices on your own network that you pair with the code                        |
+| Cast                           | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
+| Internet remote, Play Anywhere | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content   |
+| Lyrics translation             | the lyric lines, to Google Translate                                                                |
+| Discover                       | the names of your top artists, to Deezer                                                            |
+| Sort queue by genre            | the artist and title of the next songs in your queue, to Deezer                                     |
+| SponsorBlock                   | the first 4 characters of a hash of the video id                                                    |
+| Skip AI music                  | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
+| Japanese romanization          | downloads its dictionary from jsDelivr once; nothing is sent                                        |
+| Voice ducking                  | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent |
 
 Each of these services has its own privacy policy, which applies to what you send them.
 

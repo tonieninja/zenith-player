@@ -21,7 +21,8 @@ const BYE: &str = "{\"type\":\"bye\"}";
 const ICON: &[u8] = include_bytes!("../icons/128x128.png");
 const ICON_256: &[u8] = include_bytes!("../icons/128x128@2x.png");
 const ICON_512: &[u8] = include_bytes!("../icons/icon.png");
-const MANIFEST: &str = r##"{"name":"Zenith Remote","short_name":"Zenith","start_url":"/","scope":"/","display":"standalone","orientation":"portrait","background_color":"#0c0e14","theme_color":"#0c0e14","icons":[{"src":"/icon-256.png","sizes":"256x256","type":"image/png"},{"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}"##;
+// adresy względne, bo ta sama strona działa też pod zenithplayer.me/remote/
+const MANIFEST: &str = include_str!("../remote/manifest.webmanifest");
 const MDNS_HOST: &str = "zenith.local.";
 
 struct Server {
@@ -423,7 +424,7 @@ pub(crate) fn sanitize(v: &Value) -> Option<Value> {
     })
 }
 
-fn forward(v: &Value) -> bool {
+pub(crate) fn forward(v: &Value) -> bool {
     let Some(clean) = sanitize(v) else {
         return false;
     };
@@ -722,18 +723,7 @@ fn info() -> RemoteInfo {
         (Some(u), Some(t)) => Some(format!("{u}?pair={t}")),
         (u, _) => u.clone(),
     };
-    let qr_svg = qr_url.as_ref().and_then(|u| {
-        qrcode::QrCode::new(u.as_bytes()).ok().map(|c| {
-            qr_svg_fluid(
-                &c.render::<qrcode::render::svg::Color>()
-                    .quiet_zone(true)
-                    .module_dimensions(1, 1)
-                    .dark_color(qrcode::render::svg::Color("#000000"))
-                    .light_color(qrcode::render::svg::Color("#ffffff"))
-                    .build(),
-            )
-        })
-    });
+    let qr_svg = qr_url.as_deref().and_then(qr_svg);
     RemoteInfo {
         running: port.is_some(),
         port: port.unwrap_or(0),
@@ -761,7 +751,9 @@ pub async fn remote_start(
         load_keys(dir.join("remote_devices.json"));
     }
     *APP.lock().map_err(|e| e.to_string())? = Some(app);
-    start_server(port, pin, pair.unwrap_or(false)).await
+    let r = start_server(port, pin, pair.unwrap_or(false)).await;
+    crate::relay::changed();
+    r
 }
 
 fn stop_inner(s: &mut Server) {
@@ -899,6 +891,7 @@ pub fn remote_stop() {
     }
     let _ = TX.send(String::from(BYE));
     bump_gen();
+    crate::relay::changed();
 }
 
 #[tauri::command]
@@ -937,7 +930,25 @@ pub fn remote_push(payload: String) {
             *g = payload.clone();
         }
     }
+    crate::relay::outgoing(&payload);
     let _ = TX.send(payload);
+}
+
+pub(crate) fn qr_svg(u: &str) -> Option<String> {
+    qrcode::QrCode::new(u.as_bytes()).ok().map(|c| {
+        qr_svg_fluid(
+            &c.render::<qrcode::render::svg::Color>()
+                .quiet_zone(true)
+                .module_dimensions(1, 1)
+                .dark_color(qrcode::render::svg::Color("#000000"))
+                .light_color(qrcode::render::svg::Color("#ffffff"))
+                .build(),
+        )
+    })
+}
+
+pub(crate) fn running() -> bool {
+    SERVER.lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
 fn qr_svg_fluid(svg: &str) -> String {

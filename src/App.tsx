@@ -150,6 +150,8 @@ import { SyncedLyricsRail } from './components/SyncedLyricsRail';
 import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
+import { HandoffSetting } from './components/RelaySettings';
+import type { RelayEvent } from './api/relay';
 import { LocalFilesSetting } from './components/LocalFilesSetting';
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
@@ -3000,7 +3002,13 @@ export default function App() {
   );
 
   const handleItemClick = useCallback(
-    async (track: Track, sectionTitle?: string, sectionItems?: Track[], play = false) => {
+    async (
+      track: Track,
+      sectionTitle?: string,
+      sectionItems?: Track[],
+      play = false,
+      startAt = 0
+    ) => {
       const plan = itemClickPlan(track, play);
       if (plan.kind === 'browse-page') {
         // parser karuzel nie zna strony albumu ani playlisty i zrobiłby z niej sekcję z jednym utworem
@@ -3044,7 +3052,7 @@ export default function App() {
         (col.type === 'album' || isAlbumCollectionId(col.id));
       playingFromIdRef.current = fromAlbum && col ? toPlainPlaylistId(col.id) : null;
       playingAlbumRef.current = fromAlbum;
-      await loadTrack(track);
+      await loadTrack(track, true, undefined, startAt);
     },
     [openPlayer, loadTrack, handleCollectionClick, openBrowsePage, openCollectionPage, resetRadio]
   );
@@ -5383,6 +5391,17 @@ export default function App() {
       case 'playTrack':
         void handleItemClickRef.current(asTrack(c.track));
         break;
+      case 'handoff': {
+        const list = [c.track, ...c.next].map((h) => ({
+          ...asTrack({ id: h.id, title: h.title, artist: h.artist, cover: h.cover ?? '' }),
+          album: h.album,
+          coverLarge: h.coverLarge ?? h.cover,
+          durationSec: h.durationSec,
+        }));
+        void handleItemClickRef.current(list[0], undefined, list, true, c.position);
+        pushToast(translations[langRef.current].handoffFrom.replace('{device}', c.from), 'info');
+        break;
+      }
       case 'addTrack':
         insertTrack(asTrack(c.track), false);
         break;
@@ -5421,6 +5440,15 @@ export default function App() {
     );
     return () => void un.then((f) => f());
   }, [remoteCommandRef]);
+  useEffect(() => {
+    const un = listen<RelayEvent>('zenith-relay', ({ payload: p }) => {
+      const tr = translations[langRef.current];
+      if (p.kind === 'sent') pushToast(tr.handoffSent.replace('{device}', p.device), 'success');
+      else if (p.kind === 'noanswer')
+        pushToast(tr.handoffNoAnswer.replace('{device}', p.device), 'error');
+    });
+    return () => void un.then((f) => f());
+  }, [langRef]);
   useEffect(() => {
     if (!remoteEnabled) return;
     registerRemotePusher(() => remoteSnapRef.current());
@@ -7826,6 +7854,7 @@ export default function App() {
               <AutostartSetting lang={lang} />
               <LocalFilesSetting lang={lang} />
               <BackupSetting lang={lang} />
+              <HandoffSetting lang={lang} />
               {Object.keys(hiddenShelves).length > 0 && (
                 <div className="settings-row-item local-files-row">
                   <span className="setting-label">{t.hiddenShelves}</span>

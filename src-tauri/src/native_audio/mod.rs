@@ -2350,6 +2350,18 @@ pub mod headless {
         v
     }
 
+    /// Bieżący utwór, kilka następnych i sekunda do przekazania na inny komputer; None, gdy kolejka jest pusta.
+    pub fn handoff_view(next: usize) -> Option<Value> {
+        let (track, rest) = h(|h| {
+            let q = h.plan["queue"].as_array()?;
+            let i = index(&h.plan);
+            let rest: Vec<Value> = q.iter().skip(i + 1).take(next * 2).cloned().collect();
+            Some((q.get(i)?.clone(), rest))
+        })?;
+        let st = remote_state();
+        Some(serde_json::json!({ "track": track, "next": rest, "position": st["position"] }))
+    }
+
     /// Część z planu: bieżący utwór z dużą okładką i okno 300 utworów kolejki wokół niego, jak w oknie.
     pub fn remote_view(plan: &Value) -> Value {
         let small = |t: &Value| {
