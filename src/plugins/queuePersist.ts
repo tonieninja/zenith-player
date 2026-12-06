@@ -1,7 +1,6 @@
 import { Track } from '../api/youtube';
 import { tidyByline } from '../utils/feed';
 import { knownDurationSec } from '../utils/playback';
-import { ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_queue_persist';
 const POS_KEY = 'zenith_queue_pos';
@@ -40,6 +39,8 @@ export interface PersistedQueue {
   progress: number;
   wasPlaying: boolean;
   savedAt: number;
+  /** Kolejność sprzed tasowania (id), gdy losowanie było włączone. */
+  shuffle?: string[];
 }
 
 export function loadPersistedQueue(): PersistedQueue | null {
@@ -69,6 +70,9 @@ export function loadPersistedQueue(): PersistedQueue | null {
       index: Math.max(0, Math.min(index, data.queue.length - 1)),
       progress: Number.isFinite(data.progress) ? Math.max(0, data.progress) : 0,
       wasPlaying: Boolean(data.wasPlaying),
+      shuffle: Array.isArray(data.shuffle)
+        ? data.shuffle.filter((id) => typeof id === 'string')
+        : undefined,
     };
   } catch {
     return null;
@@ -81,27 +85,43 @@ export function savePersistedQueue(
   playingFrom: string | null,
   progress = 0,
   wasPlaying = false,
-  playingFromId: string | null = null
+  playingFromId: string | null = null,
+  shuffleOrder: string[] | null = null
 ): boolean {
   try {
     const LIMIT = 200;
     const safeIndex = Math.max(0, Math.min(index, queue.length - 1));
     const start =
       queue.length > LIMIT ? Math.max(0, Math.min(safeIndex - 20, queue.length - LIMIT)) : 0;
+    const kept = queue.slice(start, start + LIMIT);
+    const keptIds = new Set(kept.map((t) => t.id));
     const payload: PersistedQueue = {
-      queue: queue.slice(start, start + LIMIT),
+      queue: kept,
       index: safeIndex - start,
       playingFrom,
       playingFromId,
       progress: Math.max(0, progress),
       wasPlaying,
       savedAt: Date.now(),
+      ...(shuffleOrder ? { shuffle: shuffleOrder.filter((id) => keptIds.has(id)) } : {}),
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     return true;
   } catch {
     return false;
   }
+}
+
+export function clearPersistedQueue() {
+  localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(POS_KEY);
+}
+
+/** Kolejka sprzed tasowania z utworów, które przetrwały zapis; pusta lista nie ma czego przywracać. */
+export function unshuffledOrder(queue: Track[], order: string[]): Track[] | null {
+  const pos = new Map(order.map((id, i) => [id, i] as const));
+  const list = queue.filter((t) => pos.has(t.id));
+  return list.length ? list.sort((a, b) => pos.get(a.id)! - pos.get(b.id)!) : null;
 }
 
 export type QueueStart = 'last' | 'play' | 'pause';
@@ -121,12 +141,3 @@ export function playOnStart(wasPlaying: boolean): boolean {
   const mode = getQueueStart();
   return mode === 'last' ? wasPlaying : mode === 'play';
 }
-
-export const queuePersistPlugin: ZenithPlugin = {
-  id: 'queue-persist',
-  name: 'Remember queue',
-  category: 'playback',
-  description: 'Restores your queue, position and resumes playback when you reopen Zenith.',
-  defaultEnabled: true,
-  core: 'always',
-};
