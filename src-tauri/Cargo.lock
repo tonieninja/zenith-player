@@ -7550,7 +7550,7 @@ dependencies = [
 
 [[package]]
 name = "zenith-player"
-version = "4.10.1"
+version = "4.10.2"
 dependencies = [
  "aes",
  "axum",
