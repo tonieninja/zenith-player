@@ -1,4 +1,4 @@
-import { ZenithPlugin } from './types';
+import { remembers } from './rememberSession';
 
 const STORAGE_KEY = 'zenith_volume';
 
@@ -12,14 +12,7 @@ export function saveRememberedVolume(v: number) {
   localStorage.setItem(STORAGE_KEY, String(Math.max(0, Math.min(1, v))));
 }
 
-const FIXED_ON_KEY = 'zenith_volume_fixed_on';
 const FIXED_KEY = 'zenith_volume_fixed';
-
-export const isFixedVolumeOn = () => localStorage.getItem(FIXED_ON_KEY) === '1';
-
-export function setFixedVolumeOn(on: boolean) {
-  localStorage.setItem(FIXED_ON_KEY, on ? '1' : '0');
-}
 
 export function getFixedVolume(): number {
   const raw = localStorage.getItem(FIXED_KEY);
@@ -32,14 +25,5 @@ export function setFixedVolume(v: number) {
 }
 
 export function startupVolume(): number | null {
-  return isFixedVolumeOn() ? getFixedVolume() : getRememberedVolume();
+  return remembers('volume') ? getRememberedVolume() : getFixedVolume();
 }
-
-export const rememberVolumePlugin: ZenithPlugin = {
-  id: 'remember-volume',
-  name: 'Remember volume',
-  category: 'playback',
-  description: 'Restores your last volume level between sessions.',
-  defaultEnabled: true,
-  core: 'always',
-};

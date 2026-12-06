@@ -1,30 +1,79 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { playOnStart, setQueueStart } from '../plugins/queuePersist';
 import {
-  saveRememberedVolume,
-  setFixedVolume,
-  setFixedVolumeOn,
-  startupVolume,
-} from '../plugins/rememberVolume';
+  clearPersistedQueue,
+  loadPersistedQueue,
+  playOnStart,
+  savePersistedQueue,
+  setQueueStart,
+  unshuffledOrder,
+} from '../plugins/queuePersist';
+import {
+  rememberFlags,
+  saveLoopMode,
+  saveMuted,
+  saveShowRemaining,
+  startupLoopMode,
+  startupMuted,
+  startupShowRemaining,
+} from '../plugins/rememberSession';
+import { saveRememberedVolume, setFixedVolume, startupVolume } from '../plugins/rememberVolume';
 
-beforeEach(() => localStorage.clear());
+const track = (id: string) => ({ id, type: 'track' as const, title: id, artist: 'A', cover: '' });
+
+beforeEach(() => {
+  localStorage.clear();
+  for (const f of Object.values(rememberFlags)) f.set(true);
+  rememberFlags.muted.set(false);
+});
 
 describe('startupVolume', () => {
-  it('uses the last level until a fixed one is switched on', () => {
+  it('uses the last level while volume is remembered, the start level otherwise', () => {
     expect(startupVolume()).toBeNull();
     saveRememberedVolume(0.37);
     expect(startupVolume()).toBe(0.37);
     setFixedVolume(0.2);
     expect(startupVolume()).toBe(0.37);
-    setFixedVolumeOn(true);
+    rememberFlags.volume.set(false);
     expect(startupVolume()).toBe(0.2);
-    setFixedVolumeOn(false);
+    rememberFlags.volume.set(true);
     expect(startupVolume()).toBe(0.37);
   });
 
-  it('starts at half volume when the fixed level was never set', () => {
-    setFixedVolumeOn(true);
+  it('starts at half volume when the start level was never set', () => {
+    rememberFlags.volume.set(false);
     expect(startupVolume()).toBe(0.5);
+  });
+});
+
+describe('remembered buttons', () => {
+  it('brings back repeat and time left only while their switches are on', () => {
+    saveLoopMode('one');
+    saveShowRemaining(true);
+    expect(startupLoopMode()).toBe('one');
+    expect(startupShowRemaining()).toBe(true);
+    rememberFlags.loop.set(false);
+    rememberFlags.remaining.set(false);
+    expect(startupLoopMode()).toBe('off');
+    expect(startupShowRemaining()).toBe(false);
+  });
+
+  it('does not restore mute unless asked to', () => {
+    saveMuted(true);
+    expect(startupMuted()).toBe(false);
+    rememberFlags.muted.set(true);
+    expect(startupMuted()).toBe(true);
+  });
+
+  it('keeps the queue and the order from before shuffle', () => {
+    const q = ['c', 'a', 'b'].map(track);
+    savePersistedQueue(q, 0, 'Mix', 5, true, null, ['a', 'b', 'c', 'gone']);
+    const saved = loadPersistedQueue()!;
+    expect(saved.shuffle).toEqual(['a', 'b', 'c']);
+    expect(unshuffledOrder(saved.queue, saved.shuffle!)!.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    savePersistedQueue(q, 0, 'Mix');
+    expect(loadPersistedQueue()!.shuffle).toBeUndefined();
+    clearPersistedQueue();
+    expect(loadPersistedQueue()).toBeNull();
   });
 });
 

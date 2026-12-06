@@ -23,9 +23,8 @@ import { offlineDownloadsPlugin } from './offlineDownloads';
 import { miniPlayerPlugin } from './miniPlayer';
 import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';
-import { queuePersistPlugin } from './queuePersist';
 import { remoteControlPlugin } from './remoteControl';
-import { rememberVolumePlugin } from './rememberVolume';
+import { rememberSessionPlugin } from './rememberSession';
 import { secondScreenLyricsPlugin } from './secondScreenLyrics';
 import { shareCardPlugin } from './shareCard';
 import { sleepTimerPlugin } from './sleepTimer';
@@ -48,8 +47,7 @@ const STORAGE_KEY = 'zenith_plugins_enabled';
 
 export const PLUGIN_ORDER = [
   'preload-next',
-  'queue-persist',
-  'remember-volume',
+  'remember-session',
   'crossfade',
   'offline-downloads',
   'sleep-timer',
@@ -96,8 +94,7 @@ export const PLUGIN_ORDER = [
 
 /** Wbudowane funkcje w kolejności, w jakiej stoją w ustawieniach ogólnych. */
 export const CORE_SETTINGS_IDS = [
-  'queue-persist',
-  'remember-volume',
+  'remember-session',
   'preload-next',
   'crossfade',
   'media-session',
@@ -147,8 +144,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   miniPlayerPlugin,
   playbackSpeedPlugin,
   preloadNextPlugin,
-  queuePersistPlugin,
-  rememberVolumePlugin,
+  rememberSessionPlugin,
   remoteControlPlugin,
   secondScreenLyricsPlugin,
   shareCardPlugin,
