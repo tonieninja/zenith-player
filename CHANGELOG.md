@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.10.2
+
+- Remember queue and Remember volume are now one card in Settings, Remember player state, with a switch for each part: queue and position, shuffle, repeat, volume, mute and time left
+- shuffle and repeat come back after a restart. A queue restored with shuffle on still goes back to its original order when you turn shuffle off
+- the fixed start volume is now just the volume switch turned off, with the start level slider right under it
+- turning off the queue switch deletes the saved queue, so an old one can't come back when you turn it on again
+
 ## 4.10.1
 
 - Now Playing fits the window again: Up next and the lyrics reach down to the player bar, and the view no longer scrolls into an empty strip below them
