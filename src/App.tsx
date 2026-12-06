@@ -294,7 +294,17 @@ import {
   playOnStart,
   savePersistedProgress,
   savePersistedQueue,
+  unshuffledOrder,
 } from './plugins/queuePersist';
+import {
+  remembers,
+  saveLoopMode,
+  saveMuted,
+  saveShowRemaining,
+  startupLoopMode,
+  startupMuted,
+  startupShowRemaining,
+} from './plugins/rememberSession';
 import { saveRememberedVolume, startupVolume } from './plugins/rememberVolume';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
 import { copyShareCardToClipboard } from './plugins/shareCard';
@@ -584,18 +594,12 @@ export default function App() {
   const preloadDoneRef = useRef(new Set<string>());
   const [isPlaying, setIsPlaying] = useState(false);
   const [duration, setDuration] = useState(0);
-  const [showRemaining, setShowRemaining] = useState(false);
+  const [showRemaining, setShowRemaining] = useState(startupShowRemaining);
   const showRemainingRef = useLatest(showRemaining);
   const [waveSeek, setWaveSeek] = useState(() => localStorage.getItem(WAVE_SEEK_KEY) === '1');
   const [wave, setWave] = useState<string | null>(null);
-  const [volume, setVolume] = useState(() => {
-    if (pluginManager.isEnabled('remember-volume')) {
-      const saved = startupVolume();
-      if (saved !== null) return saved;
-    }
-    return 0.8;
-  });
-  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(() => startupVolume() ?? 0.8);
+  const [isMuted, setIsMuted] = useState(() => !isRestoredUi() && startupMuted());
   const castEndRef = useRef<(error: string) => void>(() => undefined);
   const cast = useCast((error) => castEndRef.current(error));
   const {
@@ -612,9 +616,10 @@ export default function App() {
   const [coverVolHint, setCoverVolHint] = useState<number | null>(null);
   const coverVolHintTimer = useRef(0);
   const coverWheelRef = useRef<HTMLDivElement | null>(null);
-  const [loopMode, setLoopMode] = useState<LoopMode>('off');
+  const [loopMode, setLoopMode] = useState<LoopMode>(startupLoopMode);
   const [shuffleOn, setShuffleOn] = useState(false);
   const originalQueueRef = useRef<Track[] | null>(null);
+  const shuffleOnRef = useLatest(shuffleOn);
   const playHistoryRef = useRef<string[]>([]);
   const autoFadeTrackRef = useRef<string | null>(null);
   const autoFadePendingRef = useRef(false);
@@ -1020,6 +1025,7 @@ export default function App() {
   if (!audioRef.current) {
     audioRef.current = createAudio();
     audioRef.current.volume = volume;
+    if (isMuted) audioRef.current.muted = true;
   }
   const audio = audioRef.current;
   const queueRef = useLatest<Track[]>(queue);
@@ -3618,7 +3624,7 @@ export default function App() {
       }
       setVolume(ratio);
       rampVolume(audio, ratio, pluginManager.isEnabled('smooth-volume'));
-      if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(ratio);
+      saveRememberedVolume(ratio);
       if (isMuted && ratio > 0) {
         audio.muted = false;
         setIsMuted(false);
@@ -3665,7 +3671,7 @@ export default function App() {
     } else {
       audio.volume = next;
     }
-    if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(next);
+    saveRememberedVolume(next);
     setCoverVolHint(Math.round(next * 100));
     window.clearTimeout(coverVolHintTimer.current);
     coverVolHintTimer.current = window.setTimeout(() => setCoverVolHint(null), 900);
@@ -4209,7 +4215,7 @@ export default function App() {
     ) {
       setVolume(r.volume);
       audio.volume = r.volume;
-      if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(r.volume);
+      saveRememberedVolume(r.volume);
     }
     if (snap?.hasSource && plan?.queue?.length) {
       const idx = Math.min(Math.max(0, plan.index | 0), plan.queue.length - 1);
@@ -4268,7 +4274,7 @@ export default function App() {
       return true;
     }
     const disk = r.disk;
-    if (disk?.plan?.queue?.length && pluginManager.isEnabled('queue-persist')) {
+    if (disk?.plan?.queue?.length && remembers('queue')) {
       const saved = loadPersistedQueue();
       if (!saved || disk.savedAt > saved.savedAt) {
         savePersistedQueue(
@@ -4277,7 +4283,8 @@ export default function App() {
           disk.plan.playingFrom ?? null,
           disk.progress,
           disk.wasPlaying,
-          disk.plan.playingFromId ?? null
+          disk.plan.playingFromId ?? null,
+          disk.plan.shuffle ? (saved?.shuffle ?? []) : null
         );
       }
     }
@@ -4435,7 +4442,7 @@ export default function App() {
       void invoke('refresh_playback_deps').catch(() => null);
 
       if (adoptEngineRef.current()) return;
-      if (pluginManager.isEnabled('queue-persist')) {
+      if (remembers('queue')) {
         const saved = loadPersistedQueue();
         if (saved?.queue.length) {
           const idx = Math.min(Math.max(0, saved.index), saved.queue.length - 1);
@@ -4450,6 +4457,10 @@ export default function App() {
             playingFromRef.current = saved.playingFrom;
             playingFromIdRef.current = saved.playingFromId ?? null;
             playingAlbumRef.current = isAlbumCollectionId(playingFromIdRef.current);
+            if (saved.shuffle && remembers('shuffle')) {
+              setShuffleOn(true);
+              originalQueueRef.current = unshuffledOrder(saved.queue, saved.shuffle);
+            }
             const restoredDur = knownDurationSec(track);
             if (restoredDur > 0) {
               durationRef.current = restoredDur;
@@ -4509,7 +4520,7 @@ export default function App() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     const persistQueueNow = () => {
-      if (pluginManager.isEnabled('queue-persist') && queueRef.current.length) {
+      if (remembers('queue') && queueRef.current.length) {
         const idx = queueIndexRef.current;
         let queue = queueRef.current;
         const cur = queue[idx];
@@ -4525,7 +4536,8 @@ export default function App() {
           playingFromRef.current,
           progressRef.current,
           isPlayingRef.current,
-          playingFromIdRef.current
+          playingFromIdRef.current,
+          shuffleOnRef.current ? (originalQueueRef.current ?? []).map((t) => t.id) : null
         );
       }
     };
@@ -4579,6 +4591,7 @@ export default function App() {
     queueIndexRef,
     queueRef,
     sendPlanRef,
+    shuffleOnRef,
     syncQueueRef,
     uiSnapRef,
   ]);
@@ -4705,19 +4718,24 @@ export default function App() {
   }, [audio, pluginStates, speedRate]);
 
   useEffect(() => {
-    if (!pluginManager.isEnabled('queue-persist') || !queue.length) return;
+    if (!remembers('queue') || !queue.length) return;
     savePersistedQueue(
       queue,
       queueIndex,
       playingFrom,
       progressRef.current,
       isPlaying,
-      playingFromIdRef.current
+      playingFromIdRef.current,
+      shuffleOn ? (originalQueueRef.current ?? []).map((t) => t.id) : null
     );
-  }, [queue, queueIndex, playingFrom, isPlaying, pluginStates]);
+  }, [queue, queueIndex, playingFrom, isPlaying, shuffleOn, pluginStates]);
+
+  useEffect(() => saveLoopMode(loopMode), [loopMode]);
+  useEffect(() => saveMuted(isMuted), [isMuted]);
+  useEffect(() => saveShowRemaining(showRemaining), [showRemaining]);
 
   useEffect(() => {
-    if (!pluginManager.isEnabled('queue-persist') || !currentTrack || !isPlaying) return;
+    if (!remembers('queue') || !currentTrack || !isPlaying) return;
     const iv = window.setInterval(() => {
       const cur = queueRef.current[queueIndexRef.current];
       if (cur?.id) savePersistedProgress(cur.id, progressRef.current, true);
@@ -4787,7 +4805,7 @@ export default function App() {
       if (castActiveRef.current) return castSetVolume(v);
       setVolume(v);
       rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
-      if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(v);
+      saveRememberedVolume(v);
     };
     hotkeyActionRef.current = onHotkey;
     registerKeyboardHandler(onHotkey);
@@ -5195,7 +5213,7 @@ export default function App() {
     if (castActiveRef.current) return castSetVolume(v);
     setVolume(v);
     rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
-    if (pluginManager.isEnabled('remember-volume')) saveRememberedVolume(v);
+    saveRememberedVolume(v);
     if (audio.muted && v > 0) {
       audio.muted = false;
       setIsMuted(false);

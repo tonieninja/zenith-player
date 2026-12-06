@@ -6,8 +6,7 @@ import { pluginText } from '../i18n/plugins';
 
 const CORE_ON = [
   'preload-next',
-  'queue-persist',
-  'remember-volume',
+  'remember-session',
   'smart-lyrics',
   'media-session',
   'global-hotkeys',
