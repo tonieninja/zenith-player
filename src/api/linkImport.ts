@@ -34,11 +34,13 @@ export async function readPlaylistLink(url: string): Promise<LinkList> {
 const SEP = /\s+[-–—]\s+|\t/;
 
 export function parseTrackList(text: string): SpotifyTrack[] {
-  return text
-    .split(/\r?\n/)
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const bare = lines.map((l) => Number(/^\s*(\d+) /.exec(l)?.[1] ?? NaN));
+  const numbered = lines.length > 1 && bare.every((n, i) => n === bare[0] + i);
+  return lines
     .map((l) =>
       l
-        .replace(/^\s*\d+[.)]?\s+/, '')
+        .replace(numbered ? /^\s*\d+[.)]?\s+/ : /^\s*\d+(?:[.)]\s+|\t)/, '')
         .replace(/\s+\(?\d{1,2}:\d{2}(:\d{2})?\)?\s*$/, '')
         .trim()
     )

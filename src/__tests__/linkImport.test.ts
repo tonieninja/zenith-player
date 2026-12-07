@@ -38,6 +38,20 @@ describe('import from a link or a pasted list', () => {
     ]);
   });
 
+  it('keeps a number that belongs to the artist name', () => {
+    expect(parseTrackList('50 Cent - In Da Club\n21 Savage - A Lot\n1. Band - Song')).toEqual([
+      { artist: '50 Cent', title: 'In Da Club', durationSec: null },
+      { artist: '21 Savage', title: 'A Lot', durationSec: null },
+      { artist: 'Band', title: 'Song', durationSec: null },
+    ]);
+    expect(parseTrackList('50 Cent - In Da Club')[0].artist).toBe('50 Cent');
+    expect(parseTrackList('1 50 Cent - In Da Club\n2 21 Savage - A Lot')).toEqual([
+      { artist: '50 Cent', title: 'In Da Club', durationSec: null },
+      { artist: '21 Savage', title: 'A Lot', durationSec: null },
+    ]);
+    expect(parseTrackList('3\tBand - Song')[0].artist).toBe('Band');
+  });
+
   it('fills a cut Spotify playlist from the connected account', async () => {
     const embed = Array.from({ length: 100 }, (_, i) => tr(i));
     invoke.mockResolvedValue({ service: 'spotify', id: 'x', tracks: embed, partial: true });
