@@ -374,7 +374,6 @@
   "remoteQrAlt": "QR-Code mit der Adresse der Fernbedienung",
   "pluginSearch": "Plugins durchsuchen",
   "pluginSearchClear": "Suche löschen",
-  "lyricsClose": "Songtext ausblenden",
   "remoteFwMissing": "Die Windows-Firewall hindert Handys daran, Zenith zu erreichen. Erlaube es einmal, dann passt alles.",
   "remoteFwPublic": "Windows behandelt dieses Netzwerk als öffentlich, deshalb blockiert die Firewall dein Handy. Wenn es dein Heimnetz ist, stell es in den Windows-Einstellungen auf privat. Erlaube Zenith hier nur in einem Netz, dem du vertraust: im Café oder Hotel könnte jeder im selben WLAN die Fernbedienung erreichen.",
   "remoteFwFix": "In der Firewall erlauben",

@@ -374,7 +374,6 @@
   "remoteQrAlt": "Código QR con la dirección del mando",
   "pluginSearch": "Buscar plugins",
   "pluginSearchClear": "Borrar búsqueda",
-  "lyricsClose": "Ocultar letra",
   "remoteFwMissing": "El Firewall de Windows impide que los móviles lleguen a Zenith. Permítelo una vez y listo.",
   "remoteFwPublic": "Windows trata esta red como pública, así que el firewall bloquea tu móvil. Si es la red de tu casa, cámbiala a privada en los ajustes de Windows. Permite Zenith aquí solo en una red de confianza: en un café o un hotel cualquiera en la misma wifi podría llegar al mando.",
   "remoteFwFix": "Permitir en el firewall",

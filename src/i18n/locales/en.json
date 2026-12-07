@@ -374,7 +374,6 @@
   "remoteQrAlt": "QR code with the remote address",
   "pluginSearch": "Search plugins",
   "pluginSearchClear": "Clear search",
-  "lyricsClose": "Hide lyrics",
   "remoteFwMissing": "Windows Firewall is blocking phones from reaching Zenith. Allow it once and you're all set.",
   "remoteFwPublic": "Windows treats this network as Public, so the firewall blocks your phone. If it's your home network, set it to Private in Windows settings. Allow Zenith here only on a network you trust: in a café or hotel anyone on the same Wi-Fi could reach the remote.",
   "remoteFwFix": "Allow in firewall",
