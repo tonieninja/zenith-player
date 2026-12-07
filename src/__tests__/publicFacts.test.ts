@@ -6,9 +6,10 @@ import pluginsCard from '../../assets/card-plugins.svg?raw';
 import siteEn from '../../site/index.html?raw';
 import sitePl from '../../site/pl/index.html?raw';
 import { ALL_PLUGINS } from '../plugins';
+import { LANGUAGES } from '../i18n';
 
 const TRAY_RAM_MB = 15;
-const INSTALLER_MB = 10;
+const INSTALLER_MB = 12;
 const PLUGINS = ALL_PLUGINS.filter((p) => !p.core).length;
 
 const FILES: Record<string, string> = {
@@ -41,6 +42,14 @@ const FACTS: [string, RegExp, number][] = [
 ];
 
 describe('numbers in the README, docs and website', () => {
+  it.each([
+    ['site/index.html', siteEn, 'Languages'],
+    ['site/pl/index.html', sitePl, 'Języki'],
+  ])('%s lists every language of the app', (_, html, label) => {
+    const dd = new RegExp(`<dt>${label}</dt>\\s*<dd>([^<]*)</dd>`).exec(html)?.[1];
+    expect(dd).toBe(LANGUAGES.map((l) => l.name).join(', '));
+  });
+
   it.each(FACTS)('%s: %s', (file, re, expected) => {
     const found = [...FILES[file].matchAll(re)].map((m) => Number(m[1]));
     expect(found.length).toBeGreaterThan(0);

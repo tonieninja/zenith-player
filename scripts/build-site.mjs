@@ -7,6 +7,12 @@ const API = 'https://api.github.com/repos/tonieninja/zenith-player/releases/late
 
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
+export function installerMb(release) {
+  const a = release.assets.find((x) => x.name.endsWith('x64-setup.exe'));
+  if (!a) throw new Error(`brak pliku *x64-setup.exe w ${release.tag_name}`);
+  return Math.round(a.size / 1048576);
+}
+
 export function fillRelease(html, release) {
   const version = release.tag_name.replace(/^v/, '');
   const find = (suffix) => {
@@ -14,7 +20,10 @@ export function fillRelease(html, release) {
     if (!a) throw new Error(`brak pliku *${suffix} w ${release.tag_name}`);
     return a;
   };
+  const installer = installerMb(release);
   return html
+    .replace(/\b\d+ MB installer/g, () => `${installer} MB installer`)
+    .replace(/Instalator \d+ MB/g, () => `Instalator ${installer} MB`)
     .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
       tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
     )
@@ -39,7 +48,8 @@ async function main() {
   cpSync(src, out, { recursive: true });
   const remote = join(out, 'remote');
   mkdirSync(remote, { recursive: true });
-  for (const f of ['index.html', 'manifest.webmanifest']) cpSync(`src-tauri/remote/${f}`, join(remote, f));
+  for (const f of ['index.html', 'manifest.webmanifest'])
+    cpSync(`src-tauri/remote/${f}`, join(remote, f));
   cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
   cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
   cpSync('src-tauri/icons/icon.png', join(remote, 'icon-512.png'));
@@ -49,6 +59,13 @@ async function main() {
     writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
   }
   process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
+  const said = /(\d+) MB installer/.exec(readFileSync('README.md', 'utf8'))?.[1];
+  const real = installerMb(release);
+  if (said && Number(said) !== real) {
+    process.stdout.write(
+      `::warning::README.md: ${said} MB installer, a instalator x64 ma ${real} MB\n`
+    );
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
