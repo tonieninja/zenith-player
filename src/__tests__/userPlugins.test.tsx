@@ -45,6 +45,21 @@ describe('user plugins', () => {
     expect(el.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
   });
 
+  it('removes a plugin with its data only on a second click', async () => {
+    invoke.mockResolvedValueOnce([PLUGIN]);
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    await act(async () => createRoot(el).render(<UserPlugins t={translations.en} />));
+    const remove = () => el.querySelector<HTMLButtonElement>('[aria-label^="Remove"], .is-armed')!;
+    await act(async () => remove().click());
+    expect(invoke).not.toHaveBeenCalledWith('user_plugins_remove', expect.anything());
+    expect(remove().textContent).toBe('Remove with data?');
+
+    invoke.mockResolvedValueOnce([]);
+    await act(async () => remove().click());
+    expect(invoke).toHaveBeenLastCalledWith('user_plugins_remove', { id: 'skip-intros' });
+  });
+
   it('shows why an install failed', async () => {
     invoke.mockResolvedValueOnce([]);
     const el = document.createElement('div');

@@ -901,6 +901,8 @@
   "userPluginsDesc": "Skripte aus einem Ordner mit manifest.json und einer .js-Datei. Jedes läuft in einer eigenen Sandbox und hat nur die unten genannten Rechte. Neue oder aktualisierte Plugins starten ausgeschaltet.",
   "userPluginInstall": "Aus Ordner hinzufügen",
   "userPluginRemove": "Entfernen",
+  "userPluginRemoveArmed": "Mit Daten entfernen?",
+  "userPluginRemoveConfirm": "Noch einmal klicken, um es samt gespeicherten Daten zu entfernen",
   "userPluginPerms": "Darf",
   "userPluginPermNone": "nur Titel und Wiedergabestatus sehen",
   "userPluginPerm_player": "die Wiedergabe steuern",

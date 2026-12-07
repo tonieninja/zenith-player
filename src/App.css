@@ -3595,7 +3595,9 @@ button.modal-close-icon {
 }
 
 .np-cancel-btn.is-armed,
-.np-cancel-btn.is-armed:hover:not(:disabled) {
+.np-cancel-btn.is-armed:hover:not(:disabled),
+.queue-clear-btn.is-armed,
+.queue-clear-btn.is-armed:hover {
   background: rgba(239, 68, 68, 0.16);
   border-color: rgba(239, 68, 68, 0.5);
   color: #fca5a5;

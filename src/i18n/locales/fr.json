@@ -901,6 +901,8 @@
   "userPluginsDesc": "Scripts ajoutés depuis un dossier contenant manifest.json et un fichier .js. Chacun s'exécute dans son propre bac à sable, avec uniquement les autorisations indiquées ci-dessous. Un plugin nouveau ou mis à jour démarre désactivé.",
   "userPluginInstall": "Ajouter depuis un dossier",
   "userPluginRemove": "Supprimer",
+  "userPluginRemoveArmed": "Supprimer avec ses données ?",
+  "userPluginRemoveConfirm": "Cliquez à nouveau pour le supprimer avec ses données enregistrées",
   "userPluginPerms": "Peut",
   "userPluginPermNone": "seulement voir le titre et l'état de lecture",
   "userPluginPerm_player": "contrôler la lecture",
