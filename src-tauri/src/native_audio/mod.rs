@@ -1269,7 +1269,7 @@ pub fn zaudio_manual() {
     headless::manual();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn zaudio_attach(app: AppHandle) -> Value {
     HEADLESS.store(false, Ordering::SeqCst);
     let _ = app;
@@ -2548,6 +2548,7 @@ pub mod headless {
 
     pub fn save_state() {
         let Some(p) = state_path() else { return };
+        let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
         let s = snapshot();
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -2575,7 +2576,6 @@ pub mod headless {
             })
         });
         let Ok(bytes) = bytes else { return };
-        let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
         if let Err(e) = crate::fsx::write_atomic(&p, bytes) {
             crate::diag::warn(format!("[zenith] engine state not saved: {e}"));
         }
