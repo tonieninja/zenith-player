@@ -342,6 +342,7 @@ jobs:
           node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
           cat bundle/latest.json
           node -e "const p = require('./bundle/latest.json').platforms || {}; for (const k of ['windows-x86_64-nsis', 'linux-x86_64-appimage', 'darwin-aarch64']) if (!p[k]) throw new Error('latest.json: no ' + k)"
+          find bundle -name '*.sig' -delete
       - name: checksums
         run: |
           cd bundle
