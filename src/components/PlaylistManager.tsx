@@ -325,6 +325,7 @@ export function PlaylistManager({
       setSelected(new Set());
       setConfirmDelete(false);
       setDetails(null);
+      setForm({ title: '', description: '', privacy: 'PRIVATE' });
       setDetailState('loading');
       setPartial(true);
       try {
@@ -389,19 +390,21 @@ export function PlaylistManager({
 
   const saveDetails = () =>
     run(async () => {
-      if (!active || !details) return;
+      if (!active || !details || partial) return;
+      const req = reqRef.current;
       const change: { title?: string; description?: string; privacy?: PlaylistPrivacy } = {};
       if (form.title.trim() !== (details.title || active.title)) change.title = form.title;
       if (form.description !== details.description) change.description = form.description;
       if (details.privacy && form.privacy !== details.privacy) change.privacy = form.privacy;
       if (!Object.keys(change).length) return;
       await updatePlaylistDetails(active.id, change, lang);
-      setDetails({
-        ...details,
-        title: form.title.trim(),
-        description: form.description,
-        privacy: details.privacy ? form.privacy : null,
-      });
+      if (req === reqRef.current)
+        setDetails({
+          ...details,
+          title: form.title.trim(),
+          description: form.description,
+          privacy: details.privacy ? form.privacy : null,
+        });
       setLists(
         (prev) =>
           prev?.map((p) => (p.id === active.id ? { ...p, title: form.title.trim() } : p)) ?? prev
@@ -489,11 +492,14 @@ export function PlaylistManager({
   const removeSelected = () =>
     run(async () => {
       if (!active || !details || partial || !selectedEntries.length) return;
+      const req = reqRef.current;
       const removed = await removeEntries(active.id, selectedEntries, lang);
       if (!removed.length) throw new Error('nothing removable');
       const gone = new Set(removed.map(keyOf));
-      setDetails({ ...details, entries: entries.filter((e) => !gone.has(keyOf(e))) });
-      setSelected(new Set());
+      if (req === reqRef.current) {
+        setDetails({ ...details, entries: entries.filter((e) => !gone.has(keyOf(e))) });
+        setSelected(new Set());
+      }
       pushToast(fill(t.pmRemoved, { count: tracksLabel(gone.size, t) }), 'success');
       onChanged?.();
     });
@@ -554,12 +560,13 @@ export function PlaylistManager({
     if (from === null || from === to || !active?.editable || !details || partial) return;
     const before = entries;
     const id = active.id;
+    const req = reqRef.current;
     setDetails({ ...details, entries: reorder(entries, from, to) });
     moveChain.current = moveChain.current
       .then(() => moveEntry(id, before, from, to, lang))
       .catch(() => {
         pushToast(t.pmMoveFailed, 'error');
-        void openPlaylist(id);
+        if (req === reqRef.current) void openPlaylist(id);
       });
   };
 
@@ -656,6 +663,7 @@ export function PlaylistManager({
                   <button
                     key={p.id}
                     className={`pm-list-row ${p.id === activeId ? 'active' : ''}`}
+                    disabled={busy}
                     onClick={() => void openPlaylist(p.id)}
                   >
                     <PmCover
@@ -746,7 +754,7 @@ export function PlaylistManager({
                           <button
                             className="pm-btn pm-btn-accent"
                             onClick={saveDetails}
-                            disabled={busy || !details || !form.title.trim()}
+                            disabled={busy || partial || !details || !form.title.trim()}
                           >
                             {t.pmSave}
                           </button>
