@@ -1,0 +1,80 @@
+.recap-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 0 18px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in srgb, var(--accent-1) 26%, transparent),
+    rgba(255, 255, 255, 0.04) 70%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.recap-banner-icon {
+  flex: none;
+  color: var(--accent-1);
+}
+
+.recap-banner-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recap-banner-main strong {
+  font-size: 18px;
+}
+
+.recap-banner-main span {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recap-banner-open {
+  flex: none;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-2);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.recap-banner-hide {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.recap-banner-hide:hover,
+.recap-banner-main:hover strong {
+  color: var(--text-primary);
+}
+
+.recap-banner :focus-visible {
+  outline: 2px solid var(--accent-1);
+  outline-offset: 2px;
+}

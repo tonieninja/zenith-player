@@ -5,14 +5,17 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
-const { periodRange } = await import('../api/recap');
+const { periodRange, recapBanner, defaultRecapPeriod } = await import('../api/recap');
 const { RecapView } = await import('../components/RecapView');
+const { RecapBanner } = await import('../components/feed/RecapBanner');
 
 beforeAll(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 afterEach(() => {
   invoke.mockReset();
+  vi.useRealTimers();
+  localStorage.clear();
   document.body.innerHTML = '';
 });
 
@@ -32,7 +35,9 @@ const RECAP = {
 async function mount(onPlay = vi.fn()) {
   const el = document.createElement('div');
   document.body.appendChild(el);
-  await act(async () => createRoot(el).render(<RecapView lang="en" onPlay={onPlay} />));
+  await act(async () =>
+    createRoot(el).render(<RecapView lang="en" authed={false} onPlay={onPlay} />)
+  );
   return el;
 }
 
@@ -71,5 +76,52 @@ describe('listening recap', () => {
       expect.objectContaining({ from: 0 })
     );
     expect(el.textContent).toContain('Nothing played in this period yet.');
+  });
+
+  it('offers the year recap in December and January only, for the year that just ended', () => {
+    expect(recapBanner(new Date(2026, 11, 11))).toEqual({ period: 'year', year: 2026 });
+    expect(recapBanner(new Date(2027, 0, 20))).toEqual({ period: 'lastYear', year: 2026 });
+    expect(recapBanner(new Date(2026, 6, 1))).toBeNull();
+    expect(defaultRecapPeriod(new Date(2027, 0, 3))).toBe('lastYear');
+    expect(defaultRecapPeriod(new Date(2026, 11, 3))).toBe('year');
+  });
+
+  it('saves the top songs as a collection without an account', async () => {
+    invoke.mockImplementation(async (cmd: string) =>
+      cmd === 'listening_recap' ? RECAP : cmd === 'lib_collection_save' ? 7 : undefined
+    );
+    const el = await mount();
+    const save = [...el.querySelectorAll<HTMLButtonElement>('.recap-actions button')].find((b) =>
+      b.textContent?.includes('Save top 1')
+    )!;
+    await act(async () => save.click());
+    expect(invoke).toHaveBeenCalledWith('lib_collection_save', {
+      id: null,
+      name: expect.stringContaining('Zenith top 1'),
+      folder: '',
+    });
+    expect(invoke).toHaveBeenCalledWith(
+      'lib_collection_add',
+      expect.objectContaining({ id: 7, track: expect.objectContaining({ id: 'aaaaaaaaaaa' }) })
+    );
+  });
+
+  it('shows the home banner in December until it is hidden for that year', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 11, 12));
+    invoke.mockResolvedValue(RECAP);
+    const onOpen = vi.fn();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    await act(async () => root.render(<RecapBanner lang="en" onOpen={onOpen} />));
+    expect(el.textContent).toContain('Your 2026');
+    expect(el.textContent).toContain('most of them with Band');
+    act(() => el.querySelector<HTMLButtonElement>('.recap-banner-open')!.click());
+    expect(onOpen).toHaveBeenCalled();
+    act(() => el.querySelector<HTMLButtonElement>('.recap-banner-hide')!.click());
+    expect(el.querySelector('.recap-banner')).toBeNull();
+    expect(localStorage.getItem('zenith_recap_banner_hidden')).toBe('2026');
+    act(() => root.unmount());
   });
 });

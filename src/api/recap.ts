@@ -30,6 +30,22 @@ export function periodRange(p: RecapPeriod, now = new Date()): [number, number] 
   }
 }
 
+export function recapBanner(now = new Date()): { period: RecapPeriod; year: number } | null {
+  const m = now.getMonth();
+  if (m === 11) return { period: 'year', year: now.getFullYear() };
+  if (m === 0) return { period: 'lastYear', year: now.getFullYear() - 1 };
+  return null;
+}
+
+export const defaultRecapPeriod = (now = new Date()): RecapPeriod =>
+  now.getMonth() === 0 ? 'lastYear' : 'year';
+
+export function recapYear(p: RecapPeriod, now = new Date()): number | null {
+  if (p === 'year') return now.getFullYear();
+  if (p === 'lastYear') return now.getFullYear() - 1;
+  return null;
+}
+
 export function getRecap(p: RecapPeriod): Promise<Recap> {
   const [from, to] = periodRange(p);
   return invoke<Recap>('listening_recap', { from, to });

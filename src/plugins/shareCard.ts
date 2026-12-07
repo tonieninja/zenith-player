@@ -1,9 +1,9 @@
 import { cachedCoverUrl } from '../utils/covers';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
-const FONT = 'Outfit, "Segoe UI", system-ui, sans-serif';
+export const FONT = 'Outfit, "Segoe UI", system-ui, sans-serif';
 
-async function loadCardFont(text: string): Promise<void> {
+export async function loadCardFont(text: string): Promise<void> {
   try {
     await Promise.race([
       document.fonts.load('700 52px Outfit', text),
@@ -91,7 +91,7 @@ export async function generateShareCard(
   });
 }
 
-function roundRect(
+export function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -166,6 +166,10 @@ export async function copyShareCardToClipboard(info: NowPlayingInfo): Promise<bo
   } catch {
     return false;
   }
+  return copyPngToClipboard(blob);
+}
+
+export async function copyPngToClipboard(blob: Blob): Promise<boolean> {
   try {
     const { writeImage } = await import('@tauri-apps/plugin-clipboard-manager');
     await writeImage(new Uint8Array(await blob.arrayBuffer()));
