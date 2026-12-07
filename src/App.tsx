@@ -1155,12 +1155,12 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
     const tt = translations[lang];
-    invoke('set_tray_labels', {
+    void invoke('set_tray_labels', {
       play: tt.trayPlayPause,
       next: tt.trayNext,
       show: tt.trayShow,
       quit: tt.trayQuit,
-    });
+    }).catch(() => undefined);
   }, [lang]);
 
   const handleSearch = useCallback(
