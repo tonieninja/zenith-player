@@ -15,6 +15,7 @@ jobs:
   winget:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
+    timeout-minutes: 20
     env:
       HAS_WINGET: ${{ secrets.WINGET_TOKEN != '' }}
     steps:
@@ -37,6 +38,7 @@ jobs:
   aur-and-homebrew:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       HAS_AUR: ${{ secrets.AUR_SSH_KEY != '' }}
       HAS_TAP: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
