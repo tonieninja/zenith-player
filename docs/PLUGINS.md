@@ -54,14 +54,14 @@ search sits in the lyrics settings). The ones without a switch always run.
 
 ### Control and remote
 
-| Name                        | Id                | On by default | What it does                                                                                                                                                                   |
-| --------------------------- | ----------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Global hotkeys & media keys | `global-hotkeys`  | yes           | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed in the plugin settings. Media keys always work. |
-| Phone remote                | `remote-control`  | no            | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                             |
-| DualSense pad               | `dualsense-pad`   | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                          |
-| Webhook / Stream Deck       | `webhook`         | no            | POST JSON to a URL on every track change. Works with Stream Deck, Home Assistant and n8n.                                                                                      |
-| Taskbar buttons             | `taskbar-buttons` | no            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                           |
-| zenith:// links             | `zenith-links`    | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith. The handler is registered only while the plugin is on. Windows and Linux.                               |
+| Name                  | Id                | On by default | What it does                                                                                                                                                                                                                  |
+| --------------------- | ----------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Global hotkeys        | `global-hotkeys`  | yes           | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed in the plugin settings. Media keys work through Media session, so other players keep them too. |
+| Phone remote          | `remote-control`  | no            | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                                                                            |
+| DualSense pad         | `dualsense-pad`   | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                                                                         |
+| Webhook / Stream Deck | `webhook`         | no            | POST JSON to a URL on every track change. Works with Stream Deck, Home Assistant and n8n.                                                                                                                                     |
+| Taskbar buttons       | `taskbar-buttons` | no            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                                          |
+| zenith:// links       | `zenith-links`    | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith. The handler is registered only while the plugin is on. Windows and Linux.                                                                              |
 
 ### Sharing and services
 
