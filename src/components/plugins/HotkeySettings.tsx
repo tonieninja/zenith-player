@@ -75,7 +75,9 @@ export function HotkeySettings({ t }: { t: T }) {
         </div>
       ))}
       {taken.length > 0 && (
-        <p className="plugin-desc">{t.hkTaken.replace('{list}', taken.map(name).join(', '))}</p>
+        <p className="plugin-desc">
+          {t.hkTaken.replace('{list}', () => taken.map(name).join(', '))}
+        </p>
       )}
       <div>
         <button

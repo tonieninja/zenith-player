@@ -26,7 +26,7 @@ export function castErrorText(
 ) {
   return (error.includes('pairing required') ? tr.castNeedsPairing : fallback).replace(
     '{device}',
-    device
+    () => device
   );
 }
 

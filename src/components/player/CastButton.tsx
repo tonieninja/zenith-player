@@ -24,7 +24,7 @@ export function CastButton({
 }) {
   const [peers, setPeers] = useState<RelayPeer[]>([]);
   const casting = status !== null;
-  const label = casting ? t.castingTo.replace('{device}', status.device) : t.castTo;
+  const label = casting ? t.castingTo.replace('{device}', () => status.device) : t.castTo;
   const items: PopoverItem[] = devices
     .filter((d) => d.name !== status?.device)
     .map((d) => ({ key: d.id, label: castDeviceLabel(d), onSelect: () => onPick(d) }));
@@ -34,12 +34,12 @@ export function CastButton({
     items.push(
       {
         key: `send-${p.id}`,
-        label: t.handoffSendTo.replace('{device}', p.name),
+        label: t.handoffSendTo.replace('{device}', () => p.name),
         onSelect: () => void handoffSend(p.id).catch(fail),
       },
       {
         key: `pull-${p.id}`,
-        label: t.handoffTakeFrom.replace('{device}', p.name),
+        label: t.handoffTakeFrom.replace('{device}', () => p.name),
         onSelect: () => void handoffPull(p.id).catch(fail),
       }
     );

@@ -16,7 +16,7 @@ export function importErrorText(t: Strings, code: string, browser: string): stri
           : code === 'keyring'
             ? t.biKeyring
             : t.biFailed;
-  return text.replace('{browser}', browser);
+  return text.replace('{browser}', () => browser);
 }
 
 export function BrowserImport({
@@ -48,7 +48,7 @@ export function BrowserImport({
         setProfiles(null);
         return;
       }
-      setError(t.biExpired.replace('{browser}', p.browser));
+      setError(t.biExpired.replace('{browser}', () => p.browser));
     } catch (e) {
       setError(importErrorText(t, String(e), p.browser));
     } finally {
