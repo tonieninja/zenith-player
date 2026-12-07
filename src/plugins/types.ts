@@ -30,6 +30,7 @@ export interface ZenithPlugin {
   category: PluginCategory;
   defaultEnabled: boolean;
   core?: 'always' | 'toggle';
+  platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;
   onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
   onPlayStateChange?(isPlaying: boolean): void;

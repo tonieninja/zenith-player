@@ -20,6 +20,7 @@ export const taskbarButtonsPlugin: ZenithPlugin = {
   category: 'control',
   description: 'Previous, play/pause and next under the window preview on the Windows taskbar.',
   defaultEnabled: false,
+  platforms: ['windows'],
   onEnable() {
     on = true;
     push();
