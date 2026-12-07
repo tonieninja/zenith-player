@@ -420,6 +420,8 @@ export function clearCaches() {
   invalidateLibraryCache();
   deletedPlaylists.clear();
   renamedPlaylists.clear();
+  moodGroupsCache.clear();
+  lastMoodGroups.clear();
 }
 
 export function clearHomeBrowseCache() {
