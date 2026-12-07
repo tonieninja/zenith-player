@@ -270,12 +270,12 @@ fn scrub_home(s: &str) -> String {
 }
 
 fn push(level: Level, line: String) {
-    if level != Level::Debug || crate::debug_log_enabled() {
-        eprintln!("{line}");
-    }
     let mut msg = anonymize(&line);
     if let Some(t) = crate::stream_proxy::token_if_set() {
         msg = msg.replace(t, MASK);
+    }
+    if level != Level::Debug || crate::debug_log_enabled() {
+        eprintln!("{msg}");
     }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
     if g.len() >= MAX_LINES {
