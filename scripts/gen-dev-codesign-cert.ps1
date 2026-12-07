@@ -21,7 +21,7 @@ if ($existing) {
     -Subject $subject `
     -FriendlyName 'Zenith Player' `
     -CertStoreLocation 'Cert:\CurrentUser\My' `
-    -KeyExportPolicy Exportable `
+    -KeyExportPolicy $(if ($ExportPfx) { 'Exportable' } else { 'NonExportable' }) `
     -KeySpec Signature `
     -HashAlgorithm SHA256 `
     -KeyLength 4096 `
@@ -47,7 +47,7 @@ if ($ExportPfx) {
 }
 
 if ($Trust) {
-  & (Join-Path $PSScriptRoot 'trust-local-publisher.ps1')
+  & (Join-Path $PSScriptRoot 'trust-local-publisher.ps1') -Thumbprint $cert.Thumbprint
 } else {
   Write-Host 'To stop SmartScreen on THIS PC for local builds, run as Administrator:'
   Write-Host '  pnpm codesign:trust'
