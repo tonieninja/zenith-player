@@ -128,6 +128,15 @@ fn with_work<R>(f: impl FnOnce(&mut Work) -> R) -> R {
     f(&mut work().0.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+fn set_want(w: &mut Work, ids: Vec<String>, turned_on: bool) {
+    if turned_on {
+        w.failed.clear();
+    } else {
+        w.failed.retain(|id| ids.contains(id));
+    }
+    w.want = ids;
+}
+
 fn home() -> Option<PathBuf> {
     let d = APP.get()?.path().app_local_data_dir().ok()?;
     Some(d.join("karaoke"))
@@ -323,17 +332,19 @@ async fn install_from(lib: &Lib) -> Result<(), String> {
 
 fn session() -> Result<Session, String> {
     let lib = lib_path().ok_or("no runtime")?;
-    static INIT: OnceLock<Result<(), String>> = OnceLock::new();
-    INIT.get_or_init(|| {
+    static INIT: Mutex<bool> = Mutex::new(false);
+    let mut ready = INIT.lock().unwrap_or_else(|e| e.into_inner());
+    if !*ready {
         let l = unsafe { libloading::Library::new(&lib) }.map_err(|e| format!("runtime: {e}"))?;
         unsafe { l.get::<unsafe extern "C" fn()>(b"OrtGetApiBase\0") }
             .map_err(|e| format!("runtime: {e}"))?;
         ort::init_from(lib.to_string_lossy().to_string())
             .commit()
             .map(|_| ())
-            .map_err(|e| format!("runtime: {e}"))
-    })
-    .clone()?;
+            .map_err(|e| format!("runtime: {e}"))?;
+        *ready = true;
+    }
+    drop(ready);
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2));
     let e = |e: ort::Error| e.to_string();
     Session::builder()
@@ -607,9 +618,9 @@ pub fn karaoke_set(
         .filter(|id| crate::downloads::valid_id(id))
         .take(4)
         .collect();
-    ON.store(on, Ordering::SeqCst);
+    let was_on = ON.swap(on, Ordering::SeqCst);
     let done = ids.iter().filter(|id| ready(id)).cloned().collect();
-    with_work(|w| w.want = ids);
+    with_work(|w| set_want(w, ids, on && !was_on));
     work().1.notify_all();
     Ok(done)
 }
@@ -630,6 +641,23 @@ pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_failed_song_is_retried_once_it_leaves_the_list_or_karaoke_is_turned_on_again() {
+        let mut w = super::Work::default();
+        super::set_want(&mut w, vec!["a".into(), "b".into()], true);
+        w.failed.insert("a".into());
+        super::set_want(&mut w, vec!["a".into(), "c".into()], false);
+        assert!(
+            w.failed.contains("a"),
+            "no retry loop while it stays queued"
+        );
+        super::set_want(&mut w, vec!["c".into()], false);
+        assert!(w.failed.is_empty());
+        w.failed.insert("c".into());
+        super::set_want(&mut w, vec!["c".into()], true);
+        assert!(w.failed.is_empty());
+    }
+
     use super::*;
 
     fn sine(secs: f32, hz: f32) -> Vec<f32> {
