@@ -612,11 +612,12 @@ export default function App() {
     setMuted: castSetMuted,
   } = cast;
   const castStatusRef = useLatest(cast.status);
+  const castBusyRef = useRef(false);
   const playbackTime = useCallback(
     () =>
       playbackPosition(
         castActiveRef.current,
-        castStatusRef.current,
+        castBusyRef.current ? null : castStatusRef.current,
         audioRef.current?.currentTime ?? 0,
         progressRef.current
       ),
@@ -626,7 +627,6 @@ export default function App() {
     if (castActiveRef.current) return castStatusRef.current?.player === 'PLAYING';
     return !!audioRef.current && !audioRef.current.paused;
   }, [castActiveRef, castStatusRef]);
-  const castBusyRef = useRef(false);
   const lyricsAtRef = useRef<(t: number) => void>(() => undefined);
   const castPlayer = cast.status?.player ?? '';
   const shownVolume = cast.status ? cast.status.volume : volume;
@@ -3330,7 +3330,7 @@ export default function App() {
     }
     if (!s.player || s.player === 'IDLE') return;
     const paint = () => {
-      if (progressScrubRef.current) return;
+      if (progressScrubRef.current || castBusyRef.current) return;
       const t = castPosition(s);
       progressRef.current = t;
       paintProgressUiRef.current(t);
@@ -7879,6 +7879,7 @@ export default function App() {
                 discordClientId={discordClientId}
                 saveDiscordClientId={saveDiscordClientId}
                 audio={audio}
+                getPosition={playbackTime}
                 currentTrack={currentTrack}
                 only={['smart-lyrics']}
               />
@@ -7999,6 +8000,7 @@ export default function App() {
                 discordClientId={discordClientId}
                 saveDiscordClientId={saveDiscordClientId}
                 audio={audio}
+                getPosition={playbackTime}
                 currentTrack={currentTrack}
                 only={CORE_SETTINGS_IDS}
               />
@@ -8470,6 +8472,7 @@ export default function App() {
             discordClientId={discordClientId}
             saveDiscordClientId={saveDiscordClientId}
             audio={audio}
+            getPosition={playbackTime}
             currentTrack={currentTrack}
             onPlayTrack={(track, list) => {
               setIsPluginsOpen(false);

@@ -159,6 +159,7 @@ interface PluginsPanelProps {
   discordClientId: string;
   saveDiscordClientId: (v: string) => void;
   audio: PlayerAudio;
+  getPosition?: () => number;
   onPlayTrack?: (track: Track, list: Track[]) => void;
   currentTrack?: Track | null;
   only?: string[];
@@ -237,6 +238,7 @@ export function PluginsPanel({
   discordClientId,
   saveDiscordClientId,
   audio,
+  getPosition,
   onPlayTrack,
   currentTrack,
   only,
@@ -512,7 +514,7 @@ export function PluginsPanel({
                   setSpeedRate(r);
                   setPlaybackSpeed(r);
                   audio.playbackRate = r;
-                  setMprisRate(r, audio.currentTime || 0);
+                  setMprisRate(r, getPosition?.() ?? (audio.currentTime || 0));
                 }}
               />
             </div>
