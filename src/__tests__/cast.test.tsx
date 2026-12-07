@@ -1,7 +1,13 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { castErrorText, castPosition, type CastDevice, type CastStatus } from '../hooks/useCast';
+import {
+  castErrorText,
+  castPosition,
+  playbackPosition,
+  type CastDevice,
+  type CastStatus,
+} from '../hooks/useCast';
 import { CastButton } from '../components/player/CastButton';
 import { translations } from '../i18n';
 
@@ -36,6 +42,13 @@ describe('cast position', () => {
     expect(castPosition(status({ player: 'PAUSED' }), 3500)).toBe(10);
     expect(castPosition(status({ player: 'BUFFERING' }), 3500)).toBe(10);
     expect(castPosition(status({ time: 199 }), 9000)).toBe(200);
+  });
+
+  it('takes the position from the device while casting, not from the stopped local engine', () => {
+    expect(playbackPosition(true, status(), 0, 0, 3500)).toBeCloseTo(12.5);
+    expect(playbackPosition(true, null, 0, 42)).toBe(42);
+    expect(playbackPosition(false, status(), 7, 42)).toBe(7);
+    expect(playbackPosition(false, null, Number.NaN, 42)).toBe(0);
   });
 });
 

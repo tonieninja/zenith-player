@@ -194,6 +194,7 @@ import {
   castErrorText,
   castLoad,
   castPosition,
+  playbackPosition,
   useCast,
   type CastDevice,
 } from './hooks/useCast';
@@ -610,7 +611,23 @@ export default function App() {
     setMuted: castSetMuted,
   } = cast;
   const castStatusRef = useLatest(cast.status);
+  const playbackTime = useCallback(
+    () =>
+      playbackPosition(
+        castActiveRef.current,
+        castStatusRef.current,
+        audioRef.current?.currentTime ?? 0,
+        progressRef.current
+      ),
+    [castActiveRef, castStatusRef]
+  );
+  const playbackRunning = useCallback(() => {
+    if (castActiveRef.current) return castStatusRef.current?.player === 'PLAYING';
+    return !!audioRef.current && !audioRef.current.paused;
+  }, [castActiveRef, castStatusRef]);
   const castBusyRef = useRef(false);
+  const lyricsAtRef = useRef<(t: number) => void>(() => undefined);
+  const castPlayer = cast.status?.player ?? '';
   const shownVolume = cast.status ? cast.status.volume : volume;
   const shownMuted = cast.status ? cast.status.muted : isMuted;
   const [coverVolHint, setCoverVolHint] = useState<number | null>(null);
@@ -3290,12 +3307,14 @@ export default function App() {
       const t = castPosition(s);
       progressRef.current = t;
       paintProgressUiRef.current(t);
+      playLogTick(currentTrackIdRef.current ?? '', t);
+      lyricsAtRef.current(t);
     };
     paint();
     if (s.player !== 'PLAYING') return;
     const iv = window.setInterval(paint, 500);
     return () => window.clearInterval(iv);
-  }, [cast.status, castAdvanceRef, durationRef, paintProgressUiRef]);
+  }, [cast.status, castAdvanceRef, durationRef, paintProgressUiRef, currentTrackIdRef]);
 
   const toggleMute = useCallback(() => {
     if (castActiveRef.current) {
@@ -3545,12 +3564,8 @@ export default function App() {
   }, [panelTab, currentTrack?.id, fetchRelatedForTrack]);
 
   const getLyricProgress = useCallback(
-    () =>
-      (castActiveRef.current
-        ? progressRef.current
-        : (audioRef.current?.currentTime ?? progressRef.current)) +
-      lyricsSyncOffsetRef.current / 1000,
-    [castActiveRef]
+    () => playbackTime() + lyricsSyncOffsetRef.current / 1000,
+    [playbackTime]
   );
 
   const seekTo = useCallback(
@@ -3659,7 +3674,11 @@ export default function App() {
   const coverWheelHandler = useLatest((e: WheelEvent) => {
     if (castActiveRef.current) {
       const next = applyWheelVolume(volumeNowRef.current, e);
-      if (next !== volumeNowRef.current) setVolumeToRef.current(next);
+      if (next === volumeNowRef.current) return;
+      setVolumeToRef.current(next);
+      setCoverVolHint(Math.round(next * 100));
+      window.clearTimeout(coverVolHintTimer.current);
+      coverVolHintTimer.current = window.setTimeout(() => setCoverVolHint(null), 900);
       return;
     }
     const next = applyWheelVolume(volumeRef.current, e);
@@ -3706,16 +3725,7 @@ export default function App() {
       }
     };
     syncDurationFromAudioRef.current = syncDurationFromAudio;
-    const onTimeUpdate = () => {
-      if (trackSwitchingRef.current) return;
-      const t = audio.currentTime;
-      if (audioDurationTrackIdRef.current !== currentTrackIdRef.current) syncDurationFromAudio();
-      const trusted = audioDurationTrackIdRef.current === currentTrackIdRef.current;
-      const d = barDurationForTrack(durationRef.current, audio.duration, trusted);
-      progressRef.current = t;
-      if (d > 0) durationRef.current = d;
-      playLogTick(currentTrackIdRef.current ?? '', t);
-
+    const syncLyricsAt = (t: number) => {
       const synced = lyricsRef.current?.synced;
       const lyricIdx = synced?.length
         ? getActiveLyricIndex(synced, t, lyricsSyncOffsetRef.current)
@@ -3750,6 +3760,18 @@ export default function App() {
           { secondScreen: secondScreenLyricsRef.current }
         );
       }
+    };
+    lyricsAtRef.current = syncLyricsAt;
+    const onTimeUpdate = () => {
+      if (trackSwitchingRef.current) return;
+      const t = audio.currentTime;
+      if (audioDurationTrackIdRef.current !== currentTrackIdRef.current) syncDurationFromAudio();
+      const trusted = audioDurationTrackIdRef.current === currentTrackIdRef.current;
+      const d = barDurationForTrack(durationRef.current, audio.duration, trusted);
+      progressRef.current = t;
+      if (d > 0) durationRef.current = d;
+      playLogTick(currentTrackIdRef.current ?? '', t);
+      syncLyricsAt(t);
 
       const nearId = currentTrackIdRef.current;
       if (nearId && d > 0 && isPlayingRef.current && loopModeRef.current !== 'one') {
@@ -4680,13 +4702,16 @@ export default function App() {
       pluginManager.notifyTrackChange(null);
       return;
     }
-    const position = audio.currentTime || 0;
+    const position = playbackTime();
     presenceSyncRef.current = { sentAt: Date.now(), sentPos: position };
     const info = {
       id: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
-      duration: isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration,
+      duration:
+        !castActiveRef.current && isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : duration,
       position,
       isPlaying,
       coverUrl: currentTrack.coverLarge || currentTrack.cover,
@@ -4696,7 +4721,7 @@ export default function App() {
     };
     pluginManager.notifyNowPlaying(info);
     pluginManager.notifyTrackChange(info);
-  }, [audio, currentTrack, duration, isPlaying, playingFrom]);
+  }, [audio, currentTrack, duration, isPlaying, playingFrom, playbackTime, castActiveRef]);
 
   const broadcastOnChange = useEffectEvent(() => broadcastPlayback());
   const discordOn = Boolean(pluginStates['discord-rpc']);
@@ -4772,6 +4797,7 @@ export default function App() {
     registerAbLoopSink((a, b) => audio.setLoop(a, b));
     registerAutoPauseCallback(() => {
       if (isPlayingRef.current) {
+        if (castActiveRef.current) castCmd('pause');
         audio.pause();
         setIsPlaying(false);
       }
@@ -4840,12 +4866,12 @@ export default function App() {
             loopMode,
             shuffle: shuffleOn,
           },
-          audio.currentTime || 0
+          playbackTime()
         ),
       150
     );
     return () => window.clearTimeout(id);
-  }, [audio, volume, loopMode, shuffleOn, pluginStates]);
+  }, [audio, volume, loopMode, shuffleOn, pluginStates, playbackTime]);
   const overlayStackRef = useLatest({
     np: npOpen,
     plEdit: plEdit !== null,
@@ -5122,7 +5148,7 @@ export default function App() {
       title: currentTrack.title,
       artist: currentTrack.artist,
       coverUrl: currentTrack.coverLarge || currentTrack.cover,
-      position: audio.currentTime,
+      position: playbackTime(),
       isPlaying,
       hostId: getRoomCode(),
     });
@@ -5173,8 +5199,12 @@ export default function App() {
         ? { ...toRemote(currentTrack), cover: currentTrack.coverLarge || currentTrack.cover || '' }
         : null,
       isPlaying,
-      position: audio.currentTime || 0,
-      duration: Number.isFinite(audio.duration) ? audio.duration : 0,
+      position: playbackTime(),
+      duration: castActiveRef.current
+        ? durationRef.current
+        : Number.isFinite(audio.duration)
+          ? audio.duration
+          : 0,
       volume,
       muted: isMuted,
       liked: currentTrack ? savedTracks.some((x) => x.id === currentTrack.id) : false,
@@ -5581,7 +5611,7 @@ export default function App() {
     let raf = 0;
     let lastOverlayAt = 0;
     const tick = () => {
-      const t = audio.currentTime;
+      const t = playbackTime();
       const synced = lyricsRef.current?.synced;
       const idx = synced?.length ? getActiveLyricIndex(synced, t, lyricsSyncOffsetRef.current) : -1;
       if (idx !== activeLyricLineRef.current) {
@@ -5643,7 +5673,7 @@ export default function App() {
       const wait =
         (secondsUntilLyricChange(
           lyricsRef.current?.synced,
-          audio.currentTime,
+          playbackTime(),
           activeLyricLineRef.current,
           lyricsSyncOffsetRef.current
         ) /
@@ -5672,7 +5702,7 @@ export default function App() {
       cancelAnimationFrame(raf);
       window.clearTimeout(timer);
     };
-  }, [isPlaying, lyrics, audio, activeTabRef, lyricsRef, activeTab]);
+  }, [isPlaying, lyrics, audio, activeTabRef, lyricsRef, activeTab, playbackTime]);
 
   useEffect(() => {
     setMiniLyricsTarget(miniLyricsActive);
@@ -5776,9 +5806,9 @@ export default function App() {
         artist: m.artist,
         coverUrl: m.miniCover,
         trackId: m.trackId,
-        progress: audio.currentTime || progressRef.current,
+        progress: playbackTime() || progressRef.current,
         duration: durationRef.current,
-        isPlaying: !audio.paused,
+        isPlaying: playbackRunning(),
         rate: audio.playbackRate,
       });
     };
@@ -5786,7 +5816,7 @@ export default function App() {
     const sync = () => {
       send();
       window.clearInterval(iv);
-      iv = audio.paused ? 0 : window.setInterval(send, MINI_PLAYER_SYNC_MS);
+      iv = playbackRunning() ? window.setInterval(send, MINI_PLAYER_SYNC_MS) : 0;
     };
     sync();
     const evs = ['play', 'playing', 'pause', 'seeked', 'ratechange'] as const;
@@ -5795,7 +5825,18 @@ export default function App() {
       window.clearInterval(iv);
       evs.forEach((ev) => audio.removeEventListener(ev, sync));
     };
-  }, [pluginStates, audio, currentTrackIdRef, durationRef, isSaved, isSavedRef, miniLyricsActive]);
+  }, [
+    pluginStates,
+    audio,
+    currentTrackIdRef,
+    durationRef,
+    isSaved,
+    isSavedRef,
+    miniLyricsActive,
+    playbackTime,
+    playbackRunning,
+    castPlayer,
+  ]);
 
   useEffect(() => {
     const pushOverlayNow = () => {
