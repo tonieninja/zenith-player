@@ -778,7 +778,11 @@ export default function App() {
 
   const persistSessionIfWanted = useCallback(async () => {
     if (!getRememberLogin()) return;
-    await invoke('persist_ytm_session').catch(() => undefined);
+    await invoke('persist_ytm_session').catch((e: unknown) => {
+      if (!String(e).includes('no auth cookies')) {
+        pushToast(translations[uiLang()].sessionSaveFailed, 'error', 8000);
+      }
+    });
   }, []);
 
   useEffect(() => {

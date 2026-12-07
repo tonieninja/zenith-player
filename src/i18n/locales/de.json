@@ -586,6 +586,7 @@
   "loginCancelled": "Anmeldung abgebrochen.",
   "loggedOut": "Abgemeldet.",
   "sessionExpired": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+  "sessionSaveFailed": "Die Anmeldung konnte nicht gespeichert werden. Zenith funktioniert jetzt, aber nach einem Neustart musst du dich erneut anmelden.",
   "libraryLoadError": "Deine Mediathek konnte nicht geladen werden. Prüf deine Verbindung und versuch es erneut.",
   "librarySignedInAs": "Angemeldet als",
   "libraryRetry": "Erneut versuchen",

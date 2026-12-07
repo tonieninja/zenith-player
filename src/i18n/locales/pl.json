@@ -586,6 +586,7 @@
   "loginCancelled": "Logowanie anulowane.",
   "loggedOut": "Wylogowano.",
   "sessionExpired": "Sesja wygasła. Zaloguj się jeszcze raz.",
+  "sessionSaveFailed": "Nie udało się zapisać logowania. Teraz Zenith działa, ale po restarcie trzeba będzie zalogować się ponownie.",
   "libraryLoadError": "Nie udało się wczytać biblioteki. Sprawdź internet i spróbuj jeszcze raz.",
   "librarySignedInAs": "Zalogowano jako",
   "libraryRetry": "Spróbuj jeszcze raz",

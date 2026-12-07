@@ -586,6 +586,7 @@
   "loginCancelled": "Sign-in canceled.",
   "loggedOut": "Signed out.",
   "sessionExpired": "Your session expired. Sign in again.",
+  "sessionSaveFailed": "Couldn't save your sign-in. Zenith works now, but after a restart you'll need to sign in again.",
   "libraryLoadError": "Couldn't load your library. Check your connection and try again.",
   "librarySignedInAs": "Signed in as",
   "libraryRetry": "Retry",
