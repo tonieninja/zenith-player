@@ -159,7 +159,7 @@ export function DownloadsSettings({
                     ? t.dlFormatOriginal
                     : f === 'mp3'
                       ? 'MP3 320 kb/s'
-                      : f.toUpperCase(),
+                      : t.dlFormatConverted.replace('{fmt}', () => f.toUpperCase()),
               }))}
               onChange={(f) => {
                 setFormat(f);
