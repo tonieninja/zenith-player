@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  margin: 4px 0 18px;
+  margin: 0 var(--content-gutter) 18px;
   padding: 14px 16px;
   border-radius: 16px;
   background: linear-gradient(
