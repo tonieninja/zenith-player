@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
@@ -26,6 +26,8 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static TX: Mutex<Option<Sender<Option<String>>>> = Mutex::new(None);
 static ERRORS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 static OPS: Mutex<()> = Mutex::new(());
+static SENT: AtomicU64 = AtomicU64::new(0);
+static SERVED: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -498,7 +500,12 @@ fn worker(rx: std::sync::mpsc::Receiver<Option<String>>) {
             Duration::from_secs(1)
         };
         let fresh = match rx.recv_timeout(wait) {
-            Ok(only) => load_enabled(&mut loaded, only.as_deref()),
+            Ok(only) => {
+                let fresh = load_enabled(&mut loaded, only.as_deref());
+                *lock(&SERVED.0) += 1;
+                SERVED.1.notify_all();
+                fresh
+            }
             Err(RecvTimeoutError::Timeout) => Vec::new(),
             Err(RecvTimeoutError::Disconnected) => return,
         };
@@ -516,9 +523,10 @@ fn worker(rx: std::sync::mpsc::Receiver<Option<String>>) {
     }
 }
 
-fn reload(only: Option<&str>) {
+fn reload(only: Option<&str>) -> u64 {
     let msg = only.map(str::to_string);
     let mut g = lock(&TX);
+    let n = SENT.fetch_add(1, Ordering::SeqCst) + 1;
     if g.as_ref().is_none_or(|tx| tx.send(msg).is_err()) {
         let (tx, rx) = channel();
         let _ = tx.send(None);
@@ -527,6 +535,42 @@ fn reload(only: Option<&str>) {
             .spawn(move || worker(rx));
         *g = Some(tx);
     }
+    n
+}
+
+fn wait_reloaded(n: u64) -> bool {
+    let g = lock(&SERVED.0);
+    let (g, _) = SERVED
+        .1
+        .wait_timeout_while(g, Duration::from_secs(3), |served| *served < n)
+        .unwrap_or_else(|e| e.into_inner());
+    *g >= n
+}
+
+fn swap_in(root: &Path, id: &str, tmp: &Path) -> Result<(), String> {
+    let dest = root.join(id);
+    let old = root.join(format!("{id}.old"));
+    let io = |e: std::io::Error| e.to_string();
+    let storage = dest.join("storage.json");
+    match std::fs::metadata(&storage) {
+        Ok(_) => {
+            std::fs::copy(&storage, tmp.join("storage.json")).map_err(io)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    if dest.exists() {
+        std::fs::rename(&dest, &old).map_err(io)?;
+    }
+    if let Err(e) = std::fs::rename(tmp, &dest) {
+        if old.exists() {
+            let _ = std::fs::rename(&old, &dest);
+        }
+        return Err(e.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
 }
 
 pub fn init(app: &AppHandle) {
@@ -579,9 +623,8 @@ pub fn user_plugins_install(
     if on.contains(&m.id) {
         on.retain(|x| x != &m.id);
         save_enabled(&root, &on)?;
-        reload(Some(&m.id));
+        wait_reloaded(reload(Some(&m.id)));
     }
-    let dest = root.join(&m.id);
     let tmp = root.join(format!("{}.new", m.id));
     let _ = std::fs::remove_dir_all(&tmp);
     let io = |e: std::io::Error| e.to_string();
@@ -589,11 +632,10 @@ pub fn user_plugins_install(
     let pretty = serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?;
     std::fs::write(tmp.join("manifest.json"), pretty).map_err(io)?;
     std::fs::write(tmp.join(&m.main), code).map_err(io)?;
-    let _ = std::fs::rename(dest.join("storage.json"), tmp.join("storage.json"));
-    if dest.exists() {
-        std::fs::remove_dir_all(&dest).map_err(io)?;
+    if let Err(e) = swap_in(&root, &m.id, &tmp) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return Err(e);
     }
-    std::fs::rename(&tmp, &dest).map_err(io)?;
     set_error(&m.id, None);
     Ok(infos(&root))
 }
@@ -634,7 +676,7 @@ pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<Pl
     let mut ids = enabled(&root);
     ids.retain(|x| x != &m.id);
     save_enabled(&root, &ids)?;
-    reload(Some(&m.id));
+    wait_reloaded(reload(Some(&m.id)));
     std::fs::remove_dir_all(root.join(&m.id)).map_err(|e| e.to_string())?;
     set_error(&m.id, None);
     Ok(infos(&root))
@@ -727,6 +769,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn update_keeps_settings_and_a_failed_swap_keeps_the_old_version() {
+        let root = temp("swap");
+        let (dest, tmp) = (root.join("p"), root.join("p.new"));
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("main.js"), "old").unwrap();
+        let read = |f: &str| std::fs::read_to_string(dest.join(f)).unwrap();
+        assert!(swap_in(&root, "p", &root.join("missing.new")).is_err());
+        assert_eq!(read("main.js"), "old");
+        std::fs::write(dest.join("storage.json"), r#"{"a":1}"#).unwrap();
+        assert!(swap_in(&root, "p", &root.join("missing.new")).is_err());
+        assert_eq!(
+            (read("main.js"), read("storage.json")),
+            ("old".into(), r#"{"a":1}"#.into())
+        );
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("main.js"), "new").unwrap();
+        swap_in(&root, "p", &tmp).unwrap();
+        assert_eq!(
+            (read("main.js"), read("storage.json")),
+            ("new".into(), r#"{"a":1}"#.into())
+        );
+        assert!(!tmp.exists() && !root.join("p.old").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_waits_until_the_worker_took_the_reload() {
+        assert!(wait_reloaded(reload(Some("not-installed"))));
     }
 
     #[test]
