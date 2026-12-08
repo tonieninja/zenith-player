@@ -14,6 +14,7 @@ export type PopoverItem = {
   section?: string;
   danger?: boolean;
   disabled?: boolean;
+  keepOpen?: boolean;
   onSelect: () => void;
 };
 
@@ -200,7 +201,7 @@ export function PopoverMenu({
             onClick={(e) => {
               e.stopPropagation();
               if (item.disabled) return;
-              close();
+              if (!item.keepOpen) close();
               item.onSelect();
             }}
           >

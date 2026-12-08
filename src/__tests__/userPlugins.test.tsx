@@ -67,6 +67,8 @@ describe('user plugins', () => {
     await act(async () => createRoot(el).render(<UserPlugins t={translations.en} />));
     invoke.mockResolvedValueOnce('C:/x').mockRejectedValueOnce('manifest.json not found');
     await act(async () => el.querySelector<HTMLButtonElement>('.queue-clear-btn')!.click());
-    expect(el.querySelector('[role="alert"]')?.textContent).toBe('manifest.json not found');
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(
+      'Plugin error: manifest.json not found'
+    );
   });
 });

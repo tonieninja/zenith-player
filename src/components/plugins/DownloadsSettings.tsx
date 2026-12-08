@@ -210,7 +210,10 @@ export function DownloadsSettings({
                   className="np-cancel-btn"
                   aria-label={`${t.dlDelete} ${d.title}`}
                   onClick={async () => {
-                    setItems(await deleteDownload(d.id).then(listDownloads, listDownloads));
+                    await deleteDownload(d.id).catch((e) =>
+                      setErr(t.dlFailed.replace('{err}', () => errorText(t, e)))
+                    );
+                    setItems(await listDownloads());
                   }}
                 >
                   {t.dlDelete}
@@ -228,7 +231,10 @@ export function DownloadsSettings({
                   return;
                 }
                 setConfirmClear(false);
-                setItems(await clearDownloads().then(listDownloads, listDownloads));
+                await clearDownloads().catch((e) =>
+                  setErr(t.dlFailed.replace('{err}', () => errorText(t, e)))
+                );
+                setItems(await listDownloads());
               }}
             >
               {confirmClear ? t.dlClearConfirm : t.dlClearAll}
