@@ -1,6 +1,6 @@
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use discord_rich_presence::{DiscordIpc, DiscordIpcClient};
 use serde::Deserialize;
@@ -16,6 +16,21 @@ struct Conn {
 static CLIENT: Mutex<Option<Conn>> = Mutex::new(None);
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static NONCE: AtomicU64 = AtomicU64::new(0);
+static STUCK: AtomicBool = AtomicBool::new(false);
+const REPLY_WAIT: Duration = Duration::from_secs(5);
+
+fn timed<T: Send + 'static>(wait: Duration, f: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    if STUCK.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let r = f();
+        STUCK.store(false, Ordering::SeqCst);
+        let _ = tx.send(r);
+    });
+    rx.recv_timeout(wait).ok()
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -138,17 +153,29 @@ fn ensure_connected(guard: &mut Option<Conn>, client_id: &str) -> Result<(), Str
     if let Some(mut old) = guard.take() {
         let _ = old.client.close();
     }
+    if STUCK.load(Ordering::SeqCst) {
+        set_status("no-discord".into());
+        return Err("Discord isn't answering".into());
+    }
     let mut client =
         DiscordIpcClient::new(client_id).map_err(|e| format!("Discord client init failed: {e}"))?;
     if let Err(e) = client.connect_ipc() {
         set_status("no-discord".into());
         return Err(format!("Discord connect failed (is Discord running?): {e}"));
     }
-    let shake = client
-        .send(json!({ "v": 1, "client_id": client_id }), 0)
-        .and_then(|_| client.recv())
-        .map_err(|e| e.to_string())
-        .and_then(|(op, v)| check_handshake(op, &v));
+    let hello = json!({ "v": 1, "client_id": client_id });
+    let answer = timed(REPLY_WAIT, move || {
+        let r = client
+            .send(hello, 0)
+            .and_then(|_| client.recv())
+            .map_err(|e| e.to_string())
+            .and_then(|(op, v)| check_handshake(op, &v));
+        (client, r)
+    });
+    let Some((mut client, shake)) = answer else {
+        set_status("no-discord".into());
+        return Err("Discord isn't answering".into());
+    };
     match shake {
         Ok(user) => {
             set_status(format!("connected:{user}"));
@@ -250,26 +277,35 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
 }
 
 fn set_activity(conn: &mut Option<Conn>, activity: Value) -> Result<(), String> {
-    let Some(c) = conn.as_mut() else {
+    let Some(Conn { id, user, client }) = conn.take() else {
         return Ok(());
     };
     let cmd = json!({
         "cmd": "SET_ACTIVITY",
         "args": { "pid": std::process::id(), "activity": activity },
     });
-    match exchange(&mut c.client, cmd) {
+    let answer = timed(REPLY_WAIT, move || {
+        let mut client = client;
+        let r = exchange(&mut client, cmd);
+        (client, r)
+    });
+    let Some((mut client, r)) = answer else {
+        set_status("no-discord".into());
+        return Err("Discord isn't answering".into());
+    };
+    match r {
         Ok(Ok(())) => {
-            set_status(format!("connected:{}", c.user));
+            set_status(format!("connected:{user}"));
+            *conn = Some(Conn { id, user, client });
             Ok(())
         }
         Ok(Err(rejected)) => {
             set_status(rejected.clone());
+            *conn = Some(Conn { id, user, client });
             Err(rejected)
         }
         Err(io) => {
-            if let Some(mut dead) = conn.take() {
-                let _ = dead.client.close();
-            }
+            let _ = client.close();
             set_status("no-discord".into());
             Err(format!("Discord set_activity failed: {io}"))
         }
@@ -388,6 +424,26 @@ mod tests {
             discord_status()
         );
         let _ = block_on(discord_disconnect());
+    }
+
+    #[test]
+    fn a_hung_discord_frees_the_caller_and_holds_back_new_attempts() {
+        let (go, wait) = mpsc::channel::<()>();
+        let at = std::time::Instant::now();
+        let short = Duration::from_millis(50);
+        assert_eq!(timed(short, move || wait.recv().is_ok()), None);
+        assert!(at.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            timed(short, || 2),
+            None,
+            "drugi wątek nie może zawisnąć obok pierwszego"
+        );
+        go.send(()).unwrap();
+        while STUCK.load(Ordering::SeqCst) {
+            assert!(at.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(timed(short, || 3), Some(3));
     }
 
     #[test]
