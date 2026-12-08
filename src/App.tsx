@@ -4045,6 +4045,7 @@ export default function App() {
       if (!audio.hasSource || trackSwitchingRef.current) return;
       const id = currentTrackIdRef.current;
       const resumeAt = progressRef.current;
+      const wasPlaying = isPlayingRef.current;
       const restore = () => {
         audio.removeEventListener('loadedmetadata', restore);
         if (currentTrackIdRef.current !== id) return;
@@ -4105,6 +4106,11 @@ export default function App() {
       };
       const giveUp = () => {
         audio.removeEventListener('loadedmetadata', restore);
+        if (!wasPlaying) {
+          setBuffering(false);
+          void showStreamStuck(currentLang(), id, navigator.onLine);
+          return;
+        }
         void tryAlternate().then((ok) => {
           if (!ok) skipAhead();
         });
@@ -4122,9 +4128,7 @@ export default function App() {
         audio.src = url;
         audio.volume = volumeRef.current;
         audio.addEventListener('loadedmetadata', restore);
-        audio.play().catch(() => {
-          giveUp();
-        });
+        if (wasPlaying) audio.play().catch(() => giveUp());
       });
     };
 
