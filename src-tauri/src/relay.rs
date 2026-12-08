@@ -73,7 +73,7 @@ struct Live {
     path: Option<PathBuf>,
     attached: Option<Instant>,
     hello: bool,
-    out_state: Option<String>,
+    out_state: Option<(String, Instant)>,
     out_search: Option<String>,
     seen: VecDeque<(i64, u64)>,
     sent_to: Option<(String, Instant)>,
@@ -365,7 +365,7 @@ fn on_phone(v: Value) {
 
 pub(crate) fn outgoing(payload: &str) {
     if payload.starts_with("{\"type\":\"state\"") {
-        live(|l| l.out_state = Some(payload.to_string()));
+        live(|l| l.out_state = Some((payload.to_string(), Instant::now())));
     } else if payload.starts_with("{\"type\":\"search\"") {
         live(|l| l.out_search = Some(payload.to_string()));
     }
@@ -481,9 +481,12 @@ async fn pump() {
             continue;
         }
         let (raw, hello) = live(|l| (l.out_state.clone(), std::mem::take(&mut l.hello)));
-        let Some(full) = raw.and_then(|r| serde_json::from_str::<Value>(&r).ok()) else {
+        let Some((mut full, at)) =
+            raw.and_then(|(r, at)| Some((serde_json::from_str::<Value>(&r).ok()?, at)))
+        else {
             continue;
         };
+        crate::remote::advance(&mut full, at.elapsed());
         let Some((c, m)) = sealed_state(&room, &full) else {
             continue;
         };
