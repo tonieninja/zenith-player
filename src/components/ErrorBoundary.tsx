@@ -17,6 +17,41 @@ const TEXT = {
     copy: 'Kopiuj szczegóły błędu',
     copied: 'Skopiowano',
   },
+  de: {
+    title: 'In der Oberfläche von Zenith ist ein Fehler aufgetreten',
+    body: 'Die Musik läuft vielleicht weiter. Lade das Fenster neu, damit es wieder funktioniert.',
+    reload: 'Neu laden',
+    copy: 'Fehlerdetails kopieren',
+    copied: 'Kopiert',
+  },
+  es: {
+    title: 'Zenith ha tenido un error en la interfaz',
+    body: 'Puede que la música siga sonando. Recarga la ventana para recuperarla.',
+    reload: 'Recargar',
+    copy: 'Copiar detalles del error',
+    copied: 'Copiado',
+  },
+  fr: {
+    title: "Zenith a rencontré une erreur d'interface",
+    body: 'La musique continue peut-être. Rechargez la fenêtre pour la rétablir.',
+    reload: 'Recharger',
+    copy: "Copier les détails de l'erreur",
+    copied: 'Copié',
+  },
+  it: {
+    title: "Zenith ha avuto un errore nell'interfaccia",
+    body: 'La musica potrebbe continuare. Ricarica la finestra per ripristinarla.',
+    reload: 'Ricarica',
+    copy: "Copia i dettagli dell'errore",
+    copied: 'Copiato',
+  },
+  'pt-BR': {
+    title: 'O Zenith teve um erro na interface',
+    body: 'A música pode continuar tocando. Recarregue a janela para voltar ao normal.',
+    reload: 'Recarregar',
+    copy: 'Copiar detalhes do erro',
+    copied: 'Copiado',
+  },
 };
 
 function uiText() {

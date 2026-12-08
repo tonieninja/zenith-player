@@ -5317,7 +5317,7 @@ export default function App() {
   const asTrack = (r: RemoteTrack): Track => ({
     id: r.id,
     type: 'track',
-    title: r.title || 'Unknown',
+    title: r.title || translations[langRef.current].unknownTrack,
     artist: r.artist || '',
     cover: r.cover,
     coverSmall: r.cover,
@@ -5554,8 +5554,8 @@ export default function App() {
         const guestTrack: Track = {
           id: state.trackId,
           type: 'track',
-          title: state.title || 'Unknown',
-          artist: state.artist || 'Unknown',
+          title: state.title || translations[langRef.current].unknownTrack,
+          artist: state.artist || translations[langRef.current].unknownArtist,
           cover: state.coverUrl || '',
           coverSmall: state.coverUrl,
           coverLarge: state.coverUrl,
@@ -5580,7 +5580,7 @@ export default function App() {
       }
     });
     return () => unregisterRoomSyncHandler();
-  }, [pluginStates, audio, playByIndex, seekTo, queueIndexRef, queueRef]);
+  }, [pluginStates, audio, playByIndex, seekTo, queueIndexRef, queueRef, langRef]);
 
   useEffect(() => {
     registerDualSenseHandler((action) => {
