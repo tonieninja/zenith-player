@@ -1182,7 +1182,9 @@ export default function App() {
       setFeedTabLoading('search', true);
       setSearchFailed(false);
       setSections([]);
-      const safety = window.setTimeout(() => setFeedTabLoading('search', false), 15000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.search) setFeedTabLoading('search', false);
+      }, 15000);
       navigateTo('search');
       setActiveMood(null);
       setBrowseEmptyKind(null);
@@ -1310,7 +1312,9 @@ export default function App() {
         setBrowseEmptyKind(null);
       }
       if (homeEmptyRef.current) void showCachedHome(language, dataSeq);
-      const safety = window.setTimeout(() => setFeedTabLoading('home', false), 8000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.home) setFeedTabLoading('home', false);
+      }, 8000);
       getHomeFeed(language)
         .then((feed) => {
           if (dataSeq !== feedSeqRef.current.home) return;
@@ -1442,7 +1446,9 @@ export default function App() {
       setActiveMood(null);
       setBrowseEmptyKind(null);
       clearHomeBrowseCache();
-      const safety = window.setTimeout(() => setFeedTabLoading('explore', false), 8000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.explore) setFeedTabLoading('explore', false);
+      }, 8000);
       getExplore(language)
         .then((data) => {
           if (dataSeq !== feedSeqRef.current.explore) return;
@@ -1469,7 +1475,9 @@ export default function App() {
       setBrowseEmptyKind(null);
       setActiveMood(categoryId);
       setSections([]);
-      const safety = window.setTimeout(() => setFeedTabLoading('mood', false), 8000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.mood) setFeedTabLoading('mood', false);
+      }, 8000);
       getMoodPage(browseId, title, language)
         .then((data) => {
           if (dataSeq !== feedSeqRef.current.mood) return;
@@ -1499,7 +1507,9 @@ export default function App() {
       setBrowseEmptyKind(null);
       setSections([]);
       navigateTo('mood');
-      const safety = window.setTimeout(() => setFeedTabLoading('mood', false), 12000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.mood) setFeedTabLoading('mood', false);
+      }, 12000);
       const isArtist = item.id.startsWith('UC') && !item.id.includes('::');
       setArtistPage((prev) =>
         isArtist
@@ -1553,7 +1563,9 @@ export default function App() {
       setBrowseEmptyKind(null);
       setSections([]);
       navigateTo('mood');
-      const safety = window.setTimeout(() => setFeedTabLoading('mood', false), 45000);
+      const safety = window.setTimeout(() => {
+        if (dataSeq === feedSeqRef.current.mood) setFeedTabLoading('mood', false);
+      }, 45000);
       try {
         const various = translations[lang].variousArtists;
         const res = await loadPlaylistItems(
@@ -1812,7 +1824,9 @@ export default function App() {
       } else {
         setLibLoading(true);
       }
-      const safety = window.setTimeout(() => setLibLoading(false), 8000);
+      const safety = window.setTimeout(() => {
+        if (reqId === libReqIdRef.current) setLibLoading(false);
+      }, 8000);
       try {
         if (!(await isLoggedIn())) {
           clearAuthCache();
