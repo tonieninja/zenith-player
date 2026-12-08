@@ -2663,6 +2663,11 @@ button.modal-close-icon {
   background: #07070b;
 }
 
+.plugin-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .lyrics-failures {
   display: flex;
   flex-direction: column;
