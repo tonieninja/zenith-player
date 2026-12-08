@@ -1150,10 +1150,11 @@ export function PluginsPanel({
               </div>
               <button
                 role="switch"
-                aria-checked={remotePair}
+                aria-checked={remotePair || !remotePin.trim()}
                 aria-label={t.remotePairMode}
                 type="button"
-                className={`plugin-toggle ${remotePair ? 'on' : ''}`}
+                disabled={!remotePin.trim()}
+                className={`plugin-toggle ${remotePair || !remotePin.trim() ? 'on' : ''}`}
                 onClick={() => {
                   const next = !remotePair;
                   setRemotePairState(next);

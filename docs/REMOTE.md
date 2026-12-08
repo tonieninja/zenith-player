@@ -6,7 +6,8 @@ Turn on _Plugins → Control and remote → Phone remote_. You get an address li
 From the phone you can play, skip, like, seek and change the volume, and see the queue, live lyrics and search.
 Add the page to your home screen and it opens like an app.
 
-- Only local addresses get an answer, and a phone has to be paired before it can do anything.
+- Only local addresses get an answer, and a phone has to be paired with the QR code or know the PIN before it
+  can do anything. Without a PIN the one-time QR link stays on.
 - On Windows tick the firewall option at the end of the installer or use the button in the plugin. On Linux open
   the port yourself, for example `sudo ufw allow 8765/tcp`.
 - With the plugin off there's no server at all.

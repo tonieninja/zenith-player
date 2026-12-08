@@ -409,7 +409,7 @@
   "remotePaired": "Dispositivos pareados",
   "remoteForget": "Esquecer todos",
   "remotePin": "PIN (opcional)",
-  "remotePinDesc": "Pedido uma vez por dispositivo quando o link QR de uso único está desligado. Deixe vazio para não usar PIN.",
+  "remotePinDesc": "Pedido uma vez por dispositivo quando o link QR de uso único está desligado. Sem PIN o link QR fica ligado.",
   "remoteClients": "Dispositivos conectados",
   "remoteStarting": "Iniciando…",
   "remoteError": "Não foi possível iniciar o servidor",

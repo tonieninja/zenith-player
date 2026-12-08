@@ -409,7 +409,7 @@
   "remotePaired": "Paired devices",
   "remoteForget": "Forget all",
   "remotePin": "PIN (optional)",
-  "remotePinDesc": "Asked once per device when the one-time QR link is off. Leave it blank to skip the PIN.",
+  "remotePinDesc": "Asked once per device when the one-time QR link is off. Without a PIN the QR link stays on.",
   "remoteClients": "Connected devices",
   "remoteStarting": "Starting…",
   "remoteError": "Couldn't start the server",
