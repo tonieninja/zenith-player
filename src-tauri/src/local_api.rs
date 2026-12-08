@@ -342,7 +342,7 @@ pub fn local_api_stop() {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn local_api_new_token(app: AppHandle) -> Result<String, String> {
     let t = load_or_new_token(&app, true)?;
     if let Some(s) = lock(&SERVER).as_mut() {

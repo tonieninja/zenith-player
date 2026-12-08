@@ -435,7 +435,7 @@ pub fn forget_session() {
     crate::ytm_api::clear_cookie_cache();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn forget_ytm_session_file(app: AppHandle) -> Result<(), String> {
     let path = session_path(&app)?;
     if path.exists() {
@@ -649,13 +649,13 @@ fn infos(acc: &Accounts) -> Vec<AccountInfo> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_list(app: AppHandle, webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
     main_window_only(&webview)?;
     with_accounts(&app, |acc| infos(acc))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_remember(
     app: AppHandle,
     webview: tauri::Webview,
@@ -675,7 +675,7 @@ pub fn accounts_remember(
     })?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_switch(
     app: AppHandle,
     webview: tauri::Webview,
@@ -698,14 +698,18 @@ pub fn accounts_switch(
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
         crate::secret_store::write_session(&path, &json)?;
-        if JAR_KEPT.swap(false, Ordering::SeqCst) {
-            wipe_webview_auth_cookies(&app);
+        let wipe = |app: &AppHandle| {
+            wipe_webview_auth_cookies(app);
+            Ok(())
+        };
+        if JAR_KEPT.swap(false, Ordering::SeqCst) && with_webview_on_main(&app, wipe).is_err() {
+            JAR_KEPT.store(true, Ordering::SeqCst);
         }
     }
     with_accounts(&app, |acc| save_accounts(&app, acc, persist))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_forget(
     app: AppHandle,
     webview: tauri::Webview,
