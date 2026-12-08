@@ -1,0 +1,99 @@
+import { act, createRef, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+
+let suggest: (input: string) => Promise<unknown> = async () => null;
+vi.mock('@tauri-apps/api/core', () => ({
+  invoke: vi.fn(async (cmd: string, args: { input?: string }) =>
+    cmd === 'ytm_suggestions' ? suggest(args.input ?? '') : null
+  ),
+}));
+vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
+
+const { Select } = await import('../components/ui/Select');
+const { SearchBox } = await import('../components/search/SearchBox');
+const { translations } = await import('../i18n');
+
+let host: HTMLDivElement;
+let root: Root;
+beforeAll(() => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Element.prototype.scrollIntoView = () => {};
+});
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.useRealTimers();
+});
+
+const key = (el: Element, k: string) =>
+  act(async () => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+  });
+
+it('keeps the keyboard highlight when the parent re-renders and closes on Tab', async () => {
+  let rerender = () => {};
+  function Parent() {
+    const [, setN] = useState(0);
+    rerender = () => setN((n) => n + 1);
+    return (
+      <Select
+        value="a"
+        ariaLabel="Pick"
+        options={['a', 'b', 'c'].map((v) => ({ value: v, label: v.toUpperCase() }))}
+        onChange={() => {}}
+      />
+    );
+  }
+  await act(async () => root.render(<Parent />));
+  const trigger = host.querySelector<HTMLButtonElement>('.zen-select-trigger')!;
+  await act(async () => trigger.click());
+  await key(trigger, 'ArrowDown');
+  const active = () => host.querySelector('.zen-select-option.active')?.textContent;
+  expect(active()).toBe('B');
+  await act(async () => rerender());
+  expect(active()).toBe('B');
+  await key(trigger, 'Tab');
+  expect(host.querySelector('[role="listbox"]')).toBeNull();
+});
+
+it('drops suggestions that belong to another query', async () => {
+  vi.useFakeTimers();
+  suggest = async (input) =>
+    input === 'abba'
+      ? { texts: [{ query: 'abba gold', runs: [{ text: 'abba gold' }] }], items: [] }
+      : new Promise(() => {});
+  const input = createRef<HTMLInputElement>();
+  await act(async () =>
+    root.render(
+      <SearchBox
+        lang="en"
+        t={translations.en}
+        inputRef={input}
+        handleRef={null}
+        onSearch={() => {}}
+        onPick={() => {}}
+      />
+    )
+  );
+  const type = (v: string) =>
+    act(async () => {
+      const el = input.current!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      await vi.advanceTimersByTimeAsync(200);
+    });
+  const rows = () => [...host.querySelectorAll('.search-suggest-row')].map((r) => r.textContent);
+  await act(async () => input.current!.focus());
+  await type('abba');
+  expect(rows()).toEqual(['abba gold']);
+  await type('abba g');
+  expect(rows()).toEqual(['abba gold']);
+  await type('metallica');
+  expect(rows()).toEqual([]);
+});

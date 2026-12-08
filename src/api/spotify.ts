@@ -134,6 +134,7 @@ export async function connectSpotify(): Promise<void> {
     state,
     timeoutSecs: 300,
   });
+  wait.catch(() => undefined);
   await openUrl(authorizeUrl(clientId, await pkceChallenge(verifier), state));
   const code = await wait;
   await tokenRequest({

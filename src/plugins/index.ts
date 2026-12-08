@@ -204,7 +204,10 @@ class PluginManager {
   }
 
   private persist() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.enabled));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.enabled));
+    } catch {
+    }
   }
 
   subscribe(fn: PluginListener): () => void {
