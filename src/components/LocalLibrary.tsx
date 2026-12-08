@@ -33,6 +33,8 @@ const toTrack = (t: LibTrack): Track => ({
   cover: t.cover ?? '',
 });
 
+const LIB_ROW_CAP = 5000;
+
 export function CollectionDialog({
   lang,
   initial,
@@ -259,7 +261,9 @@ export function LocalLibrary({
         ? `#${view.tag}`
         : t.libAllSaved;
   const folders = [...new Set(cols.map((c) => c.folder))];
-  const tracks = rows.map(toTrack);
+  const more = rows.length > LIB_ROW_CAP;
+  const shown = more ? rows.slice(0, LIB_ROW_CAP) : rows;
+  const tracks = shown.map(toTrack);
 
   return (
     <ModalOverlay
@@ -392,11 +396,12 @@ export function LocalLibrary({
                 </button>
               )}
             </div>
+            {more && <p className="plugin-desc">{t.libTooMany}</p>}
             {rows.length === 0 ? (
               <p className="plugin-desc local-lib-empty">{t.libLocalEmpty}</p>
             ) : (
               <ul className="local-lib-list">
-                {rows.map((r, i) => (
+                {shown.map((r, i) => (
                   <li key={r.id} className="local-lib-row">
                     <button
                       type="button"

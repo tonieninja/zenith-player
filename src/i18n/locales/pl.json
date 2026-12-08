@@ -631,6 +631,7 @@
   "panelGapNone": "Brak",
   "libMine": "Moja biblioteka",
   "libAllSaved": "Wszystkie zapisane",
+  "libTooMany": "Widać pierwsze 5000 utworów. Resztę znajdziesz wyszukiwaniem albo tagiem.",
   "libNewCollection": "Nowa kolekcja",
   "libRenameCollection": "Zmień nazwę kolekcji",
   "libCollectionName": "Nazwa kolekcji",

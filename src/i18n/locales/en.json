@@ -631,6 +631,7 @@
   "panelGapNone": "None",
   "libMine": "My library",
   "libAllSaved": "All saved",
+  "libTooMany": "Showing the first 5,000 tracks. Search or pick a tag to find the rest.",
   "libNewCollection": "New collection",
   "libRenameCollection": "Rename collection",
   "libCollectionName": "Collection name",
