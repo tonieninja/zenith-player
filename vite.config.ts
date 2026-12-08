@@ -8,6 +8,7 @@ export default defineConfig(async () => ({
   plugins: [react()],
   worker: { format: 'es' as const },
   build: {
+    target: ['chrome111', 'safari14'],
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),

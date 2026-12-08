@@ -72,7 +72,11 @@ html.opaque-window .mini-root {
   z-index: 3;
 }
 
-.mini-root:hover .mini-chips,
+.mini-root:hover .mini-chips {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 .mini-chips:has(:focus-visible) {
   opacity: 1;
   pointer-events: auto;

@@ -181,8 +181,8 @@ export async function pushLyricsOverlay(
     lines?.length ?? 0,
     payload.text?.length ?? 0,
     lines?.[0]?.time ?? '',
-    lines?.at(-1)?.time ?? '',
-    lines?.at(-1)?.text ?? '',
+    lines?.[lines.length - 1]?.time ?? '',
+    lines?.[lines.length - 1]?.text ?? '',
   ].join('|');
   const lyricsSame = !opts?.force && lyricsKey === lastLyricsKey;
   lastLyricsKey = lyricsKey;
