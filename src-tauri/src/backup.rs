@@ -35,8 +35,7 @@ fn columns(c: &rusqlite::Connection, table: &str) -> rusqlite::Result<Vec<String
     let mut q = c.prepare(&format!("PRAGMA table_info({table})"))?;
     let cols = q
         .query_map([], |r| r.get::<_, String>(1))?
-        .flatten()
-        .collect();
+        .collect::<rusqlite::Result<_>>()?;
     Ok(cols)
 }
 
@@ -58,16 +57,15 @@ fn dump(c: &rusqlite::Connection) -> rusqlite::Result<Value> {
                 }
                 Ok(Value::Array(row))
             })?
-            .flatten()
-            .collect();
+            .collect::<rusqlite::Result<_>>()?;
         out.insert(t.into(), json!({ "columns": cols, "rows": rows }));
     }
     Ok(Value::Object(out))
 }
 
-fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<usize> {
+fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usize)> {
     let tx = c.unchecked_transaction()?;
-    let mut n = 0;
+    let (mut n, mut bad) = (0, 0);
     for t in TABLES {
         let Some(part) = db.get(t) else { continue };
         if matches!(t, "lib_collections" | "lib_collection_items") {
@@ -103,7 +101,10 @@ fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<usize> {
         let at_i = cols.iter().position(|c| *c == "at");
         let vid_i = cols.iter().position(|c| *c == "video_id");
         for row in part["rows"].as_array().into_iter().flatten() {
-            let Some(row) = row.as_array() else { continue };
+            let Some(row) = row.as_array() else {
+                bad += 1;
+                continue;
+            };
             let val = |i: usize| -> Sql {
                 match row.get(i) {
                     Some(Value::String(s)) => Sql::Text(s.clone()),
@@ -120,13 +121,16 @@ fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<usize> {
                 vals.push(at_i.map(val).unwrap_or(Sql::Null));
                 vals.push(vid_i.map(val).unwrap_or(Sql::Null));
             }
-            n += q.execute(rusqlite::params_from_iter(vals)).unwrap_or(0);
+            match q.execute(rusqlite::params_from_iter(vals)) {
+                Ok(k) => n += k,
+                Err(_) => bad += 1,
+            }
         }
     }
     n += merge_collections(&tx, db)?;
     n = n.saturating_sub(crate::db::drop_lastfm_dupes(&tx)?);
     tx.commit()?;
-    Ok(n)
+    Ok((n, bad))
 }
 
 fn backup_rows(db: &Value, table: &str, names: &[&str]) -> Vec<Vec<Value>> {
@@ -253,7 +257,7 @@ pub fn backup_export(
     let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
     let favorites: Value =
         serde_json::from_str(&crate::prefs::favorites_load(app.clone())).unwrap_or(json!([]));
-    let db = crate::db::with_read(dump).unwrap_or(Value::Null);
+    let db = crate::db::with_read(dump)?;
     let body = json!({
         "format": FORMAT,
         "version": 1,
@@ -277,8 +281,14 @@ pub fn backup_export(
         path = dir.join(format!("{base} ({n}).json"));
         n += 1;
     }
-    std::fs::write(&path, body.to_string()).map_err(|e| e.to_string())?;
+    crate::fsx::write_atomic(&path, body.to_string()).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct Restored {
+    prefs: HashMap<String, String>,
+    skipped: usize,
 }
 
 #[tauri::command(async)]
@@ -286,7 +296,7 @@ pub fn backup_import(
     app: AppHandle,
     webview: tauri::Webview,
     body: String,
-) -> Result<HashMap<String, String>, String> {
+) -> Result<Restored, String> {
     crate::auth_store::main_window_only(&webview)?;
     if body.len() > MAX_BYTES {
         return Err("backup too big".into());
@@ -307,9 +317,11 @@ pub fn backup_import(
     if let Some(body) = &favorites {
         crate::prefs::favorites_save(app, body.clone())?;
     }
-    if v["db"].is_object() {
-        crate::db::with(|c| restore(c, &v["db"]))?;
-    }
+    let skipped = if v["db"].is_object() {
+        crate::db::with(|c| restore(c, &v["db"]))?.1
+    } else {
+        0
+    };
     let mut prefs: HashMap<String, String> = v["prefs"]
         .as_object()
         .map(|m| {
@@ -323,7 +335,7 @@ pub fn backup_import(
     if let Some(body) = favorites {
         prefs.insert("zenith_saved_tracks".into(), body);
     }
-    Ok(prefs)
+    Ok(Restored { prefs, skipped })
 }
 
 #[cfg(test)]
@@ -335,6 +347,24 @@ mod tests {
         c.execute_batch(crate::db::SCHEMA).unwrap();
         crate::library::migrate(&c);
         c
+    }
+
+    #[test]
+    fn rows_that_do_not_fit_are_counted_not_hidden() {
+        let d = json!({
+            "plays": {
+                "columns": ["video_id", "title", "artist", "at", "artist_key", "title_key"],
+                "rows": [["v1", "T", "A", 1, "a", "t"], ["v2", null, "A", 2, "a", "t"], "junk"]
+            }
+        });
+        assert_eq!(restore(&mem(), &d).unwrap(), (1, 2));
+    }
+
+    #[test]
+    fn a_broken_table_fails_the_export_instead_of_leaving_it_out() {
+        let c = mem();
+        c.execute_batch("DROP TABLE ratings").unwrap();
+        assert!(dump(&c).is_err());
     }
 
     #[test]
@@ -356,8 +386,8 @@ mod tests {
             .unwrap()
             .push(json!("evil); DROP TABLE plays;--"));
         let b = mem();
-        assert_eq!(restore(&b, &d).unwrap(), 2);
-        assert_eq!(restore(&b, &d).unwrap(), 0);
+        assert_eq!(restore(&b, &d).unwrap(), (2, 0));
+        assert_eq!(restore(&b, &d).unwrap(), (0, 0));
         let n: i64 = b
             .query_row("SELECT COUNT(*) FROM plays", [], |r| r.get(0))
             .unwrap();
@@ -379,7 +409,7 @@ mod tests {
         add("lastfm", 9_000_000);
         let d = dump(&a).unwrap();
         let b = mem();
-        assert_eq!(restore(&b, &d).unwrap(), 2);
+        assert_eq!(restore(&b, &d).unwrap(), (2, 0));
         let n: i64 = b
             .query_row(
                 "SELECT COUNT(*) FROM plays WHERE source='lastfm'",
@@ -407,8 +437,8 @@ mod tests {
             )
             .unwrap();
         let d = dump(&other).unwrap();
-        assert_eq!(restore(&local, &d).unwrap(), 4);
-        assert_eq!(restore(&local, &d).unwrap(), 0);
+        assert_eq!(restore(&local, &d).unwrap(), (4, 0));
+        assert_eq!(restore(&local, &d).unwrap(), (0, 0));
         let items = |name: &str| -> Vec<String> {
             let mut q = local
                 .prepare(

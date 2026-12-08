@@ -684,6 +684,7 @@
   "backupImport": "Importieren",
   "backupSaved": "Sicherung gespeichert unter {path}",
   "backupRestored": "Sicherung wiederhergestellt, Zenith lädt neu",
+  "backupSkipped": "Sicherung wiederhergestellt, übersprungene Einträge: {n}. Zenith lädt neu",
   "backupFailed": "Sicherung fehlgeschlagen",
   "audioOutputMissing": "nicht verbunden",
   "audioExclusive": "Bit-perfect (exklusiv)",

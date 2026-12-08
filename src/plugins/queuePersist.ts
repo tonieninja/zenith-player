@@ -7,6 +7,11 @@ const POS_KEY = 'zenith_queue_pos';
 
 type PersistedPos = { id: string; progress: number; wasPlaying: boolean; savedAt: number };
 
+let frozen = false;
+export function freezePersistedQueue() {
+  frozen = true;
+}
+
 function readPos(): PersistedPos | null {
   try {
     const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null') as PersistedPos | null;
@@ -17,6 +22,7 @@ function readPos(): PersistedPos | null {
 }
 
 export function savePersistedProgress(trackId: string, progress: number, wasPlaying: boolean) {
+  if (frozen) return;
   try {
     const pos: PersistedPos = {
       id: trackId,
@@ -85,6 +91,7 @@ export function savePersistedQueue(
   playingFromId: string | null = null,
   shuffleOrder: string[] | null = null
 ): boolean {
+  if (frozen) return false;
   try {
     const LIMIT = 200;
     const safeIndex = Math.max(0, Math.min(index, queue.length - 1));
