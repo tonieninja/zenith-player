@@ -21,7 +21,8 @@ sudo apt install build-essential cmake pkg-config libwebkit2gtk-4.1-dev libgtk-3
 ```
 
 Add `rpm` if you want the rpm; CI builds the deb and rpm on Ubuntu 22.04. The AppImage is built in an Arch Linux
-container and carries its own glibc (`Dockerfile.linux`, `pnpm dist:linux`). On ARM64 the container starts from
+container and carries its own glibc (`Dockerfile.linux`; on Windows `pnpm dist:linux` runs it through Docker or an
+Arch Linux WSL distro, on Arch itself `bash scripts/build-linux.sh`). On ARM64 the container starts from
 `ghcr.io/pkgforge-dev/archlinux` (`docker build --build-arg BASE=ghcr.io/pkgforge-dev/archlinux:latest ...`),
 because the official Arch image is x86_64 only.
 
