@@ -1,10 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from '../api/youtube';
 
-let cur: { track: Track; at: number; t: number } | null = null;
+let cur: { track: Track; at: number; pos: number; wall: number; heard: number } | null = null;
+
+const MAX_RATE = 2;
 
 export function playLogTick(id: string, t: number) {
-  if (cur && cur.track.id === id && t > cur.t) cur.t = t;
+  if (!cur || cur.track.id !== id) return;
+  const now = Date.now();
+  const step = Math.min(t - cur.pos, ((now - cur.wall) / 1000) * MAX_RATE + 1);
+  if (step > 0) cur.heard += step;
+  cur.pos = t;
+  cur.wall = now;
 }
 
 export function playLogRepeat() {
@@ -17,7 +24,8 @@ export function playLogRepeat() {
 export function playLogSwitch(next: Track | null, duration?: number) {
   const prev = cur;
   if (prev && next && prev.track.id === next.id) return;
-  cur = next ? { track: next, at: Date.now(), t: 0 } : null;
+  const now = Date.now();
+  cur = next ? { track: next, at: now, pos: 0, wall: now, heard: 0 } : null;
   if (!prev) return;
   void invoke('db_log_play', {
     play: {
@@ -26,7 +34,7 @@ export function playLogSwitch(next: Track | null, duration?: number) {
       artist: prev.track.artist,
       album: prev.track.album ?? null,
       duration: prev.track.durationSec ?? duration ?? null,
-      listened: prev.t,
+      listened: Math.round(prev.heard),
       at: prev.at,
     },
   }).catch(() => undefined);
