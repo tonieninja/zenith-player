@@ -499,6 +499,7 @@
   "handoffSent": "Läuft jetzt auf {device}",
   "handoffFrom": "Übernommen von {device}",
   "handoffNoAnswer": "{device} antwortet nicht. Ist Zenith dort geöffnet?",
+  "relayClockOff": "Die Uhr dieses Computers geht {min} Min. falsch. Schalte die automatische Zeit ein, sonst erreichen Play Anywhere und die Fernbedienung übers Internet keine Nachrichten.",
   "handoffFailed": "Der Song konnte nicht übergeben werden",
   "karaokeVocals": "Gesang entfernen",
   "karaokeVocalsBack": "Gesang zurückholen",

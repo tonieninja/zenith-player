@@ -499,6 +499,7 @@
   "handoffSent": "Gra teraz na: {device}",
   "handoffFrom": "Przejęte z: {device}",
   "handoffNoAnswer": "{device} nie odpowiada. Czy Zenith jest tam otwarty?",
+  "relayClockOff": "Zegar tego komputera spieszy się lub spóźnia o {min} min. Włącz automatyczny czas, inaczej Play Anywhere i pilot przez internet nie dostaną wiadomości.",
   "handoffFailed": "Nie udało się przekazać utworu",
   "karaokeVocals": "Usuń wokal",
   "karaokeVocalsBack": "Przywróć wokal",
