@@ -284,8 +284,9 @@ export class DualAudio {
   }
 
   pause() {
+    const tail = Boolean(this.fadeRaf) || !this.other.paused;
     this.cancelFade();
-    this.silenceOther();
+    if (tail) this.silenceOther();
     this.applyMasterVolume();
     this.el.pause();
   }

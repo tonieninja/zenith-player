@@ -35,7 +35,7 @@ export async function syncWindowOcclusion() {
   }
 }
 
-export function installWindowOcclusionHandlers(onFocus?: (focused: boolean) => void): () => void {
+export function installWindowOcclusionHandlers(): () => void {
   const win = getCurrentWindow();
   let unlistenFocus: (() => void) | undefined;
   let unlistenResize: (() => void) | undefined;
@@ -51,7 +51,6 @@ export function installWindowOcclusionHandlers(onFocus?: (focused: boolean) => v
 
   void win
     .onFocusChanged(({ payload: focused }) => {
-      onFocus?.(focused);
       if (focused) void syncWindowOcclusion();
       else if (document.hidden) applyOccluded(true);
     })
