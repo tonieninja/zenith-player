@@ -351,10 +351,8 @@ const PROGRESS_STEP: u64 = 1024 * 1024;
 pub(crate) async fn fetch_part(
     url: &str,
     part: &std::path::Path,
-    mut on_progress: impl FnMut(u64, u64),
+    on_progress: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
-    use reqwest::header::{CONTENT_RANGE, RANGE};
-    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = crate::stream_proxy::cached_client(&CLIENT, || {
         reqwest::Client::builder()
@@ -366,6 +364,17 @@ pub(crate) async fn fetch_part(
             .build()
     })
     .ok_or("no http client")?;
+    fetch_part_with(client, url, part, on_progress).await
+}
+
+pub(crate) async fn fetch_part_with(
+    client: &reqwest::Client,
+    url: &str,
+    part: &std::path::Path,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<u64, String> {
+    use reqwest::header::{CONTENT_RANGE, RANGE};
+    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
     let mut file = tokio::fs::File::create(part)
         .await
         .map_err(|e| e.to_string())?;
