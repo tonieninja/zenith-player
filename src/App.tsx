@@ -211,7 +211,7 @@ import {
   type Language,
 } from './i18n';
 import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
-import { syncCloseToTray } from './plugins/systemTray';
+import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
   abLoopPhase,
@@ -963,6 +963,21 @@ export default function App() {
   useEffect(() => pluginManager.subscribe((states) => setPluginStates(states)), []);
 
   useEffect(() => {
+    const off = listen('zenith-close-ask', () => setCloseAsk(true));
+    return () => void off.then((fn) => fn()).catch(() => undefined);
+  }, []);
+
+  const answerCloseAsk = useCallback(async (keep: boolean) => {
+    setCloseAsk(false);
+    localStorage.setItem(TRAY_CLOSE_ASKED, '1');
+    if (!keep) {
+      await syncCloseToTray(false);
+      pluginManager.setEnabled('system-tray', false);
+    }
+    void appWindow.close();
+  }, []);
+
+  useEffect(() => {
     let unlisten: (() => void) | undefined;
     listen<string>('zenith-aux-window-closed', (e) => {
       pluginManager.markWindowClosed(e.payload);
@@ -1179,7 +1194,9 @@ export default function App() {
     const tt = translations[lang];
     void invoke('set_tray_labels', {
       play: tt.trayPlayPause,
+      prev: tt.hkAction_prev,
       next: tt.trayNext,
+      like: tt.trayLike,
       show: tt.trayShow,
       quit: tt.trayQuit,
       sleepMins: tt.sleepStopsIn,
@@ -2058,6 +2075,7 @@ export default function App() {
   }, [completeLogin]);
 
   const [logoutAsk, setLogoutAsk] = useState(false);
+  const [closeAsk, setCloseAsk] = useState(false);
   const handleLogout = useCallback(() => {
     setLoginBusy(false);
     loginDoneRef.current = false;
@@ -8002,6 +8020,38 @@ export default function App() {
                 only={['smart-lyrics']}
               />
               <LyricsSourcesSettings lang={lang} />
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
+      {closeAsk && (
+        <ModalOverlay
+          onClick={() => setCloseAsk(false)}
+          onEscape={() => setCloseAsk(false)}
+          testId="tray-close-ask"
+        >
+          <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{t.trayCloseTitle}</h2>
+            </div>
+            <div className="modal-body np-modal-body">
+              <p className="plugin-desc">{t.trayCloseDesc}</p>
+              <div className="np-actions">
+                <button
+                  type="button"
+                  className="np-cancel-btn"
+                  onClick={() => void answerCloseAsk(false)}
+                >
+                  {t.trayCloseQuit}
+                </button>
+                <button
+                  type="button"
+                  className="np-create-btn"
+                  onClick={() => void answerCloseAsk(true)}
+                >
+                  {t.trayCloseKeep}
+                </button>
+              </div>
             </div>
           </div>
         </ModalOverlay>

@@ -1579,6 +1579,19 @@ pub mod headless {
     fn loop_mode(p: &Value) -> String {
         p["loopMode"].as_str().unwrap_or("off").to_string()
     }
+    pub fn now_line() -> String {
+        h(|h| {
+            let t = &h.plan["queue"][index(&h.plan)];
+            let title = t["title"].as_str().unwrap_or("").trim();
+            let artist = t["artist"].as_str().unwrap_or("").trim();
+            match (title.is_empty(), artist.is_empty()) {
+                (true, _) => String::new(),
+                (false, true) => title.to_string(),
+                _ => format!("{title} — {artist}"),
+            }
+        })
+    }
+
     fn at_queue_end() -> bool {
         h(|h| loop_mode(&h.plan) == "one" || index(&h.plan) + 1 >= queue_len(&h.plan))
     }
