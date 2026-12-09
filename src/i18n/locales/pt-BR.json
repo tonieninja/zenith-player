@@ -386,6 +386,7 @@
   "pluginNoMatch": "Nenhum plugin corresponde.",
   "offlineBadge": "Offline",
   "offlineHint": "Sem conexão. Você continua conectado e as músicas baixadas continuam tocando.",
+  "openDownloads": "Abrir downloads",
   "dlPlay": "Tocar",
   "dlDelete": "Excluir",
   "dlClearAll": "Excluir todos os downloads",

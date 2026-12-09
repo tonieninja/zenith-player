@@ -386,6 +386,7 @@
   "pluginNoMatch": "Aucun plugin ne correspond.",
   "offlineBadge": "Hors ligne",
   "offlineHint": "Pas de connexion. Vous êtes toujours connecté et les titres téléchargés continuent de jouer.",
+  "openDownloads": "Ouvrir les téléchargements",
   "dlPlay": "Lire",
   "dlDelete": "Supprimer",
   "dlClearAll": "Supprimer tous les téléchargements",

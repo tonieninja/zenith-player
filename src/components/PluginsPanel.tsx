@@ -163,6 +163,7 @@ interface PluginsPanelProps {
   onPlayTrack?: (track: Track, list: Track[]) => void;
   currentTrack?: Track | null;
   only?: string[];
+  openId?: string;
 }
 
 function PluginCard({
@@ -242,6 +243,7 @@ export function PluginsPanel({
   onPlayTrack,
   currentTrack,
   only,
+  openId,
 }: PluginsPanelProps) {
   const t = translations[lang];
   const [crossfadeSecs, setCrossfadeSecs] = useState(getCrossfadeSeconds);
@@ -260,7 +262,7 @@ export function PluginsPanel({
   const [overlayHideMeta, setOverlayHideMetaState] = useState(getOverlayHideMeta);
   const [secondHideMeta, setSecondHideMetaState] = useState(getSecondScreenHideMeta);
   const [lyricsSyncOffset, setLyricsSyncOffsetState] = useState(getLyricsSyncOffset);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(openId ?? null);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query);
   const [preloadDepth, setPreloadDepthState] = useState(getPreloadDepth);

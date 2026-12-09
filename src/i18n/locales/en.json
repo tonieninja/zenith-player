@@ -386,6 +386,7 @@
   "pluginNoMatch": "No plugins match that.",
   "offlineBadge": "Offline",
   "offlineHint": "No connection. You're still signed in, and downloaded tracks keep playing.",
+  "openDownloads": "Open downloads",
   "dlPlay": "Play",
   "dlDelete": "Delete",
   "dlClearAll": "Delete all downloads",
