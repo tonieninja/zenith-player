@@ -3043,13 +3043,10 @@ export default function App() {
         setPlayingFrom(null);
       }
       const col = lastCollectionRef.current;
-      const fromAlbum =
-        !!col &&
-        !!sectionTitle &&
-        col.title === sectionTitle &&
-        col.type !== 'artist' &&
-        (col.type === 'album' || isAlbumCollectionId(col.id));
-      playingFromIdRef.current = fromAlbum && col ? toPlainPlaylistId(col.id) : null;
+      const fromPage =
+        !!col && !!sectionTitle && col.title === sectionTitle && col.type !== 'artist';
+      const fromAlbum = fromPage && (col.type === 'album' || isAlbumCollectionId(col.id));
+      playingFromIdRef.current = fromPage ? toPlainPlaylistId(col.id) : null;
       playingAlbumRef.current = fromAlbum;
       await loadTrack(track, true, undefined, startAt);
     },
@@ -3084,6 +3081,20 @@ export default function App() {
     },
     [handleCollectionClick, handleItemClick]
   );
+  const openPlayingFrom = useCallback(() => {
+    const id = playingFromIdRef.current;
+    if (!id || !playingFrom) return;
+    const artist = id.startsWith('UC');
+    const item: Track = {
+      id,
+      type: artist ? 'artist' : isAlbumCollectionId(id) ? 'album' : 'playlist',
+      title: playingFrom,
+      artist: '',
+      cover: '',
+    };
+    if (artist) openBrowsePage(item);
+    else void openCollectionPage(item);
+  }, [playingFrom, openBrowsePage, openCollectionPage]);
   const playArtist = useCallback(
     (mode: ArtistPlayMode) => {
       if (artistPage) playArtistFrom(artistPage, sections, mode);
@@ -6810,7 +6821,14 @@ export default function App() {
                       {playingFrom && (
                         <div className="player-view-from">
                           <ListMusic size={14} aria-hidden="true" />
-                          {t.playingFrom} <strong>{playingFrom}</strong>
+                          {t.playingFrom}{' '}
+                          {playingFromIdRef.current ? (
+                            <button type="button" className="link-btn" onClick={openPlayingFrom}>
+                              <strong>{playingFrom}</strong>
+                            </button>
+                          ) : (
+                            <strong>{playingFrom}</strong>
+                          )}
                         </div>
                       )}
                       <div className="player-view-actions">
@@ -7472,6 +7490,30 @@ export default function App() {
                         {currentTrack.artist}
                       </span>
                     )}
+                    {playingFrom &&
+                      !cast.status &&
+                      (playingFromIdRef.current ? (
+                        <button
+                          type="button"
+                          className="player-from-line link-btn"
+                          title={`${t.playingFrom} ${playingFrom}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPlayingFrom();
+                          }}
+                        >
+                          <ListMusic size={12} aria-hidden />
+                          <span>{playingFrom}</span>
+                        </button>
+                      ) : (
+                        <span
+                          className="player-from-line"
+                          title={`${t.playingFrom} ${playingFrom}`}
+                        >
+                          <ListMusic size={12} aria-hidden />
+                          <span>{playingFrom}</span>
+                        </span>
+                      ))}
                     {cast.status && (
                       <span className="player-cast-line">
                         <Cast size={12} aria-hidden />
