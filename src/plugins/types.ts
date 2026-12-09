@@ -35,6 +35,7 @@ export interface ZenithPlugin {
   onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
   onPlayStateChange?(isPlaying: boolean): void;
   onSeek?(position: number): void;
+  onProgress?(position: number, duration: number): void;
   onAppFocus?(focused: boolean): void;
   onEnable?(): void;
   onDisable?(): void;
