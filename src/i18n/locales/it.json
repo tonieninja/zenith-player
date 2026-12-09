@@ -578,6 +578,8 @@
   "loginInProgress": "Completa l'accesso nella finestra di Google...",
   "loginCancel": "Annulla",
   "loginSuccess": "Accesso effettuato. La tua libreria è pronta.",
+  "ytmHistoryAsk": "Inviare ciò che ascolti qui alla cronologia di YouTube Music? Così i suoi consigli imparano anche da Zenith.",
+  "ytmHistoryAskYes": "Attiva",
   "loginFailed": "Accesso non riuscito. Riprova o aggiorna.",
   "loginCancelled": "Accesso annullato.",
   "loggedOut": "Disconnesso.",
