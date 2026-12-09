@@ -18,6 +18,10 @@ function clampVol(v: number): number {
   return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
 }
 
+export function volumeGain(v: number): number {
+  return clampVol(v) ** 3;
+}
+
 function waitUntilCanPlay(
   el: HTMLAudioElement,
   token: number,
@@ -396,7 +400,7 @@ export class DualAudio {
       from.removeAttribute('src');
       from.preload = 'metadata';
       from.load();
-      to.volume = clampVol(this.master);
+      to.volume = volumeGain(this.master);
       this.armLoop();
     };
     const step = () => {
@@ -407,8 +411,9 @@ export class DualAudio {
         return;
       }
       const t = Math.max(0, Math.min(1, (performance.now() - started) / durMs));
-      to.volume = clampVol(this.master * Math.sin((t * Math.PI) / 2));
-      if (fromWasAudible) from.volume = clampVol(this.master * Math.cos((t * Math.PI) / 2));
+      to.volume = clampVol(volumeGain(this.master) * Math.sin((t * Math.PI) / 2));
+      if (fromWasAudible)
+        from.volume = clampVol(volumeGain(this.master) * Math.cos((t * Math.PI) / 2));
       if (t < 1) this.fadeRaf = this.scheduleFade(step);
       else finish();
     };
@@ -428,7 +433,7 @@ export class DualAudio {
       o.volume = 0;
       fixed = true;
     }
-    if (Math.abs(this.el.volume - this.master) > 0.001) {
+    if (Math.abs(this.el.volume - volumeGain(this.master)) > 0.001) {
       this.applyMasterVolume();
       fixed = true;
     }
@@ -440,7 +445,7 @@ export class DualAudio {
   }
 
   private applyMasterVolume() {
-    this.el.volume = clampVol(this.master);
+    this.el.volume = volumeGain(this.master);
   }
 
   private cancelFade() {

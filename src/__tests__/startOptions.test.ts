@@ -17,6 +17,7 @@ import {
   startupShowRemaining,
 } from '../plugins/rememberSession';
 import { saveRememberedVolume, setFixedVolume, startupVolume } from '../plugins/rememberVolume';
+import { volumeGain } from '../audio/dualAudio';
 
 const track = (id: string) => ({ id, type: 'track' as const, title: id, artist: 'A', cover: '' });
 
@@ -37,6 +38,16 @@ describe('startupVolume', () => {
     expect(startupVolume()).toBe(0.2);
     rememberFlags.volume.set(true);
     expect(startupVolume()).toBe(0.37);
+  });
+
+  it('keeps the loudness of a level saved before the slider became cubic', () => {
+    localStorage.setItem('zenith_volume', '0.125');
+    localStorage.setItem('zenith_volume_fixed', '0.008');
+    expect(startupVolume()).toBe(0.5);
+    expect(startupVolume()).toBe(0.5);
+    rememberFlags.volume.set(false);
+    expect(startupVolume()).toBeCloseTo(0.2);
+    expect(volumeGain(0.5)).toBe(0.125);
   });
 
   it('starts at half volume when the start level was never set', () => {

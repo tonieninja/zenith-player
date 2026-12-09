@@ -24,6 +24,20 @@ export function setFixedVolume(v: number) {
   localStorage.setItem(FIXED_KEY, String(Math.max(0, Math.min(1, v))));
 }
 
+const CURVE_KEY = 'zenith_volume_curve';
+
+function migrateToCurve() {
+  if (localStorage.getItem(CURVE_KEY)) return;
+  for (const key of [STORAGE_KEY, FIXED_KEY]) {
+    const raw = localStorage.getItem(key);
+    const v = Number(raw);
+    if (raw !== null && Number.isFinite(v) && v > 0 && v <= 1)
+      localStorage.setItem(key, String(Math.cbrt(v)));
+  }
+  localStorage.setItem(CURVE_KEY, '1');
+}
+
 export function startupVolume(): number | null {
+  migrateToCurve();
   return remembers('volume') ? getRememberedVolume() : getFixedVolume();
 }
