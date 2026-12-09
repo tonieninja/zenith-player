@@ -66,7 +66,13 @@ it('drops suggestions that belong to another query', async () => {
   vi.useFakeTimers();
   suggest = async (input) =>
     input === 'abba'
-      ? { texts: [{ query: 'abba gold', runs: [{ text: 'abba gold' }] }], items: [] }
+      ? {
+          texts: ['abba gold', 'abba waterloo'].map((query) => ({
+            query,
+            runs: [{ text: query }],
+          })),
+          items: [],
+        }
       : new Promise(() => {});
   const input = createRef<HTMLInputElement>();
   await act(async () =>
@@ -91,7 +97,7 @@ it('drops suggestions that belong to another query', async () => {
   const rows = () => [...host.querySelectorAll('.search-suggest-row')].map((r) => r.textContent);
   await act(async () => input.current!.focus());
   await type('abba');
-  expect(rows()).toEqual(['abba gold']);
+  expect(rows()).toEqual(['abba gold', 'abba waterloo']);
   await type('abba g');
   expect(rows()).toEqual(['abba gold']);
   await type('metallica');
