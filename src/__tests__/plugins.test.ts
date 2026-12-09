@@ -150,6 +150,38 @@ describe('keyboard shortcuts', () => {
     expect(seen).toContain('toggle-play');
     stop();
   });
+
+  it('plain arrows scroll lists; tracks and volume need Ctrl, Alt goes back and forward', () => {
+    const seen: string[] = [];
+    registerKeyboardHandler((a) => seen.push(a));
+    const stop = setupKeyboardShortcuts(true);
+    const press = (code: string, mods: KeyboardEventInit = {}) => {
+      const e = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...mods });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect([press('ArrowUp'), press('ArrowDown'), press('ArrowLeft'), press('ArrowRight')]).toEqual(
+      [false, false, false, false]
+    );
+    press('ArrowRight', { ctrlKey: true });
+    press('ArrowLeft', { metaKey: true });
+    press('ArrowUp', { ctrlKey: true });
+    press('ArrowDown', { ctrlKey: true });
+    press('ArrowLeft', { altKey: true });
+    press('ArrowRight', { altKey: true });
+    press('ArrowRight', { shiftKey: true });
+    press('ArrowRight', { ctrlKey: true, altKey: true });
+    expect(seen).toEqual([
+      'next',
+      'prev',
+      'volume-up',
+      'volume-down',
+      'nav-back',
+      'nav-forward',
+      'seek-forward',
+    ]);
+    stop();
+  });
 });
 
 describe('saved settings', () => {
