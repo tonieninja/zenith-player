@@ -665,6 +665,8 @@
   "panelGap": "Space under the player",
   "panelGapDesc": "Lifts the player bar off the bottom edge, so an auto-hiding panel or taskbar does not pop up over the buttons.",
   "panelGapNone": "None",
+  "customCss": "Custom CSS",
+  "customCssDesc": "Your own styles on top of Zenith's, for advanced users. If something breaks, Ctrl+Shift+F12 turns them off.",
   "keepAwake": "Keep the screen on",
   "keepAwakeDesc": "While music plays and the Zenith window is visible, the screen doesn't dim or go to sleep.",
   "startPage": "Start page",

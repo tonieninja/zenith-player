@@ -665,6 +665,8 @@
   "panelGap": "Abstand unter dem Player",
   "panelGapDesc": "Hebt die Player-Leiste vom unteren Rand ab, damit eine automatisch ausgeblendete Leiste oder Taskleiste nicht über den Tasten aufspringt.",
   "panelGapNone": "Keiner",
+  "customCss": "Eigenes CSS",
+  "customCssDesc": "Eigene Stile über denen von Zenith, für Fortgeschrittene. Wenn etwas kaputtgeht, schaltet Strg+Umschalt+F12 sie aus.",
   "keepAwake": "Bildschirm anlassen",
   "keepAwakeDesc": "Solange Musik läuft und das Zenith-Fenster sichtbar ist, wird der Bildschirm weder abgedunkelt noch ausgeschaltet.",
   "startPage": "Startseite",
