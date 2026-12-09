@@ -516,6 +516,7 @@ pub fn start() -> bool {
                         exclusive::retry();
                     }
                 }
+                crate::sleep_inhibit::hold(dev.is_some() && !fake);
                 let wait = if dev.is_some() || playing {
                     Duration::from_millis(if dev.is_none() { 1500 } else { 500 })
                 } else {

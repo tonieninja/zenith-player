@@ -3306,6 +3306,11 @@ export default function App() {
   }, [keepAwake, isPlaying]);
 
   useEffect(() => {
+    if (!isNativeAudio())
+      void invoke('sleep_inhibit_web', { on: isPlaying }).catch(() => undefined);
+  }, [isPlaying]);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
   }, [sidebarCollapsed]);
 
