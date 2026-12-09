@@ -32,3 +32,13 @@ describe('keep the screen on', () => {
     Reflect.deleteProperty(navigator, 'wakeLock');
   });
 });
+
+describe('effect presets', () => {
+  it('names a preset only when speed, key and reverb all match it', async () => {
+    const { presetOf } = await import('../plugins/playbackSpeed');
+    expect(presetOf(0.85, -3, 0.35)).toBe('slowed');
+    expect(presetOf(1.25, 4, 0)).toBe('nightcore');
+    expect(presetOf(1, 0, 0)).toBe('normal');
+    expect(presetOf(0.85, -3, 0)).toBe('custom');
+  });
+});

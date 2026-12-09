@@ -40,6 +40,21 @@ export function setPlaybackReverb(wet: number) {
   localStorage.setItem(PLAYBACK_REVERB_KEY, String(wet));
 }
 
+export const EFFECT_PRESETS = {
+  normal: { speed: 1, pitch: 0, reverb: 0 },
+  slowed: { speed: 0.85, pitch: -3, reverb: 0.35 },
+  nightcore: { speed: 1.25, pitch: 4, reverb: 0 },
+} as const;
+export type EffectPreset = keyof typeof EFFECT_PRESETS;
+
+export function presetOf(speed: number, pitch: number, reverb: number): EffectPreset | 'custom' {
+  const hit = (Object.keys(EFFECT_PRESETS) as EffectPreset[]).find((k) => {
+    const p = EFFECT_PRESETS[k];
+    return p.speed === speed && p.pitch === pitch && p.reverb === reverb;
+  });
+  return hit ?? 'custom';
+}
+
 export const SKIP_SILENCE_KEY = 'zenith_skip_silence';
 
 export function getSkipSilence(enabled: boolean): boolean {

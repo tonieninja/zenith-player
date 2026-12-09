@@ -69,6 +69,9 @@ import {
   PLAYBACK_PITCHES,
   PLAYBACK_REVERBS,
   PLAYBACK_SPEEDS,
+  EFFECT_PRESETS,
+  presetOf,
+  type EffectPreset,
 } from '../plugins/playbackSpeed';
 import { isNativeAudio } from '../audio/engine';
 import { RelayRemoteSetting } from './RelaySettings';
@@ -466,9 +469,56 @@ export function PluginsPanel({
           </div>
         );
       }
-      case 'playback-speed':
+      case 'playback-speed': {
+        const applySpeed = (r: number) => {
+          setSpeedRate(r);
+          setPlaybackSpeed(r);
+          if (!speedOn) return;
+          audio.playbackRate = r;
+          setMprisRate(r, getPosition?.() ?? (audio.currentTime || 0));
+        };
+        const applyPitch = (p: number) => {
+          setPitch(p);
+          setPlaybackPitch(p);
+          if (speedOn) audio.setPitch(p);
+        };
+        const applyReverb = (w: number) => {
+          setReverb(w);
+          setPlaybackReverb(w);
+          if (speedOn) audio.setReverb(w);
+        };
+        const preset = presetOf(speedRate, pitch, reverb);
+        const presetLabel: Record<EffectPreset | 'custom', string> = {
+          custom: t.presetCustom,
+          normal: t.presetNormal,
+          slowed: t.presetSlowed,
+          nightcore: t.presetNightcore,
+        };
         return (
           <>
+            {isNativeAudio() && (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.effectPreset}</span>
+                  <span className="plugin-desc">{t.effectPresetDesc}</span>
+                </div>
+                <Select<EffectPreset | 'custom'>
+                  value={preset}
+                  ariaLabel={t.effectPreset}
+                  options={(['normal', 'slowed', 'nightcore'] as const)
+                    .map((k): EffectPreset | 'custom' => k)
+                    .concat(preset === 'custom' ? ['custom'] : [])
+                    .map((k) => ({ value: k, label: presetLabel[k] }))}
+                  onChange={(k) => {
+                    if (k === 'custom') return;
+                    const p = EFFECT_PRESETS[k];
+                    applySpeed(p.speed);
+                    applyPitch(p.pitch);
+                    applyReverb(p.reverb);
+                  }}
+                />
+              </div>
+            )}
             <div className="plugin-setting-row">
               <div className="plugin-setting-label">
                 <span>{t.playbackSpeed}</span>
@@ -478,13 +528,7 @@ export function PluginsPanel({
                 value={speedRate}
                 ariaLabel={t.playbackSpeed}
                 options={PLAYBACK_SPEEDS.map((r) => ({ value: r as number, label: `${r}×` }))}
-                onChange={(r) => {
-                  setSpeedRate(r);
-                  setPlaybackSpeed(r);
-                  if (!speedOn) return;
-                  audio.playbackRate = r;
-                  setMprisRate(r, getPosition?.() ?? (audio.currentTime || 0));
-                }}
+                onChange={applySpeed}
               />
             </div>
             {isNativeAudio() && (
@@ -500,11 +544,7 @@ export function PluginsPanel({
                     value: p as number,
                     label: p > 0 ? `+${p}` : p < 0 ? `−${-p}` : '0',
                   }))}
-                  onChange={(p) => {
-                    setPitch(p);
-                    setPlaybackPitch(p);
-                    if (speedOn) audio.setPitch(p);
-                  }}
+                  onChange={applyPitch}
                 />
               </div>
             )}
@@ -521,11 +561,7 @@ export function PluginsPanel({
                     value: w as number,
                     label: [t.reverbOff, t.reverbLight, t.reverbMedium, t.reverbStrong][i],
                   }))}
-                  onChange={(w) => {
-                    setReverb(w);
-                    setPlaybackReverb(w);
-                    if (speedOn) audio.setReverb(w);
-                  }}
+                  onChange={applyReverb}
                 />
               </div>
             )}
@@ -577,6 +613,7 @@ export function PluginsPanel({
             )}
           </>
         );
+      }
       case 'discord-rpc':
         return (
           <div className="plugin-setting-row">
