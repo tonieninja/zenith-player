@@ -56,12 +56,6 @@ import {
   PLAN_CHANGED_EVENT,
 } from '../plugins/crossfade';
 import {
-  getSleepTimerMinutes,
-  setSleepTimerMinutes,
-  SLEEP_TIMER_OPTIONS,
-  rearmSleepTimer,
-} from '../plugins/sleepTimer';
-import {
   getPlaybackPitch,
   getPlaybackReverb,
   getPlaybackSpeed,
@@ -249,7 +243,6 @@ export function PluginsPanel({
   const [crossfadeSecs, setCrossfadeSecs] = useState(getCrossfadeSeconds);
   const [gapless, setGapless] = useState(getGaplessAlbums);
   const [automix, setAutomix] = useState(getAutomix);
-  const [sleepMins, setSleepMins] = useState(getSleepTimerMinutes);
   const [speedRate, setSpeedRate] = useState(() => getPlaybackSpeed(true));
   const [pitch, setPitch] = useState(() => getPlaybackPitch(true));
   const [reverb, setReverb] = useState(() => getPlaybackReverb(true));
@@ -473,28 +466,6 @@ export function PluginsPanel({
           </div>
         );
       }
-      case 'sleep-timer':
-        return (
-          <div className="plugin-setting-row">
-            <div className="plugin-setting-label">
-              <span>{t.sleepTimerDuration}</span>
-              <span className="plugin-desc">{t.sleepTimerDurationDesc}</span>
-            </div>
-            <Select
-              value={sleepMins}
-              ariaLabel={t.sleepTimerDuration}
-              options={SLEEP_TIMER_OPTIONS.map((m) => ({
-                value: m as number,
-                label: `${m} ${t.minutesShort}`,
-              }))}
-              onChange={(m) => {
-                setSleepMins(m);
-                setSleepTimerMinutes(m);
-                if (pluginStates['sleep-timer']) rearmSleepTimer();
-              }}
-            />
-          </div>
-        );
       case 'playback-speed':
         return (
           <>
@@ -1471,7 +1442,6 @@ export function PluginsPanel({
   const hasSettings = (id: string) =>
     [
       'crossfade',
-      'sleep-timer',
       'offline-downloads',
       'block-artists',
       'skip-ai-music',

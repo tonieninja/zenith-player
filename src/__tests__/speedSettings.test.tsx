@@ -69,11 +69,11 @@ it('opens straight on the card it was asked for', async () => {
         discordClientId=""
         saveDiscordClientId={noop}
         audio={{} as never}
-        only={['playback-speed', 'sleep-timer']}
-        openId="sleep-timer"
+        only={['playback-speed', 'crossfade']}
+        openId="crossfade"
       />
     )
   );
   const open = [...el.querySelectorAll('.plugin-card-expand[aria-expanded="true"]')];
-  expect(open.map((b) => b.getAttribute('aria-label'))).toEqual(['Sleep timer']);
+  expect(open.map((b) => b.getAttribute('aria-label'))).toEqual(['Crossfade']);
 });
