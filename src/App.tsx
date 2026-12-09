@@ -115,7 +115,7 @@ import {
 import { getDiscordClientId } from './plugins/discordPresence';
 import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
-import { lastFirst, rememberPlaylist } from './utils/lastPlaylist';
+import { lastFirst, lastPlaylist, rememberPlaylist } from './utils/lastPlaylist';
 import {
   filterSections,
   filtersSnapshot,
@@ -723,6 +723,7 @@ export default function App() {
     track: Track;
     at?: number;
     added?: string[];
+    last?: string | null;
   } | null>(null);
   const [localLibOpen, setLocalLibOpen] = useState(false);
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
@@ -3692,6 +3693,7 @@ export default function App() {
     [t]
   );
   const [plAdded, setPlAdded] = useState<string[]>([]);
+  const [plLast, setPlLast] = useState(lastPlaylist);
   const pickPlaylist = (key: string, add: () => Promise<boolean>) => {
     if (plAdded.includes(key)) return;
     void add().then((ok) => {
@@ -5219,6 +5221,7 @@ export default function App() {
           y: e.clientY,
           track,
           at: onCover && linkOn ? progressRef.current : undefined,
+          last: lastPlaylist(),
         });
       } else {
         setCtxMenu(null);
@@ -7175,6 +7178,7 @@ export default function App() {
                             triggerClassName="primary-action-btn"
                             onOpen={() => {
                               setPlAdded([]);
+                              setPlLast(lastPlaylist());
                               void listCollections().then(setLibCollections);
                             }}
                             trigger={
@@ -7218,6 +7222,7 @@ export default function App() {
                                   onSelect: () => setNewCollectionFor(currentTrack),
                                 },
                               ],
+                              plLast,
                               (i) => i.key,
                               (i) => i.section
                             )}
@@ -8869,7 +8874,7 @@ export default function App() {
                     {t.ctxTags}
                   </button>
                   <div className="ctx-menu-label">{t.ctxCollections}</div>
-                  {lastFirst(libCollections, (c) => `collection:${c.id}`).map((c) => (
+                  {lastFirst(libCollections, ctxMenu.last, (c) => `collection:${c.id}`).map((c) => (
                     <button
                       key={c.id}
                       role="menuitem"
@@ -8908,6 +8913,7 @@ export default function App() {
               ) : (
                 lastFirst(
                   userPlaylists.filter((p) => isEditablePlaylist(p.id)),
+                  ctxMenu.last,
                   (p) => p.id
                 ).map((p) => (
                   <button
