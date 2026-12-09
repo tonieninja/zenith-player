@@ -5,9 +5,12 @@ export interface LastfmStatus {
   configured: boolean;
   user: string | null;
   pending: boolean;
+  service: 'lastfm' | 'librefm';
 }
 
 export const lastfmStatus = () => invoke<LastfmStatus>('lastfm_status');
+export const lastfmSetService = (service: LastfmStatus['service']) =>
+  invoke<LastfmStatus>('lastfm_set_service', { service });
 export const lastfmSetKeys = (apiKey: string, secret: string) =>
   invoke<LastfmStatus>('lastfm_set_keys', { apiKey, secret });
 export const lastfmBeginAuth = () => invoke<string>('lastfm_begin_auth');

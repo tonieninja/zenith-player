@@ -99,7 +99,7 @@ every release.
 
 ### Around the player
 
-- Last.fm and ListenBrainz scrobbling, Discord presence, DualSense, global hotkeys you can rebind
+- Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord presence, DualSense, global hotkeys you can rebind
 - A Listening Room for friends on the same network, a now playing card, and a webhook for Stream Deck or Home
   Assistant
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
@@ -208,7 +208,7 @@ computer. What leaves it:
 - Music, search and your library come from YouTube Music, and the Google cookies only go to Google.
 - Lyrics: the title, artist and length of the song go to the lyrics sources you leave on (Settings → Lyrics).
 - On start and every 6 hours Zenith asks GitHub if there's a newer release.
-- Only after you turn them on: Discord, Last.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
+- Only after you turn them on: Discord, Last.fm, Libre.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
   on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
   translation (the lines go to Google Translate), Deezer for Discover, sorting by genre and playlist links,
   karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction (the

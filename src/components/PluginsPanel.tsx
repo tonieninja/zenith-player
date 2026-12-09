@@ -6,6 +6,7 @@ import {
   lastfmBeginAuth,
   lastfmFinishAuth,
   lastfmLogout,
+  lastfmSetService,
   type LastfmStatus,
 } from '../plugins/lastfm';
 import {
@@ -285,6 +286,7 @@ export function PluginsPanel({
   const [lfmErr, setLfmErr] = useState('');
   const [lb, setLb] = useState<ListenbrainzStatus | null>(null);
   const [lbToken, setLbToken] = useState('');
+  const [lbApi, setLbApi] = useState('');
   const [lbErr, setLbErr] = useState('');
   useEffect(() => {
     lastfmStatus().then(setLfm, () => setLfm(null));
@@ -946,13 +948,34 @@ export function PluginsPanel({
             {lfm?.user ? (
               <div className="plugin-setting-row">
                 <div className="plugin-setting-label">
-                  <span>{t.lastfmConnectedAs.replace('{user}', () => lfm.user ?? '')}</span>
+                  <span>
+                    {t.lastfmConnectedAs.replace('{user}', () => lfm.user ?? '')}
+                    {lfm.service === 'librefm' ? ' · Libre.fm' : ''}
+                  </span>
                 </div>
                 <button className="np-cancel-btn" onClick={() => lfmRun(lastfmLogout())}>
                   {t.lastfmDisconnect}
                 </button>
               </div>
-            ) : !lfm?.configured ? (
+            ) : (
+              <div className="plugin-setting-row">
+                <div className="plugin-setting-label">
+                  <span>{t.lfmService}</span>
+                </div>
+                <Select<LastfmStatus['service']>
+                  value={lfm?.service ?? 'lastfm'}
+                  ariaLabel={t.lfmService}
+                  options={[
+                    { value: 'lastfm', label: 'Last.fm' },
+                    { value: 'librefm', label: 'Libre.fm' },
+                  ]}
+                  onChange={(v) => {
+                    if (v !== (lfm?.service ?? 'lastfm')) lfmRun(lastfmSetService(v));
+                  }}
+                />
+              </div>
+            )}
+            {lfm?.user ? null : !lfm?.configured ? (
               <>
                 <p className="plugin-desc">
                   {t.lastfmKeysHint}{' '}
@@ -1035,7 +1058,12 @@ export function PluginsPanel({
             {lb?.user != null ? (
               <div className="plugin-setting-row">
                 <div className="plugin-setting-label">
-                  <span>{t.lbConnectedAs.replace('{user}', () => lb.user ?? '')}</span>
+                  <span>
+                    {lb.user
+                      ? t.lbConnectedAs.replace('{user}', () => lb.user ?? '')
+                      : t.lbConnectedTo.replace('{server}', () => lb.server ?? '')}
+                  </span>
+                  {lb.user && lb.server && <span className="plugin-desc">{lb.server}</span>}
                 </div>
                 <button className="np-cancel-btn" onClick={() => lbRun(listenbrainzLogout())}>
                   {t.lastfmDisconnect}
@@ -1069,11 +1097,25 @@ export function PluginsPanel({
                   />
                 </div>
                 <div className="plugin-setting-row">
+                  <div className="plugin-setting-label">
+                    <span>{t.lbServer}</span>
+                    <span className="plugin-desc">{t.lbServerHint}</span>
+                  </div>
+                  <input
+                    className="settings-text-input"
+                    value={lbApi}
+                    placeholder="https://api.listenbrainz.org/1"
+                    aria-label={t.lbServer}
+                    onChange={(e) => setLbApi(e.target.value)}
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="plugin-setting-row">
                   <span />
                   <button
                     className="np-cancel-btn"
                     disabled={!lbToken.trim()}
-                    onClick={() => lbRun(listenbrainzSetToken(lbToken))}
+                    onClick={() => lbRun(listenbrainzSetToken(lbToken, lbApi))}
                   >
                     {t.lastfmSave}
                   </button>
