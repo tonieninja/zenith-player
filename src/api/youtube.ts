@@ -1218,7 +1218,11 @@ export function playlistBrowseCandidates(browseId: string): string[] {
   return Array.from(new Set([toPlaylistBrowseId(raw), raw].filter(Boolean)));
 }
 
-export type PlaylistLoad = { items: Track[]; status: 'ok' | 'empty' | 'failed' };
+export type PlaylistLoad = {
+  items: Track[];
+  status: 'ok' | 'empty' | 'failed';
+  title?: string;
+};
 
 export type RadioChip = { label: string; playlistId: string; params: string; selected: boolean };
 type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
@@ -1282,7 +1286,13 @@ async function loadWatchQueue(playlistId: string, lang: Language): Promise<Track
   return (await nextQueue(lang, playlistId)).tracks;
 }
 
-type PlaylistPage = { tracks: Track[]; next: string | null; empty: boolean; albumArtist: string };
+type PlaylistPage = {
+  tracks: Track[];
+  next: string | null;
+  empty: boolean;
+  albumArtist: string;
+  title?: string;
+};
 
 const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
   invoke<PlaylistPage>('ytm_playlist_page', {
@@ -1321,7 +1331,7 @@ export function prefetchPlaylist(browseId: string, lang: Language) {
 export async function loadPlaylistItems(
   browseId: string,
   lang: Language,
-  onPage?: (items: Track[]) => void,
+  onPage?: (items: Track[], title?: string) => void,
   isStale?: () => boolean,
   fresh = false
 ): Promise<PlaylistLoad> {
@@ -1329,7 +1339,7 @@ export async function loadPlaylistItems(
   const cacheable = isEditablePlaylist(browseId);
   const hit = cacheable && !fresh ? playlistCache.get(cacheKey) : undefined;
   if (hit && Date.now() - hit.ts < PLAYLIST_CACHE_MS) {
-    onPage?.(hit.res.items.slice());
+    onPage?.(hit.res.items.slice(), hit.res.title);
     return hit.res;
   }
   const epoch = libraryEpoch;
@@ -1364,7 +1374,8 @@ export async function loadPlaylistItems(
           return added;
         };
         addFrom(head.tracks);
-        if (tracks.length) onPage?.(tracks.slice());
+        const title = head.title || undefined;
+        if (tracks.length) onPage?.(tracks.slice(), title);
         let token = head.next;
         let cut = false;
         for (let round = 0; token && round < maxPages && !isStale?.(); round += 1) {
@@ -1376,11 +1387,11 @@ export async function loadPlaylistItems(
             break;
           }
           if (!addFrom(cont.tracks)) break;
-          onPage?.(tracks.slice());
+          onPage?.(tracks.slice(), title);
           token = cont.next !== token ? cont.next : null;
         }
         if (tracks.length) {
-          const res: PlaylistLoad = { items: tracks, status: 'ok' };
+          const res: PlaylistLoad = { items: tracks, status: 'ok', title };
           if (cacheable && !cut && !isStale?.() && epoch === libraryEpoch) {
             dropExpired(playlistCache, PLAYLIST_CACHE_MS);
             playlistCache.set(cacheKey, { res, ts: Date.now() });

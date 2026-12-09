@@ -232,6 +232,7 @@ pub struct PlaylistPage {
     next: Option<String>,
     empty: bool,
     album_artist: String,
+    title: String,
 }
 
 async fn playlist_page(
@@ -275,7 +276,37 @@ async fn playlist_page(
         next: continuation_token(root),
         empty: false,
         album_artist,
+        title: playlist_head(&data).title,
     })
+}
+
+fn resolvable_path(p: &str) -> bool {
+    p.len() <= 200
+        && p.starts_with('/')
+        && !p.starts_with("//")
+        && p.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@._-/%".contains(&b))
+}
+
+fn resolved_browse_id(data: &Value) -> Option<String> {
+    data.pointer("/endpoint/browseEndpoint/browseId")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+}
+
+#[tauri::command]
+pub async fn ytm_resolve_url(
+    webview: Webview,
+    lang: String,
+    path: String,
+) -> Result<Option<String>, String> {
+    if !resolvable_path(&path) {
+        return Err("bad path".into());
+    }
+    let ctx = Ctx::new(&webview, &lang)?;
+    let url = format!("https://music.youtube.com{path}");
+    let data = api_json(&ctx, "navigation/resolve_url", json!({ "url": url }), 10).await?;
+    Ok(resolved_browse_id(&data))
 }
 
 #[tauri::command]

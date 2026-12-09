@@ -9,7 +9,7 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { History, Search, X } from 'lucide-react';
+import { ExternalLink, History, Play, Search, X } from 'lucide-react';
 import {
   getSearchSuggestions,
   type SearchSuggestion,
@@ -24,19 +24,27 @@ import {
   removeSearchHistory,
 } from '../../utils/searchHistory';
 import { trackTypeLabel } from '../../utils/tracks';
+import { linkService, parseMusicLink, type MusicLink } from '../../utils/musicLink';
 import { pushToast } from '../Toast';
 import './Search.css';
 
 export const MAX_SEARCH_LENGTH = 200;
+
+const linkPlays = (l: MusicLink) =>
+  l.kind === 'track' || (l.kind === 'spotify' && /[/:]track[/:]/.test(l.url));
 const SUGGEST_DELAY_MS = 120;
 const LIST_ID = 'search-suggest-list';
 
-export type SearchBoxHandle = { setText: (text: string) => void };
+export type SearchBoxHandle = {
+  setText: (text: string) => void;
+  showLink: (text: string) => void;
+};
 
 type Row =
   | { kind: 'recent'; query: string }
   | { kind: 'text'; query: string; runs: SearchSuggestion['runs'] }
-  | { kind: 'item'; item: Track };
+  | { kind: 'item'; item: Track }
+  | { kind: 'link'; link: MusicLink };
 
 export const SearchBox = memo(function SearchBox({
   lang,
@@ -45,6 +53,7 @@ export const SearchBox = memo(function SearchBox({
   handleRef,
   onSearch,
   onPick,
+  onLink,
 }: {
   lang: Language;
   t: Record<string, string>;
@@ -52,6 +61,7 @@ export const SearchBox = memo(function SearchBox({
   handleRef: Ref<SearchBoxHandle>;
   onSearch: (query: string) => void;
   onPick: (item: Track) => void;
+  onLink: (link: MusicLink) => void;
 }) {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
@@ -59,6 +69,7 @@ export const SearchBox = memo(function SearchBox({
   const [recent, setRecent] = useState(loadSearchHistory);
   const [hints, setHints] = useState<{ q: string; data: SearchSuggestions } | null>(null);
   const q = text.trim();
+  const link = useMemo(() => parseMusicLink(q), [q]);
 
   useImperativeHandle(
     handleRef,
@@ -68,12 +79,18 @@ export const SearchBox = memo(function SearchBox({
         setOpen(false);
         setActive(-1);
       },
+      showLink: (value: string) => {
+        setText(value.slice(0, MAX_SEARCH_LENGTH));
+        setOpen(true);
+        setActive(0);
+        inputRef.current?.focus();
+      },
     }),
-    []
+    [inputRef]
   );
 
   useEffect(() => {
-    if (!q) return;
+    if (!q || link) return;
     let live = true;
     const timer = window.setTimeout(() => {
       getSearchSuggestions(q, lang).then(
@@ -87,10 +104,11 @@ export const SearchBox = memo(function SearchBox({
       live = false;
       window.clearTimeout(timer);
     };
-  }, [q, lang]);
+  }, [q, lang, link]);
 
   const rows = useMemo<Row[]>(() => {
     if (!q) return recent.map((query) => ({ kind: 'recent', query }));
+    if (link) return [{ kind: 'link', link }];
     const lower = q.toLowerCase();
     if (!hints || !lower.startsWith(hints.q.toLowerCase())) return [];
     return [
@@ -99,7 +117,7 @@ export const SearchBox = memo(function SearchBox({
         .map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
       ...hints.data.items.map((item): Row => ({ kind: 'item', item })),
     ];
-  }, [q, recent, hints]);
+  }, [q, recent, hints, link]);
   const shown = open && rows.length > 0;
   const current = shown ? rows[active] : undefined;
 
@@ -118,6 +136,10 @@ export const SearchBox = memo(function SearchBox({
   };
 
   const choose = (row: Row) => {
+    if (row.kind === 'link') {
+      close();
+      return onLink(row.link);
+    }
     if (row.kind !== 'item') return submit(row.query);
     close();
     onPick(row.item);
@@ -143,13 +165,18 @@ export const SearchBox = memo(function SearchBox({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (current) choose(current);
+      else if (link) choose({ kind: 'link', link });
       else submit(text);
     } else if (e.key === 'Escape') {
       e.stopPropagation();
       if (shown) close();
       else if (text) setText('');
       else e.currentTarget.blur();
-    } else if (e.key === 'Tab' && !e.shiftKey && current && current.kind !== 'item') {
+    } else if (
+      e.key === 'Tab' &&
+      !e.shiftKey &&
+      (current?.kind === 'recent' || current?.kind === 'text')
+    ) {
       e.preventDefault();
       setText(current.query);
       setActive(-1);
@@ -217,7 +244,20 @@ export const SearchBox = memo(function SearchBox({
                 onMouseMove={() => i !== active && setActive(i)}
                 onClick={() => choose(row)}
               >
-                {row.kind === 'item' ? (
+                {row.kind === 'link' ? (
+                  <>
+                    {linkPlays(row.link) ? (
+                      <Play size={18} aria-hidden />
+                    ) : (
+                      <ExternalLink size={18} aria-hidden />
+                    )}
+                    <span className="search-suggest-text">
+                      {(linkPlays(row.link) ? t.linkPlay : t.linkOpen).replace('{service}', () =>
+                        linkService(row.link)
+                      )}
+                    </span>
+                  </>
+                ) : row.kind === 'item' ? (
                   <>
                     <img
                       alt=""
