@@ -411,6 +411,16 @@ use mpris::mpris_update;
 #[cfg(not(target_os = "linux"))]
 use smtc::mpris_update;
 
+fn cli_action(args: &[String]) -> Option<&'static str> {
+    args.iter().skip(1).find_map(|a| match a.as_str() {
+        "--toggle" => Some("toggle-play"),
+        "--next" => Some("next"),
+        "--prev" => Some("prev"),
+        "--like" => Some("like"),
+        _ => None,
+    })
+}
+
 pub(crate) fn tray_action(app: &tauri::AppHandle, action: &str) {
     if native_audio::is_headless() {
         native_audio::headless::action(action);
@@ -905,6 +915,10 @@ pub fn run() {
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(action) = cli_action(&args) {
+                tray_action(app, action);
+                return;
+            }
             if let Some(id) = deeplink::from_args(&args) {
                 deeplink::deliver(app, &id);
             }
@@ -1305,6 +1319,18 @@ pub fn run() {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
+
+    #[test]
+    fn command_line_flags_map_to_player_actions() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            cli_action(&args(&["zenith", "--toggle"])),
+            Some("toggle-play")
+        );
+        assert_eq!(cli_action(&args(&["zenith", "--like"])), Some("like"));
+        assert_eq!(cli_action(&args(&["zenith", "--minimized"])), None);
+        assert_eq!(cli_action(&args(&["--next"])), None);
+    }
 
     #[test]
     fn long_tray_text_is_cut_by_characters_not_bytes() {
