@@ -220,6 +220,7 @@ import {
 } from './plugins/abLoop';
 import { sponsorBlockJump } from './plugins/sponsorBlock';
 import { downloadTrack } from './plugins/offlineDownloads';
+import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
 import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
@@ -472,6 +473,7 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
   coverSmall: p.avatar.coverSmall,
   coverLarge: p.avatar.coverLarge,
 });
+const IS_MAC = /\bMac/.test(navigator.userAgent);
 const MANUAL_FADE_SECS = 0.35;
 const uiLang = currentLang;
 
@@ -537,6 +539,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [lyricsSourcesOpen, setLyricsSourcesOpen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+  const macDblClickAt = useRef<[number, number] | null>(null);
   const [isPluginsOpen, setIsPluginsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [sortProgress, setSortProgress] = useState<{ done: number; total: number } | null>(null);
@@ -6332,11 +6335,21 @@ export default function App() {
 
       <header
         className="titlebar"
-        onPointerDown={(e) => {
-          if (e.button !== 0) return;
+        onMouseDown={(e) => {
+          if (e.button !== 0 || (e.detail !== 1 && e.detail !== 2)) return;
           if ((e.target as HTMLElement).closest('.no-window-drag')) return;
+          if (IS_MAC && e.detail === 2) {
+            macDblClickAt.current = [e.clientX, e.clientY];
+            return;
+          }
           e.preventDefault();
-          void appWindow.startDragging();
+          void (e.detail === 2 ? appWindow.toggleMaximize() : appWindow.startDragging());
+        }}
+        onMouseUp={(e) => {
+          const at = macDblClickAt.current;
+          macDblClickAt.current = null;
+          if (at && e.button === 0 && e.detail === 2 && at[0] === e.clientX && at[1] === e.clientY)
+            void appWindow.toggleMaximize();
         }}
       >
         <div className="titlebar-drag-spacer" aria-hidden="true" />
@@ -6448,6 +6461,9 @@ export default function App() {
               className="win-ctrl-btn no-window-drag"
               aria-label={isMaximized ? t.winRestore : t.winMaximize}
               title={isMaximized ? t.winRestore : t.winMaximize}
+              onMouseEnter={() => snapHoverStart()}
+              onMouseLeave={snapHoverEnd}
+              onMouseDown={snapHoverEnd}
               onClick={() => void appWindow.toggleMaximize()}
             >
               {isMaximized ? (
