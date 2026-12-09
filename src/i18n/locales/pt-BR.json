@@ -697,6 +697,7 @@
   "ctxCollections": "Adicionar à coleção",
   "ctxTags": "Tags…",
   "ctxAddedToCollection": "Adicionada a {name}",
+  "addedMark": "Adicionado",
   "ctxPlayNext": "Tocar em seguida",
   "ctxAddToQueue": "Adicionar à fila",
   "ctxQueuedNext": "Toca em seguida: {title}",

@@ -697,6 +697,7 @@
   "ctxCollections": "Dodaj do kolekcji",
   "ctxTags": "Tagi…",
   "ctxAddedToCollection": "Dodano do: {name}",
+  "addedMark": "Dodano",
   "ctxPlayNext": "Odtwórz jako następny",
   "ctxAddToQueue": "Dodaj do kolejki",
   "ctxQueuedNext": "Zagra jako następny: {title}",

@@ -697,6 +697,7 @@
   "ctxCollections": "Ajouter à une collection",
   "ctxTags": "Tags…",
   "ctxAddedToCollection": "Ajouté à {name}",
+  "addedMark": "Ajouté",
   "ctxPlayNext": "Lire ensuite",
   "ctxAddToQueue": "Ajouter à la file d'attente",
   "ctxQueuedNext": "Lu ensuite : {title}",

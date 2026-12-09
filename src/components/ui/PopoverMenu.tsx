@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 
 function enabledItems(list: HTMLElement | null): HTMLElement[] {
   return Array.from(
@@ -15,6 +16,7 @@ export type PopoverItem = {
   danger?: boolean;
   disabled?: boolean;
   keepOpen?: boolean;
+  mark?: string;
   onSelect: () => void;
 };
 
@@ -206,6 +208,7 @@ export function PopoverMenu({
             }}
           >
             <span>{item.label}</span>
+            {item.mark && <Check size={14} role="img" aria-label={item.mark} />}
           </li>,
         ])}
       </ul>

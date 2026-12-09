@@ -697,6 +697,7 @@
   "ctxCollections": "Añadir a colección",
   "ctxTags": "Etiquetas…",
   "ctxAddedToCollection": "Añadida a {name}",
+  "addedMark": "Añadido",
   "ctxPlayNext": "Reproducir a continuación",
   "ctxAddToQueue": "Añadir a la cola",
   "ctxQueuedNext": "Suena a continuación: {title}",
