@@ -909,6 +909,7 @@
   "peqRemove": "Remover",
   "peqFailed": "Não foi possível carregar o perfil",
   "peqNoHits": "Nenhum fone com esse nome",
+  "peqSearching": "Buscando…",
   "waveSeek": "Barra com forma de onda",
   "waveSeekDesc": "Mostra o volume da faixa inteira na barra de progresso, para ver onde está o refrão ou a parte calma. Calculado a partir do arquivo que já está tocando.",
   "libLocal": "Neste computador",
