@@ -24,15 +24,31 @@ describe('silent updates', () => {
   });
 
   it('announces a downloaded version once and restarts instead of downloading again', async () => {
-    invoke.mockResolvedValue('5.0.0');
-    expect(await stageUpdateSilently()).toEqual({ version: '5.0.0', fresh: true });
-    expect(await stageUpdateSilently()).toEqual({ version: '5.0.0', fresh: false });
+    invoke.mockResolvedValue({ checked: true, version: '5.0.0', notes: '- new' });
+    expect(await stageUpdateSilently()).toEqual({ version: '5.0.0', notes: '- new', fresh: true });
+    expect(await stageUpdateSilently()).toEqual({ version: '5.0.0', notes: '- new', fresh: false });
     await installPendingUpdate();
     expect(invoke).toHaveBeenLastCalledWith('auto_update_restart');
   });
 
   it('falls back to the manual flow when the package cannot update silently', async () => {
-    invoke.mockResolvedValue(null);
+    invoke.mockResolvedValue({ checked: false, version: null, notes: null });
     expect(await stageUpdateSilently()).toBeNull();
+    invoke.mockRejectedValue('network');
+    expect(await stageUpdateSilently()).toBeNull();
+  });
+
+  it('says there is nothing new so the window does not fetch latest.json a second time', async () => {
+    invoke.mockResolvedValue({ checked: true, version: null, notes: null });
+    expect(await stageUpdateSilently()).toBe('none');
+  });
+});
+
+describe('update notes', () => {
+  it('turns the changelog bullets into list items and caps them', async () => {
+    const { updateNotes } = await import('../components/UpdateDialog');
+    expect(updateNotes('- one\n\n* two\n  - three  ')).toEqual(['one', 'two', 'three']);
+    expect(updateNotes(null)).toEqual([]);
+    expect(updateNotes(Array.from({ length: 12 }, (_, i) => `- ${i}`).join('\n'))).toHaveLength(8);
   });
 });

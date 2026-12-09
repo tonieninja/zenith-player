@@ -366,7 +366,7 @@ jobs:
         if: env.SIGNED == 'true'
         run: |
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
+          node scripts/make-latest-json.mjs bundle "$V" > bundle/latest.json
           cat bundle/latest.json
           find bundle -name '*.sig' -delete
       - name: checksums

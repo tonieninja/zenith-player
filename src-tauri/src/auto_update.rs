@@ -48,13 +48,30 @@ pub fn auto_update_supported() -> bool {
     supported()
 }
 
+#[derive(serde::Serialize, Default, Debug, PartialEq)]
+pub struct Prepared {
+    checked: bool,
+    version: Option<String>,
+    notes: Option<String>,
+}
+
+impl Prepared {
+    pub fn of(update: &tauri_plugin_updater::Update) -> Self {
+        Prepared {
+            checked: true,
+            version: Some(update.version.clone()),
+            notes: update.body.clone().filter(|b| !b.trim().is_empty()),
+        }
+    }
+}
+
 #[tauri::command]
-pub async fn auto_update_prepare(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn auto_update_prepare(app: AppHandle) -> Result<Prepared, String> {
     if !supported() {
-        return Ok(None);
+        return Ok(Prepared::default());
     }
     if let Some(s) = staged().as_ref() {
-        return Ok(Some(s.update.version.clone()));
+        return Ok(Prepared::of(&s.update));
     }
     let found = if crate::portable::is_portable() {
         crate::portable::find_update(&app).await?
@@ -64,18 +81,22 @@ pub async fn auto_update_prepare(app: AppHandle) -> Result<Option<String>, Strin
         updater.check().await.map_err(|e| e.to_string())?
     };
     let Some(update) = found else {
-        return Ok(None);
+        return Ok(Prepared {
+            checked: true,
+            ..Default::default()
+        });
     };
     let bytes = update
         .download(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
-    let version = update.version.clone();
-    *staged() = Some(Staged { update, bytes });
+    let prepared = Prepared::of(&update);
     crate::diag::log(format!(
-        "[zenith] update {version} downloaded, installs on exit"
+        "[zenith] update {} downloaded, installs on exit",
+        update.version
     ));
-    Ok(Some(version))
+    *staged() = Some(Staged { update, bytes });
+    Ok(prepared)
 }
 
 #[tauri::command]
