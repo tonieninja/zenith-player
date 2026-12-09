@@ -45,6 +45,7 @@ describe('plugin defaults and grouping', () => {
         'taskbar-buttons',
         'window-title',
         'sleep-timer',
+        'skip-disliked',
       ].sort()
     );
   });

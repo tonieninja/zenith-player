@@ -879,6 +879,8 @@
   "pluginDesc_media-session": "Panel «Reproduciendo» del sistema, pantalla de bloqueo y teclas multimedia (MPRIS en Linux).",
   "pluginName_taskbar-buttons": "Botones de la barra de tareas",
   "pluginDesc_taskbar-buttons": "Anterior, reproducir/pausar y siguiente bajo la vista previa de la ventana en la barra de tareas. Solo Windows.",
+  "pluginName_skip-disliked": "Saltar lo que no te gusta",
+  "pluginDesc_skip-disliked": "«No me gusta» en la canción que suena pasa a la siguiente al instante, y las canciones marcadas así se saltan en cualquier cola.",
   "pluginName_block-artists": "Bloquear artistas",
   "pluginDesc_block-artists": "Salta canciones de los artistas que bloquees, también en radios y mezclas.",
   "pluginName_skip-ai-music": "Saltar música hecha con IA",

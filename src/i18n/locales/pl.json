@@ -879,6 +879,8 @@
   "pluginDesc_media-session": "Systemowy panel „Teraz odtwarzane”, ekran blokady i klawisze multimedialne (MPRIS na Linuksie).",
   "pluginName_taskbar-buttons": "Przyciski na pasku zadań",
   "pluginDesc_taskbar-buttons": "Poprzedni, odtwórz/pauza i następny pod podglądem okna na pasku zadań. Tylko Windows.",
+  "pluginName_skip-disliked": "Pomijanie nielubianych",
+  "pluginDesc_skip-disliked": "„Nie lubię” przy grającym utworze od razu przełącza na następny, a utwory z oceną „Nie lubię” są pomijane w każdej kolejce.",
   "pluginName_block-artists": "Blokowanie wykonawców",
   "pluginDesc_block-artists": "Pomija utwory zablokowanych wykonawców, także w radiu i mixach.",
   "pluginName_skip-ai-music": "Pomijanie muzyki AI",

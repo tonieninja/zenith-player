@@ -879,6 +879,8 @@
   "pluginDesc_media-session": "„Wird gerade abgespielt“ im System, Sperrbildschirm und Medientasten (MPRIS unter Linux).",
   "pluginName_taskbar-buttons": "Taskleisten-Tasten",
   "pluginDesc_taskbar-buttons": "Zurück, Wiedergabe/Pause und weiter unter der Fenstervorschau in der Taskleiste. Nur Windows.",
+  "pluginName_skip-disliked": "Abgelehnte Titel überspringen",
+  "pluginDesc_skip-disliked": "„Mag ich nicht“ beim laufenden Titel springt sofort weiter, und so bewertete Titel werden in jeder Warteschlange übersprungen.",
   "pluginName_block-artists": "Künstler blockieren",
   "pluginDesc_block-artists": "Überspringt Titel von Künstlern, die du blockierst, auch in Radio und Mixen.",
   "pluginName_skip-ai-music": "KI-Musik überspringen",
