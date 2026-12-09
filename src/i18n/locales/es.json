@@ -946,6 +946,8 @@
   "libLocal": "En este equipo",
   "libEmptyLocal": "Añade abajo una carpeta con música. Zenith lee las etiquetas y reproduce los archivos directamente desde el disco.",
   "libLocalSection": "Archivos de este equipo",
+  "dropFoldersAdded": "Añadido a «En este equipo», analizando la carpeta",
+  "dropNothing": "No hay nada que reproducir. Suelta archivos de audio o una carpeta de música.",
   "dlExportFormat": "Formato de las copias",
   "dlFormatOriginal": "Original (Opus o AAC)",
   "dlFormatConverted": "{fmt}, convertido (calidad como el original)",

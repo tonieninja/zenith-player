@@ -946,6 +946,8 @@
   "libLocal": "Z komputera",
   "libEmptyLocal": "Dodaj poniżej folder z muzyką. Zenith odczyta tagi i zagra pliki prosto z dysku.",
   "libLocalSection": "Pliki z komputera",
+  "dropFoldersAdded": "Dodano do „Z komputera”, folder właśnie się skanuje",
+  "dropNothing": "Nie ma tu nic do zagrania. Upuść pliki audio albo folder z muzyką.",
   "dlExportFormat": "Format kopii",
   "dlFormatOriginal": "Oryginalny (Opus lub AAC)",
   "dlFormatConverted": "{fmt}, konwersja (jakość jak oryginał)",

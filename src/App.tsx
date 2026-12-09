@@ -31,7 +31,8 @@ import {
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
-import { getLocalLibrary } from './api/localLibrary';
+import { getLocalLibrary, openDropped } from './api/localLibrary';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
@@ -166,7 +167,7 @@ import {
   type KaraokeEvent,
 } from './plugins/karaoke';
 import type { RelayEvent } from './api/relay';
-import { LocalFilesSetting } from './components/LocalFilesSetting';
+import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetting';
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
@@ -5397,6 +5398,29 @@ export default function App() {
   const sleepTimerOn = Boolean(pluginStates['sleep-timer']);
   const cycleLoopRef = useLatest(cycleLoop);
   const handleItemClickRef = useLatest(handleItemClick);
+  const navigateToRef = useLatest(navigateTo);
+
+  useEffect(() => {
+    const off = getCurrentWebview().onDragDropEvent((e) => {
+      if (e.payload.type !== 'drop') return;
+      void openDropped(e.payload.paths).then(
+        ({ tracks, folders }) => {
+          const tt = translations[currentLang()];
+          if (tracks.length) void handleItemClickRef.current(tracks[0], tt.libLocal, tracks);
+          if (folders.length) {
+            if (addLocalFolders(folders)) pushToast(tt.dropFoldersAdded);
+            if (!tracks.length) {
+              setLibCategory('local');
+              navigateToRef.current('library');
+            }
+          }
+          if (!tracks.length && !folders.length) pushToast(tt.dropNothing, 'error');
+        },
+        () => undefined
+      );
+    });
+    return () => void off.then((fn) => fn()).catch(() => undefined);
+  }, [handleItemClickRef, navigateToRef]);
   const insertTrack = useCallback(
     (t: Track, next: boolean) => {
       const q = queueRef.current;

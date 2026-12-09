@@ -946,6 +946,8 @@
   "libLocal": "On this computer",
   "libEmptyLocal": "Add a folder with music below. Zenith reads the tags and plays the files straight from disk.",
   "libLocalSection": "Files on this computer",
+  "dropFoldersAdded": "Added to On this computer, scanning the folder now",
+  "dropNothing": "Nothing to play there. Drop audio files or a music folder.",
   "dlExportFormat": "Copies in format",
   "dlFormatOriginal": "Original (Opus or AAC)",
   "dlFormatConverted": "{fmt}, converted (quality as the original)",

@@ -29,6 +29,15 @@ function scanFolders(): Promise<void> {
   );
 }
 
+export function addLocalFolders(paths: string[]): boolean {
+  const have = readFolders();
+  const fresh = paths.filter((p) => !have.includes(p));
+  if (!fresh.length) return false;
+  localStorage.setItem(KEY, JSON.stringify([...have, ...fresh]));
+  void scanFolders().catch(() => undefined);
+  return true;
+}
+
 export function rescanLocalFolders() {
   if (readFolders().length) void scanFolders().catch(() => undefined);
 }
