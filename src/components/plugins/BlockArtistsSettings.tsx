@@ -3,6 +3,7 @@ import type { Track } from '../../api/youtube';
 import type { translations } from '../../i18n';
 import { pluginManager } from '../../plugins';
 import { isBlocked, readBlocked, saveBlocked, skipCurrent } from '../../plugins/blockArtists';
+import { filtersChanged } from '../../plugins/hiddenTracks';
 
 type T = (typeof translations)['en'];
 
@@ -13,6 +14,7 @@ export function BlockArtistsSettings({ t, currentTrack }: { t: T; currentTrack?:
   const update = (next: string[]) => {
     setList(next);
     saveBlocked(next);
+    filtersChanged();
   };
   const add = (name: string) => {
     const n = name.trim();

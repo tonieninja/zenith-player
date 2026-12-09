@@ -54,6 +54,7 @@ export const SearchResults = memo(function SearchResults({
   onItemClick,
   onPlayArtist,
   onHover,
+  keep = () => true,
 }: {
   query: string;
   lang: Language;
@@ -63,6 +64,7 @@ export const SearchResults = memo(function SearchResults({
   onItemClick: ItemClick;
   onPlayArtist: (item: Track, mode: ArtistPlayMode) => void;
   onHover: (item: Track) => void;
+  keep?: (item: Track) => boolean;
 }) {
   const [filter, setFilter] = useState<SearchChip | null>(null);
   const [items, setItems] = useState<Track[]>([]);
@@ -176,14 +178,16 @@ export const SearchResults = memo(function SearchResults({
                   onClick={clickAll}
                 />
               ))
-          : items.map((item) => (
-              <ResultRow
-                key={item.id}
-                item={item}
-                badge={mixed ? trackTypeLabel(item.type, t) : null}
-                onClick={clickFiltered}
-              />
-            ))}
+          : items
+              .filter(keep)
+              .map((item) => (
+                <ResultRow
+                  key={item.id}
+                  item={item}
+                  badge={mixed ? trackTypeLabel(item.type, t) : null}
+                  onClick={clickFiltered}
+                />
+              ))}
         {filter && (
           <>
             {status === 'idle' && next && (

@@ -115,6 +115,16 @@ import {
 import { getDiscordClientId } from './plugins/discordPresence';
 import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
+import {
+  filterSections,
+  filtersSnapshot,
+  hideTrack,
+  isHidden,
+  skipIfHidden,
+  subscribeFilters,
+  trackFilter,
+} from './plugins/hiddenTracks';
+import { HiddenTracksSetting } from './components/HiddenTracksSetting';
 import { KEEP_AWAKE_KEY, keepAwakeSupported, syncKeepAwake } from './utils/keepAwake';
 import { StartPageSetting, readStartPage } from './components/StartPageSetting';
 import {
@@ -3274,6 +3284,8 @@ export default function App() {
     document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
   }, [sidebarCollapsed]);
 
+  useEffect(() => subscribeFilters(() => window.dispatchEvent(new Event(PLAN_CHANGED_EVENT))), []);
+
   const radioForRef = useRef<string | null>(null);
   const tailRef = useRef<{ id: string; end: number | null } | null>(null);
   const radioLangRef = useLatest(lang);
@@ -4608,7 +4620,8 @@ export default function App() {
               (t) =>
                 (blockArtists && isBlocked(t.artist, blockArtists)) ||
                 (skipAi && isAiArtist(t.artistId)) ||
-                (skipBad && isDisliked(t.id))
+                (skipBad && isDisliked(t.id)) ||
+                isHidden(t.id, playingFromIdRef.current)
             )
             .map((t) => t.id),
           handoff: (
@@ -6252,18 +6265,42 @@ export default function App() {
     return { collection, items: section.items };
   }, [activeTab, artistHeader, sections, activeMood, browseTitle]);
 
+  const filters = useSyncExternalStore(subscribeFilters, filtersSnapshot);
+  const blockOn = !!pluginStates['block-artists'];
+  const keepTrack = useMemo(() => trackFilter(filters, blockOn), [filters, blockOn]);
+  const shownSections = useMemo(() => filterSections(sections, keepTrack), [sections, keepTrack]);
+  const shownHome = useMemo(
+    () => filterSections(homeSections, keepTrack),
+    [homeSections, keepTrack]
+  );
+  const shownExplore = useMemo(
+    () => filterSections(exploreSections, keepTrack),
+    [exploreSections, keepTrack]
+  );
+  const shownQuickPicks = useMemo(() => quickPicks.filter(keepTrack), [quickPicks, keepTrack]);
+  const collectionPlainId = collectionPage ? toPlainPlaylistId(collectionPage.collection.id) : null;
+  const shownCollectionItems = useMemo(
+    () => collectionPage?.items.filter(trackFilter(filters, blockOn, collectionPlainId)) ?? [],
+    [collectionPage, filters, blockOn, collectionPlainId]
+  );
+
+  const currentId = currentTrack?.id;
+  useEffect(() => {
+    if (currentId) skipIfHidden(currentId, playingFromIdRef.current);
+  }, [currentId, filters]);
+
   const playCollectionPage = useCallback(
     (mode: 'all' | 'shuffle') => {
-      if (!collectionPage) return;
-      const { collection, items } = collectionPage;
+      const items = shownCollectionItems;
+      if (!collectionPage || !items.length) return;
       const list = mode === 'shuffle' ? smartShuffle(items) : items;
-      void handleItemClick(list[0], collection.title, list);
+      void handleItemClick(list[0], collectionPage.collection.title, list);
       if (mode === 'shuffle') {
         setShuffleOn(true);
         originalQueueRef.current = items;
       }
     },
-    [collectionPage, handleItemClick]
+    [collectionPage, shownCollectionItems, handleItemClick]
   );
 
   const prefetchItem = useCallback(
@@ -6410,7 +6447,7 @@ export default function App() {
 
   const sectionRows = useMemo(() => {
     const home = activeTab === 'home';
-    const shown = home ? homeSections.filter((s) => !isShelfHidden(hiddenShelves, s)) : sections;
+    const shown = home ? shownHome.filter((s) => !isShelfHidden(hiddenShelves, s)) : shownSections;
     return stableOrderSections(shown).map((section, idx) => (
       <SectionRow
         key={`${section.title}-${idx}`}
@@ -6424,8 +6461,8 @@ export default function App() {
     ));
   }, [
     activeTab,
-    homeSections,
-    sections,
+    shownHome,
+    shownSections,
     handleItemClick,
     prefetchItem,
     hiddenShelves,
@@ -7588,7 +7625,7 @@ export default function App() {
 
                     {activeTab === 'home' && (
                       <QuickPicks
-                        tracks={hiddenShelves[QUICK_PICKS_SHELF] ? [] : quickPicks}
+                        tracks={hiddenShelves[QUICK_PICKS_SHELF] ? [] : shownQuickPicks}
                         onItemClick={handleItemClick}
                         onHide={hideShelf}
                         t={t}
@@ -7601,8 +7638,9 @@ export default function App() {
                         query={searchQuery}
                         lang={lang}
                         t={t}
-                        sections={sections}
+                        sections={shownSections}
                         chips={searchChips}
+                        keep={keepTrack}
                         onItemClick={handleItemClick}
                         onPlayArtist={playArtistItem}
                         onHover={prefetchItem}
@@ -7611,7 +7649,7 @@ export default function App() {
 
                     {activeTab === 'explore' && (
                       <ExploreView
-                        sections={exploreSections}
+                        sections={shownExplore}
                         onItemClick={handleItemClick}
                         onNavigateMoods={openMoodsGenres}
                         t={t}
@@ -7638,7 +7676,7 @@ export default function App() {
                         <ArtistView
                           avatar={artistPage.avatar}
                           header={artistHeader}
-                          sections={sections}
+                          sections={shownSections}
                           onItemClick={handleItemClick}
                           onPlay={playArtist}
                           onShowAll={showArtistSongs}
@@ -7651,7 +7689,7 @@ export default function App() {
                         <CollectionView
                           collection={collectionPage.collection}
                           kind={typeLabel(collectionPage.collection.type)}
-                          items={collectionPage.items}
+                          items={shownCollectionItems}
                           album={
                             collectionPage.collection.type === 'album' ||
                             isAlbumCollectionId(collectionPage.collection.id)
@@ -8338,6 +8376,7 @@ export default function App() {
               <LocalFilesSetting lang={lang} />
               <BackupSetting lang={lang} />
               <HandoffSetting lang={lang} />
+              <HiddenTracksSetting lang={lang} />
               {Object.keys(hiddenShelves).length > 0 && (
                 <div className="settings-row-item local-files-row">
                   <span className="setting-label">{t.hiddenShelves}</span>
@@ -8664,6 +8703,31 @@ export default function App() {
                   {ctxRating === 'DISLIKE' ? t.removeDislike : t.dislikeTrack}
                 </button>
               )}
+              {collectionPage && collectionPage.items.some((i) => i.id === ctxMenu.track.id) && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    hideTrack(track, {
+                      ...collectionPage.collection,
+                      id: toPlainPlaylistId(collectionPage.collection.id),
+                    });
+                  }}
+                >
+                  {t.ctxHideHere}
+                </button>
+              )}
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const track = ctxMenu.track;
+                  setCtxMenu(null);
+                  hideTrack(track);
+                }}
+              >
+                {t.ctxHideEverywhere}
+              </button>
               <button
                 role="menuitem"
                 onClick={() => {
