@@ -1,9 +1,9 @@
 const KEY = 'zenith_custom_css';
 const ON_KEY = 'zenith_custom_css_on';
-const ID = 'zenith-custom-css';
 export const CUSTOM_CSS_MAX = 100_000;
 
 const listeners = new Set<() => void>();
+let sheet: CSSStyleSheet | null = null;
 
 export const customCssOn = () => localStorage.getItem(ON_KEY) === '1';
 export const customCssText = () => localStorage.getItem(KEY) ?? '';
@@ -15,14 +15,12 @@ export function subscribeCustomCss(l: () => void) {
 
 export function applyCustomCss() {
   const css = customCssOn() ? customCssText() : '';
-  let el = document.getElementById(ID);
-  if (!el) {
+  if (!sheet) {
     if (!css) return;
-    el = document.createElement('style');
-    el.id = ID;
-    document.body.append(el);
+    sheet = new CSSStyleSheet();
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
   }
-  el.textContent = css;
+  sheet.replaceSync(css);
 }
 
 function changed() {
