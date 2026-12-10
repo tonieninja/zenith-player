@@ -20,6 +20,13 @@ export default defineConfig(
     },
   },
   {
+    files: ['extension/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, chrome: 'readonly' },
+    },
+  },
+  {
     files: ['src/api/**', 'src/lyrics/sources.ts', 'src/__tests__/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },
   }

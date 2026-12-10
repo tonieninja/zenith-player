@@ -7,6 +7,9 @@ language can ship half done.
 Placeholders like `{count}` or `{name}` must stay in the translation exactly as written. The test
 `pnpm test core` fails when one goes missing or when a file has a key that `en.json` doesn't.
 
+The browser extension has four short texts of its own in `extension/_locales/<code>/messages.json`, with an
+underscore in the code (`pt_BR`). A language missing there shows the English text.
+
 ## Adding a language
 
 1. Copy `en.json` to `<code>.json` (`de`, `pt-BR`, ...) and translate the values.

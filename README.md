@@ -115,6 +115,8 @@ repository and nobody changed it since.
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
 - Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, handy for scripts
   and window manager key bindings
+- A browser extension for Chromium and Firefox puts Open in Zenith on YouTube and YouTube Music and on YouTube
+  links ([extension](extension/README.md))
 - Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for
 - Updates download in the background and install when you close Zenith; with the .msi, .deb and .rpm Zenith
   offers the update and you install it yourself

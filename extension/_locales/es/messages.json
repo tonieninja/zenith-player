@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Abrir en Zenith"
+  },
+  "extDescription": {
+    "message": "Envía la canción de YouTube o YouTube Music al reproductor Zenith. Necesita el plugin «Enlaces zenith://» en Zenith."
+  },
+  "openIn": {
+    "message": "Abrir en Zenith"
+  },
+  "openHint": {
+    "message": "Suena a continuación en Zenith. Necesita el plugin «Enlaces zenith://» activado."
+  }
+}

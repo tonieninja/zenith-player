@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Otwórz w Zenith"
+  },
+  "extDescription": {
+    "message": "Wysyła utwór z YouTube albo YouTube Music do odtwarzacza Zenith. Wymaga włączonej w Zenith wtyczki „Linki zenith://”."
+  },
+  "openIn": {
+    "message": "Otwórz w Zenith"
+  },
+  "openHint": {
+    "message": "Zagra jako następny w Zenith. Wymaga włączonej wtyczki „Linki zenith://”."
+  }
+}
