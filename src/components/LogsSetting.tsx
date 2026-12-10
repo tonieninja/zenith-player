@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
 import { pushToast } from './Toast';
 import { Select } from './ui/Select';
 
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
-export type LogEntry = { t: number; level: LogLevel; msg: string };
+export type LogEntry = { seq: number; t: number; level: LogLevel; msg: string };
+
+const MAX_LINES = 1000;
 
 const RANK: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debug: 3 };
 
@@ -26,11 +28,20 @@ export function LogsSetting({ lang }: { lang: Language }) {
   const [open, setOpen] = useState(false);
   const [level, setLevel] = useState<LogLevel>('debug');
   const [logs, setLogs] = useState<LogEntry[]>([]);
+  const lastSeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
     const load = () =>
-      document.hidden || void invoke<LogEntry[]>('diag_logs').then(setLogs, () => undefined);
+      document.hidden ||
+      void invoke<LogEntry[]>('diag_logs', { after: lastSeq.current }).then(
+        (fresh) => {
+          if (!fresh.length) return;
+          lastSeq.current = fresh[fresh.length - 1].seq;
+          setLogs((prev) => [...prev, ...fresh].slice(-MAX_LINES));
+        },
+        () => undefined
+      );
     load();
     const id = window.setInterval(load, 2000);
     document.addEventListener('visibilitychange', load);
@@ -87,8 +98,8 @@ export function LogsSetting({ lang }: { lang: Language }) {
       {open && (
         <div className="diag-log" role="log" aria-label={t.logsTitle} tabIndex={0}>
           {shown.length ? (
-            shown.map((e, i) => (
-              <div key={`${e.t}-${shown.length - i}`} className={`diag-log-row is-${e.level}`}>
+            shown.map((e) => (
+              <div key={e.seq} className={`diag-log-row is-${e.level}`}>
                 {formatLog(e)}
               </div>
             ))

@@ -4,10 +4,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const at = (h: number, m: number, s: number) => new Date(2026, 0, 1, h, m, s).getTime() / 1000;
 const LOGS = [
-  { t: at(1, 2, 5), level: 'debug', msg: '[zaudio] download complete' },
-  { t: at(1, 2, 6), level: 'info', msg: '[Zenith] innertube VISIONOS ok for abc' },
-  { t: at(1, 2, 7), level: 'warn', msg: '[Zenith] upstream route failed' },
-  { t: at(1, 2, 8), level: 'error', msg: '[zaudio] deck0 decode failed: eof' },
+  { seq: 1, t: at(1, 2, 5), level: 'debug', msg: '[zaudio] download complete' },
+  { seq: 2, t: at(1, 2, 6), level: 'info', msg: '[Zenith] innertube VISIONOS ok for abc' },
+  { seq: 3, t: at(1, 2, 7), level: 'warn', msg: '[Zenith] upstream route failed' },
+  { seq: 4, t: at(1, 2, 8), level: 'error', msg: '[zaudio] deck0 decode failed: eof' },
 ];
 const NATIVE = {
   source: 'stream',
@@ -29,8 +29,12 @@ const NATIVE = {
   bitPerfect: false,
 };
 
-const invoke = vi.fn(async (cmd: string, _args?: unknown): Promise<unknown> =>
-  cmd === 'diag_logs' ? LOGS : cmd === 'nerd_stats' ? NATIVE : undefined
+const invoke = vi.fn(async (cmd: string, args?: unknown): Promise<unknown> =>
+  cmd === 'diag_logs'
+    ? LOGS.filter((e) => e.seq > ((args as { after?: number } | undefined)?.after ?? 0))
+    : cmd === 'nerd_stats'
+      ? NATIVE
+      : undefined
 );
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invoke(...(a as [string])),
@@ -84,6 +88,22 @@ describe('logs', () => {
     await flush();
     const rows = [...el.querySelectorAll('.diag-log-row')].map((r) => r.className);
     expect(rows).toEqual(['diag-log-row is-error', 'diag-log-row is-warn']);
+  });
+});
+
+describe('logs polling', () => {
+  it('asks only for lines newer than the last one and keeps the list as it was', async () => {
+    vi.useFakeTimers();
+    const el = document.createElement('div');
+    document.body.appendChild(el);
+    await act(async () => createRoot(el).render(<LogsSetting lang="en" />));
+    act(() => [...el.querySelectorAll('button')].find((b) => b.textContent === 'Show')!.click());
+    await flush();
+    const first = el.querySelector('.diag-log-row');
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(invoke).toHaveBeenLastCalledWith('diag_logs', { after: 4 });
+    expect(el.querySelectorAll('.diag-log-row')).toHaveLength(4);
+    expect(el.querySelector('.diag-log-row')).toBe(first);
   });
 });
 
