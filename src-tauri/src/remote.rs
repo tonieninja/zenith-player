@@ -17,6 +17,12 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 const PAGE: &str = include_str!("../remote/index.html");
+static PAGE_HTML: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    PAGE.replace(
+        "zenith-player/tree/main",
+        concat!("zenith-player/tree/v", env!("CARGO_PKG_VERSION")),
+    )
+});
 const BYE: &str = "{\"type\":\"bye\"}";
 const ICON: &[u8] = include_bytes!("../icons/128x128.png");
 const ICON_256: &[u8] = include_bytes!("../icons/128x128@2x.png");
@@ -563,7 +569,7 @@ async fn page() -> Response {
                 "no-referrer",
             ),
         ],
-        PAGE,
+        PAGE_HTML.as_str(),
     )
         .into_response()
 }
@@ -1174,6 +1180,14 @@ pub async fn remote_firewall_allow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_source_link_points_at_the_running_version() {
+        let tag = concat!("zenith-player/tree/v", env!("CARGO_PKG_VERSION"), "\"");
+        assert!(PAGE.contains("zenith-player/tree/main\""));
+        assert!(PAGE_HTML.contains(tag));
+        assert!(!PAGE_HTML.contains("tree/main"));
+    }
 
     #[test]
     fn pairing_past_the_limit_drops_only_the_oldest_phone_and_a_rescan_replaces_its_key() {

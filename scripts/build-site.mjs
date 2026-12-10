@@ -34,7 +34,8 @@ export function fillRelease(html, release) {
     .replace(
       /(<span data-version>)[^<]*(<\/span>)/g,
       (_, open, close) => `${open}${version}${close}`
-    );
+    )
+    .replace(/zenith-player\/tree\/main(?=")/g, () => `zenith-player/tree/v${version}`);
 }
 
 async function main() {

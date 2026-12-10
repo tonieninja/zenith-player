@@ -183,6 +183,7 @@ import type { RelayEvent } from './api/relay';
 import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetting';
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
+import { LicenseDialog } from './components/LicenseDialog';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
@@ -804,6 +805,7 @@ export default function App() {
   const romanize = romanizeLyrics.useValue();
   const translateLyricsOn = translateLyrics.useValue();
   const [appVersion, setAppVersion] = useState('1.0.0');
+  const [licenseOpen, setLicenseOpen] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateOffer, setUpdateOffer] = useState<UpdateOffer | null>(null);
   const [updateStatus, setUpdateStatus] = useState<{
@@ -8614,10 +8616,20 @@ export default function App() {
                 <button
                   type="button"
                   className="lang-option-btn settings-action-btn"
-                  onClick={() => void openUrl(`https://github.com/${GITHUB_REPO}`)}
+                  onClick={() =>
+                    void openUrl(`https://github.com/${GITHUB_REPO}/tree/v${appVersion}`)
+                  }
                 >
                   {t.licenseView}
                 </button>
+                <button
+                  type="button"
+                  className="lang-option-btn settings-action-btn"
+                  onClick={() => setLicenseOpen(true)}
+                >
+                  {t.licenseRead}
+                </button>
+                {licenseOpen && <LicenseDialog t={t} onClose={() => setLicenseOpen(false)} />}
               </div>
               <div className="settings-row-item settings-toggle-row">
                 <div className="settings-account-info">

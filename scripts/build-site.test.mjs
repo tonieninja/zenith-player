@@ -44,6 +44,16 @@ describe('fillRelease', () => {
     });
   }
 
+  it('pins the remote page source link to the release tag', () => {
+    const page = readFileSync(
+      resolve(import.meta.dirname, '../src-tauri/remote/index.html'),
+      'utf8'
+    );
+    const html = fillRelease(page, release);
+    expect(html).toContain('github.com/tonieninja/zenith-player/tree/v9.8.7"');
+    expect(html).not.toContain('tree/main');
+  });
+
   it('fails loudly when a release lacks a file the page links to', () => {
     const missing = { ...release, assets: release.assets.filter((a) => !a.name.endsWith('.dmg')) };
     expect(() => fillRelease(read('index.html'), missing)).toThrow(/universal\.dmg/);
