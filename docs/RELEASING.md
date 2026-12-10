@@ -15,3 +15,5 @@ warnings` and `cargo test` in `src-tauri`.
    copy the results by hand ([packaging/README.md](../packaging/README.md)).
 6. The website takes its download links and sizes from the latest release. If the `site` workflow didn't deploy
    after publishing, run it from `main`: `gh workflow run site.yml --ref main`.
+7. Refresh the two pinned posts in Discussions: Roadmap (drop what shipped, move the next items up to P1)
+   and Known issues (remove what this release fixed, add what's still open, with a workaround).
