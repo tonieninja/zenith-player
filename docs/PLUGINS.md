@@ -1,6 +1,6 @@
 # Plugins
 
-Zenith ships 36 plugins. Toggle them in the Plugins panel, the enabled set is stored in
+Zenith ships 37 plugins. Toggle them in the Plugins panel, the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
 A fresh install turns on global hotkeys (not on Linux, where media keys go through MPRIS and the
@@ -73,6 +73,7 @@ search sits in the lyrics settings). The ones without a switch always run.
 | Last.fm scrobbler     | `lastfm-scrobbler`       | no            | Scrobbles what you listen to to your Last.fm profile and shows "now playing" there.                                                                                                                                 |
 | ListenBrainz          | `listenbrainz-scrobbler` | no            | Sends what you listen to to your ListenBrainz profile. The token is stored encrypted on this computer.                                                                                                              |
 | Discover              | `discover`               | no            | A home row with artists close to the ones you play most, found through Deezer's related artists and matched on YouTube Music. Sends only the names of your six most played artists; the answer is kept for 6 hours. |
+| Thumbs down count     | `dislike-count`          | no            | Under the title in Now playing, how many people liked and disliked the song on YouTube, as estimated by [Return YouTube Dislike](https://returnyoutubedislike.com). Sends the id of each song you open there.       |
 | Discord Rich Presence | `discord-rpc`            | no            | Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile.                                                                                                               |
 | Listening room        | `listening-room`         | no            | A room on this computer that keeps playback in sync; it doesn't connect to other computers yet.                                                                                                                     |
 | Zenith Stage          | `zenith-stage`           | no            | Streamer pack: opens lyrics overlay and enables the share card in one toggle.                                                                                                                                       |
