@@ -4897,8 +4897,8 @@ export default function App() {
   }, [audio, volumeRef]);
 
   useEffect(() => {
-    const leave = window.setTimeout(() => setSplashLeaving(true), 150);
-    const hide = window.setTimeout(() => setShowSplash(false), 300);
+    const leave = window.setTimeout(() => setSplashLeaving(true), 120);
+    const hide = window.setTimeout(() => setShowSplash(false), 270);
     return () => {
       window.clearTimeout(leave);
       window.clearTimeout(hide);
