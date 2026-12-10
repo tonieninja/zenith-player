@@ -164,27 +164,35 @@ async function stopHid() {
   await setLed([0, 0, 0]);
 }
 
-let onGamepadConnect: (() => void) | null = null;
+let watchingPads = false;
+
+function padsChanged(e?: Event) {
+  const any = (navigator.getGamepads?.() ?? []).some(Boolean);
+  if (any && !gamepadRaf) {
+    gamepadRaf = window.setInterval(pollGamepad, 100) as unknown as number;
+  } else if (!any && gamepadRaf) {
+    window.clearInterval(gamepadRaf);
+    gamepadRaf = 0;
+    lastButtonSnapshot = '';
+  }
+  if (e?.type === 'gamepadconnected') void invoke('dualsense_rescan').catch(() => undefined);
+}
 
 function startGamepad() {
-  if (gamepadRaf) return;
-  const pads = navigator.getGamepads?.() ?? [];
-  const fast = pads.some((p) => p);
-  gamepadRaf = window.setInterval(pollGamepad, fast ? 100 : 200) as unknown as number;
-  onGamepadConnect = () => {
-    if (!gamepadRaf) return;
-    window.clearInterval(gamepadRaf);
-    gamepadRaf = window.setInterval(pollGamepad, 100) as unknown as number;
-  };
-  window.addEventListener('gamepadconnected', onGamepadConnect);
+  if (watchingPads) return;
+  watchingPads = true;
+  window.addEventListener('gamepadconnected', padsChanged);
+  window.addEventListener('gamepaddisconnected', padsChanged);
+  padsChanged();
 }
 
 function stopGamepad() {
   if (gamepadRaf) window.clearInterval(gamepadRaf);
   gamepadRaf = 0;
   lastButtonSnapshot = '';
-  if (onGamepadConnect) window.removeEventListener('gamepadconnected', onGamepadConnect);
-  onGamepadConnect = null;
+  watchingPads = false;
+  window.removeEventListener('gamepadconnected', padsChanged);
+  window.removeEventListener('gamepaddisconnected', padsChanged);
 }
 
 export const dualSensePlugin: ZenithPlugin = {
