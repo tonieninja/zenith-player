@@ -18,6 +18,7 @@ import {
 import { attachOverlayWindowFit } from './windowFit';
 import { slideEase } from '../utils/steppedEase';
 import './overlay.css';
+import '../reducedMotion.css';
 
 const STORAGE_KEY = 'zenith_overlay_last';
 const IS_SECOND_SCREEN = currentWindowLabel() === 'lyrics-second';

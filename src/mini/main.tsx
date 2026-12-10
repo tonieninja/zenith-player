@@ -12,6 +12,7 @@ import {
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { setupCustomCss } from '../utils/customCss';
+import { reducedMotion } from '../utils/motion';
 import { emit, listen } from '@tauri-apps/api/event';
 import {
   currentMonitor,
@@ -45,6 +46,7 @@ import {
   useAuxLang,
 } from '../utils/auxWindow';
 import './mini.css';
+import '../reducedMotion.css';
 
 type Strings = (typeof AUX_STRINGS)[keyof typeof AUX_STRINGS];
 type Clock = { progress: number; at: number; playing: boolean; rate: number };
@@ -55,6 +57,7 @@ type Pose = { y: number; s: number; o: number };
 
 function glide(el: Element | null, from: Pose, to: Pose, ms: number, fill: FillMode, delay = 0) {
   if (!el || typeof el.animate !== 'function') return;
+  if (reducedMotion()) [ms, delay] = [0, 0];
   const n = Math.max(1, Math.round(ms / FRAME_MS));
   const at = (a: number, b: number, e: number) => a + (b - a) * e;
   const frames = Array.from({ length: n + 1 }, (_, k) => {
