@@ -311,6 +311,7 @@ pub async fn downloads_add(
     meta: DownloadMeta,
     tags: Option<bool>,
     lyrics: Option<serde_json::Value>,
+    limit: Option<u64>,
 ) -> Result<DownloadMeta, String> {
     if !valid_id(&meta.id) || crate::local_files::is_local_id(&meta.id) {
         return Err("bad id".into());
@@ -322,6 +323,12 @@ pub async fn downloads_add(
             .ok()
             .and_then(|m| m.get(&meta.id).cloned())
             .ok_or_else(|| "index".into());
+    }
+    let full = index()
+        .lock()
+        .is_ok_and(|m| limit_reached(m.values().map(|d| d.size), limit));
+    if full {
+        return Err("downloads limit reached".into());
     }
     {
         let mut a = active().lock().map_err(|_| "lock")?;
@@ -345,6 +352,10 @@ pub async fn downloads_add(
         );
     }
     r
+}
+
+fn limit_reached(sizes: impl Iterator<Item = u64>, limit: Option<u64>) -> bool {
+    limit.is_some_and(|max| sizes.sum::<u64>() >= max)
 }
 
 const MAX_FAILS: u32 = 8;
@@ -779,6 +790,14 @@ mod tests {
         assert_eq!(sniff_mime(&[0x1A, 0x45, 0xDF, 0xA3]), "audio/webm");
         assert_eq!(sniff_mime(b"\0\0\0\x20ftypM4A "), "audio/mp4");
         assert_eq!(sniff_mime(b"xx"), "application/octet-stream");
+    }
+
+    #[test]
+    fn limit_counts_every_saved_file() {
+        let sizes = [600u64, 400];
+        assert!(!limit_reached(sizes.into_iter(), None));
+        assert!(!limit_reached(sizes.into_iter(), Some(1001)));
+        assert!(limit_reached(sizes.into_iter(), Some(1000)));
     }
 
     #[test]

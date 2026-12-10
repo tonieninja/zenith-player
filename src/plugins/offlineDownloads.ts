@@ -9,6 +9,21 @@ import { ZenithPlugin } from './types';
 export const downloadTags = storedFlag('zenith_download_tags');
 export const downloadLyrics = storedFlag('zenith_download_lyrics', () => true);
 
+export const DOWNLOAD_LIMITS_GB = [0, 1, 2, 5, 10, 20, 50];
+const LIMIT_KEY = 'zenith_download_limit_gb';
+const GB = 1024 ** 3;
+
+export function getDownloadLimitGb(): number {
+  const gb = Number(localStorage.getItem(LIMIT_KEY));
+  return DOWNLOAD_LIMITS_GB.includes(gb) ? gb : 0;
+}
+
+export function setDownloadLimitGb(gb: number) {
+  localStorage.setItem(LIMIT_KEY, String(gb));
+}
+
+export const nearDownloadLimit = (total: number, gb: number) => gb > 0 && total >= gb * GB * 0.9;
+
 export interface DownloadEntry {
   id: string;
   title: string;
@@ -45,6 +60,7 @@ export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
     },
     tags: downloadTags.get(),
     lyrics: downloadTags.get() && downloadLyrics.get() ? guestLyricsConfig(currentLang()) : null,
+    limit: getDownloadLimitGb() * GB || null,
   });
 }
 
