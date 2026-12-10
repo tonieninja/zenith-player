@@ -2,7 +2,12 @@ import { invoke } from '@tauri-apps/api/core';
 
 const MAX_VALUE = 1 << 20;
 const SECRET = /token|secret|session|password|apikey|api_key|cookie|_pin$|webhook_url/i;
-const SKIP = new Set(['zenith_home_cache_v1']);
+const SKIP = new Set([
+  'zenith_home_cache_v1',
+  'zenith_romanized_v2',
+  'zenith_overlay_last',
+  'zenith_ui_snapshot',
+]);
 const NO_TRIGGER = new Set(['zenith_queue_pos', 'zenith_listen_stats']);
 const dirty = new Map<string, string | null>();
 let timer: number | undefined;
@@ -38,6 +43,7 @@ export async function initPrefsMirror(): Promise<void> {
   }
   for (const [k, v] of Object.entries(saved)) {
     if (mirrored(k) && localStorage.getItem(k) === null) localStorage.setItem(k, v);
+    else if (SKIP.has(k)) mark(k, null, true);
   }
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);

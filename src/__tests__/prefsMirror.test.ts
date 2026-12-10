@@ -10,14 +10,17 @@ describe('prefs mirror', () => {
     localStorage.setItem('zenith_b', '2');
     localStorage.setItem('zenith_home_cache_v1', 'big');
     localStorage.setItem('zenith_spotify_token', 'secret');
+    localStorage.setItem('zenith_romanized_v2', 'cache');
     invoke.mockImplementation(async (cmd: string) =>
-      cmd === 'prefs_load' ? { zenith_a: '1' } : undefined
+      cmd === 'prefs_load' ? { zenith_a: '1', zenith_overlay_last: 'old' } : undefined
     );
     const { initPrefsMirror } = await import('../utils/prefsMirror');
     await initPrefsMirror();
     expect(localStorage.getItem('zenith_a')).toBe('1');
     await vi.advanceTimersByTimeAsync(1000);
-    expect(invoke).toHaveBeenLastCalledWith('prefs_apply', { changes: { zenith_b: '2' } });
+    expect(invoke).toHaveBeenLastCalledWith('prefs_apply', {
+      changes: { zenith_overlay_last: null, zenith_b: '2' },
+    });
 
     localStorage.setItem('zenith_queue_pos', '{"id":"x"}');
     await vi.advanceTimersByTimeAsync(1500);
