@@ -46,6 +46,20 @@ Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same au
 most players and phones open them as they are. For an MP3 player, _Plugins → Offline downloads_ saves copies
 into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
 
+## Environment variables
+
+Set before starting Zenith, mostly for finding problems:
+
+- `ZENITH_TRACE=1` prints timing marks for startup and stream loading to the console; `ZENITH_DEBUG` (any value)
+  also prints the debug lines that otherwise only go to Settings → Logs.
+- `ZENITH_UI_DROP=0` keeps the WebView when Zenith sits in the tray. `ZENITH_UI_DROP_MS` sets the wait after
+  closing to the tray (30000 on Windows, 3000 on Linux), `ZENITH_MIN_DROP_MS` the wait while minimized on Windows
+  (90000; `0` keeps the WebView).
+- `ZENITH_AUDIO_SINK=fake` plays into a silent sink instead of the sound card.
+- `ZENITH_REMOTE_MDNS=0` stops announcing the phone remote as `zenith.local`.
+- Linux only: `ZENITH_RENDER=gpu` skips the rendering fallbacks, `ZENITH_JIT=0` turns off the JavaScript JIT, and
+  `ZENITH_WEBKIT_CACHE=document` or `browser` gives WebKit a bigger cache than the default.
+
 ## Starting over
 
 Delete `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;

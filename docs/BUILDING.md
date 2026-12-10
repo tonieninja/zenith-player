@@ -1,6 +1,6 @@
 # Building Zenith
 
-Node 20+, pnpm 10, Rust stable.
+Node 20.19+ or 22.12+ (what Vite 8 needs), pnpm 10, Rust stable.
 
 ```bash
 pnpm install
@@ -10,6 +10,16 @@ pnpm tauri build
 ```
 
 `cargo test`, `cargo clippy` and `cargo fmt` run in `src-tauri`.
+
+Some Rust tests are `#[ignore]`d because they need the network, a device or a file of yours. Run them with
+`cargo test -- --ignored <name>` and these variables:
+
+- `ZENITH_IDS=<id,id,...>` and optionally `ZENITH_CLIENT=<client>`: `guest_corpus` resolves those videos, with one
+  InnerTube client only if you name it.
+- `ZENITH_CAST_HOST`, `ZENITH_CAST_ID`, `ZENITH_CAST_JS`: `cast_live` casts to a real receiver on your network
+  (`ZENITH_CAST_JS` tries the JS clients first).
+- `ZENITH_TEST_PLAYER=<base.js>`, `ZENITH_TEST_WEBM=<track>`, `ZENITH_WEBM=<.webm or .m4a>`: tests that read a
+  downloaded YouTube player or track.
 
 ## Linux packages
 

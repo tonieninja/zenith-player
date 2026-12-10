@@ -180,7 +180,7 @@ export const listeningRoomPlugin: ZenithPlugin = {
   id: 'listening-room',
   name: 'Listening room',
   category: 'integrations',
-  description: 'Sync playback with friends over a local WebSocket room (same PC / LAN).',
+  description: 'A local room on this computer: share the code and listen in sync.',
   defaultEnabled: false,
   async onEnable() {
     if (guestSocket || !getRoomCode()) return;

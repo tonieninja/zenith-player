@@ -100,25 +100,26 @@ every release.
 ### Around the player
 
 - Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord presence, DualSense, global hotkeys you can rebind
-- A Listening Room for friends on the same network, a now playing card, and a webhook for Stream Deck or Home
-  Assistant
+- A now playing card and a webhook for Stream Deck or Home Assistant
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
   or a Chromium browser, and switch between several accounts from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
 - Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, handy for scripts
   and window manager key bindings
 - Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for
-- Updates download in the background and install when you close Zenith
+- Updates download in the background and install when you close Zenith; with the .msi, .deb and .rpm Zenith
+  offers the update and you install it yourself
 - English, Polish, German, Spanish, French, Brazilian Portuguese and Italian
 
 Every plugin is described in [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Light on memory
 
-<img src="assets/card-ram.svg" width="100%" alt="RAM use while a song plays: main window and mini player about 160 MB, main window alone about 135 MB, in the tray with the mini player about 40 MB, in the tray alone 15 MB">
+<img src="assets/card-ram.svg" width="100%" alt="RAM use while a song plays: main window and mini player about 160 MB, main window alone about 135 MB, in the tray with the mini player about 40 MB, in the tray alone 15 MB, measured on Windows 11">
 
-Closing to the tray drops the main window after 30 s and the Rust engine keeps playing. On Windows the same
-happens after 90 s minimized; the taskbar button stays and a click brings the window back where you left it.
+On Windows and Linux, closing to the tray drops the main window (after 30 s on Windows, 3 s on Linux) and the
+Rust engine keeps playing. On Windows the same happens after 90 s minimized; the taskbar button stays and a click
+brings the window back where you left it. On macOS the window stays loaded in the tray.
 With the mini player closed too there's no WebView2 running at all, one process and next to no CPU.
 Scrobbling, Discord, the webhook, stats, SponsorBlock and the sleep timer keep going without it
 ([which plugins](docs/PLUGINS.md#when-the-window-is-gone)).
@@ -133,8 +134,8 @@ every Zenith and WebView2 process, added up. The tray numbers settle about a min
 <br>
 
 No. Without signing in you get everything except your own library, likes and playlists. Zenith plays the
-best free stream YouTube Music serves, Opus at about 160 kbps. Signed in with Premium, it gets the 256 kbps
-stream like the official app.
+best free stream YouTube Music serves, Opus at about 160 kbps. Signed in with Premium, it picks the 256 kbps
+stream when YouTube offers it, though nobody has confirmed that on a Premium account yet.
 
 </details>
 
@@ -164,7 +165,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 
 - No light theme yet. Themes are next on the list below.
 - AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
-  doesn't do. The Listening Room only works on one network.
+  doesn't do. The Listening Room doesn't connect to other computers yet.
 - Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
   folder.
 - I can't test the macOS build myself. It also uses Tauri's private macOS API, which the transparent lyrics

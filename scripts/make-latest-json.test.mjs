@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import {
   REQUIRED,
@@ -62,7 +62,7 @@ describe('changelogNotes', () => {
   const md = [
     '# Changelog',
     '',
-    '## 9.8.7',
+    '## 9.8.7 (2026-12-11)',
     '',
     '- first change, see [docs/PLUGINS.md](docs/PLUGINS.md)',
     '- second change',
@@ -83,5 +83,17 @@ describe('changelogNotes', () => {
   it('caps the list and gives nothing for an unknown version', () => {
     expect(changelogNotes(md, '9.8.7', 1)).toBe('- first change, see docs/PLUGINS.md');
     expect(changelogNotes(md, '1.0.0')).toBe('');
+    expect(changelogNotes(md, '9.8')).toBe('');
+  });
+
+  it('dates every CHANGELOG version the same way as the metainfo releases', () => {
+    const read = (p) => readFileSync(resolve(import.meta.dirname, '..', p), 'utf8');
+    const releases = [
+      ...read('src-tauri/linux/zenith.metainfo.xml').matchAll(
+        /<release version="([^"]+)" date="([^"]+)"/g
+      ),
+    ].map(([, v, d]) => `## ${v} (${d})`);
+    const heads = read('CHANGELOG.md').match(/^## .*/gm);
+    expect(heads).toEqual(releases);
   });
 });

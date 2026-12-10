@@ -1,7 +1,8 @@
 # Releasing
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json`
-   and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry. Run everything CI runs first: `pnpm test`,
+   and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry headed `## X.Y.Z (YYYY-MM-DD)` with the same date
+   as the metainfo release. Run everything CI runs first: `pnpm test`,
    `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
 warnings` and `cargo test` in `src-tauri`.
 2. Create the draft yourself first, so the release shows up under your name and not the bot's:

@@ -18,7 +18,8 @@ export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms
 
 export function changelogNotes(md, version, max = 8) {
   const lines = md.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === `## ${version}`);
+  const head = `## ${version}`;
+  const start = lines.findIndex((l) => l.trim() === head || l.startsWith(`${head} `));
   if (start < 0) return '';
   const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
   return lines
