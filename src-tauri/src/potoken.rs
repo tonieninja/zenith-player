@@ -376,6 +376,10 @@ fn cached(binding: &str) -> Option<String> {
     g.get(binding).map(|(t, _)| t.clone())
 }
 
+pub fn has_token(binding: &str) -> bool {
+    cached(binding).is_some()
+}
+
 pub async fn mint(binding: &str) -> Option<String> {
     if binding.is_empty() || binding.len() > 2048 {
         return None;
