@@ -40,3 +40,8 @@ LangString zenithFirewallFailed ${LANG_POLISH} "Reguła zapory nie została doda
 LangString zenithUnTitle ${LANG_POLISH} "Odinstaluj Zenith"
 LangString zenithUnSubtitle ${LANG_POLISH} "Usuń Zenith z tego komputera."
 LangString zenithUnText ${LANG_POLISH} "Zenith zostanie usunięty z tego folderu:"
+LangString zenithFileTypes ${LANG_POLISH} "Proponuj Zenith przy otwieraniu muzyki"
+LangString zenithOpenIn ${LANG_POLISH} "Otwórz w Zenith"
+LangString zenithAudioFile ${LANG_POLISH} "Plik audio"
+LangString zenithPlaylistFile ${LANG_POLISH} "Lista odtwarzania M3U"
+LangString zenithAppDescription ${LANG_POLISH} "Odtwarzacz muzyki z synchronizowanymi tekstami, crossfade i wtyczkami"

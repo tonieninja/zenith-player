@@ -40,3 +40,8 @@ LangString zenithFirewallFailed ${LANG_ENGLISH} "The firewall rule was not added
 LangString zenithUnTitle ${LANG_ENGLISH} "Uninstall Zenith"
 LangString zenithUnSubtitle ${LANG_ENGLISH} "Remove Zenith from this computer."
 LangString zenithUnText ${LANG_ENGLISH} "Zenith will be removed from this folder:"
+LangString zenithFileTypes ${LANG_ENGLISH} "Offer Zenith when opening music files"
+LangString zenithOpenIn ${LANG_ENGLISH} "Open in Zenith"
+LangString zenithAudioFile ${LANG_ENGLISH} "Audio file"
+LangString zenithPlaylistFile ${LANG_ENGLISH} "M3U playlist"
+LangString zenithAppDescription ${LANG_ENGLISH} "Music player with synced lyrics, crossfade and plugins"

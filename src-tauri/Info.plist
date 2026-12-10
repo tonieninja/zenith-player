@@ -4,5 +4,39 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Zenith listens to the microphone only when Voice ducking is on, to lower the music while you talk.</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Audio file</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>mp3</string>
+        <string>flac</string>
+        <string>m4a</string>
+        <string>aac</string>
+        <string>opus</string>
+        <string>ogg</string>
+        <string>wav</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>M3U playlist</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>m3u</string>
+        <string>m3u8</string>
+      </array>
+    </dict>
+  </array>
 </dict>
 </plist>

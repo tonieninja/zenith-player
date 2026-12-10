@@ -572,8 +572,14 @@ pub struct Dropped {
 pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
     let mut out = Dropped::default();
     for p in paths.iter().map(PathBuf::from).take(1000) {
+        let list = p
+            .extension()
+            .and_then(|x| x.to_str())
+            .map(str::to_ascii_lowercase);
         if p.is_dir() {
             out.folders.push(p.to_string_lossy().to_string());
+        } else if matches!(list.as_deref(), Some("m3u" | "m3u8")) {
+            out.tracks.extend(crate::m3u::open_list(&p));
         } else if let Some(t) = open_file(&p) {
             out.tracks.push(t);
         }

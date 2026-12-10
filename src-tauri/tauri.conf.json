@@ -88,6 +88,7 @@
         "headerImage": "nsis/header.bmp",
         "sidebarImage": "nsis/sidebar.bmp",
         "template": "nsis/installer.nsi",
+        "installerHooks": "nsis/file-types.nsh",
         "customLanguageFiles": {
           "English": "nsis/English.nsh",
           "Polish": "nsis/Polish.nsh"
