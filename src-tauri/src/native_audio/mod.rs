@@ -1843,6 +1843,12 @@ pub mod headless {
             mark_started(i, listened);
             return;
         }
+        if is_headless() && !reachable().await {
+            if !overtaken() && snapshot().paused {
+                resume_when_online(i, None);
+            }
+            return;
+        }
         if ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 {
             save_state();
             announce(false);
@@ -2059,20 +2065,120 @@ pub mod headless {
     }
 
     static ERR_STREAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    static RELOADED: Mutex<Option<(String, i64)>> = Mutex::new(None);
+    static WAIT_GEN: AtomicU64 = AtomicU64::new(0);
 
     pub fn on_error() {
+        let (i, t, key) = h(|h| {
+            let i = index(&h.plan);
+            (
+                i,
+                h.cur_t,
+                track_id(&h.plan, i).map(|id| (id, h.started_ms)),
+            )
+        });
+        let prev = std::mem::replace(
+            &mut *RELOADED.lock().unwrap_or_else(|p| p.into_inner()),
+            key.clone(),
+        );
+        spawn_once(recover(i, t, key.is_some() && prev != key));
+    }
+
+    async fn reachable() -> bool {
+        tauri::async_runtime::spawn_blocking(super::source::youtube_reachable)
+            .await
+            .unwrap_or(false)
+    }
+
+    fn still_on(i: usize, manual: u64) -> bool {
+        is_headless() && MANUAL.load(Ordering::SeqCst) == manual && h(|h| index(&h.plan)) == i
+    }
+
+    async fn recover(i: usize, t: f64, fresh: bool) {
+        let manual = MANUAL.load(Ordering::SeqCst);
+        if fresh && resume_at(i, t, manual).await {
+            return;
+        }
+        let online = reachable().await;
+        if !still_on(i, manual) {
+            return;
+        }
+        if !online {
+            return resume_when_online(i, Some(t));
+        }
         if ERR_STREAK.load(Ordering::SeqCst) >= 3 {
             save_state();
             announce(false);
             return;
         }
         match h(|h| next_index(&h.plan)) {
-            Some(n) => spawn_once(start_index(n, 0.0, None)),
+            Some(n) => Box::pin(start_index(n, 0.0, None)).await,
             None => {
                 save_state();
                 announce(false);
             }
         }
+    }
+
+    async fn resume_at(i: usize, t: f64, manual: u64) -> bool {
+        let (Some(id), Some(app)) = (
+            h(|h| track_id(&h.plan, i)),
+            engine().and_then(|e| e.app.clone()),
+        ) else {
+            return false;
+        };
+        let url = crate::stream::get_stream_url(app, id, Some(true))
+            .await
+            .ok()
+            .flatten();
+        let Some(url) = url.filter(|_| still_on(i, manual)) else {
+            return false;
+        };
+        run_cmd(Cmd::SetSrc { url });
+        run_cmd(Cmd::Seek { t });
+        if play().await.is_err() {
+            return false;
+        }
+        ERR_STREAK.store(0, Ordering::SeqCst);
+        save_state();
+        announce(true);
+        true
+    }
+
+    fn resume_when_online(i: usize, at: Option<f64>) {
+        let gen = WAIT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+        let manual = MANUAL.load(Ordering::SeqCst);
+        crate::diag::warn(format!(
+            "[zaudio] headless: no network, waiting at queue index {i}"
+        ));
+        h(|h| h.plan["index"] = Value::from(i as u64));
+        if at.is_none() {
+            run_cmd(Cmd::ClearSrc);
+        }
+        save_state();
+        announce(false);
+        tauri::async_runtime::spawn(async move {
+            for _ in 0..120 {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+                let waiting = || {
+                    WAIT_GEN.load(Ordering::SeqCst) == gen
+                        && still_on(i, manual)
+                        && snapshot().paused
+                };
+                if !waiting() {
+                    return;
+                }
+                if reachable().await && waiting() {
+                    spawn_once(async move {
+                        match at {
+                            Some(t) => recover(i, t, true).await,
+                            None => start_index(i, 0.0, None).await,
+                        }
+                    });
+                    return;
+                }
+            }
+        });
     }
 
     fn log_current(listened: f64) {
@@ -2141,11 +2247,14 @@ pub mod headless {
                         spawn_once(async move {
                             start_index(i, 0.0, None).await;
                             save_state();
-                            announce(true);
+                            announce(!snapshot().paused);
                         });
                     } else {
                         tauri::async_runtime::spawn(async {
-                            let _ = play().await;
+                            if play().await.is_err() {
+                                let (i, t) = h(|h| (index(&h.plan), h.cur_t));
+                                return spawn_once(recover(i, t, true));
+                            }
                             save_state();
                             announce(true);
                         });

@@ -371,6 +371,14 @@ pub fn open(url: &str) -> Arc<Buf> {
     buf
 }
 
+pub(super) fn youtube_reachable() -> bool {
+    client(false)
+        .get("https://www.youtube.com/generate_204")
+        .timeout(Duration::from_secs(5))
+        .send()
+        .is_ok_and(|r| r.status().is_success())
+}
+
 fn fail(b: &Buf, e: String) {
     b.lock().err = Some(e);
     b.cv.notify_all();
