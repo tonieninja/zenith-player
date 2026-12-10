@@ -26,11 +26,18 @@ vi.mock('@tauri-apps/api/event', () => ({
   listen: vi.fn(async () => () => {}),
 }));
 
+import type { Track } from '../api/youtube';
 import { ALL_PLUGINS, pluginManager } from '../plugins';
 import { setupKeyboardShortcuts, registerKeyboardHandler } from '../plugins/keyboardShortcuts';
 import { getRememberLogin, setRememberLogin } from '../api/youtube';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
-import { formatBytes, entryToTrack } from '../plugins/offlineDownloads';
+import {
+  formatBytes,
+  entryToTrack,
+  downloadLyrics,
+  downloadTags,
+  downloadTrack,
+} from '../plugins/offlineDownloads';
 import {
   GAPLESS_BLEND_SECS,
   getGaplessAlbums,
@@ -348,6 +355,22 @@ describe('offline downloads', () => {
       savedAt: 1,
     });
     expect(t).toMatchObject({ id: 'abcdefghijk', type: 'track', title: 'Song' });
+  });
+  it('asks Rust for lyrics only when tags and lyrics are both on', async () => {
+    const t = { id: 'abcdefghijk', type: 'track', title: 'Song', artist: 'Band' } as Track;
+    const sent = async () => {
+      invoke.mockClear();
+      await downloadTrack(t, 200);
+      return (invoke.mock.calls[0] as unknown as [string, { tags: boolean; lyrics: unknown }])[1];
+    };
+    downloadTags.set(false);
+    expect(await sent()).toMatchObject({ tags: false, lyrics: null });
+    downloadTags.set(true);
+    expect((await sent()).lyrics).toMatchObject({ lang: expect.any(String), smart: true });
+    downloadLyrics.set(false);
+    expect(await sent()).toMatchObject({ tags: true, lyrics: null });
+    downloadTags.set(false);
+    downloadLyrics.set(true);
   });
   it('downloads plugin is registered with a polish name', () => {
     expect(ALL_PLUGINS.some((p) => p.id === 'offline-downloads')).toBe(true);

@@ -373,7 +373,7 @@ import {
 import { localizeLyricsReason } from './lyrics/reasons';
 import {
   enabledSources,
-  getLyricsPrefs,
+  guestLyricsConfig,
   lyricsSourcesKey,
   lyricsUpgrade,
   useLyricsPrefs,
@@ -4673,11 +4673,7 @@ export default function App() {
           blocked: readBlocked(),
         },
         lyrics: pluginManager.isEnabled('remote-control')
-          ? {
-              lang: langRef.current,
-              prefs: getLyricsPrefs(),
-              smart: localStorage.getItem('zenith_smart_lyrics') !== '0',
-            }
+          ? guestLyricsConfig(langRef.current)
           : null,
         plugins: {
           lastfm: pluginManager.isEnabled('lastfm-scrobbler'),

@@ -505,6 +505,14 @@ pub async fn lyrics_get(
     fetch(&app, track, opts, cookie, notify).await
 }
 
+pub(crate) fn embeddable(r: &LyricsResult) -> Option<String> {
+    let text = match r.synced.as_deref() {
+        Some(lines) if !lines.is_empty() => parse::as_lrc(lines),
+        _ => r.text.clone()?,
+    };
+    Some(text).filter(|t| !t.trim().is_empty())
+}
+
 pub(crate) struct Opts {
     lang: String,
     preferred: Option<String>,
@@ -513,7 +521,7 @@ pub(crate) struct Opts {
     upgrade: bool,
 }
 
-pub(crate) async fn for_remote(
+pub(crate) async fn as_guest(
     app: &tauri::AppHandle,
     track: TrackIn,
     cfg: &serde_json::Value,
