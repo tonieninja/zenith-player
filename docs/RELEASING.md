@@ -6,7 +6,9 @@
    `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
 warnings` and `cargo test` in `src-tauri`.
 2. Create the draft yourself first, so the release shows up under your name and not the bot's:
-   `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`
+   `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. End the notes with thanks by name to
+   everyone whose PR, translation or bug report made it in; `git log vPREV..HEAD --format='%aN' | sort -u` lists
+   the authors.
 3. Tag and push. CI uploads everything into that draft.
 4. Check the files and publish with `gh release edit vX.Y.Z --draft=false --latest`.
 5. Publishing starts the `packages` workflow: with the `WINGET_TOKEN`, `AUR_SSH_KEY` and
