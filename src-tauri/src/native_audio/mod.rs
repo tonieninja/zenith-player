@@ -1817,6 +1817,7 @@ pub mod headless {
             }
             return;
         }
+        let replaced = url.is_some();
         let started = match url {
             Some(url) if fade > 0.0 => match crossfade(url.clone(), fade).await {
                 Ok(_) => true,
@@ -1844,7 +1845,7 @@ pub mod headless {
             return;
         }
         if is_headless() && !reachable().await {
-            if !overtaken() && snapshot().paused {
+            if !overtaken() && (replaced || snapshot().paused) {
                 resume_when_online(i, None);
             }
             return;
@@ -2096,15 +2097,15 @@ pub mod headless {
 
     async fn recover(i: usize, t: f64, fresh: bool) {
         let manual = MANUAL.load(Ordering::SeqCst);
-        if fresh && resume_at(i, t, manual).await {
-            return;
-        }
         let online = reachable().await;
         if !still_on(i, manual) {
             return;
         }
         if !online {
             return resume_when_online(i, Some(t));
+        }
+        if fresh && resume_at(i, t, manual).await {
+            return;
         }
         if ERR_STREAK.load(Ordering::SeqCst) >= 3 {
             save_state();
