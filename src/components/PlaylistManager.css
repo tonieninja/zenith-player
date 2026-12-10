@@ -33,6 +33,9 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   color: rgba(255, 255, 255, 0.55);
 }
+.pm-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent-1) 55%, transparent);
+}
 .pm-search input {
   flex: 1;
   background: none;
@@ -236,7 +239,7 @@
 }
 .pm-field input:focus,
 .pm-field textarea:focus {
-  border-color: rgba(255, 255, 255, 0.3);
+  border-color: color-mix(in srgb, var(--accent-1) 55%, transparent);
 }
 .pm-field .zen-select-list {
   max-width: 100%;
