@@ -35,6 +35,7 @@
 <a href="https://github.com/tonieninja/zenith-player/releases/latest"><img src="assets/dl-windows-wide.svg" width="100%" alt="Download for Windows 10 and 11: installer or portable, 64 or 32 bit"></a><a href="https://github.com/tonieninja/zenith-player/releases/latest"><img src="assets/dl-linux.svg" width="50%" alt="Download for Linux: deb, rpm or AppImage"></a><a href="https://github.com/tonieninja/zenith-player/releases/latest"><img src="assets/dl-macos.svg" width="50%" alt="Download for macOS 11 or newer, universal"></a>
 
 With [Scoop](https://scoop.sh): `scoop bucket add zenith https://github.com/tonieninja/scoop-zenith`, then `scoop install zenith/zenith`.
+Scoop updates it with `scoop update zenith`; Zenith then only links to the new release.
 
 The builds aren't signed yet, so Windows SmartScreen will complain: More info → Run anyway. Free code signing
 from [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org),
@@ -196,6 +197,12 @@ Planned for the next releases, roughly in this order:
 - Android and iOS, and later a native interface instead of the web view
 
 Ideas and votes: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
+
+### Packagers welcome
+
+Zenith isn't in any distro repo, Flathub, the AUR or Homebrew yet. [packaging](packaging/README.md) has a
+Flatpak manifest, a PKGBUILD, a Homebrew cask and a Nix package to start from. If you package it somewhere
+else (COPR, OBS, Snap, a distro), open an issue and it gets a link here.
 
 ## Help
 

@@ -24,6 +24,7 @@ body:
         - Windows 11
         - Windows 10
         - Windows on ARM
+        - Windows, 32-bit build
         - Linux (deb)
         - Linux (rpm)
         - Linux (AppImage)
@@ -42,10 +43,11 @@ body:
     attributes:
       label: How you installed it
       options:
-        - Installer from Releases
+        - Windows installer (setup.exe or msi)
         - Portable exe
         - Scoop
         - A Linux package (deb, rpm or AppImage)
+        - macOS (.dmg)
         - Built it myself
     validations:
       required: true

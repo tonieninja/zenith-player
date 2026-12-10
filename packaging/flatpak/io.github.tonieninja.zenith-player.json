@@ -20,6 +20,7 @@
     "--filesystem=xdg-run/tray-icon:create",
     "--filesystem=xdg-config/autostart:create",
     "--talk-name=org.kde.StatusNotifierWatcher",
+    "--talk-name=org.kde.KWin",
     "--own-name=org.mpris.MediaPlayer2.zenith",
     "--own-name=com.zenithplayer.desktop.SingleInstance"
   ],
@@ -39,7 +40,7 @@
       "build-commands": [
         "chmod +x pnpm/bin/pnpm.cjs && ln -sf pnpm.cjs pnpm/bin/pnpm",
         "pnpm install --offline --frozen-lockfile",
-        "pnpm tauri build --no-bundle --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}'",
+        "pnpm exec tauri build --no-bundle --config '{\"bundle\":{\"createUpdaterArtifacts\":false}}' -- --no-default-features --features dialog-portal",
         "install -Dm755 src-tauri/target/release/zenith-player -t /app/bin",
         "install -Dm644 LICENSE NOTICE THIRD_PARTY_NOTICES.md -t /app/share/licenses/$FLATPAK_ID",
         "sed -e 's/{{name}}/Zenith/' -e 's/{{exec}}/zenith-player/' -e \"s/{{icon}}/$FLATPAK_ID/\" -e '$aMimeType=x-scheme-handler/zenith;' src-tauri/linux/zenith.desktop | install -Dm644 /dev/stdin /app/share/applications/$FLATPAK_ID.desktop",
