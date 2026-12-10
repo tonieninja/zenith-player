@@ -523,6 +523,7 @@ const auxWindowExists = (label: string) =>
   WebviewWindow.getByLabel(label).then(Boolean, () => false);
 
 type FeedLoadTab = 'home' | 'explore' | 'mood' | 'search';
+type DbHealth = 'restored' | 'fresh' | 'unavailable';
 
 type BackEntry = Pick<
   UiSnapshot,
@@ -5495,6 +5496,26 @@ export default function App() {
 
   useEffect(() => {
     registerRoomStatusHandler(() => setRoomSyncTick((n) => n + 1));
+  }, []);
+
+  useEffect(() => {
+    const tell = (h: DbHealth | null) => {
+      const tr = translations[uiLang()];
+      if (h === 'restored') pushToast(tr.dbRestored, 'info', 12000);
+      else if (h === 'fresh') pushToast(tr.dbFresh, 'error', 15000);
+      else if (h === 'unavailable')
+        pushToast(tr.dbUnavailable, 'error', 20000, {
+          label: tr.retry,
+          labelKey: 'retry',
+          onClick: () =>
+            void invoke<DbHealth | null>('db_retry')
+              .then((r) => (r ? tell(r) : pushToast(translations[uiLang()].dbBack, 'success')))
+              .catch(() => undefined),
+        });
+    };
+    void invoke<DbHealth | null>('db_notice')
+      .then(tell)
+      .catch(() => undefined);
   }, []);
 
   const listeningRoomOn = pluginStates['listening-room'];
