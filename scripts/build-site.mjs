@@ -38,6 +38,12 @@ export function fillRelease(html, release) {
     .replace(/zenith-player\/tree\/main(?=")/g, () => `zenith-player/tree/v${version}`);
 }
 
+export function fillSecurityTxt(text, now) {
+  const expires = new Date(now + 365 * 86_400_000).toISOString();
+  if (!/^Expires: .*$/m.test(text)) throw new Error('security.txt: brak linii Expires');
+  return text.replace(/^Expires: .*$/m, () => `Expires: ${expires}`);
+}
+
 async function main() {
   const [src = 'site', out = '_site'] = process.argv.slice(2);
   const headers = { accept: 'application/vnd.github+json' };
@@ -59,6 +65,8 @@ async function main() {
     const file = join(out, page);
     writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
   }
+  const security = join(out, '.well-known', 'security.txt');
+  writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));
   process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
   const said = /(\d+) MB installer/.exec(readFileSync('README.md', 'utf8'))?.[1];
   const real = installerMb(release);

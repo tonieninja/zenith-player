@@ -1,0 +1,5 @@
+Contact: https://github.com/tonieninja/zenith-player/security/advisories/new
+Expires: 2027-12-12T00:00:00.000Z
+Policy: https://github.com/tonieninja/zenith-player/security/policy
+Preferred-Languages: en, pl
+Canonical: https://zenithplayer.me/.well-known/security.txt

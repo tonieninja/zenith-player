@@ -13,8 +13,7 @@ body:
     id: version
     attributes:
       label: Zenith version
-      description: Settings → About shows it.
-      placeholder: '4.10.0'
+      description: Settings → General shows it next to Check for updates.
     validations:
       required: true
   - type: dropdown
@@ -28,7 +27,6 @@ body:
         - Linux (deb)
         - Linux (rpm)
         - Linux (AppImage)
-        - Linux (Flatpak or AUR)
         - macOS (Apple Silicon)
         - macOS (Intel)
     validations:
@@ -47,7 +45,7 @@ body:
         - Installer from Releases
         - Portable exe
         - Scoop
-        - A Linux package (deb, rpm, Flatpak, AUR)
+        - A Linux package (deb, rpm or AppImage)
         - Built it myself
     validations:
       required: true

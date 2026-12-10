@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fillRelease } from './build-site.mjs';
+import { fillRelease, fillSecurityTxt } from './build-site.mjs';
 
 const read = (p) => readFileSync(resolve(import.meta.dirname, '../site', p), 'utf8');
 const SUFFIXES = [
@@ -57,5 +57,20 @@ describe('fillRelease', () => {
   it('fails loudly when a release lacks a file the page links to', () => {
     const missing = { ...release, assets: release.assets.filter((a) => !a.name.endsWith('.dmg')) };
     expect(() => fillRelease(read('index.html'), missing)).toThrow(/universal\.dmg/);
+  });
+});
+
+describe('fillSecurityTxt', () => {
+  it('moves Expires to a year after the build and keeps the other fields', () => {
+    const file = readFileSync(
+      resolve(import.meta.dirname, '../site/.well-known/security.txt'),
+      'utf8'
+    );
+    const out = fillSecurityTxt(file, Date.UTC(2030, 0, 1));
+    expect(out).toContain('Expires: 2031-01-01T00:00:00.000Z\n');
+    expect(out).toContain(
+      'Contact: https://github.com/tonieninja/zenith-player/security/advisories/new\n'
+    );
+    expect(out.split('\n')).toHaveLength(file.split('\n').length);
   });
 });
