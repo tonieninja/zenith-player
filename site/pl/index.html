@@ -42,6 +42,65 @@
         "sameAs": ["https://github.com/tonieninja/zenith-player"]
       }
     </script>
+    <script>
+      // system z UA ustalony przed pierwszym malowaniem, żeby przycisk pobierania nie przeskakiwał
+      (() => {
+        const ua = navigator.userAgent;
+        // iPadOS przedstawia się jako Macintosh, zdradza go dopiero ekran dotykowy
+        const phone =
+          /Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+        const arm = /aarch64|arm64/i.test(ua + navigator.platform);
+        const os = phone
+          ? 'phone'
+          : /Mac OS X|Macintosh/.test(ua)
+            ? 'mac'
+            : /Linux|X11|CrOS/.test(ua)
+              ? arm
+                ? 'linux-arm'
+                : 'linux'
+              : /Windows/.test(ua)
+                ? /Win64|WOW64|x64/.test(ua)
+                  ? 'windows-x64'
+                  : 'windows-x86'
+                : '';
+        if (os) document.documentElement.dataset.os = os;
+      })();
+    </script>
+    <link
+      rel="preload"
+      href="../fonts/newsreader-normal-300_700-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="../fonts/newsreader-normal-300_700-latin-ext.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="../fonts/newsreader-italic-300_700-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="../fonts/newsreader-italic-300_700-latin-ext.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="../fonts/ibm-plex-mono-normal-400-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="../fonts/fonts.css" />
     <link rel="stylesheet" href="../style.css" />
   </head>
@@ -100,6 +159,61 @@
                 <span>Pobierz na Windows</span>
               </a>
             </div>
+            <div class="get-row linux">
+              <a
+                class="btn"
+                href="https://github.com/tonieninja/zenith-player/releases/latest"
+                data-asset="amd64.deb"
+                ><svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M10 2.5v10m0 0-4-4m4 4 4-4M3.5 15.5h13"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  /></svg
+                ><span>.deb · <span data-size="amd64.deb">12.0 MB</span></span></a
+              >
+              <a
+                class="btn alt"
+                href="https://github.com/tonieninja/zenith-player/releases/latest"
+                data-asset="x86_64.rpm"
+                ><svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M10 2.5v10m0 0-4-4m4 4 4-4M3.5 15.5h13"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  /></svg
+                ><span>.rpm · <span data-size="x86_64.rpm"></span></span
+              ></a>
+              <a
+                class="btn alt"
+                href="https://github.com/tonieninja/zenith-player/releases/latest"
+                data-asset="amd64.AppImage"
+                ><svg viewBox="0 0 20 20" aria-hidden="true">
+                  <path
+                    d="M10 2.5v10m0 0-4-4m4 4 4-4M3.5 15.5h13"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  /></svg
+                ><span>AppImage · <span data-size="amd64.AppImage">150.3 MB</span></span></a
+              >
+            </div>
+            <p class="spec linux">
+              v<span data-version>4.10.2</span> · <span class="arm">ARM64 · </span>.deb dla Debiana
+              i Ubuntu, .rpm dla Fedory, AppImage dla reszty
+            </p>
+            <p class="phone">
+              Zenith działa na Windows, Linuksie i macOS. Otwórz tę stronę na komputerze.
+            </p>
+            <button type="button" class="btn alt copy-link">Kopiuj link</button>
             <p class="spec" data-get-spec>
               v<span data-version>4.10.2</span> · instalator x64 ·
               <span data-size="x64-setup.exe">10.1 MB</span> · Windows 10 i 11
@@ -107,6 +221,10 @@
             <p class="trust" data-get-trust>
               Pliki nie są jeszcze podpisane, więc SmartScreen zapyta: kliknij Więcej informacji,
               potem Uruchom mimo to.
+            </p>
+            <p class="trust mac">
+              Nie jest podpisany, więc otwórz go raz, potem Ustawienia systemowe, Prywatność i
+              ochrona, Otwórz mimo to.
             </p>
             <p class="also">
               Są też <a href="#download">wersje przenośna, ARM64 i 32-bitowa</a>, a także pliki na
@@ -116,6 +234,7 @@
 
           <figure class="photo">
             <video
+              preload="none"
               muted
               loop
               playsinline
@@ -373,16 +492,21 @@
                     data-asset="arm64-setup.exe"
                     >Instalator, ARM64</a
                   >
-                  ·
-                  <a
-                    href="https://github.com/tonieninja/zenith-player/releases/latest"
-                    data-asset="arm64_portable.exe"
-                    >przenośny</a
-                  >
                 </td>
                 <td><span data-size="arm64-setup.exe">9.0 MB</span></td>
               </tr>
               <tr>
+                <td></td>
+                <td>
+                  <a
+                    href="https://github.com/tonieninja/zenith-player/releases/latest"
+                    data-asset="arm64_portable.exe"
+                    >Przenośny, ARM64</a
+                  >
+                </td>
+                <td><span data-size="arm64_portable.exe"></span></td>
+              </tr>
+              <tr data-os="windows-x86">
                 <td>Stary 32-bitowy Windows</td>
                 <td>
                   <a
@@ -390,14 +514,19 @@
                     data-asset="x86-setup.exe"
                     >Instalator, 32-bit</a
                   >
-                  ·
+                </td>
+                <td><span data-size="x86-setup.exe">9.2 MB</span></td>
+              </tr>
+              <tr>
+                <td></td>
+                <td>
                   <a
                     href="https://github.com/tonieninja/zenith-player/releases/latest"
                     data-asset="x86_portable.exe"
-                    >przenośny</a
+                    >Przenośny, 32-bit</a
                   >
                 </td>
-                <td><span data-size="x86-setup.exe">9.2 MB</span></td>
+                <td><span data-size="x86_portable.exe"></span></td>
               </tr>
               <tr data-os="linux-deb">
                 <td>Debian, Ubuntu, Mint</td>
@@ -432,7 +561,7 @@
                 </td>
                 <td><span data-size="amd64.AppImage">150.3 MB</span></td>
               </tr>
-              <tr>
+              <tr data-os="linux-arm-deb">
                 <td>Linux na ARM64</td>
                 <td>
                   <a
@@ -440,13 +569,23 @@
                     data-asset="_arm64.deb"
                     >.deb</a
                   >
-                  ·
+                </td>
+                <td><span data-size="_arm64.deb"></span></td>
+              </tr>
+              <tr data-os="linux-arm-rpm">
+                <td></td>
+                <td>
                   <a
                     href="https://github.com/tonieninja/zenith-player/releases/latest"
                     data-asset="aarch64.rpm"
                     >.rpm</a
                   >
-                  ·
+                </td>
+                <td><span data-size="aarch64.rpm"></span></td>
+              </tr>
+              <tr data-os="linux-arm-appimage">
+                <td></td>
+                <td>
                   <a
                     href="https://github.com/tonieninja/zenith-player/releases/latest"
                     data-asset="aarch64.AppImage"

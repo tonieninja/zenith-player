@@ -3,7 +3,7 @@ name: site
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'scripts/build-site.mjs', 'src-tauri/remote/**']
+    paths: ['site/**', 'scripts/build-site.mjs', 'src-tauri/remote/**', 'src-tauri/icons/**']
   release:
     types: [published]
   workflow_dispatch:

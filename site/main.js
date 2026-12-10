@@ -5,12 +5,8 @@
     ? {
         'windows-x64': ['Pobierz na Windows', 'instalator x64', 'Windows 10 i 11'],
         'windows-arm': ['Pobierz na Windows ARM', 'instalator ARM64', 'Windows 11'],
+        'windows-x86': ['Pobierz na 32-bitowy Windows', 'instalator 32-bit', 'Windows 10'],
         mac: ['Pobierz na macOS', 'uniwersalny .dmg', 'macOS 11 i nowsze'],
-        linux: '.deb dla Debiana i Ubuntu, .rpm dla Fedory, AppImage dla reszty',
-        gatekeeper:
-          'Nie jest podpisany, więc otwórz go raz, potem Ustawienia systemowe, Prywatność i ochrona, Otwórz mimo to.',
-        phone: 'Zenith działa na Windows, Linuksie i macOS. Otwórz tę stronę na komputerze.',
-        copyLink: 'Kopiuj link',
         copied: 'Skopiowano',
         pause: 'Wstrzymaj animacje',
         play: 'Odtwórz animacje',
@@ -18,12 +14,8 @@
     : {
         'windows-x64': ['Download for Windows', 'x64 installer', 'Windows 10 and 11'],
         'windows-arm': ['Download for Windows on ARM', 'ARM64 installer', 'Windows 11'],
+        'windows-x86': ['Download for 32-bit Windows', '32-bit installer', 'Windows 10'],
         mac: ['Download for macOS', 'universal .dmg', 'macOS 11 or newer'],
-        linux: '.deb for Debian and Ubuntu, .rpm for Fedora, AppImage for the rest',
-        gatekeeper:
-          'Not signed yet, so open it once, then System Settings, Privacy & Security, Open Anyway.',
-        phone: 'Zenith is for Windows, Linux and macOS. Open this page on your computer.',
-        copyLink: 'Copy link',
         copied: 'Copied',
         pause: 'Pause animations',
         play: 'Play animations',
@@ -39,17 +31,16 @@
   const get = $('.get-row');
   const svg = get.querySelector('svg');
 
+  const guess = document.documentElement.dataset.os;
   async function detect() {
-    const ua = navigator.userAgent;
-    if (/Android|iPhone|iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
-      return 'phone';
-    if (/Mac OS X|Macintosh/.test(ua)) return 'mac';
-    if (/Linux|X11|CrOS/.test(ua)) return 'linux';
-    if (!/Windows/.test(ua)) return null;
+    if (guess !== 'windows-x64' && guess !== 'linux') return guess;
     const h = await navigator.userAgentData
-      ?.getHighEntropyValues(['architecture'])
+      ?.getHighEntropyValues(['architecture', 'bitness'])
       .catch(() => null);
-    return h?.architecture === 'arm' ? 'windows-arm' : 'windows-x64';
+    if (h?.architecture === 'arm' && h.bitness === '64') return `${guess.split('-')[0]}-arm`;
+    if (guess === 'windows-x64' && h?.architecture === 'x86' && h.bitness === '32')
+      return 'windows-x86';
+    return guess;
   }
 
   function button(a, label, cls = 'btn') {
@@ -69,35 +60,25 @@
     );
   }
 
+  copyButton($('.get .copy-link'), () => location.href.split('#')[0]);
   detect().then((os) => {
-    if (!os) return;
-    const spec = $('[data-get-spec]');
-    const trust = $('[data-get-trust]');
+    if (!os || os === 'phone') return;
     const here = (o) => row(o)?.classList.add('here');
-    if (os === 'phone') {
-      const copy = el('button', { type: 'button', className: 'btn alt', textContent: t.copyLink });
-      get.replaceChildren(el('p', { className: 'phone', textContent: t.phone }), copy);
-      copyButton(copy, () => location.href.split('#')[0]);
-      spec.hidden = trust.hidden = true;
-      return;
-    }
-    if (os === 'linux') {
-      get.replaceChildren(
-        button(link('linux-deb'), join('.deb', size('linux-deb'))),
-        button(link('linux-rpm'), join('.rpm', size('linux-rpm')), 'btn alt'),
-        button(link('linux-appimage'), join('AppImage', size('linux-appimage')), 'btn alt')
-      );
-      spec.textContent = join(`v${version}`, t.linux);
-      trust.hidden = true;
-      ['linux-deb', 'linux-rpm', 'linux-appimage'].forEach(here);
+    if (os.startsWith('linux')) {
+      document.documentElement.dataset.os = os;
+      const files = ['deb', 'rpm', 'appimage'].map((k) => `${os}-${k}`);
+      document.querySelectorAll('.get-row.linux a').forEach((a, i) => {
+        a.href = link(files[i]).href;
+        a.querySelector('[data-size]').textContent = size(files[i]);
+      });
+      files.forEach(here);
       return;
     }
     const a = link(os);
     if (!a) return;
     const [label, kind, sys] = t[os];
     get.replaceChildren(button(a, label));
-    spec.textContent = join(`v${version}`, kind, size(os), sys);
-    if (os === 'mac') trust.textContent = t.gatekeeper;
+    $('[data-get-spec]').textContent = join(`v${version}`, kind, size(os), sys);
     here(os);
   });
 
@@ -106,28 +87,38 @@
 
   let moving = !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const onMotion = [];
+  const onScreen = new Map();
+  const watch = new IntersectionObserver((entries) => {
+    entries.forEach((e) => onScreen.set(e.target, e.isIntersecting));
+    onMotion.forEach((f) => f());
+  });
+  const shown = (n) => onScreen.get(n) !== false;
   const video = $('.photo video');
+  const play = () => guess !== 'phone' && video.play().catch(() => {});
   if (video) {
     const toggle = el('button', { type: 'button', className: 'copy motion' });
     const label = () => (toggle.textContent = moving ? t.pause : t.play);
-    onMotion.push(label, () => (moving ? video.play().catch(() => {}) : video.pause()));
+    onMotion.push(label, () => (moving && shown(video) ? play() : video.pause()));
     toggle.addEventListener('click', () => {
       moving = !moving;
       onMotion.forEach((f) => f());
     });
     label();
     video.after(toggle);
-    if (moving) video.play().catch(() => {});
-    addEventListener('pointerdown', () => moving && video.play().catch(() => {}), { once: true });
+    if (moving) play();
+    addEventListener('pointerdown', () => moving && shown(video) && play(), { once: true });
+    watch.observe(video);
   }
 
   const lines = [...document.querySelectorAll('.lyrics li')].map((li) => {
     const sung = li.querySelector('.sung');
     const text = sung.textContent;
     const words = text.split(' ').map((w) => el('span', { className: 'w', textContent: w }));
-    sung.setAttribute('aria-label', text);
-    words.forEach((w) => w.setAttribute('aria-hidden', 'true'));
-    sung.replaceChildren(...words.flatMap((w, i) => (i ? [' ', w] : [w])));
+    const said = el('span', { className: 'sr', textContent: text });
+    const drawn = el('span');
+    drawn.setAttribute('aria-hidden', 'true');
+    drawn.append(...words.flatMap((w, i) => (i ? [' ', w] : [w])));
+    sung.replaceChildren(said, drawn);
     const time = li.querySelector('time');
     const [, m, sec] = time.textContent.match(/(\d+):([\d.]+)/);
     const dur = parseFloat(getComputedStyle(li).getPropertyValue('--dur')) || 3;
@@ -161,8 +152,9 @@
       start += l.dur + GAP;
     }
   };
+  const box = lines[0].li.parentElement;
   const frame = (now) => {
-    if (!moving) return;
+    if (!moving || !shown(box)) return;
     clock = (clock + Math.min(now - last, 100) / 1000) % total;
     last = now;
     paint();
@@ -172,10 +164,11 @@
   const run = () => {
     cancelAnimationFrame(raf);
     last = performance.now();
-    if (moving) raf = requestAnimationFrame(frame);
+    if (moving && shown(box)) raf = requestAnimationFrame(frame);
   };
   onMotion.push(run);
   run();
+  watch.observe(box);
 
   const once = new IntersectionObserver(
     (entries) =>
