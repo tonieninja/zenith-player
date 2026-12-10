@@ -24,7 +24,7 @@ only when its secret is set in Settings → Secrets and variables → Actions:
 | -------------------- | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WINGET_TOKEN`       | `wingetcreate update ZenithPlayer.Zenith` with the three `-setup.exe` files | A classic PAT with `public_repo`, from the account that has the `winget-pkgs` fork. Works only once `ZenithPlayer.Zenith` is in winget-pkgs ([PR #493457](https://github.com/microsoft/winget-pkgs/pull/493457)); the first version goes in by hand. |
 | `AUR_SSH_KEY`        | pushes `PKGBUILD` and `.SRCINFO` to `zenith-player-bin` on the AUR          | The private half of an SSH key whose public half is in your AUR account (My Account → SSH Public Key). The first push creates the package.                                                                                                           |
-| `HOMEBREW_TAP_TOKEN` | puts `zenith.rb` into `Casks/` of `<owner>/homebrew-tap`                    | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                            |
+| `HOMEBREW_TAP_TOKEN` | puts `zenith-player.rb` into `Casks/` of `<owner>/homebrew-tap`             | The `homebrew-tap` repo must exist. A fine-grained PAT for that repo only, with Contents: read and write.                                                                                                                                            |
 
 Commits in the AUR and the tap are made as the repo owner with the GitHub noreply address. Flathub and
 nixpkgs stay manual: take the files from the artifact.
@@ -80,8 +80,9 @@ If the PKGBUILD changes beyond version and hash, regenerate `.SRCINFO` with `mak
 ## Homebrew
 
 homebrew/cask doesn't accept apps that fail Gatekeeper, and Zenith isn't signed or notarized, so the cask
-goes into a tap: repo `tonieninja/homebrew-tap`, file `Casks/zenith.rb`. Install with
-`brew install --cask tonieninja/tap/zenith` (plain `brew install zenith` is the system monitor formula).
+goes into a tap: repo `tonieninja/homebrew-tap`, file `Casks/zenith-player.rb`. Install with
+`brew install --cask tonieninja/tap/zenith-player`; the token isn't `zenith`, which homebrew-core uses for a system
+monitor.
 macOS is untested; the caveats explain how to open the app the first time.
 
 ## Nix
