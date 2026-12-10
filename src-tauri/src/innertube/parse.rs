@@ -558,7 +558,7 @@ fn duration_sec(r: &Value) -> Option<f64> {
     (sec.is_finite() && sec > 0.0).then_some(sec)
 }
 
-const BYLINE_TYPE_WORDS: [&str; 15] = [
+const BYLINE_TYPE_WORDS: &[&str] = &[
     "Utwór",
     "Film",
     "Wideo",
@@ -574,6 +574,22 @@ const BYLINE_TYPE_WORDS: [&str; 15] = [
     "Podcast",
     "Episode",
     "Odcinek",
+    "Titel",
+    "Folge",
+    "Canción",
+    "Vídeo",
+    "Álbum",
+    "Lista de reproducción",
+    "Pódcast",
+    "Episodio",
+    "Titre",
+    "Vidéo",
+    "Épisode",
+    "Brano",
+    "Singolo",
+    "Puntata",
+    "Música",
+    "Episódio",
 ];
 
 pub fn byline_from_runs(runs: &[Value]) -> String {
@@ -594,7 +610,7 @@ pub fn tidy_byline(artist: &str) -> String {
     let a = re!(r"\s*•\s*([&/+])\s*•\s*").replace_all(&a, " ${1} ");
     let parts: Vec<&str> = a.split(" • ").collect();
     let stat = re!(
-        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld)?\s*(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*)|no views|[0-9]{1,2}(?::[0-9]{2}){1,2}|[0-9]+\s*min(?:\s*[0-9]+\s*s(?:ec)?)?|[0-9]+\s*s(?:ec)?)$"
+        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*|wiedergaben|aufrufe|reprodu\p{L}+|riprodu\p{L}+|visuali\p{L}+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?|no views|[0-9]{1,2}(?::[0-9]{2}){1,2}|[0-9]+\s*min(?:\s*[0-9]+\s*s(?:ec)?)?|[0-9]+\s*s(?:ec)?)$"
     );
     let kept: Vec<&str> = parts
         .iter()

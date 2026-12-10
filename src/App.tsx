@@ -4938,7 +4938,7 @@ export default function App() {
     const info = {
       id: currentTrack.id,
       title: currentTrack.title,
-      artist: currentTrack.artist,
+      artist: currentTrack.artist.split(' • ')[0],
       duration:
         !castActiveRef.current && isFinite(audio.duration) && audio.duration > 0
           ? audio.duration
