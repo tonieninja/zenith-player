@@ -24,6 +24,10 @@
   <a href="docs/BUILDING.md">build it yourself</a>
 </p>
 
+<p align="center">
+  <a href="https://scorecard.dev/viewer/?uri=github.com/tonieninja/zenith-player"><img src="https://api.scorecard.dev/projects/github.com/tonieninja/zenith-player/badge" alt="OpenSSF Scorecard"></a>
+</p>
+
 <a href="https://github.com/tonieninja/zenith-player/releases/latest"><img src="assets/showcase.svg" width="100%" alt="Zenith screens: home, lyrics, explore, queue and plugins"></a>
 
 ## Download
@@ -52,7 +56,9 @@ is being set up ([code signing policy](CODE_SIGNING.md)).
 | macOS 11+            | `Zenith_<version>_universal.dmg` (built by CI, I don't have a Mac to test it)       |
 
 On macOS open it once, then System Settings → Privacy & Security → Open Anyway. `SHA256SUMS` is attached to
-every release.
+every release. Releases after 4.10.2 also carry a build attestation:
+`gh attestation verify <file> --repo tonieninja/zenith-player` checks that GitHub Actions built the file from this
+repository and nobody changed it since.
 
 </details>
 
