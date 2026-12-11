@@ -111,6 +111,7 @@ export interface LyricsResult {
   failures?: LyricsFailure[];
   via?: string;
   upgradedFrom?: string;
+  unreachable?: boolean;
 }
 
 export type LyricsProvider =

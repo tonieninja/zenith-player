@@ -25,6 +25,8 @@ import type { Track } from '../api/youtube';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { useLyricsExtras } from '../lyrics/extras';
+import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
+import type { LyricsResult } from '../api/youtube';
 import type { OverlayLyricsLine, OverlayPayload } from '../overlay/types';
 import { getLyricsSyncOffset } from '../plugins/lyricsOverlay';
 import { miniHidden, miniLyrics, miniSize, type MiniPlayerPayload } from '../plugins/miniPlayer';
@@ -78,6 +80,7 @@ type MiniLyricsState = {
   text?: string | null;
   syncOffsetMs?: number;
   pending?: boolean;
+  unreachable?: boolean;
 };
 
 async function fitOnScreen(width: number, height: number) {
@@ -407,20 +410,27 @@ function MiniApp() {
   useEffect(() => {
     if (!headNow || !showLyrics) return;
     const id = headNow.track.id;
-    if (lyrRef.current?.trackId === id) return;
+    if (lyrRef.current?.trackId === id && !lyrRef.current.unreachable) return;
     let alive = true;
-    setLyr({ trackId: id, pending: true });
-    void headlessLyrics(headNow).then((l) => {
-      if (!alive) return;
+    let stop: (() => void) | undefined;
+    const show = (l: LyricsResult | null) =>
+      alive &&
       setLyr({
         trackId: id,
         synced: l?.synced,
         text: l?.text,
         syncOffsetMs: getLyricsSyncOffset(),
+        unreachable: lyricsUnreachable(l),
       });
+    setLyr({ trackId: id, pending: true });
+    void headlessLyrics(headNow).then((l) => {
+      if (!alive) return;
+      show(l);
+      if (lyricsUnreachable(l)) stop = retryUnreachable(() => headlessLyrics(headNow), show);
     });
     return () => {
       alive = false;
+      stop?.();
       setLyr((prev) => (prev?.pending && prev.trackId === id ? null : prev));
     };
   }, [headNow, showLyrics]);

@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { LyricsResult, Track } from '../api/youtube';
 import type { Language } from '../i18n';
-import { getLyrics } from '../lyrics/fetch';
+import { getLyrics, lyricsUnreachable } from '../lyrics/fetch';
 import { FAVORITES_MAX, persistFavorites, readSavedTracks } from './favorites';
 
 export interface HeadlessNow {
@@ -52,6 +52,7 @@ export async function headlessLyrics(now: HeadlessNow): Promise<LyricsResult | n
       !now.track.durationSec && now.d ? { ...now.track, durationSec: now.d } : now.track;
     const code = localStorage.getItem('zenith_lang') || 'en';
     const res = await getLyrics(track, code, 'Auto').catch(() => null);
+    if (lyricsUnreachable(res)) return res;
     try {
       localStorage.setItem(SHARED, JSON.stringify({ id, res }));
     } catch {
