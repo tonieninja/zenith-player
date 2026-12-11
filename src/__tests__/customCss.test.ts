@@ -9,7 +9,11 @@ import {
   subscribeCustomCss,
 } from '../utils/customCss';
 
-const sheet = () => document.getElementById('zenith-custom-css');
+const css = () =>
+  [...document.adoptedStyleSheets]
+    .flatMap((s) => [...s.cssRules])
+    .map((r) => r.cssText)
+    .join(' ');
 const press = (init: KeyboardEventInit) =>
   window.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }));
 
@@ -18,18 +22,18 @@ describe('custom CSS', () => {
   beforeEach(() => {
     localStorage.clear();
     applyCustomCss();
-    document.body.replaceChildren();
   });
 
-  it('adds nothing until it is turned on, then sits last in the body', () => {
+  it('adopts a sheet only once it is turned on, and empties it when turned off', () => {
     setCustomCss('.a { color: red; }');
-    expect(sheet()).toBeNull();
-    document.body.append(document.createElement('div'));
+    expect(document.adoptedStyleSheets).toHaveLength(0);
     setCustomCssOn(true);
-    expect(sheet()?.textContent).toBe('.a { color: red; }');
-    expect(document.body.lastElementChild).toBe(sheet());
+    expect(css()).toBe('.a { color: red; }');
+    setCustomCss('.a { color: blue; }');
+    expect(document.adoptedStyleSheets).toHaveLength(1);
+    expect(css()).toBe('.a { color: blue; }');
     setCustomCssOn(false);
-    expect(sheet()?.textContent).toBe('');
+    expect(css()).toBe('');
   });
 
   it('Ctrl+Shift+F12 turns it off and tells the settings view', () => {
@@ -43,7 +47,7 @@ describe('custom CSS', () => {
     press({ key: 'F12', ctrlKey: true, shiftKey: true });
     off();
     expect(customCssOn()).toBe(false);
-    expect(sheet()?.textContent).toBe('');
+    expect(css()).toBe('');
     expect(heard).toBe(1);
   });
 
@@ -51,7 +55,7 @@ describe('custom CSS', () => {
     localStorage.setItem('zenith_custom_css', '.b {}');
     localStorage.setItem('zenith_custom_css_on', '1');
     window.dispatchEvent(new StorageEvent('storage', { key: 'zenith_custom_css_on' }));
-    expect(sheet()?.textContent).toBe('.b {}');
+    expect(css()).toBe('.b { }');
     setCustomCss('x'.repeat(CUSTOM_CSS_MAX + 10));
     expect(localStorage.getItem('zenith_custom_css')).toHaveLength(CUSTOM_CSS_MAX);
   });
