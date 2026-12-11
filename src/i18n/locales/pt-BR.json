@@ -901,6 +901,8 @@
   "userPluginsDesc": "Scripts adicionados de uma pasta com manifest.json e um arquivo .js. Cada um roda em sua própria sandbox, só com as permissões listadas abaixo. Um plugin novo ou atualizado começa desativado.",
   "userPluginInstall": "Adicionar de uma pasta",
   "userPluginRemove": "Remover",
+  "userPluginRemoveArmed": "Remover com os dados?",
+  "userPluginRemoveConfirm": "Clique de novo para remover junto com os dados salvos",
   "userPluginPerms": "Pode",
   "userPluginPermNone": "apenas ver a música e o estado da reprodução",
   "userPluginPerm_player": "controlar a reprodução",

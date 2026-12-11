@@ -989,6 +989,8 @@
   "userPluginsDesc": "Scripts you add from a folder with manifest.json and a .js file. Each runs in its own sandbox with only the permissions listed below. A new or updated plugin starts turned off.",
   "userPluginInstall": "Add from folder",
   "userPluginRemove": "Remove",
+  "userPluginRemoveArmed": "Remove with data?",
+  "userPluginRemoveConfirm": "Click again to remove it together with its saved data",
   "userPluginPerms": "Can",
   "userPluginPermNone": "only see the song and playback state",
   "userPluginPerm_player": "control playback",

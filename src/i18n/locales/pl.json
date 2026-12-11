@@ -989,6 +989,8 @@
   "userPluginsDesc": "Skrypty dodane z folderu z manifest.json i plikiem .js. Każdy działa we własnej piaskownicy i ma tylko uprawnienia wymienione niżej. Nowa lub zaktualizowana wtyczka startuje wyłączona.",
   "userPluginInstall": "Dodaj z folderu",
   "userPluginRemove": "Usuń",
+  "userPluginRemoveArmed": "Usunąć z danymi?",
+  "userPluginRemoveConfirm": "Kliknij jeszcze raz, aby usunąć razem z zapisanymi danymi",
   "userPluginPerms": "Może",
   "userPluginPermNone": "tylko widzieć utwór i stan odtwarzania",
   "userPluginPerm_player": "sterować odtwarzaniem",

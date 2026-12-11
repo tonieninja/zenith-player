@@ -901,6 +901,8 @@
   "userPluginsDesc": "Scripts que añades desde una carpeta con manifest.json y un archivo .js. Cada uno se ejecuta en su propio entorno aislado y solo tiene los permisos que se indican abajo. Un complemento nuevo o actualizado empieza desactivado.",
   "userPluginInstall": "Añadir desde carpeta",
   "userPluginRemove": "Quitar",
+  "userPluginRemoveArmed": "¿Quitar con sus datos?",
+  "userPluginRemoveConfirm": "Haz clic otra vez para quitarlo junto con sus datos guardados",
   "userPluginPerms": "Puede",
   "userPluginPermNone": "solo ver la canción y el estado de reproducción",
   "userPluginPerm_player": "controlar la reproducción",

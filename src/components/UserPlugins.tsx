@@ -13,6 +13,13 @@ import {
 export function UserPlugins({ t }: { t: Record<string, string> }) {
   const [list, setList] = useState<UserPlugin[]>([]);
   const [error, setError] = useState('');
+  // usunięcie kasuje folder razem z danymi wtyczki bez cofnięcia, więc pierwszy klik tylko uzbraja przycisk na 3 s
+  const [armed, setArmed] = useState<string | null>(null);
+  useEffect(() => {
+    if (armed === null) return;
+    const id = window.setTimeout(() => setArmed(null), 3000);
+    return () => window.clearTimeout(id);
+  }, [armed]);
 
   useEffect(() => {
     listUserPlugins()
@@ -75,11 +82,16 @@ export function UserPlugins({ t }: { t: Record<string, string> }) {
               </div>
               <button
                 type="button"
-                className="queue-clear-btn"
-                aria-label={`${t.userPluginRemove}: ${p.name}`}
-                onClick={() => void run(removeUserPlugin(p.id))}
+                className={'queue-clear-btn' + (armed === p.id ? ' is-armed' : '')}
+                aria-label={`${armed === p.id ? t.userPluginRemoveConfirm : t.userPluginRemove}: ${p.name}`}
+                title={armed === p.id ? t.userPluginRemoveConfirm : undefined}
+                onClick={() => {
+                  if (armed !== p.id) return setArmed(p.id);
+                  setArmed(null);
+                  void run(removeUserPlugin(p.id));
+                }}
               >
-                {t.userPluginRemove}
+                {armed === p.id ? t.userPluginRemoveArmed : t.userPluginRemove}
               </button>
               <button
                 type="button"
