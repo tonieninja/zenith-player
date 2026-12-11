@@ -24,7 +24,10 @@ fn staged() -> std::sync::MutexGuard<'static, Option<Staged>> {
 fn target_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     if crate::portable::is_portable() {
-        return exe.parent().map(Path::to_path_buf);
+        return exe
+            .parent()
+            .filter(|_| !crate::portable::under_scoop(&exe))
+            .map(Path::to_path_buf);
     }
     match bundle_type()? {
         BundleType::Nsis => Some(std::env::temp_dir()),

@@ -12,6 +12,15 @@ pub fn app_is_portable() -> bool {
     is_portable()
 }
 
+// Scoop trzyma exe w apps\<app>\<wersja>; podmiana rozjechałaby się z manifestem, więc aktualizuje scoop update
+pub(crate) fn under_scoop(exe: &Path) -> bool {
+    exe.ancestors().nth(3).is_some_and(|apps| {
+        apps.file_name()
+            .is_some_and(|n| n.eq_ignore_ascii_case("apps"))
+            && apps.with_file_name("shims").is_dir()
+    })
+}
+
 pub fn cleanup_old_exe() {
     if !is_portable() {
         return;
@@ -25,6 +34,9 @@ pub(crate) async fn find_update(
     app: &AppHandle,
 ) -> Result<Option<tauri_plugin_updater::Update>, String> {
     use tauri_plugin_updater::UpdaterExt;
+    if std::env::current_exe().is_ok_and(|e| under_scoop(&e)) {
+        return Ok(None);
+    }
     // bez własnego klucza aktualizator bierze instalator NSIS, który instaluje obok i zostawia portable stary
     let target = tauri_plugin_updater::target()
         .map(|t| format!("{t}-portable"))
@@ -142,6 +154,21 @@ pub(crate) fn relaunch_after_exit(exe: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoop_is_recognised_by_its_apps_and_shims_folders() {
+        let root = std::env::temp_dir().join(format!("zenith-scoop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let exe = root.join("Apps/zenith/current/zenith-player.exe");
+        assert!(!under_scoop(&exe));
+        std::fs::create_dir_all(root.join("shims")).unwrap();
+        assert!(under_scoop(&exe));
+        assert!(!under_scoop(
+            &root.join("Downloads/zenith/zenith-player.exe")
+        ));
+        assert!(!under_scoop(Path::new("zenith-player.exe")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn swap_keeps_the_old_exe_aside_and_puts_the_new_one_in_place() {

@@ -6,32 +6,104 @@
   <summary xml:lang="pl">Odtwarzacz muzyki z synchronizowanymi tekstami, crossfade i wtyczkami</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>AGPL-3.0-only</project_license>
+  <developer id="io.github.tonieninja">
+    <name>tonieninja</name>
+  </developer>
   <description>
-    <p>Independent desktop music player: synced karaoke lyrics, crossfade, mini player, lyrics overlay, phone remote and 36 plugins. Not affiliated with Google or YouTube.</p>
+    <p>Zenith Player is an unofficial desktop app for YouTube Music with its own audio engine. It keeps playing from the tray with the window closed, shows synced lyrics from several sources, and has a 15-band equalizer, crossfade, a mini player, a lyrics overlay, a phone remote and 36 plugins you switch on when you need them.</p>
+    <p>Zenith Player is not affiliated with Google or YouTube.</p>
   </description>
   <launchable type="desktop-id">Zenith.desktop</launchable>
-  <url type="homepage">https://github.com/tonieninja/zenith-player</url>
+  <url type="homepage">https://zenithplayer.me/</url>
+  <url type="bugtracker">https://github.com/tonieninja/zenith-player/issues</url>
+  <url type="faq">https://github.com/tonieninja/zenith-player/blob/main/docs/TROUBLESHOOTING.md</url>
+  <url type="help">https://github.com/tonieninja/zenith-player/discussions</url>
+  <url type="donation">https://buymeacoffee.com/tonieninja</url>
+  <url type="translate">https://github.com/tonieninja/zenith-player/blob/main/docs/TRANSLATING.md</url>
+  <url type="contribute">https://github.com/tonieninja/zenith-player/blob/main/.github/CONTRIBUTING.md</url>
+  <url type="vcs-browser">https://github.com/tonieninja/zenith-player</url>
   <categories><category>AudioVideo</category><category>Audio</category><category>Player</category></categories>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/home.png</image>
+      <caption>Home with moods, a featured album and Quick picks</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/explore.png</image>
+      <caption>Explore with new releases, charts and moods</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/plugins.png</image>
+      <caption>Plugins you switch on and off</caption>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
-    <release version="4.10.2" date="2026-12-06"/>
-    <release version="4.10.1" date="2026-12-05"/>
-    <release version="4.10.0" date="2026-12-05"/>
-    <release version="4.9.0" date="2026-11-30"/>
-    <release version="4.8.0" date="2026-11-27"/>
-    <release version="4.7.0" date="2026-11-23"/>
-    <release version="4.6.1" date="2026-11-17"/>
-    <release version="4.6.0" date="2026-11-17"/>
-    <release version="4.5.0" date="2026-11-16"/>
-    <release version="4.4.0" date="2026-11-16"/>
-    <release version="4.3.0" date="2026-11-16"/>
-    <release version="4.2.1" date="2026-11-08"/>
-    <release version="4.2.0" date="2026-11-05"/>
-    <release version="4.1.3" date="2026-10-29"/>
-    <release version="4.1.2" date="2026-10-28"/>
-    <release version="4.1.1" date="2026-10-22"/>
-    <release version="4.1.0" date="2026-10-20"/>
-    <release version="4.0.1" date="2026-10-19"/>
-    <release version="4.0.0" date="2026-10-15"/>
+    <release version="4.10.2" date="2026-12-06">
+      <description>
+        <p>Remember queue and Remember volume are one card now, Remember player state, with a switch for each part. Shuffle and repeat come back after a restart.</p>
+      </description>
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.2</url>
+    </release>
+    <release version="4.10.1" date="2026-12-05">
+      <description>
+        <p>Now Playing fits the window again: Up next and the lyrics reach down to the player bar.</p>
+      </description>
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.1</url>
+    </release>
+    <release version="4.10.0" date="2026-12-05">
+      <description>
+        <p>Karaoke that removes the vocals on your computer, Play Anywhere between your computers, casting to DLNA and AirPlay TVs, a listening recap, headphone correction, several Google accounts and your own plugins.</p>
+      </description>
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.10.0</url>
+    </release>
+    <release version="4.9.0" date="2026-11-30">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.9.0</url>
+    </release>
+    <release version="4.8.0" date="2026-11-27">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.8.0</url>
+    </release>
+    <release version="4.7.0" date="2026-11-23">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.7.0</url>
+    </release>
+    <release version="4.6.1" date="2026-11-17">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.6.1</url>
+    </release>
+    <release version="4.6.0" date="2026-11-17">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.6.0</url>
+    </release>
+    <release version="4.5.0" date="2026-11-16">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.5.0</url>
+    </release>
+    <release version="4.4.0" date="2026-11-16">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.4.0</url>
+    </release>
+    <release version="4.3.0" date="2026-11-16">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.3.0</url>
+    </release>
+    <release version="4.2.1" date="2026-11-08">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.2.1</url>
+    </release>
+    <release version="4.2.0" date="2026-11-05">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.2.0</url>
+    </release>
+    <release version="4.1.3" date="2026-10-29">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.1.3</url>
+    </release>
+    <release version="4.1.2" date="2026-10-28">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.1.2</url>
+    </release>
+    <release version="4.1.1" date="2026-10-22">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.1.1</url>
+    </release>
+    <release version="4.1.0" date="2026-10-20">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.1.0</url>
+    </release>
+    <release version="4.0.1" date="2026-10-19">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.0.1</url>
+    </release>
+    <release version="4.0.0" date="2026-10-15">
+      <url type="details">https://github.com/tonieninja/zenith-player/releases/tag/v4.0.0</url>
+    </release>
   </releases>
 </component>
