@@ -16,4 +16,4 @@ Before sending one, run what CI runs: `pnpm test`, `pnpm typecheck`, `pnpm lint`
 
 For a bigger change open an issue or a discussion first, so we can agree on it before you spend the time.
 
-Releases: [docs/RELEASING.md](../docs/RELEASING.md).
+Releases: [docs/RELEASING.md](../docs/RELEASING.md). Everyone here follows the [code of conduct](CODE_OF_CONDUCT.md).
