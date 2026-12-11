@@ -70,7 +70,7 @@ import {
   prettyAccelerator,
 } from '../plugins/globalHotkeys';
 import { getRemotePairMode, setRemotePairMode } from '../plugins/remoteControl';
-import { normGainDb } from '../audio/webFx';
+import { normGainDb, WebFx } from '../audio/webFx';
 import { pluginText } from '../i18n/plugins';
 import { pluginQueryMatches } from '../utils/pluginSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
@@ -416,6 +416,28 @@ describe('remote pairing', () => {
 });
 
 describe('loudness normalization', () => {
+  it('stops measuring on pause, so the 400 ms timer does not tick while nothing plays', () => {
+    vi.useFakeTimers();
+    const el = { paused: false, readyState: 4, muted: false, volume: 0 } as HTMLAudioElement;
+    const fx = new WebFx([el], () => {}) as unknown as {
+      ctx: object;
+      norm: boolean;
+      decks: { el: HTMLAudioElement; timer: number; n: number }[];
+      startMeasure(d: unknown): void;
+    };
+    fx.ctx = {};
+    fx.norm = true;
+    fx.decks = [{ el, timer: 0, n: 0 }];
+    fx.startMeasure(fx.decks[0]);
+    vi.advanceTimersByTime(400);
+    expect(fx.decks[0].timer).not.toBe(0);
+    (el as { paused: boolean }).paused = true;
+    vi.advanceTimersByTime(400);
+    expect(fx.decks[0].timer).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+  });
+
   it('needs a few blocks, only cuts, never boosts, and caps the cut', () => {
     expect(normGainDb(1, 2)).toBeNull();
     expect(normGainDb(5 * 1e-3, 5)).toBe(0);

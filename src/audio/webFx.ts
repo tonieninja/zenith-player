@@ -134,6 +134,7 @@ export class WebFx {
     };
     this.els.forEach((el) => {
       el.addEventListener('play', resume);
+      el.addEventListener('play', () => this.apply());
       el.addEventListener('pause', nap);
       el.addEventListener('ended', nap);
       el.addEventListener('emptied', nap);
@@ -177,9 +178,10 @@ export class WebFx {
   }
 
   private measure(d: Deck) {
-    if (!this.ctx || !this.norm) return this.stopMeasure(d);
+    // na pauzie licznik stoi; zdarzenie play wznawia pomiar przez apply()
+    if (!this.ctx || !this.norm || d.el.paused) return this.stopMeasure(d);
     // 0,008 to 0,2 na suwaku po krzywej v³
-    if (d.el.paused || d.el.readyState < 3 || d.el.muted || d.el.volume < 0.008) return;
+    if (d.el.readyState < 3 || d.el.muted || d.el.volume < 0.008) return;
     d.an.getFloatTimeDomainData(this.buf);
     let p = 0;
     for (let i = 0; i < this.buf.length; i += 1) p += this.buf[i] * this.buf[i];
