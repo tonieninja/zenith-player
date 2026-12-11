@@ -386,6 +386,7 @@
   "pluginNoMatch": "Ningún plugin coincide.",
   "offlineBadge": "Sin conexión",
   "offlineHint": "Sin conexión. Sigues con la sesión iniciada y las canciones descargadas siguen sonando.",
+  "openDownloads": "Abrir descargas",
   "dlPlay": "Reproducir",
   "dlDelete": "Eliminar",
   "dlClearAll": "Eliminar todas las descargas",

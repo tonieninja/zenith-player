@@ -955,6 +955,15 @@ export default function App() {
     pluginManager.getStates()
   );
   const [roomSyncTick, setRoomSyncTick] = useState(0);
+  const [pluginsOpenAt, setPluginsOpenAt] = useState<string | null>(null);
+  // pobrane mieszkają w karcie wtyczki, więc bez sieci prowadzi do nich panel otwarty na tej karcie
+  const openDownloads = useCallback(() => {
+    setPluginsOpenAt('offline-downloads');
+    setIsPluginsOpen(true);
+  }, []);
+  useEffect(() => {
+    if (!isPluginsOpen) setPluginsOpenAt(null);
+  }, [isPluginsOpen]);
   const togglePlugin = useCallback((id: string) => {
     pluginManager.setEnabled(id, !pluginManager.isEnabled(id));
     setPluginStates(pluginManager.getStates());
@@ -6570,6 +6579,9 @@ export default function App() {
                   ) : undefined
                 }
                 items={[
+                  ...(isOffline
+                    ? [{ key: 'downloads', label: t.openDownloads, onSelect: openDownloads }]
+                    : []),
                   ...accounts
                     .filter((a) => !(libAuthed && a.active))
                     .map((a) => ({
@@ -6609,9 +6621,9 @@ export default function App() {
             <button
               type="button"
               className={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}${isOffline ? ' offline' : ''}`}
-              onClick={handleLogin}
+              onClick={isOffline ? openDownloads : handleLogin}
               title={
-                isOffline ? t.offlineHint : libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login
+                isOffline ? t.openDownloads : libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login
               }
               data-tour="login"
             >
@@ -7510,6 +7522,9 @@ export default function App() {
                         }}
                       >
                         {t.retry}
+                      </button>
+                      <button type="button" className="empty-state-link" onClick={openDownloads}>
+                        {t.openDownloads}
                       </button>
                     </div>
                   )
@@ -8653,13 +8668,15 @@ export default function App() {
                       : t.ctxCopyLinkAt.replace('{time}', formatTime(sec))}
                   </button>
                 ))}
-              {pluginStates['offline-downloads'] && isYouTubeVideoId(ctxMenu.track.id) && (
+              {isYouTubeVideoId(ctxMenu.track.id) && (
                 <button
                   role="menuitem"
                   data-testid="ctx-download"
                   onClick={() => {
                     const track = ctxMenu.track;
                     setCtxMenu(null);
+                    // pobranie to wybór użytkownika; wyłączona wtyczka ukrywałaby tylko listę pobranych
+                    pluginManager.setEnabled('offline-downloads', true);
                     pushToast(
                       t.dlStarted.replace('{title}', () => track.title),
                       'info'
@@ -8768,6 +8785,7 @@ export default function App() {
             lang={lang}
             pluginStates={pluginStates}
             togglePlugin={togglePlugin}
+            openId={pluginsOpenAt ?? undefined}
             onClose={() => setIsPluginsOpen(false)}
             discordClientId={discordClientId}
             saveDiscordClientId={saveDiscordClientId}

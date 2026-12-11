@@ -54,3 +54,26 @@ it('shows the saved speed with the plugin off and leaves the sound alone', async
   expect(localStorage.getItem('zenith_playback_speed')).toBe('1.5');
   expect(rate).toBe(1);
 });
+
+it('opens straight on the card it was asked for', async () => {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const noop = () => {};
+  await act(async () =>
+    createRoot(el).render(
+      <PluginsPanel
+        lang="en"
+        pluginStates={{}}
+        togglePlugin={noop}
+        onClose={noop}
+        discordClientId=""
+        saveDiscordClientId={noop}
+        audio={{} as never}
+        only={['playback-speed', 'sleep-timer']}
+        openId="sleep-timer"
+      />
+    )
+  );
+  const open = [...el.querySelectorAll('.plugin-card-expand[aria-expanded="true"]')];
+  expect(open.map((b) => b.getAttribute('aria-label'))).toEqual(['Sleep timer']);
+});

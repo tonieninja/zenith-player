@@ -386,6 +386,7 @@
   "pluginNoMatch": "Żadna wtyczka nie pasuje.",
   "offlineBadge": "Offline",
   "offlineHint": "Nie masz internetu. Konto zostaje, a pobrane kawałki grają dalej.",
+  "openDownloads": "Otwórz pobrane",
   "dlPlay": "Odtwórz",
   "dlDelete": "Usuń",
   "dlClearAll": "Usuń wszystkie pobrane",

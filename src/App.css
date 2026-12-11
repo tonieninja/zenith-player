@@ -6229,6 +6229,23 @@ html.has-cover-theme .main-play-pause-circle {
   margin: 14px auto 0;
 }
 
+.empty-state-link {
+  margin-top: 12px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.empty-state-link:hover {
+  color: var(--text-primary);
+}
+
 .toast-item {
   display: flex;
   align-items: center;
