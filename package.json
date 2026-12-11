@@ -6,7 +6,7 @@
   "description": "Independent desktop music player. Not affiliated with Google or YouTube.",
   "packageManager": "pnpm@10.18.3",
   "engines": {
-    "node": ">=20",
+    "node": "^20.19.0 || >=22.12.0",
     "pnpm": ">=10"
   },
   "type": "module",

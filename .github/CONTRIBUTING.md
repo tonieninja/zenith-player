@@ -2,7 +2,8 @@
 
 PRs are welcome. Setup is in [docs/BUILDING.md](../docs/BUILDING.md): `pnpm install`, then `pnpm tauri dev`.
 
-Before sending one, run `pnpm test`, `pnpm typecheck`, `pnpm lint` and `cargo test` in `src-tauri`.
+Before sending one, run what CI runs: `pnpm test`, `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `src-tauri`.
 
 - New UI text goes into `src/i18n/locales/en.json` and `pl.json`; the other languages show English until they're
   translated ([docs/TRANSLATING.md](../docs/TRANSLATING.md)).

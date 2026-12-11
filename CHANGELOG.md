@@ -1,18 +1,18 @@
 # Changelog
 
-## 4.10.2
+## 4.10.2 (2026-12-06)
 
 - Remember queue and Remember volume are now one card in Settings, Remember player state, with a switch for each part: queue and position, shuffle, repeat, volume, mute and time left
 - shuffle and repeat come back after a restart. A queue restored with shuffle on still goes back to its original order when you turn shuffle off
 - the fixed start volume is now just the volume switch turned off, with the start level slider right under it
 - turning off the queue switch deletes the saved queue, so an old one can't come back when you turn it on again
 
-## 4.10.1
+## 4.10.1 (2026-12-05)
 
 - Now Playing fits the window again: Up next and the lyrics reach down to the player bar, and the view no longer scrolls into an empty strip below them
 - the cover is a little smaller in a maximized window, which leaves room for more songs in Up next
 
-## 4.10.0
+## 4.10.0 (2026-12-05)
 
 - Karaoke plugin: the lead vocals come out on your own computer with the UVR-MDX-NET Karaoke 2 model from Ultimate Vocal Remover. The model and ONNX Runtime download once (about 58 MB, checked against fixed SHA-256 sums), a song takes about a minute, and the current song and the next two in the queue are prepared while you listen. On Windows it needs the Microsoft Visual C++ Redistributable
 - Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, or take it over from there. The phone remote also works away from home, through an end-to-end encrypted relay (ntfy.sh by default, or your own server)
@@ -55,7 +55,7 @@
 - the release workflow can update winget, the AUR and a Homebrew tap, and there is a Nix package
 - Settings, Source and license links to the code, the phone remote pages do too, and every package carries the NOTICE and third-party notices next to the license
 
-## 4.9.0
+## 4.9.0 (2026-11-30)
 
 - a Back button in the sidebar on every page, not only in the player: from an artist or album back to your search, a playlist or Home, where you left them. The back button on the mouse works too
 - signed in, a For you page in the sidebar puts your mixes, Quick picks, albums, music videos and community playlists from YouTube Music in one place
@@ -70,7 +70,7 @@
 - Linux: no more audio dropouts on a picked ALSA device, Flatpak and AUR builds leave updates to their package manager, and links opened from the deb and rpm builds no longer hand WebKit settings to your browser
 - the website moved to zenithplayer.me
 
-## 4.8.0
+## 4.8.0 (2026-11-27)
 
 - search works like in YouTube Music: suggestions and quick results with covers while you type, your recent searches, and chips above the results to show only songs, videos, albums, artists, playlists, podcasts or profiles, loading more as you scroll. A profile at the top opens the profile, offline search offers a retry, and typing no longer redraws the queue and the Home header
 - radios and mixes can be tuned with the chips above Up next (Familiar, Popular, Discover, Deep cuts and more), the current song keeps playing
@@ -96,7 +96,7 @@
 - songs play again with YouTube's newest player, and getting YouTube's playback token takes about a third of the memory. A broken audio file no longer closes the app, and database work no longer freezes the window
 - lots of smaller fixes: the song menu works with Escape and arrow keys, the equalizer shows its 15 bands side by side, the mini player window fits the parts you turned on, lyrics open in narrow windows and the current line stands out, the share card keeps long titles to two lines, plus narrow windows, loading placeholders that match the finished page, rounded scrollbars and the lyrics overlay
 
-## 4.7.0
+## 4.7.0 (2026-11-23)
 
 - a lot less memory: closed to the tray the window goes away after 30 s and only the small Rust engine keeps playing, about 15 MB. On Windows the same happens after 90 s minimized, the taskbar button stays and a click brings the window back where you left it
 - with the window open Zenith takes about 100 MB less, the WebView no longer runs a separate GPU process
@@ -114,13 +114,13 @@
 - smaller fixes: the seek bar no longer jumps back after a seek, playback that got stuck starts again, no more sign-out flicker, tiles missing on Home or lost scrobbles, a half-loaded playlist can't be saved short, episode cards play in Explore
 - less CPU while playing or paused, API answers come compressed and the first song starts sooner
 
-## 4.6.1
+## 4.6.1 (2026-11-17)
 
 - Home: the play button on artist cards sits in the middle of the round photo, before the circle cut it off in the corner
 - plugin names in the Plugins window are written in sentence case
 - clearer wording in the Windows installer, the missing WebView2 message, the error screen and the phone remote
 
-## 4.6.0
+## 4.6.0 (2026-11-17)
 
 - artist pages got a proper header with the photo and subscribers, Play all plays every song of the artist like a playlist, next to it Shuffle, Radio and Show all
 - age-restricted songs play without signing in: Zenith finds the same song on YouTube Music (it usually has no age gate) or uses the embedded player. You can turn it off in Settings → Bypass age restriction
@@ -136,7 +136,7 @@
 - AppImage: built with WebKitGTK 2.54 without the Ubuntu patch, so NVIDIA cards draw the interface on the GPU instead of the CPU
 - deb on Debian and Ubuntu with NVIDIA: Zenith turns off the distro patch that forced the whole interface onto the CPU
 
-## 4.5.0
+## 4.5.0 (2026-11-16)
 
 - the portable exe updates itself in place instead of installing the setup next to it. Portable 4.4.0 and older can't do that yet, so download this one by hand once
 - the portable exe asks once if Windows Firewall may let the phone remote through, before only the installer asked
@@ -157,7 +157,7 @@
 - Explore: the trending list keeps fitting the window after paging, and each tab opens at the top instead of where the last one was scrolled
 - Tauri 2.12 and updated dependencies
 
-## 4.4.0
+## 4.4.0 (2026-11-16)
 
 - Linux on NVIDIA: when the fast renderer can't start, the fallback keeps drawing on the graphics card and only copies the frame through RAM. The old fallback drew the whole interface on the CPU, which made Zenith crawl on 4K screens
 - Linux: opening Zenith a second time while it runs no longer pins the next start to the slow renderer
@@ -175,7 +175,7 @@
 - Linux: global hotkeys show as unavailable on Wayland instead of pretending to work, the lyrics overlay stays clickable there
 - Linux: the phone remote address can be selected and copied, the share card has no hard glow strip, one wheel notch on the volume moves 2%
 
-## 4.3.0
+## 4.3.0 (2026-11-16)
 
 - the mini player can show the current lyric line with the karaoke fill, and you pick which buttons it has (idea from Grex_Vibra on reddit)
 - closing to the tray drops the main window after 30 s while the Rust engine keeps playing, tray, hotkeys and the mini player keep working
@@ -200,7 +200,7 @@
 - the pause icon's bars no longer melt into one, text fields use the app font
 - lots of smaller fixes in the library cache, likes, the playlist manager, downloads and the mini player position
 
-## 4.2.1
+## 4.2.1 (2026-11-08)
 
 - "Open Zenith" at the end of the installer actually opens Zenith now
 - the Windows installer has a dark look that matches the app, with a dark title bar
@@ -210,7 +210,7 @@
 - picking Uninstall on the "already installed" page closes the installer when it's done
 - the Next button in the welcome tour sits in the middle until there's a Back button next to it
 
-## 4.2.0
+## 4.2.0 (2026-11-05)
 
 - six more places to get lyrics from: LyricsPlus, Boidu (Apple Music timing), Unison, NetEase, QQ Music and Kugou
 - the last four only get asked when the usual ones have no synced lyrics, credit lines get dropped
@@ -221,19 +221,19 @@
 - import a Spotify playlist into YouTube Music from the playlist manager
 - CI checks Rust formatting and clippy
 
-## 4.1.3
+## 4.1.3 (2026-10-29)
 
 - phone remote refuses to pair if Windows can't give it a random code, instead of making a weak one
 - playlists without a cover get their letter tile drawn by the app, the name no longer goes to ui-avatars.com
 - the system media panel only gets real cover links
 
-## 4.1.2
+## 4.1.2 (2026-10-28)
 
 - the lyrics view uses way less CPU and GPU while a song plays, looks exactly the same
 - new look for the Windows installers (setup.exe and msi) and the macOS dmg
 - installer pages reworded in English and Polish
 
-## 4.1.1
+## 4.1.1 (2026-10-22)
 
 - EQ no longer turns the whole song down, a limiter keeps it from clipping instead
 - bass boost has its own slider and hits the bass you can actually hear, changes glide without clicks
@@ -247,7 +247,7 @@
 - the cover in the player no longer shows a resize cursor
 - karaoke mode plugin is gone, it did nothing the lyrics don't already do
 
-## 4.1.0
+## 4.1.0 (2026-10-20)
 
 - DualSense works over Bluetooth, not only on a cable
 - the lightbar takes its colour from the cover, dims on pause and flashes on next, previous and play
@@ -259,7 +259,7 @@
 - support link in Settings, About
 - new update signing key, older builds have to grab 4.1.0 by hand once
 
-## 4.0.1
+## 4.0.1 (2026-10-19)
 
 - audio plays from a Rust engine now (symphonia + cpal), EQ and loudness normalization went with it.
   HTML audio is still there as a fallback
@@ -276,7 +276,7 @@
   clipboard shortcuts crashing the app, AppImage stuck at 0:00, Musixmatch picking the wrong song,
   duration stuck at 0:00 after a track change, new playlists losing their name
 
-## 4.0.0
+## 4.0.0 (2026-10-15)
 
 - first public version: Home, Explore, Search, Library, playlists, queue, crossfade, A-B loop,
   sleep timer, speed

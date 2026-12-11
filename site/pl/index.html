@@ -6,7 +6,7 @@
     <title>Zenith Player, odtwarzacz YouTube&nbsp;Music na komputer</title>
     <meta
       name="description"
-      content="Darmowy odtwarzacz YouTube Music na komputer z otwartym kodem, zsynchronizowanym tekstem i własnym silnikiem dźwięku w Rust. Instalator 12 MB, około 15 MB RAM w zasobniku. Windows, Linux i macOS."
+      content="Darmowy odtwarzacz YouTube Music na komputer z otwartym kodem, zsynchronizowanym tekstem i własnym silnikiem dźwięku w Rust. Instalator 12 MB, około 15 MB RAM w zasobniku na Windows. Windows, Linux i macOS."
     />
     <meta name="theme-color" content="#0b0c0f" />
     <link rel="icon" href="../img/icon.png" />
@@ -20,7 +20,7 @@
     <meta property="og:title" content="Zenith Player, odtwarzacz YouTube Music na komputer" />
     <meta
       property="og:description"
-      content="Zsynchronizowany tekst, silnik dźwięku w Rust, 15 MB w zasobniku. Windows, Linux, macOS."
+      content="Zsynchronizowany tekst, silnik dźwięku w Rust, 15 MB w zasobniku na Windows. Windows, Linux, macOS."
     />
     <meta property="og:url" content="https://zenithplayer.me/pl/" />
     <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
@@ -305,8 +305,8 @@
               <h3>Schowany w zasobniku</h3>
               <span class="len">~15 MB</span>
               <p>
-                Zamykasz okno i interfejs znika zupełnie. Muzyka, scrobbling i Discord działają
-                dalej.
+                Na Windows i Linuksie zamykasz okno i interfejs znika zupełnie. Muzyka, scrobbling i
+                Discord działają dalej.
               </p>
             </li>
             <li>
@@ -654,7 +654,8 @@
               <p>
                 Nie. Bez logowania masz wszystko oprócz własnej biblioteki, polubień i playlist.
                 Zenith gra najlepszy darmowy strumień, Opus około 160 kb/s; po zalogowaniu z Premium
-                dostaje 256 kb/s jak oficjalna aplikacja.
+                wybiera 256 kb/s, jeśli YouTube go poda, ale nikt jeszcze tego nie sprawdził na
+                koncie Premium.
               </p>
             </section>
             <section>
@@ -669,8 +670,8 @@
               <h3>Czemu działa lżej niż inne klienty?</h3>
               <p>
                 Większość z nich wkłada stronę YouTube Music do okna przeglądarki. Zenith rysuje
-                własny interfejs i gra dźwięk w Rust, więc w zasobniku nie działa żaden silnik
-                przeglądarki.
+                własny interfejs i gra dźwięk w Rust, więc na Windows i Linuksie w zasobniku nie
+                działa żaden silnik przeglądarki.
               </p>
             </section>
             <section>
@@ -680,7 +681,7 @@
                 <li>
                   AirPlay działa tylko z odbiornikami, które przyjmują link bez parowania; nowsze
                   Apple TV wymagają parowania, którego Zenith nie robi. Wspólne słuchanie (Pokój
-                  słuchania) działa tylko w jednej sieci.
+                  słuchania) nie łączy się jeszcze z innymi komputerami.
                 </li>
                 <li>
                   Paczki Flatpak, AUR i Homebrew są przygotowane, ale jeszcze nie opublikowane.

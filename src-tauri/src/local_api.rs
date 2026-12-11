@@ -71,7 +71,7 @@ pub(crate) fn run(app: &AppHandle, clean: &Value) -> Result<(), &'static str> {
         return if crate::native_audio::headless::api_command(clean) {
             Ok(())
         } else {
-            Err("open the Zenith window to change the queue")
+            Err("open the Zenith window for this command")
         };
     }
     app.emit_to("main", "zenith-api-cmd", clean)

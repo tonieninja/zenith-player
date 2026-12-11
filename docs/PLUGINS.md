@@ -3,8 +3,9 @@
 Zenith ships 36 plugins. Toggle them in the Plugins panel, the enabled set is stored in
 `localStorage` key `zenith_plugins_enabled`.
 
-A fresh install turns on global hotkeys, loudness normalization, taskbar buttons, the dynamic window
-title and the sleep timer button; the rest is off. An existing install keeps whatever you had.
+A fresh install turns on global hotkeys (not on Linux, where media keys go through MPRIS and the
+desktop asks for the shortcuts only once you turn them on), loudness normalization, taskbar buttons
+(Windows), the dynamic window title and the sleep timer button; the rest is off. An existing install keeps whatever you had.
 
 ### Built in
 
@@ -56,14 +57,14 @@ search sits in the lyrics settings). The ones without a switch always run.
 
 ### Control and remote
 
-| Name                  | Id                | On by default | What it does                                                                                                                                                                                                                  |
-| --------------------- | ----------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Global hotkeys        | `global-hotkeys`  | yes           | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed in the plugin settings. Media keys work through Media session, so other players keep them too. |
-| Phone remote          | `remote-control`  | no            | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                                                                            |
-| DualSense pad         | `dualsense-pad`   | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                                                                         |
-| Webhook / Stream Deck | `webhook`         | no            | POST JSON to a URL on every track change. Works with Stream Deck, Home Assistant and n8n.                                                                                                                                     |
-| Taskbar buttons       | `taskbar-buttons` | yes           | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                                          |
-| zenith:// links       | `zenith-links`    | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith; while something plays, it goes next in the queue. The handler is registered only while the plugin is on. Windows and Linux.                            |
+| Name                  | Id                | On by default  | What it does                                                                                                                                                                                                                  |
+| --------------------- | ----------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Global hotkeys        | `global-hotkeys`  | yes, not Linux | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed in the plugin settings. Media keys work through Media session, so other players keep them too. |
+| Phone remote          | `remote-control`  | no             | Control Zenith from your phone or any device on your network: volume, play/pause, skip, seek, queue, like and search in a browser.                                                                                            |
+| DualSense pad         | `dualsense-pad`   | no             | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                                                                         |
+| Webhook / Stream Deck | `webhook`         | no             | POST JSON to a URL on every track change. Works with Stream Deck, Home Assistant and n8n.                                                                                                                                     |
+| Taskbar buttons       | `taskbar-buttons` | yes            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                                          |
+| zenith:// links       | `zenith-links`    | no             | `zenith://play?v=<id>` from the browser or other apps opens in Zenith; while something plays, it goes next in the queue. The handler is registered only while the plugin is on. Windows and Linux.                            |
 
 ### Sharing and services
 
@@ -73,7 +74,7 @@ search sits in the lyrics settings). The ones without a switch always run.
 | ListenBrainz          | `listenbrainz-scrobbler` | no            | Sends what you listen to to your ListenBrainz profile. The token is stored encrypted on this computer.                                                                                                              |
 | Discover              | `discover`               | no            | A home row with artists close to the ones you play most, found through Deezer's related artists and matched on YouTube Music. Sends only the names of your six most played artists; the answer is kept for 6 hours. |
 | Discord Rich Presence | `discord-rpc`            | no            | Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile.                                                                                                               |
-| Listening room        | `listening-room`         | no            | Sync playback with friends over a local WebSocket room (same PC / LAN).                                                                                                                                             |
+| Listening room        | `listening-room`         | no            | A room on this computer that keeps playback in sync; it doesn't connect to other computers yet.                                                                                                                     |
 | Zenith Stage          | `zenith-stage`           | no            | Streamer pack: opens lyrics overlay and enables the share card in one toggle.                                                                                                                                       |
 | Share card            | `share-card`             | no            | Makes a 1080x1080 Now Playing card and copies it to the clipboard.                                                                                                                                                  |
 | Copy track link       | `copy-track-link`        | no            | Right click the cover in the player to copy a clean YouTube Music link, with or without the current time.                                                                                                           |
@@ -171,6 +172,9 @@ zenith.on('track', (track) => {
 ```
 
 - `id`: 1-40 characters, `a-z`, `0-9` and `-`. Installing the same id again replaces the plugin.
+- `name` up to 60 characters, `version` up to 20, `author` up to 60, `description` up to 300. `main` is a `.js`
+  file next to `manifest.json`, up to 60 characters of `A-Z`, `a-z`, `0-9`, `-`, `_` and `.`, not starting with
+  a dot. Windows device names (`con`, `nul`, `com1`...) don't work as `id` or `main`.
 - `permissions`: `player` adds `zenith.player` (`play`, `pause`, `toggle`, `next`, `previous`,
   `seek(seconds)`, `setVolume(0..1)`, `toggleMute`); `storage` adds `zenith.storage.get(key)` and
   `set(key, value)`, up to 64 KB of JSON per plugin.
@@ -178,8 +182,9 @@ zenith.on('track', (track) => {
   (`playing`, `position`, `duration`) and `tick` (`position`, `duration`, once a second while playing).
 - `zenith.log(...)` writes to the app log (Settings → Logs), at most 30 lines a minute.
 
-The script runs in QuickJS with no file, network or window access. Each plugin gets 16 MB of memory
-and 100 ms per event; after three overruns it is stopped until you turn it on again.
+The script runs in QuickJS with no file, network or window access. `manifest.json` may be up to 16 KB and
+the script up to 512 KB. Each plugin gets 16 MB of memory, a 256 KB stack, 1 s to load and 100 ms per event;
+after three overruns it is stopped until you turn it on again.
 Player commands are limited to 10 a second.
 
 ## Writing a built-in plugin
@@ -194,8 +199,10 @@ export const myPlugin: ZenithPlugin = {
   id: 'my-plugin',
   name: 'My Plugin',
   description: 'One sentence about what it does.',
-  category: 'utility', // playback | visual | social | utility
+  category: 'playback', // playback | sound | lyrics | control | integrations | interface
   defaultEnabled: false,
+  // core: 'always' | 'toggle', // part of the player: always on, or a switch in Settings instead of Plugins
+  // platforms: ['windows'], // systems where it can run; elsewhere it isn't listed at all
   onTrackChange(info, previousId) {
     /* fires on track id change */
   },
@@ -213,15 +220,17 @@ export const myPlugin: ZenithPlugin = {
 ```
 
 2. Register it in `src/plugins/index.ts` (`ALL_PLUGINS`, alphabetical).
-3. Add the Polish name/description in `src/i18n/plugins.ts`.
+3. Add `pluginName_<id>` and `pluginDesc_<id>` to `src/i18n/locales/en.json` and `pl.json`; other languages
+   show English until they're translated.
 4. Optional settings UI: `src/components/PluginsPanel.tsx` (`renderSettings`).
 5. Keep hooks cheap: `onNowPlaying` runs on every progress tick. Plugins must not
    download media or send data anywhere unless that is their stated purpose.
 
 ### When the window is gone
 
-Closing to the tray, or keeping Zenith minimized for 90 seconds on Windows, lets go of the WebView
-and the Rust engine plays the queue on its own. These plugins keep working there: media session,
+On Windows and Linux, closing to the tray (after 30 s on Windows, 3 s on Linux), or keeping Zenith minimized
+for 90 seconds on Windows, lets go of the WebView and the Rust engine plays the queue on its own. macOS keeps
+the WebView. These plugins keep working there: media session,
 global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube Music history, the webhook, listening stats,
 SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone remote (playback, volume, seek,
 jumping in the queue, adding songs, search and lyrics) and hosting a listening room. Two songs before

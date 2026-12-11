@@ -6,7 +6,7 @@
     <title>Zenith Player, a desktop app for YouTube Music</title>
     <meta
       name="description"
-      content="Free, open source desktop player for YouTube Music with synced lyrics and its own audio engine in Rust. 12 MB installer, about 15 MB of RAM in the tray. Windows, Linux and macOS."
+      content="Free, open source desktop player for YouTube Music with synced lyrics and its own audio engine in Rust. 12 MB installer, about 15 MB of RAM in the tray on Windows. Windows, Linux and macOS."
     />
     <meta name="theme-color" content="#0b0c0f" />
     <meta name="google-site-verification" content="5AWFCaBZgKb8H4aiF2zcZ9exa351zLVVjMM5OSNMlU8" />
@@ -20,7 +20,7 @@
     <meta property="og:title" content="Zenith Player, a desktop app for YouTube Music" />
     <meta
       property="og:description"
-      content="Synced lyrics, a Rust audio engine, 15 MB in the tray. Windows, Linux, macOS."
+      content="Synced lyrics, a Rust audio engine, 15 MB in the tray on Windows. Windows, Linux, macOS."
     />
     <meta property="og:url" content="https://zenithplayer.me/" />
     <meta property="og:image" content="https://zenithplayer.me/img/social.png" />
@@ -292,8 +292,8 @@
               <h3>Out of the way in the tray</h3>
               <span class="len">~15 MB</span>
               <p>
-                Close the window and the interface goes away completely. The music, scrobbling and
-                Discord keep going.
+                On Windows and Linux, close the window and the interface goes away completely. The
+                music, scrobbling and Discord keep going.
               </p>
             </li>
             <li>
@@ -639,7 +639,8 @@
               <p>
                 No. Without signing in you get everything except your own library, likes and
                 playlists. Zenith plays the best free stream, Opus at about 160 kbps; signed in with
-                Premium it gets 256 kbps like the official app.
+                Premium it picks 256 kbps when YouTube offers it, though nobody has confirmed that
+                on a Premium account yet.
               </p>
             </section>
             <section>
@@ -654,8 +655,8 @@
               <h3>Why does it feel lighter than other clients?</h3>
               <p>
                 Most of them put the YouTube Music website in a browser window. Zenith draws its own
-                interface and plays the audio in Rust, so when it sits in the tray there's no
-                browser engine running at all.
+                interface and plays the audio in Rust, so on Windows and Linux there's no browser
+                engine running at all while it sits in the tray.
               </p>
             </section>
             <section>
@@ -665,7 +666,7 @@
                 <li>
                   AirPlay only reaches receivers that take a link without pairing; newer Apple TVs
                   ask for pairing, which Zenith doesn't do. The Listening Room (listening together
-                  with friends) only works on one network.
+                  with friends) doesn't connect to other computers yet.
                 </li>
                 <li>Flatpak, AUR and Homebrew packages are prepared but not published yet.</li>
               </ul>

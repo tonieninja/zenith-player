@@ -20,7 +20,9 @@ export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms
 /** Pierwsze punkty sekcji wersji z CHANGELOG: okno aktualizacji pokazuje je, zanim ktoś otworzy GitHuba. */
 export function changelogNotes(md, version, max = 8) {
   const lines = md.split(/\r?\n/);
-  const start = lines.findIndex((l) => l.trim() === `## ${version}`);
+  const head = `## ${version}`;
+  // nagłówek ma po wersji datę wydania, a sama wersja nie może złapać dłuższej (4.1.1 i 4.1.10)
+  const start = lines.findIndex((l) => l.trim() === head || l.startsWith(`${head} `));
   if (start < 0) return '';
   const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
   return lines

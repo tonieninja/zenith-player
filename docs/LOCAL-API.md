@@ -13,7 +13,8 @@ computer, and every request needs the token from the settings in the header `Aut
 | `GET /api/v1/search?q=<text>&limit=10` | YouTube search; ids work with `playTrack`                                                                                                                                                                                                                             |
 
 A command answers `204`, or `409` with `{"error": "..."}`. With the window closed to the tray, Zenith still
-plays, pauses, skips, seeks and changes the volume, but adding tracks needs the window.
+plays, pauses, skips, seeks, mutes, changes the volume and the loop mode, jumps in the queue and adds tracks;
+`like`, `shuffle` and `sleep` need the window and answer `409` without it.
 
 ```sh
 curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:47815/api/v1/now-playing
