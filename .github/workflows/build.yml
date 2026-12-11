@@ -11,13 +11,13 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+# zapis tylko w jobie release; klucz podpisu tylko w krokach, które podpisują, a nie przy build.rs testów i zależności
 permissions:
-  contents: write
+  contents: read
 env:
   # paczki budujemy tylko dla tagów i na żądanie, zwykły push na main to same testy
   BUNDLE: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
-  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+  SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 jobs:
   linux:
     strategy:
@@ -30,12 +30,14 @@ jobs:
     env:
       TESTS: ${{ matrix.runner == 'ubuntu-22.04' }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: pnpm }
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: stable }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: src-tauri }
       - name: system deps
         run: |
@@ -71,13 +73,16 @@ jobs:
       - name: build
         if: env.BUNDLE == 'true'
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm tauri build --bundles deb,rpm --config '{"bundle":{"createUpdaterArtifacts":false}}'
           else
             pnpm tauri build --bundles deb,rpm
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.BUNDLE == 'true'
         with:
           name: bundle-${{ matrix.runner }}
@@ -105,7 +110,7 @@ jobs:
     timeout-minutes: 60
     steps:
       # kontener widzi cały katalog roboczy, więc token GitHuba nie może zostać w .git/config
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - name: build AppImage (Arch Linux, glibc bundled by quick-sharun)
         run: |
@@ -122,7 +127,10 @@ jobs:
           done
       # klucz nie wchodzi do kontenera, a podpis rusza z pustego katalogu, bo kontener mógł podłożyć .npmrc i node_modules
       - name: sign AppImage for the updater
-        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        if: env.SIGNED == 'true'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           out="$RUNNER_TEMP/out/appimage"
           cd "$(mktemp -d)"
@@ -130,7 +138,7 @@ jobs:
             npm exec --yes --package=@tauri-apps/cli@2.12.5 --registry=https://registry.npmjs.org -- \
               tauri signer sign "$f"
           done
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-linux-appimage-${{ matrix.arch }}
           path: ${{ runner.temp }}/out
@@ -147,8 +155,9 @@ jobs:
     timeout-minutes: 15
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: 'bundle-linux-appimage-${{ matrix.arch }}', path: dl }
       - name: start AppImage (${{ matrix.arch }}) on ${{ matrix.image }}
         run: bash scripts/appimage-smoke.sh dl/appimage/*.AppImage
@@ -158,24 +167,28 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: pnpm }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: stable, targets: 'aarch64-apple-darwin,x86_64-apple-darwin' }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: src-tauri }
       - run: pnpm install --frozen-lockfile
       - name: build
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm tauri build --target universal-apple-darwin --bundles app,dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
           else
             pnpm tauri build --target universal-apple-darwin --bundles app,dmg
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bundle-macos
           path: |
@@ -200,13 +213,14 @@ jobs:
       SIGNPATH: ${{ vars.SIGNPATH_PROJECT_SLUG != '' && startsWith(github.ref, 'refs/tags/v') }}
       REL: src-tauri/target/${{ matrix.target }}/release
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: pnpm }
-      - uses: dtolnay/rust-toolchain@stable
-        with: { targets: '${{ matrix.target }}' }
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with: { toolchain: stable, targets: '${{ matrix.target }}' }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: src-tauri, key: '${{ matrix.target }}' }
       - run: pnpm install --frozen-lockfile
       - name: rust tests (x64, kod tylko dla Windows)
@@ -218,6 +232,8 @@ jobs:
         env:
           ZENITH_SKIP_CODESIGN: '1'
           RUSTFLAGS: '-C target-feature=+crt-static'
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm tauri build --target ${{ matrix.target }} --bundles nsis,msi --config '{"bundle":{"createUpdaterArtifacts":false}}'
@@ -231,7 +247,7 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             pnpm tauri signer sign "portable/Zenith_${V}_${{ matrix.arch }}_portable.exe"
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.SIGNPATH != 'true'
         with:
           name: bundle-windows-${{ matrix.arch }}
@@ -260,11 +276,11 @@ jobs:
           node scripts/bundle-type-variant.mjs "$REL/zenith-player.exe" sign-exe/zenith-player.exe NSS
       - id: up-exe
         if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'unsigned-exe-${{ matrix.arch }}', path: sign-exe/ }
       - name: sign exe (SignPath)
         if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -291,11 +307,11 @@ jobs:
           cp "$REL"/bundle/nsis/*-setup.exe "$REL"/bundle/msi/*.msi sign-inst/
       - id: up-inst
         if: env.SIGNPATH == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: 'unsigned-installers-${{ matrix.arch }}', path: sign-inst/ }
       - name: sign installers (SignPath)
         if: env.SIGNPATH == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -311,6 +327,9 @@ jobs:
       - name: verify + updater signatures (SignPath)
         if: env.SIGNPATH == 'true'
         shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           mkdir -p out/nsis out/msi out/portable
           cp signed-inst/*-setup.exe out/nsis/
@@ -321,7 +340,7 @@ jobs:
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             for f in out/nsis/* out/msi/* out/portable/*; do pnpm tauri signer sign "$f"; done
           fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.SIGNPATH == 'true'
         with:
           name: bundle-windows-${{ matrix.arch }}
@@ -335,9 +354,12 @@ jobs:
     needs: [linux, linux-appimage, linux-appimage-smoke, macos, windows]
     runs-on: ubuntu-22.04
     timeout-minutes: 20
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: dl }
       - name: merge bundles
         shell: bash
@@ -358,7 +380,7 @@ jobs:
           done
           find bundle -type f | sort
       - name: latest.json
-        if: env.TAURI_SIGNING_PRIVATE_KEY != ''
+        if: env.SIGNED == 'true'
         run: |
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
@@ -373,13 +395,13 @@ jobs:
           # pliki wydania leżą płasko, więc bez katalogów, inaczej `sha256sum -c` obok pobranych plików nie przechodzi
           find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum | sed 's#  .*/#  #' > SHA256SUMS
           cat SHA256SUMS
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zenith-release
           path: bundle
       - name: publish release (tags only)
-        if: startsWith(github.ref, 'refs/tags/v') && env.TAURI_SIGNING_PRIVATE_KEY != ''
-        uses: softprops/action-gh-release@v3
+        if: startsWith(github.ref, 'refs/tags/v') && env.SIGNED == 'true'
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           draft: true
           files: |
