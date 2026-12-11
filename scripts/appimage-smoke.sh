@@ -31,8 +31,9 @@ for i in $(seq 1 90); do
     echo "FAIL: Zenith exited after ${i}s"
     break
   fi
+  # „ui ready” wysyła dopiero zamontowany interfejs, więc pusty albo wywrócony WebView nie przejdzie
   if pgrep -f WebKitWebProcess >/dev/null && pgrep -f WebKitNetworkProcess >/dev/null \
-    && xwininfo -root -tree | grep '"Zenith"' >/dev/null; then
+    && xwininfo -root -tree | grep '"Zenith"' >/dev/null && grep -q 'ui ready' "$log"; then
     up=$i
     break
   fi
@@ -59,9 +60,9 @@ if grep -E "symbol lookup error|error while loading shared libraries|undefined s
   bad=1
 fi
 if [ "$up" -eq 0 ]; then
-  echo "FAIL: no live Zenith window with WebKit processes on $PRETTY_NAME"
+  echo "FAIL: no live Zenith window with a mounted UI on $PRETTY_NAME"
   bad=1
 else
-  echo "OK: window and WebKit processes up after ${up}s on $PRETTY_NAME"
+  echo "OK: window, WebKit processes and UI up after ${up}s on $PRETTY_NAME"
 fi
 exit "$bad"

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { updaterPlatforms } from './make-latest-json.mjs';
+import { REQUIRED, missingPlatforms, updaterPlatforms } from './make-latest-json.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'zenith-latest-'));
 const put = (sub, name, signed = true) => {
@@ -35,6 +35,14 @@ describe('updaterPlatforms', () => {
     expect(file('linux-aarch64-deb')).toBe('Zenith_9.8.7_arm64.deb');
     expect(file('linux-aarch64-rpm')).toBe('Zenith-9.8.7-1.aarch64.rpm');
     expect(platforms['linux-aarch64-deb'].signature).toBe('sig Zenith_9.8.7_arm64.deb');
+  });
+
+  it('names every key a release must carry, so an unsigned file fails the build', () => {
+    expect(REQUIRED).toHaveLength(19);
+    expect(missingPlatforms(platforms)).toEqual(
+      REQUIRED.filter((k) => /^windows-/.test(k) && k !== 'windows-x86_64-nsis')
+    );
+    expect(missingPlatforms(Object.fromEntries(REQUIRED.map((k) => [k, {}])))).toEqual([]);
   });
 
   it('skips files without a signature and keeps Windows and macOS keys', () => {

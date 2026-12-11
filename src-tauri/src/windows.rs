@@ -297,6 +297,8 @@ pub fn defer_ui_event(event: &'static str, payload: &str) -> bool {
 
 #[tauri::command]
 pub fn ui_ready(app: AppHandle) {
+    // test dymny AppImage czeka na tę linię, bo żywy proces WebKit to jeszcze nie działający interfejs
+    crate::diag::log("ui ready".into());
     UI_READY.store(true, Ordering::SeqCst);
     crate::webview_tuning::gpu_render_ok();
     let q = std::mem::take(&mut *PENDING_UI.lock().unwrap_or_else(|p| p.into_inner()));

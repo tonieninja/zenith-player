@@ -29,22 +29,28 @@ function Invoke-DockerLinuxBuild {
   if ($LASTEXITCODE -ne 0) { throw 'docker Linux build failed' }
 }
 
-function Invoke-WslLinuxBuild {
-  Write-Host '== Linux AppImage via WSL (Arch Linux) =='
-  $wslRoot = (wsl wslpath -a $root).Trim()
+# skrypt składa AppImage tylko na Archu, więc bierzemy dystrybucję Arch po nazwie, a nie domyślną
+function Get-WslArch {
+  $names = (wsl -l -q 2>$null) -replace "`0", '' | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+  return $names | Where-Object { $_ -match '^arch' } | Select-Object -First 1
+}
+
+function Invoke-WslLinuxBuild([string]$Distro) {
+  Write-Host "== Linux AppImage via WSL ($Distro) =="
+  $wslRoot = (wsl -d $Distro wslpath -a $root).Trim()
   if (-not $wslRoot) { throw 'wslpath failed' }
-  wsl -e bash -lc "bash '$wslRoot/scripts/build-linux.sh'"
+  wsl -d $Distro -e bash -lc "bash '$wslRoot/scripts/build-linux.sh'"
   if ($LASTEXITCODE -ne 0) { throw 'WSL Linux build failed' }
 }
 
 if (Test-DockerReady) {
   Invoke-DockerLinuxBuild
 } elseif (Get-Command wsl -ErrorAction SilentlyContinue) {
-  $wslList = wsl -l -q 2>$null
-  if ($LASTEXITCODE -eq 0 -and $wslList) {
-    Invoke-WslLinuxBuild
+  $distro = Get-WslArch
+  if ($distro) {
+    Invoke-WslLinuxBuild $distro
   } else {
-    throw 'WSL has no distro. Install Arch Linux (`wsl --install archlinux`) or Docker Desktop, then re-run pnpm dist:linux.'
+    throw 'WSL has no Arch Linux distro. Install it (`wsl --install archlinux`) or Docker Desktop, then re-run pnpm dist:linux.'
   }
 } elseif ($IsLinux) {
   bash (Join-Path $PSScriptRoot 'build-linux.sh')

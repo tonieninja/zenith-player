@@ -11,16 +11,13 @@ $outDir = Join-Path $root 'dist-artifacts\windows'
 if (Test-Path $outDir) { Remove-Item -Recurse -Force $outDir }
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
+# jak w CI: statyczne CRT, te same paczki i te same nazwy plików co w wydaniu
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+
 $arches = @(
   @{ Triple = 'x86_64-pc-windows-msvc'; Tag = 'x64' },
   @{ Triple = 'i686-pc-windows-msvc'; Tag = 'x86' }
 )
-
-function Copy-Legal([string]$DestDir) {
-  foreach ($f in 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') {
-    Copy-Item (Join-Path $root $f) (Join-Path $DestDir $f) -ErrorAction SilentlyContinue
-  }
-}
 
 foreach ($arch in $arches) {
   $triple = $arch.Triple
@@ -30,7 +27,7 @@ foreach ($arch in $arches) {
   if ($LASTEXITCODE -ne 0) { throw "rustup target add failed: $triple" }
 
   Write-Host "== tauri build $triple =="
-  pnpm tauri build --target $triple
+  pnpm tauri build --target $triple --bundles nsis,msi
   if ($LASTEXITCODE -ne 0) { throw "tauri build failed: $triple" }
 
   $releaseDir = Join-Path $root "src-tauri\target\$triple\release"
@@ -39,30 +36,20 @@ foreach ($arch in $arches) {
   if (-not (Test-Path $exe)) { $exe = Join-Path $releaseDir 'zenith-player.exe' }
   if (-not (Test-Path $exe)) { throw "release exe not found under $releaseDir" }
 
-  $portableStage = Join-Path $outDir "Zenith-$version-windows-$tag-portable"
-  if (Test-Path $portableStage) { Remove-Item -Recurse -Force $portableStage }
-  New-Item -ItemType Directory -Force -Path $portableStage | Out-Null
-  Copy-Item $exe (Join-Path $portableStage 'Zenith.exe')
-  Copy-Legal $portableStage
-  & (Join-Path $PSScriptRoot 'sign-windows.ps1') (Join-Path $portableStage 'Zenith.exe')
+  $portable = Join-Path $outDir "Zenith_${version}_${tag}_portable.exe"
+  Copy-Item $exe $portable -Force
+  & (Join-Path $PSScriptRoot 'sign-windows.ps1') $portable
+  if ($LASTEXITCODE -ne 0) { throw "signing failed: $portable" }
 
-  $zip = Join-Path $outDir "Zenith-$version-windows-$tag-portable.zip"
-  if (Test-Path $zip) { Remove-Item -Force $zip }
-  Compress-Archive -Path (Join-Path $portableStage '*') -DestinationPath $zip -Force
-
-  $nsisSrc = Get-ChildItem (Join-Path $bundleDir 'nsis') -Filter '*.exe' -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-  if (-not $nsisSrc) { throw "NSIS installer missing for $triple" }
-  $nsisDest = Join-Path $outDir "Zenith_${version}_${tag}-setup.exe"
-  Copy-Item $nsisSrc.FullName $nsisDest -Force
-  & (Join-Path $PSScriptRoot 'sign-windows.ps1') $nsisDest
-
-  $msiSrc = Get-ChildItem (Join-Path $bundleDir 'msi') -Filter '*.msi' -ErrorAction SilentlyContinue |
-    Select-Object -First 1
-  if (-not $msiSrc) { throw "MSI installer missing for $triple" }
-  $msiDest = Join-Path $outDir "Zenith_${version}_${tag}.msi"
-  Copy-Item $msiSrc.FullName $msiDest -Force
-  & (Join-Path $PSScriptRoot 'sign-windows.ps1') $msiDest
+  # dokładne nazwy z wersją: w bundle/ zostają instalatory z poprzednich buildów
+  foreach ($name in "nsis\Zenith_${version}_${tag}-setup.exe", "msi\Zenith_${version}_${tag}_en-US.msi") {
+    $src = Join-Path $bundleDir $name
+    if (-not (Test-Path -LiteralPath $src)) { throw "installer missing: $src" }
+    $dest = Join-Path $outDir (Split-Path $name -Leaf)
+    Copy-Item -LiteralPath $src $dest -Force
+    & (Join-Path $PSScriptRoot 'sign-windows.ps1') $dest
+    if ($LASTEXITCODE -ne 0) { throw "signing failed: $dest" }
+  }
 }
 
 Get-ChildItem $outDir -Recurse -Include *.exe, *.msi -ErrorAction SilentlyContinue |
@@ -70,7 +57,7 @@ Get-ChildItem $outDir -Recurse -Include *.exe, *.msi -ErrorAction SilentlyContin
     Unblock-File -LiteralPath $_.FullName -ErrorAction SilentlyContinue
   }
 
-Write-Host '== Windows artifacts (1 nsis + 1 msi + 1 portable per arch) =='
+Write-Host '== Windows artifacts (setup, msi and portable per arch, named like the release) =='
 Get-ChildItem $outDir | Format-Table Name, Length, LastWriteTime
 try {
   Import-Module Microsoft.PowerShell.Security -ErrorAction Stop

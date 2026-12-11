@@ -3,6 +3,20 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+// każda instalacja czyta swój klucz; brak jednego zatrzymałby aktualizacje tej paczki bez żadnego błędu w CI
+export const REQUIRED = [
+  ...['x86_64', 'aarch64'].flatMap((a) =>
+    ['', '-appimage', '-deb', '-rpm'].map((k) => `linux-${a}${k}`)
+  ),
+  ...['x86_64', 'i686', 'aarch64'].flatMap((a) =>
+    ['nsis', 'msi', 'portable'].map((k) => `windows-${a}-${k}`)
+  ),
+  'darwin-x86_64',
+  'darwin-aarch64',
+];
+
+export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms[k]);
+
 export function updaterPlatforms(bundleDir, base) {
   function findSigned(sub, ext) {
     const dir = join(bundleDir, sub);
@@ -62,8 +76,9 @@ function main() {
     bundleDir,
     `https://github.com/${repo}/releases/download/v${version}`
   );
-  if (!Object.keys(platforms).length) {
-    console.error('no signed updater artifacts found in', bundleDir);
+  const missing = missingPlatforms(platforms);
+  if (missing.length) {
+    console.error('no signed updater file for:', missing.join(', '));
     process.exit(1);
   }
   process.stdout.write(

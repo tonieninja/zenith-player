@@ -94,24 +94,20 @@ function Get-SignMaterial {
   return $null
 }
 
+# tylko certyfikat z magazynu: hasło PFX w linii poleceń widziałby każdy proces, więc PFX podpisuje się w procesie
 function Invoke-SignTool {
   param(
     [string]$Tool,
     [hashtable]$Material,
     [string]$Timestamp
   )
-  $args = @(
+  $a = @(
     'sign', '/fd', 'SHA256', '/td', 'SHA256', '/tr', $Timestamp,
-    '/d', $Description, '/du', $ProductUrl, '/v'
+    '/d', $Description, '/du', $ProductUrl, '/v', '/sha1', $Material.Thumbprint, $FilePath
   )
-  if ($Material.Kind -eq 'pfx') {
-    $args += @('/f', $Material.Pfx, '/p', $Material.Password)
-  } else {
-    $args += @('/sha1', $Material.Thumbprint)
-  }
-  $args += $FilePath
-  $p = Start-Process -FilePath $Tool -ArgumentList $args -Wait -PassThru -NoNewWindow
-  return $p.ExitCode
+  # operator & cytuje każdy argument osobno, a Start-Process rozsypałby ścieżkę ze spacją
+  & $Tool @a | Out-Host
+  return $LASTEXITCODE
 }
 
 $material = Get-SignMaterial
@@ -128,7 +124,7 @@ if (-not $material) {
 $who = if ($material.Kind -eq 'pfx') { "pfx:$($material.Pfx)" } else { $material.Cert.Subject }
 Write-Host "[sign] $who -> $FilePath"
 
-$signTool = Find-SignTool
+$signTool = if ($material.Kind -eq 'store') { Find-SignTool } else { $null }
 $signed = $false
 if ($signTool) {
   foreach ($ts in $TimestampServers) {
@@ -155,8 +151,8 @@ if (-not $signed) {
   foreach ($ts in $TimestampServers) {
     try {
       Write-Host "[sign] Set-AuthenticodeSignature $ts"
-      $result = Set-AuthenticodeSignature -FilePath $FilePath -Certificate $cert -TimestampServer $ts -HashAlgorithm SHA256
-      if ($result.Status -ne 'NotSigned') {
+      $result = Set-AuthenticodeSignature -LiteralPath $FilePath -Certificate $cert -TimestampServer $ts -HashAlgorithm SHA256
+      if ($result.Status -eq 'Valid' -or $result.Status -eq 'UnknownError') {
         $signed = $true
         Write-Host "[sign] status=$($result.Status)"
         break
@@ -166,8 +162,8 @@ if (-not $signed) {
     }
   }
   if (-not $signed) {
-    $result = Set-AuthenticodeSignature -FilePath $FilePath -Certificate $cert -HashAlgorithm SHA256
-    if ($result.Status -eq 'NotSigned') {
+    $result = Set-AuthenticodeSignature -LiteralPath $FilePath -Certificate $cert -HashAlgorithm SHA256
+    if ($result.Status -ne 'Valid' -and $result.Status -ne 'UnknownError') {
       throw "[sign] failed: $($result.Status) $($result.StatusMessage)"
     }
     Write-Warning '[sign] signed without timestamp - get a reachable timestamp server before shipping'
@@ -177,6 +173,13 @@ if (-not $signed) {
 
 Unblock-File -LiteralPath $FilePath -ErrorAction SilentlyContinue
 
-$check = Get-AuthenticodeSignature -FilePath $FilePath
+$check = Get-AuthenticodeSignature -LiteralPath $FilePath
 Write-Host "[sign] status=$($check.Status) publisher=$($check.SignerCertificate.Subject)"
-exit 0
+if ($check.Status -eq 'Valid') { exit 0 }
+# UnknownError to podpis z łańcuchem bez zaufanego roota, czyli lokalny certyfikat przed pnpm codesign:trust
+if ($check.Status -eq 'UnknownError' -and $check.SignerCertificate.Subject -like '*CN=Zenith Player*') {
+  Write-Warning '[sign] signed with the local dev certificate, which this PC does not trust yet (pnpm codesign:trust)'
+  exit 0
+}
+Write-Error "[sign] not signed correctly: $($check.Status) $($check.StatusMessage)"
+exit 1

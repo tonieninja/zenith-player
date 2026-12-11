@@ -11,7 +11,7 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
-# zapis tylko w jobie release; klucz podpisu tylko w krokach, które podpisują, a nie przy build.rs testów i zależności
+# zapis tylko w jobie release; klucz podpisu tylko w krokach, które podpisują, nie przy build.rs zależności
 permissions:
   contents: read
 env:
@@ -385,8 +385,6 @@ jobs:
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
           cat bundle/latest.json
-          # pusty albo niepełny plik zepsułby aktualizację wszystkim zainstalowanym kopiom
-          node -e "const p = require('./bundle/latest.json').platforms || {}; for (const k of ['windows-x86_64-nsis', 'linux-x86_64-appimage', 'darwin-aarch64']) if (!p[k]) throw new Error('latest.json: no ' + k)"
           # aktualizator czyta treść podpisu z latest.json, a osobne .sig tylko zaśmiecały listę plików wydania
           find bundle -name '*.sig' -delete
       - name: checksums
