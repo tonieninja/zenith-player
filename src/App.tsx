@@ -2068,6 +2068,7 @@ export default function App() {
     await completeLogin();
   }, [completeLogin]);
 
+  const [logoutAsk, setLogoutAsk] = useState(false);
   const handleLogout = useCallback(() => {
     setLoginBusy(false);
     loginDoneRef.current = false;
@@ -6479,17 +6480,22 @@ export default function App() {
           />
         </div>
         <div className="titlebar-actions">
-          {(libAuthed || accounts.length > 0) && !isOffline ? (
+          {/* zalogowany ma menu konta także bez sieci, bo tylko tam jest wylogowanie */}
+          {libAuthed || (accounts.length > 0 && !isOffline) ? (
             <div className="account-menu-anchor" data-tour="login">
               <PopoverMenu
                 ariaLabel={t.accounts}
                 align="right"
-                triggerClassName={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}`}
+                triggerClassName={`titlebar-pill-btn no-window-drag${libAuthed ? ' logged-in' : ''}${isOffline ? ' offline' : ''}`}
                 trigger={
                   <>
                     <UserCircle size={17} />
                     <span className="hide-on-mobile titlebar-user-name">
-                      {libAuthed ? (libAccount?.name ?? t.loggedIn) : t.login}
+                      {isOffline
+                        ? t.offlineBadge
+                        : libAuthed
+                          ? (libAccount?.name ?? t.loggedIn)
+                          : t.login}
                     </span>
                   </>
                 }
@@ -6524,6 +6530,16 @@ export default function App() {
                           .then(setAccounts)
                           .catch(() => undefined),
                     })),
+                  ...(libAuthed
+                    ? [
+                        {
+                          key: 'logout',
+                          label: t.logout,
+                          danger: true,
+                          onSelect: () => setLogoutAsk(true),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </div>
@@ -6545,18 +6561,6 @@ export default function App() {
                     ? (libAccount?.name ?? t.loggedIn)
                     : t.login}
               </span>
-            </button>
-          )}
-          {libAuthed && (
-            <button
-              type="button"
-              className="titlebar-pill-btn titlebar-logout-btn no-window-drag"
-              onClick={() => void handleLogout()}
-              title={t.logout}
-              aria-label={t.logout}
-            >
-              <LogOut size={16} />
-              <span className="hide-on-mobile">{t.logout}</span>
             </button>
           )}
           <div className="titlebar-window-controls">
@@ -8054,6 +8058,38 @@ export default function App() {
           </div>
         </ModalOverlay>
       )}
+      {logoutAsk && (
+        <ModalOverlay
+          onClick={() => setLogoutAsk(false)}
+          onEscape={() => setLogoutAsk(false)}
+          testId="logout-confirm"
+        >
+          <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>{t.logoutConfirm}</h2>
+            </div>
+            <div className="modal-body np-modal-body">
+              <p className="plugin-desc">{t.logoutDesc}</p>
+              <div className="np-actions">
+                <button type="button" className="np-cancel-btn" onClick={() => setLogoutAsk(false)}>
+                  {t.pmCancel}
+                </button>
+                <button
+                  type="button"
+                  className="settings-logout-btn"
+                  onClick={() => {
+                    setLogoutAsk(false);
+                    void handleLogout();
+                  }}
+                >
+                  <LogOut size={16} />
+                  {t.logout}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalOverlay>
+      )}
       {isSettingsOpen && (
         <ModalOverlay onClick={() => setIsSettingsOpen(false)} testId="settings-overlay">
           <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
@@ -8201,22 +8237,6 @@ export default function App() {
                   onChange={changeLanguage}
                 />
               </div>
-              {libAuthed && (
-                <div className="settings-row-item settings-account-row">
-                  <div className="settings-account-info">
-                    <span className="setting-label">{t.logout}</span>
-                    <span className="plugin-desc">{t.logoutDesc}</span>
-                  </div>
-                  <button
-                    type="button"
-                    className="settings-logout-btn"
-                    onClick={() => void handleLogout()}
-                  >
-                    <LogOut size={16} />
-                    {t.logout}
-                  </button>
-                </div>
-              )}
               {libAuthed === false && (
                 <div className="settings-row-item settings-toggle-row">
                   <div className="settings-account-info">

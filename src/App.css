@@ -496,20 +496,6 @@ button.nav-item {
   object-fit: cover;
 }
 
-.titlebar-logout-btn:hover {
-  border-color: rgba(255, 90, 80, 0.45);
-  background: rgba(255, 70, 60, 0.12);
-  color: #ffb4ae;
-}
-
-.settings-account-row {
-  margin-top: 8px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
 .settings-toggle-row {
   flex-wrap: wrap;
   gap: 12px;

@@ -139,6 +139,7 @@
   "loggedIn": "Mediathek",
   "logout": "Abmelden",
   "logoutDesc": "Trennt dein Google-Konto auf diesem Gerät von Zenith.",
+  "logoutConfirm": "Abmelden?",
   "rememberLogin": "Angemeldet bleiben",
   "rememberLoginDesc": "Speichert deine Google-Sitzung, damit du nach einem Neustart oder Update angemeldet bleibst.",
   "ageBypass": "Altersbeschränkung umgehen",

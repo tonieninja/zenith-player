@@ -139,6 +139,7 @@
   "loggedIn": "Biblioteka",
   "logout": "Wyloguj się",
   "logoutDesc": "Odłącz konto Google od Zenith na tym urządzeniu.",
+  "logoutConfirm": "Wylogować się?",
   "rememberLogin": "Nie wylogowuj mnie",
   "rememberLoginDesc": "Zapisuje sesję Google, więc po restarcie albo aktualizacji nie musisz logować się od nowa.",
   "ageBypass": "Omijaj ograniczenie wiekowe",

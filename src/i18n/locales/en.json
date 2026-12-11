@@ -139,6 +139,7 @@
   "loggedIn": "Library",
   "logout": "Sign out",
   "logoutDesc": "Disconnect your Google account from Zenith on this device.",
+  "logoutConfirm": "Sign out?",
   "rememberLogin": "Keep me signed in",
   "rememberLoginDesc": "Saves your Google session so you stay signed in after a restart or update.",
   "ageBypass": "Bypass age restriction",
