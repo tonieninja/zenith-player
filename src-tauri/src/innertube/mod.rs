@@ -388,7 +388,7 @@ async fn next_queue(
     fields["isAudioOnly"] = json!(true);
     let reply = post(ctx, "next", &request(ctx, fields), 15).await?;
     if !reply.ok() {
-        return Ok(NextQueue::default());
+        return Err(format!("next: HTTP {}", reply.status));
     }
     let data = parse_json(&reply)?;
     Ok(NextQueue {
@@ -397,13 +397,17 @@ async fn next_queue(
     })
 }
 
-pub(crate) async fn radio_for(app: &tauri::AppHandle, seed: &str, cfg: &Value) -> Vec<Value> {
+pub(crate) async fn radio_for(
+    app: &tauri::AppHandle,
+    seed: &str,
+    cfg: &Value,
+) -> Result<Vec<Value>, String> {
     let Ok(labels) = serde_json::from_value::<Labels>(cfg["labels"].clone()) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let lang = cfg["lang"].as_str().unwrap_or("en");
     let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public(app)) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
     let tune = &cfg["tune"];
     let (playlist, params) = match tune["playlistId"].as_str().filter(|p| !p.is_empty()) {
@@ -411,14 +415,13 @@ pub(crate) async fn radio_for(app: &tauri::AppHandle, seed: &str, cfg: &Value) -
         None => (format!("RDAMVM{seed}"), Some("wAEB".to_string())),
     };
     let tracks = next_queue(&ctx, &labels, Some(seed.into()), playlist, params)
-        .await
-        .map(|q| q.tracks)
-        .unwrap_or_default();
-    tracks
+        .await?
+        .tracks;
+    Ok(tracks
         .into_iter()
         .filter(|t| t.kind == "track" && t.id != seed)
         .filter_map(|t| serde_json::to_value(t).ok())
-        .collect()
+        .collect())
 }
 
 #[tauri::command]
@@ -482,11 +485,9 @@ pub async fn ytm_related(
     lang: String,
     labels: Labels,
     video_id: String,
-) -> Related {
-    match Ctx::new(&webview, &lang) {
-        Ok(ctx) => related(&ctx, &labels, &video_id).await.unwrap_or_default(),
-        Err(_) => Related::default(),
-    }
+) -> Result<Related, String> {
+    let ctx = Ctx::new(&webview, &lang)?;
+    related(&ctx, &labels, &video_id).await
 }
 
 #[derive(Serialize, Default, Debug)]
