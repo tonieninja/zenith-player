@@ -155,6 +155,7 @@ fn enabled(root: &Path) -> Vec<String> {
 }
 
 fn save_enabled(root: &Path, ids: &[String]) -> Result<(), String> {
+    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
     crate::fsx::write_atomic(&root.join("enabled.json"), json!(ids).to_string())
         .map_err(|e| e.to_string())
 }

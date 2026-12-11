@@ -1,13 +1,43 @@
+use std::collections::HashSet;
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
+static SWEPT: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
+
+/// Pliki tymczasowe z innego procesu zostały po zabiciu aplikacji w trakcie zapisu; aplikacja działa w jednej kopii.
+fn sweep_orphans(dir: &Path) {
+    let mut g = SWEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if !g.get_or_insert_with(HashSet::new).insert(dir.to_path_buf()) {
+        return;
+    }
+    drop(g);
+    let me = std::process::id();
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        if orphan_pid(&name.to_string_lossy()).is_some_and(|pid| pid != me) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
+fn orphan_pid(name: &str) -> Option<u32> {
+    let (pid, seq) = name
+        .strip_suffix(".tmp")?
+        .rsplit_once('.')?
+        .1
+        .split_once('-')?;
+    seq.parse::<u64>().ok()?;
+    pid.parse().ok()
+}
 
 /// Zapis przez plik tymczasowy i rename: przerwany zapis zostawia poprzednią wersję zamiast uciętego pliku.
 pub fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    // bez tworzenia folderu: zapis do usuniętej wtyczki ma się nie udać, a nie odtworzyć jej katalog
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        sweep_orphans(dir);
     }
     // własna nazwa na każdy zapis: dwa równoległe zapisy do wspólnego .tmp mieszały treść
     let mut name = path.file_name().unwrap_or_default().to_os_string();
@@ -38,7 +68,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("zenith-fsx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("state.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        // po zabitym procesie: cudzy plik tymczasowy znika, obcy plik o podobnej nazwie zostaje
+        std::fs::write(dir.join("state.json.4000000001-7.tmp"), "x").unwrap();
+        std::fs::write(dir.join("notes.tmp"), "x").unwrap();
         write_atomic(&path, "old").unwrap();
+        assert!(!dir.join("state.json.4000000001-7.tmp").exists());
+        std::fs::remove_file(dir.join("notes.tmp")).unwrap();
         let bodies: Vec<String> = (0..8).map(|i| i.to_string().repeat(50_000)).collect();
         std::thread::scope(|s| {
             for b in &bodies {
