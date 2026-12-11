@@ -12,6 +12,7 @@ const POLL_EVERY: Duration = Duration::from_secs(1);
 const EMIT_EVERY: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const END_SLACK: f64 = 5.0;
+const STOP_GRACE: Duration = Duration::from_secs(4);
 const MAX_FAILS: u32 = 5;
 const MAX_BODY: usize = 512 * 1024;
 
@@ -81,6 +82,7 @@ struct Now {
     started: bool,
     seek_to: Option<f64>,
     since: Option<Instant>,
+    stopped_since: Option<Instant>,
 }
 
 impl Now {
@@ -90,6 +92,7 @@ impl Now {
             started: false,
             seek_to: (start > 1.0).then_some(start),
             since: autoplay.then(Instant::now),
+            stopped_since: None,
         }
     }
 }
@@ -107,6 +110,10 @@ fn apply(st: &mut Status, n: &mut Now, p: &Poll, at: Instant) -> Option<f64> {
     if p.state == State::Stopped {
         if n.started {
             let end = st.duration <= 0.0 || st.time >= st.duration - END_SLACK;
+            let since = *n.stopped_since.get_or_insert(at);
+            if !end && at.duration_since(since) < STOP_GRACE {
+                return None;
+            }
             st.player = "IDLE".into();
             st.idle = if end { "FINISHED" } else { "CANCELLED" }.into();
             n.loaded = false;
@@ -120,6 +127,7 @@ fn apply(st: &mut Status, n: &mut Now, p: &Poll, at: Instant) -> Option<f64> {
         }
         return None;
     }
+    n.stopped_since = None;
     n.started = true;
     st.player = match p.state {
         State::Playing => "PLAYING",
@@ -598,6 +606,23 @@ mod tests {
         let mut n = Now::loaded(0.0, true);
         apply(&mut st, &mut n, &poll(State::Playing, 60.0, 200.0), t0);
         apply(&mut st, &mut n, &poll(State::Stopped, 60.0, 200.0), t0);
+        assert!(n.loaded && st.idle.is_empty());
+        let t1 = t0 + Duration::from_secs(2);
+        apply(&mut st, &mut n, &poll(State::Playing, 62.0, 200.0), t1);
+        apply(&mut st, &mut n, &poll(State::Stopped, 62.0, 200.0), t1);
+        apply(
+            &mut st,
+            &mut n,
+            &poll(State::Stopped, 62.0, 200.0),
+            t1 + STOP_GRACE / 2,
+        );
+        assert!(n.loaded && st.idle.is_empty());
+        apply(
+            &mut st,
+            &mut n,
+            &poll(State::Stopped, 62.0, 200.0),
+            t1 + STOP_GRACE,
+        );
         assert_eq!(st.idle, "CANCELLED");
     }
 
