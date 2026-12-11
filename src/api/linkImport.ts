@@ -37,11 +37,14 @@ const SEP = /\s+[-–—]\s+|\t/;
 
 /** Wklejona lista „Wykonawca – Tytuł”, po jednym utworze w linii; numeracja i czas na końcu są pomijane. */
 export function parseTrackList(text: string): SpotifyTrack[] {
-  return text
-    .split(/\r?\n/)
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  // liczba bez kropki to numeracja tylko przy kolejnych 1, 2, 3…; inaczej to „50 Cent” albo „21 Savage”
+  const bare = lines.map((l) => Number(/^\s*(\d+) /.exec(l)?.[1] ?? NaN));
+  const numbered = lines.length > 1 && bare.every((n, i) => n === bare[0] + i);
+  return lines
     .map((l) =>
       l
-        .replace(/^\s*\d+[.)]?\s+/, '')
+        .replace(numbered ? /^\s*\d+[.)]?\s+/ : /^\s*\d+(?:[.)]\s+|\t)/, '')
         .replace(/\s+\(?\d{1,2}:\d{2}(:\d{2})?\)?\s*$/, '')
         .trim()
     )
