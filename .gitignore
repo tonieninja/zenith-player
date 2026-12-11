@@ -93,3 +93,6 @@ test-results/
 playwright-report/
 e2e/harness/dist/
 
+
+# wynik reportera JSON vitesta zapisywany przy lokalnych uruchomieniach
+.vitest/
