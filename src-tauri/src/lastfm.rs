@@ -231,6 +231,31 @@ pub async fn lastfm_now_playing(app: AppHandle, t: ScrobbleTrack) -> Result<(), 
         .map(|_| ())
 }
 
+/// Kod i opis odrzucenia z `scrobbles.@attr.ignored`; Last.fm podaje liczby raz jako liczby, raz jako tekst.
+fn ignored(v: &serde_json::Value) -> Option<(u64, String)> {
+    let num = |x: &serde_json::Value| {
+        x.as_u64()
+            .or_else(|| x.as_str().and_then(|s| s.parse().ok()))
+    };
+    let s = v.get("scrobbles")?;
+    if num(s.pointer("/@attr/ignored")?)? == 0 {
+        return None;
+    }
+    let one = s.get("scrobble")?;
+    let one = one.as_array().and_then(|a| a.first()).unwrap_or(one);
+    let msg = one.get("ignoredMessage");
+    let code = msg.and_then(|m| m.get("code")).and_then(num).unwrap_or(0);
+    let text = msg
+        .and_then(|m| m.get("#text"))
+        .and_then(|t| t.as_str())
+        .unwrap_or("")
+        .to_string();
+    Some((code, text))
+}
+
+// kod 5 to dzienny limit Last.fm, jedyne odrzucenie, które jutro przejdzie
+const IGNORED_DAILY_LIMIT: u64 = 5;
+
 #[tauri::command]
 pub async fn lastfm_scrobble(app: AppHandle, t: ScrobbleTrack) -> Result<(), String> {
     let c = load(&app);
@@ -238,14 +263,45 @@ pub async fn lastfm_scrobble(app: AppHandle, t: ScrobbleTrack) -> Result<(), Str
         return Err("not connected".into());
     }
     let mut p = track_params(&t);
-    p.insert("timestamp".into(), t.timestamp.unwrap_or(0).to_string());
+    // bez znacznika czasu Last.fm dostałby 0, czyli rok 1970, i odrzucił odsłuch jako za stary
+    let ts = t.timestamp.filter(|&s| s > 0).unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    });
+    p.insert("timestamp".into(), ts.to_string());
     p.insert("sk".into(), c.session.clone());
-    call(&c, "track.scrobble", p, true).await.map(|_| ())
+    let v = call(&c, "track.scrobble", p, true).await?;
+    match ignored(&v) {
+        None => Ok(()),
+        Some((IGNORED_DAILY_LIMIT, _)) => Err("last.fm daily scrobble limit".into()),
+        Some((code, text)) => {
+            // ponawianie nic nie da (za stary, filtr wykonawcy), ale ślad w logu zostaje
+            crate::diag::warn(format!(
+                "[zenith] last.fm ignored the scrobble of {} - {}: {code} {text}",
+                t.artist, t.track
+            ));
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignored_scrobbles_are_told_apart_from_accepted_ones() {
+        let ok = serde_json::json!({"scrobbles": {"@attr": {"accepted": 1, "ignored": 0},
+            "scrobble": {"ignoredMessage": {"code": "0", "#text": ""}}}});
+        assert_eq!(ignored(&ok), None);
+        let old = serde_json::json!({"scrobbles": {"@attr": {"accepted": "0", "ignored": "1"},
+            "scrobble": {"ignoredMessage": {"code": "3", "#text": "Timestamp too old"}}}});
+        assert_eq!(ignored(&old), Some((3, "Timestamp too old".into())));
+        let limit = serde_json::json!({"scrobbles": {"@attr": {"accepted": 0, "ignored": 1},
+            "scrobble": [{"ignoredMessage": {"code": 5, "#text": "Daily scrobble limit exceeded"}}]}});
+        assert_eq!(ignored(&limit).map(|x| x.0), Some(IGNORED_DAILY_LIMIT));
+    }
     #[test]
     fn signature_matches_spec_example() {
         let mut p = BTreeMap::new();
