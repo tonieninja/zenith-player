@@ -220,9 +220,12 @@ fn http() -> &'static reqwest::Client {
     static C: OnceLock<reqwest::Client> = OnceLock::new();
     C.get_or_init(|| {
         crate::win_proxy::wait();
+        // bez gzip i brotli, bo przy Range liczą się surowe bajty pliku
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(60))
+            .no_gzip()
+            .no_brotli()
             .build()
             .unwrap_or_default()
     })
@@ -243,23 +246,14 @@ impl Progress {
     }
 }
 
-async fn fetch(
-    url: &str,
-    range: Option<(u64, u64)>,
-    want: u64,
-    base: u64,
-    p: &Progress,
-) -> Result<Vec<u8>, String> {
-    let mut rq = http().get(url);
-    if let Some((at, n)) = range {
-        rq = rq.header("Range", format!("bytes={at}-{}", at + n - 1));
-    }
-    let r = rq.send().await.map_err(|e| e.to_string())?;
-    let ok = match range {
-        Some(_) => r.status().as_u16() == 206,
-        None => r.status().is_success(),
-    };
-    if !ok {
+async fn fetch(url: &str, at: u64, want: u64, p: &Progress) -> Result<Vec<u8>, String> {
+    let r = http()
+        .get(url)
+        .header("Range", format!("bytes={at}-{}", at + want - 1))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if r.status().as_u16() != 206 {
         return Err(format!("http {}", r.status()));
     }
     let mut out = Vec::with_capacity(want as usize);
@@ -269,7 +263,7 @@ async fn fetch(
         if out.len() as u64 > want {
             return Err("unexpected size".into());
         }
-        p.tick(base + out.len() as u64);
+        p.tick(out.len() as u64);
     }
     if out.len() as u64 != want {
         return Err("download cut short".into());
@@ -279,6 +273,12 @@ async fn fetch(
 
 fn sha_ok(b: &[u8], want: &str) -> bool {
     format!("{:x}", Sha256::digest(b)) == want
+}
+
+fn file_sha_ok(p: &Path, want: &str) -> bool {
+    let mut h = Sha256::new();
+    let read = std::fs::File::open(p).and_then(|mut f| std::io::copy(&mut f, &mut h));
+    read.is_ok() && format!("{:x}", h.finalize()) == want
 }
 
 fn inflate(packed: &[u8], size: usize) -> Result<Vec<u8>, String> {
@@ -323,7 +323,7 @@ async fn install_from(lib: &Lib) -> Result<(), String> {
         shown: AtomicU64::new(0),
     };
     if !lp.is_file() {
-        let packed = fetch(NUGET, Some((lib.at, lib.packed)), lib.packed, 0, &p).await?;
+        let packed = fetch(NUGET, lib.at, lib.packed, &p).await?;
         let raw = inflate(&packed, lib.size)?;
         if !sha_ok(&raw, lib.sha) {
             return Err("runtime checksum mismatch".into());
@@ -331,11 +331,22 @@ async fn install_from(lib: &Lib) -> Result<(), String> {
         save(&lp, &raw)?;
     }
     if !mp.is_file() {
-        let m = fetch(MODEL_URL, None, MODEL_SIZE, lib.packed, &p).await?;
-        if !sha_ok(&m, MODEL_SHA) {
-            return Err("model checksum mismatch".into());
+        // prosto na dysk i z Range: zerwanie przy 50 MB wznawia od miejsca przerwania, a nie od zera
+        let part = mp.with_extension("part");
+        let got = crate::downloads::fetch_part_with(http(), MODEL_URL, &part, |done, _| {
+            p.tick(lib.packed + done)
+        })
+        .await;
+        let checked = match got {
+            Ok(MODEL_SIZE) if file_sha_ok(&part, MODEL_SHA) => Ok(()),
+            Ok(_) => Err("model checksum mismatch".to_string()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = checked {
+            let _ = std::fs::remove_file(&part);
+            return Err(e);
         }
-        save(&mp, &m)?;
+        std::fs::rename(&part, &mp).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -741,10 +752,13 @@ mod tests {
         assert_eq!(inflate(&packed, 1000).unwrap().len(), 1000);
         assert!(inflate(&packed, 999).is_err());
         assert!(inflate(&packed, 1001).is_err());
-        assert!(sha_ok(
-            b"abc",
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        ));
+        let abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(sha_ok(b"abc", abc));
+        let f = std::env::temp_dir().join(format!("zenith-sha-{}.part", std::process::id()));
+        std::fs::write(&f, b"abc").unwrap();
+        assert!(file_sha_ok(&f, abc) && !file_sha_ok(&f, &abc.replace('b', "c")));
+        let _ = std::fs::remove_file(&f);
+        assert!(!file_sha_ok(&f, abc));
     }
 
     #[test]

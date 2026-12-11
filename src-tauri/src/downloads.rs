@@ -364,10 +364,8 @@ const PROGRESS_STEP: u64 = 1024 * 1024;
 pub(crate) async fn fetch_part(
     url: &str,
     part: &std::path::Path,
-    mut on_progress: impl FnMut(u64, u64),
+    on_progress: impl FnMut(u64, u64),
 ) -> Result<u64, String> {
-    use reqwest::header::{CONTENT_RANGE, RANGE};
-    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
     // wspólny klient, bo każdy build wczytuje systemowy magazyn certyfikatów od nowa
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     // bez całkowitego limitu czasu: 9 h audio to kilkaset MB, a ten limit liczy też czytanie body
@@ -381,6 +379,18 @@ pub(crate) async fn fetch_part(
             .build()
     })
     .ok_or("no http client")?;
+    fetch_part_with(client, url, part, on_progress).await
+}
+
+/// Pobiera do pliku i po zerwaniu wznawia od miejsca przerwania; klient musi mieć wyłączone gzip i brotli.
+pub(crate) async fn fetch_part_with(
+    client: &reqwest::Client,
+    url: &str,
+    part: &std::path::Path,
+    mut on_progress: impl FnMut(u64, u64),
+) -> Result<u64, String> {
+    use reqwest::header::{CONTENT_RANGE, RANGE};
+    use tokio::io::{AsyncSeekExt, AsyncWriteExt};
     let mut file = tokio::fs::File::create(part)
         .await
         .map_err(|e| e.to_string())?;
