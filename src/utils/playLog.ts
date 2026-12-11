@@ -1,10 +1,20 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from '../api/youtube';
 
-let cur: { track: Track; at: number; t: number } | null = null;
+// pos i wall to ostatni odczyt; heard to sekundy faktycznie zagrane, bez przewinięć
+let cur: { track: Track; at: number; pos: number; wall: number; heard: number } | null = null;
+
+// najszybsza prędkość odtwarzania to 2×, a sekunda zapasu pokrywa nierówne odczyty
+const MAX_RATE = 2;
 
 export function playLogTick(id: string, t: number) {
-  if (cur && cur.track.id === id && t > cur.t) cur.t = t;
+  if (!cur || cur.track.id !== id) return;
+  const now = Date.now();
+  // skok dalej, niż zdążyłby zagrać czas od poprzedniego odczytu, to przewinięcie; schowane okno czyta rzadko, ale równo
+  const step = Math.min(t - cur.pos, ((now - cur.wall) / 1000) * MAX_RATE + 1);
+  if (step > 0) cur.heard += step;
+  cur.pos = t;
+  cur.wall = now;
 }
 
 /** Powtórka w trybie „jeden utwór” to nowe odtworzenie, choć id się nie zmienia. */
@@ -19,9 +29,9 @@ export function playLogRepeat() {
 export function playLogSwitch(next: Track | null, duration?: number) {
   const prev = cur;
   if (prev && next && prev.track.id === next.id) return;
-  cur = next ? { track: next, at: Date.now(), t: 0 } : null;
+  const now = Date.now();
+  cur = next ? { track: next, at: now, pos: 0, wall: now, heard: 0 } : null;
   if (!prev) return;
-  // shortcut: najdalsza pozycja zamiast realnie przesłuchanych sekund, przewinięcie do końca liczy się jak całość
   void invoke('db_log_play', {
     play: {
       videoId: prev.track.id,
@@ -29,7 +39,7 @@ export function playLogSwitch(next: Track | null, duration?: number) {
       artist: prev.track.artist,
       album: prev.track.album ?? null,
       duration: prev.track.durationSec ?? duration ?? null,
-      listened: prev.t,
+      listened: Math.round(prev.heard),
       at: prev.at,
     },
   }).catch(() => undefined);
