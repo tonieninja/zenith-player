@@ -3391,6 +3391,12 @@ export default function App() {
   }, [keepAwake, isPlaying]);
 
   useEffect(() => {
+    // natywne wyjście trzyma blokadę uśpienia samo; WebKitGTK na Linuksie jej nie zakłada
+    if (!isNativeAudio())
+      void invoke('sleep_inhibit_web', { on: isPlaying }).catch(() => undefined);
+  }, [isPlaying]);
+
+  useEffect(() => {
     document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
   }, [sidebarCollapsed]);
 

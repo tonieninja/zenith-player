@@ -539,6 +539,8 @@ pub fn start() -> bool {
                         exclusive::retry();
                     }
                 }
+                // blokada uśpienia żyje tyle co otwarte urządzenie, czyli do 4 s po pauzie, jak na Windows
+                crate::sleep_inhibit::hold(dev.is_some() && !fake);
                 let wait = if dev.is_some() || playing {
                     Duration::from_millis(if dev.is_none() { 1500 } else { 500 })
                 } else {

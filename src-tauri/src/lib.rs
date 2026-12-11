@@ -48,6 +48,7 @@ mod resolve_plan;
 mod room;
 mod scrobble_clean;
 mod secret_store;
+mod sleep_inhibit;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
 mod spotify_auth;
@@ -1217,6 +1218,7 @@ pub fn run() {
             lastfm::lastfm_status,
             lastfm::lastfm_set_keys,
             lastfm::lastfm_set_service,
+            sleep_inhibit::sleep_inhibit_web,
             lastfm::lastfm_begin_auth,
             lastfm::lastfm_finish_auth,
             lastfm::lastfm_logout,
