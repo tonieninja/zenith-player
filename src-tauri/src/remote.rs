@@ -37,6 +37,7 @@ struct Server {
 lazy_static::lazy_static! {
     static ref SERVER: Mutex<Option<Server>> = Mutex::new(None);
     static ref LAST_STATE: Mutex<String> = Mutex::new(String::from("{}"));
+    static ref STATE_AT: Mutex<Instant> = Mutex::new(Instant::now());
     static ref TX: tokio::sync::broadcast::Sender<String> = tokio::sync::broadcast::channel(32).0;
     static ref APP: Mutex<Option<AppHandle>> = Mutex::new(None);
     // licznik na adres: jeden host z błędnym PIN-em nie blokuje pilota wszystkim pozostałym
@@ -606,7 +607,7 @@ async fn api_state(
     if let Err(code) = auth_ok(&q, addr.ip()) {
         return code.into_response();
     }
-    let s = LAST_STATE.lock().map(|g| g.clone()).unwrap_or_default();
+    let s = aged_state();
     (
         [
             (header::CONTENT_TYPE, "application/json"),
@@ -644,7 +645,7 @@ async fn client(socket: WebSocket, q: PinQuery) {
         *c += 1;
     }
     publish_headless();
-    let first = LAST_STATE.lock().map(|g| g.clone()).unwrap_or_default();
+    let first = aged_state();
     let lyrics = LAST_LYRICS.lock().map(|g| g.clone()).unwrap_or_default();
     let mut ok = sink.send(Message::Text(first.into())).await.is_ok();
     if ok && !lyrics.is_empty() {
@@ -960,9 +961,41 @@ pub fn remote_push(payload: String) {
             }
             *g = payload.clone();
         }
+        if let Ok(mut at) = STATE_AT.lock() {
+            *at = Instant::now();
+        }
     }
     crate::relay::outgoing(&payload);
     let _ = TX.send(payload);
+}
+
+/// Zapisany stan ma pozycję i minutnik z chwili wysłania, a telefon kotwiczy je na chwili odbioru.
+pub(crate) fn advance(st: &mut Value, age: Duration) {
+    let s = age.as_secs_f64();
+    if st["isPlaying"] == true {
+        if let Some(p) = st["position"].as_f64() {
+            let d = st["duration"]
+                .as_f64()
+                .filter(|d| *d > 0.0)
+                .unwrap_or(f64::MAX);
+            st["position"] = (p + s).min(d).into();
+        }
+    }
+    if let Some(left) = st["sleepLeft"].as_f64().filter(|l| *l > 0.0) {
+        st["sleepLeft"] = (left - s).max(0.0).into();
+    }
+}
+
+fn aged_state() -> String {
+    let raw = LAST_STATE.lock().map(|g| g.clone()).unwrap_or_default();
+    let age = STATE_AT.lock().map(|at| at.elapsed()).unwrap_or_default();
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(mut v) if v.is_object() => {
+            advance(&mut v, age);
+            v.to_string()
+        }
+        _ => raw,
+    }
 }
 
 pub(crate) fn qr_svg(u: &str) -> Option<String> {
@@ -1455,6 +1488,23 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
             note_fail(&mut f, ip);
         }
         assert!(left(&f) <= 3840);
+    }
+
+    #[test]
+    fn a_stored_state_moves_on_by_the_time_since_it_was_sent() {
+        let mut st =
+            json!({ "isPlaying": true, "position": 10.0, "duration": 12.0, "sleepLeft": 300.0 });
+        advance(&mut st, Duration::from_secs(5));
+        assert_eq!(
+            (st["position"].as_f64(), st["sleepLeft"].as_f64()),
+            (Some(12.0), Some(295.0))
+        );
+        let mut paused = json!({ "isPlaying": false, "position": 10.0, "sleepLeft": 0 });
+        advance(&mut paused, Duration::from_secs(5));
+        assert_eq!(
+            paused,
+            json!({ "isPlaying": false, "position": 10.0, "sleepLeft": 0 })
+        );
     }
 
     #[test]

@@ -212,7 +212,8 @@ function onMsg(m){
  else if(m.type==='toast')toast(m.text)}
 function pos(){if(!st.isPlaying)return st.position||0;return Math.min(st.duration||0,(st.position||0)+(Date.now()-st.at)/1000)}
 function setRange(el,v,max){el.value=v;el.style.setProperty('--p',(max?v/max*100:0)+'%')}
-function tick(){raf=0;const d=st.duration||0,p=pos();if(!seeking){setRange($('seek'),d?Math.round(p/d*1000):0,1000);$('cur').textContent=fmt(p)}
+function sleepTxt(){const sl=Math.max(0,(st.sleepLeft||0)-(Date.now()-(st.at||Date.now()))/1000);$('sleepbtn').classList.toggle('on',sl>0);$('sleeptxt').textContent=sl>0?'Stops in '+Math.ceil(sl/60)+' min':'Sleep timer'}
+function tick(){raf=0;const d=st.duration||0,p=pos();if(!seeking){setRange($('seek'),d?Math.round(p/d*1000):0,1000);$('cur').textContent=fmt(p)}sleepTxt();
  $('dur').textContent=fmt(d);if(st.isPlaying&&!document.hidden)raf=setTimeout(tick,500)}
 function render(){
  const t=st.track;
@@ -228,7 +229,7 @@ function render(){
   $('queue').innerHTML=q.length?q.map((x,i)=>`<button class="it${off+i===st.queueIndex?' cur':''}" data-i="${off+i}" data-id="${esc(x.id||'')}">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div></button>`).join(''):'<div class="empty">Queue is empty</div>';
   const cur=$('queue').querySelector('.cur');if(cur&&!$('tab-queue').hidden)scrollWithin($('queue'),cur,false)}
  $('here').hidden=!(t&&/^[\w-]{11}$/.test(t.id||'')&&!/L$/.test(t.id));
- const sl=st.sleepLeft||0;$('sleepbtn').classList.toggle('on',sl>0);$('sleeptxt').textContent=sl>0?'Stops in '+Math.ceil(sl/60)+' min':'Sleep timer';
+ sleepTxt();
  clearTimeout(raf);tick();lyrTick();
 }
 function renderLyrics(){
