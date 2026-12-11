@@ -767,6 +767,20 @@ fn first_str<const N: usize>(vals: [&Value; N]) -> Option<&str> {
     or(vals).as_str()
 }
 
+// utwór niedostępny w regionie ma wciąż videoId, ale w kolejce skończyłby się błędem odtwarzania
+fn greyed(r: &Value) -> bool {
+    r["musicItemRendererDisplayPolicy"] == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"
+}
+
+// odcinek podcastu ma nazwę audycji w secondTitle, a w subtitle tylko wyświetlenia i datę
+fn with_show(ep: &Map<String, Value>) -> Value {
+    let mut ep = ep.clone();
+    if let Some(second) = ep.get("secondTitle").filter(|v| !v.is_null()).cloned() {
+        ep.insert("subtitle".into(), second);
+    }
+    Value::Object(ep)
+}
+
 fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
     let mut items = Vec::new();
     for content in contents {
@@ -779,12 +793,7 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
         ]);
         let owned;
         let r = if let Some(ep) = episode.as_object() {
-            // odcinek podcastu (chip „Podcasty”) ma nazwę audycji w secondTitle, a w subtitle tylko wyświetlenia i datę
-            let mut ep = ep.clone();
-            if let Some(second) = ep.get("secondTitle").filter(|v| !v.is_null()).cloned() {
-                ep.insert("subtitle".into(), second);
-            }
-            owned = Value::Object(ep);
+            owned = with_show(ep);
             &owned
         } else {
             let bare = if t(nested) && !t(&nested["musicTwoRowItemRenderer"]) {
@@ -802,7 +811,7 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
                 bare,
             ])
         };
-        if !r.is_object() {
+        if !r.is_object() || greyed(r) {
             continue;
         }
         let vid = video_id(r);
@@ -1065,12 +1074,18 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
         }
         return;
     }
-    let r = or([
-        &obj["musicResponsiveListItemRenderer"],
-        &obj["musicTwoRowItemRenderer"],
-        &obj["musicMultiRowListItemRenderer"],
-    ]);
-    if let Some(vid) = t(r).then(|| video_id(r)).flatten() {
+    let owned;
+    let r = match obj["musicMultiRowListItemRenderer"].as_object() {
+        Some(ep) => {
+            owned = with_show(ep);
+            &owned
+        }
+        None => or([
+            &obj["musicResponsiveListItemRenderer"],
+            &obj["musicTwoRowItemRenderer"],
+        ]),
+    };
+    if let Some(vid) = (t(r) && !greyed(r)).then(|| video_id(r)).flatten() {
         let track = track_of(
             r,
             vid.clone(),

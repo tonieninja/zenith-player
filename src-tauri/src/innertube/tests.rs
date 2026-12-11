@@ -827,6 +827,41 @@ async fn radio_queue_is_empty_when_youtube_refuses_and_errors_without_network() 
 }
 
 #[test]
+fn greyed_out_tracks_stay_out_and_episodes_name_their_show() {
+    let row = |id: &str, grey: bool| {
+        let mut r = json!({
+            "playlistItemData": { "videoId": id },
+            "flexColumns": [
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": text("Song") } },
+                { "musicResponsiveListItemFlexColumnRenderer": { "text": text("Band") } },
+            ],
+        });
+        if grey {
+            r["musicItemRendererDisplayPolicy"] =
+                "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT".into();
+        }
+        json!({ "musicResponsiveListItemRenderer": r })
+    };
+    let episode = json!({ "musicMultiRowListItemRenderer": {
+        "title": { "runs": [{ "text": "Episode 1", "navigationEndpoint": { "watchEndpoint": { "videoId": "eeeeeeeeeee" } } }] },
+        "subtitle": text("3 days ago"),
+        "secondTitle": text("The Show"),
+        "onTap": { "watchEndpoint": { "videoId": "eeeeeeeeeee" } },
+    }});
+    let data =
+        json!({ "contents": [row("aaaaaaaaaaa", false), row("bbbbbbbbbbb", true), episode] });
+    let got = extract_all_tracks(&data, &l());
+    assert_eq!(ids(&got), ["aaaaaaaaaaa", "eeeeeeeeeee"]);
+    assert_eq!(got[1].artist, "The Show");
+    let page = json!({ "contents": [{ "musicShelfRenderer": {
+        "title": text("Songs"),
+        "contents": data["contents"],
+    }}]});
+    let shelves = parse_shelves(&page, &l());
+    assert_eq!(ids(&shelves[0].items), ["aaaaaaaaaaa", "eeeeeeeeeee"]);
+}
+
+#[test]
 fn radio_keeps_the_song_and_skips_its_music_video_twin() {
     let panel = |id: &str, title: &str| json!({ "playlistPanelVideoRenderer": { "videoId": id, "title": text(title) } });
     let data = json!({ "contents": [
