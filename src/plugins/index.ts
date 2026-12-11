@@ -41,6 +41,7 @@ import { taskbarButtonsPlugin } from './taskbarButtons';
 import { zenithLinksPlugin } from './zenithLinks';
 import { blockArtistsPlugin } from './blockArtists';
 import { skipAiMusicPlugin } from './skipAiMusic';
+import { skipDislikedPlugin } from './skipDisliked';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
 
 const STORAGE_KEY = 'zenith_plugins_enabled';
@@ -55,6 +56,7 @@ export const PLUGIN_ORDER = [
   'ab-loop',
   'karaoke',
   'sponsorblock',
+  'skip-disliked',
   'block-artists',
   'skip-ai-music',
   'auto-pause-blur',
@@ -97,6 +99,7 @@ export const CORE_SETTINGS_IDS = [
   'remember-session',
   'preload-next',
   'crossfade',
+  'skip-disliked',
   'media-session',
   'keyboard-shortcuts',
   'system-tray',
@@ -125,6 +128,7 @@ export function pluginSupported(p: ZenithPlugin, ua = navigator.userAgent || '')
 export const ALL_PLUGINS: ZenithPlugin[] = [
   abLoopPlugin,
   karaokePlugin,
+  skipDislikedPlugin,
   blockArtistsPlugin,
   skipAiMusicPlugin,
   ambientGlowPlugin,

@@ -879,6 +879,8 @@
   "pluginDesc_media-session": "Painel \"Tocando agora\" do sistema, tela de bloqueio e teclas de mídia (MPRIS no Linux).",
   "pluginName_taskbar-buttons": "Botões da barra de tarefas",
   "pluginDesc_taskbar-buttons": "Anterior, tocar/pausar e próxima abaixo da prévia da janela na barra de tarefas. Só no Windows.",
+  "pluginName_skip-disliked": "Pular o que você não gostou",
+  "pluginDesc_skip-disliked": "\"Não gostei\" na música que está tocando pula para a próxima na hora, e as músicas marcadas assim são puladas em qualquer fila.",
   "pluginName_block-artists": "Bloquear artistas",
   "pluginDesc_block-artists": "Pula músicas de artistas que você bloquear, também em rádios e mixes.",
   "pluginName_skip-ai-music": "Pular música de IA",

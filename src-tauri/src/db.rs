@@ -336,6 +336,16 @@ pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> 
     .map(|_| ())
 }
 
+/// Utwory z kciukiem w dół dla wtyczki, która pomija je w każdej kolejce.
+#[tauri::command(async)]
+pub fn db_disliked() -> Result<Vec<String>, String> {
+    with(|c| {
+        let mut q = c.prepare("SELECT video_id FROM ratings WHERE rating < 0")?;
+        let ids = q.query_map([], |r| r.get(0))?.flatten().collect();
+        Ok(ids)
+    })
+}
+
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Cand {
@@ -871,5 +881,6 @@ mod tests {
         assert!(t.skipped_ids.contains("bbbbbbbbbbb"));
         assert!(t.disliked_ids.contains("ccccccccccc"));
         assert!(t.artist_score["nope"] < 0.0);
+        assert_eq!(db_disliked().unwrap(), vec!["ccccccccccc".to_string()]);
     }
 }

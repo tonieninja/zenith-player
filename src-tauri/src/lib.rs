@@ -1083,6 +1083,7 @@ pub fn run() {
             native_audio::zaudio_manual,
             db::db_log_play,
             db::db_rate,
+            db::db_disliked,
             db::smart_queue,
             db::taste_profile,
             db::taste_discover,

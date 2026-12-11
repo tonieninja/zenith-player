@@ -212,6 +212,7 @@ import {
 } from './i18n';
 import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
 import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
+import { isDisliked, markDisliked, skipIfDisliked } from './plugins/skipDisliked';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
   abLoopPhase,
@@ -3556,7 +3557,13 @@ export default function App() {
   const fetchTrackRating = useEffectEvent((id: string, req: number) => {
     getTrackLikeStatus(id, lang)
       .then((st) => {
-        if (st && req === ratingReqRef.current) setTrackRatingState(st);
+        if (!st || req !== ratingReqRef.current) return;
+        setTrackRatingState(st);
+        // kciuk w dół dany na koncie poza Zenithem baza zna dopiero z tej odpowiedzi
+        if (st === 'DISLIKE') {
+          markDisliked(id, true);
+          if (pluginManager.isEnabled('skip-disliked')) skipIfDisliked(id);
+        }
       })
       .catch(() => undefined);
   });
@@ -3603,6 +3610,15 @@ export default function App() {
         title: track.title,
         artist: track.artist,
       }).catch(() => undefined);
+      markDisliked(track.id, next === 'DISLIKE');
+      // bez okna Rust pomija utwory z listy w planie, więc nowa ocena musi do niego dojść
+      window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
+      if (
+        next === 'DISLIKE' &&
+        track.id === currentTrack?.id &&
+        pluginManager.isEnabled('skip-disliked')
+      )
+        skipIfDisliked(track.id);
       if (next !== 'LIKE') {
         setAccountLikes((prev) =>
           prev.some((x) => x.id === track.id) ? prev.filter((x) => x.id !== track.id) : prev
@@ -4616,6 +4632,7 @@ export default function App() {
     const sent = queue;
     const blockArtists = pluginManager.isEnabled('block-artists') ? readBlocked() : null;
     const skipAi = pluginManager.isEnabled('skip-ai-music');
+    const skipBad = pluginManager.isEnabled('skip-disliked');
     return invoke('zaudio_plan', {
       plan: {
         drive: true,
@@ -4660,7 +4677,8 @@ export default function App() {
             .filter(
               (t) =>
                 (blockArtists && isBlocked(t.artist, blockArtists)) ||
-                (skipAi && isAiArtist(t.artistId))
+                (skipAi && isAiArtist(t.artistId)) ||
+                (skipBad && isDisliked(t.id))
             )
             .map((t) => t.id),
           handoff: (
