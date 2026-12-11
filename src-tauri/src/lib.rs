@@ -592,7 +592,7 @@ pub(crate) fn parse_accelerator(acc: &str) -> Option<tauri_plugin_global_shortcu
 }
 
 fn zenith_shortcuts() -> Vec<(tauri_plugin_global_shortcut::Shortcut, String)> {
-    use tauri_plugin_global_shortcut::{Code, Shortcut};
+    use tauri_plugin_global_shortcut::Shortcut;
     let bindings = {
         let b = HOTKEY_BINDINGS.lock().unwrap_or_else(|e| e.into_inner());
         if b.is_empty() {
@@ -609,15 +609,7 @@ fn zenith_shortcuts() -> Vec<(tauri_plugin_global_shortcut::Shortcut, String)> {
             }
         }
     }
-    // na macOS klawisze mediów obsługuje Now Playing, a podsłuch CGEventTap wymaga zgody na dostępność
-    if cfg!(windows) {
-        list.push((
-            Shortcut::new(None, Code::MediaPlayPause),
-            "toggle-play".into(),
-        ));
-        list.push((Shortcut::new(None, Code::MediaTrackNext), "next".into()));
-        list.push((Shortcut::new(None, Code::MediaTrackPrevious), "prev".into()));
-    }
+    // klawisze mediów idą przez SMTC/MPRIS/Now Playing; RegisterHotKey zabierałby je innym odtwarzaczom
     list
 }
 
