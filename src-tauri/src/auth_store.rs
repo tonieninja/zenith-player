@@ -318,16 +318,33 @@ pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
 
 /// Do 4.10 sesja leżała w słoiku głównego okna, gdzie okno tokenów PO ją rotowało; najnowsza kopia
 /// przechodzi raz do pliku i znika ze słoika.
-async fn take_session_from_webview(app: &AppHandle) -> Result<Vec<StoredCookie>, String> {
+async fn take_session_from_webview(
+    app: &AppHandle,
+    save_to: Option<&std::path::Path>,
+) -> Result<Vec<StoredCookie>, String> {
     let app2 = app.clone();
+    let save_to = save_to.map(|p| p.to_path_buf());
     tauri::async_runtime::spawn_blocking(move || {
-        with_webview_on_main(&app2, |app| {
+        with_webview_on_main(&app2, move |app| {
             let live: Vec<StoredCookie> = collect_all_cookies(app)
                 .into_iter()
                 .filter(is_session_cookie)
                 .collect();
-            if !live.is_empty() {
-                wipe_webview_auth_cookies(app);
+            let Some(path) = save_to.filter(|_| has_auth_marker(&live)) else {
+                if !live.is_empty() {
+                    wipe_webview_auth_cookies(app);
+                }
+                return Ok(live);
+            };
+            // słoik czyścimy dopiero po zapisie, inaczej nieudany zapis wylogowałby po restarcie
+            let saved = serde_json::to_string(&live)
+                .map_err(|e| e.to_string())
+                .and_then(|json| crate::secret_store::write_session(&path, &json));
+            match saved {
+                Ok(()) => wipe_webview_auth_cookies(app),
+                Err(e) => crate::diag::warn(format!(
+                    "[zenith] saving the sign-in failed, it stays in the webview for now: {e}"
+                )),
             }
             Ok(live)
         })
@@ -340,11 +357,8 @@ async fn take_session_from_webview(app: &AppHandle) -> Result<Vec<StoredCookie>,
 pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Result<bool, String> {
     main_window_only(&webview)?;
     let path = session_path(&app)?;
-    let live = take_session_from_webview(&app).await?;
+    let live = take_session_from_webview(&app, Some(&path)).await?;
     if has_auth_marker(&live) {
-        if let Ok(json) = serde_json::to_string(&live) {
-            let _ = crate::secret_store::write_session(&path, &json);
-        }
         adopt(live);
         return Ok(true);
     }
@@ -388,7 +402,7 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
 // bez „zapamiętaj” sesja żyje tylko w pamięci, więc i stara kopia ze słoika (sprzed 4.11) znika
 #[tauri::command]
 pub async fn clear_ytm_session_store(app: AppHandle) -> Result<(), String> {
-    take_session_from_webview(&app).await?;
+    take_session_from_webview(&app, None).await?;
     let path = session_path(&app)?;
     if path.exists() {
         fs::remove_file(path).map_err(|e| e.to_string())?;

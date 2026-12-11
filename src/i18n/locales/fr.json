@@ -586,6 +586,7 @@
   "loginCancelled": "Connexion annulée.",
   "loggedOut": "Déconnecté.",
   "sessionExpired": "Votre session a expiré. Reconnectez-vous.",
+  "sessionSaveFailed": "Impossible d'enregistrer la connexion. Zenith fonctionne maintenant, mais après un redémarrage il faudra vous reconnecter.",
   "libraryLoadError": "Impossible de charger votre bibliothèque. Vérifiez votre connexion et réessayez.",
   "librarySignedInAs": "Connecté en tant que",
   "libraryRetry": "Réessayer",

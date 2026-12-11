@@ -586,6 +586,7 @@
   "loginCancelled": "Inicio de sesión cancelado.",
   "loggedOut": "Sesión cerrada.",
   "sessionExpired": "Tu sesión ha caducado. Vuelve a iniciar sesión.",
+  "sessionSaveFailed": "No se pudo guardar el inicio de sesión. Zenith funciona ahora, pero tras reiniciar tendrás que iniciar sesión de nuevo.",
   "libraryLoadError": "No se pudo cargar tu biblioteca. Comprueba la conexión y vuelve a intentarlo.",
   "librarySignedInAs": "Sesión iniciada como",
   "libraryRetry": "Reintentar",

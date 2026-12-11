@@ -586,6 +586,7 @@
   "loginCancelled": "Accesso annullato.",
   "loggedOut": "Disconnesso.",
   "sessionExpired": "La sessione è scaduta. Accedi di nuovo.",
+  "sessionSaveFailed": "Impossibile salvare l'accesso. Zenith funziona ora, ma dopo un riavvio dovrai accedere di nuovo.",
   "libraryLoadError": "Impossibile caricare la libreria. Controlla la connessione e riprova.",
   "librarySignedInAs": "Accesso come",
   "libraryRetry": "Riprova",
