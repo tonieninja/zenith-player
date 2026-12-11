@@ -1263,6 +1263,7 @@ pub fn run() {
             room::room_broadcast,
             dualsense::dualsense_start,
             dualsense::dualsense_stop,
+            dualsense::dualsense_rescan,
             dualsense::dualsense_set_led,
             stream::get_stream_url,
             stream::zvideo_stream,

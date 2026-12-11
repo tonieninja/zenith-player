@@ -1,6 +1,6 @@
 use hidapi::{BusType, HidApi, HidDevice};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
@@ -11,6 +11,8 @@ const PIDS: [u16; 2] = [0x0CE6, 0x0DF2];
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static POLL_THREAD: Mutex<Option<std::thread::JoinHandle<()>>> = Mutex::new(None);
+static KICKED: Mutex<bool> = Mutex::new(false);
+static KICK: Condvar = Condvar::new();
 
 lazy_static::lazy_static! {
     static ref LED: Arc<Mutex<[u8; 3]>> = Arc::new(Mutex::new([0, 90, 255]));
@@ -221,10 +223,66 @@ fn emit_action(app: &AppHandle, action: &str) {
     }
 }
 
-fn sleep_while_running(total: Duration) {
+fn kick() {
+    *KICKED.lock().unwrap_or_else(|p| p.into_inner()) = true;
+    KICK.notify_all();
+}
+
+// czeka bez budzenia wątku; kończy wcześniej przy stopie, nowym urządzeniu HID albo padzie widzianym w oknie
+fn nap(total: Duration) {
     let until = Instant::now() + total;
-    while RUNNING.load(Ordering::SeqCst) && Instant::now() < until {
-        thread::sleep(Duration::from_millis(100));
+    let mut kicked = KICKED.lock().unwrap_or_else(|p| p.into_inner());
+    while RUNNING.load(Ordering::SeqCst) && !*kicked {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        kicked = KICK
+            .wait_timeout(kicked, left)
+            .unwrap_or_else(|p| p.into_inner())
+            .0;
+    }
+    *kicked = false;
+}
+
+// Windows zgłasza każde nowe urządzenie HID, więc pad szuka się wtedy, a nie co kilka sekund
+#[cfg(windows)]
+mod arrival {
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
+
+    const HID_INTERFACE: windows_sys::core::GUID =
+        windows_sys::core::GUID::from_u128(0x4d1e55b2_f16f_11cf_88cb_001111000030);
+
+    unsafe extern "system" fn on_change(
+        _: HCMNOTIFICATION,
+        _: *const core::ffi::c_void,
+        action: CM_NOTIFY_ACTION,
+        _: *const CM_NOTIFY_EVENT_DATA,
+        _: u32,
+    ) -> u32 {
+        if action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL {
+            super::kick();
+        }
+        0
+    }
+
+    pub struct Watch(HCMNOTIFICATION);
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            unsafe { CM_Unregister_Notification(self.0) };
+        }
+    }
+
+    pub fn watch() -> Option<Watch> {
+        let mut filter: CM_NOTIFY_FILTER = unsafe { std::mem::zeroed() };
+        filter.cbSize = std::mem::size_of::<CM_NOTIFY_FILTER>() as u32;
+        filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
+        filter.u.DeviceInterface.ClassGuid = HID_INTERFACE;
+        let mut h: HCMNOTIFICATION = std::ptr::null_mut();
+        let r =
+            unsafe { CM_Register_Notification(&filter, std::ptr::null(), Some(on_change), &mut h) };
+        (r == CR_SUCCESS).then_some(Watch(h))
     }
 }
 
@@ -335,14 +393,20 @@ fn poll_loop(app: AppHandle) {
         return;
     };
     let mut told_missing = false;
+    #[cfg(windows)]
+    let watch = arrival::watch();
+    #[cfg(windows)]
+    let idle = Duration::from_secs(if watch.is_some() { 60 } else { 15 });
+    #[cfg(not(windows))]
+    let idle = Duration::from_secs(15);
     while RUNNING.load(Ordering::SeqCst) {
         let Some((device, bt)) = open_pad(&mut api) else {
             if !told_missing {
                 told_missing = true;
                 let _ = app.emit("zenith-dualsense-status", "not-found");
             }
-            // wyliczanie urządzeń HID kosztuje; pad podłączony później złapiemy po kilku sekundach
-            sleep_while_running(Duration::from_secs(5));
+            // wyliczanie urządzeń HID kosztuje, więc bez zdarzenia podłączenia tylko co `idle`
+            nap(idle);
             continue;
         };
         told_missing = false;
@@ -351,7 +415,7 @@ fn poll_loop(app: AppHandle) {
             if was_alive {
                 let _ = app.emit("zenith-dualsense-status", "disconnected");
             }
-            sleep_while_running(Duration::from_secs(1));
+            nap(Duration::from_secs(1));
         }
     }
     let _ = app.emit("zenith-dualsense-status", "stopped");
@@ -376,6 +440,7 @@ pub fn dualsense_start(app: AppHandle) -> Result<(), String> {
 #[tauri::command(async)]
 pub fn dualsense_stop() -> Result<(), String> {
     RUNNING.store(false, Ordering::SeqCst);
+    kick();
     if let Ok(mut rgb) = LED.lock() {
         *rgb = [0, 0, 0];
     }
@@ -385,6 +450,12 @@ pub fn dualsense_stop() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Okno widzi pada w Gamepad API: wątek HID szuka go od razu, nie po upływie przerwy.
+#[tauri::command]
+pub fn dualsense_rescan() {
+    kick();
 }
 
 #[tauri::command(async)]
@@ -398,6 +469,24 @@ pub fn dualsense_set_led(r: u8, g: u8, b: u8) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nap_ends_on_a_kick_even_one_sent_before_it_started() {
+        RUNNING.store(true, Ordering::SeqCst);
+        kick();
+        let t = Instant::now();
+        nap(Duration::from_secs(10));
+        assert!(t.elapsed() < Duration::from_secs(2));
+        let waker = thread::spawn(|| {
+            thread::sleep(Duration::from_millis(50));
+            kick();
+        });
+        let t = Instant::now();
+        nap(Duration::from_secs(10));
+        assert!(t.elapsed() < Duration::from_secs(2));
+        waker.join().unwrap();
+        RUNNING.store(false, Ordering::SeqCst);
+    }
 
     fn usb_report() -> Vec<u8> {
         let mut r = vec![0u8; 64];
