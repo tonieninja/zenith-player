@@ -137,7 +137,7 @@ export type AuxLang = keyof typeof AUX_STRINGS;
 // okna mini i nakładki nie ładują całych plików tłumaczeń; język bez tych napisów dostaje angielskie
 function readLang(): AuxLang {
   const v = localStorage.getItem('zenith_lang') ?? '';
-  return Object.hasOwn(AUX_STRINGS, v) ? (v as AuxLang) : 'en';
+  return Object.prototype.hasOwnProperty.call(AUX_STRINGS, v) ? (v as AuxLang) : 'en';
 }
 
 export function useAuxLang(): AuxLang {

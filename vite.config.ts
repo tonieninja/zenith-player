@@ -9,6 +9,8 @@ export default defineConfig(async () => ({
   // worker romanizacji dociąga słowniki dynamicznym importem, a format iife nie dzieli kodu
   worker: { format: 'es' as const },
   build: {
+    // WKWebView na macOS 11 to Safari 14, a domyślne safari16.4 zostawiłoby składnię, której nie zna
+    target: ['chrome111', 'safari14'],
     rollupOptions: {
       input: {
         main: path.resolve(__dirname, 'index.html'),

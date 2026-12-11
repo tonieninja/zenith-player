@@ -74,7 +74,12 @@ html.opaque-window .mini-root {
 }
 
 /* tylko pod kursorem albo z klawiatury; zwykły fokus po kliknięciu zostawiłby je na stałe */
-.mini-root:hover .mini-chips,
+.mini-root:hover .mini-chips {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* osobno, bo WebKit bez :has() odrzuciłby całą listę, a z nią przyciski zamykania mini */
 .mini-chips:has(:focus-visible) {
   opacity: 1;
   pointer-events: auto;

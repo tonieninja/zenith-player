@@ -55,7 +55,12 @@
 }
 
 /* warstwa GPU tylko dla przesuwanych wierszy; reszta tekstu to dziesiątki zbędnych warstw */
-.synced-lyrics-rail .lyric-row:is(.is-active, .is-next),
+.synced-lyrics-rail .lyric-row:is(.is-active, .is-next) {
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+}
+
+/* osobno, bo silnik bez :has() odrzuciłby całą listę selektorów */
 .synced-lyrics-rail .lyric-row:has(+ .is-active) {
   will-change: transform, opacity;
   backface-visibility: hidden;
