@@ -188,6 +188,7 @@ import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
+import { CustomCssSetting } from './components/CustomCssSetting';
 import { AutostartSetting, Toggle } from './components/AutostartSetting';
 import { WAVE_SEEK_KEY, waveMask } from './utils/waveform';
 import {
@@ -8727,6 +8728,7 @@ export default function App() {
               )}
               <StartPageSetting lang={lang} />
               <PanelGapSetting lang={lang} />
+              <CustomCssSetting lang={lang} />
               <AutostartSetting lang={lang} />
               <LocalFilesSetting lang={lang} />
               <BackupSetting lang={lang} />

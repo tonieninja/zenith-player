@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { setupCustomCss } from '../utils/customCss';
 import { emit, listen } from '@tauri-apps/api/event';
 import {
   currentMonitor,
@@ -614,6 +615,7 @@ function MiniApp() {
 }
 
 markOpaqueAuxWindow();
+setupCustomCss();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>

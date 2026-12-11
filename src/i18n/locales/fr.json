@@ -665,6 +665,8 @@
   "panelGap": "Espace sous le lecteur",
   "panelGapDesc": "Décolle la barre du lecteur du bord inférieur pour qu'un panneau ou une barre des tâches masqué automatiquement ne surgisse pas par-dessus les boutons.",
   "panelGapNone": "Aucun",
+  "customCss": "CSS personnalisé",
+  "customCssDesc": "Vos propres styles par-dessus ceux de Zenith, pour les utilisateurs avancés. Si quelque chose casse, Ctrl+Maj+F12 les désactive.",
   "keepAwake": "Garder l'écran allumé",
   "keepAwakeDesc": "Tant que la musique joue et que la fenêtre de Zenith est visible, l'écran ne s'assombrit pas et ne se met pas en veille.",
   "startPage": "Page de démarrage",

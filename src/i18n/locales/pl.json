@@ -665,6 +665,8 @@
   "panelGap": "Odstęp pod odtwarzaczem",
   "panelGapDesc": "Odsuwa pasek odtwarzacza od dolnej krawędzi, żeby ukryty panel albo pasek zadań nie wysuwał się na przyciski.",
   "panelGapNone": "Brak",
+  "customCss": "Własny CSS",
+  "customCssDesc": "Własne style na wierzchu stylów Zenitha, dla zaawansowanych. Gdy coś się zepsuje, Ctrl+Shift+F12 je wyłącza.",
   "keepAwake": "Nie wygaszaj ekranu",
   "keepAwakeDesc": "Gdy gra muzyka, a okno Zenitha jest widoczne, ekran się nie przyciemnia ani nie usypia.",
   "startPage": "Strona startowa",

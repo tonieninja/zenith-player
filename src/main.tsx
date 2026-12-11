@@ -12,9 +12,11 @@ import { initSpotifyToken } from './api/spotify';
 import { pluginManager } from './plugins';
 import { rescanLocalFolders } from './components/LocalFilesSetting';
 import { applyPanelGap } from './components/PanelGapSetting';
+import { setupCustomCss } from './utils/customCss';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
 
 applyPanelGap();
+setupCustomCss();
 rescanLocalFolders();
 startLocalApiIfEnabled();
 

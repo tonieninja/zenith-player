@@ -665,6 +665,8 @@
   "panelGap": "Espacio bajo el reproductor",
   "panelGapDesc": "Separa la barra del reproductor del borde inferior, para que un panel o una barra de tareas que se oculta sola no aparezca encima de los botones.",
   "panelGapNone": "Ninguno",
+  "customCss": "CSS propio",
+  "customCssDesc": "Tus propios estilos por encima de los de Zenith, para usuarios avanzados. Si algo se rompe, Ctrl+Mayús+F12 los desactiva.",
   "keepAwake": "Mantener la pantalla encendida",
   "keepAwakeDesc": "Mientras suena música y la ventana de Zenith está visible, la pantalla no se atenúa ni se suspende.",
   "startPage": "Página de inicio",
