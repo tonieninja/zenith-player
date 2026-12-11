@@ -57,6 +57,18 @@ export function castPosition(s: CastStatus, now = performance.now()): number {
   return s.duration > 0 ? Math.min(t, s.duration) : t;
 }
 
+// przy castowaniu lokalny silnik stoi na zerze po abortAll; bez raportu telewizora zostaje ostatnia pozycja
+export function playbackPosition(
+  casting: boolean,
+  s: CastStatus | null,
+  local: number,
+  last: number,
+  now = performance.now()
+): number {
+  if (!casting) return local || 0;
+  return s ? castPosition(s, now) : last;
+}
+
 export function castLoad(track: Track, start: number, autoplay: boolean) {
   return invoke('cast_load', {
     id: track.id,
