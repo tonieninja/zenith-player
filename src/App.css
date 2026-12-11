@@ -5611,6 +5611,19 @@ html.has-cover-theme .main-play-pause-circle {
   cursor: progress;
 }
 
+.license-modal {
+  width: min(720px, 92vw);
+}
+
+.license-text {
+  margin: 0 0 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
 .settings-update-status {
   font-size: 12px;
   font-weight: 700;

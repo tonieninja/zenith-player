@@ -24,20 +24,24 @@ export function fillRelease(html, release) {
   };
   // zaokrąglona liczba z opisu strony idzie za prawdziwym instalatorem, a nie za tym, co wpisano przy ostatniej zmianie
   const installer = installerMb(release);
-  return html
-    .replace(/\b\d+ MB installer/g, () => `${installer} MB installer`)
-    .replace(/Instalator \d+ MB/g, () => `Instalator ${installer} MB`)
-    .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
-      tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
-    )
-    .replace(
-      /(<span data-size="([^"]+)">)[^<]*(<\/span>)/g,
-      (_, open, suffix, close) => `${open}${mb(find(suffix).size)}${close}`
-    )
-    .replace(
-      /(<span data-version>)[^<]*(<\/span>)/g,
-      (_, open, close) => `${open}${version}${close}`
-    );
+  return (
+    html
+      .replace(/\b\d+ MB installer/g, () => `${installer} MB installer`)
+      .replace(/Instalator \d+ MB/g, () => `Instalator ${installer} MB`)
+      .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
+        tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
+      )
+      .replace(
+        /(<span data-size="([^"]+)">)[^<]*(<\/span>)/g,
+        (_, open, suffix, close) => `${open}${mb(find(suffix).size)}${close}`
+      )
+      .replace(
+        /(<span data-version>)[^<]*(<\/span>)/g,
+        (_, open, close) => `${open}${version}${close}`
+      )
+      // AGPL: strona pilota linkuje źródło tej wersji, z której ją zbudowano
+      .replace(/zenith-player\/tree\/main(?=")/g, () => `zenith-player/tree/v${version}`)
+  );
 }
 
 async function main() {
