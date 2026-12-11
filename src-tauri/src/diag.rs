@@ -278,13 +278,14 @@ fn scrub_home(s: &str) -> String {
 }
 
 fn push(level: Level, line: String) {
-    if level != Level::Debug || crate::debug_log_enabled() {
-        eprintln!("{line}");
-    }
     let mut msg = anonymize(&line);
     // adres lokalnego proxy ma w ścieżce token, który otwiera strumienie każdemu procesowi na tym komputerze
     if let Some(t) = crate::stream_proxy::token_if_set() {
         msg = msg.replace(t, MASK);
+    }
+    // stderr aplikacji z menu na Linuksie ląduje w journald, czytelnym dla innych programów użytkownika
+    if level != Level::Debug || crate::debug_log_enabled() {
+        eprintln!("{msg}");
     }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
     if g.len() >= MAX_LINES {
