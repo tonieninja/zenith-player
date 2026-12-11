@@ -285,7 +285,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay)
 (async()=>{if(relay){relayConnect();return}
  if(onSite){$('title').textContent='Scan the QR code from Zenith';$('artist').textContent='Plugins → Phone remote → Over the internet';return}
  const t=new URLSearchParams(location.search).get('pair');
- if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t));if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast('Paired')}else if(!key){toast('This QR code was already used. Scan the new one')}}catch(e){console.debug(e)}
+ if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''));if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast('Paired')}else if(!key){toast('This QR code was already used. Scan the new one')}}catch(e){console.debug(e)}
   history.replaceState(null,'','/')}
  connect()})();
 })();

@@ -45,7 +45,7 @@ lazy_static::lazy_static! {
     static ref GLOBAL_FAILS: Mutex<GlobalFails> = Mutex::new(GlobalFails::default());
     static ref CLIENTS: Mutex<u32> = Mutex::new(0);
     static ref LAST_LYRICS: Mutex<String> = Mutex::new(String::new());
-    static ref DEVICE_KEYS: Mutex<std::collections::HashSet<String>> = Mutex::new(Default::default());
+    static ref DEVICE_KEYS: Mutex<std::collections::VecDeque<String>> = Mutex::new(Default::default());
     static ref KEYS_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
     // podbijany przy każdej zmianie uprawnień; połączone telefony sprawdzają wtedy dostęp od nowa
     static ref GEN: tokio::sync::watch::Sender<u64> = tokio::sync::watch::channel(0).0;
@@ -143,11 +143,8 @@ fn save_keys() {
         .unwrap_or_default();
     if let Some(p) = path {
         // ucięty plik przy awarii wylogowałby wszystkie sparowane telefony
-        let tmp = p.with_extension("tmp");
         let body = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into());
-        if std::fs::write(&tmp, body).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
-        }
+        let _ = crate::fsx::write_atomic(&p, body);
     }
 }
 
@@ -158,7 +155,9 @@ fn load_keys(path: std::path::PathBuf) {
         .unwrap_or_default();
     if let Ok(mut k) = DEVICE_KEYS.lock() {
         k.clear();
-        k.extend(keys.into_iter().filter(|x| x.len() == 48));
+        for x in keys.into_iter().filter(|x| x.len() == 48) {
+            add_device_key(&mut k, x, None);
+        }
     }
     if let Ok(mut f) = KEYS_FILE.lock() {
         *f = Some(path);
@@ -169,7 +168,11 @@ type Fails = std::collections::HashMap<IpAddr, (u32, Option<Instant>)>;
 
 fn key_ok(q: &PinQuery) -> bool {
     q.key.as_deref().is_some_and(|k| {
-        !k.is_empty() && DEVICE_KEYS.lock().map(|s| s.contains(k)).unwrap_or(false)
+        !k.is_empty()
+            && DEVICE_KEYS
+                .lock()
+                .map(|s| s.iter().any(|x| x == k))
+                .unwrap_or(false)
     })
 }
 
@@ -292,6 +295,21 @@ struct PinQuery {
 #[derive(Deserialize)]
 struct PairQuery {
     t: Option<String>,
+    // klucz, który telefon już ma; ponowne skanowanie QR podmienia go zamiast dokładać nowy
+    old: Option<String>,
+}
+
+const MAX_DEVICE_KEYS: usize = 32;
+
+/// Przy limicie wypada najstarszy telefon, a nie wszystkie naraz.
+fn add_device_key(keys: &mut std::collections::VecDeque<String>, key: String, old: Option<&str>) {
+    if let Some(old) = old {
+        keys.retain(|k| k != old);
+    }
+    while keys.len() >= MAX_DEVICE_KEYS {
+        keys.pop_front();
+    }
+    keys.push_back(key);
 }
 
 async fn api_pair(
@@ -329,10 +347,7 @@ async fn api_pair(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     if let Ok(mut k) = DEVICE_KEYS.lock() {
-        if k.len() >= 32 {
-            k.clear();
-        }
-        k.insert(key.clone());
+        add_device_key(&mut k, key.clone(), q.old.as_deref());
     }
     save_keys();
     (
@@ -1150,6 +1165,20 @@ pub async fn remote_firewall_allow(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_past_the_limit_drops_only_the_oldest_phone_and_a_rescan_replaces_its_key() {
+        let mut keys = std::collections::VecDeque::new();
+        for i in 0..MAX_DEVICE_KEYS {
+            add_device_key(&mut keys, format!("k{i}"), None);
+        }
+        add_device_key(&mut keys, "new".into(), None);
+        assert_eq!(keys.len(), MAX_DEVICE_KEYS);
+        assert!(!keys.contains(&"k0".to_string()) && keys.contains(&"k1".to_string()));
+        add_device_key(&mut keys, "again".into(), Some("k5"));
+        assert_eq!(keys.len(), MAX_DEVICE_KEYS);
+        assert!(!keys.contains(&"k5".to_string()) && keys.contains(&"k1".to_string()));
+    }
 
     #[test]
     fn headless_lyrics_have_the_window_shape() {
