@@ -1,6 +1,5 @@
 use std::fs;
 use std::sync::Mutex;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
@@ -192,26 +191,34 @@ fn scrape_innertube_html(html: &str) -> InnertubeConfig {
     cfg
 }
 
+const WEB_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+// klient InnerTube nie idzie za przekierowaniami, a w UE strona bez ciasteczek wraca przez consent.youtube.com
+async fn fetch_home(http: &crate::player::Http, mut url: reqwest::Url) -> Option<String> {
+    for _ in 0..8 {
+        let r = http
+            .get(url.clone())
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await
+            .ok()?;
+        if !r.status().is_redirection() {
+            return r.error_for_status().ok()?.text().await.ok();
+        }
+        let to = r.headers().get(reqwest::header::LOCATION)?.to_str().ok()?;
+        url = url.join(to).ok()?;
+    }
+    None
+}
+
 pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
     hydrate_innertube(app);
     let before = current_innertube();
     let fetched = (|| -> Option<InnertubeConfig> {
-        crate::win_proxy::wait();
-        let client = reqwest::blocking::Client::builder()
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-            .timeout(Duration::from_secs(18))
-            .redirect(reqwest::redirect::Policy::limited(8))
-            .build()
-            .ok()?;
-        let html = client
-            .get(YTM_HOME)
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .send()
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .text()
-            .ok()?;
+        // klient InnerTube, więc pierwszy browse dostaje gotowe połączenie TLS zamiast otwierać własne
+        let http = crate::player::client(WEB_UA, 18, false)?;
+        let home = reqwest::Url::parse(YTM_HOME).ok()?;
+        let html = tauri::async_runtime::block_on(fetch_home(&http, home))?;
         let scraped = scrape_innertube_html(&html);
         if scraped.client_version.is_empty() && scraped.api_key.is_empty() {
             None
@@ -557,6 +564,35 @@ pub async fn ytm_report_play(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // pierwsze żądanie dostaje 302 na drugą ścieżkę, drugie stronę z konfiguracją
+    #[tokio::test]
+    async fn home_page_follows_the_consent_redirect() {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", l.local_addr().unwrap().port());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut first = String::new();
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                let _ = r.read_line(&mut first);
+                let mut line = String::new();
+                while r.read_line(&mut line).unwrap_or(0) > 2 {
+                    line.clear();
+                }
+                let reply = if first.contains("/back") {
+                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                } else {
+                    "HTTP/1.1 302 Found\r\nLocation: /back?ucbcb=1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                };
+                let mut c = c;
+                let _ = c.write_all(reply.as_bytes());
+            }
+        });
+        let http = crate::player::client("", 5, false).unwrap();
+        let url = reqwest::Url::parse(&base).unwrap();
+        assert_eq!(fetch_home(&http, url).await.as_deref(), Some("ok"));
+    }
 
     #[test]
     fn api_keys_with_url_characters_are_refused() {

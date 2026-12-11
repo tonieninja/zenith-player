@@ -30,6 +30,25 @@ pub fn init() {
 /// Klient HTTP budowany w pierwszych sekundach czeka na wynik autodetekcji, najwyżej 4 s od startu.
 #[cfg(windows)]
 pub fn wait() {
+    if DETECTING
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .is_none()
+    {
+        return;
+    }
+    // na wątku roboczym tokio oddaje jego pozostałe zadania innym wątkom; w runtime jednowątkowym by spanikował
+    let multi = tokio::runtime::Handle::try_current()
+        .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+    if multi {
+        tokio::task::block_in_place(wait_detection);
+    } else {
+        wait_detection();
+    }
+}
+
+#[cfg(windows)]
+fn wait_detection() {
     let mut started = DETECTING.lock().unwrap_or_else(|p| p.into_inner());
     while let Some(at) = *started {
         let left = (at + std::time::Duration::from_millis(4000))
