@@ -82,15 +82,18 @@ export function isRpmUpdateBlocked(): Promise<boolean> {
   return rpmBlocked;
 }
 
-export async function checkSignedUpdate(
-  currentVersion?: string
-): Promise<{ version: string } | null> {
+export type FoundUpdate = { version: string; notes?: string | null };
+
+export async function checkSignedUpdate(currentVersion?: string): Promise<FoundUpdate | null> {
   try {
     // zwykły check pobrałby instalator NSIS, który instaluje obok, a plik portable zostaje w starej wersji
     if (await isPortableApp()) {
-      const version = await invoke<string | null>('portable_update_check');
+      const found = await invoke<{ version: string | null; notes: string | null } | null>(
+        'portable_update_check'
+      );
+      const version = found?.version;
       portablePending = !!version && (!currentVersion || isNewerVersion(version, currentVersion));
-      return portablePending && version ? { version } : null;
+      return portablePending && version ? { version, notes: found?.notes } : null;
     }
     // null przekazuje sprawdzanie do GitHuba, który pokaże link do wydania zamiast nieudanej instalacji
     if (await isRpmUpdateBlocked()) return null;
@@ -101,7 +104,7 @@ export async function checkSignedUpdate(
       return null;
     }
     pendingUpdate = upd;
-    return upd ? { version: upd.version } : null;
+    return upd ? { version: upd.version, notes: upd.body } : null;
   } catch {
     return null;
   }
@@ -121,13 +124,20 @@ export function setAutoInstall(on: boolean): void {
   void invoke('auto_update_forget').catch(() => undefined);
 }
 
-// null, gdy wyłączone albo paczka instaluje się tylko z hasłem (deb, rpm, msi); wtedy zostaje zwykły przycisk
-export async function stageUpdateSilently(): Promise<{ version: string; fresh: boolean } | null> {
+// null, gdy wyłączone albo paczka instaluje się tylko z hasłem (deb, rpm, msi); wtedy zostaje zwykły przycisk.
+// 'none': latest.json już pobrany i nowszej wersji nie ma, więc drugie sprawdzenie byłoby tym samym zapytaniem
+export async function stageUpdateSilently(): Promise<
+  (FoundUpdate & { fresh: boolean }) | 'none' | null
+> {
   if (!getAutoInstall()) return null;
-  const version = await invoke<string | null>('auto_update_prepare').catch(() => null);
+  const r = await invoke<{ checked: boolean; version: string | null; notes: string | null }>(
+    'auto_update_prepare'
+  ).catch(() => null);
+  if (!r?.checked) return null;
+  const version = r.version;
   const fresh = !!version && version !== staged;
   staged = version;
-  return version ? { version, fresh } : null;
+  return version ? { version, notes: r.notes, fresh } : 'none';
 }
 
 export async function installPendingUpdate(

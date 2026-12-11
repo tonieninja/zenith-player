@@ -17,6 +17,20 @@ export const REQUIRED = [
 
 export const missingPlatforms = (platforms) => REQUIRED.filter((k) => !platforms[k]);
 
+/** Pierwsze punkty sekcji wersji z CHANGELOG: okno aktualizacji pokazuje je, zanim ktoś otworzy GitHuba. */
+export function changelogNotes(md, version, max = 8) {
+  const lines = md.split(/\r?\n/);
+  const start = lines.findIndex((l) => l.trim() === `## ${version}`);
+  if (start < 0) return '';
+  const end = lines.findIndex((l, i) => i > start && l.startsWith('## '));
+  return lines
+    .slice(start + 1, end < 0 ? undefined : end)
+    .filter((l) => l.startsWith('- '))
+    .slice(0, max)
+    .map((l) => l.replace(/\[([^\]]+)\]\([^)]*\)/g, (_, text) => text))
+    .join('\n');
+}
+
 export function updaterPlatforms(bundleDir, base) {
   function findSigned(sub, ext) {
     const dir = join(bundleDir, sub);
@@ -65,12 +79,14 @@ export function updaterPlatforms(bundleDir, base) {
 }
 
 function main() {
-  const [bundleDir, versionArg, notes = ''] = process.argv.slice(2);
+  const [bundleDir, versionArg, notesArg = ''] = process.argv.slice(2);
   if (!bundleDir || !versionArg) {
     console.error('usage: make-latest-json.mjs <bundleDir> <version> [notes]');
     process.exit(2);
   }
   const version = versionArg.replace(/^v/, '');
+  const changelog = existsSync('CHANGELOG.md') ? readFileSync('CHANGELOG.md', 'utf8') : '';
+  const notes = changelogNotes(changelog, version) || notesArg;
   const repo = process.env.GITHUB_REPOSITORY || 'tonieninja/zenith-player';
   const platforms = updaterPlatforms(
     bundleDir,

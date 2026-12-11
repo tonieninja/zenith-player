@@ -383,7 +383,8 @@ jobs:
         if: env.SIGNED == 'true'
         run: |
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          node scripts/make-latest-json.mjs bundle "$V" "${GITHUB_REF_NAME}" > bundle/latest.json
+          # notes to pierwsze punkty sekcji tej wersji z CHANGELOG, które aplikacja pokazuje w oknie aktualizacji
+          node scripts/make-latest-json.mjs bundle "$V" > bundle/latest.json
           cat bundle/latest.json
           # aktualizator czyta treść podpisu z latest.json, a osobne .sig tylko zaśmiecały listę plików wydania
           find bundle -name '*.sig' -delete

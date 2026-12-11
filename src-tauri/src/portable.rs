@@ -40,11 +40,15 @@ pub(crate) async fn find_update(
 }
 
 #[tauri::command]
-pub async fn portable_update_check(app: AppHandle) -> Result<Option<String>, String> {
+pub async fn portable_update_check(
+    app: AppHandle,
+) -> Result<Option<crate::auto_update::Prepared>, String> {
     if !is_portable() {
         return Ok(None);
     }
-    Ok(find_update(&app).await?.map(|u| u.version))
+    Ok(find_update(&app)
+        .await?
+        .map(|u| crate::auto_update::Prepared::of(&u)))
 }
 
 #[tauri::command]

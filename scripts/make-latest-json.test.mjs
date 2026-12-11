@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { REQUIRED, missingPlatforms, updaterPlatforms } from './make-latest-json.mjs';
+import {
+  REQUIRED,
+  changelogNotes,
+  missingPlatforms,
+  updaterPlatforms,
+} from './make-latest-json.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'zenith-latest-'));
 const put = (sub, name, signed = true) => {
@@ -50,5 +55,33 @@ describe('updaterPlatforms', () => {
     expect(platforms['windows-aarch64-nsis']).toBeUndefined();
     expect(platforms['windows-x86_64']).toBeUndefined();
     expect(file('darwin-aarch64')).toBe('Zenith.app.tar.gz');
+  });
+});
+
+describe('changelogNotes', () => {
+  const md = [
+    '# Changelog',
+    '',
+    '## 9.8.7',
+    '',
+    '- first change, see [docs/PLUGINS.md](docs/PLUGINS.md)',
+    '- second change',
+    '  continued text that is not a bullet',
+    '',
+    '## 9.8.6',
+    '',
+    '- old change',
+  ].join('\n');
+
+  it('takes the bullets of that version only, with links as plain text', () => {
+    expect(changelogNotes(md, '9.8.7')).toBe(
+      '- first change, see docs/PLUGINS.md\n- second change'
+    );
+    expect(changelogNotes(md, '9.8.6')).toBe('- old change');
+  });
+
+  it('caps the list and gives nothing for an unknown version', () => {
+    expect(changelogNotes(md, '9.8.7', 1)).toBe('- first change, see docs/PLUGINS.md');
+    expect(changelogNotes(md, '1.0.0')).toBe('');
   });
 });

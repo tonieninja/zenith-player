@@ -390,6 +390,12 @@ import {
   isRpmUpdateBlocked,
 } from './utils/appUpdate';
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
+import {
+  markUpdateShown,
+  updateShown,
+  UpdateDialog,
+  type UpdateOffer,
+} from './components/UpdateDialog';
 import { smartShuffle } from './utils/smartShuffle';
 import {
   hiddenShelfEntry,
@@ -814,6 +820,7 @@ export default function App() {
   const translateLyricsOn = translateLyrics.useValue();
   const [appVersion, setAppVersion] = useState('1.0.0');
   const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateOffer, setUpdateOffer] = useState<UpdateOffer | null>(null);
   const [updateStatus, setUpdateStatus] = useState<{
     kind: 'newer' | 'current' | 'ahead' | 'unpublished' | 'failed';
     tag?: string;
@@ -875,32 +882,15 @@ export default function App() {
       const signed = await checkSignedUpdate(version);
       if (signed) {
         setUpdateStatus({ kind: 'newer', tag: signed.version, installable: true });
-        pushToast(
-          tr.updateAvailableTag.replace('{tag}', () => signed.version),
-          'success',
-          12000,
-          {
-            label: tr.updateNow,
-            labelKey: 'updateNow',
-            onClick: () => void installAppUpdateRef.current(),
-          },
-          { key: 'updateAvailableTag', vars: { tag: signed.version } }
-        );
+        markUpdateShown(signed.version);
+        setUpdateOffer({ tag: signed.version, notes: signed.notes, action: 'install' });
         return;
       }
       const result = await checkGithubUpdate(version);
       if (result.status === 'newer') {
         setUpdateStatus({ kind: 'newer', tag: result.tag, url: result.url });
-        pushToast(
-          tr.updateAvailableTag.replace('{tag}', () => result.tag),
-          'success',
-          3200,
-          undefined,
-          {
-            key: 'updateAvailableTag',
-            vars: { tag: result.tag },
-          }
-        );
+        markUpdateShown(result.tag);
+        setUpdateOffer({ tag: result.tag, action: 'link', url: result.url });
       } else if (result.status === 'ahead') {
         setUpdateStatus({ kind: 'ahead', tag: result.tag });
         pushToast(
@@ -925,7 +915,14 @@ export default function App() {
     } finally {
       setUpdateBusy(false);
     }
-  }, [appVersion, lang, updateBusy, installAppUpdateRef]);
+  }, [appVersion, lang, updateBusy]);
+
+  // pierwsze wykrycie wersji otwiera okno z nowościami, kolejne sprawdzenia przypominają dymkiem
+  const offerUpdateRef = useLatest((offer: UpdateOffer, remind: () => void) => {
+    if (updateShown(offer.tag)) return remind();
+    markUpdateShown(offer.tag);
+    setUpdateOffer(offer);
+  });
 
   useEffect(() => {
     if (import.meta.env.DEV || localStorage.getItem('zenith_auto_update_check') === '0') return;
@@ -933,19 +930,25 @@ export default function App() {
       void (async () => {
         const tr = translations[currentLang()];
         const staged = await stageUpdateSilently();
+        if (staged === 'none') return;
         if (staged) {
           setUpdateStatus({ kind: 'newer', tag: staged.version, installable: true });
-          if (!staged.fresh) return;
-          pushToast(
-            tr.updateStaged.replace('{tag}', () => staged.version),
-            'info',
-            8000,
-            {
-              label: tr.updateRestart,
-              labelKey: 'updateRestart',
-              onClick: () => void installAppUpdateRef.current(),
-            },
-            { key: 'updateStaged', vars: { tag: staged.version } }
+          offerUpdateRef.current(
+            { tag: staged.version, notes: staged.notes, action: 'restart' },
+            () => {
+              if (!staged.fresh) return;
+              pushToast(
+                tr.updateStaged.replace('{tag}', () => staged.version),
+                'info',
+                8000,
+                {
+                  label: tr.updateRestart,
+                  labelKey: 'updateRestart',
+                  onClick: () => void installAppUpdateRef.current(),
+                },
+                { key: 'updateStaged', vars: { tag: staged.version } }
+              );
+            }
           );
           return;
         }
@@ -957,39 +960,48 @@ export default function App() {
           const r = await checkGithubUpdate(version);
           if (r.status !== 'newer') return;
           setUpdateStatus({ kind: 'newer', tag: r.tag, url: r.url });
-          pushToast(
-            tr.updateAvailableTag.replace('{tag}', () => r.tag),
-            'success',
-            20000,
-            undefined,
-            {
-              key: 'updateAvailableTag',
-              vars: { tag: r.tag },
-            }
+          offerUpdateRef.current({ tag: r.tag, action: 'link', url: r.url }, () =>
+            pushToast(
+              tr.updateAvailableTag.replace('{tag}', () => r.tag),
+              'success',
+              20000,
+              undefined,
+              {
+                key: 'updateAvailableTag',
+                vars: { tag: r.tag },
+              }
+            )
           );
           return;
         }
         setUpdateStatus({ kind: 'newer', tag: u.version, installable: true });
-        pushToast(
-          tr.updateAvailableTag.replace('{tag}', () => u.version),
-          'success',
-          20000,
-          {
-            label: tr.updateNow,
-            labelKey: 'updateNow',
-            onClick: () => void installAppUpdateRef.current(),
-          },
-          { key: 'updateAvailableTag', vars: { tag: u.version } }
+        offerUpdateRef.current({ tag: u.version, notes: u.notes, action: 'install' }, () =>
+          pushToast(
+            tr.updateAvailableTag.replace('{tag}', () => u.version),
+            'success',
+            20000,
+            {
+              label: tr.updateNow,
+              labelKey: 'updateNow',
+              onClick: () => void installAppUpdateRef.current(),
+            },
+            { key: 'updateAvailableTag', vars: { tag: u.version } }
+          )
         );
       })();
+    // zaraz po starcie, gdy okno skończy pierwsze wczytywanie; WebKit bez requestIdleCallback czeka 2 s
+    const idle = 'requestIdleCallback' in window;
+    const first = idle
+      ? window.requestIdleCallback(run, { timeout: 4000 })
+      : window.setTimeout(run, 2000);
     // aplikacja potrafi wisieć w zasobniku tygodniami, więc samo sprawdzenie przy starcie by nie wystarczyło
-    const first = window.setTimeout(run, 20000);
     const every = window.setInterval(run, 6 * 3600 * 1000);
     return () => {
-      window.clearTimeout(first);
+      if (idle) window.cancelIdleCallback(first);
+      else window.clearTimeout(first);
       window.clearInterval(every);
     };
-  }, [installAppUpdateRef]);
+  }, [installAppUpdateRef, offerUpdateRef]);
 
   const [pluginStates, setPluginStates] = useState<Record<string, boolean>>(() =>
     pluginManager.getStates()
@@ -8959,6 +8971,19 @@ export default function App() {
         </Suspense>
       )}
       {nerdOpen && <NerdStats lang={lang} getSrc={nerdSrc} onClose={() => setNerdOpen(false)} />}
+      {updateOffer && (
+        <UpdateDialog
+          offer={updateOffer}
+          lang={lang}
+          onClose={() => setUpdateOffer(null)}
+          onAction={() => {
+            const offer = updateOffer;
+            setUpdateOffer(null);
+            if (offer.action === 'link') void openUrl(offer.url || `${GITHUB_RELEASES}/latest`);
+            else void installAppUpdateRef.current();
+          }}
+        />
+      )}
       {ctxMenu &&
         createPortal(
           <>
