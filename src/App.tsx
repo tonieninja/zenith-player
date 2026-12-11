@@ -5502,6 +5502,11 @@ export default function App() {
     const files = listen<string>('zenith-open-files', (e) =>
       openPathsRef.current(JSON.parse(e.payload) as string[])
     );
+    keep(
+      listen('zenith-suspend', () => {
+        if (!castActiveRef.current) audio.pause();
+      })
+    );
     keep(tray);
     keep(mini);
     keep(link);
@@ -5514,6 +5519,8 @@ export default function App() {
       offs.forEach((fn) => fn());
     };
   }, [
+    audio,
+    castActiveRef,
     togglePlayRef,
     playNextRef,
     playPrevRef,

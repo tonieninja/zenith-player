@@ -2679,6 +2679,17 @@ pub mod headless {
         announce(!snapshot().paused);
     }
 
+    pub fn pause_local() {
+        if !available() || snapshot().paused {
+            return;
+        }
+        run_cmd(Cmd::Pause);
+        if is_headless() {
+            save_state();
+            announce(false);
+        }
+    }
+
     fn announce(playing: bool) {
         if !is_headless() {
             return;
@@ -3223,7 +3234,8 @@ mod engine_tests {
         );
         run_cmd(Cmd::Seek { t: 0.4 });
 
-        run_cmd(Cmd::Pause);
+        headless::pause_local();
+        assert!(snapshot().paused, "sleep pauses the engine");
         let a = snapshot().t;
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!((snapshot().t - a).abs() < 0.02, "paused position holds");

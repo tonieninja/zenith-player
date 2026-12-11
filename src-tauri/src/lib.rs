@@ -40,6 +40,7 @@ mod portable;
 #[cfg(target_os = "linux")]
 mod portal_hotkeys;
 mod potoken;
+mod power;
 mod prefs;
 mod recap;
 mod relay;
@@ -1011,6 +1012,7 @@ pub fn run() {
                 windows::kwin_pin_aux_windows();
             }
             native_audio::init(app.handle());
+            power::init(app.handle());
             {
                 use tauri::Listener;
                 app.listen_any("zenith-mini-action", |ev| {
