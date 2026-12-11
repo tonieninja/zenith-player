@@ -396,6 +396,11 @@ fn poll_loop(app: AppHandle) {
     #[cfg(windows)]
     let watch = arrival::watch();
     #[cfg(windows)]
+    crate::diag::debug(format!(
+        "[dualsense] hid arrival events: {}",
+        watch.is_some()
+    ));
+    #[cfg(windows)]
     let idle = Duration::from_secs(if watch.is_some() { 60 } else { 15 });
     #[cfg(not(windows))]
     let idle = Duration::from_secs(15);
