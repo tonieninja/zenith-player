@@ -31,6 +31,25 @@ export function periodRange(p: RecapPeriod, now = new Date()): [number, number] 
   }
 }
 
+/** Baner „Twoje rok” w grudniu pokazuje bieżący rok, w styczniu miniony; w pozostałych miesiącach nic. */
+export function recapBanner(now = new Date()): { period: RecapPeriod; year: number } | null {
+  const m = now.getMonth();
+  if (m === 11) return { period: 'year', year: now.getFullYear() };
+  if (m === 0) return { period: 'lastYear', year: now.getFullYear() - 1 };
+  return null;
+}
+
+// w styczniu „ten rok” ma kilka dni, więc podsumowanie otwiera się na minionym
+export const defaultRecapPeriod = (now = new Date()): RecapPeriod =>
+  now.getMonth() === 0 ? 'lastYear' : 'year';
+
+/** Rok, którego dotyczy okres, albo null dla okresów bez roku. */
+export function recapYear(p: RecapPeriod, now = new Date()): number | null {
+  if (p === 'year') return now.getFullYear();
+  if (p === 'lastYear') return now.getFullYear() - 1;
+  return null;
+}
+
 export function getRecap(p: RecapPeriod): Promise<Recap> {
   const [from, to] = periodRange(p);
   return invoke<Recap>('listening_recap', { from, to });

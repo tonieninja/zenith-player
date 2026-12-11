@@ -3,7 +3,9 @@ use std::collections::{BTreeSet, HashMap};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
-const TOP: usize = 5;
+const TOP_ARTISTS: usize = 5;
+// okno pokazuje pięć, a pięćdziesiąt idzie do „zapisz jako playlistę”
+const TOP_TRACKS: usize = 50;
 
 #[derive(Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -57,9 +59,9 @@ struct Row {
 }
 
 /// Najczęstsze pozycje; remis rozstrzyga czas słuchania, a potem pierwsze odtworzenie w okresie.
-fn top<T>(mut v: Vec<(u32, f64, usize, T)>) -> Vec<T> {
+fn top<T>(mut v: Vec<(u32, f64, usize, T)>, n: usize) -> Vec<T> {
     v.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)).then(a.2.cmp(&b.2)));
-    v.into_iter().take(TOP).map(|x| x.3).collect()
+    v.into_iter().take(n).map(|x| x.3).collect()
 }
 
 fn longest_run(days: &BTreeSet<i64>) -> u32 {
@@ -142,37 +144,43 @@ fn recap_in(c: &Connection, from: i64, to: i64) -> rusqlite::Result<Recap> {
             date: date.into(),
             minutes: (s / 60.0).round() as u32,
         });
-    out.top_artists = top(artists
-        .into_values()
-        .map(|(n, s, i, name)| {
-            (
-                n,
-                s,
-                i,
-                RecapArtist {
-                    name: name.into(),
-                    plays: n,
-                    minutes: (s / 60.0).round() as u32,
-                },
-            )
-        })
-        .collect());
-    out.top_tracks = top(tracks
-        .into_values()
-        .map(|(n, s, i, r)| {
-            (
-                n,
-                s,
-                i,
-                RecapTrack {
-                    id: r.id.clone(),
-                    title: r.title.clone(),
-                    artist: r.artist.clone(),
-                    plays: n,
-                },
-            )
-        })
-        .collect());
+    out.top_artists = top(
+        artists
+            .into_values()
+            .map(|(n, s, i, name)| {
+                (
+                    n,
+                    s,
+                    i,
+                    RecapArtist {
+                        name: name.into(),
+                        plays: n,
+                        minutes: (s / 60.0).round() as u32,
+                    },
+                )
+            })
+            .collect(),
+        TOP_ARTISTS,
+    );
+    out.top_tracks = top(
+        tracks
+            .into_values()
+            .map(|(n, s, i, r)| {
+                (
+                    n,
+                    s,
+                    i,
+                    RecapTrack {
+                        id: r.id.clone(),
+                        title: r.title.clone(),
+                        artist: r.artist.clone(),
+                        plays: n,
+                    },
+                )
+            })
+            .collect(),
+        TOP_TRACKS,
+    );
     // „cały czas” nie ma czego porównać, więc nowych wykonawców liczymy tylko w okresie z początkiem
     if from > 0 {
         out.new_artists = Some(c.query_row(
@@ -290,5 +298,25 @@ mod tests {
             (0, 0, 0)
         );
         assert!(empty.busiest_day.is_none());
+    }
+
+    #[test]
+    fn recap_keeps_fifty_tracks_for_the_playlist_and_five_artists() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        for i in 0..60i64 {
+            let id = format!("{i:011}");
+            add(
+                &c,
+                &id,
+                &format!("T{i}"),
+                &format!("A{i}"),
+                NOON + i * 1000,
+                60.0,
+                false,
+            );
+        }
+        let r = recap_in(&c, NOON - DAY, NOON + DAY).unwrap();
+        assert_eq!((r.top_tracks.len(), r.top_artists.len()), (50, 5));
     }
 }

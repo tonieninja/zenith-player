@@ -2,10 +2,10 @@ import { cachedCoverUrl } from '../utils/covers';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 // Outfit z @font-face w lyricsTypography.css; brakujące znaki canvas bierze z kolejnych fontów
-const FONT = 'Outfit, "Segoe UI", system-ui, sans-serif';
+export const FONT = 'Outfit, "Segoe UI", system-ui, sans-serif';
 
 // canvas nie czeka na @font-face, więc bez tego pierwsza karta wyszłaby fontem zastępczym
-async function loadCardFont(text: string): Promise<void> {
+export async function loadCardFont(text: string): Promise<void> {
   try {
     await Promise.race([
       document.fonts.load('700 52px Outfit', text),
@@ -96,7 +96,7 @@ export async function generateShareCard(
   });
 }
 
-function roundRect(
+export function roundRect(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -173,6 +173,10 @@ export async function copyShareCardToClipboard(info: NowPlayingInfo): Promise<bo
   } catch {
     return false;
   }
+  return copyPngToClipboard(blob);
+}
+
+export async function copyPngToClipboard(blob: Blob): Promise<boolean> {
   // schowek webview odmawia, gdy okno nie ma fokusu albo minął gest, Tauri pisze do systemu bez tych warunków
   try {
     const { writeImage } = await import('@tauri-apps/plugin-clipboard-manager');

@@ -1,23 +1,44 @@
 import { useEffect, useMemo, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { Copy, ListPlus } from 'lucide-react';
 import type { Track } from '../api/youtube';
-import { getRecap, type Recap, type RecapPeriod } from '../api/recap';
+import {
+  defaultRecapPeriod,
+  getRecap,
+  recapYear,
+  type Recap,
+  type RecapPeriod,
+} from '../api/recap';
+import { createWithTracks } from '../api/playlistManager';
+import { addToCollection } from '../api/library';
 import { translations, type Language } from '../i18n';
 import { coverAttrs } from '../utils/covers';
+import { generateRecapCard } from '../utils/recapCard';
+import { copyPngToClipboard } from '../plugins/shareCard';
+import { pushToast } from './Toast';
 import './RecapView.css';
 
 const PERIODS: RecapPeriod[] = ['year', 'days30', 'lastYear', 'all'];
 const fill = (s: string, v: Record<string, string | number>) =>
   s.replace(/\{(\w+)\}/g, (_, k: string) => String(v[k] ?? ''));
 
+const SHOWN_TRACKS = 5;
+
 export function RecapView({
   lang,
+  authed,
   onPlay,
+  onSaved,
 }: {
   lang: Language;
+  // bez konta YouTube Music top 50 trafia do kolekcji w Mojej bibliotece
+  authed: boolean;
   onPlay: (track: Track, list: Track[]) => void;
+  onSaved?: () => void;
 }) {
   const t = translations[lang];
-  const [period, setPeriod] = useState<RecapPeriod>('year');
+  const [period, setPeriod] = useState<RecapPeriod>(() => defaultRecapPeriod());
+  const [busy, setBusy] = useState<'card' | 'save' | null>(null);
   const [data, setData] = useState<Recap | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -53,11 +74,65 @@ export function RecapView({
     cover: '',
   }));
   const peak = Math.max(1, ...(data?.hours ?? [0]));
+  const year = recapYear(period);
+  const heading = year ? fill(t.recapYour, { year }) : labels[period];
+
+  const copyCard = async () => {
+    if (!data || busy) return;
+    setBusy('card');
+    try {
+      const blob = await generateRecapCard(
+        data,
+        {
+          title: heading,
+          minutes: t.recapMinutes,
+          plays: t.recapPlays,
+          artists: t.recapArtists,
+          streak: t.recapStreak,
+          topArtists: t.recapTopArtists,
+          topTracks: t.recapTopTracks,
+        },
+        (n) => num.format(n)
+      );
+      const ok = await copyPngToClipboard(blob);
+      pushToast(ok ? t.recapCardCopied : t.recapCardFailed, ok ? 'success' : 'error');
+    } catch {
+      pushToast(t.recapCardFailed, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveTop = async () => {
+    if (!data || busy || !tracks.length) return;
+    setBusy('save');
+    const name = fill(t.recapPlaylistName, { n: tracks.length, period: year ?? labels[period] });
+    try {
+      if (authed) {
+        await createWithTracks(
+          name,
+          '',
+          'PRIVATE',
+          tracks.map((x) => x.id),
+          lang
+        );
+      } else {
+        const id = await invoke<number>('lib_collection_save', { id: null, name, folder: '' });
+        for (const tr of tracks) await addToCollection(id, tr);
+      }
+      pushToast(fill(t.recapSaved, { name }), 'success');
+      onSaved?.();
+    } catch {
+      pushToast(t.recapSaveFailed, 'error');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   return (
     <div className="recap-view">
       <header className="recap-head">
-        <h1>{t.recapTitle}</h1>
+        <h1>{heading}</h1>
         <div className="recap-periods" role="group" aria-label={t.recapTitle}>
           {PERIODS.map((p) => (
             <button
@@ -81,6 +156,24 @@ export function RecapView({
         <p className="recap-note">{t.recapEmpty}</p>
       ) : (
         <>
+          <div className="recap-actions">
+            <button
+              type="button"
+              className="mood-chip"
+              disabled={busy !== null}
+              onClick={() => void copyCard()}
+            >
+              <Copy size={15} aria-hidden="true" /> {t.recapCopyCard}
+            </button>
+            <button
+              type="button"
+              className="mood-chip"
+              disabled={busy !== null || !tracks.length}
+              onClick={() => void saveTop()}
+            >
+              <ListPlus size={15} aria-hidden="true" /> {fill(t.recapSaveTop, { n: tracks.length })}
+            </button>
+          </div>
           <section className="recap-tiles">
             <div className="recap-tile recap-tile-hero">
               <span className="recap-value">{num.format(data.minutes)}</span>
@@ -130,7 +223,7 @@ export function RecapView({
             <section className="recap-card">
               <h2>{t.recapTopTracks}</h2>
               <ol className="recap-list">
-                {tracks.map((tr, i) => (
+                {tracks.slice(0, SHOWN_TRACKS).map((tr, i) => (
                   <li key={`${tr.id}-${i}`}>
                     <button
                       type="button"

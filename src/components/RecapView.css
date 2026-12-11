@@ -30,6 +30,24 @@
   color: #fff;
 }
 
+.recap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -8px;
+}
+
+.recap-actions .mood-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.recap-actions .mood-chip:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
 .recap-note {
   color: var(--text-muted);
 }

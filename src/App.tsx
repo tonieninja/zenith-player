@@ -121,6 +121,7 @@ import {
 import { SearchBox, MAX_SEARCH_LENGTH, type SearchBoxHandle } from './components/search/SearchBox';
 import { SearchResults } from './components/search/SearchResults';
 import { MoodChips } from './components/feed/MoodChips';
+import { RecapBanner } from './components/feed/RecapBanner';
 import { LoadMoreSentinel } from './components/feed/LoadMoreSentinel';
 import { MoodsGenresView } from './components/feed/MoodsGenresView';
 import { QuickPicks, SectionRow } from './components/feed/FeedCarousel';
@@ -7143,6 +7144,8 @@ export default function App() {
                 {activeTab === 'recap' ? (
                   <RecapView
                     lang={lang}
+                    authed={libAuthed}
+                    onSaved={() => void loadUserPlaylists()}
                     onPlay={(track, list) =>
                       void handleItemClick(track, t.recapTopTracks, list, true)
                     }
@@ -7427,6 +7430,10 @@ export default function App() {
                         playLabel={t.play}
                         onPlay={playForYouHero}
                       />
+                    )}
+
+                    {activeTab === 'home' && hasTaste && (
+                      <RecapBanner lang={lang} onOpen={() => navigateTo('recap')} />
                     )}
 
                     {activeTab === 'home' && homeHeroTrack && (
