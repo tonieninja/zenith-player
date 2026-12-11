@@ -113,7 +113,19 @@ fn migrate_file(c: &Connection, legacy: &Path) -> rusqlite::Result<()> {
     let Ok(raw) = std::fs::read_to_string(legacy) else {
         return Ok(());
     };
-    let map = serde_json::from_str::<HashMap<String, String>>(&raw).unwrap_or_default();
+    let map = match serde_json::from_str::<HashMap<String, String>>(&raw) {
+        Ok(m) => m,
+        Err(e) => {
+            // jako .bak wyglądałby na przeniesiony; .broken zostaje do ręcznego odzyskania i trafia do logu
+            let keep = legacy.with_extension("json.broken");
+            let _ = std::fs::rename(legacy, &keep);
+            crate::diag::error(format!(
+                "[Zenith] prefs.json is unreadable ({e}), settings from it were not moved; kept as {}",
+                keep.display()
+            ));
+            return Ok(());
+        }
+    };
     let tx = c.unchecked_transaction()?;
     for (k, v) in sanitize(map) {
         tx.execute(
@@ -221,6 +233,21 @@ mod tests {
         let s = super::sanitize(m);
         assert_eq!(s.len(), 1);
         assert!(s.contains_key("zenith_legal_ack"));
+    }
+
+    #[test]
+    fn a_broken_prefs_file_is_kept_aside_instead_of_looking_migrated() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        let dir = std::env::temp_dir().join(format!("zprefs_broken_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let legacy = dir.join("prefs.json");
+        std::fs::write(&legacy, r#"{"zenith_lang":"pl","zenith_vol"#).unwrap();
+        super::migrate_file(&c, &legacy).unwrap();
+        assert!(!legacy.exists() && !legacy.with_extension("json.bak").exists());
+        assert!(legacy.with_extension("json.broken").exists());
+        assert!(super::load(&c).unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
