@@ -1,11 +1,11 @@
-use super::dsp::{to_stereo, Loudness, Resampler, Wsola};
+use super::dsp::{downmix, to_stereo, vorbis_layout, Loudness, Resampler, Wsola};
 use super::output::{Chunk, DeckOut};
 use super::source::{Buf, Reader};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use symphonia::core::audio::SampleBuffer;
+use symphonia::core::audio::{Channels, SampleBuffer};
 use symphonia::core::codecs::{
     DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
     CODEC_TYPE_VORBIS,
@@ -58,30 +58,54 @@ pub enum DeckEv {
 
 pub type Sink = fn(usize, u64, DeckEv);
 
-struct Opus(*mut opusic_sys::OpusDecoder);
+enum Opus {
+    One(*mut opusic_sys::OpusDecoder),
+    Many(*mut opusic_sys::OpusMSDecoder),
+}
 
 unsafe impl Send for Opus {}
 
 impl Opus {
-    fn new(ch: usize) -> Result<Self, String> {
+    fn new(h: &OpusHead) -> Result<Self, String> {
         let mut err = 0;
-        let p = unsafe { opusic_sys::opus_decoder_create(48000, ch as i32, &mut err) };
-        if p.is_null() || err != 0 {
+        let ch = h.ch as i32;
+        let d = match &h.streams {
+            None => Opus::One(unsafe { opusic_sys::opus_decoder_create(48000, ch, &mut err) }),
+            Some((streams, coupled, map)) => Opus::Many(unsafe {
+                opusic_sys::opus_multistream_decoder_create(
+                    48000,
+                    ch,
+                    *streams,
+                    *coupled,
+                    map.as_ptr(),
+                    &mut err,
+                )
+            }),
+        };
+        let null = match d {
+            Opus::One(p) => p.is_null(),
+            Opus::Many(p) => p.is_null(),
+        };
+        if null || err != 0 {
             return Err(format!("opus init {err}"));
         }
-        Ok(Opus(p))
+        Ok(d)
     }
 
     fn decode(&mut self, pkt: &[u8], pcm: &mut [f32], ch: usize) -> Result<usize, String> {
+        let (data, len, out, frames) = (
+            pkt.as_ptr(),
+            pkt.len() as i32,
+            pcm.as_mut_ptr(),
+            (pcm.len() / ch) as i32,
+        );
         let n = unsafe {
-            opusic_sys::opus_decode_float(
-                self.0,
-                pkt.as_ptr(),
-                pkt.len() as i32,
-                pcm.as_mut_ptr(),
-                (pcm.len() / ch) as i32,
-                0,
-            )
+            match self {
+                Opus::One(p) => opusic_sys::opus_decode_float(*p, data, len, out, frames, 0),
+                Opus::Many(p) => {
+                    opusic_sys::opus_multistream_decode_float(*p, data, len, out, frames, 0)
+                }
+            }
         };
         if n < 0 {
             return Err(format!("opus {n}"));
@@ -92,7 +116,10 @@ impl Opus {
 
 impl Drop for Opus {
     fn drop(&mut self) {
-        unsafe { opusic_sys::opus_decoder_destroy(self.0) };
+        match self {
+            Opus::One(p) => unsafe { opusic_sys::opus_decoder_destroy(*p) },
+            Opus::Many(p) => unsafe { opusic_sys::opus_multistream_decoder_destroy(*p) },
+        }
     }
 }
 
@@ -103,6 +130,7 @@ enum Dec {
         ch: usize,
         skip: usize,
         pre: usize,
+        mix: Vec<[f32; 2]>,
     },
 }
 
@@ -131,19 +159,41 @@ pub struct Session {
     loud: Loudness,
     errors: u32,
     stereo: Vec<f32>,
+    mix: (Channels, Vec<[f32; 2]>),
     pcm: Vec<f32>,
     staged: Vec<f32>,
     sb: Option<SampleBuffer<f32>>,
     rs_out: Vec<f32>,
 }
 
-fn opus_head(extra: Option<&[u8]>) -> (usize, usize) {
-    match extra {
-        Some(h) if h.len() >= 12 && &h[..8] == b"OpusHead" => (
-            h[9].clamp(1, 2) as usize,
-            u16::from_le_bytes([h[10], h[11]]) as usize,
-        ),
-        _ => (2, 312),
+struct OpusHead {
+    ch: usize,
+    skip: usize,
+    streams: Option<(i32, i32, Vec<u8>)>,
+}
+
+fn opus_head(extra: Option<&[u8]>) -> OpusHead {
+    let stereo = |skip| OpusHead {
+        ch: 2,
+        skip,
+        streams: None,
+    };
+    let Some(h) = extra.filter(|h| h.len() >= 12 && &h[..8] == b"OpusHead") else {
+        return stereo(312);
+    };
+    let ch = h[9].max(1) as usize;
+    let skip = u16::from_le_bytes([h[10], h[11]]) as usize;
+    match h.get(18) {
+        Some(&f) if f != 0 && h.len() >= 21 + ch => OpusHead {
+            ch,
+            skip,
+            streams: Some((h[19] as i32, h[20] as i32, h[21..21 + ch].to_vec())),
+        },
+        _ => OpusHead {
+            ch: ch.min(2),
+            skip,
+            streams: None,
+        },
     }
 }
 
@@ -209,14 +259,15 @@ fn make_dec(fmt: &dyn FormatReader) -> Result<(Dec, u32, TimeBase, u32, Option<f
         tm.seconds as f64 + tm.frac
     });
     if p.codec == CODEC_TYPE_OPUS {
-        let (ch, skip) = opus_head(p.extra_data.as_deref());
-        let d = Opus::new(ch)?;
+        let h = opus_head(p.extra_data.as_deref());
+        let d = Opus::new(&h)?;
         return Ok((
             Dec::Opus {
                 d,
-                ch,
-                skip,
-                pre: skip,
+                ch: h.ch,
+                skip: h.skip,
+                pre: h.skip,
+                mix: downmix(vorbis_layout(h.ch)),
             },
             t.id,
             tb,
@@ -480,6 +531,7 @@ impl Session {
             loud: Loudness::new(src_sr),
             errors: 0,
             stereo: Vec::new(),
+            mix: (Channels::empty(), Vec::new()),
             pcm: Vec::new(),
             staged: Vec::new(),
             sb: None,
@@ -548,12 +600,16 @@ impl Session {
         self.errors = 0;
         self.fmt = open_format(&self.buf)?;
         let (dec, track, tb, src_sr, dur) = make_dec(self.fmt.as_ref())?;
-        if let Dec::Opus { d, ch, pre, .. } = dec {
+        if let Dec::Opus {
+            d, ch, pre, mix, ..
+        } = dec
+        {
             self.dec = Dec::Opus {
                 d,
                 ch,
                 skip: if t <= 0.0 { pre } else { 0 },
                 pre,
+                mix,
             };
         } else {
             self.dec = dec;
@@ -639,7 +695,10 @@ impl Session {
                         slot => slot.insert(SampleBuffer::<f32>::new(buf.capacity() as u64, spec)),
                     };
                     sb.copy_interleaved_ref(buf);
-                    to_stereo(sb.samples(), ch, &mut self.stereo);
+                    if self.mix.0 != spec.channels {
+                        self.mix = (spec.channels, downmix(spec.channels.iter()));
+                    }
+                    to_stereo(sb.samples(), ch, &self.mix.1, &mut self.stereo);
                     self.errors = 0;
                 }
                 Err(SymError::DecodeError(_)) => {
@@ -651,15 +710,17 @@ impl Session {
                 }
                 Err(e) => return Err(format!("decode: {e}")),
             },
-            Dec::Opus { d, ch, skip, .. } => {
-                if self.pcm.len() < 5760 * 2 {
-                    self.pcm.resize(5760 * 2, 0.0);
+            Dec::Opus {
+                d, ch, skip, mix, ..
+            } => {
+                if self.pcm.len() < 5760 * *ch {
+                    self.pcm.resize(5760 * *ch, 0.0);
                 }
                 match d.decode(&pkt.data, &mut self.pcm, *ch) {
                     Ok(n) => {
                         let cut = (*skip).min(n);
                         *skip -= cut;
-                        to_stereo(&self.pcm[cut * *ch..n * *ch], *ch, &mut self.stereo);
+                        to_stereo(&self.pcm[cut * *ch..n * *ch], *ch, mix, &mut self.stereo);
                         self.errors = 0;
                         return Ok(Some(pts));
                     }
@@ -953,10 +1014,11 @@ mod tests {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
             .join(name);
-        let mime = if name.ends_with(".webm") {
-            "audio/webm"
-        } else {
-            "audio/mp4"
+        let mime = match name.rsplit('.').next() {
+            Some("webm") => "audio/webm",
+            Some("flac") => "audio/flac",
+            Some("ogg") => "audio/ogg",
+            _ => "audio/mp4",
         };
         Buf::from_bytes(std::fs::read(p).unwrap(), mime)
     }
@@ -1001,6 +1063,33 @@ mod tests {
             let db = rms_db(mid);
             assert!((db + 30.1).abs() < 0.5, "{name}: {db} dB");
             assert!(out.queue().eof);
+        }
+    }
+
+    #[test]
+    fn surround_files_keep_centre_and_rear_in_stereo() {
+        for name in ["surround51.webm", "surround51.flac", "surround51.ogg"] {
+            let out = DeckOut::default();
+            let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
+            assert_eq!(s.describe().ch, 6, "{name}");
+            let v = drain(&mut s, &out);
+            let side = |from: f64, to: f64, r: usize| -> Vec<f32> {
+                let at = |t: f64| (t * 48000.0) as usize * 2;
+                v[at(from)..at(to)]
+                    .iter()
+                    .skip(r)
+                    .step_by(2)
+                    .copied()
+                    .collect()
+            };
+            let (cl, cr) = (rms_db(&side(0.1, 0.4, 0)), rms_db(&side(0.1, 0.4, 1)));
+            assert!(
+                (cl + 26.0).abs() < 1.0 && (cr + 26.0).abs() < 1.0,
+                "{name}: centre {cl} {cr}"
+            );
+            let (bl, br) = (rms_db(&side(0.6, 0.9, 0)), rms_db(&side(0.6, 0.9, 1)));
+            assert!((bl + 26.0).abs() < 1.0, "{name}: rear left {bl}");
+            assert!(br < -50.0, "{name}: rear left leaks right {br}");
         }
     }
 

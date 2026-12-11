@@ -678,9 +678,15 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         let mixer = Mixer::new(decks.clone(), sr);
         match sup.sample_format() {
             cpal::SampleFormat::F32 => build::<f32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::F64 => build::<f64>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::I8 => build::<i8>(&dev, cfg, ch, mixer, err),
             cpal::SampleFormat::I16 => build::<i16>(&dev, cfg, ch, mixer, err),
-            cpal::SampleFormat::U16 => build::<u16>(&dev, cfg, ch, mixer, err),
             cpal::SampleFormat::I32 => build::<i32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::I64 => build::<i64>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U8 => build::<u8>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U16 => build::<u16>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U32 => build::<u32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U64 => build::<u64>(&dev, cfg, ch, mixer, err),
             other => {
                 crate::diag::error(format!("[zaudio] unsupported sample format {other:?}"));
                 None
@@ -711,8 +717,11 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         exclusive: false,
         rate: sr,
         sample: match sup.sample_format() {
-            cpal::SampleFormat::F32 => Sample::F32,
-            cpal::SampleFormat::I32 => Sample::I32,
+            cpal::SampleFormat::F32 | cpal::SampleFormat::F64 => Sample::F32,
+            cpal::SampleFormat::I32
+            | cpal::SampleFormat::I64
+            | cpal::SampleFormat::U32
+            | cpal::SampleFormat::U64 => Sample::I32,
             _ => Sample::I16,
         },
     });
