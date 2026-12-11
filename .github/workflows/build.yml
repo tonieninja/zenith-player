@@ -359,6 +359,8 @@ jobs:
           cat bundle/latest.json
           # pusty albo niepełny plik zepsułby aktualizację wszystkim zainstalowanym kopiom
           node -e "const p = require('./bundle/latest.json').platforms || {}; for (const k of ['windows-x86_64-nsis', 'linux-x86_64-appimage', 'darwin-aarch64']) if (!p[k]) throw new Error('latest.json: no ' + k)"
+          # aktualizator czyta treść podpisu z latest.json, a osobne .sig tylko zaśmiecały listę plików wydania
+          find bundle -name '*.sig' -delete
       - name: checksums
         run: |
           cd bundle
