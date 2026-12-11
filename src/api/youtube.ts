@@ -1253,7 +1253,12 @@ export function playlistBrowseCandidates(browseId: string): string[] {
   return Array.from(new Set([toPlaylistBrowseId(raw), raw].filter(Boolean)));
 }
 
-export type PlaylistLoad = { items: Track[]; status: 'ok' | 'empty' | 'failed' };
+export type PlaylistLoad = {
+  items: Track[];
+  status: 'ok' | 'empty' | 'failed';
+  /** Nazwa z nagłówka strony; kolekcja otwarta z linku nie ma jej skąd indziej. */
+  title?: string;
+};
 
 /** Przełącznik strojenia radia nad „Następne” (Wszystko, Popularne…) z endpointem nowej kolejki. */
 export type RadioChip = { label: string; playlistId: string; params: string; selected: boolean };
@@ -1322,7 +1327,13 @@ async function loadWatchQueue(playlistId: string, lang: Language): Promise<Track
 }
 
 /** Strona albumu lub playlisty z backendu; `empty` to lista bez utworów, a nie błąd. */
-type PlaylistPage = { tracks: Track[]; next: string | null; empty: boolean; albumArtist: string };
+type PlaylistPage = {
+  tracks: Track[];
+  next: string | null;
+  empty: boolean;
+  albumArtist: string;
+  title?: string;
+};
 
 const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
   invoke<PlaylistPage>('ytm_playlist_page', {
@@ -1365,7 +1376,7 @@ export function prefetchPlaylist(browseId: string, lang: Language) {
 export async function loadPlaylistItems(
   browseId: string,
   lang: Language,
-  onPage?: (items: Track[]) => void,
+  onPage?: (items: Track[], title?: string) => void,
   isStale?: () => boolean,
   fresh = false
 ): Promise<PlaylistLoad> {
@@ -1373,7 +1384,7 @@ export async function loadPlaylistItems(
   const cacheable = isEditablePlaylist(browseId);
   const hit = cacheable && !fresh ? playlistCache.get(cacheKey) : undefined;
   if (hit && Date.now() - hit.ts < PLAYLIST_CACHE_MS) {
-    onPage?.(hit.res.items.slice());
+    onPage?.(hit.res.items.slice(), hit.res.title);
     return hit.res;
   }
   const epoch = libraryEpoch;
@@ -1408,7 +1419,8 @@ export async function loadPlaylistItems(
           return added;
         };
         addFrom(head.tracks);
-        if (tracks.length) onPage?.(tracks.slice());
+        const title = head.title || undefined;
+        if (tracks.length) onPage?.(tracks.slice(), title);
         let token = head.next;
         let cut = false;
         // porzucony widok nie musi ściągać i parsować kolejnych 50 stron
@@ -1421,11 +1433,11 @@ export async function loadPlaylistItems(
             break;
           }
           if (!addFrom(cont.tracks)) break;
-          onPage?.(tracks.slice());
+          onPage?.(tracks.slice(), title);
           token = cont.next !== token ? cont.next : null;
         }
         if (tracks.length) {
-          const res: PlaylistLoad = { items: tracks, status: 'ok' };
+          const res: PlaylistLoad = { items: tracks, status: 'ok', title };
           // lista ucięta przez porzucony widok, błąd strony albo edycję w trakcie nie może udawać całej
           if (cacheable && !cut && !isStale?.() && epoch === libraryEpoch) {
             dropExpired(playlistCache, PLAYLIST_CACHE_MS);

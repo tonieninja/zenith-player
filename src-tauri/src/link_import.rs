@@ -33,6 +33,8 @@ pub struct LinkList {
 #[derive(Debug, PartialEq)]
 enum Link {
     Spotify(&'static str, String),
+    /// Utwór albo wykonawca: import list ich nie przyjmuje, wyszukiwarka szuka ich na YouTube Music.
+    SpotifyOne(&'static str, String),
     Deezer(&'static str, String),
     Apple(&'static str, String),
     Tidal(String),
@@ -45,6 +47,19 @@ fn kind_of(s: &str) -> Option<&'static str> {
         "playlist" => Some("playlist"),
         "album" => Some("album"),
         _ => None,
+    }
+}
+
+fn spotify_link(kind: &str, id: &str) -> Result<Link, String> {
+    if !is_spotify_id(id) {
+        return Err("unsupported".into());
+    }
+    match kind {
+        "track" => Ok(Link::SpotifyOne("track", id.into())),
+        "artist" => Ok(Link::SpotifyOne("artist", id.into())),
+        k => kind_of(k)
+            .map(|k| Link::Spotify(k, id.into()))
+            .ok_or_else(|| "unsupported".into()),
     }
 }
 
@@ -67,10 +82,7 @@ fn classify(raw: &str) -> Result<Link, String> {
     let raw = raw.trim();
     if let Some(rest) = raw.strip_prefix("spotify:") {
         let (kind, id) = rest.split_once(':').ok_or("unsupported")?;
-        return match kind_of(kind) {
-            Some(k) if is_spotify_id(id) => Ok(Link::Spotify(k, id.into())),
-            _ => Err("unsupported".into()),
-        };
+        return spotify_link(kind, id);
     }
     let with_scheme = if raw.contains("://") {
         raw.to_string()
@@ -94,8 +106,8 @@ fn classify(raw: &str) -> Result<Link, String> {
                 .into_iter()
                 .filter(|s| !s.starts_with("intl-") && *s != "embed")
                 .collect();
-            match (segs.first().and_then(|k| kind_of(k)), segs.get(1)) {
-                (Some(k), Some(id)) if is_spotify_id(id) => Ok(Link::Spotify(k, (*id).into())),
+            match (segs.first(), segs.get(1)) {
+                (Some(k), Some(id)) => spotify_link(k, id),
                 _ => unsupported(),
             }
         }
@@ -448,7 +460,7 @@ async fn fetch(http: &Http, link: Link) -> Result<LinkList, String> {
             }
         }
         Link::Amazon => return Err("amazon".into()),
-        Link::Short(_) => return Err("unsupported".into()),
+        Link::Short(_) | Link::SpotifyOne(..) => return Err("unsupported".into()),
     };
     list.tracks.truncate(MAX_TRACKS);
     if list.tracks.is_empty() {
@@ -475,6 +487,75 @@ pub async fn playlist_import_link(
         link => link,
     };
     fetch(&Http::net().ok_or("network")?, link).await
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkMeta {
+    kind: &'static str,
+    title: String,
+    artist: String,
+    duration_sec: Option<u32>,
+}
+
+fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String> {
+    let raw = json_after(html, "id=\"__NEXT_DATA__\"").ok_or("not_found")?;
+    let v: Value = serde_json::from_str(raw).map_err(|_| "not_found")?;
+    let e = v
+        .pointer("/props/pageProps/state/data/entity")
+        .ok_or("not_found")?;
+    let artist = e
+        .get("artists")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|x| text(x, "/name"))
+                .filter(|n| !n.is_empty())
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+        .unwrap_or_default();
+    let title = text(e, "/name");
+    if title.is_empty() {
+        return Err("not_found".into());
+    }
+    Ok(LinkMeta {
+        kind,
+        title,
+        artist,
+        duration_sec: secs(e.get("duration").and_then(Value::as_u64)),
+    })
+}
+
+/// Link Spotify z wyszukiwarki: utwór i wykonawca z nazwą do szukania, playlista i album tylko z rodzajem.
+#[tauri::command]
+pub async fn spotify_link_meta(webview: tauri::Webview, url: String) -> Result<LinkMeta, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    if url.len() > 2048 {
+        return Err("unsupported".into());
+    }
+    let link = match classify(&url)? {
+        Link::Short(u) => resolve_short(u).await?,
+        link => link,
+    };
+    match link {
+        Link::SpotifyOne(kind, id) => {
+            let http = Http::net().ok_or("network")?;
+            let html = get(
+                &http,
+                &format!("https://open.spotify.com/embed/{kind}/{id}"),
+            )
+            .await?;
+            parse_spotify_one(kind, &html)
+        }
+        Link::Spotify(kind, _) => Ok(LinkMeta {
+            kind,
+            title: String::new(),
+            artist: String::new(),
+            duration_sec: None,
+        }),
+        _ => Err("unsupported".into()),
+    }
 }
 
 #[cfg(test)]
@@ -519,8 +600,17 @@ mod tests {
             classify("https://spotify.link/AbCdEf"),
             Ok(Link::Short(_))
         ));
+        assert_eq!(
+            classify(&format!("https://open.spotify.com/intl-de/track/{sp}?si=x")),
+            Ok(Link::SpotifyOne("track", sp.into()))
+        );
+        assert_eq!(
+            classify(&format!("spotify:artist:{sp}")),
+            Ok(Link::SpotifyOne("artist", sp.into()))
+        );
         for bad in [
-            "https://open.spotify.com/track/37i9dQZF1DXcBWIGoYBM5M",
+            "https://open.spotify.com/show/37i9dQZF1DXcBWIGoYBM5M",
+            "https://open.spotify.com/track/short",
             "https://example.com/playlist/1",
             "file:///C:/x",
             "https://music.apple.com/us/playlist/x/123",
@@ -623,5 +713,34 @@ mod tests {
                 .unwrap_err(),
             "not_found"
         );
+    }
+
+    #[test]
+    fn a_spotify_song_or_artist_link_gives_a_name_to_search() {
+        let page = |entity: serde_json::Value| {
+            let data = json!({"props": {"pageProps": {"state": {"data": {"entity": entity}}}}});
+            format!("<script id=\"__NEXT_DATA__\" type=\"application/json\">{data}</script>")
+        };
+        let song = page(
+            json!({"name": "Never Gonna Give You Up", "duration": 213_560,
+            "artists": [{"name": "Rick Astley"}, {"name": ""}, {"name": "Guest"}]}),
+        );
+        assert_eq!(
+            parse_spotify_one("track", &song),
+            Ok(LinkMeta {
+                kind: "track",
+                title: "Never Gonna Give You Up".into(),
+                artist: "Rick Astley, Guest".into(),
+                duration_sec: Some(214),
+            })
+        );
+        let artist =
+            parse_spotify_one("artist", &page(json!({"name": "Daft Punk", "duration": 0})));
+        assert_eq!(
+            artist.map(|m| (m.title, m.artist, m.duration_sec)),
+            Ok(("Daft Punk".into(), String::new(), None))
+        );
+        assert!(parse_spotify_one("track", &page(json!({"name": ""}))).is_err());
+        assert!(parse_spotify_one("track", "<html></html>").is_err());
     }
 }

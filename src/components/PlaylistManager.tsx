@@ -221,9 +221,11 @@ export function PlaylistManager({
   onPlay,
   onChanged,
   onSessionExpired,
+  importLink,
 }: {
   lang: Language;
   ownerName: string | null;
+  importLink?: string;
   onClose: () => void;
   onPlay: (tracks: Track[], index: number, title: string) => void;
   onChanged?: (change?: { deletedId?: string }) => void;
@@ -251,7 +253,7 @@ export function PlaylistManager({
   const [dragFrom, setDragFrom] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState<number | null>(null);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(!!importLink);
   const reqRef = useRef(0);
   const aliveRef = useRef(true);
   // po zamknięciu menedżera doczytywanie stron i sprawdzanie właściciela zabierały limit zapytań odtwarzaczowi
@@ -995,6 +997,7 @@ export function PlaylistManager({
         {importOpen && (
           <PlaylistImport
             lang={lang}
+            initialLink={importLink}
             onClose={() => setImportOpen(false)}
             onImported={(name) => {
               pushToast(fill(t.pmSpotifyImported, { name }), 'success');
@@ -1199,10 +1202,12 @@ function SpotifyConnect({
 
 function PlaylistImport({
   lang,
+  initialLink,
   onClose,
   onImported,
 }: {
   lang: Language;
+  initialLink?: string;
   onClose: () => void;
   onImported: (name: string) => void;
 }) {
@@ -1212,7 +1217,7 @@ function PlaylistImport({
   );
   const [lists, setLists] = useState<SpotifyPlaylist[] | null>(null);
   const [pick, setPick] = useState('');
-  const [link, setLink] = useState('');
+  const [link, setLink] = useState(initialLink ?? '');
   const [phase, setPhase] = useState<'idle' | 'reading' | 'matching' | 'done'>('idle');
   const busy = phase === 'reading' || phase === 'matching';
   const dialogRef = useSpotifyDialog(busy ? undefined : onClose);

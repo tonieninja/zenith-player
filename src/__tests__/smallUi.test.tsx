@@ -84,6 +84,7 @@ it('drops suggestions that belong to another query', async () => {
         handleRef={null}
         onSearch={() => {}}
         onPick={() => {}}
+        onLink={() => {}}
       />
     )
   );

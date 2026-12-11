@@ -1549,3 +1549,27 @@ fn only_the_main_window_uses_the_account() {
     assert!(signs_for("main"));
     assert!(!signs_for("mini-player") && !signs_for("lyrics-overlay") && !signs_for(""));
 }
+
+#[test]
+fn channel_paths_resolve_to_a_browse_id() {
+    assert!(resolvable_path("/@daftpunk"));
+    assert!(resolvable_path("/c/Daft%20Punk"));
+    for bad in [
+        "@daftpunk",
+        "/@a b",
+        "/@x?y=1",
+        "//evil.com",
+        &format!("/{}", "a".repeat(200)),
+    ] {
+        assert!(!resolvable_path(bad), "{bad}");
+    }
+    let data = json!({"endpoint": {"browseEndpoint": {"browseId": "UC_kRDKYrUlrbtrSiyu5Tflg"}}});
+    assert_eq!(
+        resolved_browse_id(&data).as_deref(),
+        Some("UC_kRDKYrUlrbtrSiyu5Tflg")
+    );
+    assert_eq!(
+        resolved_browse_id(&json!({"endpoint": {"urlEndpoint": {}}})),
+        None
+    );
+}

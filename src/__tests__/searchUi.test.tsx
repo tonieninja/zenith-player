@@ -46,6 +46,7 @@ describe('search box', () => {
           handleRef={null}
           onSearch={onSearch}
           onPick={vi.fn()}
+          onLink={vi.fn()}
         />
       );
     });
@@ -75,6 +76,47 @@ describe('search box', () => {
     expect(onSearch).toHaveBeenCalledWith('two');
     expect(el.value).toBe('two');
     expect(host.querySelector('.search-suggest')).toBeNull();
+  });
+});
+
+describe('pasted link', () => {
+  it('offers Play as the only suggestion and Enter opens the link instead of searching', async () => {
+    const onSearch = vi.fn();
+    const onLink = vi.fn();
+    const input = createRef<HTMLInputElement>();
+    await act(async () => {
+      root.render(
+        <SearchBox
+          lang="en"
+          t={t}
+          inputRef={input}
+          handleRef={null}
+          onSearch={onSearch}
+          onPick={vi.fn()}
+          onLink={onLink}
+        />
+      );
+    });
+    const el = input.current!;
+    await act(async () => el.focus());
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+        el,
+        'https://youtu.be/dQw4w9WgXcQ'
+      );
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect([...host.querySelectorAll('.search-suggest-row')].map((r) => r.textContent)).toEqual([
+      'Play this YouTube Music link',
+    ]);
+    await act(async () => {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(onLink).toHaveBeenCalledWith({ kind: 'track', id: 'dQw4w9WgXcQ' });
+    expect(onSearch).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem('zenith_search_history') ?? '[]')).not.toContain(
+      'https://youtu.be/dQw4w9WgXcQ'
+    );
   });
 });
 

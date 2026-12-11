@@ -45,6 +45,7 @@ import {
   renamePlaylist,
   deletePlaylist,
   addToPlaylist,
+  searchSongsStrict,
   setTrackRating,
   getTrackLikeStatus,
   nextLikeStatus,
@@ -116,6 +117,8 @@ import { getDiscordClientId } from './plugins/discordPresence';
 import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
 import { lastFirst, lastPlaylist, rememberPlaylist } from './utils/lastPlaylist';
+import { parseMusicLink, type MusicLink } from './utils/musicLink';
+import { matchOnYoutube } from './api/spotify';
 import {
   filterSections,
   filtersSnapshot,
@@ -725,6 +728,8 @@ export default function App() {
     void listAccounts().then(setAccounts);
   }, []);
   const [pmOpen, setPmOpen] = useState(false);
+  // wklejony link do playlisty lub albumu Spotify otwiera menedżera od razu na imporcie
+  const [pmLink, setPmLink] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
@@ -1694,23 +1699,31 @@ export default function App() {
       }, 45000);
       try {
         const various = translations[lang].variousArtists;
+        // kolekcja z wklejonego linku przychodzi bez nazwy, więc bierzemy ją z nagłówka strony
+        let named = collection;
+        const nameFrom = (title?: string) => {
+          if (named.title || !title) return;
+          named = { ...collection, title };
+          lastCollectionRef.current = named;
+          setBrowseTitle(title);
+        };
         const res = await loadPlaylistItems(
           collection.id,
           lang,
-          (items) => {
+          (items, title) => {
             if (dataSeq !== feedSeqRef.current.mood) return;
-            setSections([
-              { title: collection.title, items: withCollectionMeta(collection, items, various) },
-            ]);
+            nameFrom(title);
+            setSections([{ title: named.title, items: withCollectionMeta(named, items, various) }]);
             setFeedTabLoading('mood', false);
           },
           () => dataSeq !== feedSeqRef.current.mood
         );
         if (dataSeq !== feedSeqRef.current.mood) return;
+        nameFrom(res.title);
         if (res.items.length) {
           setBrowseEmptyKind(null);
           setSections([
-            { title: collection.title, items: withCollectionMeta(collection, res.items, various) },
+            { title: named.title, items: withCollectionMeta(named, res.items, various) },
           ]);
           return;
         }
@@ -5510,19 +5523,17 @@ export default function App() {
   );
 
   // samo id z linku: radio zaczyna od tego utworu (dla teledysku od jego wersji audio), a dalej daje kolejkę
-  const playLinkRef = useLatest(async (id: string) => {
-    if (!pluginManager.isEnabled('zenith-links')) return;
+  const startFromVideoRef = useLatest(async (id: string, polite: boolean) => {
     const list = await getRadioTracks(id, radioLangRef.current, true).catch(() => []);
     const seed = list.find((x) => x.id === id) ?? list[0];
-    if (!seed) return;
+    if (!seed) return false;
     const start = () => {
       // handleItemClick czyści przełączniki od razu, więc te ładowane po nim należą już do tego radia
       const started = handleItemClick(seed, undefined, list);
       loadRadioChips(seed.id, `RDAMVM${seed.id}`);
       return started;
     };
-    // link może otworzyć dowolna strona, więc nie przerywa tego, co gra: czeka jako następny
-    if (isPlayingRef.current && insertTrack(seed, true)) {
+    if (polite && isPlayingRef.current && insertTrack(seed, true)) {
       pushToast(
         t.ctxQueuedNext.replace('{title}', () => seed.title),
         'info',
@@ -5533,10 +5544,89 @@ export default function App() {
           onClick: () => void start(),
         }
       );
-      return;
+      return true;
     }
     await start();
+    return true;
   });
+  const playLinkRef = useLatest(async (id: string) => {
+    // link zenith:// może otworzyć dowolna strona, więc nie przerywa tego, co gra: czeka jako następny
+    if (pluginManager.isEnabled('zenith-links')) await startFromVideoRef.current(id, true);
+  });
+
+  const openMusicLinkRef = useLatest(async (link: MusicLink) => {
+    const L = translations[langRef.current];
+    const failed = () => pushToast(L.linkFailed, 'error');
+    const bare = (id: string, type: Track['type']): Track => ({
+      id,
+      type,
+      title: '',
+      artist: '',
+      cover: '',
+    });
+    try {
+      switch (link.kind) {
+        case 'track':
+          if (!(await startFromVideoRef.current(link.id, false))) failed();
+          return;
+        case 'playlist':
+        case 'album':
+          return void handleItemClick(bare(link.id, link.kind));
+        case 'artist':
+          return openBrowsePage(bare(link.id, 'artist'));
+        case 'handle': {
+          const id = await invoke<string | null>('ytm_resolve_url', {
+            lang: langRef.current,
+            path: link.path,
+          });
+          if (id?.startsWith('UC')) openBrowsePage(bare(id, 'artist'));
+          else failed();
+          return;
+        }
+        case 'spotify': {
+          const meta = await invoke<{
+            kind: string;
+            title: string;
+            artist: string;
+            durationSec: number | null;
+          }>('spotify_link_meta', { url: link.url });
+          if (meta.kind === 'track') {
+            const { videoIds } = await matchOnYoutube([meta], (q) =>
+              searchSongsStrict(q, langRef.current)
+            );
+            if (!videoIds[0] || !(await startFromVideoRef.current(videoIds[0], false))) failed();
+          } else if (meta.kind === 'artist') {
+            handleSearch(meta.title);
+          } else if (libAuthed) {
+            setPmLink(link.url);
+            setPmOpen(true);
+          } else {
+            pushToast(L.linkNeedsAccount, 'info');
+          }
+          return;
+        }
+      }
+    } catch {
+      failed();
+    }
+  });
+  const openMusicLink = useCallback(
+    (link: MusicLink) => void openMusicLinkRef.current(link),
+    [openMusicLinkRef]
+  );
+
+  // Ctrl+V z linkiem poza polem tekstowym wkleja go do wyszukiwarki z podpowiedzią „Odtwórz / Otwórz”
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable]')) return;
+      const text = e.clipboardData?.getData('text').trim() ?? '';
+      if (!parseMusicLink(text)) return;
+      e.preventDefault();
+      searchBoxRef.current?.showLink(text);
+    };
+    document.addEventListener('paste', onPaste);
+    return () => document.removeEventListener('paste', onPaste);
+  }, []);
 
   useEffect(() => {
     // jedna subskrypcja na życie okna: ponowne listen przy zmianie głośności zdublowałoby akcje
@@ -6782,6 +6872,7 @@ export default function App() {
             handleRef={searchBoxRef}
             onSearch={handleSearch}
             onPick={pickSuggestion}
+            onLink={openMusicLink}
           />
         </div>
         <div className="titlebar-actions">
@@ -8836,7 +8927,11 @@ export default function App() {
           <PlaylistManager
             lang={lang}
             ownerName={libAccount?.name ?? null}
-            onClose={() => setPmOpen(false)}
+            importLink={pmLink ?? undefined}
+            onClose={() => {
+              setPmOpen(false);
+              setPmLink(null);
+            }}
             onSessionExpired={() => {
               setLibAuthed(false);
               setUserPlaylists([]);
@@ -8844,6 +8939,7 @@ export default function App() {
               setLibSections([]);
               setSessionExpired(true);
               setPmOpen(false);
+              setPmLink(null);
             }}
             onPlay={(tracks, index, title) => {
               if (tracks[index]) handleItemClick(tracks[index], title, tracks);
