@@ -104,7 +104,7 @@ const AlbumCard = memo(function AlbumCard({
           decoding="async"
           alt=""
           className="yt-card-img"
-          {...coverAttrs(track, devicePixelRatio >= 2 ? 'large' : 'medium')}
+          {...coverAttrs(track, devicePixelRatio >= 2 ? 'card' : 'medium')}
         />
         <div className="yt-card-overlay">
           {track.type === 'artist' || track.type === 'profile' ? (

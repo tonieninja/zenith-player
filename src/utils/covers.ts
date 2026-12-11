@@ -57,7 +57,7 @@ export async function initCoverCache(): Promise<void> {
   if (/^http:\/\/127\.0\.0\.1:\d+\/cover\/[^/]+\/$/.test(base)) coverBase = base;
 }
 
-export function cachedCoverUrl(src: string, px: 120 | 240 | 544): string {
+export function cachedCoverUrl(src: string, px: 120 | 240 | 480 | 544): string {
   if (!coverBase || !src || !COVER_HOSTS.test(src)) return src;
   return `${coverBase}${px}/${encodeURIComponent(src)}`;
 }
@@ -71,10 +71,11 @@ type CoverTrack = {
 
 export function coverAttrs(
   track: CoverTrack,
-  size: 'thumb' | 'small' | 'medium' | 'large' = 'small'
+  size: 'thumb' | 'small' | 'medium' | 'card' | 'large' = 'small'
 ) {
+  const big = size === 'large' || size === 'card';
   let src = localCover(
-    size === 'large'
+    big
       ? track.coverLarge || track.cover || track.coverSmall || ''
       : size === 'medium'
         ? track.cover || track.coverLarge || track.coverSmall || ''
@@ -84,9 +85,10 @@ export function coverAttrs(
   if (!src)
     src = isYouTubeVideoId(track.id) ? `${YTIMG}${track.id}/hqdefault.jpg` : FALLBACK_AVATAR;
   // hqdefault ma wbudowane czarne pasy widoczne w kwadratowym kadrze, a hq720 to czyste 16:9
-  if (size === 'large' && src.startsWith(YTIMG))
-    src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
-  const cached = cachedCoverUrl(src, size === 'large' ? 544 : size === 'thumb' ? 120 : 240);
+  if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
+  // 544 serwer zwraca dopiero po pobraniu i przeskalowaniu, więc zostaje dla okładek stojących samotnie
+  const px = size === 'large' ? 544 : size === 'card' ? 480 : size === 'thumb' ? 120 : 240;
+  const cached = cachedCoverUrl(src, px);
   return {
     src: cached,
     onLoad: imgLoaded,

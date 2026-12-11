@@ -7,7 +7,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const TRIM_TO: u64 = 48 * 1024 * 1024;
-const ALLOWED_PX: [u32; 3] = [THUMB_PX, 240, 544];
+// 480 to karty przy skali 200% (176-240 px CSS); bez pliku w cache idą przekierowaniem, nie czekają jak 544
+const ALLOWED_PX: [u32; 4] = [THUMB_PX, 240, 480, 544];
 const THUMB_PX: u32 = 120;
 const ALLOWED_HOSTS: [&str; 5] = [
     "i.ytimg.com",
@@ -255,6 +256,10 @@ mod tests {
         let ok = parse_path("/240/https%3A%2F%2Fi.ytimg.com%2Fvi%2Fabc%2Fhqdefault.jpg").unwrap();
         assert_eq!(ok, (240, "https://i.ytimg.com/vi/abc/hqdefault.jpg".into()));
         assert!(parse_path("/241/https%3A%2F%2Fi.ytimg.com%2Fx").is_none());
+        assert_eq!(
+            parse_path("/480/https%3A%2F%2Fi.ytimg.com%2Fx").unwrap().0,
+            480
+        );
         assert!(parse_path("/240/https%3A%2F%2Fevil.com%2Fx").is_none());
         assert!(parse_path("/240/http%3A%2F%2Fi.ytimg.com%2Fx").is_none());
     }
