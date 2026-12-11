@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Download, FileUp, FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 import type { Track } from '../api/youtube';
 import { listCollections, trackIn, type Collection } from '../api/library';
 import { errorText, translations, type Language } from '../i18n';
@@ -273,6 +273,44 @@ export function LocalLibrary({
   useEffect(refreshSide, [refreshSide]);
   useEffect(refreshRows, [refreshRows]);
 
+  const importM3u = () =>
+    void invoke<{ id: number | null; name: string; added: number; total: number } | null>(
+      'm3u_import'
+    ).then(
+      (r) => {
+        if (!r) return;
+        if (r.id === null) return pushToast(t.libImportEmpty, 'error');
+        pushToast(
+          t.libImportDone
+            .replace('{n}', String(r.added))
+            .replace('{total}', String(r.total))
+            .replace('{name}', () => r.name),
+          'success'
+        );
+        refreshSide();
+        setView({ kind: 'collection', id: r.id });
+      },
+      (e) => pushToast(errorText(t, e), 'error')
+    );
+
+  // eksport bierze całą kolekcję, a nie wiersze przefiltrowane wyszukiwaniem
+  const exportM3u = (c: Collection) =>
+    void invoke<LibTrack[]>('lib_query', {
+      query: { collection: c.id, tag: null, search: null, sort: null },
+    })
+      .then((all) =>
+        invoke<string>('m3u_export', { name: c.name, tracks: all.map((r) => trackIn(toTrack(r))) })
+      )
+      .then(
+        (path) =>
+          pushToast(
+            t.pmExportSaved.replace('{path}', () => path),
+            'success',
+            6000
+          ),
+        (e) => pushToast(errorText(t, e), 'error')
+      );
+
   const current = view.kind === 'collection' ? cols.find((c) => c.id === view.id) : undefined;
   const title =
     view.kind === 'collection'
@@ -343,6 +381,9 @@ export function LocalLibrary({
             >
               <Plus size={14} /> {t.libNewCollection}
             </button>
+            <button type="button" className="local-lib-nav local-lib-add" onClick={importM3u}>
+              <FileUp size={14} /> {t.libImportM3u}
+            </button>
             {tags.length > 0 && <div className="local-lib-folder">{t.libTags}</div>}
             <div className="lib-chips">
               {tags.map((g) => (
@@ -382,6 +423,17 @@ export function LocalLibrary({
                   { value: 'recent', label: t.libSortRecent },
                 ]}
               />
+              {current && current.count > 0 && (
+                <button
+                  type="button"
+                  className="np-cancel-btn"
+                  aria-label={t.libExportM3u}
+                  title={t.libExportM3u}
+                  onClick={() => exportM3u(current)}
+                >
+                  <Download size={16} />
+                </button>
+              )}
               {current && (
                 <button
                   type="button"

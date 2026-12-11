@@ -1,0 +1,325 @@
+use crate::library::TrackIn;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use tauri::AppHandle;
+
+#[derive(Debug, PartialEq)]
+enum Loc {
+    Youtube(String),
+    File(PathBuf),
+}
+
+#[derive(Debug, PartialEq)]
+struct Entry {
+    loc: Loc,
+    artist: String,
+    title: String,
+    duration: Option<f64>,
+}
+
+fn youtube_id(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.starts_with("http") {
+        return None;
+    }
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let id = if host.ends_with("youtu.be") {
+        path.split(['?', '#', '/']).next().map(str::to_string)
+    } else if host.ends_with("youtube.com") {
+        let query = path.split_once('?').map_or("", |(_, q)| q);
+        query
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("v="))
+            .map(str::to_string)
+    } else {
+        None
+    };
+    id.filter(|i| crate::downloads::valid_id(i))
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = b
+            .get(i + 1..i + 3)
+            .and_then(|h| std::str::from_utf8(h).ok());
+        match hex
+            .filter(|_| b[i] == b'%')
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+// ścieżki w M3U bywają względne do pliku listy albo zapisane jako file:///C:/...
+fn file_path(line: &str, base: &Path) -> PathBuf {
+    let raw = match line.strip_prefix("file://") {
+        Some(rest) => {
+            let rest = percent_decode(rest);
+            let drive = rest.as_bytes().get(2) == Some(&b':') && rest.starts_with('/');
+            if drive {
+                rest[1..].to_string()
+            } else {
+                rest
+            }
+        }
+        None => line.to_string(),
+    };
+    let p = PathBuf::from(raw);
+    if p.is_absolute() {
+        p
+    } else {
+        base.join(p)
+    }
+}
+
+/// Tytuł listy z #PLAYLIST i pozycje; inne adresy niż YouTube są pomijane.
+fn parse(text: &str, base: &Path) -> (Option<String>, Vec<Entry>) {
+    let mut title = None;
+    let mut info: Option<(Option<f64>, String, String)> = None;
+    let mut out = Vec::new();
+    for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(t) = line.strip_prefix("#PLAYLIST:") {
+            title = Some(t.trim().to_string()).filter(|t| !t.is_empty());
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("#EXTINF:") {
+            let (dur, name) = rest.split_once(',').unwrap_or((rest, ""));
+            let d = dur
+                .split_whitespace()
+                .next()
+                .and_then(|d| d.parse::<f64>().ok())
+                .filter(|d| *d > 0.0);
+            let (a, t) = name.split_once(" - ").unwrap_or(("", name));
+            info = Some((d, a.trim().to_string(), t.trim().to_string()));
+            continue;
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let (duration, artist, title_) = info.take().unwrap_or_default();
+        let loc = match youtube_id(line) {
+            Some(id) => Loc::Youtube(id),
+            None if line.contains("://") && !line.starts_with("file://") => continue,
+            None => Loc::File(file_path(line, base)),
+        };
+        out.push(Entry {
+            loc,
+            artist,
+            title: title_,
+            duration,
+        });
+    }
+    (title, out)
+}
+
+fn one_line(s: &str) -> String {
+    s.replace(['\r', '\n'], " ")
+}
+
+fn write(name: &str, tracks: &[TrackIn]) -> String {
+    let mut s = format!("#EXTM3U\n#PLAYLIST:{}\n", one_line(name));
+    for t in tracks {
+        let loc = if crate::local_files::is_local_id(&t.id) {
+            match crate::local_files::path_of(&t.id) {
+                Some(p) => p.display().to_string(),
+                None => continue,
+            }
+        } else {
+            format!("https://music.youtube.com/watch?v={}", t.id)
+        };
+        let dur = t.duration_sec.map_or(-1, |d| d.round() as i64);
+        let who = match one_line(&t.artist) {
+            a if a.is_empty() => one_line(&t.title),
+            a => format!("{a} - {}", one_line(&t.title)),
+        };
+        s.push_str(&format!("#EXTINF:{dur},{who}\n{loc}\n"));
+    }
+    s
+}
+
+/// Lista do Pobranych jako M3U8: pliki lokalne ze ścieżką, reszta jako link do YouTube Music.
+#[tauri::command(async)]
+pub fn m3u_export(app: AppHandle, name: String, tracks: Vec<TrackIn>) -> Result<String, String> {
+    let contents = write(&name, &tracks);
+    crate::export_file::save_playlist_export(app, name, "m3u8".into(), contents)
+}
+
+#[derive(Serialize)]
+pub struct Imported {
+    id: Option<i64>,
+    name: String,
+    added: usize,
+    total: usize,
+}
+
+fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
+    entries
+        .into_iter()
+        .filter_map(|e| match e.loc {
+            Loc::Youtube(id) => Some(TrackIn {
+                title: if e.title.is_empty() {
+                    id.clone()
+                } else {
+                    e.title
+                },
+                id,
+                artist: e.artist,
+                album: None,
+                duration_sec: e.duration,
+                cover: None,
+            }),
+            // shortcut: plik spoza folderów biblioteki gra tylko w tej sesji; po restarcie trzeba dodać jego folder
+            Loc::File(p) => crate::local_files::open_file(&p).map(|t| TrackIn {
+                id: t.id,
+                title: t.title,
+                artist: t.artist,
+                album: t.album,
+                duration_sec: t.duration,
+                cover: None,
+            }),
+        })
+        .collect()
+}
+
+/// Wybrana lista M3U staje się nową kolekcją; None, gdy okno wyboru zamknięto.
+#[tauri::command]
+pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(
+                rfd::AsyncFileDialog::new()
+                    .set_parent(&parent)
+                    .add_filter("M3U", &["m3u", "m3u8"])
+                    .pick_file(),
+            );
+        })
+        .map_err(|e| e.to_string())?;
+    let Some(file) = rx.await.map_err(|e| e.to_string())?.await else {
+        return Ok(None);
+    };
+    let path = file.path().to_path_buf();
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let (title, entries) = parse(
+        &String::from_utf8_lossy(&bytes),
+        path.parent().unwrap_or(Path::new("")),
+    );
+    let name = title
+        .or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "M3U".into());
+    let total = entries.len();
+    let tracks = tracks_of(entries);
+    if tracks.is_empty() {
+        return Ok(Some(Imported {
+            id: None,
+            name,
+            added: 0,
+            total,
+        }));
+    }
+    let id = crate::library::lib_collection_save(None, name.clone(), String::new())?;
+    for t in &tracks {
+        crate::library::lib_collection_add(id, t.clone())?;
+    }
+    Ok(Some(Imported {
+        id: Some(id),
+        name,
+        added: tracks.len(),
+        total,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn youtube_links_of_every_shape_give_the_video_id() {
+        let id = Some("dQw4w9WgXcQ".to_string());
+        assert_eq!(
+            youtube_id("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RD"),
+            id
+        );
+        assert_eq!(
+            youtube_id("https://www.youtube.com/watch?feature=x&v=dQw4w9WgXcQ"),
+            id
+        );
+        assert_eq!(youtube_id("https://youtu.be/dQw4w9WgXcQ?t=3"), id);
+        assert_eq!(youtube_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
+        assert_eq!(youtube_id("https://youtube.com/watch?v=short"), None);
+    }
+
+    #[test]
+    fn a_playlist_keeps_names_durations_and_resolves_paths() {
+        let base = if cfg!(windows) {
+            Path::new(r"D:\Lists")
+        } else {
+            Path::new("/lists")
+        };
+        let (uri, want) = if cfg!(windows) {
+            ("file:///C:/My%20Music/a.flac", "C:/My Music/a.flac")
+        } else {
+            (
+                "file:///home/me/My%20Music/a.flac",
+                "/home/me/My Music/a.flac",
+            )
+        };
+        let text = format!(
+            "\u{feff}#EXTM3U\n#PLAYLIST:Road trip\n#EXTINF:213,Daft Punk - One More Time\nhttps://youtu.be/FGBhQbmPwH8\n\n#EXTINF:-1,Intro\nmusic/intro.mp3\nhttps://radio.example/stream\n{uri}\n"
+        );
+        let (title, e) = parse(&text, base);
+        assert_eq!(title.as_deref(), Some("Road trip"));
+        assert_eq!(e.len(), 3);
+        assert_eq!(e[0].loc, Loc::Youtube("FGBhQbmPwH8".into()));
+        assert_eq!(
+            (e[0].artist.as_str(), e[0].title.as_str(), e[0].duration),
+            ("Daft Punk", "One More Time", Some(213.0))
+        );
+        assert_eq!(e[1].loc, Loc::File(base.join("music/intro.mp3")));
+        assert_eq!(
+            (e[1].artist.as_str(), e[1].title.as_str(), e[1].duration),
+            ("", "Intro", None)
+        );
+        assert_eq!(e[2].loc, Loc::File(PathBuf::from(want)));
+    }
+
+    #[test]
+    fn export_writes_links_and_skips_local_files_it_cannot_find() {
+        let t = |id: &str, artist: &str| TrackIn {
+            id: id.into(),
+            title: "Song\nTwo".into(),
+            artist: artist.into(),
+            album: None,
+            duration_sec: Some(200.4),
+            cover: None,
+        };
+        let out = write(
+            "Mix",
+            &[
+                t("FGBhQbmPwH8", "Artist"),
+                t("AAAAAAAAAAL", "Gone"),
+                t("dQw4w9WgXcQ", ""),
+            ],
+        );
+        assert_eq!(
+            out,
+            "#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:200,Artist - Song Two\nhttps://music.youtube.com/watch?v=FGBhQbmPwH8\n#EXTINF:200,Song Two\nhttps://music.youtube.com/watch?v=dQw4w9WgXcQ\n"
+        );
+    }
+}

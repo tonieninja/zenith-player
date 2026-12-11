@@ -28,6 +28,7 @@ mod local_api;
 mod local_files;
 mod login_nav;
 mod lyrics;
+mod m3u;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
@@ -1154,6 +1155,8 @@ pub fn run() {
             local_files::local_bind,
             local_files::local_list,
             local_files::local_open_dropped,
+            m3u::m3u_export,
+            m3u::m3u_import,
             local_files::local_pick_folder,
             library::lib_collections,
             library::lib_collection_save,

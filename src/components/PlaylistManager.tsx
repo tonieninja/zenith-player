@@ -595,6 +595,23 @@ export function PlaylistManager({
       pushToast(fill(t.pmExportSaved, { path }), 'success', 6000);
     });
 
+  const saveM3u = () =>
+    run(async () => {
+      if (!active || partial) return;
+      const path = await invoke<string>('m3u_export', {
+        name: active.title,
+        tracks: entries.map((e) => ({
+          id: e.videoId,
+          title: e.title,
+          artist: e.artist,
+          album: e.album || null,
+          durationSec: e.durationSec,
+          cover: null,
+        })),
+      });
+      pushToast(fill(t.pmExportSaved, { path }), 'success', 6000);
+    });
+
   const kinds: { id: PlaylistKind | 'all'; label: string }[] = [
     { id: 'all', label: t.pmKindAll },
     { id: 'own', label: t.pmKindOwn },
@@ -837,6 +854,12 @@ export function PlaylistManager({
                         label: t.pmExportJson,
                         disabled: partial || !entries.length,
                         onSelect: () => void saveExport('json'),
+                      },
+                      {
+                        key: 'm3u',
+                        label: t.pmExportM3u,
+                        disabled: partial || !entries.length,
+                        onSelect: () => void saveM3u(),
                       },
                       {
                         key: 'spotify',

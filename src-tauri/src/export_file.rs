@@ -34,7 +34,7 @@ pub fn save_playlist_export(
     contents: String,
 ) -> Result<String, String> {
     let ext = match ext.as_str() {
-        "csv" | "json" => ext,
+        "csv" | "json" | "m3u8" => ext,
         _ => return Err("bad extension".into()),
     };
     let dir = app

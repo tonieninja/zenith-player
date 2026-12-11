@@ -585,11 +585,11 @@ fn local_path(id: &str) -> Option<PathBuf> {
 
 #[derive(Serialize)]
 pub struct LocalTrack {
-    id: String,
-    title: String,
-    artist: String,
-    album: Option<String>,
-    duration: Option<f64>,
+    pub(crate) id: String,
+    pub(crate) title: String,
+    pub(crate) artist: String,
+    pub(crate) album: Option<String>,
+    pub(crate) duration: Option<f64>,
 }
 
 #[derive(Serialize, Default)]
@@ -602,27 +602,38 @@ pub struct Dropped {
 #[tauri::command(async)]
 pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
     let mut out = Dropped::default();
-    let mut found = Vec::new();
     for p in paths.iter().map(PathBuf::from).take(1000) {
         if p.is_dir() {
             out.folders.push(p.to_string_lossy().to_string());
-        } else if p.is_file() && is_audio(&p) {
-            let t = read_tags(&p, p.parent().unwrap_or(Path::new("")));
-            let id = local_id(&p.to_string_lossy());
-            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
-            out.tracks.push(LocalTrack {
-                id: id.clone(),
-                title: t.title.or(stem).unwrap_or_default(),
-                artist: t.artist.unwrap_or_default(),
-                album: t.album,
-                duration: t.duration,
-            });
-            found.push((id, p));
+        } else if let Some(t) = open_file(&p) {
+            out.tracks.push(t);
         }
     }
-    let mut d = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
-    d.get_or_insert_with(HashMap::new).extend(found);
     out
+}
+
+/// Plik audio spoza biblioteki: gra do końca sesji pod tym samym id, jakie dostałby ze skanu.
+pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
+    if !p.is_file() || !is_audio(p) {
+        return None;
+    }
+    let t = read_tags(p, p.parent().unwrap_or(Path::new("")));
+    let id = local_id(&p.to_string_lossy());
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
+    let mut d = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
+    d.get_or_insert_with(HashMap::new)
+        .insert(id.clone(), p.to_path_buf());
+    Some(LocalTrack {
+        id,
+        title: t.title.or(stem).unwrap_or_default(),
+        artist: t.artist.unwrap_or_default(),
+        album: t.album,
+        duration: t.duration,
+    })
+}
+
+pub(crate) fn path_of(id: &str) -> Option<PathBuf> {
+    local_path(id)
 }
 
 // shortcut: bez okładek z plików, lista pokazuje zastępczą; dodać, gdy ktoś poprosi o okładki z tagów
