@@ -16,6 +16,7 @@ jobs:
   winget:
     if: ${{ !github.event.release.prerelease }}
     runs-on: windows-latest
+    timeout-minutes: 20
     env:
       HAS_WINGET: ${{ secrets.WINGET_TOKEN != '' }}
     steps:
@@ -39,6 +40,7 @@ jobs:
   aur-and-homebrew:
     if: ${{ !github.event.release.prerelease }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # sekrety tylko w krokach, które pushują, a nie w środowisku akcji i skryptu pobierającego pliki
     env:
       HAS_AUR: ${{ secrets.AUR_SSH_KEY != '' }}

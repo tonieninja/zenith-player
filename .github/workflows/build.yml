@@ -26,6 +26,7 @@ jobs:
         # arm64 dochodzi tylko przy paczkach; testy nie zależą od architektury, więc idą raz, na x64
         runner: ${{ (startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') && fromJSON('["ubuntu-22.04", "ubuntu-22.04-arm"]') || fromJSON('["ubuntu-22.04"]') }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     env:
       TESTS: ${{ matrix.runner == 'ubuntu-22.04' }}
     steps:
@@ -101,6 +102,7 @@ jobs:
               base: 'ghcr.io/pkgforge-dev/archlinux@sha256:f38f60df50f4ccf5a2ff93603f60cdce3809c7d637c5ab8a82f65b85984c8440',
             }
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       # kontener widzi cały katalog roboczy, więc token GitHuba nie może zostać w .git/config
       - uses: actions/checkout@v7
@@ -142,6 +144,7 @@ jobs:
         image: ['ubuntu:22.04', 'debian:12', 'ubuntu:24.04']
         arch: [amd64, arm64]
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 15
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v7
@@ -153,6 +156,7 @@ jobs:
   macos:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v5
@@ -190,6 +194,7 @@ jobs:
           # cross z x64: rquickjs ma gotowe bindingi dla tego celu, ring bierze clang z obrazu runnera
           - { target: aarch64-pc-windows-msvc, arch: arm64 }
     runs-on: windows-latest
+    timeout-minutes: 60
     env:
       # podpis SignPath tylko dla tagów i po ustawieniu zmiennych repo; bez nich build idzie jak dotąd, bez podpisu
       SIGNPATH: ${{ vars.SIGNPATH_PROJECT_SLUG != '' && startsWith(github.ref, 'refs/tags/v') }}
@@ -329,6 +334,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     needs: [linux, linux-appimage, linux-appimage-smoke, macos, windows]
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
