@@ -1,5 +1,5 @@
 import type { Recap } from '../api/recap';
-import { FONT, fitLine, loadCardFont, roundRect } from '../plugins/shareCard';
+import { FONT, fitLine, loadCardFont, roundRect, wrapText } from '../plugins/shareCard';
 
 export interface RecapCardText {
   title: string;
@@ -66,14 +66,15 @@ export async function generateRecapCard(
   stats.forEach(([v, label], i) => {
     const x = PAD + i * (colW + gap);
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    roundRect(ctx, x, 490, colW, 130, 20);
+    roundRect(ctx, x, 490, colW, 150, 20);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 52px ${FONT}`;
-    ctx.fillText(fitLine(ctx, num(v), colW - 48), x + 24, 560);
+    ctx.fillText(fitLine(ctx, num(v), colW - 48), x + 24, 554);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
-    ctx.font = `600 24px ${FONT}`;
-    ctx.fillText(fitLine(ctx, label, colW - 48), x + 24, 598);
+    ctx.font = `600 22px ${FONT}`;
+    // dłuższe etykiety, np. „dni z rzędu, najdłuższa seria”, nie mieszczą się w jednym wierszu kafelka
+    wrapText(ctx, label, x + 24, 592, colW - 48, 26, 2);
   });
 
   const list = (head: string, rows: [string, string?][], top: number) => {

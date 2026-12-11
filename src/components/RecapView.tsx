@@ -12,7 +12,7 @@ import {
 import { createWithTracks } from '../api/playlistManager';
 import { addToCollection } from '../api/library';
 import { translations, type Language } from '../i18n';
-import { coverAttrs } from '../utils/covers';
+import { coverAttrs, isYouTubeVideoId } from '../utils/covers';
 import { generateRecapCard } from '../utils/recapCard';
 import { copyPngToClipboard } from '../plugins/shareCard';
 import { pushToast } from './Toast';
@@ -40,14 +40,21 @@ export function RecapView({
   const [period, setPeriod] = useState<RecapPeriod>(() => defaultRecapPeriod());
   const [busy, setBusy] = useState<'card' | 'save' | null>(null);
   const [data, setData] = useState<Recap | null>(null);
+  // rok w nagłówku i nazwie playlisty liczony z chwili pobrania, nie z bieżącego renderu po północy
+  const [asOf, setAsOf] = useState(() => new Date());
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
     setData(null);
     setFailed(false);
-    getRecap(period).then(
-      (r) => live && setData(r),
+    const now = new Date();
+    getRecap(period, now).then(
+      (r) => {
+        if (!live) return;
+        setAsOf(now);
+        setData(r);
+      },
       () => live && setFailed(true)
     );
     return () => {
@@ -66,15 +73,20 @@ export function RecapView({
     lastYear: t.recapLastYear,
     all: t.recapAll,
   };
-  const tracks: Track[] = (data?.topTracks ?? []).map((x) => ({
+  // odsłuchy ze starego importu Last.fm nie mają id, więc nie da się ich zagrać ani zapisać
+  const top = (data?.topTracks ?? []).filter((x) => x.id);
+  const tracks: Track[] = top.map((x) => ({
     id: x.id,
     type: 'track',
     title: x.title,
     artist: x.artist,
     cover: '',
   }));
+  const shown = tracks.slice(0, SHOWN_TRACKS);
+  // playlista YouTube przyjmie tylko filmy YouTube, kolekcja w bibliotece także pliki lokalne
+  const toSave = authed ? tracks.filter((x) => isYouTubeVideoId(x.id)) : tracks;
   const peak = Math.max(1, ...(data?.hours ?? [0]));
-  const year = recapYear(period);
+  const year = recapYear(period, asOf);
   const heading = year ? fill(t.recapYour, { year }) : labels[period];
 
   const copyCard = async () => {
@@ -104,21 +116,21 @@ export function RecapView({
   };
 
   const saveTop = async () => {
-    if (!data || busy || !tracks.length) return;
+    if (!data || busy || !toSave.length) return;
     setBusy('save');
-    const name = fill(t.recapPlaylistName, { n: tracks.length, period: year ?? labels[period] });
+    const name = fill(t.recapPlaylistName, { n: toSave.length, period: year ?? labels[period] });
     try {
       if (authed) {
         await createWithTracks(
           name,
           '',
           'PRIVATE',
-          tracks.map((x) => x.id),
+          toSave.map((x) => x.id),
           lang
         );
       } else {
         const id = await invoke<number>('lib_collection_save', { id: null, name, folder: '' });
-        for (const tr of tracks) await addToCollection(id, tr);
+        for (const tr of toSave) await addToCollection(id, tr);
       }
       pushToast(fill(t.recapSaved, { name }), 'success');
       onSaved?.();
@@ -168,10 +180,10 @@ export function RecapView({
             <button
               type="button"
               className="mood-chip"
-              disabled={busy !== null || !tracks.length}
+              disabled={busy !== null || !toSave.length}
               onClick={() => void saveTop()}
             >
-              <ListPlus size={15} aria-hidden="true" /> {fill(t.recapSaveTop, { n: tracks.length })}
+              <ListPlus size={15} aria-hidden="true" /> {fill(t.recapSaveTop, { n: toSave.length })}
             </button>
           </div>
           <section className="recap-tiles">
@@ -223,21 +235,15 @@ export function RecapView({
             <section className="recap-card">
               <h2>{t.recapTopTracks}</h2>
               <ol className="recap-list">
-                {tracks.slice(0, SHOWN_TRACKS).map((tr, i) => (
+                {shown.map((tr, i) => (
                   <li key={`${tr.id}-${i}`}>
-                    <button
-                      type="button"
-                      className="recap-track"
-                      onClick={() => onPlay(tr, tracks)}
-                    >
+                    <button type="button" className="recap-track" onClick={() => onPlay(tr, shown)}>
                       <img alt="" loading="lazy" decoding="async" {...coverAttrs(tr, 'thumb')} />
                       <span className="recap-list-name">
                         {tr.title}
                         <em>{tr.artist}</em>
                       </span>
-                      <span className="recap-list-meta">
-                        ×{num.format(data.topTracks[i].plays)}
-                      </span>
+                      <span className="recap-list-meta">×{num.format(top[i].plays)}</span>
                     </button>
                   </li>
                 ))}

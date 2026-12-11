@@ -886,7 +886,7 @@
   "recapPlaylistName": "Zenith top {n} · {period}",
   "recapSaved": "“{name}” salva",
   "recapSaveFailed": "Não foi possível salvar a playlist.",
-  "recapBannerSub": "{n} minutos, a maioria com {artist}",
+  "recapBannerSub": "{n} min · no topo: {artist}",
   "recapBannerOpen": "Ver sua retrospectiva",
   "recapBannerHide": "Ocultar até o próximo ano",
   "automix": "Automix",

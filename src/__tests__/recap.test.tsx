@@ -87,8 +87,13 @@ describe('listening recap', () => {
   });
 
   it('saves the top songs as a collection without an account', async () => {
+    // stary import z Last.fm zostawił odsłuchy bez id; nie mogą trafić do kolekcji
+    const withImport = {
+      ...RECAP,
+      topTracks: [...RECAP.topTracks, { id: '', title: 'Old', artist: 'X', plays: 3 }],
+    };
     invoke.mockImplementation(async (cmd: string) =>
-      cmd === 'listening_recap' ? RECAP : cmd === 'lib_collection_save' ? 7 : undefined
+      cmd === 'listening_recap' ? withImport : cmd === 'lib_collection_save' ? 7 : undefined
     );
     const el = await mount();
     const save = [...el.querySelectorAll<HTMLButtonElement>('.recap-actions button')].find((b) =>
@@ -104,6 +109,7 @@ describe('listening recap', () => {
       'lib_collection_add',
       expect.objectContaining({ id: 7, track: expect.objectContaining({ id: 'aaaaaaaaaaa' }) })
     );
+    expect(invoke.mock.calls.filter(([cmd]) => cmd === 'lib_collection_add')).toHaveLength(1);
   });
 
   it('shows the home banner in December until it is hidden for that year', async () => {
@@ -116,7 +122,7 @@ describe('listening recap', () => {
     const root = createRoot(el);
     await act(async () => root.render(<RecapBanner lang="en" onOpen={onOpen} />));
     expect(el.textContent).toContain('Your 2026');
-    expect(el.textContent).toContain('most of them with Band');
+    expect(el.textContent).toContain('top artist: Band');
     act(() => el.querySelector<HTMLButtonElement>('.recap-banner-open')!.click());
     expect(onOpen).toHaveBeenCalled();
     act(() => el.querySelector<HTMLButtonElement>('.recap-banner-hide')!.click());

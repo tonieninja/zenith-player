@@ -50,7 +50,7 @@ export function recapYear(p: RecapPeriod, now = new Date()): number | null {
   return null;
 }
 
-export function getRecap(p: RecapPeriod): Promise<Recap> {
-  const [from, to] = periodRange(p);
+export function getRecap(p: RecapPeriod, now = new Date()): Promise<Recap> {
+  const [from, to] = periodRange(p, now);
   return invoke<Recap>('listening_recap', { from, to });
 }
