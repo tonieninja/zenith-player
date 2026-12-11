@@ -94,9 +94,12 @@ export const SearchBox = memo(function SearchBox({
   const rows = useMemo<Row[]>(() => {
     if (!q) return recent.map((query) => ({ kind: 'recent', query }));
     // podpowiedzi do początku wpisywanego tekstu mogą zostać do nowych, do innego zapytania już nie
-    if (!hints || !q.toLowerCase().startsWith(hints.q.toLowerCase())) return [];
+    const lower = q.toLowerCase();
+    if (!hints || !lower.startsWith(hints.q.toLowerCase())) return [];
     return [
-      ...hints.data.texts.map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
+      ...hints.data.texts
+        .filter((s) => s.query.toLowerCase().startsWith(lower))
+        .map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
       ...hints.data.items.map((item): Row => ({ kind: 'item', item })),
     ];
   }, [q, recent, hints]);
