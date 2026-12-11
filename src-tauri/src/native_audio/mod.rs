@@ -605,6 +605,22 @@ fn fresh_preroll(d: &Deck) -> bool {
     !d.src.is_empty() && !d.errored && !d.want_play && d.buf.is_some() && pos_of(d) < 0.5
 }
 
+// wczytany albo uzbrojony następny utwór zostaje na wznowienie: drugiego prerolla przed końcem już nie będzie
+fn park_other(st: &mut State, tail: bool) {
+    let o = 1 - st.active;
+    let d = &st.decks[o];
+    let started = d.out.playing.load(Ordering::SeqCst) || d.ended;
+    if tail || started || d.errored || d.src.is_empty() {
+        silence_other(st);
+        return;
+    }
+    let d = &mut st.decks[o];
+    d.want_play = false;
+    set_playing(d, false);
+    d.gain = 0.0;
+    apply_volume(st, o);
+}
+
 fn silence_other(st: &mut State) {
     let o = 1 - st.active;
     // next w trakcie przejścia ucinał wychodzący utwór bez wyciszenia (trzask)
@@ -701,8 +717,9 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 clear_deck(&mut st.decks[a]);
             }
             Cmd::Pause => {
+                let tail = st.fading;
                 cancel_fade(&mut st);
-                silence_other(&mut st);
+                park_other(&mut st, tail);
                 let d = &mut st.decks[a];
                 if d.want_play {
                     // przejście czekające na adres następnego utworu nie może po pauzie zagrać samo
@@ -3070,6 +3087,10 @@ mod engine_tests {
         assert!(t < 1.0, "play after end restarts: {t}");
 
         assert!(preroll(&url("tone.m4a"), true));
+        // pauza przed końcem utworu nie może zgubić wczytanego następnego
+        run_cmd(Cmd::Pause);
+        assert!(with(|st| st.decks[1 - st.active].src.ends_with("tone.m4a")).unwrap());
+        play().await.unwrap();
         crossfade(url("tone.m4a"), 0.6).await.unwrap();
         let s = snapshot();
         assert!(s.crossfading && s.src.ends_with("tone.m4a"));

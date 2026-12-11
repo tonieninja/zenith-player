@@ -285,8 +285,10 @@ export class DualAudio {
   }
 
   pause() {
+    // wczytany następny utwór zostaje na wznowienie; wyciszany jest tylko ogon przejścia
+    const tail = Boolean(this.fadeRaf) || !this.other.paused;
     this.cancelFade();
-    this.silenceOther();
+    if (tail) this.silenceOther();
     this.applyMasterVolume();
     this.el.pause();
   }

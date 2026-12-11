@@ -5715,9 +5715,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unOcclude = installWindowOcclusionHandlers(() => {
-      audioRef.current?.releaseInactive();
-    });
+    const unOcclude = installWindowOcclusionHandlers();
     const unMax = installMaximizeStateHandler(setIsMaximized);
     return () => {
       unOcclude();

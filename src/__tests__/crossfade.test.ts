@@ -35,6 +35,17 @@ describe('crossfade', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps the loaded next track through a pause', async () => {
+    const d = new DualAudio();
+    const [, b] = rig(d);
+    d.src = 'http://x/a';
+    await d.play();
+    d.preroll('http://x/b');
+    d.pause();
+    expect(b.getAttribute('src')).toBe('http://x/b');
+    expect((d as unknown as { prerolledUrl: string }).prerolledUrl).toBe('http://x/b');
+  });
+
   it('ends with the new track at full volume even when the frame clock is behind', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) =>
