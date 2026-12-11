@@ -697,6 +697,7 @@
   "ctxCollections": "Zu Sammlung hinzufügen",
   "ctxTags": "Tags…",
   "ctxAddedToCollection": "Zu {name} hinzugefügt",
+  "addedMark": "Hinzugefügt",
   "ctxPlayNext": "Als Nächstes spielen",
   "ctxAddToQueue": "Zur Warteschlange hinzufügen",
   "ctxQueuedNext": "Spielt als Nächstes: {title}",

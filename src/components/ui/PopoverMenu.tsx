@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 
 function enabledItems(list: HTMLElement | null): HTMLElement[] {
   return Array.from(
@@ -17,6 +18,8 @@ export type PopoverItem = {
   disabled?: boolean;
   /** Menu zostaje otwarte, np. „Szukaj ponownie” pokazuje wyniki w tym samym miejscu. */
   keepOpen?: boolean;
+  /** Etykieta znacznika na końcu pozycji, np. „Dodano” przy playliście wybranej w tym otwarciu. */
+  mark?: string;
   onSelect: () => void;
 };
 
@@ -213,6 +216,7 @@ export function PopoverMenu({
             }}
           >
             <span>{item.label}</span>
+            {item.mark && <Check size={14} role="img" aria-label={item.mark} />}
           </li>,
         ])}
       </ul>

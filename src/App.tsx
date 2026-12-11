@@ -115,6 +115,7 @@ import {
 import { getDiscordClientId } from './plugins/discordPresence';
 import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
+import { lastFirst, rememberPlaylist } from './utils/lastPlaylist';
 import {
   filterSections,
   filtersSnapshot,
@@ -437,6 +438,7 @@ import {
   Settings2,
   Heart,
   ListPlus,
+  Check,
   MoreHorizontal,
   Settings,
   Puzzle,
@@ -728,6 +730,7 @@ export default function App() {
     y: number;
     track: Track;
     at?: number;
+    added?: string[];
   } | null>(null);
   const [localLibOpen, setLocalLibOpen] = useState(false);
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
@@ -3728,12 +3731,13 @@ export default function App() {
   }, [applyTrackRating, savedTracks, currentTrack, trackRating]);
 
   const addCurrentToPlaylistRef = useRef<
-    (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<void>
-  >(() => Promise.resolve());
+    (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<boolean>
+  >(() => Promise.resolve(false));
+  // true, gdy utwór jest już w playliście, także jako duplikat, który odrzucił YouTube
   const addCurrentToPlaylist = useCallback(
     async (pl: Track, allowDuplicate = false, picked?: Track) => {
       const track = picked ?? currentTrack;
-      if (!track) return;
+      if (!track) return false;
       const L = translations[lang];
       try {
         await addToPlaylist(pl.id, track.id, lang, { allowDuplicate });
@@ -3741,6 +3745,7 @@ export default function App() {
           L.addedToPlaylist.replace('{name}', () => pl.title),
           'success'
         );
+        return true;
       } catch (e) {
         if (e instanceof AlreadyInPlaylistError) {
           pushToast(
@@ -3752,14 +3757,53 @@ export default function App() {
               onClick: () => void addCurrentToPlaylistRef.current(pl, true, track),
             }
           );
-          return;
+          return true;
         }
         pushToast(L.addToPlaylistFailed, 'error');
+        return false;
       }
     },
     [currentTrack, lang]
   );
   addCurrentToPlaylistRef.current = addCurrentToPlaylist;
+
+  const addTrackToCollection = useCallback(
+    (c: Collection, track: Track) =>
+      addToCollection(c.id, track).then(
+        () => {
+          pushToast(
+            t.ctxAddedToCollection.replace('{name}', () => c.name),
+            'success'
+          );
+          return true;
+        },
+        (e) => {
+          pushToast(errorText(t, e), 'error');
+          return false;
+        }
+      ),
+    [t]
+  );
+  // menu zostaje otwarte, więc jednym otwarciem można dodać utwór do kilku playlist
+  const [plAdded, setPlAdded] = useState<string[]>([]);
+  const pickPlaylist = (key: string, add: () => Promise<boolean>) => {
+    if (plAdded.includes(key)) return;
+    void add().then((ok) => {
+      if (!ok) return;
+      rememberPlaylist(key);
+      setPlAdded((a) => [...a, key]);
+    });
+  };
+  const ctxPick = (key: string, track: Track, add: () => Promise<boolean>) => {
+    if (ctxMenu?.added?.includes(key)) return;
+    void add().then((ok) => {
+      if (!ok) return;
+      rememberPlaylist(key);
+      setCtxMenu((m) =>
+        m && m.track.id === track.id ? { ...m, added: [...(m.added ?? []), key] } : m
+      );
+    });
+  };
 
   const submitPlaylistEdit = useCallback(async () => {
     if (!plEdit || plEditBusy) return;
@@ -7316,46 +7360,55 @@ export default function App() {
                             align="left"
                             ariaLabel={t.addToPlaylist}
                             triggerClassName="primary-action-btn"
-                            onOpen={() => void listCollections().then(setLibCollections)}
+                            onOpen={() => {
+                              setPlAdded([]);
+                              void listCollections().then(setLibCollections);
+                            }}
                             trigger={
                               <>
                                 <ListPlus size={15} aria-hidden="true" />
                                 <span>{t.addToPlaylist}</span>
                               </>
                             }
-                            items={[
-                              // bez konta zostają kolekcje z Mojej biblioteki, więc przycisk jest zawsze
-                              ...(libAuthed && isYouTubeVideoId(currentTrack.id)
-                                ? userPlaylists
-                                    .filter((pl) => isEditablePlaylist(pl.id))
-                                    .map((pl) => ({
-                                      key: pl.id,
-                                      section: 'YouTube Music',
-                                      label: pl.title,
-                                      onSelect: () => void addCurrentToPlaylist(pl),
-                                    }))
-                                : []),
-                              ...libCollections.map((c) => ({
-                                key: `collection:${c.id}`,
-                                section: t.libMine,
-                                label: c.folder ? `${c.folder} / ${c.name}` : c.name,
-                                onSelect: () =>
-                                  void addToCollection(c.id, currentTrack).then(
-                                    () =>
-                                      pushToast(
-                                        t.ctxAddedToCollection.replace('{name}', () => c.name),
-                                        'success'
-                                      ),
-                                    (e) => pushToast(errorText(t, e), 'error')
-                                  ),
-                              })),
-                              {
-                                key: 'collection:new',
-                                section: t.libMine,
-                                label: t.libNewCollection,
-                                onSelect: () => setNewCollectionFor(currentTrack),
-                              },
-                            ]}
+                            items={lastFirst(
+                              [
+                                // bez konta zostają kolekcje z Mojej biblioteki, więc przycisk jest zawsze
+                                ...(libAuthed && isYouTubeVideoId(currentTrack.id)
+                                  ? userPlaylists
+                                      .filter((pl) => isEditablePlaylist(pl.id))
+                                      .map((pl) => ({
+                                        key: pl.id,
+                                        section: 'YouTube Music',
+                                        label: pl.title,
+                                        keepOpen: true,
+                                        mark: plAdded.includes(pl.id) ? t.addedMark : undefined,
+                                        onSelect: () =>
+                                          pickPlaylist(pl.id, () => addCurrentToPlaylist(pl)),
+                                      }))
+                                  : []),
+                                ...libCollections.map((c) => ({
+                                  key: `collection:${c.id}`,
+                                  section: t.libMine,
+                                  label: c.folder ? `${c.folder} / ${c.name}` : c.name,
+                                  keepOpen: true,
+                                  mark: plAdded.includes(`collection:${c.id}`)
+                                    ? t.addedMark
+                                    : undefined,
+                                  onSelect: () =>
+                                    pickPlaylist(`collection:${c.id}`, () =>
+                                      addTrackToCollection(c, currentTrack)
+                                    ),
+                                })),
+                                {
+                                  key: 'collection:new',
+                                  section: t.libMine,
+                                  label: t.libNewCollection,
+                                  onSelect: () => setNewCollectionFor(currentTrack),
+                                },
+                              ],
+                              (i) => i.key,
+                              (i) => i.section
+                            )}
                           />
                         )}
                       </div>
@@ -9006,24 +9059,25 @@ export default function App() {
                     {t.ctxTags}
                   </button>
                   <div className="ctx-menu-label">{t.ctxCollections}</div>
-                  {libCollections.map((c) => (
+                  {lastFirst(libCollections, (c) => `collection:${c.id}`).map((c) => (
                     <button
                       key={c.id}
                       role="menuitem"
-                      onClick={() => {
-                        const track = ctxMenu.track;
-                        setCtxMenu(null);
-                        void addToCollection(c.id, track).then(
-                          () =>
-                            pushToast(
-                              t.ctxAddedToCollection.replace('{name}', () => c.name),
-                              'success'
-                            ),
-                          (e) => pushToast(errorText(t, e), 'error')
-                        );
-                      }}
+                      onClick={() =>
+                        ctxPick(`collection:${c.id}`, ctxMenu.track, () =>
+                          addTrackToCollection(c, ctxMenu.track)
+                        )
+                      }
                     >
                       {c.folder ? `${c.folder} / ${c.name}` : c.name}
+                      {ctxMenu.added?.includes(`collection:${c.id}`) && (
+                        <Check
+                          size={13}
+                          className="ctx-added-mark"
+                          role="img"
+                          aria-label={t.addedMark}
+                        />
+                      )}
                     </button>
                   ))}
                   <button
@@ -9042,21 +9096,30 @@ export default function App() {
               userPlaylists.filter((p) => isEditablePlaylist(p.id)).length === 0 ? (
                 <div className="ctx-menu-empty">{t.ctxNoPlaylists}</div>
               ) : (
-                userPlaylists
-                  .filter((p) => isEditablePlaylist(p.id))
-                  .map((p) => (
-                    <button
-                      key={p.id}
-                      role="menuitem"
-                      onClick={() => {
-                        const track = ctxMenu.track;
-                        setCtxMenu(null);
-                        void addCurrentToPlaylist(p, false, track);
-                      }}
-                    >
-                      {p.title}
-                    </button>
-                  ))
+                lastFirst(
+                  userPlaylists.filter((p) => isEditablePlaylist(p.id)),
+                  (p) => p.id
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    role="menuitem"
+                    onClick={() =>
+                      ctxPick(p.id, ctxMenu.track, () =>
+                        addCurrentToPlaylist(p, false, ctxMenu.track)
+                      )
+                    }
+                  >
+                    {p.title}
+                    {ctxMenu.added?.includes(p.id) && (
+                      <Check
+                        size={13}
+                        className="ctx-added-mark"
+                        role="img"
+                        aria-label={t.addedMark}
+                      />
+                    )}
+                  </button>
+                ))
               )}
               {libAuthed && (
                 <button

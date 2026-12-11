@@ -6280,6 +6280,10 @@ html.sidebar-collapsed .nav-history {
 .ctx-menu button:hover {
   background: rgba(255, 255, 255, 0.08);
 }
+.ctx-added-mark {
+  margin-left: 8px;
+  vertical-align: -2px;
+}
 /* menu przewija się w pionie, więc obrys na zewnątrz przycisku byłby ucięty */
 .ctx-menu button:focus-visible {
   outline-offset: -2px;
