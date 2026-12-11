@@ -514,6 +514,15 @@ pub async fn lyrics_get(
     fetch(&app, track, opts, cookie, notify).await
 }
 
+/// Tekst do tagu pliku: LRC, gdy są czasy, inaczej zwykły tekst.
+pub(crate) fn embeddable(r: &LyricsResult) -> Option<String> {
+    let text = match r.synced.as_deref() {
+        Some(lines) if !lines.is_empty() => parse::as_lrc(lines),
+        _ => r.text.clone()?,
+    };
+    Some(text).filter(|t| !t.trim().is_empty())
+}
+
 pub(crate) struct Opts {
     lang: String,
     preferred: Option<String>,
@@ -522,13 +531,13 @@ pub(crate) struct Opts {
     upgrade: bool,
 }
 
-/// Bez okna tekst dla telefonu pobiera Rust jako gość, z ustawieniami źródeł, które okno zostawiło w planie.
-pub(crate) async fn for_remote(
+/// Tekst pobierany przez Rust jako gość (pilot bez okna, plik do pobrania) ze źródłami, które podało okno.
+pub(crate) async fn as_guest(
     app: &tauri::AppHandle,
     track: TrackIn,
     cfg: &serde_json::Value,
 ) -> Option<LyricsResult> {
-    // plan bez ustawień tekstu przyszedł ze starszego okna albo pilot jest wyłączony
+    // brak ustawień: starsze okno, wyłączony pilot albo tekst w pobranych plikach jest wyłączony
     if !cfg.is_object() {
         return None;
     }

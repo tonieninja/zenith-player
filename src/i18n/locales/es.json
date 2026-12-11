@@ -422,6 +422,8 @@
   "baRemove": "Quitar",
   "dlTags": "Título, artista y portada en el archivo",
   "dlTagsDesc": "Las nuevas descargas se guardan como .opus o .m4a con etiquetas, para que otros reproductores las muestren bien. Los archivos que ya están en el disco no cambian.",
+  "dlLyrics": "Letra en el archivo",
+  "dlLyricsDesc": "De tus fuentes de letras: sincronizada como LRC, si no, texto sin formato. Las exportaciones a MP3 y FLAC la conservan.",
   "loudnessHint": "Parte del volumen que YouTube indica para la canción, lo comprueba en los primeros segundos y baja los másteres fuertes al mismo nivel. Las canciones bajas nunca se suben, así que nada satura.",
   "remoteUrl": "Abrir en el móvil",
   "remoteUrlDesc": "Solo en la misma wifi o LAN. Escanea el código QR o escribe la dirección.",

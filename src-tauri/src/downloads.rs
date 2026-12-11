@@ -321,6 +321,7 @@ pub async fn downloads_add(
     app: AppHandle,
     meta: DownloadMeta,
     tags: Option<bool>,
+    lyrics: Option<serde_json::Value>,
 ) -> Result<DownloadMeta, String> {
     if !valid_id(&meta.id) || crate::local_files::is_local_id(&meta.id) {
         return Err("bad id".into());
@@ -343,7 +344,8 @@ pub async fn downloads_add(
         d.remove(&meta.id);
     }
     let id = meta.id.clone();
-    let r = fetch_to_disk(&app, &dir, meta, tags.unwrap_or(false)).await;
+    let lyrics = lyrics.unwrap_or_default();
+    let r = fetch_to_disk(&app, &dir, meta, tags.unwrap_or(false), &lyrics).await;
     if let Ok(mut a) = active().lock() {
         a.remove(&id);
     }
@@ -485,6 +487,7 @@ async fn fetch_to_disk(
     dir: &std::path::Path,
     mut meta: DownloadMeta,
     tags: bool,
+    lyrics: &serde_json::Value,
 ) -> Result<DownloadMeta, String> {
     let url = crate::stream::get_stream_url(app.clone(), meta.id.clone(), None)
         .await?
@@ -524,7 +527,7 @@ async fn fetch_to_disk(
     let mut ext = ext_for(&head[..n]);
     let mut done = done;
     if tags && (ext == "webm" || ext == "m4a") {
-        if let Some(size) = tag_file(&part, &meta, ext).await {
+        if let Some(size) = tag_file(app, &part, &meta, ext, lyrics).await {
             ext = if ext == "webm" { "opus" } else { ext };
             done = size;
         }
@@ -553,11 +556,36 @@ async fn fetch_to_disk(
 }
 
 // nieudane tagowanie zostawia oryginalny plik bez tagów, bo utwór i tak jest już na dysku
-async fn tag_file(part: &std::path::Path, meta: &DownloadMeta, ext: &str) -> Option<u64> {
-    let cover = match meta.cover.as_str() {
-        "" => None,
-        url => crate::cover_cache::get(544, url.to_string()).await.ok(),
+async fn tag_file(
+    app: &AppHandle,
+    part: &std::path::Path,
+    meta: &DownloadMeta,
+    ext: &str,
+    lyrics_cfg: &serde_json::Value,
+) -> Option<u64> {
+    let cover = async {
+        match meta.cover.as_str() {
+            "" => None,
+            url => crate::cover_cache::get(544, url.to_string()).await.ok(),
+        }
     };
+    let track = crate::lyrics::TrackIn {
+        id: meta.id.clone(),
+        title: meta.title.clone(),
+        artist: meta.artist.clone(),
+        duration_sec: Some(meta.duration),
+    };
+    // wolne źródło tekstu nie może trzymać gotowego pliku w nieskończoność
+    let lyrics = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        crate::lyrics::as_guest(app, track, lyrics_cfg),
+    );
+    let (cover, lyrics) = tokio::join!(cover, lyrics);
+    let lyrics = lyrics
+        .ok()
+        .flatten()
+        .as_ref()
+        .and_then(crate::lyrics::embeddable);
     let (src, dst, m) = (
         part.to_path_buf(),
         part.with_extension("tag.part"),
@@ -570,6 +598,7 @@ async fn tag_file(part: &std::path::Path, meta: &DownloadMeta, ext: &str) -> Opt
             artist: &m.artist,
             album: &m.album,
             cover_jpeg: cover.as_deref(),
+            lyrics: lyrics.as_deref(),
         };
         if m4a {
             crate::opus_tags::tag_m4a(&src, &out, &tags)

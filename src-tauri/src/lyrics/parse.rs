@@ -50,6 +50,24 @@ pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
     out
 }
 
+/// LRC do zapisania w pliku, z setnymi sekundy jak w większości odtwarzaczy; wiersz LRC nie zniesie nowej linii.
+pub(crate) fn as_lrc(lines: &[Line]) -> String {
+    lines
+        .iter()
+        .map(|l| {
+            let cs = (l.time.max(0.0) * 100.0).round() as u64;
+            let text = l.text.replace(['\r', '\n'], " ");
+            format!(
+                "[{:02}:{:02}.{:02}]{text}",
+                cs / 6000,
+                cs / 100 % 60,
+                cs % 100
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
     // dodatni [offset:] w LRC znaczy, że tekst ma wejść wcześniej
     let offset = re!(r"(?im)^\s*\[offset:\s*([+-]?[0-9]+)\s*\]")
@@ -442,6 +460,16 @@ mod tests {
 
     fn l(time: f64, text: &str) -> Line {
         line(time, text)
+    }
+
+    #[test]
+    fn lrc_written_for_a_file_reads_back_the_same() {
+        let lines = vec![line(0.0, "a"), line(65.256, "b\nc"), line(3601.5, "")];
+        let lrc = as_lrc(&lines);
+        assert_eq!(lrc, "[00:00.00]a\n[01:05.26]b c\n[60:01.50]");
+        let back = parse_lrc(&lrc);
+        assert_eq!(back[0].text, "a");
+        assert!((back[1].time - 65.26).abs() < 0.001 && back[1].text == "b c");
     }
 
     #[test]

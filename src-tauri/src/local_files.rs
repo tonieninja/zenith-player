@@ -747,6 +747,7 @@ mod tests {
             artist: "Gorillaz",
             album: "Demon Days",
             cover_jpeg: None,
+            lyrics: None,
         };
         crate::opus_tags::webm_to_ogg(Path::new(&src), &dst, &t).unwrap();
         let got = read_tags(&dst, &std::env::temp_dir());
@@ -852,6 +853,7 @@ mod tests {
                 artist,
                 album: "Lato Mix",
                 cover_jpeg: None,
+                lyrics: None,
             };
             crate::opus_tags::webm_to_ogg(&webm, &root.join(f), &tags).unwrap();
         }

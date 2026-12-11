@@ -1,10 +1,14 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type { Track } from '../api/youtube';
+import { currentLang } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
+import { guestLyricsConfig } from '../lyrics/prefs';
 import { ZenithPlugin } from './types';
 
 export const downloadTags = storedFlag('zenith_download_tags');
+// tekst siedzi w tagach, więc działa tylko razem z downloadTags
+export const downloadLyrics = storedFlag('zenith_download_lyrics', () => true);
 
 export interface DownloadEntry {
   id: string;
@@ -41,6 +45,7 @@ export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
       savedAt: 0,
     },
     tags: downloadTags.get(),
+    lyrics: downloadTags.get() && downloadLyrics.get() ? guestLyricsConfig(currentLang()) : null,
   });
 }
 

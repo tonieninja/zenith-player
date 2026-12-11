@@ -5,6 +5,7 @@ import { formatTime } from '../../utils/playback';
 import {
   clearDownloads,
   deleteDownload,
+  downloadLyrics,
   downloadTags,
   downloadTrack,
   DownloadEntry,
@@ -41,6 +42,7 @@ export function DownloadsSettings({
   const [format, setFormat] = useState<ExportFormat>(getExportFormat);
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [exported, setExported] = useState('');
+  const tagsOn = downloadTags.useValue();
 
   useEffect(() => {
     void listDownloads().then(setItems);
@@ -118,6 +120,7 @@ export function DownloadsSettings({
     <div className="plugin-setting-col" data-testid="downloads-settings">
       <p className="plugin-desc">{t.dlHint}</p>
       <FlagRow flag={downloadTags} label={t.dlTags} desc={t.dlTagsDesc} />
+      {tagsOn && <FlagRow flag={downloadLyrics} label={t.dlLyrics} desc={t.dlLyricsDesc} />}
       <div>
         <button
           type="button"

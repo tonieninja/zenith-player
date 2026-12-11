@@ -110,6 +110,56 @@ fn write_mp3(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), Strin
     f.flush().map_err(io)
 }
 
+fn synchsafe(n: usize) -> [u8; 4] {
+    [21, 14, 7, 0].map(|s| ((n >> s) & 0x7f) as u8)
+}
+
+/// LAME nie zapisuje tekstu, więc ramka USLT trafia do jego tagu ID3v2.3/2.4 albo do nowego tagu v2.3.
+fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
+    let tagged = mp3.len() >= 10 && mp3.starts_with(b"ID3");
+    let ver = if tagged { mp3[3] } else { 3 };
+    // rozszerzony nagłówek, desynchronizacja albo v2.2 wymagałyby pełnego parsera; tekst wtedy pomijamy
+    if !matches!(ver, 3 | 4) || (tagged && mp3[5] & 0xC0 != 0) {
+        return mp3.to_vec();
+    }
+    let mut body = Vec::new();
+    if ver == 4 {
+        body.extend([3]);
+        body.extend(b"XXX\0");
+        body.extend(text.as_bytes());
+    } else {
+        body.extend([1]);
+        body.extend(b"XXX\xFF\xFE\0\0\xFF\xFE");
+        body.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    }
+    let size = if ver == 4 {
+        synchsafe(body.len())
+    } else {
+        (body.len() as u32).to_be_bytes()
+    };
+    let mut frame = b"USLT".to_vec();
+    frame.extend(size);
+    frame.extend([0, 0]);
+    frame.extend(body);
+    let (old, rest) = if tagged {
+        let n = mp3[6..10]
+            .iter()
+            .fold(0usize, |a, &b| (a << 7) | usize::from(b & 0x7f));
+        (n, &mp3[10..])
+    } else {
+        (0, mp3)
+    };
+    let mut out = if tagged {
+        mp3[..6].to_vec()
+    } else {
+        b"ID3\x03\0\0".to_vec()
+    };
+    out.extend(synchsafe(old + frame.len()));
+    out.extend(frame);
+    out.extend(rest);
+    out
+}
+
 /// Gotowe PCM (stereo przeplatane) do MP3 bez tagów, dla wersji bez wokalu.
 pub fn mp3_from_pcm(pcm: &[f32], sr: u32, out: &Path) -> Result<(), String> {
     use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality};
@@ -253,7 +303,13 @@ pub fn export(
     let r = match format {
         Format::Original => std::fs::copy(src, &part).map(|_| ()).map_err(io),
         _ => FileDecoder::open(src).and_then(|mut dec| match format {
-            Format::Mp3 => write_mp3(&mut dec, &part, tags),
+            Format::Mp3 => write_mp3(&mut dec, &part, tags).and_then(|()| match tags.lyrics {
+                Some(l) if !l.is_empty() => {
+                    let mp3 = std::fs::read(&part).map_err(io)?;
+                    std::fs::write(&part, with_uslt(&mp3, l)).map_err(io)
+                }
+                _ => Ok(()),
+            }),
             Format::Flac => write_flac(&mut dec, &part, tags),
             _ => write_wav(&mut dec, &part),
         }),
@@ -286,11 +342,13 @@ pub async fn downloads_export(id: String, format: Format, dir: String) -> Result
         } else {
             format!("{} - {}", meta.artist, meta.title)
         };
+        let lyrics = crate::opus_tags::read_lyrics(&src);
         let tags = Tags {
             title: &meta.title,
             artist: &meta.artist,
             album: &meta.album,
             cover_jpeg: cover.as_deref(),
+            lyrics: lyrics.as_deref(),
         };
         export(
             &src,
@@ -319,6 +377,7 @@ mod tests {
             artist: "Zenith",
             album: "",
             cover_jpeg: None,
+            lyrics: None,
         }
     }
 
@@ -350,5 +409,46 @@ mod tests {
         let mp3 = std::fs::read(dir.join("Zenith - Tone.mp3")).unwrap();
         assert_eq!(&mp3[..3], b"ID3");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lyrics_survive_the_mp3_and_flac_export() {
+        let dir = std::env::temp_dir().join(format!("zenith-export-lyr-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lrc = "[00:01.00]pierwsza linia ąę\n[00:02.00]druga";
+        let tags = Tags {
+            lyrics: Some(lrc),
+            ..tags()
+        };
+        for f in [Format::Flac, Format::Mp3] {
+            let out = export(&tone(), &dir, "Lyr", f, &tags).unwrap();
+            assert_eq!(
+                crate::opus_tags::read_lyrics(&out).as_deref(),
+                Some(lrc),
+                "{f:?}"
+            );
+            assert!((decoded_seconds(&out) - 3.0).abs() < 0.15, "{f:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn uslt_goes_into_an_existing_v24_tag_or_a_new_v23_one() {
+        let v24 = [
+            b"ID3\x04\0\0\0\0\0\x05".as_slice(),
+            b"\0\0\0\0\0",
+            b"\xFF\xFB",
+        ]
+        .concat();
+        let out = with_uslt(&v24, "ok");
+        assert_eq!(&out[..6], b"ID3\x04\0\0");
+        assert_eq!(out[9] as usize, 5 + 10 + 7);
+        assert_eq!(&out[10..14], b"USLT");
+        assert!(out.ends_with(b"\0\0\0\0\0\xFF\xFB"));
+        let bare = with_uslt(b"\xFF\xFB", "ok");
+        assert_eq!(&bare[..4], b"ID3\x03");
+        assert!(bare.ends_with(b"\xFF\xFB"));
+        let unsync = [b"ID3\x03\0\x80\0\0\0\0".as_slice(), b"\xFF\xFB"].concat();
+        assert_eq!(with_uslt(&unsync, "ok"), unsync);
     }
 }

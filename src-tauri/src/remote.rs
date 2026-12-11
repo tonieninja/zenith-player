@@ -528,7 +528,7 @@ fn lyrics_headless(id: String, track: &Value) {
     };
     let cfg = crate::native_audio::headless::plan_value("lyrics");
     tauri::async_runtime::spawn(async move {
-        let r = crate::lyrics::for_remote(&app, t, &cfg).await;
+        let r = crate::lyrics::as_guest(&app, t, &cfg).await;
         if crate::native_audio::headless::api_state()["track"]["id"] == id.as_str() {
             remote_push(lyrics_payload(&id, r.as_ref()));
         }

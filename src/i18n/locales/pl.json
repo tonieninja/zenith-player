@@ -422,6 +422,8 @@
   "baRemove": "Usuń",
   "dlTags": "Tytuł, wykonawca i okładka w pliku",
   "dlTagsDesc": "Nowe pobrania zapisują się jako .opus lub .m4a z tagami, więc inne odtwarzacze pokazują je poprawnie. Pliki już pobrane zostają bez zmian.",
+  "dlLyrics": "Tekst w pliku",
+  "dlLyricsDesc": "Z Twoich źródeł tekstów: zsynchronizowany jako LRC, inaczej zwykły tekst. Eksport do MP3 i FLAC go zachowuje.",
   "loudnessHint": "Zaczyna od głośności, którą podaje YouTube, sprawdza ją w pierwszych sekundach i ścisza za głośno zmasterowane do wspólnego poziomu. Cichych nie podgłaśnia, więc nic nie przesteruje.",
   "remoteUrl": "Otwórz na telefonie",
   "remoteUrlDesc": "Tylko ta sama sieć Wi-Fi/LAN. Zeskanuj kod QR albo wpisz adres.",

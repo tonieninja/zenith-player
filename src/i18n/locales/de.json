@@ -422,6 +422,8 @@
   "baRemove": "Entfernen",
   "dlTags": "Titel, Interpret und Cover in der Datei",
   "dlTagsDesc": "Neue Downloads werden als .opus oder .m4a mit Tags gespeichert, damit andere Player sie richtig anzeigen. Dateien, die schon auf der Festplatte sind, bleiben unverändert.",
+  "dlLyrics": "Songtext in der Datei",
+  "dlLyricsDesc": "Aus deinen Songtext-Quellen: synchronisiert als LRC, sonst als reiner Text. Exporte nach MP3 und FLAC behalten ihn.",
   "loudnessHint": "Geht von der Lautheit aus, die YouTube für den Titel angibt, prüft sie in den ersten Sekunden und regelt laute Master auf dasselbe Niveau herunter. Leise Titel werden nie angehoben, also übersteuert nichts.",
   "remoteUrl": "Auf dem Handy öffnen",
   "remoteUrlDesc": "Nur im selben WLAN oder LAN. Scann den QR-Code oder gib die Adresse ein.",

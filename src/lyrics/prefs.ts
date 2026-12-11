@@ -46,6 +46,13 @@ let current = normalizeLyricsPrefs(localStorage.getItem(KEY));
 
 export const getLyricsPrefs = () => current;
 
+/** Źródła tekstu dla Rusta, który pobiera tekst sam: pilot bez okna i tekst w pobranych plikach. */
+export const guestLyricsConfig = (lang: string) => ({
+  lang,
+  prefs: getLyricsPrefs(),
+  smart: localStorage.getItem('zenith_smart_lyrics') !== '0',
+});
+
 export function setLyricsPrefs(next: LyricsPrefs | null) {
   if (next) localStorage.setItem(KEY, JSON.stringify(next));
   else localStorage.removeItem(KEY);

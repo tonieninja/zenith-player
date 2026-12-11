@@ -13,6 +13,8 @@ pub struct Tags<'a> {
     pub artist: &'a str,
     pub album: &'a str,
     pub cover_jpeg: Option<&'a [u8]>,
+    /// Zwykły tekst albo LRC z czasami; odtwarzacze czytają jedno i drugie z tego samego pola.
+    pub lyrics: Option<&'a str>,
 }
 
 // do Matroski tagów nie zapisze żaden crate, a Ogg Opus trzyma tytuł i okładkę w pakiecie OpusTags (RFC 7845)
@@ -97,11 +99,17 @@ fn opus_tags(t: &Tags) -> Vec<u8> {
 
 /// Komentarz Vorbis; FLAC trzyma okładkę we własnym bloku PICTURE, więc tam bez niej.
 pub fn vorbis_comment(t: &Tags, with_cover: bool) -> Vec<u8> {
-    let mut c: Vec<String> = [("TITLE", t.title), ("ARTIST", t.artist), ("ALBUM", t.album)]
-        .into_iter()
-        .filter(|(_, v)| !v.is_empty())
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect();
+    let lyrics = t.lyrics.unwrap_or("");
+    let mut c: Vec<String> = [
+        ("TITLE", t.title),
+        ("ARTIST", t.artist),
+        ("ALBUM", t.album),
+        ("LYRICS", lyrics),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .map(|(k, v)| format!("{k}={v}"))
+    .collect();
     if let Some(img) = t.cover_jpeg.filter(|_| with_cover) {
         let b64 = base64::engine::general_purpose::STANDARD.encode(picture(img));
         c.push(format!("METADATA_BLOCK_PICTURE={b64}"));
@@ -256,9 +264,43 @@ pub fn tag_m4a(src: &Path, dst: &Path, tags: &Tags) -> Result<(), String> {
     if let Some(jpeg) = tags.cover_jpeg {
         ud.set_artwork(mp4ameta::Img::jpeg(jpeg.to_vec()));
     }
+    if let Some(l) = tags.lyrics.filter(|l| !l.is_empty()) {
+        ud.set_lyrics(l);
+    }
     let mut file = std::io::Cursor::new(bytes);
     ud.write_to(&mut file).map_err(|e| e.to_string())?;
     std::fs::write(dst, file.into_inner()).map_err(|e| e.to_string())
+}
+
+/// Tekst zapisany w tagach pliku (LYRICS w Ogg i FLAC, ©lyr w M4A, USLT w MP3), żeby eksport go przeniósł.
+pub fn read_lyrics(path: &Path) -> Option<String> {
+    use symphonia::core::meta::{MetadataRevision, StandardTagKey};
+    let file = std::fs::File::open(path).ok()?;
+    let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
+    let mut hint = Hint::new();
+    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+    let mut probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()?;
+    let find = |rev: &MetadataRevision| {
+        rev.tags()
+            .iter()
+            .find(|t| t.std_key == Some(StandardTagKey::Lyrics))
+            .map(|t| t.value.to_string())
+            .filter(|v| !v.trim().is_empty())
+    };
+    let outer = probed
+        .metadata
+        .get()
+        .and_then(|m| m.current().and_then(find));
+    outer.or_else(|| probed.format.metadata().current().and_then(find))
 }
 
 // mp4ameta przesuwa dane za moov i poprawia stco/co64, ale nie bezwzględne base_data_offset w tfhd ani mfra
@@ -322,6 +364,7 @@ mod tests {
             artist: "Gorillaz",
             album: "Demon Days",
             cover_jpeg: Some(&jpeg),
+            lyrics: Some("[00:01.00]linia"),
         };
         // TOC 0xF8: CELT pełnopasmowy, 20 ms, jedna ramka = 960 próbek
         let packets = (0..500).map(|i| Ok(vec![0xF8, i as u8, 7, 7, 7]));
@@ -362,6 +405,10 @@ mod tests {
                 .find(|t| t.std_key == Some(k))
                 .map(|t| t.value.to_string())
         };
+        assert_eq!(
+            tag(StandardTagKey::Lyrics).as_deref(),
+            Some("[00:01.00]linia")
+        );
         assert_eq!(
             tag(StandardTagKey::TrackTitle).as_deref(),
             Some("Feel Good Inc")
@@ -433,6 +480,7 @@ mod tests {
             artist: "Gorillaz",
             album: "",
             cover_jpeg: Some(jpeg),
+            lyrics: Some("linia"),
         };
         let r = tag_m4a(&a, &b, &tags).map(|()| std::fs::read(&b).unwrap());
         let _ = (std::fs::remove_file(a), std::fs::remove_file(b));
@@ -457,6 +505,7 @@ mod tests {
         assert_eq!(tag.title(), Some("Feel Good Inc"));
         assert_eq!(tag.artist(), Some("Gorillaz"));
         assert_eq!(tag.album(), None);
+        assert_eq!(tag.lyrics(), Some("linia"));
         assert_eq!(tag.artwork().map(|a| a.data), Some(&jpeg[..]));
 
         // fragmenty z offsetami względem moof (default-base-is-moof) przesuwają się w całości
@@ -488,6 +537,7 @@ mod tests {
             artist: "Gorillaz",
             album: "Demon Days",
             cover_jpeg: Some(&jpeg),
+            lyrics: None,
         };
         if src.extension().is_some_and(|e| e == "m4a") {
             let dst = src.with_extension("tagged.m4a");
