@@ -263,8 +263,10 @@ export async function createWithTracks(
 }
 
 const csvCell = (v: string | number | null) => {
-  const s = v === null ? '' : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const raw = v === null ? '' : String(v);
+  // Excel i Calc liczą komórkę od =, +, -, @ albo tabulatora jako formułę, a tytuł pisze ktokolwiek
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 export function toCsv(title: string, entries: PlaylistEntry[]): string {
@@ -278,7 +280,11 @@ export function toCsv(title: string, entries: PlaylistEntry[]): string {
       `https://music.youtube.com/watch?v=${e.videoId}`,
     ]);
   }
-  return `# ${title}\n` + rows.map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+  return (
+    `# ${title.replace(/[\r\n]+/g, ' ')}\n` +
+    rows.map((r) => r.map(csvCell).join(',')).join('\n') +
+    '\n'
+  );
 }
 
 export function toJson(title: string, entries: PlaylistEntry[]): string {

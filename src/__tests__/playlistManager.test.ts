@@ -148,6 +148,17 @@ describe('playlist manager data', () => {
       '"Hello, ""world""",A,,180,https://music.youtube.com/watch?v=vid1xxxxxxx'
     );
   });
+
+  it('keeps titles that start like a formula as plain text in a spreadsheet', () => {
+    const csv = toCsv('Mix\n=1+1', [
+      { ...entry(1), title: '=HYPERLINK("http://x","y")', artist: '@me', album: '-1' },
+    ]);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('# Mix =1+1');
+    expect(lines[2]).toBe(
+      `"'=HYPERLINK(""http://x"",""y"")",'@me,'-1,180,https://music.youtube.com/watch?v=vid1xxxxxxx`
+    );
+  });
 });
 
 describe('spotify matching', () => {
