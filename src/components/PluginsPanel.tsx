@@ -1033,7 +1033,12 @@ export function PluginsPanel({
             ) : (
               <div className="plugin-setting-row">
                 <div className="plugin-setting-label">
-                  <span>{lfm.pending ? t.lastfmFinishHint : t.lastfmConnectHint}</span>
+                  <span>
+                    {(lfm.pending ? t.lastfmFinishHint : t.lastfmConnectHint).replace(
+                      '{service}',
+                      () => (lfm.service === 'librefm' ? 'Libre.fm' : 'Last.fm')
+                    )}
+                  </span>
                 </div>
                 {lfm.pending ? (
                   <button className="np-cancel-btn" onClick={() => lfmRun(lastfmFinishAuth())}>
