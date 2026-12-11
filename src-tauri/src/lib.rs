@@ -372,7 +372,10 @@ async fn clear_login_webview_data(app: tauri::AppHandle) -> Result<(), String> {
 
 struct TrayMenu {
     play: MenuItem<tauri::Wry>,
+    prev: MenuItem<tauri::Wry>,
     next: MenuItem<tauri::Wry>,
+    like: MenuItem<tauri::Wry>,
+    title: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
     menu: Menu<tauri::Wry>,
@@ -383,6 +386,7 @@ struct TrayMenu {
 
 static TRAY_READY: AtomicBool = AtomicBool::new(false);
 static CLOSE_TO_TRAY: AtomicBool = AtomicBool::new(true);
+static CLOSE_ASK: AtomicBool = AtomicBool::new(false);
 // Linux: klawisze mediów idą przez MPRIS, a skróty (portal lub XGrabKey) dopiero po włączeniu w ustawieniach
 static GLOBAL_HOTKEYS_ON: AtomicBool = AtomicBool::new(!cfg!(target_os = "linux"));
 static HOTKEY_LOCK: Mutex<()> = Mutex::new(());
@@ -455,10 +459,19 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         return Err("no StatusNotifier host".into());
     }
     let play = MenuItem::with_id(app, "tray-play", "Play / Pause", true, None::<&str>)?;
+    let prev = MenuItem::with_id(app, "tray-prev", "Previous track", true, None::<&str>)?;
     let next = MenuItem::with_id(app, "tray-next", "Next track", true, None::<&str>)?;
+    let like = MenuItem::with_id(
+        app,
+        "tray-like",
+        "Add to or remove from Favorites",
+        true,
+        None::<&str>,
+    )?;
     let show = MenuItem::with_id(app, "tray-show", "Show Zenith", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&play, &next, &show, &quit])?;
+    let menu = Menu::with_items(app, &[&play, &prev, &next, &like, &show, &quit])?;
+    let title = MenuItem::with_id(app, "tray-title", "", false, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "tray-sleep", "", false, None::<&str>)?;
 
     // domyślna ikona to 16 px (Windows) albo 32 px (Linux), rozmyta w zasobniku przy skali powyżej 100%
@@ -479,7 +492,9 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .tooltip("Zenith Player")
         .on_menu_event(|app, event| match event.id().as_ref() {
             "tray-play" => tray_action(app, "toggle-play"),
+            "tray-prev" => tray_action(app, "prev"),
             "tray-next" => tray_action(app, "next"),
+            "tray-like" => tray_action(app, "like"),
             "tray-show" => show_main_window(app),
             "tray-quit" => {
                 windows::graceful_shutdown(app);
@@ -500,7 +515,10 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     app.manage(TrayMenu {
         play,
+        prev,
         next,
+        like,
+        title,
         show,
         quit,
         menu,
@@ -512,44 +530,63 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         ]),
     });
     let handle = app.handle().clone();
-    std::thread::spawn(move || tray_sleep_loop(handle));
+    std::thread::spawn(move || tray_status_loop(handle));
     TRAY_READY.store(true, Ordering::SeqCst);
     Ok(())
 }
 
-/// Odliczanie wyłącznika w zasobniku: pozycja na górze menu (dymków Linux nie ma) i dymek ikony.
-fn tray_sleep_loop(app: tauri::AppHandle) {
-    let mut shown = String::new();
+/// Tytuł utworu i odliczanie wyłącznika na górze menu zasobnika (dymków Linux nie ma) oraz w dymku ikony.
+fn tray_status_loop(app: tauri::AppHandle) {
+    let mut shown = [String::new(), String::new()];
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(5));
+        std::thread::sleep(std::time::Duration::from_secs(2));
         let Some(m) = app.try_state::<TrayMenu>() else {
             return;
         };
-        let text = sleep_line(
-            native_audio::sleep_now(),
-            &m.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()),
-        );
-        if text == shown {
+        let now = [
+            clip(&native_audio::headless::now_line(), 60),
+            sleep_line(
+                native_audio::sleep_now(),
+                &m.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()),
+            ),
+        ];
+        if now == shown {
             continue;
         }
-        let _ = match (shown.is_empty(), text.is_empty()) {
-            (true, _) => m
-                .sleep
-                .set_text(&text)
-                .and_then(|_| m.menu.prepend(&m.sleep)),
-            (false, true) => m.menu.remove(&m.sleep),
-            (false, false) => m.sleep.set_text(&text),
-        };
-        if let Some(t) = app.tray_by_id("zenith-tray") {
-            let tip = if text.is_empty() {
-                "Zenith Player".to_string()
-            } else {
-                format!("Zenith Player\n{text}")
-            };
-            let _ = t.set_tooltip(Some(tip));
+        let items = [&m.title, &m.sleep];
+        for (item, old) in items.iter().zip(&shown) {
+            if !old.is_empty() {
+                let _ = m.menu.remove(*item);
+            }
         }
-        shown = text;
+        let mut at = 0;
+        for (item, text) in items.iter().zip(&now) {
+            // pojedynczy „&” w menu znaczy skrót klawiszowy i znika z tytułu
+            let label = text.replace('&', "&&");
+            if !text.is_empty() && item.set_text(label).is_ok() && m.menu.insert(*item, at).is_ok()
+            {
+                at += 1;
+            }
+        }
+        if let Some(t) = app.tray_by_id("zenith-tray") {
+            let lines: Vec<&str> = std::iter::once("Zenith Player")
+                .chain(now.iter().map(String::as_str).filter(|l| !l.is_empty()))
+                .collect();
+            // NOTIFYICONDATA mieści 128 znaków razem z zerem na końcu
+            let _ = t.set_tooltip(Some(clip(&lines.join("\n"), 120)));
+        }
+        shown = now;
     }
+}
+
+fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    s.chars()
+        .take(max - 1)
+        .chain(std::iter::once('…'))
+        .collect()
 }
 
 fn sleep_line((after, left): (Option<String>, u64), labels: &[String; 3]) -> String {
@@ -566,7 +603,9 @@ fn sleep_line((after, left): (Option<String>, u64), labels: &[String; 3]) -> Str
 fn set_tray_labels(
     app: tauri::AppHandle,
     play: String,
+    prev: String,
     next: String,
+    like: String,
     show: String,
     quit: String,
     sleep_mins: String,
@@ -575,7 +614,9 @@ fn set_tray_labels(
 ) -> Result<(), String> {
     if let Some(menu) = app.try_state::<TrayMenu>() {
         menu.play.set_text(play).map_err(|e| e.to_string())?;
+        menu.prev.set_text(prev).map_err(|e| e.to_string())?;
         menu.next.set_text(next).map_err(|e| e.to_string())?;
+        menu.like.set_text(like).map_err(|e| e.to_string())?;
         menu.show.set_text(show).map_err(|e| e.to_string())?;
         menu.quit.set_text(quit).map_err(|e| e.to_string())?;
         *menu.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -585,8 +626,9 @@ fn set_tray_labels(
 }
 
 #[tauri::command]
-fn set_close_to_tray(enabled: bool) -> bool {
+fn set_close_to_tray(enabled: bool, ask: bool) -> bool {
     CLOSE_TO_TRAY.store(enabled, Ordering::SeqCst);
+    CLOSE_ASK.store(enabled && ask, Ordering::SeqCst);
     enabled && TRAY_READY.load(Ordering::SeqCst)
 }
 
@@ -954,6 +996,14 @@ pub fn run() {
                     && TRAY_READY.load(Ordering::SeqCst)
                     && !windows::is_shutting_down()
                 {
+                    // pierwsze zamknięcie pyta okno, co dalej; drugie chowa je nawet przy zawieszonym JS
+                    if CLOSE_ASK.swap(false, Ordering::SeqCst)
+                        && window.emit_to("main", "zenith-close-ask", ()).is_ok()
+                    {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                        return;
+                    }
                     let _ = window.hide();
                     if let Some(wv) = window.app_handle().get_webview_window("main") {
                         wv2_mem::set_low(&wv, true);
@@ -1242,6 +1292,12 @@ pub fn run() {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
+
+    #[test]
+    fn long_tray_text_is_cut_by_characters_not_bytes() {
+        assert_eq!(clip("abcdef", 4), "abc…");
+        assert_eq!(clip("zażółć", 6), "zażółć");
+    }
 
     #[test]
     fn tray_shows_minutes_rounded_up_or_the_stop_mode() {
