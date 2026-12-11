@@ -110,21 +110,33 @@ export function TagsDialog({
 }) {
   const t = translations[lang];
   const [tags, setTags] = useState<string[]>([]);
+  // zapis kasuje stare tagi i wstawia listę z okna, więc bez udanego odczytu skasowałby wszystkie
+  const [loaded, setLoaded] = useState<'loading' | 'ok' | 'failed'>('loading');
   const [known, setKnown] = useState<string[]>([]);
   const [text, setText] = useState('');
   useEffect(() => {
-    void invoke<string[]>('lib_track_tags', { videoId: track.id }).then(setTags, () => undefined);
+    void invoke<string[]>('lib_track_tags', { videoId: track.id }).then(
+      (saved) => {
+        setTags((typed) => [...new Set([...saved, ...typed])]);
+        setLoaded('ok');
+      },
+      (e) => {
+        setLoaded('failed');
+        pushToast(errorText(t, e), 'error');
+      }
+    );
     void invoke<{ tag: string }[]>('lib_tags').then(
       (l) => setKnown(l.map((x) => x.tag)),
       () => undefined
     );
-  }, [track.id]);
+  }, [track.id, t]);
   const add = (raw: string) => {
     const v = raw.trim().toLowerCase();
     if (v && !tags.includes(v)) setTags([...tags, v]);
     setText('');
   };
   const save = () =>
+    loaded === 'ok' &&
     void invoke('lib_set_tags', {
       track: trackIn(track),
       tags: text.trim() ? [...tags, text] : tags,
@@ -188,7 +200,7 @@ export function TagsDialog({
                 ))}
             </div>
           )}
-          <button type="button" className="np-create-btn" onClick={save}>
+          <button type="button" className="np-create-btn" disabled={loaded !== 'ok'} onClick={save}>
             {t.libSave}
           </button>
         </div>
