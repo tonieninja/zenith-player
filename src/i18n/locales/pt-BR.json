@@ -499,6 +499,7 @@
   "handoffSent": "Tocando agora em {device}",
   "handoffFrom": "Continuado de {device}",
   "handoffNoAnswer": "{device} não respondeu. O Zenith está aberto lá?",
+  "relayClockOff": "O relógio deste computador está {min} min fora. Ative o horário automático, ou o Play Anywhere e o controle pela internet não vão receber mensagens.",
   "handoffFailed": "Não foi possível passar esta música",
   "karaokeVocals": "Remover a voz",
   "karaokeVocalsBack": "Trazer a voz de volta",

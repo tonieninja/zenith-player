@@ -499,6 +499,7 @@
   "handoffSent": "Lecture sur {device}",
   "handoffFrom": "Repris depuis {device}",
   "handoffNoAnswer": "{device} ne répond pas. Zenith y est-il ouvert ?",
+  "relayClockOff": "L'horloge de cet ordinateur est décalée de {min} min. Activez l'heure automatique, sinon Play Anywhere et la télécommande par internet ne recevront pas les messages.",
   "handoffFailed": "Impossible de passer ce morceau",
   "karaokeVocals": "Retirer la voix",
   "karaokeVocalsBack": "Remettre la voix",

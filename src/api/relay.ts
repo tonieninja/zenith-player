@@ -14,7 +14,11 @@ export type RelayStatus = {
   peers: RelayPeer[];
 };
 
-export type RelayEvent = { kind: 'peers' | 'sent' | 'noanswer'; device: string };
+export type RelayEvent = {
+  kind: 'peers' | 'sent' | 'noanswer' | 'clock';
+  device: string;
+  minutes?: number;
+};
 
 export const relayStatus = () => invoke<RelayStatus>('relay_status');
 export const relaySetServer = (server: string) =>

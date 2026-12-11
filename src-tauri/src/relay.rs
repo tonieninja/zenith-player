@@ -22,6 +22,8 @@ const PUBLISH_GAP: Duration = Duration::from_secs(5);
 // telefon mówi „hello” co dwie minuty, póki strona jest na wierzchu; bez niego stan nie wychodzi
 const ATTACHED_FOR: Duration = Duration::from_secs(300);
 const FRESH_MS: i64 = 120_000;
+const CLOCK_TELL_GAP: Duration = Duration::from_secs(60);
+const OWN_CLOCK_TELL_GAP: Duration = Duration::from_secs(3600);
 const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const NEXT_TRACKS: usize = 5;
 
@@ -84,6 +86,10 @@ struct Live {
     sent_to: Option<(String, Instant)>,
     asked: Option<(String, Instant)>,
     blocked_until: Option<Instant>,
+    // telefon z innym zegarem: odpowiedź, po której pokaże różnicę zamiast „Zenith isn't answering”
+    tell_clock: bool,
+    told_clock: Option<Instant>,
+    told_own_clock: Option<Instant>,
 }
 
 static LIVE: OnceLock<Mutex<Live>> = OnceLock::new();
@@ -217,6 +223,43 @@ fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> bool {
     true
 }
 
+/// Minuty, o które zegar komputera odbiega od serwera ntfy, gdy to już grozi odrzucaniem wiadomości.
+fn own_clock_off(server_secs: i64, now: i64) -> Option<i64> {
+    let off = now - server_secs * 1000;
+    (off.abs() > FRESH_MS / 2).then_some((off as f64 / 60_000.0).round() as i64)
+}
+
+// okna świeżości nie przesuwamy o czas serwera, bo wtedy to on decydowałby, które stare wiadomości przejdą
+fn check_own_clock(v: &Value) {
+    let Some(min) = v["time"].as_i64().and_then(|t| own_clock_off(t, now_ms())) else {
+        return;
+    };
+    let due = live(|l| {
+        let due = l
+            .told_own_clock
+            .is_none_or(|t| t.elapsed() >= OWN_CLOCK_TELL_GAP);
+        if due {
+            l.told_own_clock = Some(Instant::now());
+        }
+        due
+    });
+    if let Some(app) = APP.get().filter(|_| due) {
+        crate::diag::log(format!(
+            "relay: this computer's clock is {min} min off the relay server"
+        ));
+        let _ = app.emit(
+            "zenith-relay",
+            json!({ "kind": "clock", "device": "", "minutes": min }),
+        );
+    }
+}
+
+/// Minuty różnicy, gdy prawdziwe „hello” przyszło spoza okna świeżości; powtórka z okna nią nie jest.
+fn clock_off(v: &Value, now: i64) -> Option<i64> {
+    let off = v["ts"].as_i64()? - now;
+    (v["cmd"] == "hello" && off.abs() > FRESH_MS).then_some(off / 60_000)
+}
+
 fn open(room: &Room, aad: &str, msg: &str) -> Option<Value> {
     let v = open_raw(room, aad, msg)?;
     live(|l| fresh(&mut l.seen, &v, now_ms())).then_some(v)
@@ -331,7 +374,9 @@ async fn stream(url: &str) -> Result<(), String> {
         while let Some(i) = buf.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = buf.drain(..=i).collect();
             if let Ok(v) = serde_json::from_slice::<Value>(&line) {
-                if v["event"] == "message" {
+                if v["event"] == "open" || v["event"] == "keepalive" {
+                    check_own_clock(&v);
+                } else if v["event"] == "message" {
                     handle(
                         v["topic"].as_str().unwrap_or(""),
                         v["message"].as_str().unwrap_or(""),
@@ -350,8 +395,28 @@ fn handle(topic: &str, msg: &str) {
     let (remote, group, me) =
         live(|l| (l.cfg.remote.clone(), l.cfg.group.clone(), l.cfg.me.clone()));
     if let Some(r) = remote.filter(|r| topic == format!("zr{}u", r.id)) {
-        if let Some(v) = open(&r, "u", msg) {
+        let Some(v) = open_raw(&r, "u", msg) else {
+            return;
+        };
+        let now = now_ms();
+        if live(|l| fresh(&mut l.seen, &v, now)) {
             on_phone(v);
+        } else if let Some(min) = clock_off(&v, now) {
+            let tell = live(|l| {
+                let due = l.told_clock.is_none_or(|t| t.elapsed() >= CLOCK_TELL_GAP);
+                if due {
+                    l.told_clock = Some(Instant::now());
+                    l.tell_clock = true;
+                }
+                due
+            });
+            if tell {
+                let way = if min < 0 { "behind" } else { "ahead of" };
+                crate::diag::log(format!(
+                    "relay: phone clock is {} min {way} this computer",
+                    min.abs()
+                ));
+            }
         }
     } else if let Some(g) = group.filter(|g| topic == format!("zh{}", g.id)) {
         if let Some(v) = open(&g, "h", msg) {
@@ -480,13 +545,20 @@ async fn pump() {
                 .cfg
                 .remote
                 .clone()
-                .filter(|_| l.cfg.remote_on && attached && free);
+                .filter(|_| l.cfg.remote_on && (attached || l.tell_clock) && free);
             room.map(|r| (l.cfg.server.clone(), r))
         });
         let Some((server, room)) = target else {
             continue;
         };
         let topic = format!("zr{}d", room.id);
+        if live(|l| std::mem::take(&mut l.tell_clock)) {
+            if let Some(m) = seal(&room, "d", &json!({"type": "clock"})) {
+                publish(&server, &topic, m).await;
+                last = Instant::now();
+            }
+            continue;
+        }
         // wyniki wyszukiwania czekają na ekranie, a stan może poczekać pięć sekund
         if let Some(s) = live(|l| l.out_search.take()) {
             if let Some(m) = seal(&room, "d", &trim_search(&s)).filter(|m| m.len() <= MAX_MSG) {
@@ -948,6 +1020,26 @@ mod tests {
 
     fn room() -> Room {
         Room::new().unwrap()
+    }
+
+    #[test]
+    fn a_computer_clock_far_from_the_relay_is_reported_in_minutes() {
+        let now = 1_700_000_000_000;
+        assert_eq!(own_clock_off(1_700_000_000, now), None);
+        assert_eq!(own_clock_off(1_700_000_000 - 59, now), None);
+        assert_eq!(own_clock_off(1_700_000_000 - 3600, now), Some(60));
+        assert_eq!(own_clock_off(1_700_000_000 + 150, now), Some(-3));
+    }
+
+    #[test]
+    fn only_a_hello_from_outside_the_window_reports_the_clock() {
+        let now = now_ms();
+        let hello = |ts: i64| json!({ "cmd": "hello", "ts": ts, "n": "1" });
+        assert_eq!(clock_off(&hello(now - 5 * 60_000), now), Some(-5));
+        assert_eq!(clock_off(&hello(now + 3 * 60_000), now), Some(3));
+        assert_eq!(clock_off(&hello(now - 1000), now), None);
+        let next = json!({ "cmd": "next", "ts": now - 5 * 60_000, "n": "2" });
+        assert_eq!(clock_off(&next, now), None);
     }
 
     #[test]

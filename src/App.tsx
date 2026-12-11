@@ -5662,6 +5662,11 @@ export default function App() {
           tr.handoffNoAnswer.replace('{device}', () => p.device),
           'error'
         );
+      else if (p.kind === 'clock')
+        pushToast(
+          tr.relayClockOff.replace('{min}', () => String(Math.abs(p.minutes ?? 0))),
+          'error'
+        );
     });
     return () => void un.then((f) => f());
   }, [langRef]);

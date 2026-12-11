@@ -182,7 +182,7 @@ const onSite=location.protocol==='https:';
 if(onSite&&/(^|&)k=/.test(location.hash.slice(1)))localStorage.setItem('zenithRelay',location.hash.slice(1));
 const RS=new URLSearchParams(onSite?location.hash.slice(1)||localStorage.getItem('zenithRelay')||'':'');
 const relay=RS.get('k')&&RS.get('r')&&window.crypto&&crypto.subtle?{srv:(RS.get('s')||'https://ntfy.sh').replace(/\/+$/,''),room:RS.get('r'),k:RS.get('k')}:null;
-let es=null,helloT=0,heardAt=0,cryptoKey=null;
+let es=null,helloT=0,heardAt=0,skew=0,cryptoKey=null;
 const auth=()=>`pin=${encodeURIComponent(pin)}&key=${encodeURIComponent(key)}`;
 let ws=null,st={},seeking=false,volDrag=false,raf=0,req=0,retry=0,rt=0,lastQueueKey='';
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -197,11 +197,12 @@ async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12));const
  const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode('u')},await relayKey(),new TextEncoder().encode(body));
  const out=new Uint8Array(12+ct.byteLength);out.set(iv);out.set(new Uint8Array(ct),12);return b64.enc(out)}
 async function unseal(s){try{const b=b64.dec(s);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:new TextEncoder().encode('d')},await relayKey(),b.slice(12));const m=JSON.parse(new TextDecoder().decode(pt));
- // stara wiadomość z tematu nie może cofnąć stanu
- return Math.abs(Date.now()-(m.ts||0))<120000?m:null}catch{return null}}
+ // stara wiadomość z tematu nie może cofnąć stanu; prawdziwa spoza okna znaczy, że zegary się rozjechały
+ const off=(m.ts||0)-Date.now();if(Math.abs(off)<120000){skew=0;return m}skew=off;toast(clockTxt());return null}catch{return null}}
+function clockTxt(){return `The clocks on this phone and the computer are ${Math.round(Math.abs(skew)/60000)} min apart. Turn on automatic time on both.`}
 function relaySend(o){seal(o).then(b=>fetch(`${relay.srv}/zr${relay.room}u?cache=no&firebase=no`,{method:'POST',body:b})).then(r=>{if(r.status===429)toast('Relay limit reached, try again later')}).catch(()=>toast('Relay unreachable'))}
 function hello(){clearTimeout(helloT);if(document.hidden)return;const at=Date.now();relaySend({cmd:'hello'});
- setTimeout(()=>{if(heardAt<at&&!document.hidden)toast("Zenith isn't answering. Is it open, with the remote on?")},12000);helloT=setTimeout(hello,120000)}
+ setTimeout(()=>{if(heardAt<at&&!document.hidden)toast(skew?clockTxt():"Zenith isn't answering. Is it open, with the remote on?")},12000);helloT=setTimeout(hello,120000)}
 function relayConnect(){if(es)es.close();es=new EventSource(`${relay.srv}/zr${relay.room}d/sse`);
  es.onopen=()=>{$('dot').classList.add('on');hello()};es.onerror=()=>$('dot').classList.remove('on');
  es.onmessage=e=>{let j;try{j=JSON.parse(e.data)}catch{return}if(j.event&&j.event!=='message')return;unseal(j.message||'').then(m=>{if(m){heardAt=Date.now();onMsg(m)}})}}

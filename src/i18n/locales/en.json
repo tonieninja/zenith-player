@@ -499,6 +499,7 @@
   "handoffSent": "Now playing on {device}",
   "handoffFrom": "Continued from {device}",
   "handoffNoAnswer": "{device} didn't answer. Is Zenith open there?",
+  "relayClockOff": "This computer's clock is {min} min off. Turn on automatic time, or Play Anywhere and the remote over the internet won't get messages.",
   "handoffFailed": "Couldn't hand off this song",
   "karaokeVocals": "Remove vocals",
   "karaokeVocalsBack": "Bring the vocals back",
