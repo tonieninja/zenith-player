@@ -76,9 +76,26 @@ function storeToken(t: StoredToken | null) {
   void invoke('spotify_token_save', { body: t ? JSON.stringify(t) : null }).catch(() => {});
 }
 
+let unreadable: string | null = null;
+
+async function readStoredToken(): Promise<boolean> {
+  try {
+    const raw = await invoke<string | null>('spotify_token_load');
+    unreadable = null;
+    if (!memo) memo = parseToken(raw);
+    return true;
+  } catch (e) {
+    unreadable = e instanceof Error ? e.message : String(e);
+    return false;
+  }
+}
+
 export async function initSpotifyToken(): Promise<void> {
-  const raw = await invoke<string | null>('spotify_token_load').catch(() => null);
-  if (!memo) memo = parseToken(raw);
+  if (!(await readStoredToken())) window.setTimeout(() => void readStoredToken(), 3000);
+}
+
+export function spotifyTokenUnreadable(): string | null {
+  return memo ? null : unreadable;
 }
 
 function loadToken(): StoredToken | null {

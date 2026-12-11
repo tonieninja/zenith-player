@@ -78,6 +78,7 @@
   "pmSpotifyUnmatched": "Não encontradas no Spotify",
   "pmSpotifyFailed": "Não foi possível exportar para o Spotify: {err}",
   "pmSpotifyReadHint": "Conecte o Spotify para que o Zenith possa ler suas playlists.",
+  "pmSpotifyUnreadable": "Não foi possível ler a conexão salva com o Spotify ({err}). Conectar de novo a substitui.",
   "pmSpotifyPick": "Playlist",
   "pmSpotifyLoading": "Carregando suas playlists...",
   "pmSpotifyNoPlaylists": "Esta conta do Spotify não tem playlists.",

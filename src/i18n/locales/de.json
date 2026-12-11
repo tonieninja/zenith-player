@@ -78,6 +78,7 @@
   "pmSpotifyUnmatched": "Nicht auf Spotify gefunden",
   "pmSpotifyFailed": "Export nach Spotify fehlgeschlagen: {err}",
   "pmSpotifyReadHint": "Verbinde Spotify, damit Zenith deine Playlists lesen kann.",
+  "pmSpotifyUnreadable": "Die gespeicherte Spotify-Verbindung ließ sich nicht lesen ({err}). Neu verbinden ersetzt sie.",
   "pmSpotifyPick": "Playlist",
   "pmSpotifyLoading": "Deine Playlists werden geladen...",
   "pmSpotifyNoPlaylists": "Dieses Spotify-Konto hat keine Playlists.",
