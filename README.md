@@ -105,6 +105,8 @@ every release.
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
   or a Chromium browser, and switch between several accounts from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
+- Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, handy for scripts
+  and window manager key bindings
 - Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for
 - Updates download in the background and install when you close Zenith
 - English, Polish, German, Spanish, French, Brazilian Portuguese and Italian
