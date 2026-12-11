@@ -86,7 +86,7 @@ pub struct Failure {
     pub provider: String,
     pub reason: String,
     #[serde(skip)]
-    pub error: bool,
+    pub unanswered: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
