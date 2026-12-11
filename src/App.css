@@ -4978,7 +4978,7 @@ html.has-cover-theme .main-play-pause-circle {
 .toast-host {
   position: fixed;
   right: 18px;
-  bottom: calc(var(--player-h, 96px) + 18px);
+  bottom: calc(var(--player-total, 96px) + 18px);
   z-index: 12000;
   display: flex;
   flex-direction: column;
