@@ -5263,10 +5263,27 @@ export default function App() {
     const list = await getRadioTracks(id, radioLangRef.current, true).catch(() => []);
     const seed = list.find((x) => x.id === id) ?? list[0];
     if (!seed) return;
-    // handleItemClick czyści przełączniki od razu, więc te ładowane po nim należą już do tego radia
-    const started = handleItemClick(seed, undefined, list);
-    loadRadioChips(seed.id, `RDAMVM${seed.id}`);
-    await started;
+    const start = () => {
+      // handleItemClick czyści przełączniki od razu, więc te ładowane po nim należą już do tego radia
+      const started = handleItemClick(seed, undefined, list);
+      loadRadioChips(seed.id, `RDAMVM${seed.id}`);
+      return started;
+    };
+    // link może otworzyć dowolna strona, więc nie przerywa tego, co gra: czeka jako następny
+    if (isPlayingRef.current && insertTrack(seed, true)) {
+      pushToast(
+        t.ctxQueuedNext.replace('{title}', () => seed.title),
+        'info',
+        3200,
+        {
+          label: t.play,
+          labelKey: 'play',
+          onClick: () => void start(),
+        }
+      );
+      return;
+    }
+    await start();
   });
 
   useEffect(() => {

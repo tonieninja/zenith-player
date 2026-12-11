@@ -19,6 +19,11 @@ const END_SLACK: f64 = 5.0;
 const MAX_FAILS: u32 = 5;
 const MAX_BODY: usize = 512 * 1024;
 
+/// mDNS nie mówi, kto wysłał rekord, więc obcy w sieci mógłby skierować nas na usługi tego komputera.
+pub(crate) fn device_ip(ip: std::net::Ipv4Addr) -> bool {
+    !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || ip.is_broadcast())
+}
+
 pub struct Media {
     pub url: String,
     pub mime: String,
@@ -565,6 +570,21 @@ pub fn xml_text(xml: &str, name: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+
+    #[test]
+    fn mdns_cannot_point_at_this_computer() {
+        for bad in [
+            "127.0.0.1",
+            "127.8.8.8",
+            "0.0.0.0",
+            "224.0.0.251",
+            "255.255.255.255",
+        ] {
+            assert!(!device_ip(bad.parse().unwrap()), "{bad}");
+        }
+        assert!(device_ip("192.168.1.20".parse().unwrap()));
+        assert!(device_ip("169.254.10.2".parse().unwrap()));
+    }
 
     fn poll(state: State, time: f64, duration: f64) -> Poll {
         Poll {

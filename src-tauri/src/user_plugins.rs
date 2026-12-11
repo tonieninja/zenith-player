@@ -236,7 +236,13 @@ impl Host {
                 }
                 g.3 = g.3.saturating_add(1);
                 if g.3 <= 30 {
-                    let line: String = a.unwrap_or_default().chars().take(500).collect();
+                    // znak nowej linii pozwoliłby wtyczce dopisać do dziennika fałszywy wpis aplikacji
+                    let line: String = a
+                        .unwrap_or_default()
+                        .chars()
+                        .take(500)
+                        .map(|c| if c.is_control() { ' ' } else { c })
+                        .collect();
                     crate::diag::log(format!("[plugin {}] {line}", self.id));
                 }
                 Ok(None)
@@ -795,6 +801,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn a_plugin_log_line_cannot_forge_another_entry() {
+        let host = Host {
+            id: "forge".into(),
+            player: false,
+            storage: None,
+            budget: Mutex::new((Instant::now(), 0, Instant::now(), 0)),
+        };
+        host.call("log", Some("ok\n[12:00:00] ERROR fake\r".into()), None)
+            .unwrap();
+        let mine: Vec<String> = crate::diag::diag_logs()
+            .into_iter()
+            .map(|e| json!(e)["msg"].as_str().unwrap_or_default().to_string())
+            .filter(|m| m.starts_with("[plugin forge]"))
+            .collect();
+        assert_eq!(mine, ["[plugin forge] ok [12:00:00] ERROR fake "]);
     }
 
     #[test]

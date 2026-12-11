@@ -5,21 +5,26 @@ pub enum NavDecision {
     Block,
 }
 
+// z https://www.google.com/supported_domains: reguła „dwie litery po google.co” wpuszczała cudze domeny
+const GOOGLE_COUNTRY: &str = concat!(
+    "ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj ",
+    "com.bn com.bo com.br bs bt co.bw by com.bz ca cd cf cg ch ci co.ck cl cm cn com.co co.cr ",
+    "com.cu cv com.cy cz de dj dk dm com.do dz com.ec ee com.eg es com.et fi com.fj fm fr ga ge ",
+    "gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie co.il im co.in iq is it je ",
+    "com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk co.ls lt lu lv com.ly ",
+    "co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni ne ",
+    "nl no com.np nr nu co.nz com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py ",
+    "com.qa ro ru rw com.sa com.sb sc se com.sg sh si sk com.sl sn so sm sr st com.sv td tg co.th ",
+    "com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy co.uz com.vc co.ve co.vi ",
+    "com.vn vu ws rs co.za co.zm co.zw cat",
+);
+
 fn is_google_country_host(h: &str) -> bool {
-    let labels: Vec<&str> = h.split('.').collect();
-    let Some(pos) = labels.iter().position(|l| *l == "google") else {
-        return false;
-    };
-    let tail = &labels[pos + 1..];
-    match tail {
-        [cc] => cc.len() == 2 && cc.chars().all(|c| c.is_ascii_alphabetic()),
-        [mid, cc] => {
-            matches!(*mid, "co" | "com")
-                && cc.len() == 2
-                && cc.chars().all(|c| c.is_ascii_alphabetic())
-        }
-        _ => false,
-    }
+    GOOGLE_COUNTRY.split(' ').any(|cc| {
+        h.strip_suffix(cc)
+            .and_then(|r| r.strip_suffix("google."))
+            .is_some_and(|r| r.is_empty() || r.ends_with('.'))
+    })
 }
 
 pub fn host_allowed(host: &str) -> bool {
@@ -106,15 +111,17 @@ pub fn user_agent() -> &'static str {
 
 pub const LOADING_PAGE: &str = "login-loading.html";
 
+// tylko własna strona aplikacji: inny port localhost to cudzy serwer w oknie logowania bez paska adresu
 pub fn is_loading_page(url: &url::Url) -> bool {
-    url.path().ends_with(LOADING_PAGE)
-        && match url.scheme() {
-            "tauri" => url.host_str() == Some("localhost"),
-            "http" | "https" => {
-                matches!(url.host_str(), Some("tauri.localhost") | Some("localhost"))
-            }
-            _ => false,
-        }
+    let at = (url.scheme(), url.host_str(), url.port());
+    let dev = cfg!(debug_assertions) && at == ("http", Some("localhost"), Some(1420));
+    url.path().strip_prefix('/') == Some(LOADING_PAGE)
+        && (dev
+            || matches!(
+                at,
+                ("tauri", Some("localhost"), None)
+                    | ("http" | "https", Some("tauri.localhost"), None)
+            ))
 }
 
 #[cfg(test)]
@@ -221,6 +228,36 @@ mod tests {
         )));
         assert!(!is_loading_page(&u("tauri://localhost/index.html")));
         assert!(!is_loading_page(&u("https://evil.com/login-loading.html")));
+        assert!(!is_loading_page(&u(
+            "http://localhost:9999/login-loading.html"
+        )));
+        assert!(!is_loading_page(&u(
+            "http://tauri.localhost/x/login-loading.html"
+        )));
+        assert!(!is_loading_page(&u(
+            "http://tauri.localhost:8080/login-loading.html"
+        )));
+    }
+
+    #[test]
+    fn only_google_owned_country_domains_count() {
+        for h in [
+            "google.pl",
+            "accounts.google.co.uk",
+            "www.google.com.br",
+            "google.cat",
+        ] {
+            assert!(host_allowed(h), "{h}");
+        }
+        for h in [
+            "google.co.xx",
+            "google.com.zz",
+            "google.qq",
+            "evilgoogle.pl",
+            "google.pl.evil.com",
+        ] {
+            assert!(!host_allowed(h), "{h}");
+        }
     }
 
     #[test]

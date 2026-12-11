@@ -61,7 +61,7 @@ search sits in the lyrics settings). The ones without a switch always run.
 | DualSense pad         | `dualsense-pad`   | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.                                                                                                         |
 | Webhook / Stream Deck | `webhook`         | no            | POST JSON to a URL on every track change. Works with Stream Deck, Home Assistant and n8n.                                                                                                                                     |
 | Taskbar buttons       | `taskbar-buttons` | no            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                                          |
-| zenith:// links       | `zenith-links`    | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith. The handler is registered only while the plugin is on. Windows and Linux.                                                                              |
+| zenith:// links       | `zenith-links`    | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith; while something plays, it goes next in the queue. The handler is registered only while the plugin is on. Windows and Linux.                                                                              |
 
 ### Sharing and services
 

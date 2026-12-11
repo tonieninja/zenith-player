@@ -806,7 +806,11 @@ pub fn discover(wait: Duration) -> Vec<Device> {
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             match rx.recv_timeout(left) {
                 Ok(mdns_sd::ServiceEvent::ServiceResolved(s)) => {
-                    let Some(ip) = s.get_addresses_v4().into_iter().next() else {
+                    let Some(ip) = s
+                        .get_addresses_v4()
+                        .into_iter()
+                        .find(|ip| crate::renderer::device_ip(*ip))
+                    else {
                         continue;
                     };
                     let id = s.get_property_val_str("id").unwrap_or(&s.fullname);
