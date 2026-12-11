@@ -13,12 +13,15 @@ pub enum Level {
 
 #[derive(Clone, Serialize)]
 pub struct Entry {
+    seq: u64,
     t: u64,
     level: Level,
     msg: String,
 }
 
 static LOG: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
+// numer kolejny pod blokadą LOG; panel logów pobiera tylko wpisy nowsze od ostatnio widzianego
+static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const MAX_LINES: usize = 1000;
 const MASK: &str = "<redacted>";
 
@@ -292,6 +295,7 @@ fn push(level: Level, line: String) {
         g.pop_front();
     }
     g.push_back(Entry {
+        seq: SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
         t: crate::now_secs(),
         level,
         msg,
@@ -316,9 +320,10 @@ pub fn debug(line: String) {
 }
 
 #[tauri::command(async)]
-pub fn diag_logs() -> Vec<Entry> {
+pub fn diag_logs(after: Option<u64>) -> Vec<Entry> {
+    let after = after.unwrap_or(0);
     let g = LOG.lock().unwrap_or_else(|p| p.into_inner());
-    g.iter().cloned().collect()
+    g.iter().filter(|e| e.seq > after).cloned().collect()
 }
 
 #[derive(Serialize)]
@@ -457,8 +462,13 @@ mod tests {
         }
         warn("a warning".into());
         debug("a detail".into());
-        let all = diag_logs();
+        let all = diag_logs(None);
         assert!(all.len() <= MAX_LINES);
+        let last = all.last().map(|e| e.seq).unwrap();
+        log("one more".into());
+        let fresh = diag_logs(Some(last));
+        assert!(fresh.iter().all(|e| e.seq > last));
+        assert!(fresh.iter().any(|e| e.msg == "one more"));
         assert!(!all.iter().any(|e| e.msg == "line 0"));
         let has = |l: Level, m: &str| all.iter().any(|e| e.level == l && e.msg == m);
         assert!(has(Level::Info, &format!("line {}", MAX_LINES + 4)));

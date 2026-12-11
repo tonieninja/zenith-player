@@ -813,7 +813,7 @@ mod tests {
         };
         host.call("log", Some("ok\n[12:00:00] ERROR fake\r".into()), None)
             .unwrap();
-        let mine: Vec<String> = crate::diag::diag_logs()
+        let mine: Vec<String> = crate::diag::diag_logs(None)
             .into_iter()
             .map(|e| json!(e)["msg"].as_str().unwrap_or_default().to_string())
             .filter(|m| m.starts_with("[plugin forge]"))
