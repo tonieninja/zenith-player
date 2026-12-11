@@ -1174,12 +1174,13 @@ export default function App() {
   useEffect(() => {
     document.documentElement.lang = lang;
     const tt = translations[lang];
-    invoke('set_tray_labels', {
+    // bez zasobnika (część pulpitów Linuksa) etykiet nie ma gdzie ustawić, a odrzucenie tylko śmieciło w logu
+    void invoke('set_tray_labels', {
       play: tt.trayPlayPause,
       next: tt.trayNext,
       show: tt.trayShow,
       quit: tt.trayQuit,
-    });
+    }).catch(() => undefined);
   }, [lang]);
 
   const handleSearch = useCallback(
