@@ -59,6 +59,8 @@ struct GlobalFails {
     window: Option<Instant>,
     count: u32,
     until: Option<Instant>,
+    // każda kolejna seria podwaja blokadę, bo stała minuta przepuszczała 4 cyfry w kilka godzin
+    strikes: u32,
 }
 
 fn bump_gen() {
@@ -183,6 +185,11 @@ fn server_auth() -> Option<(String, bool)> {
         .and_then(|g| g.as_ref().map(|s| (s.pin.clone(), s.pair)))
 }
 
+// bez PIN-u wchodzą tylko telefony sparowane kodem QR, a nie każdy w tej samej sieci
+fn only_paired(pin: &str, pair: bool) -> bool {
+    pair || pin.is_empty()
+}
+
 fn auth_ok(q: &PinQuery, ip: IpAddr) -> Result<(), StatusCode> {
     if key_ok(q) {
         return Ok(());
@@ -192,11 +199,8 @@ fn auth_ok(q: &PinQuery, ip: IpAddr) -> Result<(), StatusCode> {
         return Err(StatusCode::UNAUTHORIZED);
     };
     // w trybie QR wpuszcza tylko klucz z parowania, jak obiecuje opis przełącznika; PIN dałby drugą furtkę
-    if pair {
+    if only_paired(&pin, pair) {
         return Err(StatusCode::UNAUTHORIZED);
-    }
-    if pin.is_empty() {
-        return Ok(());
     }
     pin_ok(q.pin.as_deref(), &pin, ip)
 }
@@ -207,7 +211,7 @@ fn still_ok(q: &PinQuery) -> bool {
         return true;
     }
     match server_auth() {
-        Some((pin, false)) => pin.is_empty() || ct_eq(q.pin.as_deref().unwrap_or(""), &pin),
+        Some((pin, false)) => !pin.is_empty() && ct_eq(q.pin.as_deref().unwrap_or(""), &pin),
         _ => false,
     }
 }
@@ -221,7 +225,8 @@ fn note_global_fail(g: &mut GlobalFails, now: Instant) {
     }
     g.count += 1;
     if g.count >= GLOBAL_LIMIT {
-        g.until = Some(now + GLOBAL_WINDOW);
+        g.until = Some(now + GLOBAL_WINDOW * (1 << g.strikes.min(6)));
+        g.strikes += 1;
         g.window = None;
     }
 }
@@ -279,6 +284,9 @@ fn pin_ok(given: Option<&str>, want: &str, ip: IpAddr) -> Result<(), StatusCode>
     }
     if diff == 0 {
         f.remove(&ip);
+        if let Ok(mut g) = GLOBAL_FAILS.lock() {
+            g.strikes = 0;
+        }
         Ok(())
     } else {
         record_fail(&mut f, ip);
@@ -815,6 +823,7 @@ async fn bind_retry(addr: SocketAddr) -> std::io::Result<tokio::net::TcpListener
 
 async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, String> {
     let pin: String = pin.trim().chars().take(32).collect();
+    let pair = only_paired(&pin, pair);
     {
         let mut g = SERVER.lock().map_err(|e| e.to_string())?;
         if let Some(s) = g.as_mut() {
@@ -852,6 +861,13 @@ async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, 
              req: axum::extract::Request,
              next: axum::middleware::Next| async move {
                 if !is_lan(addr.ip()) || !same_site(req.headers()) {
+                    return StatusCode::FORBIDDEN.into_response();
+                }
+                // własny nagłówek wymusza preflight CORS, więc obca strona w przeglądarce nie zgaduje PIN-u
+                // ani nie blokuje pilota obrazkiem bez nagłówka Origin
+                if req.uri().path().starts_with("/api/")
+                    && !req.headers().contains_key("x-zenith-remote")
+                {
                     return StatusCode::FORBIDDEN.into_response();
                 }
                 next.run(req).await
@@ -1249,11 +1265,13 @@ mod tests {
         let r = tokio::task::spawn_blocking(move || {
             (
                 http(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: evil.example\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n"),
                 http(port, "GET /ws?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"),
+                // obrazek albo fetch no-cors z obcej strony: bez własnego nagłówka, więc bez sprawdzania PIN-u
+                http(port, "GET /api/state?pin=0000 HTTP/1.1\r\nHost: 127.0.0.2\r\nConnection: close\r\n\r\n"),
             )
         })
         .await
@@ -1272,6 +1290,7 @@ mod tests {
         assert!(r.5.starts_with("HTTP/1.1 101"), "{}", r.5);
         assert!(r.3.starts_with("HTTP/1.1 403"), "{}", r.3);
         assert!(r.4.starts_with("HTTP/1.1 403"), "{}", r.4);
+        assert!(r.6.starts_with("HTTP/1.1 403"), "{}", r.6);
         let i = info();
         let svg = i.qr_svg.unwrap();
         assert!(i.running && svg.contains("<svg"));
@@ -1353,15 +1372,15 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         let r = tokio::task::spawn_blocking(move || {
             let a = http(
                 port,
-                "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n",
             );
             let b = http(
                 port,
-                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
             );
             let c = http(
                 port,
-                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
+                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
             );
             let key = b
                 .split("\"key\":\"")
@@ -1371,7 +1390,7 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
             let d = http(
                 port,
                 &format!(
-                    "GET /api/state?key={key} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+                    "GET /api/state?key={key} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"
                 ),
             );
             let m = http(
@@ -1399,7 +1418,7 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         let r = tokio::task::spawn_blocking(move || {
             http(
                 port,
-                "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+                "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n",
             )
         })
         .await
@@ -1436,6 +1455,44 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
             note_fail(&mut f, ip);
         }
         assert!(left(&f) <= 3840);
+    }
+
+    #[test]
+    fn without_a_pin_only_paired_phones_get_in() {
+        assert!(only_paired("", false));
+        assert!(only_paired("123456", true));
+        assert!(!only_paired("123456", false));
+    }
+
+    #[test]
+    fn a_paired_phone_skips_the_pin_lockout() {
+        let ip: IpAddr = "10.250.0.9".parse().unwrap();
+        let key = "k".repeat(48);
+        DEVICE_KEYS.lock().unwrap().push_back(key.clone());
+        FAILS
+            .lock()
+            .unwrap()
+            .insert(ip, (8, Some(Instant::now() + GLOBAL_WINDOW)));
+        let q = PinQuery {
+            pin: None,
+            key: Some(key.clone()),
+        };
+        assert_eq!(auth_ok(&q, ip), Ok(()));
+        DEVICE_KEYS.lock().unwrap().retain(|k| k != &key);
+    }
+
+    #[test]
+    fn global_lock_grows_with_each_series() {
+        let t0 = Instant::now();
+        let mut g = GlobalFails::default();
+        let mut locks = Vec::new();
+        for _ in 0..3 {
+            for _ in 0..GLOBAL_LIMIT {
+                note_global_fail(&mut g, t0);
+            }
+            locks.push(g.until.unwrap().duration_since(t0).as_secs());
+        }
+        assert_eq!(locks, [60, 120, 240]);
     }
 
     #[test]

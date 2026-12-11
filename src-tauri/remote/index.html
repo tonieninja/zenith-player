@@ -168,6 +168,8 @@ function scrollWithin(box,el,center){if(!box||Date.now()-touchedAt<4000)return;i
 
 (()=>{
 const $=id=>document.getElementById(id);
+// serwer odrzuca /api/ bez tego nagłówka, żeby obca strona nie mogła pytać o PIN
+const H={headers:{'X-Zenith-Remote':'1'}};
 const ICON_PLAY='M8 5v14l11-7z',ICON_PAUSE='M6 19h4V5H6v14zm8-14v14h4V5h-4z';
 const HEART_ON='M12 21.3l-1.4-1.3C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.5L12 21.3z';
 const HEART_OFF=$('heart').getAttribute('d');
@@ -252,7 +254,7 @@ function connect(){
  s.onopen=()=>{retry=0;$('dot').classList.add('on');$('pin').classList.remove('show')};
  s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMsg(m)};
  s.onclose=()=>{if(ws!==s)return;$('dot').classList.remove('on');ws=null;
-  fetch('/api/state?'+auth()).then(r=>{if(ws)return;if(r.status===401){$('pin').classList.add('show');$('pinin').focus()}else if(r.status===429){toast('Too many attempts, wait a minute');later(60000)}else later(Math.min(10000,500*2**retry++))}).catch(()=>{if(!ws)later(Math.min(10000,500*2**retry++))})};
+  fetch('/api/state?'+auth(),H).then(r=>{if(ws)return;if(r.status===401){$('pin').classList.add('show');$('pinin').focus()}else if(r.status===429){toast('Too many attempts, wait a minute');later(60000)}else later(Math.min(10000,500*2**retry++))}).catch(()=>{if(!ws)later(Math.min(10000,500*2**retry++))})};
 }
 function showResults(items){
  $('results').innerHTML=items.length?items.map((x,i)=>`<div class="it" data-r="${i}">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div><div class="acts"><button data-a="playTrack" aria-label="Play"><svg viewBox="0 0 24 24"><path d="${ICON_PLAY}"/></svg></button><button data-a="playNextTrack" aria-label="Play next"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg></button><button data-a="addTrack" aria-label="Add to queue"><svg viewBox="0 0 24 24"><path d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg></button></div></div>`).join(''):'<div class="empty">No results</div>';
@@ -285,7 +287,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay)
 (async()=>{if(relay){relayConnect();return}
  if(onSite){$('title').textContent='Scan the QR code from Zenith';$('artist').textContent='Plugins → Phone remote → Over the internet';return}
  const t=new URLSearchParams(location.search).get('pair');
- if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''));if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast('Paired')}else if(!key){toast('This QR code was already used. Scan the new one')}}catch(e){console.debug(e)}
+ if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''),H);if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast('Paired')}else if(!key){toast('This QR code was already used. Scan the new one')}}catch(e){console.debug(e)}
   history.replaceState(null,'','/')}
  connect()})();
 })();

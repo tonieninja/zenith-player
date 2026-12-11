@@ -1152,12 +1152,14 @@ export function PluginsPanel({
                 <span>{t.remotePairMode}</span>
                 <span className="plugin-desc">{t.remotePairModeDesc}</span>
               </div>
+              {/* bez PIN-u serwer i tak wpuszcza tylko sparowane telefony, więc link QR zostaje włączony */}
               <button
                 role="switch"
-                aria-checked={remotePair}
+                aria-checked={remotePair || !remotePin.trim()}
                 aria-label={t.remotePairMode}
                 type="button"
-                className={`plugin-toggle ${remotePair ? 'on' : ''}`}
+                disabled={!remotePin.trim()}
+                className={`plugin-toggle ${remotePair || !remotePin.trim() ? 'on' : ''}`}
                 onClick={() => {
                   const next = !remotePair;
                   setRemotePairState(next);
