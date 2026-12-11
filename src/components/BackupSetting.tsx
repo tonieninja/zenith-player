@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, translations, type Language } from '../i18n';
 import { pushToast } from './Toast';
+import { freezePersistedQueue } from '../plugins/queuePersist';
 
 function prefsSnapshot(): Record<string, string> {
   const out: Record<string, string> = {};
@@ -38,11 +39,21 @@ export function BackupSetting({ lang }: { lang: Language }) {
     });
   const importFile = (f: File) =>
     run(async () => {
-      const prefs = await invoke<Record<string, string>>('backup_import', { body: await f.text() });
+      const { prefs, skipped } = await invoke<{ prefs: Record<string, string>; skipped: number }>(
+        'backup_import',
+        { body: await f.text() }
+      );
+      if ('zenith_queue_persist' in prefs) freezePersistedQueue();
       for (const [k, v] of Object.entries(prefs)) localStorage.setItem(k, v);
       // wtyczki i widoki czytają ustawienia przy starcie, więc najprościej zacząć od nowa
-      window.setTimeout(() => location.reload(), 1200);
-      pushToast(t.backupRestored, 'success', 4000);
+      window.setTimeout(() => location.reload(), skipped ? 4000 : 1200);
+      if (skipped)
+        pushToast(
+          t.backupSkipped.replace('{n}', () => String(skipped)),
+          'error',
+          4000
+        );
+      else pushToast(t.backupRestored, 'success', 4000);
     });
   return (
     <div className="settings-row-item settings-toggle-row">

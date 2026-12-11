@@ -684,6 +684,7 @@
   "backupImport": "Importuj",
   "backupSaved": "Kopia zapisana w {path}",
   "backupRestored": "Kopia przywrócona, Zenith się przeładuje",
+  "backupSkipped": "Kopia przywrócona, pominięte wpisy: {n}. Zenith się przeładuje",
   "backupFailed": "Kopia się nie udała",
   "audioOutputMissing": "niepodłączone",
   "audioExclusive": "Bit-perfect (tryb wyłączny)",
