@@ -92,7 +92,8 @@ fn write_mp3(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), Strin
         .build()
         .map_err(|x| e(&x))?;
     let mut f = BufWriter::new(File::create(out).map_err(io)?);
-    let mut buf = Vec::new();
+    // pierwsze kodowanie wypuszcza też tag ID3v2 z okładką, a bufor liczony z samych próbek go nie mieści
+    let mut buf = Vec::with_capacity(art.len() + (16 << 10));
     while let Some(p) = dec.next_packet()? {
         if p.len() < 2 {
             continue;
@@ -416,8 +417,20 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("zenith-export-lyr-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let lrc = "[00:01.00]pierwsza linia ąę\n[00:02.00]druga";
+        // okładka jak z cover_cache (544 px) jest większa niż bufor jednej ramki MP3
+        let mut jpeg = Vec::new();
+        image::RgbImage::from_fn(544, 544, |x, y| {
+            image::Rgb([(x * 7) as u8, (y * 13) as u8, (x ^ y) as u8])
+        })
+        .write_to(
+            &mut std::io::Cursor::new(&mut jpeg),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+        assert!(jpeg.len() > 20_000, "{}", jpeg.len());
         let tags = Tags {
             lyrics: Some(lrc),
+            cover_jpeg: Some(&jpeg),
             ..tags()
         };
         for f in [Format::Flac, Format::Mp3] {
