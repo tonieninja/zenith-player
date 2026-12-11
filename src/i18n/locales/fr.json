@@ -374,7 +374,6 @@
   "remoteQrAlt": "QR code avec l'adresse de la télécommande",
   "pluginSearch": "Rechercher des plugins",
   "pluginSearchClear": "Effacer la recherche",
-  "lyricsClose": "Masquer les paroles",
   "remoteFwMissing": "Le pare-feu Windows empêche les téléphones d'atteindre Zenith. Autorisez-le une fois et c'est réglé.",
   "remoteFwPublic": "Windows considère ce réseau comme public, le pare-feu bloque donc votre téléphone. Si c'est votre réseau domestique, passez-le en privé dans les paramètres de Windows. N'autorisez Zenith ici que sur un réseau de confiance : dans un café ou un hôtel, n'importe qui sur le même Wi-Fi pourrait atteindre la télécommande.",
   "remoteFwFix": "Autoriser dans le pare-feu",

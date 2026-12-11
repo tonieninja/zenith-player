@@ -374,7 +374,6 @@
   "remoteQrAlt": "QR code com o endereço do controle remoto",
   "pluginSearch": "Pesquisar plugins",
   "pluginSearchClear": "Limpar pesquisa",
-  "lyricsClose": "Ocultar letra",
   "remoteFwMissing": "O Firewall do Windows impede que celulares cheguem ao Zenith. Permita uma vez e pronto.",
   "remoteFwPublic": "O Windows trata esta rede como pública, então o firewall bloqueia seu celular. Se é a rede da sua casa, mude-a para privada nas configurações do Windows. Só permita o Zenith aqui numa rede confiável: num café ou hotel, qualquer pessoa no mesmo Wi-Fi poderia chegar ao controle.",
   "remoteFwFix": "Permitir no firewall",

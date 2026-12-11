@@ -411,7 +411,7 @@ import {
   Repeat1,
   Plus,
   RefreshCw,
-  Mic2,
+  Disc3,
   MicVocal,
   Cast,
   ListMusic,
@@ -7863,8 +7863,8 @@ export default function App() {
               <button
                 type="button"
                 className={`extra-icon-btn lyrics-toggle-btn ${activeTab === 'player' ? 'active' : ''}`}
-                aria-label={activeTab === 'player' ? t.lyricsClose : t.lyrics}
-                title={activeTab === 'player' ? t.lyricsClose : t.lyrics}
+                aria-label={t.nowPlaying}
+                title={t.nowPlaying}
                 aria-pressed={activeTab === 'player'}
                 disabled={!currentTrack}
                 data-testid="lyrics-toggle"
@@ -7873,7 +7873,7 @@ export default function App() {
                   else if (currentTrack) openPlayer();
                 }}
               >
-                <Mic2 size={20} />
+                <Disc3 size={20} />
               </button>
               <CastButton
                 status={cast.status}
