@@ -112,6 +112,8 @@ import {
   type PlayerAudio,
 } from './audio/engine';
 import { getDiscordClientId } from './plugins/discordPresence';
+import { RowPlayIcon } from './components/ui/NowPlayingMark';
+import { setNowPlaying } from './utils/nowPlaying';
 import {
   ExploreView,
   FeedHero,
@@ -3326,6 +3328,10 @@ export default function App() {
       }
     }
   }, [audio, currentTrack, isPlaying, volume, loadTrack, castActiveRef, castStatusRef]);
+
+  useEffect(() => {
+    setNowPlaying(currentTrack?.id ?? null, isPlaying, () => void togglePlay());
+  }, [currentTrack?.id, isPlaying, togglePlay]);
 
   const radioForRef = useRef<string | null>(null);
   const tailRef = useRef<{ id: string; end: number | null } | null>(null);
@@ -7534,9 +7540,7 @@ export default function App() {
                                         decoding="async"
                                         {...coverAttrs(item, 'thumb')}
                                       />
-                                      <div className="search-result-play-icon">
-                                        <Play size={14} fill="currentColor" />
-                                      </div>
+                                      <RowPlayIcon id={item.id} />
                                     </div>
                                     <div className="search-result-meta">
                                       <span className="search-result-title">{item.title}</span>

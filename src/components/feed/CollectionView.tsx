@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Play, Shuffle } from 'lucide-react';
+import { Pause, Play, Shuffle } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import type { translations } from '../../i18n';
 import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
@@ -8,6 +8,33 @@ import { ctxTrackAttr } from '../../utils/tracks';
 import { WindowedList } from '../ui/WindowedList';
 import { HeroBackdrop } from '../FeedUI';
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
+import { NowPlayingBars } from '../ui/NowPlayingMark';
+import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
+
+// numer, a przy granym utworze słupki; po najechaniu start albo pauza
+function CollectionIndex({ id, n }: { id: string; n: number }) {
+  const state = useNowPlaying(id);
+  const Icon = state === 'playing' ? Pause : Play;
+  return (
+    <span
+      className="artist-song-index collection-index"
+      aria-hidden
+      onClick={
+        state
+          ? (e) => {
+              e.stopPropagation();
+              toggleNowPlaying();
+            }
+          : undefined
+      }
+    >
+      <span className="collection-index-num">
+        {state ? <NowPlayingBars paused={state === 'paused'} /> : n}
+      </span>
+      <Icon className="collection-index-play" size={14} fill="currentColor" />
+    </span>
+  );
+}
 
 type T = (typeof translations)['en'];
 
@@ -105,10 +132,7 @@ export const CollectionView = memo(function CollectionView({
               data-ctx-track={ctxTrackAttr(item)}
               onClick={() => onItemClick(item, collection.title, items)}
             >
-              <span className="artist-song-index collection-index" aria-hidden>
-                <span className="collection-index-num">{i + 1}</span>
-                <Play className="collection-index-play" size={14} fill="currentColor" />
-              </span>
+              <CollectionIndex id={item.id} n={i + 1} />
               {!album && (
                 <div className="search-result-cover-wrap artist-song-cover">
                   <img

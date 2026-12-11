@@ -6,6 +6,7 @@ import { formatTime } from '../../utils/playback';
 import { ctxTrackAttr } from '../../utils/tracks';
 import { SectionRow } from './FeedCarousel';
 import { SkeletonText } from '../FeedUI';
+import { RowPlayIcon } from '../ui/NowPlayingMark';
 
 export type ArtistPlayMode = 'all' | 'shuffle' | 'radio';
 
@@ -178,9 +179,7 @@ export const ArtistView = memo(function ArtistView({
                       decoding="async"
                       {...coverAttrs(item, 'thumb')}
                     />
-                    <div className="search-result-play-icon">
-                      <Play size={14} fill="currentColor" />
-                    </div>
+                    <RowPlayIcon id={item.id} />
                   </div>
                   <div className="search-result-meta">
                     <span className="search-result-title">{item.title}</span>

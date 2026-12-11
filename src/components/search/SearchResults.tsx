@@ -1,5 +1,5 @@
 import { memo, useCallback, useRef, useState, type MouseEvent } from 'react';
-import { Loader2, Play } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { searchFilterPage, type SearchChip, type Section, type Track } from '../../api/youtube';
 import type { Language } from '../../i18n';
 import { coverAttrs } from '../../utils/covers';
@@ -7,6 +7,7 @@ import { ctxTrackAttr, hitsPlayIcon, trackTypeLabel } from '../../utils/tracks';
 import type { ArtistPlayMode } from '../feed/ArtistView';
 import { HeroSection } from '../feed/HeroSection';
 import { LoadMoreSentinel } from '../feed/LoadMoreSentinel';
+import { RowPlayIcon } from '../ui/NowPlayingMark';
 
 type ItemClick = (item: Track, sectionTitle?: string, items?: Track[], play?: boolean) => unknown;
 
@@ -33,9 +34,7 @@ const ResultRow = memo(function ResultRow({
           decoding="async"
           {...coverAttrs(item, 'thumb')}
         />
-        <div className="search-result-play-icon">
-          <Play size={14} fill="currentColor" />
-        </div>
+        <RowPlayIcon id={item.id} />
       </div>
       <div className="search-result-meta">
         <span className="search-result-title">{item.title}</span>

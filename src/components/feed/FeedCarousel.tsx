@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useRef, type CSSProperties } from 'react';
-import { ChevronLeft, ChevronRight, EyeOff, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, EyeOff } from 'lucide-react';
 import type { Section, Track } from '../../api/youtube';
 import { usePager } from '../../hooks/usePager';
 import { useResponsivePageSize } from '../../hooks/useResponsivePageSize';
@@ -8,6 +8,8 @@ import { currentT } from '../../i18n';
 import { QUICK_PICKS_SHELF } from '../../utils/feed';
 import { ctxTrackAttr, hitsPlayIcon, isPrimaryButton } from '../../utils/tracks';
 import { clickOnKey } from '../ui/keyboard';
+import { NowPlayingIcon, RowPlayIcon } from '../ui/NowPlayingMark';
+import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
 
 export const PAGE_SIZE = 8;
 
@@ -76,7 +78,8 @@ const AlbumCard = memo(function AlbumCard({
   );
   // miniatura teledysku ma wbudowane pasy, więc CSS wycina je w półce mieszanej, a w półce teledysków daje 16:9
   const wide = track.cover.includes('i.ytimg.com/vi/');
-  const playIcon = <Play size={22} fill="currentColor" />;
+  const np = useNowPlaying(track.id);
+  const playIcon = <NowPlayingIcon state={np} size={22} />;
   return (
     <div
       className={`yt-card yt-card-${track.type}${wide ? ' yt-card-wide' : ''}`}
@@ -110,13 +113,14 @@ const AlbumCard = memo(function AlbumCard({
             // klik w kartę otwiera stronę albumu lub playlisty, a ten przycisk gra ją od razu
             <button
               type="button"
-              className="yt-card-play-btn"
+              className={'yt-card-play-btn' + (np ? ' is-current' : '')}
               tabIndex={-1}
-              aria-label={`${currentT().play}: ${track.title}`}
+              aria-label={`${np === 'playing' ? currentT().pause : currentT().play}: ${track.title}`}
               onClick={(e) => {
                 e.stopPropagation();
                 window.clearTimeout(hoverTimer.current);
-                onClick(track, sectionTitle, sectionItems, true);
+                if (np) toggleNowPlaying();
+                else onClick(track, sectionTitle, sectionItems, true);
               }}
             >
               {playIcon}
@@ -166,9 +170,7 @@ const ListRow = memo(function ListRow({
           decoding="async"
           {...coverAttrs(track, 'thumb')}
         />
-        <div className="search-result-play-icon">
-          <Play size={14} fill="currentColor" />
-        </div>
+        <RowPlayIcon id={track.id} />
       </div>
       <div className="search-result-meta">
         <span className="search-result-title" title={track.title}>
