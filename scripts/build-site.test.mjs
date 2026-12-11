@@ -38,6 +38,7 @@ describe('fillRelease', () => {
       expect(html).toContain('href="https://dl/x64-setup.exe"');
       expect(html).not.toContain('.sig"');
       expect(html).toMatch(/<span data-size="x64-setup.exe">10\.1 MB<\/span>/);
+      expect(html).toMatch(page === 'index.html' ? /\b10 MB installer/ : /Instalator 10 MB/);
       expect(html).toContain('href="https://dl/aarch64.AppImage"');
       expect(html).not.toMatch(/<span data-version>(?!9\.8\.7<)/);
     });

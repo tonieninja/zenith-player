@@ -5,7 +5,7 @@
 
 <p align="center">
   A desktop player for YouTube Music with synced lyrics and its own audio engine in Rust.<br>
-  10 MB installer on Windows, about 15 MB of RAM when it plays from the tray.
+  12 MB installer on Windows, about 15 MB of RAM when it plays from the tray.
 </p>
 
 <p align="center">

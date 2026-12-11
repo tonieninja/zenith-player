@@ -8,6 +8,12 @@ const API = 'https://api.github.com/repos/tonieninja/zenith-player/releases/late
 // GitHub pokazuje rozmiary w MiB z etykietą MB, więc strona liczy tak samo
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 
+export function installerMb(release) {
+  const a = release.assets.find((x) => x.name.endsWith('x64-setup.exe'));
+  if (!a) throw new Error(`brak pliku *x64-setup.exe w ${release.tag_name}`);
+  return Math.round(a.size / 1048576);
+}
+
 // rzuca, gdy plik ze strony nie ma odpowiednika w wydaniu, bo cichy fallback zostawiłby link do starej wersji
 export function fillRelease(html, release) {
   const version = release.tag_name.replace(/^v/, '');
@@ -16,7 +22,11 @@ export function fillRelease(html, release) {
     if (!a) throw new Error(`brak pliku *${suffix} w ${release.tag_name}`);
     return a;
   };
+  // zaokrąglona liczba z opisu strony idzie za prawdziwym instalatorem, a nie za tym, co wpisano przy ostatniej zmianie
+  const installer = installerMb(release);
   return html
+    .replace(/\b\d+ MB installer/g, () => `${installer} MB installer`)
+    .replace(/Instalator \d+ MB/g, () => `Instalator ${installer} MB`)
     .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
       tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
     )
@@ -42,7 +52,8 @@ async function main() {
   // pilot przez internet to ta sama strona co w sieci domowej, ale na HTTPS, bo WebCrypto działa tylko tam
   const remote = join(out, 'remote');
   mkdirSync(remote, { recursive: true });
-  for (const f of ['index.html', 'manifest.webmanifest']) cpSync(`src-tauri/remote/${f}`, join(remote, f));
+  for (const f of ['index.html', 'manifest.webmanifest'])
+    cpSync(`src-tauri/remote/${f}`, join(remote, f));
   cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
   cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
   cpSync('src-tauri/icons/icon.png', join(remote, 'icon-512.png'));
@@ -52,6 +63,14 @@ async function main() {
     writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
   }
   process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
+  // README nie przechodzi przez ten skrypt, więc rozjazd widać tylko jako ostrzeżenie w logu wdrożenia
+  const said = /(\d+) MB installer/.exec(readFileSync('README.md', 'utf8'))?.[1];
+  const real = installerMb(release);
+  if (said && Number(said) !== real) {
+    process.stdout.write(
+      `::warning::README.md: ${said} MB installer, a instalator x64 ma ${real} MB\n`
+    );
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
