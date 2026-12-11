@@ -84,8 +84,14 @@ fn msg(text: &str, flags: u32) {
 
 // aplikacja bez konsoli: bez okienka start, który się nie udał, wygląda jak brak reakcji na kliknięcie
 pub fn fatal(err: &str) -> ! {
+    // po polsku i angielsku jak okna instalacji WebView2: interfejs z wyborem języka jeszcze nie działa
     msg(
-        &format!("Zenith nie mógł się uruchomić.\n\n{err}\n\nJeśli to się powtarza, zainstaluj ponownie WebView2: {MANUAL_URL}"),
+        &format!(
+            "Zenith nie mógł się uruchomić.\n\
+             Jeśli to się powtarza, zainstaluj ponownie WebView2: {MANUAL_URL}\n\n\
+             Zenith could not start.\n\
+             If this keeps happening, reinstall WebView2: {MANUAL_URL}\n\n{err}"
+        ),
         MB_ICONERROR,
     );
     std::process::exit(1)

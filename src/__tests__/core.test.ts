@@ -77,7 +77,7 @@ describe('i18n', () => {
     expect(translations.pl.sessionExpired.toLowerCase()).toContain('wygas');
     expect(translations.pl.sessionExpired).not.toBe(translations.en.sessionExpired);
   });
-  it('every locale file is listed in LANGUAGES, knows only english keys and keeps placeholders', () => {
+  it('every locale file is listed in LANGUAGES, has exactly the english keys and keeps placeholders', () => {
     const files = import.meta.glob('../i18n/locales/*.json', {
       eager: true,
       import: 'default',
@@ -86,6 +86,11 @@ describe('i18n', () => {
     const codes = Object.keys(files).map((p) => p.replace(/^.*\/|\.json$/g, ''));
     expect(codes.sort()).toEqual(LANGUAGES.map((l) => l.code).sort());
     for (const [path, file] of Object.entries(files)) {
+      // brakujący klucz po cichu pokazałby angielski tekst
+      expect(
+        Object.keys(en).filter((k) => !(k in file)),
+        path
+      ).toEqual([]);
       for (const [key, value] of Object.entries(file)) {
         expect(en[key], `${path} ${key}`).toBeDefined();
         for (const p of en[key].match(/\{\w+\}/g) ?? [])
