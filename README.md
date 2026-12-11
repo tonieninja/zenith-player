@@ -165,7 +165,8 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
   doesn't do. The Listening Room only works on one network.
 - Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
   folder.
-- I can't test the macOS build myself.
+- I can't test the macOS build myself. It also uses Tauri's private macOS API, which the transparent lyrics
+  overlay and mini player need, so it can't go to the Mac App Store.
 - Flatpak, AUR and Homebrew packages are prepared in [packaging](packaging/README.md) but not published.
 
 </details>
