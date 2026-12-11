@@ -995,6 +995,7 @@ pub fn run() {
             native_audio::zaudio_attach,
             native_audio::zaudio_snapshot,
             windows::ui_ready,
+            windows::snap_layouts,
             cover_cache_base,
             spotify_auth::spotify_wait_for_code,
             spotify_auth::spotify_token_load,

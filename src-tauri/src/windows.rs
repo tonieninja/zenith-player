@@ -956,3 +956,95 @@ mod args_tests {
         );
     }
 }
+
+/// Własny przycisk maksymalizacji nie dostaje od Windows 11 menu Snap Layouts, a Win+Z otwiera dokładnie to menu.
+#[tauri::command]
+pub fn snap_layouts(window: tauri::WebviewWindow) {
+    #[cfg(windows)]
+    snap::show(&window);
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+#[cfg(windows)]
+mod snap {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
+        VIRTUAL_KEY, VK_LWIN,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+
+    const FIRST_WIN11_BUILD: u32 = 22000;
+
+    fn build() -> u32 {
+        let key: Vec<u16> = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\0"
+            .encode_utf16()
+            .collect();
+        let name: Vec<u16> = "CurrentBuildNumber\0".encode_utf16().collect();
+        let mut buf = [0u16; 16];
+        let mut len = std::mem::size_of_val(&buf) as u32;
+        let rc = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return 0;
+        }
+        let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        String::from_utf16_lossy(&buf[..n])
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    }
+
+    pub fn show(win: &tauri::WebviewWindow) {
+        let Ok(h) = win.hwnd() else { return };
+        // skrót działa na oknie z fokusem, więc nad nieaktywnym Zenithem otworzyłby układy innej aplikacji
+        if build() < FIRST_WIN11_BUILD || unsafe { GetForegroundWindow() } as isize != h.0 as isize
+        {
+            return;
+        }
+        let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+        let z = b'Z' as VIRTUAL_KEY;
+        let keys = [
+            key(VK_LWIN, 0),
+            key(z, 0),
+            key(z, KEYEVENTF_KEYUP),
+            key(VK_LWIN, KEYEVENTF_KEYUP),
+        ];
+        unsafe {
+            SendInput(
+                keys.len() as u32,
+                keys.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        };
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn this_machine_reports_a_windows_build_number() {
+            assert!(super::build() > 7600);
+        }
+    }
+}
