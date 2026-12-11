@@ -314,6 +314,47 @@ h3 {
   color: var(--ink);
 }
 
+/* wariant wybiera skrypt w <head> przed pierwszym malowaniem, więc po wczytaniu main.js nic nie skacze */
+.get > .phone,
+.get > .copy-link,
+.get > .linux,
+.get > .mac,
+.spec .arm,
+[data-os='phone'] .get-row,
+[data-os='phone'] [data-get-spec],
+[data-os='phone'] [data-get-trust],
+[data-os^='linux'] .get > :is(.get-row, .spec, .trust):not(.linux),
+[data-os='mac'] [data-get-trust] {
+  display: none;
+}
+
+[data-os='phone'] .get > .phone,
+[data-os^='linux'] .get > p.linux,
+[data-os='mac'] .get > .mac {
+  display: block;
+}
+
+[data-os='phone'] .get > .copy-link {
+  display: inline-flex;
+}
+
+[data-os^='linux'] .get > .get-row.linux {
+  display: flex;
+}
+
+[data-os='linux-arm'] .spec .arm {
+  display: inline;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .photo {
   margin: clamp(36px, 5vw, 56px) 0 0;
 }
@@ -823,6 +864,11 @@ h2 em {
 .back p {
   margin: 0 0 8px;
   max-width: 78ch;
+}
+
+/* polska stopka na angielskiej stronie nie ściąga dla kilku liter 86 KB kroju latin-ext */
+.back p[lang='pl'] {
+  font-family: 'Iowan Old Style', Georgia, serif;
 }
 
 .back a {
