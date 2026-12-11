@@ -23,7 +23,11 @@ const DIM_T: usize = 256;
 const CHUNK: usize = HOP * (DIM_T - 1);
 const TRIM: usize = N_FFT / 2;
 const GEN: usize = CHUNK - 2 * TRIM;
-const MAX_SECS: u32 = 600;
+const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
+    300
+} else {
+    600
+};
 const KEEP: usize = 30;
 
 const MODEL_FILE: &str = "UVR_MDXNET_KARA_2.onnx";
@@ -460,6 +464,14 @@ impl Stft {
 
 type Model<'a> = dyn FnMut(Vec<f32>) -> Result<Vec<f32>, String> + 'a;
 
+fn zeros(len: usize) -> Result<Vec<f32>, String> {
+    let mut v = Vec::new();
+    v.try_reserve_exact(len)
+        .map_err(|_| "out of memory".to_string())?;
+    v.resize(len, 0.0);
+    Ok(v)
+}
+
 fn mdx(
     pcm: Vec<f32>,
     model: &mut Model<'_>,
@@ -472,7 +484,7 @@ fn mdx(
     }
     let pad = GEN - n % GEN;
     let len = TRIM + n + pad + TRIM;
-    let mut ch = [vec![0f32; len], vec![0f32; len]];
+    let mut ch = [zeros(len)?, zeros(len)?];
     for (i, [l, r]) in pcm.as_chunks::<2>().0.iter().enumerate() {
         ch[0][TRIM + i] = *l;
         ch[1][TRIM + i] = *r;
@@ -480,7 +492,7 @@ fn mdx(
     drop(pcm);
     let stft = Stft::new();
     let count = (n + pad) / GEN;
-    let mut out = vec![0f32; 2 * (n + pad)];
+    let mut out = zeros(2 * (n + pad))?;
     for k in 0..count {
         if stop() {
             return Err("cancelled".into());
@@ -650,6 +662,12 @@ pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_buffer_too_big_for_memory_is_an_error_not_a_crash() {
+        assert_eq!(super::zeros(4), Ok(vec![0.0; 4]));
+        assert_eq!(super::zeros(usize::MAX / 2), Err("out of memory".into()));
+    }
+
     #[test]
     fn a_failed_song_is_retried_once_it_leaves_the_list_or_karaoke_is_turned_on_again() {
         let mut w = super::Work::default();
