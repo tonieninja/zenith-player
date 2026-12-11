@@ -1,9 +1,9 @@
-cask "zenith" do
+cask "zenith-player" do
   version "4.7.0"
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
   url "https://github.com/tonieninja/zenith-player/releases/download/v#{version}/Zenith_#{version}_universal.dmg"
-  name "Zenith"
+  name "Zenith Player"
   desc "Music player with synced lyrics, crossfade and plugins"
   homepage "https://github.com/tonieninja/zenith-player"
 
@@ -26,7 +26,7 @@ cask "zenith" do
   ]
 
   caveats <<~EOS
-    Zenith is not affiliated with Google or YouTube.
+    Zenith Player is not affiliated with Google or YouTube.
 
     The macOS build has not been tested on a real Mac, and it is not signed or
     notarized by Apple, so Gatekeeper blocks the first start. Allow it in

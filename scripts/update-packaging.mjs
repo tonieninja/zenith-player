@@ -7,7 +7,7 @@ const RELEASES = 'https://github.com/tonieninja/zenith-player/releases/download'
 const FILES = {
   pkgbuild: 'packaging/aur/PKGBUILD',
   srcinfo: 'packaging/aur/.SRCINFO',
-  cask: 'packaging/homebrew/zenith.rb',
+  cask: 'packaging/homebrew/zenith-player.rb',
   flatpak: 'packaging/flatpak/io.github.tonieninja.zenith-player.json',
   nix: 'packaging/nix/package.nix',
 };

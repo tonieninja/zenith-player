@@ -87,8 +87,8 @@ jobs:
         run: |
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git" tap
           mkdir -p tap/Casks
-          cp packaging/homebrew/zenith.rb tap/Casks/zenith.rb
+          cp packaging/homebrew/zenith-player.rb tap/Casks/zenith-player.rb
           cd tap
-          git add Casks/zenith.rb
-          git diff --cached --quiet || git commit -m "zenith ${TAG#v}"
+          git add Casks/zenith-player.rb
+          git diff --cached --quiet || git commit -m "zenith-player ${TAG#v}"
           git push origin HEAD

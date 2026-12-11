@@ -7,7 +7,7 @@ const read = (p) => readFileSync(resolve(import.meta.dirname, '../packaging', p)
 const files = {
   pkgbuild: read('aur/PKGBUILD'),
   srcinfo: read('aur/.SRCINFO'),
-  cask: read('homebrew/zenith.rb'),
+  cask: read('homebrew/zenith-player.rb'),
   flatpak: read('flatpak/io.github.tonieninja.zenith-player.json'),
   nix: read('nix/package.nix'),
 };
@@ -81,7 +81,7 @@ describe('update-packaging', () => {
 
   it('fails when a template line is missing', () => {
     expect(() => fill({ ...files, cask: files.cask.replace(/^ {2}sha256 .*$/m, '') })).toThrow(
-      /zenith\.rb/
+      /zenith-player\.rb/
     );
   });
 });

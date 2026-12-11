@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
   <id>com.zenithplayer.desktop</id>
-  <name>Zenith</name>
+  <name>Zenith Player</name>
   <summary>Music player with synced lyrics, crossfade and plugins</summary>
   <summary xml:lang="pl">Odtwarzacz muzyki z synchronizowanymi tekstami, crossfade i wtyczkami</summary>
   <metadata_license>CC0-1.0</metadata_license>
