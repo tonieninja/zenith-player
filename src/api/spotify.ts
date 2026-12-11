@@ -136,6 +136,8 @@ export async function connectSpotify(): Promise<void> {
     state,
     timeoutSecs: 300,
   });
+  // gdy przeglądarka się nie otworzy, czekanie kończy następna próba, a jego błąd nikogo już nie dotyczy
+  wait.catch(() => undefined);
   await openUrl(authorizeUrl(clientId, await pkceChallenge(verifier), state));
   const code = await wait;
   await tokenRequest({

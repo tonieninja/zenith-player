@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 import type { Track } from '../api/youtube';
@@ -244,7 +244,11 @@ export function LocalLibrary({
     void listCollections().then(setCols);
     void invoke<{ tag: string; count: number }[]>('lib_tags').then(setTags, () => undefined);
   }, []);
+  const rowsReq = useRef(0);
   const refreshRows = useCallback(() => {
+    // wolniejsza odpowiedź na wcześniejszy znak nie może nadpisać wyników nowszego wyszukiwania
+    const req = ++rowsReq.current;
+    const fresh = () => req === rowsReq.current;
     void invoke<LibTrack[]>('lib_query', {
       query: {
         collection: view.kind === 'collection' ? view.id : null,
@@ -252,7 +256,10 @@ export function LocalLibrary({
         search: search || null,
         sort: sort === 'default' ? null : sort,
       },
-    }).then(setRows, () => setRows([]));
+    }).then(
+      (r) => fresh() && setRows(r),
+      () => fresh() && setRows([])
+    );
   }, [view, search, sort]);
   useEffect(refreshSide, [refreshSide]);
   useEffect(refreshRows, [refreshRows]);

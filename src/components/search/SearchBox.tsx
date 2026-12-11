@@ -58,7 +58,7 @@ export const SearchBox = memo(function SearchBox({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [recent, setRecent] = useState(loadSearchHistory);
-  const [hints, setHints] = useState<SearchSuggestions | null>(null);
+  const [hints, setHints] = useState<{ q: string; data: SearchSuggestions } | null>(null);
   const q = text.trim();
 
   useImperativeHandle(
@@ -80,7 +80,7 @@ export const SearchBox = memo(function SearchBox({
     const timer = window.setTimeout(() => {
       getSearchSuggestions(q, lang).then(
         (data) => {
-          if (live) setHints(data);
+          if (live) setHints({ q, data });
         },
         () => undefined
       );
@@ -93,10 +93,11 @@ export const SearchBox = memo(function SearchBox({
 
   const rows = useMemo<Row[]>(() => {
     if (!q) return recent.map((query) => ({ kind: 'recent', query }));
-    if (!hints) return [];
+    // podpowiedzi do początku wpisywanego tekstu mogą zostać do nowych, do innego zapytania już nie
+    if (!hints || !q.toLowerCase().startsWith(hints.q.toLowerCase())) return [];
     return [
-      ...hints.texts.map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
-      ...hints.items.map((item): Row => ({ kind: 'item', item })),
+      ...hints.data.texts.map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
+      ...hints.data.items.map((item): Row => ({ kind: 'item', item })),
     ];
   }, [q, recent, hints]);
   const shown = open && rows.length > 0;
@@ -160,7 +161,7 @@ export const SearchBox = memo(function SearchBox({
     }
   };
 
-  const textItems = hints && q ? hints.texts.length : 0;
+  const textItems = rows.filter((r) => r.kind === 'text').length;
 
   return (
     <div className="titlebar-search no-window-drag" data-tour="search">

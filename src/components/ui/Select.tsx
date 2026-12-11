@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
+import { useLatest } from '../../hooks/useLatest';
 
 export type SelectOption<T extends string | number> = { value: T; label: string };
 
@@ -29,9 +30,12 @@ export function Select<T extends string | number>({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listId = useId();
   const current = options.find((o) => o.value === value) ?? options[0];
+  // rodzice tworzą listę opcji przy każdym renderze, więc zależność od niej kasowałaby wybór z klawiatury
+  const latest = useLatest({ options, value });
 
   useEffect(() => {
     if (!open) return;
+    const { options, value } = latest.current;
     setActive(
       Math.max(
         0,
@@ -61,7 +65,7 @@ export function Select<T extends string | number>({
     };
     window.addEventListener('mousedown', onDown, true);
     return () => window.removeEventListener('mousedown', onDown, true);
-  }, [open, options, value]);
+  }, [open, latest]);
 
   useEffect(() => {
     if (open)
@@ -79,6 +83,10 @@ export function Select<T extends string | number>({
   );
 
   const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key === 'Tab') {
+      setOpen(false);
+      return;
+    }
     if (e.key === 'Escape' && open) {
       e.preventDefault();
       e.stopPropagation();

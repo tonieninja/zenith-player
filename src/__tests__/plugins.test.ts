@@ -101,6 +101,19 @@ describe('plugin manager', () => {
     expect(Object.keys(raw).length).toBeGreaterThan(10);
   });
 
+  it('turns a plugin on even when localStorage refuses the write', () => {
+    const id = ALL_PLUGINS.find((p) => !p.core && !p.defaultEnabled)!.id;
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    try {
+      expect(() => pluginManager.setEnabled(id, true)).not.toThrow();
+      expect(pluginManager.isEnabled(id)).toBe(true);
+    } finally {
+      set.mockRestore();
+    }
+  });
+
   it('starts with defaults when the saved plugin map is null', () => {
     localStorage.setItem('zenith_plugins_enabled', 'null');
     expect(() => pluginManager.reloadFromStorage()).not.toThrow();

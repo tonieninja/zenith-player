@@ -206,7 +206,12 @@ class PluginManager {
   }
 
   private persist() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(this.enabled));
+    // pełny albo zablokowany localStorage nie może przerwać włączania wtyczki w trakcie
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.enabled));
+    } catch {
+      /* wybór działa do zamknięcia aplikacji */
+    }
   }
 
   subscribe(fn: PluginListener): () => void {

@@ -1,6 +1,40 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
+
+// nowa próba logowania przejmuje port; poprzednie czekanie (zamknięta karta, błąd) kończy się przy następnym obrocie
+static ATTEMPT: AtomicU64 = AtomicU64::new(0);
+static OWNERS: Mutex<Vec<(u16, u64)>> = Mutex::new(Vec::new());
+
+fn claim(port: u16) -> u64 {
+    let me = ATTEMPT.fetch_add(1, Ordering::SeqCst) + 1;
+    let mut o = OWNERS.lock().unwrap_or_else(|p| p.into_inner());
+    o.retain(|(p, _)| *p != port);
+    o.push((port, me));
+    me
+}
+
+fn owns(port: u16, me: u64) -> bool {
+    OWNERS
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .contains(&(port, me))
+}
+
+fn bind(port: u16) -> std::io::Result<TcpListener> {
+    let mut tries = 0;
+    loop {
+        match TcpListener::bind(("127.0.0.1", port)) {
+            Err(_) if tries < 10 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
 
 const PAGE_OK: &str = "<!doctype html><meta charset=utf-8><title>Zenith</title><body style=\"font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:20vh\"><h2>Spotify is connected</h2><p>You can close this tab and go back to Zenith.</p>";
 const PAGE_ERR: &str = "<!doctype html><meta charset=utf-8><title>Zenith</title><body style=\"font-family:sans-serif;background:#111;color:#eee;text-align:center;padding-top:20vh\"><h2>Spotify did not connect</h2><p>Go back to Zenith and try again.</p>";
@@ -19,11 +53,14 @@ pub fn parse_callback(request_line: &str) -> Option<Vec<(String, String)>> {
 }
 
 fn wait(port: u16, state: String, timeout: Duration) -> Result<String, String> {
-    let listener =
-        TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("port {port} is busy: {e}"))?;
+    let me = claim(port);
+    let listener = bind(port).map_err(|e| format!("port {port} is busy: {e}"))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let start = Instant::now();
     loop {
+        if !owns(port, me) {
+            return Err("superseded".into());
+        }
         if start.elapsed() > timeout {
             return Err("timed out waiting for Spotify".into());
         }
@@ -83,6 +120,21 @@ mod tests {
         assert!(p.contains(&("code".into(), "abc+1".into())));
         assert!(p.contains(&("state".into(), "xyz".into())));
         assert!(parse_callback("GET /favicon.ico HTTP/1.1").is_none());
+    }
+
+    #[test]
+    fn a_new_attempt_takes_the_port_from_an_abandoned_one() {
+        let port = 18767;
+        let old = std::thread::spawn(move || wait(port, "a".into(), Duration::from_secs(30)));
+        std::thread::sleep(Duration::from_millis(300));
+        let new = std::thread::spawn(move || wait(port, "b".into(), Duration::from_secs(5)));
+        assert_eq!(old.join().unwrap().unwrap_err(), "superseded");
+        std::thread::sleep(Duration::from_millis(300));
+        let mut c = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.write_all(b"GET /callback?code=NEW&state=b HTTP/1.1\r\n\r\n")
+            .unwrap();
+        let _ = c.read_to_string(&mut String::new());
+        assert_eq!(new.join().unwrap().unwrap(), "NEW");
     }
 
     #[test]
