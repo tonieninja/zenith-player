@@ -250,17 +250,13 @@ export function PluginsPanel({
   const [gapless, setGapless] = useState(getGaplessAlbums);
   const [automix, setAutomix] = useState(getAutomix);
   const [sleepMins, setSleepMins] = useState(getSleepTimerMinutes);
-  const [speedRate, setSpeedRate] = useState(() =>
-    getPlaybackSpeed(pluginStates['playback-speed'])
-  );
-  const [pitch, setPitch] = useState(() => getPlaybackPitch(pluginStates['playback-speed']));
-  const [reverb, setReverb] = useState(() => getPlaybackReverb(pluginStates['playback-speed']));
-  const [skipSilence, setSkipSilenceState] = useState(() =>
-    getSkipSilence(pluginStates['playback-speed'])
-  );
-  const [trimTails, setTrimTailsState] = useState(() =>
-    getTrimTails(pluginStates['playback-speed'])
-  );
+  // zapisane wartości także przy wyłączonej wtyczce: po jej włączeniu zagra dokładnie to, co widać
+  const [speedRate, setSpeedRate] = useState(() => getPlaybackSpeed(true));
+  const [pitch, setPitch] = useState(() => getPlaybackPitch(true));
+  const [reverb, setReverb] = useState(() => getPlaybackReverb(true));
+  const [skipSilence, setSkipSilenceState] = useState(() => getSkipSilence(true));
+  const [trimTails, setTrimTailsState] = useState(() => getTrimTails(true));
+  const speedOn = Boolean(pluginStates['playback-speed']);
   const [overlayFont, setOverlayFont] = useState<OverlayFontSize>(getOverlayFontSize);
   const [overlayAlign, setOverlayAlignState] = useState(getOverlayAlign);
   const [overlayOpacity, setOverlayOpacityState] = useState(getOverlayOpacity);
@@ -516,6 +512,8 @@ export function PluginsPanel({
                 onChange={(r) => {
                   setSpeedRate(r);
                   setPlaybackSpeed(r);
+                  // przy wyłączonej wtyczce zmiana tylko się zapisuje, a dźwięk zostaje bez efektów
+                  if (!speedOn) return;
                   audio.playbackRate = r;
                   setMprisRate(r, getPosition?.() ?? (audio.currentTime || 0));
                 }}
@@ -537,7 +535,7 @@ export function PluginsPanel({
                   onChange={(p) => {
                     setPitch(p);
                     setPlaybackPitch(p);
-                    audio.setPitch(p);
+                    if (speedOn) audio.setPitch(p);
                   }}
                 />
               </div>
@@ -558,7 +556,7 @@ export function PluginsPanel({
                   onChange={(w) => {
                     setReverb(w);
                     setPlaybackReverb(w);
-                    audio.setReverb(w);
+                    if (speedOn) audio.setReverb(w);
                   }}
                 />
               </div>
@@ -579,7 +577,7 @@ export function PluginsPanel({
                     const next = !skipSilence;
                     setSkipSilenceState(next);
                     saveSkipSilence(next);
-                    audio.setSkipSilence(next);
+                    if (speedOn) audio.setSkipSilence(next);
                   }}
                 >
                   <span className="plugin-toggle-knob" />
@@ -602,7 +600,7 @@ export function PluginsPanel({
                     const next = !trimTails;
                     setTrimTailsState(next);
                     saveTrimTails(next);
-                    audio.setTrimTails(next);
+                    if (speedOn) audio.setTrimTails(next);
                   }}
                 >
                   <span className="plugin-toggle-knob" />
