@@ -6443,14 +6443,8 @@ html.window-occluded *::after {
   color: var(--theme-accent, var(--accent-1));
 }
 
-.ytm-rating-btns {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
 .ytm-rating-btn {
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;

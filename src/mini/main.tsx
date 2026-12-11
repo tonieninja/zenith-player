@@ -18,7 +18,7 @@ import {
   LogicalSize,
   PhysicalPosition,
 } from '@tauri-apps/api/window';
-import { MicVocal, ThumbsUp } from 'lucide-react';
+import { Heart, MicVocal } from 'lucide-react';
 import type { Track } from '../api/youtube';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
@@ -543,7 +543,7 @@ function MiniApp() {
                 aria-label={s.like}
                 title={s.like}
               >
-                <ThumbsUp size={13} strokeWidth={2.4} fill={data.liked ? 'currentColor' : 'none'} />
+                <Heart size={13} strokeWidth={2.4} fill={data.liked ? 'currentColor' : 'none'} />
               </button>
             )}
           </div>

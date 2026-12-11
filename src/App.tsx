@@ -187,7 +187,6 @@ import { useScrubBar } from './hooks/useScrubBar';
 import { contextMenuCoords, menuKeyIndex, PopoverMenu } from './components/ui/PopoverMenu';
 import { ModalOverlay, escapeTopModal, modalOpen } from './components/ui/ModalOverlay';
 import { clickOnKey, sliderKeyValue } from './components/ui/keyboard';
-import { YtmRatingButtons } from './components/player/YtmRatingButtons';
 import { CastButton } from './components/player/CastButton';
 import { NerdStats } from './components/player/NerdStats';
 import {
@@ -3578,14 +3577,6 @@ export default function App() {
     applyTrackRating(liked ? 'INDIFFERENT' : 'LIKE');
   }, [applyTrackRating, savedTracks, currentTrack, trackRating]);
 
-  const toggleLike = useCallback(() => {
-    applyTrackRating(nextLikeStatus(trackRating, 'like'));
-  }, [applyTrackRating, trackRating]);
-
-  const toggleDislike = useCallback(() => {
-    applyTrackRating(nextLikeStatus(trackRating, 'dislike'));
-  }, [applyTrackRating, trackRating]);
-
   const addCurrentToPlaylistRef = useRef<
     (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<void>
   >(() => Promise.resolve());
@@ -5169,6 +5160,8 @@ export default function App() {
     el.style.top = `${top}px`;
   }, [ctxMenu, libCollections, userPlaylists]);
   const ctxOpen = ctxMenu !== null;
+  // ocenę znamy tylko dla tego, co leci; dla reszty ponowne „Nie lubię” niczego nie psuje
+  const ctxRating = ctxMenu?.track.id === currentTrack?.id ? trackRating : 'INDIFFERENT';
   const ctxLiked =
     !!ctxMenu &&
     (likedIdSet.has(ctxMenu.track.id) ||
@@ -7795,13 +7788,17 @@ export default function App() {
 
             <div className="player-extra-controls-group">
               {currentTrack && isYouTubeVideoId(currentTrack.id) && (
-                <YtmRatingButtons
-                  rating={trackRating}
-                  onLike={toggleLike}
-                  onDislike={toggleDislike}
-                  likeLabel={t.likeTrack}
-                  dislikeLabel={t.dislikeTrack}
-                />
+                <button
+                  type="button"
+                  className={`ytm-rating-btn${isSaved ? ' active' : ''}`}
+                  aria-pressed={isSaved}
+                  aria-label={isSaved ? t.saved : t.save}
+                  title={isSaved ? t.saved : t.save}
+                  data-testid="bar-fav"
+                  onClick={toggleSave}
+                >
+                  <Heart size={18} fill={isSaved ? 'currentColor' : 'none'} />
+                </button>
               )}
               {pluginStates['ab-loop'] &&
                 (() => {
@@ -8490,6 +8487,18 @@ export default function App() {
               >
                 {ctxLiked ? t.ctxRemoveFav : t.save}
               </button>
+              {isYouTubeVideoId(ctxMenu.track.id) && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    applyTrackRating(nextLikeStatus(ctxRating, 'dislike'), track);
+                  }}
+                >
+                  {ctxRating === 'DISLIKE' ? t.removeDislike : t.dislikeTrack}
+                </button>
+              )}
               <button
                 role="menuitem"
                 onClick={() => {
