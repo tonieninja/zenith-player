@@ -261,8 +261,6 @@ import { isBlocked, readBlocked } from './plugins/blockArtists';
 import { listeningHistoryPlugin } from './plugins/listeningHistory';
 import { bindFx } from './plugins/equalizer';
 import {
-  allowThroughFirewall,
-  getFirewallStatus,
   pushRemoteLyrics,
   pushRemoteMessage,
   pushRemoteState,
@@ -363,7 +361,6 @@ import {
   GITHUB_REPO,
   installPendingUpdate,
   stageUpdateSilently,
-  isPortableApp,
   isRpmUpdateBlocked,
 } from './utils/appUpdate';
 import { resetOnboarding, shouldShowOnboarding } from './utils/onboarding';
@@ -708,8 +705,6 @@ export default function App() {
   const [trackRating, setTrackRatingState] = useState<TrackLikeStatus>('INDIFFERENT');
   const [loginBusy, setLoginBusy] = useState(false);
   const [showOnboarding, setShowOnboarding] = useState(false);
-  const [fwAsk, setFwAsk] = useState<{ publicNetwork: boolean; blocked: boolean } | null>(null);
-  const [fwAskBusy, setFwAskBusy] = useState(false);
   const [userPlaylists, setUserPlaylists] = useState<Track[]>([]);
   const [libSections, setLibSections] = useState<Section[]>([]);
   const [libLoading, setLibLoading] = useState(false);
@@ -6146,38 +6141,6 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [showSplash]);
 
-  // portable omija instalator, który pyta o zaporę dla pilota, więc pyta raz sam po pierwszym starcie
-  useEffect(() => {
-    if (showSplash || showOnboarding || shouldShowOnboarding()) return;
-    if (localStorage.getItem('zenith_portable_fw_asked')) return;
-    let cancelled = false;
-    void (async () => {
-      if (!(await isPortableApp())) return;
-      const fw = await getFirewallStatus();
-      if (cancelled || !fw?.windows) return;
-      if (fw.ruleOk) {
-        localStorage.setItem('zenith_portable_fw_asked', '1');
-        return;
-      }
-      setFwAsk({ publicNetwork: fw.publicNetwork, blocked: fw.blocked });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [showSplash, showOnboarding]);
-
-  // flaga dopiero po odpowiedzi, żeby zamknięcie aplikacji przed decyzją nie gasiło pytania na zawsze
-  const answerPortableFw = async (allow: boolean) => {
-    localStorage.setItem('zenith_portable_fw_asked', '1');
-    if (!allow || !fwAsk) return setFwAsk(null);
-    setFwAskBusy(true);
-    const ok = await allowThroughFirewall(fwAsk.publicNetwork);
-    setFwAskBusy(false);
-    setFwAsk(null);
-    if (ok) pushToast(t.portableFwDone, 'success', 4000, undefined, { key: 'portableFwDone' });
-    else pushToast(t.portableFwFailed, 'error', 8000, undefined, { key: 'portableFwFailed' });
-  };
-
   const ambientGlowOn = pluginStates['ambient-glow'];
   const musicVideoOn = pluginStates['music-video'];
   const [coverVideoShown, setCoverVideoShown] = useState(false);
@@ -8720,43 +8683,6 @@ export default function App() {
                     : plEdit.mode === 'rename'
                       ? t.saveChanges
                       : t.deletePlaylist}
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalOverlay>
-      )}
-
-      {fwAsk && (
-        // klik w tło nic nie robi, bo przypadkowe kliknięcie zapisałoby „Nie” na zawsze
-        <ModalOverlay testId="portable-fw-ask">
-          <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t.portableFwTitle}</h2>
-            </div>
-            <div className="modal-body np-modal-body">
-              <p className="plugin-desc">
-                {fwAsk.publicNetwork
-                  ? t.remoteFwPublic
-                  : fwAsk.blocked
-                    ? t.remoteFwBlocked
-                    : t.portableFwAsk}
-              </p>
-              <p className="plugin-desc">{t.portableFwUac}</p>
-              <div className="np-actions">
-                <button
-                  className="np-cancel-btn"
-                  disabled={fwAskBusy}
-                  onClick={() => void answerPortableFw(false)}
-                >
-                  {t.portableFwNo}
-                </button>
-                <button
-                  className="np-create-btn"
-                  disabled={fwAskBusy}
-                  onClick={() => void answerPortableFw(true)}
-                >
-                  {fwAskBusy ? t.remoteFwBusy : t.portableFwYes}
                 </button>
               </div>
             </div>
