@@ -124,7 +124,31 @@ pub fn write_session(path: &Path, json: &str) -> Result<(), String> {
 }
 
 pub fn read_session(path: &Path) -> Result<(String, bool), String> {
-    let raw = fs::read(path).map_err(|e| e.to_string())?;
+    decode(fs::read(path).map_err(|e| e.to_string())?)
+}
+
+/// Brak pliku to None, a błąd dysku Err, żeby nikt nie zapisał pustych danych na prawdziwe.
+/// Plik, którego nie da się odszyfrować ani sparsować, idzie na bok jako .unreadable.
+pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let raw = match fs::read(path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    match decode(raw).and_then(|(json, _)| serde_json::from_str(&json).map_err(|e| e.to_string())) {
+        Ok(v) => Ok(Some(v)),
+        Err(e) => {
+            fs::rename(path, path.with_extension("unreadable")).map_err(|e| e.to_string())?;
+            crate::diag::warn(format!(
+                "[zenith] {} unreadable, set aside: {e}",
+                path.display()
+            ));
+            Ok(None)
+        }
+    }
+}
+
+fn decode(raw: Vec<u8>) -> Result<(String, bool), String> {
     if raw.starts_with(MAGIC) {
         let plain = unprotect(&raw[MAGIC.len()..])?;
         let json = String::from_utf8(plain).map_err(|e| e.to_string())?;
@@ -137,6 +161,29 @@ pub fn read_session(path: &Path) -> Result<(String, bool), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn load_json_keeps_data_it_cannot_read_now() {
+        let dir = std::env::temp_dir().join(format!("zenith-loadjson-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("accounts.json");
+        assert_eq!(load_json::<Vec<u8>>(&path), Ok(None));
+        write_session(&path, "[1,2]").unwrap();
+        assert_eq!(load_json::<Vec<u8>>(&path), Ok(Some(vec![1, 2])));
+        let busy = dir.join("busy.json");
+        fs::create_dir_all(&busy).unwrap();
+        assert!(load_json::<Vec<u8>>(&busy).is_err());
+        assert!(busy.is_dir());
+        fs::write(&path, "not json").unwrap();
+        assert_eq!(load_json::<Vec<u8>>(&path), Ok(None));
+        assert!(!path.exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("accounts.unreadable")).unwrap(),
+            "not json"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn session_roundtrip_and_legacy() {

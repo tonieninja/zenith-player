@@ -26,18 +26,17 @@ fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
     Some(dir.join("lastfm.bin"))
 }
 
-fn load(app: &AppHandle) -> Creds {
+// nieudany odczyt nie trafia do pamięci: następne wywołanie spróbuje znowu, a zapis nie nadpisze danych pustymi
+fn load(app: &AppHandle) -> Result<Creds, String> {
     if let Some(c) = CACHE.lock().ok().and_then(|g| g.clone()) {
-        return c;
+        return Ok(c);
     }
-    let c: Creds = path(app)
-        .and_then(|p| crate::secret_store::read_session(&p).ok())
-        .and_then(|(j, _)| serde_json::from_str(&j).ok())
-        .unwrap_or_default();
+    let p = path(app).ok_or("no app data dir")?;
+    let c: Creds = crate::secret_store::load_json(&p)?.unwrap_or_default();
     if let Ok(mut g) = CACHE.lock() {
         *g = Some(c.clone());
     }
-    c
+    Ok(c)
 }
 
 fn save(app: &AppHandle, c: &Creds) -> Result<(), String> {
@@ -115,7 +114,7 @@ fn status_of(c: &Creds) -> LastfmStatus {
 
 #[tauri::command]
 pub fn lastfm_status(app: AppHandle) -> LastfmStatus {
-    status_of(&load(&app))
+    status_of(&load(&app).unwrap_or_default())
 }
 
 #[tauri::command]
@@ -140,7 +139,7 @@ pub fn lastfm_set_keys(
 
 #[tauri::command]
 pub async fn lastfm_begin_auth(app: AppHandle) -> Result<String, String> {
-    let mut c = load(&app);
+    let mut c = load(&app)?;
     if c.api_key.is_empty() {
         return Err("set the API key first".into());
     }
@@ -160,7 +159,7 @@ pub async fn lastfm_begin_auth(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn lastfm_finish_auth(app: AppHandle) -> Result<LastfmStatus, String> {
-    let mut c = load(&app);
+    let mut c = load(&app)?;
     if c.pending_token.is_empty() {
         return Err("start the connection first".into());
     }
@@ -187,7 +186,7 @@ pub async fn lastfm_finish_auth(app: AppHandle) -> Result<LastfmStatus, String> 
 
 #[tauri::command]
 pub fn lastfm_logout(app: AppHandle) -> Result<LastfmStatus, String> {
-    let mut c = load(&app);
+    let mut c = load(&app)?;
     c.session.clear();
     c.user.clear();
     c.pending_token.clear();
@@ -220,7 +219,7 @@ fn track_params(t: &ScrobbleTrack) -> BTreeMap<String, String> {
 
 #[tauri::command]
 pub async fn lastfm_now_playing(app: AppHandle, t: ScrobbleTrack) -> Result<(), String> {
-    let c = load(&app);
+    let c = load(&app)?;
     if c.session.is_empty() {
         return Ok(());
     }
@@ -258,7 +257,7 @@ const IGNORED_DAILY_LIMIT: u64 = 5;
 
 #[tauri::command]
 pub async fn lastfm_scrobble(app: AppHandle, t: ScrobbleTrack) -> Result<(), String> {
-    let c = load(&app);
+    let c = load(&app)?;
     if c.session.is_empty() {
         return Err("not connected".into());
     }

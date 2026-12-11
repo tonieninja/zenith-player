@@ -19,18 +19,17 @@ fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
     Some(dir.join("listenbrainz.bin"))
 }
 
-fn load(app: &AppHandle) -> Creds {
+// nieudany odczyt nie trafia do pamięci: następne wywołanie spróbuje znowu, a zapis nie nadpisze danych pustymi
+fn load(app: &AppHandle) -> Result<Creds, String> {
     if let Some(c) = CACHE.lock().ok().and_then(|g| g.clone()) {
-        return c;
+        return Ok(c);
     }
-    let c: Creds = path(app)
-        .and_then(|p| crate::secret_store::read_session(&p).ok())
-        .and_then(|(j, _)| serde_json::from_str(&j).ok())
-        .unwrap_or_default();
+    let p = path(app).ok_or("no app data dir")?;
+    let c: Creds = crate::secret_store::load_json(&p)?.unwrap_or_default();
     if let Ok(mut g) = CACHE.lock() {
         *g = Some(c.clone());
     }
-    c
+    Ok(c)
 }
 
 fn save(app: &AppHandle, c: &Creds) -> Result<(), String> {
@@ -70,7 +69,7 @@ fn status_of(c: &Creds) -> ListenbrainzStatus {
 
 #[tauri::command]
 pub fn listenbrainz_status(app: AppHandle) -> ListenbrainzStatus {
-    status_of(&load(&app))
+    status_of(&load(&app).unwrap_or_default())
 }
 
 #[tauri::command]
@@ -159,7 +158,7 @@ fn listen_body(t: &Listen, playing_now: bool) -> Value {
 }
 
 async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), String> {
-    let c = load(app);
+    let c = load(app)?;
     if c.token.is_empty() {
         return if playing_now {
             Ok(())

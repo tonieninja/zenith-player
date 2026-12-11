@@ -575,17 +575,14 @@ fn accounts_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join("ytm_accounts.json"))
 }
 
-fn with_accounts<R>(app: &AppHandle, f: impl FnOnce(&mut Accounts) -> R) -> R {
+// nieudany odczyt nie trafia do pamięci, bo pusta lista zapisana przy następnym logowaniu skasowałaby konta
+fn with_accounts<R>(app: &AppHandle, f: impl FnOnce(&mut Accounts) -> R) -> Result<R, String> {
     let mut g = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
-    let acc = g.get_or_insert_with(|| {
-        accounts_path(app)
-            .ok()
-            .filter(|p| p.exists())
-            .and_then(|p| crate::secret_store::read_session(&p).ok())
-            .and_then(|(raw, _)| serde_json::from_str(&raw).ok())
-            .unwrap_or_default()
-    });
-    f(acc)
+    if g.is_none() {
+        *g = Some(crate::secret_store::load_json(&accounts_path(app)?)?.unwrap_or_default());
+    }
+    let acc = g.as_mut().ok_or("accounts not loaded")?;
+    Ok(f(acc))
 }
 
 fn save_accounts(app: &AppHandle, acc: &Accounts, persist: bool) -> Result<(), String> {
@@ -670,7 +667,7 @@ fn infos(acc: &Accounts) -> Vec<AccountInfo> {
 #[tauri::command]
 pub fn accounts_list(app: AppHandle, webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
     main_window_only(&webview)?;
-    Ok(with_accounts(&app, |acc| infos(acc)))
+    with_accounts(&app, |acc| infos(acc))
 }
 
 /// Zapisuje bieżącą sesję pod kontem z profilu; wołane po każdym wczytaniu profilu.
@@ -691,7 +688,7 @@ pub fn accounts_remember(
     with_accounts(&app, |acc| {
         let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies);
         save_accounts(&app, acc, persist).map(|()| id)
-    })
+    })?
 }
 
 #[tauri::command]
@@ -707,7 +704,7 @@ pub fn accounts_switch(
         let c = a.cookies.clone();
         acc.active = Some(id.clone());
         Some(c)
-    })
+    })?
     .ok_or("unknown account")?;
     if !has_auth_marker(&cookies) {
         return Err("no auth cookies".into());
@@ -722,7 +719,7 @@ pub fn accounts_switch(
             wipe_webview_auth_cookies(&app);
         }
     }
-    with_accounts(&app, |acc| save_accounts(&app, acc, persist))
+    with_accounts(&app, |acc| save_accounts(&app, acc, persist))?
 }
 
 /// Usuwa konto z listy; sesja bieżąca zostaje, wylogowanie to osobny krok.
@@ -740,7 +737,7 @@ pub fn accounts_forget(
             acc.active = None;
         }
         save_accounts(&app, acc, persist)
-    })
+    })?
 }
 
 #[cfg(test)]
