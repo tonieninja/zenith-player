@@ -3737,6 +3737,33 @@ export default function App() {
     ]
   );
 
+  const progressTipRef = useRef<HTMLDivElement | null>(null);
+  // dymek ustawiany wprost w DOM, bo render całego App przy każdym ruchu myszy dławi pasek
+  const showProgressTip = useCallback(
+    (t: number | null) => {
+      const el = progressTipRef.current;
+      if (!el) return;
+      if (t === null || !(durationRef.current > 0)) {
+        el.hidden = true;
+        return;
+      }
+      const synced = lyricsRef.current?.synced;
+      const i = synced?.length ? getActiveLyricIndex(synced, t, lyricsSyncOffsetRef.current) : -1;
+      const line = i >= 0 ? synced![i].text.trim() : '';
+      const time = document.createElement('b');
+      time.textContent = formatTime(t);
+      const parts: Node[] = [time];
+      if (line) {
+        const text = document.createElement('span');
+        text.textContent = line;
+        parts.push(text);
+      }
+      el.replaceChildren(...parts);
+      el.style.left = `${Math.min(100, (t / durationRef.current) * 100)}%`;
+      el.hidden = false;
+    },
+    [durationRef, lyricsRef]
+  );
   const previewScrub = useCallback(
     (t: number) => {
       progressScrubRef.current = true;
@@ -3752,7 +3779,8 @@ export default function App() {
     onPointerMove: onProgressPointerMove,
     onPointerUp: onProgressPointerUp,
     onPointerCancel: onProgressPointerCancel,
-  } = useScrubBar(duration, seekTo, previewScrub);
+    onPointerLeave: onProgressPointerLeave,
+  } = useScrubBar(duration, seekTo, previewScrub, showProgressTip);
   // stała referencja, inaczej memo w SyncedLyricsRail przepuszcza każdy render App
   const onLyricLineClick = useCallback(
     (t: number) => seekTo(Math.max(0, t - lyricsSyncOffsetRef.current / 1000)),
@@ -7778,7 +7806,9 @@ export default function App() {
                   onPointerMove={onProgressPointerMove}
                   onPointerUp={onProgressPointerUp}
                   onPointerCancel={onProgressPointerCancel}
+                  onPointerLeave={onProgressPointerLeave}
                 >
+                  <div ref={progressTipRef} className="progress-tip" hidden aria-hidden />
                   <div ref={progressFillRef} className="progress-bar-fill" />
                   {wave && (
                     <div

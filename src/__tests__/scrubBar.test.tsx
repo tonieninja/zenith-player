@@ -11,9 +11,10 @@ function Bar(props: {
   onSeek: (t: number) => void;
   onScrub: (t: number) => void;
   renders: () => void;
+  onHover?: (t: number | null) => void;
 }) {
   props.renders();
-  const s = useScrubBar(100, props.onSeek, props.onScrub);
+  const s = useScrubBar(100, props.onSeek, props.onScrub, props.onHover);
   return (
     <div
       data-testid="bar"
@@ -22,6 +23,7 @@ function Bar(props: {
       onPointerMove={s.onPointerMove}
       onPointerUp={s.onPointerUp}
       onPointerCancel={s.onPointerCancel}
+      onPointerLeave={s.onPointerLeave}
     />
   );
 }
@@ -30,18 +32,23 @@ function setup() {
   const onSeek = vi.fn();
   const onScrub = vi.fn();
   const renders = vi.fn();
+  const onHover = vi.fn();
   const el = document.createElement('div');
   document.body.appendChild(el);
-  act(() => createRoot(el).render(<Bar onSeek={onSeek} onScrub={onScrub} renders={renders} />));
+  act(() =>
+    createRoot(el).render(
+      <Bar onSeek={onSeek} onScrub={onScrub} renders={renders} onHover={onHover} />
+    )
+  );
   const bar = el.querySelector<HTMLDivElement>('[data-testid="bar"]')!;
   bar.getBoundingClientRect = () => ({ left: 0, width: 200 }) as DOMRect;
   bar.setPointerCapture = () => {};
   bar.hasPointerCapture = () => false;
-  const fire = (type: string, x: number) =>
+  const fire = (type: string, x: number, button = 0) =>
     act(() => {
-      bar.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x }));
+      bar.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, button }));
     });
-  return { onSeek, onScrub, renders, fire };
+  return { onSeek, onScrub, renders, onHover, fire };
 }
 
 describe('scrub bar', () => {
@@ -56,6 +63,22 @@ describe('scrub bar', () => {
     expect(onSeek).toHaveBeenCalledWith(60);
     // dwa rendery na całe ciągnięcie (start i koniec), nie jeden na każdy ruch
     expect(renders).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the time on hover without seeking and ignores right and middle clicks', () => {
+    const { onSeek, onScrub, onHover, renders, fire } = setup();
+    renders.mockClear();
+    fire('pointermove', 50);
+    expect(onHover).toHaveBeenLastCalledWith(25);
+    fire('pointerout', 250);
+    expect(onHover).toHaveBeenLastCalledWith(null);
+    for (const button of [1, 2]) {
+      fire('pointerdown', 150, button);
+      fire('pointerup', 150, button);
+    }
+    expect(onScrub).not.toHaveBeenCalled();
+    expect(onSeek).not.toHaveBeenCalled();
+    expect(renders).not.toHaveBeenCalled();
   });
 
   it('does not seek when the drag is cancelled', () => {

@@ -5,23 +5,33 @@ import { useLatest } from './useLatest';
 export function useScrubBar(
   duration: number,
   onSeek: (time: number) => void,
-  onScrub: (time: number) => void
+  onScrub: (time: number) => void,
+  onHover?: (time: number | null) => void
 ) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const scrubbingRef = useRef(false);
   const pendingRef = useRef<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
 
-  const preview = useCallback(
+  const timeAt = useCallback(
     (clientX: number) => {
       const el = trackRef.current;
-      if (!el || !duration) return;
+      if (!el || !duration) return null;
       const rect = el.getBoundingClientRect();
-      const time = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * duration;
+      return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * duration;
+    },
+    [duration]
+  );
+
+  const preview = useCallback(
+    (clientX: number) => {
+      const time = timeAt(clientX);
+      if (time == null) return;
       pendingRef.current = time;
       onScrub(time);
+      onHover?.(time);
     },
-    [duration, onScrub]
+    [timeAt, onScrub, onHover]
   );
 
   const finish = useCallback(
@@ -31,15 +41,17 @@ export function useScrubBar(
       setScrubbing(false);
       const time = pendingRef.current;
       pendingRef.current = null;
+      onHover?.(null);
       if (commit && time != null) onSeek(time);
     },
-    [onSeek]
+    [onSeek, onHover]
   );
   const finishRef = useLatest(finish);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!duration) return;
+      // prawy klik otwiera menu, środkowy przewija stronę; żaden nie przesuwa utworu
+      if (!duration || e.button !== 0) return;
       scrubbingRef.current = true;
       setScrubbing(true);
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -51,9 +63,13 @@ export function useScrubBar(
   const onPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       if (scrubbingRef.current) preview(e.clientX);
+      else onHover?.(timeAt(e.clientX));
     },
-    [preview]
+    [preview, timeAt, onHover]
   );
+  const onPointerLeave = useCallback(() => {
+    if (!scrubbingRef.current) onHover?.(null);
+  }, [onHover]);
 
   const release = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.currentTarget.hasPointerCapture(e.pointerId))
@@ -79,5 +95,13 @@ export function useScrubBar(
     };
   }, [finishRef]);
 
-  return { trackRef, scrubbing, onPointerDown, onPointerMove, onPointerUp, onPointerCancel };
+  return {
+    trackRef,
+    scrubbing,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+    onPointerCancel,
+    onPointerLeave,
+  };
 }
