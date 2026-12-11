@@ -114,6 +114,8 @@ import {
 import { getDiscordClientId } from './plugins/discordPresence';
 import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
+import { KEEP_AWAKE_KEY, keepAwakeSupported, syncKeepAwake } from './utils/keepAwake';
+import { StartPageSetting, readStartPage } from './components/StartPageSetting';
 import {
   ExploreView,
   FeedHero,
@@ -427,6 +429,8 @@ import {
   MoreHorizontal,
   Settings,
   Puzzle,
+  PanelLeftClose,
+  PanelLeftOpen,
   X,
   ChevronLeft,
   ChevronRight,
@@ -486,6 +490,7 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
   coverLarge: p.avatar.coverLarge,
 });
 const YTM_HISTORY_ASKED = 'zenith_ytm_history_asked';
+const SIDEBAR_COLLAPSED_KEY = 'zenith_sidebar_collapsed';
 const IS_MAC = /\bMac/.test(navigator.userAgent);
 const MANUAL_FADE_SECS = 0.35;
 const uiLang = currentLang;
@@ -614,6 +619,10 @@ export default function App() {
   const [showRemaining, setShowRemaining] = useState(startupShowRemaining);
   const showRemainingRef = useLatest(showRemaining);
   const [waveSeek, setWaveSeek] = useState(() => localStorage.getItem(WAVE_SEEK_KEY) === '1');
+  const [keepAwake, setKeepAwake] = useState(() => localStorage.getItem(KEEP_AWAKE_KEY) === '1');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+  );
   const [wave, setWave] = useState<string | null>(null);
   const [volume, setVolume] = useState(() => startupVolume() ?? 0.8);
   // okno odbudowane z zasobnika bierze wyciszenie z grającego silnika, nie z zapisu
@@ -3333,6 +3342,18 @@ export default function App() {
     setNowPlaying(currentTrack?.id ?? null, isPlaying, () => void togglePlay());
   }, [currentTrack?.id, isPlaying, togglePlay]);
 
+  useEffect(() => {
+    syncKeepAwake(keepAwake, isPlaying);
+    // blokada znika przy ukrytym oknie, więc po powrocie trzeba o nią poprosić jeszcze raz
+    const back = () => syncKeepAwake(keepAwake, isPlaying);
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [keepAwake, isPlaying]);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+  }, [sidebarCollapsed]);
+
   const radioForRef = useRef<string | null>(null);
   const tailRef = useRef<{ id: string; end: number | null } | null>(null);
   const radioLangRef = useLatest(lang);
@@ -4483,6 +4504,15 @@ export default function App() {
   const hydratePanelsRef = useLatest(hydratePanels);
   const loadHomeRef = useLatest(loadHome);
   const openPlayerRef = useLatest(openPlayer);
+  // queued: wróciła kolejka z poprzedniej sesji, więc tryb automatyczny otwiera odtwarzacz
+  const openStartPageRef = useLatest((queued: boolean) => {
+    const page = readStartPage();
+    if (page === 'home' || (page === 'auto' && !queued)) return loadHome();
+    loadHome(currentLang(), false);
+    if (page === 'auto') openPlayer();
+    else if (page === 'explore') loadExplore();
+    else navigateTo('library');
+  });
   // migawka widoku po odbudowie okna; nie zależy od tego, czy coś grało
   const restoreUiRef = useLatest((): boolean => {
     const ui = isRestoredUi() ? takeUiSnapshot() : null;
@@ -4585,7 +4615,8 @@ export default function App() {
       const tab = localStorage.getItem('zenith_ui_tab');
       const bootLang = currentLang();
       if (!restoreUiRef.current()) {
-        if (tab === 'player' || !isRestoredUi()) {
+        if (!isRestoredUi()) openStartPageRef.current(true);
+        else if (tab === 'player') {
           openPlayerRef.current();
           loadHomeRef.current(bootLang, false);
         } else loadHomeRef.current();
@@ -4792,10 +4823,7 @@ export default function App() {
               setDuration(restoredDur);
             }
             progressRef.current = saved.progress || 0;
-            if (!restoreUiRef.current()) {
-              openPlayerRef.current();
-              loadHomeRef.current(currentLang(), false);
-            }
+            if (!restoreUiRef.current()) openStartPageRef.current(true);
             hydratePanelsRef.current(track);
             saved.queue.slice(idx, idx + 3).forEach((t) => prefetchStreamRef.current?.(t));
             await loadTrackRef.current(
@@ -4808,7 +4836,7 @@ export default function App() {
           }
         }
       }
-      if (!restoreUiRef.current()) loadHomeRef.current();
+      if (!restoreUiRef.current()) openStartPageRef.current(false);
     };
     void bootstrap();
 
@@ -4816,6 +4844,7 @@ export default function App() {
   }, [
     adoptEngineRef,
     restoreUiRef,
+    openStartPageRef,
     durationRef,
     hydratePanelsRef,
     loadHomeRef,
@@ -7062,6 +7091,21 @@ export default function App() {
           <div className="sidebar-bottom-actions">
             <button
               type="button"
+              className="nav-item settings-link hide-on-mobile"
+              data-testid="sidebar-collapse"
+              aria-label={sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}
+              title={sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}
+              aria-expanded={!sidebarCollapsed}
+              onClick={() => {
+                localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '0' : '1');
+                setSidebarCollapsed(!sidebarCollapsed);
+              }}
+            >
+              {sidebarCollapsed ? <PanelLeftOpen size={22} /> : <PanelLeftClose size={22} />}
+              <span>{sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}</span>
+            </button>
+            <button
+              type="button"
               className="nav-item settings-link"
               data-tour="plugins"
               data-testid="open-plugins"
@@ -8437,6 +8481,18 @@ export default function App() {
                   }}
                 />
               )}
+              {keepAwakeSupported() && (
+                <Toggle
+                  label={t.keepAwake}
+                  desc={t.keepAwakeDesc}
+                  on={keepAwake}
+                  onChange={() => {
+                    localStorage.setItem(KEEP_AWAKE_KEY, keepAwake ? '0' : '1');
+                    setKeepAwake(!keepAwake);
+                  }}
+                />
+              )}
+              <StartPageSetting lang={lang} />
               <PanelGapSetting lang={lang} />
               <AutostartSetting lang={lang} />
               <LocalFilesSetting lang={lang} />

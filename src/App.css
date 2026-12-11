@@ -5789,6 +5789,37 @@ html.has-cover-theme .main-play-pause-circle {
   }
 }
 
+/* zwinięty pasek w szerokim oknie wygląda jak pasek ikon z wąskiego */
+html.sidebar-collapsed {
+  --sidebar-w: 80px;
+}
+
+html.sidebar-collapsed .brand {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  text-align: center;
+  padding-left: 0;
+}
+
+html.sidebar-collapsed .sidebar .nav-item span,
+html.sidebar-collapsed .sidebar .section-title,
+html.sidebar-collapsed .sidebar .section-title-row {
+  display: none;
+}
+
+html.sidebar-collapsed .sidebar .nav-item {
+  justify-content: center;
+  padding: 12px;
+}
+
+html.sidebar-collapsed .sidebar .nav-item::before {
+  display: none;
+}
+
+html.sidebar-collapsed .nav-history {
+  flex-direction: column;
+}
+
 .nav-item.back-btn.is-placeholder {
   visibility: hidden;
   pointer-events: none;
