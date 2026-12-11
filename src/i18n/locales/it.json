@@ -946,6 +946,8 @@
   "libLocal": "Su questo computer",
   "libEmptyLocal": "Aggiungi qui sotto una cartella con la musica. Zenith legge i tag e riproduce i file direttamente dal disco.",
   "libLocalSection": "File su questo computer",
+  "dropFoldersAdded": "Aggiunto a «Su questo computer», scansione della cartella in corso",
+  "dropNothing": "Niente da riprodurre. Trascina file audio o una cartella di musica.",
   "dlExportFormat": "Formato delle copie",
   "dlFormatOriginal": "Originale (Opus o AAC)",
   "dlFormatConverted": "{fmt}, convertito (qualità come l'originale)",

@@ -946,6 +946,8 @@
   "libLocal": "Neste computador",
   "libEmptyLocal": "Adicione abaixo uma pasta com músicas. O Zenith lê as tags e toca os arquivos direto do disco.",
   "libLocalSection": "Arquivos deste computador",
+  "dropFoldersAdded": "Adicionado a “Neste computador”, analisando a pasta agora",
+  "dropNothing": "Nada para tocar aqui. Solte arquivos de áudio ou uma pasta de música.",
   "dlExportFormat": "Formato das cópias",
   "dlFormatOriginal": "Original (Opus ou AAC)",
   "dlFormatConverted": "{fmt}, convertido (qualidade do original)",

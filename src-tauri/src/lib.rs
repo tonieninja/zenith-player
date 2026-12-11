@@ -1153,6 +1153,7 @@ pub fn run() {
             local_files::local_forget,
             local_files::local_bind,
             local_files::local_list,
+            local_files::local_open_dropped,
             local_files::local_pick_folder,
             library::lib_collections,
             library::lib_collection_save,

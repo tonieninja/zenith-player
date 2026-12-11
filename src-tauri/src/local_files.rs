@@ -296,14 +296,16 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         // dowiązania pomijamy, bo pętla w drzewie skanowałaby bez końca
         if ft.is_dir() {
             walk(&p, out, depth + 1);
-        } else if ft.is_file()
-            && p.extension()
-                .and_then(|x| x.to_str())
-                .is_some_and(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
-        {
+        } else if ft.is_file() && is_audio(&p) {
             out.push(p);
         }
     }
+}
+
+fn is_audio(p: &Path) -> bool {
+    p.extension()
+        .and_then(|x| x.to_str())
+        .is_some_and(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
 }
 
 fn mtime(p: &Path) -> i64 {
@@ -550,7 +552,17 @@ fn stale(cached: Option<&Ids>, id: &str, generation: u64) -> bool {
     cached.is_none_or(|(at, m)| !m.contains_key(id) && *at != generation)
 }
 
+// upuszczone pliki grają do końca sesji, a do biblioteki trafiają tylko upuszczone foldery
+static DROPPED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
 fn local_path(id: &str) -> Option<PathBuf> {
+    let dropped = DROPPED
+        .lock()
+        .ok()
+        .and_then(|d| d.as_ref()?.get(id).cloned());
+    if dropped.is_some() {
+        return dropped.filter(|p| p.is_file());
+    }
     let mut g = IDS.lock().ok()?;
     let generation = FILES_GEN.load(Ordering::SeqCst);
     if stale(g.as_ref(), id, generation) {
@@ -578,6 +590,39 @@ pub struct LocalTrack {
     artist: String,
     album: Option<String>,
     duration: Option<f64>,
+}
+
+#[derive(Serialize, Default)]
+pub struct Dropped {
+    tracks: Vec<LocalTrack>,
+    folders: Vec<String>,
+}
+
+/// Ścieżki upuszczone na okno: pliki audio do zagrania od razu i foldery do dopisania.
+#[tauri::command(async)]
+pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
+    let mut out = Dropped::default();
+    let mut found = Vec::new();
+    for p in paths.iter().map(PathBuf::from).take(1000) {
+        if p.is_dir() {
+            out.folders.push(p.to_string_lossy().to_string());
+        } else if p.is_file() && is_audio(&p) {
+            let t = read_tags(&p, p.parent().unwrap_or(Path::new("")));
+            let id = local_id(&p.to_string_lossy());
+            let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
+            out.tracks.push(LocalTrack {
+                id: id.clone(),
+                title: t.title.or(stem).unwrap_or_default(),
+                artist: t.artist.unwrap_or_default(),
+                album: t.album,
+                duration: t.duration,
+            });
+            found.push((id, p));
+        }
+    }
+    let mut d = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
+    d.get_or_insert_with(HashMap::new).extend(found);
+    out
 }
 
 // shortcut: bez okładek z plików, lista pokazuje zastępczą; dodać, gdy ktoś poprosi o okładki z tagów
@@ -653,6 +698,22 @@ pub fn bound(id: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dropped_file_plays_without_joining_the_library() {
+        let dir = std::env::temp_dir().join(format!("zenith-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("Artist - Song.mp3");
+        std::fs::write(&song, b"not really audio").unwrap();
+        std::fs::write(dir.join("cover.jpg"), b"x").unwrap();
+        let paths = [&song, &dir.join("cover.jpg"), &dir].map(|p| p.to_string_lossy().to_string());
+        let got = local_open_dropped(paths.to_vec());
+        assert_eq!(got.folders, vec![dir.to_string_lossy().to_string()]);
+        assert_eq!(got.tracks.len(), 1);
+        assert_eq!(local_path(&got.tracks[0].id), Some(song.clone()));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(local_path(&got.tracks[0].id), None);
+    }
 
     #[test]
     fn local_ids_are_stable_and_never_youtube_ids() {

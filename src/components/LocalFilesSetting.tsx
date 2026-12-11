@@ -30,6 +30,16 @@ function scanFolders(): Promise<void> {
   );
 }
 
+/** Dopisuje foldery (np. upuszczone na okno) i skanuje; false, gdy wszystkie już były na liście. */
+export function addLocalFolders(paths: string[]): boolean {
+  const have = readFolders();
+  const fresh = paths.filter((p) => !have.includes(p));
+  if (!fresh.length) return false;
+  localStorage.setItem(KEY, JSON.stringify([...have, ...fresh]));
+  void scanFolders().catch(() => undefined);
+  return true;
+}
+
 /** Przy starcie dopisuje nowe pliki; niezmienione Rust pomija po dacie modyfikacji. */
 export function rescanLocalFolders() {
   if (readFolders().length) void scanFolders().catch(() => undefined);
