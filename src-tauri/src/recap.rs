@@ -199,7 +199,7 @@ pub fn listening_recap(from: i64, to: i64) -> Result<Recap, String> {
     if to <= from {
         return Err("empty range".into());
     }
-    crate::db::with(|c| recap_in(c, from, to))
+    crate::db::with_read(|c| recap_in(c, from, to))
 }
 
 #[cfg(test)]

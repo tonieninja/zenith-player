@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{artist_key, now_ms, with};
+use crate::db::{artist_key, now_ms, with, with_read};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS lib_tracks(
@@ -87,7 +87,7 @@ pub struct Collection {
 
 #[tauri::command(async)]
 pub fn lib_collections() -> Result<Vec<Collection>, String> {
-    with(|c| {
+    with_read(|c| {
         let mut q = c.prepare(
             "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id)
              FROM lib_collections c ORDER BY c.folder COLLATE NOCASE, c.name COLLATE NOCASE",
@@ -176,7 +176,7 @@ pub struct TagCount {
 
 #[tauri::command(async)]
 pub fn lib_tags() -> Result<Vec<TagCount>, String> {
-    with(|c| {
+    with_read(|c| {
         let mut q = c.prepare(
             "SELECT tag, COUNT(*) FROM lib_tags GROUP BY tag ORDER BY COUNT(*) DESC, tag COLLATE NOCASE",
         )?;
@@ -192,7 +192,7 @@ pub fn lib_tags() -> Result<Vec<TagCount>, String> {
 
 #[tauri::command(async)]
 pub fn lib_track_tags(video_id: String) -> Result<Vec<String>, String> {
-    with(|c| {
+    with_read(|c| {
         let mut q = c.prepare("SELECT tag FROM lib_tags WHERE video_id=?1 ORDER BY tag")?;
         let rows = q.query_map(params![video_id], |r| r.get(0))?;
         Ok(rows.flatten().collect())
@@ -303,13 +303,13 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
 
 #[tauri::command(async)]
 pub fn lib_query(query: Query) -> Result<Vec<LibTrack>, String> {
-    with(|c| self::query(c, &query))
+    with_read(|c| self::query(c, &query))
 }
 
 /// Kolekcje, w których już jest ten utwór: menu kontekstowe pokazuje przy nich znacznik.
 #[tauri::command(async)]
 pub fn lib_track_collections(video_id: String) -> Result<Vec<i64>, String> {
-    with(|c| {
+    with_read(|c| {
         let mut q =
             c.prepare("SELECT collection_id FROM lib_collection_items WHERE video_id=?1")?;
         let rows = q.query_map(params![video_id], |r| r.get(0))?;
