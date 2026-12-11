@@ -45,6 +45,7 @@ const HOSTS: [string, string | null][] = [
   ['listenbrainz.org', 'ListenBrainz'],
   ['libre.fm', 'Libre.fm'],
   ['sponsor.ajay.app', 'SponsorBlock'],
+  ['returnyoutubedislikeapi.com', 'Return YouTube Dislike'],
   ['ailist.flow-tube.org', 'ailist.flow-tube.org'],
   ['jsdelivr.net', 'jsDelivr'],
   ['nuget.org', 'NuGet'],

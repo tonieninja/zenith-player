@@ -32,6 +32,7 @@ import { smoothVolumePlugin } from './smoothVolume';
 import { STAGE_BUNDLE, zenithStagePlugin } from './stage';
 import { smartLyricsPlugin } from './smartLyrics';
 import { sponsorBlockPlugin } from './sponsorBlock';
+import { dislikeCountPlugin } from './dislikeCount';
 import { statsTrackerPlugin } from './statsTracker';
 import { systemTrayPlugin } from './systemTray';
 import { webhookPlugin } from './webhook';
@@ -81,6 +82,7 @@ export const PLUGIN_ORDER = [
   'listenbrainz-scrobbler',
   'ytm-history',
   'discover',
+  'dislike-count',
   'discord-rpc',
   'listening-room',
   'zenith-stage',
@@ -169,6 +171,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   webhookPlugin,
   windowTitlePlugin,
   discoverPlugin,
+  dislikeCountPlugin,
   ytmHistoryPlugin,
   zenithLinksPlugin,
   zenithStagePlugin,

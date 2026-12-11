@@ -10,7 +10,7 @@
     <name>tonieninja</name>
   </developer>
   <description>
-    <p>Zenith Player is an unofficial desktop app for YouTube Music with its own audio engine. It keeps playing from the tray with the window closed, shows synced lyrics from several sources, and has a 15-band equalizer, crossfade, a mini player, a lyrics overlay, a phone remote and 36 plugins you switch on when you need them.</p>
+    <p>Zenith Player is an unofficial desktop app for YouTube Music with its own audio engine. It keeps playing from the tray with the window closed, shows synced lyrics from several sources, and has a 15-band equalizer, crossfade, a mini player, a lyrics overlay, a phone remote and 37 plugins you switch on when you need them.</p>
     <p>Zenith Player is not affiliated with Google or YouTube.</p>
   </description>
   <launchable type="desktop-id">Zenith.desktop</launchable>

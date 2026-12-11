@@ -73,6 +73,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Discover                        | the names of your top artists, to Deezer                                                             |
 | Sort queue by genre             | the artist and title of the next songs in your queue, to Deezer                                      |
 | SponsorBlock                    | the first 4 characters of a hash of the video id                                                     |
+| Thumbs down count               | the id of each song you open in Now playing, to Return YouTube Dislike                               |
 | Skip AI music                   | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent               |
 | Japanese romanization           | downloads its dictionary from jsDelivr once; nothing is sent                                         |
 | Voice ducking                   | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent  |

@@ -184,6 +184,7 @@ import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetti
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
 import { LicenseDialog } from './components/LicenseDialog';
+import { VoteCounts } from './components/player/VoteCounts';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
@@ -7376,6 +7377,9 @@ export default function App() {
                             <strong>{playingFrom}</strong>
                           )}
                         </div>
+                      )}
+                      {pluginStates['dislike-count'] && (
+                        <VoteCounts id={currentTrack.id} lang={lang} />
                       )}
                       <div className="player-view-actions">
                         <button

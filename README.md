@@ -65,7 +65,7 @@ repository and nobody changed it since.
 
 ## What it does
 
-<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="36 plugins: hotkeys, an A-B loop, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
+<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="37 plugins: hotkeys, an A-B loop, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
 
 ### Listening
 
@@ -227,7 +227,8 @@ computer. What leaves it:
   translation (the lines go to Google Translate), Deezer for Discover, sorting by genre and playlist links,
   karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction (the
   AutoEq index on GitHub).
-- SponsorBlock only gets the first 4 characters of a hash of the video id. Skip AI music downloads its signed
+- SponsorBlock only gets the first 4 characters of a hash of the video id, while the Thumbs down count plugin
+  sends Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed
   list from ailist.flow-tube.org at most once a day. Japanese romanization downloads its dictionary from
   jsDelivr once.
 - The microphone is used only by the Voice ducking plugin while it's on, and nothing is recorded.

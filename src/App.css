@@ -1601,6 +1601,14 @@ button.nav-item {
   overflow: hidden;
 }
 
+.player-view-votes {
+  margin-top: 6px;
+  min-height: 1.4em;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .player-view-from svg {
   vertical-align: -2px;
   margin-right: 6px;
