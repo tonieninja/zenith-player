@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DualAudio } from '../audio/dualAudio';
+import { DualAudio, volumeGain } from '../audio/dualAudio';
 
 type Deck = HTMLAudioElement & { _paused: boolean };
 
@@ -64,7 +64,7 @@ describe('crossfade', () => {
     expect(a.volume).toBeLessThan(0.7);
     await vi.advanceTimersByTimeAsync(800);
     expect(d.isCrossfading).toBe(false);
-    expect(b.volume).toBeCloseTo(0.7);
+    expect(b.volume).toBeCloseTo(volumeGain(0.7));
     expect(b.paused).toBe(false);
     expect(a.paused).toBe(true);
   });
@@ -81,7 +81,7 @@ describe('crossfade', () => {
     await d.crossfadeTo('http://x/b', 2);
     await vi.advanceTimersByTimeAsync(2600);
     expect(d.isCrossfading).toBe(false);
-    expect(b.volume).toBeCloseTo(0.5);
+    expect(b.volume).toBeCloseTo(volumeGain(0.5));
   });
 
   it('tells the ui the new length once the incoming deck takes over', async () => {

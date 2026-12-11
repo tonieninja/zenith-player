@@ -178,7 +178,8 @@ export class WebFx {
 
   private measure(d: Deck) {
     if (!this.ctx || !this.norm) return this.stopMeasure(d);
-    if (d.el.paused || d.el.readyState < 3 || d.el.muted || d.el.volume < 0.2) return;
+    // 0,008 to 0,2 na suwaku po krzywej v³
+    if (d.el.paused || d.el.readyState < 3 || d.el.muted || d.el.volume < 0.008) return;
     d.an.getFloatTimeDomainData(this.buf);
     let p = 0;
     for (let i = 0; i < this.buf.length; i += 1) p += this.buf[i] * this.buf[i];

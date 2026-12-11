@@ -223,12 +223,17 @@ fn emit(e: &Engine, kind: &'static str, snap: Snapshot) {
     }
 }
 
+// suwak w skali słuchu (połowa to ok. -18 dB); ta sama krzywa co volumeGain w dualAudio.ts
+fn volume_gain(v: f64) -> f64 {
+    v.clamp(0.0, 1.0).powi(3)
+}
+
 fn apply_volume(st: &State, i: usize) {
     let d = &st.decks[i];
     let v = if st.muted {
         0.0
     } else {
-        (st.master * st.duck * d.gain * d.norm).clamp(0.0, 1.0)
+        (volume_gain(st.master) * st.duck * d.gain * d.norm).clamp(0.0, 1.0)
     };
     d.out.set_gain(v);
 }
@@ -2977,6 +2982,13 @@ mod ab_tests {
 #[cfg(test)]
 mod engine_tests {
     use super::*;
+
+    #[test]
+    fn the_volume_slider_follows_the_cubic_curve() {
+        assert_eq!(volume_gain(0.5), 0.125);
+        assert_eq!(volume_gain(1.5), 1.0);
+        assert_eq!(volume_gain(-0.2), 0.0);
+    }
 
     fn url(name: &str) -> String {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

@@ -94,7 +94,7 @@ describe('skipping near the end of a track', () => {
   for (const left of [15, 5, 1, 0.3]) {
     it(`skip with ${left}s left onto the prerolled next track starts it right away`, async () => {
       const a = new DualAudio();
-      a.volume = 0.05;
+      a.volume = 0.5;
       await startOn(a, 'u1');
       FakeAudio.settleAt = 2;
       a.preroll('u2');
@@ -106,13 +106,13 @@ describe('skipping near the end of a track', () => {
       expect(playing().map((x) => x.src)).toEqual(['u2']);
       expect(a.src).toBe('u2');
       expect(a.ensureOutput(true)).toBe(false);
-      expect(FakeAudio.all.find((x) => x.src === 'u2')!.volume).toBeCloseTo(0.05);
+      expect(FakeAudio.all.find((x) => x.src === 'u2')!.volume).toBeCloseTo(0.5 ** 3);
     });
   }
 
   it('skip during a running crossfade ends with one deck at full volume', async () => {
     const a = new DualAudio();
-    a.volume = 0.05;
+    a.volume = 0.5;
     await startOn(a, 'u1');
     const p1 = Promise.allSettled([a.crossfadeTo('u2', 6)]);
     await settle(1200);
@@ -120,12 +120,12 @@ describe('skipping near the end of a track', () => {
     await settle(1500);
     await Promise.allSettled([p1, p2]);
     expect(playing().map((x) => x.src)).toEqual(['u3']);
-    expect(FakeAudio.all.find((x) => x.src === 'u3')!.volume).toBeCloseTo(0.05);
+    expect(FakeAudio.all.find((x) => x.src === 'u3')!.volume).toBeCloseTo(0.5 ** 3);
   });
 
   it('rapid double skip lands on the last track only', async () => {
     const a = new DualAudio();
-    a.volume = 0.05;
+    a.volume = 0.5;
     await startOn(a, 'u1');
     a.preroll('u2');
     const fades = Promise.allSettled([a.crossfadeTo('u2', 0.35), a.crossfadeTo('u3', 0.35)]);
@@ -136,7 +136,7 @@ describe('skipping near the end of a track', () => {
 
   it('hard switch (no fade) while a preroll is loaded plays the new track', async () => {
     const a = new DualAudio();
-    a.volume = 0.05;
+    a.volume = 0.5;
     await startOn(a, 'u1');
     a.preroll('u2');
     await settle(100);
@@ -144,18 +144,18 @@ describe('skipping near the end of a track', () => {
     await startOn(a, 'u3');
     await settle(200);
     expect(playing().map((x) => x.src)).toEqual(['u3']);
-    expect(FakeAudio.all.find((x) => x.src === 'u3')!.volume).toBeCloseTo(0.05);
+    expect(FakeAudio.all.find((x) => x.src === 'u3')!.volume).toBeCloseTo(0.5 ** 3);
   });
 
   it('ensureOutput restarts a deck that should be playing and fixes a stuck volume', async () => {
     const a = new DualAudio();
-    a.volume = 0.05;
+    a.volume = 0.5;
     await startOn(a, 'u1');
     const el = FakeAudio.all.find((x) => x.src === 'u1')!;
     el.pause();
     el.volume = 0;
     expect(a.ensureOutput(true)).toBe(true);
     expect(el.paused).toBe(false);
-    expect(el.volume).toBeCloseTo(0.05);
+    expect(el.volume).toBeCloseTo(0.5 ** 3);
   });
 });
