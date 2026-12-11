@@ -6585,7 +6585,7 @@ html.window-occluded *::after {
 }
 
 .local-lib-toolbar .lib-input {
-  width: 220px;
+  width: 236px;
   min-width: 0;
   text-overflow: ellipsis;
 }
@@ -6964,6 +6964,19 @@ html.window-occluded *::after {
   flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
+}
+
+/* przyciski od lewej jak pole serwera, a pola na całą szerokość, żeby podpowiedź się mieściła */
+.relay-actions {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+}
+
+.relay-input {
+  flex: 1;
+  width: auto;
+  max-width: none;
+  min-width: 0;
 }
 
 .peq-profile {

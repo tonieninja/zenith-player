@@ -674,7 +674,7 @@
   "localDesc": "Ordner mit FLAC-, MP3-, Opus-, M4A- oder WAV-Dateien. Passt ein Song in YouTube Music nach Interpret, Titel und Länge zu einer Datei, spielt Zenith die Datei; Playlists und Cover bleiben gleich.",
   "localCount": "{n} Dateien indiziert",
   "localScanning": "Scan läuft: {seen} von {total} Dateien",
-  "localPathPlaceholder": "Ordnerpfad, zum Beispiel D:\\Musik oder ~/Musik",
+  "localPathPlaceholder": "Ordnerpfad, z. B. D:\\Musik oder ~/Musik",
   "localAdd": "Ordner hinzufügen",
   "localPickFailed": "Die Ordnerauswahl konnte nicht geöffnet werden, gib den Pfad unten ein.",
   "localFolderCount": "{n} Dateien",

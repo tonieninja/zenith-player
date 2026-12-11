@@ -97,14 +97,14 @@ export function HandoffSetting({ lang }: { lang: Language }) {
     <div className="settings-row-item local-files-row" data-testid="handoff-setting">
       <span className="setting-label">{t.handoffTitle}</span>
       <span className="plugin-desc">{t.handoffDesc}</span>
-      <div className="local-api-actions">
+      <div className="local-api-actions relay-actions">
         <button type="button" className="lang-option-btn settings-action-btn" onClick={copy}>
           {t.handoffCopy}
         </button>
       </div>
-      <div className="local-api-actions">
+      <div className="local-api-actions relay-actions">
         <input
-          className="settings-text-input"
+          className="settings-text-input relay-input"
           aria-label={t.handoffJoin}
           placeholder={t.handoffJoin}
           value={code}
@@ -143,7 +143,7 @@ export function HandoffSetting({ lang }: { lang: Language }) {
       <span className="setting-label">{t.relayServer}</span>
       <span className="plugin-desc">{t.relayServerDesc}</span>
       <input
-        className="settings-text-input"
+        className="settings-text-input relay-input"
         aria-label={t.relayServer}
         value={server ?? st.server}
         onChange={(e) => setServer(e.target.value)}
