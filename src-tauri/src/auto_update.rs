@@ -2,12 +2,15 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
+use sha2::{Digest, Sha256};
 use tauri::utils::{config::BundleType, platform::bundle_type};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
+// paczka czeka na dysku, nie w RAM (AppImage ~150 MB); skrót łapie podmianę pliku przed instalacją przy zamknięciu
 struct Staged {
     update: tauri_plugin_updater::Update,
-    bytes: Vec<u8>,
+    file: PathBuf,
+    sha: [u8; 32],
 }
 
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
@@ -89,23 +92,45 @@ pub async fn auto_update_prepare(app: AppHandle) -> Result<Prepared, String> {
             ..Default::default()
         });
     };
-    // download sprawdza podpis z latest.json, więc w pamięci zostaje tylko zweryfikowana paczka
+    // katalog cache, nie temp: /tmp bywa w tmpfs, czyli znowu w RAM
+    let file = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("pending-update.bin");
+    // download sprawdza podpis z latest.json, więc na dysk trafia tylko zweryfikowana paczka
     let bytes = update
         .download(|_, _| {}, || {})
         .await
         .map_err(|e| e.to_string())?;
+    let sha = Sha256::digest(&bytes).into();
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
+    drop(bytes);
     let prepared = Prepared::of(&update);
     crate::diag::log(format!(
         "[zenith] update {} downloaded, installs on exit",
         update.version
     ));
-    *staged() = Some(Staged { update, bytes });
+    *staged() = Some(Staged { update, file, sha });
     Ok(prepared)
 }
 
-#[tauri::command]
+fn read_verified(file: &Path, sha: &[u8; 32]) -> Result<Vec<u8>, String> {
+    let bytes = std::fs::read(file).map_err(|e| e.to_string())?;
+    if Sha256::digest(&bytes).as_slice() != sha {
+        return Err("staged update changed on disk".into());
+    }
+    Ok(bytes)
+}
+
+#[tauri::command(async)]
 pub fn auto_update_forget() {
-    staged().take();
+    if let Some(s) = staged().take() {
+        let _ = std::fs::remove_file(&s.file);
+    }
 }
 
 pub fn is_staged() -> bool {
@@ -124,11 +149,12 @@ pub fn auto_update_restart(app: AppHandle) -> Result<(), String> {
 
 // wołane z RunEvent::Exit: instalacja w trakcie grania podmieniałaby pliki działającego procesu
 pub fn apply_on_exit() {
-    let Some(Staged { update, bytes }) = staged().take() else {
+    let Some(Staged { update, file, sha }) = staged().take() else {
         return;
     };
     let relaunch = RELAUNCH.load(Ordering::SeqCst);
-    let result = apply(&update, &bytes, relaunch);
+    let result = read_verified(&file, &sha).and_then(|bytes| apply(&update, &bytes, relaunch));
+    let _ = std::fs::remove_file(&file);
     if let Err(e) = result {
         crate::diag::warn(format!("[zenith] auto update: {e}"));
     }
@@ -183,4 +209,20 @@ fn run_nsis_after_exit(bytes: &[u8], version: &str, relaunch: bool) -> std::io::
         .env("ZENITH_SETUP", &setup)
         .spawn()
         .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_file_must_match_the_downloaded_hash() {
+        let f = std::env::temp_dir().join(format!("zenith-staged-{}.bin", std::process::id()));
+        std::fs::write(&f, b"verified").unwrap();
+        let sha: [u8; 32] = Sha256::digest(b"verified").into();
+        assert_eq!(read_verified(&f, &sha).unwrap(), b"verified");
+        std::fs::write(&f, b"swapped!").unwrap();
+        assert!(read_verified(&f, &sha).is_err());
+        let _ = std::fs::remove_file(&f);
+    }
 }
