@@ -38,6 +38,7 @@ export function errorText(t: Strings, e: unknown): string {
   const raw = String((e as Error)?.message ?? e);
   const http = /\bhttp (\d{3})\b/i.exec(raw);
   if (/already downloading/i.test(raw)) return t.errAlreadyDownloading;
+  if (/downloads limit/i.test(raw)) return t.errDownloadsLimit;
   if (/already offline/i.test(raw)) return t.errAlreadyOffline;
   if (/no stream|empty download/i.test(raw)) return t.errNoStream;
   if (/cancelled/i.test(raw)) return t.errCancelled;

@@ -9,13 +9,17 @@ import {
   downloadTags,
   downloadTrack,
   DownloadEntry,
+  DOWNLOAD_LIMITS_GB,
   entryToTrack,
   EXPORT_FORMATS,
   exportDownload,
   type ExportFormat,
   formatBytes,
+  getDownloadLimitGb,
   getExportFormat,
+  nearDownloadLimit,
   pickExportFolder,
+  setDownloadLimitGb,
   setExportFormat,
   listDownloads,
   onDownloadProgress,
@@ -40,6 +44,7 @@ export function DownloadsSettings({
   const [err, setErr] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
   const [format, setFormat] = useState<ExportFormat>(getExportFormat);
+  const [limitGb, setLimitGb] = useState(getDownloadLimitGb);
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [exported, setExported] = useState('');
   const tagsOn = downloadTags.useValue();
@@ -141,6 +146,28 @@ export function DownloadsSettings({
         </button>
       </div>
       {err && <p className="plugin-desc">{err}</p>}
+      <div className="dl-export-row">
+        <span className="plugin-desc">{t.dlLimit}</span>
+        <Select
+          value={limitGb}
+          ariaLabel={t.dlLimit}
+          options={DOWNLOAD_LIMITS_GB.map((gb) => ({
+            value: gb,
+            label: gb ? `${gb} GB` : t.dlLimitNone,
+          }))}
+          onChange={(gb) => {
+            setDownloadLimitGb(gb);
+            setLimitGb(gb);
+          }}
+        />
+      </div>
+      {nearDownloadLimit(total, limitGb) && (
+        <p className="plugin-desc" data-testid="dl-limit-near">
+          {t.dlLimitNear
+            .replace('{size}', () => formatBytes(total))
+            .replace('{limit}', () => `${limitGb} GB`)}
+        </p>
+      )}
       {items.length === 0 ? (
         <p className="plugin-desc" data-testid="dl-empty">
           {t.dlEmpty}

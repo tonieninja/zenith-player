@@ -28,6 +28,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import type { Track } from '../api/youtube';
 import { ALL_PLUGINS, pluginManager } from '../plugins';
+import { errorText, translations } from '../i18n';
 import { setupKeyboardShortcuts, registerKeyboardHandler } from '../plugins/keyboardShortcuts';
 import { getRememberLogin, setRememberLogin } from '../api/youtube';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
@@ -37,6 +38,9 @@ import {
   downloadLyrics,
   downloadTags,
   downloadTrack,
+  getDownloadLimitGb,
+  nearDownloadLimit,
+  setDownloadLimitGb,
 } from '../plugins/offlineDownloads';
 import {
   GAPLESS_BLEND_SECS,
@@ -371,6 +375,26 @@ describe('offline downloads', () => {
     expect(await sent()).toMatchObject({ tags: true, lyrics: null });
     downloadTags.set(false);
     downloadLyrics.set(true);
+  });
+  it('sends the size limit in bytes and warns from 90% of it', async () => {
+    const t = { id: 'abcdefghijk', type: 'track', title: 'Song', artist: 'Band' } as Track;
+    const limit = async () => {
+      invoke.mockClear();
+      await downloadTrack(t, 200);
+      return (invoke.mock.calls[0] as unknown as [string, { limit: number | null }])[1].limit;
+    };
+    expect(await limit()).toBeNull();
+    setDownloadLimitGb(2);
+    expect(await limit()).toBe(2 * 1024 ** 3);
+    localStorage.setItem('zenith_download_limit_gb', '3');
+    expect(getDownloadLimitGb()).toBe(0);
+    setDownloadLimitGb(0);
+    expect(nearDownloadLimit(0.89 * 1024 ** 3, 1)).toBe(false);
+    expect(nearDownloadLimit(0.9 * 1024 ** 3, 1)).toBe(true);
+    expect(nearDownloadLimit(10 * 1024 ** 3, 0)).toBe(false);
+    expect(errorText(translations.en, 'downloads limit reached')).toBe(
+      translations.en.errDownloadsLimit
+    );
   });
   it('downloads plugin is registered with a polish name', () => {
     expect(ALL_PLUGINS.some((p) => p.id === 'offline-downloads')).toBe(true);
