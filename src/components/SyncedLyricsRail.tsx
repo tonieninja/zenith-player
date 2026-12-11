@@ -3,6 +3,7 @@ import { LyricKaraokeText } from './LyricKaraokeText';
 import { lyricLineEnd } from '../lyrics/active';
 import { useLightLyrics } from '../lyrics/light';
 import { useLyricsExtras } from '../lyrics/extras';
+import { reducedMotion } from '../utils/motion';
 import { slideEase } from '../utils/steppedEase';
 import './SyncedLyricsRail.css';
 
@@ -32,7 +33,7 @@ function smoothScrollToCenter(
   const end = Math.max(0, Math.min(container.scrollTop + idealDelta, maxScroll));
   container.scrollTop = end;
   const from = end - visual;
-  if (Math.abs(from) < 1 || typeof track.animate !== 'function') return;
+  if (Math.abs(from) < 1 || typeof track.animate !== 'function' || reducedMotion()) return;
   scrollAnim.set(
     container,
     track.animate([{ transform: `translate3d(0, ${from}px, 0)` }, { transform: 'none' }], {

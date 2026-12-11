@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { BarChart3, Flame, Play, Smile } from 'lucide-react';
 import type { Section, Track } from '../api/youtube';
+import { scrollBehavior } from '../utils/motion';
 import type { Language } from '../i18n';
 import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
@@ -263,7 +264,7 @@ export const ExploreView = memo(function ExploreView({
     if (!scroller) return;
     const top =
       el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scroller.scrollTo({ top: Math.max(0, top - 12), behavior: 'smooth' });
+    scroller.scrollTo({ top: Math.max(0, top - 12), behavior: scrollBehavior() });
   }, []);
   const heroTrack = sections[0]?.items[0];
   const chartsIdx = sections.findIndex((s) => getExploreLayout(s.title) === 'trending');

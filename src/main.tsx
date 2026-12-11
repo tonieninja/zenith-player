@@ -13,6 +13,7 @@ import { pluginManager } from './plugins';
 import { rescanLocalFolders } from './components/LocalFilesSetting';
 import { applyPanelGap } from './components/PanelGapSetting';
 import { setupCustomCss } from './utils/customCss';
+import './reducedMotion.css';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
 
 applyPanelGap();

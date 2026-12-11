@@ -14,6 +14,8 @@
         phone: 'Zenith działa na Windows, Linuksie i macOS. Otwórz tę stronę na komputerze.',
         copyLink: 'Kopiuj link',
         copied: 'Skopiowano',
+        pause: 'Wstrzymaj animacje',
+        play: 'Odtwórz animacje',
       }
     : {
         'windows-x64': ['Download for Windows', 'x64 installer', 'Windows 10 and 11'],
@@ -25,6 +27,8 @@
         phone: 'Zenith is for Windows, Linux and macOS. Open this page on your computer.',
         copyLink: 'Copy link',
         copied: 'Copied',
+        pause: 'Pause animations',
+        play: 'Play animations',
       };
 
   const $ = (s) => document.querySelector(s);
@@ -104,7 +108,25 @@
   const cmd = $('.cmd code');
   if (cmd) copyButton($('.cmd .copy'), () => cmd.textContent.replace(/\s+/g, ' ').trim());
 
-  // linijki i słowa idą po kolei jak w widoku tekstu, także przy ograniczonym ruchu, bo to pokaz działania aplikacji
+  // WCAG 2.2.2: film i linijki ruszają same, więc jeden przycisk je wstrzymuje; przy ograniczonym ruchu stoją
+  let moving = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const onMotion = [];
+  const video = $('.photo video');
+  if (video) {
+    const toggle = el('button', { type: 'button', className: 'copy motion' });
+    const label = () => (toggle.textContent = moving ? t.pause : t.play);
+    onMotion.push(label, () => (moving ? video.play().catch(() => {}) : video.pause()));
+    toggle.addEventListener('click', () => {
+      moving = !moving;
+      onMotion.forEach((f) => f());
+    });
+    label();
+    video.after(toggle);
+    if (moving) video.play().catch(() => {});
+    // iOS w trybie oszczędzania baterii blokuje autoplay, a play() przechodzi dopiero po pierwszym geście
+    addEventListener('pointerdown', () => moving && video.play().catch(() => {}), { once: true });
+  }
+
   const lines = [...document.querySelectorAll('.lyrics li')].map((li) => {
     const sung = li.querySelector('.sung');
     const text = sung.textContent;
@@ -130,16 +152,12 @@
   const total = lines.reduce((s, l) => s + l.dur + GAP, 0) + 2.2;
   const stamp = (s) =>
     `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-  const video = $('.photo video');
-  // iOS w trybie oszczędzania baterii blokuje autoplay, a play() przechodzi dopiero po pierwszym geście
-  addEventListener('pointerdown', () => video?.play().catch(() => {}), { once: true });
-  let clock = 0;
+  // bez ruchu pierwsza linijka stoi zaśpiewana w całości, jak w HTML bez skryptu
+  let clock = moving ? 0 : lines[0].dur;
   let last = performance.now();
+  let raf = 0;
 
-  // jeden zegar zamiast łańcucha timerów, więc linijki i licznik zawsze idą razem
-  const frame = (now) => {
-    clock = (clock + Math.min(now - last, 100) / 1000) % total;
-    last = now;
+  const paint = () => {
     let start = 0;
     for (const l of lines) {
       const local = clock - start;
@@ -150,9 +168,23 @@
       l.time.textContent = stamp(l.base + (active ? Math.min(local, l.dur) : 0));
       start += l.dur + GAP;
     }
-    requestAnimationFrame(frame);
   };
-  requestAnimationFrame(frame);
+  // jeden zegar zamiast łańcucha timerów, więc linijki i licznik zawsze idą razem
+  const frame = (now) => {
+    if (!moving) return;
+    clock = (clock + Math.min(now - last, 100) / 1000) % total;
+    last = now;
+    paint();
+    raf = requestAnimationFrame(frame);
+  };
+  paint();
+  const run = () => {
+    cancelAnimationFrame(raf);
+    last = performance.now();
+    if (moving) raf = requestAnimationFrame(frame);
+  };
+  onMotion.push(run);
+  run();
 
   // słupki w miejscu numeru i paski pamięci grają raz, przy pierwszym pokazaniu
   const once = new IntersectionObserver(

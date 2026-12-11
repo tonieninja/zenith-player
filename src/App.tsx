@@ -189,6 +189,7 @@ import { LogsSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
 import { CustomCssSetting } from './components/CustomCssSetting';
+import { scrollBehavior } from './utils/motion';
 import { AutostartSetting, Toggle } from './components/AutostartSetting';
 import { WAVE_SEEK_KEY, waveMask } from './utils/waveform';
 import {
@@ -7076,7 +7077,7 @@ export default function App() {
                 if (activeTab === 'home' && homeKeyRef.current) {
                   document
                     .querySelector<HTMLElement>('.content-area .content-scrollable')
-                    ?.scrollTo({ top: 0, behavior: 'smooth' });
+                    ?.scrollTo({ top: 0, behavior: scrollBehavior() });
                 } else loadHome();
               }}
               data-tour="home"
