@@ -53,7 +53,7 @@ export function LyricsSourceBar({
           </div>
           {shown && lyrics?.upgradedFrom && (
             <div className="lyrics-provider-caption">
-              {t.lyricsSwitchedFrom.replace('{from}', lyrics.upgradedFrom)}
+              {t.lyricsSwitchedFrom.replace('{from}', () => lyrics.upgradedFrom ?? '')}
             </div>
           )}
         </div>

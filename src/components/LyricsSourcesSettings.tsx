@@ -54,8 +54,10 @@ export function LyricsSourcesSettings({ lang }: { lang: Language }) {
                 type="button"
                 className="lyrics-source-star"
                 aria-pressed={i === 0}
-                aria-label={t.lyricsSourceMakeTop.replace('{name}', id)}
-                title={i === 0 ? t.lyricsSourceTop : t.lyricsSourceMakeTop.replace('{name}', id)}
+                aria-label={t.lyricsSourceMakeTop.replace('{name}', () => id)}
+                title={
+                  i === 0 ? t.lyricsSourceTop : t.lyricsSourceMakeTop.replace('{name}', () => id)
+                }
                 onClick={() => move(id, 0)}
               >
                 <Star size={14} />

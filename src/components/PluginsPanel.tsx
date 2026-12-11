@@ -941,7 +941,7 @@ export function PluginsPanel({
             {lfm?.user ? (
               <div className="plugin-setting-row">
                 <div className="plugin-setting-label">
-                  <span>{t.lastfmConnectedAs.replace('{user}', lfm.user)}</span>
+                  <span>{t.lastfmConnectedAs.replace('{user}', () => lfm.user ?? '')}</span>
                 </div>
                 <button className="np-cancel-btn" onClick={() => lfmRun(lastfmLogout())}>
                   {t.lastfmDisconnect}
@@ -1030,7 +1030,7 @@ export function PluginsPanel({
             {lb?.user != null ? (
               <div className="plugin-setting-row">
                 <div className="plugin-setting-label">
-                  <span>{t.lbConnectedAs.replace('{user}', lb.user)}</span>
+                  <span>{t.lbConnectedAs.replace('{user}', () => lb.user ?? '')}</span>
                 </div>
                 <button className="np-cancel-btn" onClick={() => lbRun(listenbrainzLogout())}>
                   {t.lastfmDisconnect}

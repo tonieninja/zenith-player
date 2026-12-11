@@ -72,7 +72,7 @@ export function DownloadsSettings({
       await downloadTrack(cur, cur.durationSec ?? 0);
       setItems(await listDownloads());
     } catch (e) {
-      setErr(t.dlFailed.replace('{err}', errorText(t, e)));
+      setErr(t.dlFailed.replace('{err}', () => errorText(t, e)));
     } finally {
       setBusy((b) => {
         const n = { ...b };
@@ -90,7 +90,7 @@ export function DownloadsSettings({
     try {
       dir = await pickExportFolder();
     } catch (e) {
-      setErr(t.dlFailed.replace('{err}', errorText(t, e)));
+      setErr(t.dlFailed.replace('{err}', () => errorText(t, e)));
       return;
     }
     if (!dir) return;
@@ -101,18 +101,18 @@ export function DownloadsSettings({
         await exportDownload(id, format, dir);
         ok += 1;
       } catch (e) {
-        setErr(t.dlFailed.replace('{err}', errorText(t, e)));
+        setErr(t.dlFailed.replace('{err}', () => errorText(t, e)));
       }
     }
     setExporting(null);
-    if (ok) setExported(t.dlExported.replace('{n}', String(ok)).replace('{dir}', dir));
+    if (ok) setExported(t.dlExported.replace('{n}', String(ok)).replace('{dir}', () => dir));
   };
 
   let label = t.dlCurrent;
   if (!cur) label = t.dlNothing;
   else if (saved.has(cur.id)) label = t.dlCurrentDone;
   else if (curBusy !== undefined)
-    label = t.dlBusy.replace('{pct}', `${Math.round(curBusy * 100)}%`);
+    label = t.dlBusy.replace('{pct}', () => `${Math.round(curBusy * 100)}%`);
 
   return (
     <div className="plugin-setting-col" data-testid="downloads-settings">
@@ -147,7 +147,7 @@ export function DownloadsSettings({
           <p className="plugin-desc">
             {(items.length === 1 ? t.dlTotalOne : t.dlTotal)
               .replace('{n}', String(items.length))
-              .replace('{size}', formatBytes(total))}
+              .replace('{size}', () => formatBytes(total))}
           </p>
           <div className="dl-export-row">
             <span className="plugin-desc">{t.dlExportFormat}</span>

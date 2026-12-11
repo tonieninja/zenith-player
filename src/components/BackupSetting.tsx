@@ -30,7 +30,11 @@ export function BackupSetting({ lang }: { lang: Language }) {
   const exportAll = () =>
     run(async () => {
       const path = await invoke<string>('backup_export', { prefs: prefsSnapshot() });
-      pushToast(t.backupSaved.replace('{path}', path), 'success', 6000);
+      pushToast(
+        t.backupSaved.replace('{path}', () => path),
+        'success',
+        6000
+      );
     });
   const importFile = (f: File) =>
     run(async () => {

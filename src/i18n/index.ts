@@ -45,7 +45,7 @@ export function errorText(t: Strings, e: unknown): string {
   if (/backup too big/i.test(raw)) return t.errBackupTooBig;
   if (/not connected/i.test(raw)) return t.errNotConnected;
   if (/port \d+.*(10048|in use|busy)/i.test(raw)) return t.errPortBusy;
-  if (http) return t.errHttp.replace('{code}', http[1]);
+  if (http) return t.errHttp.replace('{code}', () => http[1]);
   if (/timed? ?out/i.test(raw)) return t.errTimeout;
   if (/error sending request|dns|connection refused|network|offline/i.test(raw))
     return t.errNetwork;

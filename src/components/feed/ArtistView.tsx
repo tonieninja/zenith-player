@@ -71,7 +71,7 @@ export const ArtistView = memo(function ArtistView({
   const top = header.songsTitle ? sections.find((s) => s.title === header.songsTitle) : undefined;
   const rest = top ? sections.filter((s) => s !== top) : sections;
   const meta = [
-    header.subscribers && t.artistSubscribers.replace('{n}', header.subscribers),
+    header.subscribers && t.artistSubscribers.replace('{n}', () => header.subscribers),
     header.listeners,
   ].filter(Boolean);
   const hasAvatar = !!(avatar.cover || avatar.coverLarge || avatar.coverSmall);

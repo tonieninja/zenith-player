@@ -12,7 +12,7 @@ type Props = {
 export function discordStatusText(raw: string, t: Props): { text: string; ok: boolean } {
   if (raw.startsWith('connected:')) {
     const who = raw.slice('connected:'.length).trim();
-    return { text: t.connected.replace('{name}', who || 'Discord'), ok: true };
+    return { text: t.connected.replace('{name}', () => who || 'Discord'), ok: true };
   }
   if (raw === 'no-discord') return { text: t.noDiscord, ok: false };
   if (raw === 'invalid-app-id') return { text: t.badId, ok: false };

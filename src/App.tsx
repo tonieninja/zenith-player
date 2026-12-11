@@ -838,7 +838,7 @@ export default function App() {
       if (signed) {
         setUpdateStatus({ kind: 'newer', tag: signed.version, installable: true });
         pushToast(
-          tr.updateAvailableTag.replace('{tag}', signed.version),
+          tr.updateAvailableTag.replace('{tag}', () => signed.version),
           'success',
           12000,
           {
@@ -853,14 +853,20 @@ export default function App() {
       const result = await checkGithubUpdate(version);
       if (result.status === 'newer') {
         setUpdateStatus({ kind: 'newer', tag: result.tag, url: result.url });
-        pushToast(tr.updateAvailableTag.replace('{tag}', result.tag), 'success', 3200, undefined, {
-          key: 'updateAvailableTag',
-          vars: { tag: result.tag },
-        });
+        pushToast(
+          tr.updateAvailableTag.replace('{tag}', () => result.tag),
+          'success',
+          3200,
+          undefined,
+          {
+            key: 'updateAvailableTag',
+            vars: { tag: result.tag },
+          }
+        );
       } else if (result.status === 'ahead') {
         setUpdateStatus({ kind: 'ahead', tag: result.tag });
         pushToast(
-          tr.updateAhead.replace('{current}', version).replace('{tag}', result.tag),
+          tr.updateAhead.replace('{current}', () => version).replace('{tag}', () => result.tag),
           'info',
           3200,
           undefined,
@@ -893,7 +899,7 @@ export default function App() {
           setUpdateStatus({ kind: 'newer', tag: staged.version, installable: true });
           if (!staged.fresh) return;
           pushToast(
-            tr.updateStaged.replace('{tag}', staged.version),
+            tr.updateStaged.replace('{tag}', () => staged.version),
             'info',
             8000,
             {
@@ -913,15 +919,21 @@ export default function App() {
           const r = await checkGithubUpdate(version);
           if (r.status !== 'newer') return;
           setUpdateStatus({ kind: 'newer', tag: r.tag, url: r.url });
-          pushToast(tr.updateAvailableTag.replace('{tag}', r.tag), 'success', 20000, undefined, {
-            key: 'updateAvailableTag',
-            vars: { tag: r.tag },
-          });
+          pushToast(
+            tr.updateAvailableTag.replace('{tag}', () => r.tag),
+            'success',
+            20000,
+            undefined,
+            {
+              key: 'updateAvailableTag',
+              vars: { tag: r.tag },
+            }
+          );
           return;
         }
         setUpdateStatus({ kind: 'newer', tag: u.version, installable: true });
         pushToast(
-          tr.updateAvailableTag.replace('{tag}', u.version),
+          tr.updateAvailableTag.replace('{tag}', () => u.version),
           'success',
           20000,
           {
@@ -2253,7 +2265,10 @@ export default function App() {
       }
       setLibAuthed(true);
       setSessionExpired(false);
-      pushToast(translations[lang].accountSwitched.replace('{name}', a.name), 'success');
+      pushToast(
+        translations[lang].accountSwitched.replace('{name}', () => a.name),
+        'success'
+      );
       loadHome(lang);
       setLibCategory('landing');
       void loadLibrary('landing');
@@ -2972,7 +2987,11 @@ export default function App() {
       const L = translations[lang];
       const slowHint = window.setTimeout(() => {
         if (req === collectionReqRef.current) {
-          pushToast(L.openingPlaylist.replace('{name}', collection.title), 'info', 2000);
+          pushToast(
+            L.openingPlaylist.replace('{name}', () => collection.title),
+            'info',
+            2000
+          );
         }
       }, 700);
       const sourceId = opts?.sourceId ?? toPlainPlaylistId(collection.id);
@@ -3343,7 +3362,7 @@ export default function App() {
         await castConnect(device);
       } catch {
         pushToast(
-          translations[uiLang()].castConnectFailed.replace('{device}', device.name),
+          translations[uiLang()].castConnectFailed.replace('{device}', () => device.name),
           'error'
         );
         return;
@@ -3378,7 +3397,10 @@ export default function App() {
       setIsPlaying(false);
       setBuffering(false);
       if (idle === 'ERROR' && idleBefore !== 'ERROR') {
-        pushToast(translations[uiLang()].castLoadFailed.replace('{device}', s.device), 'error');
+        pushToast(
+          translations[uiLang()].castLoadFailed.replace('{device}', () => s.device),
+          'error'
+        );
       }
     }
     if (s.duration > 0 && Math.abs(s.duration - durationRef.current) > 0.5) {
@@ -3563,13 +3585,21 @@ export default function App() {
       const L = translations[lang];
       try {
         await addToPlaylist(pl.id, track.id, lang, { allowDuplicate });
-        pushToast(L.addedToPlaylist.replace('{name}', pl.title), 'success');
+        pushToast(
+          L.addedToPlaylist.replace('{name}', () => pl.title),
+          'success'
+        );
       } catch (e) {
         if (e instanceof AlreadyInPlaylistError) {
-          pushToast(L.alreadyInPlaylist.replace('{name}', pl.title), 'info', 6000, {
-            label: L.addAnyway,
-            onClick: () => void addCurrentToPlaylistRef.current(pl, true, track),
-          });
+          pushToast(
+            L.alreadyInPlaylist.replace('{name}', () => pl.title),
+            'info',
+            6000,
+            {
+              label: L.addAnyway,
+              onClick: () => void addCurrentToPlaylistRef.current(pl, true, track),
+            }
+          );
           return;
         }
         pushToast(L.addToPlaylistFailed, 'error');
@@ -5464,7 +5494,10 @@ export default function App() {
           durationSec: h.durationSec,
         }));
         void handleItemClickRef.current(list[0], undefined, list, true, c.position);
-        pushToast(translations[langRef.current].handoffFrom.replace('{device}', c.from), 'info');
+        pushToast(
+          translations[langRef.current].handoffFrom.replace('{device}', () => c.from),
+          'info'
+        );
         break;
       }
       case 'addTrack':
@@ -5585,9 +5618,16 @@ export default function App() {
   useEffect(() => {
     const un = listen<RelayEvent>('zenith-relay', ({ payload: p }) => {
       const tr = translations[langRef.current];
-      if (p.kind === 'sent') pushToast(tr.handoffSent.replace('{device}', p.device), 'success');
+      if (p.kind === 'sent')
+        pushToast(
+          tr.handoffSent.replace('{device}', () => p.device),
+          'success'
+        );
       else if (p.kind === 'noanswer')
-        pushToast(tr.handoffNoAnswer.replace('{device}', p.device), 'error');
+        pushToast(
+          tr.handoffNoAnswer.replace('{device}', () => p.device),
+          'error'
+        );
     });
     return () => void un.then((f) => f());
   }, [langRef]);
@@ -6466,7 +6506,7 @@ export default function App() {
                     .filter((a) => !(libAuthed && a.active))
                     .map((a) => ({
                       key: `use-${a.id}`,
-                      label: t.accountSwitchTo.replace('{name}', a.email || a.name),
+                      label: t.accountSwitchTo.replace('{name}', () => a.email || a.name),
                       onSelect: () => void switchToAccount(a),
                     })),
                   libAuthed
@@ -6476,7 +6516,7 @@ export default function App() {
                     .filter((a) => !(libAuthed && a.active))
                     .map((a) => ({
                       key: `forget-${a.id}`,
-                      label: t.accountForget.replace('{name}', a.email || a.name),
+                      label: t.accountForget.replace('{name}', () => a.email || a.name),
                       danger: true,
                       onSelect: () =>
                         void forgetAccount(a.id)
@@ -6985,7 +7025,7 @@ export default function App() {
                                   void addToCollection(c.id, currentTrack).then(
                                     () =>
                                       pushToast(
-                                        t.ctxAddedToCollection.replace('{name}', c.name),
+                                        t.ctxAddedToCollection.replace('{name}', () => c.name),
                                         'success'
                                       ),
                                     (e) => pushToast(errorText(t, e), 'error')
@@ -7604,7 +7644,9 @@ export default function App() {
                     {cast.status && (
                       <span className="player-cast-line">
                         <Cast size={12} aria-hidden />
-                        <span>{t.castingTo.replace('{device}', cast.status.device)}</span>
+                        <span>
+                          {t.castingTo.replace('{device}', () => cast.status?.device ?? '')}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -8204,11 +8246,11 @@ export default function App() {
                       role="status"
                     >
                       {updateStatus.kind === 'newer'
-                        ? t.updateAvailableTag.replace('{tag}', updateStatus.tag || '')
+                        ? t.updateAvailableTag.replace('{tag}', () => updateStatus.tag || '')
                         : updateStatus.kind === 'ahead'
                           ? t.updateAhead
-                              .replace('{current}', appVersion)
-                              .replace('{tag}', updateStatus.tag || '')
+                              .replace('{current}', () => appVersion)
+                              .replace('{tag}', () => updateStatus.tag || '')
                           : updateStatus.kind === 'current'
                             ? `${t.upToDate} (${updateStatus.tag})`
                             : updateStatus.kind === 'unpublished'
@@ -8306,7 +8348,11 @@ export default function App() {
               const track = newCollectionFor;
               setNewCollectionFor(null);
               void addToCollection(id, track).then(
-                () => pushToast(t.ctxAddedToCollection.replace('{name}', name), 'success'),
+                () =>
+                  pushToast(
+                    t.ctxAddedToCollection.replace('{name}', () => name),
+                    'success'
+                  ),
                 (e) => pushToast(errorText(t, e), 'error')
               );
             }}
@@ -8384,7 +8430,11 @@ export default function App() {
                   const track = ctxMenu.track;
                   setCtxMenu(null);
                   if (insertTrack(track, true))
-                    pushToast(t.ctxQueuedNext.replace('{title}', track.title), 'success', 2200);
+                    pushToast(
+                      t.ctxQueuedNext.replace('{title}', () => track.title),
+                      'success',
+                      2200
+                    );
                 }}
               >
                 {t.ctxPlayNext}
@@ -8395,7 +8445,11 @@ export default function App() {
                   const track = ctxMenu.track;
                   setCtxMenu(null);
                   if (insertTrack(track, false))
-                    pushToast(t.ctxQueued.replace('{title}', track.title), 'success', 2200);
+                    pushToast(
+                      t.ctxQueued.replace('{title}', () => track.title),
+                      'success',
+                      2200
+                    );
                 }}
               >
                 {t.ctxAddToQueue}
@@ -8470,10 +8524,17 @@ export default function App() {
                   onClick={() => {
                     const track = ctxMenu.track;
                     setCtxMenu(null);
-                    pushToast(t.dlStarted.replace('{title}', track.title), 'info');
+                    pushToast(
+                      t.dlStarted.replace('{title}', () => track.title),
+                      'info'
+                    );
                     void downloadTrack(track, track.durationSec ?? 0).then(
                       () => pushToast(t.dlSaved, 'success'),
-                      (e) => pushToast(t.dlFailed.replace('{err}', errorText(t, e)), 'error')
+                      (e) =>
+                        pushToast(
+                          t.dlFailed.replace('{err}', () => errorText(t, e)),
+                          'error'
+                        )
                     );
                   }}
                 >
@@ -8501,7 +8562,10 @@ export default function App() {
                         setCtxMenu(null);
                         void addToCollection(c.id, track).then(
                           () =>
-                            pushToast(t.ctxAddedToCollection.replace('{name}', c.name), 'success'),
+                            pushToast(
+                              t.ctxAddedToCollection.replace('{name}', () => c.name),
+                              'success'
+                            ),
                           (e) => pushToast(errorText(t, e), 'error')
                         );
                       }}
@@ -8615,7 +8679,7 @@ export default function App() {
                 </label>
               ) : (
                 <p className="plugin-desc">
-                  {t.deletePlaylistConfirm.replace('{name}', plEdit.pl.title)}
+                  {t.deletePlaylistConfirm.replace('{name}', () => plEdit.pl.title)}
                 </p>
               )}
               {plEditError && <div className="np-error">{t.playlistEditFailed}</div>}

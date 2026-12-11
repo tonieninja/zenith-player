@@ -150,7 +150,7 @@ export function TagsDialog({
     <ModalOverlay onClick={onClose} onEscape={onClose} testId="tags-dialog">
       <div className="glass-modal-container lib-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
-          <h2 title={track.title}>{t.libTagsFor.replace('{title}', track.title)}</h2>
+          <h2 title={track.title}>{t.libTagsFor.replace('{title}', () => track.title)}</h2>
           <button
             type="button"
             className="modal-close-icon"
