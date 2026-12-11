@@ -5082,7 +5082,7 @@ export default function App() {
       } else if (action.startsWith('volume:')) {
         const v = Number(action.slice(7));
         if (Number.isFinite(v)) applyVolume(v);
-      }
+      } else if (action.startsWith('rate:')) applyRateRef.current(Number(action.slice(5)));
     };
     const volumeBase = () =>
       (castActiveRef.current ? castStatusRef.current?.volume : undefined) ?? volumeRef.current;
@@ -5096,6 +5096,7 @@ export default function App() {
     hotkeyActionRef.current = onHotkey;
     registerKeyboardHandler(onHotkey);
   }, [
+    applyRateRef,
     audio,
     castActiveRef,
     castSetVolume,
@@ -5495,7 +5496,7 @@ export default function App() {
       else if (a.startsWith('seek:')) {
         const t = Number(a.slice(5));
         if (Number.isFinite(t) && t >= 0) seekToRef.current(t);
-      } else if (a.startsWith('rate:')) applyRateRef.current(Number(a.slice(5)));
+      }
     });
     const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
     const files = listen<string>('zenith-open-files', (e) =>
@@ -5516,7 +5517,6 @@ export default function App() {
     togglePlayRef,
     playNextRef,
     playPrevRef,
-    applyRateRef,
     toggleSaveRef,
     seekToRef,
     playLinkRef,
