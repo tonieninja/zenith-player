@@ -631,6 +631,7 @@
   "panelGapNone": "Nessuno",
   "libMine": "La mia libreria",
   "libAllSaved": "Tutto ciò che è salvato",
+  "libTooMany": "Sono mostrati i primi 5.000 brani. Cerca o scegli un tag per trovare gli altri.",
   "libNewCollection": "Nuova raccolta",
   "libRenameCollection": "Rinomina raccolta",
   "libCollectionName": "Nome della raccolta",

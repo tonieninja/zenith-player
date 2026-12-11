@@ -244,6 +244,7 @@ pub struct LibTrack {
     tags: Vec<String>,
 }
 
+/// Najwyżej 5001 wierszy: okno pokazuje 5000, a nadmiarowy mówi mu, że biblioteka jest większa.
 pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     // kolejność w kolekcji to pozycja dodania; poza kolekcją domyślnie najnowsze na górze
     let order = match q.sort.as_deref() {
@@ -267,7 +268,7 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
          FROM lib_tracks t {join}
          WHERE (:tag IS NULL OR EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=t.video_id AND g.tag=:tag))
            AND (:search IS NULL OR t.title LIKE :search OR t.artist LIKE :search OR t.album LIKE :search)
-         ORDER BY {order} LIMIT 5000"
+         ORDER BY {order} LIMIT 5001"
     );
     let search = q
         .search
@@ -329,6 +330,19 @@ mod tests {
             duration_sec: Some(200.0),
             cover: None,
         }
+    }
+
+    #[test]
+    fn a_library_over_the_window_returns_one_extra_row() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        let tx = c.unchecked_transaction().unwrap();
+        for i in 0..5002 {
+            save_track(&tx, &t(&format!("v{i:09}x"), "Song", "Band")).unwrap();
+        }
+        tx.commit().unwrap();
+        assert_eq!(query(&c, &Query::default()).unwrap().len(), 5001);
     }
 
     #[test]

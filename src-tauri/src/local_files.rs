@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -32,6 +32,15 @@ const EXTS: [&str; 7] = ["flac", "mp3", "opus", "ogg", "m4a", "wav", "aac"];
 const PARSER: i64 = 1;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
+
+// zdejmuje flagę także przy panice w wątku skanu, inaczej każdy następny skan dostałby „scan already running”
+struct ScanDone;
+
+impl Drop for ScanDone {
+    fn drop(&mut self) {
+        SCANNING.store(false, Ordering::SeqCst);
+    }
+}
 // pliki bez wykonawcy lub tytułu z ostatniego skanu; ustawienia pokazują je też po skanie przy starcie
 static SKIPPED: AtomicUsize = AtomicUsize::new(0);
 // id z YouTube Music -> lokalny plik tego samego utworu, ustalane przy starcie odtwarzania
@@ -325,8 +334,10 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
     if SCANNING.swap(true, Ordering::SeqCst) {
         return Err("scan already running".into());
     }
+    let done = ScanDone;
     let folders = expand(&folders);
     std::thread::spawn(move || {
+        let _done = done;
         let mut files = Vec::new();
         for f in folders.iter().filter(|p| p.is_dir()) {
             walk(f, &mut files, 0);
@@ -354,6 +365,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
                 // wpis zgadnięty starszą wersją nie może zostać, skoro dziś pliku nie da się rozpoznać
                 if known.contains_key(&key) {
                     let _ = with(|c| c.execute("DELETE FROM local_files WHERE path=?1", [&key]));
+                    files_changed();
                 }
                 continue;
             };
@@ -365,6 +377,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
                 )
             });
             added += usize::from(ok.is_ok());
+            files_changed();
             if i % 50 == 0 {
                 let _ = app.emit(
                     "local-scan",
@@ -388,11 +401,11 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
                 }
                 tx.commit()
             });
+            files_changed();
         }
         if let Ok(mut b) = BOUND.lock() {
             *b = None;
         }
-        forget_ids();
         let count = with(|c| {
             c.query_row("SELECT COUNT(*) FROM local_files", [], |r| {
                 r.get::<_, i64>(0)
@@ -404,7 +417,6 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
             "local-scan",
             serde_json::json!({ "done": true, "seen": total, "total": total, "added": added, "skipped": skipped, "count": count }),
         );
-        SCANNING.store(false, Ordering::SeqCst);
     });
     Ok(())
 }
@@ -463,8 +475,9 @@ pub fn local_forget() -> Result<(), String> {
     if let Ok(mut b) = BOUND.lock() {
         *b = None;
     }
-    forget_ids();
-    with(|c| c.execute("DELETE FROM local_files", []).map(|_| ()))
+    let r = with(|c| c.execute("DELETE FROM local_files", []).map(|_| ()));
+    files_changed();
+    r
 }
 
 /// Plik dla utworu po wykonawcy i tytule; przy znanej długości różnica ponad 6 s znaczy inną wersję.
@@ -523,32 +536,39 @@ pub fn is_local_id(id: &str) -> bool {
     crate::downloads::valid_id(id) && id.ends_with('L')
 }
 
-// id pliku -> ścieżka; czytane z bazy na nowo, gdy id brakuje, bo skan w toku dopisuje pliki
-static IDS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+// id pliku -> ścieżka z numerem zmiany tabeli; brak id czyta bazę od nowa tylko po zmianie, np. w trakcie skanu
+static IDS: Mutex<Option<Ids>> = Mutex::new(None);
+static FILES_GEN: AtomicU64 = AtomicU64::new(0);
 
-fn forget_ids() {
-    if let Ok(mut g) = IDS.lock() {
-        *g = None;
-    }
+fn files_changed() {
+    FILES_GEN.fetch_add(1, Ordering::SeqCst);
+}
+
+type Ids = (u64, HashMap<String, PathBuf>);
+
+fn stale(cached: Option<&Ids>, id: &str, generation: u64) -> bool {
+    cached.is_none_or(|(at, m)| !m.contains_key(id) && *at != generation)
 }
 
 fn local_path(id: &str) -> Option<PathBuf> {
     let mut g = IDS.lock().ok()?;
-    if !g.as_ref().is_some_and(|m| m.contains_key(id)) {
+    let generation = FILES_GEN.load(Ordering::SeqCst);
+    if stale(g.as_ref(), id, generation) {
         let paths: Vec<String> = with(|c| {
             let mut q = c.prepare("SELECT path FROM local_files")?;
             let rows = q.query_map([], |r| r.get(0))?;
             Ok(rows.flatten().collect())
         })
         .ok()?;
-        *g = Some(
+        *g = Some((
+            generation,
             paths
                 .into_iter()
                 .map(|p| (local_id(&p), PathBuf::from(p)))
                 .collect(),
-        );
+        ));
     }
-    g.as_ref()?.get(id).cloned().filter(|p| p.is_file())
+    g.as_ref()?.1.get(id).cloned().filter(|p| p.is_file())
 }
 
 #[derive(Serialize)]
@@ -846,6 +866,30 @@ mod tests {
         .map(|(p, a, t)| (p.to_string(), a, t));
         assert_eq!(got, want);
         assert_eq!(counts, [2, 0]);
+    }
+
+    #[test]
+    fn a_panicking_scan_releases_the_scan_flag() {
+        SCANNING.store(true, Ordering::SeqCst);
+        let done = ScanDone;
+        let _ = std::thread::spawn(move || {
+            let _done = done;
+            panic!("tag reader");
+        })
+        .join();
+        assert!(!SCANNING.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn a_missing_id_rereads_the_table_only_after_it_changed() {
+        let ids: Ids = (
+            3,
+            HashMap::from([("abcdefghijL".into(), PathBuf::from("a.flac"))]),
+        );
+        assert!(stale(None, "abcdefghijL", 3));
+        assert!(!stale(Some(&ids), "abcdefghijL", 4));
+        assert!(!stale(Some(&ids), "zzzzzzzzzzL", 3));
+        assert!(stale(Some(&ids), "zzzzzzzzzzL", 4));
     }
 
     #[test]

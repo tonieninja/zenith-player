@@ -631,6 +631,7 @@
   "panelGapNone": "Keiner",
   "libMine": "Meine Mediathek",
   "libAllSaved": "Alles Gespeicherte",
+  "libTooMany": "Es werden die ersten 5.000 Titel angezeigt. Suche oder wähle einen Tag, um den Rest zu finden.",
   "libNewCollection": "Neue Sammlung",
   "libRenameCollection": "Sammlung umbenennen",
   "libCollectionName": "Name der Sammlung",

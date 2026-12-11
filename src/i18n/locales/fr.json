@@ -631,6 +631,7 @@
   "panelGapNone": "Aucun",
   "libMine": "Ma bibliothèque",
   "libAllSaved": "Tout ce qui est enregistré",
+  "libTooMany": "Seuls les 5 000 premiers titres sont affichés. Cherchez ou choisissez un tag pour trouver les autres.",
   "libNewCollection": "Nouvelle collection",
   "libRenameCollection": "Renommer la collection",
   "libCollectionName": "Nom de la collection",

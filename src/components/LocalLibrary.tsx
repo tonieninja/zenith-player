@@ -33,6 +33,9 @@ const toTrack = (t: LibTrack): Track => ({
   cover: t.cover ?? '',
 });
 
+// lib_query oddaje o jeden wiersz więcej, gdy biblioteka nie mieści się w oknie
+const LIB_ROW_CAP = 5000;
+
 /** Nowa kolekcja albo zmiana nazwy; folder to zwykła etykieta grupująca kolekcje w panelu. */
 export function CollectionDialog({
   lang,
@@ -262,7 +265,9 @@ export function LocalLibrary({
         ? `#${view.tag}`
         : t.libAllSaved;
   const folders = [...new Set(cols.map((c) => c.folder))];
-  const tracks = rows.map(toTrack);
+  const more = rows.length > LIB_ROW_CAP;
+  const shown = more ? rows.slice(0, LIB_ROW_CAP) : rows;
+  const tracks = shown.map(toTrack);
 
   return (
     <ModalOverlay
@@ -396,12 +401,13 @@ export function LocalLibrary({
                 </button>
               )}
             </div>
+            {more && <p className="plugin-desc">{t.libTooMany}</p>}
             {rows.length === 0 ? (
               <p className="plugin-desc local-lib-empty">{t.libLocalEmpty}</p>
             ) : (
-              // shortcut: wszystkie wiersze naraz (limit 5000 w zapytaniu), WindowedList dopiero przy większych bibliotekach
+              // shortcut: wszystkie wiersze naraz (limit 5000), WindowedList dopiero przy większych bibliotekach
               <ul className="local-lib-list">
-                {rows.map((r, i) => (
+                {shown.map((r, i) => (
                   <li key={r.id} className="local-lib-row">
                     <button
                       type="button"
