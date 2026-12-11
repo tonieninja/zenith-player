@@ -492,6 +492,7 @@
   "duckMeterIdle": "Turn on the plugin to see your mic level.",
   "duckMeterListening": "Listening. Music ducks when the bar crosses the bright line.",
   "duckMeterDucking": "Ducking. Music comes back when the bar drops below the dim line.",
+  "duckMeterNoMic": "Can't hear the microphone. Check that one is connected and that Zenith may use it.",
   "highContrastLyrics": "High contrast text",
   "highContrastLyricsDesc": "Black outline on lyrics, readable on any background.",
   "roomCode": "Room code",

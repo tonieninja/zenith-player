@@ -492,6 +492,7 @@
   "duckMeterIdle": "Włącz wtyczkę, żeby zobaczyć poziom mikrofonu.",
   "duckMeterListening": "Słucham. Muzyka się ścisza, gdy pasek przekroczy jasną kreskę.",
   "duckMeterDucking": "Przyciszam. Muzyka wraca, gdy pasek spadnie poniżej ciemnej kreski.",
+  "duckMeterNoMic": "Nie słyszę mikrofonu. Sprawdź, czy jest podłączony i czy Zenith ma do niego dostęp.",
   "highContrastLyrics": "Wysoki kontrast tekstu",
   "highContrastLyricsDesc": "Czarna obwódka wokół tekstu, żeby był czytelny na każdym tle.",
   "roomCode": "Kod pokoju",

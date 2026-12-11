@@ -1035,7 +1035,7 @@ pub fn zaudio_set_peq(bands: Vec<PeqBand>, preamp: f64) {
     output::set_peq(&bands, if preamp.is_finite() { preamp } else { 0.0 });
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn zaudio_duck(on: bool, level: f64, sensitivity: f64) -> Result<(), String> {
     if !on {
         duck::stop();
@@ -1049,8 +1049,8 @@ pub fn zaudio_duck(on: bool, level: f64, sensitivity: f64) -> Result<(), String>
 }
 
 #[tauri::command]
-pub fn zaudio_duck_meter() -> (f64, bool) {
-    duck::meter()
+pub fn zaudio_duck_meter() -> Result<(f64, bool), String> {
+    duck::meter().ok_or_else(|| "no microphone".into())
 }
 
 #[tauri::command]

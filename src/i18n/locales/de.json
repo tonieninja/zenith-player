@@ -492,6 +492,7 @@
   "duckMeterIdle": "Schalte das Plugin ein, um deinen Mikrofonpegel zu sehen.",
   "duckMeterListening": "Hört zu. Die Musik wird leiser, wenn der Balken die helle Linie überschreitet.",
   "duckMeterDucking": "Abgesenkt. Die Musik kommt zurück, wenn der Balken unter die dunkle Linie fällt.",
+  "duckMeterNoMic": "Kein Mikrofon zu hören. Prüfe, ob eines angeschlossen ist und Zenith es verwenden darf.",
   "highContrastLyrics": "Text mit hohem Kontrast",
   "highContrastLyricsDesc": "Schwarze Kontur um den Songtext, auf jedem Hintergrund lesbar.",
   "roomCode": "Raumcode",

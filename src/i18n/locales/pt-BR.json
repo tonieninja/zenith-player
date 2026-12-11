@@ -492,6 +492,7 @@
   "duckMeterIdle": "Ative o plugin para ver o nível do seu microfone.",
   "duckMeterListening": "Ouvindo. A música abaixa quando a barra passa da linha clara.",
   "duckMeterDucking": "Reduzindo. A música volta quando a barra cai abaixo da linha fraca.",
+  "duckMeterNoMic": "O microfone não responde. Confira se ele está conectado e se o Zenith pode usá-lo.",
   "highContrastLyrics": "Texto de alto contraste",
   "highContrastLyricsDesc": "Contorno preto na letra, legível sobre qualquer fundo.",
   "roomCode": "Código da sala",

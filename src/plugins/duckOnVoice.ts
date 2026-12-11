@@ -7,13 +7,17 @@ export const DUCK_SENSITIVITY_KEY = 'zenith_duck_sensitivity';
 
 let monitor: DuckMonitor | null = null;
 let nativeDuck = false;
+let nativeStarted: Promise<boolean> = Promise.resolve(false);
 
 function syncNativeDuck() {
-  void invoke('zaudio_duck', {
+  nativeStarted = invoke('zaudio_duck', {
     on: nativeDuck,
     level: getDuckLevel(),
     sensitivity: getDuckSensitivity(),
-  });
+  }).then(
+    () => true,
+    () => false
+  );
 }
 
 export function getDuckLevel(): number {
@@ -48,6 +52,7 @@ class DuckMonitor {
   private buf: Uint8Array<ArrayBuffer> | null = null;
   ducking = false;
   level = 0;
+  failed = false;
   private stopped = false;
 
   constructor(
@@ -72,6 +77,7 @@ class DuckMonitor {
       this.buf = new Uint8Array(this.analyser.frequencyBinCount);
       this.timer = window.setInterval(this.tick, 100);
     } catch {
+      this.failed = true;
       this.stop();
     }
   }
@@ -122,18 +128,22 @@ export function startDuckMonitor(getMaster: () => number, setVol: VolumeSetter) 
   monitor.start();
 }
 
-export type DuckMeter = { level: number; ducking: boolean };
+export type DuckMeter = { level: number; ducking: boolean; noMic?: boolean };
+
+const NO_MIC: DuckMeter = { level: 0, ducking: false, noMic: true };
 
 export async function readDuckMeter(): Promise<DuckMeter | null> {
   if (nativeDuck) {
+    if (!(await nativeStarted)) return NO_MIC;
     try {
       const [level, ducking] = await invoke<[number, boolean]>('zaudio_duck_meter');
       return { level, ducking };
     } catch {
-      return null;
+      return NO_MIC;
     }
   }
-  return monitor ? { level: monitor.level, ducking: monitor.ducking } : null;
+  if (!monitor) return null;
+  return monitor.failed ? NO_MIC : { level: monitor.level, ducking: monitor.ducking };
 }
 
 export function stopDuckMonitor() {
