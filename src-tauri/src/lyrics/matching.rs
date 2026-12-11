@@ -66,6 +66,20 @@ fn other_piece(s: &str) -> bool {
     re!(r"(?-u:\b)(?:part|pt|reprise|intro|outro|interlude)(?-u:\b)").is_match(s)
 }
 
+// „Pt. 1” i „Pt. 2” różnią się jednym znakiem, a nawias z numerem znika przy normalizacji
+fn part_number(title: &str) -> Option<usize> {
+    let t = title.to_lowercase();
+    let c = re!(r"(?-u:\b)(?:part|pt|vol|volume|chapter)(?:\.\s*|\s+)(\d+|[ivx]+)(?-u:\b)")
+        .captures(&t)?;
+    let n = &c[1];
+    n.parse().ok().or_else(|| {
+        ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
+            .iter()
+            .position(|r| *r == n)
+            .map(|i| i + 1)
+    })
+}
+
 fn bare_title(title: &str) -> String {
     let s = re!(r"\([^)]*\)|\[[^\]]*\]").replace_all(title, " ");
     re!(r"\s+").replace_all(&s, " ").trim().to_string()
@@ -103,16 +117,13 @@ pub(crate) fn title_similarity(query: &str, cand: &str) -> i32 {
     if t.is_empty() || ct.is_empty() {
         return 0;
     }
+    if matches!((part_number(query), part_number(cand)), (Some(a), Some(b)) if a != b) {
+        return 0;
+    }
     if ct == t {
         return 8;
     }
-    let qn: Vec<String> = title_names(query).iter().map(|n| normalize(n)).collect();
-    let cn: Vec<String> = title_names(cand).iter().map(|n| normalize(n)).collect();
-    let mut extra = qn
-        .iter()
-        .filter(|n| !cn.contains(n))
-        .chain(cn.iter().filter(|n| !qn.contains(n)));
-    if qn.iter().any(|n| cn.contains(n)) && !extra.any(|n| other_piece(n)) {
+    if shared_name(query, cand).is_some() {
         return 7;
     }
     if ct.contains(&t) || t.contains(&ct) {
@@ -126,6 +137,19 @@ pub(crate) fn title_similarity(query: &str, cand: &str) -> i32 {
     (token_overlap(&t, &ct) * 5.0).round() as i32
 }
 
+// Some(true): zgadza się tylko jedna z nazw, a druga strona ma jeszcze inną
+fn shared_name(query: &str, cand: &str) -> Option<bool> {
+    let qn: Vec<String> = title_names(query).iter().map(|n| normalize(n)).collect();
+    let cn: Vec<String> = title_names(cand).iter().map(|n| normalize(n)).collect();
+    let extra: Vec<&String> = qn
+        .iter()
+        .filter(|n| !cn.contains(n))
+        .chain(cn.iter().filter(|n| !qn.contains(n)))
+        .collect();
+    (qn.iter().any(|n| cn.contains(n)) && !extra.iter().any(|n| other_piece(n)))
+        .then_some(!extra.is_empty())
+}
+
 pub(crate) fn artist_similarity(query: &str, cand: &str) -> i32 {
     let a = normalize(query);
     let ca = normalize(cand);
@@ -135,7 +159,9 @@ pub(crate) fn artist_similarity(query: &str, cand: &str) -> i32 {
     if ca == a {
         return 7;
     }
-    if ca.contains(&a) || a.contains(&ca) {
+    // całymi słowami: „Eve” to nie „Steve Lacy”, a „Sia” to nie „Asia”
+    let (pa, pc) = (format!(" {a} "), format!(" {ca} "));
+    if pc.contains(&pa) || pa.contains(&pc) {
         return 4;
     }
     (token_overlap(&a, &ca) * 4.0).round() as i32
@@ -265,6 +291,11 @@ pub(crate) fn is_acceptable(q: Song, c: Song, score_in: Option<i32>) -> bool {
         }
     }
     let dur_ok = duration_close(q.duration, c.duration, 5.0);
+    // „Love / Hate” ma wspólną nazwę z „Love”, więc o tym, czy to ten sam utwór, rozstrzyga długość
+    let one_name = t_score == 7 && shared_name(q.title, c.title) == Some(true);
+    if one_name && duration_delta(q.duration, c.duration).is_some_and(|d| d > 5.0) {
+        return false;
+    }
     if a_score < 2 && !(t_score >= 7 && dur_ok) {
         return false;
     }
@@ -559,6 +590,35 @@ mod tests {
         let wall = "Another Brick in the Wall";
         assert!(title_similarity(&format!("{wall} - Part 2"), &format!("{wall} - Part 1")) < 7);
         assert!(title_similarity("Hold On", "Hold On - Reprise") < 7);
+    }
+
+    #[test]
+    fn numbered_parts_are_different_songs() {
+        let x = |t| song(t, "X", Some(200.0));
+        assert!(!ok(x("Song Pt. 1"), x("Song Pt. 2")));
+        assert!(!ok(x("Song (Part 1)"), x("Song (Part 2)")));
+        assert!(!ok(x("Mixtape Vol. 1"), x("Mixtape Vol. II")));
+        assert!(ok(x("Song (Part 2)"), x("Song (Pt. II)")));
+        assert!(ok(x("Part of Me"), x("Part of Me")));
+    }
+
+    #[test]
+    fn an_artist_matches_by_whole_words() {
+        assert!(artist_similarity("Eve", "Steve Lacy") < 2);
+        assert!(artist_similarity("Sia", "Asia") < 2);
+        assert_eq!(artist_similarity("Drake", "Drake, Rihanna"), 4);
+        assert_eq!(artist_similarity("The Weeknd", "Weeknd"), 4);
+    }
+
+    #[test]
+    fn one_shared_name_needs_the_same_length() {
+        let q = song("Love / Hate", "X", Some(200.0));
+        assert!(!ok(q, song("Love", "X", Some(215.0))));
+        assert!(ok(q, song("Love", "X", Some(202.0))));
+        assert!(ok(
+            song("Some Song - Remastered 2011", "X", Some(200.0)),
+            song("Some Song", "X", Some(230.0))
+        ));
     }
 
     #[test]

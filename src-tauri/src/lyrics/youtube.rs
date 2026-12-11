@@ -369,17 +369,9 @@ async fn lyrics_tab(
 
 pub(crate) async fn ytm_lyrics(ctx: &Ctx, video_id: &str) -> Result<Option<LyricsResult>, String> {
     let mut captions = Vec::new();
-    let (text, tab_error) = match lyrics_tab(ctx, video_id, &mut captions).await {
-        Ok(t) => (Some(t), None),
-        Err(e) => (None, Some(e)),
-    };
-    // napisy filmu bywają tłumaczeniem: przy karcie Tekst bierzemy tylko te, które się z nią zgadzają
-    let usable = |synced: &[Line]| {
-        !synced.is_empty()
-            && text
-                .as_deref()
-                .is_none_or(|t| captions_match_lyrics(synced, t))
-    };
+    let text = lyrics_tab(ctx, video_id, &mut captions).await?;
+    // napisy filmu bywają tłumaczeniem, więc bez karty Tekst nie ma ich z czym sprawdzić
+    let usable = |synced: &[Line]| !synced.is_empty() && captions_match_lyrics(synced, &text);
     let timed = |synced: Vec<Line>| LyricsResult::synced("YouTube Music", synced, Some(3));
     for url in &captions {
         if let Some(synced) = fetch_timedtext_vtt(ctx, url, video_id).await {
@@ -393,10 +385,7 @@ pub(crate) async fn ytm_lyrics(ctx: &Ctx, video_id: &str) -> Result<Option<Lyric
             return Ok(Some(timed(synced)));
         }
     }
-    match text {
-        Some(t) => Ok(Some(LyricsResult::plain("YouTube Music", t, None))),
-        None => Err(tab_error.unwrap_or_default()),
-    }
+    Ok(Some(LyricsResult::plain("YouTube Music", text, None)))
 }
 
 #[cfg(test)]
@@ -464,6 +453,18 @@ mod tests {
     #[tokio::test]
     async fn timedtext_sends_a_watch_referer_and_ua() {
         let (http, urls) = serve(|r| {
+            if r.url.contains("/next") {
+                return json(
+                    200,
+                    json!({"tabs": [{"tabRenderer": {"endpoint": {"browseEndpoint": {"browseId": "MPLYx"}}}}]}),
+                );
+            }
+            if r.url.contains("/browse") {
+                return json(
+                    200,
+                    json!({"contents": {"musicDescriptionShelfRenderer": {"description": {"runs": [{"text": "raz\ndwa\ntrzy\ncztery"}]}}}}),
+                );
+            }
             if r.url.contains("timedtext") {
                 assert_eq!(
                     r.header("referer"),
@@ -518,17 +519,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_missing_tab_and_no_captions_report_the_tab_error() {
-        let (http, _) = serve(|r| {
+    async fn a_missing_tab_reports_its_error_even_when_captions_exist() {
+        let (http, urls) = serve(|r| {
             if r.url.contains("/next") {
-                return json(200, json!({"contents": {}}));
+                return json(
+                    200,
+                    json!({"captionTracks": [{"baseUrl": "https://www.youtube.com/api/timedtext?v=vid0000000a&lang=pl"}]}),
+                );
             }
-            reply(404, "")
+            reply(200, VTT)
         });
         assert_eq!(
             ytm_lyrics(&ctx(http), "vid0000000a").await,
             Err("This video has no Lyrics tab on YouTube Music".into())
         );
+        assert!(!urls.lock().unwrap().iter().any(|u| u.contains("timedtext")));
     }
 
     #[tokio::test]
