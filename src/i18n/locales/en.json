@@ -909,6 +909,7 @@
   "peqRemove": "Remove",
   "peqFailed": "Couldn't load the profile",
   "peqNoHits": "No headphones with that name",
+  "peqSearching": "Searching…",
   "waveSeek": "Waveform seek bar",
   "waveSeekDesc": "Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing.",
   "libLocal": "On this computer",

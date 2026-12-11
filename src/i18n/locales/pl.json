@@ -909,6 +909,7 @@
   "peqRemove": "Usuń",
   "peqFailed": "Nie udało się wczytać profilu",
   "peqNoHits": "Brak słuchawek o tej nazwie",
+  "peqSearching": "Szukam…",
   "waveSeek": "Pasek z falą",
   "waveSeekDesc": "Pokazuje w pasku przewijania głośność całego utworu, więc widać, gdzie jest refren albo cichy fragment. Liczona z pliku, który już gra.",
   "libLocal": "Z komputera",
