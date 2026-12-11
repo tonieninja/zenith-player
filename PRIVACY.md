@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 5 December 2026
+Last updated: 11 December 2026
 
 Zenith is a free, open source desktop player for YouTube Music, made by one person
 ([tonieninja](https://github.com/tonieninja)). This page says what data the app and its website touch, where that
@@ -15,14 +15,18 @@ data goes, and how to get rid of it. The source code is public, so every line be
 
 ## What stays on your computer
 
-Zenith keeps its data in its own folder:
+Zenith keeps its data in folders named after the app:
 
-- Windows: `%APPDATA%\com.zenithplayer.desktop` (the portable build keeps the same folder)
-- Linux: `~/.local/share/com.zenithplayer.desktop`
-- macOS: `~/Library/Application Support/com.zenithplayer.desktop`
+- Windows: `%APPDATA%\com.zenithplayer.desktop` and `%LOCALAPPDATA%\com.zenithplayer.desktop` (the portable
+  build uses the same ones)
+- Linux: `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
+  `~/.cache/com.zenithplayer.desktop`
+- macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop`
+  and `~/Library/WebKit/com.zenithplayer.desktop`
 
-That folder holds your settings, listening history and stats, saved offline tracks, cached covers and lyrics,
-plugin settings and your own plugins, and a list of the last 20 crashes (error text only) to help when you report a bug.
+Together they hold your settings and favorites, listening history and stats, saved offline tracks, the karaoke
+model, cached covers and lyrics, window positions, plugin settings and your own plugins, the web view's own data,
+and a list of the last 20 crashes (error text only) to help when you report a bug.
 
 When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. On Windows the
 file is encrypted with your Windows account (DPAPI). On Linux and macOS it's readable only by your user. The
@@ -32,17 +36,20 @@ way, and only when you choose to stay signed in.
 Signing in from a browser profile reads that profile's cookie file on this computer and keeps only the Google
 and YouTube cookies from it.
 
-To delete everything: sign out in the app, then remove the folder above.
+To delete everything: sign out in the app, then remove the folders above.
 
 ## What leaves your computer
 
 **Always, while you use the app:**
 
-| Where                                          | What                                                                                   | Why                                                                     |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| YouTube Music and Google                       | your requests, and your Google cookies if you signed in                                | music, search, your library, likes and playlists                        |
-| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                                               | finding the lyrics                                                      |
-| GitHub                                         | a request for the latest release, once on start, and the new version when there is one | update check, and the download in the background unless you turn it off |
+| Where                                          | What                                                                                                | Why                                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| YouTube Music and Google                       | your requests, and your Google cookies if you signed in                                             | music, search, your library, likes and playlists                        |
+| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                                                            | finding the lyrics                                                      |
+| GitHub                                         | a request for the latest release, on start and every 6 hours, and the new version when there is one | update check, and the download in the background unless you turn it off |
+
+The lyrics sources are LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou,
+Genius and lyrics.ovh, and each of them can be turned off.
 
 **Only after you turn it on:**
 
@@ -74,8 +81,9 @@ Each of these services has its own privacy policy, which applies to what you sen
 
 ## The website
 
-The website is a static page hosted on GitHub Pages. It sets no cookies, runs no analytics and loads nothing from
-other sites. GitHub keeps server logs, including IP addresses, as described in the
+The website, zenithplayer.me, is a static page hosted on GitHub Pages. It sets no cookies and runs no analytics,
+and its pages load nothing from other sites, with one exception: the internet remote page (zenithplayer.me/remote)
+connects to ntfy.sh or the server you set, and shows covers from YouTube's image servers. GitHub keeps server logs, including IP addresses, as described in the
 [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 Downloads come from GitHub Releases under the same terms.
 

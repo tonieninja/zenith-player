@@ -204,10 +204,12 @@ computer. What leaves it:
 
 - Music, search and your library come from YouTube Music, and the Google cookies only go to Google.
 - Lyrics: the title, artist and length of the song go to the lyrics sources you leave on (Settings → Lyrics).
-- On start Zenith asks GitHub if there's a newer release.
+- On start and every 6 hours Zenith asks GitHub if there's a newer release.
 - Only after you turn them on: Discord, Last.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
-  on your network, lyrics translation (the lines go to Google Translate), and Discover (the names of your top
-  artists go to Deezer).
+  on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
+  translation (the lines go to Google Translate), Deezer for Discover, sorting by genre and playlist links,
+  karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction (the
+  AutoEq index on GitHub).
 - SponsorBlock only gets the first 4 characters of a hash of the video id. Skip AI music downloads its signed
   list from ailist.flow-tube.org at most once a day. Japanese romanization downloads its dictionary from
   jsDelivr once.

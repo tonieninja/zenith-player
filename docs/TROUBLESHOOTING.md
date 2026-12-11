@@ -48,8 +48,9 @@ into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title
 
 ## Starting over
 
-Delete `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows,
-`~/.local/share/com.zenithplayer.desktop` on Linux, or `~/Library/Application Support/com.zenithplayer.desktop`
-on macOS. Settings → Backup can save your settings to one file first.
+Delete `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;
+`~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
+`~/.cache/com.zenithplayer.desktop` on Linux; or `~/Library/Application Support/com.zenithplayer.desktop`,
+`~/Library/Caches/com.zenithplayer.desktop` and `~/Library/WebKit/com.zenithplayer.desktop` on macOS. Settings → Backup can save your settings to one file first.
 
 Still stuck? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
