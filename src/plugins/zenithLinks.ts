@@ -10,6 +10,8 @@ export const zenithLinksPlugin: ZenithPlugin = {
   category: 'control',
   description: 'Opens zenith://play?v=<id> links from the browser or other apps in Zenith.',
   defaultEnabled: false,
+  // macOS potrzebowałby CFBundleURLTypes w Info.plist i obsługi RunEvent::Opened
+  platforms: ['windows', 'linux'],
   onEnable() {
     register(true);
   },

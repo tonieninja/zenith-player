@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_PLUGINS, PLUGIN_ORDER, pluginManager } from '../plugins';
+import { ALL_PLUGINS, PLUGIN_ORDER, pluginManager, pluginSupported } from '../plugins';
+import { taskbarButtonsPlugin } from '../plugins/taskbarButtons';
+import { zenithLinksPlugin } from '../plugins/zenithLinks';
 import { PLUGIN_CATEGORY_ORDER } from '../plugins/types';
 import { translations } from '../i18n';
 import { pluginText } from '../i18n/plugins';
@@ -15,6 +17,23 @@ const CORE_ON = [
 ];
 
 describe('plugin defaults and grouping', () => {
+  it('hides plugins that cannot work on this system', () => {
+    const win = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131';
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15';
+    const linux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15';
+    expect([win, mac, linux].map((ua) => pluginSupported(taskbarButtonsPlugin, ua))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect([win, mac, linux].map((ua) => pluginSupported(zenithLinksPlugin, ua))).toEqual([
+      true,
+      false,
+      true,
+    ]);
+    expect(pluginSupported(ALL_PLUGINS[0], mac)).toBe(true);
+  });
+
   it('only the core plugins start enabled on a fresh install', () => {
     const on = ALL_PLUGINS.filter((p) => p.defaultEnabled)
       .map((p) => p.id)

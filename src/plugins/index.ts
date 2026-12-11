@@ -116,6 +116,12 @@ export const AUX_WINDOW_PLUGINS: Record<string, string> = {
 
 type PluginListener = (states: Record<string, boolean>) => void;
 
+export function pluginSupported(p: ZenithPlugin, ua = navigator.userAgent || ''): boolean {
+  if (!p.platforms) return true;
+  const os = /Windows/.test(ua) ? 'windows' : /Macintosh|Mac OS X/.test(ua) ? 'macos' : 'linux';
+  return p.platforms.includes(os);
+}
+
 export const ALL_PLUGINS: ZenithPlugin[] = [
   abLoopPlugin,
   karaokePlugin,
@@ -333,6 +339,7 @@ class PluginManager {
   }
 }
 
-export const pluginManager = new PluginManager(ALL_PLUGINS);
+// liczba wtyczek na stronie i w README to wszystkie wbudowane, a lista w aplikacji tylko te dla tego systemu
+export const pluginManager = new PluginManager(ALL_PLUGINS.filter((p) => pluginSupported(p)));
 export type { NowPlayingInfo, ZenithPlugin, PluginCategory };
 export { PLUGIN_CATEGORY_ORDER } from './types';

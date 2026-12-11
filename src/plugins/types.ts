@@ -31,6 +31,8 @@ export interface ZenithPlugin {
   defaultEnabled: boolean;
   /** Wbudowana funkcja odtwarzacza: 'always' zawsze działa, 'toggle' ma przełącznik w ustawieniach, nie we wtyczkach. */
   core?: 'always' | 'toggle';
+  /** Systemy, na których wtyczka w ogóle może działać; gdzie indziej jej nie ma na liście ani w menedżerze. */
+  platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;
   onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
   onPlayStateChange?(isPlaying: boolean): void;
