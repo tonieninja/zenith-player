@@ -530,8 +530,13 @@ function MiniApp() {
                   setData((prev) => prev && { ...prev, liked: want });
                   const tr = headTrackRef.current;
                   if (!tr) return act('like');
-                  void headlessToggleLike(tr, want).then((liked) =>
-                    setData((prev) => (prev?.trackId === tr.id ? { ...prev, liked } : prev))
+                  void headlessToggleLike(tr, want).then(
+                    (liked) =>
+                      setData((prev) => (prev?.trackId === tr.id ? { ...prev, liked } : prev)),
+                    () =>
+                      setData((prev) =>
+                        prev?.trackId === tr.id ? { ...prev, liked: !want } : prev
+                      )
                   );
                 }}
                 aria-pressed={Boolean(data.liked)}

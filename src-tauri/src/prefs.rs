@@ -7,27 +7,31 @@ use tauri::{AppHandle, Manager};
 
 static LOCK: Mutex<()> = Mutex::new(());
 static FAVORITES_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
+static FAVORITES_RESULT: Mutex<Result<(), String>> = Mutex::new(Ok(()));
 
 // komenda zostaje synchroniczna, więc kolejność treści to kolejność wywołań; zapis pliku idzie poza wątek okna
-fn write_later(slot: &'static Mutex<Option<(PathBuf, String)>>, path: PathBuf, body: String) {
+// zapisuje najnowszą treść; wywołanie, którego treść zapisało już inne, dostaje wynik tamtego zapisu
+fn write_latest(
+    slot: &Mutex<Option<(PathBuf, String)>>,
+    result: &Mutex<Result<(), String>>,
+    path: PathBuf,
+    body: String,
+) -> Result<(), String> {
     *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((path, body));
-    tauri::async_runtime::spawn_blocking(move || {
-        let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let Some((path, body)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() else {
-            return;
-        };
-        let write = || -> std::io::Result<()> {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            let tmp = path.with_extension("json.tmp");
-            std::fs::write(&tmp, body)?;
-            std::fs::rename(&tmp, &path)
-        };
-        if let Err(e) = write() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((path, body)) = slot.lock().unwrap_or_else(|e| e.into_inner()).take() else {
+        return result.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    };
+    let r = path
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|_| crate::fsx::write_atomic(&path, body))
+        .map_err(|e| {
             crate::diag::error(format!("[Zenith] {} not saved: {e}", path.display()));
-        }
-    });
+            e.to_string()
+        });
+    *result.lock().unwrap_or_else(|e| e.into_inner()) = r.clone();
+    r
 }
 
 const MAX_KEYS: usize = 400;
@@ -74,12 +78,11 @@ pub fn favorites_load(app: AppHandle) -> String {
     normalize_favorites(&raw).unwrap_or_else(|_| "[]".into())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn favorites_save(app: AppHandle, body: String) -> Result<(), String> {
     let body = normalize_favorites(&body)?;
     let path = favorites_file(&app).ok_or("no data dir")?;
-    write_later(&FAVORITES_PENDING, path, body);
-    Ok(())
+    write_latest(&FAVORITES_PENDING, &FAVORITES_RESULT, path, body)
 }
 
 fn allowed_key(k: &str) -> bool {
@@ -201,24 +204,27 @@ pub fn prefs_apply(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn newest_body_wins() {
+    fn newest_body_wins_and_every_caller_gets_the_result() {
         use std::sync::Mutex;
         static SLOT: Mutex<Option<(std::path::PathBuf, String)>> = Mutex::new(None);
-        let path = std::env::temp_dir().join(format!("zprefs_test_{}.json", std::process::id()));
-        for i in 0..20 {
-            super::write_later(&SLOT, path.clone(), i.to_string());
-        }
-        let read = || std::fs::read_to_string(&path).unwrap_or_default();
-        for _ in 0..500 {
-            if read() == "19" {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let _g = super::LOCK.lock().unwrap();
+        static RESULT: Mutex<Result<(), String>> = Mutex::new(Ok(()));
+        let dir = std::env::temp_dir().join(format!("zprefs_test_{}", std::process::id()));
+        let path = dir.join("favorites.json");
+        let calls: Vec<_> = (0..20)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || super::write_latest(&SLOT, &RESULT, path, i.to_string()))
+            })
+            .collect();
+        let results: Vec<_> = calls.into_iter().map(|c| c.join().unwrap()).collect();
+        assert!(results.iter().all(|r| r.is_ok()));
         assert!(SLOT.lock().unwrap().is_none());
-        assert_eq!(read(), "19");
-        let _ = std::fs::remove_file(&path);
+        super::write_latest(&SLOT, &RESULT, path.clone(), "last".into()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "last");
+        // plik w miejscu folderu: zapis nie może się udać i wołający musi się o tym dowiedzieć
+        let blocked = path.join("favorites.json");
+        assert!(super::write_latest(&SLOT, &RESULT, blocked, "x".into()).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

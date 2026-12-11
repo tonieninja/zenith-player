@@ -91,8 +91,14 @@ export async function headlessToggleLike(track: Track, want?: boolean): Promise<
   const rest = list.filter((t) => t.id !== track.id);
   const next = liked ? [saved, ...rest] : rest;
   const body = JSON.stringify(next.slice(0, FAVORITES_MAX));
+  const before = localStorage.getItem(FAVS);
   localStorage.setItem(FAVS, body);
-  persistFavorites(body);
+  // nieudany zapis na dysk cofa też localStorage, żeby mini mogło cofnąć serduszko bez rozjazdu z oknem
+  await persistFavorites(body).catch((e: unknown) => {
+    if (before === null) localStorage.removeItem(FAVS);
+    else localStorage.setItem(FAVS, before);
+    throw e;
+  });
   // z tabeli ocen czytają gust, inteligentna kolejka i odkrywanie, a nie z listy ulubionych
   void invoke('db_rate', {
     videoId: track.id,

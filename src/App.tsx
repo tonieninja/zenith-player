@@ -4290,7 +4290,7 @@ export default function App() {
     }
     const body = JSON.stringify(savedTracks.slice(0, FAVORITES_MAX));
     localStorage.removeItem('zenith_saved');
-    persistFavorites(body);
+    persistFavorites(body).catch(() => pushToast(translations[uiLang()].pmSaveFailed, 'error'));
     try {
       localStorage.setItem('zenith_saved_tracks', body);
     } catch {

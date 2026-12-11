@@ -45,10 +45,10 @@ export async function initFavoritesStore(): Promise<void> {
       /* pełny localStorage: ulubione zostają na dysku i wrócą przy następnym starcie */
     }
   } else if (local.length > 0 && fromDisk.length === 0) {
-    persistFavorites(JSON.stringify(local.slice(0, FAVORITES_MAX)));
+    persistFavorites(JSON.stringify(local.slice(0, FAVORITES_MAX))).catch(() => undefined);
   }
 }
 
-export function persistFavorites(tracksJson: string) {
-  void invoke('favorites_save', { body: tracksJson });
+export function persistFavorites(tracksJson: string): Promise<void> {
+  return invoke<void>('favorites_save', { body: tracksJson });
 }
