@@ -31,6 +31,12 @@ DMA-BUF renderer still doesn't come up, the next start uses the slower one by it
 If WebKit crashes or stops responding later on, Zenith restarts on the slower one right away.
 `ZENITH_RENDER=gpu` skips all of that, and anything you set yourself wins.
 
+The deb and rpm packages add a udev rule, `/usr/lib/udev/rules.d/70-zenith-dualsense.rules`, so the DualSense
+plugin can read the pad without root. It matches only the DualSense and DualSense Edge (Sony `054C:0CE6` and
+`054C:0DF2`) and gives access to whoever is logged in at the screen; without a pad it does nothing. The AppImage
+can't install it: copy [the rule](../src-tauri/linux/70-zenith-dualsense.rules) to `/etc/udev/rules.d/` and
+plug the pad in again.
+
 The Flatpak and AUR packages aren't published yet. Once they are, they update through `flatpak update` and your
 AUR helper, and Zenith shows a link to the new release instead of installing it over the package.
 
