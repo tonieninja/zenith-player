@@ -67,7 +67,7 @@ fn status_of(c: &Creds) -> ListenbrainzStatus {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn listenbrainz_status(app: AppHandle) -> ListenbrainzStatus {
     status_of(&load(&app).unwrap_or_default())
 }
@@ -103,7 +103,7 @@ pub async fn listenbrainz_set_token(
     Ok(status_of(&c))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn listenbrainz_logout(app: AppHandle) -> Result<ListenbrainzStatus, String> {
     let c = Creds::default();
     save(&app, &c)?;

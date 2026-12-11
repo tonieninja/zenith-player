@@ -112,12 +112,12 @@ fn status_of(c: &Creds) -> LastfmStatus {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lastfm_status(app: AppHandle) -> LastfmStatus {
     status_of(&load(&app).unwrap_or_default())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lastfm_set_keys(
     app: AppHandle,
     api_key: String,
@@ -184,7 +184,7 @@ pub async fn lastfm_finish_auth(app: AppHandle) -> Result<LastfmStatus, String> 
     Ok(status_of(&c))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn lastfm_logout(app: AppHandle) -> Result<LastfmStatus, String> {
     let mut c = load(&app)?;
     c.session.clear();

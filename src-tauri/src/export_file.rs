@@ -26,7 +26,7 @@ pub fn safe_name(name: &str) -> String {
     out.trim_end_matches([' ', '.']).to_string()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn save_playlist_export(
     app: AppHandle,
     name: String,

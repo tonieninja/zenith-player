@@ -258,7 +258,7 @@ pub fn is_downloaded(id: &str) -> bool {
     index().lock().map(|m| m.contains_key(id)).unwrap_or(false) && file_for(id).is_some()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn downloads_open_folder(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let dir = DIR.get().ok_or("no downloads folder")?;

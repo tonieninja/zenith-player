@@ -773,7 +773,7 @@ pub async fn recover_video(video_id: &str, failed_url: &str) -> Option<stream_pr
     Some(up)
 }
 
-#[command]
+#[command(async)]
 pub fn clear_stream_cache() {
     if let Ok(mut cache) = get_cache().lock() {
         for key in cache.keys().cloned().collect::<Vec<_>>() {

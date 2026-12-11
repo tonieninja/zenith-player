@@ -540,7 +540,7 @@ pub async fn ytm_suggestions(
     Ok(suggestions(&data, &labels))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn ytm_signed_in(webview: Webview) -> bool {
     let cookie = session_cookie(&webview);
     !crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0).is_empty()

@@ -447,7 +447,7 @@ pub fn forget_session() {
     crate::ytm_api::clear_cookie_cache();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn forget_ytm_session_file(app: AppHandle) -> Result<(), String> {
     let path = session_path(&app)?;
     if path.exists() {
@@ -664,14 +664,14 @@ fn infos(acc: &Accounts) -> Vec<AccountInfo> {
         .collect()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_list(app: AppHandle, webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
     main_window_only(&webview)?;
     with_accounts(&app, |acc| infos(acc))
 }
 
 /// Zapisuje bieżącą sesję pod kontem z profilu; wołane po każdym wczytaniu profilu.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_remember(
     app: AppHandle,
     webview: tauri::Webview,
@@ -691,7 +691,7 @@ pub fn accounts_remember(
     })?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_switch(
     app: AppHandle,
     webview: tauri::Webview,
@@ -714,16 +714,20 @@ pub fn accounts_switch(
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
         crate::secret_store::write_session(&path, &json)?;
-        // komenda synchroniczna działa na wątku okna, więc słoik czyścimy od razu
-        if JAR_KEPT.swap(false, Ordering::SeqCst) {
-            wipe_webview_auth_cookies(&app);
+        // nieudane czyszczenie słoika nie cofa przełączenia; spróbuje go następny zapis sesji
+        let wipe = |app: &AppHandle| {
+            wipe_webview_auth_cookies(app);
+            Ok(())
+        };
+        if JAR_KEPT.swap(false, Ordering::SeqCst) && with_webview_on_main(&app, wipe).is_err() {
+            JAR_KEPT.store(true, Ordering::SeqCst);
         }
     }
     with_accounts(&app, |acc| save_accounts(&app, acc, persist))?
 }
 
 /// Usuwa konto z listy; sesja bieżąca zostaje, wylogowanie to osobny krok.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn accounts_forget(
     app: AppHandle,
     webview: tauri::Webview,

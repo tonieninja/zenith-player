@@ -160,7 +160,7 @@ fn token_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
     Some(dir.join("spotify.bin"))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn spotify_token_load(app: tauri::AppHandle, webview: tauri::Webview) -> Option<String> {
     crate::auth_store::main_window_only(&webview).ok()?;
     let p = token_path(&app)?;
@@ -169,7 +169,7 @@ pub fn spotify_token_load(app: tauri::AppHandle, webview: tauri::Webview) -> Opt
         .map(|(json, _)| json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn spotify_token_save(
     app: tauri::AppHandle,
     webview: tauri::Webview,

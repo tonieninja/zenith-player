@@ -349,7 +349,7 @@ pub fn local_api_stop() {
 }
 
 /// Nowy token od razu unieważnia stary, także w działającym serwerze.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn local_api_new_token(app: AppHandle) -> Result<String, String> {
     let t = load_or_new_token(&app, true)?;
     if let Some(s) = lock(&SERVER).as_mut() {

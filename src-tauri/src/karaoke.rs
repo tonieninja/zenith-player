@@ -606,7 +606,7 @@ pub struct KaraokeStatus {
     download_mb: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn karaoke_status(webview: tauri::Webview) -> Result<KaraokeStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
     Ok(KaraokeStatus {
@@ -644,7 +644,7 @@ pub fn karaoke_set(
     Ok(done)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
     ON.store(false, Ordering::SeqCst);

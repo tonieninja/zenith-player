@@ -315,7 +315,7 @@ pub fn debug(line: String) {
     push(Level::Debug, line);
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn diag_logs() -> Vec<Entry> {
     let g = LOG.lock().unwrap_or_else(|p| p.into_inner());
     g.iter().cloned().collect()
@@ -341,7 +341,7 @@ fn source_of(src: &str) -> &'static str {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn nerd_stats(src: String) -> NerdStats {
     let source = source_of(&src);
     let id = src.rsplit('/').next().unwrap_or_default();

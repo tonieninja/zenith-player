@@ -44,12 +44,12 @@ pub fn launched_minimized(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| a == MINIMIZED_ARG)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn autostart_get() -> State {
     imp::get()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn autostart_set(enabled: bool, minimized: bool) -> Result<State, String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;

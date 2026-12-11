@@ -71,7 +71,7 @@ pub fn note_aux_closed(app: &AppHandle, label: &str) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn aux_closed_take(app: AppHandle) -> Vec<String> {
     let Some(path) = aux_closed_file(&app) else {
         return Vec::new();

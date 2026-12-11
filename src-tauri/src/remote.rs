@@ -926,7 +926,7 @@ pub fn remote_stop() {
     crate::relay::changed();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn remote_forget_devices() -> RemoteInfo {
     if let Ok(mut k) = DEVICE_KEYS.lock() {
         k.clear();

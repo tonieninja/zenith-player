@@ -1202,3 +1202,65 @@ mod hotkey_tests {
         assert!(parse_accelerator("Ctrl+KeyQ").is_none());
     }
 }
+
+#[cfg(test)]
+mod command_threads {
+    use std::path::Path;
+
+    fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                sources(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push((
+                    p.display().to_string(),
+                    std::fs::read_to_string(&p).unwrap(),
+                ));
+            }
+        }
+    }
+
+    // komenda bez async działa na wątku okna, więc dysk, DPAPI czy rejestr zamrażają interfejs na czas operacji
+    #[test]
+    fn commands_that_touch_the_disk_or_secrets_run_off_the_window_thread() {
+        const IO: [&str; 9] = [
+            "std::fs::",
+            "secret_store::",
+            "write_atomic",
+            "save(",
+            "save_",
+            "load(&app",
+            "load_or_new_token",
+            "opener()",
+            "resolve_cookies",
+        ];
+        let mut files = Vec::new();
+        sources(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut files,
+        );
+        let mut bad = Vec::new();
+        for (file, text) in &files {
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, l) in lines.iter().enumerate() {
+                if !matches!(l.trim(), "#[tauri::command]" | "#[command]") {
+                    continue;
+                }
+                let Some(sig) = lines[i + 1..].iter().position(|l| l.contains("fn ")) else {
+                    continue;
+                };
+                let start = i + 1 + sig;
+                if lines[start].contains("async fn") {
+                    continue;
+                }
+                let end = lines[start..].iter().position(|l| *l == "}").unwrap_or(0);
+                let body = lines[start..=start + end].join("\n");
+                if IO.iter().any(|k| body.contains(k)) {
+                    bad.push(format!("{file}: {}", lines[start].trim()));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{bad:#?}");
+    }
+}

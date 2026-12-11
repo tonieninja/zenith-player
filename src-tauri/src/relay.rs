@@ -887,7 +887,7 @@ pub fn relay_status(webview: tauri::Webview) -> Result<RelayStatus, String> {
     Ok(status())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
     let s = if server.trim().is_empty() {
@@ -903,7 +903,7 @@ pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<Relay
     Ok(status())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relay_remote_set(webview: tauri::Webview, on: bool) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
     live(|l| {
@@ -918,7 +918,7 @@ pub fn relay_remote_set(webview: tauri::Webview, on: bool) -> Result<RelayStatus
 }
 
 /// Nowy temat i klucz: telefony z poprzednim linkiem tracą dostęp.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relay_remote_reset(webview: tauri::Webview) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
     live(|l| {
@@ -930,7 +930,7 @@ pub fn relay_remote_reset(webview: tauri::Webview) -> Result<RelayStatus, String
     Ok(status())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relay_group_code(webview: tauri::Webview) -> Result<String, String> {
     crate::auth_store::main_window_only(&webview)?;
     let code = live(|l| {
@@ -966,7 +966,7 @@ pub async fn relay_group_join(
     Ok(status())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn relay_group_leave(webview: tauri::Webview) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
     live(|l| {
