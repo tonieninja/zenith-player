@@ -1303,11 +1303,14 @@ export function PluginsPanel({
                   className="np-create-btn"
                   type="button"
                   onClick={() =>
-                    leaveRoom().then(() => {
-                      setRoomCode('');
-                      setPeers(0);
-                      setRoomError('');
-                    })
+                    leaveRoom().then(
+                      () => {
+                        setRoomCode('');
+                        setPeers(0);
+                        setRoomError('');
+                      },
+                      (e) => setRoomError(errorText(t, e))
+                    )
                   }
                 >
                   {t.roomLeave}

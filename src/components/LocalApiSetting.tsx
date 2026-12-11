@@ -35,7 +35,9 @@ export function LocalApiSetting({ lang }: { lang: Language }) {
     localStorage.setItem(KEY, on ? '0' : '1');
     if (on) {
       setToken(null);
-      void invoke('local_api_stop');
+      void invoke('local_api_stop').catch((e) =>
+        pushToast(`${t.apiError}: ${errorText(t, e)}`, 'error')
+      );
     }
     setOn(!on);
   };

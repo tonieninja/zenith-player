@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { translations, type Language, type Strings } from '../i18n';
+import { errorText, translations, type Language, type Strings } from '../i18n';
 import { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY } from '../audio/engine';
 import { Toggle } from './AutostartSetting';
 import { khz } from './player/NerdStats';
 import { Select } from './ui/Select';
+import { pushToast } from './Toast';
 
 const SYSTEM = '';
 
@@ -42,11 +43,13 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
     };
   }, []);
 
+  const fail = (e: unknown) => pushToast(errorText(t, e), 'error');
+
   const choose = (name: string) => {
     setValue(name);
     if (name) localStorage.setItem(OUTPUT_DEVICE_KEY, name);
     else localStorage.removeItem(OUTPUT_DEVICE_KEY);
-    void invoke('zaudio_set_output_device', { name: name || null });
+    void invoke('zaudio_set_output_device', { name: name || null }).catch(fail);
   };
 
   const toggleExclusive = () => {
@@ -54,7 +57,7 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
     setExclusive(on);
     if (on) localStorage.setItem(EXCLUSIVE_KEY, '1');
     else localStorage.removeItem(EXCLUSIVE_KEY);
-    void invoke('zaudio_set_exclusive', { on });
+    void invoke('zaudio_set_exclusive', { on }).catch(fail);
   };
 
   const names = devices ?? [];

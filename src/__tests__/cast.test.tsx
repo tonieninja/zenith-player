@@ -80,6 +80,12 @@ describe('cast picker', () => {
     expect(menu().textContent).not.toContain(t.castNoDevices);
     const idle = await mount({ scanning: false });
     expect(idle.menu().textContent).toContain(t.castNoDevices);
+    const again = [...idle.menu().querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (i) => i.textContent === t.castSearchAgain
+    )!;
+    await act(async () => again.click());
+    expect(idle.all.onScan).toHaveBeenCalledTimes(2);
+    expect(idle.menu().isConnected).toBe(true);
   });
 
   it('casts to a picked device', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Puzzle } from 'lucide-react';
+import { errorText, type Strings } from '../i18n';
 import {
   installUserPlugin,
   listUserPlugins,
@@ -21,10 +22,13 @@ export function UserPlugins({ t }: { t: Record<string, string> }) {
     return () => window.clearTimeout(id);
   }, [armed]);
 
+  // komunikaty z Rusta (np. błędy manifest.json) są dla autora wtyczki, więc idą w całości po przetłumaczonym wstępie
+  const fail = (e: unknown) =>
+    setError(t.userPluginError.replace('{detail}', () => errorText(t as Strings, e)));
+
   useEffect(() => {
-    listUserPlugins()
-      .then(setList)
-      .catch(() => undefined);
+    listUserPlugins().then(setList).catch(fail);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lista raz przy otwarciu
   }, []);
 
   const run = (p: Promise<UserPlugin[]>) =>
@@ -33,7 +37,7 @@ export function UserPlugins({ t }: { t: Record<string, string> }) {
         setList(l);
         setError('');
       })
-      .catch((e: unknown) => setError(String(e)));
+      .catch(fail);
 
   const install = async () => {
     const dir = await pickPluginFolder().catch(() => null);

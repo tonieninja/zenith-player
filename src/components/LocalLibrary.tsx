@@ -244,6 +244,7 @@ export function LocalLibrary({
     void listCollections().then(setCols);
     void invoke<{ tag: string; count: number }[]>('lib_tags').then(setTags, () => undefined);
   }, []);
+  const [rowsFailed, setRowsFailed] = useState(false);
   const rowsReq = useRef(0);
   const refreshRows = useCallback(() => {
     // wolniejsza odpowiedź na wcześniejszy znak nie może nadpisać wyników nowszego wyszukiwania
@@ -257,8 +258,16 @@ export function LocalLibrary({
         sort: sort === 'default' ? null : sort,
       },
     }).then(
-      (r) => fresh() && setRows(r),
-      () => fresh() && setRows([])
+      (r) => {
+        if (!fresh()) return;
+        setRows(r);
+        setRowsFailed(false);
+      },
+      () => {
+        if (!fresh()) return;
+        setRows([]);
+        setRowsFailed(true);
+      }
     );
   }, [view, search, sort]);
   useEffect(refreshSide, [refreshSide]);
@@ -410,7 +419,9 @@ export function LocalLibrary({
             </div>
             {more && <p className="plugin-desc">{t.libTooMany}</p>}
             {rows.length === 0 ? (
-              <p className="plugin-desc local-lib-empty">{t.libLocalEmpty}</p>
+              <p className="plugin-desc local-lib-empty">
+                {rowsFailed ? t.libraryLoadError : t.libLocalEmpty}
+              </p>
             ) : (
               // shortcut: wszystkie wiersze naraz (limit 5000), WindowedList dopiero przy większych bibliotekach
               <ul className="local-lib-list">

@@ -51,6 +51,14 @@ export function CastButton({
       .then((s) => setPeers(s.peers))
       .catch(() => setPeers([]));
   };
+  if (!scanning && devices.length === 0)
+    items.unshift({
+      key: 'rescan',
+      section: t.castNoDevices,
+      label: t.castSearchAgain,
+      keepOpen: true,
+      onSelect: open,
+    });
   const header = scanning ? (
     <>
       <Loader2 size={14} className="spin-icon" aria-hidden />
@@ -67,7 +75,6 @@ export function CastButton({
       trigger={<Cast size={20} />}
       items={items}
       header={header}
-      emptyLabel={scanning ? undefined : t.castNoDevices}
       onOpen={open}
     />
   );

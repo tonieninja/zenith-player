@@ -15,6 +15,8 @@ export type PopoverItem = {
   section?: string;
   danger?: boolean;
   disabled?: boolean;
+  /** Menu zostaje otwarte, np. „Szukaj ponownie” pokazuje wyniki w tym samym miejscu. */
+  keepOpen?: boolean;
   onSelect: () => void;
 };
 
@@ -206,7 +208,7 @@ export function PopoverMenu({
             onClick={(e) => {
               e.stopPropagation();
               if (item.disabled) return;
-              close();
+              if (!item.keepOpen) close();
               item.onSelect();
             }}
           >
