@@ -5,6 +5,17 @@ export function isVideoTrackId(id: string | undefined): boolean {
   return !!id && /^[\w-]{11}$/.test(id);
 }
 
+/** Strona źródła „Grane z”: playArtistFrom zapisuje kanał wykonawcy (UC…), reszta to listy utworów. */
+export function playingFromItem(id: string, title: string): Track {
+  const plain = id.startsWith('VL') ? id.slice(2) : id;
+  const type = id.startsWith('UC')
+    ? 'artist'
+    : plain.startsWith('MPREb') || plain.startsWith('OLAK5uy')
+      ? 'album'
+      : 'playlist';
+  return { id, type, title, artist: '', cover: '' };
+}
+
 export function isPrimaryButton(button: number | undefined): boolean {
   return (button ?? 0) === 0;
 }

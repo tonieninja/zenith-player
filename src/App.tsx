@@ -144,6 +144,7 @@ import {
   hitsPlayIcon,
   trackTypeLabel,
   parseCtxTrackAttr,
+  playingFromItem,
   withCollectionMeta,
   isVideoTrackId,
 } from './utils/tracks';
@@ -3178,16 +3179,8 @@ export default function App() {
   const openPlayingFrom = useCallback(() => {
     const id = playingFromIdRef.current;
     if (!id || !playingFrom) return;
-    // playArtistFrom zapisuje jako źródło kanał wykonawcy (UC…), wszystko inne to lista utworów
-    const artist = id.startsWith('UC');
-    const item: Track = {
-      id,
-      type: artist ? 'artist' : isAlbumCollectionId(id) ? 'album' : 'playlist',
-      title: playingFrom,
-      artist: '',
-      cover: '',
-    };
-    if (artist) openBrowsePage(item);
+    const item = playingFromItem(id, playingFrom);
+    if (item.type === 'artist') openBrowsePage(item);
     else void openCollectionPage(item);
   }, [playingFrom, openBrowsePage, openCollectionPage]);
   const playArtist = useCallback(

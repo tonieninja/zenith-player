@@ -19,6 +19,7 @@ import {
   hitsPlayIcon,
   isViewingPlaylist,
   itemClickPlan,
+  playingFromItem,
   sidebarClickPlan,
 } from '../utils/tracks';
 
@@ -272,5 +273,15 @@ describe('home snapshot for a cold start', () => {
     expect(loadHomeSnapshot('FEmusic_home:en:0')).toBeNull();
     localStorage.setItem('zenith_home_cache_v1', '{broken');
     expect(loadHomeSnapshot('FEmusic_home:pl:0')).toBeNull();
+  });
+});
+
+describe('playing from link', () => {
+  it('opens the artist page, the album or the playlist the queue came from', () => {
+    expect(playingFromItem('UCabc', 'Band').type).toBe('artist');
+    expect(playingFromItem('MPREb_x', 'Album').type).toBe('album');
+    expect(playingFromItem('VLOLAK5uy_y', 'Album').type).toBe('album');
+    expect(playingFromItem('PLabc', 'Mix').type).toBe('playlist');
+    expect(playingFromItem('RDAMVMabc', 'Radio').type).toBe('playlist');
   });
 });
