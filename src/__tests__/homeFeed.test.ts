@@ -331,6 +331,16 @@ describe('moods and genres', () => {
     expect(asked).toBe(1);
   });
 
+  it("drops the previous account's groups when the caches are cleared", async () => {
+    signedIn = true;
+    groups = () => [{ title: 'For you: A', items: [] }];
+    await yt.getMoodGroups('en');
+    yt.clearCaches();
+    expect(yt.peekMoodGroups('en')).toBeNull();
+    groups = () => [{ title: 'For you: B', items: [] }];
+    expect((await yt.getMoodGroups('en'))?.[0].title).toBe('For you: B');
+  });
+
   it('falls back (null) when the page fails', async () => {
     groups = () => Promise.reject('HTTP 500: x');
     expect(await yt.getMoodGroups('en')).toBeNull();

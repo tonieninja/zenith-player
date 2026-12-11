@@ -427,6 +427,9 @@ export function clearCaches() {
   invalidateLibraryCache();
   deletedPlaylists.clear();
   renamedPlaylists.clear();
+  // klucz nastrojów zna tylko „zalogowany czy nie”, więc grupa „Dla Ciebie” przeszłaby na inne konto
+  moodGroupsCache.clear();
+  lastMoodGroups.clear();
 }
 
 export function clearHomeBrowseCache() {
