@@ -5,6 +5,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
 const API: &str = "https://ws.audioscrobbler.com/2.0/";
+const LIBRE_API: &str = "https://libre.fm/2.0/";
+const LIBREFM: &str = "librefm";
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Creds {
@@ -14,6 +16,33 @@ struct Creds {
     user: String,
     #[serde(default)]
     pending_token: String,
+    /// Puste to Last.fm; `librefm` mówi tym samym API 2.0 pod innym adresem.
+    #[serde(default)]
+    service: String,
+}
+
+impl Creds {
+    fn libre(&self) -> bool {
+        self.service == LIBREFM
+    }
+    fn api(&self) -> &'static str {
+        if self.libre() {
+            LIBRE_API
+        } else {
+            API
+        }
+    }
+    fn auth_url(&self, token: &str) -> String {
+        let host = if self.libre() {
+            "libre.fm"
+        } else {
+            "www.last.fm"
+        };
+        format!(
+            "https://{host}/api/auth/?api_key={}&token={token}",
+            self.api_key
+        )
+    }
 }
 
 lazy_static::lazy_static! {
@@ -75,9 +104,9 @@ async fn call(
     let client = crate::player::client("Zenith/4.0 (desktop music player)", 12, true)
         .ok_or("http client")?;
     let req = if post {
-        client.post(API).form(&p)
+        client.post(c.api()).form(&p)
     } else {
-        client.get(API).query(&p)
+        client.get(c.api()).query(&p)
     };
     let v: serde_json::Value = req
         .send()
@@ -102,6 +131,7 @@ pub struct LastfmStatus {
     configured: bool,
     user: Option<String>,
     pending: bool,
+    service: &'static str,
 }
 
 fn status_of(c: &Creds) -> LastfmStatus {
@@ -109,7 +139,31 @@ fn status_of(c: &Creds) -> LastfmStatus {
         configured: !c.api_key.is_empty() && !c.secret.is_empty(),
         user: (!c.session.is_empty()).then(|| c.user.clone()),
         pending: !c.pending_token.is_empty(),
+        service: if c.libre() { LIBREFM } else { "lastfm" },
     }
+}
+
+fn random_hex() -> Result<String, String> {
+    let mut b = [0u8; 16];
+    getrandom::getrandom(&mut b).map_err(|e| e.to_string())?;
+    Ok(b.iter().map(|x| format!("{x:02x}")).collect())
+}
+
+/// Libre.fm nie rejestruje aplikacji i przyjmuje dowolną parę kluczy, więc losujemy ją za użytkownika.
+#[tauri::command(async)]
+pub fn lastfm_set_service(app: AppHandle, service: String) -> Result<LastfmStatus, String> {
+    let c = if service == LIBREFM {
+        Creds {
+            api_key: random_hex()?,
+            secret: random_hex()?,
+            service: LIBREFM.into(),
+            ..Default::default()
+        }
+    } else {
+        Creds::default()
+    };
+    save(&app, &c)?;
+    Ok(status_of(&c))
 }
 
 #[tauri::command(async)]
@@ -151,10 +205,7 @@ pub async fn lastfm_begin_auth(app: AppHandle) -> Result<String, String> {
         .to_string();
     c.pending_token = token.clone();
     save(&app, &c)?;
-    Ok(format!(
-        "https://www.last.fm/api/auth/?api_key={}&token={}",
-        c.api_key, token
-    ))
+    Ok(c.auth_url(&token))
 }
 
 #[tauri::command]
@@ -301,6 +352,31 @@ mod tests {
             "scrobble": [{"ignoredMessage": {"code": 5, "#text": "Daily scrobble limit exceeded"}}]}});
         assert_eq!(ignored(&limit).map(|x| x.0), Some(IGNORED_DAILY_LIMIT));
     }
+    #[test]
+    fn libre_fm_uses_its_own_api_and_login_page() {
+        let libre = Creds {
+            api_key: "k".into(),
+            service: LIBREFM.into(),
+            ..Default::default()
+        };
+        assert_eq!(libre.api(), LIBRE_API);
+        assert_eq!(
+            libre.auth_url("t"),
+            "https://libre.fm/api/auth/?api_key=k&token=t"
+        );
+        let fm = Creds {
+            api_key: "k".into(),
+            ..Default::default()
+        };
+        assert_eq!(fm.api(), API);
+        assert_eq!(
+            fm.auth_url("t"),
+            "https://www.last.fm/api/auth/?api_key=k&token=t"
+        );
+        let key = random_hex().unwrap();
+        assert!(key.len() == 32 && key.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
     #[test]
     fn signature_matches_spec_example() {
         let mut p = BTreeMap::new();

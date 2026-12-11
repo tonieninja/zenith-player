@@ -1216,6 +1216,7 @@ pub fn run() {
             set_global_hotkey_bindings,
             lastfm::lastfm_status,
             lastfm::lastfm_set_keys,
+            lastfm::lastfm_set_service,
             lastfm::lastfm_begin_auth,
             lastfm::lastfm_finish_auth,
             lastfm::lastfm_logout,

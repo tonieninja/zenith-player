@@ -9,6 +9,42 @@ const API: &str = "https://api.listenbrainz.org/1";
 struct Creds {
     token: String,
     user: String,
+    /// Korzeń API zgodnego z ListenBrainz (Maloja, Koito, własny serwer); pusty to listenbrainz.org.
+    #[serde(default)]
+    api: String,
+}
+
+impl Creds {
+    fn root(&self) -> &str {
+        if self.api.is_empty() {
+            API
+        } else {
+            &self.api
+        }
+    }
+}
+
+/// Adres bez zapytania i loginu w URL-u; token idzie w nagłówku, więc http zostaje dla serwerów w sieci domowej.
+fn normalize_api(raw: &str) -> Result<String, String> {
+    let raw = raw.trim().trim_end_matches('/');
+    if raw.is_empty() || raw == API {
+        return Ok(String::new());
+    }
+    let bad = || Err("listenbrainz url".to_string());
+    let Ok(url) = url::Url::parse(raw) else {
+        return bad();
+    };
+    if raw.len() > 300
+        || !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return bad();
+    }
+    Ok(raw.to_string())
 }
 
 static CACHE: Mutex<Option<Creds>> = Mutex::new(None);
@@ -59,11 +95,13 @@ async fn reply(res: reqwest::Response) -> Result<Value, String> {
 #[derive(Serialize)]
 pub struct ListenbrainzStatus {
     user: Option<String>,
+    server: Option<String>,
 }
 
 fn status_of(c: &Creds) -> ListenbrainzStatus {
     ListenbrainzStatus {
         user: (!c.token.is_empty()).then(|| c.user.clone()),
+        server: (!c.api.is_empty()).then(|| c.api.clone()),
     }
 }
 
@@ -76,29 +114,42 @@ pub fn listenbrainz_status(app: AppHandle) -> ListenbrainzStatus {
 pub async fn listenbrainz_set_token(
     app: AppHandle,
     token: String,
+    api: Option<String>,
 ) -> Result<ListenbrainzStatus, String> {
     let token = token.trim().to_string();
     if token.is_empty() || token.len() > 100 || !token.chars().all(|c| c.is_ascii_graphic()) {
         return Err("listenbrainz 401: invalid token".into());
     }
-    let v = reply(
+    let api = normalize_api(api.as_deref().unwrap_or(""))?;
+    let mut c = Creds {
+        token,
+        user: String::new(),
+        api,
+    };
+    let checked = reply(
         client()?
-            .get(format!("{API}/validate-token"))
-            .header("Authorization", format!("Token {token}"))
+            .get(format!("{}/validate-token", c.root()))
+            .header("Authorization", format!("Token {}", c.token))
             .send()
             .await
             .map_err(|e| e.to_string())?,
     )
-    .await?;
-    if v.get("valid").and_then(Value::as_bool) != Some(true) {
-        return Err("listenbrainz 401: invalid token".into());
+    .await;
+    match checked {
+        Ok(v) => {
+            if v.get("valid").and_then(Value::as_bool) != Some(true) {
+                return Err("listenbrainz 401: invalid token".into());
+            }
+            c.user = v
+                .get("user_name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+        }
+        // multi-scrobbler i część serwerów nie mają validate-token; token sprawdzi wtedy pierwszy scrobbl
+        Err(e) if !c.api.is_empty() && e.starts_with("listenbrainz 404") => {}
+        Err(e) => return Err(e),
     }
-    let user = v
-        .get("user_name")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    let c = Creds { token, user };
     save(&app, &c)?;
     Ok(status_of(&c))
 }
@@ -168,7 +219,7 @@ async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), St
     }
     reply(
         client()?
-            .post(format!("{API}/submit-listens"))
+            .post(format!("{}/submit-listens", c.root()))
             .header("Authorization", format!("Token {}", c.token))
             .json(&listen_body(t, playing_now))
             .send()
@@ -192,6 +243,34 @@ pub async fn listenbrainz_submit(app: AppHandle, t: Listen) -> Result<(), String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_custom_server_address_is_kept_clean_or_refused() {
+        assert_eq!(normalize_api(""), Ok(String::new()));
+        assert_eq!(
+            normalize_api(" https://api.listenbrainz.org/1/ "),
+            Ok(String::new())
+        );
+        assert_eq!(
+            normalize_api("http://192.168.1.10:42010/apis/listenbrainz/1/"),
+            Ok("http://192.168.1.10:42010/apis/listenbrainz/1".into())
+        );
+        for bad in [
+            "maloja.local/apis/listenbrainz/1",
+            "ftp://host/1",
+            "https://user:pw@host/1",
+            "https://host/1?token=x",
+            "https://host/1#x",
+        ] {
+            assert!(normalize_api(bad).is_err(), "{bad}");
+        }
+        let c = Creds {
+            api: "http://h/apis/listenbrainz/1".into(),
+            ..Default::default()
+        };
+        assert_eq!(c.root(), "http://h/apis/listenbrainz/1");
+        assert_eq!(Creds::default().root(), API);
+    }
 
     #[test]
     fn single_listens_carry_a_timestamp_and_playing_now_does_not() {

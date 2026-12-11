@@ -43,6 +43,7 @@ const HOSTS: [string, string | null][] = [
   ['last.fm', 'Last.fm'],
   ['audioscrobbler.com', 'Last.fm'],
   ['listenbrainz.org', 'ListenBrainz'],
+  ['libre.fm', 'Libre.fm'],
   ['sponsor.ajay.app', 'SponsorBlock'],
   ['ailist.flow-tube.org', 'ailist.flow-tube.org'],
   ['jsdelivr.net', 'jsDelivr'],

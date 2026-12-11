@@ -53,29 +53,29 @@ Genius and lyrics.ovh, and each of them can be turned off.
 
 **Only after you turn it on:**
 
-| Feature                        | What goes where                                                                                     |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| Discord                        | the song you're playing, to the Discord app on your computer                                        |
-| Last.fm, ListenBrainz          | the songs you play, to your account there                                                           |
-| Spotify                        | your playlists, when you export them to your account                                                |
-| Playlist import                | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
-| Webhook                        | the song you're playing, to the address you enter                                                   |
-| Phone remote                   | the player state, to devices on your own network that you pair with the code                        |
-| Cast                           | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
-| Karaoke                        | one download of the model from GitHub and ONNX Runtime from NuGet; songs are processed here         |
-| Internet remote, Play Anywhere | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content   |
-| Lyrics translation             | the lyric lines, to Google Translate                                                                |
-| YouTube Music history          | the songs you play, to your YouTube Music history after half of each song (signed in only)          |
-| Headphone correction           | your search in the AutoEq index on GitHub, and the download of the profile you pick                 |
-| Listening Room                 | the song and its position, to the people on your network who join the room                          |
-| Local API and MCP server       | nothing; it answers only on 127.0.0.1 and only with the token                                       |
-| Your own plugins               | nothing; they run with no file, network or window access                                            |
-| Discover                       | the names of your top artists, to Deezer                                                            |
-| Sort queue by genre            | the artist and title of the next songs in your queue, to Deezer                                     |
-| SponsorBlock                   | the first 4 characters of a hash of the video id                                                    |
-| Skip AI music                  | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
-| Japanese romanization          | downloads its dictionary from jsDelivr once; nothing is sent                                        |
-| Voice ducking                  | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent |
+| Feature                         | What goes where                                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Discord                         | the song you're playing, to the Discord app on your computer                                        |
+| Last.fm, Libre.fm, ListenBrainz | the songs you play, to your account there, or to the ListenBrainz-compatible server you enter       |
+| Spotify                         | your playlists, when you export them to your account                                                |
+| Playlist import                 | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL              |
+| Webhook                         | the song you're playing, to the address you enter                                                   |
+| Phone remote                    | the player state, to devices on your own network that you pair with the code                        |
+| Cast                            | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                      |
+| Karaoke                         | one download of the model from GitHub and ONNX Runtime from NuGet; songs are processed here         |
+| Internet remote, Play Anywhere  | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content   |
+| Lyrics translation              | the lyric lines, to Google Translate                                                                |
+| YouTube Music history           | the songs you play, to your YouTube Music history after half of each song (signed in only)          |
+| Headphone correction            | your search in the AutoEq index on GitHub, and the download of the profile you pick                 |
+| Listening Room                  | the song and its position, to the people on your network who join the room                          |
+| Local API and MCP server        | nothing; it answers only on 127.0.0.1 and only with the token                                       |
+| Your own plugins                | nothing; they run with no file, network or window access                                            |
+| Discover                        | the names of your top artists, to Deezer                                                            |
+| Sort queue by genre             | the artist and title of the next songs in your queue, to Deezer                                     |
+| SponsorBlock                    | the first 4 characters of a hash of the video id                                                    |
+| Skip AI music                   | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent              |
+| Japanese romanization           | downloads its dictionary from jsDelivr once; nothing is sent                                        |
+| Voice ducking                   | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent |
 
 Each of these services has its own privacy policy, which applies to what you send them.
 
