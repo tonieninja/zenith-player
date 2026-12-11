@@ -1439,8 +1439,10 @@ pub mod headless {
         busy: bool,
         // ((indeks, crossfade, cichy ogon), koniec słyszalnego dźwięku): cisza na końcu pliku nie wydłuża przejścia
         tail: Option<((usize, bool, bool), Option<f64>)>,
-        // pozycja z ostatniego tyknięcia: tyle przesłuchano utworu, który właśnie się zmienia
+        // pozycja z ostatniego tyknięcia; heard to sekundy faktycznie zagrane, bez przewinięć
         cur_t: f64,
+        heard: f64,
+        tick_at: Option<std::time::Instant>,
         // historia i dopasowanie scrobbli z Last.fm liczą odtworzenie od startu, jak zapis z okna
         started_ms: i64,
         // wersja listy utworów; okno liczy swoje edycje od niej
@@ -1845,7 +1847,7 @@ pub mod headless {
         };
         let headless_at_start = is_headless();
         // crossfade przestawia zegar na nowy utwór, zanim dojdziemy do zapisu poprzedniego
-        let listened = h(|h| h.cur_t);
+        let listened = h(|h| h.heard);
         let manual_at_start = MANUAL.load(Ordering::SeqCst);
         let mut url = match again {
             Some(u) => Some(u),
@@ -1930,7 +1932,14 @@ pub mod headless {
     }
 
     pub fn on_tick(s: &Snapshot) {
-        h(|h| h.cur_t = s.t);
+        h(|h| {
+            let wall = h.tick_at.map_or(0.0, |at| at.elapsed().as_secs_f64());
+            if !s.paused {
+                h.heard += heard_step(h.cur_t, s.t, wall);
+            }
+            h.cur_t = s.t;
+            h.tick_at = Some(std::time::Instant::now());
+        });
         // przy otwartym oknie wyłącznik czasowy, SponsorBlock i reszta wtyczek działają w JS
         if is_headless() {
             now_playing(false);
@@ -2154,14 +2163,21 @@ pub mod headless {
         });
         h(|h| {
             h.cur_t = 0.0;
+            h.heard = 0.0;
+            h.tick_at = None;
             h.started_ms = crate::db::now_ms();
         });
+    }
+
+    /// Skok dalej, niż zdążyłoby zagrać 2× szybciej od poprzedniego odczytu (+1 s zapasu), to przewinięcie.
+    pub(super) fn heard_step(prev: f64, t: f64, wall_secs: f64) -> f64 {
+        (t - prev).min(wall_secs * 2.0 + 1.0).max(0.0)
     }
 
     pub fn on_ended() {
         ERR_STREAK.store(0, Ordering::SeqCst);
         if is_headless() {
-            log_current(h(|h| h.cur_t));
+            log_current(h(|h| h.heard));
         }
         let (loop_one, next) = h(|h| (loop_mode(&h.plan) == "one", next_index(&h.plan)));
         if loop_one {
@@ -2982,6 +2998,14 @@ mod ab_tests {
 #[cfg(test)]
 mod engine_tests {
     use super::*;
+
+    #[test]
+    fn a_seek_counts_only_what_could_have_played_since_the_last_tick() {
+        assert_eq!(headless::heard_step(10.0, 10.5, 0.5), 0.5);
+        assert_eq!(headless::heard_step(10.0, 230.0, 0.5), 2.0);
+        assert_eq!(headless::heard_step(230.0, 5.0, 0.5), 0.0);
+        assert_eq!(headless::heard_step(5.0, 65.0, 60.0), 60.0);
+    }
 
     #[test]
     fn the_volume_slider_follows_the_cubic_curve() {

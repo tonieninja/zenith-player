@@ -49,4 +49,17 @@ describe('play log', () => {
     expect(logged()[0].listened).toBe(152);
     vi.useRealTimers();
   });
+
+  it('a seek made while paused is not listening', () => {
+    vi.useFakeTimers();
+    invokeMock.mockClear();
+    playLogSwitch(song);
+    play(0, 10);
+    vi.advanceTimersByTime(60_000);
+    playLogTick(song.id, 200, false);
+    play(200, 5);
+    playLogSwitch(null);
+    expect(logged()[0].listened).toBe(15);
+    vi.useRealTimers();
+  });
 });

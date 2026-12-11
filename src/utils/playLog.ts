@@ -7,12 +7,13 @@ let cur: { track: Track; at: number; pos: number; wall: number; heard: number } 
 // najszybsza prędkość odtwarzania to 2×, a sekunda zapasu pokrywa nierówne odczyty
 const MAX_RATE = 2;
 
-export function playLogTick(id: string, t: number) {
+export function playLogTick(id: string, t: number, playing = true) {
   if (!cur || cur.track.id !== id) return;
   const now = Date.now();
   // skok dalej, niż zdążyłby zagrać czas od poprzedniego odczytu, to przewinięcie; schowane okno czyta rzadko, ale równo
   const step = Math.min(t - cur.pos, ((now - cur.wall) / 1000) * MAX_RATE + 1);
-  if (step > 0) cur.heard += step;
+  // przewinięcie w pauzie też przychodzi jako odczyt, a w pauzie nic nie gra
+  if (playing && step > 0) cur.heard += step;
   cur.pos = t;
   cur.wall = now;
 }

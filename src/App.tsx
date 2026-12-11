@@ -3457,7 +3457,7 @@ export default function App() {
       const t = castPosition(s);
       progressRef.current = t;
       paintProgressUiRef.current(t);
-      playLogTick(currentTrackIdRef.current ?? '', t);
+      playLogTick(currentTrackIdRef.current ?? '', t, s.player === 'PLAYING');
       lyricsAtRef.current(t);
     };
     paint();
@@ -3954,7 +3954,7 @@ export default function App() {
       const d = barDurationForTrack(durationRef.current, audio.duration, trusted);
       progressRef.current = t;
       if (d > 0) durationRef.current = d;
-      playLogTick(currentTrackIdRef.current ?? '', t);
+      playLogTick(currentTrackIdRef.current ?? '', t, !audio.paused);
       syncLyricsAt(t);
 
       const nearId = currentTrackIdRef.current;
