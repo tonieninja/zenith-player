@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Language, LANGUAGES, translations } from '../i18n';
-import { moodLabel } from '../i18n/plugins';
+import { getExploreLayout, moodLabel } from '../i18n/plugins';
 import { pickForYou } from '../utils/feed';
 import { clearLyricsCache } from '../lyrics/fetch';
 import { isYouTubeVideoId } from '../utils/covers';
@@ -490,6 +490,14 @@ const QUICK_PICK_TITLES = [
   'szybki wybór',
   'szybkie wybory',
   'składanki na bazie utworu',
+  'song-mixe',
+  'mixes de canciones',
+  'selecciones rápidas',
+  'mix de titres',
+  'mix brani',
+  'scelte rapide',
+  'mixes de músicas',
+  'escolhas rápidas',
 ];
 const homeNext = new Map<string, { token: string | null; visitor: string | null }>();
 const homeMore = new Map<string, Section[]>();
@@ -521,6 +529,26 @@ const CHIP_ALIASES: Record<string, string> = {
   koncentracja: 'focus',
   smutna: 'sad',
   romans: 'romance',
+  power: 'energize',
+  entspannung: 'chill',
+  arbeitsweg: 'commute',
+  einschlafen: 'sleep',
+  'desplazamientos diarios': 'commute',
+  'sentirse bien': 'feelgood',
+  amor: 'romance',
+  détente: 'chill',
+  'pour la route': 'commute',
+  'energia pura': 'energize',
+  'attività fisica': 'workout',
+  'tragitto giornaliero': 'commute',
+  benessere: 'feelgood',
+  romantico: 'romance',
+  malinconico: 'sad',
+  riposo: 'sleep',
+  'para treinar': 'workout',
+  'para ouvir no trânsito': 'commute',
+  positividade: 'feelgood',
+  'para dormir': 'sleep',
 };
 
 function guestChipCategory(title: string): string | null {
@@ -612,17 +640,13 @@ export async function getForYou(
   return pick();
 }
 
+const EXPLORE_ORDER = ['albums', 'trending', 'videos', 'carousel'] as const;
+
 function orderExploreSectionsData(sections: Section[]): Section[] {
-  const groups = [
-    ['new album', 'nowe albumy', 'singles', 'single', 'new release', 'nowości'],
-    ['trending', 'trendy', 'na czasie', 'chart', 'charts', 'top'],
-    ['new music video', 'nowe teledyski', 'music video', 'teledyski'],
-  ];
   return [...sections]
     .map((section, index) => {
-      const title = section.title.toLowerCase();
-      const priority = groups.findIndex((g) => g.some((k) => title.includes(k)));
-      return { section, index, priority: priority === -1 ? groups.length : priority };
+      const priority = EXPLORE_ORDER.indexOf(getExploreLayout(section.title));
+      return { section, index, priority };
     })
     .sort((a, b) => a.priority - b.priority || a.index - b.index)
     .map((e) => e.section);

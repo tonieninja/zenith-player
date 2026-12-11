@@ -44,7 +44,8 @@ export interface PlaylistDetails {
   entries: PlaylistEntry[];
 }
 
-const COUNT_RE = /(\d[\d,.\s]*)\s*(tracks?|songs?|utw\S*|piosen\S*|episodes?|odcin\S*)/i;
+const COUNT_RE =
+  /(\d[\d,.\s]*)\s*(tracks?|songs?|utw\S*|piosen\S*|pozycj\S*|episodes?|odcin\S*|titel|pistas?|titres?|tracc[ei]|itens?)/i;
 
 export function parseTrackCount(subtitle: string): number | null {
   const m = COUNT_RE.exec(subtitle);
