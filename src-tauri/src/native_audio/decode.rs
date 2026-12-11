@@ -164,6 +164,7 @@ pub struct Session {
     staged: Vec<f32>,
     sb: Option<SampleBuffer<f32>>,
     rs_out: Vec<f32>,
+    played: Vec<Chunk>,
 }
 
 struct OpusHead {
@@ -539,6 +540,7 @@ impl Session {
             staged: Vec::new(),
             sb: None,
             rs_out: Vec::new(),
+            played: Vec::new(),
         };
         s.reset_dsp();
         Ok(s)
@@ -827,6 +829,11 @@ impl Session {
             q.chunks.push_back(chunk);
             q.frames += n;
         }
+        let done = q.played;
+        self.played.extend(q.chunks.drain(..done));
+        q.played = 0;
+        drop(q);
+        self.played.clear();
         Ok(true)
     }
 }
@@ -1094,6 +1101,22 @@ mod tests {
             assert!((bl + 26.0).abs() < 1.0, "{name}: rear left {bl}");
             assert!(br < -50.0, "{name}: rear left leaks right {br}");
         }
+    }
+
+    #[test]
+    fn the_decoder_frees_what_the_mixer_already_played() {
+        let out = DeckOut::default();
+        let mut s = Session::open(fixture("tone.webm"), 1, 0, 1.0, 48000).unwrap();
+        let mut lv = Vec::new();
+        while out.queue().chunks.len() < 3 {
+            assert!(s.step(&out, &mut lv).unwrap());
+        }
+        let n = out.queue().chunks.len();
+        out.queue().played = 2;
+        while out.queue().played > 0 {
+            assert!(s.step(&out, &mut lv).unwrap());
+        }
+        assert_eq!(out.queue().chunks.len(), n - 1);
     }
 
     #[test]
