@@ -424,6 +424,7 @@ import {
   Puzzle,
   X,
   ChevronLeft,
+  ChevronRight,
   UserCircle,
   Share2,
   Minus,
@@ -1126,15 +1127,21 @@ export default function App() {
   });
   const backStackRef = useRef<BackEntry[]>([]);
   const [backDepth, setBackDepth] = useState(0);
+  // strony zdjęte przez „Wstecz”; nowe przejście je kasuje jak w przeglądarce
+  const forwardStackRef = useRef<BackEntry[]>([]);
+  const [forwardDepth, setForwardDepth] = useState(0);
   const skipBackPushRef = useRef(false);
+  const currentPageEntry = useCallback((): BackEntry => {
+    const cur = pageSnapRef.current;
+    // stan jeszcze się nie przerysował, więc przewijany obszar to wciąż strona, z której wychodzimy
+    const scrollTop =
+      document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0;
+    // widok odtwarzacza nie jest stroną: pod nim dalej leży prevTab z tymi samymi sekcjami
+    return { ...cur, tab: cur.tab === 'player' ? cur.prevTab : cur.tab, scrollTop };
+  }, [pageSnapRef]);
   const navigateTo = useCallback(
     (tab: ViewTab) => {
-      const cur = pageSnapRef.current;
-      // stan jeszcze się nie przerysował, więc przewijany obszar to wciąż strona, z której wychodzimy
-      const scrollTop =
-        document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0;
-      // widok odtwarzacza nie jest stroną: pod nim dalej leży prevTab z tymi samymi sekcjami
-      const from = { ...cur, tab: cur.tab === 'player' ? cur.prevTab : cur.tab, scrollTop };
+      const from = currentPageEntry();
       const sameMain = tab === from.tab && tab !== 'mood' && tab !== 'search';
       if (!skipBackPushRef.current && tab !== 'player' && !sameMain) {
         const stack = backStackRef.current;
@@ -1143,6 +1150,8 @@ export default function App() {
         else stack.push(from);
         if (stack.length > BACK_LIMIT) stack.shift();
         setBackDepth(stack.length);
+        forwardStackRef.current = [];
+        setForwardDepth(0);
       }
       if (tab !== 'player') {
         setPrevTab(tab);
@@ -1155,7 +1164,7 @@ export default function App() {
       }
       setActiveTab(tab);
     },
-    [pageSnapRef]
+    [currentPageEntry]
   );
 
   const feedSeqRef = useRef<Record<FeedLoadTab, number>>({
@@ -1801,6 +1810,37 @@ export default function App() {
     navigateTo,
   ]);
 
+  const showPageEntry = useCallback(
+    (e: BackEntry) => {
+      // wczytania w toku piszą do tych samych `sections`, więc powrót je unieważnia
+      ++feedSeqRef.current.mood;
+      ++feedSeqRef.current.search;
+      setFeedTabLoading('mood', false);
+      setFeedTabLoading('search', false);
+      setSections(e.sections);
+      setSearchQuery(e.searchQuery);
+      setSearchChips(e.searchChips ?? []);
+      setActiveMood(e.activeMood);
+      setBrowseTitle(e.browseTitle);
+      setArtistPage(e.artistPage ?? null);
+      setBrowseEmptyKind(e.browseEmptyKind);
+      setLibCategory(e.libCategory);
+      lastCollectionRef.current = e.collection;
+      skipBackPushRef.current = true;
+      try {
+        // Główna z pamięci podręcznej dokleja też strony doczytane w międzyczasie przez „Dla ciebie”
+        if (e.tab === 'home') loadHome();
+        else if (e.tab === 'explore' && exploreSections.length === 0) loadExplore();
+        else navigateTo(e.tab);
+      } finally {
+        skipBackPushRef.current = false;
+      }
+      if (e.tab === 'search') searchBoxRef.current?.setText(e.searchQuery);
+      restoreScroll(e.scrollTop);
+    },
+    [setFeedTabLoading, exploreSections.length, loadHome, loadExplore, navigateTo]
+  );
+
   const goBack = useCallback(() => {
     if (activeTab === 'player') {
       leavePlayer();
@@ -1812,53 +1852,37 @@ export default function App() {
     while (e && backKey(e) === here) e = stack.pop();
     setBackDepth(stack.length);
     if (!e) return;
-    // wczytania w toku piszą do tych samych `sections`, więc powrót je unieważnia
-    ++feedSeqRef.current.mood;
-    ++feedSeqRef.current.search;
-    setFeedTabLoading('mood', false);
-    setFeedTabLoading('search', false);
-    setSections(e.sections);
-    setSearchQuery(e.searchQuery);
-    setSearchChips(e.searchChips ?? []);
-    setActiveMood(e.activeMood);
-    setBrowseTitle(e.browseTitle);
-    setArtistPage(e.artistPage ?? null);
-    setBrowseEmptyKind(e.browseEmptyKind);
-    setLibCategory(e.libCategory);
-    lastCollectionRef.current = e.collection;
-    skipBackPushRef.current = true;
-    try {
-      // Główna z pamięci podręcznej dokleja też strony doczytane w międzyczasie przez „Dla ciebie”
-      if (e.tab === 'home') loadHome();
-      else if (e.tab === 'explore' && exploreSections.length === 0) loadExplore();
-      else navigateTo(e.tab);
-    } finally {
-      skipBackPushRef.current = false;
-    }
-    if (e.tab === 'search') searchBoxRef.current?.setText(e.searchQuery);
-    restoreScroll(e.scrollTop);
-  }, [
-    activeTab,
-    leavePlayer,
-    pageSnapRef,
-    setFeedTabLoading,
-    exploreSections.length,
-    loadHome,
-    loadExplore,
-    navigateTo,
-  ]);
+    const fwd = forwardStackRef.current;
+    fwd.push(currentPageEntry());
+    if (fwd.length > BACK_LIMIT) fwd.shift();
+    setForwardDepth(fwd.length);
+    showPageEntry(e);
+  }, [activeTab, leavePlayer, pageSnapRef, currentPageEntry, showPageEntry]);
 
-  // boczny przycisk myszy „wstecz” działa jak w przeglądarce
+  const goForward = useCallback(() => {
+    const e = forwardStackRef.current.pop();
+    setForwardDepth(forwardStackRef.current.length);
+    if (!e) return;
+    const stack = backStackRef.current;
+    stack.push(currentPageEntry());
+    if (stack.length > BACK_LIMIT) stack.shift();
+    setBackDepth(stack.length);
+    showPageEntry(e);
+  }, [currentPageEntry, showPageEntry]);
+
+  // boczne przyciski myszy „wstecz” i „dalej” działają jak w przeglądarce
   const goBackRef = useLatest(goBack);
+  const goForwardRef = useLatest(goForward);
   useEffect(() => {
     const onUp = (e: MouseEvent) => {
-      if (e.button !== 3) return;
+      if (e.button !== 3 && e.button !== 4) return;
       e.preventDefault();
-      goBackRef.current();
+      if (e.button === 3) goBackRef.current();
+      else goForwardRef.current();
     };
     window.addEventListener('mouseup', onUp);
     return () => window.removeEventListener('mouseup', onUp);
-  }, [goBackRef]);
+  }, [goBackRef, goForwardRef]);
 
   const userPlaylistsSeqRef = useRef(0);
   const loadUserPlaylists = useCallback(async () => {
@@ -5060,6 +5084,8 @@ export default function App() {
       else if (action === 'volume-up') applyVolume(volumeBase() + 0.05);
       else if (action === 'volume-down') applyVolume(volumeBase() - 0.05);
       else if (action === 'mute') toggleMuteRef.current();
+      else if (action === 'nav-back') goBackRef.current();
+      else if (action === 'nav-forward') goForwardRef.current();
       else if (action === 'like') toggleSaveRef.current();
       else if (action === 'toggle-shuffle') toggleShuffleRef.current();
       else if (action === 'loop:off' || action === 'loop:all' || action === 'loop:one')
@@ -5090,6 +5116,8 @@ export default function App() {
     castSetVolume,
     castStatusRef,
     durationRef,
+    goBackRef,
+    goForwardRef,
     isPlayingRef,
     playNextRef,
     playPrevRef,
@@ -6708,18 +6736,34 @@ export default function App() {
             <span>ZENITH</span>
           </div>
           <nav className="nav-menu">
-            <div
-              className={`nav-item back-btn${canGoBack ? '' : ' is-placeholder'}`}
-              aria-hidden={!canGoBack}
-              role="button"
-              tabIndex={canGoBack ? 0 : -1}
-              aria-label={t.back}
-              title={t.back}
-              onKeyDown={clickOnKey}
-              onClick={goBack}
-            >
-              <ChevronLeft size={22} />
-              <span>{t.back}</span>
+            <div className="nav-history">
+              <div
+                className={`nav-item back-btn${canGoBack ? '' : ' is-placeholder'}`}
+                aria-hidden={!canGoBack}
+                role="button"
+                tabIndex={canGoBack ? 0 : -1}
+                aria-label={t.back}
+                title={`${t.back} (Alt+←)`}
+                onKeyDown={clickOnKey}
+                onClick={goBack}
+              >
+                <ChevronLeft size={22} />
+                <span>{t.back}</span>
+              </div>
+              {forwardDepth > 0 && (
+                <div
+                  className="nav-item forward-btn"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={t.navForward}
+                  title={`${t.navForward} (Alt+→)`}
+                  data-testid="nav-forward"
+                  onKeyDown={clickOnKey}
+                  onClick={goForward}
+                >
+                  <ChevronRight size={22} />
+                </div>
+              )}
             </div>
             <div
               className={`nav-item ${activeTab === 'home' ? 'active' : ''}`}

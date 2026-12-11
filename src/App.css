@@ -5683,8 +5683,30 @@ html.has-cover-theme .main-play-pause-circle {
   margin-bottom: 14px;
 }
 
-.nav-item.back-btn {
+.nav-history {
+  display: flex;
+  gap: 4px;
   margin-bottom: 4px;
+}
+
+.nav-history .back-btn {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.nav-item.forward-btn {
+  padding: 10px 12px;
+  color: var(--text-muted);
+}
+
+.nav-item.forward-btn:hover {
+  color: var(--text-primary);
+}
+
+@media (max-width: 768px) {
+  .nav-history {
+    flex-direction: column;
+  }
 }
 
 .nav-item.back-btn.is-placeholder {

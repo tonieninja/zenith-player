@@ -8,13 +8,27 @@ export type KeyboardAction =
   | 'seek-back'
   | 'volume-up'
   | 'volume-down'
-  | 'mute';
+  | 'mute'
+  | 'nav-back'
+  | 'nav-forward';
 
 export interface KeyboardHandler {
   (action: KeyboardAction): void;
 }
 
 let handler: KeyboardHandler | null = null;
+
+// jak w Spotify: same strzałki przewijają listy, utwory i głośność są pod Ctrl (Cmd), Alt to wstecz/dalej
+const ARROW_KEYS: Record<string, KeyboardAction> = {
+  'shift:ArrowLeft': 'seek-back',
+  'shift:ArrowRight': 'seek-forward',
+  'alt:ArrowLeft': 'nav-back',
+  'alt:ArrowRight': 'nav-forward',
+  'mod:ArrowLeft': 'prev',
+  'mod:ArrowRight': 'next',
+  'mod:ArrowUp': 'volume-up',
+  'mod:ArrowDown': 'volume-down',
+};
 
 export function registerKeyboardHandler(h: KeyboardHandler) {
   handler = h;
@@ -36,25 +50,18 @@ export function setupKeyboardShortcuts(enabled: boolean) {
     const letterCombo = (e.ctrlKey || e.metaKey || e.altKey) && e.code.startsWith('Key');
     if (letterCombo) return;
 
-    if (e.code === 'Space') {
+    const mods = [(e.ctrlKey || e.metaKey) && 'mod', e.altKey && 'alt', e.shiftKey && 'shift']
+      .filter(Boolean)
+      .join('+');
+    const pick = ARROW_KEYS[`${mods}:${e.code}`];
+    if (pick) {
+      e.preventDefault();
+      handler(pick);
+    } else if (e.code.startsWith('Arrow')) {
+      return;
+    } else if (e.code === 'Space') {
       e.preventDefault();
       handler('toggle-play');
-    } else if (e.code === 'ArrowRight' && e.shiftKey) {
-      e.preventDefault();
-      handler('seek-forward');
-    } else if (e.code === 'ArrowLeft' && e.shiftKey) {
-      e.preventDefault();
-      handler('seek-back');
-    } else if (e.code === 'ArrowRight') {
-      handler('next');
-    } else if (e.code === 'ArrowLeft') {
-      handler('prev');
-    } else if (e.code === 'ArrowUp') {
-      e.preventDefault();
-      handler('volume-up');
-    } else if (e.code === 'ArrowDown') {
-      e.preventDefault();
-      handler('volume-down');
     } else if (e.code === 'KeyM') {
       handler('mute');
     } else if (e.code === 'KeyN' && !e.shiftKey) {
@@ -75,7 +82,7 @@ export const keyboardShortcutsPlugin: ZenithPlugin = {
   name: 'Keyboard shortcuts',
   category: 'control',
   description:
-    'Space = play/pause, ←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, ↑/↓ = volume, M = mute, Ctrl+F or / = search.',
+    'Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ = back/forward, Ctrl+F or / = search.',
   defaultEnabled: true,
   core: 'always',
 };
