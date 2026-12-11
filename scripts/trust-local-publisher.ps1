@@ -1,12 +1,14 @@
+param([string]$Thumbprint = '')
+
 $ErrorActionPreference = 'Stop'
 
 $principal = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
   $here = $MyInvocation.MyCommand.Path
   Write-Host 'Elevating to Administrator (UAC)...'
-  $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList @(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $here
-  )
+  $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $here)
+  if ($Thumbprint) { $argv += @('-Thumbprint', $Thumbprint) }
+  $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList $argv
   exit $p.ExitCode
 }
 
@@ -15,27 +17,37 @@ $subjects = @(
   'CN=Zenith Player Dev'
 )
 
-$cert = $null
-foreach ($subject in $subjects) {
-  $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-    Where-Object { $_.Subject -eq $subject -or $_.Subject -like "$subject*" } |
-    Where-Object { $_.NotAfter -gt (Get-Date) } |
-    Sort-Object NotAfter -Descending |
-    Select-Object -First 1
-  if ($cert) { break }
+# tylko własny, samopodpisany cert z kluczem i dokładnym tematem: każdy inny trafiłby do zaufanych korzeni maszyny
+function Find-ZenithCert {
+  foreach ($subject in $subjects) {
+    $c = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
+      Where-Object { $_.Subject -eq $subject -and $_.Issuer -eq $_.Subject -and $_.HasPrivateKey } |
+      Where-Object { $_.NotAfter -gt (Get-Date) -and (-not $Thumbprint -or $_.Thumbprint -eq $Thumbprint) } |
+      Sort-Object NotAfter -Descending |
+      Select-Object -First 1
+    if ($c) { return $c }
+  }
+  return $null
 }
+
+$cert = Find-ZenithCert
 
 if (-not $cert) {
   Write-Host 'No local signing cert, creating one first'
   & (Join-Path $PSScriptRoot 'gen-dev-codesign-cert.ps1')
-  $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-    Where-Object { $_.Subject -like '*CN=Zenith Player*' -and $_.NotAfter -gt (Get-Date) } |
-    Sort-Object NotAfter -Descending |
-    Select-Object -First 1
+  $cert = Find-ZenithCert
 }
 
 if (-not $cert) {
   throw 'Could not create or find a Zenith code-signing certificate'
+}
+
+if ($cert.Thumbprint -ne $Thumbprint) {
+  Write-Host "About to trust as a root CA on this PC: $($cert.Subject)"
+  Write-Host "Thumbprint: $($cert.Thumbprint), created $($cert.NotBefore)"
+  if ((Read-Host 'Is this the certificate gen-dev-codesign-cert.ps1 printed? Type yes') -ne 'yes') {
+    throw 'Not trusted'
+  }
 }
 
 $tmp = Join-Path $env:TEMP ("zenith-publisher-" + $cert.Thumbprint + ".cer")
