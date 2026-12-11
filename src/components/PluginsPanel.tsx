@@ -159,6 +159,8 @@ interface PluginsPanelProps {
   discordClientId: string;
   saveDiscordClientId: (v: string) => void;
   audio: PlayerAudio;
+  // przy castowaniu lokalny silnik stoi na zerze, więc pozycję podaje okno
+  getPosition?: () => number;
   onPlayTrack?: (track: Track, list: Track[]) => void;
   currentTrack?: Track | null;
   /** Same karty podanych wtyczek, bez okna i wyszukiwarki: wbudowane funkcje w ustawieniach. */
@@ -238,6 +240,7 @@ export function PluginsPanel({
   discordClientId,
   saveDiscordClientId,
   audio,
+  getPosition,
   onPlayTrack,
   currentTrack,
   only,
@@ -514,7 +517,7 @@ export function PluginsPanel({
                   setSpeedRate(r);
                   setPlaybackSpeed(r);
                   audio.playbackRate = r;
-                  setMprisRate(r, audio.currentTime || 0);
+                  setMprisRate(r, getPosition?.() ?? (audio.currentTime || 0));
                 }}
               />
             </div>
