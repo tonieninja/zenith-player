@@ -109,6 +109,9 @@
 .pm-list-row.active {
   background: rgba(255, 255, 255, 0.1);
 }
+.pm-list-row:disabled {
+  cursor: progress;
+}
 .pm-list-row img,
 .pm-list-row .pm-cover-ph {
   width: 42px;
