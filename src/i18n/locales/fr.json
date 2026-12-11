@@ -578,6 +578,8 @@
   "loginInProgress": "Terminez la connexion dans la fenêtre Google...",
   "loginCancel": "Annuler",
   "loginSuccess": "Vous êtes connecté. Votre bibliothèque est prête.",
+  "ytmHistoryAsk": "Envoyer ce que vous écoutez ici à votre historique YouTube Music ? Ses recommandations apprendront aussi de Zenith.",
+  "ytmHistoryAskYes": "Activer",
   "loginFailed": "La connexion n'a pas abouti. Réessayez ou actualisez.",
   "loginCancelled": "Connexion annulée.",
   "loggedOut": "Déconnecté.",

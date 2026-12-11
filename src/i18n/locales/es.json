@@ -578,6 +578,8 @@
   "loginInProgress": "Termina de iniciar sesión en la ventana de Google...",
   "loginCancel": "Cancelar",
   "loginSuccess": "Has iniciado sesión. Tu biblioteca está lista.",
+  "ytmHistoryAsk": "¿Enviar lo que escuchas aquí a tu historial de YouTube Music? Así sus recomendaciones también aprenden de Zenith.",
+  "ytmHistoryAskYes": "Activar",
   "loginFailed": "No se pudo iniciar sesión. Vuelve a intentarlo o actualiza.",
   "loginCancelled": "Inicio de sesión cancelado.",
   "loggedOut": "Sesión cerrada.",

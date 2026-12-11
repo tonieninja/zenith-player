@@ -34,11 +34,13 @@ describe('plugin defaults and grouping', () => {
     expect(pluginSupported(ALL_PLUGINS[0], mac)).toBe(true);
   });
 
-  it('only the core plugins start enabled on a fresh install', () => {
+  it('a fresh install starts with the core plugins and what other players turn on too', () => {
     const on = ALL_PLUGINS.filter((p) => p.defaultEnabled)
       .map((p) => p.id)
       .sort();
-    expect(on).toEqual([...CORE_ON].sort());
+    expect(on).toEqual(
+      [...CORE_ON, 'loudness-normalization', 'taskbar-buttons', 'window-title'].sort()
+    );
   });
 
   it('every plugin has a known category, a place in the order and texts in both languages', () => {
@@ -74,6 +76,10 @@ describe('saved plugin choices after a storage restore', () => {
     // wbudowanej funkcji nie wyłącza nawet stary zapis z czasów, gdy była wtyczką
     expect(pluginManager.isEnabled('preload-next')).toBe(true);
     expect(pluginManager.isEnabled('equalizer')).toBe(false);
+    // nowe domyślne nie nadpisują zapisanego wyboru
+    localStorage.setItem('zenith_plugins_enabled', JSON.stringify({ 'window-title': false }));
+    pluginManager.reloadFromStorage();
+    expect(pluginManager.isEnabled('window-title')).toBe(false);
     localStorage.removeItem('zenith_plugins_enabled');
     pluginManager.reloadFromStorage();
   });

@@ -578,6 +578,8 @@
   "loginInProgress": "Schließ die Anmeldung im Google-Fenster ab...",
   "loginCancel": "Abbrechen",
   "loginSuccess": "Du bist angemeldet. Deine Mediathek ist bereit.",
+  "ytmHistoryAsk": "Was du hier hörst, an deinen YouTube-Music-Verlauf senden? Dann lernen die Empfehlungen auch aus Zenith.",
+  "ytmHistoryAskYes": "Einschalten",
   "loginFailed": "Die Anmeldung hat nicht geklappt. Versuch es erneut oder aktualisiere.",
   "loginCancelled": "Anmeldung abgebrochen.",
   "loggedOut": "Abgemeldet.",

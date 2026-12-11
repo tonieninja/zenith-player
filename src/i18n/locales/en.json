@@ -578,6 +578,8 @@
   "loginInProgress": "Finish signing in through the Google window...",
   "loginCancel": "Cancel",
   "loginSuccess": "You're signed in. Your library is ready.",
+  "ytmHistoryAsk": "Send what you play here to your YouTube Music history? Then its recommendations learn from Zenith too.",
+  "ytmHistoryAskYes": "Turn on",
   "loginFailed": "Sign-in didn't go through. Try again or refresh.",
   "loginCancelled": "Sign-in canceled.",
   "loggedOut": "Signed out.",

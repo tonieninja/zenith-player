@@ -578,6 +578,8 @@
   "loginInProgress": "Termine de entrar na janela do Google...",
   "loginCancel": "Cancelar",
   "loginSuccess": "Você entrou. Sua biblioteca está pronta.",
+  "ytmHistoryAsk": "Enviar o que você ouve aqui para o histórico do YouTube Music? Assim as recomendações também aprendem com o Zenith.",
+  "ytmHistoryAskYes": "Ativar",
   "loginFailed": "Não deu para entrar. Tente de novo ou atualize.",
   "loginCancelled": "Login cancelado.",
   "loggedOut": "Você saiu.",

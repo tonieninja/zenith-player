@@ -578,6 +578,8 @@
   "loginInProgress": "Dokończ logowanie w oknie Google...",
   "loginCancel": "Anuluj",
   "loginSuccess": "Zalogowano, biblioteka gotowa.",
+  "ytmHistoryAsk": "Wysyłać to, co tu grasz, do historii YouTube Music? Wtedy jego rekomendacje uczą się też z Zenitha.",
+  "ytmHistoryAskYes": "Włącz",
   "loginFailed": "Logowanie się nie udało. Spróbuj jeszcze raz albo odśwież.",
   "loginCancelled": "Logowanie anulowane.",
   "loggedOut": "Wylogowano.",

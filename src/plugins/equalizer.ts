@@ -160,5 +160,5 @@ export const loudnessPlugin: ZenithPlugin = {
   category: 'sound',
   description:
     'Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping).',
-  defaultEnabled: false,
+  defaultEnabled: true,
 };

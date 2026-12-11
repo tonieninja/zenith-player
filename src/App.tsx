@@ -474,6 +474,7 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
   coverSmall: p.avatar.coverSmall,
   coverLarge: p.avatar.coverLarge,
 });
+const YTM_HISTORY_ASKED = 'zenith_ytm_history_asked';
 const IS_MAC = /\bMac/.test(navigator.userAgent);
 const MANUAL_FADE_SECS = 0.35;
 const uiLang = currentLang;
@@ -2049,6 +2050,15 @@ export default function App() {
       setLibAuthed(true);
       setSessionExpired(false);
       pushToast(translations[lang].loginSuccess, 'success');
+      // bez wysyłania historii rekomendacje YouTube Music nie uczą się z tego, co gra Zenith
+      if (!pluginManager.isEnabled('ytm-history') && !localStorage.getItem(YTM_HISTORY_ASKED)) {
+        localStorage.setItem(YTM_HISTORY_ASKED, '1');
+        pushToast(translations[lang].ytmHistoryAsk, 'info', 15000, {
+          label: translations[lang].ytmHistoryAskYes,
+          labelKey: 'ytmHistoryAskYes',
+          onClick: () => pluginManager.setEnabled('ytm-history', true),
+        });
+      }
       loadHome(lang);
       setLibCategory('landing');
       void loadLibrary('landing');
