@@ -4305,6 +4305,7 @@ export default function App() {
       if (now - lastUiAt < UI_PROGRESS_MS) return;
       lastUiAt = now;
       paintProgressUi(t, d);
+      pluginManager.notifyProgress(t, d);
       if (d > 0 && Math.abs(d - duration) > 0.25) {
         setDuration(d);
         const idx = queueIndexRef.current;

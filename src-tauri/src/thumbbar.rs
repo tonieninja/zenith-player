@@ -1,9 +1,24 @@
 #[tauri::command]
-pub fn thumbbar_update(window: tauri::WebviewWindow, on: bool, playing: bool, tips: [String; 4]) {
+pub fn thumbbar_update(
+    window: tauri::WebviewWindow,
+    on: bool,
+    playing: bool,
+    tips: [String; 5],
+    jump: [String; 3],
+) {
     #[cfg(windows)]
-    imp::update(&window, on, playing, tips);
+    imp::update(&window, on, playing, tips, jump);
     #[cfg(not(windows))]
-    let _ = (window, on, playing, tips);
+    let _ = (window, on, playing, tips, jump);
+}
+
+/// Postęp utworu w sekundach na przycisku paska zadań; `total` 0 zdejmuje pasek i plakietkę pauzy.
+#[tauri::command]
+pub fn thumbbar_progress(window: tauri::WebviewWindow, done: u64, total: u64) {
+    #[cfg(windows)]
+    imp::progress(&window, done, total);
+    #[cfg(not(windows))]
+    let _ = (window, done, total);
 }
 
 #[cfg(windows)]
@@ -15,7 +30,7 @@ mod imp {
     use std::sync::atomic::{AtomicIsize, Ordering};
     use std::sync::{Mutex, OnceLock};
     use tauri::Emitter;
-    use windows::core::{w, BOOL};
+    use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
     use windows::Win32::Graphics::Dwm::{
         DwmInvalidateIconicBitmaps, DwmSetIconicLivePreviewBitmap, DwmSetIconicThumbnail,
@@ -24,10 +39,17 @@ mod imp {
     use windows::Win32::Graphics::Gdi::{
         CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
     };
+    use windows::Win32::Storage::EnhancedStorage::PKEY_Title;
+    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PROPVARIANT};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::System::Variant::VT_LPWSTR;
+    use windows::Win32::UI::Shell::Common::{IObjectArray, IObjectCollection};
+    use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
     use windows::Win32::UI::Shell::{
-        DefSubclassProc, ITaskbarList3, RemoveWindowSubclass, SetWindowSubclass, TaskbarList,
-        THBF_ENABLED, THBF_HIDDEN, THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
+        DefSubclassProc, DestinationList, EnumerableObjectCollection, ICustomDestinationList,
+        IShellLinkW, ITaskbarList3, RemoveWindowSubclass, SHStrDupW, SetWindowSubclass, ShellLink,
+        TaskbarList, TBPF_NOPROGRESS, TBPF_NORMAL, TBPF_PAUSED, THBF_ENABLED, THBF_HIDDEN,
+        THBN_CLICKED, THB_FLAGS, THB_ICON, THB_TOOLTIP, THUMBBUTTON,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateIcon, GetSystemMetrics, GetWindowPlacement, RegisterWindowMessageW, HICON,
@@ -44,10 +66,16 @@ mod imp {
         added: bool,
         on: bool,
         playing: bool,
-        // poprzedni, odtwórz, pauza, następny
-        tips: [String; 4],
+        // poprzedni, odtwórz, pauza, następny, opis plakietki pauzy
+        tips: [String; 5],
         icons: Option<[HICON; 4]>,
         app: Option<tauri::AppHandle>,
+        // sekundy (zagrane, całość) i to, co już pokazano jako pauzę, żeby nie migać plakietką co sekundę
+        progress: (u64, u64),
+        badge: Option<HICON>,
+        shown_paused: Option<bool>,
+        // None to lista jeszcze nie zsynchronizowana w tym procesie
+        jump: Option<Option<[String; 3]>>,
     }
 
     thread_local! {
@@ -167,7 +195,13 @@ mod imp {
         }
     }
 
-    pub fn update(win: &tauri::WebviewWindow, on: bool, playing: bool, tips: [String; 4]) {
+    pub fn update(
+        win: &tauri::WebviewWindow,
+        on: bool,
+        playing: bool,
+        tips: [String; 5],
+        jump: [String; 3],
+    ) {
         use tauri::Manager;
         let Ok(h) = win.hwnd() else { return };
         let hwnd = h.0 as isize;
@@ -176,6 +210,13 @@ mod imp {
         let _ = win.run_on_main_thread(move || {
             ST.with_borrow_mut(|s| {
                 (s.on, s.playing, s.tips, s.app) = (on, playing, tips, Some(app));
+                let want = on.then_some(jump);
+                if s.jump.as_ref() != Some(&want) {
+                    if let Err(e) = jump_list(want.as_ref()) {
+                        crate::diag::warn(format!("[zenith] jump list: {e}"));
+                    }
+                    s.jump = Some(want);
+                }
                 if s.hwnd != hwnd {
                     // okno odbudowane z zasobnika ma nowy przycisk na pasku i trzeba go podpiąć od nowa
                     s.hwnd = hwnd;
@@ -208,11 +249,93 @@ mod imp {
         let hwnd = HWND(s.hwnd as _);
         // dodanych przycisków nie da się usunąć, więc wyłączenie wtyczki tylko je ukrywa
         if s.added {
-            unsafe { list.ThumbBarUpdateButtons(hwnd, &b) }
+            unsafe { list.ThumbBarUpdateButtons(hwnd, &b)? };
         } else {
             unsafe { list.ThumbBarAddButtons(hwnd, &b)? };
             s.added = true;
-            Ok(())
+        }
+        show_progress(s)
+    }
+
+    pub fn progress(win: &tauri::WebviewWindow, done: u64, total: u64) {
+        let _ = win.run_on_main_thread(move || {
+            ST.with_borrow_mut(|s| {
+                s.progress = (done.min(total), total);
+                let _ = show_progress(s);
+            })
+        });
+    }
+
+    fn show_progress(s: &mut State) -> windows::core::Result<()> {
+        let Some(list) = s.list.clone() else {
+            return Ok(());
+        };
+        let hwnd = HWND(s.hwnd as _);
+        let (done, total) = s.progress;
+        let paused = (s.on && total > 0).then_some(!s.playing);
+        if paused != s.shown_paused {
+            let state = match paused {
+                None => TBPF_NOPROGRESS,
+                Some(true) => TBPF_PAUSED,
+                Some(false) => TBPF_NORMAL,
+            };
+            unsafe { list.SetProgressState(hwnd, state)? };
+            let badge = if paused == Some(true) {
+                *s.badge.get_or_insert_with(make_badge)
+            } else {
+                HICON::default()
+            };
+            let tip = HSTRING::from(if badge.is_invalid() {
+                ""
+            } else {
+                s.tips[4].as_str()
+            });
+            unsafe { list.SetOverlayIcon(hwnd, badge, &tip)? };
+            s.shown_paused = paused;
+        }
+        if paused.is_some() {
+            unsafe { list.SetProgressValue(hwnd, done, total)? };
+        }
+        Ok(())
+    }
+
+    /// Zadania pod prawym przyciskiem ikony uruchamiają exe z flagą, a działająca kopia przejmuje ją jako akcję.
+    fn jump_list(titles: Option<&[String; 3]>) -> windows::core::Result<()> {
+        let list: ICustomDestinationList =
+            unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)? };
+        let Some(titles) = titles else {
+            return unsafe { list.DeleteList(PCWSTR::null()) };
+        };
+        let exe = std::env::current_exe().map_err(|e| {
+            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
+        })?;
+        let exe = HSTRING::from(exe.as_os_str());
+        let tasks: IObjectCollection =
+            unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)? };
+        for (title, arg) in titles.iter().zip(["--toggle", "--next", "--prev"]) {
+            let link: IShellLinkW =
+                unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)? };
+            unsafe {
+                link.SetPath(&exe)?;
+                link.SetArguments(&HSTRING::from(arg))?;
+                let mut pv = PROPVARIANT::default();
+                let v = &mut *pv.Anonymous.Anonymous;
+                v.vt = VT_LPWSTR;
+                v.Anonymous.pwszVal = SHStrDupW(&HSTRING::from(title.as_str()))?;
+                let store: IPropertyStore = link.cast()?;
+                let set = store
+                    .SetValue(&PKEY_Title, &pv)
+                    .and_then(|_| store.Commit());
+                let _ = PropVariantClear(&mut pv);
+                set?;
+                tasks.AddObject(&link)?;
+            }
+        }
+        unsafe {
+            let mut slots = 0u32;
+            let _removed: IObjectArray = list.BeginList(&mut slots)?;
+            list.AddUserTasks(&tasks.cast::<IObjectArray>()?)?;
+            list.CommitList()
         }
     }
 
@@ -281,8 +404,30 @@ mod imp {
     }
 
     // kolor ikon z motywu paska przy pierwszym użyciu; po zmianie motywu nowy dopiero po restarcie
+    fn icon_px() -> usize {
+        unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as usize
+    }
+
+    fn make_badge() -> HICON {
+        let px = icon_px();
+        let bgra = super::pause_badge(px);
+        let mask = vec![0u8; px * px.div_ceil(16) * 2];
+        unsafe {
+            CreateIcon(
+                None,
+                px as i32,
+                px as i32,
+                1,
+                32,
+                mask.as_ptr(),
+                bgra.as_ptr(),
+            )
+            .unwrap_or_default()
+        }
+    }
+
     fn make_icons() -> [HICON; 4] {
-        let px = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as usize;
+        let px = icon_px();
         let ink = if super::light_taskbar() { 0x20 } else { 0xFF };
         [0, 1, 2, 3].map(|g| {
             let alpha = super::raster(&super::glyph(g), px);
@@ -369,6 +514,33 @@ fn glyph(g: usize) -> Vec<Poly> {
     }
 }
 
+// plakietka na ikonie paska leży na kolorowym logo, więc ma własne ciemne koło pod białymi kreskami (BGRA)
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn pause_badge(px: usize) -> Vec<u8> {
+    let disc: Poly = (0..32)
+        .map(|i| {
+            let a = i as f32 * std::f32::consts::TAU / 32.0;
+            (0.5 + 0.5 * a.cos(), 0.5 + 0.5 * a.sin())
+        })
+        .collect();
+    let bars: Vec<Poly> = glyph(2)
+        .into_iter()
+        .map(|p| {
+            p.into_iter()
+                .map(|(x, y)| (0.5 + (x - 0.5) * 0.6, 0.5 + (y - 0.5) * 0.6))
+                .collect()
+        })
+        .collect();
+    let (d, g) = (raster(&[disc], px), raster(&bars, px));
+    d.iter()
+        .zip(&g)
+        .flat_map(|(&d, &g)| {
+            let c = (0x20 + (0xFF - 0x20) * g as u32 / 255) as u8;
+            [c, c, c, d]
+        })
+        .collect()
+}
+
 // pokrycie 4×4 próbki na piksel, żeby skosy trójkątów nie były poszarpane w 16 px
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
 fn raster(polys: &[Poly], px: usize) -> Vec<u8> {
@@ -416,6 +588,16 @@ mod tests {
                 assert_eq!(prev[y * 16 + x], next[y * 16 + 15 - x]);
             }
         }
+    }
+
+    #[test]
+    fn pause_badge_is_a_dark_disc_with_white_bars() {
+        let b = pause_badge(32);
+        let at = |x: usize, y: usize| &b[(y * 32 + x) * 4..][..4];
+        assert_eq!(at(0, 0)[3], 0, "corner stays clear");
+        assert_eq!(at(16, 16), [0x20, 0x20, 0x20, 255], "gap between the bars");
+        assert_eq!(at(12, 16), [255, 255, 255, 255], "left bar");
+        assert_eq!(at(20, 16), [255, 255, 255, 255], "right bar");
     }
 
     #[test]

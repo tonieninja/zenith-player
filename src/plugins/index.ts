@@ -353,6 +353,10 @@ class PluginManager {
     this.forEachEnabled((p) => p.onSeek?.(position));
   }
 
+  notifyProgress(position: number, duration: number) {
+    this.forEachEnabled((p) => p.onProgress?.(position, duration));
+  }
+
   notifyAppFocus(focused: boolean) {
     this.forEachEnabled((p) => p.onAppFocus?.(focused));
   }
