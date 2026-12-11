@@ -4143,6 +4143,8 @@ export default function App() {
       if (!audio.hasSource || trackSwitchingRef.current) return;
       const id = currentTrackIdRef.current;
       const resumeAt = progressRef.current;
+      // silnik po błędzie sam się pauzuje, więc o tym, czy grało, mówi tylko stan sprzed zdarzenia
+      const wasPlaying = isPlayingRef.current;
       // nasłuch zostaje, gdy odświeżony adres nie dojdzie do metadanych; nie może przewinąć następnego utworu
       const restore = () => {
         audio.removeEventListener('loadedmetadata', restore);
@@ -4204,6 +4206,12 @@ export default function App() {
       };
       const giveUp = () => {
         audio.removeEventListener('loadedmetadata', restore);
+        // wstrzymany utwór, np. przywrócony po starcie, zostaje: błąd nie może sam włączyć muzyki
+        if (!wasPlaying) {
+          setBuffering(false);
+          void showStreamStuck(currentLang(), id, navigator.onLine);
+          return;
+        }
         void tryAlternate().then((ok) => {
           if (!ok) skipAhead();
         });
@@ -4221,9 +4229,7 @@ export default function App() {
         audio.src = url;
         audio.volume = volumeRef.current;
         audio.addEventListener('loadedmetadata', restore);
-        audio.play().catch(() => {
-          giveUp();
-        });
+        if (wasPlaying) audio.play().catch(() => giveUp());
       });
     };
 
