@@ -61,49 +61,58 @@ export async function generateRecapCard(
     [r.artists, tx.artists],
     [r.streak, tx.streak],
   ];
-  const colW = (W - 2 * PAD) / stats.length;
+  const gap = 20;
+  const colW = (W - 2 * PAD - gap * (stats.length - 1)) / stats.length;
   stats.forEach(([v, label], i) => {
-    const x = PAD + i * colW;
+    const x = PAD + i * (colW + gap);
     ctx.fillStyle = 'rgba(255,255,255,0.06)';
-    roundRect(ctx, x, 490, colW - 20, 130, 20);
+    roundRect(ctx, x, 490, colW, 130, 20);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
     ctx.font = `bold 52px ${FONT}`;
-    ctx.fillText(fitLine(ctx, num(v), colW - 60), x + 24, 560);
+    ctx.fillText(fitLine(ctx, num(v), colW - 48), x + 24, 560);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = `600 24px ${FONT}`;
-    ctx.fillText(fitLine(ctx, label, colW - 60), x + 24, 598);
+    ctx.fillText(fitLine(ctx, label, colW - 48), x + 24, 598);
   });
 
-  const list = (head: string, rows: string[], top: number) => {
+  const list = (head: string, rows: [string, string?][], top: number) => {
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = `700 28px ${FONT}`;
     ctx.fillText(fitLine(ctx, head.toUpperCase(), W - 2 * PAD), PAD, top);
-    rows.slice(0, 5).forEach((row, i) => {
+    const maxW = W - 2 * PAD - 60;
+    rows.slice(0, 5).forEach(([name, by], i) => {
       const y = top + 58 + i * 50;
       ctx.fillStyle = accent;
       ctx.font = `800 34px ${FONT}`;
       ctx.fillText(String(i + 1), PAD, y);
       ctx.fillStyle = '#ffffff';
       ctx.font = `600 34px ${FONT}`;
-      ctx.fillText(fitLine(ctx, row, W - 2 * PAD - 60), PAD + 60, y);
+      const shown = fitLine(ctx, name, by ? maxW * 0.7 : maxW);
+      ctx.fillText(shown, PAD + 60, y);
+      if (!by) return;
+      // wykonawca przygaszony, żeby tytuł czytał się pierwszy
+      const used = ctx.measureText(`${shown}  `).width;
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = `500 30px ${FONT}`;
+      ctx.fillText(fitLine(ctx, by, maxW - used), PAD + 60 + used, y);
     });
   };
   list(
     tx.topArtists,
-    r.topArtists.map((a) => a.name),
+    r.topArtists.map((a) => [a.name]),
     700
   );
   list(
     tx.topTracks,
-    r.topTracks.map((x) => `${x.title} · ${x.artist}`),
+    r.topTracks.map((x) => [x.title, x.artist]),
     1010
   );
 
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.font = `600 24px ${FONT}`;
   ctx.textAlign = 'right';
-  ctx.fillText('zenithplayer.me', W - PAD, H - 50);
+  ctx.fillText('zenithplayer.me', W - PAD, H - 40);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('blob failed'))), 'image/png');
