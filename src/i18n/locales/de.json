@@ -823,6 +823,7 @@
   "libLocalSection": "Dateien auf diesem Computer",
   "dlExportFormat": "Format der Kopien",
   "dlFormatOriginal": "Original (Opus oder AAC)",
+  "dlFormatConverted": "{fmt}, umgewandelt (Qualität wie das Original)",
   "dlExportAll": "Alle als Kopie speichern…",
   "dlExportOne": "Speichern unter…",
   "dlExporting": "Speichere {n} von {total}…",

@@ -156,12 +156,13 @@ export function DownloadsSettings({
               ariaLabel={t.dlExportFormat}
               options={EXPORT_FORMATS.map((f) => ({
                 value: f,
+                // FLAC i WAV z Opusa albo AAC nie odzyskają tego, co YouTube już wyciął
                 label:
                   f === 'original'
                     ? t.dlFormatOriginal
                     : f === 'mp3'
                       ? 'MP3 320 kb/s'
-                      : f.toUpperCase(),
+                      : t.dlFormatConverted.replace('{fmt}', () => f.toUpperCase()),
               }))}
               onChange={(f) => {
                 setFormat(f);

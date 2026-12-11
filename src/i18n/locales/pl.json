@@ -911,6 +911,7 @@
   "libLocalSection": "Pliki z komputera",
   "dlExportFormat": "Format kopii",
   "dlFormatOriginal": "Oryginalny (Opus lub AAC)",
+  "dlFormatConverted": "{fmt}, konwersja (jakość jak oryginał)",
   "dlExportAll": "Zapisz wszystkie jako kopie…",
   "dlExportOne": "Zapisz jako…",
   "dlExporting": "Zapisywanie {n} z {total}…",
