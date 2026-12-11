@@ -5032,10 +5032,10 @@ export default function App() {
     audio.volume = volumeRef.current;
   }, [audio, volumeRef]);
 
-  // splash tylko zasłania pierwsze rysowanie: pod nim są już szkielety i ostatni utwór, więc nie czeka na sieć
+  // splash zasłania tylko pierwsze rysowanie, bez czekania na sieć; 270 ms plus ~20 ms do efektu daje ≤300 ms
   useEffect(() => {
-    const leave = window.setTimeout(() => setSplashLeaving(true), 150);
-    const hide = window.setTimeout(() => setShowSplash(false), 300);
+    const leave = window.setTimeout(() => setSplashLeaving(true), 120);
+    const hide = window.setTimeout(() => setShowSplash(false), 270);
     return () => {
       window.clearTimeout(leave);
       window.clearTimeout(hide);
