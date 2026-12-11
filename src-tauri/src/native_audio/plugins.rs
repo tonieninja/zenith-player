@@ -3,6 +3,7 @@
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -72,8 +73,28 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+// prywatna sesja trwa do zamknięcia aplikacji, więc nie trafia do pliku stanu
+static PRIVATE: AtomicBool = AtomicBool::new(false);
+
+pub fn is_private() -> bool {
+    PRIVATE.load(Ordering::SeqCst)
+}
+
+pub fn set_private(on: bool) {
+    PRIVATE.store(on, Ordering::SeqCst);
+}
+
+/// W prywatnej sesji milknie wszystko, co wynosi odsłuchy poza aplikację albo je liczy.
+fn silenced(k: &str, private: bool) -> bool {
+    private
+        && matches!(
+            k,
+            "lastfm" | "listenbrainz" | "ytmHistory" | "stats" | "webhook"
+        )
+}
+
 fn on(cfg: &Value, k: &str) -> bool {
-    cfg[k].as_bool().unwrap_or(false)
+    cfg[k].as_bool().unwrap_or(false) && !silenced(k, is_private())
 }
 
 pub fn scrobble_threshold(d: f64) -> f64 {
@@ -249,7 +270,10 @@ fn announce_track(cfg: &Value, c: &Listen) {
     };
     let lastfm = on(cfg, "lastfm");
     let lb = on(cfg, "listenbrainz");
-    let hook = cfg["webhook"].as_str().map(String::from);
+    let hook = cfg["webhook"]
+        .as_str()
+        .filter(|_| !silenced("webhook", is_private()))
+        .map(String::from);
     if c.artist.is_empty() || c.title.is_empty() {
         return;
     }
@@ -583,6 +607,14 @@ fn state_json(s: &St) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_private_session_silences_only_what_reports_listens() {
+        for k in ["lastfm", "listenbrainz", "ytmHistory", "stats", "webhook"] {
+            assert!(silenced(k, true) && !silenced(k, false), "{k}");
+        }
+        assert!(!silenced("sponsorblock", true));
+    }
 
     #[test]
     fn sleep_is_one_shot_and_a_resent_plan_does_not_rearm_it() {

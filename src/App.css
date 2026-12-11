@@ -6342,6 +6342,15 @@ html.window-occluded *::after {
   opacity: 0.75;
   border-style: dashed;
 }
+
+.titlebar-pill-btn.private-session-btn:not(.active) {
+  padding: 7px 9px;
+}
+
+.titlebar-pill-btn.private-session-btn.active {
+  color: var(--theme-accent, var(--accent-1));
+  border-color: currentColor;
+}
 .plugin-toggle {
   position: relative;
 }

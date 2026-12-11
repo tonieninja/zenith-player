@@ -43,6 +43,7 @@ import { blockArtistsPlugin } from './blockArtists';
 import { skipAiMusicPlugin } from './skipAiMusic';
 import { skipDislikedPlugin } from './skipDisliked';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
+import { PRIVATE_SILENCED, isPrivate, subscribePrivate } from './privateSession';
 
 const STORAGE_KEY = 'zenith_plugins_enabled';
 
@@ -187,6 +188,14 @@ class PluginManager {
     this.plugins = plugins;
     this.enabled = {};
     this.readStored();
+    // jak chwilowe wyłączenie: Discord czyści status, scrobbler porzuca bieżący odsłuch, licznik staje
+    subscribePrivate(() => {
+      for (const p of this.plugins) {
+        if (!this.enabled[p.id] || !PRIVATE_SILENCED.has(p.id)) continue;
+        catchAsync(() => (isPrivate() ? p.onDisable?.() : p.onEnable?.()));
+      }
+      this.emitChange();
+    });
   }
 
   private readStored() {
@@ -275,7 +284,8 @@ class PluginManager {
   }
 
   isEnabled(id: string): boolean {
-    return Boolean(this.enabled[id]);
+    // wybór użytkownika zostaje zapisany; prywatna sesja tylko na chwilę go przesłania
+    return Boolean(this.enabled[id]) && !(isPrivate() && PRIVATE_SILENCED.has(id));
   }
 
   getStates(): Record<string, boolean> {
@@ -317,7 +327,7 @@ class PluginManager {
 
   private forEachEnabled(fn: (p: ZenithPlugin) => unknown) {
     for (const plugin of this.plugins) {
-      if (!this.enabled[plugin.id]) continue;
+      if (!this.isEnabled(plugin.id)) continue;
       catchAsync(() => fn(plugin));
     }
   }

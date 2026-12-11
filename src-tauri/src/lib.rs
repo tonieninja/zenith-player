@@ -66,7 +66,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::PageLoadEvent,
     Emitter, Manager, RunEvent, WindowEvent,
@@ -375,6 +375,7 @@ struct TrayMenu {
     prev: MenuItem<tauri::Wry>,
     next: MenuItem<tauri::Wry>,
     like: MenuItem<tauri::Wry>,
+    private: CheckMenuItem<tauri::Wry>,
     title: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
@@ -468,9 +469,17 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         true,
         None::<&str>,
     )?;
+    let private = CheckMenuItem::with_id(
+        app,
+        "tray-private",
+        "Private session",
+        true,
+        native_audio::is_private(),
+        None::<&str>,
+    )?;
     let show = MenuItem::with_id(app, "tray-show", "Show Zenith", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&play, &prev, &next, &like, &show, &quit])?;
+    let menu = Menu::with_items(app, &[&play, &prev, &next, &like, &private, &show, &quit])?;
     let title = MenuItem::with_id(app, "tray-title", "", false, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "tray-sleep", "", false, None::<&str>)?;
 
@@ -495,6 +504,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             "tray-prev" => tray_action(app, "prev"),
             "tray-next" => tray_action(app, "next"),
             "tray-like" => tray_action(app, "like"),
+            "tray-private" => apply_private(app, !native_audio::is_private()),
             "tray-show" => show_main_window(app),
             "tray-quit" => {
                 windows::graceful_shutdown(app);
@@ -518,6 +528,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         prev,
         next,
         like,
+        private,
         title,
         show,
         quit,
@@ -598,6 +609,35 @@ fn sleep_line((after, left): (Option<String>, u64), labels: &[String; 3]) -> Str
     }
 }
 
+/// Prywatna sesja z okna albo z zasobnika; Rust trzyma stan, bo bez okna zapisuje i wysyła odsłuchy sam.
+fn apply_private(app: &tauri::AppHandle, on: bool) {
+    native_audio::set_private(on);
+    if let Some(m) = app.try_state::<TrayMenu>() {
+        let _ = m.private.set_checked(on);
+    }
+    if on {
+        tauri::async_runtime::spawn(async {
+            let _ = discord::discord_clear_presence().await;
+        });
+    }
+    let flag = if on { "1" } else { "0" };
+    if app.get_webview_window("main").is_some()
+        && !windows::defer_ui_event("zenith-private-session", flag)
+    {
+        let _ = app.emit_to("main", "zenith-private-session", flag);
+    }
+}
+
+#[tauri::command]
+fn set_private_session(app: tauri::AppHandle, on: bool) {
+    apply_private(&app, on);
+}
+
+#[tauri::command]
+fn private_session() -> bool {
+    native_audio::is_private()
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 fn set_tray_labels(
@@ -606,6 +646,7 @@ fn set_tray_labels(
     prev: String,
     next: String,
     like: String,
+    private: String,
     show: String,
     quit: String,
     sleep_mins: String,
@@ -617,6 +658,7 @@ fn set_tray_labels(
         menu.prev.set_text(prev).map_err(|e| e.to_string())?;
         menu.next.set_text(next).map_err(|e| e.to_string())?;
         menu.like.set_text(like).map_err(|e| e.to_string())?;
+        menu.private.set_text(private).map_err(|e| e.to_string())?;
         menu.show.set_text(show).map_err(|e| e.to_string())?;
         menu.quit.set_text(quit).map_err(|e| e.to_string())?;
         *menu.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -1148,6 +1190,8 @@ pub fn run() {
             autostart::autostart_set,
             set_tray_labels,
             set_close_to_tray,
+            set_private_session,
+            private_session,
             tray_available,
             set_global_hotkeys,
             set_global_hotkey_bindings,

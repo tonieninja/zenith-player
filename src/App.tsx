@@ -16,6 +16,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
@@ -213,6 +214,7 @@ import {
 import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
 import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
 import { isDisliked, markDisliked, skipIfDisliked } from './plugins/skipDisliked';
+import { isPrivate, setPrivate, subscribePrivate } from './plugins/privateSession';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
   abLoopPhase,
@@ -427,6 +429,7 @@ import {
   ChevronLeft,
   ChevronRight,
   UserCircle,
+  VenetianMask,
   Share2,
   Minus,
   Square,
@@ -982,6 +985,17 @@ export default function App() {
     return () => void off.then((fn) => fn()).catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    // okno odbudowane z zasobnika dziedziczy sesję prywatną włączoną tam bez niego
+    void invoke<boolean>('private_session')
+      .then((v) => setPrivate(v, true))
+      .catch(() => undefined);
+    const off = listen<string>('zenith-private-session', (e) =>
+      setPrivate(e.payload === '1', true)
+    );
+    return () => void off.then((fn) => fn()).catch(() => undefined);
+  }, []);
+
   const answerCloseAsk = useCallback(async (keep: boolean) => {
     setCloseAsk(false);
     localStorage.setItem(TRAY_CLOSE_ASKED, '1');
@@ -1229,6 +1243,7 @@ export default function App() {
       prev: tt.hkAction_prev,
       next: tt.trayNext,
       like: tt.trayLike,
+      private: tt.privateSession,
       show: tt.trayShow,
       quit: tt.trayQuit,
       sleepMins: tt.sleepStopsIn,
@@ -2151,6 +2166,7 @@ export default function App() {
 
   const [logoutAsk, setLogoutAsk] = useState(false);
   const [closeAsk, setCloseAsk] = useState(false);
+  const privateOn = useSyncExternalStore(subscribePrivate, isPrivate);
   const handleLogout = useCallback(() => {
     setLoginBusy(false);
     loginDoneRef.current = false;
@@ -6623,6 +6639,18 @@ export default function App() {
           />
         </div>
         <div className="titlebar-actions">
+          <button
+            type="button"
+            className={`titlebar-pill-btn private-session-btn no-window-drag${privateOn ? ' active' : ''}`}
+            aria-pressed={privateOn}
+            aria-label={t.privateSession}
+            title={privateOn ? t.privateSessionOn : t.privateSessionOff}
+            data-testid="private-session"
+            onClick={() => setPrivate(!privateOn)}
+          >
+            <VenetianMask size={17} />
+            {privateOn && <span className="hide-on-mobile">{t.privateSession}</span>}
+          </button>
           {/* zalogowany ma menu konta także bez sieci, bo tylko tam jest wylogowanie */}
           {libAuthed || (accounts.length > 0 && !isOffline) ? (
             <div className="account-menu-anchor" data-tour="login">

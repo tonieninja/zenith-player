@@ -9,7 +9,7 @@ pub mod tempo;
 
 pub use decode::{pcm, FileDecoder};
 pub use dsp::{parse_equalizer_apo, PeqBand};
-pub(crate) use plugins::sleep_now;
+pub(crate) use plugins::{is_private, set_private, sleep_now};
 
 pub use source::set_spool_dir;
 
@@ -2176,15 +2176,18 @@ pub mod headless {
     fn log_current(listened: f64) {
         let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
         let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
-        let _ = crate::db::log_play(&crate::db::PlayIn {
-            video_id: s("id"),
-            title: s("title"),
-            artist: s("artist"),
-            album: track["album"].as_str().map(String::from),
-            duration: track["durationSec"].as_f64(),
-            listened,
-            at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
-        });
+        // prywatna sesja: bez historii, Podsumowania i statystyk
+        if !plugins::is_private() {
+            let _ = crate::db::log_play(&crate::db::PlayIn {
+                video_id: s("id"),
+                title: s("title"),
+                artist: s("artist"),
+                album: track["album"].as_str().map(String::from),
+                duration: track["durationSec"].as_f64(),
+                listened,
+                at: Some(h(|h| h.started_ms)).filter(|&t| t > 0),
+            });
+        }
         h(|h| {
             h.cur_t = 0.0;
             h.heard = 0.0;
@@ -2674,7 +2677,9 @@ pub mod headless {
                 h.plan["discordPaused"].as_str().map(String::from),
             )
         });
-        let Some(client_id) = cid else { return };
+        let Some(client_id) = cid.filter(|_| !plugins::is_private()) else {
+            return;
+        };
         let s = snapshot();
         let payload = crate::discord::PresencePayload {
             client_id,
