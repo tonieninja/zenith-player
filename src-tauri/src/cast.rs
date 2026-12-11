@@ -281,7 +281,8 @@ struct Session {
     app: Option<(String, String)>,
     joined: bool,
     media_id: Option<i64>,
-    launching: bool,
+    // kiedy poszedł LAUNCH: odbiornik może go przemilczeć, a bez terminu ładowanie wisiałoby bez końca
+    launching: Option<Instant>,
     pending: Option<Pending>,
     waiting: Option<(u64, Reply, Instant)>,
     poll_at: Instant,
@@ -320,10 +321,26 @@ impl Session {
         self.emit();
     }
 
+    fn expire(&mut self) {
+        if self.launching.is_some_and(|t| t.elapsed() > LOAD_TIMEOUT) {
+            self.launching = None;
+            if let Some(p) = self.pending.take() {
+                let _ = p.reply.send(Err("launch timed out".into()));
+            }
+        }
+        if self
+            .waiting
+            .as_ref()
+            .is_some_and(|w| w.2.elapsed() > LOAD_TIMEOUT)
+        {
+            self.fail_load("load timed out");
+        }
+    }
+
     fn load(&mut self, link: &mut Link, p: Pending) -> Result<(), String> {
         let Some((tid, sid)) = self.app.clone().filter(|_| self.joined) else {
-            if !self.launching {
-                self.launching = true;
+            if self.launching.is_none() {
+                self.launching = Some(Instant::now());
                 let id = self.next();
                 link.send(
                     PLATFORM,
@@ -415,7 +432,7 @@ impl Session {
                     }
                     self.app = Some(app.clone());
                     self.joined = true;
-                    self.launching = false;
+                    self.launching = None;
                     let id = self.next();
                     link.send(
                         &app.0,
@@ -428,7 +445,7 @@ impl Session {
                 }
             }
             // aplikację zamknięto pilotem albo przejęła ją inna; YouTube Music kończy wtedy przesyłanie
-            None if self.app.is_some() && !self.launching => return Ok(Some(Flow::Ended)),
+            None if self.app.is_some() && self.launching.is_none() => return Ok(Some(Flow::Ended)),
             None => {}
         }
         self.emit();
@@ -484,7 +501,7 @@ impl Session {
             }
             (NS_RECV, "RECEIVER_STATUS") => return self.receiver_status(link, &v["status"]),
             (NS_RECV, "LAUNCH_ERROR" | "INVALID_REQUEST") => {
-                self.launching = false;
+                self.launching = None;
                 let why = v["reason"].as_str().unwrap_or("launch failed").to_string();
                 if let Some(p) = self.pending.take() {
                     let _ = p.reply.send(Err(why));
@@ -534,13 +551,7 @@ impl Session {
                     Err(TryRecvError::Empty) => break,
                 }
             }
-            if self
-                .waiting
-                .as_ref()
-                .is_some_and(|w| w.2.elapsed() > LOAD_TIMEOUT)
-            {
-                self.fail_load("load timed out");
-            }
+            self.expire();
             let mut beat = || -> Result<(), String> {
                 if ping.elapsed() >= PING_EVERY {
                     ping = Instant::now();
@@ -651,7 +662,7 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
         app: None,
         joined: false,
         media_id: None,
-        launching: false,
+        launching: None,
         pending: None,
         waiting: None,
         poll_at: Instant::now(),
@@ -858,10 +869,29 @@ async fn direct_url(app: AppHandle, id: &str) -> Result<String, String> {
     }
     // pobrany plik nie ma linku, a link przez IPv6 komputera telewizor dostałby z błędem 403
     crate::stream::evict_cached_url(id);
-    crate::stream::recover_upstream(id, 0, "")
-        .await
-        .map(|u| u.url)
-        .ok_or_else(|| "no stream".to_string())
+    castable_url(String::new(), |n, failed| async move {
+        crate::stream::recover_upstream(id, n, &failed).await
+    })
+    .await
+    .ok_or_else(|| "no stream".to_string())
+}
+
+// pierwszy zestaw klientów bywa zablokowany, a kolejne dają link; ten przez IPv6 telewizor dostałby z 403
+async fn castable_url<F, Fut>(mut failed: String, recover: F) -> Option<String>
+where
+    F: Fn(usize, String) -> Fut,
+    Fut: std::future::Future<Output = Option<crate::stream_proxy::Upstream>>,
+{
+    for n in 0..crate::stream::RECOVERY_ATTEMPTS {
+        let Some(u) = recover(n, failed.clone()).await else {
+            continue;
+        };
+        if !bound_to_v6(&u.url) {
+            return Some(u.url);
+        }
+        failed = u.url;
+    }
+    None
 }
 
 async fn aac_url(app: AppHandle, id: &str) -> Result<String, String> {
@@ -978,10 +1008,12 @@ pub async fn cast_load(
                 url = if aac {
                     aac_url(app.clone(), &id).await?
                 } else {
-                    crate::stream::recover_upstream(&id, 0, &url)
-                        .await
-                        .map(|u| u.url)
-                        .ok_or(e)?
+                    castable_url(url.clone(), |n, failed| {
+                        let id = id.clone();
+                        async move { crate::stream::recover_upstream(&id, n, &failed).await }
+                    })
+                    .await
+                    .ok_or(e)?
                 };
             }
             r => return r,
@@ -1031,6 +1063,66 @@ mod tests {
         s.conn = "closed";
         remember(&s);
         assert!(live().is_none());
+    }
+
+    #[test]
+    fn a_launch_the_receiver_ignores_ends_the_load_instead_of_hanging() {
+        let session = |launching| {
+            let (reply, rx) = tokio::sync::oneshot::channel();
+            let s = Session {
+                emit: Arc::new(|_: &Status| {}),
+                status: Status::default(),
+                req: 0,
+                app: None,
+                joined: false,
+                media_id: None,
+                launching,
+                pending: Some(Pending {
+                    media: Value::Null,
+                    start: 0.0,
+                    autoplay: true,
+                    reply,
+                }),
+                waiting: None,
+                poll_at: Instant::now(),
+            };
+            (s, rx)
+        };
+        let (mut fresh, mut rx) = session(Some(Instant::now()));
+        fresh.expire();
+        assert!(rx.try_recv().is_err() && fresh.launching.is_some());
+        let (mut old, mut rx) =
+            session(Instant::now().checked_sub(LOAD_TIMEOUT + Duration::from_secs(1)));
+        old.expire();
+        assert!(matches!(rx.try_recv(), Ok(Err(e)) if e == "launch timed out"));
+        assert!(
+            old.launching.is_none(),
+            "kolejne ładowanie musi znów wysłać LAUNCH"
+        );
+    }
+
+    #[test]
+    fn a_fresh_cast_link_comes_from_any_client_set_and_never_through_ipv6() {
+        let up = |url: &str| crate::stream_proxy::Upstream {
+            url: url.into(),
+            user_agent: String::new(),
+        };
+        let v6 = "https://rr.googlevideo.com/videoplayback?ip=2a01%3A1%3A%3A1&mime=audio%2Fwebm";
+        let v4 = "https://rr.googlevideo.com/videoplayback?ip=1.2.3.4&mime=audio%2Fmp4";
+        let tried = Mutex::new(Vec::new());
+        let got = tauri::async_runtime::block_on(castable_url("old".into(), |n, failed| {
+            tried.lock().unwrap().push((n, failed));
+            let r = match n {
+                0 => None,
+                1 => Some(up(v6)),
+                _ => Some(up(v4)),
+            };
+            async move { r }
+        }));
+        assert_eq!(got.as_deref(), Some(v4));
+        let tried = tried.into_inner().unwrap();
+        assert_eq!(tried.len(), crate::stream::RECOVERY_ATTEMPTS);
+        assert_eq!(tried[2].1, v6, "link przez IPv6 liczy się jako nieudany");
     }
 
     #[test]
