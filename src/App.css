@@ -87,9 +87,9 @@ textarea,
   user-select: text;
 }
 
+/* bez -webkit- obok: Lightning CSS przy tej parze zostawia tylko prefiks, którego WebView2 nie zna */
 html.window-occluded * {
   backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 ::selection {
@@ -2242,18 +2242,22 @@ button.control-icon-btn {
 
 .progress-bar-track {
   flex: 1;
-  height: 4px;
+  height: 6px;
   background-color: rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   cursor: pointer;
   position: relative;
   overflow: hidden;
-  transition: height 0.2s;
+  /* 4 px w spoczynku, 6 px pod kursorem; przejście height przeliczało układ całego okna w każdej klatce */
+  transform: scaleY(0.6667);
+  transition: transform 0.2s;
 }
 
-.progress-bar-wrapper:hover .progress-bar-track {
+.progress-bar-wrapper:hover .progress-bar-track,
+.progress-bar-wrapper.scrubbing .progress-bar-track,
+.progress-bar-track:focus-visible {
   background-color: rgba(255, 255, 255, 0.18);
-  height: 6px;
+  transform: none;
   overflow: visible;
 }
 
@@ -2369,18 +2373,19 @@ svg.lucide {
   width: 90px;
   min-width: 40px;
   flex-shrink: 1;
-  height: 4px;
+  height: 6px;
   background-color: rgba(255, 255, 255, 0.12);
   border-radius: 2px;
   cursor: pointer;
-  transition: height 0.2s;
+  transform: scaleY(0.6667);
+  transition: transform 0.2s;
 }
 
 .volume-bar-track:hover {
-  height: 6px;
+  transform: none;
 }
 
-/* pasek ma 4 px; niewidoczny pas nad i pod nim łapie klik i przeciąganie */
+/* pasek ma 4 px; niewidoczny pas nad i pod nim łapie klik i przeciąganie (12 px po skali 2/3 to dawne 8) */
 .volume-bar-track {
   position: relative;
 }
@@ -2388,7 +2393,7 @@ svg.lucide {
 .volume-bar-track::before {
   content: '';
   position: absolute;
-  inset: -8px 0;
+  inset: -12px 0;
 }
 
 .progress-bar-track:focus-visible .progress-bar-handle {
@@ -2428,17 +2433,6 @@ svg.lucide {
   justify-content: center;
   align-items: center;
   animation: modalFadeIn 0.3s var(--ease-spring);
-}
-
-.global-modal-overlay::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  /* 8 px zamiast 24: rozmycie całego okna liczone co klatkę w 4K tnie płynność, a ciemna zasłona i tak kryje tło */
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  pointer-events: none;
-  z-index: -1;
 }
 
 @keyframes modalFadeIn {
@@ -2528,6 +2522,7 @@ svg.lucide {
 .progress-bar-wrapper:hover .progress-bar-track.has-wave,
 .progress-bar-wrapper.scrubbing .progress-bar-track.has-wave {
   height: 22px;
+  transform: none;
   background-color: transparent;
   overflow: visible;
 }
@@ -2601,7 +2596,6 @@ svg.lucide {
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   display: flex;
   flex-direction: column;
-  backdrop-filter: blur(14px);
 }
 
 .modal-body {
@@ -2692,7 +2686,7 @@ button.modal-close-icon {
   background: rgba(255, 255, 255, 0.55);
   transform: translateY(-50%);
   transition:
-    left 0.2s var(--ease-spring),
+    transform 0.2s var(--ease-spring),
     background 0.2s;
 }
 
@@ -2702,7 +2696,7 @@ button.modal-close-icon {
 }
 
 .plugin-toggle.on .plugin-toggle-knob {
-  left: 23px;
+  transform: translate(20px, -50%);
   background: #07070b;
 }
 
@@ -5377,13 +5371,9 @@ html.has-cover-theme .main-play-pause-circle {
 .onboarding-spotlight-hole {
   position: fixed;
   border-radius: 12px;
+  /* bez przejścia: każda klatka ruchu przemalowywała cień 9999 px, czyli całe okno */
   box-shadow: 0 0 0 9999px rgba(6, 8, 14, 0.78);
   pointer-events: none;
-  transition:
-    top 0.35s ease,
-    left 0.35s ease,
-    width 0.35s ease,
-    height 0.35s ease;
   z-index: 1;
 }
 
@@ -5561,8 +5551,6 @@ html.has-cover-theme .main-play-pause-circle {
 
 .glass-modal-container {
   background: linear-gradient(160deg, #1c1e27 0%, #121319 100%);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.1);
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 64px);
@@ -5695,7 +5683,8 @@ html.has-cover-theme .main-play-pause-circle {
 .duck-meter-fill {
   height: 100%;
   background: var(--accent-1);
-  transition: width 90ms linear;
+  transform-origin: left;
+  transition: transform 90ms linear;
 }
 
 .duck-meter-fill.ducking {

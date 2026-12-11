@@ -3,7 +3,8 @@ import { readDuckMeter, type DuckMeter as Meter } from '../../plugins/duckOnVoic
 
 const SCALE = 0.2;
 // pierwiastek rozciąga dół skali, bo tam leżą wszystkie sensowne progi mowy
-const pos = (v: number) => `${Math.sqrt(Math.min(Math.max(v, 0), SCALE) / SCALE) * 100}%`;
+const frac = (v: number) => Math.sqrt(Math.min(Math.max(v, 0), SCALE) / SCALE);
+const pos = (v: number) => `${frac(v) * 100}%`;
 
 type Props = {
   threshold: number;
@@ -40,7 +41,7 @@ export function DuckMeter({ threshold, label, idle, listening, ducking }: Props)
       >
         <div
           className={`duck-meter-fill${meter?.ducking ? ' ducking' : ''}`}
-          style={{ width: pos(level) }}
+          style={{ transform: `scaleX(${frac(level)})` }}
         />
         <div className="duck-meter-mark release" style={{ left: pos(threshold * 0.6) }} />
         <div className="duck-meter-mark" style={{ left: pos(threshold) }} />
