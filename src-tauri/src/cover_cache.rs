@@ -237,10 +237,8 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         .flatten()
         .ok_or(415u16)?;
     if let (Some(f), Some(d)) = (file, dir) {
-        let tmp = f.with_extension("tmp");
-        if tokio::fs::write(&tmp, &out).await.is_ok() {
-            let _ = tokio::fs::rename(&tmp, &f).await;
-        }
+        let body = out.clone();
+        let _ = tokio::task::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
         if WRITES.fetch_add(1, Ordering::Relaxed).is_multiple_of(64) {
             tokio::task::spawn_blocking(move || trim(&d, MAX_BYTES, TRIM_TO));
         }

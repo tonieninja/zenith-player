@@ -2646,6 +2646,9 @@ pub mod headless {
         });
     }
 
+    // zapis stanu przychodzi z kilku wątków, a take_restore przepisuje plik; jedna blokada na oba
+    static STATE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn state_path() -> Option<std::path::PathBuf> {
         let e = engine()?;
         let dir = e.app.as_ref()?.path().app_data_dir().ok()?;
@@ -2683,27 +2686,29 @@ pub mod headless {
             })
         });
         let Ok(bytes) = bytes else { return };
-        // zapis przychodzi z kilku wątków naraz; blokada i podmiana pliku nie zostawiają uciętego JSON-a
-        static SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _g = SAVE.lock().unwrap_or_else(|e| e.into_inner());
-        let tmp = p.with_extension("tmp");
-        if std::fs::write(&tmp, bytes).is_ok() {
-            let _ = std::fs::rename(&tmp, &p);
+        let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Err(e) = crate::fsx::write_atomic(&p, bytes) {
+            crate::diag::warn(format!("[zenith] engine state not saved: {e}"));
         }
     }
 
     pub fn take_restore(s: Snapshot) -> Value {
-        let mut disk = state_path()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .unwrap_or(Value::Null);
-        // liczniki z pliku tylko po starcie aplikacji; potem wypadają z niego, żeby nie liczyć ich drugi raz
-        let ext = plugins::take().unwrap_or_else(|| disk["ext"].clone());
-        if let (Some(o), Some(p)) = (disk.as_object_mut(), state_path()) {
-            if o.remove("ext").is_some() {
-                let _ = std::fs::write(p, Value::Object(o.clone()).to_string());
+        // odczyt i przepisanie pod tą samą blokadą co zapis, inaczej starsza kopia przykrywała nowszy stan
+        let (ext, disk) = {
+            let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+            let mut disk = state_path()
+                .and_then(|p| std::fs::read_to_string(p).ok())
+                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .unwrap_or(Value::Null);
+            // liczniki z pliku tylko po starcie aplikacji; potem wypadają z niego, żeby nie liczyć ich drugi raz
+            let ext = plugins::take().unwrap_or_else(|| disk["ext"].clone());
+            if let (Some(o), Some(p)) = (disk.as_object_mut(), state_path()) {
+                if o.remove("ext").is_some() {
+                    let _ = crate::fsx::write_atomic(&p, Value::Object(o.clone()).to_string());
+                }
             }
-        }
+            (ext, disk)
+        };
 
         h(|h| {
             serde_json::json!({

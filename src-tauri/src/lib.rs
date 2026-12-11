@@ -16,6 +16,7 @@ mod discover;
 mod downloads;
 mod dualsense;
 mod export_file;
+mod fsx;
 mod innertube;
 mod jsc;
 mod karaoke;

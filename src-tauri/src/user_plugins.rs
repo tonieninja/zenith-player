@@ -155,8 +155,8 @@ fn enabled(root: &Path) -> Vec<String> {
 }
 
 fn save_enabled(root: &Path, ids: &[String]) -> Result<(), String> {
-    std::fs::create_dir_all(root).map_err(|e| e.to_string())?;
-    std::fs::write(root.join("enabled.json"), json!(ids).to_string()).map_err(|e| e.to_string())
+    crate::fsx::write_atomic(&root.join("enabled.json"), json!(ids).to_string())
+        .map_err(|e| e.to_string())
 }
 
 fn installed(root: &Path) -> Vec<Manifest> {
@@ -212,7 +212,7 @@ impl Host {
             return;
         }
         let text = Value::Object(lock(&st.map).clone()).to_string();
-        if let Err(e) = std::fs::write(&st.path, text) {
+        if let Err(e) = crate::fsx::write_atomic(&st.path, text) {
             st.dirty.store(true, Ordering::Relaxed);
             set_error(&self.id, Some(format!("storage: {e}")));
         }

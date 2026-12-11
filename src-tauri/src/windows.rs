@@ -55,15 +55,19 @@ fn aux_closed_file(app: &AppHandle) -> Option<std::path::PathBuf> {
 }
 
 /// Okno wtyczki zamknięte, gdy nie ma okna głównego; zapis na dysku przetrwa też wyjście z zasobnika.
+// zamknięcie okna i odczyt przy starcie mogą przyjść naraz; bez blokady jedna z etykiet ginęła
+static AUX_CLOSED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn note_aux_closed(app: &AppHandle, label: &str) {
     let Some(path) = aux_closed_file(app) else {
         return;
     };
+    let _g = AUX_CLOSED.lock().unwrap_or_else(|e| e.into_inner());
     let mut list = std::fs::read_to_string(&path).unwrap_or_default();
     if !list.lines().any(|l| l == label) {
         list.push_str(label);
         list.push('\n');
-        let _ = std::fs::write(path, list);
+        let _ = crate::fsx::write_atomic(&path, list);
     }
 }
 
@@ -72,8 +76,12 @@ pub fn aux_closed_take(app: AppHandle) -> Vec<String> {
     let Some(path) = aux_closed_file(&app) else {
         return Vec::new();
     };
-    let list = std::fs::read_to_string(&path).unwrap_or_default();
-    let _ = std::fs::remove_file(&path);
+    let list = {
+        let _g = AUX_CLOSED.lock().unwrap_or_else(|e| e.into_inner());
+        let list = std::fs::read_to_string(&path).unwrap_or_default();
+        let _ = std::fs::remove_file(&path);
+        list
+    };
     list.lines()
         .filter(|l| REMEMBERED_LABELS.contains(l))
         .map(String::from)
