@@ -82,7 +82,6 @@ import {
   type HomeChip,
   getTrackRefs,
   getRelatedTracks,
-  preloadImage,
   resolveLoginState,
   searchMusic,
   searchMusicPage,
@@ -609,12 +608,6 @@ export default function App() {
   const [searchFailed, setSearchFailed] = useState(false);
   const [showSplash, setShowSplash] = useState(() => !isRestoredUi());
   const [splashLeaving, setSplashLeaving] = useState(false);
-
-  const [prefetchTotal, setPrefetchTotal] = useState(0);
-  const [prefetchDone, setPrefetchDone] = useState(0);
-  const [prefetchComplete, setPrefetchComplete] = useState(false);
-  const [minSplashElapsed, setMinSplashElapsed] = useState(false);
-  const mountedRef = useRef(true);
 
   const audioRef = useRef<PlayerAudio | null>(null);
   const nerdSrc = useCallback(() => audioRef.current?.src ?? '', []);
@@ -1336,56 +1329,20 @@ export default function App() {
     [lang, navigateTo, setFeedTabLoading]
   );
 
-  const showSplashRef = useLatest(showSplash);
-  const splashFedRef = useRef(false);
-  const startBackgroundPrefetch = useCallback(
-    (tracks: Track[]) => {
-      // ten stan rysuje tylko pasek ekranu startowego; później każde wejście na Główną dokładałoby 3 rendery
-      if (!showSplashRef.current || splashFedRef.current) return;
-      // migawka z poprzedniego startu już karmi splash; odpowiedź sieci zaczęłaby ładowanie okładek od zera
-      splashFedRef.current = true;
-      if (!tracks || tracks.length === 0) {
-        setPrefetchComplete(true);
-        return;
-      }
-      const covers = tracks
-        .filter((t) => Boolean(t.cover))
-        .slice(0, 2)
-        .map((t) => preloadImage(t.coverSmall || t.cover));
-      setPrefetchTotal(covers.length || 1);
-      setPrefetchDone(0);
-      setPrefetchComplete(false);
-      if (!covers.length) {
-        setPrefetchComplete(true);
-        return;
-      }
-      const bump = () => setPrefetchDone((prev) => prev + 1);
-      covers.forEach((p) => p.then(bump, bump));
-      Promise.allSettled(covers).then(() => {
-        if (mountedRef.current) setPrefetchComplete(true);
-      });
-    },
-    [showSplashRef]
-  );
-
   // klucz (język i stan logowania) Głównej z sieci; pusty, gdy widać migawkę albo nic
   const homeKeyRef = useRef('');
   const quickFromCacheRef = useRef(false);
   const homeEmptyRef = useLatest(homeSections.length === 0 && quickPicks.length === 0);
 
-  const showCachedHome = useCallback(
-    async (language: Language, seq: number) => {
-      const snap = loadHomeSnapshot(await homeFeedKey(language).catch(() => ''));
-      // sieć mogła odpowiedzieć szybciej niż odczyt ciasteczek
-      if (!snap || seq !== feedSeqRef.current.home || homeKeyRef.current) return;
-      quickFromCacheRef.current = snap.quickPicks.length > 0;
-      setHomeSections(snap.sections);
-      setQuickPicks(snap.quickPicks);
-      setHomeChips(snap.chips);
-      startBackgroundPrefetch([...snap.quickPicks, ...snap.sections.flatMap((s) => s.items)]);
-    },
-    [startBackgroundPrefetch]
-  );
+  const showCachedHome = useCallback(async (language: Language, seq: number) => {
+    const snap = loadHomeSnapshot(await homeFeedKey(language).catch(() => ''));
+    // sieć mogła odpowiedzieć szybciej niż odczyt ciasteczek
+    if (!snap || seq !== feedSeqRef.current.home || homeKeyRef.current) return;
+    quickFromCacheRef.current = snap.quickPicks.length > 0;
+    setHomeSections(snap.sections);
+    setQuickPicks(snap.quickPicks);
+    setHomeChips(snap.chips);
+  }, []);
 
   const homeMoreBusyRef = useRef(false);
   const homeMoreFailsRef = useRef(0);
@@ -1454,10 +1411,7 @@ export default function App() {
         .then((feed) => {
           if (dataSeq !== feedSeqRef.current.home) return;
           // pusta odpowiedź to zwykle brak sieci: zostaje to, co już widać, choćby migawka
-          if (!feed.sections.length && !feed.quickPicks.length) {
-            startBackgroundPrefetch([]);
-            return;
-          }
+          if (!feed.sections.length && !feed.quickPicks.length) return;
           const fresh = feed.key !== homeKeyRef.current;
           homeKeyRef.current = feed.key;
           const base = stableOrderSections(feed.sections);
@@ -1483,14 +1437,12 @@ export default function App() {
           }
           setHomeChips(feed.chips);
           setHomeHasMore(feed.more);
-          const items = [...feed.quickPicks, ...base.flatMap((s) => s.items)];
-          startBackgroundPrefetch(items);
-          items
+          [...feed.quickPicks, ...base.flatMap((s) => s.items)]
             .filter((i) => i.type === 'track')
             .slice(0, 3)
             .forEach((t) => prefetchStream(t));
         })
-        .catch(() => startBackgroundPrefetch([]))
+        .catch(() => undefined)
         .finally(() => {
           window.clearTimeout(safety);
           if (dataSeq === feedSeqRef.current.home) setFeedTabLoading('home', false);
@@ -1501,7 +1453,6 @@ export default function App() {
       navigateTo,
       setFeedTabLoading,
       prefetchStream,
-      startBackgroundPrefetch,
       showCachedHome,
       homeEmptyRef,
       loadHomeNext,
@@ -5081,30 +5032,15 @@ export default function App() {
     audio.volume = volumeRef.current;
   }, [audio, volumeRef]);
 
+  // splash tylko zasłania pierwsze rysowanie: pod nim są już szkielety i ostatni utwór, więc nie czeka na sieć
   useEffect(() => {
-    mountedRef.current = true;
-    const minTimer = window.setTimeout(() => setMinSplashElapsed(true), 600);
-    const leaveTimer = window.setTimeout(() => setSplashLeaving(true), 2600);
-    const hardCap = window.setTimeout(() => {
-      setShowSplash(false);
-    }, 3000);
+    const leave = window.setTimeout(() => setSplashLeaving(true), 150);
+    const hide = window.setTimeout(() => setShowSplash(false), 300);
     return () => {
-      window.clearTimeout(minTimer);
-      window.clearTimeout(leaveTimer);
-      window.clearTimeout(hardCap);
-      mountedRef.current = false;
+      window.clearTimeout(leave);
+      window.clearTimeout(hide);
     };
   }, []);
-
-  useEffect(() => {
-    if (prefetchComplete && minSplashElapsed) {
-      setSplashLeaving(true);
-      const hide = window.setTimeout(() => {
-        if (mountedRef.current) setShowSplash(false);
-      }, 350);
-      return () => window.clearTimeout(hide);
-    }
-  }, [prefetchComplete, minSplashElapsed]);
 
   const rehydrateCurrent = useEffectEvent(() => {
     if (!currentTrack) return;
@@ -6838,20 +6774,6 @@ export default function App() {
         <div className={`startup-splash ${splashLeaving ? 'leaving' : ''}`}>
           <div className="startup-splash-title">Zenith</div>
           <div className="startup-splash-subtitle">tonieninja</div>
-          <div className="startup-splash-progress" aria-hidden>
-            <div className="startup-splash-progress-track">
-              <div
-                className="startup-splash-progress-fill"
-                style={{
-                  width: prefetchTotal
-                    ? `${Math.round((prefetchDone / prefetchTotal) * 100)}%`
-                    : prefetchComplete
-                      ? '100%'
-                      : '0%',
-                }}
-              />
-            </div>
-          </div>
         </div>
       )}
       <div className="global-glass-bg">

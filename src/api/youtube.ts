@@ -355,15 +355,12 @@ export const GENRES = [
   },
 ];
 
-const imageCache = new Map<string, number>();
 const browseCache = new Map<string, { data: Section[]; ts: number }>();
 const librarySectionCache = new Map<string, { at: number; sections: Section[] }>();
 const searchCache = new Map<string, { data: SearchPage; ts: number }>();
 const suggestCache = new Map<string, SearchSuggestions>();
-const IMAGE_CACHE_LIMIT = 12;
 const BROWSE_CACHE_LIMIT = 6;
 const SEARCH_CACHE_LIMIT = 8;
-const IMAGE_CACHE_TTL = 30 * 60 * 1000;
 
 // TTL sprawdzany tylko przy odczycie zostawiał wygasłe listy w pamięci, dopóki nie wypchnął ich limit
 function dropExpired<T extends { ts: number }>(cache: Map<string, T>, ttl: number) {
@@ -379,45 +376,9 @@ function pruneOldest<T>(cache: Map<string, T>, limit: number) {
   }
 }
 
-export function preloadImage(url: string): Promise<void> {
-  if (!url) return Promise.resolve();
-  const cached = imageCache.get(url);
-  if (cached && Date.now() - cached < IMAGE_CACHE_TTL) return Promise.resolve();
-  if (cached) imageCache.delete(url);
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.decoding = 'async';
-    img.fetchPriority = 'low';
-    img.onload = () => {
-      imageCache.set(url, Date.now());
-      pruneOldest(imageCache, IMAGE_CACHE_LIMIT);
-      resolve();
-    };
-    img.onerror = () => {
-      if (url.includes('maxresdefault')) {
-        const fallback = url.replace('maxresdefault', 'hqdefault');
-        const img2 = new Image();
-        img2.decoding = 'async';
-        img2.fetchPriority = 'low';
-        img2.onload = () => {
-          imageCache.set(fallback, Date.now());
-          pruneOldest(imageCache, IMAGE_CACHE_LIMIT);
-          resolve();
-        };
-        img2.onerror = reject;
-        img2.src = fallback;
-      } else {
-        reject(new Error('img load failed'));
-      }
-    };
-    img.src = url;
-  });
-}
-
 let browseEpoch = 0;
 
 export function clearCaches() {
-  imageCache.clear();
   browseCache.clear();
   searchCache.clear();
   suggestCache.clear();
