@@ -189,6 +189,7 @@ import { contextMenuCoords, menuKeyIndex, PopoverMenu } from './components/ui/Po
 import { ModalOverlay, escapeTopModal, modalOpen } from './components/ui/ModalOverlay';
 import { clickOnKey, sliderKeyValue } from './components/ui/keyboard';
 import { CastButton } from './components/player/CastButton';
+import { SleepTimerButton } from './components/player/SleepTimerButton';
 import { NerdStats } from './components/player/NerdStats';
 import {
   castCmd,
@@ -311,12 +312,14 @@ import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keybo
 import { copyShareCardToClipboard } from './plugins/shareCard';
 import { copyTrackLink } from './plugins/copyTrackLink';
 import {
-  adoptSleepEndsAt,
-  getSleepEndsAt,
-  getSleepTimerMinutes,
-  rearmSleepTimer,
+  getSleep,
   registerSleepTimerCallback,
-  setSleepTimerMinutes,
+  setSleep,
+  sleepHolds,
+  sleepInMinutes,
+  sleepSecondsLeft,
+  sleepStopsHere,
+  subscribeSleep,
 } from './plugins/sleepTimer';
 import {
   getPlaybackPitch,
@@ -1200,6 +1203,9 @@ export default function App() {
       next: tt.trayNext,
       show: tt.trayShow,
       quit: tt.trayQuit,
+      sleepMins: tt.sleepStopsIn,
+      sleepTrack: tt.sleepStopsAfterTrack,
+      sleepQueue: tt.sleepStopsAtQueueEnd,
     }).catch(() => undefined);
   }, [lang]);
 
@@ -3390,6 +3396,7 @@ export default function App() {
     if (currentTrack) void loadTrack(currentTrack, false, undefined, progressRef.current);
   };
   const castAdvanceRef = useLatest(() => {
+    if (sleepStopsHere(loopMode === 'one' || queueIndex >= queue.length - 1)) return;
     if (loopMode !== 'one') playNext(true);
     else if (currentTrack) void loadTrack(currentTrack, true);
   });
@@ -3958,7 +3965,9 @@ export default function App() {
           left <= cfsNow + 30 &&
           radioForRef.current !== nearId &&
           loopModeRef.current !== 'all' &&
-          queueIndexRef.current >= queueRef.current.length - 1
+          queueIndexRef.current >= queueRef.current.length - 1 &&
+          // i tak stajemy po tym utworze, a radio odsunęłoby koniec kolejki
+          !sleepHolds(true)
         ) {
           radioForRef.current = nearId;
           void extendQueueWithRadio();
@@ -4001,6 +4010,7 @@ export default function App() {
         loopModeRef.current !== 'one' &&
         // pętla A-B przy końcu utworu nie może zostać przerwana przez przejście do następnego
         !getAbLoop().active &&
+        !sleepHolds(queueIndexRef.current >= queueRef.current.length - 1) &&
         d > 0 &&
         isPlayingRef.current
       ) {
@@ -4131,6 +4141,11 @@ export default function App() {
       if (audio.isCrossfading) return;
       if (autoFadePendingRef.current) {
         autoFadePendingRef.current = false;
+        return;
+      }
+      // Rust stanął tu sam z tego samego powodu, więc okno tylko zdejmuje wybór i gasi przycisk
+      if (sleepStopsHere(loopMode === 'one' || queueIndex >= queue.length - 1)) {
+        setIsPlaying(false);
         return;
       }
       // natywny silnik powtarza utwór sam, więc advance() dla „jeden utwór” biegnie tylko awaryjnie
@@ -4428,7 +4443,7 @@ export default function App() {
       ytmHistoryPlugin.adopt(r.ext.handoff);
       applyListenDelta(r.ext.stats, r.ext.handoff?.id ?? null);
       markWebhookSent(r.ext.handoff?.id ?? null);
-      if (pluginManager.isEnabled('sleep-timer')) adoptSleepEndsAt(r.ext.sleepEndsAt ?? 0);
+      if (pluginManager.isEnabled('sleep-timer')) setSleep(r.ext.sleep ?? null);
     }
     // głośność zmieniona skrótem w zasobniku; świeży silnik ma domyślne 0.8, które nadpisałoby zapamiętaną
     if (
@@ -4597,9 +4612,7 @@ export default function App() {
           webhook: pluginManager.isEnabled('webhook') ? getWebhookUrl() || null : null,
           stats: pluginManager.isEnabled('stats-tracker'),
           sponsorblock: pluginManager.isEnabled('sponsorblock'),
-          sleep: pluginManager.isEnabled('sleep-timer')
-            ? { mins: getSleepTimerMinutes(), endsAt: getSleepEndsAt() }
-            : null,
+          sleep: getSleep(),
           skip: sent
             .filter(
               (t) =>
@@ -4659,8 +4672,6 @@ export default function App() {
       for (const p of pluginManager.plugins) {
         if (AUX_WINDOW_PLUGINS[p.id]) continue;
         if (p.id === 'system-tray' || p.id === 'global-hotkeys') continue;
-        // licznik snu rusza z pierwszym odtworzeniem, a nie z uruchomieniem aplikacji
-        if (p.id === 'sleep-timer') continue;
         if (pluginManager.isEnabled(p.id)) started.push((async () => p.onEnable?.())());
       }
       void Promise.allSettled(started);
@@ -5465,9 +5476,7 @@ export default function App() {
       queue: q.slice(start, start + 300).map(toRemote),
       queueOffset: start,
       queueIndex: idx,
-      sleepLeft: getSleepEndsAt()
-        ? Math.max(0, Math.round((getSleepEndsAt() - Date.now()) / 1000))
-        : 0,
+      sleepLeft: sleepSecondsLeft(),
     });
   });
   useEffect(() => {
@@ -5475,6 +5484,15 @@ export default function App() {
     const synced = lyrics?.synced?.map((l) => ({ time: l.time, text: l.text }));
     pushRemoteLyrics(currentTrack?.id ?? null, synced, lyrics?.text);
   }, [remoteEnabled, lyrics, currentTrack?.id]);
+  useEffect(
+    () =>
+      subscribeSleep(() => {
+        window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
+        remoteSnapRef.current();
+      }),
+    [remoteSnapRef]
+  );
+
   useEffect(() => {
     if (!remoteEnabled) return;
     // przeciąganie głośności zmienia stan co klatkę, a migawka niesie do 300 utworów kolejki
@@ -5556,14 +5574,10 @@ export default function App() {
         break;
       }
       case 'sleep':
-        if (c.minutes > 0) {
-          setSleepTimerMinutes(c.minutes);
-          if (pluginManager.isEnabled('sleep-timer')) rearmSleepTimer();
-          else pluginManager.setEnabled('sleep-timer', true);
-        } else {
-          pluginManager.setEnabled('sleep-timer', false);
-        }
-        remoteSnapRef.current();
+        // bez przycisku w pasku okno nie pokazałoby odliczania ustawionego z telefonu
+        if (c.minutes > 0 && !pluginManager.isEnabled('sleep-timer'))
+          pluginManager.setEnabled('sleep-timer', true);
+        sleepInMinutes(c.minutes);
         break;
       case 'playTrack':
         void handleItemClickRef.current(asTrack(c.track));
@@ -7989,6 +8003,7 @@ export default function App() {
               >
                 <Disc3 size={20} />
               </button>
+              {pluginStates['sleep-timer'] && <SleepTimerButton t={t} />}
               <CastButton
                 status={cast.status}
                 devices={cast.devices}

@@ -6970,8 +6970,19 @@ html.window-occluded *::after {
   white-space: nowrap;
 }
 
-.cast-btn.active {
+.cast-btn.active,
+.sleep-btn.active {
   color: var(--theme-accent, var(--accent-1));
+}
+
+.sleep-btn {
+  gap: 3px;
+}
+
+.sleep-left {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .zen-popover-section {

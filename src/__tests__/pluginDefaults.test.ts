@@ -39,7 +39,13 @@ describe('plugin defaults and grouping', () => {
       .map((p) => p.id)
       .sort();
     expect(on).toEqual(
-      [...CORE_ON, 'loudness-normalization', 'taskbar-buttons', 'window-title'].sort()
+      [
+        ...CORE_ON,
+        'loudness-normalization',
+        'taskbar-buttons',
+        'window-title',
+        'sleep-timer',
+      ].sort()
     );
   });
 

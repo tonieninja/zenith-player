@@ -375,6 +375,10 @@ struct TrayMenu {
     next: MenuItem<tauri::Wry>,
     show: MenuItem<tauri::Wry>,
     quit: MenuItem<tauri::Wry>,
+    menu: Menu<tauri::Wry>,
+    sleep: MenuItem<tauri::Wry>,
+    // „za {n} min”, „po tym utworze”, „po końcu kolejki” w języku okna
+    sleep_labels: Mutex<[String; 3]>,
 }
 
 static TRAY_READY: AtomicBool = AtomicBool::new(false);
@@ -455,6 +459,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(app, "tray-show", "Show Zenith", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&play, &next, &show, &quit])?;
+    let sleep = MenuItem::with_id(app, "tray-sleep", "", false, None::<&str>)?;
 
     // domyślna ikona to 16 px (Windows) albo 32 px (Linux), rozmyta w zasobniku przy skali powyżej 100%
     let tray_png: &[u8] = if cfg!(windows) {
@@ -498,24 +503,83 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         next,
         show,
         quit,
+        menu,
+        sleep,
+        sleep_labels: Mutex::new([
+            "Stops in {n} min".into(),
+            "Stops after this track".into(),
+            "Stops when the queue ends".into(),
+        ]),
     });
+    let handle = app.handle().clone();
+    std::thread::spawn(move || tray_sleep_loop(handle));
     TRAY_READY.store(true, Ordering::SeqCst);
     Ok(())
 }
 
+/// Odliczanie wyłącznika w zasobniku: pozycja na górze menu (dymków Linux nie ma) i dymek ikony.
+fn tray_sleep_loop(app: tauri::AppHandle) {
+    let mut shown = String::new();
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        let Some(m) = app.try_state::<TrayMenu>() else {
+            return;
+        };
+        let text = sleep_line(
+            native_audio::sleep_now(),
+            &m.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()),
+        );
+        if text == shown {
+            continue;
+        }
+        let _ = match (shown.is_empty(), text.is_empty()) {
+            (true, _) => m
+                .sleep
+                .set_text(&text)
+                .and_then(|_| m.menu.prepend(&m.sleep)),
+            (false, true) => m.menu.remove(&m.sleep),
+            (false, false) => m.sleep.set_text(&text),
+        };
+        if let Some(t) = app.tray_by_id("zenith-tray") {
+            let tip = if text.is_empty() {
+                "Zenith Player".to_string()
+            } else {
+                format!("Zenith Player\n{text}")
+            };
+            let _ = t.set_tooltip(Some(tip));
+        }
+        shown = text;
+    }
+}
+
+fn sleep_line((after, left): (Option<String>, u64), labels: &[String; 3]) -> String {
+    match after.as_deref() {
+        Some("track") => labels[1].clone(),
+        Some("queue") => labels[2].clone(),
+        _ if left > 0 => labels[0].replace("{n}", &left.div_ceil(60).to_string()),
+        _ => String::new(),
+    }
+}
+
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn set_tray_labels(
     app: tauri::AppHandle,
     play: String,
     next: String,
     show: String,
     quit: String,
+    sleep_mins: String,
+    sleep_track: String,
+    sleep_queue: String,
 ) -> Result<(), String> {
     if let Some(menu) = app.try_state::<TrayMenu>() {
         menu.play.set_text(play).map_err(|e| e.to_string())?;
         menu.next.set_text(next).map_err(|e| e.to_string())?;
         menu.show.set_text(show).map_err(|e| e.to_string())?;
         menu.quit.set_text(quit).map_err(|e| e.to_string())?;
+        *menu.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()) =
+            [sleep_mins, sleep_track, sleep_queue];
     }
     Ok(())
 }
@@ -1178,6 +1242,14 @@ pub fn run() {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
+
+    #[test]
+    fn tray_shows_minutes_rounded_up_or_the_stop_mode() {
+        let l = ["in {n} min".to_string(), "track".into(), "queue".into()];
+        assert_eq!(sleep_line((None, 61), &l), "in 2 min");
+        assert_eq!(sleep_line((None, 0), &l), "");
+        assert_eq!(sleep_line((Some("queue".into()), 0), &l), "queue");
+    }
 
     #[test]
     fn default_bindings_parse() {

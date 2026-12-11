@@ -1,63 +1,74 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  getSleepEndsAt,
-  rearmSleepTimer,
+  getSleep,
   registerSleepTimerCallback,
-  setSleepTimerMinutes,
+  setSleep,
+  sleepHolds,
+  sleepInMinutes,
+  sleepSecondsLeft,
+  sleepStopsHere,
   sleepTimerPlugin,
+  subscribeSleep,
 } from '../plugins/sleepTimer';
 
 describe('sleep timer', () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    localStorage.clear();
-  });
+  beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
-    sleepTimerPlugin.onDisable?.();
+    setSleep(null);
     vi.useRealTimers();
   });
 
-  it('fires once after the chosen minutes', () => {
+  it('fires once and never arms itself again', () => {
     const cb = vi.fn();
     registerSleepTimerCallback(cb);
-    setSleepTimerMinutes(15);
-    sleepTimerPlugin.onEnable?.();
-    expect(getSleepEndsAt()).toBeGreaterThan(Date.now());
-    vi.advanceTimersByTime(15 * 60 * 1000 - 1);
+    sleepInMinutes(15);
+    expect(sleepSecondsLeft()).toBe(900);
+    vi.advanceTimersByTime(15 * 60_000 - 1);
     expect(cb).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(cb).toHaveBeenCalledTimes(1);
-    expect(getSleepEndsAt()).toBe(0);
-  });
-
-  it('track changes do not push the deadline back', () => {
-    const cb = vi.fn();
-    registerSleepTimerCallback(cb);
-    setSleepTimerMinutes(30);
-    sleepTimerPlugin.onEnable?.();
-    const end = getSleepEndsAt();
-    for (let i = 0; i < 10; i++) {
-      vi.advanceTimersByTime(60_000);
-      sleepTimerPlugin.onNowPlaying?.({ isPlaying: true } as never);
-    }
-    expect(getSleepEndsAt()).toBe(end);
-    vi.advanceTimersByTime(20 * 60_000);
+    expect(getSleep()).toBeNull();
+    sleepTimerPlugin.onPlayStateChange?.(true);
+    sleepTimerPlugin.onNowPlaying?.({ isPlaying: true } as never);
+    vi.advanceTimersByTime(120 * 60_000);
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
-  it('rearm restarts the countdown and disable cancels it', () => {
+  it('a new choice replaces the old one, and turning the plugin off cancels it', () => {
     const cb = vi.fn();
     registerSleepTimerCallback(cb);
-    setSleepTimerMinutes(15);
-    sleepTimerPlugin.onEnable?.();
+    sleepInMinutes(15);
     vi.advanceTimersByTime(10 * 60_000);
-    setSleepTimerMinutes(45);
-    rearmSleepTimer();
+    sleepInMinutes(45);
     vi.advanceTimersByTime(40 * 60_000);
     expect(cb).not.toHaveBeenCalled();
     sleepTimerPlugin.onDisable?.();
     vi.advanceTimersByTime(60 * 60_000);
     expect(cb).not.toHaveBeenCalled();
-    expect(getSleepEndsAt()).toBe(0);
+    expect(getSleep()).toBeNull();
+  });
+
+  it('after this track stops at the next end; end of queue only at the last one', () => {
+    setSleep({ kind: 'track' });
+    expect(sleepHolds(false)).toBe(true);
+    expect(sleepStopsHere(false)).toBe(true);
+    expect(sleepStopsHere(false)).toBe(false);
+
+    setSleep({ kind: 'queue' });
+    expect(sleepStopsHere(false)).toBe(false);
+    expect(sleepHolds(true)).toBe(true);
+    expect(sleepStopsHere(true)).toBe(true);
+    expect(getSleep()).toBeNull();
+  });
+
+  it('a deadline already in the past (window rebuilt late) is dropped, and listeners hear every change', () => {
+    const heard = vi.fn();
+    const off = subscribeSleep(heard);
+    setSleep({ kind: 'time', endsAt: Date.now() - 1 });
+    expect(getSleep()).toBeNull();
+    setSleep({ kind: 'queue' });
+    off();
+    setSleep(null);
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 });

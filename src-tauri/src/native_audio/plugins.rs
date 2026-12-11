@@ -49,6 +49,8 @@ struct St {
     kept: Vec<(f64, f64)>,
     last_jump: f64,
     sleep_ends: u64,
+    // "track" albo "queue": stop na końcu utworu zamiast odliczania minut
+    stop_after: Option<String>,
     // stan do oddania istnieje dopiero po wejściu w tryb bez okna; plan od JS sam go nie tworzy
     active: bool,
     skipped_for: String,
@@ -79,7 +81,54 @@ pub fn scrobble_threshold(d: f64) -> f64 {
 }
 
 pub fn configure(plugins: &Value) {
-    st(|s| s.cfg = plugins.clone());
+    st(|s| apply_cfg(s, plugins));
+}
+
+fn apply_cfg(s: &mut St, plugins: &Value) {
+    // tylko zmiana od okna przestawia licznik; ten sam plan po jego zużyciu nie może uzbroić go drugi raz
+    if plugins["sleep"] != s.cfg["sleep"] {
+        set_sleep(s, &plugins["sleep"]);
+    }
+    s.cfg = plugins.clone();
+}
+
+fn set_sleep(s: &mut St, v: &Value) {
+    let kind = v["kind"].as_str().unwrap_or("");
+    s.sleep_ends = match kind {
+        "time" => v["endsAt"].as_f64().map_or(0, |t| t.max(0.0) as u64),
+        _ => 0,
+    };
+    s.stop_after = matches!(kind, "track" | "queue").then(|| kind.to_string());
+}
+
+fn holds(s: &St, at_queue_end: bool) -> bool {
+    match s.stop_after.as_deref() {
+        Some("track") => true,
+        Some("queue") => at_queue_end,
+        _ => false,
+    }
+}
+
+/// Zatrzymanie po utworze albo po kolejce: crossfade, gapless ani radio nie mogą zacząć następnego.
+pub fn sleep_holds(at_queue_end: bool) -> bool {
+    st(|s| holds(s, at_queue_end))
+}
+
+/// Koniec utworu: true, gdy tu trzeba stanąć; wybór jest jednorazowy, więc wtedy znika.
+pub fn stop_here(at_queue_end: bool) -> bool {
+    st(|s| {
+        let stop = holds(s, at_queue_end);
+        if stop {
+            s.stop_after = None;
+        }
+        stop
+    })
+}
+
+/// Dla zasobnika: tryb „po utworze” / „po kolejce” albo sekundy do końca odliczania.
+pub fn sleep_now() -> (Option<String>, u64) {
+    let (after, ends) = st(|s| (s.stop_after.clone(), s.sleep_ends));
+    (after, ends.saturating_sub(now_ms()).div_ceil(1000))
 }
 
 fn listen_of(track: &Value, playing: bool) -> Listen {
@@ -255,7 +304,6 @@ pub fn began(track: &Value, playing: bool) {
         s.cur = Some(c);
         s.active = true;
         s.stats_since = playing.then(Instant::now);
-        s.sleep_ends = s.cfg["sleep"]["endsAt"].as_u64().unwrap_or(0);
         s.kept.clear();
         s.last_jump = f64::NAN;
     });
@@ -293,19 +341,12 @@ pub fn play_state(playing: bool) {
         } else {
             None
         };
-        // jak w JS: po wygaśnięciu licznik startuje od nowa przy następnym odtworzeniu
-        if playing && s.sleep_ends == 0 {
-            if let Some(m) = s.cfg["sleep"]["mins"].as_f64().filter(|m| *m > 0.0) {
-                s.sleep_ends = now_ms() + (m * 60_000.0) as u64;
-            }
-        }
     });
 }
 
 /// Sekundy do końca wyłącznika czasowego dla telefonu z pilotem; 0, gdy nie odlicza.
 pub fn sleep_left() -> u64 {
-    let ends = st(|s| s.sleep_ends);
-    ends.saturating_sub(now_ms()).div_ceil(1000)
+    sleep_now().1
 }
 
 /// Mini odtwarzacz przewinął w środek fragmentu: użytkownik chce go usłyszeć.
@@ -531,13 +572,36 @@ fn state_json(s: &St) -> Value {
             "sessions": s.stats_sessions,
         },
         "failed": s.failed,
-        "sleepEndsAt": s.sleep_ends,
+        "sleep": match s.stop_after.as_deref() {
+            Some(k) => json!({ "kind": k }),
+            None if s.sleep_ends > 0 => json!({ "kind": "time", "endsAt": s.sleep_ends }),
+            None => Value::Null,
+        },
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sleep_is_one_shot_and_a_resent_plan_does_not_rearm_it() {
+        let mut s = St::default();
+        let track = json!({ "sleep": { "kind": "track" } });
+        apply_cfg(&mut s, &track);
+        assert!(holds(&s, false));
+        s.stop_after = None;
+        apply_cfg(&mut s, &track);
+        assert!(!holds(&s, true));
+
+        set_sleep(&mut s, &json!({ "kind": "queue" }));
+        assert!(!holds(&s, false) && holds(&s, true));
+        set_sleep(&mut s, &json!({ "kind": "time", "endsAt": 5_000.0 }));
+        assert_eq!((s.sleep_ends, s.stop_after.is_none()), (5_000, true));
+        assert_eq!(state_json(&s)["sleep"]["endsAt"], 5_000);
+        set_sleep(&mut s, &Value::Null);
+        assert_eq!((s.sleep_ends, state_json(&s)["sleep"].is_null()), (0, true));
+    }
 
     #[test]
     fn threshold_is_half_capped_at_four_minutes() {

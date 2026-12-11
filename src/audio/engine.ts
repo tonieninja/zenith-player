@@ -3,6 +3,7 @@ import { DualAudio } from './dualAudio';
 import { NativeAudio, type EngineSnapshot } from './nativeAudio';
 import type { Track } from '../api/youtube';
 import type { ListenHandoff, Scrobble } from '../plugins/scrobbler';
+import type { Sleep } from '../plugins/sleepTimer';
 
 export type PlayerAudio = DualAudio | NativeAudio;
 
@@ -34,7 +35,7 @@ export interface AudioRestore {
     handoff: ListenHandoff | null;
     stats: { totalSeconds: number; sessions: number };
     failed: { service: string; s: Scrobble }[];
-    sleepEndsAt: number;
+    sleep: Sleep;
   } | null;
 }
 

@@ -9,6 +9,7 @@ pub mod tempo;
 
 pub use decode::{pcm, FileDecoder};
 pub use dsp::{parse_equalizer_apo, PeqBand};
+pub(crate) use plugins::sleep_now;
 
 pub use source::set_spool_dir;
 
@@ -1643,6 +1644,10 @@ pub mod headless {
     fn loop_mode(p: &Value) -> String {
         p["loopMode"].as_str().unwrap_or("off").to_string()
     }
+    /// Ostatni utwór kolejki dla „stop po kolejce”; powtarzany w kółko utwór też nigdy jej nie kończy.
+    fn at_queue_end() -> bool {
+        h(|h| loop_mode(&h.plan) == "one" || index(&h.plan) + 1 >= queue_len(&h.plan))
+    }
     fn next_index(p: &Value) -> Option<usize> {
         let n = queue_len(p);
         let i = index(p);
@@ -1753,7 +1758,8 @@ pub mod headless {
         let Some(id) = seed["id"].as_str().map(str::to_string) else {
             return;
         };
-        if !wanted || RADIO_BUSY.swap(true, Ordering::SeqCst) {
+        // po utworze czy po kolejce i tak stajemy, a dopięte radio odsunęłoby koniec kolejki
+        if !wanted || plugins::sleep_holds(true) || RADIO_BUSY.swap(true, Ordering::SeqCst) {
             return;
         }
         tauri::async_runtime::spawn(async move {
@@ -1957,6 +1963,10 @@ pub mod headless {
         }
         // pętla A-B przy końcu utworu nie może zostać przerwana przejściem do następnego
         if s.paused || with(|st| st.ab.is_some()).unwrap_or(false) {
+            return;
+        }
+        // stop po tym utworze: przejście nie może zacząć następnego przed końcem
+        if plugins::sleep_holds(at_queue_end()) {
             return;
         }
         let Some(d) = s.d else { return };
@@ -2180,6 +2190,11 @@ pub mod headless {
             log_current(h(|h| h.heard));
         }
         let (loop_one, next) = h(|h| (loop_mode(&h.plan) == "one", next_index(&h.plan)));
+        if plugins::stop_here(at_queue_end()) {
+            save_state();
+            announce(false);
+            return;
+        }
         if loop_one {
             run_cmd(Cmd::Seek { t: 0.0 });
             tauri::async_runtime::spawn(async {
@@ -2309,7 +2324,10 @@ pub mod headless {
             return;
         }
         // koniec obsłużony już przez okno nie może przeskoczyć drugi raz, gdy okno zaraz potem zniknie
-        if CAST_DONE.swap(true, Ordering::SeqCst) || !is_headless() {
+        if CAST_DONE.swap(true, Ordering::SeqCst)
+            || !is_headless()
+            || plugins::stop_here(at_queue_end())
+        {
             return;
         }
         let n = h(|h| match loop_mode(&h.plan).as_str() {
