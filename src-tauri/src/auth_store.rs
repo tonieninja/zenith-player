@@ -10,6 +10,9 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 static LOGIN_POPUP_SYNC_READY: AtomicBool = AtomicBool::new(false);
 // ostatnia sesja z logowania, importu albo pliku; słoik webview jej nie dostaje, więc nic jej nie rotuje
 static SESSION: Mutex<Vec<StoredCookie>> = Mutex::new(Vec::new());
+// sesja została w słoiku okna, bo zapis przy starcie padł; po pierwszym udanym zapisie musi zniknąć,
+// inaczej przy następnym starcie przykryłaby nowszą sesję z pliku
+static JAR_KEPT: AtomicBool = AtomicBool::new(false);
 
 fn adopt(cookies: Vec<StoredCookie>) {
     crate::ytm_api::replace_cookie_cache(stored_to_header(&cookies));
@@ -313,7 +316,28 @@ pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     }
     let path = session_path(&app)?;
     let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
-    crate::secret_store::write_session(&path, &json)
+    if let Err(e) = crate::secret_store::write_session(&path, &json) {
+        // plik nadal trzyma tę samą sesję (np. ponowny zapis przy starcie), więc restart nic nie straci
+        let same = crate::secret_store::read_session(&path).is_ok_and(|(raw, _)| raw == json);
+        if !same {
+            return Err(e);
+        }
+        crate::diag::warn(format!(
+            "[zenith] session file not rewritten, it is unchanged: {e}"
+        ));
+        return Ok(());
+    }
+    if JAR_KEPT.swap(false, Ordering::SeqCst) {
+        let app2 = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            with_webview_on_main(&app2, |app| {
+                wipe_webview_auth_cookies(app);
+                Ok(())
+            })
+        })
+        .await;
+    }
+    Ok(())
 }
 
 /// Do 4.10 sesja leżała w słoiku głównego okna, gdzie okno tokenów PO ją rotowało; najnowsza kopia
@@ -342,9 +366,12 @@ async fn take_session_from_webview(
                 .and_then(|json| crate::secret_store::write_session(&path, &json));
             match saved {
                 Ok(()) => wipe_webview_auth_cookies(app),
-                Err(e) => crate::diag::warn(format!(
-                    "[zenith] saving the sign-in failed, it stays in the webview for now: {e}"
-                )),
+                Err(e) => {
+                    JAR_KEPT.store(true, Ordering::SeqCst);
+                    crate::diag::warn(format!(
+                        "[zenith] saving the sign-in failed, it stays in the webview for now: {e}"
+                    ));
+                }
             }
             Ok(live)
         })
@@ -390,9 +417,13 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     }
     if was_legacy || load_path != path {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
-        crate::secret_store::write_session(&path, &json)?;
-        if load_path != path {
-            let _ = fs::remove_file(&load_path);
+        match crate::secret_store::write_session(&path, &json) {
+            Ok(()) if load_path != path => {
+                let _ = fs::remove_file(&load_path);
+            }
+            Ok(()) => {}
+            // stary plik zostaje i przy następnym starcie przeniesie się znowu; teraz sesja i tak działa
+            Err(e) => crate::diag::warn(format!("[zenith] moving the saved sign-in failed: {e}")),
         }
     }
     adopt(cookies);
@@ -686,6 +717,10 @@ pub fn accounts_switch(
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
         crate::secret_store::write_session(&path, &json)?;
+        // komenda synchroniczna działa na wątku okna, więc słoik czyścimy od razu
+        if JAR_KEPT.swap(false, Ordering::SeqCst) {
+            wipe_webview_auth_cookies(&app);
+        }
     }
     with_accounts(&app, |acc| save_accounts(&app, acc, persist))
 }
