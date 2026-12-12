@@ -13,12 +13,21 @@ RUN pacman -Syu --noconfirm --needed \
   && rm -rf /var/cache/pacman/pkg/*
 
 # Mesa z Archa ciągnie LLVM (+100 MB) i radeonsi pod nowe jądro, więc quick-sharun ją odrzuca; mini działa na starszych
+# ffmpeg i opus mini dekodują to samo bez koderów wideo i sieci neuronowych: kilkanaście MB mniej w paczce
 RUN curl -fsSL -o /tmp/gdp.sh \
     https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/a159da2858637fc3e8c480581b2999640ebbfe30/useful-tools/get-debloated-pkgs.sh \
   && echo "d215f7676785f1a1bb8784e69085d66c1df81488ef31f1ba7198325a5be05130  /tmp/gdp.sh" | sha256sum -c - \
-  && sh /tmp/gdp.sh --add-opengl \
+  && sh /tmp/gdp.sh --add-opengl ffmpeg-mini opus-mini \
   && ! ldd /usr/lib/libgallium-*.so | grep -q libLLVM \
   && rm -rf /tmp/gdp.sh /var/cache/pacman/pkg/*
+
+# quick-sharun pakuje wszystkie 188 wtyczek GStreamera z bibliotekami; WebKitGTK używa tych do odtwarzania
+RUN keep=" aiff alsa apetag app audioconvert audiofx audiomixer audioparsers audioresample autoconvert autodetect \
+    coreelements debugutilsbad deinterlace flac gio icydemux id3demux interleave isomp4 libav matroska mpg123 nvcodec \
+    ogg opengl opus pbtypes playback pulseaudio typefindfunctions v4l2codecs videoconvertscale videofilter \
+    videoparsersbad videorate volume vorbis vpx wavparse " \
+  && cd /usr/lib/gstreamer-1.0 \
+  && for f in libgst*.so; do p="${f#libgst}"; case "$keep" in *" ${p%.so} "*) ;; *) rm "$f" ;; esac; done
 
 WORKDIR /src
 COPY scripts/linux-build-inner.sh /usr/local/bin/zenith-linux-build
