@@ -422,7 +422,8 @@ jobs:
         run: |
           cd bundle
           # pliki wydania leżą płasko, więc bez katalogów, inaczej `sha256sum -c` obok pobranych plików nie przechodzi
-          find . -type f ! -name SHA256SUMS -printf '%P\n' | sort | xargs sha256sum | sed 's#  .*/#  #' > SHA256SUMS
+          # latest.json dostaje przy publikacji nową datę, a podpisy plików ma w środku
+          find . -type f ! -name SHA256SUMS ! -name latest.json -printf '%P\n' | sort | xargs sha256sum | sed 's#  .*/#  #' > SHA256SUMS
           cat SHA256SUMS
       # bez podpisu kodu to jedyny dowód, że plik zbudowało CI z tego repo; gh attestation verify szuka po skrócie
       - name: provenance (tags only)

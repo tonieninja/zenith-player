@@ -75,27 +75,55 @@ impl Prepared {
     }
 }
 
+const HOLD_SECS: i64 = 24 * 3600;
+
+// doba na wycofanie wadliwego wydania, zanim rozejdzie się samo; ręczne sprawdzenie nie czeka
+fn held(published: Option<i64>, now: i64) -> bool {
+    published.is_some_and(|p| now - p < HOLD_SECS)
+}
+
+async fn find(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    if crate::portable::is_portable() {
+        return crate::portable::find_update(app).await;
+    }
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    updater.check().await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn auto_update_prepare(app: AppHandle) -> Result<Prepared, String> {
     if !supported() {
         return Ok(Prepared::default());
     }
-    if let Some(s) = staged().as_ref() {
-        return Ok(Prepared::of(&s.update));
-    }
-    let found = if crate::portable::is_portable() {
-        crate::portable::find_update(&app).await?
-    } else {
-        use tauri_plugin_updater::UpdaterExt;
-        let updater = app.updater().map_err(|e| e.to_string())?;
-        updater.check().await.map_err(|e| e.to_string())?
+    let waiting = staged().as_ref().map(|s| Prepared::of(&s.update));
+    let found = match (find(&app).await, waiting) {
+        (Err(_), Some(w)) => return Ok(w),
+        (r, _) => r?,
     };
     let Some(update) = found else {
+        // pobrana wcześniej wersja zniknęła z latest.json, czyli została wycofana
+        auto_update_forget();
         return Ok(Prepared {
             checked: true,
             ..Default::default()
         });
     };
+    let now = crate::db::now_ms() / 1000;
+    if let Some(s) = staged().as_ref() {
+        if s.update.version == update.version {
+            return Ok(Prepared::of(&s.update));
+        }
+    }
+    if held(update.date.map(|d| d.unix_timestamp()), now) {
+        return Ok(match staged().as_ref() {
+            Some(s) => Prepared::of(&s.update),
+            None => Prepared {
+                checked: true,
+                ..Default::default()
+            },
+        });
+    }
     // katalog cache, nie temp: /tmp bywa w tmpfs, czyli znowu w RAM
     let file = app
         .path()
@@ -226,6 +254,17 @@ fn run_nsis_after_exit(bytes: &[u8], version: &str, relaunch: bool) -> std::io::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_release_waits_a_day_before_it_installs_itself() {
+        let now = 1_800_000_000;
+        assert!(held(Some(now - 60), now));
+        assert!(held(Some(now - HOLD_SECS + 1), now));
+        assert!(!held(Some(now - HOLD_SECS), now));
+        // zegar komputera trochę spóźniony względem GitHuba
+        assert!(held(Some(now + 300), now));
+        assert!(!held(None, now));
+    }
 
     #[test]
     fn staged_file_must_match_the_downloaded_hash() {
