@@ -48,9 +48,16 @@ pub fn sync(app: &tauri::AppHandle, bindings: Vec<(String, String)>) {
     if !STARTED.swap(true, Ordering::SeqCst) {
         *BOUND.lock().unwrap_or_else(|e| e.into_inner()) = bindings.clone();
         let app = app.clone();
+        let gen = GEN.load(Ordering::SeqCst);
         std::thread::spawn(move || {
             if let Err(e) = run(&app, &bindings) {
                 crate::diag::warn(format!("[zenith] global shortcuts portal unavailable: {e}"));
+                // anulowane okno zgody nie może blokować skrótów do restartu: następna zmiana ustawień zapyta znowu
+                let no_session = SESSION.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+                if no_session && GEN.load(Ordering::SeqCst) == gen {
+                    STARTED.store(false, Ordering::SeqCst);
+                    BOUND.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                }
             }
         });
         return;
