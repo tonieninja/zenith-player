@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fitLine, wrapText } from '../plugins/shareCard';
+import { fitLine, waveLevels, wrapText } from '../plugins/shareCard';
 
 // 10 px na znak wystarcza, żeby sprawdzić łamanie bez prawdziwego canvasa
 function fakeCtx() {
@@ -32,4 +32,16 @@ describe('share card text', () => {
   it('shortens a single word wider than the card', () => {
     expect(fitLine(fakeCtx(), 'x'.repeat(30), 100)).toBe(`${'x'.repeat(9)}…`);
   });
+});
+
+it('draws the same wave for a song and ends the loop where it began', () => {
+  const start = waveLevels('abcdefghijk', 0);
+  expect(waveLevels('abcdefghijk', 0)).toEqual(start);
+  expect(waveLevels('kjihgfedcba', 0)).not.toEqual(start);
+  waveLevels('abcdefghijk', 1).forEach((v, i) => expect(v).toBeCloseTo(start[i], 6));
+  for (const phase of [0, 0.3, 0.7]) {
+    const levels = waveLevels('abcdefghijk', phase);
+    expect(Math.min(...levels)).toBeGreaterThan(0);
+    expect(Math.max(...levels)).toBeLessThanOrEqual(1);
+  }
 });

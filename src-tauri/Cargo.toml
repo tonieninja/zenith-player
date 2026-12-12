@@ -44,6 +44,8 @@ discord-rich-presence = "0.2.5"
 hidapi = { version = "2", features = ["macos-shared-device"] }
 tauri-plugin-updater = "~2.14"
 tauri-plugin-process = "~2.4"
+gif = { version = "0.14", default-features = false, features = ["std", "raii_no_panic"] }
+color_quant = "1.1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 md-5 = "0.10"

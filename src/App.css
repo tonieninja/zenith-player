@@ -3661,6 +3661,13 @@ button.modal-close-icon {
   padding: 10px 12px;
 }
 
+.share-card-dialog canvas {
+  display: block;
+  width: min(100%, 46vh);
+  margin: 0 auto;
+  border-radius: 16px;
+}
+
 .np-actions {
   display: flex;
   justify-content: flex-end;

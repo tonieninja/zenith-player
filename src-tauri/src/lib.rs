@@ -57,6 +57,7 @@ mod room;
 mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
+mod share_card;
 mod sleep_inhibit;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
@@ -1453,6 +1454,7 @@ pub fn run() {
             local_api::local_api_new_token,
             local_api::local_api_widget,
             notify::song_notify_blocked,
+            share_card::save_share_card,
             autoeq::autoeq_search,
             autoeq::autoeq_fetch,
             autoeq::peq_parse,

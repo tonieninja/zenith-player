@@ -37,6 +37,16 @@ pub fn save_playlist_export(
         "csv" | "json" | "m3u8" => ext,
         _ => return Err("bad extension".into()),
     };
+    save(&app, &name, &ext, contents.as_bytes())
+}
+
+/// Nowy plik w Pobranych; zajęta nazwa dostaje numer, nic nie jest nadpisywane.
+pub(crate) fn save(
+    app: &AppHandle,
+    name: &str,
+    ext: &str,
+    contents: &[u8],
+) -> Result<String, String> {
     let dir = app
         .path()
         .download_dir()
@@ -45,7 +55,7 @@ pub fn save_playlist_export(
         .or_else(|_| app.path().home_dir())
         .map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let base = safe_name(&name);
+    let base = safe_name(name);
     let mut path = dir.join(format!("{base}.{ext}"));
     let mut n = 2;
     while path.exists() {
