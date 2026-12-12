@@ -34,6 +34,7 @@ import { Select } from './ui/Select';
 import { ModalOverlay } from './ui/ModalOverlay';
 import { DownloadsSettings } from './plugins/DownloadsSettings';
 import { HotkeySettings } from './plugins/HotkeySettings';
+import { LinuxNote } from './plugins/LinuxNotes';
 import { MiniPlayerSettings } from './plugins/MiniPlayerSettings';
 import { RememberSettings } from './plugins/RememberSettings';
 import { BlockArtistsSettings } from './plugins/BlockArtistsSettings';
@@ -644,6 +645,7 @@ export function PluginsPanel({
       case 'lyrics-overlay':
         return (
           <>
+            <LinuxNote t={t} about="noPin" />
             <div className="plugin-setting-row">
               <div className="plugin-setting-label">
                 <span>{t.highContrastLyrics}</span>
@@ -1518,7 +1520,12 @@ export function PluginsPanel({
       case 'zenith-stage':
         return <p className="plugin-desc">{t.stageHint}</p>;
       case 'dualsense-pad':
-        return <p className="plugin-desc">{t.dualSenseHint}</p>;
+        return (
+          <div>
+            <p className="plugin-desc">{t.dualSenseHint}</p>
+            <LinuxNote t={t} about="noPad" />
+          </div>
+        );
       default:
         return <p className="plugin-no-settings">{t.pluginNoSettings}</p>;
     }

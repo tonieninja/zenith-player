@@ -34,7 +34,7 @@ mkdir -p "$WORK/bin" "$OUT"
 node scripts/bundle-type-variant.mjs src-tauri/target/release/zenith-player "$WORK/bin/zenith-player" APP
 chmod +x "$WORK/bin/zenith-player"
 sed -e 's/{{name}}/Zenith/' -e 's/{{exec}}/zenith-player/' -e 's/{{icon}}/zenith-player/' \
-  src-tauri/linux/zenith.desktop > "$WORK/zenith-player.desktop"
+  src-tauri/linux/zenith.desktop > "$WORK/Zenith.desktop"
 cp src-tauri/icons/128x128@2x.png "$WORK/zenith-player.png"
 
 cd "$WORK"
@@ -44,7 +44,7 @@ echo "$QS_SHA256  quick-sharun" | sha256sum -c -
 chmod +x quick-sharun
 
 export APPDIR="$WORK/AppDir" OUTPATH="$OUT" OUTNAME="${APP##*/}" VERSION
-export DESKTOP="$WORK/zenith-player.desktop" ICON="$WORK/zenith-player.png"
+export DESKTOP="$WORK/Zenith.desktop" ICON="$WORK/zenith-player.png"
 export DEPLOY_PIPEWIRE=1
 ./quick-sharun ./bin/zenith-player /usr/lib/libayatana-appindicator3.so.1
 

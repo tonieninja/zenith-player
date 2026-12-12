@@ -15,9 +15,18 @@ const PATH: &str = "/org/freedesktop/portal/desktop";
 const IFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
 
 static STARTED: AtomicBool = AtomicBool::new(false);
+static FAILED: AtomicBool = AtomicBool::new(false);
 static GEN: AtomicU32 = AtomicU32::new(0);
 static BOUND: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static SESSION: Mutex<Option<(Connection, String)>> = Mutex::new(None);
+
+pub fn works() -> bool {
+    let offered = || {
+        let get = Some("org.freedesktop.DBus.Properties");
+        Connection::session()?.call_method(Some(DEST), PATH, get, "Get", &(IFACE, "version"))
+    };
+    !FAILED.load(Ordering::SeqCst) && offered().is_ok()
+}
 
 fn close_session(conn: &Connection, session: &str) {
     let _ = conn.call_method(
@@ -47,6 +56,7 @@ pub fn sync(app: &tauri::AppHandle, bindings: Vec<(String, String)>) {
         std::thread::spawn(move || {
             if let Err(e) = run(&app, &bindings) {
                 crate::diag::warn(format!("[zenith] global shortcuts portal unavailable: {e}"));
+                FAILED.store(true, Ordering::SeqCst);
                 let no_session = SESSION.lock().unwrap_or_else(|e| e.into_inner()).is_none();
                 if no_session && GEN.load(Ordering::SeqCst) == gen {
                     STARTED.store(false, Ordering::SeqCst);
@@ -148,6 +158,7 @@ fn run(app: &tauri::AppHandle, bindings: &[(String, String)]) -> Res<()> {
         close_session(&conn, &session);
         return Ok(());
     }
+    FAILED.store(false, Ordering::SeqCst);
     *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = Some((conn.clone(), session.clone()));
     for msg in events.flatten() {
         let body = msg.body();
