@@ -161,12 +161,17 @@ fn token_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
 }
 
 #[tauri::command(async)]
-pub fn spotify_token_load(app: tauri::AppHandle, webview: tauri::Webview) -> Option<String> {
-    crate::auth_store::main_window_only(&webview).ok()?;
-    let p = token_path(&app)?;
-    crate::secret_store::read_session(&p)
-        .ok()
-        .map(|(json, _)| json)
+// brak pliku to „niepołączone”, a nieczytelny plik to błąd, którego okno nie może pokazać jako braku połączenia
+pub fn spotify_token_load(
+    app: tauri::AppHandle,
+    webview: tauri::Webview,
+) -> Result<Option<String>, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    let p = token_path(&app).ok_or("no app data dir")?;
+    if !p.exists() {
+        return Ok(None);
+    }
+    crate::secret_store::read_session(&p).map(|(json, _)| Some(json))
 }
 
 #[tauri::command(async)]

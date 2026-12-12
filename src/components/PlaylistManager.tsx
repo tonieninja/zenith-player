@@ -63,6 +63,7 @@ import {
   matchOnYoutube,
   setSpotifyClientId,
   spotifyPlaylistTracks,
+  spotifyTokenUnreadable,
   SPOTIFY_REDIRECT_URI,
   type ExportResult,
   type ImportResult,
@@ -1161,6 +1162,7 @@ function SpotifyConnect({
   const [clientId, setClientId] = useState(getSpotifyClientId());
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unreadable] = useState(spotifyTokenUnreadable);
 
   const connect = async () => {
     setError(null);
@@ -1183,6 +1185,9 @@ function SpotifyConnect({
         <input value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false} />
       </label>
       <p className="pm-hint">{fill(t.pmSpotifyClientHelp, { uri: SPOTIFY_REDIRECT_URI })}</p>
+      {unreadable && !error && (
+        <p className="pm-error">{fill(t.pmSpotifyUnreadable, { err: unreadable })}</p>
+      )}
       <div className="pm-dialog-actions">
         <button className="pm-btn" onClick={onClose}>
           {t.pmCancel}
