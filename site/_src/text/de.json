@@ -249,6 +249,7 @@
         "hier nicht gemessen",
         "~130 MB laut README"
       ],
+      "start": ["Start", "bereit nach ~{ready} ms", "hier nicht gemessen", "hier nicht gemessen"],
       "signed": ["Signierter Installer für Windows", "noch nicht", "{no}", "{yes}"],
       "lyrics": [
         "Synchronisierte Songtexte",
@@ -320,6 +321,7 @@
     "methodTitle": "Wie ich gemessen habe",
     "method": [
       "RAM: Windows 11, ein Song läuft mit synchronisiertem Text, alle Prozesse der App im Task-Manager zusammengezählt, samt Web-Ansicht. Ich habe nur Zenith gemessen. Die Zahl für ytm-rs steht in dessen README, stammt also von einem anderen Computer.",
+      "Geschwindigkeit: Zenith unter Windows 11 auf einem Ryzen 5 3600, Mediane aus {runs} Durchläufen. Vom Programmstart bis zum benutzbaren Fenster: {ready} ms. Vom Klick bis zum Ton: {file} ms bei einer Datei auf der Festplatte, {known} ms bei einem schon gespielten Song, {fresh} ms bei einem neuen, was auch von deiner Verbindung abhängt. <a>Die Skripte</a> liegen im Repository. Sie messen Start, Speicher und CPU jedes Players, du kannst also alle drei auf deinem Computer prüfen.",
       "Größen: Dateien der neuesten Versionen auf GitHub, gerundet, in MiB, so wie GitHub sie anzeigt.",
       "Etwas stimmt nicht oder ist veraltet? <a>Schreib ein Issue</a>, ich korrigiere es."
     ],

@@ -12,7 +12,8 @@ export function parseCsv(text) {
   return { cols, rows };
 }
 
-export function median(sorted) {
+export function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
   const m = sorted.length >> 1;
   return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
 }

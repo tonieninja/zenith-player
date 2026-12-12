@@ -244,6 +244,7 @@
         "non misurata qui",
         "~130 MB secondo il suo README"
       ],
+      "start": ["Avvio", "pronto all'uso in ~{ready} ms", "non misurato qui", "non misurato qui"],
       "signed": ["Installer firmato su Windows", "non ancora", "{no}", "{yes}"],
       "lyrics": [
         "Testi sincronizzati",
@@ -310,6 +311,7 @@
     "methodTitle": "Come ho misurato",
     "method": [
       "RAM: Windows 11, un brano in riproduzione con testo sincronizzato, sommando tutti i processi dell'app in Gestione attività, vista web compresa. Ho misurato solo Zenith. Il numero di ytm-rs viene dal suo README, quindi da un altro computer.",
+      "Velocità: Zenith su Windows 11 con un Ryzen 5 3600, mediane di {runs} prove. Dall'avvio del programma a una finestra utilizzabile: {ready} ms. Dal clic al suono: {file} ms per un file sul disco, {known} ms per un brano già ascoltato, {fresh} ms per uno nuovo, che dipende anche dalla tua connessione. <a>Gli script</a> sono nel repository. Misurano avvio, memoria e CPU di qualsiasi lettore, quindi puoi verificare tutti e tre sul tuo computer.",
       "Dimensioni: file delle ultime versioni su GitHub, arrotondati, in MiB come li mostra GitHub.",
       "Qualcosa è sbagliato o superato? <a>Apri una segnalazione</a> e lo correggo."
     ],

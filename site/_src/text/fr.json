@@ -244,6 +244,7 @@
         "non mesurée ici",
         "~130 Mo selon son README"
       ],
+      "start": ["Démarrage", "prêt à l'emploi en ~{ready} ms", "non mesuré ici", "non mesuré ici"],
       "signed": ["Installeur signé pour Windows", "pas encore", "{no}", "{yes}"],
       "lyrics": [
         "Paroles synchronisées",
@@ -315,6 +316,7 @@
     "methodTitle": "Comment j'ai mesuré",
     "method": [
       "RAM : Windows 11, un morceau en lecture avec paroles synchronisées, tous les processus de l'application additionnés dans le Gestionnaire des tâches, vue web comprise. Je n'ai mesuré que Zenith. Le chiffre de ytm-rs vient de son README, donc d'un autre ordinateur.",
+      "Vitesse : Zenith sous Windows 11 avec un Ryzen 5 3600, médianes de {runs} essais. Du lancement du programme à une fenêtre utilisable : {ready} ms. Du clic au son : {file} ms pour un fichier du disque, {known} ms pour un morceau déjà joué, {fresh} ms pour un nouveau, ce qui dépend aussi de votre connexion. <a>Les scripts</a> sont dans le dépôt. Ils mesurent le démarrage, la mémoire et le processeur de n'importe quel lecteur : vous pouvez donc vérifier les trois sur votre ordinateur.",
       "Tailles : fichiers des dernières versions sur GitHub, arrondis, en Mio comme GitHub les affiche.",
       "Une erreur ou une information périmée ? <a>Ouvrez un ticket</a> et je corrigerai."
     ],

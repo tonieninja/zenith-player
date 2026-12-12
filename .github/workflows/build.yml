@@ -98,7 +98,7 @@ jobs:
   # zbudowana aplikacja w prawdziwym WebView2; jsdom nie liczy układu, a Linux nie ma tego silnika
   windows-app:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -113,9 +113,29 @@ jobs:
       - run: pnpm qa:build
         env: { ZENITH_SKIP_CODESIGN: '1' }
       - run: pnpm qa
+      # build z main sprzed tej zmiany; oba startują na tej samej maszynie, bo runnery różnią się szybkością
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # ręczne uruchomienie nie porównuje, tylko zapisuje nowy punkt odniesienia po świadomym spowolnieniu
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          path: speed-base
+          key: speed-${{ github.event.pull_request.base.sha || github.event.before }}
+          restore-keys: speed-
+      - run: pnpm qa speed
+        env:
+          QA_SPEED: '20'
+          QA_BASE_EXE: speed-base/zenith-qa.exe
+          # runner nie ma karty dźwiękowej, więc miksera słucha zegar
+          ZENITH_AUDIO_SINK: fake
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with: { name: windows-app-failure, path: test-results/qa }
+      - if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: rm -rf speed-base && mkdir speed-base && cp src-tauri/target/qa/zenith-qa.exe speed-base/
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: github.ref == 'refs/heads/main'
+        with: { path: speed-base, key: 'speed-${{ github.sha }}' }
 
   # Ubuntu i Debian wyłączają łatką dmabuf WebKitGTK na NVIDII (całe UI na CPU), a jammy stoi na WebKitGTK 2.50.4
   linux-appimage:

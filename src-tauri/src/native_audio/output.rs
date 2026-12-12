@@ -46,6 +46,8 @@ pub struct DeckOut {
     // album bez przerw: mikser sam włącza deck w próbce, w której drugi się skończył
     pub armed: AtomicBool,
     key: AtomicU64,
+    // epoka kolejki, która już zagrała; inna znaczy pierwszą próbkę po wczytaniu, przewinięciu albo otwarciu wyjścia
+    heard: AtomicU64,
 }
 
 /// Format kolejki decku: częstotliwość próbek w kolejce i bity źródła (0 to źródło zmiennoprzecinkowe).
@@ -382,6 +384,9 @@ fn fill(
     }
     q.frames = q.frames.saturating_sub(n);
     if n > 0 {
+        if d.heard.swap(q.epoch, Ordering::Relaxed) != q.epoch {
+            crate::perf::first_sample();
+        }
         // rampa w f32 staje tuż pod 1.0, a to zmieniałoby najmłodsze bity próbek
         *cur = if unity && (target - g).abs() < 1e-3 {
             target
@@ -566,7 +571,12 @@ pub fn start() -> bool {
                         }
                     }
                     if dev.is_none() {
+                        for d in &decks {
+                            d.heard.store(u64::MAX, Ordering::Relaxed);
+                        }
+                        crate::mark("device open start");
                         dev = Device::open(&decks, fake, want);
+                        crate::mark("device open end");
                         if dev.is_some() {
                             gone = None;
                         }

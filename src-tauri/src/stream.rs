@@ -531,6 +531,7 @@ async fn resolve(
         }
     }
     let _ = APP.set(app.clone());
+    crate::mark(format!("get_stream_url start {video_id}"));
     let lock = resolve_lock(&video_id);
     let started = std::time::Instant::now();
     let _held = lock.lock().await;

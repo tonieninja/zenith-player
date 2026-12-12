@@ -5145,8 +5145,12 @@ export default function App() {
 
   // splash zasłania tylko pierwsze rysowanie, bez czekania na sieć; 270 ms plus ~20 ms do efektu daje ≤300 ms
   useEffect(() => {
+    performance.mark('zenith:first-commit');
     const leave = window.setTimeout(() => setSplashLeaving(true), 120);
-    const hide = window.setTimeout(() => setShowSplash(false), 270);
+    const hide = window.setTimeout(() => {
+      setShowSplash(false);
+      performance.mark('zenith:usable');
+    }, 270);
     return () => {
       window.clearTimeout(leave);
       window.clearTimeout(hide);

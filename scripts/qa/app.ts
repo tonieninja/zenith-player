@@ -6,7 +6,7 @@ import { test as base, chromium, expect, type Page } from '@playwright/test';
 const ROOT = resolve(import.meta.dirname, '../..');
 const TARGET = join(ROOT, 'src-tauri/target');
 const PORT = Number(process.env.QA_PORT || 9223);
-// okno na wierzchu przejmuje klawiaturę temu, kto akurat pracuje na tym komputerze
+// na osobnym pulpicie okno nie przejmuje klawiatury temu, kto akurat pracuje na tym komputerze
 const QUIET = process.env.QA_QUIET === '1';
 const ID: string = JSON.parse(
   readFileSync(join(import.meta.dirname, 'tauri.conf.json'), 'utf8')
@@ -28,7 +28,7 @@ export interface App {
   disconnect: () => Promise<void>;
 }
 
-function exePath(): string {
+export function exePath(): string {
   if (process.env.QA_EXE) return process.env.QA_EXE;
   // osobna nazwa procesu: pomiar pamięci nie policzy zainstalowanego Zenitha, a build nie trafi na zajęty plik
   const exe = join(TARGET, 'qa', 'zenith-qa.exe');
@@ -37,25 +37,38 @@ function exePath(): string {
   return exe;
 }
 
-function wipeProfile() {
+export function wipeProfile() {
   if (!ID.endsWith('.qa')) throw new Error(`to nie jest profil testowy: ${ID}`);
   for (const dir of [process.env.APPDATA!, process.env.LOCALAPPDATA!])
     rmSync(join(dir, ID), { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
 }
 
-function start(exe: string): number {
+interface Started {
+  pid: number;
+  /** Chwila utworzenia procesu, ms epoki. */
+  at: number;
+}
+
+export function start(exe: string, extra: Record<string, string> = {}): Started {
   const env = {
     ...process.env,
     // zasłonięte okno przestaje rysować klatki, a kliknięcie Playwrighta na nie czeka
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT} --disable-backgrounding-occluded-windows`,
+    ...extra,
   };
-  if (!QUIET) return spawn(exe, [], { stdio: 'ignore', env }).pid!;
-  const cmd = `(Start-Process -FilePath '${exe}' -WindowStyle Minimized -PassThru).Id`;
-  const run = spawnSync('powershell', ['-NoProfile', '-Command', cmd], { env, encoding: 'utf8' });
-  return Number(run.stdout);
+  if (!QUIET) {
+    const at = Date.now();
+    return { pid: spawn(exe, [], { stdio: 'ignore', env }).pid!, at };
+  }
+  const script = join(import.meta.dirname, 'start-hidden.ps1');
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, '-Exe', exe];
+  const run = spawnSync('powershell', args, { env, encoding: 'utf8' });
+  const [pid, at] = run.stdout.trim().split(' ').map(Number);
+  if (!pid) throw new Error(`start-hidden.ps1: ${run.stderr}`);
+  return { pid, at };
 }
 
-async function connect() {
+export async function connect() {
   const url = `http://127.0.0.1:${PORT}`;
   const up = () =>
     fetch(`${url}/json/version`).then(
@@ -73,39 +86,44 @@ async function connect() {
   return { browser, page: main()! };
 }
 
+/** Drugi start oddaje pliki działającej kopii tylko na tym samym pulpicie, więc po cichu idzie samo zdarzenie. */
+export async function openFiles(exe: string, invoke: App['invoke'], files: string[]) {
+  if (!QUIET) return void spawnSync(exe, files, { timeout: 20_000 });
+  await invoke('plugin:event|emit_to', {
+    target: { kind: 'AnyLabel', label: 'main' },
+    event: 'zenith-open-files',
+    payload: JSON.stringify(files),
+  });
+}
+
+export const invoker =
+  (page: Page): App['invoke'] =>
+  (cmd, args) =>
+    page.evaluate(
+      ([c, a]) =>
+        (
+          window as unknown as {
+            __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<never> };
+          }
+        ).__TAURI_INTERNALS__.invoke(c, a),
+      [cmd, args ?? {}] as const
+    );
+
 export const test = base.extend<{ shotOnFailure: void }, { app: App }>({
   app: [
     // eslint-disable-next-line no-empty-pattern -- Playwright wymaga rozpakowania, nawet pustego
     async ({}, provide) => {
       const exe = exePath();
       if (!process.env.QA_KEEP) wipeProfile();
-      const pid = start(exe);
+      const { pid } = start(exe);
       try {
         const { browser, page } = await connect();
-        // zminimalizowane okno nie ma własnego rozmiaru i kliknięcia trafiają w pustkę
-        if (QUIET) await page.setViewportSize({ width: 1280, height: 800 });
-        const invoke: App['invoke'] = (cmd, args) =>
-          page.evaluate(
-            ([c, a]) =>
-              (
-                window as unknown as {
-                  __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<never> };
-                }
-              ).__TAURI_INTERNALS__.invoke(c, a),
-            [cmd, args ?? {}] as const
-          );
+        const invoke = invoker(page);
         const outputs = await invoke<unknown[]>('zaudio_output_devices');
         await provide({
           page,
           invoke,
-          open: async (files) => {
-            if (!QUIET) return void spawnSync(exe, files, { timeout: 20_000 });
-            await invoke('plugin:event|emit_to', {
-              target: { kind: 'AnyLabel', label: 'main' },
-              event: 'zenith-open-files',
-              payload: JSON.stringify(files),
-            });
-          },
+          open: (files) => openFiles(exe, invoke, files),
           hasSound: outputs.length > 0,
           disconnect: () => browser.close(),
         });
