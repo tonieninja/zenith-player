@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS lib_tracks(
   added_at INTEGER NOT NULL,
   artist_key TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS lib_tracks_added ON lib_tracks(added_at DESC);
 CREATE TABLE IF NOT EXISTS lib_tags(
   video_id TEXT NOT NULL,
   tag TEXT NOT NULL,
