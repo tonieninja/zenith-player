@@ -13,7 +13,7 @@ import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { setupCustomCss } from '../utils/customCss';
 import { reducedMotion } from '../utils/motion';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import {
   currentMonitor,
   getCurrentWindow,
@@ -42,6 +42,7 @@ import { coverLedColor } from '../utils/coverTheme';
 import { formatTime } from '../utils/playback';
 import {
   AUX_STRINGS,
+  auxEmit,
   closeThisWindow,
   markOpaqueAuxWindow,
   startWindowDrag,
@@ -103,7 +104,7 @@ async function fitOnScreen(width: number, height: number) {
   if (x !== pos.x || y !== pos.y) await win.setPosition(new PhysicalPosition(x, y));
 }
 
-const act = (action: string) => void emit('zenith-mini-action', action);
+const act = (action: string) => void auxEmit('zenith-mini-action', action);
 
 function CloseButton({ label }: { label: string }) {
   return (
@@ -398,7 +399,7 @@ function MiniApp() {
       );
     });
     // pełny tekst przychodzi raz po „ready”; wysłany przed podpięciem nasłuchu tekstu ginie
-    void Promise.all([stateReady, lyricsReady]).then(() => emit('zenith-mini-ready'));
+    void Promise.all([stateReady, lyricsReady]).then(() => auxEmit('zenith-mini-ready'));
     const headReady = listenHeadless((now) => {
       const tr = now.track;
       headTrackRef.current = tr;

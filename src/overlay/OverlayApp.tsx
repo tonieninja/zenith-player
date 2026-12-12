@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { emit, listen } from '@tauri-apps/api/event';
+import { listen } from '@tauri-apps/api/event';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import type { OverlayPayload } from './types';
 import { getLyricsSyncOffset, overlaySettings } from '../plugins/lyricsOverlay';
@@ -12,6 +12,7 @@ import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../l
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import {
   AUX_STRINGS,
+  auxEmit,
   closeThisWindow,
   currentWindowLabel,
   startWindowDrag,
@@ -246,7 +247,7 @@ export default function OverlayApp() {
     listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
       if (dead) return fn();
       unlisten = fn;
-      void emit('zenith-overlay-ready', currentWindowLabel());
+      void auxEmit('zenith-overlay-ready', currentWindowLabel());
     });
     return () => {
       dead = true;

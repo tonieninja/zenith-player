@@ -1091,6 +1091,19 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn aux_emit(app: AppHandle, event: String, payload: Option<String>) -> Result<(), String> {
+    const EVENTS: [&str; 3] = [
+        "zenith-mini-action",
+        "zenith-mini-ready",
+        "zenith-overlay-ready",
+    ];
+    if !EVENTS.contains(&event.as_str()) {
+        return Err("unknown event".into());
+    }
+    app.emit(&event, payload).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn close_window(app: AppHandle, label: String) -> Result<(), String> {
     if label == "main" || !AUX_WINDOW_LABELS.contains(&label.as_str()) {
         return Err("refusing to close this window".into());

@@ -856,6 +856,40 @@ pub(crate) fn native_wayland() -> bool {
         && !std::env::var("GDK_BACKEND").is_ok_and(|b| b.starts_with("x11"))
 }
 
+// komendy mini odtwarzacza i okien tekstu; każda inna jest dla nich zamknięta, więc błąd XSS w nich nie sięgnie sesji
+const AUX_COMMANDS: [&str; 6] = [
+    "aux_emit",
+    "close_window",
+    "db_rate",
+    "favorites_save",
+    "lyrics_get",
+    "ytm_action",
+];
+
+fn aux_may(command: &str, args: &tauri::ipc::InvokeBody) -> bool {
+    // bez okna głównego mini tylko ocenia utwór; reszta zmian na koncie zostaje w oknie głównym
+    let only_rates = || match args {
+        tauri::ipc::InvokeBody::Json(a) => a["endpoint"]
+            .as_str()
+            .is_some_and(|e| e.starts_with("like/")),
+        _ => false,
+    };
+    AUX_COMMANDS.contains(&command) && (command != "ytm_action" || only_rates())
+}
+
+fn aux_gate(
+    handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let m = &invoke.message;
+        if m.webview_ref().label() != "main" && !aux_may(m.command(), m.payload()) {
+            invoke.resolver.reject("main window only");
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
 /// Czego na tym pulpicie Linuksa aplikacja nie zrobi sama; karty wtyczek podają wtedy drogę ręczną.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1251,7 +1285,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(aux_gate(tauri::generate_handler![
             mpris_update,
             rpm_update_blocked,
             native_audio::zaudio_available,
@@ -1351,6 +1385,7 @@ pub fn run() {
             tray_available,
             set_global_hotkeys,
             linux_limits,
+            windows::aux_emit,
             set_global_hotkey_bindings,
             lastfm::lastfm_status,
             lastfm::lastfm_set_keys,
@@ -1460,7 +1495,7 @@ pub fn run() {
             karaoke::karaoke_install,
             karaoke::karaoke_set,
             karaoke::karaoke_remove
-        ])
+        ]))
         .build(ctx)
         .unwrap_or_else(|e| {
             #[cfg(windows)]
@@ -1587,6 +1622,37 @@ mod hotkey_tests {
         );
         assert!(parse_accelerator("Ctrl+KeyC").is_none());
         assert!(parse_accelerator("Ctrl+KeyQ").is_none());
+    }
+}
+
+#[cfg(test)]
+mod aux_gate_tests {
+    use super::*;
+    use serde_json::json;
+    use tauri::ipc::InvokeBody;
+
+    #[test]
+    fn small_windows_reach_only_their_own_commands() {
+        let none = InvokeBody::Json(json!({}));
+        assert!(aux_may("lyrics_get", &none));
+        for c in ["remote_info", "local_api_new_token", "downloads_export"] {
+            assert!(!aux_may(c, &none), "{c}");
+        }
+        let act = |e: &str| aux_may("ytm_action", &InvokeBody::Json(json!({ "endpoint": e })));
+        assert!(act("like/like") && act("like/removelike"));
+        assert!(!act("playlist/delete"));
+        assert!(!aux_may("ytm_action", &none));
+    }
+
+    // samo `emit` pozwoliłoby małemu oknu wysłać głównemu polecenie lokalnego API
+    #[test]
+    fn small_windows_cannot_emit_events() {
+        let aux: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/small-windows.json")).unwrap();
+        for p in aux["permissions"].as_array().unwrap() {
+            let p = p.as_str().unwrap_or_default();
+            assert!(!p.contains("emit") && !["core:default", "core:event:default"].contains(&p));
+        }
     }
 }
 
