@@ -4,12 +4,13 @@ import { ALL_PLUGINS, pluginSupported, type ZenithPlugin } from '../../plugins';
 import { ageBypass } from '../../api/youtube';
 import { isNativeAudio } from '../../audio/engine';
 import type { StoredFlag } from '../../lyrics/flag';
+import { monoAudio, nightMode, setBalance } from '../../audio/listening';
 import { furiganaLyrics, romanizeLyrics, translateLyrics } from '../../lyrics/extras';
 import { lightLyrics } from '../../lyrics/light';
 import { lyricsUpgrade, setLyricsPrefs } from '../../lyrics/prefs';
 import { automix, gaplessAlbums, saveCrossfadeSeconds } from '../../plugins/crossfade';
 import { setDuckLevel, setDuckSensitivity } from '../../plugins/duckOnVoice';
-import { EQ_PRESETS, setEqBands, setPeq } from '../../plugins/equalizer';
+import { EQ_PRESETS, setEqBands, setNormLevel, setPeq } from '../../plugins/equalizer';
 import { setFadePauseMs } from '../../plugins/fadeOnPause';
 import { DEFAULT_HOTKEYS, saveHotkeyBindings } from '../../plugins/globalHotkeys';
 import { resetOverlaySettings, setLyricsSyncOffset } from '../../plugins/lyricsOverlay';
@@ -155,7 +156,33 @@ export const SETTINGS: SettingEntry[] = [
     engine: true,
     reset: resetAudioOutput,
   },
-  { id: 'loudness-normalization', cat: 'sound', options: ['loudnessHint'] },
+  {
+    id: 'loudness-normalization',
+    cat: 'sound',
+    options: ['normLevel', 'normQuiet', 'normNormal', 'normLoud'],
+    reset: () => setNormLevel('normal'),
+  },
+  {
+    id: 'night-mode',
+    cat: 'sound',
+    text: ['nightMode', 'nightModeDesc'],
+    flag: nightMode,
+    engine: true,
+  },
+  {
+    id: 'mono-audio',
+    cat: 'sound',
+    text: ['monoAudio', 'monoAudioDesc'],
+    flag: monoAudio,
+    engine: true,
+  },
+  {
+    id: 'balance',
+    cat: 'sound',
+    text: ['balance', 'balanceDesc'],
+    engine: true,
+    reset: () => setBalance(0),
+  },
   {
     id: 'equalizer',
     cat: 'sound',

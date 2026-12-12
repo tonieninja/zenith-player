@@ -84,8 +84,22 @@ export function getEqPreset(): string {
   return localStorage.getItem(EQ_PRESET_KEY) || 'flat';
 }
 
+export const NORM_LEVELS = ['quiet', 'normal', 'loud'] as const;
+export type NormLevel = (typeof NORM_LEVELS)[number];
+const NORM_LEVEL_KEY = 'zenith_norm_level';
+
+/** Poziom, do którego wyrównujemy utwory; `loud` podbija też ciche nagrania. */
+export const getNormLevel = (): NormLevel =>
+  NORM_LEVELS.find((l) => l === localStorage.getItem(NORM_LEVEL_KEY)) ?? 'normal';
+
+export function setNormLevel(level: NormLevel) {
+  localStorage.setItem(NORM_LEVEL_KEY, level);
+  push();
+}
+
 type FxTarget = {
-  setFx(bands: number[] | null, norm: boolean, bass: number, peq: PeqProfile | null): void;
+  // null wyłącza wyrównywanie głośności
+  setFx(bands: number[] | null, norm: NormLevel | null, bass: number, peq: PeqProfile | null): void;
 };
 let target: FxTarget | null = null;
 let eqOn = false;
@@ -139,7 +153,8 @@ export function setPeq(p: PeqProfile | null) {
 }
 
 function push() {
-  target?.setFx(eqOn ? getEqBands() : null, normOn, eqOn ? getEqBass() : 0, eqOn ? getPeq() : null);
+  const norm = normOn ? getNormLevel() : null;
+  target?.setFx(eqOn ? getEqBands() : null, norm, eqOn ? getEqBass() : 0, eqOn ? getPeq() : null);
   pushPeq();
 }
 
@@ -170,6 +185,6 @@ export const loudnessPlugin: ZenithPlugin = {
   id: 'loudness-normalization',
   name: 'Loudness Normalization',
   description:
-    'Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping).',
+    'Evens out volume between tracks: every song plays at the level you pick, and the loud one also brings quiet songs up.',
   defaultEnabled: true,
 };

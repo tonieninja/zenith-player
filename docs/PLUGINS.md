@@ -1,6 +1,6 @@
 # Features and plugins
 
-Zenith has 48 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
+Zenith has 50 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
 below, and the search there finds them in all seven languages of the app. The set of enabled features is stored
 in the `localStorage` key `zenith_plugins_enabled`, options without an id have keys of their own.
 
@@ -36,10 +36,12 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 
 ### Sound
 
-| Name                   | Id                       | On by default | What it does                                                                                                     |
-| ---------------------- | ------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Loudness normalization | `loudness-normalization` | yes           | Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping). |
-| Equalizer              | `equalizer`              | no            | 15-band graphic equalizer with presets (Bass Boost, treble, vocal, rock, electronic...).                         |
+| Name                   | Id                       | On by default | What it does                                                                                             |
+| ---------------------- | ------------------------ | ------------- | -------------------------------------------------------------------------------------------------------- |
+| Loudness normalization | `loudness-normalization` | yes           | Evens out volume between songs. Pick the level: Quiet, Normal or Loud, which also brings quiet songs up. |
+| Night mode             | -                        | no            | Makes loud parts quieter and quiet parts louder, so you can listen at a low volume.                      |
+| Mono audio             | -                        | no            | Plays both channels on both sides. A slider below it moves the sound to the left or right.               |
+| Equalizer              | `equalizer`              | no            | 15-band graphic equalizer with presets (Bass Boost, treble, vocal, rock, electronic...).                 |
 
 ### Filters and blocking
 
@@ -177,8 +179,10 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
   search, or from an EqualizerAPO `ParametricEQ.txt` you load. It's off together with the
   equalizer and needs the Rust engine.
 - Normalization starts from the `loudnessDb` YouTube sends with the stream, then measures the
-  first ~12 s of each track (RMS, gated below -50 dB) and turns tracks louder than -16 dBFS down by
-  up to 10 dB, 1 dB per step. Quiet tracks are never boosted.
+  first ~12 s of each track (RMS, gated below -50 dB), 1 dB per step. Quiet aims at -21 dBFS, Normal at
+  -16 and both only turn songs down. Loud aims at -12 and also brings songs up, by 9 dB at most.
+- Night mode is a 2.5:1 compressor above -32 dBFS with the gain given back, so music at the usual -16 dBFS
+  stays where it was. It sits after the equalizer, then mono and balance, then the limiter.
 - In the web fallback the element volume is divided out of the measurement, Chromium applies
   `audio.volume` before the Web Audio graph.
 

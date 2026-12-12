@@ -1,4 +1,4 @@
-import { EQ_FREQS } from '../plugins/equalizer';
+import { EQ_FREQS, type NormLevel } from '../plugins/equalizer';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
@@ -28,7 +28,8 @@ type Cmd =
   | { op: 'releaseInactive' }
   | { op: 'load' }
   | { op: 'eq'; bands: number[]; bass: number }
-  | { op: 'norm'; on: boolean }
+  | { op: 'norm'; on: boolean; level?: NormLevel }
+  | { op: 'listening'; night: boolean; mono: boolean; balance: number }
   | { op: 'reverb'; wet: number }
   | { op: 'skipSilence'; on: boolean }
   | { op: 'trimTails'; on: boolean }
@@ -158,13 +159,18 @@ export class NativeAudio {
     this.send({ op: 'skipSilence', on });
   }
 
+  /** Balans od -1 (tylko lewy) do 1 (tylko prawy). */
+  setListening(night: boolean, mono: boolean, balance: number) {
+    this.send({ op: 'listening', night, mono, balance });
+  }
+
   setTrimTails(on: boolean) {
     this.send({ op: 'trimTails', on });
   }
 
-  setFx(bands: number[] | null, norm: boolean, bass = 0) {
+  setFx(bands: number[] | null, norm: NormLevel | null, bass = 0) {
     this.send({ op: 'eq', bands: bands ?? new Array(EQ_FREQS.length).fill(0), bass });
-    this.send({ op: 'norm', on: norm });
+    this.send({ op: 'norm', on: norm !== null, level: norm ?? undefined });
   }
 
   get volume() {

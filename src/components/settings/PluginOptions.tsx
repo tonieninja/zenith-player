@@ -16,6 +16,7 @@ import {
   setDuckLevel,
   setDuckSensitivity,
 } from '../../plugins/duckOnVoice';
+import { getNormLevel, NORM_LEVELS, setNormLevel } from '../../plugins/equalizer';
 import { getFadePauseMs, setFadePauseMs } from '../../plugins/fadeOnPause';
 import { getSecondScreenHideMeta, setSecondScreenHideMeta } from '../../plugins/lyricsOverlay';
 import { clearPlayHistory } from '../../plugins/playHistory';
@@ -67,6 +68,27 @@ function CrossfadeOptions({ t }: Props) {
         }}
       />
       {isNativeAudio() && <FlagRow flag={automix} label={t.automix} desc={t.automixDesc} />}
+    </>
+  );
+}
+
+function NormOptions({ t }: Props) {
+  const [level, setLevel] = useState(getNormLevel);
+  const names = { quiet: t.normQuiet, normal: t.normNormal, loud: t.normLoud };
+  return (
+    <>
+      <OptionRow label={t.normLevel} desc={level === 'loud' ? t.normLoudDesc : undefined}>
+        <Select
+          value={level}
+          ariaLabel={t.normLevel}
+          options={NORM_LEVELS.map((l) => ({ value: l, label: names[l] }))}
+          onChange={(l) => {
+            setLevel(l);
+            setNormLevel(l);
+          }}
+        />
+      </OptionRow>
+      <p className="plugin-desc">{t.loudnessHint}</p>
     </>
   );
 }
@@ -258,7 +280,7 @@ export const PLUGIN_OPTIONS: Record<string, (p: Props) => ReactNode> = {
   crossfade: CrossfadeOptions,
   'fade-on-pause': FadeOptions,
   'preload-next': PreloadOptions,
-  'loudness-normalization': ({ t }) => <p className="plugin-desc">{t.loudnessHint}</p>,
+  'loudness-normalization': NormOptions,
   equalizer: ({ lang }) => <EqualizerOptions lang={lang} />,
   'block-artists': ({ t, currentTrack }) => (
     <BlockArtistsSettings t={t} currentTrack={currentTrack} />

@@ -852,7 +852,8 @@ impl Session {
     }
 
     pub fn step(&mut self, out: &DeckOut, levels: &mut Vec<f64>) -> Result<bool, String> {
-        let Some(pts) = self.decode_packet()? else {
+        let before_stop = |pts: &f64| out.stop().is_none_or(|t| *pts < t);
+        let Some(pts) = self.decode_packet()?.filter(before_stop) else {
             self.eof = true;
             if self.dur.is_none() {
                 self.dur = Some(self.t_next);
@@ -1384,6 +1385,33 @@ mod tests {
             assert!(a.iter().any(|v| *v > 0.3));
             assert!(worst.fold(0.0, f32::max) < 0.05, "tracks apart from {t}");
         }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_song_cut_short_ends_where_the_listener_wants() {
+        let dir = std::env::temp_dir().join(format!("zk-stop-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("x.mp3");
+        crate::audio_export::mp3_from_pcm(&vec![0.1; 44_100 * 2 * 6], 44_100, &p).unwrap();
+        let out = DeckOut::default();
+        let play = |from: f64| {
+            let buf = super::super::source::open(&format!("file://{}", p.display()));
+            let mut s = Session::open(buf, 1, 0, 1.0, 48000).unwrap();
+            let epoch = out.queue().flush();
+            s.seek(from, epoch, 1.0, 48000).unwrap();
+            while s.step(&out, &mut Vec::new()).unwrap() {}
+            let q = out.queue();
+            assert!(q.eof);
+            q.frames as f64 / 48000.0
+        };
+        assert!((play(0.0) - 6.0).abs() < 0.1);
+        out.set_stop(Some(4.0));
+        assert!((play(0.0) - 4.0).abs() < 0.1);
+        assert!((play(3.0) - 1.0).abs() < 0.1);
+        assert!(play(5.0) < 0.1);
+        out.set_stop(None);
+        assert!((play(3.0) - 3.0).abs() < 0.1);
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -677,25 +677,158 @@ impl Loudness {
 }
 
 pub const NORM_BLOCKS: u32 = 30;
-const NORM_TARGET_DB: f64 = -16.0;
-const NORM_MAX_CUT_DB: f64 = -10.0;
 
-/// Wzmocnienie startowe z loudnessDb YouTube: odniesienie YouTube to -14 LUFS, nasze -16, i tylko ściszamy.
-pub fn youtube_pregain(loudness_db: f64) -> f64 {
-    10f64.powf((-loudness_db - 2.0).clamp(NORM_MAX_CUT_DB, 0.0) / 20.0)
+/// Poziom, do którego wyrównujemy utwory: docelowe dB, największe ściszenie i podbicie.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NormLevel {
+    Quiet,
+    #[default]
+    Normal,
+    /// Podbija też ciche nagrania, a szczyty ponad skalę łapie limiter miksera.
+    Loud,
 }
 
-pub fn norm_update(sum: &mut f64, n: &mut u32, rms_db: f64) -> Option<f64> {
+impl NormLevel {
+    const fn target(self) -> (f64, f64, f64) {
+        match self {
+            NormLevel::Quiet => (-21.0, -15.0, 0.0),
+            NormLevel::Normal => (-16.0, -10.0, 0.0),
+            NormLevel::Loud => (-12.0, -10.0, 9.0),
+        }
+    }
+
+    /// Wzmocnienie startowe z loudnessDb YouTube, liczonego względem -14 LUFS.
+    pub fn youtube_pregain(self, loudness_db: f64) -> f64 {
+        let (target, cut, boost) = self.target();
+        10f64.powf((target + 14.0 - loudness_db).clamp(cut, boost) / 20.0)
+    }
+
+    /// Poprawka w dB ze średniej pomiarów; None, gdy jest ich za mało, żeby coś znaczyły.
+    pub fn measured(self, sum: f64, n: u32) -> Option<f64> {
+        if n < 5 {
+            return None;
+        }
+        let (target, cut, boost) = self.target();
+        // ciche intro nie może podbić całego utworu, więc pełne podbicie czeka na pełny pomiar
+        let boost = boost * f64::from(n.min(NORM_BLOCKS)) / f64::from(NORM_BLOCKS);
+        let mean_db = 10.0 * (sum / f64::from(n)).log10();
+        Some((target - mean_db).clamp(cut, boost))
+    }
+}
+
+pub fn norm_update(sum: &mut f64, n: &mut u32, rms_db: f64, level: NormLevel) -> Option<f64> {
     if !rms_db.is_finite() || rms_db < -50.0 {
         return None;
     }
     *sum += 10f64.powf(rms_db / 10.0);
     *n += 1;
-    if *n < 5 {
-        return None;
+    level.measured(*sum, *n)
+}
+
+const NIGHT_BLOCK: usize = 32;
+const NIGHT_FROM_DB: f64 = -32.0;
+const NIGHT_KNEE_DB: f64 = 10.0;
+// 2,5:1; podbicie oddaje tyle, żeby muzyka o zwykłej głośności -16 dB została tam, gdzie była
+const NIGHT_SLOPE: f64 = 1.0 - 1.0 / 2.5;
+const NIGHT_MAKEUP_DB: f64 = 16.0 * NIGHT_SLOPE;
+
+/// Tryb nocny: cichsze głośne miejsca i głośniejsze ciche, żeby nie sięgać po głośność.
+pub struct Night {
+    sr: f64,
+    power: f64,
+    gain: f32,
+}
+
+impl Night {
+    pub fn new(sr: u32) -> Self {
+        Night {
+            sr: f64::from(sr),
+            power: 1e-12,
+            gain: 1.0,
+        }
     }
-    let mean_db = 10.0 * (*sum / *n as f64).log10();
-    Some((NORM_TARGET_DB - mean_db).clamp(NORM_MAX_CUT_DB, 0.0))
+
+    pub fn process(&mut self, stereo: &mut [f32], on: bool) {
+        if !on && (self.gain - 1.0).abs() < 1e-3 {
+            self.gain = 1.0;
+            return;
+        }
+        for block in stereo.chunks_mut(NIGHT_BLOCK * 2) {
+            let n = block.len() as f64 / 2.0;
+            let follow = |seconds: f64| 1.0 - (-n / (seconds * self.sr)).exp();
+            let now = block.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>() / (2.0 * n);
+            let k = follow(if now > self.power { 0.01 } else { 0.25 });
+            self.power += (now - self.power) * k;
+            let want = if on { night_gain(self.power) } else { 1.0 };
+            let to = self.gain + (want - self.gain) * follow(0.02) as f32;
+            let step = (to - self.gain) / n as f32;
+            for fr in block.as_chunks_mut::<2>().0 {
+                self.gain += step;
+                fr[0] *= self.gain;
+                fr[1] *= self.gain;
+            }
+        }
+    }
+}
+
+fn night_gain(power: f64) -> f32 {
+    let over = 10.0 * power.max(1e-12).log10() - NIGHT_FROM_DB;
+    let half = NIGHT_KNEE_DB / 2.0;
+    let cut = match over {
+        o if o <= -half => 0.0,
+        o if o < half => NIGHT_SLOPE * (o + half).powi(2) / (2.0 * NIGHT_KNEE_DB),
+        o => NIGHT_SLOPE * o,
+    };
+    10f64.powf((NIGHT_MAKEUP_DB - cut) / 20.0) as f32
+}
+
+/// Mono i balans: ile lewego i prawego kanału trafia na każde wyjście, z płynnym przejściem po zmianie.
+pub struct Spread {
+    k: f32,
+    now: [f32; 4],
+}
+
+const AS_IS: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+
+impl Spread {
+    pub fn new(sr: u32) -> Self {
+        Spread {
+            k: 1.0 - (-1.0 / (0.02 * sr as f32)).exp(),
+            now: AS_IS,
+        }
+    }
+
+    /// `balance` od -1 (tylko lewy) do 1 (tylko prawy).
+    pub fn process(&mut self, stereo: &mut [f32], mono: bool, balance: f32) {
+        let (l, r) = ((1.0 - balance).min(1.0), (1.0 + balance).min(1.0));
+        let want = if mono {
+            [0.5 * l, 0.5 * l, 0.5 * r, 0.5 * r]
+        } else {
+            [l, 0.0, 0.0, r]
+        };
+        let settled = self
+            .now
+            .iter()
+            .zip(&want)
+            .all(|(a, b)| (a - b).abs() < 1e-4);
+        if settled {
+            self.now = want;
+            if want == AS_IS {
+                return;
+            }
+        }
+        for fr in stereo.as_chunks_mut::<2>().0 {
+            if !settled {
+                for (a, b) in self.now.iter_mut().zip(&want) {
+                    *a += (b - *a) * self.k;
+                }
+            }
+            let [x, y] = *fr;
+            let [ll, rl, lr, rr] = self.now;
+            *fr = [x * ll + y * rl, x * lr + y * rr];
+        }
+    }
 }
 
 /// Udział każdego kanału w lewym i prawym wyjściu: centrum i tył −3 dB jak w ITU-R BS.775.
@@ -1247,26 +1380,90 @@ mod tests {
 
     #[test]
     fn youtube_loudness_sets_the_starting_gain() {
+        let youtube_pregain = |db| NormLevel::Normal.youtube_pregain(db);
         assert_eq!(youtube_pregain(-5.0), 1.0);
         assert!((youtube_pregain(4.0) - 10f64.powf(-6.0 / 20.0)).abs() < 1e-9);
         assert!((youtube_pregain(30.0) - 10f64.powf(-10.0 / 20.0)).abs() < 1e-9);
     }
 
     #[test]
+    fn the_loud_level_boosts_quiet_songs_but_not_from_the_intro_alone() {
+        let db = |g: f64| (20.0 * g.log10() * 10.0).round() / 10.0;
+        assert_eq!(db(NormLevel::Loud.youtube_pregain(-6.0)), 8.0);
+        assert_eq!(db(NormLevel::Loud.youtube_pregain(-30.0)), 9.0);
+        assert_eq!(db(NormLevel::Quiet.youtube_pregain(0.0)), -7.0);
+        assert_eq!(db(NormLevel::Quiet.youtube_pregain(-30.0)), 0.0);
+        let (mut s, mut n) = (0.0, 0);
+        let mut at = |times: usize| {
+            (0..times)
+                .filter_map(|_| norm_update(&mut s, &mut n, -30.0, NormLevel::Loud))
+                .last()
+                .unwrap()
+        };
+        assert!(at(5) < 2.0);
+        assert!((at(25) - 9.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn night_mode_narrows_the_gap_between_quiet_and_loud_places() {
+        let mut night = Night::new(48000);
+        let mut settle = |amp: f32, on: bool| {
+            let mut v: Vec<f32> = (0..96_000)
+                .flat_map(|i| [(i as f32 * 0.05).sin() * amp; 2])
+                .collect();
+            night.process(&mut v, on);
+            let tail = &v[v.len() - 9600..];
+            let p = tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32;
+            10.0 * p.log10()
+        };
+        // ta sama różnica 34 dB na wejściu
+        let (loud, quiet) = (settle(0.7, true), settle(0.014, true));
+        assert!((-14.0..-8.0).contains(&loud), "{loud}");
+        assert!((-33.0..-29.0).contains(&quiet), "{quiet}");
+        assert!((settle(0.22, true) + 16.2).abs() < 1.0);
+        // wyłączony po chwili nie rusza dźwięku wcale
+        settle(0.5, false);
+        let mut v = [0.3f32, -0.2];
+        night.process(&mut v, false);
+        assert_eq!(v, [0.3, -0.2]);
+    }
+
+    #[test]
+    fn mono_and_balance_settle_without_a_step() {
+        let mut s = Spread::new(48000);
+        let mut run = |mono, balance| {
+            let mut v = [0.4f32, -0.2].repeat(24_000);
+            s.process(&mut v, mono, balance);
+            let jump = v
+                .as_chunks::<2>()
+                .0
+                .windows(2)
+                .map(|w| (w[1][0] - w[0][0]).abs());
+            assert!(jump.fold(0.0, f32::max) < 0.01);
+            [v[v.len() - 2], v[v.len() - 1]].map(|x| (x * 1000.0).round() / 1000.0)
+        };
+        assert_eq!(run(false, 0.0), [0.4, -0.2]);
+        assert_eq!(run(true, 0.0), [0.1, 0.1]);
+        assert_eq!(run(false, 1.0), [0.0, -0.2]);
+        assert_eq!(run(false, -0.5), [0.4, -0.1]);
+        assert_eq!(run(false, 0.0), [0.4, -0.2]);
+    }
+
+    #[test]
     fn normalization_only_attenuates() {
         let (mut s, mut n) = (0.0, 0);
         for _ in 0..4 {
-            assert!(norm_update(&mut s, &mut n, -8.0).is_none());
+            assert!(norm_update(&mut s, &mut n, -8.0, NormLevel::Normal).is_none());
         }
-        let g = norm_update(&mut s, &mut n, -8.0).unwrap();
+        let g = norm_update(&mut s, &mut n, -8.0, NormLevel::Normal).unwrap();
         assert!((g + 8.0).abs() < 0.01, "{g}");
         let (mut s, mut n) = (0.0, 0);
         let mut g = None;
         for _ in 0..6 {
-            g = norm_update(&mut s, &mut n, -30.0);
+            g = norm_update(&mut s, &mut n, -30.0, NormLevel::Normal);
         }
         assert_eq!(g, Some(0.0));
-        assert!(norm_update(&mut s, &mut n, -70.0).is_none());
+        assert!(norm_update(&mut s, &mut n, -70.0, NormLevel::Normal).is_none());
     }
 
     #[test]

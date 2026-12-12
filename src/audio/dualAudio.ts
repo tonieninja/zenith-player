@@ -1,5 +1,5 @@
 import { WebFx } from './webFx';
-import type { PeqProfile } from '../plugins/equalizer';
+import type { NormLevel, PeqProfile } from '../plugins/equalizer';
 import { AB_LOOP_EARLY_S, abLoopSeekTarget } from '../plugins/abLoop';
 
 const FORWARDED_EVENTS = [
@@ -100,7 +100,7 @@ export class DualAudio {
     return this.fx?.state ?? 'off';
   }
 
-  setFx(bands: number[] | null, norm: boolean, bass = 0, peq: PeqProfile | null = null) {
+  setFx(bands: number[] | null, norm: NormLevel | null, bass = 0, peq: PeqProfile | null = null) {
     if (!this.fx && !bands && !norm) return;
     this.ensureFx().configure(bands, norm, bass, peq);
   }
@@ -159,6 +159,7 @@ export class DualAudio {
   setReverb(_wet: number) {}
   setSkipSilence(_on: boolean) {}
   setTrimTails(_on: boolean) {}
+  setListening(_night: boolean, _mono: boolean, _balance: number) {}
 
   setLoop(a: number | null, b: number | null) {
     this.loop = a != null && b != null && b > a + 0.2 ? { a, b } : null;

@@ -26,6 +26,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { getRememberLogin, setRememberLogin, type Track } from '../../api/youtube';
+import { setBalance, useBalance } from '../../audio/listening';
 import { LANGUAGES, translations, type Language } from '../../i18n';
 import { pluginManager } from '../../plugins';
 import { filtersSnapshot } from '../../plugins/hiddenTracks';
@@ -468,6 +469,8 @@ function SettingBody(p: BodyProps): ReactNode {
           defaultOpen={openOptions}
         />
       );
+    case 'balance':
+      return <Balance {...p} />;
     case 'lyrics-offset':
       return <LyricsOffset {...p} />;
     case 'karaoke':
@@ -651,6 +654,23 @@ function RememberLogin({ lang, name, desc, onRememberLogin }: BodyProps) {
         }}
       />
     </SettingRow>
+  );
+}
+
+function Balance({ name, desc }: BodyProps) {
+  const value = useBalance();
+  const side = value ? ` ${value < 0 ? 'L' : 'R'}` : '';
+  return (
+    <RangeRow
+      label={name}
+      desc={desc}
+      min={-100}
+      max={100}
+      step={5}
+      value={value}
+      shown={`${Math.abs(value)}%${side}`}
+      onChange={setBalance}
+    />
   );
 }
 

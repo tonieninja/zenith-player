@@ -289,6 +289,7 @@ import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
 import { isAiArtist } from './plugins/skipAiMusic';
 import { isBlocked, readBlocked, saveBlocked, skipCurrent } from './plugins/blockArtists';
 import { bindFx } from './plugins/equalizer';
+import { monoAudio, nightMode, useBalance } from './audio/listening';
 import {
   pushRemoteLyrics,
   pushRemoteMessage,
@@ -506,6 +507,9 @@ const PlaylistManager = lazy(() =>
 );
 const LocalLibrary = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.LocalLibrary }))
+);
+const SongTweakDialog = lazy(() =>
+  import('./components/SongTweakDialog').then((m) => ({ default: m.SongTweakDialog }))
 );
 const TagsDialog = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.TagsDialog }))
@@ -780,6 +784,7 @@ export default function App() {
   const [localLibOpen, setLocalLibOpen] = useState(false);
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
+  const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
   const [newCollectionFor, setNewCollectionFor] = useState<Track | null>(null);
   useEffect(() => {
     if (ctxMenu) void listCollections().then(setLibCollections);
@@ -5236,6 +5241,9 @@ export default function App() {
   const effects = useEffects();
   const skipSilenceOn = skipSilence.useValue();
   const trimTailsOn = trimTails.useValue();
+  const night = nightMode.useValue();
+  const mono = monoAudio.useValue();
+  const balance = useBalance();
   useEffect(() => {
     audio.playbackRate = effects.speed;
     audio.setPitch(effects.pitch);
@@ -5243,6 +5251,9 @@ export default function App() {
     audio.setSkipSilence(skipSilenceOn);
     audio.setTrimTails(trimTailsOn);
   }, [audio, effects, skipSilenceOn, trimTailsOn]);
+  useEffect(() => {
+    audio.setListening(night, mono, balance / 100);
+  }, [audio, night, mono, balance]);
 
   useEffect(() => {
     if (!remembers('queue') || !queue.length) return;
@@ -9066,6 +9077,14 @@ export default function App() {
         {cardInfo && (
           <ShareCardDialog lang={lang} info={cardInfo} onClose={() => setCardInfo(null)} />
         )}
+        {tweakTrack && (
+          <SongTweakDialog
+            lang={lang}
+            track={tweakTrack}
+            now={tweakTrack.id === currentTrack?.id ? () => progressRef.current : undefined}
+            onClose={() => setTweakTrack(null)}
+          />
+        )}
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
         {newCollectionFor && (
           <CollectionDialog
@@ -9343,6 +9362,17 @@ export default function App() {
                   }}
                 >
                   {t.shareCard}
+                </button>
+              )}
+              {isNativeAudio() && isVideoTrackId(ctxMenu.track.id) && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setTweakTrack(ctxMenu.track);
+                    setCtxMenu(null);
+                  }}
+                >
+                  {t.tweakTitle}
                 </button>
               )}
               {isYouTubeVideoId(ctxMenu.track.id) && (

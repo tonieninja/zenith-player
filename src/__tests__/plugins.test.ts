@@ -443,6 +443,10 @@ describe('loudness normalization', () => {
     expect(normGainDb(1, 2)).toBeNull();
     expect(normGainDb(5 * 1e-3, 5)).toBe(0);
     expect(normGainDb(5 * 1, 5)).toBe(-10);
+    // głośny poziom podbija ciche utwory, ale dopiero po pełnym pomiarze
+    expect(normGainDb(5 * 1e-3, 5, 'loud')).toBe(1.5);
+    expect(normGainDb(30 * 1e-3, 30, 'loud')).toBe(9);
+    expect(normGainDb(30 * 1e-2, 30, 'quiet')).toBeCloseTo(-1);
   });
 });
 

@@ -1,16 +1,29 @@
 import { MAX_DB, MIN_DB, toBands } from './spectrum';
-import { EQ_FREQS, EQ_Q, type PeqBand, type PeqProfile } from '../plugins/equalizer';
+import {
+  EQ_FREQS,
+  EQ_Q,
+  type PeqBand,
+  type NormLevel,
+  type PeqProfile,
+} from '../plugins/equalizer';
 
 export { EQ_FREQS };
 
 const NORM_BLOCKS = 30;
-const NORM_TARGET_DB = -16;
-const NORM_MAX_CUT_DB = -10;
+// cel, największe ściszenie i podbicie w dB, jak NormLevel w dsp.rs
+const NORM: Record<NormLevel, [number, number, number]> = {
+  quiet: [-21, -15, 0],
+  normal: [-16, -10, 0],
+  loud: [-12, -10, 9],
+};
 
-export function normGainDb(sum: number, n: number): number | null {
+export function normGainDb(sum: number, n: number, level: NormLevel = 'normal'): number | null {
   if (n < 5) return null;
   const mean = 10 * Math.log10(sum / n);
-  return Math.max(NORM_MAX_CUT_DB, Math.min(0, NORM_TARGET_DB - mean));
+  const [target, cut, boost] = NORM[level];
+  // ciche intro nie może podbić całego utworu, więc pełne podbicie czeka na pełny pomiar
+  const most = (boost * Math.min(n, NORM_BLOCKS)) / NORM_BLOCKS;
+  return Math.max(cut, Math.min(most, target - mean));
 }
 
 // BiquadFilterNode pomija dobroć półek, więc profil liczy te same współczynniki co dsp.rs
@@ -97,7 +110,7 @@ export class WebFx {
   private bassDb = 0;
   private peq: PeqProfile | null = null;
   private bands: number[] = EQ_FREQS.map(() => 0);
-  private norm = false;
+  private norm: NormLevel | null = null;
   private buf = new Float32Array(2048);
   private waiting = false;
   private sleepTimer = 0;
@@ -115,12 +128,18 @@ export class WebFx {
     return this.ctx ? this.ctx.state : this.waiting ? 'waiting-for-gesture' : 'off';
   }
 
-  configure(bands: number[] | null, norm: boolean, bass = 0, peq: PeqProfile | null = null) {
+  configure(
+    bands: number[] | null,
+    norm: NormLevel | null,
+    bass = 0,
+    peq: PeqProfile | null = null
+  ) {
     this.bands = bands ? bands.slice(0, EQ_FREQS.length) : EQ_FREQS.map(() => 0);
     this.norm = norm;
     this.bassDb = bass;
     this.peq = peq;
-    const wanted = Boolean(bands && bands.some((b) => b !== 0)) || bass > 0 || norm || peq !== null;
+    const wanted =
+      Boolean(bands && bands.some((b) => b !== 0)) || bass > 0 || norm !== null || peq !== null;
     if (!this.ctx && wanted) this.build();
     this.apply();
   }
@@ -197,8 +216,9 @@ export class WebFx {
       if (!this.norm) {
         this.stopMeasure(d);
         d.gain.gain.setTargetAtTime(1, t, 0.3);
-      } else if (!d.timer && d.n < NORM_BLOCKS && !d.el.paused) {
-        this.startMeasure(d);
+      } else {
+        this.setNormGain(d, 0.3);
+        if (!d.timer && d.n < NORM_BLOCKS && !d.el.paused) this.startMeasure(d);
       }
     }
   }
@@ -250,10 +270,13 @@ export class WebFx {
     if (db < -50) return;
     d.sum += p;
     d.n += 1;
-    const g = normGainDb(d.sum, d.n);
-    if (g !== null) {
-      d.gain.gain.setTargetAtTime(Math.pow(10, g / 20), this.ctx.currentTime, 0.4);
-    }
+    this.setNormGain(d, 0.4);
     if (d.n >= NORM_BLOCKS) this.stopMeasure(d);
+  }
+
+  private setNormGain(d: Deck, seconds: number) {
+    const g = this.norm && normGainDb(d.sum, d.n, this.norm);
+    if (!this.ctx || g === null) return;
+    d.gain.gain.setTargetAtTime(10 ** (g / 20), this.ctx.currentTime, seconds);
   }
 }

@@ -20,6 +20,7 @@ use output::DeckOut;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use source::Buf;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -72,6 +73,7 @@ struct Deck {
     gen: u64,
     last_t: f64,
     norm: f64,
+    tweak: SongTweak,
     loud_sum: f64,
     loud_n: u32,
     // przerwy w trakcie grania tego utworu; ładowanie i dobieranie danych po przewinięciu się nie liczą
@@ -99,6 +101,7 @@ impl Deck {
             gen: 0,
             last_t: 0.0,
             norm: 1.0,
+            tweak: SongTweak::default(),
             loud_sum: 0.0,
             loud_n: 0,
             underruns: 0,
@@ -210,7 +213,8 @@ fn dur_of(d: &Deck) -> Option<f64> {
     if d.src.is_empty() || d.ready < 1 {
         return None;
     }
-    d.dur.filter(|v| *v > 0.0)
+    let end = d.out.stop().unwrap_or(f64::INFINITY);
+    d.dur.filter(|v| *v > 0.0).map(|v| v.min(end))
 }
 
 fn snap_of(st: &State) -> Snapshot {
@@ -250,7 +254,8 @@ fn apply_volume(st: &State, i: usize) {
     let v = if st.muted {
         0.0
     } else {
-        (volume_gain(st.master) * st.duck * d.gain * d.norm).clamp(0.0, 1.0)
+        // ponad 1 wychodzi tylko podbicie normalizacji albo utworu, a szczyty łapie limiter miksera
+        (volume_gain(st.master) * st.duck * d.gain * d.norm * d.tweak.gain()).clamp(0.0, 8.0)
     };
     d.out.set_gain(v);
 }
@@ -305,6 +310,7 @@ fn stop_deck(d: &mut Deck) {
     d.last_t = 0.0;
     d.underruns = 0;
     d.seek_at = None;
+    d.tweak = SongTweak::default();
     d.gen = GEN.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -337,15 +343,89 @@ struct Src {
     alt: bool,
 }
 
+fn known_loudness(url: &str) -> Option<f64> {
+    crate::player::loudness_db(url.rsplit('/').next()?)
+}
+
+static NORM_LEVEL: Mutex<dsp::NormLevel> = Mutex::new(dsp::NormLevel::Normal);
+
+fn norm_level() -> dsp::NormLevel {
+    *NORM_LEVEL.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Początek, koniec i głośność, które użytkownik ustawił jednemu utworowi.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct SongTweak {
+    from: f64,
+    to: Option<f64>,
+    db: f64,
+}
+
+impl SongTweak {
+    fn gain(&self) -> f64 {
+        10f64.powf(self.db / 20.0)
+    }
+
+    // wartości przychodzą z localStorage, także z cudzej kopii zapasowej
+    fn checked(self) -> Self {
+        let real = |v: f64| if v.is_finite() { v } else { 0.0 };
+        let from = real(self.from).max(0.0);
+        SongTweak {
+            from,
+            to: self.to.filter(|t| t.is_finite() && *t > from + 1.0),
+            db: real(self.db).clamp(-12.0, 12.0),
+        }
+    }
+}
+
+static TWEAKS: Mutex<Option<HashMap<String, SongTweak>>> = Mutex::new(None);
+
+fn tweak_for(url: &str) -> SongTweak {
+    let id = url.rsplit('/').next().unwrap_or_default();
+    let all = TWEAKS.lock().unwrap_or_else(|p| p.into_inner());
+    all.as_ref()
+        .and_then(|m| m.get(id).copied())
+        .unwrap_or_default()
+}
+
+/// Ustawienia wszystkich utworów naraz; okno wysyła je przy starcie i po każdej zmianie.
+#[tauri::command]
+pub fn zaudio_song_tweaks(songs: HashMap<String, SongTweak>) {
+    let songs = songs.into_iter().map(|(id, t)| (id, t.checked()));
+    *TWEAKS.lock().unwrap_or_else(|p| p.into_inner()) = Some(songs.collect());
+    let Some(e) = engine() else { return };
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let rate = st.rate;
+    for i in 0..st.decks.len() {
+        let d = &mut st.decks[i];
+        let new = tweak_for(&d.src);
+        if d.src.is_empty() || new == d.tweak {
+            continue;
+        }
+        let moved = (new.from, new.to) != (d.tweak.from, d.tweak.to);
+        d.tweak = new;
+        if moved {
+            d.out.set_stop(new.to);
+            // dekoder jest 3 s przed dźwiękiem, więc mógł już minąć nowy koniec albo stanąć na starym
+            let at = pos_of(d);
+            do_seek(d, at, rate);
+        }
+        apply_volume(&st, i);
+    }
+    let snap = snap_of(&st);
+    drop(st);
+    emit(e, "durationchange", snap);
+}
+
 fn load_deck(d: &mut Deck, url: &str, src: Src, rate: f64, lead: bool) {
     clear_deck(d);
     d.alt = src.alt;
-    let known = url
-        .rsplit('/')
-        .next()
-        .filter(|_| decode::NORM_ON.load(Ordering::SeqCst))
-        .and_then(crate::player::loudness_db);
-    d.norm = known.map_or(1.0, dsp::youtube_pregain);
+    d.tweak = tweak_for(url);
+    d.out.set_stop(d.tweak.to);
+    d.pending_seek = Some(d.tweak.from).filter(|t| *t > 0.0);
+    let known = known_loudness(url).filter(|_| decode::NORM_ON.load(Ordering::SeqCst));
+    d.norm = known.map_or(1.0, |db| norm_level().youtube_pregain(db));
     d.loud_sum = 0.0;
     // wartość głośności od YouTube jest dokładniejsza niż 12 s pomiaru od cichego intro
     d.loud_n = if known.is_some() { dsp::NORM_BLOCKS } else { 0 };
@@ -391,7 +471,8 @@ pub fn set_vocals(v: f32) {
 }
 
 fn do_seek(d: &mut Deck, t: f64, rate: f64) {
-    let t = t.max(0.0);
+    // powrót na początek to powrót tam, gdzie utwór zaczyna się dla użytkownika
+    let t = if t < 0.5 { d.tweak.from } else { t };
     d.last_t = t;
     d.ended = false;
     if d.ready < 1 {
@@ -445,7 +526,9 @@ fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
             DeckEv::Level(db) => {
                 // deck wczytany zawczasu mierzy się przed startem, żeby crossfade nie zaczynał od złej głośności
                 if norm_on && d.loud_n < dsp::NORM_BLOCKS {
-                    if let Some(g) = dsp::norm_update(&mut d.loud_sum, &mut d.loud_n, db) {
+                    if let Some(g) =
+                        dsp::norm_update(&mut d.loud_sum, &mut d.loud_n, db, norm_level())
+                    {
                         let cur = 20.0 * d.norm.max(1e-4).log10();
                         // niegrający deck jest wyciszony, więc skok do pomiaru nie będzie słyszalny
                         let next = if d.want_play {
@@ -724,6 +807,14 @@ pub enum Cmd {
     },
     Norm {
         on: bool,
+        #[serde(default)]
+        level: dsp::NormLevel,
+    },
+    /// Tryb nocny, dźwięk mono i balans od -1 (lewy) do 1 (prawy).
+    Listening {
+        night: bool,
+        mono: bool,
+        balance: f64,
     },
     Reverb {
         wet: f64,
@@ -834,12 +925,25 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             Cmd::Reverb { wet } => output::set_reverb(wet),
             Cmd::SkipSilence { on } => decode::SKIP_SILENCE.store(on, Ordering::SeqCst),
             Cmd::TrimTails { on } => decode::TRIM_TAILS.store(on, Ordering::SeqCst),
-            Cmd::Norm { on } => {
+            Cmd::Listening {
+                night,
+                mono,
+                balance,
+            } => output::set_listening(night, mono, balance),
+            Cmd::Norm { on, level } => {
+                let changed = !st.norm_on || norm_level() != level;
                 st.norm_on = on;
                 decode::NORM_ON.store(on, Ordering::SeqCst);
+                *NORM_LEVEL.lock().unwrap_or_else(|p| p.into_inner()) = level;
                 for i in 0..2 {
+                    let d = &mut st.decks[i];
                     if !on {
-                        st.decks[i].norm = 1.0;
+                        d.norm = 1.0;
+                    } else if changed {
+                        let known = known_loudness(&d.src).map(|db| level.youtube_pregain(db));
+                        let measured = level.measured(d.loud_sum, d.loud_n);
+                        let from_db = |db: f64| 10f64.powf(db / 20.0);
+                        d.norm = known.or(measured.map(from_db)).unwrap_or(1.0);
                     }
                     if !st.fading {
                         apply_volume(&st, i);
@@ -3373,6 +3477,32 @@ mod engine_tests {
 
     fn gains() -> (f64, f64) {
         with(|st| (st.decks[0].gain, st.decks[1].gain)).unwrap()
+    }
+
+    #[test]
+    fn a_song_keeps_its_own_start_end_and_volume() {
+        let tweak = |from, to, db| SongTweak { from, to, db }.checked();
+        assert_eq!(tweak(-3.0, Some(0.5), 40.0), tweak(0.0, None, 12.0));
+        assert_eq!(
+            tweak(f64::NAN, Some(f64::INFINITY), f64::NAN),
+            SongTweak::default()
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut d = Deck::new(tx, Arc::new(DeckOut::default()));
+        d.tweak = tweak(12.0, Some(90.0), -6.0);
+        d.out.set_stop(d.tweak.to);
+        (d.src, d.dur, d.ready) = ("https://x/a".into(), Some(200.0), 4);
+        assert_eq!(dur_of(&d), Some(90.0));
+        assert!((d.tweak.gain() - 0.501).abs() < 1e-3);
+        let mut sent = |t: f64| {
+            do_seek(&mut d, t, 1.0);
+            match rx.try_recv().unwrap() {
+                DecCmd::Seek { t, .. } => t,
+                _ => unreachable!(),
+            }
+        };
+        // powrót na początek zaczyna od wybranego miejsca, a każde inne miejsce zostaje dostępne
+        assert_eq!([sent(0.0), sent(5.0), sent(40.0)], [12.0, 5.0, 40.0]);
     }
 
     #[test]
