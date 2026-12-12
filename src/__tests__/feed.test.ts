@@ -196,6 +196,32 @@ describe('for you shelves', () => {
     expect(picked.map((s) => s.title)).toEqual([t.quickPicks, t.libAlbums]);
   });
 
+  it('recognises the account shelves in the other interface languages', () => {
+    const de = translations.de;
+    const picked = pickForYou(
+      [
+        shelf('Empfohlene Playlists für dich', item('VLRDCLAK5uy_de')),
+        shelf('Deine Favoriten', item('songBBBBBBB', 'track')),
+        shelf('Aus der Community', item('VLPLgemeinsam')),
+        shelf('Super Techno', item('VLPLnot_for_you')),
+      ],
+      null,
+      de
+    );
+    expect(ids(picked)).toEqual({
+      [de.forYouCommunity]: ['VLPLgemeinsam'],
+      [de.libSongs]: ['songBBBBBBB'],
+      [de.libPlaylists]: ['VLRDCLAK5uy_de'],
+    });
+    for (const title of [
+      'Canciones en tendencia para ti',
+      'Playlists sélectionnées pour vous',
+      'Playlist in primo piano per te',
+      'Playlists em destaque para você',
+    ])
+      expect(pickForYou([shelf(title, item('VLPLx'))], null, t)).toHaveLength(1);
+  });
+
   it('returns nothing for a guest feed', () => {
     expect(
       pickForYou([shelf('Trending', item('a')), shelf('New albums', item('b', 'album'))], null, t)

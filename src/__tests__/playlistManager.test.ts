@@ -74,6 +74,12 @@ describe('playlist manager data', () => {
   it('parses track counts in both languages', () => {
     expect(parseTrackCount('tonieninja • 28 tracks')).toBe(28);
     expect(parseTrackCount('Playlista • 1,204 utworów')).toBe(1204);
+    expect(parseTrackCount('1 mld wyświetleń • 182 pozycje • 13 godzin')).toBe(182);
+    expect(parseTrackCount('1 Mrd. Aufrufe • 1.182 Titel • 13 Stunden')).toBe(1182);
+    expect(parseTrackCount('182 pistas • 13 horas')).toBe(182);
+    expect(parseTrackCount('1 Md de vues • 182 titres')).toBe(182);
+    expect(parseTrackCount('182 tracce • 13 ore')).toBe(182);
+    expect(parseTrackCount('1 bi de visualizações • 182 itens')).toBe(182);
     expect(parseTrackCount('Auto playlist')).toBeNull();
   });
 

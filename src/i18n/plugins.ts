@@ -66,7 +66,7 @@ export function moodLabel(
 
 // tytuły półek przychodzą w języku interfejsu, więc szukamy rdzeni słów we wszystkich wspieranych językach
 const TRENDING =
-  'trending|trendy|chart|top|na czasie|przeboj|tendenc|tendanc|tendenz|em alta|classific|classement|paradas';
+  'trending|trendy|chart|top|na czasie|przeboj|tendenc|tendanc|tendenz|angesagt|em alta|classific|classement|paradas';
 const VIDEOS = 'video|vídeo|vidéo|teledysk|clip|wideo';
 const ALBUMS =
   'album|álbum|alben|single|release|nowo|neuerscheinung|nouveaut|lanzamiento|lançamento|novità|uscite';

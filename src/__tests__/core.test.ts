@@ -368,5 +368,6 @@ describe('explore shelf layout', () => {
     expect(getExploreLayout('Neue Alben und Singles')).toBe('albums');
     expect(getExploreLayout('Nuevos lanzamientos')).toBe('albums');
     expect(getExploreLayout('Mood e generi')).toBe('carousel');
+    expect(getExploreLayout('Angesagt')).toBe('trending');
   });
 });

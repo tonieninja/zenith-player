@@ -24,15 +24,16 @@ export function stableOrderSections(sections: Section[]): Section[] {
   });
 }
 
-const COMMUNITY_SHELF = /from the community|od społeczności/i;
+const COMMUNITY_SHELF = /community|społeczności|comunidad|communauté|comunidade/i;
 
-// YTM podaje tytuły półek w języku interfejsu, a Zenith ma tylko angielski i polski
+// YTM podaje tytuły półek w języku interfejsu; „dla Ciebie” w de/es/fr/it/pt-BR wzięte z odpowiedzi YTM, nazwy półek
+// osobistych bez „dla Ciebie” tylko tam, gdzie są potwierdzone
 const FOR_YOU_GROUPS: RegExp[] = [
   /mixed for you|mixes for you|dla ciebie: składanki|składanki dla ciebie|miksy dla ciebie|supermix|replay|recap|podsumowani/i,
   /albums for you|albumy dla ciebie/i,
   /music videos for you|recommended music videos|teledyski dla ciebie|polecane teledyski/i,
   COMMUNITY_SHELF,
-  /listen again|posłuchaj ponownie|forgotten favou?rites|zapomniane|similar to|podobne do|more from|for you|dla ciebie|^your |^twoje |^twój |^twoja /i,
+  /listen again|posłuchaj ponownie|ascolta di nuovo|ouvir novamente|speed dial|forgotten favou?rites|zapomniane|favoritos olvidados|similar to|podobne do|\bsimile a\b|more from|for you|dla ciebie|für dich|\bpara ti\b|pour vous|\bper te\b|para você|^(?:your|twoje|twój|twoja|deine?|tus?|vos|votre|i tuoi|le tue|il tuo|la tua|seus?|suas?) /i,
 ];
 
 type ForYouKind =

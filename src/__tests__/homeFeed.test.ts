@@ -120,6 +120,28 @@ describe('home feed', () => {
     expect(calls[0]).toMatchObject({ lang: 'pl', browseId: 'FEmusic_home', params: null });
   });
 
+  it('finds quick picks and mood chips in a German feed too', async () => {
+    route = homeRoute([
+      page(
+        [
+          shelf('Party', [of('VLPLparty', 'playlist')]),
+          shelf('Song-Mixe', [tr('qp000000002')]),
+          shelf('Coverversionen und Remixe', [tr('cover000001')]),
+        ],
+        null,
+        [
+          { title: 'Entspannung', params: 'P_RELAX' },
+          { title: 'Arbeitsweg', params: 'P_COMMUTE' },
+        ]
+      ),
+    ]);
+    const feed = await yt.getHomeFeed('de');
+    expect(feed.quickPicks.map((t) => t.id)).toEqual(['qp000000002']);
+    expect(feed.sections.map((s) => s.title)).toEqual(['Party', 'Coverversionen und Remixe']);
+    const mood = (id: string) => yt.MOODS_AND_MOMENTS.find((m) => m.id === id)!.browseId;
+    expect(feed.chips.map((c) => c.browseId)).toEqual([mood('chill'), mood('commute')]);
+  });
+
   it('loads one continuation page per call and stops after the last one', async () => {
     route = homeRoute(PL);
     await yt.getHomeFeed('pl');
