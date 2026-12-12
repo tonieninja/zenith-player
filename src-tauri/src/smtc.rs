@@ -3,13 +3,88 @@ use souvlaki::{
     SeekDirection,
 };
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 thread_local! {
     static MC: RefCell<Option<MediaControls>> = const { RefCell::new(None) };
+    #[cfg(windows)]
+    static MORE: RefCell<Option<more::Smtc>> = const { RefCell::new(None) };
+}
+static SHUFFLE: AtomicBool = AtomicBool::new(false);
+// bity f64; silnik bez okna nie zna tempa i wysyła None, a wtedy zostaje ostatnie znane (0 = jeszcze żadne)
+static RATE: AtomicU64 = AtomicU64::new(0);
+
+// souvlaki zna tylko odtwarzanie i pozycję, więc tempo, losowanie i powtarzanie ustawiamy na tym samym obiekcie SMTC
+#[cfg(windows)]
+mod more {
+    use super::{AppHandle, Ordering, SHUFFLE};
+    use windows::Foundation::TypedEventHandler;
+    pub use windows::Media::SystemMediaTransportControls as Smtc;
+    use windows::Media::{
+        AutoRepeatModeChangeRequestedEventArgs, MediaPlaybackAutoRepeatMode as Repeat,
+        PlaybackRateChangeRequestedEventArgs, ShuffleEnabledChangeRequestedEventArgs,
+    };
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::WinRT::ISystemMediaTransportControlsInterop;
+
+    pub fn repeat_action(mode: Repeat) -> &'static str {
+        match mode {
+            Repeat::Track => "loop:one",
+            Repeat::List => "loop:all",
+            _ => "loop:off",
+        }
+    }
+
+    pub(super) fn repeat_of(loop_mode: &str) -> Repeat {
+        match loop_mode {
+            "one" => Repeat::Track,
+            "all" => Repeat::List,
+            _ => Repeat::None,
+        }
+    }
+
+    pub fn attach(hwnd: *mut std::ffi::c_void, app: &AppHandle) -> Option<Smtc> {
+        let interop = windows_core::factory::<Smtc, ISystemMediaTransportControlsInterop>().ok()?;
+        let smtc: Smtc = unsafe { interop.GetForWindow(HWND(hwnd)) }.ok()?;
+        let a = app.clone();
+        let rate =
+            TypedEventHandler::<Smtc, PlaybackRateChangeRequestedEventArgs>::new(move |_, args| {
+                let r = args.ok()?.RequestedPlaybackRate()?;
+                crate::tray_action(&a, &format!("rate:{r}"));
+                Ok(())
+            });
+        let a = app.clone();
+        let shuffle = TypedEventHandler::<Smtc, ShuffleEnabledChangeRequestedEventArgs>::new(
+            move |_, args| {
+                if args.ok()?.RequestedShuffleEnabled()? != SHUFFLE.load(Ordering::SeqCst) {
+                    crate::tray_action(&a, "toggle-shuffle");
+                }
+                Ok(())
+            },
+        );
+        let a = app.clone();
+        let repeat = TypedEventHandler::<Smtc, AutoRepeatModeChangeRequestedEventArgs>::new(
+            move |_, args| {
+                crate::tray_action(&a, repeat_action(args.ok()?.RequestedAutoRepeatMode()?));
+                Ok(())
+            },
+        );
+        smtc.PlaybackRateChangeRequested(&rate).ok()?;
+        smtc.ShuffleEnabledChangeRequested(&shuffle).ok()?;
+        smtc.AutoRepeatModeChangeRequested(&repeat).ok()?;
+        Some(smtc)
+    }
+
+    pub fn show(smtc: &Smtc, rate: f64, loop_mode: Option<&str>) {
+        let _ = smtc.SetPlaybackRate(rate);
+        let _ = smtc.SetShuffleEnabled(SHUFFLE.load(Ordering::SeqCst));
+        if let Some(m) = loop_mode {
+            let _ = smtc.SetAutoRepeatMode(repeat_of(m));
+        }
+    }
 }
 // usługa multimediów bywa niegotowa tuż po zalogowaniu, więc nieudany start ponawiamy co minutę, a nie raz na sesję
 static TRIED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -147,7 +222,15 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
     Some(mc)
 }
 
-fn apply(app: &AppHandle, meta: Option<Meta>, meta_changed: bool, playing: bool, position: f64) {
+fn apply(
+    app: &AppHandle,
+    meta: Option<Meta>,
+    meta_changed: bool,
+    playing: bool,
+    position: f64,
+    rate: f64,
+    loop_mode: Option<String>,
+) {
     MC.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
@@ -158,6 +241,11 @@ fn apply(app: &AppHandle, meta: Option<Meta>, meta_changed: bool, playing: bool,
             *tried = Some(Instant::now());
             drop(tried);
             *slot = create(app);
+            #[cfg(windows)]
+            if slot.is_some() {
+                let more = hwnd(app).and_then(|h| more::attach(h, app));
+                MORE.with(|m| *m.borrow_mut() = more);
+            }
         }
         let Some(mc) = slot.as_mut() else { return };
         match &meta {
@@ -182,6 +270,14 @@ fn apply(app: &AppHandle, meta: Option<Meta>, meta_changed: bool, playing: bool,
                 let _ = mc.set_playback(MediaPlayback::Stopped);
             }
         }
+        #[cfg(windows)]
+        MORE.with(|m| {
+            if let Some(smtc) = m.borrow().as_ref() {
+                more::show(smtc, rate, loop_mode.as_deref());
+            }
+        });
+        #[cfg(not(windows))]
+        let _ = (rate, loop_mode);
     });
 }
 
@@ -195,18 +291,29 @@ pub fn mpris_update(
     playing: bool,
     position: f64,
     duration: f64,
-    // souvlaki nie przekazuje do SMTC głośności, powtarzania ani losowania; tempo służy tylko do liczenia pozycji
+    // SMTC i Centrum sterowania nie mają głośności aplikacji, więc zostaje ona tylko w MPRIS
     _volume: Option<f64>,
     rate: Option<f64>,
-    _loop_mode: Option<String>,
-    _shuffle: Option<bool>,
+    loop_mode: Option<String>,
+    shuffle: Option<bool>,
     _track_id: Option<String>,
     album: Option<String>,
     _url: Option<String>,
     _speed_control: Option<bool>,
 ) {
     PLAYING.store(playing, Ordering::SeqCst);
-    let rate = rate.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
+    if let Some(s) = shuffle {
+        SHUFFLE.store(s, Ordering::SeqCst);
+    }
+    let rate = match rate.filter(|r| r.is_finite() && *r > 0.0) {
+        Some(r) => {
+            RATE.store(r.to_bits(), Ordering::SeqCst);
+            r
+        }
+        None => Some(f64::from_bits(RATE.load(Ordering::SeqCst)))
+            .filter(|r| *r > 0.0)
+            .unwrap_or(1.0),
+    };
     *CLOCK.lock().unwrap_or_else(|p| p.into_inner()) =
         Some((position.max(0.0), Instant::now(), rate));
     let meta = title.map(|title| Meta {
@@ -223,7 +330,8 @@ pub fn mpris_update(
         c
     };
     let a = app.clone();
-    let _ = app.run_on_main_thread(move || apply(&a, meta, changed, playing, position));
+    let _ = app
+        .run_on_main_thread(move || apply(&a, meta, changed, playing, position, rate, loop_mode));
 }
 
 #[cfg(test)]
@@ -243,5 +351,15 @@ mod tests {
         *CLOCK.lock().unwrap() = Some((42.0, Instant::now() - Duration::from_secs(4), 1.5));
         assert!((position_now() - 48.0).abs() < 0.2);
         PLAYING.store(false, Ordering::SeqCst);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn smtc_repeat_modes_match_the_app_loop_modes() {
+        for m in ["off", "one", "all"] {
+            assert_eq!(more::repeat_action(more::repeat_of(m)), format!("loop:{m}"));
+        }
+        let unknown = windows::Media::MediaPlaybackAutoRepeatMode(7);
+        assert_eq!(more::repeat_action(unknown), "loop:off");
     }
 }
