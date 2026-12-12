@@ -511,7 +511,6 @@ pub fn find(
         .map(|(p, _)| PathBuf::from(p)))
 }
 
-/// Wiąże id z YouTube Music z lokalnym plikiem; zwraca true, gdy utwór zagra z dysku.
 /// Pusta biblioteka lokalna nie potrzebuje 500 zapytań przy każdej zmianie kolejki.
 pub fn has_files() -> bool {
     with(|c| {
@@ -667,6 +666,7 @@ fn list(c: &Connection, offset: u32, limit: u32) -> rusqlite::Result<Vec<LocalTr
     Ok(rows.flatten().collect())
 }
 
+/// Wiąże id z YouTube Music z lokalnym plikiem; zwraca true, gdy utwór zagra z dysku.
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
     if is_local_id(id) {
         return local_path(id).is_some();
@@ -695,11 +695,6 @@ pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool 
             false
         }
     }
-}
-
-#[tauri::command(async)]
-pub fn local_bind(id: String, artist: String, title: String, duration: Option<f64>) -> bool {
-    bind(&id, &artist, &title, duration)
 }
 
 pub fn bound(id: &str) -> Option<PathBuf> {

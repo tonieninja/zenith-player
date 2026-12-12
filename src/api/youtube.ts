@@ -1190,11 +1190,12 @@ function normalizeStreamUrl(raw: unknown): string | null {
 
 const STREAM_INVOKE_TIMEOUT_MS = 125_000;
 
+/** Adres utworu; z tytułem i wykonawcą Rust najpierw szuka go w lokalnej bibliotece. */
 export async function getAudioStream(
-  videoId: string,
-  _lang: Language,
+  track: Pick<Track, 'id'> & Partial<Track>,
   fresh = false
 ): Promise<string | null> {
+  const videoId = track.id;
   // plik z dysku też idzie przez Rust, który poda adres do niego
   if (!videoId?.trim() || !/^[\w-]{11}$/.test(videoId)) return null;
 
@@ -1203,13 +1204,15 @@ export async function getAudioStream(
     if (existing) return existing;
   }
 
+  const { title, artist = '', durationSec } = track;
+  const hint = title ? { title, artist, duration: durationSec ?? null } : null;
   const task: Promise<string | null> = (async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const started = Date.now();
       try {
         const raw = await invokeWithTimeout<unknown>(
-          'get_stream_url',
-          { videoId, fresh: fresh || null },
+          'track_stream_url',
+          { videoId, track: hint, fresh: fresh || null },
           STREAM_INVOKE_TIMEOUT_MS
         );
         return normalizeStreamUrl(raw);

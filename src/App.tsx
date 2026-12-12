@@ -1147,36 +1147,33 @@ export default function App() {
   const prefetchPendingRef = useRef<Track[]>([]);
   const foregroundResolvingRef = useRef(false);
   const prefetchStreamRef = useRef<((t: Track | undefined) => void) | null>(null);
-  const prefetchStream = useCallback(
-    (track: Track | undefined) => {
-      if (!track) return;
-      const now = Date.now();
-      if (now < prefetchPausedUntilRef.current) return;
-      const cached = streamCacheRef.current.get(track.id);
-      if (cached && now - cached.ts < STREAM_CACHE_TTL) return;
-      if (prefetchInflightRef.current >= 3 || foregroundResolvingRef.current) {
-        const pending = prefetchPendingRef.current.filter((t) => t.id !== track.id);
-        pending.unshift(track);
-        prefetchPendingRef.current = pending.slice(0, 6);
-        return;
-      }
-      prefetchInflightRef.current += 1;
-      getAudioStream(track.id, lang)
-        .then((url) => {
-          if (!url) {
-            prefetchPausedUntilRef.current = Date.now() + PREFETCH_PAUSE_AFTER_FAIL_MS;
-            return;
-          }
-          streamCacheSet(streamCacheRef.current, track.id, url, STREAM_CACHE_LIMIT);
-        })
-        .finally(() => {
-          prefetchInflightRef.current = Math.max(0, prefetchInflightRef.current - 1);
-          const next = prefetchPendingRef.current.shift();
-          if (next) prefetchStreamRef.current?.(next);
-        });
-    },
-    [lang]
-  );
+  const prefetchStream = useCallback((track: Track | undefined) => {
+    if (!track) return;
+    const now = Date.now();
+    if (now < prefetchPausedUntilRef.current) return;
+    const cached = streamCacheRef.current.get(track.id);
+    if (cached && now - cached.ts < STREAM_CACHE_TTL) return;
+    if (prefetchInflightRef.current >= 3 || foregroundResolvingRef.current) {
+      const pending = prefetchPendingRef.current.filter((t) => t.id !== track.id);
+      pending.unshift(track);
+      prefetchPendingRef.current = pending.slice(0, 6);
+      return;
+    }
+    prefetchInflightRef.current += 1;
+    getAudioStream(track)
+      .then((url) => {
+        if (!url) {
+          prefetchPausedUntilRef.current = Date.now() + PREFETCH_PAUSE_AFTER_FAIL_MS;
+          return;
+        }
+        streamCacheSet(streamCacheRef.current, track.id, url, STREAM_CACHE_LIMIT);
+      })
+      .finally(() => {
+        prefetchInflightRef.current = Math.max(0, prefetchInflightRef.current - 1);
+        const next = prefetchPendingRef.current.shift();
+        if (next) prefetchStreamRef.current?.(next);
+      });
+  }, []);
   prefetchStreamRef.current = prefetchStream;
 
   if (!audioRef.current) {
@@ -2663,17 +2660,17 @@ export default function App() {
   );
 
   const resolveStreamUrl = useCallback(
-    async (trackId: string, forceFresh = false) => {
-      const url = await getAudioStream(trackId, lang, forceFresh);
-      if (url) streamCacheSet(streamCacheRef.current, trackId, url, STREAM_CACHE_LIMIT);
+    async (track: Parameters<typeof getAudioStream>[0], forceFresh = false) => {
+      const url = await getAudioStream(track, forceFresh);
+      if (url) streamCacheSet(streamCacheRef.current, track.id, url, STREAM_CACHE_LIMIT);
       return url;
     },
-    [lang]
+    []
   );
-  const resolveStreamUrlRef = useLatest(async (id: string) => {
-    const c = streamCacheRef.current.get(id);
+  const resolveStreamUrlRef = useLatest(async (track: Track) => {
+    const c = streamCacheRef.current.get(track.id);
     if (c && Date.now() - c.ts < STREAM_CACHE_TTL) return c.url;
-    return resolveStreamUrl(id);
+    return resolveStreamUrl(track);
   });
 
   const progressScrubRef = useRef(false);
@@ -2879,15 +2876,7 @@ export default function App() {
           foregroundResolvingRef.current = true;
           let streamUrl: string | null;
           try {
-            // plik z lokalnej biblioteki wygrywa ze streamem; Rust podaje wtedy adres do dysku
-            const local = await invoke<boolean>('local_bind', {
-              id: track.id,
-              artist: track.artist,
-              title: track.title,
-              duration: track.durationSec ?? null,
-            }).catch(() => false);
-            if (local) streamCacheRef.current.delete(track.id);
-            streamUrl = await resolveStreamUrl(track.id);
+            streamUrl = await resolveStreamUrl(track);
           } finally {
             foregroundResolvingRef.current = false;
             window.setTimeout(() => {
@@ -2956,7 +2945,7 @@ export default function App() {
               audio.abortAll();
               progressRef.current = 0;
               paintKnown(0);
-              streamUrl = await resolveStreamUrl(track.id, true);
+              streamUrl = await resolveStreamUrl(track, true);
               if (stale() || !streamUrl) {
                 setBuffering(false);
                 if (!streamUrl) skipOnFail();
@@ -2989,7 +2978,7 @@ export default function App() {
               const ready = await audio.waitReady(5000);
               if (stale()) return;
               if (!ready) {
-                const fresh = await resolveStreamUrl(track.id, true);
+                const fresh = await resolveStreamUrl(track, true);
                 if (fresh && gen === loadGenRef.current) {
                   audio.src = fresh;
                   audio.volume = volumeRef.current;
@@ -4304,7 +4293,7 @@ export default function App() {
           const next = ni >= 0 && ni !== qi ? q[ni] : null;
           if (next) {
             prerollForRef.current = trackId;
-            void resolveStreamUrlRef.current(next.id).then((u) => {
+            void resolveStreamUrlRef.current(next).then((u) => {
               if (u && currentTrackIdRef.current === trackId) audio.preroll(u);
             });
             // tekst i tak pobierze się przy zmianie utworu; bez długości dopasowanie byłoby gorsze niż później
@@ -4555,7 +4544,7 @@ export default function App() {
         return;
       }
       streamErrorRetryRef.current = id;
-      void resolveStreamUrl(id, true).then((url) => {
+      void resolveStreamUrl({ id }, true).then((url) => {
         if (!url || currentTrackIdRef.current !== id) {
           if (currentTrackIdRef.current === id) giveUp();
           return;
@@ -5472,9 +5461,17 @@ export default function App() {
         e.stopPropagation();
       }
     };
+    // kliknięcie przychodzi dopiero po puszczeniu przycisku, ok. 80 ms później; tyle wcześniej rusza szukanie adresu
+    const onPress = (e: PointerEvent) => {
+      if (e.button !== 0 || e.pointerType !== 'mouse') return;
+      const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-ctx-track]');
+      prefetchStreamRef.current?.(parseCtxTrackAttr(row?.dataset.ctxTrack) ?? undefined);
+    };
+    window.addEventListener('pointerdown', onPress, true);
     window.addEventListener('contextmenu', onContext, true);
     window.addEventListener('auxclick', onAuxClick, true);
     return () => {
+      window.removeEventListener('pointerdown', onPress, true);
       window.removeEventListener('contextmenu', onContext, true);
       window.removeEventListener('auxclick', onAuxClick, true);
     };
