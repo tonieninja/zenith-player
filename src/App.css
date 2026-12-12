@@ -4998,7 +4998,8 @@ html.has-cover-theme .main-play-pause-circle {
   letter-spacing: 0.5px;
 }
 
-.queue-drawer-close {
+.queue-drawer-close,
+.queue-drawer-more {
   background: rgba(255, 255, 255, 0.06);
   border: none;
   border-radius: 999px;
@@ -5011,7 +5012,8 @@ html.has-cover-theme .main-play-pause-circle {
   transition: background 0.15s;
 }
 
-.queue-drawer-close:hover {
+.queue-drawer-close:hover,
+.queue-drawer-more:hover {
   background: rgba(255, 255, 255, 0.12);
 }
 
@@ -5024,18 +5026,41 @@ html.has-cover-theme .main-play-pause-circle {
   gap: 6px;
 }
 
+/* wysokość liczona w QueueDrawer.tsx, bo długa lista rysuje tylko widoczne wiersze */
+.queue-section {
+  flex: none;
+  height: 30px;
+  padding: 0 10px 4px;
+  display: flex;
+  align-items: flex-end;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.queue-drawer-title {
+  min-width: 0;
+}
+
+.queue-drawer-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-drawer-foot {
+  padding: 12px 18px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
 .queue-drawer-item.active {
   background: rgba(255, 255, 255, 0.1);
   border-color: color-mix(in srgb, var(--theme-accent, #fff) 40%, transparent);
-}
-
-.queue-now-badge {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: var(--theme-accent, var(--accent-1));
-  flex-shrink: 0;
 }
 
 .queue-drawer-head-actions {
@@ -5062,20 +5087,8 @@ html.has-cover-theme .main-play-pause-circle {
   color: #fff;
 }
 
-.queue-sort-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .user-plugin-error {
   color: #ff8a8a;
-}
-
-.queue-sort-progress {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.7);
-  font-variant-numeric: tabular-nums;
 }
 
 .queue-drawer-item {

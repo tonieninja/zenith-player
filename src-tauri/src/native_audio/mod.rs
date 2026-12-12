@@ -1890,6 +1890,10 @@ pub mod headless {
             .into_iter()
             .filter(|t| !q.iter().any(|x| x["id"] == t["id"]))
             .take(25)
+            .map(|mut t| {
+                t["similar"] = true.into();
+                t
+            })
             .collect();
         let n = q.len();
         if fresh.is_empty() {
@@ -2708,10 +2712,13 @@ pub mod headless {
     // jak w oknie: przywrócona kolejka bez wczytanego utworu dostaje dopisany utwór, zamiast zniknąć
     pub fn insert_edit(plan: &Value, rev: u64, track: Value, next: bool) -> QueueEdit {
         let n = queue_len(plan);
+        let after = (index(plan) + 1).min(n);
+        // jak w oknie: dołożone grają przed resztą źródła, w kolejności dokładania
+        let end = (after..n).find(|&i| plan["queue"][i]["added"] != true);
         QueueEdit {
             base: rev,
             full: false,
-            start: if next { (index(plan) + 1).min(n) } else { n },
+            start: if next { after } else { end.unwrap_or(n) },
             delete: 0,
             insert: vec![track],
             index: (n == 0).then_some(0),
@@ -2722,6 +2729,7 @@ pub mod headless {
         let track = serde_json::json!({
             "id": t["id"], "type": "track", "title": t["title"], "artist": t["artist"],
             "cover": t["cover"], "coverSmall": t["cover"], "coverLarge": t["cover"],
+            "added": true,
         });
         let (empty, ok) = h(|h| {
             let empty = queue_len(&h.plan) == 0;
@@ -3055,11 +3063,11 @@ mod fade_tests {
         };
         let mut plan = json!({ "queue": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "index": 1 });
         let mut rev = 4;
-        let e = insert_edit(&plan, rev, json!({"id": "x"}), false);
-        assert!(apply_edit(&mut plan, &mut rev, e).is_ok());
-        let e = insert_edit(&plan, rev, json!({"id": "y"}), true);
-        assert!(apply_edit(&mut plan, &mut rev, e).is_ok());
-        assert_eq!(ids(&plan), ["a", "b", "y", "c", "x"]);
+        for (id, next) in [("x", false), ("z", false), ("y", true)] {
+            let e = insert_edit(&plan, rev, json!({"id": id, "added": true}), next);
+            assert!(apply_edit(&mut plan, &mut rev, e).is_ok());
+        }
+        assert_eq!(ids(&plan), ["a", "b", "y", "x", "z", "c"]);
         assert_eq!(plan["index"], 1);
 
         let (mut empty, mut rev) = (Value::Null, 0);
@@ -3096,6 +3104,7 @@ mod fade_tests {
             (plan["queue"][2]["id"].as_str(), rev, plan["index"].as_u64()),
             (Some("c"), 4, Some(1))
         );
+        assert_eq!(plan["queue"][2]["similar"], true);
         assert_eq!(
             append_radio(&mut plan, &mut rev, "gone", more.clone()),
             None

@@ -25,7 +25,7 @@ import {
   onDownloadProgress,
   openDownloadsFolder,
 } from '../../plugins/offlineDownloads';
-import { FlagRow } from './MiniPlayerSettings';
+import { FlagRow } from '../ui/FlagRow';
 import { Select } from '../ui/Select';
 
 type T = (typeof translations)['en'];

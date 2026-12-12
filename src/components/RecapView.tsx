@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { Copy, ListPlus } from 'lucide-react';
 import type { Track } from '../api/youtube';
 import {
@@ -9,8 +8,7 @@ import {
   type Recap,
   type RecapPeriod,
 } from '../api/recap';
-import { createWithTracks } from '../api/playlistManager';
-import { addToCollection } from '../api/library';
+import { saveAsPlaylist } from '../api/library';
 import { translations, type Language } from '../i18n';
 import { coverAttrs, isYouTubeVideoId } from '../utils/covers';
 import { generateRecapCard } from '../utils/recapCard';
@@ -120,18 +118,7 @@ export function RecapView({
     setBusy('save');
     const name = fill(t.recapPlaylistName, { n: toSave.length, period: year ?? labels[period] });
     try {
-      if (authed) {
-        await createWithTracks(
-          name,
-          '',
-          'PRIVATE',
-          toSave.map((x) => x.id),
-          lang
-        );
-      } else {
-        const id = await invoke<number>('lib_collection_save', { id: null, name, folder: '' });
-        for (const tr of toSave) await addToCollection(id, tr);
-      }
+      await saveAsPlaylist(name, toSave, authed, lang);
       pushToast(fill(t.recapSaved, { name }), 'success');
       onSaved?.();
     } catch {

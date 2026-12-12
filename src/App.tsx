@@ -196,7 +196,7 @@ import { ExplicitBadge } from './components/ui/ExplicitBadge';
 import { VoteCounts } from './components/player/VoteCounts';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting, ReportSetting } from './components/LogsSetting';
-import { addToCollection, listCollections, type Collection } from './api/library';
+import { addToCollection, listCollections, saveAsPlaylist, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
 import { CustomCssSetting } from './components/CustomCssSetting';
 import { scrollBehavior } from './utils/motion';
@@ -435,6 +435,15 @@ import {
   upsertSections,
 } from './utils/feed';
 import { queueSplice } from './utils/queueSync';
+import {
+  addedEnd,
+  autoplaySimilar,
+  insertAdded,
+  moveInQueue,
+  shuffleUpcoming,
+  unshuffle,
+  asSource,
+} from './utils/queue';
 import {
   QUEUE_SORT_MAX,
   sortUpcoming,
@@ -3293,7 +3302,7 @@ export default function App() {
       ++collectionReqRef.current;
       resetRadio();
       openPlayer();
-      const items = (sectionItems || []).filter(
+      const items = asSource(sectionItems || []).filter(
         (i) =>
           (i.type === 'track' || /^[\w-]{11}$/.test(i.id)) &&
           (i.id === track.id || dropExplicit([i]).length > 0)
@@ -3309,7 +3318,7 @@ export default function App() {
         setQueueIndex(idx);
         setPlayingFrom(sectionTitle || null);
       } else {
-        setQueue([track]);
+        setQueue(asSource([track]));
         setQueueIndex(0);
         setPlayingFrom(null);
       }
@@ -3464,6 +3473,10 @@ export default function App() {
 
   // Rust bez okna pomija według listy z planu, więc nowa blokada musi do niego dojść od razu
   useEffect(() => subscribeFilters(() => window.dispatchEvent(new Event(PLAN_CHANGED_EVENT))), []);
+  const autoplayOn = autoplaySimilar.useValue();
+  useEffect(() => {
+    window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
+  }, [autoplayOn]);
 
   const radioForRef = useRef<string | null>(null);
   const tailRef = useRef<{ id: string; end: number | null } | null>(null);
@@ -3484,6 +3497,7 @@ export default function App() {
       const byId = new Map(list.map((t) => [t.id, t]));
       return ids.flatMap((id) => byId.get(id) ?? []);
     };
+    if (!autoplaySimilar.get()) return Promise.resolve(0);
     if (radioBusyRef.current) return radioBusyRef.current;
     const job = (async () => {
       const q = queueRef.current;
@@ -3512,7 +3526,10 @@ export default function App() {
       if (more.length === 0 || !latest.some((t) => t.id === cur.id)) return 0;
       const next = [
         ...latest,
-        ...more.slice(0, 25).filter((t) => !latest.some((x) => x.id === t.id)),
+        ...more
+          .slice(0, 25)
+          .filter((t) => !latest.some((x) => x.id === t.id))
+          .map((t) => ({ ...t, similar: true })),
       ];
       queueRef.current = next;
       setQueue(next);
@@ -3685,28 +3702,21 @@ export default function App() {
     if (queue.length === 0) return;
     if (!shuffleOn) {
       originalQueueRef.current = queue;
-      const current = queue[queueIndex];
-      const rest = queue.filter((_, i) => i !== queueIndex);
-      setQueue(current ? [current, ...smartShuffle(rest)] : smartShuffle(rest));
+      setQueue(shuffleUpcoming(queue, queueIndex, smartShuffle));
       setQueueIndex(0);
       setShuffleOn(true);
     } else {
       const original = originalQueueRef.current;
       if (original && original.length > 0) {
-        // dodane po włączeniu (radio, telefon, pokój) zostają, a usunięte z kolejki nie wracają
-        const now = new Set(queue.map((t) => t.id));
-        const kept = original.filter((t) => now.has(t.id));
-        const keptIds = new Set(kept.map((t) => t.id));
-        const merged = [...kept, ...queue.filter((t) => !keptIds.has(t.id))];
-        const idx = currentTrack ? merged.findIndex((t) => t.id === currentTrack.id) : 0;
-        setQueue(merged);
-        setQueueIndex(Math.max(0, idx));
+        const back = unshuffle(queue, queueIndex, original);
+        setQueue(back.queue);
+        setQueueIndex(back.index);
       }
       originalQueueRef.current = null;
       playHistoryRef.current = [];
       setShuffleOn(false);
     }
-  }, [queue, queueIndex, shuffleOn, currentTrack]);
+  }, [queue, queueIndex, shuffleOn]);
   const toggleShuffleRef = useLatest(toggleShuffle);
 
   const ratingReqRef = useRef(0);
@@ -4859,7 +4869,7 @@ export default function App() {
         discordPaused: translations[uiLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
         // bez okna radio na końcu kolejki dociąga Rust, tym samym strojeniem i z tymi samymi blokadami
-        radio: {
+        radio: autoplaySimilar.get() && {
           lang: radioLangRef.current,
           labels: ytmLabels(radioLangRef.current),
           tune: radioRef.current?.tuned
@@ -5963,8 +5973,7 @@ export default function App() {
         void handleItemClickRef.current(add[0], undefined, add.length > 1 ? add : undefined);
         return false;
       }
-      const at = next ? Math.min(q.length, queueIndexRef.current + 1) : q.length;
-      const nq = [...q.slice(0, at), ...add, ...q.slice(at)];
+      const nq = insertAdded(q, queueIndexRef.current, add, next);
       queueRef.current = nq;
       setQueue(nq);
       return true;
@@ -6976,6 +6985,7 @@ export default function App() {
       select: (idx: number) => {
         ++collectionReqRef.current;
         if (idx !== queueIndexRef.current) void playByIndexRef.current(idx);
+        else if (!isPlayingRef.current) void togglePlayRef.current();
       },
       remove: (idx: number) => {
         const prev = queueRef.current;
@@ -7007,21 +7017,19 @@ export default function App() {
       reorder: (from: number, to: number) => {
         const prev = queueRef.current;
         if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return;
-        const next = prev.slice();
-        const [moved] = next.splice(from, 1);
-        next.splice(to, 0, moved);
-        const cur = queueIndexRef.current;
-        let newIndex = cur;
-        if (from === cur) newIndex = to;
-        else if (from < cur && to >= cur) newIndex = cur - 1;
-        else if (from > cur && to <= cur) newIndex = cur + 1;
-        queueRef.current = next;
-        queueIndexRef.current = newIndex;
-        setQueue(next);
-        setQueueIndex(newIndex);
+        const moved = moveInQueue(prev, queueIndexRef.current, from, to);
+        queueRef.current = moved.queue;
+        queueIndexRef.current = moved.index;
+        setQueue(moved.queue);
+        setQueueIndex(moved.index);
       },
       sort: async (by: QueueSortBy) => {
-        const idx = queueIndexRef.current;
+        // dołożone zostają na początku; układamy je dopiero, gdy za nimi nic nie ma
+        const before = () => {
+          const end = addedEnd(queueRef.current, queueIndexRef.current);
+          return end < queueRef.current.length ? end - 1 : queueIndexRef.current;
+        };
+        const idx = before();
         const part = queueRef.current.slice(idx + 1, idx + 1 + QUEUE_SORT_MAX);
         if (sortBusyRef.current || part.length < 2) return;
         sortBusyRef.current = true;
@@ -7047,10 +7055,45 @@ export default function App() {
           return;
         }
         // kolejka mogła się zmienić w trakcie analizy, więc układamy tę aktualną
-        const sorted = sortUpcoming(queueRef.current, queueIndexRef.current, feel, by);
+        const sorted = sortUpcoming(queueRef.current, before(), feel, by);
         queueRef.current = sorted;
         setQueue(sorted);
         pushToast(t.queueSorted.replace('{n}', String(part.length)), 'success');
+      },
+      removePlayed: () => {
+        const at = queueIndexRef.current;
+        const played = queueRef.current.slice(0, at);
+        const current = queueRef.current[at];
+        const set = (next: Track[], index: number) => {
+          queueRef.current = next;
+          queueIndexRef.current = index;
+          setQueue(next);
+          setQueueIndex(index);
+        };
+        set(queueRef.current.slice(at), 0);
+        pushToast(t.queuePlayedRemoved, 'success', 6000, {
+          label: t.undo,
+          labelKey: 'undo',
+          onClick: () => {
+            // w międzyczasie mogła ruszyć inna kolejka i te utwory już do niej nie należą
+            if (queueRef.current.includes(current))
+              set([...played, ...queueRef.current], queueIndexRef.current + played.length);
+          },
+        });
+      },
+      save: async () => {
+        const date = new Intl.DateTimeFormat(lang, { dateStyle: 'long' }).format(new Date());
+        const name = t.queueSaveName.replace('{date}', () => date);
+        try {
+          await saveAsPlaylist(name, queueRef.current, libAuthedRef.current, lang);
+          pushToast(
+            t.recapSaved.replace('{name}', () => name),
+            'success'
+          );
+          void loadUserPlaylists();
+        } catch {
+          pushToast(t.recapSaveFailed, 'error');
+        }
       },
       clear: () => {
         const before = queueRef.current;
@@ -7081,7 +7124,18 @@ export default function App() {
         });
       },
     }),
-    [audio, t, queueRef, queueIndexRef, loadTrackRef, isPlayingRef]
+    [
+      audio,
+      t,
+      lang,
+      queueRef,
+      queueIndexRef,
+      loadTrackRef,
+      isPlayingRef,
+      togglePlayRef,
+      libAuthedRef,
+      loadUserPlaylists,
+    ]
   );
 
   const openShelfMore = useCallback(
@@ -8839,6 +8893,9 @@ export default function App() {
             onRemoveTrack={queueActions.remove}
             onReorder={queueActions.reorder}
             onClearQueue={queueActions.clear}
+            onRemovePlayed={queueActions.removePlayed}
+            onSave={() => void queueActions.save()}
+            source={playingFrom}
             onSort={(by) => void queueActions.sort(by)}
             sortProgress={sortProgress}
             tempoSort={isNativeAudio()}

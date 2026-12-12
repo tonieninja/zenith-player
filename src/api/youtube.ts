@@ -86,6 +86,10 @@ export interface Track {
   albumId?: string;
   album?: string;
   explicit?: boolean;
+  /** Tylko w kolejce: dołożony przez użytkownika, więc gra przed resztą źródła. */
+  added?: boolean;
+  /** Tylko w kolejce: dociągnięty z radia, gdy źródło się skończyło. */
+  similar?: boolean;
 }
 
 export interface Section {

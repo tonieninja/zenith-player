@@ -11,7 +11,12 @@ export type WindowedList = {
   padTop: number;
   padBottom: number;
   listRef: (el: HTMLElement | null) => void;
+  /** Położenie wiersza w liście; null, dopóki wiersze nie są zmierzone. */
+  rowTop: (index: number) => number | null;
 };
+
+/** Wiersze, nad którymi stoi nagłówek (element z data-vheader), i jego wysokość. */
+type Headers = { at: number[]; height: number };
 
 function findScroller(el: HTMLElement): HTMLElement | null {
   let p: HTMLElement | null = el.parentElement;
@@ -25,7 +30,7 @@ function findScroller(el: HTMLElement): HTMLElement | null {
 
 export function useWindowedList(
   count: number,
-  opts: { threshold?: number; scrollSelf?: boolean } = {}
+  opts: { threshold?: number; scrollSelf?: boolean; headers?: Headers } = {}
 ): WindowedList {
   const threshold = opts.threshold ?? WINDOW_THRESHOLD;
   const enabled = count > threshold;
@@ -43,13 +48,19 @@ export function useWindowedList(
   const measure = useCallback(() => {
     if (!el) return false;
     const rows: HTMLElement[] = [];
+    const heads: HTMLElement[] = [];
     for (const c of Array.from(el.children) as HTMLElement[]) {
-      if (!c.hasAttribute('data-vspacer')) rows.push(c);
+      if (c.hasAttribute('data-vspacer')) continue;
+      if (c.hasAttribute('data-vheader')) heads.push(c);
+      else rows.push(c);
     }
     if (rows.length < 2) return false;
     const a = rows[0];
     const b = rows[rows.length - 1];
-    const stride = (b.offsetTop - a.offsetTop) / (rows.length - 1);
+    // nagłówek między wierszami ma własną wysokość, ale ten sam odstęp co wiersz
+    const between = heads.filter((h) => h.offsetTop > a.offsetTop && h.offsetTop < b.offsetTop);
+    const extra = between.reduce((sum, h) => sum + h.offsetHeight - a.offsetHeight, 0);
+    const stride = (b.offsetTop - a.offsetTop - extra) / (rows.length - 1 + between.length);
     if (!(stride > 0)) return false;
     const gap = Math.max(0, stride - a.offsetHeight);
     stale.current = false;
@@ -61,23 +72,27 @@ export function useWindowedList(
     return true;
   }, [el]);
 
+  const headCount = opts.headers?.at.length ?? 0;
+  const headHeight = opts.headers?.height ?? 0;
   const update = useCallback(() => {
     raf.current = 0;
     if (!el || !enabled) return;
     if (stale.current && !measure() && !metrics.current.stride) return;
     const scroller = opts.scrollSelf ? el : findScroller(el);
     if (!scroller) return;
-    const { stride } = metrics.current;
+    const { stride, gap } = metrics.current;
     const firstRowOffset = parseFloat(getComputedStyle(el).paddingTop) || 0;
     const viewTop =
       scroller === el
         ? el.scrollTop - firstRowOffset
         : scroller.getBoundingClientRect().top - el.getBoundingClientRect().top - firstRowOffset;
     const viewBottom = viewTop + scroller.clientHeight;
-    const s = Math.max(0, Math.floor(viewTop / stride) - OVERSCAN);
+    // nagłówki spychają wiersze w dół, więc okno zaczyna się o ich wysokość wcześniej
+    const pushed = headCount * (headHeight + gap);
+    const s = Math.max(0, Math.floor((viewTop - pushed) / stride) - OVERSCAN);
     const e = Math.min(count, Math.max(s + 1, Math.ceil(viewBottom / stride) + OVERSCAN));
     setRange((r) => (r[0] === s && r[1] === e ? r : [s, e]));
-  }, [el, enabled, count, measure, opts.scrollSelf]);
+  }, [el, enabled, count, measure, opts.scrollSelf, headCount, headHeight]);
 
   const schedule = useCallback(() => {
     if (!raf.current) raf.current = requestAnimationFrame(update);
@@ -121,14 +136,23 @@ export function useWindowedList(
     schedule();
   }, [count, enabled, schedule]);
 
+  const { stride, gap } = metrics.current;
+  const heads = (from: number, to: number) =>
+    (opts.headers?.at.filter((i) => i >= from && i < to).length ?? 0) * (headHeight + gap);
+  const rowTop = (index: number) => {
+    if (enabled) return stride ? index * stride + heads(0, index + 1) : null;
+    const rows = el?.querySelectorAll<HTMLElement>(':scope > :not([data-vspacer], [data-vheader])');
+    const row = rows?.[index];
+    if (!row || !el) return null;
+    return row.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+  };
   if (!enabled) {
-    return { enabled, start: 0, end: count, padTop: 0, padBottom: 0, listRef: setEl };
+    return { enabled, start: 0, end: count, padTop: 0, padBottom: 0, listRef: setEl, rowTop };
   }
   const [start, end] = range;
-  const { stride, gap } = metrics.current;
   const st = stride || 0;
-  const padTop = start > 0 && st ? start * st - gap : 0;
-  const padBottom = end < count && st ? (count - end) * st - gap : 0;
+  const padTop = start > 0 && st ? start * st + heads(0, start) - gap : 0;
+  const padBottom = end < count && st ? (count - end) * st + heads(end, count) - gap : 0;
   return {
     enabled,
     start,
@@ -136,5 +160,6 @@ export function useWindowedList(
     padTop,
     padBottom,
     listRef: setEl,
+    rowTop,
   };
 }
