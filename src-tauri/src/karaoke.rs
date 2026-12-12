@@ -536,6 +536,28 @@ fn mdx(
     Ok(out)
 }
 
+// pakiet musi pasować do architektury tej kopii Zenitha, nie systemu: wersja x86 na Windows x64 potrzebuje x86
+fn vc_redist() -> Option<(&'static str, &'static str)> {
+    if !cfg!(windows) {
+        return None;
+    }
+    match std::env::consts::ARCH {
+        "x86_64" => Some(("x64", "https://aka.ms/vc14/vc_redist.x64.exe")),
+        "aarch64" => Some(("ARM64", "https://aka.ms/vc14/vc_redist.arm64.exe")),
+        "x86" => Some(("x86", "https://aka.ms/vc14/vc_redist.x86.exe")),
+        _ => None,
+    }
+}
+
+fn failed_event(id: &str, e: &str) -> serde_json::Value {
+    let vc = e
+        .starts_with("runtime")
+        .then(vc_redist)
+        .flatten()
+        .map(|(arch, url)| json!({ "arch": arch, "url": url }));
+    json!({ "kind": "failed", "id": id, "error": e, "vc": vc })
+}
+
 fn wanted(id: &str) -> bool {
     ON.load(Ordering::SeqCst) && with_work(|w| w.want.iter().any(|x| x == id))
 }
@@ -617,7 +639,7 @@ fn worker() {
                 }
                 crate::diag::warn(format!("[Zenith] karaoke {id}: {e}"));
                 with_work(|w| w.failed.insert(id.clone()));
-                emit(json!({ "kind": "failed", "id": id, "error": e }));
+                emit(failed_event(&id, &e));
             }
         }
     }
@@ -686,6 +708,20 @@ pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_runtime_that_will_not_load_points_to_the_matching_redistributable() {
+        let ev = super::failed_event("a", "runtime: LoadLibraryExW failed");
+        let other = super::failed_event("a", "too long");
+        assert!(other["vc"].is_null());
+        if cfg!(all(windows, target_arch = "x86_64")) {
+            assert_eq!(ev["vc"]["arch"], "x64");
+            assert_eq!(ev["vc"]["url"], "https://aka.ms/vc14/vc_redist.x64.exe");
+        }
+        if !cfg!(windows) {
+            assert!(ev["vc"].is_null());
+        }
+    }
+
     #[test]
     fn a_buffer_too_big_for_memory_is_an_error_not_a_crash() {
         assert_eq!(super::zeros(4), Ok(vec![0.0; 4]));

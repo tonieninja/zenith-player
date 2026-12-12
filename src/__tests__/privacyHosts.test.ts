@@ -63,6 +63,7 @@ const HOSTS: [string, string | null][] = [
   ['souloverai.com', null],
   ['buymeacoffee.com', null],
   ['microsoft.com', null],
+  ['aka.ms', null],
 ];
 
 function rule(host: string) {

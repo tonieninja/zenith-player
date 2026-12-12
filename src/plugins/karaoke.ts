@@ -7,7 +7,7 @@ export type KaraokeEvent =
   | { kind: 'install'; done: number; total: number }
   | { kind: 'progress'; id: string; value: number }
   | { kind: 'ready'; id: string }
-  | { kind: 'failed'; id: string; error: string };
+  | { kind: 'failed'; id: string; error: string; vc?: { arch: string; url: string } | null };
 
 export const VOCALS_OFF_KEY = 'zenith_karaoke_vocals_off';
 

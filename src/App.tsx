@@ -5998,8 +5998,19 @@ export default function App() {
       if (p.kind === 'ready') reloadForKaraoke.current();
       else {
         const tr = translations[langRef.current];
-        const vc = p.error.startsWith('runtime') && navigator.userAgent.includes('Windows');
-        pushToast(vc ? tr.karaokeNeedsVc : tr.karaokeFailed, 'error');
+        const vc = p.vc;
+        if (vc)
+          pushToast(
+            tr.karaokeNeedsVc.replace('{arch}', () => vc.arch),
+            'error',
+            8000,
+            {
+              label: tr.karaokeVcDownload,
+              labelKey: 'karaokeVcDownload',
+              onClick: () => void openUrl(vc.url),
+            }
+          );
+        else pushToast(tr.karaokeFailed, 'error');
       }
     });
     return () => void un.then((f) => f());
