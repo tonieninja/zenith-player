@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { queueSplice } from '../utils/queueSync';
+import { queueSplice, shiftedIndex } from '../utils/queueSync';
 
 const t = (id: string) => ({ id });
 
@@ -20,6 +20,18 @@ describe('queue edits sent to the engine', () => {
       insert: [c, b],
     });
     expect(queueSplice([a, b], [])).toEqual({ start: 0, delete: 2, insert: [] });
+  });
+
+  it('knows where the engine moves the current song on its own', () => {
+    const after = (prev: object[], next: object[], i: number) =>
+      shiftedIndex(i, queueSplice(prev, next));
+    expect(after([a, b], [a, b, c], 1)).toBe(1);
+    expect(after([a, b], [c, d, a, b], 1)).toBe(3);
+    expect(after([a, b, c], [b, c], 2)).toBe(1);
+    expect(after([a, b], [a, b], 1)).toBe(1);
+    // pierwsza lista w pustej kolejce i nowy utwór przed starą: gra zerowy, więc numer musi pójść wprost
+    expect(after([], [a, b, c], 0)).toBe(3);
+    expect(after([a, b], [c, a, b], 0)).toBe(1);
   });
 
   it('treats a track with new data as changed even with the same id', () => {

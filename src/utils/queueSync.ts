@@ -14,3 +14,9 @@ export function queueSplice<T>(prev: readonly T[], next: readonly T[]): QueueSpl
   while (b < max - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b += 1;
   return { start: a, delete: prev.length - a - b, insert: next.slice(a, next.length - b) };
 }
+
+/** Numer, na który silnik sam przesunie grający utwór (`apply_edit`); inny trzeba mu podać wprost. */
+export function shiftedIndex(index: number, edit: QueueSplice<unknown> | null): number {
+  if (!edit || index < edit.start + edit.delete) return index;
+  return index + edit.insert.length - edit.delete;
+}
