@@ -21,6 +21,8 @@ import {
   getAccountProfile,
   getHomeFeed,
   getLibrary,
+  getUserPlaylists,
+  invalidateLibraryCache,
   lastSessionCheckWasInconclusive,
   lastSessionCheckWasNetworkError,
   peekLibraryCache,
@@ -147,6 +149,83 @@ describe('signed-in library', () => {
     expect(sent.map((a) => a.continuation)).toEqual([null, 'tok1', 'tok2']);
     expect(sent[1].browseId).toBeNull();
     expect(await extendLibrarySections('artists', 'en', filled)).toBe(filled);
+  });
+
+  // pięć stron po jednej playliście; strona 3 raz pada, gdy test tego chce
+  const pagedPlaylists = (failOnce = false) => {
+    let broken = failOnce;
+    answer((_cmd, args) => {
+      if (args.browseId && args.browseId !== 'FEmusic_liked_playlists') return page([]);
+      const n = Number(String(args.continuation ?? 'p1').slice(1));
+      if (n === 3 && broken) {
+        broken = false;
+        return Promise.reject('HTTP 503');
+      }
+      return page([item(`VLPL${n}`, `List ${n}`)], n < 5 ? `p${n + 1}` : null);
+    });
+  };
+  const titles = (list: Track[]) => list.map((p) => p.title);
+  const everyList = ['List 1', 'List 2', 'List 3', 'List 4', 'List 5'];
+  const tokens = () =>
+    calls('ytm_browse_page').flatMap((a) => (a.continuation ? [a.continuation as string] : []));
+
+  it('lists every account playlist even when only the first pages are cached', async () => {
+    pagedPlaylists();
+    const shown = await getLibrary('playlists', 'en');
+    expect(titles(shown.flatMap((s) => s.items))).toEqual(['List 1', 'List 2']);
+    expect(titles(await getUserPlaylists('en'))).toEqual(everyList);
+    expect(tokens()).toEqual(['p2', 'p3', 'p4', 'p5']);
+  });
+
+  it('reads each page once when several views ask at the same time', async () => {
+    pagedPlaylists();
+    const [, mine, again] = await Promise.all([
+      getLibrary('playlists', 'en'),
+      getUserPlaylists('en'),
+      getUserPlaylists('en'),
+    ]);
+    expect(titles(mine)).toEqual(everyList);
+    expect(titles(again)).toEqual(everyList);
+    expect(tokens()).toEqual(['p2', 'p3', 'p4', 'p5']);
+  });
+
+  it('picks up at the page that failed', async () => {
+    pagedPlaylists(true);
+    expect(titles(await getUserPlaylists('en'))).toEqual(['List 1', 'List 2']);
+    expect(titles(await getUserPlaylists('en'))).toEqual(everyList);
+    expect(tokens()).toEqual(['p2', 'p3', 'p3', 'p4', 'p5']);
+  });
+
+  it('asks again after an edit instead of waiting for the answer from before it', async () => {
+    const release: (() => void)[] = [];
+    let title = 'Before';
+    answer(async () => {
+      const now = title;
+      await new Promise<void>((r) => release.push(r));
+      return page([item('VLPLaaa', now)]);
+    });
+    const before = getLibrary('playlists', 'en');
+    await new Promise((r) => setTimeout(r, 0));
+    title = 'After';
+    invalidateLibraryCache();
+    const after = getLibrary('playlists', 'en');
+    await new Promise((r) => setTimeout(r, 0));
+    release.forEach((r) => r());
+    await before;
+    expect(titles((await after)[0].items)).toEqual(['After']);
+    expect(titles(peekLibraryCache('playlists', 'en')![0].items)).toEqual(['After']);
+  });
+
+  it('tells a network error from an empty library only when asked to', async () => {
+    answer(() => Promise.reject('HTTP 500'));
+    expect(await getLibrary('songs', 'en')).toEqual([]);
+    await expect(getLibrary('songs', 'en', { strict: true })).rejects.toThrow('library 500');
+    answer(() => Promise.reject('HTTP 401'));
+    await expect(getLibrary('songs', 'en', { strict: true })).rejects.toBeInstanceOf(
+      SessionExpiredError
+    );
+    answer(() => Promise.reject('ytm error: empty'));
+    expect(await getLibrary('songs', 'en', { strict: true })).toEqual([]);
   });
 });
 

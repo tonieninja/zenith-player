@@ -379,17 +379,16 @@ async fn deezer(http: &Http, kind: &'static str, id: &str) -> Result<LinkList, S
         .get("nb_tracks")
         .and_then(Value::as_u64)
         .map(|n| n as u32);
-    let mut tracks = Vec::new();
+    // index liczy pozycje Deezera, także te bez tytułu, które parser pomija
+    let (mut tracks, mut index) = (Vec::new(), 0);
     while tracks.len() < MAX_TRACKS {
-        let url = format!(
-            "https://api.deezer.com/{kind}/{id}/tracks?limit=100&index={}",
-            tracks.len()
-        );
+        let url = format!("https://api.deezer.com/{kind}/{id}/tracks?limit=100&index={index}");
         let page: Value = serde_json::from_str(&get(http, &url).await?).map_err(|_| "network")?;
-        let got = parse_deezer_page(&page);
-        let more = page.get("next").is_some() && !got.is_empty();
-        tracks.extend(got);
-        if !more || total.is_some_and(|t| tracks.len() >= t as usize) {
+        let got = page["data"].as_array().map_or(0, Vec::len);
+        index += got;
+        tracks.extend(parse_deezer_page(&page));
+        let more = page.get("next").is_some() && got > 0;
+        if !more || total.is_some_and(|t| index >= t as usize) {
             break;
         }
     }
@@ -685,7 +684,8 @@ mod tests {
     #[tokio::test]
     async fn deezer_follows_pages_until_the_whole_playlist_is_read() {
         let (http, log) = fake::serve(|r| {
-            let track = |n: usize| json!({"title": format!("T{n}"), "artist": {"name": "A"}, "duration": 100});
+            // utwór 7 stracił tytuł, jak pozycje wycofane z Deezera
+            let track = |n: usize| json!({"title": if n == 7 { String::new() } else { format!("T{n}") }, "artist": {"name": "A"}, "duration": 100});
             if !r.url.contains("/tracks") {
                 return fake::json(200, json!({"title": "Big", "nb_tracks": 150}));
             }
@@ -702,9 +702,10 @@ mod tests {
             .unwrap();
         assert_eq!(
             (list.name.as_str(), list.tracks.len(), list.partial),
-            ("Big", 150, false)
+            ("Big", 149, true)
         );
-        assert_eq!(list.tracks[149].title, "T149");
+        let around: Vec<_> = list.tracks[98..101].iter().map(|t| &t.title).collect();
+        assert_eq!(around, ["T99", "T100", "T101"]);
         assert_eq!(log.lock().unwrap().len(), 3);
         let (gone, _) = fake::serve(|_| fake::json(200, json!({"error": {"code": 800}})));
         assert_eq!(

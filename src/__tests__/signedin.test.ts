@@ -27,7 +27,7 @@ import {
   searchSongsStrict,
   toPlaylistBrowseId,
 } from '../api/youtube';
-import { addMissingTracks } from '../api/playlistManager';
+import { addMissingTracks, addTracks, removeEntries } from '../api/playlistManager';
 import { translations } from '../i18n';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
@@ -203,6 +203,38 @@ describe('add to playlist', () => {
       playlistId: 'PLxyz',
       actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'bbbbbbbbbbb' }],
     });
+  });
+
+  const sizes = () =>
+    editsOf().map((e) => (e.body as unknown as { actions: unknown[] }).actions.length);
+
+  it('adds a long list in batches of 100', async () => {
+    route(() => null);
+    await addTracks(
+      'PLxyz',
+      Array.from({ length: 230 }, (_, i) => `v${i}`),
+      'en'
+    );
+    expect(sizes()).toEqual([100, 100, 30]);
+    expect(JSON.stringify(editsOf()[2].body)).toContain('"v229"');
+  });
+
+  it('reports the batches that were removed before one failed', async () => {
+    const list = Array.from({ length: 230 }, (_, i) => ({
+      videoId: `v${i}`,
+      setVideoId: i === 0 ? null : `s${i}`,
+      title: '',
+      artist: '',
+      album: '',
+      durationSec: null,
+      cover: '',
+    }));
+    route(() => (editsOf().length > 1 ? Promise.reject('HTTP 500') : null));
+    const removed = await removeEntries('PLxyz', list, 'en');
+    expect(removed.map((e) => e.videoId)).toEqual(list.slice(1, 101).map((e) => e.videoId));
+    expect(sizes()).toEqual([100, 100]);
+    route(() => Promise.reject('HTTP 500'));
+    await expect(removeEntries('PLxyz', list, 'en')).rejects.toThrow('HTTP 500');
   });
 });
 

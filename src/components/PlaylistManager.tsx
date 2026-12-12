@@ -266,18 +266,25 @@ export function PlaylistManager({
     };
   }, []);
 
+  // właściciel listy się nie zmienia, więc każdą zapisaną sprawdzamy raz, a nie po każdej edycji od nowa
+  const ownerChecked = useRef(new Set<string>());
   const refreshLists = useCallback(async () => {
     try {
       const fresh = await listAllPlaylists(lang, ownerName);
       setLists((prev) => preserveOwned(fresh, prev));
       // trzy naraz: setka zapisanych list wysłana jednocześnie to proszenie się o limit zapytań
-      const todo = fresh.filter((p) => p.kind === 'saved' && /^(VL)?PL/.test(p.id));
+      const checked = ownerChecked.current;
+      const todo = fresh.filter(
+        (p) => p.kind === 'saved' && /^(VL)?PL/.test(p.id) && !checked.has(p.id)
+      );
+      todo.forEach((p) => checked.add(p.id));
       const mine: string[] = [];
       void Promise.all(
         Array.from({ length: 3 }, async () => {
           for (let p = todo.shift(); p && aliveRef.current; p = todo.shift()) {
             const d = await loadPlaylistDetails(p.id, lang, 0).catch(() => null);
-            if (d?.owned) mine.push(p.id);
+            if (!d) checked.delete(p.id);
+            else if (d.owned) mine.push(p.id);
           }
         })
       ).then(() => {
