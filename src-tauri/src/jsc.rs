@@ -89,6 +89,17 @@ pub fn has_preprocessed(player_id: &str) -> bool {
     pp_path(player_id).map(|p| p.is_file()).unwrap_or(false)
 }
 
+/// Skrypt był już tu potrzebny, ale przygotowany jest w innej wersji niż obecna.
+pub fn outdated(player_id: &str) -> bool {
+    let used = CACHE_DIR
+        .get()
+        .and_then(|d| std::fs::read_dir(d).ok())
+        .is_some_and(|mut rd| {
+            rd.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("pp-")))
+        });
+    used && !has_preprocessed(player_id)
+}
+
 fn prune_old(keep: &str) {
     let Some(dir) = CACHE_DIR.get() else { return };
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -358,6 +369,19 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
         let p = pp_path("../../etc/passwd").unwrap();
         assert!(!p.to_string_lossy().contains(".."));
         assert!(pp_path("///").is_none());
+    }
+
+    #[test]
+    fn only_a_script_needed_before_is_prepared_ahead() {
+        set_cache_dir(std::env::temp_dir().join("zenith-jsc-test"));
+        let dir = CACHE_DIR.get().unwrap();
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            std::fs::remove_file(e.path()).unwrap();
+        }
+        assert!(!outdated("0badcafe"));
+        std::fs::write(pp_path("deadbeef").unwrap(), "x").unwrap();
+        assert!(outdated("0badcafe"));
+        assert!(!outdated("deadbeef"));
     }
 }
 

@@ -92,6 +92,9 @@ async function clickToSound({ page, invoke }: Running, click: () => Promise<void
   return heard - clicked;
 }
 
+// od końca listy, bo adresy dwóch pierwszych wyników i kilku po granym utworze aplikacja zna z góry
+const SONGS = [9, 8, 7, 6];
+
 const note = (s: string) => process.stdout.write(s + '\n');
 const add = (to: Samples, values: Record<string, number>, prefix = '') => {
   for (const [k, v] of Object.entries(values)) (to[prefix + k] ??= []).push(v);
@@ -149,25 +152,31 @@ test('speed', async () => {
         'resume after a pause': await clickToSound(app, () => play.click({ delay: 80 })),
       });
     }
-    if (!process.env.CI) {
+    await app.quit();
+  }
+  // każdy nowy profil to dla YouTube inny gość, a część gości dostaje wolniejszą drogę; kilka sesji to wyrównuje
+  for (let i = 0; i < (process.env.CI ? 0 : RUNS); i += SONGS.length)
+    for (const [name, exe] of (i / SONGS.length) % 2 ? [...exes].reverse() : exes) {
+      note(`songs ${i + SONGS.length}/${RUNS}, ${name}`);
+      wipeProfile();
+      const app = await launch(exe);
+      await passOnboarding(app.page);
+      await muteVolume(app.page);
       await app.page.locator('[data-tour=search] input').fill('bach cello suite');
       await app.page.keyboard.press('Enter');
       const rows = app.page.locator('.search-results-list .search-result-type-track');
-      await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(3);
-      // dwa pierwsze wyniki aplikacja rozwiązuje z góry, więc nie są nowe
-      const picks = Array.from({ length: await rows.count() }, (_, i) => i).slice(2, 2 + RUNS);
+      await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(SONGS[0]);
       // drugie przejście po tej samej liście ma już adresy w pamięci
       for (const kind of ['new song', 'song played before'])
-        for (const i of picks) {
-          const ms = await clickToSound(app, () => rows.nth(i).click({ delay: 80 }));
+        for (const row of SONGS) {
+          const ms = await clickToSound(app, () => rows.nth(row).click({ delay: 80 }));
           add(out[name], { [`${kind}, click to sound`]: ms });
           await app.page.waitForTimeout(500);
           // klik otwiera widok odtwarzacza, więc lista wraca dopiero po cofnięciu
           await app.page.keyboard.press('Alt+ArrowLeft');
         }
+      await app.quit();
     }
-    await app.quit();
-  }
   rmSync(dir, { recursive: true, force: true });
 
   const rows = compare(out.base, out.head);

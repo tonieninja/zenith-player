@@ -104,7 +104,18 @@ async fn current_id() -> Option<String> {
     if let Ok(mut g) = CURRENT.lock() {
         *g = Some((id.clone(), Instant::now()));
     }
+    if crate::jsc::outdated(&id) {
+        tauri::async_runtime::spawn(prepare_ahead(id.clone()));
+    }
     Some(id)
+}
+
+/// Nowa wersja skryptu to ok. 7 s przygotowań, na które inaczej czekałby pierwszy utwór.
+async fn prepare_ahead(id: String) {
+    // start okna ma pierwszeństwo do procesora
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    let ready = solve(&id, vec!["prepare0ahead0".into()], vec![]).await;
+    crate::mark(format!("player script ready: {}", ready.is_ok()));
 }
 
 pub async fn download(id: &str, keep: bool) -> Option<String> {
