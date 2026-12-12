@@ -768,22 +768,31 @@ pub fn vorbis_layout(ch: usize) -> Vec<Channels> {
     }
 }
 
+// jedna próbka NaN albo nieskończona z uszkodzonego pakietu na stałe zatruwa stan filtrów IIR, więc wchodzi jako cisza
+fn finite(s: f32) -> f32 {
+    if s.is_finite() {
+        s
+    } else {
+        0.0
+    }
+}
+
 pub fn to_stereo(src: &[f32], ch: usize, mix: &[[f32; 2]], out: &mut Vec<f32>) {
     match ch {
         0 => {}
         1 => {
             for s in src {
-                out.push(*s);
-                out.push(*s);
+                out.push(finite(*s));
+                out.push(finite(*s));
             }
         }
-        2 => out.extend_from_slice(src),
+        2 => out.extend(src.iter().map(|s| finite(*s))),
         _ => {
             for fr in src.chunks_exact(ch) {
                 let (mut l, mut r) = (0.0, 0.0);
                 for (s, g) in fr.iter().zip(mix) {
-                    l += s * g[0];
-                    r += s * g[1];
+                    l += finite(*s) * g[0];
+                    r += finite(*s) * g[1];
                 }
                 out.push(l);
                 out.push(r);
@@ -1302,5 +1311,26 @@ mod tests {
             "{o:?}"
         );
         assert_eq!(downmix(vorbis_layout(7))[5], [0.5, 0.5]);
+    }
+
+    #[test]
+    fn a_broken_sample_enters_as_silence_and_the_filters_keep_playing() {
+        let mut o = Vec::new();
+        to_stereo(&[f32::NAN], 1, &[], &mut o);
+        to_stereo(&[0.5, f32::NEG_INFINITY], 2, &[], &mut o);
+        let wave = downmix(Channels::from_bits_truncate(0x3f).iter());
+        to_stereo(&[f32::INFINITY, 0.0, 0.4, 0.0, 0.0, 0.0], 6, &wave, &mut o);
+        assert_eq!(&o[..4], &[0.0, 0.0, 0.5, 0.0]);
+        assert!((o[4] - 0.2828).abs() < 1e-3, "{o:?}");
+        let mut eq = Eq::new(&[6.0; 15], 48000.0);
+        eq.process(&mut o);
+        // 1 kHz przy 48 kHz; stała wartość nie wystarczy, bo filtr górnoprzepustowy ją wygasza
+        let mut tone: Vec<f32> = (0..9600)
+            .map(|i| 0.25 * ((i / 2) as f32 * 0.1309).sin())
+            .collect();
+        eq.process(&mut tone);
+        let tail = &tone[4800..];
+        let rms = (tail.iter().map(|s| s * s).sum::<f32>() / tail.len() as f32).sqrt();
+        assert!(tone.iter().all(|s| s.is_finite()) && rms > 0.1, "{rms}");
     }
 }
