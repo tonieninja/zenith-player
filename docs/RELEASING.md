@@ -4,7 +4,8 @@
    and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry headed `## X.Y.Z (YYYY-MM-DD)` with the same date
    as the metainfo release, which gets a one-line description and the release link like the ones below it. Run everything CI runs first: `pnpm test`,
    `pnpm typecheck`, `pnpm lint`, `pnpm format:check`, and `cargo fmt --check`, `cargo clippy --all-targets -- -D
-warnings` and `cargo test` in `src-tauri`.
+warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `pnpm qa`, which check the built
+   app ([scripts/qa](../scripts/qa/README.md)).
 2. Create the draft yourself first, so the release shows up under your name and not the bot's:
    `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. End the notes with thanks by name to
    everyone whose PR, translation or bug report made it in; `git log vPREV..HEAD --format='%aN' | sort -u` lists

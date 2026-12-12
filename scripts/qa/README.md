@@ -1,0 +1,38 @@
+# App checks
+
+Playwright drives a built Zenith on Windows through WebView2's debugging port, so layout and audio are the
+real thing, not jsdom.
+
+```
+pnpm qa:build   # debug build with its own identifier, com.zenithplayer.qa
+pnpm qa         # about 20 seconds
+```
+
+`smoke.spec.ts` goes through a first start, a search, a song from YouTube Music, files opened from the system,
+synced lyrics, the player view at three window sizes and the queue, all at volume 0. The files are silent WAVs
+made on the spot and the lyrics are made up, so only the search and the YouTube song need the network. CI runs
+it on every push and leaves out the YouTube song, which YouTube refuses to play to data centres.
+
+The test app never touches an installed Zenith. Its own profile, `%APPDATA%\com.zenithplayer.qa` and the same
+folder in `%LOCALAPPDATA%`, is deleted before each run.
+
+| Variable      | Meaning                                                         |
+| ------------- | --------------------------------------------------------------- |
+| `QA_EXE`      | another build to test, made with the same `--config`            |
+| `QA_KEEP=1`   | keep the profile from the last run, for example a signed-in one |
+| `QA_QUIET=1`  | start minimized, so the window doesn't take your keyboard       |
+| `QA_PORT`     | debugging port, 9223 by default                                 |
+| `QA_SOAK_MIN` | also run `soak.spec.ts` for this many minutes, usually 480      |
+
+To keep a check you've just made by hand, put it in a new `*.spec.ts` here. `test` from `app.ts` gives it the
+window (`app.page`), Rust commands (`app.invoke`) and opening files (`app.open`).
+
+## Memory
+
+```
+QA_SOAK_MIN=480 pnpm qa soak
+```
+
+Loops one song with the lyrics open and samples memory with [`scripts/bench/soak.ps1`](../bench/README.md).
+The run fails when memory keeps growing after the first half hour. Leave the window visible: a hidden one lets
+its memory go and stops drawing.

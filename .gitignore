@@ -90,6 +90,7 @@ qa-*.html
 *.msi
 src-tauri/target-e2e-cmds.log
 test-results/
+zenith-soak-*.csv
 playwright-report/
 e2e/harness/dist/
 
