@@ -2992,6 +2992,12 @@ pub mod headless {
         }
     }
 
+    /// Pozycja przed historią: zapis odtworzenia zeruje licznik bieżącego utworu.
+    pub fn save_on_quit() {
+        save_state();
+        log_current(h(|h| h.heard));
+    }
+
     pub fn take_restore(s: Snapshot) -> Value {
         // odczyt i przepisanie pod tą samą blokadą co zapis, inaczej starsza kopia przykrywała nowszy stan
         let (ext, disk) = {

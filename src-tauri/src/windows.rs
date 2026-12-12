@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
@@ -15,6 +16,11 @@ pub const AUX_WINDOW_LABELS: [&str; 4] = [
 const REMEMBERED_LABELS: [&str; 3] = ["lyrics-overlay", "lyrics-second", "mini-player"];
 
 static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
+
+// zawieszone okno nie odpowie, a Windows daje programowi 5 s na zamknięcie razem z systemem
+const SAVE_LIMIT: Duration = Duration::from_secs(2);
+static SAVE_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+static SAVED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug)]
 struct SavedPos {
@@ -197,15 +203,81 @@ fn unregister_shortcuts(app: &AppHandle) {
     let _ = app.global_shortcut().unregister_all();
 }
 
+/// Pozycję, odtworzenie i ustawienia zapisuje okno, a gdy go nie ma, sam Rust.
+fn ask_to_save(app: &AppHandle) {
+    {
+        let mut asked = SAVE_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        if asked.is_some() {
+            return;
+        }
+        *asked = Some(Instant::now());
+    }
+    if crate::native_audio::is_headless() {
+        crate::native_audio::headless::save_on_quit();
+    }
+    if !UI_READY.load(Ordering::SeqCst) || app.emit_to("main", "zenith-app-quitting", ()).is_err() {
+        SAVED.store(true, Ordering::SeqCst);
+    }
+}
+
+fn saving() -> bool {
+    !SAVED.load(Ordering::SeqCst)
+        && SAVE_ASKED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|t| t.elapsed() < SAVE_LIMIT)
+}
+
+#[tauri::command]
+pub fn app_saved() {
+    SAVED.store(true, Ordering::SeqCst);
+}
+
+/// Cmd+Q, Dock i zamknięcie systemu kończą pętlę zdarzeń bez graceful_shutdown; zapis okna potrzebuje jej do końca.
+pub fn save_at_exit(app: &AppHandle) {
+    ask_to_save(app);
+    #[cfg(any(windows, target_os = "macos"))]
+    while saving() {
+        pump_one_event();
+    }
+}
+
+// po jednym komunikacie, bo tao w tym stanie wystawia WM_PAINT bez końca, a limit czasu ma dalej działać
+#[cfg(windows)]
+fn pump_one_event() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, PeekMessageW, TranslateMessage, MSG, PM_REMOVE,
+    };
+    // SAFETY: wątek główny, MSG wypełnia PeekMessageW zanim trafi dalej
+    unsafe {
+        let mut msg: MSG = std::mem::zeroed();
+        if PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        } else {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn pump_one_event() {
+    use std::ffi::c_void;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, after_source: u8) -> i32;
+    }
+    // SAFETY: wątek główny; tao pomija własne zdarzenia, póki trwa obsługa wyjścia
+    unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, 1) };
+}
+
 pub fn graceful_shutdown(app: &AppHandle) {
     if SHUTTING_DOWN.swap(true, Ordering::SeqCst) {
         return;
     }
 
-    if crate::native_audio::is_headless() {
-        crate::native_audio::headless::save_state();
-    }
-    let _ = app.emit_to("main", "zenith-app-quitting", ());
+    ask_to_save(app);
     unregister_shortcuts(app);
     if UI_READY.load(Ordering::SeqCst) {
         crate::webview_tuning::clear_gpu_probe();
@@ -220,17 +292,27 @@ pub fn graceful_shutdown(app: &AppHandle) {
 
                 let app2 = app.clone();
                 std::thread::spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_millis(180));
+                    std::thread::sleep(Duration::from_millis(180));
+                    while saving() {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
                     let app3 = app2.clone();
                     if app2
                         .run_on_main_thread(move || {
+                            // podmiana dużego pliku trwa kilka sekund i przez ten czas okno stałoby zamrożone
+                            if crate::auto_update::is_staged() {
+                                if let Some(main) = app3.get_webview_window("main") {
+                                    let _ = main.hide();
+                                }
+                            }
                             app3.exit(0);
                         })
                         .is_err()
                     {
                         std::process::exit(0);
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    std::thread::sleep(Duration::from_millis(400));
+                    crate::auto_update::wait_applied();
                     std::process::exit(0);
                 });
             }
@@ -646,12 +728,6 @@ fn style_aux_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
 fn reveal_aux_window(win: &tauri::WebviewWindow) {
     let _ = win.show();
     keep_on_screen(win);
-}
-
-#[tauri::command]
-pub fn app_prepare_shutdown(app: AppHandle) -> Result<(), String> {
-    graceful_shutdown(&app);
-    Ok(())
 }
 
 fn refocus_main(app: &AppHandle) {

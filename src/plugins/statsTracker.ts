@@ -37,7 +37,7 @@ let flushTimer: number | undefined;
 let enabled = true;
 let countedId: string | null = null;
 
-function flush() {
+export function flushListenStats() {
   if (!activeId || !playingSince) return;
   const now = Date.now();
   const delta = (now - playingSince) / 1000;
@@ -51,11 +51,11 @@ function flush() {
 function startClock() {
   if (!enabled || !activeId) return;
   if (!playingSince) playingSince = Date.now();
-  if (flushTimer === undefined) flushTimer = window.setInterval(flush, 15000);
+  if (flushTimer === undefined) flushTimer = window.setInterval(flushListenStats, 15000);
 }
 
 function stopClock() {
-  flush();
+  flushListenStats();
   playingSince = 0;
   if (flushTimer !== undefined) {
     window.clearInterval(flushTimer);

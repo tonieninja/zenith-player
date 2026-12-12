@@ -141,7 +141,8 @@ export async function stageUpdateSilently(): Promise<
 }
 
 export async function installPendingUpdate(
-  onProgress?: (pct: number | null) => void
+  onProgress?: (pct: number | null) => void,
+  beforeInstall?: () => Promise<unknown>
 ): Promise<void> {
   // pobrana już wersja instaluje się przy wyjściu, więc wystarczy zamknąć i uruchomić ponownie
   if (staged) {
@@ -158,13 +159,16 @@ export async function installPendingUpdate(
   if (!upd) throw new Error('no update');
   let total = 0;
   let got = 0;
-  await upd.downloadAndInstall((ev) => {
+  await upd.download((ev) => {
     if (ev.event === 'Started') total = ev.data.contentLength || 0;
     else if (ev.event === 'Progress') {
       got += ev.data.chunkLength;
       onProgress?.(total ? Math.min(100, Math.round((got * 100) / total)) : null);
     }
   });
+  // na Windows install() od razu kończy proces
+  await beforeInstall?.();
+  await upd.install();
   const { relaunch } = await import('@tauri-apps/plugin-process');
   await relaunch();
 }

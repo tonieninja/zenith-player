@@ -6,8 +6,14 @@ vi.mock('@tauri-apps/api/core', () => ({
   Channel: class {},
 }));
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
+const steps: string[] = [];
+const step = (name: string) => async () => void steps.push(name);
+vi.mock('@tauri-apps/plugin-updater', () => ({
+  check: async () => ({ version: '5.0.0', download: step('download'), install: step('install') }),
+}));
+vi.mock('@tauri-apps/plugin-process', () => ({ relaunch: step('relaunch') }));
 
-const { installPendingUpdate, setAutoInstall, stageUpdateSilently } =
+const { checkSignedUpdate, installPendingUpdate, setAutoInstall, stageUpdateSilently } =
   await import('../utils/appUpdate');
 
 describe('silent updates', () => {
@@ -21,6 +27,13 @@ describe('silent updates', () => {
     expect(await stageUpdateSilently()).toBeNull();
     expect(invoke).toHaveBeenCalledWith('auto_update_forget');
     expect(invoke).not.toHaveBeenCalledWith('auto_update_prepare');
+  });
+
+  it('saves the session between the download and an installer that ends the process', async () => {
+    invoke.mockResolvedValue(false);
+    await checkSignedUpdate('4.0.0');
+    await installPendingUpdate(undefined, step('save'));
+    expect(steps).toEqual(['download', 'save', 'install', 'relaunch']);
   });
 
   it('announces a downloaded version once and restarts instead of downloading again', async () => {

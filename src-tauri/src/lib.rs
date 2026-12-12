@@ -989,6 +989,11 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            // przy zamykaniu systemu zapis idzie przez okno, więc Zenith ma kończyć się przed procesami WebView2
+            #[cfg(windows)]
+            unsafe {
+                windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);
+            }
             portable::cleanup_old_exe();
             cover_cache::init(app.handle());
             if let Ok(dir) = app.path().app_cache_dir() {
@@ -1236,7 +1241,7 @@ pub fn run() {
             windows::close_window,
             windows::ui_keep,
             windows::aux_closed_take,
-            windows::app_prepare_shutdown,
+            windows::app_saved,
             autostart::autostart_get,
             autostart::autostart_set,
             set_tray_labels,
@@ -1388,8 +1393,14 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
                 let _ = app_handle.global_shortcut().unregister_all();
+                windows::save_at_exit(app_handle);
                 windows::close_auxiliary_windows(app_handle);
-                auto_update::apply_on_exit();
+                // zamykany Windows zabiłby instalator w połowie; następne uruchomienie pobierze wersję od nowa
+                if cfg!(windows) && !windows::is_shutting_down() {
+                    auto_update::auto_update_forget();
+                } else {
+                    auto_update::apply_on_exit();
+                }
             }
         });
 }

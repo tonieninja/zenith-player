@@ -49,6 +49,12 @@ export async function initFavoritesStore(): Promise<void> {
   }
 }
 
+let lastSave: Promise<unknown> = Promise.resolve();
+
 export function persistFavorites(tracksJson: string): Promise<void> {
-  return invoke<void>('favorites_save', { body: tracksJson });
+  const save = invoke<void>('favorites_save', { body: tracksJson });
+  lastSave = save.catch(() => undefined);
+  return save;
 }
+
+export const favoritesSaved = () => lastSave;

@@ -28,13 +28,13 @@ export function playLogRepeat() {
 }
 
 /** Zapisuje w bazie poprzedni utwór, gdy zaczyna się następny; Rust liczy z tego gust i pomijane. */
-export function playLogSwitch(next: Track | null, duration?: number) {
+export function playLogSwitch(next: Track | null, duration?: number): Promise<unknown> {
   const prev = cur;
-  if (prev && next && prev.track.id === next.id) return;
+  if (prev && next && prev.track.id === next.id) return Promise.resolve();
   const now = Date.now();
   cur = next ? { track: next, at: now, pos: 0, wall: now, heard: 0 } : null;
-  if (!prev || isPrivate()) return;
-  void invoke('db_log_play', {
+  if (!prev || isPrivate()) return Promise.resolve();
+  return invoke('db_log_play', {
     play: {
       videoId: prev.track.id,
       title: prev.track.title,

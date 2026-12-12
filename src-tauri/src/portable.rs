@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use tauri::{ipc::Channel, AppHandle};
@@ -104,25 +105,37 @@ fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-// działający exe na Windows da się przemianować, ale nie nadpisać, więc stary odchodzi na bok jako .old
+/// Pod nazwą programu leży zawsze cała stara albo cała nowa wersja, także po zaniku prądu.
 pub(crate) fn swap_exe(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = with_suffix(exe, "new");
+    let res = std::fs::metadata(exe)
+        .and_then(|old| {
+            let mut f = std::fs::File::create(&new)?;
+            f.write_all(bytes)?;
+            f.set_permissions(old.permissions())?;
+            f.sync_all()
+        })
+        .and_then(|()| replace(&new, exe));
+    if res.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    res
+}
+
+#[cfg(unix)]
+fn replace(new: &Path, exe: &Path) -> std::io::Result<()> {
+    std::fs::rename(new, exe)
+}
+
+// działający exe na Windows da się przemianować, ale nie nadpisać, więc stary odchodzi na bok jako .old
+#[cfg(windows)]
+fn replace(new: &Path, exe: &Path) -> std::io::Result<()> {
     let old = with_suffix(exe, "old");
-    if let Err(e) = std::fs::write(&new, bytes) {
-        let _ = std::fs::remove_file(&new);
-        return Err(e);
-    }
     let _ = std::fs::remove_file(&old);
-    if let Err(e) = std::fs::rename(exe, &old) {
-        let _ = std::fs::remove_file(&new);
-        return Err(e);
-    }
-    if let Err(e) = std::fs::rename(&new, exe) {
+    std::fs::rename(exe, &old)?;
+    std::fs::rename(new, exe).inspect_err(|_| {
         let _ = std::fs::rename(&old, exe);
-        let _ = std::fs::remove_file(&new);
-        return Err(e);
-    }
-    Ok(())
+    })
 }
 
 // nowa wersja wystartowana przed wyjściem starej trafiłaby na blokadę jednej instancji i od razu się zamknęła
@@ -171,16 +184,29 @@ mod tests {
     }
 
     #[test]
-    fn swap_keeps_the_old_exe_aside_and_puts_the_new_one_in_place() {
+    fn swap_puts_the_new_file_in_place_with_the_old_permissions() {
         let dir = std::env::temp_dir().join(format!("zenith-swap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("Zenith_portable.exe");
         std::fs::write(&exe, b"old").unwrap();
+        #[cfg(windows)]
         std::fs::write(with_suffix(&exe, "old"), b"older").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
         swap_exe(&exe, b"new").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");
+        #[cfg(windows)]
         assert_eq!(std::fs::read(with_suffix(&exe, "old")).unwrap(), b"old");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = exe.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755);
+        }
         assert!(!with_suffix(&exe, "new").exists());
         // brak pliku źródłowego: nic nie może zostać w pół drogi
         let missing = dir.join("missing.exe");

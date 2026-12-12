@@ -32,6 +32,21 @@ describe('prefs mirror', () => {
     expect(invoke).toHaveBeenLastCalledWith('prefs_apply', {
       changes: { zenith_queue_pos: '{"id":"x"}', zenith_lang: 'pl', zenith_b: null },
     });
+
+    // zamykane okno: pozycja idzie od razu, a obietnica czeka na zapis w bazie
+    let stored = () => {};
+    invoke.mockImplementation(() => new Promise<void>((r) => (stored = r)));
+    localStorage.setItem('zenith_queue_pos', '{"id":"y"}');
+    const { flushPrefs } = await import('../utils/prefsMirror');
+    let done = false;
+    const saved = flushPrefs().then(() => (done = true));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(invoke).toHaveBeenLastCalledWith('prefs_apply', {
+      changes: { zenith_queue_pos: '{"id":"y"}' },
+    });
+    expect(done).toBe(false);
+    stored();
+    await saved;
     vi.useRealTimers();
   });
 });
