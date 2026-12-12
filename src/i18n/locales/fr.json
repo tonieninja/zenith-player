@@ -447,6 +447,7 @@
   "remoteFwBusy": "En attente de Windows...",
   "remoteFwBlocked": "Le pare-feu Windows a une règle qui bloque Zenith (elle apparaît quand la fenêtre « Autoriser l'accès » de Windows est annulée). Autorisez-le une fois pour la remplacer.",
   "remoteFwFailed": "Windows n'a pas ajouté la règle. Cliquez à nouveau et choisissez Oui dans la demande de Windows. Si aucune demande ne s'affiche, connectez-vous avec un compte administrateur.",
+  "remoteLinuxFw": "Un pare-feu est actif. Si le téléphone n'arrive pas à se connecter, exécutez ceci dans un terminal :",
   "pluginOnCount": "{on} sur {n} activés",
   "pluginNoMatch": "Aucun plugin ne correspond.",
   "offlineBadge": "Hors ligne",

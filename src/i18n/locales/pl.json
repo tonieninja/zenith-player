@@ -447,6 +447,7 @@
   "remoteFwBusy": "Czekam na Windows...",
   "remoteFwBlocked": "Zapora Windows ma regułę, która blokuje Zenith (powstaje po „Anuluj” w okienku zapory Windows). Zezwól raz, a zastąpimy ją właściwą.",
   "remoteFwFailed": "Windows nie dodał reguły. Kliknij jeszcze raz i wybierz „Tak” w oknie Windows. Jeśli okno się nie pojawia, zaloguj się na konto administratora.",
+  "remoteLinuxFw": "Zapora jest włączona. Jeśli telefon się nie łączy, uruchom w terminalu:",
   "pluginOnCount": "włączone: {on} z {n}",
   "pluginNoMatch": "Żadna wtyczka nie pasuje.",
   "offlineBadge": "Offline",

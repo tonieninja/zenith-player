@@ -228,6 +228,7 @@ export interface FirewallStatus {
   ruleOk: boolean;
   publicNetwork: boolean;
   blocked: boolean;
+  openPort?: string | null;
 }
 
 export async function getFirewallStatus(): Promise<FirewallStatus | null> {

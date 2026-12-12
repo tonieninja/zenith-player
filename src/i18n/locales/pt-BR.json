@@ -447,6 +447,7 @@
   "remoteFwBusy": "Esperando o Windows...",
   "remoteFwBlocked": "O Firewall do Windows tem uma regra que bloqueia o Zenith (ela aparece quando a janela \"Permitir acesso\" do Windows é cancelada). Permita uma vez para substituí-la.",
   "remoteFwFailed": "O Windows não adicionou a regra. Clique de novo e escolha Sim no aviso do Windows. Se nenhum aviso aparecer, entre com uma conta de administrador.",
+  "remoteLinuxFw": "Há um firewall ativo. Se o celular não conectar, execute isto em um terminal:",
   "pluginOnCount": "{on} de {n} ativados",
   "pluginNoMatch": "Nenhum plugin corresponde.",
   "offlineBadge": "Offline",

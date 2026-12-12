@@ -447,6 +447,7 @@
   "remoteFwBusy": "Warte auf Windows...",
   "remoteFwBlocked": "Die Windows-Firewall hat eine Regel, die Zenith blockiert (sie entsteht, wenn das Windows-Fenster „Zugriff zulassen“ abgebrochen wird). Erlaube es einmal, um sie zu ersetzen.",
   "remoteFwFailed": "Windows hat die Regel nicht hinzugefügt. Klick noch einmal und wähle in der Windows-Abfrage Ja. Wenn keine Abfrage erscheint, melde dich mit einem Administratorkonto an.",
+  "remoteLinuxFw": "Eine Firewall ist aktiv. Wenn sich das Handy nicht verbindet, führe das im Terminal aus:",
   "pluginOnCount": "{on} von {n} an",
   "pluginNoMatch": "Kein Plugin passt dazu.",
   "offlineBadge": "Offline",
