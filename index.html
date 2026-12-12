@@ -50,13 +50,25 @@
     <link rel="preconnect" href="https://lh3.googleusercontent.com" crossorigin />
     <link rel="preconnect" href="https://yt3.ggpht.com" crossorigin />
     <link rel="preconnect" href="https://i.ytimg.com" crossorigin />
+    <script>
+      // przed pierwszą klatką: moduły ruszają później i jasny motyw zaczynałby się ciemnym błyskiem
+      if (localStorage.getItem('zenith_theme_light') === '1')
+        document.documentElement.dataset.theme = 'light';
+    </script>
     <style>
+      html {
+        --start-bg: #171a22;
+        color: #f6f7ff;
+      }
+      html[data-theme='light'] {
+        --start-bg: #f6f7fb;
+        color: #141827;
+      }
       html,
       body {
         margin: 0;
         padding: 0;
-        background: #171a22;
-        color: #f6f7ff;
+        background: var(--start-bg);
         overflow: hidden;
       }
       #root:empty::after {
@@ -64,7 +76,8 @@
         position: fixed;
         inset: 0;
         background:
-          radial-gradient(circle at 50% 10%, rgba(255, 255, 255, 0.04), transparent 55%), #171a22;
+          radial-gradient(circle at 50% 10%, rgba(255, 255, 255, 0.04), transparent 55%),
+          var(--start-bg);
         display: block;
       }
     </style>

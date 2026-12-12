@@ -56,7 +56,7 @@ export const FeedHero = memo(function FeedHero({
   playLabel: string;
 }) {
   return (
-    <section className="feed-hero">
+    <section className="feed-hero on-dark">
       <HeroBackdrop track={track} />
       <div className="feed-hero-scrim" />
       <div className="feed-hero-body">
@@ -128,7 +128,7 @@ export const FeedSkeleton = memo(function FeedSkeleton({
         </div>
       )}
       {(variant === 'home' || variant === 'explore') && (
-        <section className="feed-hero">
+        <section className="feed-hero on-dark">
           <div className="feed-hero-body">
             <SkeletonText className="feed-hero-eyebrow" />
             <SkeletonText className="feed-hero-title" />

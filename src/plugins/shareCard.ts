@@ -80,7 +80,9 @@ export async function generateShareCard(
   roundRect(ctx, 80, barY, barW, 8, 4);
   ctx.fill();
   const fillGrad = ctx.createLinearGradient(80, 0, 80 + barW, 0);
-  const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent-1').trim();
+  const accent = getComputedStyle(document.documentElement)
+    .getPropertyValue('--accent-base')
+    .trim();
   fillGrad.addColorStop(0, accent || '#a78bfa');
   fillGrad.addColorStop(1, '#fff');
   ctx.fillStyle = fillGrad;

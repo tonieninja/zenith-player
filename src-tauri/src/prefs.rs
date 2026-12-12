@@ -213,7 +213,12 @@ pub fn prefs_apply(
     changes: HashMap<String, Option<String>>,
 ) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
-    crate::db::with(|c| apply(c, changes))
+    let theme = changes.contains_key("zenith_theme_light");
+    crate::db::with(|c| apply(c, changes))?;
+    if theme {
+        crate::windows::apply_background(webview.app_handle());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

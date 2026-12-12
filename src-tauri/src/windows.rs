@@ -392,6 +392,25 @@ fn mark_not_ready() {
     UI_READY.store(false, Ordering::SeqCst);
 }
 
+/// Tło widoczne, zanim strona się narysuje, i przy rozciąganiu okna; te same kolory ma index.html.
+fn start_background(light: bool) -> tauri::window::Color {
+    if light {
+        tauri::window::Color(246, 247, 251, 255)
+    } else {
+        tauri::window::Color(23, 26, 34, 255)
+    }
+}
+
+pub fn light_theme() -> bool {
+    crate::prefs::value("zenith_theme_light").is_some_and(|v| v == "1")
+}
+
+pub fn apply_background(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_background_color(Some(start_background(light_theme())));
+    }
+}
+
 /// Okno istnieje i jego JS działa; uśpione dostałoby zdarzenie, którego nikt już nie odbierze.
 pub fn main_alive(app: &AppHandle) -> bool {
     app.get_webview_window("main").is_some() && !PARKED.load(Ordering::SeqCst)
@@ -686,10 +705,11 @@ fn rebuild_main(app: &AppHandle, show: bool) -> bool {
         return true;
     }
     mark_not_ready();
-    let Some(cfg) = app.config().app.windows.first().cloned() else {
+    let Some(mut cfg) = app.config().app.windows.first().cloned() else {
         REBUILDING.store(false, Ordering::SeqCst);
         return false;
     };
+    cfg.background_color = Some(start_background(light_theme()));
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(win) = h.get_window("main") {

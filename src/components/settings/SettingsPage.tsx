@@ -43,6 +43,7 @@ import { LocalApiSetting } from '../LocalApiSetting';
 import { LocalFilesSetting } from '../LocalFilesSetting';
 import { LogsSetting, ReportSetting } from '../LogsSetting';
 import { LyricsSourcesSettings } from '../LyricsSourcesSettings';
+import { ColorOptions, ThemeSelect } from '../AppearanceSetting';
 import { PanelGapSetting } from '../PanelGapSetting';
 import { DownloadsSettings } from '../plugins/DownloadsSettings';
 import { KaraokeSettings } from '../plugins/KaraokeSettings';
@@ -487,6 +488,22 @@ function SettingBody(p: BodyProps): ReactNode {
       return <RegionSetting lang={lang} onChanged={p.onRegion} />;
     case 'start-page':
       return <StartPageSetting lang={lang} />;
+    case 'theme':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <ThemeSelect t={t} />
+        </SettingRow>
+      );
+    case 'colors':
+      return (
+        <SettingRow
+          t={t}
+          name={name}
+          desc={desc}
+          options={() => <ColorOptions t={t} />}
+          defaultOpen={openOptions}
+        />
+      );
     case 'panel-gap':
       return <PanelGapSetting lang={lang} />;
     case 'custom-css':

@@ -71,19 +71,19 @@
 
 .lyric-karaoke-base {
   /* nieśpiewana część bieżącej linii musi być jaśniejsza od następnej linii, inaczej oko trafia w złą */
-  color: rgba(255, 255, 255, 0.62);
+  color: rgb(var(--ink) / calc(0.62 + var(--text-boost)));
 }
 
 .lyric-karaoke-fill {
   position: absolute;
   inset: 0;
-  color: #fff;
+  color: var(--text-strong);
   clip-path: inset(0 calc(100% - var(--karaoke-p, 0%)) 0 0);
   pointer-events: none;
   will-change: clip-path;
   text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.7),
-    0 0 22px rgba(255, 255, 255, 0.28);
+    0 1px 2px rgb(0 0 0 / calc(0.7 * var(--shade))),
+    0 0 22px rgb(var(--ink) / 0.28);
 }
 
 .lyric-karaoke-clip {

@@ -1,10 +1,4 @@
-const DEFAULT = {
-  accent: '#7eb4ff',
-  accent2: '#4d8cff',
-  glow: 'rgba(77, 140, 255, 0.28)',
-  mesh1: 'rgba(77, 140, 255, 0.12)',
-  mesh2: 'rgba(126, 180, 255, 0.06)',
-};
+import { cachedCoverUrl } from './covers';
 
 function rgbToHex(r: number, g: number, b: number) {
   return `#${[r, g, b].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('')}`;
@@ -14,31 +8,27 @@ function mix(a: number, b: number, t: number) {
   return Math.round(a + (b - a) * t);
 }
 
-function applyVars(accent: string, accent2: string, glow: string, mesh1: string, mesh2: string) {
-  const root = document.documentElement;
-  root.style.setProperty('--theme-accent', accent);
-  root.style.setProperty('--theme-accent-2', accent2);
-  root.style.setProperty('--accent-1', accent);
-  root.style.setProperty('--accent-2', accent2);
-  root.style.setProperty('--accent-glow', glow);
-  root.style.setProperty('--theme-mesh-1', mesh1);
-  root.style.setProperty('--theme-mesh-2', mesh2);
-  root.classList.add('has-cover-theme');
-}
+const COVER_VARS = [
+  '--cover-accent',
+  '--cover-accent-2',
+  '--cover-glow',
+  '--theme-mesh-1',
+  '--theme-mesh-2',
+];
 
 let themeJob = 0;
 
+/** Bez kolorów z okładki wracają te z motywu albo z ustawień użytkownika. */
 export function resetCoverTheme() {
   // okładka, która doczyta się po wyłączeniu poświaty, nie może jej z powrotem nałożyć
   themeJob += 1;
-  applyVars(DEFAULT.accent, DEFAULT.accent2, DEFAULT.glow, DEFAULT.mesh1, DEFAULT.mesh2);
-  document.documentElement.classList.remove('has-cover-theme');
+  const root = document.documentElement;
+  for (const name of COVER_VARS) root.style.removeProperty(name);
+  root.classList.remove('has-cover-theme');
   (document.querySelector('.zenith-app') as HTMLElement | null)?.style.removeProperty(
     '--ambient-color'
   );
 }
-
-import { cachedCoverUrl } from './covers';
 
 type Rgb = [number, number, number];
 
@@ -155,13 +145,16 @@ export function applyCoverTheme(coverUrl: string | undefined | null) {
       b = Math.round(b / n);
       const accent = rgbToHex(mix(r, 255, 0.15), mix(g, 255, 0.12), mix(b, 255, 0.1));
       const accent2 = rgbToHex(mix(r, 0, 0.25), mix(g, 0, 0.25), mix(b, 0, 0.25));
-      applyVars(
+      const values = [
         accent,
         accent2,
         `rgba(${r}, ${g}, ${b}, 0.32)`,
         `rgba(${r}, ${g}, ${b}, 0.24)`,
-        `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.12)`
-      );
+        `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.12)`,
+      ];
+      const root = document.documentElement;
+      COVER_VARS.forEach((name, i) => root.style.setProperty(name, values[i]!));
+      root.classList.add('has-cover-theme');
       const app = document.querySelector('.zenith-app') as HTMLElement | null;
       app?.style.setProperty('--ambient-color', `rgb(${r}, ${g}, ${b})`);
     } catch {

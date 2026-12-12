@@ -31,3 +31,23 @@ describe('mini player', () => {
     );
   });
 });
+
+describe('light theme', () => {
+  const sheets = import.meta.glob(['../App.css', '../mini/*.css', '../components/**/*.css'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }) as Record<string, string>;
+
+  it('draws no text, border or background in fixed white, which would vanish on a light page', () => {
+    expect(Object.keys(sheets).length).toBeGreaterThan(5);
+    const found = Object.entries(sheets).flatMap(([file, css]) =>
+      [...css.matchAll(/(?<![-\w])(?:color|border[\w-]*|background[\w-]*):[^;]*;/g)]
+        .map((m) => m[0].replace(/\s+/g, ' '))
+        .filter((d) => /rgba\(\s*255, 255, 255/.test(d))
+        .map((d) => `${file} ${d}`)
+    );
+    // litery na kolorowej okładce zastępczej w menedżerze playlist
+    expect(found).toEqual(['../components/PlaylistManager.css color: rgba(255, 255, 255, 0.92);']);
+  });
+});

@@ -27,6 +27,7 @@ import { rememberFlags } from '../../plugins/rememberSession';
 import { setFixedVolume } from '../../plugins/rememberVolume';
 import { REMOTE_DEFAULT_PORT, setRemotePairMode, setRemotePort } from '../../plugins/remoteControl';
 import { setAutoInstall } from '../../utils/appUpdate';
+import { setColor, setTheme } from '../../utils/appearance';
 import { setCustomCssOn } from '../../utils/customCss';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
 import { autoplaySimilar } from '../../utils/queue';
@@ -239,6 +240,17 @@ export const SETTINGS: SettingEntry[] = [
     cat: 'look',
     text: ['startPage', 'startPageDesc'],
     reset: () => saveStartPage('auto'),
+  },
+  { id: 'theme', cat: 'look', text: ['theme', 'themeDesc'], reset: () => setTheme('dark') },
+  {
+    id: 'colors',
+    cat: 'look',
+    text: ['colors', 'colorsDesc'],
+    options: ['colorPrimary', 'colorPrimaryDesc', 'colorSecondary', 'colorSecondaryDesc'],
+    reset: () => {
+      setColor('primary', null);
+      setColor('secondary', null);
+    },
   },
   { id: 'discover', cat: 'look' },
   { id: 'ambient-glow', cat: 'look' },

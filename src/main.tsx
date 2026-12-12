@@ -13,12 +13,14 @@ import { initSpotifyToken } from './api/spotify';
 import { pluginManager } from './plugins';
 import { rescanLocalFolders } from './components/LocalFilesSetting';
 import { applyPanelGap } from './components/PanelGapSetting';
+import { setupAppearance } from './utils/appearance';
 import { setupCustomCss } from './utils/customCss';
 import './reducedMotion.css';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
 import { systemLang } from './i18n';
 import { isLegalAcked } from './utils/onboarding';
 
+setupAppearance();
 applyPanelGap();
 rescanLocalFolders();
 startLocalApiIfEnabled();

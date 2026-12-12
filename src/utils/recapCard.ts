@@ -28,7 +28,8 @@ export async function generateRecapCard(
   canvas.height = H;
   const ctx = canvas.getContext('2d')!;
   const accent =
-    getComputedStyle(document.documentElement).getPropertyValue('--accent-1').trim() || '#a78bfa';
+    getComputedStyle(document.documentElement).getPropertyValue('--accent-base').trim() ||
+    '#a78bfa';
 
   const bg = ctx.createLinearGradient(0, 0, W, H);
   bg.addColorStop(0, '#0d0e14');

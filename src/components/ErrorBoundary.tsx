@@ -99,8 +99,8 @@ export class ErrorBoundary extends Component<Props, State> {
           justifyContent: 'center',
           gap: 12,
           padding: 32,
-          background: '#171a22',
-          color: '#f6f7ff',
+          background: 'rgb(var(--bg, 23 26 34))',
+          color: 'var(--text-primary, #f6f7ff)',
           fontFamily: 'Segoe UI, system-ui, sans-serif',
           textAlign: 'center',
         }}
@@ -113,7 +113,7 @@ export class ErrorBoundary extends Component<Props, State> {
             overflow: 'auto',
             padding: 12,
             borderRadius: 10,
-            background: 'rgba(255,255,255,0.06)',
+            background: 'rgb(var(--ink, 255 255 255) / 0.06)',
             fontSize: 12,
             textAlign: 'left',
           }}
@@ -128,8 +128,8 @@ export class ErrorBoundary extends Component<Props, State> {
             border: 0,
             borderRadius: 999,
             padding: '10px 18px',
-            background: '#fff',
-            color: '#111',
+            background: 'var(--primary, #fff)',
+            color: 'var(--on-primary, #111)',
             fontWeight: 700,
             cursor: 'pointer',
           }}
@@ -147,11 +147,11 @@ export class ErrorBoundary extends Component<Props, State> {
             );
           }}
           style={{
-            border: '1px solid rgba(255,255,255,0.25)',
+            border: '1px solid rgb(var(--ink, 255 255 255) / 0.25)',
             borderRadius: 999,
             padding: '8px 16px',
             background: 'transparent',
-            color: '#f6f7ff',
+            color: 'inherit',
             cursor: 'pointer',
           }}
         >
@@ -166,7 +166,7 @@ export class ErrorBoundary extends Component<Props, State> {
               border: 0,
               padding: '4px 8px',
               background: 'transparent',
-              color: '#f6f7ff',
+              color: 'inherit',
               textDecoration: 'underline',
               cursor: 'pointer',
             }}

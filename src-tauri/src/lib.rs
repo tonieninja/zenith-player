@@ -1136,6 +1136,9 @@ pub fn run() {
             }
             downloads::init(app.handle());
             db::init(app.handle());
+            if windows::light_theme() {
+                windows::apply_background(app.handle());
+            }
             innertube::restore_restricted();
             region::restore();
             user_plugins::init(app.handle());

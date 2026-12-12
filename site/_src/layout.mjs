@@ -91,6 +91,7 @@ export function layout({ t, lang, page = '', langs, title, description, schema, 
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>${title}</title>
         <meta name="description" content="${description}" />
+        <meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)" />
         <meta name="theme-color" content="#0b0c0f" />
         <meta
           name="google-site-verification"

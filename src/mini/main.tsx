@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ErrorBoundary } from '../components/ErrorBoundary';
+import { setupAppearance } from '../utils/appearance';
 import { setupCustomCss } from '../utils/customCss';
 import { reducedMotion } from '../utils/motion';
 import { listen } from '@tauri-apps/api/event';
@@ -647,6 +648,7 @@ function MiniApp() {
 }
 
 markOpaqueAuxWindow();
+setupAppearance();
 setupCustomCss();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

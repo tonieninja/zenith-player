@@ -12,9 +12,9 @@
   overflow-y: auto;
   padding: 6px;
   border-radius: 14px;
-  background: #1b1c20;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  background: rgb(var(--raised));
+  border: 1px solid rgb(var(--ink) / 0.1);
+  box-shadow: 0 14px 40px rgb(0 0 0 / calc(0.55 * var(--shade)));
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -32,7 +32,7 @@
 }
 
 .search-suggest-row.active {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--ink) / 0.08);
 }
 
 .search-suggest-row > svg {
@@ -65,7 +65,7 @@
   height: 40px;
   border-radius: 4px;
   object-fit: cover;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--ink) / 0.08);
 }
 
 .search-suggest-cover.round {
@@ -92,7 +92,7 @@
 .search-suggest-sep {
   height: 1px;
   margin: 6px 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgb(var(--ink) / 0.08);
 }
 
 .search-suggest-remove {
@@ -107,7 +107,7 @@
 
 .search-suggest-remove:hover {
   color: var(--text-primary);
-  background: rgba(255, 255, 255, 0.1);
+  background: rgb(var(--ink) / 0.1);
 }
 
 .search-chips {

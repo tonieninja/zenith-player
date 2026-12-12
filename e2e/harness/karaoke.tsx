@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { LyricKaraokeText } from '../../src/components/LyricKaraokeText';
+import '../../src/theme.css';
 import '../../src/components/SyncedLyricsRail.css';
 
 const w = window as unknown as { __pos: number };

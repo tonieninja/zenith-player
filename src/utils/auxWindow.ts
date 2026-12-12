@@ -184,8 +184,8 @@ export function isLinuxDesktop(ua = navigator.userAgent || ''): boolean {
 export function markOpaqueAuxWindow() {
   if (!isLinuxDesktop()) return;
   document.documentElement.classList.add('opaque-window');
-  document.documentElement.style.background = '#0a0b10';
-  if (document.body) document.body.style.background = '#0a0b10';
+  document.documentElement.style.background = 'rgb(var(--bg, 10 11 16))';
+  if (document.body) document.body.style.background = 'rgb(var(--bg, 10 11 16))';
   const root = document.getElementById('root');
-  if (root) root.style.background = '#0a0b10';
+  if (root) root.style.background = 'rgb(var(--bg, 10 11 16))';
 }

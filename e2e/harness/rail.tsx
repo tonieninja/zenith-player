@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SyncedLyricsRail } from '../../src/components/SyncedLyricsRail';
+import '../../src/theme.css';
 
 const w = window as unknown as { __pos: number };
 w.__pos = 0;
