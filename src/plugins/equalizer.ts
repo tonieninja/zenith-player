@@ -82,7 +82,9 @@ export function getEqPreset(): string {
   return localStorage.getItem(EQ_PRESET_KEY) || 'flat';
 }
 
-type FxTarget = { setFx(bands: number[] | null, norm: boolean, bass: number): void };
+type FxTarget = {
+  setFx(bands: number[] | null, norm: boolean, bass: number, peq: PeqProfile | null): void;
+};
 let target: FxTarget | null = null;
 let eqOn = false;
 let normOn = false;
@@ -97,10 +99,20 @@ export type PeqBand = {
 };
 export type PeqProfile = { name: string; preamp: number; bands: PeqBand[] };
 
+const KINDS = ['peak', 'lowShelf', 'highShelf'];
+
 export function getPeq(): PeqProfile | null {
   try {
     const v = JSON.parse(localStorage.getItem(PEQ_KEY) || 'null') as PeqProfile | null;
-    return v && typeof v.name === 'string' && Array.isArray(v.bands) ? v : null;
+    const ok =
+      v &&
+      typeof v.name === 'string' &&
+      Number.isFinite(v.preamp) &&
+      Array.isArray(v.bands) &&
+      v.bands.every(
+        (b) => KINDS.includes(b.kind) && b.q > 0 && b.freq > 0 && Number.isFinite(b.gain)
+      );
+    return ok ? v : null;
   } catch {
     return null;
   }
@@ -119,11 +131,11 @@ function pushPeq() {
 export function setPeq(p: PeqProfile | null) {
   if (p) localStorage.setItem(PEQ_KEY, JSON.stringify(p));
   else localStorage.removeItem(PEQ_KEY);
-  pushPeq();
+  push();
 }
 
 function push() {
-  target?.setFx(eqOn ? getEqBands() : null, normOn, eqOn ? getEqBass() : 0);
+  target?.setFx(eqOn ? getEqBands() : null, normOn, eqOn ? getEqBass() : 0, eqOn ? getPeq() : null);
   pushPeq();
 }
 
