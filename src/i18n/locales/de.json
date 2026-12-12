@@ -536,6 +536,7 @@
   "castStop": "Streaming beenden",
   "castSearching": "Suche nach Geräten…",
   "castNoDevices": "Keine Geräte gefunden. Prüfe, ob Fernseher oder Lautsprecher im selben Netzwerk sind und die Firewall Zenith durchlässt.",
+  "castMacPermission": "Erlaube Zenith außerdem unter Systemeinstellungen → Datenschutz & Sicherheit → Lokales Netzwerk.",
   "castSearchAgain": "Erneut suchen",
   "castConnectFailed": "Keine Verbindung zu {device}",
   "castLost": "Verbindung zu {device} verloren",

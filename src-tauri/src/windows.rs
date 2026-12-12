@@ -46,6 +46,16 @@ pub fn with_user_webview_args<R: tauri::Runtime>(mut ctx: tauri::Context<R>) -> 
     ctx
 }
 
+pub fn native_mac_buttons<R: tauri::Runtime>(ctx: &mut tauri::Context<R>) {
+    use tauri::utils::{config::LogicalPosition, TitleBarStyle};
+    for w in ctx.config_mut().app.windows.iter_mut() {
+        w.decorations = true;
+        w.title_bar_style = TitleBarStyle::Overlay;
+        w.hidden_title = true;
+        w.traffic_light_position = Some(LogicalPosition { x: 18.0, y: 26.0 });
+    }
+}
+
 fn positions_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     let dir = app.path().app_config_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
@@ -639,6 +649,7 @@ pub(crate) fn kwin_pin_aux_windows() {
   if (w && w.pid == ZENITH_PID && /^Zenith (Lyrics|Mini)/.test(w.caption)) {
     w.keepAbove = true;
     w.skipTaskbar = true;
+    w.onAllDesktops = true;
   }
 }
 (workspace.stackingOrder || workspace.clientList()).forEach(pin);
@@ -685,6 +696,7 @@ fn style_aux_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
         .decorations(false)
         .shadow(false)
         .skip_taskbar(true)
+        .visible_on_all_workspaces(true)
         .focused(false);
     if aux_windows_use_transparency() {
         b.transparent(true)

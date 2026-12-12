@@ -4,6 +4,13 @@
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Zenith listens to the microphone only when Voice ducking is on, to lower the music while you talk.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Zenith looks for Chromecast, DLNA and AirPlay devices on your network and lets your phone connect as a remote.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_googlecast._tcp</string>
+    <string>_airplay._tcp</string>
+  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>

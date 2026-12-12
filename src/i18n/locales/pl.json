@@ -536,6 +536,7 @@
   "castStop": "Zatrzymaj przesyłanie",
   "castSearching": "Szukam urządzeń…",
   "castNoDevices": "Nie znaleziono urządzeń. Sprawdź, czy telewizor lub głośnik jest w tej samej sieci i czy zapora przepuszcza Zenith.",
+  "castMacPermission": "Zezwól też Zenith w Ustawieniach systemowych → Prywatność i ochrona → Sieć lokalna.",
   "castSearchAgain": "Szukaj ponownie",
   "castConnectFailed": "Nie udało się połączyć z {device}",
   "castLost": "Utracono połączenie z {device}",

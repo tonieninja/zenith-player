@@ -536,6 +536,7 @@
   "castStop": "Arrêter le cast",
   "castSearching": "Recherche d'appareils…",
   "castNoDevices": "Aucun appareil trouvé. Vérifiez que la TV ou l'enceinte est sur le même réseau et que le pare-feu laisse passer Zenith.",
+  "castMacPermission": "Autorisez aussi Zenith dans Réglages Système → Confidentialité et sécurité → Réseau local.",
   "castSearchAgain": "Rechercher à nouveau",
   "castConnectFailed": "Impossible de se connecter à {device}",
   "castLost": "Connexion perdue avec {device}",

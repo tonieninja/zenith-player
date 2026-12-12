@@ -330,6 +330,15 @@ describe('global hotkeys', () => {
     expect(b.prev).toBe(DEFAULT_HOTKEYS.prev);
     expect('junk' in b).toBe(false);
   });
+  it('keeps the macOS input source shortcut free', async () => {
+    expect(DEFAULT_HOTKEYS['toggle-play']).toBe('Ctrl+Alt+Space');
+    vi.resetModules();
+    const ua = vi.spyOn(navigator, 'userAgent', 'get');
+    ua.mockReturnValue('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
+    const mac = await import('../plugins/globalHotkeys');
+    ua.mockRestore();
+    expect(mac.DEFAULT_HOTKEYS['toggle-play']).toBe('Ctrl+Alt+Super+Space');
+  });
   it('turns hotkeys off once for Linux users without their own combos', () => {
     const linux = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15';
     expect(linuxHotkeysOptOut('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe(false);
