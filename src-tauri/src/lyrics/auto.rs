@@ -44,7 +44,7 @@ fn failure(provider: &str, reason: impl Into<String>) -> Failure {
     Failure {
         provider: provider.into(),
         reason: reason.into(),
-        error: false,
+        unanswered: false,
     }
 }
 
@@ -166,9 +166,15 @@ impl Auto {
 
     async fn attempt(&self, p: Provider) -> Attempt {
         let ms = timeout_ms(p);
-        let out = match timeout(Duration::from_millis(ms), (self.fetch)(p)).await {
-            Ok(r) => r,
-            Err(_) => Err(format!("{} timed out after {}s", p.name(), ms / 1000)),
+        let Ok(out) = timeout(Duration::from_millis(ms), (self.fetch)(p)).await else {
+            let reason = format!("{} timed out after {}s", p.name(), ms / 1000);
+            return Attempt {
+                res: None,
+                failure: Some(Failure {
+                    unanswered: true,
+                    ..failure(p.name(), reason)
+                }),
+            };
         };
         match out {
             Ok(Some(res)) if res.has_synced() || res.has_text() => {
@@ -193,7 +199,7 @@ impl Auto {
             Err(e) => Attempt {
                 res: None,
                 failure: Some(Failure {
-                    error: true,
+                    unanswered: e.contains(super::http::NO_CONNECTION),
                     ..failure(p.name(), e)
                 }),
             },
@@ -407,7 +413,7 @@ pub(crate) async fn get_lyrics(fetch: Fetch, notify: Option<Notify>, req: Reques
         && result
             .failures
             .as_ref()
-            .is_some_and(|f| !f.is_empty() && f.iter().all(|f| f.error));
+            .is_some_and(|f| !f.is_empty() && f.iter().all(|f| f.unanswered));
     result
 }
 
@@ -496,19 +502,35 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn no_answer_from_any_source_is_not_the_same_as_no_lyrics() {
         let two = [Provider::Lrclib, Provider::Genius];
+        let offline = || {
+            Err(format!(
+                "{}: error sending request",
+                crate::lyrics::http::NO_CONNECTION
+            ))
+        };
+        let (fetch, _) = fake(vec![
+            (Provider::Lrclib, 0, offline()),
+            (Provider::Genius, 99_000, plain(Provider::Genius)),
+        ]);
+        let res = get_lyrics(fetch, None, req(&two, false)).await;
+        assert!(
+            res.unreachable && !res.has_text(),
+            "brak połączenia i limit czasu"
+        );
+        let (fetch, _) = fake(vec![(Provider::Lrclib, 0, offline())]);
+        let res = get_lyrics(fetch, None, req(&two, false)).await;
+        assert!(!res.unreachable, "Genius odpowiedział, że tekstu nie ma");
+        // LRCLib zgłasza brak wpisu jako błąd, ale to odpowiedź, nie awaria
         let (fetch, _) = fake(vec![
             (
                 Provider::Lrclib,
                 0,
-                Err("LRCLib: error sending request".into()),
+                Err("No entry in the LRCLib database for this title/artist".into()),
             ),
-            (Provider::Genius, 0, Err("Genius search HTTP 429".into())),
+            (Provider::Genius, 0, offline()),
         ]);
         let res = get_lyrics(fetch, None, req(&two, false)).await;
-        assert!(res.unreachable && !res.has_text());
-        let (fetch, _) = fake(vec![(Provider::Lrclib, 0, Err("offline".into()))]);
-        let res = get_lyrics(fetch, None, req(&two, false)).await;
-        assert!(!res.unreachable, "Genius odpowiedział, że tekstu nie ma");
+        assert!(!res.unreachable, "odpowiedź LRCLib rozstrzyga");
         let (fetch, _) = fake(vec![]);
         let res = get_lyrics(fetch, None, req(&[], false)).await;
         assert!(

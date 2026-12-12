@@ -86,8 +86,9 @@ impl LyricsResult {
 pub struct Failure {
     pub provider: String,
     pub reason: String,
+    // źródło nie odpowiedziało wcale (brak połączenia, limit czasu), więc to nie jest „brak tekstu”
     #[serde(skip)]
-    pub error: bool,
+    pub unanswered: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]

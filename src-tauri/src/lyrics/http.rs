@@ -1,3 +1,6 @@
+/// Początek błędu, gdy żądanie nie dostało żadnej odpowiedzi (brak sieci, DNS, zerwane połączenie).
+pub(crate) const NO_CONNECTION: &str = "no connection";
+
 pub(crate) struct Reply {
     pub status: u16,
     pub body: String,
@@ -44,6 +47,7 @@ impl Http {
         self.send(true, url, headers, Some(body)).await
     }
 
+    // źródła zgłaszają też „nie ma tekstu” jako błąd, więc brak połączenia musi dać się od tego odróżnić
     async fn send(
         &self,
         post: bool,
@@ -66,10 +70,11 @@ impl Http {
                 if let Some(b) = body {
                     rb = rb.body(b);
                 }
-                let mut res = rb.send().await.map_err(|e| e.to_string())?;
+                let offline = |e: reqwest::Error| format!("{NO_CONNECTION}: {e}");
+                let mut res = rb.send().await.map_err(offline)?;
                 let status = res.status().as_u16();
                 let mut buf = Vec::new();
-                while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
+                while let Some(chunk) = res.chunk().await.map_err(offline)? {
                     if buf.len() + chunk.len() > MAX_BODY {
                         return Err("response too large".into());
                     }
