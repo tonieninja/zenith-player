@@ -706,9 +706,15 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         let mixer = Mixer::new(decks.clone(), sr);
         match sup.sample_format() {
             cpal::SampleFormat::F32 => build::<f32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::F64 => build::<f64>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::I8 => build::<i8>(&dev, cfg, ch, mixer, err),
             cpal::SampleFormat::I16 => build::<i16>(&dev, cfg, ch, mixer, err),
-            cpal::SampleFormat::U16 => build::<u16>(&dev, cfg, ch, mixer, err),
             cpal::SampleFormat::I32 => build::<i32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::I64 => build::<i64>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U8 => build::<u8>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U16 => build::<u16>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U32 => build::<u32>(&dev, cfg, ch, mixer, err),
+            cpal::SampleFormat::U64 => build::<u64>(&dev, cfg, ch, mixer, err),
             other => {
                 crate::diag::error(format!("[zaudio] unsupported sample format {other:?}"));
                 None
@@ -741,8 +747,11 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         exclusive: false,
         rate: sr,
         sample: match sup.sample_format() {
-            cpal::SampleFormat::F32 => Sample::F32,
-            cpal::SampleFormat::I32 => Sample::I32,
+            cpal::SampleFormat::F32 | cpal::SampleFormat::F64 => Sample::F32,
+            cpal::SampleFormat::I32
+            | cpal::SampleFormat::I64
+            | cpal::SampleFormat::U32
+            | cpal::SampleFormat::U64 => Sample::I32,
             _ => Sample::I16,
         },
     });
@@ -789,6 +798,7 @@ where
                 let (l, r) = (mix[f * 2], mix[f * 2 + 1]);
                 match ch {
                     1 => out[0] = T::from_sample((l + r) * 0.5),
+                    // tor miksera jest stereo (dekoder zgrywa pliki 5.1), więc na 5.1 gra przednia para
                     _ => {
                         out[0] = T::from_sample(l);
                         out[1] = T::from_sample(r);

@@ -475,7 +475,10 @@ fn candidates(data: &Value) -> Vec<Candidate> {
             if audio_only != is_audio_only_fmt(fmt) || fmt.get("drmFamilies").is_some() {
                 continue;
             }
-            let score = format_score(fmt) - if audio_only { 0 } else { 1000 };
+            // film z dubbingiem ma kilka ścieżek o tym samym itagu; oryginał nosi audioIsDefault
+            let dub = fmt.pointer("/audioTrack/audioIsDefault") == Some(&Value::Bool(false));
+            let score =
+                format_score(fmt) - if audio_only { 0 } else { 1000 } - if dub { 2000 } else { 0 };
             if format_score(fmt) <= 0 {
                 continue;
             }
@@ -1804,6 +1807,27 @@ mod tests {
             pick_audio_url(&data).as_deref(),
             Some("https://g.example/opus")
         );
+    }
+
+    #[test]
+    fn a_dubbed_video_plays_its_original_audio_track() {
+        let track = |lang: &str, default: bool| json!({ "displayName": lang, "id": lang, "audioIsDefault": default });
+        let data = json!({
+            "streamingData": {
+                "adaptiveFormats": [
+                    { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/de", "audioTrack": track("de", false) },
+                    { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://g.example/de-aac", "audioTrack": track("de", false) },
+                    { "itag": 251, "mimeType": "audio/webm; codecs=\"opus\"", "url": "https://g.example/en", "audioTrack": track("en", true) },
+                    { "itag": 140, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"", "url": "https://g.example/en-aac", "audioTrack": track("en", true) }
+                ]
+            }
+        });
+        let urls: Vec<_> = crate::player::candidates(&data)
+            .into_iter()
+            .map(|c| c.url)
+            .collect();
+        assert!(urls[..2].iter().all(|u| u.contains("/en")), "{urls:?}");
+        assert_eq!(urls.len(), 4, "dubbing zostaje jako ostatnia deska ratunku");
     }
 }
 

@@ -1,4 +1,5 @@
 use std::f64::consts::PI;
+use symphonia::core::audio::Channels;
 
 pub const EQ_FREQS: [f64; 15] = [
     25.0, 40.0, 63.0, 100.0, 160.0, 250.0, 400.0, 630.0, 1000.0, 1600.0, 2500.0, 4000.0, 6300.0,
@@ -695,7 +696,77 @@ pub fn norm_update(sum: &mut f64, n: &mut u32, rms_db: f64) -> Option<f64> {
     Some((NORM_TARGET_DB - mean_db).clamp(NORM_MAX_CUT_DB, 0.0))
 }
 
-pub fn to_stereo(src: &[f32], ch: usize, out: &mut Vec<f32>) {
+/// Udział każdego kanału w lewym i prawym wyjściu: centrum i tył −3 dB jak w ITU-R BS.775.
+pub fn downmix(layout: impl IntoIterator<Item = Channels>) -> Vec<[f32; 2]> {
+    use Channels as C;
+    const H: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    let left = C::FRONT_LEFT | C::FRONT_LEFT_CENTRE | C::FRONT_LEFT_WIDE;
+    let right = C::FRONT_RIGHT | C::FRONT_RIGHT_CENTRE | C::FRONT_RIGHT_WIDE;
+    let back_left = C::REAR_LEFT
+        | C::SIDE_LEFT
+        | C::REAR_LEFT_CENTRE
+        | C::TOP_FRONT_LEFT
+        | C::TOP_REAR_LEFT
+        | C::FRONT_LEFT_HIGH;
+    let back_right = C::REAR_RIGHT
+        | C::SIDE_RIGHT
+        | C::REAR_RIGHT_CENTRE
+        | C::TOP_FRONT_RIGHT
+        | C::TOP_REAR_RIGHT
+        | C::FRONT_RIGHT_HIGH;
+    let centre = C::FRONT_CENTRE | C::TOP_CENTRE | C::TOP_FRONT_CENTRE | C::FRONT_CENTRE_HIGH;
+    // shortcut: tryb wyłączny omija limiter, więc głośny miks 5.1 może się tam przyciąć; normalizować, gdy ktoś zgłosi
+    layout
+        .into_iter()
+        .map(|c| match c {
+            c if c.intersects(left) => [1.0, 0.0],
+            c if c.intersects(right) => [0.0, 1.0],
+            c if c.intersects(back_left) => [H, 0.0],
+            c if c.intersects(back_right) => [0.0, H],
+            c if c.intersects(centre) => [H, H],
+            // LFE −6 dB, bo muzyczne miksy 5.1 bywają z basem tylko w nim; szczyty łapie limiter miksera
+            c if c.intersects(C::REAR_CENTRE | C::TOP_REAR_CENTRE | C::LFE1 | C::LFE2) => {
+                [0.5, 0.5]
+            }
+            _ => [0.0, 0.0],
+        })
+        .collect()
+}
+
+/// Kolejność kanałów Opus i Vorbis (RFC 7845, rodzina 1); nieznany układ zostaje przy dwóch pierwszych.
+pub fn vorbis_layout(ch: usize) -> Vec<Channels> {
+    use Channels as C;
+    let (l, r, c) = (C::FRONT_LEFT, C::FRONT_RIGHT, C::FRONT_CENTRE);
+    match ch {
+        1 => vec![c],
+        3 => vec![l, c, r],
+        4 => vec![l, r, C::REAR_LEFT, C::REAR_RIGHT],
+        5 => vec![l, c, r, C::REAR_LEFT, C::REAR_RIGHT],
+        6 => vec![l, c, r, C::REAR_LEFT, C::REAR_RIGHT, C::LFE1],
+        7 => vec![
+            l,
+            c,
+            r,
+            C::SIDE_LEFT,
+            C::SIDE_RIGHT,
+            C::REAR_CENTRE,
+            C::LFE1,
+        ],
+        8 => vec![
+            l,
+            c,
+            r,
+            C::SIDE_LEFT,
+            C::SIDE_RIGHT,
+            C::REAR_LEFT,
+            C::REAR_RIGHT,
+            C::LFE1,
+        ],
+        _ => vec![l, r],
+    }
+}
+
+pub fn to_stereo(src: &[f32], ch: usize, mix: &[[f32; 2]], out: &mut Vec<f32>) {
     match ch {
         0 => {}
         1 => {
@@ -707,8 +778,13 @@ pub fn to_stereo(src: &[f32], ch: usize, out: &mut Vec<f32>) {
         2 => out.extend_from_slice(src),
         _ => {
             for fr in src.chunks_exact(ch) {
-                out.push(fr[0]);
-                out.push(fr[1]);
+                let (mut l, mut r) = (0.0, 0.0);
+                for (s, g) in fr.iter().zip(mix) {
+                    l += s * g[0];
+                    r += s * g[1];
+                }
+                out.push(l);
+                out.push(r);
             }
         }
     }
@@ -1185,10 +1261,44 @@ mod tests {
     #[test]
     fn downmix_and_upmix() {
         let mut o = Vec::new();
-        to_stereo(&[0.5, -0.5], 1, &mut o);
+        to_stereo(&[0.5, -0.5], 1, &[], &mut o);
         assert_eq!(o, vec![0.5, 0.5, -0.5, -0.5]);
         o.clear();
-        to_stereo(&[0.1, 0.2, 0.3, 0.4, 0.5, 0.6], 6, &mut o);
-        assert_eq!(o, vec![0.1, 0.2]);
+        // 5.1 w kolejności WAVE: FL FR FC LFE BL BR
+        let wave = downmix(Channels::from_bits_truncate(0x3f).iter());
+        to_stereo(&[0.0, 0.0, 0.4, 0.0, 0.0, 0.0], 6, &wave, &mut o);
+        assert!(
+            (o[0] - 0.2828).abs() < 1e-3 && (o[1] - 0.2828).abs() < 1e-3,
+            "{o:?}"
+        );
+        o.clear();
+        to_stereo(&[0.1, 0.2, 0.0, 0.4, 0.3, 0.0], 6, &wave, &mut o);
+        assert!(
+            (o[0] - (0.1 + 0.2 + 0.3 * std::f32::consts::FRAC_1_SQRT_2)).abs() < 1e-3,
+            "{o:?}"
+        );
+        assert!((o[1] - (0.2 + 0.2)).abs() < 1e-3, "{o:?}");
+        o.clear();
+        // ta sama treść w kolejności Opus: FL FC FR BL BR LFE
+        to_stereo(
+            &[0.1, 0.0, 0.2, 0.3, 0.0, 0.4],
+            6,
+            &downmix(vorbis_layout(6)),
+            &mut o,
+        );
+        assert!(
+            (o[0] - (0.1 + 0.2 + 0.3 * std::f32::consts::FRAC_1_SQRT_2)).abs() < 1e-3,
+            "{o:?}"
+        );
+        assert!((o[1] - (0.2 + 0.2)).abs() < 1e-3, "{o:?}");
+        o.clear();
+        // 7.1 Opus: tył i boki zostają po swojej stronie, centrum tylne po równo
+        let m = downmix(vorbis_layout(8));
+        to_stereo(&[0.0, 0.0, 0.0, 0.5, 0.0, 0.0, 0.5, 0.0], 8, &m, &mut o);
+        assert!(
+            (o[0] - 0.3536).abs() < 1e-3 && (o[1] - 0.3536).abs() < 1e-3,
+            "{o:?}"
+        );
+        assert_eq!(downmix(vorbis_layout(7))[5], [0.5, 0.5]);
     }
 }
