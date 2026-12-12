@@ -21,6 +21,18 @@
 - **SmartScreen or Gatekeeper blocks the app:** the builds aren't signed yet. On Windows click More info → Run
   anyway. On macOS open it once, then System Settings → Privacy & Security → Open Anyway.
 
+## Safe mode
+
+Zenith starts without plugins, your own plugins, your own CSS and the graphics shortcuts when it failed to start
+twice in a row. To get there yourself, quit Zenith first, then:
+
+- Windows and macOS: hold _Shift_ while opening it
+- Linux: right-click the icon → _Start in Safe Mode_
+- anywhere: start it with `--safe-mode`
+
+Your choices in _Plugins_ stay as they were. Turn off what breaks Zenith there and press _Leave safe mode_ at the
+top of the window.
+
 ## Linux
 
 On Linux most of the RAM with the window open is WebKit itself. Closing to the tray drops the UI completely,
@@ -94,6 +106,7 @@ Set before starting Zenith, mostly for finding problems:
 - `ZENITH_UI_DROP=0` keeps the WebView when Zenith sits in the tray. `ZENITH_UI_DROP_MS` sets the wait after
   closing to the tray (30000 on Windows, 3000 on Linux), `ZENITH_MIN_DROP_MS` the wait while minimized on Windows
   (90000; `0` keeps the WebView).
+- `ZENITH_SAFE_MODE=1` starts in safe mode, `0` skips it even after failed starts.
 - `ZENITH_AUDIO_SINK=fake` plays into a silent sink instead of the sound card.
 - `ZENITH_REMOTE_MDNS=0` stops announcing the phone remote as `zenith.local`.
 - Linux only: `ZENITH_RENDER=gpu` skips the rendering fallbacks, `ZENITH_JIT=0` turns off the JavaScript JIT, and
@@ -101,7 +114,8 @@ Set before starting Zenith, mostly for finding problems:
 
 ## Starting over
 
-Delete `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;
+Try safe mode first, it keeps everything. Otherwise delete
+`%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;
 `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
 `~/.cache/com.zenithplayer.desktop` on Linux; or `~/Library/Application Support/com.zenithplayer.desktop`,
 `~/Library/Caches/com.zenithplayer.desktop` and `~/Library/WebKit/com.zenithplayer.desktop` on macOS. Settings → Backup can save your settings to one file first.

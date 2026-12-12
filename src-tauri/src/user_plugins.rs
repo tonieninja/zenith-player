@@ -539,6 +539,9 @@ fn worker(rx: std::sync::mpsc::Receiver<Option<String>>) {
 }
 
 fn reload(only: Option<&str>) -> u64 {
+    if crate::safe_mode::on() {
+        return 0;
+    }
     let msg = only.map(str::to_string);
     let mut g = lock(&TX);
     let n = SENT.fetch_add(1, Ordering::SeqCst) + 1;

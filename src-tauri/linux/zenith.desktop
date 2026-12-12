@@ -13,3 +13,14 @@ MimeType=audio/mpeg;audio/flac;audio/mp4;audio/aac;audio/ogg;audio/x-vorbis+ogg;
 Keywords=music;player;lyrics;youtube;karaoke;muzyka;odtwarzacz;
 StartupWMClass=Zenith
 StartupNotify=true
+Actions=safe-mode;
+
+[Desktop Action safe-mode]
+Name=Start in Safe Mode
+Name[pl]=Uruchom w trybie awaryjnym
+Name[de]=Im abgesicherten Modus starten
+Name[es]=Iniciar en modo seguro
+Name[fr]=Démarrer en mode sans échec
+Name[it]=Avvia in modalità provvisoria
+Name[pt_BR]=Iniciar no modo de segurança
+Exec={{exec}} --safe-mode

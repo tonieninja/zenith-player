@@ -108,6 +108,8 @@
   "reportDesc": "Opens a GitHub issue with your version and system filled in and copies the anonymized logs. You send it yourself, after adding what happened.",
   "reportButton": "Report",
   "reportCopied": "Logs copied. Paste them into the Log field on GitHub.",
+  "safeModeHint": "Safe mode. Plugins and your own CSS are off, because you asked for it or Zenith failed to start twice. Turn off what breaks it in Plugins, then leave safe mode.",
+  "safeModeLeave": "Leave safe mode",
   "nerdStats": "Stats for nerds",
   "nerdStatsHint": "Shift+I or right-click the cover",
   "nerdSource": "Source",

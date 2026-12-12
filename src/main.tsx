@@ -1,6 +1,7 @@
 window.close = () => {};
 
 import ReactDOM from 'react-dom/client';
+import { invoke } from '@tauri-apps/api/core';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initAudioBackend } from './audio/engine';
@@ -16,13 +17,18 @@ import './reducedMotion.css';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
 
 applyPanelGap();
-setupCustomCss();
 rescanLocalFolders();
 startLocalApiIfEnabled();
 
 void initCoverCache();
 
-void Promise.all([
+const safeMode = invoke<boolean>('safe_mode').then((on) => {
+  if (on) pluginManager.startSafe();
+  else setupCustomCss();
+}, setupCustomCss);
+
+void Promise.allSettled([
+  safeMode,
   initAudioBackend(),
   initPrefsMirror(),
   initFavoritesStore(),

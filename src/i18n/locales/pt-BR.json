@@ -108,6 +108,8 @@
   "reportDesc": "Abre uma issue no GitHub com sua versão e seu sistema já preenchidos e copia os registros anonimizados. Nada é enviado até você contar o que aconteceu e enviar a issue.",
   "reportButton": "Relatar",
   "reportCopied": "Registros copiados. Cole-os no campo “Log” no GitHub.",
+  "safeModeHint": "Modo de segurança. Os plugins e o seu CSS estão desligados porque você pediu ou porque o Zenith não abriu duas vezes seguidas. Desligue em Plugins o que causa o problema e saia do modo de segurança.",
+  "safeModeLeave": "Sair do modo de segurança",
   "nerdStats": "Estatísticas para nerds",
   "nerdStatsHint": "Shift+I ou clique direito na capa",
   "nerdSource": "Origem",

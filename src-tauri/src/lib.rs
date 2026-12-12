@@ -51,6 +51,7 @@ mod renderer;
 mod report;
 mod resolve_plan;
 mod room;
+mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
 mod sleep_inhibit;
@@ -1037,10 +1038,12 @@ pub fn run() {
     if !webview2_check::ensure() {
         return;
     }
+    let ctx = tauri::generate_context!();
+    safe_mode::begin(&ctx.config().identifier);
     webview_tuning::early_init();
     #[cfg(target_os = "linux")]
     webkit2gtk::glib::set_prgname(Some("Zenith"));
-    let mut ctx = windows::with_user_webview_args(tauri::generate_context!());
+    let mut ctx = windows::with_user_webview_args(ctx);
     if cfg!(target_os = "macos") {
         windows::native_mac_buttons(&mut ctx);
     }
@@ -1069,6 +1072,7 @@ pub fn run() {
             file_open::deliver(app, file_open::from_args(&args, std::path::Path::new(&cwd)));
             show_main_window(app);
         }))
+        .plugin(safe_mode::counter())
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -1441,6 +1445,8 @@ pub fn run() {
             diag::diag_logs,
             report::diag_system,
             report::diag_ui_crash,
+            safe_mode::safe_mode,
+            safe_mode::safe_mode_leave,
             diag::nerd_stats,
             cast::cast_discover,
             cast::cast_connect,
@@ -1501,6 +1507,7 @@ pub fn run() {
                 } else {
                     auto_update::apply_on_exit();
                 }
+                safe_mode::closed();
                 report::close();
             }
         });

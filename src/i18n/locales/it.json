@@ -108,6 +108,8 @@
   "reportDesc": "Apre una segnalazione su GitHub con versione e sistema già compilati e copia i log anonimizzati. La invii tu, dopo aver aggiunto cosa è successo.",
   "reportButton": "Segnala",
   "reportCopied": "Log copiati. Incollali nel campo «Log» su GitHub.",
+  "safeModeHint": "Modalità provvisoria. I plugin e il tuo CSS sono disattivati perché l'hai chiesto tu o perché Zenith non si è avviato per due volte. Disattiva in Plugin ciò che crea problemi, poi esci dalla modalità.",
+  "safeModeLeave": "Esci dalla modalità provvisoria",
   "nerdStats": "Statistiche per nerd",
   "nerdStatsHint": "Maiusc+I o clic destro sulla copertina",
   "nerdSource": "Origine",

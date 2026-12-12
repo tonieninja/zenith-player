@@ -108,6 +108,8 @@
   "reportDesc": "Otwiera zgłoszenie na GitHubie z wpisaną wersją i systemem i kopiuje zanonimizowane logi. Nic nie zostanie wysłane, dopóki nie opiszesz, co się stało, i nie wyślesz zgłoszenia.",
   "reportButton": "Zgłoś",
   "reportCopied": "Skopiowano logi. Wklej je w polu „Log” na GitHubie.",
+  "safeModeHint": "Tryb awaryjny. Wtyczki i własny CSS są wyłączone, bo tak wybrano albo Zenith dwa razy z rzędu się nie uruchomił. Wyłącz w panelu wtyczek to, co psuje start, i wyjdź z trybu awaryjnego.",
+  "safeModeLeave": "Wyjdź z trybu awaryjnego",
   "nerdStats": "Statystyki dla nerdów",
   "nerdStatsHint": "Shift+I albo prawy przycisk na okładce",
   "nerdSource": "Źródło",
