@@ -369,6 +369,17 @@ fn js_err(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
     e.to_string()
 }
 
+// interpreter dzieli proces z sesją Google, więc bez Proxy, tablic typowanych, WeakRef i reszty, z której wtyczki nie korzystają
+type Builtins = (
+    rquickjs::context::intrinsic::Eval,
+    rquickjs::context::intrinsic::Json,
+    rquickjs::context::intrinsic::Promise,
+    rquickjs::context::intrinsic::Date,
+    rquickjs::context::intrinsic::RegExpCompiler,
+    rquickjs::context::intrinsic::RegExp,
+    rquickjs::context::intrinsic::MapSet,
+);
+
 /// Osobny runtime na wtyczkę: limit pamięci jednej nie zabiera jej innym, a błąd nie psuje cudzego stanu.
 fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loaded, String> {
     let rt = Runtime::new().map_err(|e| e.to_string())?;
@@ -377,7 +388,7 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
     let deadline = Arc::new(AtomicU64::new(now_ms() + LOAD_BUDGET_MS));
     let d = deadline.clone();
     rt.set_interrupt_handler(Some(Box::new(move || now_ms() > d.load(Ordering::Relaxed))));
-    let ctx = Context::full(&rt).map_err(|e| e.to_string())?;
+    let ctx = Context::custom::<Builtins>(&rt).map_err(|e| e.to_string())?;
     let storage = m.permissions.iter().any(|p| p == "storage").then(|| {
         let path = storage_path.unwrap_or_default();
         let map = read_capped(&path, MAX_STORAGE as u64)
@@ -769,6 +780,24 @@ mod tests {
             .unwrap()
         });
         assert_eq!(seen, "undefined,undefined,undefined");
+    }
+
+    #[test]
+    fn plugins_get_everyday_javascript_but_not_the_risky_builtins() {
+        let code = r#"
+            for (const name of ['Proxy', 'ArrayBuffer', 'Uint8Array', 'DataView', 'SharedArrayBuffer',
+                                'Atomics', 'WeakRef', 'FinalizationRegistry', 'performance']) {
+              if (typeof globalThis[name] !== 'undefined') throw new Error(name + ' is available');
+            }
+            JSON.parse('{"a":1}');
+            if (typeof Promise.resolve(1).then !== 'function') throw new Error('promise');
+            new Date(0).toISOString();
+            if (!/a+/.test('aa') || new Map([[1, 2]]).get(1) !== 2 || !new Set([1]).has(1)) throw new Error('basics');
+            zenith.on('tick', async () => { await Promise.resolve(1); zenith.log('async ok'); });
+        "#;
+        let mut p = load(&manifest(&[]), code, None).unwrap();
+        emit(&mut p, "tick", &json!({}));
+        assert_eq!(p.strikes, 0);
     }
 
     #[test]

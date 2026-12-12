@@ -183,8 +183,9 @@ zenith.on('track', (track) => {
   (`playing`, `position`, `duration`) and `tick` (`position`, `duration`, once a second while playing).
 - `zenith.log(...)` writes to the app log (Settings → Logs), at most 30 lines a minute.
 
-The script runs in QuickJS with no file, network or window access. `manifest.json` may be up to 16 KB and
-the script up to 512 KB. Each plugin gets 16 MB of memory, a 256 KB stack, 1 s to load and 100 ms per event;
+The script runs in QuickJS with no file, network or window access. Everyday JavaScript is there (`JSON`,
+`Math`, `Date`, `RegExp`, `Map`, `Set`, `Promise` and `async` functions); `Proxy`, typed arrays, `WeakRef` and
+`performance` are not. `manifest.json` may be up to 16 KB and the script up to 512 KB. Each plugin gets 16 MB of memory, a 256 KB stack, 1 s to load and 100 ms per event;
 after three overruns it is stopped until you turn it on again.
 Player commands are limited to 10 a second.
 
