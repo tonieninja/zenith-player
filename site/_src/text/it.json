@@ -188,14 +188,13 @@
     [
       "Cosa non funziona ancora?",
       [
-        "Per ora c'è solo il tema scuro. Altri temi arriveranno, vedi sotto.",
         "AirPlay raggiunge solo i ricevitori che accettano un link senza associazione; le Apple TV più recenti chiedono un'associazione che Zenith non fa. La Stanza d'ascolto (ascoltare con gli amici) non si collega ancora ad altri computer.",
         "I pacchetti Flatpak, AUR e Homebrew sono pronti ma non ancora pubblicati."
       ]
     ],
     [
       "Cosa arriva dopo?",
-      "Effetti VST3, temi (Apple Music, Windows 11, Windows 98), un nuovo mini player, un visualizzatore, schede da condividere, video musicali fino a 1440p, copertine animate, Lyrics Studio per correggere i testi insieme, uno store di plugin dove ognuno viene prima controllato, e più avanti Android e iOS."
+      "Effetti VST3, temi (Apple Music, Windows 11, Windows 98), un nuovo mini player, copertine animate, Lyrics Studio per correggere i testi insieme, uno store di plugin dove ognuno viene prima controllato, e più avanti Android e iOS."
     ]
   ],
   "faqMore": "Qualcosa non va? <a>La pagina di aiuto</a> (in inglese) raccoglie i problemi noti e le soluzioni.",
