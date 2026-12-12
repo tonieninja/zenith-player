@@ -210,13 +210,6 @@ pub fn init(app: &AppHandle) {
     if APP.set(app.clone()).is_err() {
         return;
     }
-    if let Some(Ok(rd)) = cache().map(std::fs::read_dir) {
-        for e in rd.flatten() {
-            if e.path().extension().is_some_and(|x| x == "part") {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
     let _ = std::thread::Builder::new()
         .name("karaoke".into())
         .spawn(worker);
@@ -617,6 +610,13 @@ fn prune(dir: &Path) {
 }
 
 fn worker() {
+    if let Some(Ok(rd)) = cache().map(std::fs::read_dir) {
+        for e in rd.flatten() {
+            if e.path().extension().is_some_and(|x| x == "part") {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
     let mut sess: Option<Session> = None;
     loop {
         let id = {

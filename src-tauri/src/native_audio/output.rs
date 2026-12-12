@@ -525,14 +525,13 @@ pub fn start() -> bool {
         return true;
     }
     let fake = std::env::var("ZENITH_AUDIO_SINK").as_deref() == Ok("fake");
-    let sr = if fake {
+    // na Windows silnik gra też bez karty (słuchawki podłączone po starcie), więc pyta o nią dopiero wątek wyjścia;
+    // na Linuksie cpal bywa ślepy na urządzenie, które gra przez GStreamer w WebView
+    let sr = if fake || cfg!(windows) {
         48000
     } else {
         match probe_device() {
             Some(sr) => sr,
-            // słuchawki podłączone po starcie otworzy wątek wyjścia; bez silnika okno w zasobniku nie zwalnia pamięci.
-            // Tylko Windows: na Linuksie cpal bywa ślepy na urządzenie, które gra przez GStreamer w WebView.
-            None if cfg!(windows) => 48000,
             None => return false,
         }
     };
@@ -546,6 +545,11 @@ pub fn start() -> bool {
     std::thread::Builder::new()
         .name("zaudio-out".into())
         .spawn(move || {
+            if cfg!(windows) && !fake {
+                if let (Some(sr), Some(o)) = (probe_device(), OUT.get()) {
+                    o.sr.store(sr, Ordering::Relaxed);
+                }
+            }
             let mut dev: Option<Opened> = None;
             let mut idle_since: Option<Instant> = None;
             let mut gone: Option<String> = None;

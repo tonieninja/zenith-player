@@ -61,7 +61,7 @@ pub struct Peer {
     pub name: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq)]
 #[serde(default)]
 struct Cfg {
     server: String,
@@ -167,6 +167,7 @@ pub fn init(app: &AppHandle) {
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
+        let read = l.cfg.clone();
         if l.cfg.server.is_empty() {
             l.cfg.server = DEFAULT_SERVER.into();
         }
@@ -176,7 +177,9 @@ pub fn init(app: &AppHandle) {
         if l.cfg.name.is_empty() {
             l.cfg.name = host_name();
         }
-        save(l);
+        if l.cfg != read {
+            save(l);
+        }
     });
     if APP.set(app.clone()).is_ok() && !crate::safe_mode::on() {
         tauri::async_runtime::spawn(listen(remote_topic));

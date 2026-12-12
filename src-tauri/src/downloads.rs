@@ -39,8 +39,13 @@ pub fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
+// pierwsze użycie czeka na przejrzenie folderu, które init zaczyna w tle
 fn index() -> &'static Mutex<BTreeMap<String, DownloadMeta>> {
-    INDEX.get_or_init(|| Mutex::new(BTreeMap::new()))
+    static NO_FOLDER: Mutex<BTreeMap<String, DownloadMeta>> = Mutex::new(BTreeMap::new());
+    match DIR.get() {
+        Some(dir) => INDEX.get_or_init(|| Mutex::new(scan(dir))),
+        None => &NO_FOLDER,
+    }
 }
 
 fn active() -> &'static Mutex<std::collections::HashSet<String>> {
@@ -70,10 +75,16 @@ pub fn init(app: &AppHandle) {
     init_dir(dir);
 }
 
-pub fn init_dir(dir: PathBuf) {
-    let _ = std::fs::create_dir_all(&dir);
+// przy tysiącach plików przeglądanie trwa dłużej niż cała reszta startu, więc okno na nie nie czeka
+fn init_dir(dir: PathBuf) {
+    let _ = DIR.set(dir);
+    std::thread::spawn(index);
+}
+
+fn scan(dir: &std::path::Path) -> BTreeMap<String, DownloadMeta> {
+    let _ = std::fs::create_dir_all(dir);
     // przerwane pobrania nie wznawiają się po restarcie, a mogą ważyć setki MB
-    if let Ok(rd) = std::fs::read_dir(&dir) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             if e.path().extension().is_some_and(|x| x == "part") {
                 let _ = std::fs::remove_file(e.path());
@@ -81,15 +92,20 @@ pub fn init_dir(dir: PathBuf) {
         }
     }
     let raw = std::fs::read_to_string(dir.join("index.json")).unwrap_or_default();
-    let map = load_index(&dir, &raw);
-    let fresh = serde_json::to_string(&map.values().collect::<Vec<_>>()).ok();
-    if let Ok(mut idx) = index().lock() {
-        *idx = map;
+    let map = load_index(dir, &raw);
+    // zapis tylko po zmianie: przemianowany <id>.audio, sierota, zniknięty plik
+    if let Ok(body) = serde_json::to_string(&map.values().collect::<Vec<_>>()) {
+        if body != raw {
+            write_index(dir, body.as_bytes());
+        }
     }
-    let _ = DIR.set(dir);
-    // zapis tylko po zmianie (przemianowany <id>.audio, sierota, zniknięty plik): co start opóźniał pierwsze okno
-    if fresh.as_deref() != Some(raw.as_str()) {
-        save_index();
+    map
+}
+
+fn write_index(dir: &std::path::Path, body: &[u8]) {
+    let tmp = dir.join("index.json.tmp");
+    if std::fs::write(&tmp, body).is_ok() {
+        let _ = std::fs::rename(&tmp, dir.join("index.json"));
     }
 }
 
@@ -222,10 +238,7 @@ fn save_index() {
     let Ok(mut last) = WRITTEN.lock() else { return };
     if n > *last {
         *last = n;
-        let tmp = dir.join("index.json.tmp");
-        if std::fs::write(&tmp, body).is_ok() {
-            let _ = std::fs::rename(&tmp, dir.join("index.json"));
-        }
+        write_index(dir, &body);
     }
 }
 
