@@ -182,7 +182,9 @@ import { LyricsTools } from './components/LyricsTools';
 import {
   karaokeInstall,
   karaokeSet,
+  getVocalLevel,
   karaokeStatus,
+  saveVocalLevel,
   VOCALS_OFF_KEY,
   type KaraokeEvent,
 } from './plugins/karaoke';
@@ -6163,6 +6165,7 @@ export default function App() {
     return () => void un.then((f) => f());
   }, [remoteCommandRef]);
   const [vocalsOff, setVocalsOff] = useState(() => localStorage.getItem(VOCALS_OFF_KEY) === '1');
+  const [vocalLevel, setVocalLevel] = useState(getVocalLevel);
   const [karaokeJob, setKaraokeJob] = useState<{ id: string; pct: number } | null>(null);
   const karaokeOn = vocalsOff && isNativeAudio();
   const karaokeOnRef = useLatest(karaokeOn);
@@ -6184,13 +6187,13 @@ export default function App() {
     const ids = karaokeIds ? karaokeIds.split(',') : [];
     const toggled = karaokeWasOnRef.current !== karaokeOn;
     karaokeWasOnRef.current = karaokeOn;
-    void karaokeSet(karaokeOn, ids)
+    void karaokeSet(karaokeOn, ids, vocalLevel)
       .then((ready) => {
         // silnik bierze wersję bez wokalu przy otwarciu źródła, więc grający utwór trzeba otworzyć od nowa
         if (toggled && ids[0] && ready.includes(ids[0])) reloadForKaraoke.current();
       })
       .catch(() => undefined);
-  }, [casting, karaokeOn, karaokeIds, reloadForKaraoke]);
+  }, [casting, karaokeOn, karaokeIds, vocalLevel, reloadForKaraoke]);
   useEffect(() => {
     const un = listen<KaraokeEvent>('zenith-karaoke', ({ payload: p }) => {
       if (p.kind === 'install') {
@@ -8111,6 +8114,11 @@ export default function App() {
                                     off: vocalsOff,
                                     job: karaokeJob,
                                     toggle: () => void toggleVocals(),
+                                    level: vocalLevel,
+                                    setLevel: (v) => {
+                                      saveVocalLevel(v);
+                                      setVocalLevel(v);
+                                    },
                                   }
                                 : undefined
                             }

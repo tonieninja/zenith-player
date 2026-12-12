@@ -37,6 +37,7 @@ const PREROLL_SECS: f64 = 0.1;
 pub enum DecCmd {
     Load {
         buf: Arc<Buf>,
+        voice: Option<Arc<Buf>>,
         gen: u64,
         epoch: u64,
         rate: f64,
@@ -172,6 +173,71 @@ pub struct Session {
     sb: Option<SampleBuffer<f32>>,
     rs_out: Vec<f32>,
     played: Vec<Chunk>,
+    voice: Option<Voice>,
+    // wokal wyrównany do bieżącego pakietu; pusty, gdy nie ma osobnego śladu
+    side: Vec<f32>,
+}
+
+/// Drugi plik grany równo z głównym: ślad wokalu zapisany przez karaoke obok podkładu.
+struct Voice {
+    s: Box<Session>,
+    rs: Option<Resampler>,
+    // numer pierwszej próbki w `buf`, licząc od początku utworu
+    at: i64,
+    buf: Vec<f32>,
+    out: Vec<f32>,
+}
+
+impl Voice {
+    fn open(buf: Arc<Buf>, from: f64, sr: u32, out_sr: u32) -> Result<Self, String> {
+        let s = Session::open(buf, 0, 0, 1.0, out_sr)?;
+        if s.src_sr != sr {
+            return Err("vocal track in another sample rate".into());
+        }
+        let mut v = Voice {
+            s: Box::new(s),
+            rs: None,
+            at: 0,
+            buf: Vec::new(),
+            out: Vec::new(),
+        };
+        if from > 0.0 {
+            v.s.seek(from, 0, 1.0, out_sr)?;
+        }
+        Ok(v)
+    }
+
+    /// Dokładnie `n` ramek od czasu `pts` do `out`; czego w pliku brakuje, zostaje ciszą.
+    fn read(&mut self, pts: f64, n: usize, out: &mut Vec<f32>) {
+        let sr = self.s.src_sr as f64;
+        let start = (pts * sr).round() as i64;
+        let held = |v: &Self| v.at + (v.buf.len() / 2) as i64;
+        let mut skipped = 0;
+        while held(self) < start + n as i64 && skipped < 100 {
+            match self.s.decode_packet() {
+                Ok(Some(p)) if p >= 0.0 && !self.s.stereo.is_empty() => {
+                    let at = (p * sr).round() as i64;
+                    if at != held(self) {
+                        self.buf.clear();
+                        self.at = at;
+                    }
+                    self.buf.extend_from_slice(&self.s.stereo);
+                }
+                Ok(Some(_)) => skipped += 1,
+                _ => break,
+            }
+        }
+        let old = (start - self.at).clamp(0, (self.buf.len() / 2) as i64);
+        self.buf.drain(..old as usize * 2);
+        self.at += old;
+        out.clear();
+        out.resize(n * 2, 0.0);
+        let lead = (self.at - start).clamp(0, n as i64) as usize * 2;
+        out[lead..]
+            .iter_mut()
+            .zip(&self.buf)
+            .for_each(|(o, v)| *o = *v);
+    }
 }
 
 struct OpusHead {
@@ -560,6 +626,8 @@ impl Session {
             sb: None,
             rs_out: Vec::new(),
             played: Vec::new(),
+            voice: None,
+            side: Vec::new(),
         };
         s.reset_dsp();
         Ok(s)
@@ -572,6 +640,19 @@ impl Session {
         let stretch = self.rate / self.pitch;
         self.ws = ((stretch - 1.0).abs() > 1e-3).then(|| Wsola::new(stretch, self.out_sr));
         self.loud = Loudness::new(self.src_sr);
+        if let Some(v) = &mut self.voice {
+            v.rs = Resampler::new(from, self.out_sr);
+        }
+    }
+
+    // bez śladu wokalu zostaje sam podkład, czyli suwak działa jak dawny przełącznik
+    fn add_voice(&mut self, buf: Option<Arc<Buf>>, from: f64) {
+        self.voice = buf.and_then(|b| {
+            Voice::open(b, from, self.src_sr, self.out_sr)
+                .inspect_err(|e| crate::diag::warn(format!("[zaudio] no vocal track: {e}")))
+                .ok()
+        });
+        self.reset_dsp();
     }
 
     pub fn duration(&self) -> Option<f64> {
@@ -668,7 +749,8 @@ impl Session {
         self.quiet = usize::MAX;
         self.lead &= t <= 0.0;
         self.t_next = t;
-        self.reset_dsp();
+        let voice = self.voice.take().map(|v| v.s.buf.clone());
+        self.add_voice(voice, from);
         Ok(())
     }
 
@@ -785,7 +867,12 @@ impl Session {
         if pts < 0.0 || self.stereo.is_empty() {
             return Ok(true);
         }
+        self.side.clear();
+        if let Some(v) = &mut self.voice {
+            v.read(pts, self.stereo.len() / 2, &mut self.side);
+        }
         let mut src: &[f32] = &self.stereo;
+        let mut side: &[f32] = &self.side;
         if let Some(t) = self.trim {
             let n = src.len() / 2;
             let end = pts + n as f64 / self.src_sr as f64;
@@ -794,18 +881,20 @@ impl Session {
             }
             let drop = (((t - pts) * self.src_sr as f64).max(0.0) as usize).min(n);
             src = &src[drop * 2..];
+            side = side.get(drop * 2..).unwrap_or_default();
             self.trim = None;
         }
         if self.lead {
             let n = src.len() / 2;
-            let first = src
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .position(|f| f[0].abs().max(f[1].abs()) >= SILENCE_PEAK);
+            let loud = |v: &[f32], i: usize| {
+                v.get(i * 2..i * 2 + 2)
+                    .is_some_and(|f| f[0].abs().max(f[1].abs()) >= SILENCE_PEAK)
+            };
+            let first = (0..n).find(|&i| loud(src, i) || loud(side, i));
             let skip = first.unwrap_or(n);
             self.t_next += skip as f64 / self.src_sr as f64;
             src = &src[skip * 2..];
+            side = side.get(skip * 2..).unwrap_or_default();
             if first.is_none() {
                 return Ok(true);
             }
@@ -813,7 +902,7 @@ impl Session {
         }
         if SKIP_SILENCE.load(Ordering::Relaxed) {
             let n = src.len() / 2;
-            if src.iter().all(|s| s.abs() < SILENCE_PEAK) {
+            if src.iter().chain(side).all(|s| s.abs() < SILENCE_PEAK) {
                 self.quiet = self.quiet.saturating_add(n);
                 if self.quiet > (self.src_sr as f64 * SILENCE_KEEP_SECS) as usize {
                     // pozycja przeskakuje razem z ciszą, więc tekst i pasek zostają zgrane z plikiem
@@ -836,9 +925,27 @@ impl Session {
             }
             None => src,
         };
+        if let Some(Voice {
+            rs: Some(r), out, ..
+        }) = &mut self.voice
+        {
+            out.clear();
+            r.process(side, out);
+            side = out;
+        }
+        let mut voice = Vec::new();
         match self.ws.as_mut() {
-            Some(w) => w.process(resampled, &mut self.staged),
-            None => self.staged.extend_from_slice(resampled),
+            Some(w) if side.is_empty() => w.process(resampled, &mut self.staged),
+            // WSOLA skleja falę w miejscach dobranych do jej kształtu, więc dwa osobne ślady rozjechałyby się w fazie
+            Some(w) => {
+                let vocals = super::output::vocals();
+                let both = resampled.iter().zip(side).map(|(a, b)| a + b * vocals);
+                w.process(&both.collect::<Vec<_>>(), &mut self.staged);
+            }
+            None => {
+                self.staged.extend_from_slice(resampled);
+                voice.extend_from_slice(side);
+            }
         }
         let n = self.staged.len() / 2;
         if n == 0 {
@@ -849,6 +956,7 @@ impl Session {
             t0: self.t_next,
             step,
             data: std::mem::take(&mut self.staged),
+            voice,
             off: 0,
         };
         self.t_next += n as f64 * step;
@@ -939,6 +1047,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
         match cmd {
             Some(DecCmd::Load {
                 buf,
+                voice,
                 gen,
                 epoch,
                 rate,
@@ -951,6 +1060,9 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                     Ok(mut n) => {
                         n.set_out_sr(super::exclusive::rate_for(n.src_sr));
                         n.lead = lead;
+                        if voice.is_some() {
+                            n.add_voice(voice, 0.0);
+                        }
                         out.set_key(n.key());
                         set_fmt(i, Some(n.describe()));
                         s = Some(n)
@@ -1223,6 +1335,55 @@ mod tests {
         assert!(pts <= 5.0 && pts > 5.0 - PREROLL_SECS - 0.05, "pts {pts}");
         buf.cancel();
         drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_vocal_track_stays_in_step_with_the_backing_after_a_seek() {
+        // podkład w lewym kanale, wokal w prawym: ten sam dźwięk musi wyjść w tej samej chwili
+        let click = |i: u32| (i % 22_050 < 400).then(|| (i as f32 * 0.3).sin() * 0.5);
+        let tone = |side: usize| -> Vec<f32> {
+            (0..44_100 * 8)
+                .flat_map(|i| {
+                    let mut f = [0.0; 2];
+                    f[side] = click(i).unwrap_or(0.0);
+                    f
+                })
+                .collect()
+        };
+        let dir = std::env::temp_dir().join(format!("zk-voice-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let open = |name: &str, side: usize| {
+            let p = dir.join(name);
+            crate::audio_export::mp3_from_pcm(&tone(side), 44_100, &p).unwrap();
+            super::super::source::open(&format!("file://{}", p.display()))
+        };
+        let (backing, vocals) = (open("x.mp3", 0), open("x.voc.mp3", 1));
+        let out = DeckOut::default();
+        let mut s = Session::open(backing, 1, 0, 1.0, 48000).unwrap();
+        s.add_voice(Some(vocals), 0.0);
+        for t in [0.0, 3.3] {
+            let epoch = out.queue().flush();
+            s.seek(t, epoch, 1.0, 48000).unwrap();
+            while s.step(&out, &mut Vec::new()).unwrap() {}
+            let q = out.queue();
+            let left = |c: &Chunk| c.data.iter().step_by(2).copied().collect::<Vec<_>>();
+            let right = |c: &Chunk| {
+                c.voice
+                    .iter()
+                    .skip(1)
+                    .step_by(2)
+                    .copied()
+                    .collect::<Vec<_>>()
+            };
+            let a: Vec<f32> = q.chunks.iter().flat_map(left).collect();
+            let b: Vec<f32> = q.chunks.iter().flat_map(right).collect();
+            assert_eq!(a.len(), b.len());
+            assert!(a.len() as f64 > (8.0 - t - 0.1) * 48000.0, "{}", a.len());
+            let worst = a.iter().zip(&b).map(|(x, y)| (x - y).abs());
+            assert!(a.iter().any(|v| *v > 0.3));
+            assert!(worst.fold(0.0, f32::max) < 0.05, "tracks apart from {t}");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

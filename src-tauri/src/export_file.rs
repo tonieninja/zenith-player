@@ -11,7 +11,8 @@ pub fn safe_name(name: &str) -> String {
             }
         })
         .collect();
-    let trimmed = cleaned.trim().trim_matches('.').to_string();
+    let single = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = single.trim_matches('.').to_string();
     if trimmed.is_empty() {
         return "playlist".into();
     }
@@ -71,6 +72,7 @@ mod tests {
     #[test]
     fn names_are_safe() {
         assert_eq!(super::safe_name("Gym / Run: 2026?"), "Gym _ Run_ 2026_");
+        assert_eq!(super::safe_name("Live   in  Rio "), "Live in Rio");
         assert_eq!(super::safe_name("..."), "playlist");
         assert_eq!(super::safe_name("Muzyka łódź"), "Muzyka łódź");
         let jp = super::safe_name(&"あ".repeat(80));

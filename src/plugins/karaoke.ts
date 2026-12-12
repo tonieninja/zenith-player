@@ -8,10 +8,16 @@ export type KaraokeEvent =
   | { kind: 'failed'; id: string; error: string; vc?: { arch: string; url: string } | null };
 
 export const VOCALS_OFF_KEY = 'zenith_karaoke_vocals_off';
+const LEVEL_KEY = 'zenith_karaoke_vocals_level';
+
+/** Ile wokalu zostaje przy włączonym karaoke, 0–100. */
+export const getVocalLevel = () =>
+  Math.max(0, Math.min(100, Math.round(Number(localStorage.getItem(LEVEL_KEY)) || 0)));
+export const saveVocalLevel = (v: number) => localStorage.setItem(LEVEL_KEY, String(v));
 
 export const karaokeStatus = () => invoke<KaraokeStatus>('karaoke_status');
 export const karaokeInstall = () => invoke<void>('karaoke_install');
 export const karaokeRemove = () => invoke<void>('karaoke_remove');
 /** Bieżący utwór i następne do przygotowania; wraca lista tych, które mają już wersję bez wokalu. */
-export const karaokeSet = (on: boolean, ids: string[]) =>
-  invoke<string[]>('karaoke_set', { on, ids });
+export const karaokeSet = (on: boolean, ids: string[], level: number) =>
+  invoke<string[]>('karaoke_set', { on, ids, vocals: level / 100 });

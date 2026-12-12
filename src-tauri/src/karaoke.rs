@@ -172,8 +172,13 @@ fn song(id: &str) -> Option<PathBuf> {
     Some(cache()?.join(format!("{id}.mp3")))
 }
 
+/// Sam wokal tego utworu, do podkładu z `song`; pliki sprzed suwaka wokalu go nie mają.
+fn vocals_of(song: &Path) -> PathBuf {
+    song.with_extension("voc.mp3")
+}
+
 fn ready(id: &str) -> bool {
-    song(id).is_some_and(|p| p.is_file())
+    song(id).is_some_and(|p| p.is_file() && vocals_of(&p).is_file())
 }
 
 fn installed() -> bool {
@@ -188,8 +193,8 @@ fn emit(v: Value) {
     }
 }
 
-/// Silnik pyta o każdy otwierany adres; przy włączonym karaoke gotowa wersja bez wokalu wygrywa.
-pub(crate) fn swap(url: &str) -> Option<String> {
+/// Silnik pyta o każdy otwierany adres; przy włączonym karaoke wraca gotowy podkład i osobno wokal.
+pub(crate) fn swap(url: &str) -> Option<(String, Option<String>)> {
     if !ON.load(Ordering::SeqCst) {
         return None;
     }
@@ -203,7 +208,9 @@ pub(crate) fn swap(url: &str) -> Option<String> {
         .append(true)
         .open(&p)
         .and_then(|f| f.set_modified(SystemTime::now()));
-    Some(format!("file://{}", p.display()))
+    let address = |p: &Path| format!("file://{}", p.display());
+    let vocals = Some(vocals_of(&p)).filter(|v| v.is_file());
+    Some((address(&p), vocals.as_deref().map(address)))
 }
 
 pub fn init(app: &AppHandle) {
@@ -487,13 +494,20 @@ fn zeros(len: usize) -> Result<Vec<f32>, String> {
     Ok(v)
 }
 
+/// Podkład przeplatany i wokal jako osobne kanały: to, co zostało z oryginału po odjęciu podkładu.
+#[derive(Debug, PartialEq)]
+struct Split {
+    backing: Vec<f32>,
+    vocals: [Vec<f32>; 2],
+}
+
 /// Kawałki po 5,9 s z zakładką N_FFT/2, jak w UVR; z każdego zostaje środek bez zniekształconych brzegów.
 fn mdx(
     pcm: Vec<f32>,
     model: &mut Model<'_>,
     progress: &dyn Fn(f32),
     stop: &dyn Fn() -> bool,
-) -> Result<Vec<f32>, String> {
+) -> Result<Split, String> {
     let n = pcm.len() / 2;
     if n == 0 {
         return Err("empty".into());
@@ -523,11 +537,20 @@ fn mdx(
         progress((k + 1) as f32 / count as f32);
     }
     out.truncate(2 * n);
-    let peak = out.iter().fold(0f32, |m, v| m.max(v.abs()));
-    if peak > 1.0 {
-        out.iter_mut().for_each(|v| *v /= peak);
+    let peak = out.iter().fold(1f32, |m, v| m.max(v.abs()));
+    out.iter_mut().for_each(|v| *v /= peak);
+    // w miejscu, bo trzeci bufor na cały utwór przekroczyłby szczyt pamięci z MAX_SECS
+    for (c, v) in ch.iter_mut().enumerate() {
+        v.drain(..TRIM);
+        v.truncate(n);
+        for (i, x) in v.iter_mut().enumerate() {
+            *x = *x / peak - out[2 * i + c];
+        }
     }
-    Ok(out)
+    Ok(Split {
+        backing: out,
+        vocals: ch,
+    })
 }
 
 // pakiet musi pasować do architektury tej kopii Zenitha, nie systemu: wersja x86 na Windows x64 potrzebuje x86
@@ -578,7 +601,7 @@ fn separate(id: &str, sess: &mut Option<Session>) -> Result<(), String> {
         *sess = Some(session()?);
     }
     let s = sess.as_mut().ok_or("no session")?;
-    let inst = mdx(
+    let Split { backing, vocals } = mdx(
         pcm,
         &mut |x| infer(s, x),
         &|v| emit(json!({ "kind": "progress", "id": id, "value": v })),
@@ -588,8 +611,16 @@ fn separate(id: &str, sess: &mut Option<Session>) -> Result<(), String> {
     let dir = out.parent().ok_or("no cache dir")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let tmp = out.with_extension("part");
-    crate::audio_export::mp3_from_pcm(&inst, SR, &tmp)?;
-    std::fs::rename(&tmp, &out).map_err(|e| e.to_string())?;
+    let write = |pcm: &[f32], to: &Path| {
+        crate::audio_export::mp3_from_pcm(pcm, SR, &tmp)?;
+        std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+    };
+    write(&backing, &out)?;
+    let mut pcm = backing;
+    for (i, [l, r]) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        (*l, *r) = (vocals[0][i], vocals[1][i]);
+    }
+    write(&pcm, &vocals_of(&out))?;
     prune(dir);
     Ok(())
 }
@@ -600,11 +631,15 @@ fn prune(dir: &Path) {
     };
     let mut files: Vec<(SystemTime, PathBuf)> = rd
         .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "mp3"))
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.ends_with(".mp3") && !name.ends_with(".voc.mp3")
+        })
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
     for (_, p) in files.into_iter().skip(KEEP) {
+        let _ = std::fs::remove_file(vocals_of(&p));
         let _ = std::fs::remove_file(p);
     }
 }
@@ -678,8 +713,10 @@ pub fn karaoke_set(
     webview: tauri::Webview,
     on: bool,
     ids: Vec<String>,
+    vocals: f32,
 ) -> Result<Vec<String>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    crate::native_audio::set_vocals(vocals);
     let ids: Vec<String> = ids
         .into_iter()
         .filter(|id| crate::downloads::valid_id(id))
@@ -770,7 +807,8 @@ mod tests {
             &|_| {},
             &|| false,
         )
-        .unwrap();
+        .unwrap()
+        .backing;
         assert_eq!(out.len(), pcm.len());
         assert_eq!(calls, (pcm.len() / 2).div_ceil(GEN));
         let errs: Vec<f32> = out.iter().zip(&pcm).map(|(a, b)| (a - b).abs()).collect();
@@ -779,6 +817,25 @@ mod tests {
         let inner = max(&errs[2 * N_FFT..errs.len() - 2 * N_FFT]);
         assert!(inner < 1e-3, "inner error {inner}");
         assert!(max(&errs) < 0.02);
+    }
+
+    #[test]
+    fn backing_and_vocals_add_up_to_the_song() {
+        let pcm = sine(3.0, 1000.0);
+        // model, który uznaje jedną trzecią dźwięku za podkład, a trzykrotny wynik przekracza pełną skalę
+        for (share, peak) in [(1.0 / 3.0, 1.0), (3.0, 1.5)] {
+            let mut model = |x: Vec<f32>| Ok(x.iter().map(|v| v * share).collect());
+            let s = mdx(pcm.clone(), &mut model, &|_| {}, &|| false).unwrap();
+            let loudest = s.backing.iter().fold(0f32, |m, v| m.max(v.abs()));
+            assert!(loudest <= 1.0, "{loudest}");
+            for i in (2 * N_FFT..pcm.len() / 2 - 2 * N_FFT).step_by(97) {
+                for c in 0..2 {
+                    let sum = s.backing[2 * i + c] + s.vocals[c][i];
+                    let want = pcm[2 * i + c] / peak;
+                    assert!((sum - want).abs() < 0.02, "{share}: {sum} {want}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -839,7 +896,9 @@ mod tests {
             .unwrap();
         let pcm = sine(8.0, 220.0);
         let t = std::time::Instant::now();
-        let out = mdx(pcm.clone(), &mut |x| infer(&mut s, x), &|_| {}, &|| false).unwrap();
+        let out = mdx(pcm.clone(), &mut |x| infer(&mut s, x), &|_| {}, &|| false)
+            .unwrap()
+            .backing;
         eprintln!("8 s in {:?}", t.elapsed());
         assert_eq!(out.len(), pcm.len());
         assert!(out.iter().all(|v| v.is_finite() && v.abs() <= 1.0));

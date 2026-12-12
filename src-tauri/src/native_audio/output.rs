@@ -7,11 +7,37 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+#[derive(Default)]
 pub struct Chunk {
     pub t0: f64,
     pub step: f64,
     pub data: Vec<f32>,
+    /// Osobny ślad wokalu tej samej długości co `data`, domiksowany dopiero tutaj; zwykle pusty.
+    pub voice: Vec<f32>,
     pub off: usize,
+}
+
+impl Chunk {
+    fn at(&self, off: usize, vocals: f32) -> [f32; 2] {
+        let s = off * 2;
+        let mut v = [self.data[s], self.data[s + 1]];
+        if let Some(o) = self.voice.get(s..s + 2) {
+            v[0] += o[0] * vocals;
+            v[1] += o[1] * vocals;
+        }
+        v
+    }
+}
+
+// głośność wokalu z karaoke; miesza ją wyjście, bo dekoder wyprzedza dźwięk o trzy sekundy
+static VOCALS: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_vocals(v: f32) {
+    VOCALS.store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
+}
+
+pub fn vocals() -> f32 {
+    f32::from_bits(VOCALS.load(Ordering::Relaxed))
 }
 
 #[derive(Default)]
@@ -92,6 +118,7 @@ impl DeckOut {
 struct Declick {
     last: [f32; 2],
     rest: [f32; 2],
+    vocals: f32,
 }
 
 impl Declick {
@@ -254,7 +281,7 @@ impl Mixer {
                         skip -= off - c.off;
                         while off < len && n < frames {
                             g -= g * k;
-                            let v = [c.data[off * 2] * g, c.data[off * 2 + 1] * g];
+                            let v = c.at(off, self.dc[i].vocals).map(|x| x * g);
                             out[n * 2] += v[0];
                             out[n * 2 + 1] += v[1];
                             self.dc[i].last = v;
@@ -358,6 +385,7 @@ fn fill(
 ) -> Option<usize> {
     let frames = out.len() / 2;
     let target = target(d, unity);
+    let vocals = vocals();
     let mut g = *cur;
     let mut q = d.queue();
     let mut n = 0;
@@ -368,14 +396,14 @@ fn fill(
         let take = avail.min(frames - n);
         for f in 0..take {
             g += (target - g) * k;
-            let s = (c.off + f) * 2;
-            out[(n + f) * 2] += c.data[s] * g;
-            out[(n + f) * 2 + 1] += c.data[s + 1] * g;
+            dc.vocals += (vocals - dc.vocals) * k;
+            let v = c.at(c.off + f, dc.vocals).map(|x| x * g);
+            out[(n + f) * 2] += v[0];
+            out[(n + f) * 2 + 1] += v[1];
+            dc.last = v;
         }
         if take > 0 {
             super::vis::TAP.push(&c.data[c.off * 2..(c.off + take) * 2]);
-            let s = (c.off + take - 1) * 2;
-            dc.last = [c.data[s] * g, c.data[s + 1] * g];
         }
         c.off += take;
         n += take;
@@ -970,7 +998,7 @@ mod tests {
             t0: 10.02,
             step: 1.0 / 48000.0,
             data: vec![0.2; 4800 * 2],
-            off: 0,
+            ..Chunk::default()
         });
         a.queue().frames += 4800;
         a.set_gain(1.0);
@@ -1009,7 +1037,7 @@ mod tests {
             t0: 10.0,
             step: 1.0 / 48000.0,
             data: vec![v; frames * 2],
-            off: 0,
+            ..Chunk::default()
         });
         d.queue().frames = frames;
         d
@@ -1206,6 +1234,24 @@ mod tests {
     }
 
     #[test]
+    fn the_vocal_slider_acts_at_once_and_without_a_step() {
+        let a = deck_with(48000, 0.2);
+        a.queue().chunks[0].voice = vec![0.4; 48000 * 2];
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a, Arc::new(DeckOut::default())], 48000);
+        let mut all = Vec::new();
+        let mut level = |v: f32| {
+            set_vocals(v);
+            render_left(&mut m, 4800, &mut all);
+            let last = *all.last().unwrap();
+            (last * 100.0).round() / 100.0
+        };
+        assert_eq!([level(0.0), level(0.5), level(1.0)], [0.2, 0.4, 0.6]);
+        assert!(max_step(&all[300..]) < 0.01);
+    }
+
+    #[test]
     fn seek_flush_fades_out_and_new_data_ramps_in() {
         let a = deck_with(48000, 0.5);
         a.set_gain(1.0);
@@ -1221,7 +1267,7 @@ mod tests {
             t0: 2.0,
             step: 1.0 / 48000.0,
             data: vec![-0.5; 4800 * 2],
-            off: 0,
+            ..Chunk::default()
         });
         q.frames = 4800;
         drop(q);

@@ -309,10 +309,14 @@ fn stop_deck(d: &mut Deck) {
 }
 
 // powtórka grającego utworu czyta pobrany już plik zamiast ściągać go drugi raz
-fn open_src(st: &State, url: &str) -> (Arc<Buf>, bool) {
+fn open_src(st: &State, url: &str) -> Src {
     // gotowa wersja bez wokalu zastępuje strumień, a deck dalej nosi adres oryginału
-    if let Some(alt) = crate::karaoke::swap(url) {
-        return (source::open(&alt), true);
+    if let Some((backing, vocals)) = crate::karaoke::swap(url) {
+        return Src {
+            buf: source::open(&backing),
+            voice: vocals.map(|v| source::open(&v)),
+            alt: true,
+        };
     }
     let buf = st
         .decks
@@ -320,12 +324,22 @@ fn open_src(st: &State, url: &str) -> (Arc<Buf>, bool) {
         .filter(|d| d.holds(url))
         .find_map(|d| d.buf.as_ref()?.fork())
         .unwrap_or_else(|| source::open(url));
-    (buf, false)
+    Src {
+        buf,
+        voice: None,
+        alt: false,
+    }
 }
 
-fn load_deck(d: &mut Deck, url: &str, (buf, alt): (Arc<Buf>, bool), rate: f64, lead: bool) {
+struct Src {
+    buf: Arc<Buf>,
+    voice: Option<Arc<Buf>>,
+    alt: bool,
+}
+
+fn load_deck(d: &mut Deck, url: &str, src: Src, rate: f64, lead: bool) {
     clear_deck(d);
-    d.alt = alt;
+    d.alt = src.alt;
     let known = url
         .rsplit('/')
         .next()
@@ -336,10 +350,11 @@ fn load_deck(d: &mut Deck, url: &str, (buf, alt): (Arc<Buf>, bool), rate: f64, l
     // wartość głośności od YouTube jest dokładniejsza niż 12 s pomiaru od cichego intro
     d.loud_n = if known.is_some() { dsp::NORM_BLOCKS } else { 0 };
     d.src = url.to_string();
-    d.buf = Some(buf.clone());
+    d.buf = Some(src.buf.clone());
     let epoch = d.out.queue().epoch;
     let _ = d.tx.send(DecCmd::Load {
-        buf,
+        buf: src.buf,
+        voice: src.voice,
         gen: d.gen,
         epoch,
         rate,
@@ -356,6 +371,22 @@ fn retune(decks: &mut [Deck], rate: f64) {
         } else {
             d.retune = true;
         }
+    }
+}
+
+/// Głośność wokalu w karaoke, 0–1. Przy zmienionym tempie wokal jest już w próbkach, więc trzeba je zrobić od nowa.
+pub fn set_vocals(v: f32) {
+    let was = output::vocals();
+    output::set_vocals(v);
+    let Some(e) = engine() else { return };
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let rate = st.rate;
+    let plain = (rate - 1.0).abs() < 1e-3 && decode::PITCH_CENTS.load(Ordering::SeqCst) == 0;
+    if plain || (was - output::vocals()).abs() < 1e-3 {
+        return;
+    }
+    for d in st.decks.iter_mut().filter(|d| d.alt) {
+        retune(std::slice::from_mut(d), rate);
     }
 }
 

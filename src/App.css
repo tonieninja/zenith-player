@@ -1992,6 +1992,12 @@ button.nav-item {
   outline: 2px solid var(--text-strong);
   outline-offset: 2px;
 }
+.karaoke-level {
+  width: 84px;
+  margin: 0 6px;
+  accent-color: var(--accent-1);
+  cursor: pointer;
+}
 .lyrics-tool-glyph,
 .lyrics-tool-value {
   font-size: 12.5px;

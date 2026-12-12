@@ -38,7 +38,14 @@ export function LyricsTools({
   lang: Language;
   onToggle: (plugin: 'lyrics-overlay' | 'second-screen-lyrics') => void;
   /** Wycinanie wokalu; `job.id` pusty oznacza pobieranie plików, a nie liczenie utworu. */
-  karaoke?: { off: boolean; job: { id: string; pct: number } | null; toggle: () => void };
+  karaoke?: {
+    off: boolean;
+    job: { id: string; pct: number } | null;
+    toggle: () => void;
+    /** Ile wokalu zostaje, 0–100. */
+    level: number;
+    setLevel: (v: number) => void;
+  };
 }) {
   const t = translations[lang];
   const roman = romanizeLyrics.useValue();
@@ -125,6 +132,20 @@ export function LyricsTools({
           >
             <MicVocal size={16} />
           </button>
+        )}
+        {karaoke?.off && (
+          <input
+            type="range"
+            className="karaoke-level"
+            min={0}
+            max={100}
+            step={5}
+            value={karaoke.level}
+            aria-label={t.karaokeLevel}
+            aria-valuetext={`${karaoke.level}%`}
+            title={`${t.karaokeLevel}: ${karaoke.level}%`}
+            onChange={(e) => karaoke.setLevel(Number(e.target.value))}
+          />
         )}
       </div>
       <div className="lyrics-tools-group" role="group" aria-label={t.lyricsSyncOffset}>
