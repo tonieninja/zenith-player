@@ -63,7 +63,7 @@ fn percent_decode(s: &str) -> String {
 }
 
 // ścieżki w M3U bywają względne do pliku listy albo zapisane jako file:///C:/...
-fn file_path(line: &str, base: &Path) -> PathBuf {
+pub(crate) fn file_path(line: &str, base: &Path) -> PathBuf {
     let raw = match line.strip_prefix("file://") {
         Some(rest) => {
             let rest = percent_decode(rest);
@@ -196,6 +196,27 @@ fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
         .collect()
 }
 
+/// Lista otwarta z systemu albo upuszczona gra od razu i nie zostaje zapisana jako kolekcja.
+pub(crate) fn open_list(path: &Path) -> Vec<crate::local_files::LocalTrack> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    let (_, entries) = parse(
+        &String::from_utf8_lossy(&bytes),
+        path.parent().unwrap_or(Path::new("")),
+    );
+    tracks_of(entries)
+        .into_iter()
+        .map(|t| crate::local_files::LocalTrack {
+            id: t.id,
+            title: t.title,
+            artist: t.artist,
+            album: t.album,
+            duration: t.duration_sec,
+        })
+        .collect()
+}
+
 /// Wybrana lista M3U staje się nową kolekcją; None, gdy okno wyboru zamknięto.
 #[tauri::command]
 pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>, String> {
@@ -321,5 +342,30 @@ mod tests {
             out,
             "#EXTM3U\n#PLAYLIST:Mix\n#EXTINF:200,Artist - Song Two\nhttps://music.youtube.com/watch?v=FGBhQbmPwH8\n#EXTINF:200,Song Two\nhttps://music.youtube.com/watch?v=dQw4w9WgXcQ\n"
         );
+    }
+
+    #[test]
+    fn an_opened_list_plays_its_links_and_skips_missing_files() {
+        let dir = std::env::temp_dir().join(format!("zenith-m3u-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let list = dir.join("mix.m3u8");
+        std::fs::write(
+            &list,
+            "#EXTM3U\n#EXTINF:200,Artist - Song\nhttps://music.youtube.com/watch?v=FGBhQbmPwH8\nmissing.mp3\n",
+        )
+        .unwrap();
+        let got = open_list(&list);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (
+                got[0].id.as_str(),
+                got[0].artist.as_str(),
+                got[0].title.as_str()
+            ),
+            ("FGBhQbmPwH8", "Artist", "Song")
+        );
+        assert_eq!(got[0].duration, Some(200.0));
+        assert!(open_list(&dir.join("gone.m3u")).is_empty());
     }
 }

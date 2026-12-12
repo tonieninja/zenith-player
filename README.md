@@ -97,6 +97,8 @@ repository and nobody changed it since.
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
   from the disk, with the same playlists and covers. The files also get their own category in the Library
+- Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
+  end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
 - Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
   with title, artist and cover
 - For you starts with shelves worked out from what you play, and a listening recap shows your minutes, top

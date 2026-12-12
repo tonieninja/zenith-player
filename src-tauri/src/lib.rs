@@ -16,6 +16,7 @@ mod discover;
 mod downloads;
 mod dualsense;
 mod export_file;
+mod file_open;
 mod fsx;
 mod innertube;
 mod jsc;
@@ -940,7 +941,7 @@ pub fn run() {
         }
     }
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(action) = cli_action(&args) {
                 tray_action(app, action);
                 return;
@@ -949,6 +950,7 @@ pub fn run() {
             if let Some(id) = deeplink::from_args(&args) {
                 deeplink::deliver(app, &id);
             }
+            file_open::deliver(app, file_open::from_args(&args, std::path::Path::new(&cwd)));
             // okno schowane w zasobniku ma uśpiony WebView2 (set_low), a samo show() go nie budzi
             show_main_window(app);
         }))
@@ -1039,8 +1041,12 @@ pub fn run() {
                     }
                 });
             }
-            if let Some(id) = deeplink::from_args(&std::env::args().collect::<Vec<_>>()) {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(id) = deeplink::from_args(&args) {
                 deeplink::deliver(app.handle(), &id);
+            }
+            if let Ok(cwd) = std::env::current_dir() {
+                file_open::deliver(app.handle(), file_open::from_args(&args, &cwd));
             }
             wv2_mem::start_watch(app.handle());
             Ok(())
@@ -1341,6 +1347,10 @@ pub fn run() {
             } = event
             {
                 show_main_window(app_handle);
+            }
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Opened { urls } = &event {
+                file_open::deliver(app_handle, file_open::from_urls(urls));
             }
             if let RunEvent::ExitRequested {
                 code: None, api, ..

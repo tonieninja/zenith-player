@@ -5510,6 +5510,25 @@ export default function App() {
     if (pluginManager.isEnabled('zenith-links')) await startFromVideoRef.current(id, true);
   });
 
+  // pliki grają od razu, foldery lądują w „Z komputera”, tak jak dodane w ustawieniach
+  const openPathsRef = useLatest((paths: string[]) => {
+    void openDropped(paths).then(
+      ({ tracks, folders }) => {
+        const tt = translations[currentLang()];
+        if (tracks.length) void handleItemClick(tracks[0], tt.libLocal, tracks);
+        if (folders.length) {
+          if (addLocalFolders(folders)) pushToast(tt.dropFoldersAdded);
+          if (!tracks.length) {
+            setLibCategory('local');
+            navigateTo('library');
+          }
+        }
+        if (!tracks.length && !folders.length) pushToast(tt.dropNothing, 'error');
+      },
+      () => undefined
+    );
+  });
+
   const openMusicLinkRef = useLatest(async (link: MusicLink) => {
     const L = translations[langRef.current];
     const failed = () => pushToast(L.linkFailed, 'error');
@@ -5609,18 +5628,31 @@ export default function App() {
       }
     });
     const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
+    // pliki z Eksploratora, Findera i wiersza poleceń idą tą samą drogą co upuszczone na okno
+    const files = listen<string>('zenith-open-files', (e) =>
+      openPathsRef.current(JSON.parse(e.payload) as string[])
+    );
     keep(tray);
     keep(mini);
     keep(link);
+    keep(files);
     // Rust trzyma akcje z czasu odbudowy okna, dopóki nie wie, że nasłuchy już stoją
-    void Promise.all([tray, mini, link])
+    void Promise.all([tray, mini, link, files])
       .then(() => invoke('ui_ready'))
       .catch(() => undefined);
     return () => {
       disposed = true;
       offs.forEach((fn) => fn());
     };
-  }, [togglePlayRef, playNextRef, playPrevRef, toggleSaveRef, seekToRef, playLinkRef]);
+  }, [
+    togglePlayRef,
+    playNextRef,
+    playPrevRef,
+    toggleSaveRef,
+    seekToRef,
+    playLinkRef,
+    openPathsRef,
+  ]);
 
   useEffect(() => {
     registerRoomStatusHandler(() => setRoomSyncTick((n) => n + 1));
@@ -5656,30 +5688,13 @@ export default function App() {
   const sleepTimerOn = Boolean(pluginStates['sleep-timer']);
   const cycleLoopRef = useLatest(cycleLoop);
   const handleItemClickRef = useLatest(handleItemClick);
-  const navigateToRef = useLatest(navigateTo);
 
   useEffect(() => {
-    // pliki grają od razu, foldery lądują w „Z komputera”, tak jak dodane w ustawieniach
     const off = getCurrentWebview().onDragDropEvent((e) => {
-      if (e.payload.type !== 'drop') return;
-      void openDropped(e.payload.paths).then(
-        ({ tracks, folders }) => {
-          const tt = translations[currentLang()];
-          if (tracks.length) void handleItemClickRef.current(tracks[0], tt.libLocal, tracks);
-          if (folders.length) {
-            if (addLocalFolders(folders)) pushToast(tt.dropFoldersAdded);
-            if (!tracks.length) {
-              setLibCategory('local');
-              navigateToRef.current('library');
-            }
-          }
-          if (!tracks.length && !folders.length) pushToast(tt.dropNothing, 'error');
-        },
-        () => undefined
-      );
+      if (e.payload.type === 'drop') openPathsRef.current(e.payload.paths);
     });
     return () => void off.then((fn) => fn()).catch(() => undefined);
-  }, [handleItemClickRef, navigateToRef]);
+  }, [openPathsRef]);
   // pusta kolejka nie ma „po bieżącym”, więc utwór po prostu zaczyna grać; true znaczy, że trafił do kolejki
   const insertTrack = useCallback(
     (t: Track, next: boolean) => {

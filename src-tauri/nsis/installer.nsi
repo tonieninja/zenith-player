@@ -89,6 +89,7 @@ Var OldMainBinaryName
 
 Var ZenithFwMissing
 Var ZenithFwCheckbox
+Var ZenithTypesCheckbox
 Var ZenithLastLabel
 
 Name "${PRODUCTNAME}"
@@ -488,9 +489,25 @@ Function ZenithFinishShow
     System::Call 'comctl32::LoadIconWithScaleDown(p 0, p 32518, i r7, i r7, *p .r8) i .r9'
     ${IfThen} $9 = 0 ${|} SendMessage $1 ${STM_SETICON} $8 0 ${|}
   ${EndIf}
+  StrCpy $0 130u
+  ${IfThen} $ZenithFwMissing = 1 ${|} StrCpy $0 150u ${|}
+  ${NSD_CreateCheckbox} 120u $0 195u 10u "$(zenithFileTypes)"
+  Pop $ZenithTypesCheckbox
+  SetCtlColors $ZenithTypesCheckbox "${Z_TEXT}" "${Z_BG}"
+  ; domyślnie wyłączone, przy ponownej instalacji pole pokazuje to, co jest teraz w rejestrze
+  ReadRegStr $1 SHCTX "Software\RegisteredApplications" "${BUNDLEID}"
+  ${IfThen} $1 != "" ${|} ${NSD_Check} $ZenithTypesCheckbox ${|}
+  Push $ZenithTypesCheckbox
+  Call ZenithLabel
 FunctionEnd
 
 Function ZenithFinishLeave
+  ${NSD_GetState} $ZenithTypesCheckbox $0
+  ${If} $0 = ${BST_CHECKED}
+    !insertmacro ZenithFileTypes 1
+  ${Else}
+    !insertmacro ZenithFileTypes 0
+  ${EndIf}
   ${If} $ZenithFwMissing = 1
     ${NSD_GetState} $ZenithFwCheckbox $0
     ${If} $0 = ${BST_CHECKED}
