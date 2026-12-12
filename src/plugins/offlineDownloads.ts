@@ -4,6 +4,7 @@ import type { Track } from '../api/youtube';
 import { currentLang } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
 import { guestLyricsConfig } from '../lyrics/prefs';
+import { isYouTubeVideoId } from '../utils/covers';
 import { ZenithPlugin } from './types';
 
 export const downloadTags = storedFlag('zenith_download_tags');
@@ -52,7 +53,7 @@ export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
       id: t.id,
       title: t.title,
       artist: (t.artist || '').split(' • ')[0],
-      album: '',
+      album: t.album ?? '',
       cover: t.coverLarge || t.cover || '',
       duration,
       size: 0,
@@ -62,6 +63,64 @@ export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
     lyrics: downloadTags.get() && downloadLyrics.get() ? guestLyricsConfig(currentLang()) : null,
     limit: getDownloadLimitGb() * GB || null,
   });
+}
+
+type Bulk = { lists: string[]; done: number; total: number };
+let bulk: Bulk | null = null;
+let waiting: Track[] = [];
+const bulkListeners = new Set<() => void>();
+
+function setBulk(next: Bulk | null) {
+  bulk = next;
+  bulkListeners.forEach((cb) => cb());
+}
+
+export const getBulk = () => bulk;
+
+export function subscribeBulk(cb: () => void): () => void {
+  bulkListeners.add(cb);
+  return () => void bulkListeners.delete(cb);
+}
+
+export function stopBulk() {
+  waiting = [];
+  if (bulk) setBulk({ ...bulk, total: bulk.done + 1 });
+}
+
+const BULK_GIVE_UP = 5;
+
+export async function downloadAll(listId: string, tracks: Track[]) {
+  const have = new Set((await listDownloads()).map((d) => d.id));
+  for (const t of waiting) have.add(t.id);
+  const add = tracks.filter(
+    (t) => isYouTubeVideoId(t.id) && !have.has(t.id) && have.add(t.id) !== undefined
+  );
+  waiting.push(...add);
+  if (bulk) {
+    setBulk({ ...bulk, lists: [...bulk.lists, listId], total: bulk.total + add.length });
+    return null;
+  }
+  const result = { saved: 0, failed: 0, error: undefined as unknown };
+  if (!add.length) return result;
+  setBulk({ lists: [listId], done: 0, total: add.length });
+  let inRow = 0;
+  for (let t = waiting.shift(); t; t = waiting.shift()) {
+    try {
+      await downloadTrack(t, t.durationSec ?? 0);
+      result.saved += 1;
+      inRow = 0;
+    } catch (e) {
+      if (!/cancelled|already downloading/.test(String(e))) {
+        result.failed += 1;
+        result.error = e;
+        inRow += 1;
+        if (inRow >= BULK_GIVE_UP || /downloads limit/.test(String(e))) waiting = [];
+      }
+    }
+    if (bulk) setBulk({ ...(bulk as Bulk), done: (bulk as Bulk).done + 1 });
+  }
+  setBulk(null);
+  return result;
 }
 
 export type ExportFormat = 'original' | 'mp3' | 'flac' | 'wav';
@@ -94,6 +153,7 @@ export function openDownloadsFolder(): Promise<void> {
 }
 
 export function clearDownloads(): Promise<number> {
+  stopBulk();
   return invoke<number>('downloads_clear');
 }
 

@@ -33,7 +33,7 @@ describe('playlist cache', () => {
     const again = await loadPlaylistItems('VLPLcached', 'en', onPage);
     expect(requests()).toHaveLength(1);
     expect(again).toBe(first);
-    expect(onPage).toHaveBeenCalledWith(first.items, undefined);
+    expect(onPage).toHaveBeenCalledWith(first.items, first);
     await loadPlaylistItems('VLPLcached', 'en', undefined, undefined, true);
     expect(requests()).toHaveLength(2);
     invalidateLibraryCache();

@@ -25,10 +25,15 @@ function heroCover(collection: Track): string | null {
       <CollectionView
         collection={collection}
         kind="Playlist"
+        allItems={[song]}
         items={[song]}
+        keep={() => true}
         album={false}
         onItemClick={() => undefined}
         onPlay={() => undefined}
+        onSave={async () => undefined}
+        onQueue={() => undefined}
+        onRadio={() => undefined}
         t={translations.en}
       />
     )
