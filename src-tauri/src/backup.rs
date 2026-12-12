@@ -139,11 +139,11 @@ fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usi
 
 fn backup_rows(db: &Value, table: &str, names: &[&str]) -> Vec<Vec<Value>> {
     let cols = db[table]["columns"].as_array();
-    let idx: Option<Vec<usize>> = names
+    // kolumny dodanej w nowszej wersji stara kopia nie ma, a reszta jej wierszy jest dobra
+    let idx: Vec<Option<usize>> = names
         .iter()
         .map(|n| cols?.iter().position(|c| c == n))
         .collect();
-    let Some(idx) = idx else { return Vec::new() };
     db[table]["rows"]
         .as_array()
         .into_iter()
@@ -152,7 +152,7 @@ fn backup_rows(db: &Value, table: &str, names: &[&str]) -> Vec<Vec<Value>> {
             let r = r.as_array()?;
             Some(
                 idx.iter()
-                    .map(|&i| r.get(i).cloned().unwrap_or(Value::Null))
+                    .map(|i| i.and_then(|i| r.get(i)).cloned().unwrap_or(Value::Null))
                     .collect(),
             )
         })
@@ -166,7 +166,7 @@ fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<
     for r in backup_rows(
         db,
         "lib_collections",
-        &["id", "name", "folder", "created_at"],
+        &["id", "name", "folder", "created_at", "rule"],
     ) {
         let (Some(old), Some(name)) = (r[0].as_i64(), r[1].as_str()) else {
             continue;
@@ -183,11 +183,12 @@ fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<
             Some(id) => id,
             None => {
                 tx.execute(
-                    "INSERT INTO lib_collections(name,folder,created_at) VALUES(?1,?2,?3)",
+                    "INSERT INTO lib_collections(name,folder,created_at,rule) VALUES(?1,?2,?3,?4)",
                     params![
                         name,
                         folder,
-                        r[3].as_i64().unwrap_or_else(crate::db::now_ms)
+                        r[3].as_i64().unwrap_or_else(crate::db::now_ms),
+                        r[4].as_str()
                     ],
                 )?;
                 n += 1;

@@ -61,6 +61,7 @@ mod scrobble_clean;
 mod secret_store;
 mod share_card;
 mod sleep_inhibit;
+mod smart;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
 mod spotify_auth;
@@ -1363,6 +1364,7 @@ pub fn run() {
             local_files::local_pick_folder,
             library::lib_collections,
             library::lib_collection_save,
+            smart::lib_smart_pending,
             library::lib_collection_delete,
             library::lib_collection_add,
             library::lib_collection_remove,

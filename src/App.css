@@ -6711,13 +6711,15 @@ html.window-occluded *::after {
 
 .local-lib-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 12px 16px;
 }
 
+/* własny wiersz, bo obok wyszukiwarki i przycisków długa nazwa zjeżdżała do „W…” */
 .local-lib-toolbar h3 {
-  flex: 1;
+  flex: 1 0 100%;
   min-width: 0;
   margin: 0;
   font-size: 16px;
@@ -6727,24 +6729,9 @@ html.window-occluded *::after {
 }
 
 .local-lib-toolbar .lib-input {
-  width: 236px;
+  flex: 1 1 160px;
   min-width: 0;
   text-overflow: ellipsis;
-}
-
-/* w wąskim oknie tytuł listy zjeżdżał do „W…”, więc dostaje własny wiersz, a pole wyszukiwania resztę szerokości */
-@media (max-width: 860px) {
-  .local-lib-toolbar {
-    flex-wrap: wrap;
-  }
-  .local-lib-toolbar h3 {
-    flex: 1 0 100%;
-  }
-  .local-lib-toolbar .lib-input {
-    flex: 1 1 160px;
-    width: auto;
-    min-width: 0;
-  }
 }
 
 .local-lib-list {
@@ -6852,6 +6839,45 @@ html.window-occluded *::after {
   flex-direction: column;
   gap: 10px;
   padding: 16px 24px 22px;
+}
+
+.smart-dialog {
+  width: 560px;
+}
+
+.smart-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 16px;
+}
+
+.smart-form > * {
+  min-width: 0;
+}
+
+.smart-form .zen-select-trigger {
+  width: 100%;
+}
+
+.smart-wide {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+@media (max-width: 620px) {
+  .smart-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.smart-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .lib-input {

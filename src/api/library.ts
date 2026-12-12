@@ -3,12 +3,15 @@ import type { Language } from '../i18n';
 import { isYouTubeVideoId } from '../utils/covers';
 import { createWithTracks } from './playlistManager';
 import type { Track } from './youtube';
+import type { SmartRule } from '../utils/smartRule';
 
 export interface Collection {
   id: number;
   name: string;
   folder: string;
   count: number;
+  /** Reguła inteligentnej playlisty; zwykła kolekcja jej nie ma. */
+  rule?: SmartRule | null;
 }
 
 export const trackIn = (t: Track) => ({
@@ -20,7 +23,10 @@ export const trackIn = (t: Track) => ({
   cover: t.coverSmall || t.cover || null,
 });
 
-export const listCollections = () => invoke<Collection[]>('lib_collections').catch(() => []);
+export const allCollections = () => invoke<Collection[]>('lib_collections').catch(() => []);
+
+/** Kolekcje, do których można dodać utwór; inteligentne playlisty układa reguła. */
+export const listCollections = () => allCollections().then((all) => all.filter((c) => !c.rule));
 
 export const addToCollection = (id: number, t: Track) =>
   invoke('lib_collection_add', { id, track: trackIn(t) });

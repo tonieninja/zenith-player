@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS ratings(
   rating INTEGER NOT NULL,
   title TEXT NOT NULL DEFAULT '',
   artist_key TEXT NOT NULL DEFAULT '',
+  artist TEXT,
   at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS prefs(
@@ -225,6 +226,8 @@ fn open(path: &Path) -> rusqlite::Result<Connection> {
     // WAL: zapis odtworzenia nie blokuje odczytu statystyk z drugiego wątku
     let _ = c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
     c.execute_batch(SCHEMA)?;
+    // bazy sprzed 4.11: klucz wykonawcy ma tylko małe litery, a lista pokazuje jego nazwę
+    let _ = c.execute_batch("ALTER TABLE ratings ADD COLUMN artist TEXT");
     crate::library::migrate(&c);
     crate::local_files::migrate(&c);
     Ok(c)
@@ -456,13 +459,14 @@ pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> 
             c.execute("DELETE FROM ratings WHERE video_id=?1", params![video_id])
         } else {
             c.execute(
-                "INSERT INTO ratings(video_id,rating,title,artist_key,at) VALUES(?1,?2,?3,?4,?5)
-                 ON CONFLICT(video_id) DO UPDATE SET rating=excluded.rating, at=excluded.at",
+                "INSERT INTO ratings(video_id,rating,title,artist_key,artist,at) VALUES(?1,?2,?3,?4,?5,?6)
+                 ON CONFLICT(video_id) DO UPDATE SET rating=excluded.rating, artist=excluded.artist, at=excluded.at",
                 params![
                     video_id,
                     rating.signum(),
                     title,
                     artist_key(&artist),
+                    artist,
                     now_ms()
                 ],
             )

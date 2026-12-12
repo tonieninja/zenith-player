@@ -254,7 +254,7 @@ pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>
             total,
         }));
     }
-    let id = crate::library::lib_collection_save(None, name.clone(), String::new())?;
+    let id = crate::library::lib_collection_save(None, name.clone(), String::new(), None)?;
     for t in &tracks {
         crate::library::lib_collection_add(id, t.clone())?;
     }

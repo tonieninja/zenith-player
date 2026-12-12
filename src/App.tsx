@@ -431,7 +431,7 @@ import {
 import {
   QUEUE_SORT_MAX,
   sortUpcoming,
-  trackFeel,
+  readFeel,
   type QueueSortBy,
   type TrackFeel,
 } from './api/feel';
@@ -7226,19 +7226,11 @@ export default function App() {
         if (sortBusyRef.current || part.length < 2) return;
         sortBusyRef.current = true;
         const feel = new Map<string, TrackFeel>();
-        let next = 0;
         setSortProgress({ done: 0, total: part.length });
-        // trzy naraz: każdy utwór to pobranie minuty dźwięku albo dwa zapytania do Deezera
-        await Promise.all(
-          Array.from({ length: 3 }, async () => {
-            while (next < part.length) {
-              const track = part[next++];
-              const f = await trackFeel(track, by).catch(() => null);
-              if (f) feel.set(track.id, f);
-              setSortProgress({ done: feel.size, total: part.length });
-            }
-          })
-        );
+        await readFeel(part, [by], (track, f) => {
+          if (f) feel.set(track.id, f);
+          setSortProgress({ done: feel.size, total: part.length });
+        });
         sortBusyRef.current = false;
         setSortProgress(null);
         const known = [...feel.values()].some((f) => (by === 'tempo' ? f.bpm : f.genre) != null);

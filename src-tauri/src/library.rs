@@ -2,6 +2,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use crate::db::{artist_key, now_ms, with, with_read};
+use crate::smart::{rule_of, Rule};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS lib_tracks(
@@ -37,6 +38,7 @@ CREATE TABLE IF NOT EXISTS lib_collection_items(
 
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
+    let _ = c.execute_batch("ALTER TABLE lib_collections ADD COLUMN rule TEXT");
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -84,13 +86,15 @@ pub struct Collection {
     name: String,
     folder: String,
     count: i64,
+    /// Reguła inteligentnej playlisty; zwykła kolekcja jej nie ma.
+    rule: Option<Rule>,
 }
 
 #[tauri::command(async)]
 pub fn lib_collections() -> Result<Vec<Collection>, String> {
     with_read(|c| {
         let mut q = c.prepare(
-            "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id)
+            "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id), c.rule
              FROM lib_collections c ORDER BY c.folder COLLATE NOCASE, c.name COLLATE NOCASE",
         )?;
         let rows = q.query_map([], |r| {
@@ -99,6 +103,9 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
                 name: r.get(1)?,
                 folder: r.get(2)?,
                 count: r.get(3)?,
+                rule: r
+                    .get::<_, Option<String>>(4)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
             })
         })?;
         Ok(rows.flatten().collect())
@@ -106,7 +113,13 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
 }
 
 #[tauri::command(async)]
-pub fn lib_collection_save(id: Option<i64>, name: String, folder: String) -> Result<i64, String> {
+pub fn lib_collection_save(
+    id: Option<i64>,
+    name: String,
+    folder: String,
+    rule: Option<Rule>,
+) -> Result<i64, String> {
+    let rule = rule.and_then(|r| serde_json::to_string(&r).ok());
     let (name, folder) = (clean(&name, 120), clean(&folder, 120));
     if name.is_empty() {
         return Err("empty name".into());
@@ -114,15 +127,15 @@ pub fn lib_collection_save(id: Option<i64>, name: String, folder: String) -> Res
     with(|c| match id {
         Some(id) => {
             c.execute(
-                "UPDATE lib_collections SET name=?1, folder=?2 WHERE id=?3",
-                params![name, folder, id],
+                "UPDATE lib_collections SET name=?1, folder=?2, rule=?4 WHERE id=?3",
+                params![name, folder, id, rule],
             )?;
             Ok(id)
         }
         None => {
             c.execute(
-                "INSERT INTO lib_collections(name,folder,created_at) VALUES(?1,?2,?3)",
-                params![name, folder, now_ms()],
+                "INSERT INTO lib_collections(name,folder,created_at,rule) VALUES(?1,?2,?3,?4)",
+                params![name, folder, now_ms(), rule],
             )?;
             Ok(c.last_insert_rowid())
         }
@@ -234,19 +247,57 @@ pub struct Query {
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct LibTrack {
-    id: String,
-    title: String,
-    artist: String,
-    album: Option<String>,
-    duration_sec: Option<f64>,
-    cover: Option<String>,
-    added_at: i64,
-    plays: i64,
-    last_played: Option<i64>,
-    tags: Vec<String>,
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub duration_sec: Option<f64>,
+    pub cover: Option<String>,
+    pub added_at: i64,
+    pub plays: i64,
+    pub last_played: Option<i64>,
+    pub tags: Vec<String>,
+}
+
+impl LibTrack {
+    /// Siedem pierwszych kolumn: id, tytuł, wykonawca, album, długość, okładka i data dodania.
+    pub fn head(r: &rusqlite::Row) -> rusqlite::Result<Self> {
+        Ok(Self {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            artist: r.get(2)?,
+            album: r.get(3)?,
+            duration_sec: r.get(4)?,
+            cover: r.get(5)?,
+            added_at: r.get(6)?,
+            plays: 0,
+            last_played: None,
+            tags: Vec::new(),
+        })
+    }
+}
+
+/// Wyszukiwanie i sortowanie listy z reguły; bez sortowania zostaje kolejność, w jakiej ułożyła ją reguła.
+fn refine(mut rows: Vec<LibTrack>, q: &Query) -> Vec<LibTrack> {
+    if let Some(s) = q.search.as_deref().map(|s| s.trim().to_lowercase()) {
+        let has = |x: &str| x.to_lowercase().contains(&s);
+        rows.retain(|t| has(&t.title) || has(&t.artist) || t.album.as_deref().is_some_and(has));
+    }
+    let low = |s: &str| s.to_lowercase();
+    match q.sort.as_deref() {
+        Some("title") => rows.sort_by_cached_key(|t| low(&t.title)),
+        Some("artist") => rows.sort_by_cached_key(|t| (low(&t.artist), low(&t.title))),
+        Some("plays") => rows.sort_by_key(|t| std::cmp::Reverse(t.plays)),
+        Some("recent") => rows.sort_by_key(|t| std::cmp::Reverse(t.last_played)),
+        _ => {}
+    }
+    rows
 }
 
 pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
+    if let Some(rule) = q.collection.map_or(Ok(None), |id| rule_of(c, id))? {
+        return Ok(refine(crate::smart::pick(c, &rule, now_ms())?.0, q));
+    }
     // kolejność w kolekcji to pozycja dodania; poza kolekcją domyślnie najnowsze na górze
     let order = match q.sort.as_deref() {
         Some("title") => "t.title COLLATE NOCASE",
@@ -287,19 +338,13 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     }
     let rows = st.query_map(named.as_slice(), |r| {
         Ok(LibTrack {
-            id: r.get(0)?,
-            title: r.get(1)?,
-            artist: r.get(2)?,
-            album: r.get(3)?,
-            duration_sec: r.get(4)?,
-            cover: r.get(5)?,
-            added_at: r.get(6)?,
             plays: r.get(7)?,
             last_played: r.get(8)?,
             tags: r
                 .get::<_, Option<String>>(9)?
                 .map(|s| s.split('\u{1f}').map(String::from).collect())
                 .unwrap_or_default(),
+            ..LibTrack::head(r)?
         })
     })?;
     Ok(rows.flatten().collect())
@@ -307,7 +352,17 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
 
 #[tauri::command(async)]
 pub fn lib_query(query: Query) -> Result<Vec<LibTrack>, String> {
-    with_read(|c| self::query(c, &query))
+    let (mut rows, smart) = with_read(|c| {
+        let rule = query.collection.map_or(Ok(None), |id| rule_of(c, id))?;
+        Ok((self::query(c, &query)?, rule.is_some()))
+    })?;
+    // reguła bierze utwory z historii, a plik z dysku mógł od tamtej pory zniknąć
+    rows.retain(|t| {
+        !smart
+            || !crate::local_files::is_local_id(&t.id)
+            || crate::local_files::path_of(&t.id).is_some()
+    });
+    Ok(rows)
 }
 
 /// Kolekcje, w których już jest ten utwór: menu kontekstowe pokazuje przy nich znacznik.
