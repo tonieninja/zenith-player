@@ -20,6 +20,14 @@ export default defineConfig(
     },
   },
   {
+    // rozszerzenie to zwykłe skrypty bez kroku budowania, które dzielą zakres globalny
+    files: ['extension/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { ...globals.browser, chrome: 'readonly' },
+    },
+  },
+  {
     // odpowiedzi YouTube, Musixmatch i serwisów z tekstami nie mają publicznego schematu
     files: ['src/api/**', 'src/lyrics/sources.ts', 'src/__tests__/**'],
     rules: { '@typescript-eslint/no-explicit-any': 'off' },

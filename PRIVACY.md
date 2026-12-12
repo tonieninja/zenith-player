@@ -88,6 +88,13 @@ connects to ntfy.sh or the server you set, and shows covers from YouTube's image
 [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 Downloads come from GitHub Releases under the same terms.
 
+## The browser extension
+
+The Open in Zenith extension runs only on youtube.com and music.youtube.com, where it reads the page address to
+find the video, and it reads a YouTube link when you choose Open in Zenith from its right-click menu. It stores
+nothing and sends nothing over the network: the video id goes only to Zenith on your computer, through a
+`zenith://` link.
+
 ## Children
 
 Zenith doesn't collect personal data from anyone, including children.

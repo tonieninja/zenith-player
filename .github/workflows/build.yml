@@ -381,6 +381,12 @@ jobs:
             esac
           done
           find bundle -type f | sort
+      - name: browser extension
+        run: |
+          V=$(node -p "require('./extension/manifest.json').version")
+          mkdir -p bundle/extension
+          # ten sam zip idzie do Chrome Web Store i do Firefox Add-ons, więc bez README
+          (cd extension && zip -qrX "../bundle/extension/open-in-zenith-$V.zip" . -x README.md)
       - name: latest.json
         if: env.SIGNED == 'true'
         run: |
@@ -426,6 +432,7 @@ jobs:
             bundle/msi/*
             bundle/rpm/*
             bundle/portable/*
+            bundle/extension/*
             bundle/latest.json
             bundle/SHA256SUMS
             bundle/provenance.sigstore.json
