@@ -157,6 +157,15 @@ describe('lyrics helpers', () => {
       'Musixmatch nie odpowiedział na czas'
     );
     expect(localizeLyricsReason('All lyrics sources are turned off', 'pl')).toContain('wyłączone');
+    expect(localizeLyricsReason('LRCLib timed out after 8s', 'de')).toBe('Keine Antwort nach 8 s');
+    expect(localizeLyricsReason('Musixmatch site HTTP 503', 'fr')).toBe(
+      'Serveur indisponible (HTTP 503)'
+    );
+    expect(localizeLyricsReason(raw, 'it')).toBe(
+      "API dell'app: Musixmatch sta limitando le richieste, nuovo tentativo tra qualche minuto; API web: Server non disponibile (HTTP 503)"
+    );
+    expect(localizeLyricsReason('API status 500', 'pt-BR')).toBe('Erro da API (status 500)');
+    expect(localizeLyricsReason('something new', 'es')).toBe('something new');
   });
 });
 
