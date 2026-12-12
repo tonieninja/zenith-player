@@ -15,8 +15,7 @@ export function setPreloadDepth(n: number) {
 export const preloadNextPlugin: ZenithPlugin = {
   id: 'preload-next',
   name: 'Preload next',
-  category: 'playback',
   description: 'Prefetches stream URLs for the next 1-3 tracks in the queue.',
   defaultEnabled: true,
-  core: 'always',
+  always: true,
 };

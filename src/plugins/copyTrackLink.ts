@@ -1,5 +1,3 @@
-import { ZenithPlugin } from './types';
-
 // sam identyfikator utworu, bez si= i innych parametrów śledzących z przycisku Udostępnij w YouTube
 export function trackLink(id: string, seconds?: number): string {
   const url = `https://music.youtube.com/watch?v=${encodeURIComponent(id)}`;
@@ -21,12 +19,3 @@ export async function copyLink(url: string): Promise<boolean> {
       .catch(() => false);
   }
 }
-
-export const copyTrackLinkPlugin: ZenithPlugin = {
-  id: 'copy-track-link',
-  name: 'Copy track link',
-  category: 'integrations',
-  description:
-    'Right click the cover in the player to copy a YouTube Music link that starts at the current time.',
-  defaultEnabled: false,
-};

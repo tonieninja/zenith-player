@@ -29,7 +29,7 @@ export function KaraokeSettings({ t }: { t: T }) {
     };
   }, []);
   if (!st) return null;
-  if (!st.supported) return <p className="plugin-desc">{t.karaokeUnsupported}</p>;
+  if (!st.supported) return <p className="plugin-desc">{t.settingNotHere}</p>;
   const install = () => {
     setErr('');
     setPct(0);

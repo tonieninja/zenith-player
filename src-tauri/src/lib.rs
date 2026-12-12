@@ -1321,6 +1321,7 @@ pub fn run() {
             native_audio::track_feel,
             native_audio::zaudio_manual,
             db::db_log_play,
+            db::db_clear_plays,
             db::db_rate,
             db::db_disliked,
             db::smart_queue,

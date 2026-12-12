@@ -227,9 +227,9 @@ export async function refreshRoomPeerCount(): Promise<number> {
 export const listeningRoomPlugin: ZenithPlugin = {
   id: 'listening-room',
   name: 'Listening room',
-  category: 'integrations',
   description: 'A local room on this computer: share the code and listen in sync.',
   defaultEnabled: false,
+  extra: 'integrations',
   async onEnable() {
     // rola z localStorage przeżywa restart, a pokój i gniazdo gościa nie; okno nie zwalniało się w zasobniku
     if (guestSocket || !getRoomCode()) return;

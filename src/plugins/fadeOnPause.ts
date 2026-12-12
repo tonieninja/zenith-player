@@ -15,7 +15,6 @@ export function setFadePauseMs(ms: number) {
 export const fadeOnPausePlugin: ZenithPlugin = {
   id: 'fade-on-pause',
   name: 'Fade on pause',
-  category: 'sound',
   description: 'Smooth volume fade when pausing and a gentle fade-in when resuming.',
   defaultEnabled: false,
 };

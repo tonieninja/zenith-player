@@ -44,11 +44,10 @@ import {
 } from '../plugins/offlineDownloads';
 import {
   GAPLESS_BLEND_SECS,
-  getGaplessAlbums,
+  gaplessAlbums,
   isAlbumCollectionId,
   otherAlbum,
   planAutoTransition,
-  saveGaplessAlbums,
 } from '../plugins/crossfade';
 import {
   BASS_BOOST_BANDS,
@@ -71,8 +70,7 @@ import {
 } from '../plugins/globalHotkeys';
 import { getRemotePairMode, setRemotePairMode } from '../plugins/remoteControl';
 import { normGainDb, WebFx } from '../audio/webFx';
-import { pluginText } from '../i18n/plugins';
-import { pluginQueryMatches } from '../utils/pluginSearch';
+import { queryWords, searchText, textMatches } from '../utils/settingsSearch';
 import { LIBRARY_CATEGORIES } from '../constants/library';
 
 const track = (id: string) => ({
@@ -106,14 +104,14 @@ describe('plugin manager', () => {
       pluginManager.setEnabled(p.id, true);
       expect(pluginManager.isEnabled(p.id), p.id).toBe(true);
       pluginManager.setEnabled(p.id, false);
-      expect(pluginManager.isEnabled(p.id), p.id).toBe(p.core === 'always');
+      expect(pluginManager.isEnabled(p.id), p.id).toBe(!!p.always);
     }
     const raw = JSON.parse(localStorage.getItem('zenith_plugins_enabled') || '{}');
     expect(Object.keys(raw).length).toBeGreaterThan(10);
   });
 
   it('turns a plugin on even when localStorage refuses the write', () => {
-    const id = ALL_PLUGINS.find((p) => !p.core && !p.defaultEnabled)!.id;
+    const id = ALL_PLUGINS.find((p) => !p.always && !p.defaultEnabled)!.id;
     const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
@@ -215,10 +213,10 @@ describe('saved settings', () => {
   });
 
   it('equalizer and gapless settings persist', () => {
-    saveGaplessAlbums(false);
-    expect(getGaplessAlbums()).toBe(false);
-    saveGaplessAlbums(true);
-    expect(getGaplessAlbums()).toBe(true);
+    gaplessAlbums.set(false);
+    expect(gaplessAlbums.get()).toBe(false);
+    gaplessAlbums.set(true);
+    expect(gaplessAlbums.get()).toBe(true);
     expect(
       planAutoTransition({
         crossfadeOn: true,
@@ -300,9 +298,9 @@ describe('crossfade planner', () => {
     expect(isAlbumCollectionId(null)).toBe(false);
   });
   it('setting defaults on and persists', () => {
-    expect(getGaplessAlbums()).toBe(true);
-    saveGaplessAlbums(false);
-    expect(getGaplessAlbums()).toBe(false);
+    expect(gaplessAlbums.get()).toBe(true);
+    gaplessAlbums.set(false);
+    expect(gaplessAlbums.get()).toBe(false);
   });
 });
 
@@ -405,12 +403,6 @@ describe('offline downloads', () => {
       translations.en.errDownloadsLimit
     );
   });
-  it('downloads plugin is registered with a polish name', () => {
-    expect(ALL_PLUGINS.some((p) => p.id === 'offline-downloads')).toBe(true);
-    expect(pluginText('pl', 'offline-downloads', { name: 'x', desc: 'x' }).name).toBe(
-      'Pobrane offline'
-    );
-  });
 });
 
 describe('remote pairing', () => {
@@ -456,20 +448,26 @@ describe('loudness normalization', () => {
 
 const names = ['A-B loop', 'Loop a section of the track', 'Pętla A-B', 'Pętla fragmentu utworu'];
 
-describe('plugin search', () => {
+const matches = (texts: string[], query: string) =>
+  textMatches(searchText(texts), queryWords(query));
+
+describe('settings search', () => {
   it('treats spaces and hyphens as the same', () => {
-    expect(pluginQueryMatches(names, 'ab loop')).toBe(true);
-    expect(pluginQueryMatches(names, 'a-b loop')).toBe(true);
-    expect(pluginQueryMatches(names, 'loop')).toBe(true);
-    expect(pluginQueryMatches(names, 'petla')).toBe(true);
+    expect(matches(names, 'ab loop')).toBe(true);
+    expect(matches(names, 'a-b loop')).toBe(true);
+    expect(matches(names, 'loop')).toBe(true);
+    expect(matches(names, 'petla')).toBe(true);
   });
 
   it('finds Polish names typed without Polish letters', () => {
-    expect(pluginQueryMatches(['Wyłącznik czasowy'], 'wylacznik')).toBe(true);
-    expect(pluginQueryMatches(['Normalizacja głośności'], 'GŁOŚNOŚĆ')).toBe(true);
+    expect(matches(['Wyłącznik czasowy'], 'wylacznik')).toBe(true);
+    expect(matches(['Normalizacja głośności'], 'GŁOŚNOŚĆ')).toBe(true);
   });
 
   it('does not match an unrelated query', () => {
-    expect(pluginQueryMatches(names, 'equalizer')).toBe(false);
+    expect(matches(names, 'equalizer')).toBe(false);
+    // krótkie słowo tylko od początku, inaczej „api” trafia w „rapid”
+    expect(matches(['Rapid start'], 'api')).toBe(false);
+    expect(matches(['Crossfade'], 'fade')).toBe(true);
   });
 });

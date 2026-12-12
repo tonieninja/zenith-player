@@ -47,19 +47,15 @@ export function skipIfExplicit(t: Track) {
 export const hideExplicitPlugin: ZenithPlugin = {
   id: 'hide-explicit',
   name: 'Hide explicit songs',
-  category: 'playback',
   description:
     'Songs and albums that YouTube Music marks with an E disappear from lists, search, the queue and radio.',
   defaultEnabled: false,
-  core: 'toggle',
 };
 
 export const restrictedModePlugin: ZenithPlugin = {
   id: 'restricted-mode',
   name: 'Restricted Mode',
-  category: 'playback',
   description:
     "YouTube's own filter for mature content, for kids and for work. It covers search, lists and playback, and hides explicit songs too. No filter catches everything.",
   defaultEnabled: false,
-  core: 'toggle',
 };

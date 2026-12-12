@@ -153,7 +153,6 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
     },
     id: o.id,
     name: o.name,
-    category: 'integrations',
     description: o.description,
     defaultEnabled: false,
     onTrackChange(info) {

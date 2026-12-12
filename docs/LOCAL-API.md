@@ -1,6 +1,6 @@
 # Local API and MCP
 
-Turn on _Settings → Local API and MCP server_. Zenith then listens on `http://127.0.0.1:47815`, only on this
+Turn on _Settings → Advanced → Local API and MCP server_. Zenith then listens on `http://127.0.0.1:47815`, only on this
 computer, and every request needs the token from the settings in the header `Authorization: Bearer <token>`.
 "New token" cancels the old one right away. With the switch off there's no server.
 

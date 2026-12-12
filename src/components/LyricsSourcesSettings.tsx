@@ -9,11 +9,11 @@ import {
   useLyricsPrefs,
   type LyricsSource,
 } from '../lyrics/prefs';
+import { FlagRow } from './ui/FlagRow';
 
 export function LyricsSourcesSettings({ lang }: { lang: Language }) {
   const t = translations[lang];
   const prefs = useLyricsPrefs();
-  const upgrade = lyricsUpgrade.useValue();
   const last = prefs.order.length - 1;
   const move = (id: LyricsSource, to: number) => setLyricsPrefs(moveSource(prefs, id, to));
   // Alt+strzałki jak w kolejce: przesuwanie bez myszy
@@ -24,23 +24,7 @@ export function LyricsSourcesSettings({ lang }: { lang: Language }) {
   };
 
   return (
-    <div className="lyrics-sources">
-      <div className="settings-row-item settings-toggle-row">
-        <div className="settings-account-info">
-          <span className="setting-label">{t.lyricsSources}</span>
-          <span className="plugin-desc">{t.lyricsSourcesDesc}</span>
-        </div>
-        <button
-          type="button"
-          className="lang-option-btn settings-action-btn"
-          onClick={() => {
-            setLyricsPrefs(null);
-            lyricsUpgrade.set(true);
-          }}
-        >
-          {t.lyricsSourcesReset}
-        </button>
-      </div>
+    <>
       <ol className="lyrics-sources-list">
         {prefs.order.map((id, i) => {
           const on = !prefs.off.includes(id);
@@ -96,24 +80,19 @@ export function LyricsSourcesSettings({ lang }: { lang: Language }) {
           );
         })}
       </ol>
-      <div className="settings-row-item settings-toggle-row">
-        <div className="settings-account-info">
-          <span className="setting-label" id="set-lyrics-upgrade-label">
-            {t.lyricsUpgrade}
-          </span>
-          <span className="plugin-desc">{t.lyricsUpgradeDesc}</span>
-        </div>
+      <FlagRow flag={lyricsUpgrade} label={t.lyricsUpgrade} desc={t.lyricsUpgradeDesc} />
+      <div className="option-actions">
         <button
           type="button"
-          role="switch"
-          className={`plugin-toggle${upgrade ? ' on' : ''}`}
-          aria-checked={upgrade}
-          aria-labelledby="set-lyrics-upgrade-label"
-          onClick={() => lyricsUpgrade.set(!upgrade)}
+          className="np-cancel-btn"
+          onClick={() => {
+            setLyricsPrefs(null);
+            lyricsUpgrade.set(true);
+          }}
         >
-          <span className="plugin-toggle-knob" />
+          {t.lyricsSourcesReset}
         </button>
       </div>
-    </div>
+    </>
   );
 }

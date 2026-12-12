@@ -18,7 +18,6 @@ export interface HeadlessPlan {
 
 export interface AudioRestore {
   plan: HeadlessPlan | null;
-  played: { index: number; id: string; at: number }[];
   moved: boolean;
   pending?: boolean;
   volume?: number | null;
@@ -33,7 +32,6 @@ export interface AudioRestore {
   // to, co wtyczki naliczyły w Ruście, gdy okna nie było
   ext?: {
     handoff: ListenHandoff | null;
-    stats: { totalSeconds: number; sessions: number };
     failed: { service: string; s: Scrobble }[];
     sleep: Sleep;
   } | null;

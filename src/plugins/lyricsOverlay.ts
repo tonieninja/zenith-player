@@ -51,6 +51,19 @@ function notifySettingsChanged() {
   window.dispatchEvent(new CustomEvent(OVERLAY_SETTINGS_EVENT));
 }
 
+export function resetOverlaySettings() {
+  for (const key of [
+    HIGH_CONTRAST_KEY,
+    OVERLAY_FONT_KEY,
+    OVERLAY_ALIGN_KEY,
+    OVERLAY_OPACITY_KEY,
+    OVERLAY_HIDE_META_KEY,
+    SECOND_HIDE_META_KEY,
+  ])
+    localStorage.removeItem(key);
+  notifySettingsChanged();
+}
+
 export type OverlayFontSize = 'sm' | 'md' | 'lg' | 'xl' | 'auto';
 
 export function getOverlayFontSize(): OverlayFontSize {
@@ -220,7 +233,6 @@ export async function pushLyricsOverlay(
 export const lyricsOverlayPlugin: ZenithPlugin = {
   id: 'lyrics-overlay',
   name: 'Lyrics overlay',
-  category: 'lyrics',
   description: 'Always-on-top transparent overlay with synced lyrics and automatic font size.',
   defaultEnabled: false,
   async onEnable() {

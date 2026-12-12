@@ -108,7 +108,6 @@ async function refresh(force = false) {
 export const skipAiMusicPlugin: ZenithPlugin = {
   id: 'skip-ai-music',
   name: 'Skip AI music',
-  category: 'playback',
   description: 'Skips tracks by artists that mainly publish AI-generated music.',
   defaultEnabled: false,
   onEnable() {

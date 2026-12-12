@@ -7,7 +7,7 @@ export const PRIVATE_SILENCED = new Set([
   'ytm-history',
   'webhook',
   'discord-rpc',
-  'stats-tracker',
+  'play-history',
 ]);
 
 let on = false;

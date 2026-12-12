@@ -1,10 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { ALL_PLUGINS, PLUGIN_ORDER, pluginManager, pluginSupported } from '../plugins';
+import { describe, expect, it, vi } from 'vitest';
+import { ALL_PLUGINS, pluginManager, pluginSupported } from '../plugins';
 import { taskbarButtonsPlugin } from '../plugins/taskbarButtons';
 import { zenithLinksPlugin } from '../plugins/zenithLinks';
-import { PLUGIN_CATEGORY_ORDER } from '../plugins/types';
-import { translations } from '../i18n';
-import { pluginText } from '../i18n/plugins';
+import { getEffects, setEffects } from '../plugins/playbackSpeed';
 
 const CORE_ON = [
   'preload-next',
@@ -44,31 +42,11 @@ describe('plugin defaults and grouping', () => {
         'loudness-normalization',
         'taskbar-buttons',
         'window-title',
-        'sleep-timer',
         'skip-disliked',
+        'play-history',
+        'ab-loop',
       ].sort()
     );
-  });
-
-  it('every plugin has a known category, a place in the order and texts in both languages', () => {
-    for (const p of ALL_PLUGINS) {
-      expect(PLUGIN_CATEGORY_ORDER).toContain(p.category);
-      expect(PLUGIN_ORDER).toContain(p.id);
-      for (const lang of ['en', 'pl'] as const) {
-        const t = pluginText(lang, p.id, { name: '', desc: '' });
-        expect(t.name, `${p.id} ${lang}`).not.toBe('');
-        expect(t.desc).not.toMatch(/\u2014/);
-      }
-    }
-    for (const c of PLUGIN_CATEGORY_ORDER) expect(translations.pl[`pluginCat_${c}`]).toBeTruthy();
-  });
-
-  it('groups come back in display order', () => {
-    const g = pluginManager.byCategory();
-    expect(Object.keys(g)).toEqual(PLUGIN_CATEGORY_ORDER);
-    expect(g.sound[0].id).toBe('equalizer');
-    expect(g.playback[0].id).toBe('preload-next');
-    expect(ALL_PLUGINS.length).toBe(PLUGIN_ORDER.length);
   });
 });
 
@@ -91,14 +69,37 @@ describe('saved plugin choices after a storage restore', () => {
     pluginManager.reloadFromStorage();
   });
 
-  it('offline downloads is off for new users and kept for users who already download', () => {
-    localStorage.removeItem('zenith_plugins_enabled');
+  it('an effect left behind by a plugin that was off does not start playing after the update', () => {
+    const load = (saved: Record<string, boolean>) => {
+      setEffects({ speed: 1.25, pitch: 4, reverb: 0 });
+      localStorage.setItem('zenith_karaoke_vocals_off', '1');
+      localStorage.setItem('zenith_plugins_enabled', JSON.stringify(saved));
+      pluginManager.reloadFromStorage();
+    };
+    load({ 'playback-speed': true, karaoke: true });
+    expect(getEffects().speed).toBe(1.25);
+    expect(localStorage.getItem('zenith_karaoke_vocals_off')).toBe('1');
+
+    load({ 'playback-speed': false, karaoke: false });
+    expect(getEffects()).toEqual({ speed: 1, pitch: 0, reverb: 0 });
+    expect(localStorage.getItem('zenith_karaoke_vocals_off')).toBeNull();
+
+    // przejście jest jednorazowe: efekt wybrany już po aktualizacji zostaje
+    setEffects({ speed: 1.5 });
     pluginManager.reloadFromStorage();
-    expect(pluginManager.isEnabled('offline-downloads')).toBe(false);
-    localStorage.setItem('zenith_plugins_enabled', JSON.stringify({ 'offline-downloads': true }));
-    pluginManager.reloadFromStorage();
-    expect(pluginManager.isEnabled('offline-downloads')).toBe(true);
-    localStorage.removeItem('zenith_plugins_enabled');
-    pluginManager.reloadFromStorage();
+    expect(getEffects().speed).toBe(1.5);
+    localStorage.clear();
+    setEffects({ speed: 1 });
+  });
+
+  it('leaves old settings alone until the copy from the database is back', async () => {
+    const saved = JSON.stringify({ karaoke: false });
+    localStorage.setItem('zenith_karaoke_vocals_off', '1');
+    localStorage.setItem('zenith_plugins_enabled', saved);
+    vi.resetModules();
+    await import('../plugins');
+    expect(localStorage.getItem('zenith_karaoke_vocals_off')).toBe('1');
+    expect(localStorage.getItem('zenith_plugins_enabled')).toBe(saved);
+    localStorage.clear();
   });
 });

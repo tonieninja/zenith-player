@@ -161,7 +161,6 @@ export function setEqBands(bands: number[], preset: string, bass = getEqBass()) 
 export const equalizerPlugin: ZenithPlugin = {
   id: 'equalizer',
   name: 'Equalizer',
-  category: 'sound',
   description:
     '15-band graphic equalizer with a clean bass boost and presets (treble, vocal, rock, electronic...). A limiter keeps it from clipping instead of turning everything down.',
   defaultEnabled: false,
@@ -170,7 +169,6 @@ export const equalizerPlugin: ZenithPlugin = {
 export const loudnessPlugin: ZenithPlugin = {
   id: 'loudness-normalization',
   name: 'Loudness Normalization',
-  category: 'sound',
   description:
     'Evens out volume between tracks: loud masters are turned down to a common level (never boosted, so no clipping).',
   defaultEnabled: true,

@@ -13,6 +13,7 @@ export function CastButton({
   onScan,
   onPick,
   onStop,
+  onPhone,
   t,
 }: {
   status: CastStatus | null;
@@ -21,6 +22,8 @@ export function CastButton({
   onScan: () => void;
   onPick: (device: CastDevice) => void;
   onStop: () => void;
+  /** Pozycja prowadząca do pilota w ustawieniach. */
+  onPhone?: () => void;
   t: Record<string, string>;
 }) {
   const [peers, setPeers] = useState<RelayPeer[]>([]);
@@ -60,6 +63,8 @@ export function CastButton({
       keepOpen: true,
       onSelect: open,
     });
+  if (onPhone)
+    items.push({ key: 'phone', label: t['pluginName_remote-control'], onSelect: onPhone });
   const header = scanning ? (
     <>
       <Loader2 size={14} className="spin-icon" aria-hidden />

@@ -21,6 +21,12 @@ export function startLocalApiIfEnabled() {
   if (localStorage.getItem(KEY) === '1') void invoke('local_api_start').catch(() => undefined);
 }
 
+export function disableLocalApi(): Promise<unknown> {
+  if (localStorage.getItem(KEY) !== '1') return Promise.resolve();
+  localStorage.setItem(KEY, '0');
+  return invoke('local_api_stop');
+}
+
 export function LocalApiSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [on, setOn] = useState(() => localStorage.getItem(KEY) === '1');
@@ -32,13 +38,10 @@ export function LocalApiSetting({ lang }: { lang: Language }) {
       .catch((e) => pushToast(`${t.apiError}: ${errorText(t, e)}`, 'error', 6000));
   }, [on, t]);
   const toggle = () => {
-    localStorage.setItem(KEY, on ? '0' : '1');
     if (on) {
       setToken(null);
-      void invoke('local_api_stop').catch((e) =>
-        pushToast(`${t.apiError}: ${errorText(t, e)}`, 'error')
-      );
-    }
+      void disableLocalApi().catch((e) => pushToast(`${t.apiError}: ${errorText(t, e)}`, 'error'));
+    } else localStorage.setItem(KEY, '1');
     setOn(!on);
   };
   const copy = (text: string) =>

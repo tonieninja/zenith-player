@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from '../api/youtube';
-import { isPrivate } from '../plugins/privateSession';
+import { pluginManager } from '../plugins';
 
 // pos i wall to ostatni odczyt; heard to sekundy faktycznie zagrane, bez przewinięć
 let cur: { track: Track; at: number; pos: number; wall: number; heard: number } | null = null;
@@ -33,7 +33,7 @@ export function playLogSwitch(next: Track | null, duration?: number): Promise<un
   if (prev && next && prev.track.id === next.id) return Promise.resolve();
   const now = Date.now();
   cur = next ? { track: next, at: now, pos: 0, wall: now, heard: 0 } : null;
-  if (!prev || isPrivate()) return Promise.resolve();
+  if (!prev || !pluginManager.isEnabled('play-history')) return Promise.resolve();
   return invoke('db_log_play', {
     play: {
       videoId: prev.track.id,

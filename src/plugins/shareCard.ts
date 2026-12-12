@@ -1,5 +1,5 @@
 import { cachedCoverUrl } from '../utils/covers';
-import { NowPlayingInfo, ZenithPlugin } from './types';
+import { NowPlayingInfo } from './types';
 
 // Outfit z @font-face w lyricsTypography.css; brakujące znaki canvas bierze z kolejnych fontów
 export const FONT = 'Outfit, "Segoe UI", system-ui, sans-serif';
@@ -191,11 +191,3 @@ export async function copyPngToClipboard(blob: Blob): Promise<boolean> {
     }
   }
 }
-
-export const shareCardPlugin: ZenithPlugin = {
-  id: 'share-card',
-  name: 'Share card',
-  category: 'integrations',
-  description: 'Makes a 1080×1080 Now Playing card and copies it to the clipboard.',
-  defaultEnabled: false,
-};

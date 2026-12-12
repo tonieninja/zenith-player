@@ -3,7 +3,6 @@ import { ZenithPlugin } from './types';
 export const smoothVolumePlugin: ZenithPlugin = {
   id: 'smooth-volume',
   name: 'Smooth volume',
-  category: 'sound',
   description: 'Ramps volume changes smoothly instead of jumping instantly.',
   defaultEnabled: false,
 };

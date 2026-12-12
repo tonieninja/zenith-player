@@ -52,7 +52,6 @@ let skips = 0;
 export const blockArtistsPlugin: ZenithPlugin = {
   id: 'block-artists',
   name: 'Block artists',
-  category: 'playback',
   description: 'Skips tracks by artists you block.',
   defaultEnabled: false,
   onTrackChange(info) {

@@ -22,8 +22,6 @@ import { getActiveLyricIndex, lyricLineEnd } from '../lyrics/active';
 import { localizeLyricsReason } from '../lyrics/reasons';
 import { getExploreLayout, pluginText } from '../i18n/plugins';
 import { smartShuffle } from '../utils/smartShuffle';
-import { getListenStats } from '../plugins/statsTracker';
-import { getListeningHistory } from '../plugins/listeningHistory';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 import {
   abLoopPhase,
@@ -192,18 +190,6 @@ describe('youtube ids', () => {
 });
 
 describe('plugins storage', () => {
-  it('stats survive garbage', () => {
-    localStorage.setItem('zenith_listen_stats', '{"trackPlays":{"a":3},"totalSeconds":"x"}');
-    expect(getListenStats()).toEqual({ totalSeconds: 0, sessions: 0 });
-    localStorage.setItem('zenith_listen_stats', 'not json');
-    expect(getListenStats().sessions).toBe(0);
-  });
-  it('history survives garbage', () => {
-    localStorage.setItem('zenith_listening_history', '{"a":1}');
-    expect(getListeningHistory()).toEqual([]);
-    localStorage.setItem('zenith_listening_history', '[null,{"id":"x","title":"t","artist":"a"}]');
-    expect(getListeningHistory()).toHaveLength(1);
-  });
   it('long queues keep the playing track', () => {
     const q = Array.from({ length: 500 }, (_, i) => track(String(i)));
     savePersistedQueue(q, 450, 'mix', 12, true);

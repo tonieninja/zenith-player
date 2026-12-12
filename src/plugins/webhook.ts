@@ -52,7 +52,6 @@ export function markWebhookSent(id: string | null) {
 export const webhookPlugin: ZenithPlugin = {
   id: 'webhook',
   name: 'Webhook / Stream Deck',
-  category: 'control',
   description:
     'POST JSON to a URL on every track change - works with Stream Deck, Home Assistant, n8n.',
   defaultEnabled: false,

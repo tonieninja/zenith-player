@@ -1,0 +1,391 @@
+.settings-page {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 780px);
+  justify-content: center;
+  gap: 0 36px;
+  padding: 0 20px 0 4px;
+}
+
+.settings-side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  /* 58px to odstępy .content-scrollable, inaczej koniec listy działów chowa się pod paskiem odtwarzacza */
+  max-height: calc(100vh - var(--titlebar-h) - var(--player-total) - 58px);
+}
+
+.settings-search {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-muted);
+}
+.settings-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent-1) 55%, transparent);
+  background: rgba(255, 255, 255, 0.08);
+}
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.settings-search input::placeholder {
+  color: var(--text-muted);
+}
+.settings-search button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.settings-search button:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.settings-nav-item {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 11px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.settings-nav-item svg {
+  flex: none;
+  opacity: 0.75;
+}
+.settings-nav-item:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+.settings-nav-item.active {
+  border-color: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+.settings-nav-item.active svg {
+  color: var(--accent-1);
+  opacity: 1;
+}
+
+.settings-main {
+  min-width: 0;
+}
+.settings-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 40px;
+  margin-bottom: 14px;
+}
+.settings-head h2 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.settings-intro {
+  margin: -8px 0 0;
+}
+.settings-section + .settings-section {
+  margin-top: 26px;
+}
+.settings-section-title {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+.settings-section-title button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.settings-section-title button:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.settings-empty {
+  margin: 0;
+  padding: 48px 0;
+  text-align: center;
+}
+
+.settings-list + .settings-list {
+  margin-top: 28px;
+}
+.settings-list {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.setting-entry:empty {
+  display: none;
+}
+.setting-entry + .setting-entry,
+.setting-entry > .settings-row-item + .settings-row-item {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.setting-entry.is-unavailable {
+  opacity: 0.55;
+}
+.setting-entry.is-target {
+  border-radius: 16px;
+  animation: setting-found 2.4s ease-out;
+}
+@keyframes setting-found {
+  0%,
+  40% {
+    background-color: color-mix(in srgb, var(--accent-1) 18%, transparent);
+  }
+}
+
+.setting-row,
+.setting-entry > .settings-row-item,
+.setting-entry > .plugin-setting-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  min-height: 64px;
+  padding: 13px 18px;
+}
+.setting-entry .settings-account-info,
+.setting-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 240px;
+  gap: 3px;
+  min-width: 0;
+}
+.setting-text.can-open {
+  cursor: pointer;
+}
+.setting-entry .setting-label,
+.setting-entry > .plugin-setting-row > .plugin-setting-label > span:first-child {
+  font-size: 14.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+.setting-entry .plugin-desc {
+  font-size: 12.5px;
+  text-wrap: pretty;
+}
+.setting-tag {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.setting-control {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+  max-width: 100%;
+}
+.setting-control:empty {
+  display: none;
+}
+.setting-control .plugin-toggle,
+.setting-entry .plugin-toggle {
+  margin-top: 0;
+}
+.setting-expand {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+.setting-expand:hover,
+.can-open:hover + .setting-control .setting-expand {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+}
+.setting-avatar {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+
+.setting-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 18px 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.22);
+}
+.setting-options a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.35);
+  text-underline-offset: 2px;
+}
+.setting-options a:hover,
+.setting-options a:focus-visible {
+  text-decoration-color: currentColor;
+}
+.setting-options p {
+  margin: 0;
+}
+.setting-options .settings-text-input.is-short {
+  flex: 0 1 120px;
+  width: 120px;
+}
+.option-actions .settings-text-input.is-short {
+  flex-basis: 170px;
+}
+.setting-entry .discord-status,
+.setting-entry .settings-update-status {
+  display: block;
+}
+.option-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.remote-url {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.setting-entry .np-cancel-btn,
+.setting-entry .np-create-btn,
+.setting-entry .settings-action-btn,
+.settings-head .np-cancel-btn,
+.settings-subhead .np-cancel-btn {
+  flex: none;
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.setting-entry .np-cancel-btn:not(.is-armed) {
+  color: var(--text-primary);
+}
+
+.settings-subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 20px;
+  margin: 28px 0 12px;
+}
+.settings-subhead h3,
+.settings-subhead p {
+  margin: 0;
+}
+.settings-subhead h3 {
+  font-size: 17px;
+  font-weight: 750;
+}
+
+/* pod wierszem stoi lista albo pole, więc opis nie może dzielić z nimi jednej linii */
+.setting-entry > .local-files-row {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 8px;
+}
+.setting-entry > .local-files-row > .settings-account-info {
+  flex: none;
+}
+
+@media (max-width: 1080px) {
+  .settings-page {
+    grid-template-columns: minmax(0, 780px);
+    gap: 18px;
+  }
+  .settings-side {
+    position: static;
+    max-height: none;
+  }
+  .settings-nav {
+    flex-direction: row;
+    gap: 6px;
+    padding-bottom: 6px;
+    overflow: auto hidden;
+  }
+  .settings-nav-item {
+    border-color: rgba(255, 255, 255, 0.08);
+    white-space: nowrap;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setting-entry.is-target {
+    animation: none;
+    background-color: color-mix(in srgb, var(--accent-1) 12%, transparent);
+  }
+}

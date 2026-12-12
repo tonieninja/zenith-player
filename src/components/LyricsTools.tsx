@@ -3,6 +3,7 @@ import {
   AArrowDown,
   AArrowUp,
   Languages,
+  MicVocal,
   Minus,
   MonitorUp,
   PictureInPicture2,
@@ -29,12 +30,15 @@ export function LyricsTools({
   secondScreen,
   lang,
   onToggle,
+  karaoke,
 }: {
   trackId: string;
   overlay: boolean;
   secondScreen: boolean;
   lang: Language;
   onToggle: (plugin: 'lyrics-overlay' | 'second-screen-lyrics') => void;
+  /** Wycinanie wokalu; `job.id` pusty oznacza pobieranie plików, a nie liczenie utworu. */
+  karaoke?: { off: boolean; job: { id: string; pct: number } | null; toggle: () => void };
 }) {
   const t = translations[lang];
   const roman = romanizeLyrics.useValue();
@@ -82,6 +86,17 @@ export function LyricsTools({
     </button>
   );
 
+  const job = karaoke?.job && (!karaoke.job.id || karaoke.job.id === trackId) ? karaoke.job : null;
+  const karaokeLabel = !karaoke
+    ? ''
+    : job && !job.id
+      ? t.karaokeDownloading.replace('{pct}', String(job.pct))
+      : !karaoke.off
+        ? t.karaokeVocals
+        : job
+          ? t.karaokePreparing.replace('{pct}', String(job.pct))
+          : t.karaokeVocalsBack;
+
   return (
     <div className="lyrics-tools" role="toolbar" aria-label={t.lyricsTools}>
       <div className="lyrics-tools-group">
@@ -96,6 +111,20 @@ export function LyricsTools({
             あa
           </span>,
           () => romanizeLyrics.set(!roman)
+        )}
+        {karaoke && (
+          <button
+            type="button"
+            className={`lyrics-tool karaoke-btn${karaoke.off ? ' on' : ''}${job ? ' busy' : ''}`}
+            aria-pressed={karaoke.off}
+            aria-label={karaokeLabel}
+            title={karaokeLabel}
+            data-testid="karaoke-btn"
+            disabled={!!job && !job.id}
+            onClick={karaoke.toggle}
+          >
+            <MicVocal size={16} />
+          </button>
         )}
       </div>
       <div className="lyrics-tools-group" role="group" aria-label={t.lyricsSyncOffset}>

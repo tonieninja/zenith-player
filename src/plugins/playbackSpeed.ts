@@ -1,44 +1,11 @@
-import { ZenithPlugin } from './types';
+import { useSyncExternalStore } from 'react';
+import { storedFlag } from '../lyrics/flag';
 
-export const PLAYBACK_SPEED_KEY = 'zenith_playback_speed';
-export const PLAYBACK_SPEEDS = [0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2] as const;
+export const PLAYBACK_SPEEDS: readonly number[] = [0.75, 0.85, 1, 1.15, 1.25, 1.5, 1.75, 2];
+export const PLAYBACK_PITCHES: readonly number[] = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6];
+export const PLAYBACK_REVERBS: readonly number[] = [0, 0.12, 0.22, 0.35];
 
-export function getPlaybackSpeed(enabled: boolean): number {
-  if (!enabled) return 1;
-  const v = Number(localStorage.getItem(PLAYBACK_SPEED_KEY));
-  if (PLAYBACK_SPEEDS.includes(v as (typeof PLAYBACK_SPEEDS)[number])) return v;
-  return 1;
-}
-
-export function setPlaybackSpeed(rate: number) {
-  localStorage.setItem(PLAYBACK_SPEED_KEY, String(rate));
-}
-
-export const PLAYBACK_PITCH_KEY = 'zenith_playback_pitch';
-export const PLAYBACK_PITCHES = [-6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6] as const;
-
-export function getPlaybackPitch(enabled: boolean): number {
-  if (!enabled) return 0;
-  const v = Number(localStorage.getItem(PLAYBACK_PITCH_KEY));
-  return PLAYBACK_PITCHES.includes(v as (typeof PLAYBACK_PITCHES)[number]) ? v : 0;
-}
-
-export function setPlaybackPitch(semitones: number) {
-  localStorage.setItem(PLAYBACK_PITCH_KEY, String(semitones));
-}
-
-export const PLAYBACK_REVERB_KEY = 'zenith_playback_reverb';
-export const PLAYBACK_REVERBS = [0, 0.12, 0.22, 0.35] as const;
-
-export function getPlaybackReverb(enabled: boolean): number {
-  if (!enabled) return 0;
-  const v = Number(localStorage.getItem(PLAYBACK_REVERB_KEY));
-  return PLAYBACK_REVERBS.includes(v as (typeof PLAYBACK_REVERBS)[number]) ? v : 0;
-}
-
-export function setPlaybackReverb(wet: number) {
-  localStorage.setItem(PLAYBACK_REVERB_KEY, String(wet));
-}
+export type Effects = { speed: number; pitch: number; reverb: number };
 
 // nightcore i slowed to dawny gramofon: tempo i wysokość razem, 12·log2(tempo) półtonów
 export const EFFECT_PRESETS = {
@@ -48,7 +15,7 @@ export const EFFECT_PRESETS = {
 } as const;
 export type EffectPreset = keyof typeof EFFECT_PRESETS;
 
-export function presetOf(speed: number, pitch: number, reverb: number): EffectPreset | 'custom' {
+export function presetOf({ speed, pitch, reverb }: Effects): EffectPreset | 'custom' {
   const hit = (Object.keys(EFFECT_PRESETS) as EffectPreset[]).find((k) => {
     const p = EFFECT_PRESETS[k];
     return p.speed === speed && p.pitch === pitch && p.reverb === reverb;
@@ -56,30 +23,47 @@ export function presetOf(speed: number, pitch: number, reverb: number): EffectPr
   return hit ?? 'custom';
 }
 
-export const SKIP_SILENCE_KEY = 'zenith_skip_silence';
-
-export function getSkipSilence(enabled: boolean): boolean {
-  return enabled && localStorage.getItem(SKIP_SILENCE_KEY) === '1';
-}
-
-export function saveSkipSilence(on: boolean) {
-  localStorage.setItem(SKIP_SILENCE_KEY, on ? '1' : '0');
-}
-
-export const TRIM_TAILS_KEY = 'zenith_trim_tails';
-
-export function getTrimTails(enabled: boolean): boolean {
-  return enabled && localStorage.getItem(TRIM_TAILS_KEY) === '1';
-}
-
-export function saveTrimTails(on: boolean) {
-  localStorage.setItem(TRIM_TAILS_KEY, on ? '1' : '0');
-}
-
-export const playbackSpeedPlugin: ZenithPlugin = {
-  id: 'playback-speed',
-  name: 'Variable speed',
-  category: 'playback',
-  description: 'Play tracks faster or slower, change the key, add reverb or skip silence.',
-  defaultEnabled: false,
+const STORED: Record<keyof Effects, { key: string; allowed: readonly number[] }> = {
+  speed: { key: 'zenith_playback_speed', allowed: PLAYBACK_SPEEDS },
+  pitch: { key: 'zenith_playback_pitch', allowed: PLAYBACK_PITCHES },
+  reverb: { key: 'zenith_playback_reverb', allowed: PLAYBACK_REVERBS },
 };
+const FIELDS = Object.keys(STORED) as (keyof Effects)[];
+
+function read(): Effects {
+  const out: Effects = { ...EFFECT_PRESETS.normal };
+  for (const f of FIELDS) {
+    const raw = localStorage.getItem(STORED[f].key);
+    if (raw !== null && STORED[f].allowed.includes(Number(raw))) out[f] = Number(raw);
+  }
+  return out;
+}
+
+let effects = read();
+const listeners = new Set<() => void>();
+
+export const getEffects = () => effects;
+
+export function setEffects(patch: Partial<Effects>) {
+  effects = { ...effects, ...patch };
+  for (const f of FIELDS) localStorage.setItem(STORED[f].key, String(effects[f]));
+  for (const l of listeners) l();
+}
+
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+export const useEffects = () => useSyncExternalStore(subscribe, getEffects, getEffects);
+
+export const skipSilence = storedFlag('zenith_skip_silence');
+export const trimTails = storedFlag('zenith_trim_tails');
+
+export function resetPlaybackEffects() {
+  setEffects(EFFECT_PRESETS.normal);
+  skipSilence.reset();
+  trimTails.reset();
+}

@@ -3,7 +3,6 @@ import { ZenithPlugin } from './types';
 export const windowTitlePlugin: ZenithPlugin = {
   id: 'window-title',
   name: 'Dynamic window title',
-  category: 'interface',
   description: 'Updates the window title to show the current artist and track name.',
   defaultEnabled: true,
   onNowPlaying(info) {

@@ -52,7 +52,6 @@ async function closeMini() {
 export const miniPlayerPlugin: ZenithPlugin = {
   id: 'mini-player',
   name: 'Mini player',
-  category: 'interface',
   description:
     'Compact always-on-top player with cover, a seekable timeline, like button and optional synced lyrics.',
   defaultEnabled: false,

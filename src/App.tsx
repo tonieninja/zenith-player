@@ -106,10 +106,8 @@ import {
   type Track,
   type AccountProfile,
   getRememberLogin,
-  setRememberLogin,
-  getAgeBypass,
+  ageBypass,
   findSongTwins,
-  setAgeBypass,
   getArtistPage,
 } from './api/youtube';
 import {
@@ -135,9 +133,8 @@ import {
   subscribeFilters,
   trackFilter,
 } from './plugins/hiddenTracks';
-import { HiddenTracksSetting } from './components/HiddenTracksSetting';
-import { KEEP_AWAKE_KEY, keepAwakeSupported, syncKeepAwake } from './utils/keepAwake';
-import { StartPageSetting, readStartPage } from './components/StartPageSetting';
+import { keepAwake as keepAwakeFlag, syncKeepAwake } from './utils/keepAwake';
+import { readStartPage } from './components/StartPageSetting';
 import {
   ExploreView,
   FeedHero,
@@ -179,9 +176,6 @@ import { SyncedLyricsRail } from './components/SyncedLyricsRail';
 import { LyricsSearch } from './components/LyricsSearch';
 import { LyricsSourceBar } from './components/LyricsSourceBar';
 import { LyricsTools } from './components/LyricsTools';
-import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
-import { BackupSetting } from './components/BackupSetting';
-import { HandoffSetting } from './components/RelaySettings';
 import {
   karaokeInstall,
   karaokeSet,
@@ -191,25 +185,14 @@ import {
 } from './plugins/karaoke';
 import type { RelayEvent } from './api/relay';
 import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetting';
-import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
-import { RegionSetting } from './components/RegionSetting';
-import { LicenseDialog } from './components/LicenseDialog';
+import type { SettingsCategory, SettingsTarget } from './components/settings/registry';
 import { ExplicitBadge } from './components/ui/ExplicitBadge';
 import { VoteCounts } from './components/player/VoteCounts';
-import { AutoUpdateSetting } from './components/AutoUpdateSetting';
-import { LogsSetting, ReportSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, saveAsPlaylist, type Collection } from './api/library';
-import { PanelGapSetting } from './components/PanelGapSetting';
-import { CustomCssSetting } from './components/CustomCssSetting';
 import { scrollBehavior } from './utils/motion';
-import { AutostartSetting, Toggle } from './components/AutostartSetting';
-import { WAVE_SEEK_KEY, waveMask } from './utils/waveform';
-import {
-  AudioOutputSettings,
-  exclusiveNote,
-  type ExclusiveNote,
-} from './components/AudioOutputSettings';
+import { waveMask, waveSeek as waveSeekFlag } from './utils/waveform';
+import { exclusiveNote, type ExclusiveNote } from './components/AudioOutputSettings';
 import { PlainLyrics } from './components/PlainLyrics';
 import { LIB_EMPTY_KEYS, LIBRARY_CATEGORIES, nextLibraryViewState } from './constants/library';
 import {
@@ -224,6 +207,7 @@ import { contextMenuCoords, menuKeyIndex, PopoverMenu } from './components/ui/Po
 import { ModalOverlay, escapeTopModal, modalOpen } from './components/ui/ModalOverlay';
 import { clickOnKey, sliderKeyValue } from './components/ui/keyboard';
 import { CastButton } from './components/player/CastButton';
+import { EffectsButton } from './components/player/EffectsButton';
 import { SleepTimerButton } from './components/player/SleepTimerButton';
 import { NerdStats } from './components/player/NerdStats';
 import {
@@ -239,13 +223,12 @@ import {
   currentLang,
   errorText,
   isDefiniteStreamFailure,
-  LANGUAGES,
   streamStuckAsksSignIn,
   streamStuckMessage,
   translations,
   type Language,
 } from './i18n';
-import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
+import { AUX_WINDOW_PLUGINS, pluginManager } from './plugins';
 import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
 import { isDisliked, markDisliked, skipIfDisliked } from './plugins/skipDisliked';
 import {
@@ -256,13 +239,7 @@ import {
 } from './plugins/hideExplicit';
 import { isPrivate, setPrivate, subscribePrivate } from './plugins/privateSession';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
-import {
-  abLoopPhase,
-  cycleAbLoop,
-  getAbLoop,
-  registerAbLoopSink,
-  subscribeAbLoop,
-} from './plugins/abLoop';
+import { getAbLoop, registerAbLoopSink, subscribeAbLoop } from './plugins/abLoop';
 import { sponsorBlockJump } from './plugins/sponsorBlock';
 import { downloadTrack, getBulk, subscribeBulk } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
@@ -286,9 +263,9 @@ import {
   isCommitKey,
 } from './utils/playlists';
 import {
-  getAutomix,
+  automix,
+  gaplessAlbums,
   getCrossfadeSeconds,
-  getGaplessAlbums,
   PLAN_CHANGED_EVENT,
   GAPLESS_LEAD_SECS,
   GAPLESS_PREROLL_SECS,
@@ -300,12 +277,10 @@ import { padNeedsWindow, registerDualSenseHandler } from './plugins/dualSense';
 import { lastfmPlugin } from './plugins/lastfm';
 import { listenbrainzPlugin } from './plugins/listenbrainz';
 import { ytmHistoryPlugin } from './plugins/ytmHistory';
-import { applyListenDelta, flushListenStats } from './plugins/statsTracker';
 import { flushPrefs } from './utils/prefsMirror';
 import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
 import { isAiArtist } from './plugins/skipAiMusic';
 import { isBlocked, readBlocked, saveBlocked, skipCurrent } from './plugins/blockArtists';
-import { listeningHistoryPlugin } from './plugins/listeningHistory';
 import { bindFx } from './plugins/equalizer';
 import {
   pushRemoteLyrics,
@@ -334,7 +309,7 @@ import {
   pushLyricsOverlay,
   setMiniLyricsTarget,
 } from './plugins/lyricsOverlay';
-import { registerMediaSessionHandlers, setMprisExtras, setMprisRate } from './plugins/mediaSession';
+import { registerMediaSessionHandlers, setMprisExtras } from './plugins/mediaSession';
 import { miniLyrics, pushMiniPlayerState } from './plugins/miniPlayer';
 import { getPreloadDepth } from './plugins/preloadNext';
 import {
@@ -368,13 +343,11 @@ import {
   subscribeSleep,
 } from './plugins/sleepTimer';
 import {
-  getPlaybackPitch,
-  getPlaybackReverb,
-  getPlaybackSpeed,
-  getSkipSilence,
-  getTrimTails,
   PLAYBACK_SPEEDS,
-  setPlaybackSpeed,
+  setEffects,
+  skipSilence,
+  trimTails,
+  useEffects,
 } from './plugins/playbackSpeed';
 import { cancelRamps, rampVolume, rampVolumeAsync } from './plugins/smoothVolume';
 import type { LoopMode, ViewTab } from './types/views';
@@ -403,16 +376,12 @@ import {
   lyricsUpgrade,
   useLyricsPrefs,
 } from './lyrics/prefs';
-import { setLightLyrics, useLightLyrics } from './lyrics/light';
-import { romanizeLyrics, translateLyrics } from './lyrics/extras';
 import { saveLyricsFix } from './lyrics/fixes';
 import { useLyricsScale } from './lyrics/scale';
 import {
   checkGithubUpdate,
   checkSignedUpdate,
-  DONATE_URL,
   GITHUB_RELEASES,
-  GITHUB_REPO,
   installPendingUpdate,
   stageUpdateSilently,
   isRpmUpdateBlocked,
@@ -479,7 +448,6 @@ import {
   Plus,
   RefreshCw,
   Disc3,
-  MicVocal,
   Cast,
   ListMusic,
   Settings2,
@@ -496,7 +464,7 @@ import {
   ChevronRight,
   UserCircle,
   VenetianMask,
-  Share2,
+  PictureInPicture2,
   Minus,
   Square,
   Maximize2,
@@ -521,8 +489,8 @@ import './App.css';
 const Onboarding = lazy(() =>
   import('./components/Onboarding').then((m) => ({ default: m.Onboarding }))
 );
-const PluginsPanel = lazy(() =>
-  import('./components/PluginsPanel').then((m) => ({ default: m.PluginsPanel }))
+const SettingsPage = lazy(() =>
+  import('./components/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
 const PlaylistManager = lazy(() =>
   import('./components/PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
@@ -633,19 +601,16 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const searchBoxRef = useRef<SearchBoxHandle | null>(null);
   useEffect(() => searchBoxRef.current?.setText(searchQuery), [searchQuery]);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [lyricsSourcesOpen, setLyricsSourcesOpen] = useState(false);
+  const [settingsAt, setSettingsAt] = useState<SettingsTarget>({ cat: 'account' });
   // id utworu, dla którego otwarto szukanie; po zmianie utworu pole samo znika
   const [lyricsSearchFor, setLyricsSearchFor] = useState<string | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const macDblClickAt = useRef<[number, number] | null>(null);
-  const [isPluginsOpen, setIsPluginsOpen] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [sortProgress, setSortProgress] = useState<{ done: number; total: number } | null>(null);
   const sortBusyRef = useRef(false);
   const [nerdOpen, setNerdOpen] = useState(false);
   const [buffering, setBuffering] = useState(false);
-  const [shareCardOk, setShareCardOk] = useState(false);
   const [abLoop, setAbLoop] = useState(getAbLoop);
   useEffect(() => subscribeAbLoop(setAbLoop), []);
   const [activeTab, setActiveTab] = useState<ViewTab>('home');
@@ -692,8 +657,8 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [showRemaining, setShowRemaining] = useState(startupShowRemaining);
   const showRemainingRef = useLatest(showRemaining);
-  const [waveSeek, setWaveSeek] = useState(() => localStorage.getItem(WAVE_SEEK_KEY) === '1');
-  const [keepAwake, setKeepAwake] = useState(() => localStorage.getItem(KEEP_AWAKE_KEY) === '1');
+  const waveSeek = waveSeekFlag.useValue();
+  const keepAwake = keepAwakeFlag.useValue();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
   );
@@ -869,14 +834,8 @@ export default function App() {
 
   const [lang, setLang] = useState<Language>(currentLang);
   const langRef = useLatest(lang);
-  const [rememberLogin, setRememberLoginState] = useState(() => getRememberLogin());
-  const [ageBypass, setAgeBypassState] = useState(getAgeBypass);
-  const lightLyrics = useLightLyrics();
   const lyricsScale = useLyricsScale();
-  const romanize = romanizeLyrics.useValue();
-  const translateLyricsOn = translateLyrics.useValue();
   const [appVersion, setAppVersion] = useState('1.0.0');
-  const [licenseOpen, setLicenseOpen] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateOffer, setUpdateOffer] = useState<UpdateOffer | null>(null);
   const [updateStatus, setUpdateStatus] = useState<{
@@ -1069,15 +1028,6 @@ export default function App() {
     pluginManager.getStates()
   );
   const [roomSyncTick, setRoomSyncTick] = useState(0);
-  const [pluginsOpenAt, setPluginsOpenAt] = useState<string | null>(null);
-  // pobrane mieszkają w karcie wtyczki, więc bez sieci prowadzi do nich panel otwarty na tej karcie
-  const openDownloads = useCallback(() => {
-    setPluginsOpenAt('offline-downloads');
-    setIsPluginsOpen(true);
-  }, []);
-  useEffect(() => {
-    if (!isPluginsOpen) setPluginsOpenAt(null);
-  }, [isPluginsOpen]);
   const togglePlugin = useCallback((id: string) => {
     pluginManager.toggle(id);
     setPluginStates(pluginManager.getStates());
@@ -1145,9 +1095,9 @@ export default function App() {
   const crossfadeEnabled = Boolean(pluginStates['crossfade']);
   const miniLyricsOn = miniLyrics.useValue();
   const miniLyricsActive = Boolean(pluginStates['mini-player']) && miniLyricsOn;
-  const crossfadeSecs = getCrossfadeSeconds();
+  const automixOn = automix.useValue();
+  const gaplessOn = gaplessAlbums.useValue();
   const crossfadeEnabledRef = useLatest(crossfadeEnabled);
-  const crossfadeSecsRef = useLatest(crossfadeSecs);
   const volumeRef = useLatest(volume);
   const isPlayingRef = useLatest(isPlaying);
   const durationRef = useLatest(duration);
@@ -1171,7 +1121,6 @@ export default function App() {
   }, [waveSeek, currentTrack?.id, duration]);
   const loopModeRef = useLatest<LoopMode>(loopMode);
   const lyricsRef = useLatest<LyricsResult | null>(lyrics);
-  const [speedRate] = useState(() => getPlaybackSpeed(pluginManager.isEnabled('playback-speed')));
 
   const [discordClientId, setDiscordClientId] = useState(
     () => localStorage.getItem('zenith_discord_client_id') || ''
@@ -1298,6 +1247,19 @@ export default function App() {
     },
     [currentPageEntry]
   );
+  const openSettings = useCallback(
+    (cat?: SettingsCategory, id?: string, focus = false) => {
+      // przycisk „Ustawienia” wraca do ostatniej kategorii, ale nie do wtyczek, które mają własny
+      setSettingsAt((at) => ({
+        cat: cat ?? (at.cat === 'plugins' ? 'account' : at.cat),
+        id,
+        focus,
+      }));
+      navigateTo('settings');
+    },
+    [navigateTo]
+  );
+  const openDownloads = useCallback(() => openSettings('library', 'downloads'), [openSettings]);
 
   const feedSeqRef = useRef<Record<FeedLoadTab, number>>({
     home: 0,
@@ -2307,7 +2269,6 @@ export default function App() {
     setLibCategory('landing');
     setFeedLoading(FEED_LOADING_INITIAL);
     setLibLoading(false);
-    setIsSettingsOpen(false);
     pushToast(translations[lang].loggedOut, 'info');
 
     void (async () => {
@@ -2946,7 +2907,7 @@ export default function App() {
                 title: track.title,
                 // teledysk bywa dłuższy od wersji audio o więcej niż 7 s, więc filtr długości odrzucałby dobre wydania
                 duration: null,
-                ageBypass: getAgeBypass(),
+                ageBypass: ageBypass.get(),
                 candidates: await findSongTwins(track, uiLang()),
               });
             } catch {
@@ -4256,7 +4217,7 @@ export default function App() {
       const nearId = currentTrackIdRef.current;
       if (nearId && d > 0 && isPlayingRef.current && loopModeRef.current !== 'one') {
         const left = d - t;
-        const cfsNow = crossfadeSecsRef.current;
+        const cfsNow = getCrossfadeSeconds();
         if (
           left <= cfsNow + 30 &&
           radioForRef.current !== nearId &&
@@ -4301,7 +4262,7 @@ export default function App() {
           }
         }
       } else if (
-        (crossfadeEnabledRef.current || playingAlbumRef.current || getGaplessAlbums()) &&
+        (crossfadeEnabledRef.current || playingAlbumRef.current || gaplessAlbums.get()) &&
         !audio.isCrossfading &&
         loopModeRef.current !== 'one' &&
         // pętla A-B przy końcu utworu nie może zostać przerwana przez przejście do następnego
@@ -4310,13 +4271,13 @@ export default function App() {
         d > 0 &&
         isPlayingRef.current
       ) {
-        const cfs = crossfadeSecsRef.current;
+        const cfs = getCrossfadeSeconds();
         const q = queueRef.current;
         const qi = queueIndexRef.current;
         const trackId = currentTrackIdRef.current;
         // bez crossfade zszywa każde przejście; z nim tylko album, a dopięte po nim radio dostaje crossfade
         const gapless =
-          getGaplessAlbums() &&
+          gaplessAlbums.get() &&
           (!crossfadeEnabledRef.current ||
             (playingAlbumRef.current && !otherAlbum(q[qi], q[qi < q.length - 1 ? qi + 1 : 0])));
         const tail = tailRef.current;
@@ -4565,7 +4526,7 @@ export default function App() {
             query: `${tr.title} ${tr.artist}`,
             title: tr.title,
             duration: dur,
-            ageBypass: getAgeBypass(),
+            ageBypass: ageBypass.get(),
             candidates: await findSongTwins(tr, uiLang()),
           });
           if (!alt || currentTrackIdRef.current !== id) return false;
@@ -4646,7 +4607,6 @@ export default function App() {
     showStreamStuck,
     activeTabRef,
     crossfadeEnabledRef,
-    crossfadeSecsRef,
     currentTrackIdRef,
     durationRef,
     isPlayingRef,
@@ -4747,9 +4707,8 @@ export default function App() {
       lastfmPlugin.adopt(r.ext.handoff);
       listenbrainzPlugin.adopt(r.ext.handoff);
       ytmHistoryPlugin.adopt(r.ext.handoff);
-      applyListenDelta(r.ext.stats, r.ext.handoff?.id ?? null);
       markWebhookSent(r.ext.handoff?.id ?? null);
-      if (pluginManager.isEnabled('sleep-timer')) setSleep(r.ext.sleep ?? null);
+      setSleep(r.ext.sleep ?? null);
     }
     // głośność zmieniona skrótem w zasobniku; świeży silnik ma domyślne 0.8, które nadpisałoby zapamiętaną
     if (
@@ -4777,23 +4736,6 @@ export default function App() {
       playingFromRef.current = plan.playingFrom ?? null;
       playingFromIdRef.current = plan.playingFromId ?? null;
       playingAlbumRef.current = isAlbumCollectionId(playingFromIdRef.current);
-      // scrobble, statystyki i webhook zrobił już Rust, więc historia jest jedyną wtyczką do nadrobienia
-      for (const p of pluginManager.isEnabled('listening-history') ? r.played.slice(0, -1) : []) {
-        const t = plan.queue[p.index];
-        if (!t) continue;
-        listeningHistoryPlugin.onTrackChange?.(
-          {
-            id: t.id,
-            title: t.title,
-            artist: t.artist,
-            duration: 0,
-            position: 0,
-            isPlaying: true,
-            coverUrl: t.coverLarge || t.cover,
-          },
-          null
-        );
-      }
       currentTrackIdRef.current = track.id;
       playLogSwitch(track);
       setCurrentTrack(track);
@@ -4885,12 +4827,13 @@ export default function App() {
       plan: {
         drive: true,
         gapless:
-          getGaplessAlbums() &&
+          gaplessAlbums.get() &&
           (playingAlbumRef.current || !(crossfadeEnabled && pluginManager.isEnabled('crossfade'))),
         loopMode,
         shuffle: shuffleOn,
-        crossfade: crossfadeEnabled && pluginManager.isEnabled('crossfade') ? crossfadeSecs : 0,
-        automix: getAutomix(),
+        crossfade:
+          crossfadeEnabled && pluginManager.isEnabled('crossfade') ? getCrossfadeSeconds() : 0,
+        automix: automix.get(),
         playingFrom,
         playingFromId: playingFromIdRef.current,
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
@@ -4916,7 +4859,7 @@ export default function App() {
           listenbrainz: pluginManager.isEnabled('listenbrainz-scrobbler'),
           ytmHistory: pluginManager.isEnabled('ytm-history'),
           webhook: pluginManager.isEnabled('webhook') ? getWebhookUrl() || null : null,
-          stats: pluginManager.isEnabled('stats-tracker'),
+          history: pluginManager.isEnabled('play-history'),
           sponsorblock: pluginManager.isEnabled('sponsorblock'),
           sleep: getSleep(),
           skip: sent
@@ -4949,7 +4892,8 @@ export default function App() {
     loopMode,
     shuffleOn,
     crossfadeEnabled,
-    crossfadeSecs,
+    automixOn,
+    gaplessOn,
     playingFrom,
     pluginStates,
     isPlaying,
@@ -5101,7 +5045,6 @@ export default function App() {
     saveAllRef.current = () => {
       // przy chowaniu do zasobnika i zwalnianiu okna gra dalej Rust i to on zapisze ten utwór
       const played = playLogSwitch(null);
-      flushListenStats();
       persistQueueNow();
       return Promise.all([played, favoritesSaved(), flushPrefs()]);
     };
@@ -5269,23 +5212,23 @@ export default function App() {
     pluginManager.notifyPlayState(isPlaying);
   }, [isPlaying]);
 
-  // tempo z MPRIS trafia na najbliższy stopień wtyczki, a przy wyłączonej wtyczce przepada
+  // tempo z MPRIS trafia na najbliższy stopień z okienka efektów
   const applyRateRef = useLatest((v: number) => {
-    if (!Number.isFinite(v) || v <= 0 || !pluginManager.isEnabled('playback-speed')) return;
-    const r = PLAYBACK_SPEEDS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
-    setPlaybackSpeed(r);
-    audio.playbackRate = r;
-    setMprisRate(r, playbackTime());
+    if (!Number.isFinite(v) || v <= 0) return;
+    const speed = PLAYBACK_SPEEDS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+    setEffects({ speed });
   });
 
+  const effects = useEffects();
+  const skipSilenceOn = skipSilence.useValue();
+  const trimTailsOn = trimTails.useValue();
   useEffect(() => {
-    audio.playbackRate = getPlaybackSpeed(pluginManager.isEnabled('playback-speed'));
-    const speedOn = pluginManager.isEnabled('playback-speed');
-    audio.setPitch(getPlaybackPitch(speedOn));
-    audio.setReverb(getPlaybackReverb(speedOn));
-    audio.setSkipSilence(getSkipSilence(speedOn));
-    audio.setTrimTails(getTrimTails(speedOn));
-  }, [audio, pluginStates, speedRate]);
+    audio.playbackRate = effects.speed;
+    audio.setPitch(effects.pitch);
+    audio.setReverb(effects.reverb);
+    audio.setSkipSilence(skipSilenceOn);
+    audio.setTrimTails(trimTailsOn);
+  }, [audio, effects, skipSilenceOn, trimTailsOn]);
 
   useEffect(() => {
     if (!remembers('queue') || !queue.length) return;
@@ -5416,8 +5359,7 @@ export default function App() {
         setMprisExtras(
           {
             volume,
-            rate: getPlaybackSpeed(pluginManager.isEnabled('playback-speed')),
-            speedControl: pluginManager.isEnabled('playback-speed'),
+            rate: effects.speed,
             loopMode,
             shuffle: shuffleOn,
           },
@@ -5426,14 +5368,12 @@ export default function App() {
       150
     );
     return () => window.clearTimeout(id);
-  }, [audio, volume, loopMode, shuffleOn, pluginStates, playbackTime]);
+  }, [volume, effects.speed, loopMode, shuffleOn, playbackTime]);
+  const openSettingsRef = useLatest(openSettings);
   const overlayStackRef = useLatest({
     np: npOpen,
     plEdit: plEdit !== null,
     fdEdit: fdEdit !== null,
-    plugins: isPluginsOpen,
-    settings: isSettingsOpen,
-    lyricsSources: lyricsSourcesOpen,
     queue: queueOpen,
     ctx: ctxMenu !== null,
   });
@@ -5460,9 +5400,6 @@ export default function App() {
         if (open.np) setNpOpen(false);
         else if (open.plEdit) setPlEdit(null);
         else if (open.fdEdit) setFdEdit(null);
-        else if (open.plugins) setIsPluginsOpen(false);
-        else if (open.settings) setIsSettingsOpen(false);
-        else if (open.lyricsSources) setLyricsSourcesOpen(false);
         else if (open.queue) setQueueOpen(false);
         else return;
         e.preventDefault();
@@ -5476,11 +5413,17 @@ export default function App() {
         setNerdOpen((v) => !v);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ',') {
+        if (overlayStackRef.current.np || modalOpen()) return;
+        e.preventDefault();
+        openSettingsRef.current(undefined, undefined, true);
+        return;
+      }
       const findCombo = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyF';
       const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
       if (findCombo || slash) {
         const open = overlayStackRef.current;
-        if (open.np || open.plugins || open.settings || modalOpen()) return;
+        if (open.np || modalOpen()) return;
         e.preventDefault();
         // otwarta lista ma własne szukanie i to ono odpowiada na Ctrl+F; „/” zawsze szuka w YouTube Music
         const here = findCombo && document.querySelector<HTMLInputElement>('input[data-find]');
@@ -5493,7 +5436,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [overlayStackRef]);
+  }, [overlayStackRef, openSettingsRef]);
 
   const currentTrackLatest = useLatest(currentTrack);
   useEffect(() => {
@@ -5502,7 +5445,6 @@ export default function App() {
       if (target?.closest('input, textarea, [contenteditable="true"]')) return;
       e.preventDefault();
       const row = target?.closest<HTMLElement>('[data-ctx-track]');
-      const linkOn = pluginManager.isEnabled('copy-track-link');
       // okładka to menu odtwarzacza: zawsze ma co najmniej statystyki dla nerdów
       const onCover = target?.closest('.player-view-cover-wrap, .player-mini-cover');
       const track = onCover ? currentTrackLatest.current : parseCtxTrackAttr(row?.dataset.ctxTrack);
@@ -5512,7 +5454,7 @@ export default function App() {
           x: e.clientX,
           y: e.clientY,
           track,
-          at: onCover && linkOn ? progressRef.current : undefined,
+          at: onCover ? progressRef.current : undefined,
           last: lastPlaylist(),
         });
       } else {
@@ -5880,10 +5822,8 @@ export default function App() {
       if (a === 'toggle-play') togglePlayRef.current();
       else if (a === 'next') playNextRef.current();
       else if (a === 'prev') playPrevRef.current();
-      else if (a === 'open-settings') {
-        setIsPluginsOpen(false);
-        setIsSettingsOpen(true);
-      } else hotkeyActionRef.current?.(a);
+      else if (a === 'open-settings') openSettingsRef.current();
+      else hotkeyActionRef.current?.(a);
     });
     const mini = listen<string>('zenith-mini-action', (e) => {
       const a = e.payload;
@@ -5929,6 +5869,7 @@ export default function App() {
     seekToRef,
     playLinkRef,
     openPathsRef,
+    openSettingsRef,
   ]);
 
   useEffect(() => {
@@ -5983,7 +5924,6 @@ export default function App() {
   }, [audio, pluginStates]);
 
   const remoteEnabled = Boolean(pluginStates['remote-control']);
-  const sleepTimerOn = Boolean(pluginStates['sleep-timer']);
   const cycleLoopRef = useLatest(cycleLoop);
   const handleItemClickRef = useLatest(handleItemClick);
 
@@ -6071,8 +6011,6 @@ export default function App() {
     queue,
     queueIndex,
     remoteSnapRef,
-    // wyłącznik włączony w aplikacji ma od razu pokazać odliczanie na telefonie
-    sleepTimerOn,
   ]);
   // pilot w telefonie i lokalne API sterują odtwarzaczem tym samym kodem
   const setVol = (v: number) => {
@@ -6136,9 +6074,6 @@ export default function App() {
         break;
       }
       case 'sleep':
-        // bez przycisku w pasku okno nie pokazałoby odliczania ustawionego z telefonu
-        if (c.minutes > 0 && !pluginManager.isEnabled('sleep-timer'))
-          pluginManager.setEnabled('sleep-timer', true);
         sleepInMinutes(c.minutes);
         break;
       case 'playTrack':
@@ -6198,7 +6133,7 @@ export default function App() {
   }, [remoteCommandRef]);
   const [vocalsOff, setVocalsOff] = useState(() => localStorage.getItem(VOCALS_OFF_KEY) === '1');
   const [karaokeJob, setKaraokeJob] = useState<{ id: string; pct: number } | null>(null);
-  const karaokeOn = !!pluginStates['karaoke'] && vocalsOff && isNativeAudio();
+  const karaokeOn = vocalsOff && isNativeAudio();
   const karaokeOnRef = useLatest(karaokeOn);
   // stan z poprzedniej sesji to nie przełączenie: silnik i tak otwiera utwory już z właściwym źródłem
   const karaokeWasOnRef = useRef(karaokeOn);
@@ -6265,7 +6200,7 @@ export default function App() {
     if (next) {
       const st = await karaokeStatus().catch(() => null);
       if (!st?.supported) {
-        pushToast(t.karaokeUnsupported, 'error');
+        pushToast(t.settingNotHere, 'error');
         return;
       }
       if (!st.installed) {
@@ -6767,9 +6702,7 @@ export default function App() {
       isPlaying,
       coverUrl: currentTrack.coverLarge || currentTrack.cover,
     });
-    setShareCardOk(ok);
     pushToast(ok ? t.shareCardCopied : t.shareCardFailed, ok ? 'success' : 'error');
-    if (ok) window.setTimeout(() => setShareCardOk(false), 2000);
   }, [currentTrack, duration, isPlaying, t]);
 
   // jak w szufladzie kolejki: pozycja zamiast id, bez gubienia losowania, trybu albumu i historii
@@ -7738,39 +7671,23 @@ export default function App() {
             </button>
             <button
               type="button"
-              className="nav-item settings-link"
+              className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat === 'plugins' ? 'active' : ''}`}
               data-tour="plugins"
               data-testid="open-plugins"
               aria-label={t.plugins}
               title={t.plugins}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                setIsSettingsOpen(false);
-                setIsPluginsOpen(true);
-              }}
-              onClick={() => {
-                setIsSettingsOpen(false);
-                setIsPluginsOpen(true);
-              }}
+              onClick={() => openSettings('plugins')}
             >
               <Puzzle size={22} />
               <span>{t.plugins}</span>
             </button>
             <button
               type="button"
-              className="nav-item settings-link"
+              className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat !== 'plugins' ? 'active' : ''}`}
               data-testid="open-settings"
               aria-label={t.settings}
               title={t.settings}
-              onPointerDown={(e) => {
-                if (e.button !== 0) return;
-                setIsPluginsOpen(false);
-                setIsSettingsOpen(true);
-              }}
-              onClick={() => {
-                setIsPluginsOpen(false);
-                setIsSettingsOpen(true);
-              }}
+              onClick={() => openSettings()}
             >
               <Settings size={22} />
               <span>{t.settings}</span>
@@ -8063,7 +7980,7 @@ export default function App() {
                           lang={lang}
                           onSelect={setLyricsProvider}
                           onSearch={() => setLyricsSearchFor(currentTrack?.id ?? null)}
-                          onManage={() => setLyricsSourcesOpen(true)}
+                          onManage={() => openSettings('lyrics', 'lyrics-sources')}
                         />
                         {currentTrack && (
                           <LyricsTools
@@ -8073,6 +7990,15 @@ export default function App() {
                             secondScreen={pluginStates['second-screen-lyrics']}
                             lang={lang}
                             onToggle={togglePlugin}
+                            karaoke={
+                              isNativeAudio() && !casting
+                                ? {
+                                    off: vocalsOff,
+                                    job: karaokeJob,
+                                    toggle: () => void toggleVocals(),
+                                  }
+                                : undefined
+                            }
                           />
                         )}
                         <div className="lyrics-text-content">
@@ -8128,6 +8054,44 @@ export default function App() {
                       void handleItemClick(track, t.recapTopTracks, list, true)
                     }
                   />
+                ) : activeTab === 'settings' ? (
+                  <Suspense fallback={null}>
+                    <SettingsPage
+                      lang={lang}
+                      target={settingsAt}
+                      onCategory={(cat) => setSettingsAt({ cat })}
+                      pluginStates={pluginChoices}
+                      togglePlugin={togglePlugin}
+                      currentTrack={currentTrack}
+                      onPlayTrack={(track, list) =>
+                        void handleItemClick(track, t.settingDownloads, list)
+                      }
+                      account={libAuthed ? (libAccount ?? { name: t.loggedIn }) : null}
+                      onSignIn={() => void handleLogin()}
+                      onSignOut={() => setLogoutAsk(true)}
+                      onImportSession={importBrowserSession}
+                      onRememberLogin={persistSessionIfWanted}
+                      discordClientId={discordClientId}
+                      onDiscordClientId={saveDiscordClientId}
+                      onLanguage={changeLanguage}
+                      onRegion={changeRegion}
+                      hiddenShelves={hiddenShelves}
+                      onShowShelf={showShelf}
+                      onPlaylistManager={libAuthed ? () => setPmOpen(true) : undefined}
+                      onReplayOnboarding={() => {
+                        resetOnboarding();
+                        setShowOnboarding(true);
+                      }}
+                      update={{
+                        version: appVersion,
+                        status: updateStatus,
+                        busy: updateBusy,
+                        installing: updateInstalling,
+                        onCheck: () => void checkForAppUpdate(),
+                        onInstall: () => void installAppUpdate(),
+                      }}
+                    />
+                  </Suspense>
                 ) : activeTab === 'library' ? (
                   libAuthed === false && libCategory !== 'local' ? (
                     <div className="library-empty-view">
@@ -8717,33 +8681,29 @@ export default function App() {
                       style={{ maskImage: wave, WebkitMaskImage: wave }}
                     />
                   )}
-                  {pluginStates['ab-loop'] && abLoop.a !== null && duration > 0 && (
+                  {abLoop.a !== null && duration > 0 && (
                     <div
                       className="ab-marker ab-a"
                       style={{ left: `${(abLoop.a / duration) * 100}%` }}
                       title="A"
                     />
                   )}
-                  {pluginStates['ab-loop'] && abLoop.b !== null && duration > 0 && (
+                  {abLoop.b !== null && duration > 0 && (
                     <div
                       className="ab-marker ab-b"
                       style={{ left: `${(abLoop.b / duration) * 100}%` }}
                       title="B"
                     />
                   )}
-                  {pluginStates['ab-loop'] &&
-                    abLoop.active &&
-                    abLoop.a !== null &&
-                    abLoop.b !== null &&
-                    duration > 0 && (
-                      <div
-                        className="ab-loop-region"
-                        style={{
-                          left: `${(abLoop.a! / duration) * 100}%`,
-                          width: `${((abLoop.b! - abLoop.a!) / duration) * 100}%`,
-                        }}
-                      />
-                    )}
+                  {abLoop.active && abLoop.a !== null && abLoop.b !== null && duration > 0 && (
+                    <div
+                      className="ab-loop-region"
+                      style={{
+                        left: `${(abLoop.a! / duration) * 100}%`,
+                        width: `${((abLoop.b! - abLoop.a!) / duration) * 100}%`,
+                      }}
+                    />
+                  )}
                   <div
                     ref={progressHandleRef}
                     className={`progress-bar-handle${progressScrubbing ? ' dragging' : ''}`}
@@ -8774,71 +8734,6 @@ export default function App() {
                   <Heart size={18} fill={isSaved ? 'currentColor' : 'none'} />
                 </button>
               )}
-              {pluginStates['ab-loop'] &&
-                (() => {
-                  const phase = abLoopPhase(abLoop);
-                  const hint =
-                    phase === 'off' ? t.abLoopSetA : phase === 'a' ? t.abLoopSetB : t.abLoopClear;
-                  return (
-                    <button
-                      type="button"
-                      className={`extra-icon-btn ab-loop-btn${phase === 'off' ? '' : ` ${phase === 'a' ? 'armed' : 'active'}`}`}
-                      data-phase={phase}
-                      aria-label={`${t.abLoop}: ${hint}`}
-                      aria-pressed={phase === 'ab'}
-                      title={hint}
-                      data-testid="ab-loop-btn"
-                      disabled={!currentTrack}
-                      onClick={() => cycleAbLoop(audio.currentTime || progressRef.current)}
-                    >
-                      <span className="ab-loop-letter">A</span>
-                      <span className="ab-loop-dash" aria-hidden />
-                      <span className="ab-loop-letter">B</span>
-                    </button>
-                  );
-                })()}
-              {pluginStates['share-card'] && (
-                <button
-                  type="button"
-                  className={`extra-icon-btn share-card-btn ${shareCardOk ? 'active' : ''}`}
-                  aria-label={t.shareCard}
-                  title={shareCardOk ? t.shareCardCopied : t.shareCard}
-                  disabled={!currentTrack}
-                  onClick={() => void handleShareCard()}
-                >
-                  <Share2 size={20} strokeWidth={2.25} />
-                </button>
-              )}
-              {pluginStates['karaoke'] &&
-                isNativeAudio() &&
-                (() => {
-                  const job =
-                    karaokeJob && (karaokeJob.id === '' || karaokeJob.id === currentTrack?.id)
-                      ? karaokeJob
-                      : null;
-                  const label =
-                    job && job.id === ''
-                      ? t.karaokeDownloading.replace('{pct}', String(job.pct))
-                      : !vocalsOff
-                        ? t.karaokeVocals
-                        : job
-                          ? t.karaokePreparing.replace('{pct}', String(job.pct))
-                          : t.karaokeVocalsBack;
-                  return (
-                    <button
-                      type="button"
-                      className={`extra-icon-btn karaoke-btn${vocalsOff ? ' active' : ''}${job ? ' busy' : ''}`}
-                      aria-label={label}
-                      aria-pressed={vocalsOff}
-                      title={label}
-                      data-testid="karaoke-btn"
-                      disabled={!currentTrack || casting || job?.id === ''}
-                      onClick={() => void toggleVocals()}
-                    >
-                      <MicVocal size={20} />
-                    </button>
-                  );
-                })()}
               <button
                 type="button"
                 className={`extra-icon-btn lyrics-toggle-btn ${activeTab === 'player' ? 'active' : ''}`}
@@ -8854,7 +8749,13 @@ export default function App() {
               >
                 <Disc3 size={20} />
               </button>
-              {pluginStates['sleep-timer'] && <SleepTimerButton t={t} />}
+              <EffectsButton
+                t={t}
+                canLoop={!!currentTrack}
+                getTime={() => audio.currentTime || progressRef.current}
+                onEqualizer={() => openSettings('sound', 'equalizer')}
+              />
+              <SleepTimerButton t={t} />
               <CastButton
                 status={cast.status}
                 devices={cast.devices}
@@ -8862,6 +8763,7 @@ export default function App() {
                 onScan={() => void cast.scan()}
                 onPick={(d) => void startCast(d)}
                 onStop={cast.disconnect}
+                onPhone={() => openSettings('devices', 'remote-control')}
                 t={t}
               />
               <div className="volume-control-block" ref={volumeBlockRef} data-testid="volume-block">
@@ -8922,6 +8824,17 @@ export default function App() {
               >
                 <ListMusic size={20} />
               </button>
+              <button
+                type="button"
+                className={`extra-icon-btn mini-toggle-btn ${pluginStates['mini-player'] ? 'active' : ''}`}
+                aria-label={t['pluginName_mini-player']}
+                title={t['pluginName_mini-player']}
+                aria-pressed={!!pluginStates['mini-player']}
+                data-testid="mini-toggle"
+                onClick={() => togglePlugin('mini-player')}
+              >
+                <PictureInPicture2 size={20} />
+              </button>
             </div>
           </footer>
 
@@ -8947,96 +8860,6 @@ export default function App() {
         </div>
       </div>
 
-      {lyricsSourcesOpen && (
-        <ModalOverlay onClick={() => setLyricsSourcesOpen(false)} testId="lyrics-sources-overlay">
-          <div
-            className="glass-modal-container lyrics-sources-modal"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-header">
-              <h2>{t.lyricsSourcesManage}</h2>
-              <button
-                type="button"
-                className="modal-close-icon"
-                aria-label={t.winClose}
-                title={t.winClose}
-                onClick={() => setLyricsSourcesOpen(false)}
-              >
-                <X size={26} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="set-light-lyrics-label">
-                    {t.lightLyrics}
-                  </span>
-                  <span className="plugin-desc">{t.lightLyricsDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  className={`plugin-toggle${lightLyrics ? ' on' : ''}`}
-                  aria-checked={lightLyrics}
-                  aria-labelledby="set-light-lyrics-label"
-                  onClick={() => setLightLyrics(!lightLyrics)}
-                >
-                  <span className="plugin-toggle-knob" />
-                </button>
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="set-romanize-label">
-                    {t.lyricsRomanize}
-                  </span>
-                  <span className="plugin-desc">{t.lyricsRomanizeDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  className={`plugin-toggle${romanize ? ' on' : ''}`}
-                  aria-checked={romanize}
-                  aria-labelledby="set-romanize-label"
-                  onClick={() => romanizeLyrics.set(!romanize)}
-                >
-                  <span className="plugin-toggle-knob" />
-                </button>
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="set-translate-label">
-                    {t.lyricsTranslate}
-                  </span>
-                  <span className="plugin-desc">{t.lyricsTranslateDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  className={`plugin-toggle${translateLyricsOn ? ' on' : ''}`}
-                  aria-checked={translateLyricsOn}
-                  aria-labelledby="set-translate-label"
-                  onClick={() => translateLyrics.set(!translateLyricsOn)}
-                >
-                  <span className="plugin-toggle-knob" />
-                </button>
-              </div>
-              <PluginsPanel
-                lang={lang}
-                pluginStates={pluginChoices}
-                togglePlugin={togglePlugin}
-                onClose={() => undefined}
-                discordClientId={discordClientId}
-                saveDiscordClientId={saveDiscordClientId}
-                audio={audio}
-                getPosition={playbackTime}
-                currentTrack={currentTrack}
-                only={['smart-lyrics']}
-              />
-              <LyricsSourcesSettings lang={lang} />
-            </div>
-          </div>
-        </ModalOverlay>
-      )}
       {closeAsk && (
         <ModalOverlay
           onClick={() => setCloseAsk(false)}
@@ -9101,293 +8924,6 @@ export default function App() {
           </div>
         </ModalOverlay>
       )}
-      {isSettingsOpen && (
-        <ModalOverlay onClick={() => setIsSettingsOpen(false)} testId="settings-overlay">
-          <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>{t.generalSettings}</h2>
-              <button
-                type="button"
-                className="modal-close-icon"
-                aria-label={t.winClose}
-                title={t.winClose}
-                onClick={() => setIsSettingsOpen(false)}
-              >
-                <X size={26} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="set-remember-label">
-                    {t.rememberLogin}
-                  </span>
-                  <span className="plugin-desc">{t.rememberLoginDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  className={`plugin-toggle${rememberLogin ? ' on' : ''}`}
-                  aria-checked={rememberLogin}
-                  aria-labelledby="set-remember-label"
-                  onClick={async () => {
-                    const next = !rememberLogin;
-                    setRememberLoginState(next);
-                    setRememberLogin(next);
-                    if (next) {
-                      await persistSessionIfWanted();
-                    } else {
-                      await invoke('forget_ytm_session_file').catch(() => undefined);
-                    }
-                  }}
-                >
-                  <span className="plugin-toggle-knob" />
-                </button>
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="set-age-bypass-label">
-                    {t.ageBypass}
-                  </span>
-                  <span className="plugin-desc">{t.ageBypassDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  className={`plugin-toggle${ageBypass ? ' on' : ''}`}
-                  aria-checked={ageBypass}
-                  aria-labelledby="set-age-bypass-label"
-                  data-testid="age-bypass-toggle"
-                  onClick={() => {
-                    setAgeBypassState(!ageBypass);
-                    setAgeBypass(!ageBypass);
-                  }}
-                >
-                  <span className="plugin-toggle-knob" />
-                </button>
-              </div>
-              {isNativeAudio() && <AudioOutputSettings lang={lang} />}
-              {isNativeAudio() && (
-                <Toggle
-                  label={t.waveSeek}
-                  desc={t.waveSeekDesc}
-                  on={waveSeek}
-                  onChange={() => {
-                    localStorage.setItem(WAVE_SEEK_KEY, waveSeek ? '0' : '1');
-                    setWaveSeek(!waveSeek);
-                  }}
-                />
-              )}
-              {keepAwakeSupported() && (
-                <Toggle
-                  label={t.keepAwake}
-                  desc={t.keepAwakeDesc}
-                  on={keepAwake}
-                  onChange={() => {
-                    localStorage.setItem(KEEP_AWAKE_KEY, keepAwake ? '0' : '1');
-                    setKeepAwake(!keepAwake);
-                  }}
-                />
-              )}
-              <StartPageSetting lang={lang} />
-              <PanelGapSetting lang={lang} />
-              <CustomCssSetting lang={lang} />
-              <AutostartSetting lang={lang} />
-              <LocalFilesSetting lang={lang} />
-              <BackupSetting lang={lang} />
-              <HandoffSetting lang={lang} />
-              <HiddenTracksSetting lang={lang} />
-              {Object.keys(hiddenShelves).length > 0 && (
-                <div className="settings-row-item local-files-row">
-                  <span className="setting-label">{t.hiddenShelves}</span>
-                  {Object.entries(hiddenShelves).map(([key, { title }]) => {
-                    const name = key === QUICK_PICKS_SHELF ? t.quickPicks : title;
-                    return (
-                      <div key={key} className="local-files-folder">
-                        <span title={name}>{name}</span>
-                        <button
-                          type="button"
-                          className="np-cancel-btn"
-                          aria-label={`${t.hiddenShelvesRestore}: ${name}`}
-                          onClick={() => showShelf(key)}
-                        >
-                          {t.hiddenShelvesRestore}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              <h3 className="settings-group-title">{t.pluginCat_playback}</h3>
-              <PluginsPanel
-                lang={lang}
-                pluginStates={pluginChoices}
-                togglePlugin={togglePlugin}
-                onClose={() => undefined}
-                discordClientId={discordClientId}
-                saveDiscordClientId={saveDiscordClientId}
-                audio={audio}
-                getPosition={playbackTime}
-                currentTrack={currentTrack}
-                only={CORE_SETTINGS_IDS}
-              />
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.replayOnboarding}</span>
-                  <span className="plugin-desc">{t.replayOnboardingDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() => {
-                    resetOnboarding();
-                    setIsSettingsOpen(false);
-                    setShowOnboarding(true);
-                  }}
-                >
-                  {t.onbTourCta}
-                </button>
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label" id="settings-language-label">
-                    {t.language}
-                  </span>
-                  <span className="plugin-desc">{t.languageDesc}</span>
-                </div>
-                <Select
-                  value={lang}
-                  ariaLabel={t.language}
-                  options={LANGUAGES.map((l) => ({ value: l.code, label: l.name }))}
-                  onChange={changeLanguage}
-                />
-              </div>
-              <RegionSetting lang={lang} onChanged={changeRegion} />
-              {libAuthed === false && (
-                <div className="settings-row-item settings-toggle-row">
-                  <div className="settings-account-info">
-                    <span className="setting-label">{t.biTitle}</span>
-                    <span className="plugin-desc">{t.biDesc}</span>
-                  </div>
-                  <BrowserImport
-                    lang={lang}
-                    className="lang-option-btn settings-action-btn"
-                    onImported={importBrowserSession}
-                  />
-                </div>
-              )}
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.checkUpdates}</span>
-                  <span className="plugin-desc">
-                    {t.appVersion} {appVersion}
-                  </span>
-                  {updateStatus && (
-                    <span
-                      className={`settings-update-status tone-${
-                        updateStatus.kind === 'failed'
-                          ? 'error'
-                          : updateStatus.kind === 'unpublished' || updateStatus.kind === 'ahead'
-                            ? 'info'
-                            : 'success'
-                      }`}
-                      role="status"
-                    >
-                      {updateStatus.kind === 'newer'
-                        ? t.updateAvailableTag.replace('{tag}', () => updateStatus.tag || '')
-                        : updateStatus.kind === 'ahead'
-                          ? t.updateAhead
-                              .replace('{current}', () => appVersion)
-                              .replace('{tag}', () => updateStatus.tag || '')
-                          : updateStatus.kind === 'current'
-                            ? `${t.upToDate} (${updateStatus.tag})`
-                            : updateStatus.kind === 'unpublished'
-                              ? t.updateNotPublished
-                              : t.updateCheckFailed}
-                    </span>
-                  )}
-                </div>
-                {updateStatus?.installable ? (
-                  <button
-                    type="button"
-                    className="lang-option-btn settings-action-btn"
-                    disabled={updateInstalling !== false}
-                    onClick={() => void installAppUpdate()}
-                  >
-                    {updateInstalling === false
-                      ? t.updateNow
-                      : `${t.updateDownloading}${updateInstalling != null ? ` ${updateInstalling}%` : ''}`}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="lang-option-btn settings-action-btn"
-                    disabled={updateBusy}
-                    onClick={() => void checkForAppUpdate()}
-                  >
-                    {updateBusy ? t.checkingUpdates : t.checkUpdatesShort}
-                  </button>
-                )}
-              </div>
-              <AutoUpdateSetting lang={lang} />
-              <LocalApiSetting lang={lang} />
-              <LogsSetting lang={lang} />
-              <ReportSetting lang={lang} />
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.downloadPage}</span>
-                  <span className="plugin-desc">{t.aboutLegal}</span>
-                </div>
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() => void openUrl(updateStatus?.url || GITHUB_RELEASES)}
-                >
-                  {t.openRelease}
-                </button>
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.licenseTitle}</span>
-                  <span className="plugin-desc">{t.licenseDesc}</span>
-                </div>
-                {/* AGPL: źródło tej wersji, która działa, a nie bieżące main */}
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() =>
-                    void openUrl(`https://github.com/${GITHUB_REPO}/tree/v${appVersion}`)
-                  }
-                >
-                  {t.licenseView}
-                </button>
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() => setLicenseOpen(true)}
-                >
-                  {t.licenseRead}
-                </button>
-                {licenseOpen && <LicenseDialog t={t} onClose={() => setLicenseOpen(false)} />}
-              </div>
-              <div className="settings-row-item settings-toggle-row">
-                <div className="settings-account-info">
-                  <span className="setting-label">{t.supportApp}</span>
-                  <span className="plugin-desc">{t.supportAppDesc}</span>
-                </div>
-                <button
-                  type="button"
-                  className="lang-option-btn settings-action-btn"
-                  onClick={() => void openUrl(DONATE_URL)}
-                >
-                  {t.supportAppBtn}
-                </button>
-              </div>
-            </div>
-          </div>
-        </ModalOverlay>
-      )}
-
       <Suspense fallback={null}>
         {localLibOpen && (
           <LocalLibrary
@@ -9667,6 +9203,17 @@ export default function App() {
                       : t.ctxCopyLinkAt.replace('{time}', formatTime(sec))}
                   </button>
                 ))}
+              {ctxMenu.track.id === currentTrack?.id && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setCtxMenu(null);
+                    void handleShareCard();
+                  }}
+                >
+                  {t.shareCard}
+                </button>
+              )}
               {isYouTubeVideoId(ctxMenu.track.id) && (
                 <button
                   role="menuitem"
@@ -9674,8 +9221,6 @@ export default function App() {
                   onClick={() => {
                     const track = ctxMenu.track;
                     setCtxMenu(null);
-                    // pobranie to wybór użytkownika; wyłączona wtyczka ukrywałaby tylko listę pobranych
-                    pluginManager.setEnabled('offline-downloads', true);
                     pushToast(
                       t.dlStarted.replace('{title}', () => track.title),
                       'info'
@@ -9783,33 +9328,6 @@ export default function App() {
           </>,
           document.body
         )}
-      {isPluginsOpen && (
-        <Suspense
-          fallback={
-            <ModalOverlay onClick={() => setIsPluginsOpen(false)} testId="plugins-overlay">
-              <div className="glass-modal-container" onClick={(e) => e.stopPropagation()} />
-            </ModalOverlay>
-          }
-        >
-          <PluginsPanel
-            lang={lang}
-            pluginStates={pluginChoices}
-            togglePlugin={togglePlugin}
-            openId={pluginsOpenAt ?? undefined}
-            onClose={() => setIsPluginsOpen(false)}
-            discordClientId={discordClientId}
-            saveDiscordClientId={saveDiscordClientId}
-            audio={audio}
-            getPosition={playbackTime}
-            currentTrack={currentTrack}
-            onPlayTrack={(track, list) => {
-              setIsPluginsOpen(false);
-              void handleItemClick(track, t.historyTitle, list);
-            }}
-          />
-        </Suspense>
-      )}
-
       {plEdit && (
         <ModalOverlay onClick={() => !plEditBusy && setPlEdit(null)}>
           <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>

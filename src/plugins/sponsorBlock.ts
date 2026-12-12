@@ -100,7 +100,6 @@ export function sponsorBlockJump(id: string, t: number, d: number): number | nul
 export const sponsorBlockPlugin: ZenithPlugin = {
   id: 'sponsorblock',
   name: 'SponsorBlock',
-  category: 'playback',
   description: 'Skips talking, skits and sponsor breaks in music videos.',
   defaultEnabled: false,
   onSeek(position) {

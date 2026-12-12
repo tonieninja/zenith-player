@@ -299,7 +299,6 @@ pub fn mpris_update(
     _track_id: Option<String>,
     album: Option<String>,
     _url: Option<String>,
-    _speed_control: Option<bool>,
 ) {
     PLAYING.store(playing, Ordering::SeqCst);
     if let Some(s) = shuffle {

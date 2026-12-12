@@ -10,7 +10,7 @@ const SKIP = new Set([
   'zenith_ui_snapshot',
 ]);
 // pozycja (co 12 s) i statystyki (co 15 s) jadą do bazy przy najbliższej innej zmianie, bez własnego zapisu
-const NO_TRIGGER = new Set(['zenith_queue_pos', 'zenith_listen_stats']);
+const NO_TRIGGER = new Set(['zenith_queue_pos']);
 const dirty = new Map<string, string | null>();
 let timer: number | undefined;
 let inflight: Promise<unknown> = Promise.resolve();

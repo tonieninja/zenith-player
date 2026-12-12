@@ -64,7 +64,6 @@ function send(info: NowPlayingInfo) {
 export const discordPresencePlugin: ZenithPlugin = {
   id: 'discord-rpc',
   name: 'Discord Rich Presence',
-  category: 'integrations',
   description:
     'Shows the currently playing track, artist, cover art and a live progress bar on your Discord profile.',
   defaultEnabled: false,

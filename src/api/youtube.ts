@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { storedFlag } from '../lyrics/flag';
 import { Language, LANGUAGES, translations } from '../i18n';
 import { getExploreLayout, moodLabel } from '../i18n/plugins';
 import { pickForYou } from '../utils/feed';
@@ -1918,12 +1919,4 @@ export function setRememberLogin(enabled: boolean): void {
   localStorage.setItem(REMEMBER_LOGIN_KEY, enabled ? '1' : '0');
 }
 
-const AGE_BYPASS_KEY = 'zenith_age_bypass';
-
-export function getAgeBypass(): boolean {
-  return localStorage.getItem(AGE_BYPASS_KEY) !== '0';
-}
-
-export function setAgeBypass(enabled: boolean): void {
-  localStorage.setItem(AGE_BYPASS_KEY, enabled ? '1' : '0');
-}
+export const ageBypass = storedFlag('zenith_age_bypass', () => true);

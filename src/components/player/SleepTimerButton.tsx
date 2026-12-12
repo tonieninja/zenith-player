@@ -16,7 +16,7 @@ export function sleepLabel(sleep: Sleep, t: Record<string, string>): string {
     return t.sleepStopsIn.replace('{n}', () => String(Math.ceil(sleepSecondsLeft() / 60)));
   if (sleep?.kind === 'track') return t.sleepStopsAfterTrack;
   if (sleep?.kind === 'queue') return t.sleepStopsAtQueueEnd;
-  return t['pluginName_sleep-timer'];
+  return t.sleepTimer;
 }
 
 export function SleepTimerButton({ t }: { t: Record<string, string> }) {

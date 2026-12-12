@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import type { Strings } from '../../i18n';
 import { isLinuxDesktop } from '../../utils/auxWindow';
+import { ExternalLink } from '../ui/ExternalLink';
 
 const GUIDE = 'https://github.com/tonieninja/zenith-player/blob/main/docs/TROUBLESHOOTING.md#linux';
 
@@ -38,16 +38,7 @@ export function LinuxNote({ t, about }: { t: Strings; about: keyof Limits }) {
     if (!limits?.noPad) return null;
     return (
       <p className="plugin-desc">
-        {t.dualSenseNoAccess}{' '}
-        <a
-          href={GUIDE}
-          onClick={(e) => {
-            e.preventDefault();
-            void openUrl(GUIDE);
-          }}
-        >
-          {t.linuxGuide}
-        </a>
+        {t.dualSenseNoAccess} <ExternalLink href={GUIDE}>{t.linuxGuide}</ExternalLink>
       </p>
     );
   }

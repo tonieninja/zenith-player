@@ -11,26 +11,15 @@ export interface NowPlayingInfo {
   album?: string;
 }
 
-export type PluginCategory =
-  'playback' | 'sound' | 'lyrics' | 'control' | 'integrations' | 'interface';
-
-export const PLUGIN_CATEGORY_ORDER: PluginCategory[] = [
-  'playback',
-  'sound',
-  'lyrics',
-  'control',
-  'integrations',
-  'interface',
-];
-
 export interface ZenithPlugin {
   id: string;
   name: string;
   description: string;
-  category: PluginCategory;
   defaultEnabled: boolean;
-  /** Wbudowana funkcja odtwarzacza: 'always' zawsze działa, 'toggle' ma przełącznik w ustawieniach, nie we wtyczkach. */
-  core?: 'always' | 'toggle';
+  /** Działa zawsze i nie ma przełącznika. */
+  always?: true;
+  /** Niszowy dodatek: stoi w Wtyczkach z tą etykietą, a reszta ma przełącznik w ustawieniach. */
+  extra?: 'sound' | 'control' | 'integrations';
   /** Systemy, na których wtyczka w ogóle może działać; gdzie indziej jej nie ma na liście ani w menedżerze. */
   platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;

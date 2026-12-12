@@ -27,6 +27,15 @@ export function exclusiveNote(t: Strings, n: ExclusiveNote): string {
   return text[n.reason] ?? t.audioExclusiveError;
 }
 
+export function resetAudioOutput(): Promise<unknown> {
+  for (const k of [OUTPUT_DEVICE_KEY, EXCLUSIVE_KEY, PAUSE_ON_LOSS_KEY]) localStorage.removeItem(k);
+  return Promise.allSettled([
+    invoke('zaudio_set_output_device', { name: null }),
+    invoke('zaudio_set_exclusive', { on: false }),
+    invoke('zaudio_set_pause_on_loss', { on: false }),
+  ]);
+}
+
 export function AudioOutputSettings({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [devices, setDevices] = useState<[id: string, label: string][] | null>(null);

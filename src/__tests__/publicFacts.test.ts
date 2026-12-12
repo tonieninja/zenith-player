@@ -5,15 +5,18 @@ import metainfo from '../../src-tauri/linux/zenith.metainfo.xml?raw';
 import pluginsCard from '../../assets/card-plugins.svg?raw';
 import siteEn from '../../site/index.html?raw';
 import sitePl from '../../site/pl/index.html?raw';
-import { ALL_PLUGINS } from '../plugins';
+import { pluginOf, SETTINGS } from '../components/settings/registry';
 import { LANGUAGES } from '../i18n';
 
 // szacunki z pomiaru zmienia się tylko tu; test pokaże każde miejsce w README i na stronie do poprawy
 const TRAY_RAM_MB = 15;
 // instalator x64 z wydania 4.10.2, 12.2 MB w zapisie GitHuba; strona bierze liczbę z wydania przy wdrożeniu
 const INSTALLER_MB = 12;
-// wtyczki z panelu: bez wbudowanych funkcji, które mają przełącznik w ustawieniach albo działają zawsze
-const PLUGINS = ALL_PLUGINS.filter((p) => !p.core).length;
+// wiersze ustawień z jednym przełącznikiem; funkcje zawsze włączone się nie liczą
+const FEATURES = SETTINGS.filter((e) => {
+  const p = pluginOf(e.id);
+  return e.flag || (p && !p.always);
+}).length;
 
 const FILES: Record<string, string> = {
   'README.md': readme,
@@ -25,12 +28,12 @@ const FILES: Record<string, string> = {
 };
 
 const FACTS: [string, RegExp, number][] = [
-  ['README.md', /(\d+) plugins/g, PLUGINS],
-  ['docs/PLUGINS.md', /(\d+) plugins/g, PLUGINS],
-  ['zenith.metainfo.xml', /(\d+) plugins/g, PLUGINS],
-  ['card-plugins.svg', /(\d+) plugins/g, PLUGINS],
-  ['site/index.html', /<h3>Plugins<\/h3>\s*<span class="len">(\d+)</g, PLUGINS],
-  ['site/pl/index.html', /<h3>Wtyczki<\/h3>\s*<span class="len">(\d+)</g, PLUGINS],
+  ['README.md', /(\d+) optional features/g, FEATURES],
+  ['docs/PLUGINS.md', /(\d+) optional features/g, FEATURES],
+  ['zenith.metainfo.xml', /(\d+) optional features/g, FEATURES],
+  ['card-plugins.svg', /(\d+) optional features/g, FEATURES],
+  ['site/index.html', /<h3>Optional features<\/h3>\s*<span class="len">(\d+)</g, FEATURES],
+  ['site/pl/index.html', /<h3>Funkcje do wyboru<\/h3>\s*<span class="len">(\d+)</g, FEATURES],
   ['README.md', /(\d+) MB of RAM/g, TRAY_RAM_MB],
   ['README.md', /in the tray alone (\d+) MB/g, TRAY_RAM_MB],
   ['site/index.html', /(\d+) MB (?:of RAM )?in the tray/g, TRAY_RAM_MB],
@@ -45,6 +48,11 @@ const FACTS: [string, RegExp, number][] = [
 ];
 
 describe('numbers in the README, docs and website', () => {
+  it('docs/PLUGINS.md describes every feature that has a switch or always runs', () => {
+    for (const e of SETTINGS)
+      if (pluginOf(e.id)) expect(pluginsDoc, e.id).toContain(`| \`${e.id}\``);
+  });
+
   it.each([
     ['site/index.html', siteEn, 'Languages'],
     ['site/pl/index.html', sitePl, 'Języki'],

@@ -26,7 +26,7 @@ it('runs nothing in safe mode but lets the user change what starts next time', a
   }));
 
   pluginManager.startSafe();
-  const always = pluginManager.plugins.filter((p) => p.core === 'always').map((p) => p.id);
+  const always = pluginManager.plugins.filter((p) => p.always).map((p) => p.id);
   const on = Object.entries(pluginManager.getStates()).filter(([, v]) => v);
   expect(on.map(([id]) => id).sort()).toEqual(always.sort());
   expect(pluginManager.isEnabled('sponsorblock')).toBe(false);

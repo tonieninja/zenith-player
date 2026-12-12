@@ -8,8 +8,6 @@ let last: NowPlayingInfo | null = null;
 export interface MprisExtras {
   volume: number;
   rate: number;
-  /** Wtyczka tempa włączona: MPRIS pozwala wtedy zmieniać tempo w zakresie jej stopni. */
-  speedControl: boolean;
   loopMode: 'off' | 'all' | 'one';
   shuffle: boolean;
 }
@@ -18,12 +16,6 @@ let extras: MprisExtras | null = null;
 // pozycja przychodzi od wołającego, bo `last` pamięta ją tylko z ostatniej zmiany utworu lub pauzy
 export function setMprisExtras(e: MprisExtras, position: number) {
   extras = e;
-  if (last) pushNative({ ...last, position });
-}
-
-// wybór tempa żyje w panelu wtyczek, a MPRIS liczy z niego pozycję między aktualizacjami
-export function setMprisRate(rate: number, position: number) {
-  if (extras) extras = { ...extras, rate };
   if (last) pushNative({ ...last, position });
 }
 
@@ -45,7 +37,6 @@ function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
     trackId: info?.id ?? null,
     album: info?.album || null,
     url: isYouTubeVideoId(info?.id) ? `https://music.youtube.com/watch?v=${info?.id}` : null,
-    speedControl: extras?.speedControl ?? null,
   });
 }
 
@@ -103,10 +94,9 @@ function wireActions() {
 export const mediaSessionPlugin: ZenithPlugin = {
   id: 'media-session',
   name: 'Media session',
-  category: 'control',
   description: 'OS Now Playing / lock-screen controls and media keys integration.',
   defaultEnabled: true,
-  core: 'always',
+  always: true,
   onEnable() {
     wireActions();
   },

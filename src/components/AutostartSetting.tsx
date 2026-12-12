@@ -39,6 +39,9 @@ export function Toggle({
   );
 }
 
+export const resetAutostart = () =>
+  invoke('autostart_set', { enabled: false, minimized: false }).catch(() => undefined);
+
 // stan czytany z systemu (rejestr, ~/.config/autostart, LaunchAgents), bo użytkownik mógł go zmienić poza aplikacją
 export function AutostartSetting({ lang }: { lang: Language }) {
   const t = translations[lang];

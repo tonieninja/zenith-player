@@ -16,11 +16,9 @@ export async function syncCloseToTray(enabled: boolean): Promise<boolean> {
 export const systemTrayPlugin: ZenithPlugin = {
   id: 'system-tray',
   name: 'System tray',
-  category: 'interface',
   description:
     'Closing the window keeps Zenith playing in the tray; its menu shows the track and has playback and Favorites controls.',
   defaultEnabled: true,
-  core: 'toggle',
   onEnable() {
     void syncCloseToTray(true);
   },

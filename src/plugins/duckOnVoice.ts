@@ -161,9 +161,9 @@ export function stopDuckMonitor() {
 export const duckOnVoicePlugin: ZenithPlugin = {
   id: 'duck-on-voice',
   name: 'Voice ducking',
-  category: 'sound',
   description: 'Lowers music volume when your microphone detects speech (Discord, calls).',
   defaultEnabled: false,
+  extra: 'sound',
   onDisable() {
     stopDuckMonitor();
   },

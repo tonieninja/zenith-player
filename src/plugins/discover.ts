@@ -60,7 +60,6 @@ export function discoverSection(lang: Language, title: string): Promise<Section 
 export const discoverPlugin: ZenithPlugin = {
   id: 'discover',
   name: 'Discover',
-  category: 'integrations',
   description:
     'Adds a home row with artists close to the ones you play most, found through Deezer. Only the names of your top artists are sent.',
   defaultEnabled: false,

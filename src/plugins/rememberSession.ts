@@ -48,8 +48,7 @@ export const saveShowRemaining = (on: boolean) => saveFlag(REMAINING_KEY, on ? '
 export const rememberSessionPlugin: ZenithPlugin = {
   id: 'remember-session',
   name: 'Remember player state',
-  category: 'playback',
   description: 'Brings back your queue, shuffle, repeat and volume when you reopen Zenith.',
   defaultEnabled: true,
-  core: 'always',
+  always: true,
 };

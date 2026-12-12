@@ -1,13 +1,12 @@
+import { storedFlag } from '../lyrics/flag';
 import { ZenithPlugin } from './types';
 
 export const crossfadePlugin: ZenithPlugin = {
   id: 'crossfade',
   name: 'Crossfade',
-  category: 'playback',
   description:
     'Equal-power blends between tracks near the end and on manual skips. Albums can play gapless instead.',
   defaultEnabled: false,
-  core: 'toggle',
 };
 
 export const CROSSFADE_SECS_KEY = 'zenith_crossfade_secs';
@@ -21,35 +20,19 @@ export function getCrossfadeSeconds(): number {
   return CROSSFADE_DEFAULT_SECS;
 }
 
-export function saveCrossfadeSeconds(secs: number) {
-  localStorage.setItem(CROSSFADE_SECS_KEY, String(secs));
-}
-
-export const AUTOMIX_KEY = 'zenith_automix';
-
-export function getAutomix(): boolean {
-  return localStorage.getItem(AUTOMIX_KEY) === '1';
-}
-
-export function saveAutomix(on: boolean) {
-  localStorage.setItem(AUTOMIX_KEY, on ? '1' : '0');
-}
-
 // przejścia prowadzi Rust, więc zmiana ustawienia musi od razu trafić do jego planu
 export const PLAN_CHANGED_EVENT = 'zenith-plan-changed';
 
-export const GAPLESS_ALBUMS_KEY = 'zenith_gapless_albums';
+export function saveCrossfadeSeconds(secs: number) {
+  localStorage.setItem(CROSSFADE_SECS_KEY, String(secs));
+  window.dispatchEvent(new Event(PLAN_CHANGED_EVENT));
+}
+
+export const automix = storedFlag('zenith_automix');
+export const gaplessAlbums = storedFlag('zenith_gapless_albums', () => true);
 export const GAPLESS_LEAD_SECS = 0.6;
 export const GAPLESS_BLEND_SECS = 0.08;
 export const GAPLESS_PREROLL_SECS = 12;
-
-export function getGaplessAlbums(): boolean {
-  return localStorage.getItem(GAPLESS_ALBUMS_KEY) !== '0';
-}
-
-export function saveGaplessAlbums(on: boolean) {
-  localStorage.setItem(GAPLESS_ALBUMS_KEY, on ? '1' : '0');
-}
 
 // to samo sprawdzenie robi Rust (headless::other_album); bez danych o albumie zostaje gapless
 export function otherAlbum(

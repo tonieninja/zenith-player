@@ -60,6 +60,6 @@ warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first 
   and AirPlay.
 - `src-tauri/src/karaoke.rs`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
-- `src/plugins`: one file per plugin, listed in [PLUGINS.md](PLUGINS.md).
+- `src/plugins`: one file per optional feature, listed in [PLUGINS.md](PLUGINS.md).
 - `src/App.tsx`: most of the UI state. Yes, it's about 8800 lines. It gets split up as more of it moves to Rust
   and when the UI moves to a native toolkit.

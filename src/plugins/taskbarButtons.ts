@@ -29,7 +29,6 @@ function progress(position: number, duration: number) {
 export const taskbarButtonsPlugin: ZenithPlugin = {
   id: 'taskbar-buttons',
   name: 'Taskbar buttons',
-  category: 'control',
   description:
     'Previous, play/pause and next under the window preview, song progress and a pause badge on the taskbar icon, and the same controls in its right-click menu.',
   defaultEnabled: true,

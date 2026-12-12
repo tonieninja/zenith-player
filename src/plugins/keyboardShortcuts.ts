@@ -80,9 +80,8 @@ import { ZenithPlugin } from './types';
 export const keyboardShortcutsPlugin: ZenithPlugin = {
   id: 'keyboard-shortcuts',
   name: 'Keyboard shortcuts',
-  category: 'control',
   description:
     'Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ = back/forward, Ctrl+F or / = search.',
   defaultEnabled: true,
-  core: 'always',
+  always: true,
 };

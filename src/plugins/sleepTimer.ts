@@ -1,5 +1,3 @@
-import { ZenithPlugin } from './types';
-
 export const SLEEP_TIMER_OPTIONS = [15, 30, 45, 60, 90] as const;
 
 export type Sleep = { kind: 'time'; endsAt: number } | { kind: 'track' } | { kind: 'queue' } | null;
@@ -57,16 +55,3 @@ export function sleepStopsHere(atQueueEnd: boolean): boolean {
 export function sleepSecondsLeft(): number {
   return sleep?.kind === 'time' ? Math.max(0, Math.ceil((sleep.endsAt - Date.now()) / 1000)) : 0;
 }
-
-export const sleepTimerPlugin: ZenithPlugin = {
-  id: 'sleep-timer',
-  name: 'Sleep timer',
-  category: 'playback',
-  description:
-    'A moon button in the player bar stops the music after a set time, after this track or when the queue ends.',
-  defaultEnabled: true,
-  onDisable() {
-    // bez przycisku nie byłoby widać, że coś odlicza
-    setSleep(null);
-  },
-};

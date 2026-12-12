@@ -5,8 +5,6 @@ import { currentLang } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
 import { guestLyricsConfig } from '../lyrics/prefs';
 import { isYouTubeVideoId } from '../utils/covers';
-import { ZenithPlugin } from './types';
-
 export const downloadTags = storedFlag('zenith_download_tags');
 // tekst siedzi w tagach, więc działa tylko razem z downloadTags
 export const downloadLyrics = storedFlag('zenith_download_lyrics', () => true);
@@ -190,11 +188,3 @@ export function formatBytes(n: number): string {
 export function entryToTrack(d: DownloadEntry): Track {
   return { id: d.id, type: 'track', title: d.title, artist: d.artist, cover: d.cover };
 }
-
-export const offlineDownloadsPlugin: ZenithPlugin = {
-  id: 'offline-downloads',
-  name: 'Offline downloads',
-  category: 'playback',
-  description: 'Save tracks to disk and play them without internet.',
-  defaultEnabled: false,
-};

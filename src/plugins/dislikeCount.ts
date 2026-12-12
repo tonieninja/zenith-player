@@ -36,7 +36,6 @@ export function fetchVotes(id: string): Promise<Votes | null> {
 export const dislikeCountPlugin: ZenithPlugin = {
   id: 'dislike-count',
   name: 'Thumbs down count',
-  category: 'integrations',
   description:
     'Shows under the title in Now playing how many people liked and disliked the song on YouTube, as estimated by Return YouTube Dislike. Its server gets the id of each song you open there.',
   defaultEnabled: false,

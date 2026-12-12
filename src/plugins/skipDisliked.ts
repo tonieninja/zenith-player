@@ -29,11 +29,9 @@ export function skipIfDisliked(id: string) {
 export const skipDislikedPlugin: ZenithPlugin = {
   id: 'skip-disliked',
   name: 'Skip disliked songs',
-  category: 'playback',
   description:
     "Disliking the song that's playing skips it right away, and songs you disliked are skipped in every queue.",
   defaultEnabled: true,
-  core: 'toggle',
   onEnable() {
     void invoke<string[]>('db_disliked')
       .then((ids) => ids.forEach((id) => disliked.add(id)))

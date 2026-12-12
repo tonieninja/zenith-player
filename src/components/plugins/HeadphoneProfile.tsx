@@ -88,7 +88,7 @@ export function HeadphoneProfile({ lang }: { lang: Language }) {
           <Search size={14} className="peq-search-icon" aria-hidden />
           <input
             type="search"
-            className="np-input"
+            className="settings-text-input np-input"
             placeholder={t.peqSearch}
             aria-label={t.peqSearch}
             value={query}

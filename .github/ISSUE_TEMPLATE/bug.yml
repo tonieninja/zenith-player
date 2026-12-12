@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Zenith version
-      description: Settings → General shows it next to Check for updates. Report a problem there fills in this page for you.
+      description: Settings → System and updates shows it. Report a problem in About and help fills in this page for you.
     validations:
       required: true
   - type: dropdown
@@ -58,7 +58,7 @@ body:
     attributes:
       label: Log
       description: >-
-        Settings → General → Report a problem puts the log in your clipboard, so paste it here. Cookies, tokens, your
+        Settings → About and help → Report a problem puts the log in your clipboard, so paste it here. Cookies, tokens, your
         user name and stream addresses are already removed. If Zenith doesn't start, attach the zenith.log file
         described in docs/TROUBLESHOOTING.md.
       render: text
@@ -66,4 +66,4 @@ body:
     id: extra
     attributes:
       label: Anything else
-      description: Screenshots, plugins you have on, a track where it happens, whether you're signed in.
+      description: Screenshots, features you have on, a track where it happens, whether you're signed in.

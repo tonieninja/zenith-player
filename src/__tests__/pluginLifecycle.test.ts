@@ -200,7 +200,7 @@ async function drive(p: ZenithPlugin, n: number) {
 
 // wtyczki „always” nie dają się wyłączyć z menedżera, więc ich cykl sprawdzamy na samych hakach
 async function setOn(p: ZenithPlugin, on: boolean) {
-  if (p.core === 'always') await (on ? p.onEnable?.() : p.onDisable?.());
+  if (p.always) await (on ? p.onEnable?.() : p.onDisable?.());
   else pluginManager.setEnabled(p.id, on);
   await flush();
 }
@@ -210,7 +210,7 @@ describe('plugin lifecycle', () => {
     vi.useFakeTimers();
     localStorage.clear();
     pluginManager.reloadFromStorage();
-    for (const p of ALL_PLUGINS) if (p.core !== 'always') pluginManager.setEnabled(p.id, false);
+    for (const p of ALL_PLUGINS) if (!p.always) pluginManager.setEnabled(p.id, false);
   });
   afterEach(() => {
     vi.clearAllTimers();
@@ -237,7 +237,7 @@ describe('plugin lifecycle', () => {
     it(`${p.id}: toggled off while turning on leaves nothing behind`, async () => {
       await setOn(p, false);
       const before = snapshot();
-      if (p.core === 'always') {
+      if (p.always) {
         void p.onEnable?.();
         void p.onDisable?.();
       } else {

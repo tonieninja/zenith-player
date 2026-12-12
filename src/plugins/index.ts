@@ -1,9 +1,7 @@
 import { abLoopPlugin } from './abLoop';
-import { karaokePlugin } from './karaoke';
 import { ambientGlowPlugin } from './ambientGlow';
 import { musicVideoPlugin } from './musicVideo';
 import { autoPauseBlurPlugin } from './autoPauseBlur';
-import { copyTrackLinkPlugin } from './copyTrackLink';
 import { crossfadePlugin } from './crossfade';
 import { discordPresencePlugin } from './discordPresence';
 import { dualSensePlugin } from './dualSense';
@@ -15,25 +13,19 @@ import { ytmHistoryPlugin } from './ytmHistory';
 import { fadeOnPausePlugin } from './fadeOnPause';
 import { globalHotkeysPlugin } from './globalHotkeys';
 import { keyboardShortcutsPlugin } from './keyboardShortcuts';
-import { listeningHistoryPlugin } from './listeningHistory';
+import { playHistoryPlugin } from './playHistory';
 import { listeningRoomPlugin } from './listeningRoom';
 import { lyricsOverlayPlugin } from './lyricsOverlay';
 import { mediaSessionPlugin } from './mediaSession';
-import { offlineDownloadsPlugin } from './offlineDownloads';
 import { miniPlayerPlugin } from './miniPlayer';
-import { playbackSpeedPlugin } from './playbackSpeed';
 import { preloadNextPlugin } from './preloadNext';
 import { remoteControlPlugin } from './remoteControl';
 import { rememberSessionPlugin } from './rememberSession';
 import { secondScreenLyricsPlugin } from './secondScreenLyrics';
-import { shareCardPlugin } from './shareCard';
-import { sleepTimerPlugin } from './sleepTimer';
 import { smoothVolumePlugin } from './smoothVolume';
-import { STAGE_BUNDLE, zenithStagePlugin } from './stage';
 import { smartLyricsPlugin } from './smartLyrics';
 import { sponsorBlockPlugin } from './sponsorBlock';
 import { dislikeCountPlugin } from './dislikeCount';
-import { statsTrackerPlugin } from './statsTracker';
 import { systemTrayPlugin } from './systemTray';
 import { webhookPlugin } from './webhook';
 import { windowTitlePlugin } from './windowTitle';
@@ -44,80 +36,18 @@ import { blockArtistsPlugin } from './blockArtists';
 import { skipAiMusicPlugin } from './skipAiMusic';
 import { skipDislikedPlugin } from './skipDisliked';
 import { hideExplicitPlugin, restrictedModePlugin } from './hideExplicit';
-import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
+import { resetPlaybackEffects } from './playbackSpeed';
+import { VOCALS_OFF_KEY } from './karaoke';
+import { NowPlayingInfo, ZenithPlugin } from './types';
 import { PRIVATE_SILENCED, isPrivate, subscribePrivate } from './privateSession';
 
 const STORAGE_KEY = 'zenith_plugins_enabled';
 
-export const PLUGIN_ORDER = [
-  'preload-next',
-  'remember-session',
-  'crossfade',
-  'offline-downloads',
-  'sleep-timer',
-  'playback-speed',
-  'ab-loop',
-  'karaoke',
-  'sponsorblock',
-  'skip-disliked',
-  'hide-explicit',
-  'restricted-mode',
-  'block-artists',
-  'skip-ai-music',
-  'auto-pause-blur',
-  'equalizer',
-  'loudness-normalization',
-  'fade-on-pause',
-  'smooth-volume',
-  'duck-on-voice',
-  'smart-lyrics',
-  'lyrics-overlay',
-  'second-screen-lyrics',
-  'media-session',
-  'taskbar-buttons',
-  'zenith-links',
-  'global-hotkeys',
-  'keyboard-shortcuts',
-  'remote-control',
-  'dualsense-pad',
-  'webhook',
-  'lastfm-scrobbler',
-  'listenbrainz-scrobbler',
-  'ytm-history',
-  'discover',
-  'dislike-count',
-  'discord-rpc',
-  'listening-room',
-  'zenith-stage',
-  'share-card',
-  'copy-track-link',
-  'system-tray',
-  'window-title',
-  'ambient-glow',
-  'music-video',
-  'mini-player',
-  'stats-tracker',
-  'listening-history',
-];
-
-/** Wbudowane funkcje w kolejności, w jakiej stoją w ustawieniach ogólnych. */
-export const CORE_SETTINGS_IDS = [
-  'remember-session',
-  'preload-next',
-  'crossfade',
-  'skip-disliked',
-  'hide-explicit',
-  'restricted-mode',
-  'media-session',
-  'keyboard-shortcuts',
-  'system-tray',
-  'ytm-history',
-];
-
-function pluginRank(id: string): number {
-  const i = PLUGIN_ORDER.indexOf(id);
-  return i < 0 ? PLUGIN_ORDER.length : i;
-}
+// wbudowane na stałe: efekt ustawiony kiedyś przy wyłączonej wtyczce nie może sam zagrać po aktualizacji
+const BUILT_IN: Record<string, () => void> = {
+  'playback-speed': resetPlaybackEffects,
+  karaoke: () => localStorage.removeItem(VOCALS_OFF_KEY),
+};
 
 export const AUX_WINDOW_PLUGINS: Record<string, string> = {
   'lyrics-overlay': 'lyrics-overlay',
@@ -135,7 +65,6 @@ export function pluginSupported(p: ZenithPlugin, ua = navigator.userAgent || '')
 
 export const ALL_PLUGINS: ZenithPlugin[] = [
   abLoopPlugin,
-  karaokePlugin,
   skipDislikedPlugin,
   hideExplicitPlugin,
   restrictedModePlugin,
@@ -144,7 +73,6 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   ambientGlowPlugin,
   musicVideoPlugin,
   autoPauseBlurPlugin,
-  copyTrackLinkPlugin,
   crossfadePlugin,
   discordPresencePlugin,
   dualSensePlugin,
@@ -153,26 +81,21 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   fadeOnPausePlugin,
   globalHotkeysPlugin,
   keyboardShortcutsPlugin,
-  listeningHistoryPlugin,
+  playHistoryPlugin,
   listeningRoomPlugin,
   loudnessPlugin,
   lastfmPlugin,
   listenbrainzPlugin,
   lyricsOverlayPlugin,
   mediaSessionPlugin,
-  offlineDownloadsPlugin,
   miniPlayerPlugin,
-  playbackSpeedPlugin,
   preloadNextPlugin,
   rememberSessionPlugin,
   remoteControlPlugin,
   secondScreenLyricsPlugin,
-  shareCardPlugin,
-  sleepTimerPlugin,
   smartLyricsPlugin,
   smoothVolumePlugin,
   sponsorBlockPlugin,
-  statsTrackerPlugin,
   systemTrayPlugin,
   taskbarButtonsPlugin,
   webhookPlugin,
@@ -181,7 +104,6 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   dislikeCountPlugin,
   ytmHistoryPlugin,
   zenithLinksPlugin,
-  zenithStagePlugin,
 ];
 
 function catchAsync(hook: () => unknown) {
@@ -209,7 +131,7 @@ class PluginManager {
     });
   }
 
-  private readStored() {
+  private readStored(): Record<string, boolean> {
     let stored: Record<string, boolean>;
     try {
       stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
@@ -219,9 +141,9 @@ class PluginManager {
     // zapisane „null” albo liczba dałyby biały ekran przy starcie
     if (!stored || typeof stored !== 'object') stored = {};
     for (const plugin of this.plugins) {
-      this.enabled[plugin.id] =
-        plugin.core === 'always' || (stored[plugin.id] ?? plugin.defaultEnabled);
+      this.enabled[plugin.id] = plugin.always || (stored[plugin.id] ?? plugin.defaultEnabled);
     }
+    return stored;
   }
 
   /** Tryb awaryjny: nic nie działa, ale wybór zostaje, żeby dało się wyłączyć to, co psuje start. */
@@ -230,12 +152,16 @@ class PluginManager {
   }
 
   private masked(id: string): boolean {
-    if (this.safe) return this.plugins.find((p) => p.id === id)?.core !== 'always';
+    if (this.safe) return !this.plugins.find((p) => p.id === id)?.always;
     return isPrivate() && PRIVATE_SILENCED.has(id);
   }
 
   reloadFromStorage() {
-    this.readStored();
+    const stored = this.readStored();
+    // dopiero tu, bo przy wczytaniu modułu kopia z bazy przywróciłaby usunięte klucze
+    for (const id of Object.keys(BUILT_IN)) if (stored[id] === false) BUILT_IN[id]();
+    for (const key of ['zenith_listen_stats', 'zenith_listening_history'])
+      localStorage.removeItem(key);
     this.persist();
   }
 
@@ -323,19 +249,9 @@ class PluginManager {
     this.setEnabled(id, !this.enabled[id]);
   }
 
-  byCategory(): Record<PluginCategory, ZenithPlugin[]> {
-    const groups = Object.fromEntries(
-      PLUGIN_CATEGORY_ORDER.map((c) => [c, [] as ZenithPlugin[]])
-    ) as Record<PluginCategory, ZenithPlugin[]>;
-    for (const p of this.plugins) groups[p.category].push(p);
-    for (const c of PLUGIN_CATEGORY_ORDER)
-      groups[c].sort((a, b) => pluginRank(a.id) - pluginRank(b.id));
-    return groups;
-  }
-
   setEnabled(id: string, on: boolean) {
     if (this.enabled[id] === on) return;
-    if (!on && this.plugins.find((p) => p.id === id)?.core === 'always') return;
+    if (!on && this.plugins.find((p) => p.id === id)?.always) return;
     this.enabled[id] = on;
     if (on) this.enabledAt[id] = Date.now();
     this.persist();
@@ -349,11 +265,6 @@ class PluginManager {
       });
     } else catchAsync(() => (on ? plugin.onEnable?.() : plugin.onDisable?.()));
 
-    if (id === 'zenith-stage') {
-      for (const bundled of STAGE_BUNDLE) {
-        if (Boolean(this.enabled[bundled]) !== on) this.setEnabled(bundled, on);
-      }
-    }
     this.emitChange();
   }
 
@@ -394,7 +305,5 @@ class PluginManager {
   }
 }
 
-// liczba wtyczek na stronie i w README to wszystkie wbudowane, a lista w aplikacji tylko te dla tego systemu
 export const pluginManager = new PluginManager(ALL_PLUGINS.filter((p) => pluginSupported(p)));
-export type { NowPlayingInfo, ZenithPlugin, PluginCategory };
-export { PLUGIN_CATEGORY_ORDER } from './types';
+export type { NowPlayingInfo, ZenithPlugin };

@@ -77,13 +77,10 @@ export function subscribeAbLoop(fn: (s: AbLoopState) => void): () => void {
 export const abLoopPlugin: ZenithPlugin = {
   id: 'ab-loop',
   name: 'A-B loop',
-  category: 'playback',
   description: 'Mark two points in a track and loop between them.',
-  defaultEnabled: false,
+  defaultEnabled: true,
+  always: true,
   onTrackChange() {
-    clearAbLoop();
-  },
-  onDisable() {
     clearAbLoop();
   },
 };

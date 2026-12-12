@@ -124,7 +124,6 @@ export async function syncGlobalHotkeys(enabled: boolean): Promise<number> {
 export const globalHotkeysPlugin: ZenithPlugin = {
   id: 'global-hotkeys',
   name: 'Global hotkeys',
-  category: 'control',
   description:
     'Play/pause, next, previous, volume and like from any app. Every combo can be changed.',
   // na Linuksie klawisze mediów obsługuje MPRIS, a prośba KDE/GNOME o skróty ma paść dopiero po włączeniu

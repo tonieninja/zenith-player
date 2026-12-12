@@ -14,15 +14,15 @@ export function applyPanelGap(px = read()) {
   document.documentElement.style.setProperty('--panel-gap', `${px}px`);
 }
 
+export function setPanelGap(px: number) {
+  localStorage.setItem(KEY, String(px));
+  applyPanelGap(px);
+}
+
 // ukryty panel KDE albo pasek zadań wysuwa się po dotknięciu krawędzi i zasłania przyciski odtwarzacza
 export function PanelGapSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [value, setValue] = useState(read);
-  const choose = (px: number) => {
-    setValue(px);
-    localStorage.setItem(KEY, String(px));
-    applyPanelGap(px);
-  };
   return (
     <div className="settings-row-item settings-toggle-row">
       <div className="settings-account-info">
@@ -32,7 +32,10 @@ export function PanelGapSetting({ lang }: { lang: Language }) {
       <Select
         value={value}
         options={SIZES.map((px) => ({ value: px, label: px ? `${px} px` : t.panelGapNone }))}
-        onChange={choose}
+        onChange={(px) => {
+          setValue(px);
+          setPanelGap(px);
+        }}
         ariaLabel={t.panelGap}
       />
     </div>

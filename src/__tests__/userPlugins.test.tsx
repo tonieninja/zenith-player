@@ -5,7 +5,12 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
-const { UserPlugins } = await import('../components/UserPlugins');
+vi.mock('../audio/engine', async (orig) => ({
+  ...(await orig<typeof import('../audio/engine')>()),
+  isNativeAudio: () => true,
+}));
+
+const { UserPlugins, useUserPlugins } = await import('../components/UserPlugins');
 const { translations } = await import('../i18n');
 
 beforeAll(() => {
@@ -28,12 +33,16 @@ const PLUGIN = {
   error: null,
 };
 
+function Page() {
+  return <UserPlugins t={translations.en} state={useUserPlugins(translations.en, true)} />;
+}
+
 describe('user plugins', () => {
   it('lists permissions in plain words and turns a plugin on', async () => {
     invoke.mockResolvedValueOnce([PLUGIN]);
     const el = document.createElement('div');
     document.body.appendChild(el);
-    await act(async () => createRoot(el).render(<UserPlugins t={translations.en} />));
+    await act(async () => createRoot(el).render(<Page />));
     expect(el.textContent).toContain('Can: control playback');
 
     invoke.mockResolvedValueOnce([{ ...PLUGIN, enabled: true }]);
@@ -49,7 +58,7 @@ describe('user plugins', () => {
     invoke.mockResolvedValueOnce([PLUGIN]);
     const el = document.createElement('div');
     document.body.appendChild(el);
-    await act(async () => createRoot(el).render(<UserPlugins t={translations.en} />));
+    await act(async () => createRoot(el).render(<Page />));
     const remove = () => el.querySelector<HTMLButtonElement>('[aria-label^="Remove"], .is-armed')!;
     await act(async () => remove().click());
     expect(invoke).not.toHaveBeenCalledWith('user_plugins_remove', expect.anything());
@@ -64,9 +73,9 @@ describe('user plugins', () => {
     invoke.mockResolvedValueOnce([]);
     const el = document.createElement('div');
     document.body.appendChild(el);
-    await act(async () => createRoot(el).render(<UserPlugins t={translations.en} />));
+    await act(async () => createRoot(el).render(<Page />));
     invoke.mockResolvedValueOnce('C:/x').mockRejectedValueOnce('manifest.json not found');
-    await act(async () => el.querySelector<HTMLButtonElement>('.queue-clear-btn')!.click());
+    await act(async () => el.querySelector<HTMLButtonElement>('.settings-subhead button')!.click());
     expect(el.querySelector('[role="alert"]')?.textContent).toBe(
       'Plugin error: manifest.json not found'
     );
