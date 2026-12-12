@@ -395,6 +395,10 @@ fn pcm_from(
             }
             continue;
         }
+        // karaoke trzyma tu minuty próbek; podwojenie bufora bez pamięci zamknęłoby aplikację zamiast zwrócić błąd
+        let grow = s.stereo.len() * (sr as usize).div_ceil(s.src_sr.max(1) as usize) + 64;
+        out.try_reserve(grow)
+            .map_err(|_| "out of memory".to_string())?;
         match rs.as_mut() {
             Some(r) => r.process(&s.stereo, &mut out),
             None => out.extend_from_slice(&s.stereo),
