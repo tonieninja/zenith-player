@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { LyricsProvider } from '../api/youtube';
 import { storedFlag } from './flag';
 
-export type LyricsSource = Exclude<LyricsProvider, 'Auto'>;
+export type LyricsSource = Exclude<LyricsProvider, 'Auto' | 'File'>;
 export type LyricsPrefs = { order: LyricsSource[]; off: LyricsSource[] };
 
 // Musixmatch na szczycie: LRCLib zwykle odpowiada pierwszy, a Auto podmienia go, gdy dojdzie Musixmatch

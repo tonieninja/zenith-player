@@ -1975,7 +1975,7 @@ button.nav-item {
   color: rgb(var(--ink) / calc(0.65 + var(--text-boost)));
   cursor: pointer;
 }
-.lyrics-tool:hover:not(:disabled) {
+.lyrics-tool:hover:not(:disabled, .on) {
   background: rgb(var(--ink) / 0.1);
   color: var(--text-strong);
 }

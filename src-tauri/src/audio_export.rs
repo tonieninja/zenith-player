@@ -116,7 +116,7 @@ fn synchsafe(n: usize) -> [u8; 4] {
 }
 
 /// LAME nie zapisuje tekstu, więc ramka USLT trafia do jego tagu ID3v2.3/2.4 albo do nowego tagu v2.3.
-fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
+pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
     let tagged = mp3.len() >= 10 && mp3.starts_with(b"ID3");
     let ver = if tagged { mp3[3] } else { 3 };
     // rozszerzony nagłówek, desynchronizacja albo v2.2 wymagałyby pełnego parsera; tekst wtedy pomijamy

@@ -1,14 +1,18 @@
 import { fetch } from '@tauri-apps/plugin-http';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { storedFlag } from './flag';
+import { parseRuby, wantsFurigana, type Ruby } from './romanize';
 import { romanizeOffThread } from './romanizeClient';
 
 export const romanizeLyrics = storedFlag('zenith_lyrics_romanize');
+export const furiganaLyrics = storedFlag('zenith_lyrics_furigana');
 export const translateLyrics = storedFlag('zenith_lyrics_translate');
 
 export interface LineExtras {
   roman?: string;
   trans?: string;
+  /** Linia w kawałkach z czytaniem nad kanji. */
+  ruby?: Ruby | null;
 }
 
 type Lines = (string | undefined)[];
@@ -155,6 +159,14 @@ export function useLyricsExtras(texts: string[], translateTo: string): LineExtra
   const trans = useExtra(translateLyrics.useValue() && !!joined, `t:${translateTo}:${joined}`, () =>
     sharedTranslate(joined.split('\n'), translateTo)
   );
-  if (!roman.length && !trans.length) return [];
-  return texts.map((_, i) => ({ roman: roman[i], trans: trans[i] }));
+  const kana = useExtra(furiganaLyrics.useValue() && wantsFurigana(joined), `f:${joined}`, () =>
+    romanizeOffThread(joined.split('\n'), true)
+  );
+  // te same kawałki w każdym renderze, inaczej memo na linii nic nie daje
+  const ruby = useMemo(
+    () => kana.map((html, i) => html && parseRuby(html, joined.split('\n')[i])),
+    [kana, joined]
+  );
+  if (!roman.length && !trans.length && !ruby.length) return [];
+  return texts.map((_, i) => ({ roman: roman[i], trans: trans[i], ruby: ruby[i] || undefined }));
 }

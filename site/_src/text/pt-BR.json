@@ -205,7 +205,7 @@
     "Para as letras, o título, o artista e a duração da música vão para as fontes que você deixar ligadas.",
     "Ao iniciar e a cada 6 horas, o Zenith pergunta ao GitHub se há uma versão mais nova.",
     "Só depois que você liga: Discord, Last.fm, ListenBrainz, Spotify, o webhook, o controle pelo celular e o Cast na sua rede, o controle pela internet e o Play Anywhere (criptografados, pelo ntfy.sh ou pelo seu servidor), a tradução de letras pelo Google Tradutor, o Deezer para Artistas parecidos, ordenação por gênero e links de playlists, o karaokê (um download do modelo no GitHub e do ONNX Runtime no NuGet) e a correção de fones do índice AutoEq no GitHub.",
-    "O SponsorBlock recebe os 4 primeiros caracteres de um hash do id do vídeo, e o Contador de não gostei envia ao Return YouTube Dislike o id de cada música que você abre na tela de reprodução. Pular música de IA baixa a lista assinada de ailist.flow-tube.org no máximo uma vez por dia, e a romanização do japonês baixa o dicionário do jsDelivr uma única vez. O microfone só é usado por Abaixar com a voz enquanto está ligado, e nada é gravado."
+    "O SponsorBlock recebe os 4 primeiros caracteres de um hash do id do vídeo, e o Contador de não gostei envia ao Return YouTube Dislike o id de cada música que você abre na tela de reprodução. Pular música de IA baixa a lista assinada de ailist.flow-tube.org no máximo uma vez por dia, e a romanização do japonês e o furigana baixam um dicionário do jsDelivr uma única vez. O microfone só é usado por Abaixar com a voz enquanto está ligado, e nada é gravado."
   ],
   "privacyFull": "<a>Política de privacidade completa</a> (em inglês)",
   "footReleases": "Versões",

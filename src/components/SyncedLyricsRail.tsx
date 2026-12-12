@@ -116,9 +116,11 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
             const activeRef = (el: HTMLButtonElement | HTMLDivElement | null) => {
               if (i === idx) activeLineRef.current = el;
             };
-            const karaoke = (t: string) => (
+            const { roman, trans, ruby } = extras[i] ?? {};
+            const karaoke = (t: string, r?: typeof ruby) => (
               <LyricKaraokeText
                 text={t}
+                ruby={r}
                 active={i === idx}
                 start={line.time}
                 end={lyricLineEnd(synced, i)}
@@ -126,17 +128,16 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
                 playing={playing}
               />
             );
-            const { roman, trans } = extras[i] ?? {};
             const text =
               roman || trans || line.bg ? (
                 <span className="lyric-row-stack">
-                  {karaoke(line.text)}
+                  {karaoke(line.text, ruby)}
                   {roman && <span className="lyric-row-sub lyric-row-roman">{karaoke(roman)}</span>}
                   {trans && <span className="lyric-row-sub lyric-row-trans">{trans}</span>}
                   {line.bg && <span className="lyric-row-sub lyric-row-bg">{line.bg}</span>}
                 </span>
               ) : (
-                karaoke(line.text)
+                karaoke(line.text, ruby)
               );
             if (onLineClick) {
               return (

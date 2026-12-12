@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { useLightLyrics } from '../lyrics/light';
+import type { Ruby } from '../lyrics/romanize';
+import { RubyText } from './RubyText';
 
 // wymazywanie skacze 30 razy na sekundę: przy miękkiej krawędzi wygląda płynnie, a WebView2 nie rysuje 60 klatek
 const WIPE_FRAME_MS = 1000 / 30;
@@ -16,10 +18,12 @@ function measureRows(fill: HTMLElement): Row[] {
   const sx = box.width / W || 1;
   const sy = box.height / H || 1;
   const raw: { x0: number; x1: number; y0: number; y1: number }[] = [];
+  const readings = Array.from(fill.querySelectorAll('rt'), (el) => el.getBoundingClientRect());
   const range = document.createRange();
   range.selectNodeContents(fill);
   for (const r of Array.from(range.getClientRects())) {
     if (r.width < 0.5 || r.height < 0.5) continue;
+    if (readings.some((q) => r.top >= q.top - 1 && r.bottom <= q.bottom + 1)) continue;
     const x0 = (r.left - box.left) / sx;
     const x1 = (r.right - box.left) / sx;
     const y0 = (r.top - box.top) / sy;
@@ -35,6 +39,11 @@ function measureRows(fill: HTMLElement): Row[] {
   range.detach?.();
   if (!raw.length) raw.push({ x0: 0, x1: W, y0: 0, y1: H });
   raw.sort((p, q) => p.y0 - q.y0);
+  // czytanie nad kanji należy do wiersza pod nim, inaczej wypełniałoby się jako osobny wiersz
+  for (const q of readings) {
+    const row = raw.find((r) => r.y1 > (q.bottom - box.top) / sy);
+    if (row) row.y0 = Math.min(row.y0, (q.top - box.top) / sy);
+  }
   const total = raw.reduce((acc, r) => acc + (r.x1 - r.x0), 0) || 1;
   const pad = Math.max(8, Math.round(parseFloat(getComputedStyle(fill).fontSize || '16') * 0.6));
   let t = 0;
@@ -256,6 +265,7 @@ const RTL_FIRST = /^\P{L}*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p
 
 type Props = {
   text: string;
+  ruby?: Ruby | null;
   active: boolean;
   start: number;
   end: number;
@@ -266,6 +276,7 @@ type Props = {
 
 export const LyricKaraokeText = memo(function LyricKaraokeText({
   text,
+  ruby,
   active: activeProp,
   start,
   end,
@@ -312,21 +323,24 @@ export const LyricKaraokeText = memo(function LyricKaraokeText({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [animate, start, end, getProgress, playing]);
+  }, [animate, start, end, getProgress, playing, ruby]);
 
+  // poświata rysuje drugi raz sam tekst; z kaną nad kanji układ byłby inny, więc jej tam nie ma
+  const shadow = ruby ? undefined : text;
+  const shown = ruby ? <RubyText ruby={ruby} /> : text;
   if (!active) {
     return (
-      <span className="lyric-row-text" data-text={text} dir="auto">
-        {text}
+      <span className="lyric-row-text" data-text={shadow} dir="auto">
+        {shown}
       </span>
     );
   }
 
   return (
-    <span className="lyric-row-text lyric-karaoke" data-text={text} ref={wrapRef} dir="auto">
-      <span className="lyric-karaoke-base">{text}</span>
+    <span className="lyric-row-text lyric-karaoke" data-text={shadow} ref={wrapRef} dir="auto">
+      <span className="lyric-karaoke-base">{shown}</span>
       <span className="lyric-karaoke-fill" aria-hidden="true">
-        {text}
+        {shown}
       </span>
     </span>
   );

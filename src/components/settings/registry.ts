@@ -4,7 +4,7 @@ import { ALL_PLUGINS, pluginSupported, type ZenithPlugin } from '../../plugins';
 import { ageBypass } from '../../api/youtube';
 import { isNativeAudio } from '../../audio/engine';
 import type { StoredFlag } from '../../lyrics/flag';
-import { romanizeLyrics, translateLyrics } from '../../lyrics/extras';
+import { furiganaLyrics, romanizeLyrics, translateLyrics } from '../../lyrics/extras';
 import { lightLyrics } from '../../lyrics/light';
 import { lyricsUpgrade, setLyricsPrefs } from '../../lyrics/prefs';
 import { automix, gaplessAlbums, saveCrossfadeSeconds } from '../../plugins/crossfade';
@@ -198,6 +198,12 @@ export const SETTINGS: SettingEntry[] = [
     cat: 'lyrics',
     text: ['lyricsRomanize', 'lyricsRomanizeDesc'],
     flag: romanizeLyrics,
+  },
+  {
+    id: 'lyrics-furigana',
+    cat: 'lyrics',
+    text: ['lyricsFurigana', 'lyricsFuriganaDesc'],
+    flag: furiganaLyrics,
   },
   {
     id: 'light-lyrics',

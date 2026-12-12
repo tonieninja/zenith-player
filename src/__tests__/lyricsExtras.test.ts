@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseTranslations } from '../lyrics/extras';
 import { storedFlag } from '../lyrics/flag';
-import { romanizeArabic, romanizeCyrillic, romanizeLines } from '../lyrics/romanize';
+import {
+  parseRuby,
+  romanizeArabic,
+  romanizeCyrillic,
+  romanizeLines,
+  wantsFurigana,
+} from '../lyrics/romanize';
 
 describe('stored flag', () => {
   it('follows a changing fallback until something is saved', () => {
@@ -14,6 +20,30 @@ describe('stored flag', () => {
     flag.set(true);
     expect(flag.get()).toBe(true);
     localStorage.removeItem('zenith_test_flag');
+  });
+});
+
+describe('furigana', () => {
+  const ruby = (kanji: string, kana: string) =>
+    `<ruby>${kanji}<rp>(</rp><rt>${kana}</rt><rp>)</rp></ruby>`;
+
+  it('cuts a line into pieces and keeps markup from the lyrics as text', () => {
+    expect(parseRuby(`今日は<b>${ruby('晴', 'は')}れ</b>`, '今日は<b>晴れ</b>')).toEqual([
+      ['今日は<b>'],
+      ['晴', 'は'],
+      ['れ</b>'],
+    ]);
+  });
+
+  it('gives up when the pieces are not the same line or nothing has a reading', () => {
+    expect(parseRuby(ruby('晴', 'は'), '雨')).toBeNull();
+    expect(parseRuby('ひらがな', 'ひらがな')).toBeNull();
+  });
+
+  it('is offered for japanese with kanji, not for chinese', () => {
+    expect(wantsFurigana('私は本')).toBe(true);
+    expect(wantsFurigana('我爱你')).toBe(false);
+    expect(wantsFurigana('ひらがな')).toBe(false);
   });
 });
 

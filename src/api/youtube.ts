@@ -127,10 +127,13 @@ export interface LyricsResult {
   upgradedFrom?: string;
   /** Żadne źródło nie odpowiedziało (brak sieci, limity), więc to nie znaczy „brak tekstu”. */
   unreachable?: boolean;
+  /** Utwór ma tekst we własnym pliku: w `.lrc` obok albo w tagach. */
+  ownFile?: boolean;
 }
 
 export type LyricsProvider =
   | 'Auto'
+  | 'File'
   | 'LRCLib'
   | 'Musixmatch'
   | 'YouTube Music'

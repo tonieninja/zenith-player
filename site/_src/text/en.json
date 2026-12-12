@@ -205,7 +205,7 @@
     "For lyrics, the title, artist and length of the song go to the lyrics sources you leave on.",
     "On start and every 6 hours Zenith asks GitHub if there's a newer release.",
     "Only after you turn them on: Discord, Last.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics translation through Google Translate, Deezer for Similar artists, sorting by genre and playlist links, karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction from the AutoEq index on GitHub.",
-    "SponsorBlock gets the first 4 characters of a hash of the video id, while Thumbs down count sends Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed list from ailist.flow-tube.org at most once a day, and Japanese romanization downloads its dictionary from jsDelivr once. The microphone is used only by Voice ducking while it's on, and nothing is recorded."
+    "SponsorBlock gets the first 4 characters of a hash of the video id, while Thumbs down count sends Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed list from ailist.flow-tube.org at most once a day, and Japanese romanization and furigana download a dictionary from jsDelivr once. The microphone is used only by Voice ducking while it's on, and nothing is recorded."
   ],
   "privacyFull": "<a>Full privacy policy</a>",
   "footReleases": "Releases",

@@ -17,6 +17,7 @@ mod auto;
 pub(crate) mod http;
 pub(crate) mod matching;
 mod musixmatch;
+mod own_file;
 mod parse;
 mod sources;
 mod youtube;
@@ -59,6 +60,9 @@ pub struct LyricsResult {
     // żadne źródło nie odpowiedziało (brak sieci, limity): to nie „brak tekstu”, więc okno pyta ponownie
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unreachable: bool,
+    // utwór ma tekst we własnym pliku, więc okno dodaje go do listy źródeł
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_file: bool,
 }
 
 impl LyricsResult {
@@ -578,9 +582,29 @@ async fn fetch(
         smart,
         upgrade,
     } = o;
+    let own = own_file::find(track.id.clone()).await;
+    let has_own = own.is_some();
+    let marked = move |r: LyricsResult| LyricsResult {
+        own_file: has_own,
+        ..r
+    };
     let preferred = preferred
-        .filter(|p| !p.is_empty())
+        .filter(|p| !p.is_empty() && p != own_file::FILE || has_own)
         .unwrap_or_else(|| "Auto".into());
+    let auto = preferred == "Auto";
+    match &own {
+        Some(o) if preferred == own_file::FILE || auto && o.mine && o.lyrics.has_synced() => {
+            return Ok(marked(o.lyrics.clone()));
+        }
+        _ => {}
+    }
+    // tekst z pliku bez czasów i ten z pobranego utworu czekają, aż sieć nie ma nic lepszego
+    let pick = |net: LyricsResult| match &own {
+        Some(o) if auto && !net.has_synced() && (o.mine || !net.has_text()) => {
+            marked(o.lyrics.clone())
+        }
+        _ => marked(net),
+    };
     let order = providers(&prefs.order);
     let off = providers(&prefs.off);
     let enabled: Vec<Provider> = order.iter().copied().filter(|p| !off.contains(p)).collect();
@@ -594,7 +618,7 @@ async fn fetch(
         u8::from(upgrade)
     );
     if let Some(hit) = cache_get(&key) {
-        return Ok(hit);
+        return Ok(pick(hit));
     }
     let http = http::Http::net().ok_or("HTTP client unavailable")?;
     crate::ytm_api::hydrate_innertube(app);
@@ -628,11 +652,12 @@ async fn fetch(
         order,
         upgrade,
     };
+    let notify = notify.map(|n| -> auto::Notify { Arc::new(move |r| n(marked(r))) });
     let result = auto::get_lyrics(fetch, notify, req).await;
     if !result.unreachable {
         cache_put(key, result.clone());
     }
-    Ok(result)
+    Ok(pick(result))
 }
 
 #[tauri::command]

@@ -10,7 +10,7 @@ import {
   Plus,
 } from 'lucide-react';
 import { translations, type Language } from '../i18n';
-import { romanizeLyrics, translateLyrics } from '../lyrics/extras';
+import { furiganaLyrics, romanizeLyrics, translateLyrics } from '../lyrics/extras';
 import { lyricsFix } from '../lyrics/fixes';
 import {
   LYRICS_SCALE_MAX,
@@ -30,6 +30,7 @@ export function LyricsTools({
   secondScreen,
   lang,
   onToggle,
+  kanji,
   karaoke,
 }: {
   trackId: string;
@@ -38,6 +39,8 @@ export function LyricsTools({
   lang: Language;
   onToggle: (plugin: 'lyrics-overlay' | 'second-screen-lyrics') => void;
   /** Wycinanie wokalu; `job.id` pusty oznacza pobieranie plików, a nie liczenie utworu. */
+  /** Japoński tekst z kanji: tylko wtedy jest nad czym pisać kanę. */
+  kanji: boolean;
   karaoke?: {
     off: boolean;
     job: { id: string; pct: number } | null;
@@ -49,6 +52,7 @@ export function LyricsTools({
 }) {
   const t = translations[lang];
   const roman = romanizeLyrics.useValue();
+  const furigana = furiganaLyrics.useValue();
   const trans = translateLyrics.useValue();
   const scale = useLyricsScale();
   const [offset, setOffset] = useState(() => lyricsFix(trackId).offsetMs ?? 0);
@@ -119,6 +123,16 @@ export function LyricsTools({
           </span>,
           () => romanizeLyrics.set(!roman)
         )}
+        {kanji &&
+          toggle(
+            furigana,
+            t.lyricsFurigana,
+            t.lyricsFuriganaDesc,
+            <span className="lyrics-tool-glyph" aria-hidden="true">
+              ふり
+            </span>,
+            () => furiganaLyrics.set(!furigana)
+          )}
         {karaoke && (
           <button
             type="button"
