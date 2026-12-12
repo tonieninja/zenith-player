@@ -1998,6 +1998,17 @@ pub mod headless {
         });
     }
 
+    // przenikanie mogło ruszyć, zanim przyszedł adres; następny tick spróbuje jeszcze raz
+    fn preroll_or_retry(url: &str, lead: bool, next: usize) {
+        if !preroll(url, lead) {
+            h(|h| {
+                if h.prefetched_for == Some(next) {
+                    h.prefetched_for = None;
+                }
+            });
+        }
+    }
+
     pub fn on_tick(s: &Snapshot) {
         h(|h| {
             let wall = h.tick_at.map_or(0.0, |at| at.elapsed().as_secs_f64());
@@ -2082,15 +2093,17 @@ pub mod headless {
         }
         let again = Some(s.src.clone()).filter(|u| loop_one && !u.is_empty());
         let lead = if fading { cf + 20.0 } else { 12.0 };
-        if remaining < lead && pre_for != Some(next) {
+        // w trakcie przenikania drugi deck jest zajęty i preroll by przepadł, więc czekamy na jego koniec
+        let busy = with(|st| st.fading).unwrap_or(false);
+        if remaining < lead && pre_for != Some(next) && !busy {
             h(|h| h.prefetched_for = Some(next));
             if let Some(u) = &again {
-                preroll(u, fading);
+                preroll_or_retry(u, fading, next);
             } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
                 tauri::async_runtime::spawn(async move {
                     // przejście bez wczytanego decku startuje z opóźnieniem i ucina koniec poprzedniego
                     if let Some(u) = resolve(&id).await {
-                        preroll(&u, fading);
+                        preroll_or_retry(&u, fading, next);
                     }
                 });
             }
@@ -2520,11 +2533,34 @@ pub mod headless {
         let track = h(|h| h.plan["queue"][i].clone());
         let listened = crate::cast::live().map_or(0.0, |c| c.time);
         tauri::async_runtime::spawn(async move {
-            match crate::cast::load_track(app, &track).await {
-                Ok(_) => mark_started(i, listened),
-                Err(e) => crate::diag::warn(format!("[zaudio] headless: cast load failed: {e}")),
+            let Err(e) = crate::cast::load_track(app, &track).await else {
+                ERR_STREAK.store(0, Ordering::SeqCst);
+                return mark_started(i, listened);
+            };
+            crate::diag::warn(format!("[zaudio] headless: cast load failed: {e}"));
+            if !is_headless() || crate::cast::live().is_none() {
+                return;
+            }
+            // bez okna nikt inny nie ruszy kolejki; bez sieci i po trzech porażkach z rzędu stajemy na tym utworze
+            h(|h| h.plan["index"] = Value::from(i as u64));
+            if !reachable().await || ERR_STREAK.fetch_add(1, Ordering::SeqCst) >= 3 {
+                save_state();
+                announce(false);
+                return;
+            }
+            if let Some(n) = h(|h| next_index(&h.plan)).filter(|n| *n != i) {
+                cast_at(n);
             }
         });
+    }
+
+    /// Co zrobić z „graj/pauza”, gdy gra telewizor: po końcu utworu albo błędzie nie ma już sesji do wznowienia.
+    pub fn cast_toggle(player: &str) -> &'static str {
+        match player {
+            "PLAYING" | "BUFFERING" => "pause",
+            "PAUSED" => "play",
+            _ => "load",
+        }
     }
 
     // telewizor gra zamiast komputera, więc pauza, przewijanie i głośność idą do niego; lokalny silnik stoi
@@ -2545,9 +2581,13 @@ pub mod headless {
                 },
             )
         };
-        let playing = c.player == "PLAYING" || c.player == "BUFFERING";
+        let again = || cast_at(h(|h| index(&h.plan)));
         match action {
-            "toggle-play" => cmd(if playing { "pause" } else { "play" }, 0.0),
+            "toggle-play" => match cast_toggle(&c.player) {
+                "load" => again(),
+                op => cmd(op, 0.0),
+            },
+            "prev" if c.time > 3.0 && cast_toggle(&c.player) == "load" => again(),
             "prev" if c.time > 3.0 => seek(0.0),
             "seek-forward" => seek(c.time + 10.0),
             "seek-back" => seek((c.time - 10.0).max(0.0)),
@@ -2656,30 +2696,27 @@ pub mod headless {
     }
 
     // pusta kolejka nie ma „po bieżącym”, więc utwór staje się jedynym i zaczyna grać, jak w oknie
+    // jak w oknie: przywrócona kolejka bez wczytanego utworu dostaje dopisany utwór, zamiast zniknąć
+    pub fn insert_edit(plan: &Value, rev: u64, track: Value, next: bool) -> QueueEdit {
+        let n = queue_len(plan);
+        QueueEdit {
+            base: rev,
+            full: false,
+            start: if next { (index(plan) + 1).min(n) } else { n },
+            delete: 0,
+            insert: vec![track],
+            index: (n == 0).then_some(0),
+        }
+    }
+
     fn insert_track(t: &Value, next: bool) {
         let track = serde_json::json!({
             "id": t["id"], "type": "track", "title": t["title"], "artist": t["artist"],
             "cover": t["cover"], "coverSmall": t["cover"], "coverLarge": t["cover"],
         });
-        let loaded = snapshot().has_source;
         let (empty, ok) = h(|h| {
-            let n = queue_len(&h.plan);
-            let empty = n == 0 || !loaded;
-            let (start, delete) = if empty {
-                (0, n)
-            } else if next {
-                ((index(&h.plan) + 1).min(n), 0)
-            } else {
-                (n, 0)
-            };
-            let e = QueueEdit {
-                base: h.queue_rev,
-                full: false,
-                start,
-                delete,
-                insert: vec![track],
-                index: empty.then_some(0),
-            };
+            let empty = queue_len(&h.plan) == 0;
+            let e = insert_edit(&h.plan, h.queue_rev, track, next);
             let ok = apply_edit(&mut h.plan, &mut h.queue_rev, e).is_ok();
             if ok {
                 h.fade_started_for = None;
@@ -2974,8 +3011,48 @@ pub mod headless {
 #[cfg(test)]
 mod fade_tests {
     use super::headless::{
-        append_radio, apply_edit, auto_fade, jump_target, remote_view, QueueEdit,
+        append_radio, apply_edit, auto_fade, cast_toggle, insert_edit, jump_target, remote_view,
+        QueueEdit,
     };
+
+    #[test]
+    fn a_phone_add_extends_a_restored_queue_instead_of_replacing_it() {
+        use serde_json::{json, Value};
+        let ids = |p: &Value| -> Vec<String> {
+            p["queue"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|t| t["id"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let mut plan = json!({ "queue": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "index": 1 });
+        let mut rev = 4;
+        let e = insert_edit(&plan, rev, json!({"id": "x"}), false);
+        assert!(apply_edit(&mut plan, &mut rev, e).is_ok());
+        let e = insert_edit(&plan, rev, json!({"id": "y"}), true);
+        assert!(apply_edit(&mut plan, &mut rev, e).is_ok());
+        assert_eq!(ids(&plan), ["a", "b", "y", "c", "x"]);
+        assert_eq!(plan["index"], 1);
+
+        let (mut empty, mut rev) = (Value::Null, 0);
+        let e = insert_edit(&empty, rev, json!({"id": "z"}), true);
+        assert!(apply_edit(&mut empty, &mut rev, e).is_ok());
+        assert_eq!(
+            (ids(&empty), empty["index"].as_u64()),
+            (vec!["z".into()], Some(0))
+        );
+    }
+
+    #[test]
+    fn play_on_a_tv_that_finished_loads_the_track_again() {
+        assert_eq!(cast_toggle("PLAYING"), "pause");
+        assert_eq!(cast_toggle("BUFFERING"), "pause");
+        assert_eq!(cast_toggle("PAUSED"), "play");
+        // po FINISHED albo błędzie odbiornik odrzuca PLAY, bo nie ma już sesji multimediów
+        assert_eq!(cast_toggle("IDLE"), "load");
+        assert_eq!(cast_toggle(""), "load");
+    }
 
     #[test]
     fn radio_appends_only_new_songs_and_only_to_the_queue_it_was_asked_for() {
