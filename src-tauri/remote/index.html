@@ -197,7 +197,10 @@ let lyr=null,lyrIdx=-2,lyrTimer=0,lyrFor='';
 // link „przez internet”: temat i klucz są we fragmencie adresu, którego przeglądarka nie wysyła do serwera strony
 const onSite=location.protocol==='https:';
 if(onSite&&/(^|&)k=/.test(location.hash.slice(1)))localStorage.setItem('zenithRelay',location.hash.slice(1));
-const RS=new URLSearchParams(onSite?location.hash.slice(1)||localStorage.getItem('zenithRelay')||'':'');
+const HASH=location.hash.slice(1);
+// klucz nie zostaje w historii przeglądarki; iOS zapisuje na ekranie głównym adres z paska, więc tam musi w nim być
+if(onSite&&HASH&&!('standalone'in navigator))history.replaceState(null,'',location.pathname);
+const RS=new URLSearchParams(onSite?HASH||localStorage.getItem('zenithRelay')||'':'');
 const relay=RS.get('k')&&RS.get('r')&&window.crypto&&crypto.subtle?{srv:(RS.get('s')||'https://ntfy.sh').replace(/\/+$/,''),room:RS.get('r'),k:RS.get('k')}:null;
 let es=null,helloT=0,heardAt=0,sentAt=0,skew=0,cryptoKey=null;
 // pilot w sieci lokalnej chodzi po HTTP, a tam przeglądarka nie daje crypto.subtle, stąd własny SHA-256
@@ -335,7 +338,7 @@ $('pinin').onkeydown=e=>{if(e.key==='Enter')$('pinok').click()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay){if(es&&es.readyState===2)relayConnect();else hello()}else if(!ws&&!onSite)connect();render()}});
 // iOS nie dzieli localStorage Safari z ikoną na ekranie głównym, więc start_url niesie #r=…&k=…
 if(relay)fetch('manifest.webmanifest').then(r=>r.json()).then(m=>{const abs=u=>new URL(u,location.href).href;
- m.start_url=location.origin+location.pathname+'#'+(location.hash.slice(1)||localStorage.getItem('zenithRelay'));m.scope=abs(m.scope);m.icons.forEach(i=>{i.src=abs(i.src)});
+ m.start_url=location.origin+location.pathname+'#'+(HASH||localStorage.getItem('zenithRelay'));m.scope=abs(m.scope);m.icons.forEach(i=>{i.src=abs(i.src)});
  document.querySelector('link[rel=manifest]').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m))}).catch(()=>{});
 (async()=>{if(relay){relayConnect();return}
  if(onSite){$('title').textContent=T('scan');$('artist').textContent=T('scanWhere');return}

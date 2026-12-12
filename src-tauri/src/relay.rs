@@ -70,7 +70,19 @@ struct Cfg {
     remote_on: bool,
     remote: Option<Room>,
     group: Option<Room>,
+    // z kodu łączenia; osobno, bo cudzy kod nie może przestawić serwera pilotowi. Pusty to ten sam co wyżej
+    group_server: String,
     peers: Vec<Peer>,
+}
+
+impl Cfg {
+    fn group_at(&self) -> &str {
+        if self.group_server.is_empty() {
+            &self.server
+        } else {
+            &self.group_server
+        }
+    }
 }
 
 #[derive(Default)]
@@ -123,6 +135,10 @@ fn save(l: &Live) {
     }
 }
 
+fn seen_path(l: &Live) -> Option<PathBuf> {
+    Some(l.path.as_ref()?.with_file_name("relay_seen.json"))
+}
+
 fn host_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -146,6 +162,11 @@ pub fn init(app: &AppHandle) {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
         l.path = path;
+        // bez tego przez 2 minuty po restarcie serwer mógłby powtórzyć podsłuchane komendy
+        l.seen = seen_path(l)
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
         if l.cfg.server.is_empty() {
             l.cfg.server = DEFAULT_SERVER.into();
         }
@@ -158,7 +179,8 @@ pub fn init(app: &AppHandle) {
         save(l);
     });
     if APP.set(app.clone()).is_ok() {
-        tauri::async_runtime::spawn(listen());
+        tauri::async_runtime::spawn(listen(remote_topic));
+        tauri::async_runtime::spawn(listen(group_topic));
         tauri::async_runtime::spawn(pump());
     }
 }
@@ -216,11 +238,23 @@ fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> bool {
     if (now - ts).abs() > FRESH_MS || seen.contains(&(ts, n)) {
         return false;
     }
+    seen.retain(|(t, _)| (now - t).abs() <= FRESH_MS);
     seen.push_back((ts, n));
     while seen.len() > 512 {
         seen.pop_front();
     }
     true
+}
+
+fn fresh_once(v: &Value) -> bool {
+    live(|l| {
+        let ok = fresh(&mut l.seen, v, now_ms());
+        if let Some(p) = seen_path(l).filter(|_| ok) {
+            let body = serde_json::to_string(&l.seen).unwrap_or_default();
+            let _ = crate::fsx::write_atomic(&p, body);
+        }
+        ok
+    })
 }
 
 /// Minuty, o które zegar komputera odbiega od serwera ntfy, gdy to już grozi odrzucaniem wiadomości.
@@ -262,7 +296,7 @@ fn clock_off(v: &Value, now: i64) -> Option<i64> {
 
 fn open(room: &Room, aad: &str, msg: &str) -> Option<Value> {
     let v = open_raw(room, aad, msg)?;
-    live(|l| fresh(&mut l.seen, &v, now_ms())).then_some(v)
+    fresh_once(&v).then_some(v)
 }
 
 fn http() -> &'static reqwest::Client {
@@ -297,48 +331,45 @@ async fn publish(server: &str, topic: &str, body: String) -> bool {
                     .and_then(|v| v.parse::<u64>().ok())
                     .unwrap_or(60)
                     .min(24 * 3600);
-                live(|l| l.blocked_until = Some(Instant::now() + Duration::from_secs(wait)));
+                live(|l| {
+                    if l.cfg.server == server {
+                        l.blocked_until = Some(Instant::now() + Duration::from_secs(wait));
+                    }
+                });
             }
             crate::diag::warn(format!("[Zenith] relay publish: http {}", r.status()));
             false
         }
         Err(e) => {
-            crate::diag::warn(format!("[Zenith] relay publish: {e}"));
+            // adres niesie nazwę tematu, a log trafia do zgłoszeń
+            crate::diag::warn(format!("[Zenith] relay publish: {}", e.without_url()));
             false
         }
     }
 }
 
-fn topics(c: &Cfg, remote_running: bool) -> Vec<String> {
-    let mut t = Vec::new();
-    if let Some(r) = c.remote.as_ref().filter(|_| c.remote_on && remote_running) {
-        t.push(format!("zr{}u", r.id));
-    }
-    if let Some(g) = &c.group {
-        t.push(format!("zh{}", g.id));
-    }
-    t
+fn remote_topic(c: &Cfg, running: bool) -> Option<String> {
+    let r = c.remote.as_ref().filter(|_| c.remote_on && running)?;
+    Some(format!("{}/zr{}u", c.server, r.id))
 }
 
-async fn listen() {
+fn group_topic(c: &Cfg, _running: bool) -> Option<String> {
+    Some(format!("{}/zh{}", c.group_at(), c.group.as_ref()?.id))
+}
+
+async fn listen(topic: fn(&Cfg, bool) -> Option<String>) {
     let mut g = gen().subscribe();
     let mut fails = 0u32;
     loop {
         // najpierw znacznik, potem odczyt: zmiana w międzyczasie i tak wywoła kolejne okrążenie
         g.mark_unchanged();
-        let (server, topics) = live(|l| {
-            (
-                l.cfg.server.clone(),
-                topics(&l.cfg, crate::remote::running()),
-            )
-        });
-        if topics.is_empty() {
+        let Some(at) = live(|l| topic(&l.cfg, crate::remote::running())) else {
             if g.changed().await.is_err() {
                 return;
             }
             continue;
-        }
-        let url = format!("{server}/{}/json", topics.join(","));
+        };
+        let url = format!("{at}/json");
         let res = tokio::select! {
             _ = g.changed() => { fails = 0; continue; }
             r = stream(&url) => r,
@@ -359,7 +390,8 @@ async fn listen() {
 }
 
 async fn stream(url: &str) -> Result<(), String> {
-    let r = http().get(url).send().await.map_err(|e| e.to_string())?;
+    let plain = |e: reqwest::Error| e.without_url().to_string();
+    let r = http().get(url).send().await.map_err(plain)?;
     if !r.status().is_success() {
         return Err(format!("http {}", r.status()));
     }
@@ -370,7 +402,7 @@ async fn stream(url: &str) -> Result<(), String> {
         .await
         .map_err(|_| "relay went silent".to_string())?
     {
-        buf.extend_from_slice(&chunk.map_err(|e| e.to_string())?);
+        buf.extend_from_slice(&chunk.map_err(plain)?);
         while let Some(i) = buf.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = buf.drain(..=i).collect();
             if let Ok(v) = serde_json::from_slice::<Value>(&line) {
@@ -398,10 +430,9 @@ fn handle(topic: &str, msg: &str) {
         let Some(v) = open_raw(&r, "u", msg) else {
             return;
         };
-        let now = now_ms();
-        if live(|l| fresh(&mut l.seen, &v, now)) {
+        if fresh_once(&v) {
             on_phone(v);
-        } else if let Some(min) = clock_off(&v, now) {
+        } else if let Some(min) = clock_off(&v, now_ms()) {
             let tell = live(|l| {
                 let due = l.told_clock.is_none_or(|t| t.elapsed() >= CLOCK_TELL_GAP);
                 if due {
@@ -645,7 +676,7 @@ async fn send_group(v: Value) -> bool {
     let Some((server, g, me, name)) = live(|l| {
         let g = l.cfg.group.clone()?;
         Some((
-            l.cfg.server.clone(),
+            l.cfg.group_at().to_string(),
             g,
             l.cfg.me.clone(),
             l.cfg.name.clone(),
@@ -677,7 +708,10 @@ fn add_peer(id: &str, name: &str) {
                 id: id.into(),
                 name: name.into(),
             });
-            l.cfg.peers.truncate(32);
+            // ponowna instalacja daje komputerowi nowe id, więc wypada najstarszy, a nie właśnie dodany
+            if l.cfg.peers.len() > 32 {
+                l.cfg.peers.remove(0);
+            }
             save(l);
         }
         !had
@@ -834,6 +868,8 @@ pub struct RelayStatus {
     remote_url: Option<String>,
     remote_qr: Option<String>,
     group_on: bool,
+    // tylko gdy inny niż `server`
+    group_server: Option<String>,
     peers: Vec<Peer>,
 }
 
@@ -861,6 +897,8 @@ fn status() -> RelayStatus {
             remote_qr: url.as_deref().and_then(crate::remote::qr_svg),
             remote_url: url,
             group_on: c.group.is_some(),
+            group_server: (c.group.is_some() && c.group_at() != c.server)
+                .then(|| c.group_at().to_string()),
             peers: c.peers.clone(),
         }
     })
@@ -897,6 +935,7 @@ pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<Relay
         server_ok(&server).ok_or("bad relay server")?
     };
     live(|l| {
+        l.cfg.group_server = s.clone();
         l.cfg.server = s;
         save(l);
     });
@@ -931,18 +970,36 @@ pub fn relay_remote_reset(webview: tauri::Webview) -> Result<RelayStatus, String
     Ok(status())
 }
 
-#[tauri::command(async)]
-pub fn relay_group_code(webview: tauri::Webview) -> Result<String, String> {
-    crate::auth_store::main_window_only(&webview)?;
+fn relay_code() -> Result<String, String> {
     let code = live(|l| {
         if l.cfg.group.as_ref().is_none_or(|g| !g.valid()) {
-            l.cfg.group = Room::new();
-            save(l);
+            new_group(l);
         }
-        l.cfg.group.as_ref().map(|g| group_code(&l.cfg.server, g))
+        let g = l.cfg.group.as_ref()?;
+        Some(group_code(l.cfg.group_at(), g))
     });
     changed();
     code.ok_or_else(|| "no randomness".into())
+}
+
+#[tauri::command(async)]
+pub fn relay_group_code(webview: tauri::Webview) -> Result<String, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    relay_code()
+}
+
+fn new_group(l: &mut Live) {
+    l.cfg.group = Room::new();
+    l.cfg.peers.clear();
+    save(l);
+}
+
+/// Nowy temat i klucz: komputery połączone poprzednim kodem (np. sprzedany laptop) tracą dostęp.
+#[tauri::command(async)]
+pub fn relay_group_reset(webview: tauri::Webview) -> Result<String, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    live(new_group);
+    relay_code()
 }
 
 #[tauri::command]
@@ -956,7 +1013,7 @@ pub async fn relay_group_join(
         if l.cfg.group.as_ref() != Some(&room) {
             l.cfg.peers.clear();
         }
-        l.cfg.server = server;
+        l.cfg.group_server = server;
         l.cfg.group = Some(room);
         save(l);
     });
@@ -1165,13 +1222,36 @@ mod tests {
             remote: Some(room()),
             ..Cfg::default()
         };
-        assert!(topics(&c, true).is_empty());
+        c.server = "https://mine".into();
+        assert_eq!(remote_topic(&c, true), None);
         c.remote_on = true;
-        assert_eq!(topics(&c, false), Vec::<String>::new());
-        assert_eq!(topics(&c, true).len(), 1);
+        assert_eq!(remote_topic(&c, false), None);
+        assert!(remote_topic(&c, true).is_some_and(|t| t.starts_with("https://mine/zr")));
+        assert_eq!(group_topic(&c, true), None);
         c.group = Some(room());
-        let t = topics(&c, true);
-        assert!(t[0].starts_with("zr") && t[0].ends_with('u') && t[1].starts_with("zh"));
+        assert!(group_topic(&c, true).is_some_and(|t| t.starts_with("https://mine/zh")));
+        // kod od kogoś innego niesie swój serwer, a pilot zostaje przy swoim
+        c.group_server = "https://theirs".into();
+        assert!(group_topic(&c, true).is_some_and(|t| t.starts_with("https://theirs/zh")));
+        assert!(remote_topic(&c, true).is_some_and(|t| t.starts_with("https://mine/zr")));
+    }
+
+    #[test]
+    fn a_restart_remembers_messages_it_already_took() {
+        let now = 1_000_000_000_000;
+        let v = json!({ "ts": now - 60_000, "n": "18446744073709551615" });
+        let mut seen = VecDeque::new();
+        assert!(fresh(&mut seen, &v, now));
+        let saved = serde_json::to_string(&seen).unwrap();
+        let mut after: VecDeque<(i64, u64)> = serde_json::from_str(&saved).unwrap();
+        assert!(!fresh(&mut after, &v, now + 5_000));
+        // po oknie świeżości wpis nie jest już potrzebny, bo odrzuca go sam wiek
+        assert!(fresh(
+            &mut after,
+            &json!({ "ts": now + 200_000, "n": "1" }),
+            now + 200_000
+        ));
+        assert_eq!(after.len(), 1);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1221,7 +1301,7 @@ mod tests {
             l.cfg.name = "PC".into();
             l.cfg.group = Some(g.clone());
         });
-        let task = tokio::spawn(listen());
+        let task = tokio::spawn(listen(group_topic));
         let (t, cache, body) = tokio::time::timeout(Duration::from_secs(10), rx.recv())
             .await
             .unwrap()

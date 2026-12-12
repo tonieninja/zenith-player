@@ -3,6 +3,7 @@ import {
   relayGroupCode,
   relayGroupJoin,
   relayGroupLeave,
+  relayGroupReset,
   relayRemoteReset,
   relayRemoteSet,
   relaySetServer,
@@ -66,12 +67,12 @@ export function HandoffSetting({ lang }: { lang: Language }) {
   const [server, setServer] = useState<string | null>(null);
   if (!st) return null;
   const fail = (e: unknown) => pushToast(errorText(t, e), 'error');
-  const copy = () =>
-    void relayGroupCode()
+  const copy = (code: Promise<string>, peers = st.peers) =>
+    void code
       .then(async (c) => {
+        setSt({ ...st, groupOn: true, peers });
         await navigator.clipboard.writeText(c);
         pushToast(t.shareCardCopied, 'success');
-        setSt({ ...st, groupOn: true });
       })
       .catch(fail);
   const join = () => {
@@ -98,7 +99,11 @@ export function HandoffSetting({ lang }: { lang: Language }) {
       <span className="setting-label">{t.handoffTitle}</span>
       <span className="plugin-desc">{t.handoffDesc}</span>
       <div className="local-api-actions relay-actions">
-        <button type="button" className="lang-option-btn settings-action-btn" onClick={copy}>
+        <button
+          type="button"
+          className="lang-option-btn settings-action-btn"
+          onClick={() => copy(relayGroupCode())}
+        >
           {t.handoffCopy}
         </button>
       </div>
@@ -120,6 +125,11 @@ export function HandoffSetting({ lang }: { lang: Language }) {
       {st.groupOn && (
         <>
           <span className="setting-label">{t.handoffLinked}</span>
+          {st.groupServer && (
+            <span className="plugin-desc">
+              {t.relayServer}: {st.groupServer}
+            </span>
+          )}
           {st.peers.length ? (
             st.peers.map((p) => (
               <div key={p.id} className="local-files-folder">
@@ -137,7 +147,15 @@ export function HandoffSetting({ lang }: { lang: Language }) {
             >
               {t.handoffLeave}
             </button>
+            <button
+              type="button"
+              className="np-cancel-btn"
+              onClick={() => copy(relayGroupReset(), [])}
+            >
+              {t.handoffNewCode}
+            </button>
           </div>
+          <span className="plugin-desc">{t.handoffNewCodeDesc}</span>
         </>
       )}
       <span className="setting-label">{t.relayServer}</span>

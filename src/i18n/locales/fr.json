@@ -567,6 +567,8 @@
   "handoffLinked": "Ordinateurs reliés",
   "handoffNone": "Aucun pour l'instant. Colle le code de cet ordinateur dans Zenith sur l'autre pendant que les deux sont ouverts.",
   "handoffLeave": "Délier",
+  "handoffNewCode": "Nouveau code",
+  "handoffNewCodeDesc": "Un nouveau code coupe tous les ordinateurs reliés jusqu'ici, par exemple un portable vendu. Il est copié aussitôt ; collez-le sur les ordinateurs que vous gardez.",
   "handoffSendTo": "Continuer sur {device}",
   "handoffTakeFrom": "Reprendre depuis {device}",
   "handoffSent": "Lecture sur {device}",

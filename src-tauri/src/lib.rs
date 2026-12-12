@@ -1487,6 +1487,7 @@ pub fn run() {
             relay::relay_remote_set,
             relay::relay_remote_reset,
             relay::relay_group_code,
+            relay::relay_group_reset,
             relay::relay_group_join,
             relay::relay_group_leave,
             relay::relay_handoff_send,

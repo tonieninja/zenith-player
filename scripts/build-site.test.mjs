@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fillRelease, fillSecurityTxt } from './build-site.mjs';
+import { fillRelease, fillSecurityTxt, lockRemotePage } from './build-site.mjs';
 
 const read = (p) => readFileSync(resolve(import.meta.dirname, '../site', p), 'utf8');
 const SUFFIXES = [
@@ -72,5 +72,14 @@ describe('fillSecurityTxt', () => {
       'Contact: https://github.com/tonieninja/zenith-player/security/advisories/new\n'
     );
     expect(out.split('\n')).toHaveLength(file.split('\n').length);
+  });
+});
+
+describe('phone remote page on the site', () => {
+  it('runs only its own script', () => {
+    const out = lockRemotePage('<html>\n<head>\n<script>\nlet a = 1;\n</script></head></html>');
+    expect(out).toContain("script-src 'sha256-wCpX6PRaV2tYabHPuD0EVrhGyeiYQpOhQOJ8OhOtDwA=';");
+    expect(out.indexOf('Content-Security-Policy')).toBeLessThan(out.indexOf('<script>'));
+    expect(() => lockRemotePage('<head></head>')).toThrow();
   });
 });

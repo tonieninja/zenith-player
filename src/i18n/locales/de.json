@@ -567,6 +567,8 @@
   "handoffLinked": "Verbundene Computer",
   "handoffNone": "Noch keiner. Füge den Code dieses Computers in Zenith auf dem anderen ein, während beide geöffnet sind.",
   "handoffLeave": "Trennen",
+  "handoffNewCode": "Neuer Code",
+  "handoffNewCodeDesc": "Ein neuer Code trennt alle bisher verbundenen Computer, zum Beispiel einen verkauften Laptop. Er wird gleich kopiert; füge ihn auf den Computern ein, die du behältst.",
   "handoffSendTo": "Weiter auf {device}",
   "handoffTakeFrom": "Von {device} übernehmen",
   "handoffSent": "Läuft jetzt auf {device}",

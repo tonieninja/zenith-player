@@ -567,6 +567,8 @@
   "handoffLinked": "Computer collegati",
   "handoffNone": "Ancora nessuno. Incolla il codice di questo computer in Zenith sull'altro mentre sono aperti entrambi.",
   "handoffLeave": "Scollega",
+  "handoffNewCode": "Nuovo codice",
+  "handoffNewCodeDesc": "Un nuovo codice scollega tutti i computer collegati finora, per esempio un portatile venduto. Viene copiato subito; incollalo sui computer che tieni.",
   "handoffSendTo": "Continua su {device}",
   "handoffTakeFrom": "Prendi da {device}",
   "handoffSent": "Ora in riproduzione su {device}",

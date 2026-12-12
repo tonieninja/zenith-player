@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -51,6 +52,29 @@ export function fillSecurityTxt(text, now) {
   return text.replace(/^Expires: .*$/m, () => `Expires: ${expires}`);
 }
 
+/** Przez tę stronę idzie klucz pilota, więc działa na niej tylko jej własny skrypt, a łączy się wyłącznie po HTTPS. */
+export function lockRemotePage(html) {
+  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  if (!scripts.length) throw new Error('strona pilota: brak skryptu');
+  const hashes = scripts.map(
+    ([, js]) => `'sha256-${createHash('sha256').update(js).digest('base64')}'`
+  );
+  const csp = [
+    "default-src 'none'",
+    `script-src ${hashes.join(' ')}`,
+    "style-src 'unsafe-inline'",
+    'img-src https: data:',
+    'connect-src https:',
+    "manifest-src 'self' data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ');
+  return html.replace(
+    '<head>',
+    () => `<head>\n<meta http-equiv="Content-Security-Policy" content="${csp}">`
+  );
+}
+
 async function main() {
   const [src = 'site', out = '_site'] = process.argv.slice(2);
   const headers = { accept: 'application/vnd.github+json' };
@@ -73,6 +97,8 @@ async function main() {
     const file = join(out, page);
     writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
   }
+  const remotePage = join(remote, 'index.html');
+  writeFileSync(remotePage, lockRemotePage(readFileSync(remotePage, 'utf8')));
   const security = join(out, '.well-known', 'security.txt');
   writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));
   process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
