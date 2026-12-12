@@ -787,6 +787,8 @@
   "audioOutputMissing": "not connected",
   "audioExclusive": "Bit-perfect (exclusive)",
   "audioExclusiveDesc": "Zenith takes the device for itself and sends every track unchanged at its own sample rate. EQ, normalization, crossfade and the volume slider are bypassed, so set the volume on the device.",
+  "audioPauseOnLoss": "Pause when the output disappears",
+  "audioPauseOnLossDesc": "Unplugged headphones or a dropped Bluetooth device pause the music instead of moving it to the speakers.",
   "audioExclusiveBusy": "Bit-perfect is off: another app is using the device.",
   "audioExclusiveDenied": "Bit-perfect is off: Windows doesn't allow exclusive mode for this device.",
   "audioExclusiveFormat": "Bit-perfect is off: the device doesn't take this format.",

@@ -1122,6 +1122,7 @@ pub fn run() {
             native_audio::zaudio_output_devices,
             native_audio::zaudio_set_output_device,
             native_audio::zaudio_set_exclusive,
+            native_audio::zaudio_set_pause_on_loss,
             thumbbar::thumbbar_update,
             thumbbar::thumbbar_progress,
             deeplink::deeplink_register,

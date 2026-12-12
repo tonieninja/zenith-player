@@ -10,7 +10,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const { AudioOutputSettings, exclusiveNote } = await import('../components/AudioOutputSettings');
-const { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY } = await import('../audio/engine');
+const { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY, PAUSE_ON_LOSS_KEY } = await import('../audio/engine');
 const { translations } = await import('../i18n');
 
 const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/131.0.0.0';
@@ -37,6 +37,12 @@ const open = (el: HTMLElement) =>
   act(() => el.querySelector<HTMLElement>('.zen-select-trigger')!.click());
 const options = (el: HTMLElement) =>
   [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+const switchFor = (el: HTMLElement, label: string) =>
+  [...el.querySelectorAll('.settings-toggle-row')]
+    .find((r) => r.querySelector('.setting-label')?.textContent === label)
+    ?.querySelector<HTMLElement>('[role="switch"]') ?? null;
+const BIT_PERFECT = 'Bit-perfect (exclusive)';
+const PAUSE_ON_LOSS = 'Pause when the output disappears';
 
 describe('audio output setting', () => {
   it('lists devices, saves the pick and goes back to the system default', async () => {
@@ -55,9 +61,8 @@ describe('audio output setting', () => {
   it('bit-perfect toggle is saved and sent to the engine on Windows', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS_UA);
     const el = await mount();
-    const toggle = el.querySelector<HTMLElement>('[role="switch"]')!;
+    const toggle = switchFor(el, BIT_PERFECT)!;
     expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(el.textContent).toContain('Bit-perfect (exclusive)');
     act(() => toggle.click());
     expect(toggle.getAttribute('aria-checked')).toBe('true');
     expect(localStorage.getItem(EXCLUSIVE_KEY)).toBe('1');
@@ -71,11 +76,27 @@ describe('audio output setting', () => {
     localStorage.setItem(EXCLUSIVE_KEY, '1');
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(WINDOWS_UA);
     let el = await mount();
-    expect(el.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+    expect(switchFor(el, BIT_PERFECT)?.getAttribute('aria-checked')).toBe('true');
     document.body.innerHTML = '';
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINUX_UA);
     el = await mount();
-    expect(el.querySelector('[role="switch"]')).toBeNull();
+    expect(switchFor(el, BIT_PERFECT)).toBeNull();
+  });
+
+  it('pause on a vanished output is saved, sent to the engine and offered everywhere', async () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(LINUX_UA);
+    let el = await mount();
+    const toggle = switchFor(el, PAUSE_ON_LOSS)!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    act(() => toggle.click());
+    expect(localStorage.getItem(PAUSE_ON_LOSS_KEY)).toBe('1');
+    expect(invoke).toHaveBeenLastCalledWith('zaudio_set_pause_on_loss', { on: true });
+    document.body.innerHTML = '';
+    el = await mount();
+    expect(switchFor(el, PAUSE_ON_LOSS)?.getAttribute('aria-checked')).toBe('true');
+    act(() => switchFor(el, PAUSE_ON_LOSS)!.click());
+    expect(localStorage.getItem(PAUSE_ON_LOSS_KEY)).toBeNull();
+    expect(invoke).toHaveBeenLastCalledWith('zaudio_set_pause_on_loss', { on: false });
   });
 
   it('explains why the engine is not bit-perfect', () => {
