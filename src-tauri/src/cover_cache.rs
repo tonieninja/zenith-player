@@ -1,8 +1,9 @@
 use sha1::{Digest, Sha1};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 use tauri::{AppHandle, Manager, Runtime};
 
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
@@ -21,6 +22,43 @@ const ALLOWED_HOSTS: [&str; 5] = [
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static WRITES: AtomicU32 = AtomicU32::new(0);
 static FILLING: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
+// okładka usuniętego filmu daje 404 w każdym rozmiarze; bez tej listy każda siatka pytałaby o nią od nowa
+static MISSING: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
+const MISSING_FOR: Duration = Duration::from_secs(3600);
+const MISSING_MAX: usize = 512;
+
+fn is_missing(url: &str) -> bool {
+    let mut m = MISSING.lock().unwrap_or_else(|e| e.into_inner());
+    m.get_or_insert_with(HashMap::new)
+        .get(url)
+        .is_some_and(|at| at.elapsed() < MISSING_FOR)
+}
+
+fn mark_missing(url: &str) {
+    let mut m = MISSING.lock().unwrap_or_else(|e| e.into_inner());
+    let m = m.get_or_insert_with(HashMap::new);
+    if m.len() >= MISSING_MAX {
+        m.retain(|_, at| at.elapsed() < MISSING_FOR);
+        if m.len() >= MISSING_MAX {
+            m.clear();
+        }
+    }
+    m.insert(url.to_string(), Instant::now());
+}
+
+const TOUCH_AFTER: Duration = Duration::from_secs(86_400);
+
+// trim usuwa pliki o najstarszej dacie, więc odczyt ją odświeża; raz na dobę, żeby siatka nie pisała przy każdym widoku
+fn touch(f: &Path) {
+    let stale = std::fs::metadata(f)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|e| e > TOUCH_AFTER));
+    if stale {
+        if let Ok(file) = std::fs::OpenOptions::new().write(true).open(f) {
+            let _ = file.set_modified(SystemTime::now());
+        }
+    }
+}
 
 fn cache_dir<R: Runtime>(app: &AppHandle<R>) -> Option<&'static PathBuf> {
     if let Some(d) = DIR.get() {
@@ -140,7 +178,7 @@ pub fn trim(dir: &Path, max: u64, to: u64) {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = rd
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = rd
         .flatten()
         .filter_map(|e| {
             let m = e.metadata().ok()?;
@@ -186,14 +224,25 @@ pub fn init<R: Runtime>(app: &AppHandle<R>) {
 
 pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {
     let f = DIR.get()?.join(format!("{}.jpg", key(px, url)));
-    tokio::fs::read(f).await.ok()
+    tokio::task::spawn_blocking(move || {
+        let bytes = std::fs::read(&f).ok()?;
+        touch(&f);
+        Some(bytes)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+pub fn missing(url: &str) -> bool {
+    is_missing(url)
 }
 
 // ta sama okładka bywa naraz w kilku miejscach strony, a pobrać i przeskalować wystarczy ją raz
 pub fn fill_later(px: u32, url: String) {
     {
         let mut busy = FILLING.lock().unwrap_or_else(|e| e.into_inner());
-        if busy.iter().any(|(p, u)| *p == px && *u == url) {
+        if is_missing(&url) || busy.iter().any(|(p, u)| *p == px && *u == url) {
             return;
         }
         busy.push((px, url.clone()));
@@ -214,22 +263,34 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     if let Some(bytes) = cached(px, &url).await {
         return Ok(bytes);
     }
+    if is_missing(&url) {
+        return Err(404);
+    }
     let dir = DIR.get().cloned();
     let file = dir
         .as_ref()
         .map(|d| d.join(format!("{}.jpg", key(px, &url))));
     let client = http().ok_or(502u16)?;
     let mut src = None;
+    let mut all_404 = true;
     for u in candidates(&url) {
         match client.get(&u).send().await {
             Ok(r) if r.status().is_success() => {
                 src = r.bytes().await.ok();
+                all_404 = false;
                 break;
             }
             // tylko 404 znaczy brak tego rozmiaru; sieć czy 5xx nie poprawią się przy mniejszym pliku
             Ok(r) if r.status() == reqwest::StatusCode::NOT_FOUND => continue,
-            _ => break,
+            _ => {
+                all_404 = false;
+                break;
+            }
         }
+    }
+    if all_404 {
+        mark_missing(&url);
+        return Err(404);
     }
     let src = src.ok_or(502u16)?;
     let out = tokio::task::spawn_blocking(move || resize_to_jpeg(&src, px))
@@ -354,5 +415,34 @@ mod tests {
         assert_eq!(left.len(), 2);
         assert!(d.join("4.jpg").exists());
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_cover_read_again_outlives_newer_unread_ones() {
+        let d = std::env::temp_dir().join(format!("zcover_lru_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let week = SystemTime::now() - Duration::from_secs(7 * 86_400);
+        for i in 0..4u64 {
+            let f = d.join(format!("{i}.jpg"));
+            std::fs::write(&f, vec![0u8; 1000]).unwrap();
+            let file = std::fs::OpenOptions::new().write(true).open(&f).unwrap();
+            file.set_modified(week + Duration::from_secs(i * 60))
+                .unwrap();
+        }
+        touch(&d.join("0.jpg"));
+        trim(&d, 3000, 2000);
+        assert!(d.join("0.jpg").exists());
+        assert!(d.join("3.jpg").exists());
+        assert!(!d.join("1.jpg").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_cover_missing_everywhere_is_not_asked_for_again() {
+        let url = "https://i.ytimg.com/vi/gone0000000/hq720.jpg";
+        assert!(!is_missing(url));
+        mark_missing(url);
+        assert!(is_missing(url));
+        assert!(!is_missing("https://i.ytimg.com/vi/other000000/hq720.jpg"));
     }
 }

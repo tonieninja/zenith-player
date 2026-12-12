@@ -333,6 +333,9 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
             .await
             .map_or_else(status, jpeg);
     }
+    if crate::cover_cache::missing(&url) {
+        return status(404);
+    }
     crate::cover_cache::fill_later(px, url.clone());
     cover_redirect(&url)
 }
