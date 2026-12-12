@@ -18,8 +18,8 @@ Some Rust tests are `#[ignore]`d because they need the network, a device or a fi
   InnerTube client only if you name it.
 - `ZENITH_CAST_HOST`, `ZENITH_CAST_ID`, `ZENITH_CAST_JS`: `cast_live` casts to a real receiver on your network
   (`ZENITH_CAST_JS` tries the JS clients first).
-- `ZENITH_TEST_PLAYER=<base.js>`, `ZENITH_TEST_WEBM=<track>`, `ZENITH_WEBM=<.webm or .m4a>`: tests that read a
-  downloaded YouTube player or track.
+- `ZENITH_TEST_WEBM=<track>`, `ZENITH_WEBM=<.webm or .m4a>`: tests that read a downloaded track.
+- `daily_` needs no variables: it's the check against YouTube that runs every day, see [YOUTUBE.md](YOUTUBE.md).
 
 ## Linux packages
 
