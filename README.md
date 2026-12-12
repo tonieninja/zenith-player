@@ -102,6 +102,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 ### Your music
 
 - Playlists you can edit, merge and reorder, synced back to YouTube Music, plus local folders for the sidebar
+- Select songs with Ctrl and Shift in search, the Library, playlists and the queue, then queue them, add them to
+  a playlist or remove them together
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays

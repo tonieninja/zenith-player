@@ -863,6 +863,7 @@
   "tweakSave": "Zapisz",
   "ctxAddedToCollection": "Dodano do: {name}",
   "addedMark": "Dodano",
+  "ctxSelect": "Zaznacz",
   "ctxPlayNext": "Odtwórz jako następny",
   "ctxAddToQueue": "Dodaj do kolejki",
   "ctxQueuedNext": "Zagra jako następny: {title}",

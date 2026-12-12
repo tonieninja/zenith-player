@@ -863,6 +863,7 @@
   "tweakSave": "Enregistrer",
   "ctxAddedToCollection": "Ajouté à {name}",
   "addedMark": "Ajouté",
+  "ctxSelect": "Sélectionner",
   "ctxPlayNext": "Lire ensuite",
   "ctxAddToQueue": "Ajouter à la file d'attente",
   "ctxQueuedNext": "Lu ensuite : {title}",

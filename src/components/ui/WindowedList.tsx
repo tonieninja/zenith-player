@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { MouseEventHandler, ReactNode } from 'react';
 import { useWindowedList } from '../../hooks/useWindowedList';
 
 export function WindowedList({
@@ -6,6 +6,7 @@ export function WindowedList({
   className,
   role,
   scrollSelf,
+  onClickCapture,
   renderRow,
 }: {
   count: number;
@@ -13,13 +14,14 @@ export function WindowedList({
   role?: string;
   /** Lista sama się przewija, zamiast jechać z kontenerem nad nią. */
   scrollSelf?: boolean;
+  onClickCapture?: MouseEventHandler<HTMLDivElement>;
   renderRow: (index: number) => ReactNode;
 }) {
   const w = useWindowedList(count, { scrollSelf });
   const rows: ReactNode[] = [];
   for (let i = w.start; i < w.end; i += 1) rows.push(renderRow(i));
   return (
-    <div className={className} role={role} ref={w.listRef}>
+    <div className={className} role={role} ref={w.listRef} onClickCapture={onClickCapture}>
       {w.padTop > 0 && (
         <div data-vspacer="" aria-hidden="true" style={{ height: w.padTop, flexShrink: 0 }} />
       )}

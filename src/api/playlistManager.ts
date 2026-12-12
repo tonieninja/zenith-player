@@ -182,11 +182,20 @@ function batches<T>(list: T[]): T[][] {
   return out;
 }
 
-export async function addTracks(id: string, videoIds: string[], lang: Language) {
+export async function addTracks(
+  id: string,
+  videoIds: string[],
+  lang: Language,
+  allowDuplicates = false
+) {
   for (const batch of batches(videoIds)) {
     await edit(
       id,
-      batch.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v })),
+      batch.map((v) => ({
+        action: 'ACTION_ADD_VIDEO',
+        addedVideoId: v,
+        ...(allowDuplicates && { dedupeOption: 'DEDUPE_OPTION_SKIP' }),
+      })),
       lang
     );
   }
@@ -225,12 +234,20 @@ export async function removeEntries(
   return removed;
 }
 
-/** Usuwa pierwsze wystąpienie utworu; false, gdy na liście go już nie ma. */
-export async function removeTrack(id: string, videoId: string, lang: Language): Promise<boolean> {
-  let entry: PlaylistEntry | undefined;
-  const look = (d: PlaylistDetails) => (entry ??= d.entries.find((e) => e.videoId === videoId));
-  look(await loadPlaylistDetails(id, lang, undefined, look, () => !!entry));
-  return !!entry && (await removeEntries(id, [entry], lang)).length > 0;
+/** Usuwa po jednym, pierwszym wystąpieniu na każde podane id; zwraca te, które były na liście. */
+export async function removeTracks(id: string, videoIds: string[], lang: Language) {
+  let found: PlaylistEntry[] = [];
+  const look = (d: PlaylistDetails) => {
+    const left = new Map<string, number>();
+    for (const v of videoIds) left.set(v, (left.get(v) ?? 0) + 1);
+    found = d.entries.filter((e) => {
+      const n = left.get(e.videoId) ?? 0;
+      left.set(e.videoId, n - 1);
+      return n > 0;
+    });
+  };
+  look(await loadPlaylistDetails(id, lang, undefined, look, () => found.length >= videoIds.length));
+  return (await removeEntries(id, found, lang)).map((e) => e.videoId);
 }
 
 export function moveAction(

@@ -1,54 +1,16 @@
-import { memo, useCallback, useRef, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 import { searchFilterPage, type SearchChip, type Section, type Track } from '../../api/youtube';
 import type { Language } from '../../i18n';
-import { coverAttrs } from '../../utils/covers';
-import { ctxTrackAttr, hitsPlayIcon, trackTypeLabel } from '../../utils/tracks';
+import { hitsPlayIcon, trackTypeLabel } from '../../utils/tracks';
 import type { ArtistPlayMode } from '../feed/ArtistView';
 import { HeroSection } from '../feed/HeroSection';
 import { LoadMoreSentinel } from '../feed/LoadMoreSentinel';
-import { RowPlayIcon } from '../ui/NowPlayingMark';
-import { ExplicitBadge } from '../ui/ExplicitBadge';
-import { WindowedList } from '../ui/WindowedList';
+import { ResultList } from '../ui/ResultList';
 
 type ItemClick = (item: Track, sectionTitle?: string, items?: Track[], play?: boolean) => unknown;
 
-const ResultRow = memo(function ResultRow({
-  item,
-  badge,
-  onClick,
-}: {
-  item: Track;
-  badge: string | null;
-  onClick: (item: Track, e: MouseEvent) => void;
-}) {
-  return (
-    <button
-      data-ctx-track={ctxTrackAttr(item)}
-      className={`search-result-row search-result-type-${item.type}`}
-      onClick={(e) => onClick(item, e)}
-    >
-      <div className="search-result-cover-wrap">
-        <img
-          alt=""
-          className="search-result-cover"
-          loading="lazy"
-          decoding="async"
-          {...coverAttrs(item, 'thumb')}
-        />
-        <RowPlayIcon id={item.id} />
-      </div>
-      <div className="search-result-meta">
-        <span className="search-result-title">{item.title}</span>
-        <span className="search-result-artist">
-          <ExplicitBadge on={item.explicit} />
-          {item.artist}
-        </span>
-      </div>
-      {badge && <span className="search-result-badge">{badge}</span>}
-    </button>
-  );
-});
+const keepAll = () => true;
 
 /** Wyniki wyszukiwania z chipami filtrów YouTube Music; filtr doczytuje kolejne strony przy przewijaniu. */
 export const SearchResults = memo(function SearchResults({
@@ -60,7 +22,7 @@ export const SearchResults = memo(function SearchResults({
   onItemClick,
   onPlayArtist,
   onHover,
-  keep = () => true,
+  keep = keepAll,
 }: {
   query: string;
   lang: Language;
@@ -143,9 +105,19 @@ export const SearchResults = memo(function SearchResults({
     [hero, sections, onItemClick, onPlayArtist]
   );
 
-  const kept = filter ? items.filter(keep) : items;
+  const shown = useMemo(
+    () =>
+      filter
+        ? items.filter(keep)
+        : sections
+            .flatMap((s) => s.items)
+            .filter((i) => i.id !== hero?.id)
+            .slice(0, 48),
+    [filter, items, keep, sections, hero]
+  );
   // w liście jednego filtra wszystkie wiersze mają ten sam typ, więc plakietka nic by nie mówiła
   const mixed = !filter || items.some((i) => i.type !== items[0]?.type);
+  const badge = (i: Track) => (mixed ? trackTypeLabel(i.type, t) : null);
 
   return (
     <>
@@ -174,33 +146,12 @@ export const SearchResults = memo(function SearchResults({
         <HeroSection track={hero} onOpen={openHero} onPlay={playHero} onHover={onHover} t={t} />
       )}
       <div className="search-results-list">
-        {!filter ? (
-          sections
-            .flatMap((s) => s.items)
-            .filter((i) => i.id !== hero?.id)
-            .slice(0, 48)
-            .map((item) => (
-              <ResultRow
-                key={item.id}
-                item={item}
-                badge={trackTypeLabel(item.type, t)}
-                onClick={clickAll}
-              />
-            ))
-        ) : (
-          <WindowedList
-            className="library-list"
-            count={kept.length}
-            renderRow={(i) => (
-              <ResultRow
-                key={kept[i].id}
-                item={kept[i]}
-                badge={mixed ? trackTypeLabel(kept[i].type, t) : null}
-                onClick={clickFiltered}
-              />
-            )}
-          />
-        )}
+        <ResultList
+          key={filter?.params ?? ''}
+          items={shown}
+          badge={badge}
+          onClick={filter ? clickFiltered : clickAll}
+        />
         {filter && (
           <>
             {status === 'idle' && next && (

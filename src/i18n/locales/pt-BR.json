@@ -863,6 +863,7 @@
   "tweakSave": "Salvar",
   "ctxAddedToCollection": "Adicionada a {name}",
   "addedMark": "Adicionado",
+  "ctxSelect": "Selecionar",
   "ctxPlayNext": "Tocar em seguida",
   "ctxAddToQueue": "Adicionar à fila",
   "ctxQueuedNext": "Toca em seguida: {title}",

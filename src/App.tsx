@@ -33,7 +33,7 @@ import {
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
-import { classifyPlaylist, removeTrack } from './api/playlistManager';
+import { addMissingTracks, addTracks, classifyPlaylist, removeTracks } from './api/playlistManager';
 import { loadLocalLibrary, openDropped } from './api/localLibrary';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
@@ -119,7 +119,6 @@ import {
   type PlayerAudio,
 } from './audio/engine';
 import { getDiscordClientId } from './plugins/discordPresence';
-import { RowPlayIcon } from './components/ui/NowPlayingMark';
 import { setNowPlaying } from './utils/nowPlaying';
 import { lastFirst, lastPlaylist, rememberPlaylist } from './utils/lastPlaylist';
 import { parseMusicLink, type MusicLink } from './utils/musicLink';
@@ -156,7 +155,7 @@ import { UpNextItem } from './components/player/UpNextItem';
 import { CoverVideo } from './components/player/CoverVideo';
 import { VideoSwitch } from './components/player/VideoSwitch';
 import { Visualizer } from './components/player/Visualizer';
-import { WindowedList } from './components/ui/WindowedList';
+import { ResultList } from './components/ui/ResultList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { RadioChips, type RadioState } from './components/queue/RadioChips';
 import { ToastHost, pushToast } from './components/Toast';
@@ -422,6 +421,7 @@ import { queueSplice, shiftedIndex } from './utils/queueSync';
 import {
   addedEnd,
   autoplaySimilar,
+  dropFromQueue,
   insertAdded,
   moveInQueue,
   shuffleUpcoming,
@@ -489,6 +489,9 @@ import {
   LifeBuoy,
 } from 'lucide-react';
 import { useLatest } from './hooks/useLatest';
+import { clearSelection, selectAllRows } from './hooks/useSelection';
+import { setListActions, type ListTarget } from './utils/listActions';
+import { tracksLabel } from './utils/playlists';
 import {
   restoreScroll,
   saveUiSnapshot,
@@ -779,6 +782,8 @@ export default function App() {
     x: number;
     y: number;
     track: Track;
+    /** Wiersz listy, w której można zaznaczać. */
+    row?: HTMLElement;
     at?: number;
     added?: string[];
     last?: string | null;
@@ -787,7 +792,7 @@ export default function App() {
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
-  const [newCollectionFor, setNewCollectionFor] = useState<Track | null>(null);
+  const [newCollectionFor, setNewCollectionFor] = useState<Track[] | null>(null);
   useEffect(() => {
     if (ctxMenu) void listCollections().then(setLibCollections);
   }, [ctxMenu]);
@@ -3755,7 +3760,7 @@ export default function App() {
   const ratingWantRef = useRef(new Map<string, TrackLikeStatus>());
   const ratingChainRef = useRef(new Map<string, Promise<unknown>>());
   const applyTrackRating = useCallback(
-    (next: TrackLikeStatus, picked?: Track) => {
+    (next: TrackLikeStatus, picked?: Track, batch?: { tail: Promise<unknown> }) => {
       const src = picked ?? currentTrack;
       if (!src) return;
       const track: Track = {
@@ -3805,7 +3810,7 @@ export default function App() {
         );
         setSavedTracks((prev) => [track, ...prev]);
       } else if (next !== 'LIKE' && wasSaved) {
-        pushToast(t.removedFromFavs, 'success', 1800);
+        if (!batch) pushToast(t.removedFromFavs, 'success', 1800);
         setSavedTracks((prev) => prev.filter((x) => x.id !== track.id));
       }
       likesAtRef.current = 0;
@@ -3813,7 +3818,9 @@ export default function App() {
         // szybkie podwójne kliknięcie wysłałoby like i removelike naraz; serwer mógłby skończyć na złym
         const want = ratingWantRef.current;
         want.set(track.id, next);
-        const prev = ratingChainRef.current.get(track.id) ?? Promise.resolve();
+        const own = ratingChainRef.current.get(track.id) ?? Promise.resolve();
+        // setki ocen naraz YouTube odrzuca, więc idą jedna po drugiej
+        const prev = batch ? own.then(() => batch.tail) : own;
         const job = prev
           .then(() => (want.get(track.id) === next ? setTrackRating(track.id, next, lang) : null))
           .catch((e) => {
@@ -3828,6 +3835,7 @@ export default function App() {
             );
           });
         ratingChainRef.current.set(track.id, job);
+        if (batch) batch.tail = job;
         void job.then(() => {
           if (ratingChainRef.current.get(track.id) !== job) return;
           ratingChainRef.current.delete(track.id);
@@ -3880,22 +3888,74 @@ export default function App() {
   );
   addCurrentToPlaylistRef.current = addCurrentToPlaylist;
 
-  const addTrackToCollection = useCallback(
-    (c: Collection, track: Track) =>
-      addToCollection(c.id, track).then(
-        () => {
-          pushToast(
-            t.ctxAddedToCollection.replace('{name}', () => c.name),
-            'success'
-          );
+  const addTracksToCollection = useCallback(
+    async (c: Pick<Collection, 'id' | 'name'>, tracks: Track[]) => {
+      try {
+        for (const x of tracks) await addToCollection(c.id, x);
+      } catch (e) {
+        pushToast(errorText(t, e), 'error');
+        return false;
+      }
+      pushToast(
+        t.ctxAddedToCollection.replace('{name}', () => c.name),
+        'success'
+      );
+      return true;
+    },
+    [t]
+  );
+  const addTracksToPlaylist = useCallback(
+    async (pl: Track, tracks: Track[]) => {
+      if (tracks.length === 1) return addCurrentToPlaylist(pl, false, tracks[0]);
+      const ids = tracks.map((x) => x.id).filter(isYouTubeVideoId);
+      try {
+        const added = await addMissingTracks(pl.id, ids, lang);
+        pushToast(
+          (added
+            ? t.pmAdded.replace('{count}', () => tracksLabel(added, t))
+            : t.alreadyInPlaylist
+          ).replace('{name}', () => pl.title),
+          added ? 'success' : 'info'
+        );
+        return true;
+      } catch {
+        pushToast(t.addToPlaylistFailed, 'error');
+        return false;
+      }
+    },
+    [addCurrentToPlaylist, lang, t]
+  );
+  const listTargets = useMemo<ListTarget[]>(
+    () => [
+      // bez konta zostają kolekcje z Mojej biblioteki, więc lista nigdy nie jest pusta
+      ...(libAuthed
+        ? userPlaylists
+            .filter((pl) => isEditablePlaylist(pl.id))
+            .map((pl) => ({
+              key: pl.id,
+              section: 'YouTube Music',
+              label: pl.title,
+              online: true,
+              add: (tracks: Track[]) => addTracksToPlaylist(pl, tracks),
+            }))
+        : []),
+      ...libCollections.map((c) => ({
+        key: `collection:${c.id}`,
+        section: t.libMine,
+        label: c.folder ? `${c.folder} / ${c.name}` : c.name,
+        add: (tracks: Track[]) => addTracksToCollection(c, tracks),
+      })),
+      {
+        key: 'collection:new',
+        section: t.libMine,
+        label: t.libNewCollection,
+        add: async (tracks: Track[]) => {
+          setNewCollectionFor(tracks);
           return true;
         },
-        (e) => {
-          pushToast(errorText(t, e), 'error');
-          return false;
-        }
-      ),
-    [t]
+      },
+    ],
+    [libAuthed, userPlaylists, libCollections, addTracksToPlaylist, addTracksToCollection, t]
   );
   // menu zostaje otwarte, więc jednym otwarciem można dodać utwór do kilku playlist
   const [plAdded, setPlAdded] = useState<string[]>([]);
@@ -5435,7 +5495,7 @@ export default function App() {
           return;
         }
         // pola w tych oknach nie obsługują Escape same, a nazwa kolekcji jest wypełniona od razu
-        if (escapeTopModal()) {
+        if (escapeTopModal() || clearSelection()) {
           e.preventDefault();
           e.stopPropagation();
           return;
@@ -5449,6 +5509,16 @@ export default function App() {
         else if (typing || !escapePlayerRef.current()) return;
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        e.code === 'KeyA' &&
+        !typing &&
+        selectAllRows()
+      ) {
+        e.preventDefault();
         return;
       }
       if (e.key === 'F11' && !e.repeat) {
@@ -5504,6 +5574,7 @@ export default function App() {
           x: e.clientX,
           y: e.clientY,
           track,
+          row: row?.dataset.row ? row : undefined,
           at: onCover ? progressRef.current : undefined,
           last: lastPlaylist(),
         });
@@ -5522,6 +5593,8 @@ export default function App() {
     const onPress = (e: PointerEvent) => {
       if (e.button !== 0 || e.pointerType !== 'mouse') return;
       const row = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-ctx-track]');
+      // takie kliknięcie zaznacza wiersz, a nie gra
+      if (e.ctrlKey || e.metaKey || e.shiftKey || row?.hasAttribute('aria-pressed')) return;
       prefetchStreamRef.current?.(parseCtxTrackAttr(row?.dataset.ctxTrack) ?? undefined);
     };
     window.addEventListener('pointerdown', onPress, true);
@@ -5740,35 +5813,49 @@ export default function App() {
     );
   };
 
-  const removeFromOpenPlaylist = async (track: Track, list: Track) => {
+  const removeFromOpenPlaylist = async (tracks: Track[], list: Track) => {
     const page = feedSeqRef.current.mood;
     const edit = (change: (items: Track[]) => Track[]) => {
       if (page === feedSeqRef.current.mood)
         setSections((prev) => prev.map((s) => ({ ...s, items: change(s.items) })));
     };
+    const ids = tracks.map((x) => x.id);
+    let gone: string[];
     try {
-      if (!(await removeTrack(list.id, track.id, lang))) throw new Error('not on the list');
+      gone = await removeTracks(list.id, ids, lang);
+      if (!gone.length) throw new Error('not on the list');
     } catch {
       pushToast(t.pmActionFailed, 'error');
-      return;
+      return false;
     }
     edit((items) => {
-      const at = items.findIndex((i) => i.id === track.id);
-      return items.filter((_, i) => i !== at);
+      const left = [...gone];
+      return items.filter((i) => {
+        const at = left.indexOf(i.id);
+        if (at >= 0) left.splice(at, 1);
+        return at < 0;
+      });
     });
+    const back = tracks.filter((x) => gone.includes(x.id));
+    const undo = () =>
+      void addTracks(
+        list.id,
+        back.map((x) => x.id),
+        lang,
+        true
+      ).then(
+        () => edit((items) => [...items, ...back]),
+        () => pushToast(t.addToPlaylistFailed, 'error')
+      );
     pushToast(
-      t.removedFromPlaylist.replace('{name}', () => list.title),
+      tracks.length > 1
+        ? t.pmRemoved.replace('{count}', () => tracksLabel(gone.length, t))
+        : t.removedFromPlaylist.replace('{name}', () => list.title),
       'success',
       6000,
-      {
-        label: t.undo,
-        labelKey: 'undo',
-        onClick: () =>
-          void addCurrentToPlaylist(list, true, track).then(
-            (ok) => ok && edit((items) => [...items, track])
-          ),
-      }
+      { label: t.undo, labelKey: 'undo', onClick: undo }
     );
+    return true;
   };
 
   const playLinkRef = useLatest(async (id: string) => {
@@ -6935,6 +7022,26 @@ export default function App() {
     [collectionPage, keepInCollection]
   );
 
+  const removeOpenedRef = useLatest((tracks: Track[]) => {
+    if (!collectionPage) return;
+    if (ownPlaylist) return removeFromOpenPlaylist(tracks, collectionPage.collection);
+    const batch = { tail: Promise.resolve<unknown>(null) };
+    for (const x of tracks) applyTrackRating('INDIFFERENT', x, batch);
+    pushToast(
+      t.pmRemoved.replace('{count}', () => tracksLabel(tracks.length, t)),
+      'success'
+    );
+  });
+  const removeLabel =
+    activeMood === FAVORITES_ID ? t.ctxRemoveFav : ownPlaylist ? t.pmRemove : undefined;
+  const collectionRemoval = useMemo(
+    () =>
+      removeLabel
+        ? { label: removeLabel, run: (tracks: Track[]) => removeOpenedRef.current(tracks) }
+        : undefined,
+    [removeLabel, removeOpenedRef]
+  );
+
   const currentId = currentTrack?.id;
   useEffect(() => {
     if (currentId) skipIfHidden(currentId, playingFromIdRef.current);
@@ -6997,6 +7104,19 @@ export default function App() {
     },
     [insertTrack, lang]
   );
+
+  useEffect(() => {
+    setListActions({
+      t,
+      targets: listTargets,
+      enqueue: (tracks) =>
+        queueCollection(
+          tracks,
+          tracks.length > 1 ? tracksLabel(tracks.length, t) : tracks[0].title
+        ),
+      refresh: () => void listCollections().then(setLibCollections),
+    });
+  }, [t, listTargets, queueCollection]);
 
   const playCollectionRadio = useCallback(
     (c: OpenedCollection) =>
@@ -7063,21 +7183,14 @@ export default function App() {
         if (idx !== queueIndexRef.current) void playByIndexRef.current(idx);
         else if (!isPlayingRef.current) void togglePlayRef.current();
       },
-      remove: (idx: number) => {
-        const prev = queueRef.current;
-        if (idx < 0 || idx >= prev.length) return;
-        const wasCurrent = idx === queueIndexRef.current;
-        const next = prev.filter((_, i) => i !== idx);
-        let newIndex = queueIndexRef.current;
-        if (idx < newIndex) newIndex -= 1;
-        else if (idx === newIndex) {
-          newIndex = Math.min(newIndex, Math.max(0, next.length - 1));
-        }
-        queueRef.current = next;
-        queueIndexRef.current = newIndex;
-        setQueue(next);
-        setQueueIndex(newIndex);
-        if (next.length === 0) {
+      remove: (idx: number | number[]) => {
+        const next = dropFromQueue(queueRef.current, queueIndexRef.current, [idx].flat());
+        if (next.queue.length === queueRef.current.length) return;
+        queueRef.current = next.queue;
+        queueIndexRef.current = next.index;
+        setQueue(next.queue);
+        setQueueIndex(next.index);
+        if (next.queue.length === 0) {
           ++loadGenRef.current;
           playLogSwitch(null);
           audio.pause();
@@ -7085,9 +7198,11 @@ export default function App() {
           setCurrentTrack(null);
           setIsPlaying(false);
           setBuffering(false);
-        } else if (wasCurrent && next[newIndex]) {
-          // usunięty był ostatni: poprzedni zostaje wybrany, ale nie gra od nowa
-          void loadTrackRef.current(next[newIndex], idx < next.length && isPlayingRef.current);
+          setDuration(0);
+          progressRef.current = 0;
+          paintProgressUiRef.current(0, 0);
+        } else if (next.swapped) {
+          void loadTrackRef.current(next.queue[next.index], next.follows && isPlayingRef.current);
         }
       },
       reorder: (from: number, to: number) => {
@@ -7209,6 +7324,7 @@ export default function App() {
       loadTrackRef,
       isPlayingRef,
       togglePlayRef,
+      paintProgressUiRef,
       libAuthedRef,
       loadUserPlaylists,
     ]
@@ -7942,41 +8058,16 @@ export default function App() {
                             }}
                             trigger={<ListPlus size={17} aria-hidden="true" />}
                             items={lastFirst(
-                              [
-                                // bez konta zostają kolekcje z Mojej biblioteki, więc przycisk jest zawsze
-                                ...(libAuthed && isYouTubeVideoId(currentTrack.id)
-                                  ? userPlaylists
-                                      .filter((pl) => isEditablePlaylist(pl.id))
-                                      .map((pl) => ({
-                                        key: pl.id,
-                                        section: 'YouTube Music',
-                                        label: pl.title,
-                                        keepOpen: true,
-                                        mark: plAdded.includes(pl.id) ? t.addedMark : undefined,
-                                        onSelect: () =>
-                                          pickPlaylist(pl.id, () => addCurrentToPlaylist(pl)),
-                                      }))
-                                  : []),
-                                ...libCollections.map((c) => ({
-                                  key: `collection:${c.id}`,
-                                  section: t.libMine,
-                                  label: c.folder ? `${c.folder} / ${c.name}` : c.name,
-                                  keepOpen: true,
-                                  mark: plAdded.includes(`collection:${c.id}`)
-                                    ? t.addedMark
-                                    : undefined,
-                                  onSelect: () =>
-                                    pickPlaylist(`collection:${c.id}`, () =>
-                                      addTrackToCollection(c, currentTrack)
-                                    ),
+                              listTargets
+                                .filter((x) => !x.online || isYouTubeVideoId(currentTrack.id))
+                                .map((x) => ({
+                                  key: x.key,
+                                  section: x.section,
+                                  label: x.label,
+                                  keepOpen: x.key !== 'collection:new',
+                                  mark: plAdded.includes(x.key) ? t.addedMark : undefined,
+                                  onSelect: () => pickPlaylist(x.key, () => x.add([currentTrack])),
                                 })),
-                                {
-                                  key: 'collection:new',
-                                  section: t.libMine,
-                                  label: t.libNewCollection,
-                                  onSelect: () => setNewCollectionFor(currentTrack),
-                                },
-                              ],
                               plLast,
                               (i) => i.key,
                               (i) => i.section
@@ -8352,51 +8443,18 @@ export default function App() {
                               {libSections.length > 1 && (
                                 <h3 className="library-section-title">{section.title}</h3>
                               )}
-                              <WindowedList
-                                className="library-list"
-                                count={section.items.length}
-                                renderRow={(i) => {
-                                  const item = section.items[i];
-                                  return (
-                                    <button
-                                      key={item.id}
-                                      data-ctx-track={ctxTrackAttr(item)}
-                                      className={`search-result-row search-result-type-${item.type}`}
-                                      onClick={(e) =>
-                                        handleItemClick(
-                                          item,
-                                          section.title,
-                                          section.items,
-                                          hitsPlayIcon(e)
-                                        )
-                                      }
-                                    >
-                                      <div className="search-result-cover-wrap">
-                                        <img
-                                          alt=""
-                                          className="search-result-cover"
-                                          loading="lazy"
-                                          decoding="async"
-                                          {...coverAttrs(item, 'thumb')}
-                                        />
-                                        <RowPlayIcon id={item.id} />
-                                      </div>
-                                      <div className="search-result-meta">
-                                        <span className="search-result-title">{item.title}</span>
-                                        <span className="search-result-artist">
-                                          <ExplicitBadge on={item.explicit} />
-                                          {item.artist}
-                                        </span>
-                                      </div>
-                                      {/* w sekcji samych playlist plakietka „Playlista” przy każdym wierszu nic nie mówi */}
-                                      {mixed && (
-                                        <span className="search-result-badge">
-                                          {typeLabel(item.type)}
-                                        </span>
-                                      )}
-                                    </button>
-                                  );
-                                }}
+                              <ResultList
+                                items={section.items}
+                                // w sekcji samych playlist plakietka „Playlista” przy każdym wierszu nic nie mówi
+                                badge={(item) => (mixed ? typeLabel(item.type) : null)}
+                                onClick={(item, e) =>
+                                  void handleItemClick(
+                                    item,
+                                    section.title,
+                                    section.items,
+                                    hitsPlayIcon(e)
+                                  )
+                                }
                               />
                             </section>
                           );
@@ -8626,6 +8684,7 @@ export default function App() {
                           onSave={saveToLibrary}
                           onQueue={queueCollection}
                           onRadio={playCollectionRadio}
+                          remove={collectionRemoval}
                           t={t}
                         />
                       </div>
@@ -9104,16 +9163,8 @@ export default function App() {
             lang={lang}
             onClose={() => setNewCollectionFor(null)}
             onDone={(id, name) => {
-              const track = newCollectionFor;
               setNewCollectionFor(null);
-              void addToCollection(id, track).then(
-                () =>
-                  pushToast(
-                    t.ctxAddedToCollection.replace('{name}', () => name),
-                    'success'
-                  ),
-                (e) => pushToast(errorText(t, e), 'error')
-              );
+              void addTracksToCollection({ id, name }, newCollectionFor);
             }}
           />
         )}
@@ -9201,6 +9252,19 @@ export default function App() {
                 items[next]?.focus();
               }}
             >
+              {ctxMenu.row && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    ctxMenu.row?.dispatchEvent(
+                      new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+                    );
+                    setCtxMenu(null);
+                  }}
+                >
+                  {t.ctxSelect}
+                </button>
+              )}
               <button
                 role="menuitem"
                 onClick={() => {
@@ -9271,7 +9335,7 @@ export default function App() {
                   onClick={() => {
                     const track = ctxMenu.track;
                     setCtxMenu(null);
-                    void removeFromOpenPlaylist(track, collectionPage.collection);
+                    void removeFromOpenPlaylist([track], collectionPage.collection);
                   }}
                 >
                   {t.pmRemove}
@@ -9430,7 +9494,7 @@ export default function App() {
                       role="menuitem"
                       onClick={() =>
                         ctxPick(`collection:${c.id}`, ctxMenu.track, () =>
-                          addTrackToCollection(c, ctxMenu.track)
+                          addTracksToCollection(c, [ctxMenu.track])
                         )
                       }
                     >
@@ -9448,7 +9512,7 @@ export default function App() {
                   <button
                     role="menuitem"
                     onClick={() => {
-                      setNewCollectionFor(ctxMenu.track);
+                      setNewCollectionFor([ctxMenu.track]);
                       setCtxMenu(null);
                     }}
                   >

@@ -863,6 +863,7 @@
   "tweakSave": "Speichern",
   "ctxAddedToCollection": "Zu {name} hinzugefügt",
   "addedMark": "Hinzugefügt",
+  "ctxSelect": "Auswählen",
   "ctxPlayNext": "Als Nächstes spielen",
   "ctxAddToQueue": "Zur Warteschlange hinzufügen",
   "ctxQueuedNext": "Spielt als Nächstes: {title}",

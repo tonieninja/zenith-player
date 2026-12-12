@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Track } from '../api/youtube';
 import {
   addedEnd,
+  dropFromQueue,
   insertAdded,
   moveInQueue,
   queueSections,
@@ -74,5 +75,25 @@ describe('queue sections', () => {
     const later = unshuffle(mixed, 1, before);
     expect(show(later.queue)[later.index + 1]).toBe('+y');
     expect(later.queue).toHaveLength(6);
+  });
+});
+
+describe('dropFromQueue', () => {
+  const drop = (index: number, ...gone: number[]) => {
+    const r = dropFromQueue(q('a', 'b', 'c', 'd', 'e'), index, gone);
+    return [show(r.queue).join(''), r.index, r.swapped, r.follows];
+  };
+
+  it('keeps the playing song when others go', () => {
+    expect(drop(2, 0, 4)).toEqual(['bcd', 1, false, true]);
+  });
+  it('hands over to the next song that stayed', () => {
+    expect(drop(1, 0, 1, 2)).toEqual(['de', 0, true, true]);
+  });
+  it('picks the last one without starting it when nothing is left after the playing song', () => {
+    expect(drop(3, 3, 4)).toEqual(['abc', 2, true, false]);
+  });
+  it('can empty the queue', () => {
+    expect(drop(1, 0, 1, 2, 3, 4)).toEqual(['', 0, true, false]);
   });
 });

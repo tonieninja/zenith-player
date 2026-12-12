@@ -28,7 +28,7 @@ import {
   searchSongsStrict,
   toPlaylistBrowseId,
 } from '../api/youtube';
-import { addMissingTracks, addTracks, removeEntries, removeTrack } from '../api/playlistManager';
+import { addMissingTracks, addTracks, removeEntries, removeTracks } from '../api/playlistManager';
 import { translations } from '../i18n';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
@@ -250,7 +250,7 @@ describe('remove from playlist', () => {
 
   it('takes the first copy of the song and stops paging once it is found', async () => {
     route(pages);
-    expect(await removeTrack('PLxyz', 'bbbbbbbbbbb', 'en')).toBe(true);
+    expect(await removeTracks('PLxyz', ['bbbbbbbbbbb'], 'en')).toEqual(['bbbbbbbbbbb']);
     expect(calls('ytm_playlist_details')).toHaveLength(2);
     expect(editsOf().map((e) => e.body)).toEqual([
       {
@@ -262,9 +262,20 @@ describe('remove from playlist', () => {
     ]);
   });
 
+  it('takes as many copies as were picked', async () => {
+    route(pages);
+    const picked = ['bbbbbbbbbbb', 'aaaaaaaaaaa', 'bbbbbbbbbbb'];
+    expect(await removeTracks('PLxyz', picked, 'en')).toEqual([
+      'aaaaaaaaaaa',
+      'bbbbbbbbbbb',
+      'bbbbbbbbbbb',
+    ]);
+    expect(editsOf()).toHaveLength(1);
+  });
+
   it('says no when the song is not on the list anymore', async () => {
     route((cmd, a) => (cmd === 'ytm_playlist_details' ? { ...pages(cmd, a), next: null } : null));
-    expect(await removeTrack('PLxyz', 'ccccccccccc', 'en')).toBe(false);
+    expect(await removeTracks('PLxyz', ['ccccccccccc'], 'en')).toEqual([]);
     expect(editsOf()).toHaveLength(0);
   });
 });

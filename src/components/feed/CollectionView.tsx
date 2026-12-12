@@ -2,6 +2,7 @@ import { memo, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Pause, Play, Shuffle } from 'lucide-react';
 import type { OpenedCollection, Track } from '../../api/youtube';
 import { currentLang, type translations } from '../../i18n';
+import { useSelection } from '../../hooks/useSelection';
 import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
 import { ctxTrackAttr } from '../../utils/tracks';
@@ -13,6 +14,7 @@ import {
   type ListView,
 } from '../../utils/listView';
 import { Select } from '../ui/Select';
+import { SelectionBar, type RowsRemoval } from '../ui/SelectionBar';
 import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { HeroBackdrop } from '../FeedUI';
@@ -67,6 +69,7 @@ export const CollectionView = memo(function CollectionView({
   onSave,
   onQueue,
   onRadio,
+  remove,
   t,
 }: {
   collection: OpenedCollection;
@@ -82,6 +85,8 @@ export const CollectionView = memo(function CollectionView({
   onSave: OnSave;
   onQueue: (tracks: Track[], title: string) => void;
   onRadio: (collection: OpenedCollection) => void;
+  /** Tylko dla Ulubionych i własnych playlist. */
+  remove?: RowsRemoval;
   t: T;
 }) {
   const [view, setView] = useState(() => views.get(collection.id) ?? PLAIN_VIEW);
@@ -102,6 +107,7 @@ export const CollectionView = memo(function CollectionView({
     [items, view.by, view.desc]
   );
   const rows = useMemo(() => filterList(sorted, query), [sorted, query]);
+  const sel = useSelection(rows);
 
   const owner = collection.artist
     .split(' • ')
@@ -211,6 +217,7 @@ export const CollectionView = memo(function CollectionView({
       <WindowedList
         className={'collection-tracks' + (album ? ' is-album' : '')}
         count={rows.length}
+        onClickCapture={sel.onClickCapture}
         renderRow={(i) => {
           const item = rows[i];
           return (
@@ -223,6 +230,7 @@ export const CollectionView = memo(function CollectionView({
               }
               aria-current={item.id === currentId ? 'true' : undefined}
               data-ctx-track={ctxTrackAttr(item)}
+              {...sel.row(i)}
               onClick={() => onItemClick(item, collection.title, sorted)}
             >
               <CollectionIndex id={item.id} n={(album ? items.indexOf(item) : i) + 1} />
@@ -252,6 +260,7 @@ export const CollectionView = memo(function CollectionView({
           );
         }}
       />
+      <SelectionBar sel={sel} remove={remove} />
     </div>
   );
 });

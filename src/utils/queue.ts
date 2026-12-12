@@ -27,6 +27,15 @@ export function insertAdded(queue: Track[], index: number, tracks: Track[], next
 export const asSource = (tracks: Track[]): Track[] =>
   tracks.map((t) => (t.added || t.similar ? { ...t, added: undefined, similar: undefined } : t));
 
+/** Usunięty bieżący oddaje miejsce następnemu; gdy za nim nic nie zostało, wybrany jest ostatni i sam nie rusza. */
+export function dropFromQueue(queue: Track[], index: number, gone: number[]) {
+  const out = new Set(gone);
+  const next = queue.filter((_, i) => !out.has(i));
+  const before = queue.filter((_, i) => i < index && !out.has(i)).length;
+  const at = Math.max(0, Math.min(before, next.length - 1));
+  return { queue: next, index: at, swapped: out.has(index), follows: before < next.length };
+}
+
 export function moveInQueue(queue: Track[], index: number, from: number, to: number) {
   const next = queue.slice();
   const [moved] = next.splice(from, 1);
