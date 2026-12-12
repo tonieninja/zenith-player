@@ -60,7 +60,7 @@ is being set up ([code signing policy](CODE_SIGNING.md)).
 On macOS open it once, then System Settings → Privacy & Security → Open Anyway. `SHA256SUMS` is attached to
 every release. Releases after 4.10.2 also carry a build attestation:
 `gh attestation verify <file> --repo tonieninja/zenith-player` checks that GitHub Actions built the file from this
-repository and nobody changed it since.
+repository and nobody changed it since. `zenith-sbom.json` lists every library inside (CycloneDX).
 
 </details>
 

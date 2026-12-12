@@ -17,6 +17,7 @@ run by ONNX Runtime 1.22.1 (MIT, Copyright (c) Microsoft Corporation) through th
 and realfft (MIT). The model and ONNX Runtime are downloaded at runtime, not shipped.
 Headphone correction: profiles from the AutoEq project (https://github.com/jaakkopasanen/AutoEq), downloaded at
 runtime when you search, not shipped.
-Other crates and npm packages keep their own licenses.
+Every library built into the app, with its license text, is listed in Settings, About, License text. The same list as
+a CycloneDX file (`zenith-sbom.json`) is attached to each release.
 
 Zenith's AGPL-3.0-only license does not cover YouTube or Google trademarks, music, artwork or lyrics.

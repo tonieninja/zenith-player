@@ -8,7 +8,8 @@ const loadTexts = () =>
     import('../../NOTICE?raw'),
     import('../../THIRD_PARTY_NOTICES.md?raw'),
     import('../../LICENSE?raw'),
-  ]).then((files) => files.map((f) => f.default));
+    import('virtual:library-licenses'),
+  ]).then((files) => files.flatMap((f) => f.default));
 
 export function LicenseDialog({ t, onClose }: { t: Strings; onClose: () => void }) {
   const [texts, setTexts] = useState<string[]>([]);

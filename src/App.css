@@ -5638,6 +5638,8 @@ html.has-cover-theme .main-play-pause-circle {
 }
 
 .license-text {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 400px;
   margin: 0 0 16px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

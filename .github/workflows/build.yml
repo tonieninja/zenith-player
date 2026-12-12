@@ -82,6 +82,8 @@ jobs:
           else
             pnpm tauri build --bundles deb,rpm
           fi
+          mkdir -p src-tauri/target/release/bundle/sbom
+          node scripts/dependencies.mjs sbom > src-tauri/target/release/bundle/sbom/zenith-sbom.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: env.BUNDLE == 'true'
         with:
@@ -91,6 +93,7 @@ jobs:
             src-tauri/target/release/bundle/deb/*.sig
             src-tauri/target/release/bundle/rpm/*.rpm
             src-tauri/target/release/bundle/rpm/*.sig
+            src-tauri/target/release/bundle/sbom/*.json
 
   # zbudowana aplikacja w prawdziwym WebView2; jsdom nie liczy układu, a Linux nie ma tego silnika
   windows-app:
@@ -400,6 +403,7 @@ jobs:
               */msi/*) cp "$f" bundle/msi/ ;;
               */rpm/*) cp "$f" bundle/rpm/ ;;
               */portable/*) cp "$f" bundle/portable/ ;;
+              */sbom/*) cp "$f" bundle/ ;;
             esac
           done
           find bundle -type f | sort
@@ -457,5 +461,6 @@ jobs:
             bundle/portable/*
             bundle/extension/*
             bundle/latest.json
+            bundle/zenith-sbom.json
             bundle/SHA256SUMS
             bundle/provenance.sigstore.json
