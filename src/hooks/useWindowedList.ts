@@ -30,8 +30,13 @@ export function useWindowedList(
   const threshold = opts.threshold ?? WINDOW_THRESHOLD;
   const enabled = count > threshold;
   const [el, setEl] = useState<HTMLElement | null>(null);
-  const [range, setRange] = useState<[number, number]>([0, Math.min(count, INITIAL_ROWS)]);
+  const [range, setRange] = useState<[number, number]>([
+    0,
+    enabled ? Math.min(count, INITIAL_ROWS) : count,
+  ]);
   const metrics = useRef<{ stride: number; gap: number }>({ stride: 0, gap: 0 });
+  // stara miara zostaje do nowej; wyzerowana zapadała listę i przewinięcie skakało w górę
+  const stale = useRef(true);
   const [, setMeasured] = useState(0);
   const raf = useRef(0);
 
@@ -47,6 +52,7 @@ export function useWindowedList(
     const stride = (b.offsetTop - a.offsetTop) / (rows.length - 1);
     if (!(stride > 0)) return false;
     const gap = Math.max(0, stride - a.offsetHeight);
+    stale.current = false;
     const m = metrics.current;
     if (Math.abs(m.stride - stride) > 0.01 || Math.abs(m.gap - gap) > 0.01) {
       metrics.current = { stride, gap };
@@ -58,7 +64,7 @@ export function useWindowedList(
   const update = useCallback(() => {
     raf.current = 0;
     if (!el || !enabled) return;
-    if (!metrics.current.stride && !measure()) return;
+    if (stale.current && !measure() && !metrics.current.stride) return;
     const scroller = opts.scrollSelf ? el : findScroller(el);
     if (!scroller) return;
     const { stride } = metrics.current;
@@ -83,7 +89,7 @@ export function useWindowedList(
     const target: HTMLElement | Window = scroller || window;
     target.addEventListener('scroll', schedule, { passive: true });
     const ro = new ResizeObserver(() => {
-      metrics.current.stride = 0;
+      stale.current = true;
       schedule();
     });
     ro.observe(el);
@@ -102,7 +108,11 @@ export function useWindowedList(
   }, [el, enabled, update]);
 
   useLayoutEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // po przekroczeniu progu pierwszy render ma jeszcze wszystkie dotychczasowe wiersze
+      setRange((r) => (r[0] === 0 && r[1] === count ? r : [0, count]));
+      return;
+    }
     setRange((r) => {
       const e = Math.min(count, Math.max(r[1], Math.min(count, INITIAL_ROWS)));
       const s = Math.min(r[0], Math.max(0, e - 1));
