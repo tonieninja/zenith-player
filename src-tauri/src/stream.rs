@@ -162,6 +162,25 @@ static PREMIUM: Mutex<Option<(u64, bool)>> = Mutex::new(None);
 const PREMIUM_WAIT: Duration = Duration::from_secs(6);
 static PREMIUM_PROBING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static PREMIUM_MISSES: AtomicU64 = AtomicU64::new(0);
+static PREMIUM_PAUSED_UNTIL: AtomicU64 = AtomicU64::new(0);
+const PREMIUM_PAUSE: u64 = 10 * 60;
+
+// dwie wpadki z rzędu (np. wolne łącze) wstrzymują próbę na 10 min, żeby nie dokładała 6 s do każdego startu
+fn note_premium(got: bool, now: u64) {
+    if got {
+        PREMIUM_MISSES.store(0, Ordering::SeqCst);
+    } else if PREMIUM_MISSES.fetch_add(1, Ordering::SeqCst) + 1 >= 2 {
+        PREMIUM_MISSES.store(0, Ordering::SeqCst);
+        PREMIUM_PAUSED_UNTIL.store(now + PREMIUM_PAUSE, Ordering::SeqCst);
+        crate::diag::warn(
+            "[Zenith] premium audio paused for 10 min after two slow starts".to_string(),
+        );
+    }
+}
+
+fn premium_paused(now: u64) -> bool {
+    now < PREMIUM_PAUSED_UNTIL.load(Ordering::SeqCst)
+}
 
 fn account_key(cookie: &str) -> Option<u64> {
     let sapisid = cookie.split(';').find_map(|p| {
@@ -182,6 +201,7 @@ fn set_premium(key: u64, p: bool) {
         *g = Some((key, p));
     }
     PREMIUM_MISSES.store(0, Ordering::SeqCst);
+    PREMIUM_PAUSED_UNTIL.store(0, Ordering::SeqCst);
     crate::diag::log(format!("[Zenith] premium audio: {p}"));
 }
 
@@ -205,11 +225,19 @@ fn check_premium_later(video_id: &str, a: Auth) {
 async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
     let a = auth()?;
     match premium_known(&a) {
+        Some(true) if premium_paused(now_secs()) => None,
         Some(true) => {
-            crate::potoken::want();
-            // zimne okno BotGuard nie zdąży w 6 s, a urwany mint ginie; okno grzeje się w tle na następny utwór
-            if !crate::potoken::ready() {
-                return None;
+            // token z pamięci wystarcza na 2 h, więc ukryte okno BotGuard otwiera się tylko, gdy go brak
+            let warm = a
+                .data_sync_id
+                .as_deref()
+                .is_some_and(crate::potoken::has_token);
+            if !warm {
+                crate::potoken::want();
+                // zimne okno nie zdąży w 6 s, a urwany mint ginie; okno grzeje się w tle na następny utwór
+                if !crate::potoken::ready() {
+                    return None;
+                }
             }
             let got = tokio::time::timeout(
                 PREMIUM_WAIT,
@@ -218,14 +246,7 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
             .await
             .ok()
             .flatten();
-            // dwie wpadki z rzędu (np. bez tokenu PO) wyłączają tę próbę, żeby nie dokładała 6 s do każdego startu
-            if got.is_some() {
-                PREMIUM_MISSES.store(0, Ordering::SeqCst);
-            } else if PREMIUM_MISSES.fetch_add(1, Ordering::SeqCst) + 1 >= 2 {
-                if let Some(key) = account_key(&a.cookie) {
-                    set_premium(key, false);
-                }
-            }
+            note_premium(got.is_some(), now_secs());
             got
         }
         Some(false) => None,
@@ -1031,6 +1052,22 @@ fn pick_alternates(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn two_slow_premium_starts_pause_it_for_a_while_not_for_the_session() {
+        use super::{note_premium, premium_paused, PREMIUM_PAUSE};
+        let t = 1_000_000;
+        note_premium(false, t);
+        note_premium(true, t);
+        note_premium(false, t);
+        assert!(!premium_paused(t), "a success in between resets the count");
+        note_premium(false, t);
+        assert!(premium_paused(t + 1));
+        assert!(
+            !premium_paused(t + PREMIUM_PAUSE),
+            "Premium comes back after the pause"
+        );
+    }
+
     #[test]
     fn premium_state_survives_cookie_rotation() {
         let a = super::account_key("SID=1; __Secure-1PSIDTS=old; SAPISID=abc");
