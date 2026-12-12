@@ -1542,28 +1542,45 @@ fn entry_from_row(r: &Value) -> Option<PlaylistEntry> {
 }
 
 pub fn playlist_entries(data: &Value) -> Vec<PlaylistEntry> {
-    fn walk(n: &Value, in_suggestions: bool, out: &mut Vec<PlaylistEntry>) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Shelf {
+        Playlist,
+        Other,
+        Suggestions,
+    }
+    fn walk(n: &Value, shelf: Shelf, out: &mut Vec<PlaylistEntry>) {
         let o = match n {
-            Value::Array(a) => return a.iter().for_each(|x| walk(x, in_suggestions, out)),
+            Value::Array(a) => return a.iter().for_each(|x| walk(x, shelf, out)),
             Value::Object(o) => o,
             _ => return,
         };
         let row = &n["musicResponsiveListItemRenderer"];
         if t(row) {
-            if !in_suggestions {
+            // utwór spoza playlisty nie ma w niej slotu, więc w zwykłej półce to propozycja w dowolnym języku
+            let slot = t(&row["playlistItemData"]["playlistSetVideoId"]);
+            if shelf == Shelf::Playlist || (shelf == Shelf::Other && slot) {
                 out.extend(entry_from_row(row));
             }
             return;
         }
         for (k, v) in o {
-            let sugg = in_suggestions
-                || (k == "musicShelfRenderer"
-                    && re!(r"(?i)suggest|sugest|propozy").is_match(&plain_runs(&v["title"])));
-            walk(v, sugg, out);
+            let next = match k.as_str() {
+                _ if shelf == Shelf::Suggestions => shelf,
+                "musicShelfRenderer"
+                    if re!(r"(?i)suggest|sugest|suger|sugger|vorschl|propozy")
+                        .is_match(&plain_runs(&v["title"])) =>
+                {
+                    Shelf::Suggestions
+                }
+                "musicShelfRenderer" => Shelf::Other,
+                "musicPlaylistShelfRenderer" => Shelf::Playlist,
+                _ => shelf,
+            };
+            walk(v, next, out);
         }
     }
     let mut out = Vec::new();
-    walk(data, false, &mut out);
+    walk(data, Shelf::Playlist, &mut out);
     out
 }
 

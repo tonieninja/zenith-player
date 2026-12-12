@@ -1080,10 +1080,28 @@ fn playlist_entries_keep_slot_ids_and_skip_suggestions() {
             "title": text("Suggestions"),
             "contents": [entry_row("ccccccccccc", "s3", "Nope", "X", "2:00")],
         }},
+        { "musicShelfRenderer": {
+            "title": text("Vorschläge"),
+            "contents": [entry_row("ddddddddddd", "s4", "Nein", "X", "2:00")],
+        }},
     ]});
     let got = playlist_entries(&page);
     let titles: Vec<&str> = got.iter().map(|e| e.title.as_str()).collect();
     assert_eq!(titles, ["One", "Two"]);
+    // tytuł półki w nieznanym języku: propozycje odpadają, bo nie mają slotu w playliście
+    let mut row = entry_row("eeeeeeeeeee", "", "Otro", "X", "2:00");
+    row["musicResponsiveListItemRenderer"]["playlistItemData"]
+        .as_object_mut()
+        .unwrap()
+        .remove("playlistSetVideoId");
+    let unknown = json!({ "continuationContents": { "sectionListContinuation": { "contents": [
+        { "musicShelfRenderer": { "title": text("Ideas"), "contents": [row] } },
+    ]}}});
+    assert!(playlist_entries(&unknown).is_empty());
+    let continued = json!({ "onResponseReceivedActions": [{ "appendContinuationItemsAction": {
+        "continuationItems": [entry_row("fffffffffff", "s6", "Three", "Ado", "2:00")]
+    }}]});
+    assert_eq!(playlist_entries(&continued)[0].title, "Three");
     assert_eq!(got[0].set_video_id.as_deref(), Some("s1"));
     assert_eq!(got[0].artist, "Ado");
     assert_eq!(got[0].duration_sec, Some(185.0));
