@@ -39,10 +39,11 @@ pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
             // duet w jednym znaczniku: druga linijka nigdy nie zostałaby aktywna, więc łączymy obie
             if prev.time == l.time {
                 prev.text = format!("{} / {}", prev.text, text);
+                prev.bg = prev.bg.take().or(l.bg);
                 continue;
             }
         }
-        out.push(Line { time: l.time, text });
+        out.push(Line { text, ..l });
     }
     if let Some(p) = pause {
         out.push(line(p, BREAK_MARK));
@@ -68,6 +69,26 @@ pub(crate) fn as_lrc(lines: &[Line]) -> String {
         .join("\n")
 }
 
+/// Kolejne głosy stają na zmianę po lewej i prawej, a chór (grupa) zawsze po lewej.
+#[derive(Default)]
+struct Voices {
+    solo: Vec<String>,
+    groups: Vec<String>,
+}
+
+impl Voices {
+    fn right(&mut self, id: &str) -> bool {
+        if self.groups.iter().any(|g| g == id) {
+            return false;
+        }
+        let i = self.solo.iter().position(|v| v == id).unwrap_or_else(|| {
+            self.solo.push(id.to_string());
+            self.solo.len() - 1
+        });
+        i % 2 == 1
+    }
+}
+
 pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
     // dodatni [offset:] w LRC znaczy, że tekst ma wejść wcześniej
     let offset = re!(r"(?im)^\s*\[offset:\s*([+-]?[0-9]+)\s*\]")
@@ -75,24 +96,36 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         .map(|c| js_num_str(&c[1]))
         .unwrap_or(0.0)
         / 1000.0;
-    let mut lines = Vec::new();
+    let words = |s: &str| squash(&re!(r"<[^>]+>").replace_all(s, ""));
+    let mut voices = Voices::default();
+    let mut lines: Vec<Line> = Vec::new();
     for row in text.split('\n') {
         let row = row.strip_suffix('\r').unwrap_or(row);
+        if let Some(bg) = re!(r"(?i)^\s*\[bg:(.*)\]\s*$").captures(row) {
+            if let Some(last) = lines.last_mut() {
+                last.bg = Some(words(&bg[1])).filter(|t| !t.is_empty());
+            }
+            continue;
+        }
         let stamps: Vec<_> = re!(r"\[([0-9]+):([0-9]+)(?:[.:]([0-9]+))?\]")
             .captures_iter(row)
             .collect();
         if stamps.is_empty() {
             continue;
         }
-        let no_tags = re!(r"\[[^\]]+\]").replace_all(row, "");
-        let lyric = re!(r"<[^>]+>").replace_all(&no_tags, "");
-        let lyric = lyric.trim();
+        let lyric = words(&re!(r"\[[^\]]+\]").replace_all(row, ""));
+        let voice = re!(r"^(v[0-9]+):\s*").captures(&lyric);
+        let right = voice.as_ref().is_some_and(|v| voices.right(&v[1]));
+        let lyric = &lyric[voice.map_or(0, |v| v[0].len())..];
         for m in stamps {
             let frac = m.get(3).map_or(0.0, |f| {
                 js_num_str(f.as_str()) / 10f64.powi(f.as_str().len() as i32)
             });
             let t = js_num_str(&m[1]) * 60.0 + js_num_str(&m[2]) + frac;
-            lines.push(line((t - offset).max(0.0), lyric));
+            lines.push(Line {
+                right,
+                ..line((t - offset).max(0.0), lyric)
+            });
         }
     }
     normalize_synced(lines)
@@ -123,7 +156,7 @@ pub(crate) fn parse_richsync(text: &str) -> Vec<Line> {
         if !t.is_finite() {
             continue;
         }
-        lines.push(Line { time: t, text });
+        lines.push(line(t, &text));
         // pole te to koniec śpiewanej linii, po nim może zacząć się przerwa instrumentalna
         let end = js_num(row.get("te"));
         if end.is_finite() && end > t {
@@ -146,7 +179,7 @@ pub(crate) fn parse_mxm_subtitles(text: &str) -> Vec<Line> {
         };
         if t.is_finite() {
             let text = js_text(first_set(&[row.get("text"), row.get("x")]));
-            lines.push(Line { time: t, text });
+            lines.push(line(t, &text));
         }
     }
     normalize_synced(lines)
@@ -225,20 +258,38 @@ pub(crate) fn ttml_time(v: Option<&str>) -> Option<f64> {
     Some(acc)
 }
 
-// chórki (x-bg) wycinamy, bo w jednej linii zlewałyby się z głównym wokalem
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let at = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    tag[at..].split('"').next()
+}
+
 pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
-    let body = &xml[xml.find("<body").unwrap_or(0)..];
-    let mut lines = Vec::new();
-    for m in re!(r"<p(?-u:\b)([^>]*)>((?s:.)*?)</p>").captures_iter(body) {
-        let attrs = &m[1];
-        let attr = |name: &regex::Regex| name.captures(attrs).map(|c| c[1].to_string());
-        let Some(begin) = ttml_time(attr(re!(r#"(?-u:\b)begin="([^"]+)""#)).as_deref()) else {
+    let (head, body) = xml.split_at(xml.find("<body").unwrap_or(0));
+    let mut voices = Voices::default();
+    for m in re!(r"<ttm:agent(?-u:\b)[^>]*>").find_iter(head) {
+        let Some(id) = attr(m.as_str(), "xml:id") else {
             continue;
         };
-        let mut text = String::new();
+        match attr(m.as_str(), "type") {
+            Some("group") => voices.groups.push(id.to_string()),
+            _ => voices.solo.push(id.to_string()),
+        }
+    }
+    let mut lines = Vec::new();
+    for m in re!(r"(<p(?-u:\b)[^>]*>)((?s:.)*?)</p>").captures_iter(body) {
+        let Some(begin) = ttml_time(attr(&m[1], "begin")) else {
+            continue;
+        };
+        // chórki (x-bg) osobno, bo w jednej linii zlewałyby się z głównym wokalem
+        let (mut lead, mut backing) = (String::new(), String::new());
         let mut bg_depth = 0u32;
         for tok in re!(r"</?span(?-u:\b)[^>]*>|<br\s*/?>|[^<]+|<[^>]*>").find_iter(&m[2]) {
             let t = tok.as_str();
+            let text = if bg_depth > 0 {
+                &mut backing
+            } else {
+                &mut lead
+            };
             if t.starts_with("<span") {
                 if bg_depth > 0 || t.contains("x-bg") {
                     bg_depth += 1;
@@ -246,20 +297,28 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
             } else if t.starts_with("</span") {
                 bg_depth = bg_depth.saturating_sub(1);
             } else if t.starts_with("<br") {
-                if bg_depth == 0 {
-                    text.push(' ');
-                }
-            } else if !t.starts_with('<') && bg_depth == 0 {
+                text.push(' ');
+            } else if !t.starts_with('<') {
                 text.push_str(t);
             }
         }
-        let text = squash(&decode_entities(&text));
+        let [lead, backing] = [lead, backing].map(|t| squash(&decode_entities(&t)));
+        // linia z samymi chórkami staje się zwykłą, żeby nie zostało po niej puste miejsce
+        let (text, bg) = match lead.is_empty() {
+            true => (backing, None),
+            false => (lead, Some(backing).filter(|b| !b.is_empty())),
+        };
         if text.is_empty() {
             continue;
         }
-        lines.push(Line { time: begin, text });
+        lines.push(Line {
+            time: begin,
+            text,
+            right: attr(&m[1], "ttm:agent").is_some_and(|a| voices.right(a)),
+            bg,
+        });
         // pusty wpis na końcu linii pozwala normalize_synced wykryć przerwę instrumentalną
-        if let Some(end) = ttml_time(attr(re!(r#"(?-u:\b)end="([^"]+)""#)).as_deref()) {
+        if let Some(end) = ttml_time(attr(&m[1], "end")) {
             if end > begin {
                 lines.push(line(end, ""));
             }
@@ -434,18 +493,12 @@ pub(crate) fn merge_caption_phrases(lines: Vec<Line>) -> Vec<Line> {
         }
         let long = js_len(&buf) >= 42 || buf.split(' ').count() >= 8;
         if next_gap > 1.2 || long {
-            out.push(Line {
-                time: start,
-                text: squash(&buf),
-            });
+            out.push(line(start, &squash(&buf)));
             buf.clear();
         }
     }
     if !buf.trim().is_empty() {
-        out.push(Line {
-            time: start,
-            text: squash(&buf),
-        });
+        out.push(line(start, &squash(&buf)));
     }
     if out.len() >= 4 {
         out
@@ -543,11 +596,53 @@ mod tests {
     }
 
     #[test]
-    fn ttml_joins_word_spans_and_drops_background_vocals() {
+    fn ttml_joins_word_spans_and_keeps_background_vocals_apart() {
         let xml = r#"<tt><body><div><p begin="27.395" end="28.9"><span begin="27.395">line</span> <span begin="27.5">one</span></p><p begin="30.1"><span>t</span><span>wo</span> <span ttm:role="x-bg"><span>(ooh)</span></span> &amp; more</p><p begin="31">  </p></div></body></tt>"#;
         assert_eq!(
             parse_ttml(xml),
-            vec![l(27.395, "line one"), l(30.1, "two & more")]
+            vec![
+                l(27.395, "line one"),
+                Line {
+                    bg: Some("(ooh)".into()),
+                    ..l(30.1, "two & more")
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn ttml_puts_the_second_singer_on_the_right_and_the_choir_on_the_left() {
+        let p = |t: u32, agent: &str| {
+            format!(r#"<p begin="{t}" ttm:agent="{agent}"><span>{agent}</span></p>"#)
+        };
+        let body: String = [(1, "v1"), (2, "v2"), (3, "v1000"), (4, "v2"), (5, "v3")]
+            .map(|(t, a)| p(t, a))
+            .concat();
+        let xml = format!(
+            r#"<tt><head><metadata><ttm:agent type="person" xml:id="v1"><ttm:name type="full">A</ttm:name></ttm:agent><ttm:agent type="person" xml:id="v2"/><ttm:agent type="group" xml:id="v1000"/></metadata></head><body><div>{body}<p begin="6"><span ttm:role="x-bg"><span>(la)</span></span></p></div></body></tt>"#
+        );
+        let got = parse_ttml(&xml);
+        let right: Vec<bool> = got.iter().map(|l| l.right).collect();
+        assert_eq!(right, [false, true, false, true, false, false]);
+        assert_eq!(got[5], l(6.0, "(la)"));
+    }
+
+    #[test]
+    fn lrc_reads_voice_marks_and_backing_lines() {
+        let lrc = "[00:01.00]v1: <00:01.00>one <00:01.50>two\n[bg: <00:02.00>(ooh)]\n[00:03.00]v2:three\n[00:05.00]v8 engine: loud";
+        assert_eq!(
+            parse_lrc(lrc),
+            vec![
+                Line {
+                    bg: Some("(ooh)".into()),
+                    ..l(1.0, "one two")
+                },
+                Line {
+                    right: true,
+                    ..l(3.0, "three")
+                },
+                l(5.0, "v8 engine: loud")
+            ]
         );
     }
 

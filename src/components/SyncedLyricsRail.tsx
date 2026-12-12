@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { LyricKaraokeText } from './LyricKaraokeText';
+import type { LyricsLine } from '../api/youtube';
 import { lyricLineEnd } from '../lyrics/active';
 import { useLightLyrics } from '../lyrics/light';
 import { useLyricsExtras } from '../lyrics/extras';
@@ -43,10 +44,8 @@ function smoothScrollToCenter(
   );
 }
 
-export type SyncedLyricLine = { time: number; text: string };
-
 type Props = {
-  synced: SyncedLyricLine[];
+  synced: LyricsLine[];
   idx: number;
   onLineClick?: (time: number) => void;
   className?: string;
@@ -113,13 +112,14 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
             if (i === idx) state = ' is-active';
             else if (idx >= 0 && i === idx + 1) state = ' is-next';
             else if (i < idx) state = ' is-past';
+            if (line.right) state += ' is-right';
             const activeRef = (el: HTMLButtonElement | HTMLDivElement | null) => {
               if (i === idx) activeLineRef.current = el;
             };
             const karaoke = (t: string) => (
               <LyricKaraokeText
                 text={t}
-                active={state === ' is-active'}
+                active={i === idx}
                 start={line.time}
                 end={lyricLineEnd(synced, i)}
                 getProgress={getProgress}
@@ -128,11 +128,12 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
             );
             const { roman, trans } = extras[i] ?? {};
             const text =
-              roman || trans ? (
+              roman || trans || line.bg ? (
                 <span className="lyric-row-stack">
                   {karaoke(line.text)}
                   {roman && <span className="lyric-row-sub lyric-row-roman">{karaoke(roman)}</span>}
                   {trans && <span className="lyric-row-sub lyric-row-trans">{trans}</span>}
+                  {line.bg && <span className="lyric-row-sub lyric-row-bg">{line.bg}</span>}
                 </span>
               ) : (
                 karaoke(line.text)

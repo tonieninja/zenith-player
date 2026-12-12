@@ -239,6 +239,7 @@ fn lyrics_plus_hit(data: &Value, q: &Query) -> Option<Hit> {
         .map(|l| Line {
             time: js_num(l.get("time")) / 1000.0,
             text: js_text(l.get("text")),
+            ..Line::default()
         })
         .filter(|l| l.time.is_finite())
         .collect();

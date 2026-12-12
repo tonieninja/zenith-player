@@ -54,6 +54,13 @@
     transform var(--slide-ms, 520ms) var(--slide-ease);
 }
 
+/* drugi głos w duecie stoi po prawej */
+.synced-lyrics-rail .lyric-row.is-right {
+  padding: 11px 4px 11px 6%;
+  text-align: right;
+  transform-origin: right center;
+}
+
 /* warstwa GPU tylko dla przesuwanych wierszy; reszta tekstu to dziesiątki zbędnych warstw */
 .synced-lyrics-rail .lyric-row:is(.is-active, .is-next) {
   will-change: transform, opacity;
@@ -176,6 +183,13 @@
 .synced-lyrics-rail .lyric-row-roman {
   font-style: italic;
   font-synthesis: style;
+}
+
+/* chórki mają własny czas, którego nie znamy, więc stoją obok bez karaoke */
+.synced-lyrics-rail .lyric-row-bg {
+  opacity: 0.7;
+  font-weight: 560;
+  overflow-wrap: anywhere;
 }
 
 /* tłumaczenie bez karaoke i przygaszone, żeby nie konkurowało z oryginałem */

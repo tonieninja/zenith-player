@@ -1413,6 +1413,7 @@ mod tests {
             synced: Some(vec![crate::lyrics::Line {
                 time: 1.234,
                 text: "a".into(),
+                ..Default::default()
             }]),
             text: Some("a".into()),
             ..Default::default()

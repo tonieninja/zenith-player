@@ -21,16 +21,23 @@ mod parse;
 mod sources;
 mod youtube;
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Line {
     pub time: f64,
     pub text: String,
+    /// Drugi głos w duecie, rysowany po prawej.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub right: bool,
+    /// Chórki śpiewane w tle tej linii.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
 }
 
 pub(crate) fn line(time: f64, text: &str) -> Line {
     Line {
         time,
         text: text.to_string(),
+        ..Line::default()
     }
 }
 

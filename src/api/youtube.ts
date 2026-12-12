@@ -106,6 +106,10 @@ export interface Section {
 export interface LyricsLine {
   time: number;
   text: string;
+  /** Drugi głos w duecie, rysowany po prawej. */
+  right?: boolean;
+  /** Chórki śpiewane w tle tej linii. */
+  bg?: string;
 }
 
 export interface LyricsFailure {
