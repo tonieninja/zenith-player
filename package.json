@@ -25,7 +25,9 @@
     "dist:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-windows.ps1",
     "dist:linux": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-linux.ps1",
     "test": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "qa:build": "tauri build --debug --no-bundle --config scripts/qa/tauri.conf.json",
+    "qa": "playwright test -c scripts/qa"
   },
   "dependencies": {
     "@sglkc/kuroshiro": "^1.0.1",
