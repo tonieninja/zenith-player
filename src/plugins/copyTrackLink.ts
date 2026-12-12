@@ -7,8 +7,9 @@ export function trackLink(id: string, seconds?: number): string {
   return t > 0 ? `${url}&t=${t}` : url;
 }
 
-export async function copyTrackLink(id: string, seconds?: number): Promise<boolean> {
-  const url = trackLink(id, seconds);
+export const copyTrackLink = (id: string, seconds?: number) => copyLink(trackLink(id, seconds));
+
+export async function copyLink(url: string): Promise<boolean> {
   try {
     const { writeText } = await import('@tauri-apps/plugin-clipboard-manager');
     await writeText(url);

@@ -4288,6 +4288,7 @@ button.modal-close-icon {
 
 .artist-hero-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 4px;
@@ -4301,6 +4302,24 @@ button.modal-close-icon {
   padding: 11px 20px;
   border-radius: 999px;
   font-size: 14px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.artist-action-btn.is-icon {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+.artist-action-btn.is-saved {
+  background: color-mix(in srgb, var(--accent-1) 20%, transparent);
+  border-color: color-mix(in srgb, var(--accent-1) 50%, transparent);
+}
+
+.artist-action-btn[aria-busy='true'] {
+  opacity: 0.6;
 }
 
 /* wiersz ma 14 px wewnętrznego marginesu, więc numer zaczyna się w linii z tytułem sekcji */
@@ -4605,10 +4624,6 @@ button.modal-close-icon {
 @media (max-width: 768px) {
   .artist-hero-avatar {
     display: none;
-  }
-
-  .artist-hero-actions {
-    flex-wrap: wrap;
   }
 }
 

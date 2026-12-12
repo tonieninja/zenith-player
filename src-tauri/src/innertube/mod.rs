@@ -19,23 +19,25 @@ mod parse;
 use parse::{
     about_text, account_profile, artist_header, continuation_token, created_playlist_id,
     extract_all_tracks, find_renderer, home_chips, is_generated_mix_id, like_status, mood_groups,
-    parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
-    runs_text, says_logged_in, says_logged_out, search_chips, suggestions, AccountProfile,
-    ArtistHeader, Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section,
-    Suggestions, Track,
+    page_library, parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips,
+    related_browse_id, runs_text, says_logged_in, says_logged_out, search_chips, suggestions,
+    AccountProfile, ArtistHeader, Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip,
+    Section, Suggestions, Track,
 };
 
 const ORIGIN: &str = "https://music.youtube.com";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SESSION_EXPIRED: &str = "session expired";
 // tylko zmiany, których używa frontend; ciasteczko konta nie może podpisać dowolnego wywołania z okna
-const ACTIONS: [&str; 6] = [
+const ACTIONS: [&str; 8] = [
     "playlist/create",
     "playlist/delete",
     "browse/edit_playlist",
     "like/like",
     "like/dislike",
     "like/removelike",
+    "subscription/subscribe",
+    "subscription/unsubscribe",
 ];
 
 pub(crate) struct Ctx {
@@ -290,6 +292,10 @@ pub struct PlaylistPage {
     empty: bool,
     album_artist: String,
     title: String,
+    /// Id listy, którą zapisuje się w bibliotece: album ma tu listę audio, a nie swoje MPRE…
+    playlist_id: Option<String>,
+    /// Brak, gdy strony nie da się zapisać: własna playlista albo miks.
+    saved: Option<bool>,
 }
 
 async fn playlist_page(
@@ -329,7 +335,10 @@ async fn playlist_page(
     } else {
         String::new()
     };
+    let (playlist_id, saved) = page_library(&data, browse_id);
     Ok(PlaylistPage {
+        playlist_id,
+        saved,
         tracks: extract_all_tracks(root, l),
         next: continuation_token(root),
         empty: false,

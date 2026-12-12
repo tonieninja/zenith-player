@@ -49,6 +49,8 @@ import {
   addToPlaylist,
   searchSongsStrict,
   setTrackRating,
+  inLibrary,
+  setSaved,
   getTrackLikeStatus,
   nextLikeStatus,
   type TrackLikeStatus,
@@ -97,6 +99,8 @@ import {
   type LyricsResult,
   type PlaylistPrivacy,
   type RelatedResult,
+  type OpenedCollection,
+  type PlaylistInfo,
   type Section,
   type Track,
   type AccountProfile,
@@ -257,7 +261,7 @@ import {
   subscribeAbLoop,
 } from './plugins/abLoop';
 import { sponsorBlockJump } from './plugins/sponsorBlock';
-import { downloadTrack } from './plugins/offlineDownloads';
+import { downloadTrack, getBulk, subscribeBulk } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
 import { isMac } from './utils/auxWindow';
 import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
@@ -522,6 +526,20 @@ const CollectionDialog = lazy(() =>
 
 const appWindow = getCurrentWindow();
 const FAVORITES_ID = '__favorites';
+
+// resztę wtyczek i pilota bez okna robi Rust, a polubienie czy tasowanie budzą ukryte okno na żądanie
+function tellKeepUi() {
+  const keep =
+    (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
+    // wyciszanie przy mówieniu robi Rust, więc samo okno trzyma tylko silnik z przeglądarki
+    (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
+    // gospodarz pokoju nadaje bez okna z Rusta, a gość słucha przez gniazdo, które żyje w oknie
+    (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost()) ||
+    // kolejkę „Pobierz całość” prowadzi okno
+    !!getBulk();
+  void invoke('ui_keep', { keep }).catch(() => undefined);
+}
+
 const FOR_YOU_ID = '__foryou';
 // typ 'artist' odróżnia listę utworów wykonawcy od albumu, choć obie mają id OLAK5uy
 const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
@@ -1205,7 +1223,7 @@ export default function App() {
   const isSaved = currentTrack ? likedIdSet.has(currentTrack.id) || trackRating === 'LIKE' : false;
   const isSavedRef = useLatest(isSaved);
 
-  const lastCollectionRef = useRef<Track | null>(null);
+  const lastCollectionRef = useRef<OpenedCollection | null>(null);
   const pageSnapRef = useLatest<Omit<BackEntry, 'scrollTop'> & { prevTab: ViewTab }>({
     tab: activeTab,
     prevTab,
@@ -1717,26 +1735,26 @@ export default function App() {
       try {
         const various = translations[lang].variousArtists;
         // kolekcja z wklejonego linku przychodzi bez nazwy, więc bierzemy ją z nagłówka strony
-        let named = collection;
-        const nameFrom = (title?: string) => {
-          if (named.title || !title) return;
-          named = { ...collection, title };
+        let named: OpenedCollection = collection;
+        const learn = (info: PlaylistInfo = {}) => {
+          const { playlistId, saved } = info;
+          named = { ...collection, title: collection.title || info.title || '', playlistId, saved };
           lastCollectionRef.current = named;
-          setBrowseTitle(title);
+          if (!collection.title && info.title) setBrowseTitle(info.title);
         };
         const res = await loadPlaylistItems(
           collection.id,
           lang,
-          (items, title) => {
+          (items, info) => {
             if (dataSeq !== feedSeqRef.current.mood) return;
-            nameFrom(title);
+            learn(info);
             setSections([{ title: named.title, items: withCollectionMeta(named, items, various) }]);
             setFeedTabLoading('mood', false);
           },
           () => dataSeq !== feedSeqRef.current.mood
         );
         if (dataSeq !== feedSeqRef.current.mood) return;
-        nameFrom(res.title);
+        learn(res);
         if (res.items.length) {
           setBrowseEmptyKind(null);
           setSections([
@@ -5049,30 +5067,40 @@ export default function App() {
     listen('zenith-hidden-to-tray', () => {
       persistQueueNow();
       localStorage.setItem('zenith_ui_tab', activeTabRef.current);
+      const { artistPage: page } = uiSnapRef.current;
+      const list = lastCollectionRef.current;
+      const head = page?.header;
       saveUiSnapshot({
         ...uiSnapRef.current,
         tab: activeTabRef.current,
-        collection: lastCollectionRef.current,
+        // zapis i subskrypcja z tej sesji nie przeżyją odbudowy okna inaczej niż w migawce
+        collection:
+          list?.playlistId && list.saved !== undefined
+            ? { ...list, saved: inLibrary(list.playlistId, list.saved) }
+            : list,
+        artistPage: head?.channelId
+          ? {
+              ...page!,
+              header: { ...head, subscribed: inLibrary(head.channelId, head.subscribed) },
+            }
+          : page,
         scrollTop:
           document.querySelector<HTMLElement>('.content-area .content-scrollable')?.scrollTop ?? 0,
       });
-      // resztę wtyczek i pilota bez okna robi Rust, a polubienie czy tasowanie budzą ukryte okno na żądanie
-      const keep =
-        (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
-        // wyciszanie przy mówieniu robi Rust, więc samo okno trzyma tylko silnik z przeglądarki
-        (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
-        // gospodarz pokoju nadaje bez okna z Rusta, a gość słucha przez gniazdo, które żyje w oknie
-        (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost());
       if (isNativeAudio()) void Promise.all([sendPlanRef.current(), syncQueueRef.current()]);
-      void invoke('ui_keep', { keep }).catch(() => undefined);
+      tellKeepUi();
     }).then((fn) => {
       unlistenHidden = fn;
+    });
+    const unlistenBulk = subscribeBulk(() => {
+      if (!getBulk()) tellKeepUi();
     });
     window.addEventListener('beforeunload', persistQueueNow);
     return () => {
       unlisten?.();
       unlistenQuit?.();
       unlistenHidden?.();
+      unlistenBulk();
       window.removeEventListener('beforeunload', persistQueueNow);
     };
   }, [
@@ -5917,14 +5945,16 @@ export default function App() {
   }, [openPathsRef]);
   // pusta kolejka nie ma „po bieżącym”, więc utwór po prostu zaczyna grać; true znaczy, że trafił do kolejki
   const insertTrack = useCallback(
-    (t: Track, next: boolean) => {
+    (t: Track | Track[], next: boolean) => {
+      const add = [t].flat();
       const q = queueRef.current;
+      if (!add.length) return false;
       if (!q.length || !currentTrackIdRef.current) {
-        void handleItemClickRef.current(t);
+        void handleItemClickRef.current(add[0], undefined, add.length > 1 ? add : undefined);
         return false;
       }
       const at = next ? Math.min(q.length, queueIndexRef.current + 1) : q.length;
-      const nq = [...q.slice(0, at), t, ...q.slice(at)];
+      const nq = [...q.slice(0, at), ...add, ...q.slice(at)];
       queueRef.current = nq;
       setQueue(nq);
       return true;
@@ -6800,9 +6830,13 @@ export default function App() {
       isEditablePlaylist(p.id) &&
       classifyPlaylist(p, libAccount?.name ?? null) === 'own'
   );
+  const keepInCollection = useMemo(
+    () => trackFilter(filters, filterOn, collectionPlainId),
+    [filters, filterOn, collectionPlainId]
+  );
   const shownCollectionItems = useMemo(
-    () => collectionPage?.items.filter(trackFilter(filters, filterOn, collectionPlainId)) ?? [],
-    [collectionPage, filters, filterOn, collectionPlainId]
+    () => collectionPage?.items.filter(keepInCollection) ?? [],
+    [collectionPage, keepInCollection]
   );
 
   const currentId = currentTrack?.id;
@@ -6856,6 +6890,57 @@ export default function App() {
       }
     },
     [collectionPage, shownCollectionItems, handleItemClick]
+  );
+
+  const queueCollection = useCallback(
+    (tracks: Track[], title: string) => {
+      if (!insertTrack(tracks, false)) return;
+      pushToast(
+        translations[lang].ctxQueued.replace('{title}', () => title),
+        'success'
+      );
+    },
+    [insertTrack, lang]
+  );
+
+  const playCollectionRadio = useCallback(
+    (c: OpenedCollection) =>
+      void handleCollectionClick(
+        {
+          id: `RDAMPL${c.playlistId}`,
+          type: 'playlist',
+          title: c.title,
+          artist: '',
+          cover: c.cover,
+        },
+        { sourceId: toPlainPlaylistId(c.id) }
+      ),
+    [handleCollectionClick]
+  );
+
+  const saveToLibrary = useCallback(
+    async (id: string, on: boolean) => {
+      const L = translations[lang];
+      if (!(await isLoggedIn())) {
+        pushToast(L.signInToSave, 'info', 6000, {
+          label: L.signIn,
+          labelKey: 'signIn',
+          onClick: () => void handleLogin(),
+        });
+        return;
+      }
+      try {
+        await setSaved(id, on, lang);
+      } catch (e) {
+        const expired = e instanceof SessionExpiredError;
+        if (expired) setSessionExpired(true);
+        pushToast(expired ? L.sessionExpired : L.pmActionFailed, 'error');
+        return;
+      }
+      // albumy i wykonawcy nie mają miejsca na pasku bocznym, playlista tak
+      if (id.startsWith('PL') || id.startsWith('RD')) void loadUserPlaylists();
+    },
+    [lang, handleLogin, loadUserPlaylists]
   );
 
   // tylko strony z cache (album, playlista, wykonawca); strumień utworu po samym najechaniu zjadałby limit
@@ -8298,6 +8383,7 @@ export default function App() {
                           onPlay={playArtist}
                           onShowAll={showArtistSongs}
                           onMore={openShelfMore}
+                          onSave={saveToLibrary}
                           t={t}
                         />
                       </div>
@@ -8306,7 +8392,9 @@ export default function App() {
                         <CollectionView
                           collection={collectionPage.collection}
                           kind={typeLabel(collectionPage.collection.type)}
+                          allItems={collectionPage.items}
                           items={shownCollectionItems}
+                          keep={keepInCollection}
                           album={
                             collectionPage.collection.type === 'album' ||
                             isAlbumCollectionId(collectionPage.collection.id)
@@ -8314,6 +8402,9 @@ export default function App() {
                           currentId={currentTrack?.id}
                           onItemClick={handleItemClick}
                           onPlay={playCollectionPage}
+                          onSave={saveToLibrary}
+                          onQueue={queueCollection}
+                          onRadio={playCollectionRadio}
                           t={t}
                         />
                       </div>

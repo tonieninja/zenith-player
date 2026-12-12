@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Pause, Play, Shuffle } from 'lucide-react';
-import type { Track } from '../../api/youtube';
+import type { OpenedCollection, Track } from '../../api/youtube';
 import type { translations } from '../../i18n';
 import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
@@ -8,6 +8,7 @@ import { ctxTrackAttr } from '../../utils/tracks';
 import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { HeroBackdrop } from '../FeedUI';
+import { CollectionActions, type OnSave } from './CollectionActions';
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
 import { NowPlayingBars } from '../ui/NowPlayingMark';
 import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
@@ -45,20 +46,31 @@ const COUNT_PART = /^\d[\d.,\s]*\s*(?:songs?|tracks?|utw\p{L}*|episodes?|odcink\
 export const CollectionView = memo(function CollectionView({
   collection,
   kind,
+  allItems,
   items,
+  keep,
   album,
   currentId,
   onItemClick,
   onPlay,
+  onSave,
+  onQueue,
+  onRadio,
   t,
 }: {
-  collection: Track;
+  collection: OpenedCollection;
   kind: string;
+  allItems: Track[];
+  /** Bez ukrytych utworów i zablokowanych wykonawców. */
   items: Track[];
+  keep: (track: Track) => boolean;
   album: boolean;
   currentId?: string;
   onItemClick: (track: Track, sectionTitle?: string, sectionItems?: Track[]) => void;
   onPlay: (mode: 'all' | 'shuffle') => void;
+  onSave: OnSave;
+  onQueue: (tracks: Track[], title: string) => void;
+  onRadio: (collection: OpenedCollection) => void;
   t: T;
 }) {
   const owner = collection.artist
@@ -112,6 +124,15 @@ export const CollectionView = memo(function CollectionView({
             >
               <Shuffle size={18} /> {t.shuffle}
             </button>
+            <CollectionActions
+              collection={collection}
+              items={allItems}
+              keep={keep}
+              onSave={onSave}
+              onQueue={onQueue}
+              onRadio={onRadio}
+              t={t}
+            />
           </div>
         </div>
       </section>

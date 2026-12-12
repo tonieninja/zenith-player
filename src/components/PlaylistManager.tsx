@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from '../hooks/useLatest';
 import { fmtTotal, tracksLabel } from '../utils/playlists';
-import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   ChevronLeft,
@@ -37,17 +36,17 @@ import {
   samePlaylist,
   markOwned,
   preserveOwned,
+  exportPlaylist,
   filterAndSort,
   listAllPlaylists,
   loadPlaylistDetails,
   moveEntry,
   removeEntries,
   reorder,
-  toCsv,
-  toJson,
   updatePlaylistDetails,
   type PlaylistDetails,
   type PlaylistEntry,
+  type PlaylistFile,
   type PlaylistKind,
   type PlaylistSort,
   type PlaylistSummary,
@@ -593,32 +592,10 @@ export function PlaylistManager({
       });
   };
 
-  const saveExport = (ext: 'csv' | 'json') =>
+  const saveExport = (ext: PlaylistFile) =>
     run(async () => {
       if (!active || partial) return;
-      const contents = ext === 'csv' ? toCsv(active.title, entries) : toJson(active.title, entries);
-      const path = await invoke<string>('save_playlist_export', {
-        name: active.title,
-        ext,
-        contents,
-      });
-      pushToast(fill(t.pmExportSaved, { path }), 'success', 6000);
-    });
-
-  const saveM3u = () =>
-    run(async () => {
-      if (!active || partial) return;
-      const path = await invoke<string>('m3u_export', {
-        name: active.title,
-        tracks: entries.map((e) => ({
-          id: e.videoId,
-          title: e.title,
-          artist: e.artist,
-          album: e.album || null,
-          durationSec: e.durationSec,
-          cover: null,
-        })),
-      });
+      const path = await exportPlaylist(ext, active.title, entries);
       pushToast(fill(t.pmExportSaved, { path }), 'success', 6000);
     });
 
@@ -869,7 +846,7 @@ export function PlaylistManager({
                         key: 'm3u',
                         label: t.pmExportM3u,
                         disabled: partial || !entries.length,
-                        onSelect: () => void saveM3u(),
+                        onSelect: () => void saveExport('m3u'),
                       },
                       {
                         key: 'spotify',

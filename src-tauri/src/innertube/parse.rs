@@ -81,6 +81,9 @@ pub struct ArtistHeader {
     pub songs_title: String,
     pub shuffle_id: Option<String>,
     pub radio_id: Option<String>,
+    /// Kanał do subskrypcji; bywa inny niż strona, z której przyszedł nagłówek.
+    pub channel_id: Option<String>,
+    pub subscribed: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -1163,6 +1166,7 @@ pub fn artist_header(data: &Value) -> Option<ArtistHeader> {
         text(&b["buttonRenderer"]["navigationEndpoint"]["watchEndpoint"]["playlistId"])
             .map(String::from)
     };
+    let follow = &h["subscriptionButton"]["subscribeButtonRenderer"];
     let shelf = find_renderer(&data["contents"], "musicShelfRenderer").unwrap_or(&NULL);
     let songs_id = first_str([
         &shelf["bottomEndpoint"]["browseEndpoint"]["browseId"],
@@ -1171,9 +1175,7 @@ pub fn artist_header(data: &Value) -> Option<ArtistHeader> {
     Some(ArtistHeader {
         name: runs_text(&h["title"]),
         description: runs_text(&h["description"]),
-        subscribers: runs_text(
-            &h["subscriptionButton"]["subscribeButtonRenderer"]["subscriberCountText"],
-        ),
+        subscribers: runs_text(&follow["subscriberCountText"]),
         listeners: runs_text(&h["monthlyListenerCount"]),
         banner,
         songs_id: songs_id.filter(|s| s.starts_with("VL")).map(String::from),
@@ -1182,7 +1184,38 @@ pub fn artist_header(data: &Value) -> Option<ArtistHeader> {
             .unwrap_or_default(),
         shuffle_id: watch(&h["playButton"]),
         radio_id: watch(&h["startRadioButton"]),
+        channel_id: text(&follow["channelId"]).map(String::from),
+        subscribed: t(&follow["subscribed"]),
     })
+}
+
+/// Id listy strony i to, czy jest w bibliotece; stan jest tylko tam, gdzie YouTube daje zakładkę.
+pub fn page_library(data: &Value, browse_id: &str) -> (Option<String>, Option<bool>) {
+    let head = find_renderer(data, "musicResponsiveHeaderRenderer").unwrap_or(&NULL);
+    let buttons = arr(&head["buttons"]);
+    let id = buttons
+        .iter()
+        .find_map(|b| {
+            let play = &b["musicPlayButtonRenderer"]["playNavigationEndpoint"];
+            first_str([
+                &play["watchEndpoint"]["playlistId"],
+                &play["watchPlaylistEndpoint"]["playlistId"],
+            ])
+        })
+        .unwrap_or_else(|| {
+            let plain = to_plain_playlist_id(browse_id);
+            plain.strip_prefix("MPSP").unwrap_or(plain)
+        });
+    let saved = buttons.iter().find_map(|b| {
+        let mark = &b["toggleButtonRenderer"];
+        let icon = mark["defaultIcon"]["iconType"].as_str()?;
+        // po zalogowaniu stan bywa tylko w tym, co zrobi kliknięcie: INDIFFERENT cofa zapis
+        let click = &mark["defaultServiceEndpoint"]["likeEndpoint"]["status"];
+        icon.starts_with("BOOKMARK")
+            .then(|| t(&mark["isToggled"]) || click == "INDIFFERENT")
+    });
+    let id = Some(id).filter(|i| !i.starts_with("MPRE"));
+    (id.map(String::from), saved)
 }
 
 pub const BROWSE_PARAMS_SEP: &str = "::";

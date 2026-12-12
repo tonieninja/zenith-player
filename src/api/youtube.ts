@@ -397,6 +397,8 @@ export function clearCaches() {
   invalidateLibraryCache();
   deletedPlaylists.clear();
   renamedPlaylists.clear();
+  artistCache.clear();
+  savedNow.clear();
   // klucz nastrojów zna tylko „zalogowany czy nie”, więc grupa „Dla Ciebie” przeszłaby na inne konto
   moodGroupsCache.clear();
   lastMoodGroups.clear();
@@ -777,6 +779,8 @@ export interface ArtistHeader {
   songsTitle: string;
   shuffleId: string | null;
   radioId: string | null;
+  channelId: string | null;
+  subscribed: boolean;
 }
 
 export type ArtistPage = { header: ArtistHeader | null; sections: Section[] };
@@ -1248,11 +1252,23 @@ export function playlistBrowseCandidates(browseId: string): string[] {
   return Array.from(new Set([toPlaylistBrowseId(raw), raw].filter(Boolean)));
 }
 
-export type PlaylistLoad = {
+/** To, co o liście mówi nagłówek jej strony. */
+export type PlaylistInfo = {
+  /** Kolekcja otwarta z linku nie ma nazwy skąd indziej. */
+  title?: string;
+  /** Pod tym id lista trafia do biblioteki; album ma tu listę audio, nie swoje MPRE…. */
+  playlistId?: string;
+  /** Brak, gdy YouTube nie pozwala zapisać: własna playlista albo miks. */
+  saved?: boolean;
+};
+
+export type OpenedCollection = Track & PlaylistInfo;
+
+export type PlaylistLoad = PlaylistInfo & {
   items: Track[];
   status: 'ok' | 'empty' | 'failed';
-  /** Nazwa z nagłówka strony; kolekcja otwarta z linku nie ma jej skąd indziej. */
-  title?: string;
+  /** Któraś kolejna strona nie doszła, więc to nie jest cała lista. */
+  cut?: boolean;
 };
 
 /** Przełącznik strojenia radia nad „Następne” (Wszystko, Popularne…) z endpointem nowej kolejki. */
@@ -1328,6 +1344,8 @@ type PlaylistPage = {
   empty: boolean;
   albumArtist: string;
   title?: string;
+  playlistId?: string | null;
+  saved?: boolean | null;
 };
 
 const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
@@ -1371,7 +1389,7 @@ export function prefetchPlaylist(browseId: string, lang: Language) {
 export async function loadPlaylistItems(
   browseId: string,
   lang: Language,
-  onPage?: (items: Track[], title?: string) => void,
+  onPage?: (items: Track[], info?: PlaylistInfo) => void,
   isStale?: () => boolean,
   fresh = false
 ): Promise<PlaylistLoad> {
@@ -1379,7 +1397,7 @@ export async function loadPlaylistItems(
   const cacheable = isEditablePlaylist(browseId);
   const hit = cacheable && !fresh ? playlistCache.get(cacheKey) : undefined;
   if (hit && Date.now() - hit.ts < PLAYLIST_CACHE_MS) {
-    onPage?.(hit.res.items.slice(), hit.res.title);
+    onPage?.(hit.res.items.slice(), hit.res);
     return hit.res;
   }
   const epoch = libraryEpoch;
@@ -1414,8 +1432,12 @@ export async function loadPlaylistItems(
           return added;
         };
         addFrom(head.tracks);
-        const title = head.title || undefined;
-        if (tracks.length) onPage?.(tracks.slice(), title);
+        const info: PlaylistInfo = {
+          title: head.title || undefined,
+          playlistId: head.playlistId ?? undefined,
+          saved: head.saved ?? undefined,
+        };
+        if (tracks.length) onPage?.(tracks.slice(), info);
         let token = head.next;
         let cut = false;
         // porzucony widok nie musi ściągać i parsować kolejnych 50 stron
@@ -1428,11 +1450,11 @@ export async function loadPlaylistItems(
             break;
           }
           if (!addFrom(cont.tracks)) break;
-          onPage?.(tracks.slice(), title);
+          onPage?.(tracks.slice(), info);
           token = cont.next !== token ? cont.next : null;
         }
         if (tracks.length) {
-          const res: PlaylistLoad = { items: tracks, status: 'ok', title };
+          const res: PlaylistLoad = { items: tracks, status: 'ok', cut, ...info };
           // lista ucięta przez porzucony widok, błąd strony albo edycję w trakcie nie może udawać całej
           if (cacheable && !cut && !isStale?.() && epoch === libraryEpoch) {
             dropExpired(playlistCache, PLAYLIST_CACHE_MS);
@@ -1678,6 +1700,42 @@ export async function ytmAction(
     if (message === 'session expired') throw new SessionExpiredError();
     throw new Error(message, { cause: e });
   }
+}
+
+// nagłówek strony bywa z pamięci podręcznej albo z historii, więc zmiana z tej sesji ma pierwszeństwo
+const savedNow = new Map<string, boolean>();
+const savedListeners = new Set<() => void>();
+
+export function subscribeSaved(cb: () => void): () => void {
+  savedListeners.add(cb);
+  return () => void savedListeners.delete(cb);
+}
+
+export const inLibrary = (id: string, onPage = false) => savedNow.get(id) ?? onPage;
+
+/** Zapis listy w bibliotece konta albo, dla id kanału, subskrypcja wykonawcy. */
+export async function setSaved(id: string, on: boolean, lang: Language): Promise<void> {
+  const was = savedNow.get(id);
+  const mark = (v: boolean | undefined) => {
+    if (v === undefined) savedNow.delete(id);
+    else savedNow.set(id, v);
+    savedListeners.forEach((cb) => cb());
+  };
+  mark(on);
+  try {
+    if (id.startsWith('UC'))
+      await ytmAction(
+        on ? 'subscription/subscribe' : 'subscription/unsubscribe',
+        { channelIds: [id] },
+        lang
+      );
+    else
+      await ytmAction(on ? 'like/like' : 'like/removelike', { target: { playlistId: id } }, lang);
+  } catch (e) {
+    mark(was);
+    throw e;
+  }
+  invalidateLibraryCache();
 }
 
 export function toPlainPlaylistId(id: string): string {

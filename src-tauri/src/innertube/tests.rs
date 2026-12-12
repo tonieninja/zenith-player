@@ -164,6 +164,44 @@ fn artist_header_reads_name_counts_banner_and_play_endpoints() {
     assert!(h.shuffle_id.unwrap().starts_with("RDAO"));
     assert!(h.banner.starts_with("https://"));
     assert!(h.banner.contains("=w1080-h450"));
+    assert!(h.channel_id.unwrap().starts_with("UC"));
+    assert!(!h.subscribed);
+}
+
+#[test]
+fn page_library_knows_what_to_save_and_whether_it_is_saved() {
+    let page = |buttons: Value| json!({ "x": { "musicResponsiveHeaderRenderer": { "buttons": buttons } } });
+    let play = |nav: Value| json!({ "musicPlayButtonRenderer": { "playNavigationEndpoint": nav } });
+    let mark = |on: bool, click: &str| {
+        json!({ "toggleButtonRenderer": {
+            "isToggled": on,
+            "defaultIcon": { "iconType": "BOOKMARK_BORDER" },
+            "defaultServiceEndpoint": { "likeEndpoint": { "status": click } },
+        } })
+    };
+    let id = |s: &str| Some(s.to_string());
+    let album = play(json!({ "watchPlaylistEndpoint": { "playlistId": "OLAK5uy_a" } }));
+    assert_eq!(
+        page_library(&page(json!([mark(false, "LIKE"), album])), "MPREb_a"),
+        (id("OLAK5uy_a"), Some(false))
+    );
+    let list = play(json!({ "watchEndpoint": { "playlistId": "PLx" } }));
+    for saved in [mark(true, "LIKE"), mark(false, "INDIFFERENT")] {
+        assert_eq!(
+            page_library(&page(json!([list, saved])), "VLPLx"),
+            (id("PLx"), Some(true))
+        );
+    }
+    // własna playlista nie ma zakładki, a podcast listy przy „Odtwórz”
+    assert_eq!(
+        page_library(&page(json!([])), "VLPLmine"),
+        (id("PLmine"), None)
+    );
+    assert_eq!(
+        page_library(&page(json!([])), "MPSPPLcast"),
+        (id("PLcast"), None)
+    );
+    assert_eq!(page_library(&page(json!([])), "MPREb_a"), (None, None));
 }
 
 #[test]

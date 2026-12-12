@@ -1,4 +1,11 @@
-import type { ArtistHeader, LibraryCategory, SearchChip, Section, Track } from '../api/youtube';
+import type {
+  ArtistHeader,
+  LibraryCategory,
+  OpenedCollection,
+  SearchChip,
+  Section,
+  Track,
+} from '../api/youtube';
 import type { ViewTab } from '../types/views';
 
 const KEY = 'zenith_ui_snapshot';
@@ -20,7 +27,7 @@ export interface UiSnapshot {
   searchChips?: SearchChip[];
   libCategory: LibraryCategory;
   panelTab: 'upnext' | 'related';
-  collection: Track | null;
+  collection: OpenedCollection | null;
   artistPage?: ArtistPageState | null;
   scrollTop: number;
 }

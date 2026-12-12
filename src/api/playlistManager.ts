@@ -290,7 +290,32 @@ const csvCell = (v: string | number | null) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-export function toCsv(title: string, entries: PlaylistEntry[]): string {
+type ExportEntry = Pick<PlaylistEntry, 'videoId' | 'title' | 'artist' | 'album' | 'durationSec'>;
+export type PlaylistFile = 'csv' | 'json' | 'm3u';
+
+/** Plik z listą w folderze Pobrane; zwraca jego ścieżkę. */
+export function exportPlaylist(
+  ext: PlaylistFile,
+  name: string,
+  entries: ExportEntry[]
+): Promise<string> {
+  if (ext === 'm3u')
+    return invoke<string>('m3u_export', {
+      name,
+      tracks: entries.map((e) => ({
+        id: e.videoId,
+        title: e.title,
+        artist: e.artist,
+        album: e.album || null,
+        durationSec: e.durationSec,
+        cover: null,
+      })),
+    });
+  const contents = ext === 'csv' ? toCsv(name, entries) : toJson(name, entries);
+  return invoke<string>('save_playlist_export', { name, ext, contents });
+}
+
+export function toCsv(title: string, entries: ExportEntry[]): string {
   const rows = [['title', 'artist', 'album', 'duration_sec', 'youtube_url']];
   for (const e of entries) {
     rows.push([
@@ -308,7 +333,7 @@ export function toCsv(title: string, entries: PlaylistEntry[]): string {
   );
 }
 
-export function toJson(title: string, entries: PlaylistEntry[]): string {
+export function toJson(title: string, entries: ExportEntry[]): string {
   return JSON.stringify(
     {
       title,

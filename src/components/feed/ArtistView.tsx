@@ -8,6 +8,7 @@ import { SectionRow } from './FeedCarousel';
 import { SkeletonText } from '../FeedUI';
 import { RowPlayIcon } from '../ui/NowPlayingMark';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
+import { CopyLinkButton, LibraryButton, type OnSave } from './CollectionActions';
 
 export type ArtistPlayMode = 'all' | 'shuffle' | 'radio';
 
@@ -59,6 +60,7 @@ export const ArtistView = memo(function ArtistView({
   onPlay,
   onShowAll,
   onMore,
+  onSave,
   t,
 }: {
   avatar: Track;
@@ -68,6 +70,7 @@ export const ArtistView = memo(function ArtistView({
   onPlay: (mode: ArtistPlayMode) => void;
   onShowAll: () => void;
   onMore?: (section: Section) => void;
+  onSave: OnSave;
   t: Record<string, string>;
 }) {
   const top = header.songsTitle ? sections.find((s) => s.title === header.songsTitle) : undefined;
@@ -118,33 +121,45 @@ export const ArtistView = memo(function ArtistView({
             </div>
           </div>
           {header.description && <ArtistAbout key={header.name} text={header.description} t={t} />}
-          {canPlay && (
-            <div className="artist-hero-actions">
-              <button
-                type="button"
-                className="feed-hero-play artist-play-all"
-                onClick={() => onPlay('all')}
-              >
-                <Play size={20} fill="currentColor" /> {t.artistPlayAll}
-              </button>
-              <button
-                type="button"
-                className="primary-action-btn artist-action-btn"
-                onClick={() => onPlay('shuffle')}
-              >
-                <Shuffle size={18} /> {t.shuffle}
-              </button>
-              {header.radioId && (
+          <div className="artist-hero-actions">
+            {canPlay && (
+              <>
+                <button
+                  type="button"
+                  className="feed-hero-play artist-play-all"
+                  onClick={() => onPlay('all')}
+                >
+                  <Play size={20} fill="currentColor" /> {t.artistPlayAll}
+                </button>
                 <button
                   type="button"
                   className="primary-action-btn artist-action-btn"
-                  onClick={() => onPlay('radio')}
+                  onClick={() => onPlay('shuffle')}
                 >
-                  <Radio size={18} /> {t.artistRadio}
+                  <Shuffle size={18} /> {t.shuffle}
                 </button>
-              )}
-            </div>
-          )}
+              </>
+            )}
+            {canPlay && header.radioId && (
+              <button
+                type="button"
+                className="primary-action-btn artist-action-btn"
+                onClick={() => onPlay('radio')}
+              >
+                <Radio size={18} /> {t.artistRadio}
+              </button>
+            )}
+            {header.channelId && (
+              <LibraryButton
+                key={header.channelId}
+                id={header.channelId}
+                saved={header.subscribed}
+                onSave={onSave}
+                t={t}
+              />
+            )}
+            <CopyLinkButton url={`https://music.youtube.com/channel/${avatar.id}`} t={t} />
+          </div>
         </div>
       </section>
 
