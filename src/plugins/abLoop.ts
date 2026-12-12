@@ -9,6 +9,7 @@ export interface AbLoopState {
 export type AbLoopPhase = 'off' | 'a' | 'ab';
 
 export const AB_LOOP_EARLY_S = 0.03;
+const AB_LOOP_MIN_S = 0.2;
 
 export function abLoopSeekTarget(
   currentTime: number,
@@ -17,7 +18,7 @@ export function abLoopSeekTarget(
   earlySec = AB_LOOP_EARLY_S
 ): number | null {
   if (!Number.isFinite(currentTime) || !Number.isFinite(a) || !Number.isFinite(b)) return null;
-  if (!(b > a + 0.2)) return null;
+  if (!(b > a + AB_LOOP_MIN_S)) return null;
   if (currentTime >= b - earlySec) return a;
   return null;
 }
@@ -41,13 +42,6 @@ export function abLoopPhase(s: AbLoopState = state): AbLoopPhase {
   return s.a !== null ? 'a' : 'off';
 }
 
-export function setAbPoint(which: 'a' | 'b', time: number) {
-  if (which === 'a') state.a = time;
-  else state.b = time;
-  state.active = state.a !== null && state.b !== null && state.b > state.a + 0.2;
-  changed();
-}
-
 export function clearAbLoop() {
   const had = state.a !== null || state.b !== null;
   state = { a: null, b: null, active: false };
@@ -55,9 +49,14 @@ export function clearAbLoop() {
 }
 
 export function cycleAbLoop(time: number): AbLoopState {
-  if (state.a === null) setAbPoint('a', time);
-  else if (state.b === null) setAbPoint('b', time);
-  else clearAbLoop();
+  if (state.active) clearAbLoop();
+  else if (state.a === null) {
+    state = { a: time, b: null, active: false };
+    changed();
+  } else if (Math.abs(time - state.a) > AB_LOOP_MIN_S) {
+    state = { a: Math.min(state.a, time), b: Math.max(state.a, time), active: true };
+    changed();
+  }
   return getAbLoop();
 }
 

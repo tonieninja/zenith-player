@@ -115,6 +115,7 @@ export class DualAudio {
     const playing = !el.paused;
     const once = () => {
       el.removeEventListener('loadedmetadata', once);
+      if (el.getAttribute('src') !== src) return;
       el.currentTime = t;
       if (playing) void el.play().catch(() => undefined);
     };

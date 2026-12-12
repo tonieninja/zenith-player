@@ -35,7 +35,12 @@ export function isBlocked(artist: string, blocked: string[]): boolean {
   });
 }
 
+let skipping = false;
+
 export function skipCurrent() {
+  if (skipping) return;
+  skipping = true;
+  setTimeout(() => (skipping = false), 0);
   void emit('zenith-mini-action', 'next').catch(() => undefined);
 }
 
