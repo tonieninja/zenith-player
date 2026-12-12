@@ -119,7 +119,7 @@ fn request(ctx: &Ctx, fields: Value) -> Value {
         "clientName": "WEB_REMIX",
         "clientVersion": ctx.client_version,
         "hl": ctx.lang.hl,
-        "gl": ctx.lang.gl,
+        "gl": crate::region::content(ctx.lang.gl),
     })) });
     if let (Some(b), Value::Object(f)) = (body.as_object_mut(), fields) {
         b.extend(f);
@@ -222,7 +222,12 @@ async fn browse_page(
     let fields = match continuation {
         Some(token) => json!({ "continuation": token }),
         None => {
-            let mut f = json!({ "browseId": browse_id.unwrap_or_default() });
+            let id = browse_id.unwrap_or_default();
+            let mut f = json!({ "browseId": id });
+            if id == "FEmusic_charts" {
+                let country = crate::region::content(ctx.lang.gl);
+                f["formData"] = json!({ "selectedValues": [country] });
+            }
             if let Some(p) = params.filter(|p| !p.trim().is_empty()) {
                 f["params"] = json!(p);
             }

@@ -107,6 +107,15 @@ export function Select<T extends string | number>({
       e.preventDefault();
       if (open) pick(active);
       else setOpen(true);
+      return;
+    }
+    if (open && e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      const from = options.map((_, i) => (active + 1 + i) % options.length);
+      const key = e.key.toLowerCase();
+      const hit = from.find((i) => options[i].label.toLowerCase().startsWith(key));
+      if (hit !== undefined) setActive(hit);
+      e.preventDefault();
+      e.stopPropagation();
     }
   };
 

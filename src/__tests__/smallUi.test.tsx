@@ -62,6 +62,24 @@ it('keeps the keyboard highlight when the parent re-renders and closes on Tab', 
   expect(host.querySelector('[role="listbox"]')).toBeNull();
 });
 
+it('a letter in an open list jumps to the next option that starts with it', async () => {
+  const options = ['Peru', 'Poland', 'Portugal', 'Spain'].map((v) => ({ value: v, label: v }));
+  const picked = vi.fn();
+  const heard = vi.fn();
+  window.addEventListener('keydown', heard);
+  await act(async () =>
+    root.render(<Select value="Spain" ariaLabel="Country" options={options} onChange={picked} />)
+  );
+  const trigger = host.querySelector<HTMLButtonElement>('.zen-select-trigger')!;
+  await act(async () => trigger.click());
+  for (const k of ['p', 'p']) await key(trigger, k);
+  expect(host.querySelector('.zen-select-option.active')?.textContent).toBe('Poland');
+  expect(heard).not.toHaveBeenCalled();
+  await key(trigger, 'Enter');
+  expect(picked).toHaveBeenCalledWith('Poland');
+  window.removeEventListener('keydown', heard);
+});
+
 it('drops suggestions that belong to another query', async () => {
   vi.useFakeTimers();
   suggest = async (input) =>

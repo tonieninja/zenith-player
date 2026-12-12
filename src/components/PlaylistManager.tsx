@@ -1197,7 +1197,7 @@ function SpotifyConnect({
   );
 }
 
-function PlaylistImport({
+export function PlaylistImport({
   lang,
   initialLink,
   onClose,

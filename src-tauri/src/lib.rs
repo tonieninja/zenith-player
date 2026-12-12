@@ -45,6 +45,7 @@ mod potoken;
 mod power;
 mod prefs;
 mod recap;
+mod region;
 mod relay;
 mod remote;
 mod renderer;
@@ -1107,6 +1108,7 @@ pub fn run() {
             downloads::init(app.handle());
             db::init(app.handle());
             innertube::restore_restricted();
+            region::restore();
             user_plugins::init(app.handle());
             relay::init(app.handle());
             karaoke::init(app.handle());
@@ -1427,6 +1429,8 @@ pub fn run() {
             innertube::ytm_suggestions,
             innertube::ytm_explicit,
             innertube::set_restricted,
+            region::content_regions,
+            region::set_content_region,
             innertube::ytm_signed_in,
             innertube::ytm_session,
             innertube::ytm_account,
