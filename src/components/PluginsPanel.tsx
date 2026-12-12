@@ -1341,6 +1341,7 @@ export function PluginsPanel({
               idle={t.duckMeterIdle}
               listening={t.duckMeterListening}
               ducking={t.duckMeterDucking}
+              noMic={t.duckMeterNoMic}
             />
           </>
         );

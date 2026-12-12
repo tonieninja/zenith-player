@@ -1,10 +1,13 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, SizedSample};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
+use std::time::Duration;
 
 static LEVEL: AtomicU64 = AtomicU64::new(0);
+// generacja << 1 | wyciszanie: callback mikrofonu tylko to zapisuje, blokadę silnika bierze wątek ściszania
+static WANT: AtomicU64 = AtomicU64::new(0);
 static SENS: AtomicU64 = AtomicU64::new(0);
 static GEN: AtomicU64 = AtomicU64::new(0);
 static METER: AtomicU64 = AtomicU64::new(0);
@@ -45,8 +48,10 @@ fn release(gen: u64) {
     super::set_duck(1.0, || true);
 }
 
-pub fn meter() -> (f64, bool) {
-    (load(&METER), DUCKING.load(Ordering::Relaxed))
+// None: mikrofon się nie otworzył albo zniknął, więc miernik nie może udawać, że słucha
+pub fn meter() -> Option<(f64, bool)> {
+    let on = STOP.lock().unwrap_or_else(|p| p.into_inner()).is_some();
+    on.then(|| (load(&METER), DUCKING.load(Ordering::Relaxed)))
 }
 
 // histereza: wyciszamy nad progiem, puszczamy poniżej 60% progu, żeby nie przełączać na granicy
@@ -105,17 +110,13 @@ fn build<T: SizedSample + 'static>(
     dev.build_input_stream(
         cfg,
         move |data: &[T], _| {
-            let flip = gate.feed(data.iter().map(|s| to_f32(*s)), load(&SENS));
+            gate.feed(data.iter().map(|s| to_f32(*s)), load(&SENS));
             if GEN.load(Ordering::SeqCst) != gen {
                 return;
             }
             METER.store(gate.level.to_bits(), Ordering::Relaxed);
             DUCKING.store(gate.ducking, Ordering::Relaxed);
-            if let Some(ducking) = flip {
-                super::set_duck(if ducking { load(&LEVEL) } else { 1.0 }, || {
-                    GEN.load(Ordering::SeqCst) == gen
-                });
-            }
+            WANT.store(gen << 1 | u64::from(gate.ducking), Ordering::Release);
         },
         move |e| {
             crate::diag::warn(format!("[zaudio] mic stream error: {e}"));
@@ -147,42 +148,76 @@ fn open(gen: u64) -> Result<cpal::Stream, String> {
 }
 
 pub fn start() -> Result<(), String> {
+    launch(open)
+}
+
+fn launch<S: 'static>(
+    open: impl FnOnce(u64) -> Result<S, String> + Send + 'static,
+) -> Result<(), String> {
     let mut slot = STOP.lock().unwrap_or_else(|p| p.into_inner());
     if slot.is_some() {
         return Ok(());
     }
     let gen = GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
-    // cpal::Stream nie jest Send, więc żyje na własnym wątku do sygnału stop;
-    // nie czekamy na otwarcie mikrofonu, bo komenda blokowałaby główny wątek
+    let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
+    // cpal::Stream nie jest Send, więc żyje na własnym wątku do sygnału stop
     std::thread::Builder::new()
         .name("zaudio-duck".into())
-        .spawn(move || match open(gen) {
-            Ok(stream) => {
-                let _ = stop_rx.recv();
-                drop(stream);
-            }
-            Err(e) => {
-                crate::diag::warn(format!("[zaudio] duck on voice: {e}"));
-                let mut slot = STOP.lock().unwrap_or_else(|p| p.into_inner());
-                if slot.as_ref().is_some_and(|(g, _)| *g == gen) {
-                    slot.take();
+        .spawn(move || {
+            let stream = match open(gen) {
+                Ok(s) => s,
+                Err(e) => {
+                    crate::diag::warn(format!("[zaudio] duck on voice: {e}"));
+                    let mut slot = STOP.lock().unwrap_or_else(|p| p.into_inner());
+                    if slot.as_ref().is_some_and(|(g, _)| *g == gen) {
+                        slot.take();
+                    }
+                    drop(slot);
+                    let _ = ready_tx.send(Err(e));
+                    return;
+                }
+            };
+            let _ = ready_tx.send(Ok(()));
+            let mut applied = 1.0;
+            while let Err(RecvTimeoutError::Timeout) =
+                stop_rx.recv_timeout(Duration::from_millis(30))
+            {
+                let f = if WANT.load(Ordering::Acquire) == gen << 1 | 1 {
+                    load(&LEVEL)
+                } else {
+                    1.0
+                };
+                if f != applied {
+                    applied = f;
+                    super::set_duck(f, || GEN.load(Ordering::SeqCst) == gen);
                 }
             }
+            drop(stream);
         })
         .map_err(|e| e.to_string())?;
     *slot = Some((gen, stop_tx));
-    Ok(())
+    drop(slot);
+    // komenda jest async, więc czekanie nie wstrzymuje okna; mikrofon, który nie ruszył, zgłaszamy od razu
+    match ready_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(r) => r,
+        Err(RecvTimeoutError::Timeout) => Ok(()),
+        Err(RecvTimeoutError::Disconnected) => Err("microphone thread ended".into()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Gate;
 
+    // oba testy ruszają wspólny slot mikrofonu
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn a_lost_mic_frees_the_slot_and_stops_ducking() {
         use super::{release, DUCKING, STOP};
         use std::sync::atomic::Ordering;
+        let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
         let (tx, rx) = std::sync::mpsc::channel();
         *STOP.lock().unwrap() = Some((7, tx));
         DUCKING.store(true, Ordering::Relaxed);
@@ -195,6 +230,19 @@ mod tests {
         assert!(STOP.lock().unwrap().is_none());
         assert!(rx.try_recv().is_ok());
         assert!(!DUCKING.load(Ordering::Relaxed));
+    }
+
+    #[test]
+    fn a_mic_that_will_not_open_is_reported_instead_of_pretending_to_listen() {
+        use super::{launch, meter, stop};
+        let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
+        let no_mic = launch(|_| Err::<(), _>("no microphone".to_string()));
+        assert_eq!(no_mic, Err("no microphone".to_string()));
+        assert!(meter().is_none(), "a failed mic frees the slot");
+        assert_eq!(launch(|_| Ok(())), Ok(()));
+        assert!(meter().is_some());
+        stop();
+        assert!(meter().is_none());
     }
 
     #[test]

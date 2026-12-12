@@ -12,9 +12,10 @@ type Props = {
   idle: string;
   listening: string;
   ducking: string;
+  noMic: string;
 };
 
-export function DuckMeter({ threshold, label, idle, listening, ducking }: Props) {
+export function DuckMeter({ threshold, label, idle, listening, ducking, noMic }: Props) {
   const [meter, setMeter] = useState<Meter | null>(null);
 
   useEffect(() => {
@@ -47,7 +48,7 @@ export function DuckMeter({ threshold, label, idle, listening, ducking }: Props)
         <div className="duck-meter-mark" style={{ left: pos(threshold) }} />
       </div>
       <span className={`plugin-desc${meter?.ducking ? ' duck-meter-on' : ''}`}>
-        {!meter ? idle : meter.ducking ? ducking : listening}
+        {!meter ? idle : meter.noMic ? noMic : meter.ducking ? ducking : listening}
       </span>
     </div>
   );
