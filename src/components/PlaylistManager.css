@@ -326,7 +326,7 @@
 }
 .pm-track {
   content-visibility: auto;
-  contain-intrinsic-size: auto 44px;
+  contain-intrinsic-size: auto 38px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -465,18 +465,8 @@
   color: #ff9a9a;
   font-size: 12.5px;
 }
-@media (max-width: 860px) {
-  .pm-body {
-    grid-template-columns: 1fr;
-  }
-  .pm-side {
-    max-height: 40%;
-    border-right: 0;
-  }
-}
 .glass-modal-container.pm-modal {
   position: relative;
-  max-height: 90vh;
   overflow: hidden;
   padding-bottom: 0;
 }
