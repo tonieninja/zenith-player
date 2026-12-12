@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Global hotkeys",
   "pluginDesc_global-hotkeys": "Play/pause, next, previous, volume and like from any app. You can change every combo, and ones the system already uses get skipped.",
   "pluginName_keyboard-shortcuts": "Keyboard shortcuts",
-  "pluginDesc_keyboard-shortcuts": "Space play/pause, Ctrl+←/→ or P/N previous/next, Shift+←/→ seek ±10 s, Ctrl+↑/↓ volume, M mute, Alt+←/→ back/forward.",
+  "pluginDesc_keyboard-shortcuts": "Space play/pause, Ctrl+←/→ or P/N previous/next, Shift+←/→ seek ±10 s, Ctrl+Shift+←/→ chapters, Ctrl+↑/↓ volume, M mute, Alt+←/→ back/forward.",
   "pluginName_remember-session": "Remember player state",
   "pluginName_play-history": "Listening history",
   "pluginDesc_remember-session": "Brings back your queue, shuffle, repeat and volume after a restart.",

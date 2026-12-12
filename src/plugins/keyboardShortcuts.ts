@@ -6,6 +6,8 @@ export type KeyboardAction =
   | 'prev'
   | 'seek-forward'
   | 'seek-back'
+  | 'next-chapter'
+  | 'prev-chapter'
   | 'volume-up'
   | 'volume-down'
   | 'mute'
@@ -22,6 +24,8 @@ let handler: KeyboardHandler | null = null;
 const ARROW_KEYS: Record<string, KeyboardAction> = {
   'shift:ArrowLeft': 'seek-back',
   'shift:ArrowRight': 'seek-forward',
+  'mod+shift:ArrowLeft': 'prev-chapter',
+  'mod+shift:ArrowRight': 'next-chapter',
   'alt:ArrowLeft': 'nav-back',
   'alt:ArrowRight': 'nav-forward',
   'mod:ArrowLeft': 'prev',
@@ -81,7 +85,7 @@ export const keyboardShortcutsPlugin: ZenithPlugin = {
   id: 'keyboard-shortcuts',
   name: 'Keyboard shortcuts',
   description:
-    'Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ = back/forward, Ctrl+F or / = search.',
+    'Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+Shift+←/→ = chapters, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ = back/forward, Ctrl+F or / = search.',
   defaultEnabled: true,
   always: true,
 };

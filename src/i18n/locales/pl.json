@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Globalne skróty",
   "pluginDesc_global-hotkeys": "Play/pauza, następny, poprzedni, głośność i polubienie z każdej aplikacji. Każdy skrót możesz zmienić, a te zajęte przez system są pomijane.",
   "pluginName_keyboard-shortcuts": "Skróty klawiszowe",
-  "pluginDesc_keyboard-shortcuts": "Spacja play/pauza, Ctrl+←/→ albo P/N poprzedni/następny, Shift+←/→ przewijanie ±10 s, Ctrl+↑/↓ głośność, M wyciszenie, Alt+←/→ wstecz/dalej.",
+  "pluginDesc_keyboard-shortcuts": "Spacja play/pauza, Ctrl+←/→ albo P/N poprzedni/następny, Shift+←/→ przewijanie ±10 s, Ctrl+Shift+←/→ rozdziały, Ctrl+↑/↓ głośność, M wyciszenie, Alt+←/→ wstecz/dalej.",
   "pluginName_remember-session": "Zapamiętywanie odtwarzacza",
   "pluginName_play-history": "Historia słuchania",
   "pluginDesc_remember-session": "Po restarcie wraca kolejka, losowanie, powtarzanie i głośność.",

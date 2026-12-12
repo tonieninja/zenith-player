@@ -32,6 +32,7 @@ mod local_files;
 mod login_nav;
 mod lyrics;
 mod m3u;
+mod marks;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
@@ -1483,6 +1484,7 @@ pub fn run() {
             stream::stream_last_failure,
             quality::quality_set,
             quality::network_metered,
+            marks::track_marks,
             stream::clear_stream_cache,
             stream::search_videos,
             stream::resolve_alternate_stream,

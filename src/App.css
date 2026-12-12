@@ -2607,6 +2607,39 @@ svg.lucide {
   z-index: 5;
 }
 
+/* wcięcie w kolorze paska dzieli go na rozdziały, jak w YouTube */
+.chapter-tick {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgb(var(--bg-low));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.progress-heat {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: 100%;
+  height: 15px;
+  overflow: hidden;
+  fill: rgb(var(--ink) / 0.26);
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+.progress-bar-wrapper:is(:hover, .scrubbing) .progress-heat {
+  opacity: 1;
+}
+
+.progress-bar-track:has(.progress-heat) .progress-tip {
+  bottom: calc(100% + 20px);
+}
+
 .progress-tip[hidden] {
   display: none;
 }

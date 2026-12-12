@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Atajos globales",
   "pluginDesc_global-hotkeys": "Reproducir/pausar, siguiente, anterior, volumen y me gusta desde cualquier app. Puedes cambiar cada combinación, y las que ya usa el sistema se omiten.",
   "pluginName_keyboard-shortcuts": "Atajos de teclado",
-  "pluginDesc_keyboard-shortcuts": "Espacio reproducir/pausar, Ctrl+←/→ o P/N anterior/siguiente, Mayús+←/→ avanzar ±10 s, Ctrl+↑/↓ volumen, M silenciar, Alt+←/→ atrás/adelante.",
+  "pluginDesc_keyboard-shortcuts": "Espacio reproducir/pausar, Ctrl+←/→ o P/N anterior/siguiente, Mayús+←/→ avanzar ±10 s, Ctrl+Mayús+←/→ capítulos, Ctrl+↑/↓ volumen, M silenciar, Alt+←/→ atrás/adelante.",
   "pluginName_remember-session": "Recordar el estado del reproductor",
   "pluginName_play-history": "Historial de escucha",
   "pluginDesc_remember-session": "Recupera la cola, el modo aleatorio, la repetición y el volumen tras reiniciar.",

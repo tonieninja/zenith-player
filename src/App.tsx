@@ -337,6 +337,8 @@ import {
   startupShowRemaining,
 } from './plugins/rememberSession';
 import { saveRememberedVolume, startupVolume } from './plugins/rememberVolume';
+import { chapterAt, chapterJump, useSongMarks } from './audio/marks';
+import { ProgressMarks } from './components/player/ProgressMarks';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
 import type { NowPlayingInfo } from './plugins/types';
 import { copyTrackLink } from './plugins/copyTrackLink';
@@ -4031,6 +4033,8 @@ export default function App() {
     ]
   );
 
+  const marks = useSongMarks(currentTrack?.id);
+  const marksRef = useLatest(marks);
   const progressTipRef = useRef<HTMLDivElement | null>(null);
   // dymek ustawiany wprost w DOM, bo render całego App przy każdym ruchu myszy dławi pasek
   const showProgressTip = useCallback(
@@ -4047,16 +4051,17 @@ export default function App() {
       const time = document.createElement('b');
       time.textContent = formatTime(t);
       const parts: Node[] = [time];
-      if (line) {
+      for (const part of [chapterAt(marksRef.current?.chapters ?? [], t)?.title, line]) {
+        if (!part) continue;
         const text = document.createElement('span');
-        text.textContent = line;
+        text.textContent = part;
         parts.push(text);
       }
       el.replaceChildren(...parts);
       el.style.left = `${Math.min(100, (t / durationRef.current) * 100)}%`;
       el.hidden = false;
     },
-    [durationRef, lyricsRef]
+    [durationRef, lyricsRef, marksRef]
   );
   const previewScrub = useCallback(
     (t: number) => {
@@ -5323,7 +5328,13 @@ export default function App() {
       else if (action === 'seek-forward')
         seekToRef.current(Math.min(durationRef.current, progressRef.current + 10));
       else if (action === 'seek-back') seekToRef.current(Math.max(0, progressRef.current - 10));
-      else if (action === 'volume-up') applyVolume(volumeBase() + 0.05);
+      else if (action === 'next-chapter' || action === 'prev-chapter') {
+        const dir = action === 'next-chapter' ? 1 : -1;
+        const to = chapterJump(marksRef.current?.chapters ?? [], progressRef.current, dir);
+        if (!to) return;
+        seekToRef.current(to.t);
+        pushToast(to.title, 'info', 2000);
+      } else if (action === 'volume-up') applyVolume(volumeBase() + 0.05);
       else if (action === 'volume-down') applyVolume(volumeBase() - 0.05);
       else if (action === 'mute') toggleMuteRef.current();
       else if (action === 'nav-back') goBackRef.current();
@@ -5362,6 +5373,7 @@ export default function App() {
     goBackRef,
     goForwardRef,
     isPlayingRef,
+    marksRef,
     playNextRef,
     playPrevRef,
     seekToRef,
@@ -8813,6 +8825,7 @@ export default function App() {
                   onPointerLeave={onProgressPointerLeave}
                 >
                   <div ref={progressTipRef} className="progress-tip" hidden aria-hidden />
+                  {marks && duration > 0 && <ProgressMarks marks={marks} duration={duration} />}
                   <div ref={progressFillRef} className="progress-bar-fill" />
                   {wave && (
                     <div

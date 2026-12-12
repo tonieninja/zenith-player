@@ -87,12 +87,12 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 
 ### Shortcuts
 
-| Name               | Id                   | On by default  | What it does                                                                                                                                                                                            |
-| ------------------ | -------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keyboard shortcuts | `keyboard-shortcuts` | always         | Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ or the side mouse buttons = back/forward, Ctrl+F or / = search. Plain arrows scroll lists. |
-| Global hotkeys     | `global-hotkeys`     | yes, not Linux | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed. Media keys work through Media session, so other players keep them too.  |
-| Media controls     | `media-session`      | always         | OS Now Playing / lock-screen controls and media keys integration.                                                                                                                                       |
-| Taskbar buttons    | `taskbar-buttons`    | yes            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                    |
+| Name               | Id                   | On by default  | What it does                                                                                                                                                                                                                       |
+| ------------------ | -------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keyboard shortcuts | `keyboard-shortcuts` | always         | Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+Shift+←/→ = chapters, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ or the side mouse buttons = back/forward, Ctrl+F or / = search. Plain arrows scroll lists. |
+| Global hotkeys     | `global-hotkeys`     | yes, not Linux | Play/pause, next, previous, volume and like from any app. Defaults Ctrl+Alt+Space and Ctrl+Alt+←/→, every combo can be changed. Media keys work through Media session, so other players keep them too.                             |
+| Media controls     | `media-session`      | always         | OS Now Playing / lock-screen controls and media keys integration.                                                                                                                                                                  |
+| Taskbar buttons    | `taskbar-buttons`    | yes            | Previous, play/pause and next under the window preview on the taskbar. Windows only.                                                                                                                                               |
 
 ### Phone and devices
 
