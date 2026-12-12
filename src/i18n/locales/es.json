@@ -108,6 +108,8 @@
   "reportDesc": "Abre una incidencia en GitHub con tu versión y tu sistema ya rellenados y copia los registros anonimizados. La envías tú, después de añadir qué ha pasado.",
   "reportButton": "Informar",
   "reportCopied": "Registros copiados. Pégalos en el campo «Log» de GitHub.",
+  "safeModeHint": "Modo seguro. Los plugins y tu CSS están desactivados porque lo has pedido o porque Zenith no arrancó dos veces seguidas. Desactiva en Plugins lo que falla y sal del modo seguro.",
+  "safeModeLeave": "Salir del modo seguro",
   "nerdStats": "Estadísticas para nerds",
   "nerdStatsHint": "Mayús+I o clic derecho en la portada",
   "nerdSource": "Origen",

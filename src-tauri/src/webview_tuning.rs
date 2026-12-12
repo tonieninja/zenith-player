@@ -202,6 +202,9 @@ pub fn early_init() {
 
 #[cfg(target_os = "linux")]
 fn software_rendering_defaults() {
+    if crate::safe_mode::on() {
+        return set_default("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     let nvidia = std::path::Path::new("/proc/driver/nvidia/version").exists();
     // Debian/Ubuntu (także WebKit w AppImage) łatką wyłączają dmabuf na nvidii; bez tej zmiennej całe UI rysuje CPU
     let force_dmabuf = || set_default("WEBKIT_FORCE_DMABUF_RENDERER", "1");
@@ -247,6 +250,14 @@ fn software_rendering_defaults() {
 
 #[cfg(target_os = "linux")]
 static GPU_PROBE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Trwa próba szybszego rysowania, która sama pamięta, że się nie udała.
+pub fn probing() -> bool {
+    #[cfg(target_os = "linux")]
+    return GPU_PROBE.load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
 #[cfg(target_os = "linux")]
 static PROBE_LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
 

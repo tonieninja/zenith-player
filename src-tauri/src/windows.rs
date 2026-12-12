@@ -33,11 +33,18 @@ static POSITIONS: Mutex<Option<HashMap<String, SavedPos>>> = Mutex::new(None);
 // --in-process-gpu oszczędza ~100 MB przy oknie na ekranie; muzyka gra w Ruście, więc awaria GPU jej nie przerwie
 // bez IntensiveWakeUpThrottling: zasłonięte okno z muzyką budzi JS 25 razy/min (pozycja co 12 s, obecność co 3 s)
 pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu";
+// sterownik graficzny, który wywraca --in-process-gpu, w osobnym procesie kończy się rysowaniem na CPU
+const SAVING_ARGS: &str = " --renderer-process-limit=1 --in-process-gpu";
 
 pub fn merged_webview_args() -> String {
+    let base = if crate::safe_mode::on() {
+        WEBVIEW2_ARGS.replace(SAVING_ARGS, "")
+    } else {
+        WEBVIEW2_ARGS.to_string()
+    };
     match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-        Ok(extra) if !extra.trim().is_empty() => format!("{WEBVIEW2_ARGS} {}", extra.trim()),
-        _ => WEBVIEW2_ARGS.to_string(),
+        Ok(extra) if !extra.trim().is_empty() => format!("{base} {}", extra.trim()),
+        _ => base,
     }
 }
 
@@ -400,6 +407,7 @@ pub fn ui_ready(app: AppHandle) {
     crate::diag::log("ui ready".into());
     UI_READY.store(true, Ordering::SeqCst);
     crate::webview_tuning::gpu_render_ok();
+    crate::safe_mode::ui_ready();
     let q = std::mem::take(&mut *PENDING_UI.lock().unwrap_or_else(|p| p.into_inner()));
     for (event, payload) in q {
         let _ = app.emit_to("main", event, payload);
@@ -1128,6 +1136,12 @@ mod aux_style_tests {
 
 #[cfg(test)]
 mod args_tests {
+    #[test]
+    fn safe_mode_drops_the_memory_saving_flags() {
+        let args = super::WEBVIEW2_ARGS.replace(super::SAVING_ARGS, "");
+        assert!(!args.contains("in-process-gpu") && args.contains("PrivateNetworkAccess"));
+    }
+
     #[test]
     fn webview2_args_match_main_window() {
         let conf: serde_json::Value =

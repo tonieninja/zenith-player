@@ -478,6 +478,7 @@ import {
   FolderOpen,
   Archive,
   HardDrive,
+  LifeBuoy,
 } from 'lucide-react';
 import { useLatest } from './hooks/useLatest';
 import {
@@ -1029,11 +1030,23 @@ export default function App() {
     if (!isPluginsOpen) setPluginsOpenAt(null);
   }, [isPluginsOpen]);
   const togglePlugin = useCallback((id: string) => {
-    pluginManager.setEnabled(id, !pluginManager.isEnabled(id));
+    pluginManager.toggle(id);
     setPluginStates(pluginManager.getStates());
   }, []);
 
   useEffect(() => pluginManager.subscribe((states) => setPluginStates(states)), []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const pluginChoices = useMemo(() => pluginManager.getChoices(), [pluginStates]);
+  const [safeMode, setSafeMode] = useState(false);
+  useEffect(() => {
+    void invoke<boolean>('safe_mode').then(
+      (on) => {
+        setSafeMode(on);
+        if (on) pushToast(translations[uiLang()].safeModeHint, 'info', 20000);
+      },
+      () => undefined
+    );
+  }, []);
 
   useEffect(() => {
     const off = listen('zenith-close-ask', () => setCloseAsk(true));
@@ -6932,6 +6945,17 @@ export default function App() {
           />
         </div>
         <div className="titlebar-actions">
+          {safeMode && (
+            <button
+              type="button"
+              className="titlebar-pill-btn no-window-drag active"
+              title={t.safeModeHint}
+              onClick={() => void invoke('safe_mode_leave')}
+            >
+              <LifeBuoy size={17} />
+              <span>{t.safeModeLeave}</span>
+            </button>
+          )}
           <button
             type="button"
             className={`titlebar-pill-btn private-session-btn no-window-drag${privateOn ? ' active' : ''}`}
@@ -8614,7 +8638,7 @@ export default function App() {
               </div>
               <PluginsPanel
                 lang={lang}
-                pluginStates={pluginStates}
+                pluginStates={pluginChoices}
                 togglePlugin={togglePlugin}
                 onClose={() => undefined}
                 discordClientId={discordClientId}
@@ -8813,7 +8837,7 @@ export default function App() {
               <h3 className="settings-group-title">{t.pluginCat_playback}</h3>
               <PluginsPanel
                 lang={lang}
-                pluginStates={pluginStates}
+                pluginStates={pluginChoices}
                 togglePlugin={togglePlugin}
                 onClose={() => undefined}
                 discordClientId={discordClientId}
@@ -9349,7 +9373,7 @@ export default function App() {
         >
           <PluginsPanel
             lang={lang}
-            pluginStates={pluginStates}
+            pluginStates={pluginChoices}
             togglePlugin={togglePlugin}
             openId={pluginsOpenAt ?? undefined}
             onClose={() => setIsPluginsOpen(false)}

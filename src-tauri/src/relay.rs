@@ -178,7 +178,7 @@ pub fn init(app: &AppHandle) {
         }
         save(l);
     });
-    if APP.set(app.clone()).is_ok() {
+    if APP.set(app.clone()).is_ok() && !crate::safe_mode::on() {
         tauri::async_runtime::spawn(listen(remote_topic));
         tauri::async_runtime::spawn(listen(group_topic));
         tauri::async_runtime::spawn(pump());

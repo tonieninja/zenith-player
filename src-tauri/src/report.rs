@@ -96,7 +96,15 @@ pub fn init(dir: &Path) {
     if torn {
         diag::warn("[zenith] the previous run ended without closing (crash, kill, update)".into());
     }
-    diag::log(format!("[zenith] started {}", env!("CARGO_PKG_VERSION")));
+    let safe = if crate::safe_mode::on() {
+        " in safe mode"
+    } else {
+        ""
+    };
+    diag::log(format!(
+        "[zenith] started {}{safe}",
+        env!("CARGO_PKG_VERSION")
+    ));
 }
 
 pub fn close() {

@@ -108,6 +108,8 @@
   "reportDesc": "Ouvre un ticket GitHub avec votre version et votre système déjà remplis et copie les journaux anonymisés. Vous l'envoyez vous-même, après avoir décrit ce qui s'est passé.",
   "reportButton": "Signaler",
   "reportCopied": "Journaux copiés. Collez-les dans le champ « Log » sur GitHub.",
+  "safeModeHint": "Mode sans échec. Les plugins et votre CSS sont désactivés, à votre demande ou parce que Zenith n'a pas démarré deux fois de suite. Désactivez ce qui pose problème dans Plugins, puis quittez ce mode.",
+  "safeModeLeave": "Quitter le mode sans échec",
   "nerdStats": "Statistiques pour les geeks",
   "nerdStatsHint": "Maj+I ou clic droit sur la pochette",
   "nerdSource": "Source",

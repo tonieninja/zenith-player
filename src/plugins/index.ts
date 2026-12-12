@@ -186,6 +186,7 @@ class PluginManager {
   private enabled: Record<string, boolean>;
   private lastTrackId: string | null = null;
   private listeners = new Set<PluginListener>();
+  private safe = false;
 
   constructor(plugins: ZenithPlugin[]) {
     this.plugins = plugins;
@@ -214,6 +215,16 @@ class PluginManager {
       this.enabled[plugin.id] =
         plugin.core === 'always' || (stored[plugin.id] ?? plugin.defaultEnabled);
     }
+  }
+
+  /** Tryb awaryjny: nic nie działa, ale wybór zostaje, żeby dało się wyłączyć to, co psuje start. */
+  startSafe() {
+    this.safe = true;
+  }
+
+  private masked(id: string): boolean {
+    if (this.safe) return this.plugins.find((p) => p.id === id)?.core !== 'always';
+    return isPrivate() && PRIVATE_SILENCED.has(id);
   }
 
   reloadFromStorage() {
@@ -265,7 +276,7 @@ class PluginManager {
         this.markWindowClosed(label);
         continue;
       }
-      if (await exists(label)) continue;
+      if (this.safe || (await exists(label))) continue;
       // po odbudowie okna głównego brak okna znaczy, że ktoś je zamknął w zasobniku
       if (restoredUi) this.markWindowClosed(label);
       else {
@@ -278,7 +289,7 @@ class PluginManager {
 
   /** Wtyczka z oknem jest włączona tylko wtedy, gdy jej okno istnieje, nawet gdy zgubi się zdarzenie zamknięcia. */
   async reconcileWindows(exists: (label: string) => Promise<boolean>) {
-    if (!this.windowsSettled) return;
+    if (!this.windowsSettled || this.safe) return;
     for (const [id, label] of Object.entries(AUX_WINDOW_PLUGINS)) {
       // świeżo włączone okno może się jeszcze budować
       if (!this.enabled[id] || Date.now() - (this.enabledAt[id] ?? 0) < 4000) continue;
@@ -287,12 +298,22 @@ class PluginManager {
   }
 
   isEnabled(id: string): boolean {
-    // wybór użytkownika zostaje zapisany; prywatna sesja tylko na chwilę go przesłania
-    return Boolean(this.enabled[id]) && !(isPrivate() && PRIVATE_SILENCED.has(id));
+    // wybór użytkownika zostaje zapisany; prywatna sesja i tryb awaryjny tylko na chwilę go przesłaniają
+    return Boolean(this.enabled[id]) && !this.masked(id);
   }
 
   getStates(): Record<string, boolean> {
+    if (!this.safe) return this.getChoices();
+    return Object.fromEntries(this.plugins.map((p) => [p.id, this.isEnabled(p.id)]));
+  }
+
+  /** Przełączniki w ustawieniach: to, co wybrał użytkownik, także gdy wtyczka chwilowo milczy. */
+  getChoices(): Record<string, boolean> {
     return { ...this.enabled };
+  }
+
+  toggle(id: string) {
+    this.setEnabled(id, !this.enabled[id]);
   }
 
   byCategory(): Record<PluginCategory, ZenithPlugin[]> {
@@ -313,6 +334,7 @@ class PluginManager {
     this.persist();
     const plugin = this.plugins.find((p) => p.id === id);
     if (!plugin) return;
+    if (this.masked(id)) return this.emitChange();
     if (on && AUX_WINDOW_PLUGINS[id]) {
       // wyłączenie w trakcie budowania okna nie ma czego zamknąć, więc zamykamy po otwarciu
       void Promise.allSettled([(async () => plugin.onEnable?.())()]).then(() => {
