@@ -155,6 +155,7 @@ import { CollectionView } from './components/feed/CollectionView';
 import { UpNextItem } from './components/player/UpNextItem';
 import { CoverVideo } from './components/player/CoverVideo';
 import { VideoSwitch } from './components/player/VideoSwitch';
+import { Visualizer } from './components/player/Visualizer';
 import { WindowedList } from './components/ui/WindowedList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { RadioChips, type RadioState } from './components/queue/RadioChips';
@@ -7779,6 +7780,9 @@ export default function App() {
 
         <div className="main-column">
           <main className="content-area">
+            {activeTab === 'player' && currentTrack && pluginStates['visualizer'] && (
+              <Visualizer audio={audioRef.current} playing={isPlaying && !cast.status} />
+            )}
             {activeTab === 'player' && currentTrack && (
               <div
                 className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}

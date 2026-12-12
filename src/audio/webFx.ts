@@ -1,3 +1,4 @@
+import { MAX_DB, MIN_DB, toBands } from './spectrum';
 import { EQ_FREQS, EQ_Q, type PeqBand, type PeqProfile } from '../plugins/equalizer';
 
 export { EQ_FREQS };
@@ -159,6 +160,9 @@ export class WebFx {
       const gain = ctx.createGain();
       const an = ctx.createAnalyser();
       an.fftSize = 2048;
+      an.minDecibels = MIN_DB;
+      an.maxDecibels = MAX_DB;
+      an.smoothingTimeConstant = 0;
       src.connect(gain);
       src.connect(an);
       gain.connect(chain.input);
@@ -197,6 +201,19 @@ export class WebFx {
         this.startMeasure(d);
       }
     }
+  }
+
+  /** Widmo grającego utworu; bez korektora i normalizacji toru audio jeszcze nie ma, więc powstaje tutaj. */
+  spectrum(): Uint8Array | null {
+    if (!this.ctx) {
+      this.build();
+      this.apply();
+    }
+    const d = this.decks.find((x) => !x.el.paused);
+    if (!d || !this.ctx) return null;
+    const bins = new Uint8Array(d.an.frequencyBinCount);
+    d.an.getByteFrequencyData(bins);
+    return toBands(bins, this.ctx.sampleRate);
   }
 
   trackChanged(el: HTMLAudioElement) {

@@ -1564,7 +1564,9 @@ button.nav-item {
 
 /* długi tytuł teledysku bez limitu rósł do 10 linii i wchodził pod pasek odtwarzacza */
 .player-view-title {
-  margin: 0;
+  /* zapas na ogonki liter, które przy tak niskim wierszu obcinał overflow */
+  margin: 0 0 -0.14em;
+  padding-bottom: 0.14em;
   font-size: clamp(26px, 2.25vw, 40px);
   font-weight: 800;
   letter-spacing: -0.03em;

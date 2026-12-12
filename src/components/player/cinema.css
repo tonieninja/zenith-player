@@ -101,7 +101,16 @@
   bottom: var(--player-total);
   left: 0;
   padding: 80px 5vw 20px;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.6) 40%, rgb(0 0 0 / 0.85));
+}
+
+.zenith-app.cinema .with-video .player-view-cover-wrap::after {
+  display: none;
+}
+
+.zenith-app.cinema .with-video .cinema-clock {
+  color: var(--text-strong);
+  text-shadow: 0 0 10px #000;
 }
 
 .zenith-app.cinema.idle .with-video :is(.player-view-meta, .cinema-clock) {

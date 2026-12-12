@@ -231,6 +231,7 @@ impl Mixer {
         out.fill(0.0);
         self.sync_eq();
         self.sync_peq();
+        super::vis::TAP.set_rate(self.sr);
         let frames = out.len() / 2;
         let k = 1.0 - (-1.0 / (0.006 * self.sr as f32)).exp();
         let unity = self.excl.is_some();
@@ -372,6 +373,7 @@ fn fill(
             out[(n + f) * 2 + 1] += c.data[s + 1] * g;
         }
         if take > 0 {
+            super::vis::TAP.push(&c.data[c.off * 2..(c.off + take) * 2]);
             let s = (c.off + take - 1) * 2;
             dc.last = [c.data[s] * g, c.data[s + 1] * g];
         }

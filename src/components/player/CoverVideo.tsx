@@ -7,7 +7,7 @@ type Props = {
   audio: PlayerAudio | null;
   trackId: string;
   buffering: boolean;
-  /** Obraz na cały ekran, więc wysokość liczy się od okna, a nie od kafelka z okładką. */
+  /** Obraz na cały ekran, więc jakość dobiera się do ekranu, a nie do kafelka z okładką. */
   full: boolean;
   /** Wideo wybrane ręcznie dla tego utworu: bez czekania, czy utwór nie zostanie przeskoczony. */
   wanted: boolean;
@@ -31,7 +31,7 @@ export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, o
   const [hidden, setHidden] = useState(() => document.hidden);
   const [got, setGot] = useState<{ url: string; height: number } | null>(null);
   const url = got?.url;
-  const height = videoHeight((full ? window.innerHeight : TILE_PX) * devicePixelRatio);
+  const height = videoHeight((full ? screen.height : TILE_PX) * devicePixelRatio);
   const [off, setOff] = useState(false);
   const [shown, setShown] = useState(false);
   const bufferingRef = useRef(buffering);

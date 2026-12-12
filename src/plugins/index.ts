@@ -27,6 +27,7 @@ import { smartLyricsPlugin } from './smartLyrics';
 import { sponsorBlockPlugin } from './sponsorBlock';
 import { dislikeCountPlugin } from './dislikeCount';
 import { systemTrayPlugin } from './systemTray';
+import { visualizerPlugin } from './visualizer';
 import { webhookPlugin } from './webhook';
 import { windowTitlePlugin } from './windowTitle';
 import { discoverPlugin } from './discover';
@@ -100,6 +101,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   systemTrayPlugin,
   taskbarButtonsPlugin,
   trackNotifyPlugin,
+  visualizerPlugin,
   webhookPlugin,
   windowTitlePlugin,
   discoverPlugin,

@@ -241,6 +241,10 @@ export class NativeAudio {
     this.send({ op: 'pause' });
   }
 
+  spectrum(): Promise<Uint8Array | null> {
+    return invoke<ArrayBuffer>('zaudio_spectrum').then((b) => new Uint8Array(b));
+  }
+
   ensureOutput(_shouldPlay: boolean): boolean {
     return false;
   }

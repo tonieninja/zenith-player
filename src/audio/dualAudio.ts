@@ -101,11 +101,16 @@ export class DualAudio {
   }
 
   setFx(bands: number[] | null, norm: boolean, bass = 0, peq: PeqProfile | null = null) {
-    if (!this.fx) {
-      if (!bands && !norm) return;
-      this.fx = new WebFx(this.els, () => this.reloadForCors());
-    }
-    this.fx.configure(bands, norm, bass, peq);
+    if (!this.fx && !bands && !norm) return;
+    this.ensureFx().configure(bands, norm, bass, peq);
+  }
+
+  private ensureFx(): WebFx {
+    return (this.fx ??= new WebFx(this.els, () => this.reloadForCors()));
+  }
+
+  spectrum(): Promise<Uint8Array | null> {
+    return Promise.resolve(this.ensureFx().spectrum());
   }
 
   private reloadForCors() {

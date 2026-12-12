@@ -7,6 +7,7 @@ mod plugins;
 mod sinks;
 mod source;
 pub mod tempo;
+pub mod vis;
 
 pub use decode::{pcm, FileDecoder};
 pub use dsp::{parse_equalizer_apo, PeqBand};

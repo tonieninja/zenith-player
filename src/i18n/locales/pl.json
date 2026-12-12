@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Pauzuje muzykę, kiedy przełączysz się na inne okno.",
   "pluginName_ambient-glow": "Poświata z okładki",
   "pluginDesc_ambient-glow": "Delikatna poświata w kolorach okładki.",
+  "pluginName_visualizer": "Wizualizer",
+  "pluginDesc_visualizer": "Słupki poruszające się w rytm muzyki na dole widoku odtwarzacza i na pełnym ekranie.",
   "pluginName_music-video": "Teledysk",
   "pluginDesc_music-video": "Zamiast okładki pokazuje teledysk, na pełnym ekranie do 1440p. Przyciski Audio i Wideo pod okładką przełączają to przy każdym utworze; gdy sam utwór nie ma obrazu, Zenith włącza jego teledysk.",
   "pluginName_smooth-volume": "Płynna głośność",

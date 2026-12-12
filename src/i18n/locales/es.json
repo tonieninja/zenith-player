@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Pausa cuando cambias a otra ventana.",
   "pluginName_ambient-glow": "Brillo ambiental",
   "pluginDesc_ambient-glow": "Un brillo suave con los colores de la portada.",
+  "pluginName_visualizer": "Visualizador",
+  "pluginDesc_visualizer": "Barras que se mueven con la música en la parte inferior de la vista del reproductor y a pantalla completa.",
   "pluginName_music-video": "Videoclip",
   "pluginDesc_music-video": "Muestra el videoclip en lugar de la portada, hasta 1440p a pantalla completa. Los botones Audio y Vídeo bajo la portada lo cambian en cualquier canción; si la canción no tiene imagen, Zenith reproduce su videoclip.",
   "pluginName_smooth-volume": "Volumen suave",
