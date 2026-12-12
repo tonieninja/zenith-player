@@ -1,4 +1,11 @@
-import { useDeferredValue, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  useDeferredValue,
+  useLayoutEffect,
+  useRef,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import {
   Ban,
   Captions,
@@ -576,6 +583,8 @@ function SettingBody(p: BodyProps): ReactNode {
           </button>
         </SettingRow>
       );
+    case 'track-notify':
+      return <NotifySetting {...p} />;
     default:
       return <PluginSetting {...p} />;
   }
@@ -602,6 +611,15 @@ function PluginSetting(p: BodyProps) {
       )}
     </SettingRow>
   );
+}
+
+function NotifySetting(p: BodyProps) {
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    if (p.on) void invoke<boolean>('song_notify_blocked').then(setBlocked, () => undefined);
+  }, [p.on]);
+  const note = p.on && blocked ? ` ${translations[p.lang].notifyBlocked}` : '';
+  return <PluginSetting {...p} desc={p.desc + note} />;
 }
 
 function FlagSetting({

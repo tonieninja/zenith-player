@@ -60,13 +60,22 @@ pub fn song(app: &AppHandle, title: &str, artist: &str, art: &str, playing: bool
     });
 }
 
+/// Wyłączone w systemie: przełącznik w ustawieniach sam z siebie nic by nie dał.
+#[tauri::command(async)]
+pub fn song_notify_blocked(app: AppHandle) -> bool {
+    imp::blocked(&app)
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
+    use std::sync::atomic::AtomicBool;
     use windows::core::{Interface, HSTRING};
     use windows::Data::Xml::Dom::{XmlDocument, XmlElement};
     use windows::Foundation::{DateTime, IReference, PropertyValue, TypedEventHandler};
-    use windows::UI::Notifications::{ToastNotification, ToastNotificationManager, ToastNotifier};
+    use windows::UI::Notifications::{
+        NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
+    };
 
     // jeden znacznik: nowy utwór zastępuje poprzedni w Centrum powiadomień, zamiast się do niego dokładać
     const TAG: &str = "song";
@@ -83,17 +92,27 @@ mod imp {
         crate::deeplink::set_user_value(&key, "IconUri", &icon.to_string_lossy())
     }
 
-    fn notifier(app: &AppHandle) -> Result<ToastNotifier, String> {
+    /// None, gdy powiadomienia są wyłączone w ustawieniach Windows.
+    fn notifier(app: &AppHandle) -> Result<Option<ToastNotifier>, String> {
+        static REGISTERED: AtomicBool = AtomicBool::new(false);
         let id = &app.config().identifier;
-        let get = || -> windows::core::Result<ToastNotifier> {
+        let get = || -> windows::core::Result<Option<ToastNotifier>> {
             let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(id))?;
-            n.Setting()?;
-            Ok(n)
+            Ok((n.Setting()? == NotificationSetting::Enabled).then_some(n))
         };
-        get().or_else(|_| {
-            register(app, id)?;
-            get().map_err(|e| e.to_string())
-        })
+        match get() {
+            Ok(Some(n)) => Ok(Some(n)),
+            _ => {
+                if !REGISTERED.swap(true, Ordering::SeqCst) {
+                    register(app, id)?;
+                }
+                get().map_err(|e| e.to_string())
+            }
+        }
+    }
+
+    pub fn blocked(app: &AppHandle) -> bool {
+        matches!(notifier(app), Ok(None))
     }
 
     pub(super) fn xml(
@@ -133,7 +152,9 @@ mod imp {
         artist: &str,
         cover: Option<Vec<u8>>,
     ) -> Result<(), String> {
-        let notifier = notifier(app)?;
+        let Some(notifier) = notifier(app)? else {
+            return Ok(());
+        };
         // Windows czyta plik dopiero przy rysowaniu, więc kolejny utwór nie może nadpisać tego samego
         let file = app
             .path()
@@ -233,6 +254,10 @@ mod imp {
         )))
     }
 
+    pub fn blocked(_: &AppHandle) -> bool {
+        false
+    }
+
     pub fn show(
         app: &AppHandle,
         title: &str,
@@ -274,6 +299,10 @@ mod imp {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
+    pub fn blocked(_: &tauri::AppHandle) -> bool {
+        false
+    }
+
     pub fn show(_: &tauri::AppHandle, _: &str, _: &str, _: Option<Vec<u8>>) -> Result<(), String> {
         Err("unsupported".into())
     }

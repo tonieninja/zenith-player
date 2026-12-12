@@ -1033,6 +1033,7 @@
   "pluginDesc_smooth-volume": "Volume changes gradually instead of jumping.",
   "pluginName_media-session": "Media controls",
   "pluginDesc_media-session": "System 'Now playing' panel, lock screen and media keys (MPRIS on Linux).",
+  "notifyBlocked": "Notifications are turned off in Windows settings, so nothing will show up.",
   "pluginName_track-notify": "Song notifications",
   "pluginDesc_track-notify": "Shows the new song and its cover in a system notification while Zenith is in the tray or minimized.",
   "pluginName_taskbar-buttons": "Taskbar buttons",

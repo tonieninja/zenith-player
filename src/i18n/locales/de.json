@@ -1033,6 +1033,7 @@
   "pluginDesc_smooth-volume": "Die Lautstärke ändert sich allmählich statt sprunghaft.",
   "pluginName_media-session": "Mediensteuerung",
   "pluginDesc_media-session": "„Wird gerade abgespielt“ im System, Sperrbildschirm und Medientasten (MPRIS unter Linux).",
+  "notifyBlocked": "Benachrichtigungen sind in den Windows-Einstellungen ausgeschaltet, deshalb erscheint nichts.",
   "pluginName_track-notify": "Titel-Benachrichtigungen",
   "pluginDesc_track-notify": "Zeigt den neuen Titel mit Cover in einer Systembenachrichtigung, während Zenith im Infobereich oder minimiert ist.",
   "pluginName_taskbar-buttons": "Taskleisten-Tasten",

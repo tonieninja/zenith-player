@@ -1033,6 +1033,7 @@
   "pluginDesc_smooth-volume": "Le volume change progressivement au lieu de sauter.",
   "pluginName_media-session": "Commandes multimédias",
   "pluginDesc_media-session": "Panneau « En cours de lecture » du système, écran de verrouillage et touches multimédias (MPRIS sous Linux).",
+  "notifyBlocked": "Les notifications sont désactivées dans les paramètres de Windows, rien ne s'affichera.",
   "pluginName_track-notify": "Notifications de titres",
   "pluginDesc_track-notify": "Affiche le nouveau titre et sa pochette dans une notification du système quand Zenith est dans la zone de notification ou réduit.",
   "pluginName_taskbar-buttons": "Boutons de la barre des tâches",

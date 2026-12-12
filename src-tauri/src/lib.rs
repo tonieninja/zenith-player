@@ -1452,6 +1452,7 @@ pub fn run() {
             local_api::local_api_stop,
             local_api::local_api_new_token,
             local_api::local_api_widget,
+            notify::song_notify_blocked,
             autoeq::autoeq_search,
             autoeq::autoeq_fetch,
             autoeq::peq_parse,
