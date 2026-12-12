@@ -4,7 +4,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const API = 'https://api.github.com/repos/tonieninja/zenith-player/releases/latest';
+const REPO = 'https://api.github.com/repos/tonieninja/zenith-player';
 
 // GitHub pokazuje rozmiary w MiB z etykietą MB, więc strona liczy tak samo
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
@@ -52,6 +52,35 @@ export function fillSecurityTxt(text, now) {
   return text.replace(/^Expires: .*$/m, () => `Expires: ${expires}`);
 }
 
+const CHECK_MAX_AGE = 3 * 86_400_000;
+
+/** Data ostatniego przebiegu youtube.yml, w którym utwory naprawdę zagrały, albo null. */
+export async function lastPlaybackCheck(get, now) {
+  const { workflow_runs: runs } = await get(
+    '/actions/workflows/youtube.yml/runs?branch=main&status=completed&per_page=1'
+  );
+  const run = runs?.[0];
+  if (run?.conclusion !== 'success') return null;
+  const at = new Date(run.run_started_at);
+  if (!(now - at < CHECK_MAX_AGE)) return null;
+  const { jobs } = await get(`/actions/runs/${run.id}/jobs`);
+  return jobs.some((j) => j.name === 'playback-works' && j.conclusion === 'success') ? at : null;
+}
+
+// bez świeżego wyniku notka zostaje ukryta, bo stara data mówiłaby tyle samo co żadna
+export function fillCheck(html, at) {
+  if (!at) return html;
+  const lang = /<html[^>]*\blang="([^"]+)"/.exec(html)?.[1] ?? 'en';
+  const day = new Intl.DateTimeFormat(lang === 'pl' ? 'pl' : 'en-GB', {
+    dateStyle: 'long',
+    timeZone: 'UTC',
+  }).format(at);
+  return html.replace(
+    /(<p[^>]*\bdata-yt-check\b[^>]*?) hidden(>[^<]*<span>)[^<]*(<\/span>)/g,
+    (_, open, mid, close) => `${open}${mid}${day}${close}`
+  );
+}
+
 /** Przez tę stronę idzie klucz pilota, więc działa na niej tylko jej własny skrypt, a łączy się wyłącznie po HTTPS. */
 export function lockRemotePage(html) {
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -79,9 +108,16 @@ async function main() {
   const [src = 'site', out = '_site'] = process.argv.slice(2);
   const headers = { accept: 'application/vnd.github+json' };
   if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-  const res = await fetch(API, { headers });
-  if (!res.ok) throw new Error(`GitHub API ${res.status}`);
-  const release = await res.json();
+  const get = async (path) => {
+    const res = await fetch(REPO + path, { headers });
+    if (!res.ok) throw new Error(`GitHub API ${res.status} ${path}`);
+    return res.json();
+  };
+  const release = await get('/releases/latest');
+  const checked = await lastPlaybackCheck(get, Date.now()).catch((e) => {
+    process.stdout.write(`::warning::${e.message}\n`);
+    return null;
+  });
   rmSync(out, { recursive: true, force: true });
   cpSync(src, out, { recursive: true });
   // pilot przez internet to ta sama strona co w sieci domowej, ale na HTTPS, bo WebCrypto działa tylko tam
@@ -95,7 +131,7 @@ async function main() {
   const pages = readdirSync(out, { recursive: true }).filter((f) => f.endsWith('.html'));
   for (const page of pages) {
     const file = join(out, page);
-    writeFileSync(file, fillRelease(readFileSync(file, 'utf8'), release));
+    writeFileSync(file, fillCheck(fillRelease(readFileSync(file, 'utf8'), release), checked));
   }
   const remotePage = join(remote, 'index.html');
   writeFileSync(remotePage, lockRemotePage(readFileSync(remotePage, 'utf8')));

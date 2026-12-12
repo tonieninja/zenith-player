@@ -1856,6 +1856,52 @@ mod live_tests {
 
 #[cfg(test)]
 mod chain_live {
+    async fn plays(a: &super::DirectAudio) -> bool {
+        let Some(http) = super::client(&a.user_agent, 15, false) else {
+            return false;
+        };
+        let part = http.get(&a.url).header("Range", "bytes=0-65535").send();
+        match part.await {
+            Ok(r) if r.status().is_success() => r.bytes().await.is_ok_and(|b| b.len() > 60_000),
+            _ => false,
+        }
+    }
+
+    // gość bez tokenu PO, czyli to, co dostaje świeżo zainstalowana aplikacja
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "talks to youtube"]
+    async fn daily_playback() {
+        crate::player_js::init(std::env::temp_dir().join("zenith-daily-player"));
+        let ids = ["kJQP7kiw5Fk", "9bZkp7q19f0", "OPf0YbXqDm0", "fJ9rUzIMcZQ"];
+        let (mut direct, mut scripted) = (0, 0);
+        for id in ids {
+            if let Some(a) = super::fetch_direct_audio(id).await {
+                direct += plays(&a).await as usize;
+            }
+            if let Some((a, _)) = super::resolve_with(id, crate::resolve_plan::GUEST_JS, None).await
+            {
+                scripted += plays(&a).await as usize;
+            }
+        }
+        let n = ids.len();
+        println!("playback: direct {direct}/{n}, player script {scripted}/{n}");
+        if scripted == 0 {
+            println!("::warning::no stream from the clients that need the player script");
+        }
+        // YouTube odmawia adresom centrów danych; to nic nie mówi o aplikacji na zwykłym łączu
+        let verdict = match direct {
+            3.. => "works",
+            _ if super::bot_blocked() => "blocked",
+            _ => panic!("direct {direct}/{n}"),
+        };
+        if let Ok(out) = std::env::var("GITHUB_OUTPUT") {
+            use std::io::Write;
+            let mut f = std::fs::File::options().append(true).open(out).unwrap();
+            writeln!(f, "playback={verdict}").unwrap();
+        }
+        println!("verdict: {verdict}");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "talks to youtube"]
     async fn every_layer_on_real_tracks() {

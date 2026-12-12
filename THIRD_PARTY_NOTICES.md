@@ -1,6 +1,6 @@
 # Third-party notices
 
-src-tauri/src/ejs: yt-dlp EJS challenge solver (Unlicense), bundles meriyah (ISC)
+src-tauri/src/ejs: yt-dlp EJS challenge solver 0.9.0 (Unlicense), bundles meriyah (ISC)
 and astring (MIT), license texts kept in the files and in src-tauri/src/ejs/LICENSE.
 QuickJS-ng through the rquickjs crate (MIT).
 src-tauri/nsis/installer.nsi starts from the Tauri 2.11 NSIS template (MIT or Apache-2.0, Copyright The Tauri Programme within The Commons Conservancy).

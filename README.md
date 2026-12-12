@@ -25,6 +25,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/tonieninja/zenith-player/actions/workflows/youtube.yml"><img src="https://github.com/tonieninja/zenith-player/actions/workflows/youtube.yml/badge.svg" alt="Daily check against YouTube"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/tonieninja/zenith-player"><img src="https://api.scorecard.dev/projects/github.com/tonieninja/zenith-player/badge" alt="OpenSSF Scorecard"></a>
 </p>
 

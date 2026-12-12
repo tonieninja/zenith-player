@@ -8,10 +8,16 @@ use std::time::{Duration, Instant};
 const LIB: &str = include_str!("ejs/lib.min.js");
 const CORE: &str = include_str!("ejs/core.min.js");
 
+// tego, po co ejs sięga do przeglądarki albo Node, w QuickJS nie ma; meriyah klonuje tylko proste węzły drzewa
+const HOST: &str = r#"
+globalThis.require = (name) => lib.lib[name];
+globalThis.structuredClone = (v) => JSON.parse(JSON.stringify(v));
+"#;
+
 const GLUE: &str = r#"
 globalThis.__zs = {};
 globalThis.__zprep = (player) =>
-  jsc({ type: 'player', player, requests: [], output_preprocessed: true }).preprocessed_player;
+  jsc.default({ type: 'player', player, requests: [], output_preprocessed: true }).preprocessed_player;
 globalThis.__zload = (id, pp) => {
   const s = { n: null, sig: null };
   Function('_result', pp)(s);
@@ -162,8 +168,7 @@ fn new_engine() -> Result<Engine, String> {
     let ctx = rquickjs::Context::full(&rt).map_err(|e| e.to_string())?;
     ctx.with(|ctx| -> Result<(), String> {
         ctx.eval::<(), _>(LIB).map_err(|e| js_err(&ctx, e))?;
-        ctx.eval::<(), _>("Object.assign(globalThis, lib);")
-            .map_err(|e| js_err(&ctx, e))?;
+        ctx.eval::<(), _>(HOST).map_err(|e| js_err(&ctx, e))?;
         ctx.eval::<(), _>(CORE).map_err(|e| js_err(&ctx, e))?;
         ctx.eval::<(), _>(GLUE).map_err(|e| js_err(&ctx, e))?;
         Ok(())
@@ -308,14 +313,16 @@ mod tests {
     fn bundled_solver_loads() {
         let e = new_engine().expect("engine");
         let ok = e.ctx.with(|ctx| {
-            ctx.eval::<bool, _>("typeof jsc === 'function' && typeof meriyah === 'object'")
-                .unwrap()
+            ctx.eval::<bool, _>(
+                "typeof jsc.default === 'function' && typeof lib.lib.meriyah.parse === 'function'",
+            )
+            .unwrap()
         });
         assert!(ok);
     }
 
     #[test]
-    fn solves_a_tiny_fake_player() {
+    fn a_fake_player_goes_through_the_whole_pipeline() {
         let player = r#"var _yt_player={};(function(g){var window=this;
 var Xy=function(a){this.u=new URLSearchParams(a.split('?')[1]||'');};
 Xy.prototype.set=function(k,v){this.u.set(k,v)};
@@ -334,7 +341,8 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
             reply: channel().0,
         };
         let r = handle(&mut eng, &mut job);
-        assert!(r.is_ok() || r.is_err());
+        // atrapa nie ma prawdziwej funkcji n; ta treść znaczy, że parser, generator i uruchomienie zadziałały
+        assert!(r.unwrap_err().starts_with("n: no solutions"));
     }
 
     #[test]
@@ -355,22 +363,32 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
 
 #[cfg(test)]
 mod live {
-    #[test]
-    #[ignore = "needs ZENITH_TEST_PLAYER pointing at a downloaded base.js"]
-    fn real_player_answers_stay_the_same() {
-        let js = std::fs::read_to_string(std::env::var("ZENITH_TEST_PLAYER").unwrap()).unwrap();
-        super::set_cache_dir(std::env::temp_dir().join("zenith-jsc-live"));
-        let n = || {
-            vec![
-                "iPmHOVZRxg9mAhaH".to_string(),
-                "Xn3kQ5pTq9wA2bCd".to_string(),
-            ]
-        };
-        let a = super::solve("live1", Some(js), n(), vec![]).unwrap();
-        let b = super::solve("live1", None, n(), vec![]).unwrap();
-        let c = super::solve("live1", None, n(), vec![]).unwrap();
-        println!("{a:?}\n{b:?}\n{c:?}");
-        assert_eq!(a, b);
-        assert_eq!(b, c);
+    // skrypt playera YouTube wymienia co kilka dni; codzienny test w .github/workflows/youtube.yml
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "talks to youtube"]
+    async fn daily_player_script() {
+        let dir = std::env::temp_dir().join("zenith-jsc-live");
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::player_js::init(dir);
+        let id = crate::player_js::version().await.expect("player id");
+        let js = crate::player_js::download(&id, false)
+            .await
+            .expect("base.js");
+        let sts = crate::player_js::parse_sts(&js).expect("signature timestamp");
+        let n = "iPmHOVZRxg9mAhaH".to_string();
+        let sig: String = ('0'..='9').chain('A'..='Z').chain('a'..='z').collect();
+        let sig = format!("{sig}{sig}");
+        let t = std::time::Instant::now();
+        let ask = |js| super::solve(&id, js, vec![n.clone()], vec![sig.clone()]);
+        let first = ask(Some(js)).expect("solver");
+        println!(
+            "player {id} sts {sts} in {} ms: {first:?}",
+            t.elapsed().as_millis()
+        );
+        assert_eq!(first, ask(None).expect("cached solver"));
+        let got = &first.n[&n];
+        assert!(got != &n && got.len() >= 8, "n {got}");
+        let got = &first.sig[&sig];
+        assert!(got != &sig && got.len() > 90, "sig {got}");
     }
 }

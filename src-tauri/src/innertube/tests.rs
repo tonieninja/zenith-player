@@ -1635,3 +1635,30 @@ fn channel_paths_resolve_to_a_browse_id() {
         None
     );
 }
+
+#[tokio::test]
+#[ignore = "talks to youtube"]
+async fn daily_search_and_home() {
+    let cfg = crate::ytm_api::current_innertube();
+    let ctx = Ctx {
+        http: Http::api().unwrap(),
+        lang: Lang::of("en"),
+        cookie: String::new(),
+        client_version: cfg.client_version,
+        api_key: cfg.api_key,
+    };
+    let l = l();
+    let query = Some("daft punk one more time".into());
+    let found = search(&ctx, &l, query, None, None).await.expect("search");
+    let songs: usize = found.sections.iter().map(|s| s.items.len()).sum();
+    println!("search: {songs} rows, {} chips", found.chips.len());
+    assert!(songs >= 10 && found.chips.len() >= 3);
+
+    let id = Some("FEmusic_home".into());
+    let home = browse_page(&ctx, &l, id, None, None, None)
+        .await
+        .expect("home");
+    let full = home.sections.iter().filter(|s| s.items.len() >= 4).count();
+    println!("home: {full} shelves, next page {}", home.next.is_some());
+    assert!(full >= 2 && home.next.is_some());
+}
