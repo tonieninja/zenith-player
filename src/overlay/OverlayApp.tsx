@@ -278,7 +278,7 @@ export default function OverlayApp() {
         progress: now.t,
         rate: now.rate,
         isPlaying: now.playing,
-        ...overlaySettings(IS_SECOND_SCREEN),
+        ...overlaySettings(IS_SECOND_SCREEN, tr.id),
       };
       const known = lyricsRef.current?.trackId === tr.id;
       ingest(known ? { ...last, lyricsSame: true } : { ...last, lyricsPending: true });

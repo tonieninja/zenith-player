@@ -10,6 +10,7 @@ import {
   lazy,
   Suspense,
   type ComponentProps,
+  type CSSProperties,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -175,7 +176,9 @@ import {
   isVideoTrackId,
 } from './utils/tracks';
 import { SyncedLyricsRail } from './components/SyncedLyricsRail';
+import { LyricsSearch } from './components/LyricsSearch';
 import { LyricsSourceBar } from './components/LyricsSourceBar';
+import { LyricsTools } from './components/LyricsTools';
 import { LyricsSourcesSettings } from './components/LyricsSourcesSettings';
 import { BackupSetting } from './components/BackupSetting';
 import { HandoffSetting } from './components/RelaySettings';
@@ -392,8 +395,7 @@ import {
   pushPlayHistory,
   replaceUpcoming,
 } from './utils/playback';
-import { localizeLyricsReason } from './lyrics/reasons';
-import { lyricsUnreachable, retryUnreachable } from './lyrics/fetch';
+import { clearLyricsCache, lyricsUnreachable, retryUnreachable } from './lyrics/fetch';
 import {
   enabledSources,
   guestLyricsConfig,
@@ -403,6 +405,8 @@ import {
 } from './lyrics/prefs';
 import { setLightLyrics, useLightLyrics } from './lyrics/light';
 import { romanizeLyrics, translateLyrics } from './lyrics/extras';
+import { saveLyricsFix } from './lyrics/fixes';
+import { useLyricsScale } from './lyrics/scale';
 import {
   checkGithubUpdate,
   checkSignedUpdate,
@@ -631,6 +635,8 @@ export default function App() {
   useEffect(() => searchBoxRef.current?.setText(searchQuery), [searchQuery]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [lyricsSourcesOpen, setLyricsSourcesOpen] = useState(false);
+  // id utworu, dla którego otwarto szukanie; po zmianie utworu pole samo znika
+  const [lyricsSearchFor, setLyricsSearchFor] = useState<string | null>(null);
   const [isMaximized, setIsMaximized] = useState(false);
   const macDblClickAt = useRef<[number, number] | null>(null);
   const [isPluginsOpen, setIsPluginsOpen] = useState(false);
@@ -741,6 +747,10 @@ export default function App() {
   const secondScreenLyricsRef = useRef(false);
   const activeLyricLineRef = useRef(-1);
   const lyricsSyncOffsetRef = useRef(getLyricsSyncOffset());
+  const songId = currentTrack?.id;
+  useLayoutEffect(() => {
+    lyricsSyncOffsetRef.current = getLyricsSyncOffset(songId);
+  }, [songId]);
   const overlayMetaRef = useRef({
     trackId: '',
     title: '',
@@ -862,6 +872,7 @@ export default function App() {
   const [rememberLogin, setRememberLoginState] = useState(() => getRememberLogin());
   const [ageBypass, setAgeBypassState] = useState(getAgeBypass);
   const lightLyrics = useLightLyrics();
+  const lyricsScale = useLyricsScale();
   const romanize = romanizeLyrics.useValue();
   const translateLyricsOn = translateLyrics.useValue();
   const [appVersion, setAppVersion] = useState('1.0.0');
@@ -2626,6 +2637,23 @@ export default function App() {
         });
     },
     [lang, durationRef, lyricsRef]
+  );
+
+  const searchLyrics = useCallback(
+    async (title: string, artist: string) => {
+      const track = currentTrack;
+      if (!track) return;
+      saveLyricsFix(track.id, {
+        title: title === track.title ? undefined : title,
+        artist: artist === track.artist ? undefined : artist,
+      });
+      setLyricsSearchFor(null);
+      setLyricsLoading(true);
+      // pamięć podręczna liczy się po id utworu, więc oddałaby wynik dla starego tytułu
+      await clearLyricsCache();
+      if (currentTrackIdRef.current === track.id) hydratePanels(track);
+    },
+    [currentTrack, currentTrackIdRef, hydratePanels]
   );
 
   const fetchRelatedForTrack = useCallback(
@@ -6408,7 +6436,7 @@ export default function App() {
 
   useEffect(() => {
     const onSyncOffset = () => {
-      lyricsSyncOffsetRef.current = getLyricsSyncOffset();
+      lyricsSyncOffsetRef.current = getLyricsSyncOffset(currentTrackIdRef.current);
       const synced = lyricsRef.current?.synced;
       const t = progressRef.current;
       const idx = synced?.length ? getActiveLyricIndex(synced, t, lyricsSyncOffsetRef.current) : -1;
@@ -6435,7 +6463,7 @@ export default function App() {
     };
     window.addEventListener('zenith-lyrics-sync-changed', onSyncOffset);
     return () => window.removeEventListener('zenith-lyrics-sync-changed', onSyncOffset);
-  }, [audio, isPlayingRef, lyricsRef]);
+  }, [audio, currentTrackIdRef, isPlayingRef, lyricsRef]);
 
   useEffect(() => {
     if (!isPlaying || !lyrics?.synced?.length) return;
@@ -8021,7 +8049,10 @@ export default function App() {
 
                   <div className="player-col-lyrics">
                     <div className="player-view-section h-full">
-                      <div className="lyrics-panel-full">
+                      <div
+                        className="lyrics-panel-full"
+                        style={{ '--lyrics-scale': lyricsScale / 100 } as CSSProperties}
+                      >
                         <LyricsSourceBar
                           providers={lyricProviders}
                           selected={lyricsProvider}
@@ -8030,11 +8061,37 @@ export default function App() {
                           top={lyricsPrefs.order[0]}
                           lang={lang}
                           onSelect={setLyricsProvider}
+                          onSearch={() => setLyricsSearchFor(currentTrack?.id ?? null)}
                           onManage={() => setLyricsSourcesOpen(true)}
                         />
+                        {currentTrack && (
+                          <LyricsTools
+                            key={currentTrack.id}
+                            trackId={currentTrack.id}
+                            overlay={pluginStates['lyrics-overlay']}
+                            secondScreen={pluginStates['second-screen-lyrics']}
+                            lang={lang}
+                            onToggle={togglePlugin}
+                          />
+                        )}
                         <div className="lyrics-text-content">
                           {lyricsLoading ? (
                             t.loadingLyrics
+                          ) : currentTrack &&
+                            (lyricsSearchFor === currentTrack.id ||
+                              !(lyrics?.synced?.length || lyrics?.text)) ? (
+                            <LyricsSearch
+                              key={currentTrack.id}
+                              track={currentTrack}
+                              lyrics={lyrics}
+                              lang={lang}
+                              onSearch={searchLyrics}
+                              onCancel={
+                                lyrics?.synced?.length || lyrics?.text
+                                  ? () => setLyricsSearchFor(null)
+                                  : undefined
+                              }
+                            />
                           ) : lyrics?.synced && lyrics.synced.length > 0 ? (
                             <PlayerLyricsRail
                               synced={lyrics.synced}
@@ -8050,24 +8107,7 @@ export default function App() {
                               translateTo={lang}
                               className="lyrics-plain"
                             />
-                          ) : (
-                            <div className="lyrics-failures">
-                              <div className="lyrics-failures-title">{t.lyricsNotAvailable}</div>
-                              {lyrics?.failures && lyrics.failures.length > 0 && (
-                                <>
-                                  <div className="lyrics-failures-why">{t.lyricsWhyFailed}</div>
-                                  {lyrics.failures.map((f) => (
-                                    <div key={f.provider} className="lyrics-failure-row">
-                                      <span className="lyrics-failure-provider">{f.provider}</span>
-                                      <span className="lyrics-failure-reason">
-                                        {localizeLyricsReason(f.reason, lang)}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </>
-                              )}
-                            </div>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     </div>

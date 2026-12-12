@@ -395,7 +395,7 @@ export function clearCaches() {
   browseCache.clear();
   searchCache.clear();
   suggestCache.clear();
-  clearLyricsCache();
+  void clearLyricsCache();
   browseEpoch += 1;
   // po wylogowaniu kolejne konto nie może dostać biblioteki ani playlist poprzedniego
   invalidateLibraryCache();

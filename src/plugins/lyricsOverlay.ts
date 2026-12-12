@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emitTo } from '@tauri-apps/api/event';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { OverlayPayload } from '../overlay/types';
+import { lyricsFix, saveLyricsFix } from '../lyrics/fixes';
 import { ZenithPlugin } from './types';
 
 export const HIGH_CONTRAST_KEY = 'zenith_lyrics_high_contrast';
@@ -24,12 +25,17 @@ export const LYRICS_SYNC_OFFSET_MIN = -3000;
 export const LYRICS_SYNC_OFFSET_MAX = 3000;
 export const LYRICS_SYNC_OFFSET_STEP = 50;
 
-export function getLyricsSyncOffset(): number {
-  const v = Number(localStorage.getItem(LYRICS_SYNC_OFFSET_KEY));
-  if (Number.isFinite(v)) {
-    return Math.max(LYRICS_SYNC_OFFSET_MIN, Math.min(LYRICS_SYNC_OFFSET_MAX, v));
-  }
-  return 0;
+/** Korekta dla wszystkich utworów (opóźnienie słuchawek) razem z przesunięciem podanego utworu. */
+export function getLyricsSyncOffset(trackId?: string | null): number {
+  const v = Number(localStorage.getItem(LYRICS_SYNC_OFFSET_KEY)) || 0;
+  const all = Math.max(LYRICS_SYNC_OFFSET_MIN, Math.min(LYRICS_SYNC_OFFSET_MAX, v));
+  return all + (lyricsFix(trackId).offsetMs ?? 0);
+}
+
+export function setSongLyricsOffset(trackId: string, ms: number) {
+  saveLyricsFix(trackId, { offsetMs: ms || undefined });
+  window.dispatchEvent(new CustomEvent('zenith-lyrics-sync-changed'));
+  notifySettingsChanged();
 }
 
 export function setLyricsSyncOffset(ms: number) {
@@ -111,7 +117,7 @@ export type OverlaySettings = Pick<
   | 'syncOffsetMs'
 >;
 
-export function overlaySettings(secondScreen: boolean): OverlaySettings {
+export function overlaySettings(secondScreen: boolean, trackId?: string): OverlaySettings {
   return {
     fontSize: getOverlayFontSize(),
     align: secondScreen ? 'center' : getOverlayAlign(),
@@ -119,7 +125,7 @@ export function overlaySettings(secondScreen: boolean): OverlaySettings {
     highContrast: isHighContrastLyrics(),
     secondScreen,
     hideTrackMeta: secondScreen ? getSecondScreenHideMeta() : getOverlayHideMeta(),
-    syncOffsetMs: getLyricsSyncOffset(),
+    syncOffsetMs: getLyricsSyncOffset(trackId),
   };
 }
 
@@ -193,14 +199,17 @@ export async function pushLyricsOverlay(
   const full: OverlayPayload = {
     ...payload,
     ...(lyricsSame ? { synced: undefined, text: undefined, lyricsSame: true } : {}),
-    ...overlaySettings(false),
+    ...overlaySettings(false, payload.trackId),
   };
   try {
     // osobna nazwa zdarzenia, bo listen w nakładce łapie paczki wysłane do każdego okna
     if (miniTarget) await emitTo('mini-player', 'zenith-mini-lyrics', full);
     await emitTo('lyrics-overlay', 'zenith-lyrics-overlay', full);
     if (opts?.secondScreen) {
-      await emitTo('lyrics-second', 'zenith-lyrics-overlay', { ...full, ...overlaySettings(true) });
+      await emitTo('lyrics-second', 'zenith-lyrics-overlay', {
+        ...full,
+        ...overlaySettings(true, payload.trackId),
+      });
     }
   } catch {
     lastOverlaySig = '';

@@ -14,6 +14,8 @@ export type PopoverItem = {
   label: string;
   /** Nagłówek grupy nad pierwszą pozycją z nową wartością; nie jest pozycją menu dla klawiatury. */
   section?: string;
+  /** Druga, mniejsza linia pod etykietą. */
+  hint?: string;
   danger?: boolean;
   disabled?: boolean;
   /** Menu zostaje otwarte, np. „Szukaj ponownie” pokazuje wyniki w tym samym miejscu. */
@@ -215,7 +217,10 @@ export function PopoverMenu({
               item.onSelect();
             }}
           >
-            <span>{item.label}</span>
+            <span>
+              {item.label}
+              {item.hint && <small>{item.hint}</small>}
+            </span>
             {item.mark && <Check size={14} role="img" aria-label={item.mark} />}
           </li>,
         ])}

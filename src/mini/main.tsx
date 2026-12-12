@@ -435,7 +435,7 @@ function MiniApp() {
         trackId: id,
         synced: l?.synced,
         text: l?.text,
-        syncOffsetMs: getLyricsSyncOffset(),
+        syncOffsetMs: getLyricsSyncOffset(id),
         unreachable: lyricsUnreachable(l),
       });
     setLyr({ trackId: id, pending: true });

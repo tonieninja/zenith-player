@@ -1,5 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { LyricsProvider, LyricsResult, Track } from '../api/youtube';
+import { lyricsFix } from './fixes';
 import { getLyricsPrefs, lyricsUpgrade } from './prefs';
 
 // tokeny i sekret Musixmatch trzyma teraz backend w zaszyfrowanym pliku, kopie z localStorage są zbędne
@@ -24,11 +25,12 @@ export function getLyrics(
 ): Promise<LyricsResult | null> {
   const channel = new Channel<LyricsResult>();
   if (onUpdate) channel.onmessage = onUpdate;
+  const fix = lyricsFix(track.id);
   return invoke<LyricsResult>('lyrics_get', {
     track: {
       id: track.id,
-      title: track.title,
-      artist: track.artist,
+      title: fix.title ?? track.title,
+      artist: fix.artist ?? track.artist,
       durationSec: track.durationSec,
     },
     lang,
@@ -90,8 +92,7 @@ export function retryUnreachable(
   return stop;
 }
 
-export function clearLyricsCache() {
-  void Promise.resolve()
+export const clearLyricsCache = (): Promise<unknown> =>
+  Promise.resolve()
     .then(() => invoke('lyrics_clear_cache'))
     .catch(() => undefined);
-}

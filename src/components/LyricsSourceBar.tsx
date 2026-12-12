@@ -1,7 +1,8 @@
-import { ChevronLeft, ChevronRight, Settings2, Star } from 'lucide-react';
+import { ChevronDown, Settings2, Star } from 'lucide-react';
 import type { LyricsProvider, LyricsResult } from '../api/youtube';
 import { translations, type Language } from '../i18n';
 import { localizeLyricsReason } from '../lyrics/reasons';
+import { PopoverMenu, type PopoverItem } from './ui/PopoverMenu';
 
 type Props = {
   providers: LyricsProvider[];
@@ -11,6 +12,7 @@ type Props = {
   top?: LyricsProvider;
   lang: Language;
   onSelect: (p: LyricsProvider) => void;
+  onSearch: () => void;
   onManage: () => void;
 };
 
@@ -22,81 +24,68 @@ export function LyricsSourceBar({
   top,
   lang,
   onSelect,
+  onSearch,
   onManage,
 }: Props) {
   const t = translations[lang];
   const shown = !loading && lyrics?.provider && lyrics.provider !== 'Auto' ? lyrics.provider : null;
   const title = shown ?? (selected === 'Auto' ? t.lyrics : selected);
   const missed = new Map((lyrics?.failures ?? []).map((f) => [f.provider, f.reason]));
-  const cycle = (dir: 1 | -1) => {
-    const i = Math.max(0, providers.indexOf(selected));
-    onSelect(providers[(i + dir + providers.length) % providers.length]);
-  };
+  const items: PopoverItem[] = providers.map((p) => {
+    const reason = missed.get(p);
+    const inUse = selected === 'Auto' && p === shown;
+    return {
+      key: p,
+      section: t.lyricsSources,
+      label: p,
+      hint: [
+        p === top && t.lyricsSourceTop,
+        inUse && t.lyricsInUse,
+        reason && localizeLyricsReason(reason, lang),
+      ]
+        .filter(Boolean)
+        .join(' • '),
+      mark: selected === p ? t.lyricsSourceChosen : undefined,
+      onSelect: () => onSelect(p),
+    };
+  });
+  items.push({ key: 'search', section: t.lyricsWrong, label: t.lyricsSearch, onSelect: onSearch });
 
   return (
-    <>
-      <div className="lyrics-provider-header">
-        <button
-          className="lyrics-provider-nav"
-          onClick={() => cycle(-1)}
-          aria-label={t.lyricsPrevSource}
-          title={t.lyricsPrevSource}
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <div className="lyrics-provider-heading" aria-live="polite">
-          <div key={title} className="lyrics-provider-title">
-            {shown && shown === top && (
-              <Star size={12} className="lyrics-provider-star" aria-label={t.lyricsSourceTop} />
-            )}
-            {title}
-          </div>
-          {shown && lyrics?.upgradedFrom && (
-            <div className="lyrics-provider-caption">
-              {t.lyricsSwitchedFrom.replace('{from}', () => lyrics.upgradedFrom ?? '')}
-            </div>
-          )}
-        </div>
-        <button
-          className="lyrics-provider-nav"
-          onClick={() => cycle(1)}
-          aria-label={t.lyricsNextSource}
-          title={t.lyricsNextSource}
-        >
-          <ChevronRight size={16} />
-        </button>
-        {/* poza rzędem chipów, żeby w wąskim oknie nie trzeba było go szukać na końcu przewijania */}
-        <button
-          type="button"
-          className="lyrics-provider-nav lyrics-provider-manage"
-          aria-label={t.lyricsSourcesManage}
-          title={t.lyricsSourcesManage}
-          onClick={onManage}
-        >
-          <Settings2 size={15} />
-        </button>
-      </div>
-      <div className="lyrics-provider-list">
-        {providers.map((p) => {
-          const inUse = selected === 'Auto' && p === shown;
-          const reason = missed.get(p);
-          return (
-            <button
-              key={p}
-              type="button"
-              className={`lyrics-provider-pill${selected === p ? ' active' : ''}${inUse ? ' in-use' : ''}${reason ? ' no-result' : ''}`}
-              aria-pressed={selected === p}
-              title={
-                reason ? localizeLyricsReason(reason, lang) : inUse ? t.lyricsInUse : undefined
-              }
-              onClick={() => onSelect(p)}
-            >
-              {p === top && <Star size={10} className="lyrics-provider-star" aria-hidden />}
-              {p}
-            </button>
-          );
-        })}
-      </div>
-    </>
+    <div className="lyrics-provider-header">
+      <PopoverMenu
+        align="left"
+        ariaLabel={`${t.lyricsSources}: ${title}`}
+        triggerClassName="lyrics-provider-trigger"
+        items={items}
+        trigger={
+          <>
+            <span className="lyrics-provider-heading" aria-live="polite">
+              <span key={title} className="lyrics-provider-title">
+                {shown && shown === top && (
+                  <Star size={12} className="lyrics-provider-star" aria-label={t.lyricsSourceTop} />
+                )}
+                {title}
+              </span>
+              {shown && lyrics?.upgradedFrom && (
+                <span className="lyrics-provider-caption">
+                  {t.lyricsSwitchedFrom.replace('{from}', () => lyrics.upgradedFrom ?? '')}
+                </span>
+              )}
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </>
+        }
+      />
+      <button
+        type="button"
+        className="lyrics-tool"
+        aria-label={t.lyricsSourcesManage}
+        title={t.lyricsSourcesManage}
+        onClick={onManage}
+      >
+        <Settings2 size={16} />
+      </button>
+    </div>
   );
 }
