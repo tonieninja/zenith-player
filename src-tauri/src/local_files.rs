@@ -8,7 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::{MetadataOptions, StandardTagKey};
+use symphonia::core::meta::{MetadataOptions, StandardTagKey, StandardVisualKey, Visual};
 use symphonia::core::probe::Hint;
 use tauri::{AppHandle, Emitter};
 
@@ -29,6 +29,8 @@ CREATE INDEX IF NOT EXISTS local_files_keys ON local_files(artist_key, title_key
 -- bez niego każda strona listy sortowałaby od nowa całą bibliotekę
 CREATE INDEX IF NOT EXISTS local_files_order ON local_files(artist_key, album COLLATE NOCASE, path);
 ";
+// większy obrazek niż na okładkę to pomyłka w tagach, a dekoder wziąłby na niego setki MB
+const MAX_COVER: usize = 16 * 1024 * 1024;
 const EXTS: [&str; 7] = ["flac", "mp3", "opus", "ogg", "m4a", "wav", "aac"];
 // wpis z niższą wersją skan czyta ponownie, bo stare odgadywanie z folderów dawało złego wykonawcę
 const PARSER: i64 = 1;
@@ -61,63 +63,176 @@ pub struct Tags {
     pub duration: Option<f64>,
 }
 
-/// Komentarze Vorbis z nagłówka Ogg (Opus albo Vorbis): symphonia nie czyta ich dla Opusa.
-pub fn vorbis_comments(head: &[u8]) -> Tags {
-    let mut t = Tags::default();
-    let start = head
-        .windows(8)
-        .position(|w| w == b"OpusTags")
-        .map(|i| i + 8)
-        .or_else(|| {
-            head.windows(7)
-                .position(|w| w == b"\x03vorbis")
-                .map(|i| i + 7)
-        });
-    let Some(mut i) = start else { return t };
-    let u32_at = |i: usize| -> Option<usize> {
-        Some(u32::from_le_bytes(head.get(i..i + 4)?.try_into().ok()?) as usize)
+/// Pakiet komentarzy (drugi) strumienia Ogg złożony ze stron; z okładką ma nieraz kilka MB.
+fn ogg_comments(mut r: impl Read) -> Option<Vec<u8>> {
+    let (mut packet, mut done) = (Vec::new(), 0);
+    while packet.len() < MAX_COVER * 2 {
+        let mut head = [0u8; 27];
+        r.read_exact(&mut head).ok()?;
+        if !head.starts_with(b"OggS") {
+            return None;
+        }
+        let mut lens = vec![0u8; head[26] as usize];
+        r.read_exact(&mut lens).ok()?;
+        for len in lens {
+            let at = packet.len();
+            packet.resize(at + len as usize, 0);
+            r.read_exact(&mut packet[at..]).ok()?;
+            if len < 255 {
+                if done == 1 {
+                    return Some(packet);
+                }
+                done = 1;
+                packet.clear();
+            }
+        }
+    }
+    None
+}
+
+/// Pary z komentarzy Vorbis (Opus albo Vorbis w Ogg): symphonia nie czyta ich dla Opusa.
+fn vorbis_comments(packet: &[u8], mut each: impl FnMut(&str, &str)) {
+    let Some(mut i) = [&b"OpusTags"[..], b"\x03vorbis"]
+        .iter()
+        .find_map(|m| packet.starts_with(m).then_some(m.len()))
+    else {
+        return;
     };
-    let Some(vendor) = u32_at(i) else { return t };
+    let u32_at = |i: usize| -> Option<usize> {
+        Some(u32::from_le_bytes(packet.get(i..i + 4)?.try_into().ok()?) as usize)
+    };
+    let Some(vendor) = u32_at(i) else { return };
     i += 4 + vendor;
-    let Some(n) = u32_at(i) else { return t };
+    let Some(n) = u32_at(i) else { return };
     i += 4;
     for _ in 0..n.min(200) {
         let Some(len) = u32_at(i) else { break };
-        let Some(raw) = head.get(i + 4..i + 4 + len) else {
+        let Some(raw) = packet.get(i + 4..i + 4 + len) else {
             break;
         };
         i += 4 + len;
-        let s = String::from_utf8_lossy(raw);
-        let Some((k, v)) = s.split_once('=') else {
-            continue;
-        };
-        let v = Some(v.trim().to_string()).filter(|v| !v.is_empty());
-        match k.to_ascii_uppercase().as_str() {
+        if let Some((k, v)) = String::from_utf8_lossy(raw).split_once('=') {
+            each(&k.to_ascii_uppercase(), v.trim());
+        }
+    }
+}
+
+fn ogg_tags(path: &Path) -> Tags {
+    let mut t = Tags::default();
+    let file = std::fs::File::open(path).map(std::io::BufReader::new);
+    let packet = file.ok().and_then(ogg_comments).unwrap_or_default();
+    vorbis_comments(&packet, |k, v| {
+        let v = Some(v.to_string()).filter(|v| !v.is_empty());
+        match k {
             "ARTIST" if t.artist.is_none() => t.artist = v,
             "TITLE" => t.title = v,
             "ALBUM" => t.album = v,
             _ => {}
         }
-    }
+    });
     t
 }
 
-fn symphonia_tags(path: &Path) -> Tags {
-    let mut t = Tags::default();
-    let Ok(f) = std::fs::File::open(path) else {
-        return t;
+/// Rodzaj i dane obrazka z bloku PICTURE formatu FLAC; w Ogg ten sam blok siedzi w komentarzu jako base64.
+fn flac_picture(b: &[u8]) -> Option<(usize, &[u8])> {
+    let u32_at = |i: usize| -> Option<usize> {
+        Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?) as usize)
     };
+    let mime_end = 8 + u32_at(4)?;
+    // po opisie idą jeszcze szerokość, wysokość, głębia i liczba kolorów, po 4 bajty
+    let len_at = mime_end + 4 + u32_at(mime_end)? + 16;
+    Some((u32_at(0)?, b.get(len_at + 4..len_at + 4 + u32_at(len_at)?)?))
+}
+
+fn ogg_cover(path: &Path) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let packet = ogg_comments(file)?;
+    let mut found: Option<(bool, Vec<u8>)> = None;
+    vorbis_comments(&packet, |k, v| {
+        if k != "METADATA_BLOCK_PICTURE" {
+            return;
+        }
+        let Ok(block) = base64::engine::general_purpose::STANDARD.decode(v) else {
+            return;
+        };
+        if let Some((kind, data)) = flac_picture(&block) {
+            let front = kind == 3;
+            if found.as_ref().is_none_or(|f| front && !f.0) {
+                found = Some((front, data.to_vec()));
+            }
+        }
+    });
+    found.map(|f| f.1)
+}
+
+fn folder_cover(path: &Path) -> Option<Vec<u8>> {
+    const NAMES: [&str; 3] = ["cover", "folder", "front"];
+    let lower = |x: Option<&std::ffi::OsStr>| x.map(|x| x.to_string_lossy().to_lowercase());
+    let best = std::fs::read_dir(path.parent()?)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            matches!(
+                lower(p.extension()).as_deref(),
+                Some("jpg" | "jpeg" | "png" | "webp")
+            )
+        })
+        .filter_map(|p| {
+            let stem = lower(p.file_stem())?;
+            Some((NAMES.iter().position(|n| *n == stem)?, p))
+        })
+        .min()?
+        .1;
+    let small = std::fs::metadata(&best).is_ok_and(|m| m.len() <= MAX_COVER as u64);
+    small.then(|| std::fs::read(best).ok()).flatten()
+}
+
+/// Okładka z tagów, a bez niej obrazek z folderu albumu, jak w innych odtwarzaczach.
+pub(crate) fn cover(path: &Path) -> Option<Vec<u8>> {
+    // panika symphonii na uszkodzonym pliku nie może zabrać wątku, który podaje okładki
+    std::panic::catch_unwind(|| {
+        symphonia_cover(path)
+            .or_else(|| ogg_cover(path))
+            .filter(|b| !b.is_empty() && b.len() <= MAX_COVER)
+    })
+    .ok()
+    .flatten()
+    .or_else(|| folder_cover(path))
+}
+
+fn probe(path: &Path) -> Option<symphonia::core::probe::ProbeResult> {
+    let f = std::fs::File::open(path).ok()?;
     let mut hint = Hint::new();
     if let Some(e) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(e);
     }
-    let mss = MediaSourceStream::new(Box::new(f), Default::default());
-    let Ok(mut probed) = symphonia::default::get_probe().format(
-        &hint,
-        mss,
-        &FormatOptions::default(),
-        &MetadataOptions::default(),
-    ) else {
+    symphonia::default::get_probe()
+        .format(
+            &hint,
+            MediaSourceStream::new(Box::new(f), Default::default()),
+            &FormatOptions::default(),
+            &MetadataOptions::default(),
+        )
+        .ok()
+}
+
+fn symphonia_cover(path: &Path) -> Option<Vec<u8>> {
+    let mut probed = probe(path)?;
+    let pick = |rev: &symphonia::core::meta::MetadataRevision| {
+        let front = |v: &&Visual| v.usage == Some(StandardVisualKey::FrontCover);
+        let all = rev.visuals();
+        let v = all.iter().find(front).or_else(|| all.first())?;
+        Some(v.data.to_vec())
+    };
+    let early = probed.metadata.get().and_then(|m| pick(m.current()?));
+    early.or_else(|| pick(probed.format.metadata().current()?))
+}
+
+fn symphonia_tags(path: &Path) -> Tags {
+    let mut t = Tags::default();
+    let Some(mut probed) = probe(path) else {
         return t;
     };
     let mut take = |rev: &symphonia::core::meta::MetadataRevision| {
@@ -266,14 +381,10 @@ fn read_tags(path: &Path, root: &Path) -> Tags {
     // panika symphonii na uszkodzonym pliku zamknęłaby aplikację przy każdym starcie (skan rusza sam)
     let mut t = std::panic::catch_unwind(|| symphonia_tags(path)).unwrap_or_default();
     if (t.artist.is_none() || t.title.is_none()) && (ext == "opus" || ext == "ogg") {
-        let mut head = vec![0u8; 256 * 1024];
-        if let Ok(mut f) = std::fs::File::open(path) {
-            let n = f.read(&mut head).unwrap_or(0);
-            let v = vorbis_comments(&head[..n]);
-            t.artist = t.artist.or(v.artist);
-            t.title = t.title.or(v.title);
-            t.album = t.album.or(v.album);
-        }
+        let v = ogg_tags(path);
+        t.artist = t.artist.or(v.artist);
+        t.title = t.title.or(v.title);
+        t.album = t.album.or(v.album);
     }
     // składanki bywają otagowane „Various Artists” zamiast wykonawcy utworu
     t.artist = t.artist.filter(|a| !generic(a));
@@ -310,7 +421,7 @@ fn is_audio(p: &Path) -> bool {
         .is_some_and(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
 }
 
-fn mtime(p: &Path) -> i64 {
+pub(crate) fn mtime(p: &Path) -> i64 {
     std::fs::metadata(p)
         .and_then(|m| m.modified())
         .ok()
@@ -643,7 +754,6 @@ pub(crate) fn path_of(id: &str) -> Option<PathBuf> {
     local_path(id)
 }
 
-// shortcut: bez okładek z plików, lista pokazuje zastępczą; dodać, gdy ktoś poprosi o okładki z tagów
 #[tauri::command(async)]
 pub fn local_list(offset: u32, limit: u32) -> Result<Vec<LocalTrack>, String> {
     with(|c| list(c, offset, limit)).map_err(|e| e.to_string())
@@ -779,17 +889,60 @@ mod tests {
             (Some("Justice"), Some("Genesis"))
         );
 
-        let mut head = b"OggS....OpusTags".to_vec();
-        head.extend(3u32.to_le_bytes());
-        head.extend(b"lib");
-        head.extend(2u32.to_le_bytes());
+        let mut packet = b"OpusTags".to_vec();
+        packet.extend(3u32.to_le_bytes());
+        packet.extend(b"lib");
+        packet.extend(2u32.to_le_bytes());
         for c in ["ARTIST=Air", "title=La femme d'argent"] {
-            head.extend((c.len() as u32).to_le_bytes());
-            head.extend(c.as_bytes());
+            packet.extend((c.len() as u32).to_le_bytes());
+            packet.extend(c.as_bytes());
         }
-        let v = vorbis_comments(&head);
-        assert_eq!(v.artist.as_deref(), Some("Air"));
-        assert_eq!(v.title.as_deref(), Some("La femme d'argent"));
+        let mut got = Vec::new();
+        vorbis_comments(&packet, |k, v| got.push(format!("{k}={v}")));
+        assert_eq!(got, ["ARTIST=Air", "TITLE=La femme d'argent"]);
+    }
+
+    #[test]
+    fn covers_come_from_tags_and_then_from_the_folder() {
+        use crate::audio_export::{export, Format};
+        let dir = std::env::temp_dir().join(format!("zenith-covers-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let noise = |px: u32| {
+            let img = image::RgbImage::from_fn(px, px, |x, y| {
+                image::Rgb([(x * 7) as u8, (y * 13) as u8, (x * y) as u8])
+            });
+            let mut out = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+            out.into_inner()
+        };
+        // duża zajmuje w Ogg kilka stron po 64 KB, a eksport do MP3 bierze najwyżej 128 KB
+        let (big, small) = (noise(900), noise(120));
+        assert!(big.len() > 256 * 1024, "{}", big.len());
+        let webm = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.webm");
+        let tags = |cover| crate::opus_tags::Tags {
+            title: "Z Tagu",
+            artist: "Kapela",
+            album: "Album",
+            cover_jpeg: cover,
+            lyrics: None,
+        };
+        let opus = dir.join("a.opus");
+        crate::opus_tags::webm_to_ogg(&webm, &opus, &tags(Some(&big))).unwrap();
+        assert!(cover(&opus).as_deref() == Some(&big[..]));
+        assert_eq!(read_tags(&opus, &dir).artist.as_deref(), Some("Kapela"));
+        for f in [Format::Mp3, Format::Flac] {
+            let out = export(&webm, &dir, "c", f, &tags(Some(&small))).unwrap();
+            assert!(cover(&out).as_deref() == Some(&small[..]), "{f:?}");
+        }
+        let plain = dir.join("b.opus");
+        crate::opus_tags::webm_to_ogg(&webm, &plain, &tags(None)).unwrap();
+        assert_eq!(cover(&plain), None);
+        std::fs::write(dir.join("Folder.JPG"), b"folder").unwrap();
+        std::fs::write(dir.join("back.jpg"), b"back").unwrap();
+        assert_eq!(cover(&plain).as_deref(), Some(&b"folder"[..]));
+        std::fs::write(dir.join("cover.png"), b"cover").unwrap();
+        assert_eq!(cover(&plain).as_deref(), Some(&b"cover"[..]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

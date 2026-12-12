@@ -62,6 +62,16 @@ export function cachedCoverUrl(src: string, px: 120 | 240 | 480 | 544): string {
   return `${coverBase}${px}/${encodeURIComponent(src)}`;
 }
 
+// okładkę z tagów czyta Rust; plik bez niej odda 404, a obrazek zamieni się wtedy w nutę
+const fileCover = (id: string, px: 120 | 240 | 480 | 544) =>
+  coverBase && isLocalTrackId(id) ? `${coverBase}${px}/local%3A${id}` : '';
+
+/** Adres dużej (albo małej) okładki utworu do użycia poza listami: w motywie, mini oknie i wtyczkach. */
+export function trackCover(track: CoverTrack, small = false): string {
+  const own = small ? track.coverSmall || track.cover : track.coverLarge || track.cover;
+  return own || fileCover(track.id, small ? 120 : 544);
+}
+
 type CoverTrack = {
   id: string;
   cover?: string;
@@ -81,13 +91,15 @@ export function coverAttrs(
         ? track.cover || track.coverLarge || track.coverSmall || ''
         : track.coverSmall || track.cover || track.coverLarge || ''
   );
-  // React pomija pusty src, a obrazek bez niego nie da load ani error, więc mieniłby się bez końca
-  if (!src)
-    src = isYouTubeVideoId(track.id) ? `${YTIMG}${track.id}/hqdefault.jpg` : FALLBACK_AVATAR;
-  // hqdefault ma wbudowane czarne pasy widoczne w kwadratowym kadrze, a hq720 to czyste 16:9
-  if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   // 544 serwer zwraca dopiero po pobraniu i przeskalowaniu, więc zostaje dla okładek stojących samotnie
   const px = size === 'large' ? 544 : size === 'card' ? 480 : size === 'thumb' ? 120 : 240;
+  // React pomija pusty src, a obrazek bez niego nie da load ani error, więc mieniłby się bez końca
+  if (!src)
+    src = isYouTubeVideoId(track.id)
+      ? `${YTIMG}${track.id}/hqdefault.jpg`
+      : fileCover(track.id, px) || FALLBACK_AVATAR;
+  // hqdefault ma wbudowane czarne pasy widoczne w kwadratowym kadrze, a hq720 to czyste 16:9
+  if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   const cached = cachedCoverUrl(src, px);
   return {
     src: cached,

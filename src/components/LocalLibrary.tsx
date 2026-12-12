@@ -8,6 +8,7 @@ import { ModalOverlay } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 import { SelectionBar } from './ui/SelectionBar';
 import { WindowedList } from './ui/WindowedList';
+import { coverAttrs } from '../utils/covers';
 import { useSelection } from '../hooks/useSelection';
 import { pushToast } from './Toast';
 
@@ -513,11 +514,7 @@ export function LocalLibrary({
                         {...sel.row(i)}
                         onClick={() => onPlay(tracks, i, title)}
                       >
-                        {r.cover ? (
-                          <img src={r.cover} alt="" loading="lazy" />
-                        ) : (
-                          <span className="local-lib-nocover" />
-                        )}
+                        <img alt="" loading="lazy" {...coverAttrs(tracks[i], 'thumb')} />
                         <span className="local-lib-text">
                           <span className="local-lib-title">{r.title}</span>
                           <span className="local-lib-artist">

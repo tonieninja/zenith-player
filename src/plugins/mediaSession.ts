@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isNativeAudio } from '../audio/engine';
-import { isYouTubeVideoId } from '../utils/covers';
+import { isLocalTrackId, isYouTubeVideoId } from '../utils/covers';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 let last: NowPlayingInfo | null = null;
@@ -19,6 +19,24 @@ export function setMprisExtras(e: MprisExtras, position: number) {
   if (last) pushNative({ ...last, position });
 }
 
+// okładkę z tagów pliku system dostaje jako plik, bo z naszego lokalnego serwera jej nie pobierze
+let fileArtOf: { id: string; url: string | null } | null = null;
+
+function fileArt(id?: string): string | null {
+  if (!id || !isLocalTrackId(id)) return null;
+  if (fileArtOf?.id === id) return fileArtOf.url;
+  const mine: typeof fileArtOf = { id, url: null };
+  fileArtOf = mine;
+  void invoke<string | null>('local_art', { id }).then(
+    (url) => {
+      mine.url = url;
+      if (url && last?.id === id) pushNative(last);
+    },
+    () => undefined
+  );
+  return null;
+}
+
 function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
   if (!isNativeAudio()) return;
   last = info;
@@ -26,7 +44,7 @@ function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
     title: info?.title ?? null,
     artist: info?.artist ?? null,
     // systemowy panel multimediów pobiera okładkę sam, więc adres data: nic by mu nie dał
-    art: info?.coverUrl?.startsWith('http') ? info.coverUrl : null,
+    art: info?.coverUrl?.startsWith('https') ? info.coverUrl : fileArt(info?.id),
     playing: playing ?? info?.isPlaying ?? false,
     position: info?.position ?? 0,
     duration: info?.duration ?? 0,

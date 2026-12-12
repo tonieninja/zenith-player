@@ -23,7 +23,7 @@ import {
 import { createPortal, flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
-import { isLocalTrackId, isYouTubeVideoId } from './utils/covers';
+import { isLocalTrackId, isYouTubeVideoId, trackCover } from './utils/covers';
 import {
   forgetAccount,
   listAccounts,
@@ -5276,7 +5276,7 @@ export default function App() {
           : duration,
       position,
       isPlaying,
-      coverUrl: currentTrack.coverLarge || currentTrack.cover,
+      coverUrl: trackCover(currentTrack),
       context: playingFrom || undefined,
       artistId: currentTrack.artistId,
       album: currentTrack.album,
@@ -6050,7 +6050,7 @@ export default function App() {
       trackId: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
-      coverUrl: currentTrack.coverLarge || currentTrack.cover,
+      coverUrl: trackCover(currentTrack),
       position: playbackTime(),
       isPlaying,
       hostId: getRoomCode(),
@@ -6685,9 +6685,9 @@ export default function App() {
     meta.trackId = currentTrack.id;
     meta.title = currentTrack.title;
     meta.artist = currentTrack.artist;
-    meta.coverUrl = currentTrack.coverLarge || currentTrack.cover;
+    meta.coverUrl = trackCover(currentTrack);
     // okładka mini ma 56 px; inny adres w kolejnych wysyłkach to drugi obraz do pobrania i dekodowania na utwór
-    meta.miniCover = currentTrack.coverSmall || currentTrack.cover;
+    meta.miniCover = trackCover(currentTrack, true);
     meta.syncedLen = syncedLen;
     meta.textLen = textLen;
     meta.provider = provider;
@@ -6716,7 +6716,7 @@ export default function App() {
         title: currentTrack.title,
         artist: currentTrack.artist,
         trackId: currentTrack.id,
-        coverUrl: currentTrack.coverSmall || currentTrack.cover,
+        coverUrl: trackCover(currentTrack, true),
         progress: progressRef.current,
         duration: durationRef.current,
         isPlaying: isPlayingRef.current,
@@ -6847,7 +6847,7 @@ export default function App() {
       duration,
       position: progressRef.current,
       isPlaying,
-      coverUrl: currentTrack.coverLarge || currentTrack.cover,
+      coverUrl: trackCover(currentTrack),
     });
   };
 
@@ -6952,13 +6952,14 @@ export default function App() {
   };
   const videoBusy = !coverVideoShown && !!currentTrack && videoWanted === currentTrack.id;
   const videoMode = musicVideoOn && (coverVideoShown || videoBusy);
+  const coverForTheme = currentTrack && trackCover(currentTrack);
   useEffect(() => {
     if (ambientGlowOn) {
-      applyCoverTheme(currentTrack?.coverLarge || currentTrack?.cover);
+      applyCoverTheme(coverForTheme);
     } else {
       resetCoverTheme();
     }
-  }, [currentTrack?.id, currentTrack?.cover, currentTrack?.coverLarge, ambientGlowOn]);
+  }, [currentTrack?.id, coverForTheme, ambientGlowOn]);
 
   const artistHeader =
     activeTab === 'mood' && artistPage && browseIdFromMood(activeMood) === artistPage.id

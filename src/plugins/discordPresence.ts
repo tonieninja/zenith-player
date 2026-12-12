@@ -38,7 +38,8 @@ function send(info: NowPlayingInfo) {
       duration: info.duration,
       position: info.position,
       isPlaying: info.isPlaying,
-      coverUrl: info.coverUrl || null,
+      // okładkę z dysku widzi tylko ten komputer
+      coverUrl: info.coverUrl?.startsWith('https') ? info.coverUrl : null,
       trackUrl: isYouTubeVideoId(info.id) ? `https://music.youtube.com/watch?v=${info.id}` : null,
       context: info.context || null,
       album: info.album || null,

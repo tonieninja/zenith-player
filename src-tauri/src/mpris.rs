@@ -364,6 +364,7 @@ pub fn mpris_update(
 ) {
     crate::notify::song(
         &app,
+        track_id.as_deref().unwrap_or_default(),
         title.as_deref().unwrap_or_default(),
         artist.as_deref().unwrap_or_default(),
         art.as_deref().unwrap_or_default(),

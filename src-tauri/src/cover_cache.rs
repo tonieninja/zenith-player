@@ -11,6 +11,8 @@ const TRIM_TO: u64 = 48 * 1024 * 1024;
 // 480 to karty przy skali 200% (176-240 px CSS); bez pliku w cache idą przekierowaniem, nie czekają jak 544
 const ALLOWED_PX: [u32; 4] = [THUMB_PX, 240, 480, 544];
 const THUMB_PX: u32 = 120;
+/// Okładka pliku z dysku: `local:<id>` zamiast adresu.
+pub const LOCAL: &str = "local:";
 const ALLOWED_HOSTS: [&str; 5] = [
     "i.ytimg.com",
     "lh3.googleusercontent.com",
@@ -77,6 +79,12 @@ pub fn parse_path(path: &str) -> Option<(u32, String)> {
         return None;
     }
     let url = percent_decode(enc)?;
+    if url
+        .strip_prefix(LOCAL)
+        .is_some_and(crate::local_files::is_local_id)
+    {
+        return Some((px, url));
+    }
     let parsed = url::Url::parse(&url).ok()?;
     if parsed.scheme() != "https" || !ALLOWED_HOSTS.contains(&parsed.host_str()?) {
         return None;
@@ -255,17 +263,62 @@ pub fn fill_later(px: u32, url: String) {
     });
 }
 
+/// Przeskalowana okładka pliku z dysku jako plik w pamięci okładek; None, gdy utwór jej nie ma.
+fn local_file(px: u32, id: &str) -> Option<PathBuf> {
+    let song = crate::local_files::path_of(id)?;
+    // data zmiany w kluczu: nowa okładka w tagach ma się pokazać bez czyszczenia pamięci
+    let url = format!("{LOCAL}{id}:{}", crate::local_files::mtime(&song));
+    let f = DIR.get()?.join(format!("{}.jpg", key(px, &url)));
+    if f.is_file() {
+        touch(&f);
+        return Some(f);
+    }
+    if missing(&url) {
+        return None;
+    }
+    let Some(out) = crate::local_files::cover(&song).and_then(|b| resize_to_jpeg(&b, px)) else {
+        mark_missing(&url);
+        return None;
+    };
+    crate::fsx::write_atomic(&f, out).ok()?;
+    trim_sometimes();
+    Some(f)
+}
+
+fn trim_sometimes() {
+    if WRITES.fetch_add(1, Ordering::Relaxed).is_multiple_of(64) {
+        if let Some(d) = DIR.get() {
+            trim(d, MAX_BYTES, TRIM_TO);
+        }
+    }
+}
+
+/// Adres okładki pliku z dysku dla panelu systemowego, który przyjmuje tylko adresy.
+#[tauri::command(async)]
+pub fn local_art(id: String) -> Option<String> {
+    let f = local_file(544, &id)?;
+    // souvlaki bierze wszystko po file:// jako ścieżkę Windows, więc bez trzeciego ukośnika
+    if cfg!(windows) {
+        return Some(format!("file://{}", f.display()));
+    }
+    url::Url::from_file_path(f).ok().map(String::from)
+}
+
 pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
+    if let Some(id) = url.strip_prefix(LOCAL).map(String::from) {
+        return tokio::task::spawn_blocking(move || std::fs::read(local_file(px, &id)?).ok())
+            .await
+            .ok()
+            .flatten()
+            .ok_or(404);
+    }
     if let Some(bytes) = cached(px, &url).await {
         return Ok(bytes);
     }
     if missing(&url) {
         return Err(404);
     }
-    let dir = DIR.get().cloned();
-    let file = dir
-        .as_ref()
-        .map(|d| d.join(format!("{}.jpg", key(px, &url))));
+    let file = DIR.get().map(|d| d.join(format!("{}.jpg", key(px, &url))));
     let client = http().ok_or(502u16)?;
     let mut src = None;
     let mut all_404 = true;
@@ -294,12 +347,10 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
         .ok()
         .flatten()
         .ok_or(415u16)?;
-    if let (Some(f), Some(d)) = (file, dir) {
+    if let Some(f) = file {
         let body = out.clone();
         let _ = tokio::task::spawn_blocking(move || crate::fsx::write_atomic(&f, body)).await;
-        if WRITES.fetch_add(1, Ordering::Relaxed).is_multiple_of(64) {
-            tokio::task::spawn_blocking(move || trim(&d, MAX_BYTES, TRIM_TO));
-        }
+        tokio::task::spawn_blocking(trim_sometimes);
     }
     Ok(out)
 }
@@ -319,6 +370,12 @@ mod tests {
         );
         assert!(parse_path("/240/https%3A%2F%2Fevil.com%2Fx").is_none());
         assert!(parse_path("/240/http%3A%2F%2Fi.ytimg.com%2Fx").is_none());
+        let id = crate::local_files::local_id("/m/a.flac");
+        assert_eq!(
+            parse_path(&format!("/120/local%3A{id}")),
+            Some((120, format!("local:{id}")))
+        );
+        assert!(parse_path("/120/local%3A..%2Fsecret").is_none());
     }
 
     #[test]

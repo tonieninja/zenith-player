@@ -320,11 +320,18 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
     let Some((px, url)) = crate::cover_cache::parse_path(&format!("/{px}/{url}")) else {
         return status(400);
     };
+    // tagi pliku z dysku można zmienić, a adres okładki zostaje ten sam
+    let local = url.starts_with(crate::cover_cache::LOCAL);
+    let keep = if local {
+        "max-age=600"
+    } else {
+        "max-age=604800, immutable"
+    };
     let jpeg = |bytes: Vec<u8>| {
         Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "image/jpeg")
-            .header(header::CACHE_CONTROL, "max-age=604800, immutable")
+            .header(header::CACHE_CONTROL, keep)
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(Body::from(bytes))
             .unwrap_or_default()
@@ -333,7 +340,7 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
         return jpeg(bytes);
     }
     // duża okładka stoi na ekranie sama: CDN dałby szarą zaślepkę, gdy brak hq720, a tu działa zamiana rozmiarów
-    if px == 544 {
+    if px == 544 || local {
         return crate::cover_cache::get(px, url)
             .await
             .map_or_else(status, jpeg);

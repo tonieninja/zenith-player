@@ -1376,6 +1376,7 @@ pub fn run() {
             windows::ui_ready,
             windows::snap_layouts,
             cover_cache_base,
+            cover_cache::local_art,
             spotify_auth::spotify_wait_for_code,
             spotify_auth::spotify_token_load,
             spotify_auth::spotify_token_save,

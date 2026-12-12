@@ -1779,10 +1779,17 @@ pub mod headless {
         #[cfg(windows)]
         {
             crate::thumbbar::headless_playing(!s.paused);
-            let art = track["coverLarge"]
-                .as_str()
-                .or_else(|| track["cover"].as_str());
-            crate::thumbbar::headless_cover(art.unwrap_or(""));
+            let art = match track["id"].as_str() {
+                Some(id) if crate::local_files::is_local_id(id) => {
+                    format!("{}{id}", crate::cover_cache::LOCAL)
+                }
+                _ => track["coverLarge"]
+                    .as_str()
+                    .or_else(|| track["cover"].as_str())
+                    .unwrap_or("")
+                    .to_string(),
+            };
+            crate::thumbbar::headless_cover(&art);
         }
         let rate = with(|st| st.rate).unwrap_or(1.0);
         let _ = app.emit(
@@ -3009,7 +3016,8 @@ pub mod headless {
             .as_str()
             .or_else(|| track["cover"].as_str())
             .filter(|u| u.starts_with("http"))
-            .map(String::from);
+            .map(String::from)
+            .or_else(|| crate::cover_cache::local_art(track["id"].as_str()?.to_string()));
         crate::mpris_update(
             app,
             track["title"].as_str().map(String::from),
