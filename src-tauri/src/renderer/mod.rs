@@ -401,7 +401,8 @@ fn read_chunked(c: &mut impl BufRead) -> Result<Vec<u8>, String> {
             while !line(c)?.is_empty() {}
             return Ok(out);
         }
-        if out.len() + size > MAX_BODY {
+        // odejmowanie, bo suma z rozmiarem FFFFFFFFFFFFFFFF przekręca licznik i przechodzi przez limit
+        if size > MAX_BODY - out.len() {
             return Err("reply too large".into());
         }
         let at = out.len();
@@ -700,6 +701,8 @@ mod tests {
             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n",
             MAX_BODY + 1
         );
+        assert!(read_reply(&mut Cursor::new(raw.as_bytes())).is_err());
+        let raw = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\nFFFFFFFFFFFFFFFF\r\nx";
         assert!(read_reply(&mut Cursor::new(raw.as_bytes())).is_err());
     }
 

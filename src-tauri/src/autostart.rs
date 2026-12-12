@@ -10,6 +10,8 @@ const BUNDLE_ID: &str = "com.zenithplayer.desktop";
 pub struct State {
     enabled: bool,
     minimized: bool,
+    #[serde(skip)]
+    program: String,
 }
 
 /// Flatpak startuje przez `flatpak run`, AppImage przez plik obrazu (exe siedzi w tymczasowym montowaniu),
@@ -53,6 +55,9 @@ pub fn autostart_get() -> State {
 pub fn autostart_set(enabled: bool, minimized: bool) -> Result<State, String> {
     if enabled {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        if translocated(&exe) {
+            return Err("translocated".into());
+        }
         let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
         imp::enable(&command(
             &exe,
@@ -64,6 +69,33 @@ pub fn autostart_set(enabled: bool, minimized: bool) -> Result<State, String> {
         imp::disable()?;
     }
     Ok(imp::get())
+}
+
+/// macOS uruchamia aplikację wprost z Pobranych z losowej ścieżki, która znika po restarcie.
+fn translocated(exe: &Path) -> bool {
+    exe.components()
+        .any(|c| c.as_os_str() == "AppTranslocation")
+}
+
+// ścieżka względna to `flatpak run`, a wpis do istniejącej kopii mógł zostać ustawiony celowo
+fn gone(program: &str) -> bool {
+    let p = Path::new(program);
+    p.is_absolute() && !p.exists()
+}
+
+/// Przeniesiony portable albo AppImage o nowej nazwie zostawia wpis do pliku, którego już nie ma.
+pub fn repair() {
+    let state = imp::get();
+    // wersja deweloperska dzieli wpis z zainstalowaną
+    if cfg!(debug_assertions) || !state.enabled || !gone(&state.program) {
+        return;
+    }
+    match autostart_set(true, state.minimized) {
+        Ok(_) => {
+            crate::diag::log("[zenith] autostart entry pointed at a missing file, fixed".into())
+        }
+        Err(e) => crate::diag::warn(format!("[zenith] autostart entry not fixed: {e}")),
+    }
 }
 
 #[cfg(windows)]
@@ -124,9 +156,11 @@ mod imp {
         // wyłączenie w Menedżerze zadań zostawia wpis Run, a nieparzysty pierwszy bajt StartupApproved go blokuje
         let blocked = read(APPROVED, RRF_RT_REG_BINARY)
             .is_some_and(|b| b.first().is_some_and(|f| f & 1 == 1));
+        let value = value.trim_end_matches('\0');
         State {
             enabled: !blocked,
-            minimized: has_minimized(value.trim_end_matches('\0')),
+            minimized: has_minimized(value),
+            program: value.split('"').nth(1).unwrap_or_default().into(),
         }
     }
 
@@ -214,6 +248,23 @@ pub(crate) fn exec_arg(a: &str) -> String {
     s
 }
 
+/// Odwrotność `exec_arg` dla pierwszego argumentu, czyli samego programu.
+#[cfg(any(target_os = "linux", test))]
+fn exec_program(exec: &str) -> String {
+    let exec = exec.replace(r"\\", r"\");
+    let (mut out, mut quoted, mut it) = (String::new(), false, exec.chars());
+    while let Some(c) = it.next() {
+        match c {
+            '"' if quoted => break,
+            '"' => quoted = true,
+            '\\' if quoted => out.extend(it.next()),
+            ' ' if !quoted => break,
+            _ => out.push(c),
+        }
+    }
+    out.replace("%%", "%")
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn desktop_body(cmd: &[String]) -> String {
     let exec: Vec<String> = cmd.iter().map(|a| exec_arg(a)).collect();
@@ -240,6 +291,7 @@ fn desktop_state(body: Option<String>) -> State {
     State {
         enabled: !off,
         minimized: has_minimized(exec),
+        program: exec_program(exec),
     }
 }
 
@@ -291,9 +343,18 @@ fn plist_body(cmd: &[String]) -> String {
     )
 }
 
+#[cfg(any(target_os = "macos", test))]
+fn plist_program(body: &str) -> String {
+    let first = body.split_once("<array><string>").map_or("", |(_, r)| r);
+    let path = first.split("</string>").next().unwrap_or("");
+    path.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
-    use super::{files, plist_body, State, BUNDLE_ID, MINIMIZED_ARG};
+    use super::{files, plist_body, plist_program, State, BUNDLE_ID, MINIMIZED_ARG};
     use std::path::PathBuf;
 
     fn dir() -> Option<PathBuf> {
@@ -310,6 +371,7 @@ mod imp {
             .map_or_else(State::default, |body| State {
                 enabled: true,
                 minimized: body.contains(&format!("<string>{MINIMIZED_ARG}</string>")),
+                program: plist_program(&body),
             })
     }
 
@@ -370,7 +432,8 @@ mod tests {
             on,
             State {
                 enabled: true,
-                minimized: true
+                minimized: true,
+                program: "/home/a/My Apps/Zenith.AppImage".into()
             }
         );
 
@@ -392,6 +455,29 @@ mod tests {
         assert_eq!(exec_arg("/usr/bin/zenith"), "/usr/bin/zenith");
         assert_eq!(exec_arg("/a b/100%"), "\"/a b/100%%\"");
         assert_eq!(exec_arg("/a$b"), r#""/a\\$b""#);
+    }
+
+    #[test]
+    fn the_program_is_read_back_from_every_entry() {
+        for path in ["/opt/zenith", "/a b/100%", r#"/a$b/"c"\d"#] {
+            let body = desktop_body(&[path.into(), MINIMIZED_ARG.into()]);
+            assert_eq!(desktop_state(Some(body)).program, path);
+            assert_eq!(plist_program(&plist_body(&[path.into()])), path);
+        }
+        let amp = "/Applications/A&B <1>.app/zenith";
+        assert_eq!(plist_program(&plist_body(&[amp.into()])), amp);
+    }
+
+    #[test]
+    fn only_an_entry_to_a_missing_file_is_repaired() {
+        let here = std::env::current_exe().unwrap();
+        assert!(!gone(&here.display().to_string()));
+        assert!(gone(&here.with_extension("moved").display().to_string()));
+        assert!(!gone("flatpak"));
+        assert!(translocated(Path::new(
+            "/private/var/folders/x/T/AppTranslocation/1-2/d/Zenith.app/Contents/MacOS/zenith"
+        )));
+        assert!(!translocated(&here));
     }
 
     #[test]

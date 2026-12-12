@@ -775,6 +775,7 @@
   "autostartDesc": "O Zenith abre quando você entra no computador.",
   "autostartMinimized": "Iniciar na bandeja",
   "autostartMinimizedDesc": "Inicia escondido na bandeja do sistema, sem abrir a janela.",
+  "autostartMoveApp": "Primeiro mova o Zenith para a pasta Aplicativos e abra por lá.",
   "backupTitle": "Backup",
   "discoverRow": "Fora do seu padrão",
   "backupDesc": "Um arquivo com suas configurações, a configuração dos plugins, as pastas de playlists, os favoritos, as avaliações e o histórico de audição. Logins e músicas baixadas não entram.",

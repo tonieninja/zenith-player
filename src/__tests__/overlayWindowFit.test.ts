@@ -1,16 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
+const setSize = vi.fn(async (_size: { width: number; height: number }) => {});
 vi.mock('@tauri-apps/api/window', () => ({
   cursorPosition: async () => ({ x: 0, y: 0 }),
   getCurrentWindow: () => ({
-    setSize: async () => {},
+    setSize: (s: { width: number; height: number }) => setSize(s),
     innerPosition: async () => ({ x: 0, y: 0 }),
-    scaleFactor: async () => 1,
+    onMoved: async () => () => {},
+    onScaleChanged: async () => () => {},
     setIgnoreCursorEvents: async () => {},
   }),
 }));
 vi.mock('@tauri-apps/api/dpi', () => ({
-  LogicalSize: class LogicalSize {
+  PhysicalSize: class PhysicalSize {
     constructor(
       public width: number,
       public height: number
@@ -19,12 +21,32 @@ vi.mock('@tauri-apps/api/dpi', () => ({
 }));
 
 import {
+  attachOverlayWindowFit,
   cursorHitsOverlayPanel,
   overlayWindowSize,
   pointInRoundedRect,
 } from '../overlay/windowFit';
 
 describe('overlay window fit', () => {
+  it('asks for real pixels, so a bigger system text size does not cut the panel', async () => {
+    vi.stubGlobal('devicePixelRatio', 1.5);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const panel = document.createElement('div');
+    panel.getBoundingClientRect = () => ({ width: 600, height: 200 }) as DOMRect;
+    const detach = attachOverlayWindowFit(panel);
+    await vi.waitFor(() => expect(setSize).toHaveBeenCalled());
+    detach();
+    vi.unstubAllGlobals();
+    const { width, height } = setSize.mock.calls[0][0];
+    expect([width, height]).toEqual([Math.round(window.innerWidth * 1.5), 300]);
+  });
+
   it('sizes the native window to the visible panel, with a small floor', () => {
     expect(overlayWindowSize({ width: 520.4, height: 140.2 })).toEqual({
       width: 521,

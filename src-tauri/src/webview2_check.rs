@@ -1,13 +1,11 @@
 use std::os::windows::ffi::OsStrExt;
-use windows_sys::Win32::System::Registry::{
-    RegGetValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
-};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
 };
 
 const BOOTSTRAPPER_URL: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
-const MIN_MAJOR: u32 = 100;
+// najniższy cel budowania z vite.config.ts; na starszym skrypt się nie wczytuje i okno zostaje białe
+const MIN_MAJOR: u32 = 111;
 const MANUAL_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
 fn wide(s: &str) -> Vec<u16> {
@@ -17,56 +15,13 @@ fn wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
-fn reg_pv(root: HKEY, key: &str) -> Option<String> {
-    let k = wide(key);
-    let v = wide("pv");
-    let mut buf = [0u16; 128];
-    let mut len = (buf.len() * 2) as u32;
-    let rc = unsafe {
-        RegGetValueW(
-            root,
-            k.as_ptr(),
-            v.as_ptr(),
-            RRF_RT_REG_SZ,
-            std::ptr::null_mut(),
-            buf.as_mut_ptr() as *mut _,
-            &mut len,
-        )
-    };
-    if rc != 0 {
-        return None;
-    }
-    let n = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    Some(String::from_utf16_lossy(&buf[..n]))
+fn major(version: &str) -> Option<u32> {
+    version.trim().split('.').next()?.parse().ok()
 }
 
-pub fn installed() -> bool {
-    const ID: &str = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
-    let keys = [
-        (
-            HKEY_LOCAL_MACHINE,
-            format!("SOFTWARE\\WOW6432Node\\Microsoft\\EdgeUpdate\\Clients\\{ID}"),
-        ),
-        (
-            HKEY_LOCAL_MACHINE,
-            format!("SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{ID}"),
-        ),
-        (
-            HKEY_CURRENT_USER,
-            format!("SOFTWARE\\Microsoft\\EdgeUpdate\\Clients\\{ID}"),
-        ),
-    ];
-    keys.iter().any(|(root, k)| {
-        reg_pv(*root, k)
-            .and_then(|v| {
-                v.trim()
-                    .split('.')
-                    .next()
-                    .and_then(|m| m.parse::<u32>().ok())
-            })
-            .map(|major| major >= MIN_MAJOR)
-            .unwrap_or(false)
-    })
+/// Pyta loader WebView2, więc widzi to samo co start okna: też wersję fixed, Edge Beta i Dev oraz zasady firmowe.
+fn installed() -> Option<u32> {
+    major(&tauri::webview_version().ok()?)
 }
 
 fn msg(text: &str, flags: u32) {
@@ -160,7 +115,8 @@ fn install() -> Result<(), String> {
 }
 
 pub fn ensure() -> bool {
-    if installed() {
+    let recent = || installed().is_some_and(|v| v >= MIN_MAJOR);
+    if recent() {
         return true;
     }
     msg(
@@ -171,12 +127,12 @@ pub fn ensure() -> bool {
         MB_ICONINFORMATION,
     );
     let res = install();
-    if res.is_ok() && installed() {
+    if res.is_ok() && recent() {
         return true;
     }
     let why = res
         .err()
-        .unwrap_or_else(|| "runtime still not detected".into());
+        .unwrap_or_else(|| "runtime still missing or too old".into());
     msg(
         &format!(
             "Nie udało się zainstalować WebView2 ({why}).\n\
@@ -186,5 +142,24 @@ pub fn ensure() -> bool {
         ),
         MB_ICONERROR,
     );
-    false
+    // stary, ale działający: użytkownik zna już powód, a część wersji jeszcze coś pokaże
+    installed().is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_is_read_from_every_channel_name() {
+        assert_eq!(major("143.0.3650.80"), Some(143));
+        assert_eq!(major("144.0.3700.5 beta"), Some(144));
+        assert_eq!(major(""), None);
+    }
+
+    #[test]
+    fn runtime_floor_follows_the_build_target() {
+        let vite = include_str!("../../vite.config.ts");
+        assert!(vite.contains(&format!("'chrome{MIN_MAJOR}'")));
+    }
 }

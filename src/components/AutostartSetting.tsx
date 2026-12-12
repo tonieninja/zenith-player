@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
+import { pushToast } from './Toast';
 
 type State = { enabled: boolean; minimized: boolean };
 
@@ -54,7 +55,10 @@ export function AutostartSetting({ lang }: { lang: Language }) {
   if (!state) return null;
   const set = (enabled: boolean, minimized: boolean) =>
     void invoke<State>('autostart_set', { enabled, minimized })
-      .catch(() => invoke<State>('autostart_get'))
+      .catch((e: unknown) => {
+        if (e === 'translocated') pushToast(t.autostartMoveApp, 'error', 8000);
+        return invoke<State>('autostart_get');
+      })
       .then(setState, () => undefined);
   return (
     <>

@@ -775,6 +775,7 @@
   "autostartDesc": "Zenith otwiera się po zalogowaniu do komputera.",
   "autostartMinimized": "Uruchamiaj w zasobniku",
   "autostartMinimizedDesc": "Startuje schowany w zasobniku, bez otwierania okna.",
+  "autostartMoveApp": "Najpierw przenieś Zenith do folderu Aplikacje i otwórz go stamtąd.",
   "backupTitle": "Kopia zapasowa",
   "discoverRow": "Spoza twojej bańki",
   "backupDesc": "Jeden plik z ustawieniami, konfiguracją wtyczek, folderami playlist, ulubionymi, ocenami i historią słuchania. Bez logowań i pobranych utworów.",

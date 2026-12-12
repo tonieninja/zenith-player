@@ -48,16 +48,65 @@ pub fn tune(win: &tauri::WebviewWindow) {
                     return;
                 }
                 let (v, app) = (v.clone(), app.clone());
-                webkit2gtk::glib::timeout_add_seconds_local_once(10, move || {
+                let (mut cpu, mut tries) = (web_cpu(), 6);
+                webkit2gtk::glib::timeout_add_seconds_local(10, move || {
+                    use webkit2gtk::glib::ControlFlow::{Break, Continue};
                     let shown = tauri::Manager::get_webview_window(&app, "main")
                         .is_some_and(|w| w.is_visible().unwrap_or(false));
-                    if shown && !v.is_web_process_responsive() {
+                    if !shown || v.is_web_process_responsive() || crate::windows::is_shutting_down()
+                    {
+                        return Break;
+                    }
+                    let now = web_cpu();
+                    let busy = now
+                        .iter()
+                        .any(|(pid, s)| s.saturating_sub(*cpu.get(pid).unwrap_or(s)) >= 8);
+                    cpu = now;
+                    tries -= 1;
+                    // długi skrypt liczy bez przerwy, a strona zawieszona na karcie czeka; jemu dajemy minutę
+                    if busy && tries > 0 {
+                        return Continue;
+                    }
+                    if busy {
+                        app.request_restart();
+                    } else {
                         step_down_and_restart(&app);
                     }
+                    Break
                 });
             });
         }
     });
+}
+
+/// Sekundy procesora zużyte przez każdy proces strony tego programu.
+#[cfg(target_os = "linux")]
+fn web_cpu() -> std::collections::HashMap<u32, u64> {
+    let me = std::process::id();
+    let tick = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+    let of = |e: std::fs::DirEntry| {
+        let pid = e.file_name().to_str()?.parse().ok()?;
+        let stat = std::fs::read_to_string(e.path().join("stat")).ok()?;
+        let (parent, ticks) = web_process_ticks(&stat)?;
+        (parent == me).then_some((pid, ticks / tick))
+    };
+    std::fs::read_dir("/proc")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(of)
+        .collect()
+}
+
+/// (rodzic, takty procesora) z /proc/<pid>/stat, tylko dla procesu strony WebKita.
+#[cfg(any(target_os = "linux", test))]
+fn web_process_ticks(stat: &str) -> Option<(u32, u64)> {
+    let (name, rest) = stat.rsplit_once(')')?;
+    // jądro ucina nazwę do 15 znaków: WebKitWebProces
+    name.split_once('(')?.1.strip_prefix("WebKitWeb")?;
+    let f: Vec<&str> = rest.split_whitespace().collect();
+    let num = |i: usize| f.get(i)?.parse::<u64>().ok();
+    Some((num(1)? as u32, num(11)? + num(12)?))
 }
 
 // martwy pid w próbie: następny start zejdzie o poziom tą samą drogą co po padniętym starcie
@@ -373,5 +422,17 @@ pub fn trim_heap() {
     #[cfg(target_os = "linux")]
     unsafe {
         libc::malloc_trim(0);
+    }
+}
+
+#[cfg(test)]
+mod cpu_tests {
+    #[test]
+    fn only_web_processes_are_counted() {
+        let rest = ") R 4242 1 1 0 -1 4194304 9 0 0 0 750 50 3 4 20 0 9 0 100";
+        let ticks = |name: &str| super::web_process_ticks(&format!("77 ({name}{rest}"));
+        assert_eq!(ticks("WebKitWebProces"), Some((4242, 800)));
+        assert_eq!(ticks("WebKitNetworkPr"), None);
+        assert_eq!(super::web_process_ticks(""), None);
     }
 }
