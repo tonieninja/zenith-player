@@ -443,7 +443,39 @@ static PREFERRED: Mutex<Option<String>> = Mutex::new(None);
 pub fn set_preferred(name: Option<String>) {
     *PREFERRED.lock().unwrap_or_else(|p| p.into_inner()) = name.filter(|n| !n.is_empty());
     exclusive::retry();
+    devices_changed();
+}
+
+// zmiana listy albo domyślnego wyjścia; od startu prawda, bo urządzenie mogło zniknąć między sondą a nasłuchem
+static CHANGED: AtomicBool = AtomicBool::new(true);
+
+fn devices_changed() {
+    CHANGED.store(true, Ordering::SeqCst);
     wake();
+}
+
+#[cfg(windows)]
+fn watch_devices() -> Option<wasapi::DeviceEventRegistration> {
+    let mut cb = wasapi::DeviceEventCallbacks::new();
+    cb.set_default_device_callback(|_, _, _| devices_changed());
+    cb.set_device_state_callback(|_, _| devices_changed());
+    wasapi::DeviceEnumerator::new()
+        .and_then(|e| e.register_notification_callback(cb))
+        .inspect_err(|e| crate::diag::warn(format!("[zaudio] no device events, polling: {e}")))
+        .ok()
+}
+
+/// Co ile pytać system, gdzie ma grać strumień, gdy nikt nie zgłosił zmiany.
+fn recheck_every(watched: bool, want: Option<&str>, cur: Option<&str>) -> Duration {
+    if watched {
+        // zapas na restart usługi dźwięku, po którym powiadomienia milkną
+        Duration::from_secs(30)
+    } else if want.is_some() && want != cur {
+        // szukanie odłączonego wyjścia wylicza wszystkie, a na Linuksie uruchamia `pactl` albo otwiera każde PCM
+        Duration::from_secs(2)
+    } else {
+        Duration::from_millis(500)
+    }
 }
 
 pub static PAUSE_ON_LOSS: AtomicBool = AtomicBool::new(false);
@@ -550,6 +582,13 @@ pub fn start() -> bool {
                     o.sr.store(sr, Ordering::Relaxed);
                 }
             }
+            #[cfg(windows)]
+            let watch = if fake { None } else { watch_devices() };
+            #[cfg(windows)]
+            let watched = watch.is_some();
+            #[cfg(not(windows))]
+            let watched = false;
+            let mut asked = Instant::now();
             let mut dev: Option<Opened> = None;
             let mut idle_since: Option<Instant> = None;
             let mut gone: Option<String> = None;
@@ -559,10 +598,9 @@ pub fn start() -> bool {
                     idle_since = None;
                     let cur = dev.as_ref().and_then(|d| d.key);
                     let want = if fake { None } else { wanted(&decks, cur) };
-                    if dev
-                        .as_ref()
-                        .is_some_and(|d| d.broken() || d.moved() || d.key != want)
-                    {
+                    if dev.as_ref().is_some_and(|d| {
+                        d.broken() || d.moved(watched, &mut asked) || d.key != want
+                    }) {
                         gone = dev.take().and_then(|d| d.name);
                     }
                     if dev.is_none() && gone.is_some() && PAUSE_ON_LOSS.load(Ordering::SeqCst) {
@@ -655,9 +693,14 @@ struct Opened {
 
 impl Opened {
     // strumień cpal zostaje przy urządzeniu, na którym go otwarto; słuchawki BT inaczej grałyby dopiero po pauzie
-    fn moved(&self) -> bool {
-        // ALSA widzi otwarte przez nas hw: jako zajęte i gubi je z listy, co co 500 ms otwierało strumień od nowa
+    fn moved(&self, watched: bool, asked: &mut Instant) -> bool {
         let want = PREFERRED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let every = recheck_every(watched, want.as_deref(), self.name.as_deref());
+        if !CHANGED.swap(false, Ordering::SeqCst) && asked.elapsed() < every {
+            return false;
+        }
+        *asked = Instant::now();
+        // ALSA widzi otwarte przez nas hw: jako zajęte i gubi je z listy, co co 500 ms otwierało strumień od nowa
         if want.is_some() && want == self.name {
             // serwer dźwięku sam przenosi strumień na głośniki, więc bez pytania pauza by nie zadziałała
             return PAUSE_ON_LOSS.load(Ordering::SeqCst)
@@ -907,6 +950,15 @@ mod tests {
 
     #[global_allocator]
     static ALLOC: Counting = Counting;
+
+    #[test]
+    fn the_system_is_asked_rarely_once_it_reports_changes_itself() {
+        let ms = |watched, want, cur| recheck_every(watched, want, cur).as_millis();
+        assert_eq!(ms(true, Some("USB"), Some("Speakers")), 30_000);
+        assert_eq!(ms(false, None, Some("Speakers")), 500);
+        assert_eq!(ms(false, Some("USB"), Some("USB")), 500);
+        assert_eq!(ms(false, Some("USB"), Some("Speakers")), 2_000);
+    }
 
     #[test]
     fn the_audio_callback_neither_allocates_nor_frees() {

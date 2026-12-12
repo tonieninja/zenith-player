@@ -37,7 +37,7 @@ pub fn list() -> Outputs {
         .unwrap_or_default()
 }
 
-// wątek wyjścia pyta o brakujące słuchawki co 500 ms, a każde pytanie to nowy proces
+// wątek wyjścia pyta o wybrane słuchawki nawet co 500 ms, a każde pytanie to nowy proces
 pub fn present(id: &str) -> bool {
     static SEEN: Mutex<Option<(Instant, Outputs)>> = Mutex::new(None);
     let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
