@@ -47,6 +47,7 @@ import { BrowserImport } from '../BrowserImport';
 import { CustomCssSetting } from '../CustomCssSetting';
 import { HiddenTracksSetting } from '../HiddenTracksSetting';
 import { LicenseDialog } from '../LicenseDialog';
+import { QualitySettings } from '../QualitySettings';
 import { LocalApiSetting } from '../LocalApiSetting';
 import { LocalFilesSetting } from '../LocalFilesSetting';
 import { LogsSetting, ReportSetting } from '../LogsSetting';
@@ -434,6 +435,8 @@ function SettingBody(p: BodyProps): ReactNode {
       );
     case 'audio-output':
       return <AudioOutputSettings lang={lang} />;
+    case 'audio-quality':
+      return <QualitySettings lang={lang} />;
     case 'hidden-tracks':
       return <HiddenTracksSetting lang={lang} />;
     case 'hidden-shelves':

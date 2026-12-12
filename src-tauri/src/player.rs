@@ -1,3 +1,4 @@
+use crate::quality::Tier;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
@@ -643,6 +644,21 @@ fn is_progressive_url(url: &str) -> bool {
 
 fn format_score(fmt: &Value) -> i32 {
     let itag = fmt.get("itag").and_then(|v| v.as_i64()).unwrap_or(0);
+    let best = best_score(fmt, itag);
+    match (crate::quality::tier(), itag) {
+        (Tier::High, _) => best,
+        // dalej na liście, bo utwór bez innych formatów i tak ma zagrać
+        (_, 141 | 774) => best - 100,
+        // 139 to HE-AAC: wbudowany silnik gra z niego tylko pasmo do ok. 11 kHz, więc Opus ma pierwszeństwo
+        (Tier::Low, 139) if crate::native_audio::available() => 122,
+        (Tier::Low, 139) => 135,
+        (Tier::Low, 249) => 130,
+        (Tier::Low, 250) => 125,
+        _ => best,
+    }
+}
+
+fn best_score(fmt: &Value, itag: i64) -> i32 {
     let mime = fmt
         .get("mimeType")
         .and_then(|v| v.as_str())
@@ -1268,6 +1284,7 @@ pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::{is_bot_check, is_progressive_url, parse_visitor_data, pick_audio_url};
+    use crate::quality::Tier;
 
     #[tokio::test]
     #[ignore = "talks to youtube"]
@@ -1629,6 +1646,28 @@ mod tests {
         let c = super::candidates(&data);
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].url, "https://g.example/m4a");
+    }
+
+    #[tokio::test]
+    async fn a_lower_quality_asks_for_a_smaller_stream() {
+        let fmt = |itag: u32, mime: &str| json!({ "itag": itag, "mimeType": mime, "url": format!("https://g.example/{itag}") });
+        let opus = "audio/webm; codecs=\"opus\"";
+        let data = json!({"streamingData": {"adaptiveFormats": [
+            fmt(774, opus), fmt(251, opus), fmt(250, opus), fmt(249, opus),
+            fmt(140, "audio/mp4; codecs=\"mp4a.40.2\""),
+        ]}});
+        let first = |tier| {
+            let data = data.clone();
+            crate::quality::with_tier(tier, async move {
+                let all = super::candidates(&data);
+                assert_eq!(all.len(), 5, "reszta zostaje na zapas");
+                all[0].url.rsplit('/').next().unwrap().to_string()
+            })
+        };
+        assert_eq!(first(Tier::High).await, "774");
+        assert_eq!(first(Tier::Low).await, "249");
+        let normal = first(Tier::Normal).await;
+        assert!(matches!(normal.as_str(), "251" | "140"), "{normal}");
     }
 
     #[test]

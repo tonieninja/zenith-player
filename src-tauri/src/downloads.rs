@@ -514,7 +514,7 @@ async fn fetch_to_disk(
     tags: bool,
     lyrics: &serde_json::Value,
 ) -> Result<DownloadMeta, String> {
-    let url = crate::stream::get_stream_url(app.clone(), meta.id.clone(), None)
+    let url = crate::stream::file_url(app.clone(), meta.id.clone())
         .await?
         .ok_or("no stream for this track")?;
     if url.contains("/offline/") {
@@ -522,7 +522,7 @@ async fn fetch_to_disk(
     }
     if meta.duration.is_nan() || meta.duration <= 0.0 {
         // adres proxy nie ma dur=, ma go dopiero link z googlevideo pod spodem
-        meta.duration = crate::stream_proxy::current_upstream(&meta.id)
+        meta.duration = crate::stream_proxy::file_upstream(&meta.id)
             .and_then(|u| duration_from_url(&u.url))
             .unwrap_or(0.0);
     }

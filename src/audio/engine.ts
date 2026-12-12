@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { DualAudio } from './dualAudio';
 import { NativeAudio, type EngineSnapshot } from './nativeAudio';
+import { pushQuality } from './quality';
 import { pushSongTweaks } from './songTweaks';
 import type { Track } from '../api/youtube';
 import type { ListenHandoff, Scrobble } from '../plugins/scrobbler';
@@ -47,6 +48,7 @@ export const PAUSE_ON_LOSS_KEY = 'zenith_audio_pause_on_loss';
 
 export async function initAudioBackend(): Promise<void> {
   if (!('__TAURI_INTERNALS__' in window)) return;
+  pushQuality();
   try {
     native = await NativeAudio.available();
     if (native) pushSongTweaks();

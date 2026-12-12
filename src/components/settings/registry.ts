@@ -35,6 +35,7 @@ import { autoplaySimilar } from '../../utils/queue';
 import { queryWords, searchText, textMatches, type SearchText } from '../../utils/settingsSearch';
 import { waveSeek } from '../../utils/waveform';
 import { resetAudioOutput } from '../AudioOutputSettings';
+import { resetQuality } from '../../audio/quality';
 import { resetAutostart } from '../AutostartSetting';
 import { disableLocalApi } from '../LocalApiSetting';
 import { setPanelGap } from '../PanelGapSetting';
@@ -108,6 +109,18 @@ export const SETTINGS: SettingEntry[] = [
     cat: 'playback',
     text: ['queueAutoplay', 'queueAutoplayDesc'],
     flag: autoplaySimilar,
+  },
+  {
+    id: 'audio-quality',
+    cat: 'playback',
+    text: ['audioQuality', 'audioQualityDesc'],
+    options: [
+      'audioQualityMetered',
+      'audioQualityMeteredDesc',
+      'audioQualityFile',
+      'audioQualityFileDesc',
+    ],
+    reset: resetQuality,
   },
   {
     id: 'crossfade',

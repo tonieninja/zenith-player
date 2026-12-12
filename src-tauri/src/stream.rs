@@ -9,11 +9,12 @@ use tauri::{command, AppHandle, Manager};
 
 use crate::now_secs;
 use crate::player::{self, Auth, Client, DirectAudio};
+use crate::quality::{self, Tier};
 use crate::resolve_plan::{self, Step};
 use crate::stream_proxy;
 use crate::ytm_api;
 
-type CacheMap = HashMap<String, (String, String, u64)>;
+type CacheMap = HashMap<String, (String, String, u64, Tier)>;
 type StreamCache = Mutex<CacheMap>;
 
 static STREAM_CACHE: OnceLock<StreamCache> = OnceLock::new();
@@ -36,7 +37,7 @@ fn get_cache() -> &'static StreamCache {
             .and_then(|p| std::fs::read(p).ok())
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        map.retain(|_, (url, _, ts)| cache_fresh(url, *ts, now));
+        map.retain(|_, (url, _, ts, _)| cache_fresh(url, *ts, now));
         Mutex::new(map)
     })
 }
@@ -223,6 +224,9 @@ fn check_premium_later(video_id: &str, a: Auth) {
 
 // Premium (141/774) daje tylko zalogowany WEB_REMIX z tokenem PO; gość dostałby co najwyżej Opus 251
 async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
+    if quality::tier() != Tier::High {
+        return None;
+    }
     let a = auth()?;
     match premium_known(&a) {
         Some(true) if premium_paused(now_secs()) => None,
@@ -429,8 +433,9 @@ fn remember_and_proxy(
     let mut cache = get_cache()
         .lock()
         .map_err(|e| format!("Cache lock error: {}", e))?;
-    if let Some((_, _, ts)) = cache.get(video_id) {
-        if *ts > now {
+    let tier = quality::tier();
+    if let Some((_, _, ts, had)) = cache.get(video_id) {
+        if *ts > now && *had == tier {
             if let Some(proxy) = stream_proxy::proxy_url(video_id) {
                 return Ok(proxy);
             }
@@ -445,12 +450,12 @@ fn remember_and_proxy(
     );
     cache.insert(
         video_id.to_string(),
-        (url.to_string(), user_agent.to_string(), now),
+        (url.to_string(), user_agent.to_string(), now, tier),
     );
     while cache.len() > stream_proxy::MAX_DIRECT_URLS {
         let oldest = cache
             .iter()
-            .min_by_key(|(_, (_, _, ts))| *ts)
+            .min_by_key(|(_, (_, _, ts, _))| *ts)
             .map(|(k, _)| k.clone());
         if let Some(k) = oldest {
             stream_proxy::remove_direct_url(&k);
@@ -527,6 +532,33 @@ pub async fn track_stream_url(
     get_stream_url(app, video_id, fresh).await
 }
 
+/// Adres do zapisania na dysku; w innej jakości niż grana idzie osobno, żeby nie podmienić grającego utworu.
+pub async fn file_url(app: AppHandle, video_id: String) -> Result<Option<String>, String> {
+    let tier = quality::file_tier();
+    if tier == quality::tier() || crate::downloads::has_file(&video_id) {
+        return get_stream_url(app, video_id, None).await;
+    }
+    validate_video_id(&video_id)?;
+    let _ = APP.set(app);
+    stream_proxy::ensure_ready().await?;
+    let key = stream_proxy::video_key(&video_id, 0);
+    if find_file(&video_id, &key, tier).await.is_none() {
+        return Ok(None);
+    }
+    Ok(stream_proxy::video_url(&key))
+}
+
+async fn find_file(video_id: &str, key: &str, tier: Tier) -> Option<stream_proxy::Upstream> {
+    let now = now_secs();
+    let got = quality::with_tier(tier, find_audio(video_id, false, now)).await?;
+    let up = stream_proxy::Upstream {
+        url: got.url,
+        user_agent: got.user_agent,
+    };
+    stream_proxy::store_video(key, up.clone(), now);
+    Some(up)
+}
+
 pub async fn get_stream_url(
     app: AppHandle,
     video_id: String,
@@ -551,6 +583,7 @@ async fn resolve(
         }
     }
     let _ = APP.set(app.clone());
+    quality::refresh_metered();
     crate::mark(format!("get_stream_url start {video_id}"));
     let lock = resolve_lock(&video_id);
     let started = std::time::Instant::now();
@@ -582,8 +615,8 @@ async fn get_stream_url_locked(
         let cache = get_cache()
             .lock()
             .map_err(|e| format!("Cache lock error: {}", e))?;
-        if let Some((url, ua, timestamp)) = cache.get(&video_id) {
-            if cache_fresh(url, *timestamp, now) {
+        if let Some((url, ua, timestamp, tier)) = cache.get(&video_id) {
+            if cache_fresh(url, *timestamp, now) && *tier == quality::tier() {
                 stream_proxy::store_upstream(
                     &video_id,
                     stream_proxy::Upstream {
@@ -598,13 +631,20 @@ async fn get_stream_url_locked(
         }
     }
     let _ = app;
-    player::forget_failure(&video_id);
+    match find_audio(&video_id, light, now).await {
+        Some(got) => remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some),
+        None => Ok(None),
+    }
+}
+
+async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio> {
+    player::forget_failure(video_id);
     // po limicie każde zapytanie przedłuża blokadę: najwyżej jedna próba z kontem, potem cisza do końca przerwy
     if player::bot_blocked() {
         if !player::rate_limited() {
             if let Some(a) = auth() {
-                if let Some(got) = run_clients(&video_id, resolve_plan::SIGNED_IN, Some(&a)).await {
-                    return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+                if let Some(got) = run_clients(video_id, resolve_plan::SIGNED_IN, Some(&a)).await {
+                    return Some(got);
                 }
             }
         }
@@ -613,15 +653,15 @@ async fn get_stream_url_locked(
         } else {
             "bot"
         };
-        player::note_kind(&video_id, kind);
+        player::note_kind(video_id, kind);
         crate::diag::warn(format!(
             "[Zenith] {video_id} skipped during {kind} cooldown"
         ));
-        return Ok(None);
+        return None;
     }
-    if let Some(got) = premium_audio(&video_id).await {
+    if let Some(got) = premium_audio(video_id).await {
         crate::mark(format!("layer premium {video_id}"));
-        return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+        return Some(got);
     }
     let struggling = innertube_struggling();
     let head_start = if struggling {
@@ -629,7 +669,7 @@ async fn get_stream_url_locked(
     } else {
         INNERTUBE_HEAD_START_MS
     };
-    let innertube = player::fetch_direct_audio(&video_id);
+    let innertube = player::fetch_direct_audio(video_id);
     tokio::pin!(innertube);
     let mut it_done = false;
     tokio::select! {
@@ -637,7 +677,7 @@ async fn get_stream_url_locked(
             it_done = true;
             if let Some(got) = r {
                 crate::mark(format!("layer innertube {video_id}"));
-                return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+                return Some(got);
             }
             INNERTUBE_MISS.store(now.max(1), Ordering::SeqCst);
         }
@@ -654,7 +694,7 @@ async fn get_stream_url_locked(
             second.push(*c);
         }
     }
-    let vid = video_id.clone();
+    let vid = video_id.to_string();
     let js_layer = async move {
         if let Some(got) = run_clients(&vid, &second, None).await {
             return Some(got);
@@ -670,14 +710,14 @@ async fn get_stream_url_locked(
                 js_done = true;
                 if let Some(got) = r {
                     crate::mark(format!("layer js {video_id}"));
-                    return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+                    return Some(got);
                 }
             }
             r = &mut innertube, if !it_done => {
                 it_done = true;
                 if let Some(got) = r {
                     crate::mark(format!("layer innertube {video_id}"));
-                    return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+                    return Some(got);
                 }
                 INNERTUBE_MISS.store(now.max(1), Ordering::SeqCst);
             }
@@ -686,18 +726,18 @@ async fn get_stream_url_locked(
 
     // każdy klient dostaje tę samą bramkę wieku albo brak filmu; 45 s eskalacji tylko opóźniałoby wersję zastępczą
     let hopeless = matches!(
-        player::failure_of(&video_id),
+        player::failure_of(video_id),
         Some("age" | "region" | "gone" | "ratelimit" | "bot")
     );
     if !hopeless && !light {
-        if let Some(got) = escalate(&video_id, signed).await {
+        if let Some(got) = escalate(video_id, signed).await {
             crate::mark(format!("layer escalation {video_id}"));
-            return remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some);
+            return Some(got);
         }
     }
-    if player::failure_of(&video_id).is_none() {
+    if player::failure_of(video_id).is_none() {
         player::note_kind(
-            &video_id,
+            video_id,
             if player::bot_blocked() {
                 "bot"
             } else {
@@ -707,9 +747,9 @@ async fn get_stream_url_locked(
     }
     crate::diag::error(format!(
         "[Zenith] no stream for {video_id}: {}",
-        player::failure_of(&video_id).unwrap_or("?")
+        player::failure_of(video_id).unwrap_or("?")
     ));
-    Ok(None)
+    None
 }
 
 async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
@@ -774,7 +814,7 @@ pub async fn zvideo_stream(
     avc: bool,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
-    let max_h = max_height.clamp(144, 1440);
+    let max_h = max_height.clamp(144, 1440).min(quality::max_video_height());
     let key = stream_proxy::video_key(&video_id, max_h);
     stream_proxy::ensure_ready().await?;
     VIDEO_AVC.store(avc, Ordering::Relaxed);
@@ -817,6 +857,10 @@ pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::
         if cur.url != failed_url {
             return Some(cur);
         }
+    }
+    // wysokość 0 to dźwięk pobierany w innej jakości niż grany
+    if max_h == "0" {
+        return find_file(video_id, key, quality::file_tier()).await;
     }
     let avc = VIDEO_AVC.load(Ordering::Relaxed);
     let got = player::fetch_video(video_id, max_h.parse().ok()?, avc).await?;

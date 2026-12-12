@@ -602,6 +602,14 @@ fn watch_decks(e: &Engine) {
                 .seek_at
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(2));
             d.underruns += u32::from(!no_dev && !seeked);
+            // jedno zacięcie bywa winą procesora, a plik z dysku albo cały w pamięci nie mówi nic o sieci
+            let loading = d.buf.as_ref().is_some_and(|b| match b.progress() {
+                (have, Some(total)) => have < total,
+                _ => true,
+            });
+            if d.underruns == 2 && !no_dev && !seeked && loading && d.src.contains("/zenith/") {
+                crate::quality::note_stall();
+            }
             out.push("waiting");
         } else if d.buffering {
             let q = d.out.queue();

@@ -46,6 +46,7 @@ mod portal_hotkeys;
 mod potoken;
 mod power;
 mod prefs;
+mod quality;
 mod recap;
 mod region;
 mod relay;
@@ -1480,6 +1481,8 @@ pub fn run() {
             downloads::downloads_delete,
             downloads::downloads_clear,
             stream::stream_last_failure,
+            quality::quality_set,
+            quality::network_metered,
             stream::clear_stream_cache,
             stream::search_videos,
             stream::resolve_alternate_stream,
