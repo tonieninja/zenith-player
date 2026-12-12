@@ -225,6 +225,14 @@ export async function removeEntries(
   return removed;
 }
 
+/** Usuwa pierwsze wystąpienie utworu; false, gdy na liście go już nie ma. */
+export async function removeTrack(id: string, videoId: string, lang: Language): Promise<boolean> {
+  let entry: PlaylistEntry | undefined;
+  const look = (d: PlaylistDetails) => (entry ??= d.entries.find((e) => e.videoId === videoId));
+  look(await loadPlaylistDetails(id, lang, undefined, look, () => !!entry));
+  return !!entry && (await removeEntries(id, [entry], lang)).length > 0;
+}
+
 export function moveAction(
   entries: PlaylistEntry[],
   from: number,

@@ -80,7 +80,7 @@ search sits in the lyrics settings). The ones without a switch always run.
 | Listening room        | `listening-room`         | no            | A room on this computer that keeps playback in sync; it doesn't connect to other computers yet.                                                                                                                     |
 | Zenith Stage          | `zenith-stage`           | no            | Streamer pack: opens lyrics overlay and enables the share card in one toggle.                                                                                                                                       |
 | Share card            | `share-card`             | no            | Makes a 1080x1080 Now Playing card and copies it to the clipboard.                                                                                                                                                  |
-| Copy track link       | `copy-track-link`        | no            | Right click the cover in the player to copy a clean YouTube Music link, with or without the current time.                                                                                                           |
+| Copy track link       | `copy-track-link`        | no            | Right click the cover in the player to copy a YouTube Music link that starts at the current time.                                                                                                                   |
 
 ### Window and stats
 

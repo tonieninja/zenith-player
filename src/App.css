@@ -6277,7 +6277,7 @@ html.sidebar-collapsed .nav-history {
   z-index: 3000;
   min-width: 210px;
   max-width: min(320px, calc(100vw - 16px));
-  max-height: min(440px, calc(100vh - var(--player-total) - 16px));
+  max-height: min(560px, calc(100vh - var(--player-total) - 16px));
   overflow-y: auto;
   padding: 6px;
   border-radius: 12px;

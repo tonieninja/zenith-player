@@ -32,6 +32,7 @@ import {
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
+import { classifyPlaylist, removeTrack } from './api/playlistManager';
 import { loadLocalLibrary, openDropped } from './api/localLibrary';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
@@ -120,6 +121,7 @@ import { lastFirst, lastPlaylist, rememberPlaylist } from './utils/lastPlaylist'
 import { parseMusicLink, type MusicLink } from './utils/musicLink';
 import { matchOnYoutube } from './api/spotify';
 import {
+  filtersChanged,
   filterSections,
   filtersSnapshot,
   hideTrack,
@@ -295,7 +297,7 @@ import { applyListenDelta, flushListenStats } from './plugins/statsTracker';
 import { flushPrefs } from './utils/prefsMirror';
 import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
 import { isAiArtist } from './plugins/skipAiMusic';
-import { isBlocked, readBlocked } from './plugins/blockArtists';
+import { isBlocked, readBlocked, saveBlocked, skipCurrent } from './plugins/blockArtists';
 import { listeningHistoryPlugin } from './plugins/listeningHistory';
 import { bindFx } from './plugins/equalizer';
 import {
@@ -5604,6 +5606,93 @@ export default function App() {
     await start();
     return true;
   });
+  const startRadio = async (track: Track) => {
+    const failed = () => pushToast(t.radioFailed, 'error');
+    if (track.id !== currentTrackIdRef.current) {
+      if (!(await startFromVideoRef.current(track.id, false))) failed();
+      return;
+    }
+    const req = ++collectionReqRef.current;
+    const list = await getRadioTracks(track.id, lang).catch(() => []);
+    if (!list.length) return failed();
+    if (req !== collectionReqRef.current || track.id !== currentTrackIdRef.current) return;
+    // to, co gra, leci dalej; radio zastępuje tylko resztę kolejki
+    const next = replaceUpcoming(queueRef.current, queueIndexRef.current, list.filter(keepTrack));
+    queueRef.current = next;
+    setQueue(next);
+    setShuffleOn(false);
+    originalQueueRef.current = null;
+    playingFromIdRef.current = null;
+    playingAlbumRef.current = false;
+    setPlayingFrom(null);
+    resetRadio();
+    loadRadioChips(track.id, `RDAMVM${track.id}`);
+    pushToast(
+      t.radioStarted.replace('{title}', () => track.title),
+      'success'
+    );
+  };
+
+  const blockTrackArtist = async (track: Track) => {
+    let name = track.artist.split(' • ')[0].trim();
+    // „Simon & Garfunkel” to jeden wykonawca, „A, B” dwóch; rozstrzyga nazwa ze strony pierwszego z nich
+    if (/,| & /.test(name)) {
+      const refs = track.artistId
+        ? track
+        : await getTrackRefs(track.id, lang).catch(() => ({}) as Partial<Track>);
+      const page = refs.artistId
+        ? await getArtistPage(refs.artistId, lang).catch(() => null)
+        : null;
+      name = page?.header?.name.trim() || name;
+    }
+    if (!name) return;
+    const before = { list: readBlocked(), on: pluginManager.isEnabled('block-artists') };
+    const apply = (list: string[], on: boolean) => {
+      saveBlocked(list);
+      pluginManager.setEnabled('block-artists', on);
+      filtersChanged();
+    };
+    apply(isBlocked(name, before.list) ? before.list : [...before.list, name], true);
+    if (isBlocked(currentTrackLatest.current?.artist ?? '', [name])) skipCurrent();
+    pushToast(
+      t.artistBlocked.replace('{artist}', () => name),
+      'success',
+      6000,
+      { label: t.undo, labelKey: 'undo', onClick: () => apply(before.list, before.on) }
+    );
+  };
+
+  const removeFromOpenPlaylist = async (track: Track, list: Track) => {
+    const page = feedSeqRef.current.mood;
+    const edit = (change: (items: Track[]) => Track[]) => {
+      if (page === feedSeqRef.current.mood)
+        setSections((prev) => prev.map((s) => ({ ...s, items: change(s.items) })));
+    };
+    try {
+      if (!(await removeTrack(list.id, track.id, lang))) throw new Error('not on the list');
+    } catch {
+      pushToast(t.pmActionFailed, 'error');
+      return;
+    }
+    edit((items) => {
+      const at = items.findIndex((i) => i.id === track.id);
+      return items.filter((_, i) => i !== at);
+    });
+    pushToast(
+      t.removedFromPlaylist.replace('{name}', () => list.title),
+      'success',
+      6000,
+      {
+        label: t.undo,
+        labelKey: 'undo',
+        onClick: () =>
+          void addCurrentToPlaylist(list, true, track).then(
+            (ok) => ok && edit((items) => [...items, track])
+          ),
+      }
+    );
+  };
+
   const playLinkRef = useLatest(async (id: string) => {
     // link zenith:// może otworzyć dowolna strona, więc nie przerywa tego, co gra: czeka jako następny
     if (pluginManager.isEnabled('zenith-links')) await startFromVideoRef.current(id, true);
@@ -6704,6 +6793,13 @@ export default function App() {
   );
   const shownQuickPicks = useMemo(() => quickPicks.filter(keepTrack), [quickPicks, keepTrack]);
   const collectionPlainId = collectionPage ? toPlainPlaylistId(collectionPage.collection.id) : null;
+  // „zapisane” playlisty innych osób też są na liście użytkownika, a usuwać można tylko z własnej
+  const ownPlaylist = userPlaylists.some(
+    (p) =>
+      toPlainPlaylistId(p.id) === collectionPlainId &&
+      isEditablePlaylist(p.id) &&
+      classifyPlaylist(p, libAccount?.name ?? null) === 'own'
+  );
   const shownCollectionItems = useMemo(
     () => collectionPage?.items.filter(trackFilter(filters, filterOn, collectionPlainId)) ?? [],
     [collectionPage, filters, filterOn, collectionPlainId]
@@ -9236,6 +9332,18 @@ export default function App() {
               >
                 {t.ctxAddToQueue}
               </button>
+              {isYouTubeVideoId(ctxMenu.track.id) && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    void startRadio(track);
+                  }}
+                >
+                  {t.ctxRadio}
+                </button>
+              )}
               <button
                 role="menuitem"
                 onClick={() => {
@@ -9256,6 +9364,18 @@ export default function App() {
                   }}
                 >
                   {ctxRating === 'DISLIKE' ? t.removeDislike : t.dislikeTrack}
+                </button>
+              )}
+              {ownPlaylist && collectionPage?.items.some((i) => i.id === ctxMenu.track.id) && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    void removeFromOpenPlaylist(track, collectionPage.collection);
+                  }}
+                >
+                  {t.pmRemove}
                 </button>
               )}
               {collectionPage && collectionPage.items.some((i) => i.id === ctxMenu.track.id) && (
@@ -9283,6 +9403,18 @@ export default function App() {
               >
                 {t.ctxHideEverywhere}
               </button>
+              {ctxMenu.track.artist && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    void blockTrackArtist(track);
+                  }}
+                >
+                  {t.ctxBlockArtist}
+                </button>
+              )}
               <button
                 role="menuitem"
                 onClick={() => {
@@ -9317,9 +9449,8 @@ export default function App() {
                   {t.nerdStats}
                 </button>
               )}
-              {ctxMenu.at !== undefined &&
-                isYouTubeVideoId(ctxMenu.track.id) &&
-                [undefined, ctxMenu.at].map((sec) => (
+              {isYouTubeVideoId(ctxMenu.track.id) &&
+                (ctxMenu.at === undefined ? [undefined] : [undefined, ctxMenu.at]).map((sec) => (
                   <button
                     key={sec === undefined ? 'link' : 'link-at'}
                     role="menuitem"

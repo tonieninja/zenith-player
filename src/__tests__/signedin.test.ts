@@ -27,7 +27,7 @@ import {
   searchSongsStrict,
   toPlaylistBrowseId,
 } from '../api/youtube';
-import { addMissingTracks, addTracks, removeEntries } from '../api/playlistManager';
+import { addMissingTracks, addTracks, removeEntries, removeTrack } from '../api/playlistManager';
 import { translations } from '../i18n';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
@@ -51,6 +51,7 @@ const route = (handler: (cmd: string, args: Args) => unknown) =>
   invokeMock.mockImplementation(async (cmd: string, args: Args = {}) => handler(cmd, args));
 const calls = (cmd: string) =>
   invokeMock.mock.calls.filter(([c]) => c === cmd).map(([, a]) => a as Args);
+const editsOf = () => calls('ytm_action').filter((a) => a.endpoint === 'browse/edit_playlist');
 
 beforeEach(() => {
   invokeMock.mockReset();
@@ -154,7 +155,6 @@ describe('playlist content', () => {
 });
 
 describe('add to playlist', () => {
-  const editsOf = () => calls('ytm_action').filter((a) => a.endpoint === 'browse/edit_playlist');
   const target = () =>
     route((cmd) => (cmd === 'ytm_action' ? null : page([track('aaaaaaaaaaa', 'Mine')])));
 
@@ -235,6 +235,36 @@ describe('add to playlist', () => {
     expect(sizes()).toEqual([100, 100]);
     route(() => Promise.reject('HTTP 500'));
     await expect(removeEntries('PLxyz', list, 'en')).rejects.toThrow('HTTP 500');
+  });
+});
+
+describe('remove from playlist', () => {
+  const entry = (videoId: string, setVideoId: string) => ({ videoId, setVideoId, title: videoId });
+  const pages = (cmd: string, a: { continuation?: string | null }) =>
+    cmd !== 'ytm_playlist_details'
+      ? null
+      : a.continuation
+        ? { entries: [entry('bbbbbbbbbbb', 's2'), entry('bbbbbbbbbbb', 's3')], next: 'P3' }
+        : { title: 'L', entries: [entry('aaaaaaaaaaa', 's1')], next: 'P2' };
+
+  it('takes the first copy of the song and stops paging once it is found', async () => {
+    route(pages);
+    expect(await removeTrack('PLxyz', 'bbbbbbbbbbb', 'en')).toBe(true);
+    expect(calls('ytm_playlist_details')).toHaveLength(2);
+    expect(editsOf().map((e) => e.body)).toEqual([
+      {
+        playlistId: 'PLxyz',
+        actions: [
+          { action: 'ACTION_REMOVE_VIDEO', setVideoId: 's2', removedVideoId: 'bbbbbbbbbbb' },
+        ],
+      },
+    ]);
+  });
+
+  it('says no when the song is not on the list anymore', async () => {
+    route((cmd, a) => (cmd === 'ytm_playlist_details' ? { ...pages(cmd, a), next: null } : null));
+    expect(await removeTrack('PLxyz', 'ccccccccccc', 'en')).toBe(false);
+    expect(editsOf()).toHaveLength(0);
   });
 });
 

@@ -26,6 +26,6 @@ export const copyTrackLinkPlugin: ZenithPlugin = {
   name: 'Copy track link',
   category: 'integrations',
   description:
-    'Right click the cover in the player to copy a clean YouTube Music link, with or without the current time.',
+    'Right click the cover in the player to copy a YouTube Music link that starts at the current time.',
   defaultEnabled: false,
 };
