@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isNativeAudio } from '../audio/engine';
+import { isYouTubeVideoId } from '../utils/covers';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 
 let last: NowPlayingInfo | null = null;
@@ -7,6 +8,8 @@ let last: NowPlayingInfo | null = null;
 export interface MprisExtras {
   volume: number;
   rate: number;
+  /** Wtyczka tempa włączona: MPRIS pozwala wtedy zmieniać tempo w zakresie jej stopni. */
+  speedControl: boolean;
   loopMode: 'off' | 'all' | 'one';
   shuffle: boolean;
 }
@@ -39,6 +42,10 @@ function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
     rate: extras?.rate ?? null,
     loopMode: extras?.loopMode ?? null,
     shuffle: extras?.shuffle ?? null,
+    trackId: info?.id ?? null,
+    album: info?.album || null,
+    url: isYouTubeVideoId(info?.id) ? `https://music.youtube.com/watch?v=${info?.id}` : null,
+    speedControl: extras?.speedControl ?? null,
   });
 }
 

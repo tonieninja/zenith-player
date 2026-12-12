@@ -11,10 +11,17 @@ use zbus::zvariant::{ObjectPath, OwnedValue, Value};
 
 const PATH: &str = "/org/mpris/MediaPlayer2";
 
+// zakres wtyczki tempa (PLAYBACK_SPEEDS w oknie); bez niej Zenith gra tylko 1×
+const SPEED_MIN: f64 = 0.75;
+const SPEED_MAX: f64 = 2.0;
+
 #[derive(Clone, Default)]
 struct State {
+    id: String,
     title: String,
     artist: String,
+    album: String,
+    url: String,
     art: String,
     playing: bool,
     has_track: bool,
@@ -26,6 +33,7 @@ struct State {
     rate: f64,
     loop_mode: String,
     shuffle: bool,
+    speed_control: bool,
 }
 
 impl State {
@@ -46,6 +54,13 @@ impl State {
             self.rate
         } else {
             1.0
+        }
+    }
+    fn rate_range(&self) -> (f64, f64) {
+        if self.speed_control {
+            (SPEED_MIN, SPEED_MAX)
+        } else {
+            (self.rate().min(1.0), self.rate().max(1.0))
         }
     }
     fn track_id(&self) -> String {
@@ -203,6 +218,12 @@ impl Player {
         }
         put("xesam:title", Value::from(self.st.title.as_str()));
         put("xesam:artist", Value::from(vec![self.st.artist.as_str()]));
+        if !self.st.album.is_empty() {
+            put("xesam:album", Value::from(self.st.album.as_str()));
+        }
+        if !self.st.url.is_empty() {
+            put("xesam:url", Value::from(self.st.url.as_str()));
+        }
         if !self.st.art.is_empty() {
             put("mpris:artUrl", Value::from(self.st.art.as_str()));
         }
@@ -219,13 +240,28 @@ impl Player {
     fn rate(&self) -> f64 {
         self.st.rate()
     }
+    // shortcut: bez okna tempo z MPRIS jest pomijane, bo wtyczka tempa żyje w oknie; dodać, gdy ktoś zgłosi
+    #[zbus(property)]
+    fn set_rate(&mut self, r: f64) {
+        // specyfikacja: 0 działa jak pauza, a wartość spoza zakresu trzeba pominąć
+        if r == 0.0 {
+            if self.st.playing {
+                self.act("toggle-play");
+            }
+            return;
+        }
+        let (lo, hi) = self.st.rate_range();
+        if r.is_finite() && (lo..=hi).contains(&r) && r != self.st.rate() {
+            self.act(&format!("rate:{r}"));
+        }
+    }
     #[zbus(property)]
     fn minimum_rate(&self) -> f64 {
-        self.st.rate().min(1.0)
+        self.st.rate_range().0
     }
     #[zbus(property)]
     fn maximum_rate(&self) -> f64 {
-        self.st.rate().max(1.0)
+        self.st.rate_range().1
     }
     #[zbus(property)]
     fn volume(&self) -> f64 {
@@ -331,6 +367,10 @@ pub fn mpris_update(
     rate: Option<f64>,
     loop_mode: Option<String>,
     shuffle: Option<bool>,
+    track_id: Option<String>,
+    album: Option<String>,
+    url: Option<String>,
+    speed_control: Option<bool>,
 ) {
     // każda aktualizacja ma własny wątek; starsza, która skończy później, pokazałaby „pauza”, gdy gra
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
@@ -349,8 +389,11 @@ pub fn mpris_update(
         // brak pola = nadawca go nie zna (np. zasobnik bez tempa), więc zostaje poprzednia wartość
         let mut st = State {
             has_track: title.is_some(),
+            id: track_id.unwrap_or_default(),
             title: title.unwrap_or_default(),
             artist: artist.unwrap_or_default(),
+            album: album.unwrap_or_default(),
+            url: url.unwrap_or_default(),
             art: art.unwrap_or_default(),
             playing,
             position_us: (position.max(0.0) * 1e6) as i64,
@@ -363,13 +406,16 @@ pub fn mpris_update(
             rate: rate.filter(|r| *r > 0.0).unwrap_or(prev.rate),
             loop_mode: loop_mode.unwrap_or_else(|| prev.loop_mode.clone()),
             shuffle: shuffle.unwrap_or(prev.shuffle),
+            speed_control: speed_control.unwrap_or(prev.speed_control),
         };
         let meta_changed = st.title != prev.title
             || st.artist != prev.artist
+            || st.album != prev.album
+            || st.url != prev.url
             || st.art != prev.art
             || st.length_us != prev.length_us
             || st.has_track != prev.has_track;
-        if st.title != prev.title || st.artist != prev.artist {
+        if new_track(&prev, &st) {
             st.track_no += 1;
         }
         let status_changed = st.playing != prev.playing || st.has_track != prev.has_track;
@@ -389,7 +435,7 @@ pub fn mpris_update(
             if st.volume != prev.volume {
                 let _ = p.volume_changed(em).await;
             }
-            if st.rate() != prev.rate() {
+            if st.rate() != prev.rate() || st.speed_control != prev.speed_control {
                 let _ = p.rate_changed(em).await;
                 let _ = p.minimum_rate_changed(em).await;
                 let _ = p.maximum_rate_changed(em).await;
@@ -407,10 +453,44 @@ pub fn mpris_update(
     });
 }
 
+// dwa utwory o tym samym tytule i wykonawcy (wersja live, powtórka z innego albumu) to dla panelu dwa trackid
+fn new_track(prev: &State, st: &State) -> bool {
+    if !st.id.is_empty() || !prev.id.is_empty() {
+        return st.id != prev.id;
+    }
+    st.title != prev.title || st.artist != prev.artist
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn trackid_follows_the_track_id_and_rate_range_follows_the_speed_plugin() {
+        let a = |id: &str, title: &str| State {
+            id: id.into(),
+            title: title.into(),
+            artist: "Daft Punk".into(),
+            ..State::default()
+        };
+        assert!(new_track(
+            &a("aaaaaaaaaaa", "Song"),
+            &a("bbbbbbbbbbb", "Song")
+        ));
+        assert!(!new_track(
+            &a("aaaaaaaaaaa", "Song"),
+            &a("aaaaaaaaaaa", "Song (Live)")
+        ));
+        assert!(new_track(&a("", "Song"), &a("", "Other")));
+        let mut st = State {
+            rate: 1.25,
+            ..State::default()
+        };
+        assert_eq!(st.rate_range(), (1.0, 1.25));
+        st.speed_control = true;
+        assert_eq!(st.rate_range(), (SPEED_MIN, SPEED_MAX));
+    }
 
     fn playing_at(pos_s: i64, len_s: i64, rate: f64, at: Instant) -> State {
         State {

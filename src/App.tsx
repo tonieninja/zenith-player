@@ -313,7 +313,7 @@ import {
   pushLyricsOverlay,
   setMiniLyricsTarget,
 } from './plugins/lyricsOverlay';
-import { registerMediaSessionHandlers, setMprisExtras } from './plugins/mediaSession';
+import { registerMediaSessionHandlers, setMprisExtras, setMprisRate } from './plugins/mediaSession';
 import { miniLyrics, pushMiniPlayerState } from './plugins/miniPlayer';
 import { getPreloadDepth } from './plugins/preloadNext';
 import {
@@ -352,6 +352,8 @@ import {
   getPlaybackSpeed,
   getSkipSilence,
   getTrimTails,
+  PLAYBACK_SPEEDS,
+  setPlaybackSpeed,
 } from './plugins/playbackSpeed';
 import { cancelRamps, rampVolume, rampVolumeAsync } from './plugins/smoothVolume';
 import type { LoopMode, ViewTab } from './types/views';
@@ -5123,6 +5125,15 @@ export default function App() {
     pluginManager.notifyPlayState(isPlaying);
   }, [isPlaying]);
 
+  // tempo z MPRIS trafia na najbliższy stopień wtyczki, a przy wyłączonej wtyczce przepada
+  const applyRateRef = useLatest((v: number) => {
+    if (!Number.isFinite(v) || v <= 0 || !pluginManager.isEnabled('playback-speed')) return;
+    const r = PLAYBACK_SPEEDS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+    setPlaybackSpeed(r);
+    audio.playbackRate = r;
+    setMprisRate(r, playbackTime());
+  });
+
   useEffect(() => {
     audio.playbackRate = getPlaybackSpeed(pluginManager.isEnabled('playback-speed'));
     const speedOn = pluginManager.isEnabled('playback-speed');
@@ -5261,6 +5272,7 @@ export default function App() {
           {
             volume,
             rate: getPlaybackSpeed(pluginManager.isEnabled('playback-speed')),
+            speedControl: pluginManager.isEnabled('playback-speed'),
             loopMode,
             shuffle: shuffleOn,
           },
@@ -5645,7 +5657,7 @@ export default function App() {
       else if (a.startsWith('seek:')) {
         const t = Number(a.slice(5));
         if (Number.isFinite(t) && t >= 0) seekToRef.current(t);
-      }
+      } else if (a.startsWith('rate:')) applyRateRef.current(Number(a.slice(5)));
     });
     const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
     // pliki z Eksploratora, Findera i wiersza poleceń idą tą samą drogą co upuszczone na okno
@@ -5668,6 +5680,7 @@ export default function App() {
     togglePlayRef,
     playNextRef,
     playPrevRef,
+    applyRateRef,
     toggleSaveRef,
     seekToRef,
     playLinkRef,

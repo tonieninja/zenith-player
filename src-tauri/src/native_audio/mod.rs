@@ -2804,6 +2804,16 @@ pub mod headless {
             None,
             Some(mode),
             shuffle,
+            track["id"].as_str().map(String::from),
+            track["album"]
+                .as_str()
+                .filter(|a| !a.is_empty())
+                .map(String::from),
+            track["id"]
+                .as_str()
+                .filter(|id| crate::downloads::valid_id(id) && !crate::local_files::is_local_id(id))
+                .map(|id| format!("https://music.youtube.com/watch?v={id}")),
+            None,
         );
     }
 

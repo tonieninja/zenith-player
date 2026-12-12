@@ -1,22 +1,48 @@
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+    SeekDirection,
 };
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
 
 thread_local! {
     static MC: RefCell<Option<MediaControls>> = const { RefCell::new(None) };
 }
-static TRIED: AtomicBool = AtomicBool::new(false);
+// usługa multimediów bywa niegotowa tuż po zalogowaniu, więc nieudany start ponawiamy co minutę, a nie raz na sesję
+static TRIED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+const RETRY_INIT: Duration = Duration::from_secs(60);
 static PLAYING: AtomicBool = AtomicBool::new(false);
+// pozycja z ostatniej aktualizacji, z której liczymy przewijanie o krok z flyoutu Windows
+static CLOCK: Mutex<Option<(f64, Instant, f64)>> = Mutex::new(None);
+const SEEK_STEP: Duration = Duration::from_secs(10);
+
+fn position_now() -> f64 {
+    match *CLOCK.lock().unwrap_or_else(|p| p.into_inner()) {
+        Some((at, since, rate)) if PLAYING.load(Ordering::SeqCst) => {
+            at + since.elapsed().as_secs_f64() * rate
+        }
+        Some((at, ..)) => at,
+        None => 0.0,
+    }
+}
+
+fn seek_by(dir: SeekDirection, step: Duration) -> String {
+    let step = step.as_secs_f64();
+    let to = match dir {
+        SeekDirection::Forward => position_now() + step,
+        SeekDirection::Backward => position_now() - step,
+    };
+    format!("seek:{}", to.max(0.0))
+}
 
 #[derive(Clone, PartialEq, Default)]
 struct Meta {
     title: String,
     artist: String,
+    album: String,
     art: String,
     dur_ms: u64,
 }
@@ -37,6 +63,17 @@ fn hwnd(app: &AppHandle) -> Option<*mut std::ffi::c_void> {
 // własne ukryte okno: przypięte do głównego znikało razem z nim po zwolnieniu okna w zasobniku
 #[cfg(windows)]
 fn host_window() -> Option<*mut std::ffi::c_void> {
+    // ponowiony start nie może tworzyć kolejnego ukrytego okna
+    static HOST: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    if let Some(h) = HOST.get() {
+        return Some(*h as *mut std::ffi::c_void);
+    }
+    let h = new_host_window()?;
+    Some(*HOST.get_or_init(|| h as usize) as *mut std::ffi::c_void)
+}
+
+#[cfg(windows)]
+fn new_host_window() -> Option<*mut std::ffi::c_void> {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, RegisterClassW, WNDCLASSW,
@@ -80,12 +117,21 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
     let a = app.clone();
     mc.attach(move |ev| {
         let playing = PLAYING.load(Ordering::SeqCst);
+        let has_track = LAST.lock().unwrap_or_else(|p| p.into_inner()).is_some();
         let act = match ev {
-            MediaControlEvent::Toggle => Some("toggle-play"),
-            MediaControlEvent::Play if !playing => Some("toggle-play"),
-            MediaControlEvent::Pause | MediaControlEvent::Stop if playing => Some("toggle-play"),
-            MediaControlEvent::Next => Some("next"),
-            MediaControlEvent::Previous => Some("prev"),
+            MediaControlEvent::Toggle => Some("toggle-play".into()),
+            MediaControlEvent::Play if !playing => Some("toggle-play".into()),
+            MediaControlEvent::Pause | MediaControlEvent::Stop if playing => {
+                Some("toggle-play".into())
+            }
+            MediaControlEvent::Next => Some("next".into()),
+            MediaControlEvent::Previous => Some("prev".into()),
+            // suwak we flyoucie Windows i w Centrum sterowania macOS
+            MediaControlEvent::SetPosition(MediaPosition(at)) if has_track => {
+                Some(format!("seek:{}", at.as_secs_f64()))
+            }
+            MediaControlEvent::SeekBy(dir, step) if has_track => Some(seek_by(dir, step)),
+            MediaControlEvent::Seek(dir) if has_track => Some(seek_by(dir, SEEK_STEP)),
             MediaControlEvent::Raise => {
                 crate::show_main_window(&a);
                 None
@@ -93,7 +139,7 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
             _ => None,
         };
         if let Some(act) = act {
-            crate::tray_action(&a, act);
+            crate::tray_action(&a, &act);
         }
     })
     .map_err(|e| crate::diag::warn(format!("[Zenith] media controls attach failed: {e:?}")))
@@ -105,9 +151,12 @@ fn apply(app: &AppHandle, meta: Option<Meta>, meta_changed: bool, playing: bool,
     MC.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_none() {
-            if TRIED.swap(true, Ordering::SeqCst) {
+            let mut tried = TRIED_AT.lock().unwrap_or_else(|p| p.into_inner());
+            if tried.is_some_and(|at| at.elapsed() < RETRY_INIT) {
                 return;
             }
+            *tried = Some(Instant::now());
+            drop(tried);
             *slot = create(app);
         }
         let Some(mc) = slot.as_mut() else { return };
@@ -117,7 +166,7 @@ fn apply(app: &AppHandle, meta: Option<Meta>, meta_changed: bool, playing: bool,
                     let _ = mc.set_metadata(MediaMetadata {
                         title: Some(&m.title),
                         artist: Some(&m.artist),
-                        album: None,
+                        album: (!m.album.is_empty()).then_some(m.album.as_str()),
                         cover_url: (!m.art.is_empty()).then_some(m.art.as_str()),
                         duration: (m.dur_ms > 0).then(|| Duration::from_millis(m.dur_ms)),
                     });
@@ -146,16 +195,24 @@ pub fn mpris_update(
     playing: bool,
     position: f64,
     duration: f64,
-    // pola tylko dla MPRIS; SMTC nie ma głośności, tempa ani powtarzania
+    // souvlaki nie przekazuje do SMTC głośności, powtarzania ani losowania; tempo służy tylko do liczenia pozycji
     _volume: Option<f64>,
-    _rate: Option<f64>,
+    rate: Option<f64>,
     _loop_mode: Option<String>,
     _shuffle: Option<bool>,
+    _track_id: Option<String>,
+    album: Option<String>,
+    _url: Option<String>,
+    _speed_control: Option<bool>,
 ) {
     PLAYING.store(playing, Ordering::SeqCst);
+    let rate = rate.filter(|r| r.is_finite() && *r > 0.0).unwrap_or(1.0);
+    *CLOCK.lock().unwrap_or_else(|p| p.into_inner()) =
+        Some((position.max(0.0), Instant::now(), rate));
     let meta = title.map(|title| Meta {
         title,
         artist: artist.unwrap_or_default(),
+        album: album.unwrap_or_default(),
         art: art.unwrap_or_default(),
         dur_ms: (duration.max(0.0) * 1000.0) as u64,
     });
@@ -167,4 +224,24 @@ pub fn mpris_update(
     };
     let a = app.clone();
     let _ = app.run_on_main_thread(move || apply(&a, meta, changed, playing, position));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seek_steps_count_from_the_moving_position_and_stop_at_zero() {
+        PLAYING.store(false, Ordering::SeqCst);
+        *CLOCK.lock().unwrap() = Some((42.0, Instant::now(), 1.0));
+        assert_eq!(seek_by(SeekDirection::Forward, SEEK_STEP), "seek:52");
+        assert_eq!(
+            seek_by(SeekDirection::Backward, Duration::from_secs(50)),
+            "seek:0"
+        );
+        PLAYING.store(true, Ordering::SeqCst);
+        *CLOCK.lock().unwrap() = Some((42.0, Instant::now() - Duration::from_secs(4), 1.5));
+        assert!((position_now() - 48.0).abs() < 0.2);
+        PLAYING.store(false, Ordering::SeqCst);
+    }
 }
