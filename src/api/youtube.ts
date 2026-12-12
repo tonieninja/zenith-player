@@ -1262,7 +1262,8 @@ export type PlaylistInfo = {
   saved?: boolean;
 };
 
-export type OpenedCollection = Track & PlaylistInfo;
+/** `partial`: strona opuszczona w trakcie wczytywania, więc „Wstecz” otwiera ją od nowa. */
+export type OpenedCollection = Track & PlaylistInfo & { partial?: boolean };
 
 export type PlaylistLoad = PlaylistInfo & {
   items: Track[];
