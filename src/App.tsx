@@ -1672,7 +1672,7 @@ export default function App() {
       const dataSeq = ++feedSeqRef.current.mood;
       ++feedSeqRef.current.search;
       setFeedTabLoading('search', false);
-      lastCollectionRef.current = collection;
+      lastCollectionRef.current = { ...collection, partial: true };
       const plain = toPlainPlaylistId(collection.id);
       const emptyKind = plain === 'SE' ? 'episodes' : 'collection';
       setFeedTabLoading('mood', true);
@@ -1688,9 +1688,10 @@ export default function App() {
       try {
         const various = translations[lang].variousArtists;
         let named: OpenedCollection = collection;
-        const learn = (info: PlaylistInfo = {}) => {
+        const learn = (info: PlaylistInfo = {}, partial = true) => {
           const { playlistId, saved } = info;
-          named = { ...collection, title: collection.title || info.title || '', playlistId, saved };
+          const title = collection.title || info.title || '';
+          named = { ...collection, title, playlistId, saved, partial };
           lastCollectionRef.current = named;
           if (!collection.title && info.title) setBrowseTitle(info.title);
         };
@@ -1706,7 +1707,7 @@ export default function App() {
           () => dataSeq !== feedSeqRef.current.mood
         );
         if (dataSeq !== feedSeqRef.current.mood) return;
-        learn(res);
+        learn(res, !!res.cut);
         if (res.items.length) {
           setBrowseEmptyKind(null);
           setSections([
@@ -1870,6 +1871,8 @@ export default function App() {
       try {
         if (e.tab === 'home') loadHome();
         else if (e.tab === 'explore' && exploreSections.length === 0) loadExplore();
+        else if (e.collection?.partial && e.activeMood === browseMoodId(e.collection.id))
+          void openCollectionPage(e.collection);
         else navigateTo(e.tab);
       } finally {
         skipBackPushRef.current = false;
@@ -1877,7 +1880,14 @@ export default function App() {
       if (e.tab === 'search') searchBoxRef.current?.setText(e.searchQuery);
       restoreScroll(e.scrollTop);
     },
-    [setFeedTabLoading, exploreSections.length, loadHome, loadExplore, navigateTo]
+    [
+      setFeedTabLoading,
+      exploreSections.length,
+      loadHome,
+      loadExplore,
+      navigateTo,
+      openCollectionPage,
+    ]
   );
 
   const goBack = useCallback(() => {

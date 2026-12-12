@@ -1219,7 +1219,7 @@ export type PlaylistInfo = {
   saved?: boolean;
 };
 
-export type OpenedCollection = Track & PlaylistInfo;
+export type OpenedCollection = Track & PlaylistInfo & { partial?: boolean };
 
 export type PlaylistLoad = PlaylistInfo & {
   items: Track[];
