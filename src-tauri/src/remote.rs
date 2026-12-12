@@ -28,6 +28,8 @@ const BYE: &str = "{\"type\":\"bye\"}";
 const ICON: &[u8] = include_bytes!("../icons/128x128.png");
 const ICON_256: &[u8] = include_bytes!("../icons/128x128@2x.png");
 const ICON_512: &[u8] = include_bytes!("../icons/icon.png");
+// launcher Androida przycina ikonę maskable do koła 80%, więc logo ma margines na pełnym tle
+const ICON_MASKABLE: &[u8] = include_bytes!("../remote/icon-maskable.png");
 // adresy względne, bo ta sama strona działa też pod zenithplayer.me/remote/
 const MANIFEST: &str = include_str!("../remote/manifest.webmanifest");
 const MDNS_HOST: &str = "zenith.local.";
@@ -384,24 +386,13 @@ async fn manifest() -> Response {
         .into_response()
 }
 
-async fn icon256() -> Response {
+fn png(bytes: &'static [u8]) -> Response {
     (
         [
             (header::CONTENT_TYPE, "image/png"),
             (header::CACHE_CONTROL, "max-age=86400"),
         ],
-        ICON_256,
-    )
-        .into_response()
-}
-
-async fn icon512() -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "max-age=86400"),
-        ],
-        ICON_512,
+        bytes,
     )
         .into_response()
 }
@@ -592,17 +583,6 @@ async fn page() -> Response {
             ),
         ],
         PAGE_HTML.as_str(),
-    )
-        .into_response()
-}
-
-async fn icon() -> Response {
-    (
-        [
-            (header::CONTENT_TYPE, "image/png"),
-            (header::CACHE_CONTROL, "max-age=86400"),
-        ],
-        ICON,
     )
         .into_response()
 }
@@ -857,9 +837,10 @@ async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, 
         .map_err(|e| format!("port {port}: {e}"))?;
     let router = Router::new()
         .route("/", get(page))
-        .route("/icon.png", get(icon))
-        .route("/icon-256.png", get(icon256))
-        .route("/icon-512.png", get(icon512))
+        .route("/icon.png", get(|| async { png(ICON) }))
+        .route("/icon-256.png", get(|| async { png(ICON_256) }))
+        .route("/icon-512.png", get(|| async { png(ICON_512) }))
+        .route("/icon-maskable.png", get(|| async { png(ICON_MASKABLE) }))
         .route("/manifest.webmanifest", get(manifest))
         .route("/api/pair", get(api_pair))
         .route("/api/state", get(api_state))

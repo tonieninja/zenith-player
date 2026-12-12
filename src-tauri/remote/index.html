@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icon.png">
-<link rel="apple-touch-icon" href="/icon-256.png">
+<link rel="apple-touch-icon" href="icon-256.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-title" content="Zenith">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,7 +25,8 @@ body{min-height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-righ
 header{display:flex;align-items:center;gap:10px;height:44px}
 header img{width:26px;height:26px;border-radius:8px}
 header b{font-size:15px;font-weight:650;letter-spacing:.2px;color:var(--mut)}
-#dot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#e5484d;transition:background .3s,box-shadow .3s}
+#conn{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mut)}
+#dot{width:8px;height:8px;border-radius:50%;background:#e5484d;transition:background .3s,box-shadow .3s}
 #dot.on{background:#3ecf8e;box-shadow:0 0 10px #3ecf8e}
 .now{display:flex;flex-direction:column;align-items:center}
 .cover{width:var(--cover);aspect-ratio:1;margin:10px auto 0;border-radius:22px;background:var(--card) center/cover no-repeat;box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px var(--line);transform:scale(.94);transition:transform .5s cubic-bezier(.22,1,.36,1),background-image .4s}
@@ -80,6 +81,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webki
 .it .m{min-width:0;flex:1}
 .it .t{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .it .s{font-size:13px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.it .main{display:flex;align-items:center;gap:12px;flex:1;min-width:0;text-align:left;padding:0}
 .it .acts{display:flex;gap:2px}
 .it .acts button{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--mut)}
 .it .acts button:active{background:var(--card2);color:var(--txt)}
@@ -113,6 +115,12 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webki
  .panel{margin-top:10px;position:sticky;top:20px}
  #queue,#lyr{max-height:calc(100dvh - 140px)}
 }
+@media (max-width:359px){
+ .wrap{padding-left:12px;padding-right:12px}
+ .ib{width:48px;height:48px}
+ .play{width:68px;height:68px}
+ .it .acts button{width:40px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 .src{max-width:520px;margin:0 auto;padding:0 20px 20px;text-align:center;color:var(--mut);font-size:12px}
 .src a{color:inherit}
@@ -121,53 +129,62 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;-webki
 <body>
 <div id="bgart"></div>
 <div class="wrap">
-  <header><img src="icon.png" alt=""><b>Zenith Remote</b><span id="dot" title="connection"></span></header>
+  <header><img src="icon.png" alt=""><b>Zenith Remote</b><span id="conn" role="status"><span id="dot"></span><span id="conntxt"></span></span></header>
   <section class="now">
     <div class="cover" id="cover"></div>
     <div class="meta">
-      <div class="txt"><h1 id="title">Nothing playing</h1><div class="artist" id="artist">&nbsp;</div></div>
+      <div class="txt"><h1 id="title" data-t="np">Nothing playing</h1><div class="artist" id="artist">&nbsp;</div></div>
     </div>
     <div class="prog">
-      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek">
+      <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Seek" data-ta="seek">
       <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
     </div>
     <div class="row ctl">
-      <button class="ib sm" id="shuffle" aria-label="Shuffle"><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2 1.4-1.4zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4h-5.5zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2-3.2-3.1z"/></svg></button>
-      <button class="ib" id="prev" aria-label="Previous"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
-      <button class="play" id="toggle" aria-label="Play/Pause"><svg viewBox="0 0 24 24" id="picon"><path d="M8 5v14l11-7z"/></svg></button>
-      <button class="ib" id="next" aria-label="Next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
-      <button class="ib sm" id="like" aria-label="Favorites"><svg viewBox="0 0 24 24"><path id="heart" d="M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.6 11.5l1.4 1.3 1.4-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6-.1.1-.1-.1C7.1 14.2 4 11.4 4 8.5 4 6.5 5.5 5 7.5 5c1.5 0 3 1 3.6 2.4h1.9C13.5 6 15 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.9-3.1 5.7-7.9 10.1z"/></svg></button>
+      <button class="ib sm" id="shuffle" aria-label="Shuffle" data-ta="shuffle"><svg viewBox="0 0 24 24"><path d="M10.6 9.2 5.4 4 4 5.4l5.2 5.2 1.4-1.4zM14.5 4l2 2L4 18.6 5.4 20 18 7.5l2 2V4h-5.5zm.3 9.4-1.4 1.4 3.1 3.1-2 2.1H20v-5.5l-2 2-3.2-3.1z"/></svg></button>
+      <button class="ib" id="prev" aria-label="Previous" data-ta="prev"><svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg></button>
+      <button class="play" id="toggle" aria-label="Play/Pause" data-ta="toggle"><svg viewBox="0 0 24 24" id="picon"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="ib" id="next" aria-label="Next" data-ta="next"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+      <button class="ib sm" id="like" aria-label="Favorites" data-ta="like"><svg viewBox="0 0 24 24"><path id="heart" d="M16.5 3c-1.7 0-3.4.8-4.5 2.1C10.9 3.8 9.2 3 7.5 3 4.4 3 2 5.4 2 8.5c0 3.8 3.4 6.9 8.6 11.5l1.4 1.3 1.4-1.3C18.6 15.4 22 12.3 22 8.5 22 5.4 19.6 3 16.5 3zm-4.4 15.6-.1.1-.1-.1C7.1 14.2 4 11.4 4 8.5 4 6.5 5.5 5 7.5 5c1.5 0 3 1 3.6 2.4h1.9C13.5 6 15 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.9-3.1 5.7-7.9 10.1z"/></svg></button>
     </div>
     <div class="row vol">
-      <button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path id="volpath" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
-      <input type="range" id="vol" min="0" max="100" value="50" aria-label="Volume">
+      <button id="mute" aria-label="Mute" data-ta="mute"><svg viewBox="0 0 24 24"><path id="volpath" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></button>
+      <input type="range" id="vol" min="0" max="100" value="50" aria-label="Volume" data-ta="vol">
       <span id="volv">50</span>
     </div>
     <div class="pills">
-      <button class="pill" id="sleepbtn" aria-label="Sleep timer"><svg viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.6A8 8 0 0 1 12.3 2z"/></svg><span id="sleeptxt">Sleep timer</span></button>
-      <button class="pill" id="here" hidden><svg viewBox="0 0 24 24"><path d="M16 1H8a3 3 0 0 0-3 3v16a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V4a3 3 0 0 0-3-3zm1 19a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1zm-5-2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg><span>Continue on this phone</span></button>
+      <button class="pill" id="sleepbtn"><svg viewBox="0 0 24 24"><path d="M12.3 2a10 10 0 1 0 9.7 12.6A8 8 0 0 1 12.3 2z"/></svg><span id="sleeptxt" data-t="sleep">Sleep timer</span></button>
+      <button class="pill" id="here" hidden><svg viewBox="0 0 24 24"><path d="M16 1H8a3 3 0 0 0-3 3v16a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V4a3 3 0 0 0-3-3zm1 19a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1zm-5-2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"/></svg><span data-t="here">Continue on this phone</span></button>
     </div>
   </section>
   <section class="panel">
-    <div class="tabs"><button class="act" data-tab="queue">Queue</button><button data-tab="lyrics">Lyrics</button><button data-tab="search">Search</button></div>
-    <div class="tab" id="tab-lyrics" hidden><div class="lyr" id="lyr"><div class="empty">No lyrics</div></div></div>
-    <div class="tab" id="tab-queue"><div class="list" id="queue"></div></div>
-    <div class="tab" id="tab-search" hidden>
+    <div class="tabs" role="tablist"><button class="act" role="tab" id="t-queue" aria-controls="tab-queue" aria-selected="true" data-tab="queue" data-t="queue">Queue</button><button role="tab" id="t-lyrics" aria-controls="tab-lyrics" aria-selected="false" tabindex="-1" data-tab="lyrics" data-t="lyrics">Lyrics</button><button role="tab" id="t-search" aria-controls="tab-search" aria-selected="false" tabindex="-1" data-tab="search" data-t="search">Search</button></div>
+    <div class="tab" id="tab-lyrics" role="tabpanel" aria-labelledby="t-lyrics" hidden><div class="lyr" id="lyr"><div class="empty" data-t="noLyr">No lyrics</div></div></div>
+    <div class="tab" id="tab-queue" role="tabpanel" aria-labelledby="t-queue"><div class="list" id="queue"></div></div>
+    <div class="tab" id="tab-search" role="tabpanel" aria-labelledby="t-search" hidden>
       <input class="search" id="q" type="search" placeholder="Search songs, artists…" enterkeyhint="search" autocomplete="off">
       <div class="list" id="results" style="margin-top:10px"></div>
     </div>
   </section>
 </div>
-<footer class="src">Zenith by tonieninja · <a href="https://github.com/tonieninja/zenith-player/tree/main" target="_blank" rel="noopener">source code</a> · AGPL-3.0</footer>
-<div id="pin"><div class="box"><b>Connect to Zenith</b><div style="color:var(--mut);font-size:14px;margin-top:8px;line-height:1.45">Enter the PIN, or scan the QR code again in Zenith → Plugins → Phone remote</div><input class="search" id="pinin" inputmode="numeric" autocomplete="off"><button class="btn" id="pinok">Connect</button></div></div>
-<div id="toast"></div>
-<div id="sheet"><div class="box"><b>Sleep timer</b><div style="color:var(--mut);font-size:14px;margin-top:4px">Playback stops after</div><div class="opts"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="45">45 min</button><button data-m="60">1 h</button><button data-m="90">1.5 h</button><button data-m="0">Off</button></div></div></div>
+<footer class="src">Zenith by tonieninja · <a href="https://github.com/tonieninja/zenith-player/tree/main" target="_blank" rel="noopener" data-t="src">source code</a> · AGPL-3.0</footer>
+<div id="pin" role="dialog" aria-modal="true" aria-labelledby="pint" aria-describedby="pind"><div class="box"><b id="pint" data-t="pinT">Connect to Zenith</b><div id="pind" style="color:var(--mut);font-size:14px;margin-top:8px;line-height:1.45" data-t="pinD">Enter the PIN, or scan the QR code again in Zenith → Plugins → Phone remote</div><input class="search" id="pinin" inputmode="numeric" autocomplete="off" aria-label="PIN"><button class="btn" id="pinok" data-t="pinOk">Connect</button></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheett"><div class="box"><b id="sheett" data-t="sleep">Sleep timer</b><div style="color:var(--mut);font-size:14px;margin-top:4px" data-t="stopsAfter">Playback stops after</div><div class="opts"><button data-m="15">15 min</button><button data-m="30">30 min</button><button data-m="45">45 min</button><button data-m="60" data-t="h1">1 h</button><button data-m="90" data-t="h15">1.5 h</button><button data-m="0" data-t="off">Off</button></div></div></div>
 <script>
 let touchedAt=0;['touchstart','touchmove','wheel','pointerdown'].forEach(ev=>addEventListener(ev,()=>{touchedAt=Date.now()},{passive:true,capture:true}));
 function scrollWithin(box,el,center){if(!box||Date.now()-touchedAt<4000)return;if(box.scrollHeight<=box.clientHeight)return;const top=el.getBoundingClientRect().top-box.getBoundingClientRect().top+box.scrollTop;const want=center?top-(box.clientHeight-el.offsetHeight)/2:(top<box.scrollTop?top:top+el.offsetHeight>box.scrollTop+box.clientHeight?top+el.offsetHeight-box.clientHeight:box.scrollTop);box.scrollTo({top:Math.max(0,want),behavior:center?'smooth':'auto'})}
 
 (()=>{
 const $=id=>document.getElementById(id);
+const L={"en":{"np":"Nothing playing","seek":"Seek","shuffle":"Shuffle","prev":"Previous","toggle":"Play/Pause","next":"Next","like":"Favorites","mute":"Mute","vol":"Volume","sleep":"Sleep timer","here":"Continue on this phone","queue":"Queue","lyrics":"Lyrics","search":"Search","noLyr":"No lyrics","lyrHome":"Lyrics show up on your home network","searchPh":"Search songs, artists…","src":"source code","pinT":"Connect to Zenith","pinD":"Enter the PIN, or scan the QR code again in Zenith → Plugins → Phone remote","pinOk":"Connect","stopsAfter":"Playback stops after","off":"Off","h1":"1 h","h15":"1.5 h","clock":"The clocks on this phone and the computer are {n} min apart. Turn on automatic time on both.","relayLimit":"Relay server limit reached, try again later","relayDown":"Relay server unreachable","noAnswer":"Zenith isn't answering. Is it open, with the remote on?","stopsIn":"Stops in {n} min","empty":"Queue is empty","tooMany":"Too many attempts, wait a minute","play":"Play","playNext":"Play next","add":"Add to queue","noRes":"No results","sleepSet":"Sleep timer: {n}","sleepOff":"Sleep timer off","playing":"Playing","added":"Added to queue","plays":"Plays next","scan":"Scan the QR code from Zenith","scanWhere":"Plugins → Phone remote → Over the internet","paired":"Paired","used":"This QR code was already used. Scan the new one","on":"Connected","offline":"Not connected"},"pl":{"np":"Nic nie gra","seek":"Przewiń","shuffle":"Losowo","prev":"Poprzedni","toggle":"Odtwórz/Pauza","next":"Następny","like":"Ulubione","mute":"Wycisz","vol":"Głośność","sleep":"Wyłącznik czasowy","here":"Graj dalej na tym telefonie","queue":"Kolejka","lyrics":"Tekst","search":"Szukaj","noLyr":"Brak tekstu","lyrHome":"Tekst widać w sieci domowej","searchPh":"Szukaj utworów, wykonawców…","src":"kod źródłowy","pinT":"Połącz z Zenithem","pinD":"Wpisz PIN albo zeskanuj kod QR jeszcze raz w Zenith → Wtyczki → Sterowanie przez sieć","pinOk":"Połącz","stopsAfter":"Odtwarzanie zatrzyma się po","off":"Wyłącz","h1":"1 godz.","h15":"1,5 godz.","clock":"Zegary w tym telefonie i w komputerze różnią się o {n} min. Włącz automatyczny czas w obu.","relayLimit":"Limit serwera pośredniczącego wyczerpany, spróbuj później","relayDown":"Serwer pośredniczący nie odpowiada","noAnswer":"Zenith nie odpowiada. Czy jest otwarty, z włączonym sterowaniem przez sieć?","stopsIn":"Zatrzyma za {n} min","empty":"Kolejka jest pusta","tooMany":"Za dużo prób, odczekaj minutę","play":"Odtwórz","playNext":"Odtwórz jako następny","add":"Dodaj do kolejki","noRes":"Brak wyników","sleepSet":"Wyłącznik czasowy: {n}","sleepOff":"Wyłącznik czasowy wyłączony","playing":"Gra","added":"Dodano do kolejki","plays":"Zagra jako następny","scan":"Zeskanuj kod QR z Zenitha","scanWhere":"Wtyczki → Sterowanie przez sieć → Przez internet","paired":"Sparowano","used":"Ten kod QR został już użyty. Zeskanuj nowy","on":"Połączono","offline":"Brak połączenia"},"de":{"np":"Es läuft nichts","seek":"Spulen","shuffle":"Zufallswiedergabe","prev":"Zurück","toggle":"Wiedergabe/Pause","next":"Weiter","like":"Favoriten","mute":"Stumm","vol":"Lautstärke","sleep":"Schlaftimer","here":"Auf diesem Handy weiterhören","queue":"Warteschlange","lyrics":"Songtext","search":"Suche","noLyr":"Kein Songtext","lyrHome":"Songtexte erscheinen im Heimnetz","searchPh":"Songs, Künstler suchen…","src":"Quellcode","pinT":"Mit Zenith verbinden","pinD":"Gib die PIN ein oder scanne den QR-Code erneut in Zenith → Plugins → Handy-Fernbedienung","pinOk":"Verbinden","stopsAfter":"Die Wiedergabe stoppt nach","off":"Aus","h1":"1 Std.","h15":"1,5 Std.","clock":"Die Uhren von Handy und Computer weichen um {n} Min. ab. Schalte auf beiden die automatische Uhrzeit ein.","relayLimit":"Limit des Relay-Servers erreicht, versuch es später erneut","relayDown":"Relay-Server nicht erreichbar","noAnswer":"Zenith antwortet nicht. Ist es geöffnet und die Fernbedienung aktiv?","stopsIn":"Stoppt in {n} Min.","empty":"Die Warteschlange ist leer","tooMany":"Zu viele Versuche, warte eine Minute","play":"Abspielen","playNext":"Als Nächstes spielen","add":"Zur Warteschlange hinzufügen","noRes":"Keine Ergebnisse","sleepSet":"Schlaftimer: {n}","sleepOff":"Schlaftimer aus","playing":"Wird abgespielt","added":"Zur Warteschlange hinzugefügt","plays":"Läuft als Nächstes","scan":"Scanne den QR-Code aus Zenith","scanWhere":"Plugins → Handy-Fernbedienung → Über das Internet","paired":"Gekoppelt","used":"Dieser QR-Code wurde schon benutzt. Scanne den neuen","on":"Verbunden","offline":"Nicht verbunden"},"es":{"np":"No suena nada","seek":"Avanzar","shuffle":"Aleatorio","prev":"Anterior","toggle":"Reproducir/Pausa","next":"Siguiente","like":"Favoritos","mute":"Silenciar","vol":"Volumen","sleep":"Temporizador de apagado","here":"Seguir en este móvil","queue":"Cola","lyrics":"Letra","search":"Buscar","noLyr":"Sin letra","lyrHome":"La letra aparece en tu red doméstica","searchPh":"Busca canciones, artistas…","src":"código fuente","pinT":"Conectar con Zenith","pinD":"Escribe el PIN o vuelve a escanear el código QR en Zenith → Plugins → Mando desde el móvil","pinOk":"Conectar","stopsAfter":"La reproducción se detiene tras","off":"Desactivar","h1":"1 h","h15":"1,5 h","clock":"Los relojes de este móvil y del ordenador difieren en {n} min. Activa la hora automática en ambos.","relayLimit":"Límite del servidor de retransmisión alcanzado, inténtalo más tarde","relayDown":"Servidor de retransmisión inaccesible","noAnswer":"Zenith no responde. ¿Está abierto y con el mando activado?","stopsIn":"Se detiene en {n} min","empty":"La cola está vacía","tooMany":"Demasiados intentos, espera un minuto","play":"Reproducir","playNext":"Reproducir a continuación","add":"Añadir a la cola","noRes":"Sin resultados","sleepSet":"Temporizador: {n}","sleepOff":"Temporizador desactivado","playing":"Reproduciendo","added":"Añadida a la cola","plays":"Suena a continuación","scan":"Escanea el código QR desde Zenith","scanWhere":"Plugins → Mando desde el móvil → Por internet","paired":"Emparejado","used":"Este código QR ya se usó. Escanea el nuevo","on":"Conectado","offline":"Sin conexión"},"fr":{"np":"Rien en cours de lecture","seek":"Avancer","shuffle":"Lecture aléatoire","prev":"Précédent","toggle":"Lecture/Pause","next":"Suivant","like":"Favoris","mute":"Couper le son","vol":"Volume","sleep":"Minuteur de mise en veille","here":"Continuer sur ce téléphone","queue":"File d'attente","lyrics":"Paroles","search":"Recherche","noLyr":"Pas de paroles","lyrHome":"Les paroles s'affichent sur votre réseau domestique","searchPh":"Rechercher des titres, des artistes…","src":"code source","pinT":"Se connecter à Zenith","pinD":"Saisissez le PIN ou scannez à nouveau le QR code dans Zenith → Plugins → Télécommande mobile","pinOk":"Se connecter","stopsAfter":"La lecture s'arrête après","off":"Désactiver","h1":"1 h","h15":"1,5 h","clock":"Les horloges de ce téléphone et de l'ordinateur ont {n} min d'écart. Activez l'heure automatique sur les deux.","relayLimit":"Limite du serveur relais atteinte, réessayez plus tard","relayDown":"Serveur relais injoignable","noAnswer":"Zenith ne répond pas. Est-il ouvert, avec la télécommande activée ?","stopsIn":"Arrêt dans {n} min","empty":"La file d'attente est vide","tooMany":"Trop de tentatives, patientez une minute","play":"Lire","playNext":"Lire ensuite","add":"Ajouter à la file d'attente","noRes":"Aucun résultat","sleepSet":"Minuteur : {n}","sleepOff":"Minuteur désactivé","playing":"Lecture","added":"Ajouté à la file d'attente","plays":"Lu ensuite","scan":"Scannez le QR code depuis Zenith","scanWhere":"Plugins → Télécommande mobile → Par internet","paired":"Associé","used":"Ce QR code a déjà été utilisé. Scannez le nouveau","on":"Connecté","offline":"Non connecté"},"it":{"np":"Niente in riproduzione","seek":"Vai a","shuffle":"Casuale","prev":"Precedente","toggle":"Riproduci/Pausa","next":"Successivo","like":"Preferiti","mute":"Disattiva audio","vol":"Volume","sleep":"Timer di spegnimento","here":"Continua su questo telefono","queue":"Coda","lyrics":"Testo","search":"Cerca","noLyr":"Nessun testo","lyrHome":"Il testo compare sulla rete di casa","searchPh":"Cerca brani, artisti…","src":"codice sorgente","pinT":"Collegati a Zenith","pinD":"Inserisci il PIN o scansiona di nuovo il codice QR in Zenith → Plugin → Telecomando dal telefono","pinOk":"Collega","stopsAfter":"La riproduzione si ferma dopo","off":"Disattiva","h1":"1 h","h15":"1,5 h","clock":"Gli orologi di questo telefono e del computer differiscono di {n} min. Attiva l'ora automatica su entrambi.","relayLimit":"Limite del server relay raggiunto, riprova più tardi","relayDown":"Server relay non raggiungibile","noAnswer":"Zenith non risponde. È aperto, con il telecomando attivo?","stopsIn":"Si ferma tra {n} min","empty":"La coda è vuota","tooMany":"Troppi tentativi, aspetta un minuto","play":"Riproduci","playNext":"Riproduci dopo","add":"Aggiungi alla coda","noRes":"Nessun risultato","sleepSet":"Timer: {n}","sleepOff":"Timer disattivato","playing":"In riproduzione","added":"Aggiunto alla coda","plays":"Sarà il prossimo","scan":"Scansiona il codice QR da Zenith","scanWhere":"Plugin → Telecomando dal telefono → Via internet","paired":"Associato","used":"Questo codice QR è già stato usato. Scansiona quello nuovo","on":"Connesso","offline":"Non connesso"},"pt-BR":{"np":"Nada tocando","seek":"Avançar","shuffle":"Aleatório","prev":"Anterior","toggle":"Tocar/Pausar","next":"Próxima","like":"Favoritos","mute":"Silenciar","vol":"Volume","sleep":"Timer de desligamento","here":"Continuar neste celular","queue":"Fila","lyrics":"Letra","search":"Pesquisar","noLyr":"Sem letra","lyrHome":"A letra aparece na sua rede de casa","searchPh":"Pesquise músicas, artistas…","src":"código-fonte","pinT":"Conectar ao Zenith","pinD":"Digite o PIN ou escaneie o QR code de novo em Zenith → Plugins → Controle pelo celular","pinOk":"Conectar","stopsAfter":"A reprodução para depois de","off":"Desligar","h1":"1 h","h15":"1,5 h","clock":"Os relógios deste celular e do computador diferem em {n} min. Ative a hora automática nos dois.","relayLimit":"Limite do servidor de retransmissão atingido, tente mais tarde","relayDown":"Servidor de retransmissão inacessível","noAnswer":"O Zenith não está respondendo. Ele está aberto, com o controle remoto ativado?","stopsIn":"Para em {n} min","empty":"A fila está vazia","tooMany":"Tentativas demais, espere um minuto","play":"Tocar","playNext":"Tocar em seguida","add":"Adicionar à fila","noRes":"Nenhum resultado","sleepSet":"Timer: {n}","sleepOff":"Timer desligado","playing":"Tocando","added":"Adicionada à fila","plays":"Toca em seguida","scan":"Escaneie o QR code no Zenith","scanWhere":"Plugins → Controle pelo celular → Pela internet","paired":"Pareado","used":"Este QR code já foi usado. Escaneie o novo","on":"Conectado","offline":"Sem conexão"}};
+const lang=(navigator.languages||[navigator.language||'']).map(l=>/^pt/i.test(l)?'pt-BR':String(l).slice(0,2).toLowerCase()).find(l=>L[l])||'en';
+const T=(k,n)=>(L[lang][k]??L.en[k]).replace('{n}',()=>n);
+document.documentElement.lang=lang;
+document.querySelectorAll('[data-t]').forEach(e=>{e.textContent=T(e.dataset.t)});
+document.querySelectorAll('[data-ta]').forEach(e=>e.setAttribute('aria-label',T(e.dataset.ta)));
+$('q').placeholder=T('searchPh');$('q').setAttribute('aria-label',T('search'));
+function setConn(on){$('dot').classList.toggle('on',on);$('conntxt').textContent=T(on?'on':'offline')}
+setConn(false);
 // serwer odrzuca /api/ bez tego nagłówka, żeby obca strona nie mogła pytać o PIN
 const H={headers:{'X-Zenith-Remote':'1'}};
 const ICON_PLAY='M8 5v14l11-7z',ICON_PAUSE='M6 19h4V5H6v14zm8-14v14h4V5h-4z';
@@ -176,13 +193,13 @@ const HEART_OFF=$('heart').getAttribute('d');
 const VOL_ON=$('volpath').getAttribute('d'),VOL_OFF='M16.5 12A4.5 4.5 0 0 0 14 8v2.2l2.5 2.5V12zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A8.8 8.8 0 0 0 21 12c0-4.3-3-7.9-7-8.8v2.1c2.9.9 5 3.5 5 6.7zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.3 4.3c-.7.5-1.4.9-2.3 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3-9-9L4.3 3zM12 4 9.9 6.1 12 8.2V4z';
 let pin=localStorage.getItem('zenithRemotePin')||'';
 let key=localStorage.getItem('zenithRemoteKey')||'';
-let lyr=null,lyrIdx=-2,lyrTimer=0;
+let lyr=null,lyrIdx=-2,lyrTimer=0,lyrFor='';
 // link „przez internet”: temat i klucz są we fragmencie adresu, którego przeglądarka nie wysyła do serwera strony
 const onSite=location.protocol==='https:';
 if(onSite&&/(^|&)k=/.test(location.hash.slice(1)))localStorage.setItem('zenithRelay',location.hash.slice(1));
 const RS=new URLSearchParams(onSite?location.hash.slice(1)||localStorage.getItem('zenithRelay')||'':'');
 const relay=RS.get('k')&&RS.get('r')&&window.crypto&&crypto.subtle?{srv:(RS.get('s')||'https://ntfy.sh').replace(/\/+$/,''),room:RS.get('r'),k:RS.get('k')}:null;
-let es=null,helloT=0,heardAt=0,skew=0,cryptoKey=null;
+let es=null,helloT=0,heardAt=0,sentAt=0,skew=0,cryptoKey=null;
 const auth=()=>`pin=${encodeURIComponent(pin)}&key=${encodeURIComponent(key)}`;
 let ws=null,st={},seeking=false,volDrag=false,raf=0,req=0,retry=0,rt=0,lastQueueKey='';
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -199,13 +216,19 @@ async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12));const
 async function unseal(s){try{const b=b64.dec(s);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:new TextEncoder().encode('d')},await relayKey(),b.slice(12));const m=JSON.parse(new TextDecoder().decode(pt));
  // stara wiadomość z tematu nie może cofnąć stanu; prawdziwa spoza okna znaczy, że zegary się rozjechały
  const off=(m.ts||0)-Date.now();if(Math.abs(off)<120000){skew=0;return m}skew=off;toast(clockTxt());return null}catch{return null}}
-function clockTxt(){return `The clocks on this phone and the computer are ${Math.round(Math.abs(skew)/60000)} min apart. Turn on automatic time on both.`}
-function relaySend(o){seal(o).then(b=>fetch(`${relay.srv}/zr${relay.room}u?cache=no&firebase=no`,{method:'POST',body:b})).then(r=>{if(r.status===429)toast('Relay limit reached, try again later')}).catch(()=>toast('Relay unreachable'))}
-function hello(){clearTimeout(helloT);if(document.hidden)return;const at=Date.now();relaySend({cmd:'hello'});
- setTimeout(()=>{if(heardAt<at&&!document.hidden)toast(skew?clockTxt():"Zenith isn't answering. Is it open, with the remote on?")},12000);helloT=setTimeout(hello,120000)}
-function relayConnect(){if(es)es.close();es=new EventSource(`${relay.srv}/zr${relay.room}d/sse`);
- es.onopen=()=>{$('dot').classList.add('on');hello()};es.onerror=()=>$('dot').classList.remove('on');
- es.onmessage=e=>{let j;try{j=JSON.parse(e.data)}catch{return}if(j.event&&j.event!=='message')return;unseal(j.message||'').then(m=>{if(m){heardAt=Date.now();onMsg(m)}})}}
+function clockTxt(){return T('clock',Math.round(Math.abs(skew)/60000))}
+function relaySend(o){sentAt=Date.now();seal(o).then(b=>fetch(`${relay.srv}/zr${relay.room}u?cache=no&firebase=no`,{method:'POST',body:b})).then(r=>{if(r.status===429)toast(T('relayLimit'))}).catch(()=>toast(T('relayDown')))}
+// ntfy.sh przyjmuje 250 wiadomości dziennie; każda przedłuża Zenithowi attach, starszy Zenith bez attach trzyma 5 min
+function hello(keep){clearTimeout(helloT);if(document.hidden)return;
+ const gap=st.attach>300?(st.attach-180)*1000:120000,wait=sentAt+gap-Date.now();
+ if(keep&&wait>0){helloT=setTimeout(hello,wait,true);return}
+ const at=Date.now();relaySend({cmd:'hello'});
+ setTimeout(()=>{if(heardAt<at&&!document.hidden)toast(skew?clockTxt():T('noAnswer'))},12000);helloT=setTimeout(hello,Math.min(gap,120000),true)}
+function relayConnect(){clearTimeout(rt);if(es)es.close();const src=new EventSource(`${relay.srv}/zr${relay.room}d/sse`);es=src;
+ src.onopen=()=>{retry=0;setConn(true);hello()};
+ // odpowiedź inna niż 200 (np. 429 z ntfy) zamyka EventSource na dobre, więc ponawiamy sami
+ src.onerror=()=>{setConn(false);if(src.readyState===2&&es===src)rt=setTimeout(relayConnect,Math.min(60000,5000*2**retry++))};
+ src.onmessage=e=>{let j;try{j=JSON.parse(e.data)}catch{return}if(j.event&&j.event!=='message')return;unseal(j.message||'').then(m=>{if(m){heardAt=Date.now();onMsg(m)}})}}
 function onMsg(m){
  if(m.type==='state'){st=m;st.at=Date.now();render()}
  else if(m.type==='lyrics'){lyr=m;lyrIdx=-2;renderLyrics()}
@@ -213,12 +236,12 @@ function onMsg(m){
  else if(m.type==='toast')toast(m.text)}
 function pos(){if(!st.isPlaying)return st.position||0;return Math.min(st.duration||0,(st.position||0)+(Date.now()-st.at)/1000)}
 function setRange(el,v,max){el.value=v;el.style.setProperty('--p',(max?v/max*100:0)+'%')}
-function sleepTxt(){const sl=Math.max(0,(st.sleepLeft||0)-(Date.now()-(st.at||Date.now()))/1000);$('sleepbtn').classList.toggle('on',sl>0);$('sleeptxt').textContent=sl>0?'Stops in '+Math.ceil(sl/60)+' min':'Sleep timer'}
+function sleepTxt(){const sl=Math.max(0,(st.sleepLeft||0)-(Date.now()-(st.at||Date.now()))/1000);$('sleepbtn').classList.toggle('on',sl>0);$('sleeptxt').textContent=sl>0?T('stopsIn',Math.ceil(sl/60)):T('sleep')}
 function tick(){raf=0;const d=st.duration||0,p=pos();if(!seeking){setRange($('seek'),d?Math.round(p/d*1000):0,1000);$('cur').textContent=fmt(p)}sleepTxt();
  $('dur').textContent=fmt(d);if(st.isPlaying&&!document.hidden)raf=setTimeout(tick,500)}
 function render(){
  const t=st.track;
- $('title').textContent=t?t.title:'Nothing playing';$('artist').textContent=t?t.artist:'\u00a0';
+ $('title').textContent=t?t.title:T('np');$('artist').textContent=t?t.artist:'\u00a0';
  const c=safeImg(t&&t.cover);$('cover').style.backgroundImage=c?`url("${c}")`:'';$('bgart').style.backgroundImage=c?`url("${c}")`:'';
  $('picon').firstChild.setAttribute('d',st.isPlaying?ICON_PAUSE:ICON_PLAY);document.body.classList.toggle('playing',!!st.isPlaying);
  $('heart').setAttribute('d',st.liked?HEART_ON:HEART_OFF);$('like').classList.toggle('on',!!st.liked);
@@ -227,22 +250,24 @@ function render(){
  if(!volDrag){const v=Math.round((st.volume??0.5)*100);setRange($('vol'),v,100);$('volv').textContent=v}
  const q=st.queue||[],off=st.queueOffset||0,key=q.map(x=>x.id).join()+'|'+st.queueIndex+'|'+off;
  if(key!==lastQueueKey){lastQueueKey=key;
-  $('queue').innerHTML=q.length?q.map((x,i)=>`<button class="it${off+i===st.queueIndex?' cur':''}" data-i="${off+i}" data-id="${esc(x.id||'')}">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div></button>`).join(''):'<div class="empty">Queue is empty</div>';
+  $('queue').innerHTML=q.length?q.map((x,i)=>`<button class="it${off+i===st.queueIndex?' cur':''}" data-i="${off+i}" data-id="${esc(x.id||'')}">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div></button>`).join(''):`<div class="empty">${T('empty')}</div>`;
   const cur=$('queue').querySelector('.cur');if(cur&&!$('tab-queue').hidden)scrollWithin($('queue'),cur,false)}
  $('here').hidden=!(t&&/^[\w-]{11}$/.test(t.id||'')&&!/L$/.test(t.id));
  sleepTxt();
+ // bez nowego tekstu po zmianie utworu stary podświetlałby się w rytm nowego
+ const tid=t&&t.id||'';if(tid!==lyrFor){lyrFor=tid;renderLyrics()}
  clearTimeout(raf);tick();lyrTick();
 }
 function renderLyrics(){
- const el=$('lyr');if(!lyr||lyr.trackId!==(st.track&&st.track.id)){el.innerHTML=`<div class="empty">${relay?'Lyrics show up on your home network':'No lyrics'}</div>`;return}
+ const el=$('lyr');if(!lyr||lyr.trackId!==(st.track&&st.track.id)){el.innerHTML=`<div class="empty">${T(relay?'lyrHome':'noLyr')}</div>`;return}
  if(lyr.synced&&lyr.synced.length)el.innerHTML=lyr.synced.map((l,i)=>`<p data-i="${i}">${esc(l.x)||'&#9834;'}</p>`).join('');
  else if(lyr.plain)el.innerHTML=`<pre>${esc(lyr.plain)}</pre>`;
- else el.innerHTML='<div class="empty">No lyrics</div>';
+ else el.innerHTML=`<div class="empty">${T('noLyr')}</div>`;
  lyrIdx=-2;lyrTick();
 }
 function lyrTick(){
  clearTimeout(lyrTimer);
- if($('tab-lyrics').hidden||document.hidden||!lyr||!lyr.synced||!lyr.synced.length)return;
+ if($('tab-lyrics').hidden||document.hidden||!lyr||lyr.trackId!==lyrFor||!lyr.synced||!lyr.synced.length)return;
  const p=pos()+0.12;let i=-1;for(let k=lyr.synced.length-1;k>=0;k--){if(p>=lyr.synced[k].t){i=k;break}}
  if(i!==lyrIdx){const ps=$('lyr').children;for(let k=0;k<ps.length;k++){ps[k].className=k===i?'on':k<i?'past':''}lyrIdx=i;const cur=ps[i];if(cur)scrollWithin($('lyr'),cur,true)}
  if(st.isPlaying)lyrTimer=setTimeout(lyrTick,250);
@@ -253,13 +278,13 @@ function connect(){
  const proto=location.protocol==='https:'?'wss':'ws';
  const s=new WebSocket(`${proto}://${location.host}/ws?${auth()}`);ws=s;
  const later=ms=>{rt=setTimeout(connect,ms)};
- s.onopen=()=>{retry=0;$('dot').classList.add('on');$('pin').classList.remove('show')};
+ s.onopen=()=>{retry=0;setConn(true);$('pin').classList.remove('show')};
  s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMsg(m)};
- s.onclose=()=>{if(ws!==s)return;$('dot').classList.remove('on');ws=null;
-  fetch('/api/state?'+auth(),H).then(r=>{if(ws)return;if(r.status===401){$('pin').classList.add('show');$('pinin').focus()}else if(r.status===429){toast('Too many attempts, wait a minute');later(60000)}else later(Math.min(10000,500*2**retry++))}).catch(()=>{if(!ws)later(Math.min(10000,500*2**retry++))})};
+ s.onclose=()=>{if(ws!==s)return;setConn(false);ws=null;
+  fetch('/api/state?'+auth(),H).then(r=>{if(ws)return;if(r.status===401){$('pin').classList.add('show');$('pinin').focus()}else if(r.status===429){toast(T('tooMany'));later(60000)}else later(Math.min(10000,500*2**retry++))}).catch(()=>{if(!ws)later(Math.min(10000,500*2**retry++))})};
 }
 function showResults(items){
- $('results').innerHTML=items.length?items.map((x,i)=>`<div class="it" data-r="${i}">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div><div class="acts"><button data-a="playTrack" aria-label="Play"><svg viewBox="0 0 24 24"><path d="${ICON_PLAY}"/></svg></button><button data-a="playNextTrack" aria-label="Play next"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg></button><button data-a="addTrack" aria-label="Add to queue"><svg viewBox="0 0 24 24"><path d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg></button></div></div>`).join(''):'<div class="empty">No results</div>';
+ $('results').innerHTML=items.length?items.map((x,i)=>`<div class="it" data-r="${i}"><button class="main" data-a="playTrack">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div></button><div class="acts"><button data-a="playTrack" aria-label="${T('play')}"><svg viewBox="0 0 24 24"><path d="${ICON_PLAY}"/></svg></button><button data-a="playNextTrack" aria-label="${T('playNext')}"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg></button><button data-a="addTrack" aria-label="${T('add')}"><svg viewBox="0 0 24 24"><path d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg></button></div></div>`).join(''):`<div class="empty">${T('noRes')}</div>`;
  $('results')._items=items;
 }
 $('toggle').onclick=()=>{const cmd=st.isPlaying?'pause':'play';st.isPlaying=!st.isPlaying;st.position=pos();st.at=Date.now();render();send({cmd})};
@@ -267,29 +292,38 @@ function holdBtn(el,dir,tap){let t=0,iv=0,scrubbed=false;
  const stop=()=>{clearTimeout(t);clearInterval(iv);el.classList.remove('scrub');t=0;iv=0};
  el.addEventListener('pointerdown',e=>{e.preventDefault();scrubbed=false;try{el.setPointerCapture(e.pointerId)}catch(e){console.debug(e)}
   t=setTimeout(()=>{scrubbed=true;el.classList.add('scrub');const step=()=>{const d=st.duration||0;const v=Math.max(0,Math.min(d?d-1:0,pos()+dir*5));st.position=v;st.at=Date.now();tick();send({cmd:'seek',value:v})};step();iv=setInterval(step,300)},450)});
- el.addEventListener('pointerup',()=>{const was=scrubbed;stop();if(!was)tap()});
- el.addEventListener('pointercancel',stop);el.addEventListener('contextmenu',e=>e.preventDefault())}
+ el.addEventListener('pointerup',stop);el.addEventListener('pointercancel',stop);el.addEventListener('contextmenu',e=>e.preventDefault());
+ // Enter, spacja i czytnik ekranu dają sam click; po przytrzymaniu click nie zmienia utworu
+ el.addEventListener('click',()=>{if(scrubbed)scrubbed=false;else tap()})}
 holdBtn($('next'),1,()=>send({cmd:'next'}));holdBtn($('prev'),-1,()=>send({cmd:'prev'}));
-$('sleepbtn').onclick=()=>$('sheet').classList.add('show');
+$('sleepbtn').onclick=()=>{$('sheet').classList.add('show');$('sheet').querySelector('button').focus()};
+const closeSheet=()=>{$('sheet').classList.remove('show');$('sleepbtn').focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('sheet').classList.contains('show'))closeSheet()});
 // YouTube otwiera utwór w swojej aplikacji od tej samej sekundy, a Zenith staje
 $('here').onclick=()=>{const t=st.track;if(!t)return;window.open(`https://youtu.be/${encodeURIComponent(t.id)}?t=${Math.floor(pos())}`,'_blank','noopener');if(st.isPlaying)send({cmd:'pause'})};
-$('sheet').onclick=e=>{const b=e.target.closest('[data-m]');if(b){send({cmd:'sleep',minutes:+b.dataset.m});toast(+b.dataset.m?'Sleep timer: '+b.textContent:'Sleep timer off')}if(b||e.target.id==='sheet')$('sheet').classList.remove('show')};
+$('sheet').onclick=e=>{const b=e.target.closest('[data-m]');if(b){send({cmd:'sleep',minutes:+b.dataset.m});toast(+b.dataset.m?T('sleepSet',b.textContent):T('sleepOff'))}if(b||e.target.id==='sheet')closeSheet()};
 $('like').onclick=()=>{send({cmd:'like'})};$('shuffle').onclick=()=>send({cmd:'shuffle'});$('mute').onclick=()=>send({cmd:'mute'});
 const sk=$('seek');sk.oninput=()=>{seeking=true;setRange(sk,+sk.value,1000);$('cur').textContent=fmt(sk.value/1000*(st.duration||0))};
 sk.onchange=()=>{const t=sk.value/1000*(st.duration||0);st.position=t;st.at=Date.now();seeking=false;send({cmd:'seek',value:t})};
 const vl=$('vol');let vt=0;vl.oninput=()=>{volDrag=true;setRange(vl,+vl.value,100);$('volv').textContent=vl.value;const now=Date.now();if(now-vt>80){vt=now;send({cmd:'volume',value:vl.value/100})}};
 vl.onchange=()=>{volDrag=false;send({cmd:'volume',value:vl.value/100})};
 $('queue').onclick=e=>{const b=e.target.closest('[data-i]');if(b)send({cmd:'jump',index:+b.dataset.i,id:b.dataset.id})};
-$('results').onclick=e=>{const b=e.target.closest('[data-a]'),row=e.target.closest('[data-r]');if(!row)return;const it=$('results')._items[+row.dataset.r];const a=b?b.dataset.a:'playTrack';send({cmd:a,track:it});toast(a==='playTrack'?'Playing':a==='addTrack'?'Added to queue':'Plays next')};
+$('results').onclick=e=>{const b=e.target.closest('[data-a]'),row=e.target.closest('[data-r]');if(!b||!row)return;const it=$('results')._items[+row.dataset.r];const a=b.dataset.a;send({cmd:a,track:it});toast(T(a==='playTrack'?'playing':a==='addTrack'?'added':'plays'))};
 let qt=0;$('q').oninput=()=>{clearTimeout(qt);const v=$('q').value.trim();if(!v){showResults([]);return}qt=setTimeout(()=>{req++;send({cmd:'search',query:v,req})},350)};
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('act',x===b));$('tab-queue').hidden=b.dataset.tab!=='queue';$('tab-search').hidden=b.dataset.tab!=='search';$('tab-lyrics').hidden=b.dataset.tab!=='lyrics';if(b.dataset.tab==='lyrics'){lyrIdx=-2;lyrTick()}if(b.dataset.tab==='search')$('q').focus()});
+const tabs=[...document.querySelectorAll('.tabs button')];
+$('t-queue').parentNode.onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(!d)return;const i=tabs.indexOf(document.activeElement);if(i<0)return;const n=tabs[(i+d+tabs.length)%tabs.length];n.focus();n.click()};
+tabs.forEach(b=>b.onclick=()=>{tabs.forEach(x=>{x.classList.toggle('act',x===b);x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1});$('tab-queue').hidden=b.dataset.tab!=='queue';$('tab-search').hidden=b.dataset.tab!=='search';$('tab-lyrics').hidden=b.dataset.tab!=='lyrics';if(b.dataset.tab==='lyrics'){lyrIdx=-2;lyrTick()}if(b.dataset.tab==='search')$('q').focus()});
 $('pinok').onclick=()=>{pin=$('pinin').value.trim();localStorage.setItem('zenithRemotePin',pin);connect()};
 $('pinin').onkeydown=e=>{if(e.key==='Enter')$('pinok').click()};
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay)hello();else if(!ws&&!onSite)connect();render()}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay){if(es&&es.readyState===2)relayConnect();else hello()}else if(!ws&&!onSite)connect();render()}});
+// iOS nie dzieli localStorage Safari z ikoną na ekranie głównym, więc start_url niesie #r=…&k=…
+if(relay)fetch('manifest.webmanifest').then(r=>r.json()).then(m=>{const abs=u=>new URL(u,location.href).href;
+ m.start_url=location.origin+location.pathname+'#'+(location.hash.slice(1)||localStorage.getItem('zenithRelay'));m.scope=abs(m.scope);m.icons.forEach(i=>{i.src=abs(i.src)});
+ document.querySelector('link[rel=manifest]').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m))}).catch(()=>{});
 (async()=>{if(relay){relayConnect();return}
- if(onSite){$('title').textContent='Scan the QR code from Zenith';$('artist').textContent='Plugins → Phone remote → Over the internet';return}
+ if(onSite){$('title').textContent=T('scan');$('artist').textContent=T('scanWhere');return}
  const t=new URLSearchParams(location.search).get('pair');
- if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''),H);if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast('Paired')}else if(!key){toast('This QR code was already used. Scan the new one')}}catch(e){console.debug(e)}
+ if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''),H);if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast(T('paired'))}else if(!key){toast(T('used'))}}catch(e){console.debug(e)}
   history.replaceState(null,'','/')}
  connect()})();
 })();

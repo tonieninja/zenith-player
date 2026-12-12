@@ -1,37 +1,53 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
 
 const LOG = resolve('src-tauri', process.env.ZENITH_REMOTE_E2E_LOG || 'target-e2e-cmds.log');
+// serwer dopisuje log w trakcie odczytu, więc niedokończona ostatnia linia jest pomijana
 const cmds = () =>
   existsSync(LOG)
     ? readFileSync(LOG, 'utf8')
         .split('\n')
-        .filter(Boolean)
+        .slice(0, -1)
         .map((l) => JSON.parse(l))
     : [];
 
-async function unlock(page: Page) {
+// serwer blokuje wszystkich po 20 błędnych PIN-ach na minutę, więc okno PIN przechodzi tylko test bramki
+async function unlock(page: Page, dialog = false) {
+  if (!dialog) await page.addInitScript(() => localStorage.setItem('zenithRemotePin', '4321'));
   await page.goto('/');
-  await expect(page.locator('#pin')).toHaveClass(/show/);
-  await page.fill('#pinin', '4321');
-  await page.click('#pinok');
-  await expect(page.locator('#title')).toHaveText('E2E Song');
+  if (dialog) {
+    await expect(page.locator('#pin')).toHaveClass(/show/);
+    await page.fill('#pinin', '4321');
+    await page.click('#pinok');
+  }
+  // po odrzuconym połączeniu bez PIN-u Chromium wstrzymuje następny WebSocket na 3-7 s
+  await expect(page.locator('#title')).toHaveText('E2E Song', { timeout: 15_000 });
 }
 
 test('manifest and icons for the home-screen app', async ({ request }) => {
   const m = await (await request.get('/manifest.webmanifest')).json();
   expect(m.display).toBe('standalone');
-  expect((await request.get('/icon-512.png')).headers()['content-type']).toContain('image/png');
+  // tablet w poziomie też ma pilota
+  expect(m.orientation).toBeUndefined();
+  expect(m.icons.find((i: { purpose?: string }) => i.purpose === 'maskable').src).toBe(
+    'icon-maskable.png'
+  );
+  for (const icon of ['/icon-512.png', '/icon-256.png', '/icon-maskable.png'])
+    expect((await request.get(icon)).headers()['content-type']).toContain('image/png');
+  // przez internet strona leży w /remote/, więc ścieżka bezwzględna dawała 404
+  expect(await (await request.get('/')).text()).toContain(
+    'rel="apple-touch-icon" href="icon-256.png"'
+  );
 });
 
 test('PIN gate, state and controls', async ({ page }) => {
-  await unlock(page);
+  await unlock(page, true);
   await expect(page.locator('#artist')).toHaveText('Test Artist');
   const before = cmds().length;
   await page.click('#toggle');
-  await page.locator('#next').dispatchEvent('pointerdown');
-  await page.locator('#next').dispatchEvent('pointerup');
+  await page.click('#next');
   await expect
     .poll(() =>
       cmds()
@@ -39,14 +55,39 @@ test('PIN gate, state and controls', async ({ page }) => {
         .map((c) => c.cmd)
     )
     .toEqual(expect.arrayContaining(['pause', 'next']));
+  await page.waitForTimeout(300);
+  expect(
+    cmds()
+      .slice(before)
+      .filter((c) => c.cmd === 'next')
+  ).toHaveLength(1);
+});
+
+test('next and previous work from the keyboard', async ({ page }) => {
+  await unlock(page);
+  const before = cmds().length;
+  await page.focus('#next');
+  await page.keyboard.press('Enter');
+  await page.focus('#prev');
+  await page.keyboard.press('Space');
+  await expect
+    .poll(() =>
+      cmds()
+        .slice(before)
+        .map((c) => c.cmd)
+    )
+    .toEqual(['next', 'prev']);
 });
 
 test('hold next to scrub forward', async ({ page }) => {
   await unlock(page);
   const before = cmds().length;
-  await page.locator('#next').dispatchEvent('pointerdown');
+  const box = (await page.locator('#next').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
   await page.waitForTimeout(1200);
-  await page.locator('#next').dispatchEvent('pointerup');
+  await page.mouse.up();
+  await page.waitForTimeout(300);
   const seeks = cmds()
     .slice(before)
     .filter((c) => c.cmd === 'seek');
@@ -77,6 +118,194 @@ test('synced lyrics highlight the current line', async ({ page }) => {
   await unlock(page);
   await page.click('button[data-tab="lyrics"]');
   await expect(page.locator('#lyr .on')).toHaveText('current line');
+});
+
+// wiadomości od Zenitha wstrzyknięte w prawdziwe połączenie z serwerem testowym
+async function tap(page: Page) {
+  let ws: WebSocketRoute | null = null;
+  await page.routeWebSocket(/\/ws/, (route) => {
+    route.connectToServer();
+    ws = route;
+  });
+  return (m: object) => ws!.send(JSON.stringify(m));
+}
+
+test('lyrics of the previous song do not follow the next one', async ({ page }) => {
+  const push = await tap(page);
+  await unlock(page);
+  await page.click('button[data-tab="lyrics"]');
+  await expect(page.locator('#lyr .on')).toHaveText('current line');
+  push({
+    type: 'state',
+    isPlaying: true,
+    position: 65,
+    duration: 200,
+    track: { id: 't2', title: 'Next Song', artist: 'Other', cover: '' },
+    queue: [],
+  });
+  await expect(page.locator('#title')).toHaveText('Next Song');
+  await expect(page.locator('#lyr .empty')).toBeVisible();
+  await expect(page.locator('#lyr .on')).toHaveCount(0);
+});
+
+test('search results are buttons and tabs follow the tab pattern', async ({ page }) => {
+  const push = await tap(page);
+  await unlock(page);
+  await expect(page.locator('[role="tablist"] [role="tab"]')).toHaveCount(3);
+  await page.focus('#t-queue');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#t-search')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#t-queue')).toHaveAttribute('aria-selected', 'false');
+  await expect(page.locator('#tab-search')).toBeVisible();
+  const typed = cmds().length;
+  await page.fill('#q', 'test');
+  await expect
+    .poll(() =>
+      cmds()
+        .slice(typed)
+        .some((c) => c.cmd === 'search')
+    )
+    .toBe(true);
+  const req = cmds()
+    .slice(typed)
+    .find((c) => c.cmd === 'search').req;
+  push({
+    type: 'search',
+    req,
+    items: [{ id: 'abcdefghijk', title: 'Found Song', artist: 'Someone', cover: '' }],
+  });
+  const main = page.locator('#results button.main');
+  await expect(main).toHaveText(/Found Song/);
+  const before = cmds().length;
+  await main.focus();
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(() =>
+      cmds()
+        .slice(before)
+        .map((c) => c.cmd)
+    )
+    .toEqual(['playTrack']);
+  await expect(page.locator('#toast')).toHaveAttribute('aria-live', 'polite');
+  await expect(page.locator('#conntxt')).toHaveText('Connected');
+});
+
+test('controls fit a 320 px screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await unlock(page);
+  for (const id of ['shuffle', 'prev', 'toggle', 'next', 'like']) {
+    const b = (await page.locator(`#${id}`).boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(0);
+    expect(b.x + b.width).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+});
+
+test.describe('on a Polish phone', () => {
+  test.use({ locale: 'pl-PL' });
+  test('the page speaks the phone language', async ({ page }) => {
+    await unlock(page);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'pl');
+    await expect(page.locator('#t-queue')).toHaveText('Kolejka');
+    await expect(page.locator('#next')).toHaveAttribute('aria-label', 'Następny');
+    await expect(page.locator('#conntxt')).toHaveText('Połączono');
+    await expect(page.locator('#pin')).toHaveAttribute('role', 'dialog');
+    await expect(page.locator('#pint')).toHaveText('Połącz z Zenithem');
+  });
+});
+
+// przez internet: strona na HTTPS i serwer ntfy podstawione trasami, wiadomości szyfrowane jak w Zenicie
+const SITE = 'https://zenith.test/remote/';
+const RELAY = 'https://relay.test';
+const RAW = webcrypto.getRandomValues(new Uint8Array(32));
+const KEY = Buffer.from(RAW).toString('base64url');
+const LINK = `${SITE}#r=room1&k=${KEY}&s=${RELAY}`;
+const CORS = { 'access-control-allow-origin': '*' };
+
+async function seal(o: object) {
+  const key = await webcrypto.subtle.importKey('raw', RAW, 'AES-GCM', false, ['encrypt']);
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const body = new TextEncoder().encode(JSON.stringify({ ...o, ts: Date.now() }));
+  const ad = new TextEncoder().encode('d');
+  const ct = await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: ad }, key, body);
+  return Buffer.concat([iv, new Uint8Array(ct)]).toString('base64url');
+}
+
+async function site(page: Page, sse: (n: number) => { status: number; body: string }) {
+  const posts: number[] = [];
+  let opens = 0;
+  await page.route(`${SITE}**`, (r) => {
+    const f = new URL(r.request().url()).pathname.replace('/remote/', '') || 'index.html';
+    const file = resolve('src-tauri/remote', f);
+    if (!existsSync(file)) return r.fulfill({ status: 404 });
+    return r.fulfill({
+      body: readFileSync(file),
+      contentType: f.endsWith('.html') ? 'text/html' : undefined,
+    });
+  });
+  await page.route(`${RELAY}/zrroom1d/sse`, (r) => {
+    const { status, body } = sse(++opens);
+    return r.fulfill({ status, body, headers: { ...CORS, 'content-type': 'text/event-stream' } });
+  });
+  await page.route(`${RELAY}/zrroom1u**`, (r) => {
+    posts.push(Date.now());
+    return r.fulfill({ status: 200, body: '{}', headers: CORS });
+  });
+  return { posts, opens: () => opens };
+}
+
+// retry na godzinę, bo inaczej przeglądarka sama otwiera strumień od nowa po końcu odpowiedzi
+const stream = async (...msgs: object[]) =>
+  'retry: 3600000\n\n' +
+  (await Promise.all(msgs.map(seal)))
+    .map((m) => `data: ${JSON.stringify({ event: 'message', message: m })}\n\n`)
+    .join('');
+
+test('over the internet the page reconnects after the relay refuses', async ({ page }) => {
+  const body = await stream({ type: 'state', track: null, queue: [] });
+  const relay = await site(page, (n) =>
+    n === 1 ? { status: 429, body: '' } : { status: 200, body }
+  );
+  await page.goto(LINK);
+  await expect.poll(relay.opens, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  // hello idzie dopiero z onopen, więc to dowód, że drugie połączenie doszło do skutku
+  await expect.poll(() => relay.posts.length).toBeGreaterThanOrEqual(1);
+});
+
+test('over the internet the home-screen app keeps the link', async ({ page }) => {
+  const body = await stream({ type: 'state', track: null, queue: [] });
+  await site(page, () => ({ status: 200, body }));
+  await page.goto(LINK);
+  await expect(page.locator('link[rel=manifest]')).toHaveAttribute('href', /^data:/);
+  const cdp = await page.context().newCDPSession(page);
+  const got = await cdp.send('Page.getAppManifest');
+  expect(got.errors).toEqual([]);
+  const m = JSON.parse(got.data!);
+  expect(m.start_url).toBe(LINK);
+  expect(m.scope).toBe(SITE);
+  expect(m.icons.every((i: { src: string }) => i.src.startsWith(SITE))).toBe(true);
+});
+
+test('over the internet hello waits for the time Zenith keeps the phone', async ({ page }) => {
+  await page.clock.install();
+  const body = await stream({ type: 'state', track: null, queue: [], attach: 900 });
+  // kolejne otwarcia strumienia odrzucone, żeby hello z onopen nie mieszało się z podtrzymaniem
+  const relay = await site(page, (n) =>
+    n === 1 ? { status: 200, body } : { status: 204, body: '' }
+  );
+  await page.goto(LINK);
+  await expect.poll(() => relay.posts.length).toBe(1);
+  await page.clock.runFor('02:30');
+  await page.waitForTimeout(300);
+  expect(relay.posts).toHaveLength(1);
+  await page.clock.runFor('10:00');
+  // po runFor fetch z hello rusza dopiero przy kolejnym wywołaniu w stronie
+  await expect
+    .poll(async () => {
+      await page.evaluate(() => 0);
+      return relay.posts.length;
+    })
+    .toBe(2);
 });
 
 test('previous, shuffle, like, mute and volume send commands', async ({ page }) => {

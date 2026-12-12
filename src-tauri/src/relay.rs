@@ -19,8 +19,8 @@ const PAGE: &str = "https://zenithplayer.me/remote/";
 const MAX_MSG: usize = 4000;
 // ntfy.sh odnawia jedno żądanie na 5 s i przyjmuje 250 wiadomości dziennie z jednego adresu
 const PUBLISH_GAP: Duration = Duration::from_secs(5);
-// telefon mówi „hello” co dwie minuty, póki strona jest na wierzchu; bez niego stan nie wychodzi
-const ATTACHED_FOR: Duration = Duration::from_secs(300);
+// stan wychodzi tylko do telefonu, który odezwał się w tym czasie; strona ponawia „hello” 3 min przed końcem
+const ATTACHED_FOR: Duration = Duration::from_secs(900);
 const FRESH_MS: i64 = 120_000;
 const CLOCK_TELL_GAP: Duration = Duration::from_secs(60);
 const OWN_CLOCK_TELL_GAP: Duration = Duration::from_secs(3600);
@@ -469,6 +469,7 @@ fn compact(st: &Value, keep: usize) -> Value {
         },
         "queue": q[from..to].iter().map(small).collect::<Vec<_>>(),
         "queueOffset": off + from,
+        "attach": ATTACHED_FOR.as_secs(),
     });
     for k in [
         "isPlaying",
@@ -1089,6 +1090,8 @@ mod tests {
         });
         let c = compact(&st, 7);
         assert_eq!(c["queueOffset"], 1149);
+        // strona pilota planuje z tego następne „hello”
+        assert_eq!(c["attach"], 900);
         assert_eq!(c["queue"].as_array().unwrap().len(), 9);
         assert_eq!(c["queue"][1]["id"], "id000000150");
         assert!(c["queue"][0].get("cover").is_none());
