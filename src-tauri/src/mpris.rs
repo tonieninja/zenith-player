@@ -240,7 +240,7 @@ impl Player {
     fn rate(&self) -> f64 {
         self.st.rate()
     }
-    // shortcut: bez okna tempo z MPRIS jest pomijane, bo wtyczka tempa żyje w oknie; dodać, gdy ktoś zgłosi
+    // wtyczka tempa żyje w oknie, więc bez okna akcja „rate:” je budzi, tak jak losowanie
     #[zbus(property)]
     fn set_rate(&mut self, r: f64) {
         // specyfikacja: 0 działa jak pauza, a wartość spoza zakresu trzeba pominąć
