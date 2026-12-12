@@ -12,3 +12,9 @@ it('every window blocks plugins and a foreign <base>', () => {
     expect(csp).toMatch(/base-uri\s+'none'/);
   }
 });
+
+it('lets a guest reach the listening room on this computer', () => {
+  const header: string = JSON.parse(confRaw).app.security.csp;
+  expect(header).toMatch(/connect-src[^;]*\sws:/);
+  expect(indexHtml).toMatch(/connect-src[^;]*\sws:\/\/127\.0\.0\.1:\*/);
+});
