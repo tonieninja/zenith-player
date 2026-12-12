@@ -2,6 +2,7 @@
 // model i ONNX Runtime ważą razem ~57 MB, więc pobierają się dopiero po włączeniu karaoke, a nie z instalatorem
 
 use futures_util::StreamExt;
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 use realfft::num_complex::Complex32;
@@ -359,29 +360,29 @@ async fn install_from(lib: &Lib) -> Result<(), String> {
 fn session() -> Result<Session, String> {
     let lib = lib_path().ok_or("no runtime")?;
     // pamiętamy tylko udany start: po doinstalowaniu Visual C++ kolejna próba ma szansę bez restartu
-    static INIT: Mutex<bool> = Mutex::new(false);
-    let mut ready = INIT.lock().unwrap_or_else(|e| e.into_inner());
-    if !*ready {
-        // ort panikuje przy bibliotece, której system nie załaduje (np. bez Visual C++), więc sprawdzamy ją sami
-        let l = unsafe { libloading::Library::new(&lib) }.map_err(|e| format!("runtime: {e}"))?;
-        unsafe { l.get::<unsafe extern "C" fn()>(b"OrtGetApiBase\0") }
-            .map_err(|e| format!("runtime: {e}"))?;
-        ort::init_from(lib.to_string_lossy().to_string())
-            .commit()
-            .map(|_| ())
-            .map_err(|e| format!("runtime: {e}"))?;
-        *ready = true;
-    }
-    drop(ready);
+    static ENV: Mutex<Option<Environment>> = Mutex::new(None);
+    let env = {
+        let mut env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        match &*env {
+            Some(ready) => ready.clone(),
+            None => env.insert(start(&lib)?).clone(),
+        }
+    };
     // połowa rdzeni zostawia zapas na odtwarzanie i okno
     let threads = std::thread::available_parallelism().map_or(2, |n| n.get().div_ceil(2));
-    let e = |e: ort::Error| e.to_string();
-    Session::builder()
-        .map_err(e)?
+    Session::builder(&env)
+        .map_err(|e| e.to_string())?
         .with_intra_threads(threads)
-        .map_err(e)?
+        .map_err(|e| e.to_string())?
         .commit_from_file(model_path().ok_or("no model")?)
-        .map_err(e)
+        .map_err(|e| e.to_string())
+}
+
+fn start(lib: &Path) -> Result<Environment, String> {
+    ort::init_from(lib)
+        .map_err(|e| format!("runtime: {e}"))?
+        .build()
+        .map_err(|e| format!("runtime: {e}"))
 }
 
 fn infer(s: &mut Session, x: Vec<f32>) -> Result<Vec<f32>, String> {
@@ -831,8 +832,11 @@ mod tests {
     fn the_real_model_runs_through_onnx_runtime() {
         let lib = std::env::var("KARAOKE_ORT").unwrap();
         let model = std::env::var("KARAOKE_MODEL").unwrap();
-        ort::init_from(lib).commit().unwrap();
-        let mut s = Session::builder().unwrap().commit_from_file(model).unwrap();
+        let env = start(Path::new(&lib)).unwrap();
+        let mut s = Session::builder(&env)
+            .unwrap()
+            .commit_from_file(model)
+            .unwrap();
         let pcm = sine(8.0, 220.0);
         let t = std::time::Instant::now();
         let out = mdx(pcm.clone(), &mut |x| infer(&mut s, x), &|_| {}, &|| false).unwrap();
