@@ -348,7 +348,6 @@ const PRELUDE: &str = r#"
 
 struct Loaded {
     id: String,
-    rt: Runtime,
     ctx: Context,
     // termin osobny dla każdej wtyczki: wspólny zerowałby się w trakcie cudzego wywołania
     deadline: Arc<AtomicU64>,
@@ -356,13 +355,16 @@ struct Loaded {
     strikes: u32,
 }
 
+fn thrown(v: &rquickjs::Value<'_>) -> Option<String> {
+    match v.as_exception() {
+        Some(ex) => Some(ex.message().unwrap_or_default()),
+        None => v.as_string().and_then(|s| s.to_string().ok()),
+    }
+}
+
 fn js_err(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
     if matches!(e, rquickjs::Error::Exception) {
-        let v = ctx.catch();
-        if let Some(ex) = v.as_exception() {
-            return ex.message().unwrap_or_default();
-        }
-        if let Some(s) = v.as_string().and_then(|s| s.to_string().ok()) {
+        if let Some(s) = thrown(&ctx.catch()) {
             return s;
         }
     }
@@ -431,7 +433,6 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
     host.flush();
     Ok(Loaded {
         id: m.id.clone(),
-        rt,
         ctx,
         deadline,
         host,
@@ -442,20 +443,19 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
 fn emit(p: &mut Loaded, event: &str, payload: &Value) {
     p.deadline
         .store(now_ms() + CALL_BUDGET_MS, Ordering::Relaxed);
-    let mut r = p.ctx.with(|ctx| -> Result<(), String> {
+    let r = p.ctx.with(|ctx| -> Result<(), String> {
         let f: Function = ctx
             .globals()
             .get("__zenithEmit")
             .map_err(|e| e.to_string())?;
         f.call::<_, ()>((event, payload.to_string()))
-            .map_err(|e| js_err(&ctx, e))
+            .map_err(|e| js_err(&ctx, e))?;
+        // async w obsłudze zdarzenia dokańcza się tutaj, w tym samym limicie czasu
+        ctx.drain_jobs().map_err(|e| {
+            let v = e.into_value(&ctx).ok();
+            v.as_ref().and_then(thrown).unwrap_or_else(|| e.to_string())
+        })
     });
-    // async w obsłudze zdarzenia dokańcza się tutaj, w tym samym limicie czasu
-    while r.is_ok() && p.rt.is_job_pending() {
-        if let Err(e) = p.rt.execute_pending_job() {
-            r = Err(e.to_string());
-        }
-    }
     p.deadline.store(u64::MAX, Ordering::Relaxed);
     p.host.flush();
     if let Err(e) = r {
@@ -812,6 +812,16 @@ mod tests {
         emit(&mut p, "tick", &json!({}));
         assert!(t.elapsed() < Duration::from_secs(2));
         assert_eq!(p.strikes, 1);
+        // pętla po await biegnie już w kolejce zadań, a limit ma ją przerwać tak samo
+        let mut later = load(
+            &manifest(&[]),
+            "zenith.on('tick', async () => { await 0; for (;;) {} });",
+            None,
+        )
+        .unwrap();
+        emit(&mut later, "tick", &json!({}));
+        assert!(t.elapsed() < Duration::from_secs(4));
+        assert_eq!(later.strikes, 1);
         // zwykły wyjątek w obsłudze to błąd wtyczki, nie przekroczenie limitu
         let mut q = load(
             &manifest(&[]),
