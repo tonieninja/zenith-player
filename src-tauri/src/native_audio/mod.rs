@@ -64,6 +64,8 @@ struct Deck {
     want_play: bool,
     buffering: bool,
     pending_seek: Option<f64>,
+    // tempo albo tonacja zmienione w trakcie wczytywania: dekoder dostał stare przy Load
+    retune: bool,
     errored: bool,
     gen: u64,
     last_t: f64,
@@ -73,6 +75,39 @@ struct Deck {
     // przerwy w trakcie grania tego utworu; ładowanie i dobieranie danych po przewinięciu się nie liczą
     underruns: u32,
     seek_at: Option<Instant>,
+}
+
+impl Deck {
+    fn new(tx: Sender<DecCmd>, out: Arc<DeckOut>) -> Self {
+        Deck {
+            tx,
+            out,
+            buf: None,
+            src: String::new(),
+            alt: false,
+            ready: 0,
+            dur: None,
+            ended: false,
+            gain: 1.0,
+            want_play: false,
+            buffering: false,
+            pending_seek: None,
+            retune: false,
+            errored: false,
+            gen: 0,
+            last_t: 0.0,
+            norm: 1.0,
+            loud_sum: 0.0,
+            loud_n: 0,
+            underruns: 0,
+            seek_at: None,
+        }
+    }
+
+    // ten sam plik bez ponownego pobierania; wersja karaoke i zepsuty bufor nie są oryginałem
+    fn holds(&self, url: &str) -> bool {
+        self.src == url && !self.errored && !self.alt
+    }
 }
 
 struct State {
@@ -125,28 +160,7 @@ fn start(app: Option<AppHandle>) -> Option<&'static Engine> {
     let decks = outs
         .into_iter()
         .enumerate()
-        .map(|(i, out)| Deck {
-            tx: decode::spawn(i, out.clone(), on_deck_event),
-            out,
-            buf: None,
-            src: String::new(),
-            alt: false,
-            ready: 0,
-            dur: None,
-            ended: false,
-            gain: 1.0,
-            want_play: false,
-            buffering: false,
-            pending_seek: None,
-            errored: false,
-            gen: 0,
-            last_t: 0.0,
-            norm: 1.0,
-            loud_sum: 0.0,
-            loud_n: 0,
-            underruns: 0,
-            seek_at: None,
-        })
+        .map(|(i, out)| Deck::new(decode::spawn(i, out.clone(), on_deck_event), out))
         .collect();
     let st = State {
         decks,
@@ -284,6 +298,7 @@ fn stop_deck(d: &mut Deck) {
     d.want_play = false;
     d.buffering = false;
     d.pending_seek = None;
+    d.retune = false;
     d.errored = false;
     d.last_t = 0.0;
     d.underruns = 0;
@@ -300,7 +315,7 @@ fn open_src(st: &State, url: &str) -> (Arc<Buf>, bool) {
     let buf = st
         .decks
         .iter()
-        .filter(|d| d.src == url && !d.errored && !d.alt)
+        .filter(|d| d.holds(url))
         .find_map(|d| d.buf.as_ref()?.fork())
         .unwrap_or_else(|| source::open(url));
     (buf, false)
@@ -328,6 +343,18 @@ fn load_deck(d: &mut Deck, url: &str, (buf, alt): (Arc<Buf>, bool), rate: f64, l
         rate,
         lead,
     });
+}
+
+// seek w miejscu wprowadza nowe tempo i tonację; skończony utwór zostaje skończony, play zacznie go od zera
+fn retune(decks: &mut [Deck], rate: f64) {
+    for d in decks.iter_mut().filter(|d| !d.ended && !d.src.is_empty()) {
+        if d.ready >= 4 {
+            let t = pos_of(d);
+            do_seek(d, t, rate);
+        } else {
+            d.retune = true;
+        }
+    }
 }
 
 fn do_seek(d: &mut Deck, t: f64, rate: f64) {
@@ -368,10 +395,9 @@ fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
                 if d.ready < 4 && !d.src.is_empty() {
                     d.dur = dur;
                     d.ready = 4;
-                    if let Some(t) = d.pending_seek.take() {
-                        if t > 0.05 {
-                            do_seek(d, t, rate);
-                        }
+                    let t = d.pending_seek.take().unwrap_or(0.0);
+                    if std::mem::take(&mut d.retune) || t > 0.05 {
+                        do_seek(d, t, rate);
                     }
                     out.extend(["loadedmetadata", "durationchange", "canplay"]);
                     if d.want_play && !d.buffering {
@@ -745,8 +771,10 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             }
             Cmd::Volume { v } => {
                 st.master = v.clamp(0.0, 1.0);
+                // uzbrojony deck albumu bez przerw wchodzi sam w mikserze, więc musi już znać nową głośność
                 if !st.fading {
-                    apply_volume(&st, a);
+                    apply_volume(&st, 0);
+                    apply_volume(&st, 1);
                 }
             }
             Cmd::Muted { m } => {
@@ -759,24 +787,14 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 let changed = (r - st.rate).abs() > 1e-6;
                 st.rate = r;
                 if changed {
-                    for d in st.decks.iter_mut() {
-                        if d.ready >= 4 {
-                            let t = pos_of(d);
-                            do_seek(d, t, r);
-                        }
-                    }
+                    retune(&mut st.decks, r);
                 }
             }
             Cmd::Pitch { semitones } => {
                 let cents = (semitones.clamp(-12.0, 12.0) * 100.0).round() as i32;
                 if decode::PITCH_CENTS.swap(cents, Ordering::SeqCst) != cents {
                     let r = st.rate;
-                    for d in st.decks.iter_mut() {
-                        if d.ready >= 4 {
-                            let t = pos_of(d);
-                            do_seek(d, t, r);
-                        }
-                    }
+                    retune(&mut st.decks, r);
                 }
             }
             Cmd::Eq { bands, bass } => output::set_eq(&bands, bass),
@@ -1185,8 +1203,9 @@ fn shared_buf(url: &str) -> Option<Arc<source::Buf>> {
     let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
     st.decks
         .iter()
-        .find(|deck| deck.src == url)
+        .find(|deck| deck.holds(url))
         .and_then(|deck| deck.buf.clone())
+        .filter(|b| b.healthy())
 }
 
 async fn with_buf<R: Send + 'static>(
@@ -3223,6 +3242,22 @@ mod engine_tests {
         with(|st| (st.decks[0].gain, st.decks[1].gain)).unwrap()
     }
 
+    #[test]
+    fn only_the_untouched_original_is_shared_with_the_waveform_and_replays() {
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut d = Deck::new(tx, Arc::new(DeckOut::default()));
+        d.src = "https://x/a".into();
+        assert!(d.holds("https://x/a") && !d.holds("https://x/b"));
+        d.alt = true;
+        assert!(
+            !d.holds("https://x/a"),
+            "the karaoke version is not the original"
+        );
+        d.alt = false;
+        d.errored = true;
+        assert!(!d.holds("https://x/a"));
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn plays_seeks_loops_and_crossfades_end_to_end() {
         std::env::set_var("ZENITH_AUDIO_SINK", "fake");
@@ -3304,6 +3339,12 @@ mod engine_tests {
         let s = until(3.0, |s| s.ended).await;
         assert!(s.ended && s.paused, "track ends after seek near the end");
         assert!(s.t > 2.8, "{}", s.t);
+        // nowe tempo albo tonacja po końcu nie może skasować końca, bo play zacząłby od ostatniej sekundy
+        run_cmd(Cmd::Rate { r: 1.25 });
+        run_cmd(Cmd::Pitch { semitones: 2.0 });
+        assert!(snapshot().ended, "a finished track stays finished");
+        run_cmd(Cmd::Rate { r: 1.0 });
+        run_cmd(Cmd::Pitch { semitones: 0.0 });
 
         play().await.unwrap();
         let t = until(1.0, |s| s.t > 0.2).await.t;
@@ -3344,6 +3385,36 @@ mod engine_tests {
         assert!(took < Duration::from_millis(1500), "fade took {took:?}");
         assert!(s.src == me && !s.paused && s.t < 1.5, "repeat at {}", s.t);
         assert!(with(|st| st.decks[1 - st.active].src.is_empty()).unwrap());
+
+        // album bez przerw: głośność zmieniona po uzbrojeniu następnego decku gra już w nim
+        run_cmd(Cmd::Seek { t: 2.2 });
+        let next = tokio::spawn(crossfade(url("tone.m4a"), 0.0));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        run_cmd(Cmd::Volume { v: 0.5 });
+        next.await.unwrap().unwrap();
+        let g = with(|st| st.decks[st.active].out.gain()).unwrap();
+        assert!(snapshot().src.ends_with("tone.m4a"));
+        assert!(
+            (g - volume_gain(0.5) as f32).abs() < 1e-6,
+            "gapless deck gain {g}"
+        );
+        run_cmd(Cmd::Volume { v: 0.8 });
+
+        // tempo ustawione, zanim plik się wczytał, obowiązuje od pierwszej próbki
+        run_cmd(Cmd::SetSrc {
+            url: url("tone.webm"),
+        });
+        run_cmd(Cmd::Rate { r: 2.0 });
+        assert!(wait_ready(5000).await);
+        play().await.unwrap();
+        let a = snapshot().t;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let moved = snapshot().t - a;
+        assert!(
+            moved > 0.55 && moved < 1.0,
+            "speed set while loading moved {moved}"
+        );
+        run_cmd(Cmd::Rate { r: 1.0 });
 
         run_cmd(Cmd::SetSrc {
             url: "file:///nope/missing.webm".into(),

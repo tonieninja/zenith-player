@@ -73,7 +73,7 @@ impl DeckOut {
     pub fn set_gain(&self, g: f64) {
         self.gain.store((g as f32).to_bits(), Ordering::Relaxed);
     }
-    fn gain(&self) -> f32 {
+    pub(super) fn gain(&self) -> f32 {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
     }
     pub fn pos(&self) -> f64 {
