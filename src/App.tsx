@@ -32,7 +32,7 @@ import {
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
-import { getLocalLibrary, openDropped } from './api/localLibrary';
+import { loadLocalLibrary, openDropped } from './api/localLibrary';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
@@ -1903,10 +1903,15 @@ export default function App() {
       const reqId = ++libReqIdRef.current;
       setLibError(null);
       if (category === 'local') {
-        const local = await getLocalLibrary(translations[lang].libLocalSection).catch(() => []);
-        if (reqId !== libReqIdRef.current) return;
-        setLibSections(local);
-        setLibLoading(false);
+        const show = (local: Section[], done: boolean) => {
+          if (reqId !== libReqIdRef.current) return false;
+          setLibSections((prev) => (!done && prev[0]?.id === 'local' ? prev : local));
+          setLibLoading(false);
+          return true;
+        };
+        await loadLocalLibrary(translations[lang].libLocalSection, show).catch(() =>
+          show([], true)
+        );
         return;
       }
       const cached = peekLibraryCache(category, lang);
@@ -7632,55 +7637,58 @@ export default function App() {
                           )}
                         </div>
                       ) : (
-                        libSections.map((section, sIdx) => (
-                          <section key={`${section.title}-${sIdx}`} className="library-section">
-                            {libSections.length > 1 && (
-                              <h3 className="library-section-title">{section.title}</h3>
-                            )}
-                            <WindowedList
-                              className="library-list"
-                              count={section.items.length}
-                              renderRow={(i) => {
-                                const item = section.items[i];
-                                return (
-                                  <button
-                                    key={item.id}
-                                    data-ctx-track={ctxTrackAttr(item)}
-                                    className={`search-result-row search-result-type-${item.type}`}
-                                    onClick={(e) =>
-                                      handleItemClick(
-                                        item,
-                                        section.title,
-                                        section.items,
-                                        hitsPlayIcon(e)
-                                      )
-                                    }
-                                  >
-                                    <div className="search-result-cover-wrap">
-                                      <img
-                                        alt=""
-                                        className="search-result-cover"
-                                        loading="lazy"
-                                        decoding="async"
-                                        {...coverAttrs(item, 'thumb')}
-                                      />
-                                      <RowPlayIcon id={item.id} />
-                                    </div>
-                                    <div className="search-result-meta">
-                                      <span className="search-result-title">{item.title}</span>
-                                      <span className="search-result-artist">{item.artist}</span>
-                                    </div>
-                                    {section.items.some((x) => x.type !== item.type) && (
-                                      <span className="search-result-badge">
-                                        {typeLabel(item.type)}
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              }}
-                            />
-                          </section>
-                        ))
+                        libSections.map((section, sIdx) => {
+                          const mixed = section.items.some((x) => x.type !== section.items[0].type);
+                          return (
+                            <section key={`${section.title}-${sIdx}`} className="library-section">
+                              {libSections.length > 1 && (
+                                <h3 className="library-section-title">{section.title}</h3>
+                              )}
+                              <WindowedList
+                                className="library-list"
+                                count={section.items.length}
+                                renderRow={(i) => {
+                                  const item = section.items[i];
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      data-ctx-track={ctxTrackAttr(item)}
+                                      className={`search-result-row search-result-type-${item.type}`}
+                                      onClick={(e) =>
+                                        handleItemClick(
+                                          item,
+                                          section.title,
+                                          section.items,
+                                          hitsPlayIcon(e)
+                                        )
+                                      }
+                                    >
+                                      <div className="search-result-cover-wrap">
+                                        <img
+                                          alt=""
+                                          className="search-result-cover"
+                                          loading="lazy"
+                                          decoding="async"
+                                          {...coverAttrs(item, 'thumb')}
+                                        />
+                                        <RowPlayIcon id={item.id} />
+                                      </div>
+                                      <div className="search-result-meta">
+                                        <span className="search-result-title">{item.title}</span>
+                                        <span className="search-result-artist">{item.artist}</span>
+                                      </div>
+                                      {mixed && (
+                                        <span className="search-result-badge">
+                                          {typeLabel(item.type)}
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                }}
+                              />
+                            </section>
+                          );
+                        })
                       )}
                     </div>
                   )

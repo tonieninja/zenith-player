@@ -4,17 +4,21 @@ import { useWindowedList } from '../../hooks/useWindowedList';
 export function WindowedList({
   count,
   className,
+  role,
+  scrollSelf,
   renderRow,
 }: {
   count: number;
   className: string;
+  role?: string;
+  scrollSelf?: boolean;
   renderRow: (index: number) => ReactNode;
 }) {
-  const w = useWindowedList(count);
+  const w = useWindowedList(count, { scrollSelf });
   const rows: ReactNode[] = [];
   for (let i = w.start; i < w.end; i += 1) rows.push(renderRow(i));
   return (
-    <div className={className} ref={w.listRef}>
+    <div className={className} role={role} ref={w.listRef}>
       {w.padTop > 0 && (
         <div data-vspacer="" aria-hidden="true" style={{ height: w.padTop, flexShrink: 0 }} />
       )}
