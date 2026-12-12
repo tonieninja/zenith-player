@@ -16,6 +16,8 @@ pub struct Chunk {
 #[derive(Default)]
 pub struct Queue {
     pub chunks: VecDeque<Chunk>,
+    // tyle fragmentów z początku już zagrało; zwalnia je dekoder, bo free w wątku audio bywa dłuższe niż bufor
+    pub played: usize,
     pub frames: usize,
     pub eof: bool,
     pub epoch: u64,
@@ -24,6 +26,7 @@ pub struct Queue {
 impl Queue {
     pub fn flush(&mut self) -> u64 {
         self.chunks.clear();
+        self.played = 0;
         self.frames = 0;
         self.eof = false;
         self.epoch += 1;
@@ -241,7 +244,7 @@ impl Mixer {
                 if g > 1e-3 {
                     let q = d.queue();
                     let mut skip = self.tail[i];
-                    for c in q.chunks.iter() {
+                    for c in q.chunks.iter().skip(q.played) {
                         let len = c.data.len() / 2;
                         let mut off = c.off + skip.min(len - c.off.min(len));
                         skip -= off - c.off;
@@ -355,7 +358,8 @@ fn fill(
     let mut q = d.queue();
     let mut n = 0;
     while n < frames {
-        let Some(c) = q.chunks.front_mut() else { break };
+        let at = q.played;
+        let Some(c) = q.chunks.get_mut(at) else { break };
         let avail = c.data.len() / 2 - c.off;
         let take = avail.min(frames - n);
         for f in 0..take {
@@ -372,7 +376,7 @@ fn fill(
         n += take;
         d.set_pos(c.t0 + c.off as f64 * c.step);
         if c.off * 2 >= c.data.len() {
-            q.chunks.pop_front();
+            q.played += 1;
         }
     }
     q.frames = q.frames.saturating_sub(n);
@@ -819,6 +823,74 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
+
+    // liczy operacje na stercie osobno w każdym wątku; poza tym zwykły alokator systemu
+    struct Counting;
+
+    thread_local! {
+        static HEAP_OPS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn heap_op() {
+        let _ = HEAP_OPS.try_with(|c| c.set(c.get() + 1));
+    }
+
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            heap_op();
+            System.alloc(l)
+        }
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            heap_op();
+            System.dealloc(p, l)
+        }
+    }
+
+    #[global_allocator]
+    static ALLOC: Counting = Counting;
+
+    #[test]
+    fn the_audio_callback_neither_allocates_nor_frees() {
+        use super::super::dsp::PeqKind;
+        let a = deck_with(960, 0.2);
+        a.queue().chunks.push_back(Chunk {
+            t0: 10.02,
+            step: 1.0 / 48000.0,
+            data: vec![0.2; 4800 * 2],
+            off: 0,
+        });
+        a.queue().frames += 4800;
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), Arc::new(DeckOut::default())], 48000);
+        let mut out = vec![0f32; 480 * 2];
+        let mut peq = Peq::new(48000.0);
+        let band = PeqBand {
+            kind: PeqKind::Peak,
+            freq: 1000.0,
+            gain: 3.0,
+            q: 1.0,
+        };
+        m.render(&mut out);
+        let before = HEAP_OPS.with(Cell::get);
+        // drugi render kończy pierwszy fragment, trzeci gra z kolejnego
+        m.render(&mut out);
+        m.render(&mut out);
+        peq.set(&[band; 3], -3.0);
+        peq.set(&[], 0.0);
+        assert_eq!(
+            HEAP_OPS.with(Cell::get),
+            before,
+            "the audio thread touched the heap"
+        );
+        assert_eq!(
+            a.queue().played,
+            1,
+            "the finished chunk waits for the decoder"
+        );
+    }
 
     fn deck_with(frames: usize, v: f32) -> Arc<DeckOut> {
         let d = Arc::new(DeckOut::default());

@@ -252,11 +252,13 @@ impl PeqBand {
 }
 
 /// Profil słuchawek (AutoEq, EqualizerAPO): przedwzmocnienie i filtry przed korektorem graficznym.
+// tablice zamiast Vec: profil zmienia się w wątku audio, a tam alokacja potrafi trwać dłużej niż bufor
 pub struct Peq {
     sr: f64,
     gain: f64,
-    coefs: Vec<Coefs>,
-    z: Vec<[[f64; 4]; 2]>,
+    n: usize,
+    coefs: [Coefs; PEQ_MAX],
+    z: [[[f64; 4]; 2]; PEQ_MAX],
 }
 
 impl Peq {
@@ -264,30 +266,30 @@ impl Peq {
         Peq {
             sr,
             gain: 1.0,
-            coefs: Vec::new(),
-            z: Vec::new(),
+            n: 0,
+            coefs: [UNITY; PEQ_MAX],
+            z: [[[0.0; 4]; 2]; PEQ_MAX],
         }
     }
 
     // shortcut: profil przełącza się bez płynnego przejścia (możliwy krótki trzask), wystarczy przy rzadkiej zmianie
     pub fn set(&mut self, bands: &[PeqBand], preamp_db: f64) {
-        self.coefs = bands
-            .iter()
-            .take(PEQ_MAX)
-            .map(|b| b.clamped().coefs(self.sr))
-            .collect();
-        self.z = vec![[[0.0; 4]; 2]; self.coefs.len()];
+        self.n = bands.len().min(PEQ_MAX);
+        for (c, b) in self.coefs.iter_mut().zip(bands) {
+            *c = b.clamped().coefs(self.sr);
+        }
+        self.z = [[[0.0; 4]; 2]; PEQ_MAX];
         self.gain = 10f64.powf(preamp_db.clamp(-30.0, 10.0) / 20.0);
     }
 
     pub fn process(&mut self, stereo: &mut [f32]) {
-        if self.coefs.is_empty() && self.gain == 1.0 {
+        if self.n == 0 && self.gain == 1.0 {
             return;
         }
         for fr in stereo.as_chunks_mut::<2>().0 {
             for (ch, v) in fr.iter_mut().enumerate() {
                 let mut x = *v as f64 * self.gain;
-                for (c, z) in self.coefs.iter().zip(self.z.iter_mut()) {
+                for (c, z) in self.coefs[..self.n].iter().zip(self.z.iter_mut()) {
                     let s = &mut z[ch];
                     let y = c.b0 * x + c.b1 * s[0] + c.b2 * s[1] - c.a1 * s[2] - c.a2 * s[3];
                     s[1] = s[0];
