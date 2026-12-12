@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { isLinuxDesktop } from '../utils/auxWindow';
+import { isLinuxDesktop, isMac } from '../utils/auxWindow';
 import { ZenithPlugin } from './types';
 
 export const HOTKEY_BINDINGS_KEY = 'zenith_global_hotkeys';
@@ -24,7 +24,8 @@ export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
 export type HotkeyBindings = Record<HotkeyAction, string>;
 
 export const DEFAULT_HOTKEYS: HotkeyBindings = {
-  'toggle-play': 'Ctrl+Alt+Space',
+  // na macOS ⌃⌥Spacja przełącza źródło wprowadzania
+  'toggle-play': isMac() ? 'Ctrl+Alt+Super+Space' : 'Ctrl+Alt+Space',
   next: 'Ctrl+Alt+ArrowRight',
   prev: 'Ctrl+Alt+ArrowLeft',
   'volume-up': '',

@@ -249,6 +249,7 @@ import {
 import { sponsorBlockJump } from './plugins/sponsorBlock';
 import { downloadTrack } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
+import { isMac } from './utils/auxWindow';
 import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
@@ -522,7 +523,7 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
 });
 const YTM_HISTORY_ASKED = 'zenith_ytm_history_asked';
 const SIDEBAR_COLLAPSED_KEY = 'zenith_sidebar_collapsed';
-const IS_MAC = /\bMac/.test(navigator.userAgent);
+const IS_MAC = isMac();
 const MANUAL_FADE_SECS = 0.35;
 const uiLang = currentLang;
 
@@ -5663,7 +5664,10 @@ export default function App() {
       if (a === 'toggle-play') togglePlayRef.current();
       else if (a === 'next') playNextRef.current();
       else if (a === 'prev') playPrevRef.current();
-      else hotkeyActionRef.current?.(a);
+      else if (a === 'open-settings') {
+        setIsPluginsOpen(false);
+        setIsSettingsOpen(true);
+      } else hotkeyActionRef.current?.(a);
     });
     const mini = listen<string>('zenith-mini-action', (e) => {
       const a = e.payload;
@@ -7020,42 +7024,44 @@ export default function App() {
               </span>
             </button>
           )}
-          <div className="titlebar-window-controls">
-            <button
-              type="button"
-              className="win-ctrl-btn no-window-drag"
-              aria-label={t.winMinimize}
-              title={t.winMinimize}
-              onClick={() => void appWindow.minimize()}
-            >
-              <Minus size={14} strokeWidth={2.25} />
-            </button>
-            <button
-              type="button"
-              className="win-ctrl-btn no-window-drag"
-              aria-label={isMaximized ? t.winRestore : t.winMaximize}
-              title={isMaximized ? t.winRestore : t.winMaximize}
-              onMouseEnter={() => snapHoverStart()}
-              onMouseLeave={snapHoverEnd}
-              onMouseDown={snapHoverEnd}
-              onClick={() => void appWindow.toggleMaximize()}
-            >
-              {isMaximized ? (
-                <Maximize2 size={13} strokeWidth={2.25} />
-              ) : (
-                <Square size={12} strokeWidth={2.25} />
-              )}
-            </button>
-            <button
-              type="button"
-              className="win-ctrl-btn win-ctrl-close no-window-drag"
-              aria-label={t.winClose}
-              title={t.winClose}
-              onClick={() => void appWindow.close()}
-            >
-              <X size={15} strokeWidth={2.25} />
-            </button>
-          </div>
+          {!IS_MAC && (
+            <div className="titlebar-window-controls">
+              <button
+                type="button"
+                className="win-ctrl-btn no-window-drag"
+                aria-label={t.winMinimize}
+                title={t.winMinimize}
+                onClick={() => void appWindow.minimize()}
+              >
+                <Minus size={14} strokeWidth={2.25} />
+              </button>
+              <button
+                type="button"
+                className="win-ctrl-btn no-window-drag"
+                aria-label={isMaximized ? t.winRestore : t.winMaximize}
+                title={isMaximized ? t.winRestore : t.winMaximize}
+                onMouseEnter={() => snapHoverStart()}
+                onMouseLeave={snapHoverEnd}
+                onMouseDown={snapHoverEnd}
+                onClick={() => void appWindow.toggleMaximize()}
+              >
+                {isMaximized ? (
+                  <Maximize2 size={13} strokeWidth={2.25} />
+                ) : (
+                  <Square size={12} strokeWidth={2.25} />
+                )}
+              </button>
+              <button
+                type="button"
+                className="win-ctrl-btn win-ctrl-close no-window-drag"
+                aria-label={t.winClose}
+                title={t.winClose}
+                onClick={() => void appWindow.close()}
+              >
+                <X size={15} strokeWidth={2.25} />
+              </button>
+            </div>
+          )}
         </div>
       </header>
 

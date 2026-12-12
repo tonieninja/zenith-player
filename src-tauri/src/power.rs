@@ -11,7 +11,6 @@ pub fn init(app: &AppHandle) {
 }
 
 // silnik natywny pauzuje tu, bez czekania na okno, które może spać albo nie istnieć; WebView pauzuje okno
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn suspend() {
     crate::native_audio::headless::pause_local();
     if let Some(app) = APP.get() {
@@ -101,8 +100,68 @@ mod imp {
     }
 }
 
-// shortcut: macOS nie dostaje powiadomień o uśpieniu (IORegisterForSystemPower), dopisać przy testach na Macu
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
 mod imp {
-    pub fn watch() {}
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    const CAN_SLEEP: u32 = 0xe000_0270;
+    const WILL_SLEEP: u32 = 0xe000_0280;
+
+    type Callback = extern "C" fn(*mut c_void, u32, u32, *mut c_void);
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IORegisterForSystemPower(
+            context: *mut c_void,
+            port: *mut *mut c_void,
+            callback: Callback,
+            notifier: *mut u32,
+        ) -> u32;
+        fn IONotificationPortGetRunLoopSource(port: *mut c_void) -> *mut c_void;
+        fn IOAllowPowerChange(root: u32, notification: isize) -> i32;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopGetCurrent() -> *mut c_void;
+        fn CFRunLoopAddSource(run_loop: *mut c_void, source: *mut c_void, mode: *const c_void);
+        fn CFRunLoopRun();
+    }
+
+    static ROOT: AtomicU32 = AtomicU32::new(0);
+
+    extern "C" fn on_power(_: *mut c_void, _: u32, kind: u32, notification: *mut c_void) {
+        if kind != CAN_SLEEP && kind != WILL_SLEEP {
+            return;
+        }
+        if kind == WILL_SLEEP {
+            // panika przez granicę FFI zamknęłaby aplikację
+            let _ = std::panic::catch_unwind(super::suspend);
+        }
+        // bez odpowiedzi system czeka z uśpieniem 30 s
+        unsafe { IOAllowPowerChange(ROOT.load(Ordering::SeqCst), notification as isize) };
+    }
+
+    pub fn watch() {
+        let _ = std::thread::Builder::new()
+            .name("zenith-power".into())
+            .spawn(|| unsafe {
+                let (mut port, mut notifier) = (std::ptr::null_mut(), 0);
+                let root = IORegisterForSystemPower(
+                    std::ptr::null_mut(),
+                    &mut port,
+                    on_power,
+                    &mut notifier,
+                );
+                if root == 0 {
+                    crate::diag::warn("[zenith] sleep events unavailable".into());
+                    return;
+                }
+                ROOT.store(root, Ordering::SeqCst);
+                let source = IONotificationPortGetRunLoopSource(port);
+                CFRunLoopAddSource(CFRunLoopGetCurrent(), source, kCFRunLoopDefaultMode);
+                CFRunLoopRun();
+            });
+    }
 }

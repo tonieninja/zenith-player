@@ -1,5 +1,6 @@
 import { Cast, Loader2 } from 'lucide-react';
 import { useState } from 'react';
+import { isMac } from '../../utils/auxWindow';
 import { handoffPull, handoffSend, relayStatus, type RelayPeer } from '../../api/relay';
 import { pushToast } from '../Toast';
 import { PopoverMenu, type PopoverItem } from '../ui/PopoverMenu';
@@ -54,7 +55,7 @@ export function CastButton({
   if (!scanning && devices.length === 0)
     items.unshift({
       key: 'rescan',
-      section: t.castNoDevices,
+      section: isMac() ? `${t.castNoDevices} ${t.castMacPermission}` : t.castNoDevices,
       label: t.castSearchAgain,
       keepOpen: true,
       onSelect: open,

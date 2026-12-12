@@ -536,6 +536,7 @@
   "castStop": "Parar de transmitir",
   "castSearching": "Procurando dispositivos…",
   "castNoDevices": "Nenhum dispositivo encontrado. Confira se a TV ou a caixa de som está na mesma rede e se o firewall libera o Zenith.",
+  "castMacPermission": "Permita também o Zenith em Ajustes do Sistema → Privacidade e Segurança → Rede Local.",
   "castSearchAgain": "Buscar de novo",
   "castConnectFailed": "Não foi possível conectar a {device}",
   "castLost": "Conexão com {device} perdida",

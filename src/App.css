@@ -261,6 +261,11 @@ html.window-occluded * {
   background: linear-gradient(135deg, rgba(76, 217, 100, 0.14), rgba(77, 140, 255, 0.08));
 }
 
+/* macOS: przyciski okna są po lewej, więc konto stoi przy samej krawędzi */
+.titlebar-actions > :last-child:not(.titlebar-window-controls) {
+  margin-right: 14px;
+}
+
 .titlebar-window-controls {
   display: flex;
   align-items: stretch;

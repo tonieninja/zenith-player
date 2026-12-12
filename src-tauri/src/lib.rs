@@ -72,7 +72,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use tauri::{
-    menu::{CheckMenuItem, Menu, MenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, MenuItemKind, Submenu},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     webview::PageLoadEvent,
     Emitter, Manager, RunEvent, WindowEvent,
@@ -482,6 +482,44 @@ fn xembed_tray_present() -> bool {
     }
 }
 
+/// Menu na górze ekranu macOS; bez skrótów ze strzałkami, bo menu zabrałoby je polom tekstowym.
+fn app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let item = |id, text, keys| MenuItem::with_id(app, id, text, true, keys);
+    let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(zenith)) = menu.items()?.first() {
+        zenith.insert(&item("app-settings", "Settings…", Some("Cmd+,"))?, 1)?;
+    }
+    let playback = Submenu::with_items(
+        app,
+        "Playback",
+        true,
+        &[
+            &item("app-play", "Play / Pause", None)?,
+            &item("app-next", "Next Track", None)?,
+            &item("app-prev", "Previous Track", None)?,
+            &item("app-like", "Add to or Remove from Favorites", None)?,
+        ],
+    )?;
+    menu.insert(&playback, 3)?;
+    Ok(menu)
+}
+
+fn app_menu_action(app: &tauri::AppHandle, id: &str) {
+    match id {
+        "app-play" => tray_action(app, "toggle-play"),
+        "app-next" => tray_action(app, "next"),
+        "app-prev" => tray_action(app, "prev"),
+        "app-like" => tray_action(app, "like"),
+        "app-settings" => {
+            show_main_window(app);
+            if !windows::defer_ui_event("zenith-tray-action", "open-settings") {
+                let _ = app.emit_to("main", "zenith-tray-action", "open-settings");
+            }
+        }
+        _ => {}
+    }
+}
+
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     if !tray_host_present() {
@@ -514,17 +552,20 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // domyślna ikona to 16 px (Windows) albo 32 px (Linux), rozmyta w zasobniku przy skali powyżej 100%
     let tray_png: &[u8] = if cfg!(windows) {
         include_bytes!("../icons/32x32.png")
+    } else if cfg!(target_os = "macos") {
+        include_bytes!("../icons/tray-mac.png")
     } else {
         include_bytes!("../icons/128x128.png")
     };
-    let icon = cfg!(not(target_os = "macos"))
-        .then(|| tauri::image::Image::from_bytes(tray_png).ok())
-        .flatten()
+    let icon = tauri::image::Image::from_bytes(tray_png)
+        .ok()
         .or_else(|| app.default_window_icon().cloned())
         .ok_or("missing default window icon")?;
 
     TrayIconBuilder::with_id("zenith-tray")
         .icon(icon)
+        // pasek menu macOS sam dobiera kolor do tła, więc ikona to sam kształt
+        .icon_as_template(cfg!(target_os = "macos"))
         .menu(&menu)
         .tooltip("Zenith Player")
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -722,7 +763,15 @@ static HOTKEY_LIVE: Mutex<Vec<(tauri_plugin_global_shortcut::Shortcut, String)>>
 
 pub(crate) fn default_hotkey_bindings() -> Vec<(String, String)> {
     vec![
-        ("toggle-play".into(), "Ctrl+Alt+Space".into()),
+        // na macOS ⌃⌥Spacja przełącza źródło wprowadzania
+        (
+            "toggle-play".into(),
+            if cfg!(target_os = "macos") {
+                "Ctrl+Alt+Super+Space".into()
+            } else {
+                "Ctrl+Alt+Space".into()
+            },
+        ),
         ("next".into(), "Ctrl+Alt+ArrowRight".into()),
         ("prev".into(), "Ctrl+Alt+ArrowLeft".into()),
         ("volume-up".into(), String::new()),
@@ -948,6 +997,9 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     webkit2gtk::glib::set_prgname(Some("Zenith"));
     let mut ctx = windows::with_user_webview_args(tauri::generate_context!());
+    if cfg!(target_os = "macos") {
+        windows::native_mac_buttons(&mut ctx);
+    }
     #[cfg(windows)]
     windows::set_app_id(&ctx.config().identifier);
     // start z autostartu do zasobnika: okno schowane w setup zdążyłoby mignąć
@@ -956,7 +1008,13 @@ pub fn run() {
             w.visible = false;
         }
     }
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if cfg!(target_os = "macos") {
+        builder = builder
+            .menu(app_menu)
+            .on_menu_event(|app, e| app_menu_action(app, e.id().as_ref()));
+    }
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(action) = cli_action(&args) {
                 tray_action(app, action);
@@ -1422,6 +1480,17 @@ mod hotkey_tests {
         assert_eq!(cli_action(&args(&["zenith", "--minimized"])), None);
         // pierwszy argument to ścieżka programu, nie polecenie
         assert_eq!(cli_action(&args(&["--next"])), None);
+    }
+
+    #[test]
+    fn mac_asks_for_every_service_the_scan_browses() {
+        // usługa spoza NSBonjourServices nie daje na macOS żadnych wyników ani błędu
+        let plist = include_str!("../Info.plist");
+        for code in [include_str!("cast.rs"), include_str!("renderer/airplay.rs")] {
+            let at = code.find(".browse(\"").unwrap() + 9;
+            let name = code[at..].split(".local").next().unwrap();
+            assert!(plist.contains(&format!("<string>{name}</string>")));
+        }
     }
 
     #[test]

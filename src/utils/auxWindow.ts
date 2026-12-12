@@ -3,6 +3,8 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 
+export const isMac = () => /\bMac/.test(navigator.userAgent);
+
 export const AUX_STRINGS = {
   en: {
     lyricsIdle: 'Lyrics will appear here',
