@@ -42,6 +42,12 @@ because the official Arch image is x86_64 only.
 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
 the mac dmg.
 
+`dependencies.yml` runs `node scripts/dependencies.mjs audit` every Monday and whenever a lock file changes. It asks
+[OSV](https://osv.dev) about every crate and npm package. A vulnerability in something that ships, or a license
+that doesn't fit AGPL-3.0, fails the run; abandoned libraries and build tools only give a warning. It also
+warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first two are changed copies in
+`src-tauri/vendor` and the third is hidden inside a crate, so `cargo update` won't mention them.
+
 ## Where things are
 
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). It also runs the

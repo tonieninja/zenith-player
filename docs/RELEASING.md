@@ -11,7 +11,7 @@ warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `
    everyone whose PR, translation or bug report made it in; `git log vPREV..HEAD --format='%aN' | sort -u` lists
    the authors.
 3. Tag and push. CI uploads everything into that draft.
-4. Check the files, give `latest.json` the current date and publish. Zenith installs a release by itself only a day
+4. Check that the `dependencies` workflow is green, check the files, give `latest.json` the current date and publish. Zenith installs a release by itself only a day
    after that date, so a bad one can be pulled before it spreads; "Check for updates" offers it right away.
 
    ```
