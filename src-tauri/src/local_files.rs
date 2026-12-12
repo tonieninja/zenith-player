@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS local_files(
   title_key TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS local_files_keys ON local_files(artist_key, title_key);
+-- bez niego każda strona listy sortowałaby od nowa całą bibliotekę
+CREATE INDEX IF NOT EXISTS local_files_order ON local_files(artist_key, album COLLATE NOCASE, path);
 ";
 const EXTS: [&str; 7] = ["flac", "mp3", "opus", "ogg", "m4a", "wav", "aac"];
 // wpis z niższą wersją skan czyta ponownie, bo stare odgadywanie z folderów dawało złego wykonawcę
@@ -644,24 +646,25 @@ pub(crate) fn path_of(id: &str) -> Option<PathBuf> {
 
 // shortcut: bez okładek z plików, lista pokazuje zastępczą; dodać, gdy ktoś poprosi o okładki z tagów
 #[tauri::command(async)]
-pub fn local_list() -> Result<Vec<LocalTrack>, String> {
-    with(|c| {
-        let mut q = c.prepare(
-            "SELECT path, title, artist, album, duration FROM local_files
-             ORDER BY artist_key, album COLLATE NOCASE, path LIMIT 50000",
-        )?;
-        let rows = q.query_map([], |r| {
-            Ok(LocalTrack {
-                id: local_id(&r.get::<_, String>(0)?),
-                title: r.get(1)?,
-                artist: r.get(2)?,
-                album: r.get(3)?,
-                duration: r.get(4)?,
-            })
-        })?;
-        Ok(rows.flatten().collect())
-    })
-    .map_err(|e| e.to_string())
+pub fn local_list(offset: u32, limit: u32) -> Result<Vec<LocalTrack>, String> {
+    with(|c| list(c, offset, limit)).map_err(|e| e.to_string())
+}
+
+fn list(c: &Connection, offset: u32, limit: u32) -> rusqlite::Result<Vec<LocalTrack>> {
+    let mut q = c.prepare(
+        "SELECT path, title, artist, album, duration FROM local_files
+         ORDER BY artist_key, album COLLATE NOCASE, path LIMIT ?1 OFFSET ?2",
+    )?;
+    let rows = q.query_map(params![limit, offset], |r| {
+        Ok(LocalTrack {
+            id: local_id(&r.get::<_, String>(0)?),
+            title: r.get(1)?,
+            artist: r.get(2)?,
+            album: r.get(3)?,
+            duration: r.get(4)?,
+        })
+    })?;
+    Ok(rows.flatten().collect())
 }
 
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
@@ -970,6 +973,39 @@ mod tests {
         assert!(!stale(Some(&ids), "abcdefghijL", 4));
         assert!(!stale(Some(&ids), "zzzzzzzzzzL", 3));
         assert!(stale(Some(&ids), "zzzzzzzzzzL", 4));
+    }
+
+    #[test]
+    fn pages_follow_one_order_straight_from_the_index() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        for i in 0..50 {
+            c.execute(
+                "INSERT INTO local_files VALUES(?1,?2,'Song',?3,200,0,?2,'song',1)",
+                params![
+                    format!("/m/{i}.mp3"),
+                    format!("band {}", i % 3),
+                    ["lp", "LP", "Ep"][i % 3]
+                ],
+            )
+            .unwrap();
+        }
+        let ids = |o, l| {
+            let page = list(&c, o, l).unwrap();
+            page.into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        let all = ids(0, 5000);
+        assert_eq!(all.len(), 50);
+        assert_eq!([ids(0, 20), ids(20, 20), ids(40, 20)].concat(), all);
+        let plan: String = c
+            .query_row(
+                "EXPLAIN QUERY PLAN SELECT title FROM local_files
+                 ORDER BY artist_key, album COLLATE NOCASE, path LIMIT 5",
+                [],
+                |r| r.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("local_files_order"), "{plan}");
     }
 
     #[test]

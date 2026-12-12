@@ -733,7 +733,6 @@
   "sidebarExpand": "Expand sidebar",
   "libMine": "My library",
   "libAllSaved": "All saved",
-  "libTooMany": "Showing the first 5,000 tracks. Search or pick a tag to find the rest.",
   "libNewCollection": "New collection",
   "libImportM3u": "Import M3U playlist",
   "libExportM3u": "Save as M3U",

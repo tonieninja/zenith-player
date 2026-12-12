@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Download, FileUp, FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 import type { Track } from '../api/youtube';
@@ -6,6 +6,7 @@ import { listCollections, trackIn, type Collection } from '../api/library';
 import { errorText, translations, type Language } from '../i18n';
 import { ModalOverlay } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
+import { WindowedList } from './ui/WindowedList';
 import { pushToast } from './Toast';
 
 interface LibTrack {
@@ -33,8 +34,8 @@ const toTrack = (t: LibTrack): Track => ({
   cover: t.cover ?? '',
 });
 
-// lib_query oddaje o jeden wiersz więcej, gdy biblioteka nie mieści się w oknie
-const LIB_ROW_CAP = 5000;
+// tyle wierszy wystarcza na pierwszy ekran, a wczytują się wielokrotnie szybciej niż cała biblioteka
+const FIRST_ROWS = 200;
 
 /** Nowa kolekcja albo zmiana nazwy; folder to zwykła etykieta grupująca kolekcje w panelu. */
 export function CollectionDialog({
@@ -246,32 +247,39 @@ export function LocalLibrary({
   }, []);
   const [rowsFailed, setRowsFailed] = useState(false);
   const rowsReq = useRef(0);
-  const refreshRows = useCallback(() => {
-    // wolniejsza odpowiedź na wcześniejszy znak nie może nadpisać wyników nowszego wyszukiwania
-    const req = ++rowsReq.current;
-    const fresh = () => req === rowsReq.current;
-    void invoke<LibTrack[]>('lib_query', {
-      query: {
-        collection: view.kind === 'collection' ? view.id : null,
-        tag: view.kind === 'tag' ? view.tag : null,
-        search: search || null,
-        sort: sort === 'default' ? null : sort,
-      },
-    }).then(
-      (r) => {
-        if (!fresh()) return;
+  const loadRows = useCallback(
+    (firstPage: boolean) => {
+      // wolniejsza odpowiedź na wcześniejszy znak nie może nadpisać wyników nowszego wyszukiwania
+      const req = ++rowsReq.current;
+      const fetchRows = async (limit: number | null) => {
+        const r = await invoke<LibTrack[]>('lib_query', {
+          query: {
+            collection: view.kind === 'collection' ? view.id : null,
+            tag: view.kind === 'tag' ? view.tag : null,
+            search: search || null,
+            sort: sort === 'default' ? null : sort,
+            limit,
+          },
+        });
+        if (req !== rowsReq.current) return false;
         setRows(r);
         setRowsFailed(false);
-      },
-      () => {
-        if (!fresh()) return;
-        setRows([]);
-        setRowsFailed(true);
-      }
-    );
-  }, [view, search, sort]);
+        return r.length === limit;
+      };
+      void fetchRows(firstPage ? FIRST_ROWS : null)
+        .then((more) => more && fetchRows(null))
+        .catch(() => {
+          if (req !== rowsReq.current) return;
+          setRows([]);
+          setRowsFailed(true);
+        });
+    },
+    [view, search, sort]
+  );
+  // po zmianie wiersza cała lista naraz: skrócona na chwilę do pierwszej strony zgubiłaby przewinięcie
+  const refreshRows = () => loadRows(false);
   useEffect(refreshSide, [refreshSide]);
-  useEffect(refreshRows, [refreshRows]);
+  useEffect(() => loadRows(true), [loadRows]);
 
   const importM3u = () =>
     void invoke<{ id: number | null; name: string; added: number; total: number } | null>(
@@ -296,7 +304,7 @@ export function LocalLibrary({
   // eksport bierze całą kolekcję, a nie wiersze przefiltrowane wyszukiwaniem
   const exportM3u = (c: Collection) =>
     void invoke<LibTrack[]>('lib_query', {
-      query: { collection: c.id, tag: null, search: null, sort: null },
+      query: { collection: c.id, tag: null, search: null, sort: null, limit: null },
     })
       .then((all) =>
         invoke<string>('m3u_export', { name: c.name, tracks: all.map((r) => trackIn(toTrack(r))) })
@@ -319,9 +327,7 @@ export function LocalLibrary({
         ? `#${view.tag}`
         : t.libAllSaved;
   const folders = [...new Set(cols.map((c) => c.folder))];
-  const more = rows.length > LIB_ROW_CAP;
-  const shown = more ? rows.slice(0, LIB_ROW_CAP) : rows;
-  const tracks = shown.map(toTrack);
+  const tracks = useMemo(() => rows.map(toTrack), [rows]);
 
   return (
     <ModalOverlay
@@ -469,73 +475,80 @@ export function LocalLibrary({
                 </button>
               )}
             </div>
-            {more && <p className="plugin-desc">{t.libTooMany}</p>}
             {rows.length === 0 ? (
               <p className="plugin-desc local-lib-empty">
                 {rowsFailed ? t.libraryLoadError : t.libLocalEmpty}
               </p>
             ) : (
-              // shortcut: wszystkie wiersze naraz (limit 5000), WindowedList dopiero przy większych bibliotekach
-              <ul className="local-lib-list">
-                {shown.map((r, i) => (
-                  <li key={r.id} className="local-lib-row">
-                    <button
-                      type="button"
-                      className="local-lib-play"
-                      onClick={() => onPlay(tracks, i, title)}
-                    >
-                      {r.cover ? (
-                        <img src={r.cover} alt="" loading="lazy" />
-                      ) : (
-                        <span className="local-lib-nocover" />
-                      )}
-                      <span className="local-lib-text">
-                        <span className="local-lib-title">{r.title}</span>
-                        <span className="local-lib-artist">
-                          {r.artist}
-                          {r.tags.map((g) => (
-                            <span key={g} className="local-lib-tag">
-                              #{g}
-                            </span>
-                          ))}
+              <WindowedList
+                // nowy widok zaczyna od góry, a nie tam, gdzie stał poprzedni
+                key={title + sort}
+                className="local-lib-list"
+                role="list"
+                scrollSelf
+                count={rows.length}
+                renderRow={(i) => {
+                  const r = rows[i];
+                  return (
+                    <div key={r.id} role="listitem" className="local-lib-row">
+                      <button
+                        type="button"
+                        className="local-lib-play"
+                        onClick={() => onPlay(tracks, i, title)}
+                      >
+                        {r.cover ? (
+                          <img src={r.cover} alt="" loading="lazy" />
+                        ) : (
+                          <span className="local-lib-nocover" />
+                        )}
+                        <span className="local-lib-text">
+                          <span className="local-lib-title">{r.title}</span>
+                          <span className="local-lib-artist">
+                            {r.artist}
+                            {r.tags.map((g) => (
+                              <span key={g} className="local-lib-tag">
+                                #{g}
+                              </span>
+                            ))}
+                          </span>
                         </span>
-                      </span>
-                      <span className="local-lib-count">{r.plays > 0 ? `${r.plays}×` : ''}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="local-lib-icon"
-                      aria-label={t.libEditTags}
-                      title={t.libEditTags}
-                      onClick={() => setTagging(tracks[i])}
-                    >
-                      <Tag size={15} />
-                    </button>
-                    {current && (
+                        <span className="local-lib-count">{r.plays > 0 ? `${r.plays}×` : ''}</span>
+                      </button>
                       <button
                         type="button"
                         className="local-lib-icon"
-                        aria-label={t.libRemoveFromCollection}
-                        title={t.libRemoveFromCollection}
-                        onClick={() =>
-                          void invoke('lib_collection_remove', {
-                            id: current.id,
-                            videoId: r.id,
-                          }).then(
-                            () => {
-                              refreshRows();
-                              refreshSide();
-                            },
-                            (e) => pushToast(errorText(t, e), 'error')
-                          )
-                        }
+                        aria-label={t.libEditTags}
+                        title={t.libEditTags}
+                        onClick={() => setTagging(tracks[i])}
                       >
-                        <X size={15} />
+                        <Tag size={15} />
                       </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
+                      {current && (
+                        <button
+                          type="button"
+                          className="local-lib-icon"
+                          aria-label={t.libRemoveFromCollection}
+                          title={t.libRemoveFromCollection}
+                          onClick={() =>
+                            void invoke('lib_collection_remove', {
+                              id: current.id,
+                              videoId: r.id,
+                            }).then(
+                              () => {
+                                refreshRows();
+                                refreshSide();
+                              },
+                              (e) => pushToast(errorText(t, e), 'error')
+                            )
+                          }
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                }}
+              />
             )}
           </section>
         </div>

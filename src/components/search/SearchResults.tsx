@@ -8,6 +8,7 @@ import type { ArtistPlayMode } from '../feed/ArtistView';
 import { HeroSection } from '../feed/HeroSection';
 import { LoadMoreSentinel } from '../feed/LoadMoreSentinel';
 import { RowPlayIcon } from '../ui/NowPlayingMark';
+import { WindowedList } from '../ui/WindowedList';
 
 type ItemClick = (item: Track, sectionTitle?: string, items?: Track[], play?: boolean) => unknown;
 
@@ -138,6 +139,7 @@ export const SearchResults = memo(function SearchResults({
     [hero, sections, onItemClick, onPlayArtist]
   );
 
+  const kept = filter ? items.filter(keep) : items;
   // w liście jednego filtra wszystkie wiersze mają ten sam typ, więc plakietka nic by nie mówiła
   const mixed = !filter || items.some((i) => i.type !== items[0]?.type);
 
@@ -168,29 +170,33 @@ export const SearchResults = memo(function SearchResults({
         <HeroSection track={hero} onOpen={openHero} onPlay={playHero} onHover={onHover} t={t} />
       )}
       <div className="search-results-list">
-        {!filter
-          ? sections
-              .flatMap((s) => s.items)
-              .filter((i) => i.id !== hero?.id)
-              .slice(0, 48)
-              .map((item) => (
-                <ResultRow
-                  key={item.id}
-                  item={item}
-                  badge={trackTypeLabel(item.type, t)}
-                  onClick={clickAll}
-                />
-              ))
-          : items
-              .filter(keep)
-              .map((item) => (
-                <ResultRow
-                  key={item.id}
-                  item={item}
-                  badge={mixed ? trackTypeLabel(item.type, t) : null}
-                  onClick={clickFiltered}
-                />
-              ))}
+        {!filter ? (
+          sections
+            .flatMap((s) => s.items)
+            .filter((i) => i.id !== hero?.id)
+            .slice(0, 48)
+            .map((item) => (
+              <ResultRow
+                key={item.id}
+                item={item}
+                badge={trackTypeLabel(item.type, t)}
+                onClick={clickAll}
+              />
+            ))
+        ) : (
+          <WindowedList
+            className="library-list"
+            count={kept.length}
+            renderRow={(i) => (
+              <ResultRow
+                key={kept[i].id}
+                item={kept[i]}
+                badge={mixed ? trackTypeLabel(kept[i].type, t) : null}
+                onClick={clickFiltered}
+              />
+            )}
+          />
+        )}
         {filter && (
           <>
             {status === 'idle' && next && (

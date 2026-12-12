@@ -19,11 +19,6 @@ const toTrack = (f: LocalFile): Track => ({
   ...(f.duration ? { durationSec: Math.round(f.duration) } : {}),
 });
 
-export function localSections(files: LocalFile[], title: string): Section[] {
-  if (!files.length) return [];
-  return [{ id: 'local', title, items: files.map(toTrack), layout: 'list' }];
-}
-
 /** Ścieżki upuszczone na okno: pliki audio do zagrania i foldery, które Rust rozpoznał. */
 export async function openDropped(
   paths: string[]
@@ -34,6 +29,20 @@ export async function openDropped(
   return { tracks: r.tracks.map(toTrack), folders: r.folders };
 }
 
-export async function getLocalLibrary(title: string): Promise<Section[]> {
-  return localSections(await invoke<LocalFile[]>('local_list'), title);
+const FIRST = 200;
+const PAGE = 5000;
+
+/** Pierwsza strona od razu, reszta porcjami; `show` zwraca false, gdy nikt już na listę nie patrzy. */
+export async function loadLocalLibrary(
+  title: string,
+  show: (sections: Section[], done: boolean) => boolean
+): Promise<void> {
+  let items: Track[] = [];
+  for (let limit = FIRST; ; limit = PAGE) {
+    const page = await invoke<LocalFile[]>('local_list', { offset: items.length, limit });
+    items = items.concat(page.map(toTrack));
+    const done = page.length < limit;
+    const more = show(items.length ? [{ id: 'local', title, items, layout: 'list' }] : [], done);
+    if (done || !more) return;
+  }
 }

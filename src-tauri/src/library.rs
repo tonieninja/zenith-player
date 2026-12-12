@@ -227,6 +227,7 @@ pub struct Query {
     pub tag: Option<String>,
     pub search: Option<String>,
     pub sort: Option<String>,
+    pub limit: Option<u32>,
 }
 
 #[derive(Serialize, Debug)]
@@ -244,7 +245,6 @@ pub struct LibTrack {
     tags: Vec<String>,
 }
 
-/// Najwyżej 5001 wierszy: okno pokazuje 5000, a nadmiarowy mówi mu, że biblioteka jest większa.
 pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     // kolejność w kolekcji to pozycja dodania; poza kolekcją domyślnie najnowsze na górze
     let order = match q.sort.as_deref() {
@@ -268,7 +268,7 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
          FROM lib_tracks t {join}
          WHERE (:tag IS NULL OR EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=t.video_id AND g.tag=:tag))
            AND (:search IS NULL OR t.title LIKE :search OR t.artist LIKE :search OR t.album LIKE :search)
-         ORDER BY {order} LIMIT 5001"
+         ORDER BY {order}, t.rowid LIMIT :limit"
     );
     let search = q
         .search
@@ -277,7 +277,10 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
         .filter(|s| !s.is_empty())
         .map(|s| format!("%{}%", s.replace(['%', '_'], "")));
     let mut st = c.prepare(&sql)?;
-    let mut named: Vec<(&str, &dyn rusqlite::ToSql)> = vec![(":tag", &q.tag), (":search", &search)];
+    // -1 to w SQLite brak limitu
+    let limit = q.limit.map_or(-1, i64::from);
+    let mut named: Vec<(&str, &dyn rusqlite::ToSql)> =
+        vec![(":tag", &q.tag), (":search", &search), (":limit", &limit)];
     if q.collection.is_some() {
         named.push((":col", &q.collection));
     }
@@ -333,16 +336,28 @@ mod tests {
     }
 
     #[test]
-    fn a_library_over_the_window_returns_one_extra_row() {
+    fn the_first_page_is_the_start_of_the_whole_library() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
         let tx = c.unchecked_transaction().unwrap();
-        for i in 0..5002 {
+        for i in 0..600 {
             save_track(&tx, &t(&format!("v{i:09}x"), "Song", "Band")).unwrap();
         }
         tx.commit().unwrap();
-        assert_eq!(query(&c, &Query::default()).unwrap().len(), 5001);
+        // ten sam tytuł i czas dodania: bez stałej kolejności wiersze skakałyby po doczytaniu reszty
+        let ids = |limit| {
+            let q = Query {
+                limit,
+                sort: Some("title".into()),
+                ..Query::default()
+            };
+            let rows = query(&c, &q).unwrap();
+            rows.into_iter().map(|t| t.id).collect::<Vec<_>>()
+        };
+        let all = ids(None);
+        assert_eq!(all.len(), 600);
+        assert_eq!(ids(Some(200)), all[..200]);
     }
 
     #[test]
