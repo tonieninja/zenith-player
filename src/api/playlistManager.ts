@@ -172,12 +172,20 @@ export async function updatePlaylistDetails(
   if (change.title) rememberPlaylistRenamed(id, change.title.trim());
 }
 
+function batches<T>(list: T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < list.length; i += 100) out.push(list.slice(i, i + 100));
+  return out;
+}
+
 export async function addTracks(id: string, videoIds: string[], lang: Language) {
-  await edit(
-    id,
-    videoIds.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v })),
-    lang
-  );
+  for (const batch of batches(videoIds)) {
+    await edit(
+      id,
+      batch.map((v) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: v })),
+      lang
+    );
+  }
 }
 
 export async function addMissingTracks(id: string, videoIds: string[], lang: Language) {
@@ -192,17 +200,22 @@ export async function removeEntries(
   entries: PlaylistEntry[],
   lang: Language
 ): Promise<PlaylistEntry[]> {
-  const removable = entries.filter((e) => e.setVideoId);
-  await edit(
-    id,
-    removable.map((e) => ({
+  const removed: PlaylistEntry[] = [];
+  for (const batch of batches(entries.filter((e) => e.setVideoId))) {
+    const actions = batch.map((e) => ({
       action: 'ACTION_REMOVE_VIDEO',
       setVideoId: e.setVideoId,
       removedVideoId: e.videoId,
-    })),
-    lang
-  );
-  return removable;
+    }));
+    try {
+      await edit(id, actions, lang);
+    } catch (e) {
+      if (!removed.length) throw e;
+      break;
+    }
+    removed.push(...batch);
+  }
+  return removed;
 }
 
 export function moveAction(
@@ -251,11 +264,7 @@ export async function createWithTracks(
 ): Promise<string | null> {
   const unique = [...new Set(videoIds)];
   const newId = await createPlaylist(title, description, privacy, lang);
-  if (newId && unique.length) {
-    for (let i = 0; i < unique.length; i += 100) {
-      await addTracks(newId, unique.slice(i, i + 100), lang);
-    }
-  }
+  if (newId) await addTracks(newId, unique, lang);
   return newId;
 }
 

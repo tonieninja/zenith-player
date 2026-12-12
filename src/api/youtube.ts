@@ -352,7 +352,13 @@ export const GENRES = [
 ];
 
 const browseCache = new Map<string, { data: Section[]; ts: number }>();
-const librarySectionCache = new Map<string, { at: number; sections: Section[] }>();
+interface LibraryEntry {
+  at: number;
+  sections: Section[];
+  next: string | null;
+  rest?: Promise<void>;
+}
+const librarySectionCache = new Map<string, LibraryEntry>();
 const searchCache = new Map<string, { data: SearchPage; ts: number }>();
 const suggestCache = new Map<string, SearchSuggestions>();
 const BROWSE_CACHE_LIMIT = 6;
@@ -412,7 +418,7 @@ export function invalidateLibraryCache() {
     if (isLibraryBrowseKey(key)) browseCache.delete(key);
   }
   librarySectionCache.clear();
-  libraryContinuations.clear();
+  libraryHeads.clear();
   playlistCache.clear();
   playlistHeads.clear();
 }
@@ -578,7 +584,7 @@ export async function getHomeFeed(lang: Language): Promise<HomeFeed> {
   const key = await homeFeedKey(lang);
   let sections = await fetchBrowse('FEmusic_home', lang);
   if (sections.length === 0) {
-    const landing = await fetchBrowse('FEmusic_library_landing', lang);
+    const landing = await getLibrary('landing', lang);
     if (landing.length) sections = landing;
   }
   const first = splitQuickPicks(sections);
@@ -882,27 +888,15 @@ async function fetchBrowseUncached(
     return result;
   };
 
-  const isLibrary =
-    browseId.includes('library') ||
-    browseId.includes('liked') ||
-    browseId.startsWith('FEmusic_library') ||
-    browseId.startsWith('FEmusic_liked');
-
   let page: BrowsePage;
   try {
     page = await browsePage(
       lang,
       { browseId, params: params ?? null, visitor: subpageVisitor.get(rawBrowseId) ?? null },
-      isLibrary ? 8000 : 12000
+      12000
     );
-  } catch (e) {
-    if (isLibrary) libraryFailures.set(browseId, failureStatus(e));
+  } catch {
     return [];
-  }
-  if (isLibrary) {
-    libraryFailures.set(browseId, null);
-    libraryContinuations.delete(`${browseId}:${lang}:pending`);
-    libraryContinuations.set(cacheKey, page.next);
   }
   if (browseId === 'FEmusic_home' && !params) {
     homeNext.set(cacheKey, { token: page.next, visitor: page.visitor });
@@ -1425,74 +1419,87 @@ export const LIBRARY_BROWSE_IDS: Record<YtLibraryCategory, string> = {
   podcasts: 'FEmusic_library_non_music_audio_list',
 };
 
-const libraryContinuations = new Map<string, string | null>();
-const libraryFailures = new Map<string, number | null>();
-const LIBRARY_INITIAL_PAGE_LIMIT = 1;
-const LIBRARY_BACKGROUND_PAGE_LIMIT = 40;
-
+const LIBRARY_PAGE_LIMIT = 40;
 const LIBRARY_CACHE_TTL_MS = 10 * 60 * 1000;
 
 function libraryCacheKey(category: LibraryCategory, lang: Language) {
   return `${category}:${lang}`;
 }
 
-async function appendLibraryPages(
-  browseId: string,
-  lang: Language,
-  sections: Section[],
-  maxPages: number = LIBRARY_INITIAL_PAGE_LIMIT
-) {
-  if (!sections.length) return sections;
-  const key = [...libraryContinuations.keys()].find((k) => k.startsWith(`${browseId}:${lang}:`));
-  let token = key ? libraryContinuations.get(key) : null;
-  if (key) libraryContinuations.delete(key);
-  const target = sections[sections.length - 1];
-  const seen = new Set(target.items.map((i) => i.id));
-  for (let round = 0; token && round < maxPages; round += 1) {
-    try {
-      const cont = await browsePage(lang, { continuation: token }, 14000);
-      for (const sec of cont.sections) {
-        for (const item of sec.items) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id);
-            target.items.push(item);
-          }
-        }
-      }
-      token = cont.next && cont.next !== token ? cont.next : null;
-    } catch {
-      break;
-    }
+async function appendLibraryPage(entry: LibraryEntry, lang: Language) {
+  const token = entry.next;
+  if (!token) return;
+  const cont = await browsePage(lang, { continuation: token }, 14000);
+  const last = entry.sections[entry.sections.length - 1];
+  const seen = new Set(last.items.map((i) => i.id));
+  const items = last.items.slice();
+  for (const item of cont.sections.flatMap((s) => s.items)) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(item);
   }
-  if (token) libraryContinuations.set(`${browseId}:${lang}:pending`, token);
-  else libraryContinuations.delete(`${browseId}:${lang}:pending`);
-  return sections;
+  entry.sections = [...entry.sections.slice(0, -1), { ...last, items }];
+  entry.next = cont.next !== token ? cont.next : null;
+}
+
+async function fetchLibraryHead(category: YtLibraryCategory, lang: Language) {
+  const epoch = libraryEpoch;
+  const page = await browsePage(lang, { browseId: LIBRARY_BROWSE_IDS[category] }, 8000);
+  const entry: LibraryEntry = {
+    at: Date.now(),
+    sections: dedupeSections(page.sections),
+    next: page.next,
+  };
+  if (!entry.sections.length) return entry;
+  await appendLibraryPage(entry, lang).catch(() => undefined);
+  if (epoch === libraryEpoch) librarySectionCache.set(libraryCacheKey(category, lang), entry);
+  return entry;
+}
+
+const libraryHeads = new Map<string, Promise<LibraryEntry>>();
+
+function libraryHead(category: YtLibraryCategory, lang: Language): Promise<LibraryEntry> {
+  const key = libraryCacheKey(category, lang);
+  let run = libraryHeads.get(key);
+  if (!run) {
+    run = fetchLibraryHead(category, lang).finally(() => {
+      if (libraryHeads.get(key) === run) libraryHeads.delete(key);
+    });
+    libraryHeads.set(key, run);
+  }
+  return run;
+}
+
+function readWholeLibrary(entry: LibraryEntry, lang: Language): Promise<void> {
+  if (!entry.next || !entry.sections.length) return Promise.resolve();
+  const epoch = libraryEpoch;
+  entry.rest ??= (async () => {
+    for (let i = 0; entry.next && i < LIBRARY_PAGE_LIMIT && epoch === libraryEpoch; i += 1)
+      await appendLibraryPage(entry, lang);
+  })()
+    .catch(() => undefined)
+    .finally(() => (entry.rest = undefined));
+  return entry.rest;
 }
 
 export async function extendLibrarySections(
   category: YtLibraryCategory,
   lang: Language,
-  sections: Section[],
-  maxPages: number = LIBRARY_BACKGROUND_PAGE_LIMIT
+  sections: Section[]
 ): Promise<Section[]> {
   if (!sections.length) return sections;
-  const id = LIBRARY_BROWSE_IDS[category];
-  const cloned = sections.map((s) => ({ ...s, items: s.items.slice() }));
-  const epoch = libraryEpoch;
-  await appendLibraryPages(id, lang, cloned, maxPages);
-  if (epoch !== libraryEpoch) return cloned;
+  const whole = await getLibrary(category, lang, { whole: true });
   const count = (list: Section[]) => list.reduce((n, s) => n + s.items.length, 0);
-  if (count(cloned) === count(sections)) return sections;
-  const cacheKey = libraryCacheKey(category, lang);
-  const at = librarySectionCache.get(cacheKey)?.at ?? Date.now();
-  librarySectionCache.set(cacheKey, { at, sections: cloned });
-  return cloned;
+  return count(whole) > count(sections) ? whole : sections;
 }
+
+const withOverrides = (sections: Section[]) =>
+  sections.map((sec) => ({ ...sec, items: applyPlaylistOverrides(sec.items) }));
 
 export function peekLibraryCache(category: LibraryCategory, lang: Language): Section[] | null {
   const hit = librarySectionCache.get(libraryCacheKey(category, lang));
   if (!hit?.sections?.length) return null;
-  return hit.sections.map((sec) => ({ ...sec, items: applyPlaylistOverrides(sec.items) }));
+  return withOverrides(hit.sections);
 }
 
 const LIBRARY_PREFETCH_ORDER: YtLibraryCategory[] = [
@@ -1514,51 +1521,22 @@ export function prefetchLibrary(lang: Language, except?: LibraryCategory) {
   })();
 }
 
-const libraryInflight = new Map<string, Promise<Section[]>>();
-
 export async function getLibrary(
   category: YtLibraryCategory,
   lang: Language,
-  opts: { maxPages?: number; bypassCache?: boolean; strict?: boolean } = {}
+  opts: { whole?: boolean; bypassCache?: boolean; strict?: boolean } = {}
 ): Promise<Section[]> {
   if (!(await isLoggedIn())) return [];
-  const cacheKey = libraryCacheKey(category, lang);
-  if (!opts.bypassCache) {
-    const hit = librarySectionCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < LIBRARY_CACHE_TTL_MS) {
-      return hit.sections.map((sec) => ({ ...sec, items: applyPlaylistOverrides(sec.items) }));
-    }
-  }
-  const flightKey = `${cacheKey}:${opts.maxPages ?? LIBRARY_INITIAL_PAGE_LIMIT}:${!!opts.strict}`;
-  const pending = !opts.bypassCache && libraryInflight.get(flightKey);
-  if (pending) return pending;
-  const run = getLibraryUncached(category, lang, cacheKey, opts);
-  libraryInflight.set(flightKey, run);
-  void run.finally(() => libraryInflight.delete(flightKey)).catch(() => undefined);
-  return run;
-}
-
-async function getLibraryUncached(
-  category: YtLibraryCategory,
-  lang: Language,
-  cacheKey: string,
-  opts: { maxPages?: number; strict?: boolean }
-): Promise<Section[]> {
+  const hit = opts.bypassCache ? null : librarySectionCache.get(libraryCacheKey(category, lang));
   try {
-    const id = LIBRARY_BROWSE_IDS[category];
-    const maxPages = opts.maxPages ?? LIBRARY_INITIAL_PAGE_LIMIT;
-    const epoch = libraryEpoch;
-    const sections = await appendLibraryPages(id, lang, await fetchBrowse(id, lang), maxPages);
-    const mapped = sections.map((sec) => ({ ...sec, items: applyPlaylistOverrides(sec.items) }));
-    if (mapped.length && epoch === libraryEpoch)
-      librarySectionCache.set(cacheKey, { at: Date.now(), sections: mapped });
-    const failed = libraryFailures.get(id);
-    if (opts.strict && !mapped.length && failed != null) {
-      throw failed === 401 ? new SessionExpiredError() : new Error(`library ${failed}`);
-    }
-    return mapped;
+    const entry =
+      hit && Date.now() - hit.at < LIBRARY_CACHE_TTL_MS ? hit : await libraryHead(category, lang);
+    if (opts.whole) await readWholeLibrary(entry, lang);
+    return withOverrides(entry.sections);
   } catch (e) {
-    if (opts.strict) throw e;
+    const status = failureStatus(e);
+    if (opts.strict && status !== null)
+      throw status === 401 ? new SessionExpiredError() : new Error(`library ${status}`);
     return [];
   }
 }
@@ -1576,7 +1554,7 @@ export async function getAccountProfile(lang: Language): Promise<AccountProfile 
 export async function getUserPlaylists(lang: Language): Promise<Track[]> {
   if (!(await isLoggedIn())) return [];
   const [playlistSections, landingSections] = await Promise.all([
-    getLibrary('playlists', lang, { maxPages: LIBRARY_BACKGROUND_PAGE_LIMIT }),
+    getLibrary('playlists', lang, { whole: true }),
     getLibrary('landing', lang),
   ]);
   const out: Track[] = [];
