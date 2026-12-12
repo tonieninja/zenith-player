@@ -161,14 +161,11 @@ export function startWindowDrag(e: ReactMouseEvent) {
   void getCurrentWindow().startDragging();
 }
 
-export async function closeThisWindow() {
-  const win = getCurrentWindow();
-  try {
-    await invoke('close_window', { label: win.label });
-  } catch {
-    await win.destroy();
-  }
-}
+export const closeThisWindow = () =>
+  invoke('close_window', { label: getCurrentWindow().label }).catch(() => undefined);
+
+export const auxEmit = (event: string, payload?: string) =>
+  invoke('aux_emit', { event, payload }).catch(() => undefined);
 
 export function currentWindowLabel(): string {
   try {
