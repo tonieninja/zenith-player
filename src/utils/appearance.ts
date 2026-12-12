@@ -38,13 +38,20 @@ function setVar(name: string, value: string | null) {
   else style.removeProperty(name);
 }
 
+// gotowy kolor zamiast color-mix w zmiennej, bo tę samą wartość bierze płótno karty do udostępniania
+const lighten = (hex: string) =>
+  `#${[1, 3, 5]
+    .map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.72 + 255 * 0.28))
+    .map((n) => n.toString(16).padStart(2, '0'))
+    .join('')}`;
+
 export function applyAppearance() {
   const light = isLight();
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
   const secondary = readColor('secondary');
   setVar('--user-primary', readColor('primary'));
-  setVar('--user-accent', secondary && `color-mix(in srgb, ${secondary} 72%, #fff)`);
+  setVar('--user-accent', secondary && lighten(secondary));
   setVar('--user-accent-2', secondary);
   if ((localStorage.getItem(LIGHT) === '1') !== light)
     localStorage.setItem(LIGHT, light ? '1' : '0');

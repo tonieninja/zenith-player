@@ -1,7 +1,8 @@
 .zenith-app.cinema {
   --titlebar-h: 0px;
   --sidebar-w: 0px;
-  --cinema-cover: min(40vw, 62vh);
+  /* pod okładką mieszczą się jeszcze tytuł, przyciski i pasek odtwarzacza */
+  --cinema-cover: min(40vw, 62vh, 90vh - var(--player-total) - 250px);
 }
 
 .zenith-app.cinema
@@ -29,6 +30,7 @@
 .zenith-app.cinema .player-col-cover {
   grid-row: 1;
   align-self: center;
+  padding-bottom: var(--player-total);
 }
 
 .zenith-app.cinema .player-view-inner .player-view-art {
@@ -53,6 +55,57 @@
 
 .zenith-app.cinema :is(.synced-lyrics-rail, .lyrics-plain) {
   --font-size: inherit;
+  scrollbar-width: none;
+}
+
+.zenith-app.cinema :is(.synced-lyrics-rail, .lyrics-plain)::-webkit-scrollbar {
+  display: none;
+}
+
+/* teledysk zajmuje cały ekran, a tytuł z przyciskami leży na nim i znika razem z paskiem */
+.zenith-app.cinema .with-video {
+  padding: 0;
+  background: #000;
+}
+
+.zenith-app.cinema .with-video .player-view-inner {
+  display: block;
+}
+
+.zenith-app.cinema
+  .with-video
+  :is(.player-col-lyrics, .player-view-cover, .player-view-cover-glow) {
+  display: none;
+}
+
+.zenith-app.cinema .with-video :is(.player-col-cover, .player-view-art, .player-view-cover-wrap) {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+}
+
+.zenith-app.cinema .with-video .player-view-cover-video {
+  object-fit: contain;
+}
+
+.zenith-app.cinema .with-video :is(.player-view-meta, .cinema-clock) {
+  transition: opacity 0.35s var(--ease-standard);
+}
+
+.zenith-app.cinema .with-video .player-view-meta {
+  position: absolute;
+  right: 0;
+  bottom: var(--player-total);
+  left: 0;
+  padding: 80px 5vw 20px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.75));
+}
+
+.zenith-app.cinema.idle .with-video :is(.player-view-meta, .cinema-clock) {
+  opacity: 0;
 }
 
 .zenith-app.cinema .lyrics-plain {
@@ -61,7 +114,7 @@
 
 /* bez tekstu sama okładka na środku, zamiast pustej połowy ekranu */
 .zenith-app.cinema .player-view.no-lyrics .player-view-inner {
-  grid-template-columns: min(60vw, 66vh);
+  grid-template-columns: var(--cinema-cover);
   justify-content: center;
 }
 

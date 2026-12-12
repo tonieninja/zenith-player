@@ -44,7 +44,7 @@
   letter-spacing: -0.018em;
   /* biel z alfą wliczoną w opacity, bo przejście koloru malowało wiersz w każdej klatce */
   color: var(--text-strong);
-  opacity: 0.084;
+  opacity: calc(0.084 + var(--text-boost) * 0.4);
   text-align: left;
   cursor: default;
   transform: translate(0, 6px) scale(0.96);
@@ -71,14 +71,14 @@
 }
 
 .synced-lyrics-rail .lyric-row.is-past {
-  opacity: 0.0836;
+  opacity: calc(0.0836 + var(--text-boost) * 0.4);
   font-weight: 560;
   font-size: calc(var(--font-size) * 0.9);
   transform: translate(0, -3px) scale(0.94);
 }
 
 .synced-lyrics-rail .lyric-row.is-upcoming {
-  opacity: 0.072;
+  opacity: calc(0.072 + var(--text-boost) * 0.4);
   transform: translate(0, 5px) scale(0.95);
 }
 

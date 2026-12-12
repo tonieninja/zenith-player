@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
@@ -751,8 +751,8 @@ async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
     None
 }
 
-// ustawienia ostatniego żądania, żeby odświeżenie po 403 w proxy wybrało ten sam rodzaj obrazu
-static VIDEO_WANT: Mutex<(u32, bool)> = Mutex::new((720, true));
+// kodek z ostatniego żądania, żeby odświeżenie po 403 w proxy wybrało ten sam rodzaj obrazu
+static VIDEO_AVC: AtomicBool = AtomicBool::new(true);
 
 // CoverVideo pyta od nowa przy każdym zamontowaniu, a każde pytanie o utwór bez obrazu to wywołania /player
 const NO_VIDEO_TTL: u64 = 30 * 60;
@@ -774,16 +774,14 @@ pub async fn zvideo_stream(
     avc: bool,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
-    let max_h = max_height.clamp(144, 1080);
+    let max_h = max_height.clamp(144, 1440);
+    let key = stream_proxy::video_key(&video_id, max_h);
     stream_proxy::ensure_ready().await?;
-    if let Ok(mut w) = VIDEO_WANT.lock() {
-        *w = (max_h, avc);
-    }
+    VIDEO_AVC.store(avc, Ordering::Relaxed);
     let lock = resolve_lock(&format!("v:{video_id}"));
     let _held = lock.lock().await;
     let now = now_secs();
-    let hit =
-        stream_proxy::video_upstream(&video_id).filter(|(u, at)| cache_fresh(&u.url, *at, now));
+    let hit = stream_proxy::video_upstream(&key).filter(|(u, at)| cache_fresh(&u.url, *at, now));
     if hit.is_none() {
         let skip = {
             let mut known = no_video().lock().unwrap_or_else(|e| e.into_inner());
@@ -806,26 +804,27 @@ pub async fn zvideo_stream(
             url: got.url,
             user_agent: got.user_agent,
         };
-        stream_proxy::store_video(&video_id, up, now);
+        stream_proxy::store_video(&key, up, now);
     }
-    Ok(stream_proxy::video_url(&video_id))
+    Ok(stream_proxy::video_url(&key))
 }
 
-pub async fn recover_video(video_id: &str, failed_url: &str) -> Option<stream_proxy::Upstream> {
+pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::Upstream> {
+    let (video_id, max_h) = key.split_once('/')?;
     let lock = resolve_lock(&format!("v:{video_id}"));
     let _held = lock.lock().await;
-    if let Some((cur, _)) = stream_proxy::video_upstream(video_id) {
+    if let Some((cur, _)) = stream_proxy::video_upstream(key) {
         if cur.url != failed_url {
             return Some(cur);
         }
     }
-    let (max_h, avc) = VIDEO_WANT.lock().map(|w| *w).unwrap_or((720, true));
-    let got = player::fetch_video(video_id, max_h, avc).await?;
+    let avc = VIDEO_AVC.load(Ordering::Relaxed);
+    let got = player::fetch_video(video_id, max_h.parse().ok()?, avc).await?;
     let up = stream_proxy::Upstream {
         url: got.url,
         user_agent: got.user_agent,
     };
-    stream_proxy::store_video(video_id, up.clone(), now_secs());
+    stream_proxy::store_video(key, up.clone(), now_secs());
     Some(up)
 }
 

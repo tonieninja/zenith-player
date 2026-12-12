@@ -108,6 +108,7 @@ import {
   getRememberLogin,
   ageBypass,
   findSongTwins,
+  findVideoTwin,
   getArtistPage,
 } from './api/youtube';
 import {
@@ -153,6 +154,7 @@ import { ArtistSkeleton, ArtistView, type ArtistPlayMode } from './components/fe
 import { CollectionView } from './components/feed/CollectionView';
 import { UpNextItem } from './components/player/UpNextItem';
 import { CoverVideo } from './components/player/CoverVideo';
+import { VideoSwitch } from './components/player/VideoSwitch';
 import { WindowedList } from './components/ui/WindowedList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
 import { RadioChips, type RadioState } from './components/queue/RadioChips';
@@ -6776,6 +6778,61 @@ export default function App() {
   const ambientGlowOn = pluginStates['ambient-glow'];
   const musicVideoOn = pluginStates['music-video'];
   const [coverVideoShown, setCoverVideoShown] = useState(false);
+  // '' to brak prośby; id utworu, dla którego ręcznie wybrano wideo, dopóki obraz się nie pokaże
+  const [videoWanted, setVideoWanted] = useState('');
+  const [noPictureId, setNoPictureId] = useState('');
+  const videoSwapRef = useRef<{ video: string; song: Track } | null>(null);
+  const swapVersion = (to: Track) => {
+    const at = queueIndexRef.current;
+    const from = queueRef.current[at];
+    if (!from || from.id !== currentTrackIdRef.current) return;
+    const swap = (list: Track[]) => list.map((x) => (x === from ? to : x));
+    const next = queueRef.current.slice();
+    next[at] = to;
+    queueRef.current = next;
+    setQueue(next);
+    if (originalQueueRef.current) originalQueueRef.current = swap(originalQueueRef.current);
+    // teledysk ma zwykle własny wstęp, więc miejsce przenosi się tylko przy tej samej długości
+    const same = Math.abs(knownDurationSec(to) - durationRef.current) <= 3;
+    void loadTrack(to, isPlayingRef.current, undefined, same ? progressRef.current : 0);
+  };
+  const swapToVideoRef = useLatest(async (song: Track) => {
+    const video = await findVideoTwin(song, uiLang()).catch(() => undefined);
+    if (song.id !== currentTrackIdRef.current) return;
+    if (!video) {
+      setVideoWanted('');
+      pushToast(t.noMusicVideo, 'info');
+      return;
+    }
+    videoSwapRef.current = { video: video.id, song };
+    setVideoWanted(video.id);
+    swapVersion(video);
+  });
+  const noPictureRef = useLatest((id: string) => {
+    setNoPictureId(id);
+    if (!currentTrack || currentTrack.id !== id || videoWanted !== id) return;
+    // znaleziony film też bywa nieruchomą okładką; drugie szukanie kręciłoby się w kółko
+    if (videoSwapRef.current?.video === id) {
+      setVideoWanted('');
+      pushToast(t.noMusicVideo, 'info');
+    } else void swapToVideoRef.current(currentTrack);
+  });
+  const onNoPicture = useCallback((id: string) => noPictureRef.current(id), [noPictureRef]);
+  const chooseVideo = () => {
+    if (!currentTrack || coverVideoShown || videoWanted === currentTrack.id) return;
+    if (!musicVideoOn) pluginManager.setEnabled('music-video', true);
+    setVideoWanted(currentTrack.id);
+    if (noPictureId === currentTrack.id) void swapToVideoRef.current(currentTrack);
+  };
+  const chooseAudio = () => {
+    pluginManager.setEnabled('music-video', false);
+    setVideoWanted('');
+    const back = videoSwapRef.current;
+    videoSwapRef.current = null;
+    if (back && back.video === currentTrack?.id) swapVersion(back.song);
+  };
+  const videoBusy = !coverVideoShown && !!currentTrack && videoWanted === currentTrack.id;
+  const videoMode = musicVideoOn && (coverVideoShown || videoBusy);
   useEffect(() => {
     if (ambientGlowOn) {
       applyCoverTheme(currentTrack?.coverLarge || currentTrack?.cover);
@@ -7724,7 +7781,7 @@ export default function App() {
           <main className="content-area">
             {activeTab === 'player' && currentTrack && (
               <div
-                className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}`}
+                className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}
               >
                 {cinema.on && <CinemaClock />}
                 <div className="player-view-inner">
@@ -7759,7 +7816,10 @@ export default function App() {
                             audio={audioRef.current}
                             trackId={currentTrack.id}
                             buffering={buffering}
+                            full={cinema.on}
+                            wanted={videoWanted === currentTrack.id}
                             onShown={setCoverVideoShown}
+                            onNone={onNoPicture}
                           />
                         )}
                         <div className={`cover-vol-badge ${coverVolHint !== null ? 'show' : ''}`}>
@@ -7822,33 +7882,30 @@ export default function App() {
                       )}
                       <div className="player-view-actions">
                         <button
-                          className={`primary-action-btn${isSaved ? ' is-saved' : ''}`}
+                          type="button"
+                          className={`primary-action-btn is-icon${isSaved ? ' is-saved' : ''}`}
                           aria-pressed={isSaved}
+                          aria-label={t.save}
+                          title={isSaved ? t.saved : t.save}
                           onClick={toggleSave}
                         >
                           <Heart
-                            size={15}
+                            size={17}
                             fill={isSaved ? 'currentColor' : 'none'}
                             aria-hidden="true"
                           />
-                          <span>{isSaved ? t.saved : t.save}</span>
                         </button>
                         {isVideoTrackId(currentTrack.id) && (
                           <PopoverMenu
                             align="left"
                             ariaLabel={t.addToPlaylist}
-                            triggerClassName="primary-action-btn"
+                            triggerClassName="primary-action-btn is-icon"
                             onOpen={() => {
                               setPlAdded([]);
                               setPlLast(lastPlaylist());
                               void listCollections().then(setLibCollections);
                             }}
-                            trigger={
-                              <>
-                                <ListPlus size={15} aria-hidden="true" />
-                                <span>{t.addToPlaylist}</span>
-                              </>
-                            }
+                            trigger={<ListPlus size={17} aria-hidden="true" />}
                             items={lastFirst(
                               [
                                 // bez konta zostają kolekcje z Mojej biblioteki, więc przycisk jest zawsze
@@ -7891,6 +7948,15 @@ export default function App() {
                             )}
                           />
                         )}
+                        {isYouTubeVideoId(currentTrack.id) && !cast.status && (
+                          <VideoSwitch
+                            t={t}
+                            video={videoMode}
+                            busy={videoBusy}
+                            onAudio={chooseAudio}
+                            onVideo={chooseVideo}
+                          />
+                        )}
                         <button
                           type="button"
                           className="primary-action-btn is-icon"
@@ -7900,9 +7966,9 @@ export default function App() {
                           onClick={toggleCinema}
                         >
                           {cinema.on ? (
-                            <Minimize2 size={15} aria-hidden="true" />
+                            <Minimize2 size={17} aria-hidden="true" />
                           ) : (
-                            <Maximize2 size={15} aria-hidden="true" />
+                            <Maximize2 size={17} aria-hidden="true" />
                           )}
                         </button>
                       </div>

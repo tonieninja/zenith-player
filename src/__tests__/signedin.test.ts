@@ -24,6 +24,7 @@ import {
   rememberPlaylistDeleted,
   rememberPlaylistRenamed,
   pickSongTwins,
+  pickVideoTwin,
   searchSongsStrict,
   toPlaylistBrowseId,
 } from '../api/youtube';
@@ -338,6 +339,24 @@ describe('song twin of an age-gated video', () => {
       t('xxxxxxxxxxx', 'Pussy Galore', 'Someone Else'),
     ];
     expect(pickSongTwins(video, found)).toEqual(['wyS_Kg5MvXI']);
+  });
+
+  it('finds the music video of a song, not a cover, a concert or a lyric video', () => {
+    const song = t('4NRXx6U8ABQ', 'Blinding Lights', 'The Weeknd');
+    const found = [
+      t('gA6t10NbDns', 'The Weeknd - Blinding Lights (Lyrics)', 'The Vibe Guide'),
+      t('HEv5WF09isI', 'The Weeknd - Blinding Lights (IMY2 Cover)', 'IMY2'),
+      t('RSSOyuJw1zQ', 'Blinding Lights', 'Pablo Cepeda'),
+      t('bbbbbbbbbbb', 'Blinding Lights (Live on Jimmy Kimmel)', 'The Weeknd'),
+      t('ccccccccccc', 'Blinding Lights (Official Video)', 'The Weeknd'),
+      t('17GxpgE-Fwo', 'Blinding Lights', 'The Weeknd'),
+    ];
+    expect(pickVideoTwin(song, found)?.id).toBe('17GxpgE-Fwo');
+    expect(pickVideoTwin(song, found.slice(0, 5))?.id).toBe('ccccccccccc');
+    expect(pickVideoTwin(song, found.slice(0, 4))).toBeUndefined();
+    const concert = t('ddddddddddd', 'Alive (Live 2007)', 'Daft Punk');
+    const clip = t('eeeeeeeeeee', 'Alive (Live 2007)', 'Daft Punk');
+    expect(pickVideoTwin(concert, [clip])?.id).toBe('eeeeeeeeeee');
   });
 
   it('accepts a longer song title and either part order', () => {

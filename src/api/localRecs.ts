@@ -1,11 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
 import { readBlocked } from '../plugins/blockArtists';
-import { getRadioTracks, searchFilterPage, type Section, type Track } from './youtube';
+import {
+  getRadioTracks,
+  searchFilterPage,
+  VIDEOS_PARAMS,
+  type Section,
+  type Track,
+} from './youtube';
 
-// filtry wyszukiwania YouTube Music „Albumy” i „Teledyski” (ten sam zapis co filtr utworów)
+// filtr wyszukiwania YouTube Music „Albumy” (ten sam zapis co filtr utworów)
 const ALBUMS_PARAMS = 'EgWKAQIYAWoKEAMQBBAJEAoQBQ==';
-const VIDEOS_PARAMS = 'EgWKAQIQAWoKEAMQBBAJEAoQBQ==';
 /** Poniżej tylu odsłuchań z 90 dni gust jest jeszcze zgadywaniem. */
 export const MIN_TASTE_PLAYS = 15;
 

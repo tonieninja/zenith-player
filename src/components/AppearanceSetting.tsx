@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { Strings } from '../i18n';
 import {
   defaultColor,
@@ -31,6 +31,13 @@ export function ThemeSelect({ t }: { t: Strings }) {
   );
 }
 
+// domyślny kolor zależy od motywu, a motyw może zmienić sam system przy otwartych ustawieniach
+const themeChanges = (notify: () => void) => {
+  const seen = new MutationObserver(notify);
+  seen.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  return () => seen.disconnect();
+};
+
 function ColorRow({
   t,
   kind,
@@ -43,6 +50,7 @@ function ColorRow({
   desc: string;
 }) {
   const [color, setLocal] = useState(() => readColor(kind));
+  useSyncExternalStore(themeChanges, () => document.documentElement.dataset.theme);
   const change = (hex: string | null) => {
     setLocal(hex);
     setColor(kind, hex);

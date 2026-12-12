@@ -251,9 +251,14 @@ fn video_map() -> &'static Mutex<HashMap<String, (Upstream, u64)>> {
     VIDEO_URLS.get_or_init(Default::default)
 }
 
-pub fn store_video(video_id: &str, upstream: Upstream, fetched_at: u64) {
+/// Jakość w kluczu i w adresie: stary odtwarzacz może jeszcze czytać, gdy nowy dostaje już inny format.
+pub fn video_key(video_id: &str, max_h: u32) -> String {
+    format!("{video_id}/{max_h}")
+}
+
+pub fn store_video(key: &str, upstream: Upstream, fetched_at: u64) {
     let mut map = video_map().lock().unwrap_or_else(|e| e.into_inner());
-    map.insert(video_id.to_string(), (upstream, fetched_at));
+    map.insert(key.to_string(), (upstream, fetched_at));
     while map.len() > MAX_VIDEO_URLS {
         let Some(k) = map
             .iter()
@@ -266,17 +271,17 @@ pub fn store_video(video_id: &str, upstream: Upstream, fetched_at: u64) {
     }
 }
 
-pub fn video_upstream(video_id: &str) -> Option<(Upstream, u64)> {
-    video_map().lock().ok()?.get(video_id).cloned()
+pub fn video_upstream(key: &str) -> Option<(Upstream, u64)> {
+    video_map().lock().ok()?.get(key).cloned()
 }
 
-pub fn video_url(video_id: &str) -> Option<String> {
+pub fn video_url(key: &str) -> Option<String> {
     let port = PROXY_PORT.get().copied()?;
     Some(format!(
         "http://127.0.0.1:{}/zvideo/{}/{}",
         port,
         proxy_token(),
-        video_id
+        key
     ))
 }
 
@@ -442,7 +447,7 @@ pub async fn start_background() {
 
                 let app = Router::new()
                     .route("/zenith/{token}/{id}", get(proxy_stream))
-                    .route("/zvideo/{token}/{id}", get(proxy_video))
+                    .route("/zvideo/{token}/{id}/{max_h}", get(proxy_video))
                     .route("/cover/{token}/{px}/{*url}", get(proxy_cover))
                     .route("/offline/{token}/{id}", get(serve_offline))
                     .with_state(());
@@ -510,15 +515,16 @@ fn check_path(token: &str, id: &str) -> Result<(), StatusCode> {
 
 // bez plików offline i bez rozwiązywania na żądanie: obraz istnieje tylko po zvideo_stream
 async fn proxy_video(
-    Path((token, id)): Path<(String, String)>,
+    Path((token, id, max_h)): Path<(String, String, u32)>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
     check_path(&token, &id)?;
-    let (upstream, _) = video_upstream(&id).ok_or(StatusCode::NOT_FOUND)?;
+    let key = video_key(&id, max_h);
+    let (upstream, _) = video_upstream(&key).ok_or(StatusCode::NOT_FOUND)?;
     if !allowed_upstream(&upstream.url) {
         return Err(StatusCode::BAD_GATEWAY);
     }
-    serve(id, upstream, headers, Kind::Video).await
+    serve(key, upstream, headers, Kind::Video).await
 }
 
 async fn serve(

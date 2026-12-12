@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { PlayerAudio } from '../../audio/engine';
-import { proxiedId, videoStep } from '../../audio/videoSync';
+import { proxiedId, videoHeight, videoStep } from '../../audio/videoSync';
 
 type Props = {
   audio: PlayerAudio | null;
   trackId: string;
   buffering: boolean;
+  /** Obraz na cały ekran, więc wysokość liczy się od okna, a nie od kafelka z okładką. */
+  full: boolean;
+  /** Wideo wybrane ręcznie dla tego utworu: bez czekania, czy utwór nie zostanie przeskoczony. */
+  wanted: boolean;
   onShown: (shown: boolean) => void;
+  onNone: (trackId: string) => void;
 };
+
+// obraz w kafelku ma najwyżej ok. 260 px wysokości przy 16:9
+const TILE_PX = 260;
 
 const AUDIO_EVENTS = ['timeupdate', 'play', 'pause', 'waiting', 'canplay', 'ended'];
 
@@ -18,10 +26,12 @@ const canAvc = () =>
   (avcOk ??= document.createElement('video').canPlayType('video/mp4; codecs="avc1.4d401f"') !== '');
 
 // dźwięk zostaje w silniku audio (crossfade, EQ, gapless), więc wideo jest nieme i tylko goni jego zegar
-export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
+export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, onNone }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
-  const [url, setUrl] = useState<string | null>(null);
+  const [got, setGot] = useState<{ url: string; height: number } | null>(null);
+  const url = got?.url;
+  const height = videoHeight((full ? window.innerHeight : TILE_PX) * devicePixelRatio);
   const [off, setOff] = useState(false);
   const [shown, setShown] = useState(false);
   const bufferingRef = useRef(buffering);
@@ -35,23 +45,23 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
 
   // pyta o obraz dopiero, gdy dźwięk tego utworu już gra, żeby nie konkurować z jego rozwiązywaniem
   useEffect(() => {
-    if (!audio || off || url || hidden) return;
+    if (!audio || off || got?.height === height || hidden) return;
     let dead = false;
     let asked = false;
     // tuż po zmianie utworu src wskazuje jeszcze poprzedni, więc inne id tu tylko wstrzymuje, a nie wyłącza;
     // próg 4 s sprawia, że przeskoczony utwór nie kosztuje żadnego wywołania /player
     const check = () => {
-      if (asked || proxiedId(audio.src) !== trackId || audio.paused || audio.currentTime < 4)
-        return;
+      if (asked || proxiedId(audio.src) !== trackId) return;
+      if (!wanted && !got && (audio.paused || audio.currentTime < 4)) return;
       asked = true;
-      // okno teledysku ma ~170 css px wysokości, a 720p to 4x więcej pikseli w dekoderze GPU
-      invoke<string | null>('zvideo_stream', {
-        videoId: trackId,
-        maxHeight: devicePixelRatio > 2 ? 480 : 360,
-        avc: canAvc(),
-      })
-        .then((u) => !dead && (u ? setUrl(u) : setOff(true)))
-        .catch(() => !dead && setOff(true));
+      invoke<string | null>('zvideo_stream', { videoId: trackId, maxHeight: height, avc: canAvc() })
+        .then((u) => {
+          if (dead) return;
+          if (u) setGot({ url: u, height });
+          // lepsza jakość może się nie udać, a wtedy dalej gra ta, która już jest
+          else if (!got) setOff(true);
+        })
+        .catch(() => !dead && !got && setOff(true));
     };
     check();
     AUDIO_EVENTS.forEach((e) => audio.addEventListener(e, check));
@@ -59,7 +69,7 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
       dead = true;
       AUDIO_EVENTS.forEach((e) => audio.removeEventListener(e, check));
     };
-  }, [audio, trackId, off, url, hidden]);
+  }, [audio, trackId, off, got, height, wanted, hidden]);
 
   useEffect(() => {
     const v = ref.current;
@@ -107,10 +117,17 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
       v.pause();
       v.removeAttribute('src');
       v.load();
-      setShown(false);
     };
   }, [audio, trackId, url, hidden, off]);
 
+  // zmiana samej jakości zostawia obraz na miejscu, inaczej układ skakałby na chwilę do okładki
+  useEffect(() => {
+    if (hidden || off) setShown(false);
+  }, [hidden, off]);
+
+  useEffect(() => {
+    if (off) onNone(trackId);
+  }, [off, onNone, trackId]);
   useEffect(() => {
     onShown(shown);
   }, [shown, onShown]);

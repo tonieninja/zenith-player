@@ -40,7 +40,7 @@ it('applies own colors and gives the defaults back', () => {
   setColor('secondary', '#00aa77');
   expect(root.style.getPropertyValue('--user-primary')).toBe('#ff8800');
   expect(root.style.getPropertyValue('--user-accent-2')).toBe('#00aa77');
-  expect(root.style.getPropertyValue('--user-accent')).toContain('#00aa77');
+  expect(root.style.getPropertyValue('--user-accent')).toBe('#47c29d');
   setColor('primary', null);
   setColor('secondary', null);
   expect(root.style.cssText).not.toContain('--user');

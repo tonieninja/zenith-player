@@ -527,6 +527,8 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
             continue;
         };
         let height = num(fmt, "height");
+        // powyżej 1080p YouTube daje już tylko vp9, a prośba o 1440p znaczy, że rozmiar obrazu jest ważniejszy
+        let base = if height > 1080 { 3000 } else { base };
         if fmt.get("drmFamilies").is_some()
             || fmt.get("type").and_then(Value::as_str) == Some("FORMAT_STREAM_TYPE_OTF")
             || height <= 0
@@ -1192,7 +1194,8 @@ async fn guest_once(
 /// Sam obraz teledysku (bez dźwięku) od klientów-gości: bez tokenu PO, ciasteczek i ukrytego okna.
 pub async fn fetch_video(video_id: &str, max_h: u32, avc: bool) -> Option<DirectAudio> {
     let pick = |d: &Value| (!still_image_upload(d)).then(|| video_candidates(d, max_h, avc));
-    guest_fetch(video_id, video_id, &pick).await
+    // budżet liczy się osobno dla jakości, żeby wejście na pełny ekran nie zabrakło wywołań po zwykłym widoku
+    guest_fetch(video_id, &format!("{max_h}:{video_id}"), &pick).await
 }
 
 /// Dźwięk AAC w MP4 dla telewizorów DLNA i AirPlay, które nie grają Opus w WebM; ta sama droga gości co obraz.
@@ -1694,6 +1697,8 @@ mod tests {
                 v(247, "vp9", 720, 30, none.clone()),
                 v(302, "vp9", 720, 60, none.clone()),
                 v(244, "vp9", 480, 30, none.clone()),
+                v(271, "vp9", 1440, 30, none.clone()),
+                v(400, "av01.0.12M.08", 1440, 30, none.clone()),
                 v(398, "av01.0.05M.08", 720, 30, none.clone()),
                 v(400, "vp9", 720, 30, json!({ "drmFamilies": ["WIDEVINE"] })),
                 v(401, "vp9", 720, 30, json!({ "type": "FORMAT_STREAM_TYPE_OTF" })),
@@ -1720,6 +1725,8 @@ mod tests {
         assert_eq!(itags(720, false), ["247", "302", "244"], "vp9 only");
         assert_eq!(itags(480, true), ["135", "244"]);
         assert_eq!(itags(1080, true)[0], "137");
+        assert_eq!(itags(1440, true)[..2], ["271", "137"]);
+        assert_eq!(itags(1440, false)[0], "271");
         assert!(itags(144, true).is_empty());
     }
 
