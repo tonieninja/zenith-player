@@ -115,6 +115,8 @@ export interface LyricsResult {
   failures?: LyricsFailure[];
   via?: string;
   upgradedFrom?: string;
+  /** Żadne źródło nie odpowiedziało (brak sieci, limity), więc to nie znaczy „brak tekstu”. */
+  unreachable?: boolean;
 }
 
 export type LyricsProvider =

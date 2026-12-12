@@ -6,6 +6,8 @@ import { getLyricsSyncOffset, overlaySettings } from '../plugins/lyricsOverlay';
 import { useLyricsExtras, type LineExtras } from '../lyrics/extras';
 import { PlainLyrics } from '../components/PlainLyrics';
 import { headlessLyrics, listenHeadless } from '../utils/headlessFeed';
+import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
+import type { LyricsResult } from '../api/youtube';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import {
@@ -257,11 +259,16 @@ export default function OverlayApp() {
     let unlisten: (() => void) | undefined;
     let asked = '';
     let last: OverlayPayload | null = null;
+    let stopRetry: (() => void) | undefined;
     // bez okna głównego tekst pobieramy tu, a utwór i zegar przychodzą prosto z Rusta
     listenHeadless((now) => {
       const tr = now.track;
       // powrót do utworu z wcześniejszego okresu bez okna musi pobrać tekst od nowa
-      if (last?.trackId !== tr.id) asked = '';
+      if (last?.trackId !== tr.id) {
+        asked = '';
+        stopRetry?.();
+        stopRetry = undefined;
+      }
       last = {
         title: tr.title,
         artist: tr.artist,
@@ -276,9 +283,15 @@ export default function OverlayApp() {
       ingest(known ? { ...last, lyricsSame: true } : { ...last, lyricsPending: true });
       if (known || asked === tr.id) return;
       asked = tr.id;
-      void headlessLyrics(now).then((l) => {
-        if (!alive || last?.trackId !== tr.id) return;
+      const take = (l: LyricsResult | null) => {
+        if (!alive || last?.trackId !== tr.id) return false;
         ingest({ ...last, synced: l?.synced, text: l?.text ?? null });
+        return true;
+      };
+      void headlessLyrics(now).then((l) => {
+        if (take(l) && lyricsUnreachable(l)) {
+          stopRetry = retryUnreachable(() => headlessLyrics(now), take);
+        }
       });
     }).then((fn) => {
       if (alive) unlisten = fn;
@@ -286,6 +299,7 @@ export default function OverlayApp() {
     });
     return () => {
       alive = false;
+      stopRetry?.();
       unlisten?.();
     };
   }, [ingest]);

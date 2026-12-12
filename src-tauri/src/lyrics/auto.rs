@@ -44,6 +44,7 @@ fn failure(provider: &str, reason: impl Into<String>) -> Failure {
     Failure {
         provider: provider.into(),
         reason: reason.into(),
+        error: false,
     }
 }
 
@@ -191,7 +192,10 @@ impl Auto {
             },
             Err(e) => Attempt {
                 res: None,
-                failure: Some(failure(p.name(), e)),
+                failure: Some(Failure {
+                    error: true,
+                    ..failure(p.name(), e)
+                }),
             },
         }
     }
@@ -397,6 +401,13 @@ pub(crate) async fn get_lyrics(fetch: Fetch, notify: Option<Notify>, req: Reques
         auto.auto(&req.enabled).await
     };
     auto.lock().done = true;
+    let mut result = result;
+    result.unreachable = !result.has_synced()
+        && !result.has_text()
+        && result
+            .failures
+            .as_ref()
+            .is_some_and(|f| !f.is_empty() && f.iter().all(|f| f.error));
     result
 }
 
@@ -480,6 +491,30 @@ mod tests {
             .filter(|r| !synced_only || r.has_synced())
             .map(|r| r.provider.clone())
             .collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_answer_from_any_source_is_not_the_same_as_no_lyrics() {
+        let two = [Provider::Lrclib, Provider::Genius];
+        let (fetch, _) = fake(vec![
+            (
+                Provider::Lrclib,
+                0,
+                Err("LRCLib: error sending request".into()),
+            ),
+            (Provider::Genius, 0, Err("Genius search HTTP 429".into())),
+        ]);
+        let res = get_lyrics(fetch, None, req(&two, false)).await;
+        assert!(res.unreachable && !res.has_text());
+        let (fetch, _) = fake(vec![(Provider::Lrclib, 0, Err("offline".into()))]);
+        let res = get_lyrics(fetch, None, req(&two, false)).await;
+        assert!(!res.unreachable, "Genius odpowiedział, że tekstu nie ma");
+        let (fetch, _) = fake(vec![]);
+        let res = get_lyrics(fetch, None, req(&[], false)).await;
+        assert!(
+            !res.unreachable,
+            "wyłączone źródła to odpowiedź, nie awaria"
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -49,6 +49,9 @@ pub struct LyricsResult {
     pub via: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub upgraded_from: Option<String>,
+    // żadne źródło nie odpowiedziało (brak sieci, limity): to nie „brak tekstu”, więc okno pyta ponownie
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unreachable: bool,
 }
 
 impl LyricsResult {
@@ -83,6 +86,8 @@ impl LyricsResult {
 pub struct Failure {
     pub provider: String,
     pub reason: String,
+    #[serde(skip)]
+    pub error: bool,
 }
 
 #[derive(Deserialize, Clone, Debug, Default)]
@@ -616,7 +621,9 @@ async fn fetch(
         upgrade,
     };
     let result = auto::get_lyrics(fetch, notify, req).await;
-    cache_put(key, result.clone());
+    if !result.unreachable {
+        cache_put(key, result.clone());
+    }
     Ok(result)
 }
 

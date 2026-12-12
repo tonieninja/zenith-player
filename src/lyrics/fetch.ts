@@ -41,6 +41,55 @@ export function getLyrics(
   });
 }
 
+/** Wynik, po którym warto zapytać ponownie: błąd wywołania albo żadne źródło nie odpowiedziało. */
+export const lyricsUnreachable = (res: LyricsResult | null | undefined): boolean =>
+  !res || Boolean(res.unreachable);
+
+const RETRY_MS = 15_000;
+const RETRY_TRIES = 40;
+
+/** Pyta ponownie co 15 s przez 10 minut i od razu po powrocie sieci, aż któreś źródło odpowie; zwraca zatrzymanie. */
+export function retryUnreachable(
+  ask: () => Promise<LyricsResult | null>,
+  onAnswer: (res: LyricsResult) => void
+): () => void {
+  let stopped = false;
+  let busy = false;
+  let tries = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const later = () => {
+    if (!stopped) timer = setTimeout(attempt, RETRY_MS);
+  };
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
+    window.removeEventListener('online', attempt);
+  };
+  function attempt() {
+    if (stopped || busy) return;
+    clearTimeout(timer);
+    if (++tries > RETRY_TRIES) return stop();
+    if (!navigator.onLine) return later();
+    busy = true;
+    ask().then(
+      (res) => {
+        busy = false;
+        if (stopped) return;
+        if (!res || lyricsUnreachable(res)) return later();
+        stop();
+        onAnswer(res);
+      },
+      () => {
+        busy = false;
+        later();
+      }
+    );
+  }
+  window.addEventListener('online', attempt);
+  later();
+  return stop;
+}
+
 export function clearLyricsCache() {
   void Promise.resolve()
     .then(() => invoke('lyrics_clear_cache'))
