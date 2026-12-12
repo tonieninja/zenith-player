@@ -554,8 +554,7 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("missing default window icon")?;
 
     TrayIconBuilder::with_id("zenith-tray")
-        .icon(icon)
-        .icon_as_template(cfg!(target_os = "macos"))
+        .icon_templated(icon)
         .menu(&menu)
         .tooltip("Zenith Player")
         .on_menu_event(|app, event| match event.id().as_ref() {
