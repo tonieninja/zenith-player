@@ -164,6 +164,25 @@ fn firefox_roots() -> Vec<(&'static str, PathBuf)> {
         out.push(("Firefox", a.join("Mozilla/Firefox")));
         out.push(("LibreWolf", a.join("librewolf")));
     }
+    // aplikacje z Microsoft Store mają własny katalog danych zamiast %APPDATA%
+    #[cfg(windows)]
+    if let Some(l) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        for (name, package, dir) in [
+            (
+                "Firefox",
+                "Mozilla.Firefox_n80bbvh6b1yt2",
+                "Mozilla/Firefox",
+            ),
+            (
+                "LibreWolf",
+                "31856maltejur.LibreWolf_ssmwz6s360tct",
+                "librewolf",
+            ),
+        ] {
+            let data = l.join("Packages").join(package).join("LocalCache/Roaming");
+            out.push((name, data.join(dir)));
+        }
+    }
     #[cfg(target_os = "macos")]
     if let Some(h) = home() {
         out.push(("Firefox", h.join("Library/Application Support/Firefox")));
