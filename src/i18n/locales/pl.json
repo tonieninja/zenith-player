@@ -1027,6 +1027,8 @@
   "pluginDesc_smooth-volume": "Głośność zmienia się płynnie, bez skoków.",
   "pluginName_media-session": "Sterowanie multimediami",
   "pluginDesc_media-session": "Systemowy panel „Teraz odtwarzane”, ekran blokady i klawisze multimedialne (MPRIS na Linuksie).",
+  "pluginName_track-notify": "Powiadomienia o utworach",
+  "pluginDesc_track-notify": "Pokazuje nowy utwór z okładką w powiadomieniu systemowym, gdy Zenith jest w zasobniku albo zminimalizowany.",
   "pluginName_taskbar-buttons": "Przyciski na pasku zadań",
   "pluginDesc_taskbar-buttons": "Poprzedni, odtwórz/pauza i następny pod podglądem okna, postęp utworu i znak pauzy na ikonie paska zadań oraz te same przyciski w jej menu pod prawym przyciskiem. Tylko Windows.",
   "pluginName_skip-disliked": "Pomijanie nielubianych",

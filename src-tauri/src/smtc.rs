@@ -322,6 +322,9 @@ pub fn mpris_update(
         art: art.unwrap_or_default(),
         dur_ms: (duration.max(0.0) * 1000.0) as u64,
     });
+    if let Some(m) = &meta {
+        crate::notify::song(&app, &m.title, &m.artist, &m.art, playing);
+    }
     let changed = {
         let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
         let c = *last != meta;

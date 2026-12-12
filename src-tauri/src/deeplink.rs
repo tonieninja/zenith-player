@@ -31,6 +31,10 @@ pub fn deeplink_register(on: bool) -> Result<(), String> {
     imp::register(on, &exe)
 }
 
+/// Wartość tekstowa w gałęzi bieżącego użytkownika.
+#[cfg(windows)]
+pub(crate) use imp::set as set_user_value;
+
 #[cfg(windows)]
 mod imp {
     use windows_sys::Win32::System::Registry::{
@@ -43,7 +47,7 @@ mod imp {
         s.encode_utf16().chain([0]).collect()
     }
 
-    fn set(path: &str, name: &str, value: &str) -> Result<(), String> {
+    pub fn set(path: &str, name: &str, value: &str) -> Result<(), String> {
         let mut key: HKEY = std::ptr::null_mut();
         let data = wide(value);
         let name = wide(name);

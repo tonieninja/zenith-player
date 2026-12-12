@@ -1027,6 +1027,8 @@
   "pluginDesc_smooth-volume": "O volume muda aos poucos em vez de pular.",
   "pluginName_media-session": "Controles de mídia",
   "pluginDesc_media-session": "Painel \"Tocando agora\" do sistema, tela de bloqueio e teclas de mídia (MPRIS no Linux).",
+  "pluginName_track-notify": "Notificações de músicas",
+  "pluginDesc_track-notify": "Mostra a música nova e a capa em uma notificação do sistema enquanto o Zenith está na bandeja ou minimizado.",
   "pluginName_taskbar-buttons": "Botões da barra de tarefas",
   "pluginDesc_taskbar-buttons": "Anterior, tocar/pausar e próxima abaixo da prévia da janela, o progresso da música e um selo de pausa no ícone da barra de tarefas, e os mesmos controles no menu do botão direito. Só no Windows.",
   "pluginName_skip-disliked": "Pular o que você não gostou",

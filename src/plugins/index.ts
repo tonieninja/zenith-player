@@ -31,6 +31,7 @@ import { webhookPlugin } from './webhook';
 import { windowTitlePlugin } from './windowTitle';
 import { discoverPlugin } from './discover';
 import { taskbarButtonsPlugin } from './taskbarButtons';
+import { trackNotifyPlugin } from './trackNotify';
 import { zenithLinksPlugin } from './zenithLinks';
 import { blockArtistsPlugin } from './blockArtists';
 import { skipAiMusicPlugin } from './skipAiMusic';
@@ -98,6 +99,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   sponsorBlockPlugin,
   systemTrayPlugin,
   taskbarButtonsPlugin,
+  trackNotifyPlugin,
   webhookPlugin,
   windowTitlePlugin,
   discoverPlugin,
