@@ -8,6 +8,7 @@ import type { ArtistPlayMode } from '../feed/ArtistView';
 import { HeroSection } from '../feed/HeroSection';
 import { LoadMoreSentinel } from '../feed/LoadMoreSentinel';
 import { RowPlayIcon } from '../ui/NowPlayingMark';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { WindowedList } from '../ui/WindowedList';
 
 type ItemClick = (item: Track, sectionTitle?: string, items?: Track[], play?: boolean) => unknown;
@@ -39,7 +40,10 @@ const ResultRow = memo(function ResultRow({
       </div>
       <div className="search-result-meta">
         <span className="search-result-title">{item.title}</span>
-        <span className="search-result-artist">{item.artist}</span>
+        <span className="search-result-artist">
+          <ExplicitBadge on={item.explicit} />
+          {item.artist}
+        </span>
       </div>
       {badge && <span className="search-result-badge">{badge}</span>}
     </button>

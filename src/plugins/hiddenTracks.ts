@@ -77,10 +77,15 @@ export function skipIfHidden(id: string, playlistId: string | null) {
   if (skips <= MAX_SKIPS) skipCurrent();
 }
 
-export function trackFilter(f: Filters, blockOn: boolean, playlistId?: string | null) {
-  const blocked = blockOn ? f.blocked : [];
+export function trackFilter(
+  f: Filters,
+  on: { block: boolean; explicit: boolean },
+  playlistId?: string | null
+) {
+  const blocked = on.block ? f.blocked : [];
   return (t: Track) =>
     !hiddenIn(f.hidden, t.id, playlistId) &&
+    !(on.explicit && t.explicit) &&
     !(blocked.length && isBlocked(t.type === 'artist' ? t.title : t.artist, blocked));
 }
 

@@ -82,6 +82,7 @@ export interface Track {
   artistId?: string;
   albumId?: string;
   album?: string;
+  explicit?: boolean;
 }
 
 export interface Section {

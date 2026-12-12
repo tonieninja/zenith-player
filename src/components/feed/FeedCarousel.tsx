@@ -8,6 +8,7 @@ import { currentT } from '../../i18n';
 import { QUICK_PICKS_SHELF } from '../../utils/feed';
 import { ctxTrackAttr, hitsPlayIcon, isPrimaryButton } from '../../utils/tracks';
 import { clickOnKey } from '../ui/keyboard';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { NowPlayingIcon, RowPlayIcon } from '../ui/NowPlayingMark';
 import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
 
@@ -127,7 +128,10 @@ const AlbumCard = memo(function AlbumCard({
           {track.title}
         </div>
         <div className="yt-card-sub" title={track.artist}>
-          {track.artist}
+          <span>
+            <ExplicitBadge on={track.explicit} />
+            {track.artist}
+          </span>
         </div>
       </div>
     </div>
@@ -171,6 +175,7 @@ const ListRow = memo(function ListRow({
           {track.title}
         </span>
         <span className="search-result-artist" title={track.artist}>
+          <ExplicitBadge on={track.explicit} />
           {track.artist}
         </span>
       </div>
