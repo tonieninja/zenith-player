@@ -4451,6 +4451,28 @@ button.modal-close-icon {
   padding: 0 clamp(16px, 3vw, 52px);
 }
 
+.collection-tools {
+  position: sticky;
+  /* górny odstęp .content-scrollable, inaczej wiersze wystają nad paskiem */
+  top: -18px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 clamp(16px, 3vw, 52px) 8px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(14, 15, 20, 0.96);
+}
+
+.collection-tools .lib-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  max-width: 340px;
+  margin-right: auto;
+  text-overflow: ellipsis;
+}
+
 /* w długiej liście przesuwanie wiersza przy najechaniu wygląda jak drżenie */
 .collection-row:hover {
   transform: none;

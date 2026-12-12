@@ -79,9 +79,7 @@ describe('lyrics source menu', () => {
         i.textContent?.startsWith(label)
       )!;
     act(() => trigger.click());
-    expect(item('Musixmatch').querySelector('small')?.textContent).toBe(
-      'Top source • Showing now'
-    );
+    expect(item('Musixmatch').querySelector('small')?.textContent).toBe('Top source • Showing now');
     expect(item('Boidu').querySelector('small')).not.toBeNull();
     expect(item('LRCLib').querySelector('small')).toBeNull();
     act(() => item('LRCLib').click());

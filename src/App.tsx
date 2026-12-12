@@ -5482,7 +5482,9 @@ export default function App() {
         const open = overlayStackRef.current;
         if (open.np || open.plugins || open.settings || modalOpen()) return;
         e.preventDefault();
-        const input = searchInputRef.current;
+        // otwarta lista ma własne szukanie i to ono odpowiada na Ctrl+F; „/” zawsze szuka w YouTube Music
+        const here = findCombo && document.querySelector<HTMLInputElement>('input[data-find]');
+        const input = here || searchInputRef.current;
         if (input) {
           input.focus();
           input.select();
@@ -6926,8 +6928,7 @@ export default function App() {
   }, [queue, queueIndex, currentTrack, explicitOff, explicitFound, queueRef, queueIndexRef]);
 
   const playCollectionPage = useCallback(
-    (mode: 'all' | 'shuffle') => {
-      const items = shownCollectionItems;
+    (mode: 'all' | 'shuffle', items: Track[]) => {
       if (!collectionPage || !items.length) return;
       const list = mode === 'shuffle' ? smartShuffle(items) : items;
       void handleItemClick(list[0], collectionPage.collection.title, list);
@@ -6936,7 +6937,7 @@ export default function App() {
         originalQueueRef.current = items;
       }
     },
-    [collectionPage, shownCollectionItems, handleItemClick]
+    [collectionPage, handleItemClick]
   );
 
   const queueCollection = useCallback(
@@ -8494,6 +8495,7 @@ export default function App() {
                     ) : collectionPage ? (
                       <div className="sections-container">
                         <CollectionView
+                          key={collectionPage.collection.id}
                           collection={collectionPage.collection}
                           kind={typeLabel(collectionPage.collection.type)}
                           allItems={collectionPage.items}
