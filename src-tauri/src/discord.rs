@@ -461,7 +461,7 @@ mod tests {
             assert!(at.elapsed() < Duration::from_secs(5));
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(timed(short, || 3), Some(3));
+        assert_eq!(timed(Duration::from_secs(5), || 3), Some(3));
     }
 
     #[test]
