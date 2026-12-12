@@ -96,8 +96,12 @@ fn lock_down(path: &Path) {
     let _ = path;
 }
 
+// dwa odświeżenia tokenu naraz pisałyby ten sam plik .json.tmp i jedno przemianowałoby połowę drugiego
+static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn write_session(path: &Path, json: &str) -> Result<(), String> {
     let blob = protect(json.as_bytes())?;
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
     let mut out = Vec::with_capacity(MAGIC.len() + blob.len());
     out.extend_from_slice(MAGIC);
     out.extend_from_slice(&blob);
@@ -182,6 +186,28 @@ mod tests {
             fs::read_to_string(dir.join("accounts.unreadable")).unwrap(),
             "not json"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parallel_writes_leave_one_whole_session() {
+        let dir = std::env::temp_dir().join(format!("zenith-secret-race-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("musixmatch.json");
+        let writers: Vec<_> = (0..8)
+            .map(|i| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let body = format!("{{\"token\":\"{}\"}}", "x".repeat(2000 + i));
+                    (0..20).all(|_| write_session(&path, &body).is_ok())
+                })
+            })
+            .collect();
+        assert!(writers.into_iter().all(|w| w.join().unwrap()));
+        let (json, _) = read_session(&path).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert!(v["token"].as_str().unwrap().len() >= 2000);
+        assert!(!path.with_extension("json.tmp").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
