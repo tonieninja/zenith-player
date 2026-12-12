@@ -1,40 +1,39 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { compare } from '../site/_src/compare.mjs';
+import { doc, notFound } from '../site/_src/docs.mjs';
+import { home } from '../site/_src/home.mjs';
+import { LANGS, megabytes, ORIGIN } from '../site/_src/layout.mjs';
 
 const REPO = 'https://api.github.com/repos/tonieninja/zenith-player';
 
-// GitHub pokazuje rozmiary w MiB z etykietą MB, więc strona liczy tak samo
-const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
-
-export function installerMb(release) {
-  const a = release.assets.find((x) => x.name.endsWith('x64-setup.exe'));
-  if (!a) throw new Error(`brak pliku *x64-setup.exe w ${release.tag_name}`);
-  return Math.round(a.size / 1048576);
+// rzuca, gdy plik ze strony nie ma odpowiednika w wydaniu, bo cichy fallback zostawiłby link do starej wersji
+function asset(release, suffix) {
+  const a = release.assets.find((x) => x.name.endsWith(suffix));
+  if (!a) throw new Error(`brak pliku *${suffix} w ${release.tag_name}`);
+  return a;
 }
 
-// rzuca, gdy plik ze strony nie ma odpowiednika w wydaniu, bo cichy fallback zostawiłby link do starej wersji
+// GitHub pokazuje rozmiary w MiB z etykietą MB, więc strona liczy tak samo
+const MIB = 1048576;
+const sizeMb = (release, suffix) => Math.round(asset(release, suffix).size / MIB);
+
 export function fillRelease(html, release) {
   const version = release.tag_name.replace(/^v/, '');
-  const find = (suffix) => {
-    const a = release.assets.find((x) => x.name.endsWith(suffix));
-    if (!a) throw new Error(`brak pliku *${suffix} w ${release.tag_name}`);
-    return a;
-  };
-  // zaokrąglona liczba z opisu strony idzie za prawdziwym instalatorem, a nie za tym, co wpisano przy ostatniej zmianie
-  const installer = installerMb(release);
+  const find = (suffix) => asset(release, suffix);
+  const lang = /<html lang="([^"]+)"/.exec(html)?.[1];
   return (
     html
-      .replace(/\b\d+ MB installer/g, () => `${installer} MB installer`)
-      .replace(/Instalator \d+ MB/g, () => `Instalator ${installer} MB`)
       .replace(/<a\b[^>]*\bdata-asset="([^"]+)"[^>]*>/g, (tag, suffix) =>
         tag.replace(/\bhref="[^"]*"/, () => `href="${find(suffix).browser_download_url}"`)
       )
       .replace(
         /(<span data-size="([^"]+)">)[^<]*(<\/span>)/g,
-        (_, open, suffix, close) => `${open}${mb(find(suffix).size)}${close}`
+        (_, open, suffix, close) => `${open}${megabytes(lang, find(suffix).size / MIB, 1)}${close}`
       )
       .replace(
         /(<span data-version>)[^<]*(<\/span>)/g,
@@ -67,18 +66,97 @@ export async function lastPlaybackCheck(get, now) {
   return jobs.some((j) => j.name === 'playback-works' && j.conclusion === 'success') ? at : null;
 }
 
-// bez świeżego wyniku notka zostaje ukryta, bo stara data mówiłaby tyle samo co żadna
-export function fillCheck(html, at) {
-  if (!at) return html;
-  const lang = /<html[^>]*\blang="([^"]+)"/.exec(html)?.[1] ?? 'en';
-  const day = new Intl.DateTimeFormat(lang === 'pl' ? 'pl' : 'en-GB', {
-    dateStyle: 'long',
-    timeZone: 'UTC',
-  }).format(at);
-  return html.replace(
-    /(<p[^>]*\bdata-yt-check\b[^>]*?) hidden(>[^<]*<span>)[^<]*(<\/span>)/g,
-    (_, open, mid, close) => `${open}${mid}${day}${close}`
+// przez join, bo Vite w testach zamienia new URL(…, import.meta.url) na adres zasobu
+const read = (file) => readFileSync(join(import.meta.dirname, '..', file), 'utf8');
+const source = (file) => JSON.parse(read(`site/_src/${file}`));
+
+/** Teksty wszystkich języków z wpisanymi liczbami z wydania i z facts.json. */
+export function loadTexts(release) {
+  const { ramMb, features, sources } = source('facts.json');
+  const values = {
+    installer: sizeMb(release, 'x64-setup.exe'),
+    deb: sizeMb(release, 'amd64.deb'),
+    appimage: sizeMb(release, 'amd64.AppImage'),
+    window: ramMb[1],
+    tray: ramMb[3],
+    features,
+    sources: sources.length,
+    languages: Object.keys(LANGS).length,
+  };
+  const fill = (v) =>
+    typeof v === 'string'
+      ? v
+          .replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all)
+          // liczba nie może zostać na końcu linii bez jednostki
+          .replace(/(\d) (?=(?:MB|Mo)\b)/g, '$1\u00a0')
+      : Array.isArray(v)
+        ? v.map(fill)
+        : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]));
+  const raw = Object.fromEntries(Object.keys(LANGS).map((l) => [l, source(`text/${l}.json`)]));
+  const shared = {
+    names: Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, t.name])),
+    sourceNames: sources.join(', '),
+    ramMb,
+    disclaimerEn: raw.en.disclaimer,
+  };
+  return Object.fromEntries(Object.entries(raw).map(([l, t]) => [l, { ...fill(t), ...shared }]));
+}
+
+const DOCS = [
+  {
+    file: 'PRIVACY.md',
+    page: 'privacy/',
+    title: 'Privacy policy, Zenith Player',
+    description:
+      'What data Zenith Player and its website touch, where it goes and how to delete it.',
+  },
+  {
+    file: 'docs/TROUBLESHOOTING.md',
+    page: 'help/',
+    title: 'Help and known problems, Zenith Player',
+    description:
+      'Fixes for common problems with Zenith Player on Windows, Linux and macOS, safe mode, logs and starting over.',
+  },
+];
+
+/** Wszystkie strony jako pary ścieżka → HTML. */
+export function renderPages(release, checked) {
+  const texts = loadTexts(release);
+  const out = {};
+  for (const [lang, root] of Object.entries(LANGS)) {
+    const t = texts[lang];
+    out[`${root}index.html`] = home({ t, lang, release, checked });
+    out[`${root}compare/index.html`] = compare({ t, lang });
+  }
+  const pages = Object.fromEntries(DOCS.map((d) => [d.file, `/${d.page}`]));
+  for (const d of DOCS) {
+    out[`/${d.page}index.html`] = doc({ ...d, t: texts.en, source: read(d.file), pages });
+  }
+  out['/404.html'] = notFound({ texts });
+  return Object.fromEntries(
+    Object.entries(out).map(([k, v]) => [k.slice(1), fillRelease(v, release)])
   );
+}
+
+/** Mapa strony; `changed(ścieżki)` podaje datę ostatniej zmiany plików, z których powstała strona. */
+export function sitemap(release, changed) {
+  const released = release.published_at.slice(0, 10);
+  const last = (...paths) => [changed(...paths), released].sort().at(-1);
+  const url = (loc, lastmod, alternates = []) =>
+    `  <url>\n    <loc>${ORIGIN}${loc}</loc>\n    <lastmod>${lastmod}</lastmod>\n${alternates
+      .map(
+        ([l, href]) =>
+          `    <xhtml:link rel="alternate" hreflang="${l}" href="${ORIGIN}${href}" />\n`
+      )
+      .join('')}  </url>\n`;
+  const all = (page, lastmod) => {
+    const alternates = Object.entries(LANGS).map(([l, root]) => [l, root + page]);
+    return alternates.map(([, href]) => url(href, lastmod, alternates)).join('');
+  };
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
+${all('', last('site'))}${all('compare/', changed('site/_src'))}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
+`;
 }
 
 /** Przez tę stronę idzie klucz pilota, więc działa na niej tylko jej własny skrypt, a łączy się wyłącznie po HTTPS. */
@@ -119,7 +197,7 @@ async function main() {
     return null;
   });
   rmSync(out, { recursive: true, force: true });
-  cpSync(src, out, { recursive: true });
+  cpSync(src, out, { recursive: true, filter: (f) => !/[\\/]_src$/.test(f) });
   // pilot przez internet to ta sama strona co w sieci domowej, ale na HTTPS, bo WebCrypto działa tylko tam
   const remote = join(out, 'remote');
   mkdirSync(remote, { recursive: true });
@@ -128,19 +206,23 @@ async function main() {
   cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
   cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
   cpSync('src-tauri/icons/icon.png', join(remote, 'icon-512.png'));
-  const pages = readdirSync(out, { recursive: true }).filter((f) => f.endsWith('.html'));
-  for (const page of pages) {
-    const file = join(out, page);
-    writeFileSync(file, fillCheck(fillRelease(readFileSync(file, 'utf8'), release), checked));
+  const pages = renderPages(release, checked);
+  for (const [page, html] of Object.entries(pages)) {
+    mkdirSync(dirname(join(out, page)), { recursive: true });
+    writeFileSync(join(out, page), html);
   }
+  // data ostatniego commita, który ruszył te pliki; workflow pobiera w tym celu całą historię
+  const changed = (...paths) =>
+    execFileSync('git', ['log', '-1', '--format=%cs', '--', ...paths], { encoding: 'utf8' }).trim();
+  writeFileSync(join(out, 'sitemap.xml'), sitemap(release, changed));
   const remotePage = join(remote, 'index.html');
-  writeFileSync(remotePage, lockRemotePage(readFileSync(remotePage, 'utf8')));
+  writeFileSync(remotePage, lockRemotePage(fillRelease(readFileSync(remotePage, 'utf8'), release)));
   const security = join(out, '.well-known', 'security.txt');
   writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));
-  process.stdout.write(`${release.tag_name}: ${pages.length} stron w ${out}\n`);
+  process.stdout.write(`${release.tag_name}: ${Object.keys(pages).length} stron w ${out}\n`);
   // README nie przechodzi przez ten skrypt, więc rozjazd widać tylko jako ostrzeżenie w logu wdrożenia
   const said = /(\d+) MB installer/.exec(readFileSync('README.md', 'utf8'))?.[1];
-  const real = installerMb(release);
+  const real = sizeMb(release, 'x64-setup.exe');
   if (said && Number(said) !== real) {
     process.stdout.write(
       `::warning::README.md: ${said} MB installer, a instalator x64 ma ${real} MB\n`

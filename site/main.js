@@ -1,27 +1,6 @@
 // Strona działa bez JS; skrypt dobiera przycisk do systemu i odgrywa animacje, które pokazują aplikację w ruchu.
 (() => {
-  const pl = document.documentElement.lang === 'pl';
   document.documentElement.classList.add('js');
-  // [etykieta przycisku, rodzaj pliku, system]; opis idzie jak w statycznym HTML: wersja, rodzaj, rozmiar, system
-  const t = pl
-    ? {
-        'windows-x64': ['Pobierz na Windows', 'instalator x64', 'Windows 10 i 11'],
-        'windows-arm': ['Pobierz na Windows ARM', 'instalator ARM64', 'Windows 11'],
-        'windows-x86': ['Pobierz na 32-bitowy Windows', 'instalator 32-bit', 'Windows 10'],
-        mac: ['Pobierz na macOS', 'uniwersalny .dmg', 'macOS 11 i nowsze'],
-        copied: 'Skopiowano',
-        pause: 'Wstrzymaj animacje',
-        play: 'Odtwórz animacje',
-      }
-    : {
-        'windows-x64': ['Download for Windows', 'x64 installer', 'Windows 10 and 11'],
-        'windows-arm': ['Download for Windows on ARM', 'ARM64 installer', 'Windows 11'],
-        'windows-x86': ['Download for 32-bit Windows', '32-bit installer', 'Windows 10'],
-        mac: ['Download for macOS', 'universal .dmg', 'macOS 11 or newer'],
-        copied: 'Copied',
-        pause: 'Pause animations',
-        play: 'Play animations',
-      };
 
   const $ = (s) => document.querySelector(s);
   const el = (tag, props) => Object.assign(document.createElement(tag), props);
@@ -29,7 +8,21 @@
   const link = (os) => row(os)?.querySelector('a[data-asset]');
   const size = (os) => row(os)?.querySelector('[data-size]')?.textContent.trim() || '';
   const join = (...parts) => parts.filter(Boolean).join(' · ');
-  const version = $('[data-version]')?.textContent.trim() || '';
+
+  // menu języków zamyka się jak każde inne: klik obok albo Escape
+  const langs = $('.langs');
+  addEventListener('click', (e) => langs.contains(e.target) || langs.removeAttribute('open'));
+  langs.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    langs.removeAttribute('open');
+    langs.querySelector('summary').focus();
+  });
+
+  // reszta dotyczy tylko strony głównej; teksty przycisków wpisuje build w języku strony
+  const strings = $('#text');
+  if (!strings) return;
+  const t = JSON.parse(strings.textContent);
+  const version = $('[data-version]').textContent.trim();
   const get = $('.get-row');
   const svg = get.querySelector('svg');
 
@@ -81,7 +74,7 @@
     }
     const a = link(os);
     if (!a) return;
-    const [label, kind, sys] = t[os];
+    const [label, kind, sys] = t.os[os];
     get.replaceChildren(button(a, label));
     $('[data-get-spec]').textContent = join(`v${version}`, kind, size(os), sys);
     here(os);
@@ -119,67 +112,165 @@
     watch.observe(video);
   }
 
-  const lines = [...document.querySelectorAll('.lyrics li')].map((li) => {
-    const sung = li.querySelector('.sung');
-    const text = sung.textContent;
-    const words = text.split(' ').map((w) => el('span', { className: 'w', textContent: w }));
-    // aria-label na zwykłym span czytniki pomijają, więc całe zdanie idzie w ukrytym tekście
-    const said = el('span', { className: 'sr', textContent: text });
-    const drawn = el('span');
-    drawn.setAttribute('aria-hidden', 'true');
-    drawn.append(...words.flatMap((w, i) => (i ? [' ', w] : [w])));
-    sung.replaceChildren(said, drawn);
-    const time = li.querySelector('time');
-    const [, m, sec] = time.textContent.match(/(\d+):([\d.]+)/);
-    const dur = parseFloat(getComputedStyle(li).getPropertyValue('--dur')) || 3;
-    // słowo rusza po części linijki proporcjonalnej do liter przed nim, bo dłuższe słowa śpiewa się dłużej
-    let before = 0;
-    const starts = words.map((w) => {
-      const s = (before / text.length) * dur;
-      before += w.textContent.length + 1;
-      return s;
-    });
-    return { li, words, starts, time, base: +m * 60 + +sec, dur };
-  });
-  if (!lines.length) return;
-
-  const GAP = 0.5;
-  const total = lines.reduce((s, l) => s + l.dur + GAP, 0) + 2.2;
+  // demo tekstu: 4 linijki po 8 ćwierćnut; bez dźwięku płynie samo, z dźwiękiem zegarem jest karta dźwiękowa
+  const BEAT = 0.56;
+  const LINE = 8 * BEAT;
+  const lines = [...document.querySelectorAll('.lyrics li')].map((li, i) => ({
+    li,
+    start: i * LINE,
+    time: li.querySelector('time'),
+    words: [...li.querySelectorAll('.w')].map((node) => ({
+      node,
+      at: node.dataset.at * BEAT,
+      len: node.dataset.len * BEAT,
+    })),
+  }));
+  const LENGTH = lines.length * LINE;
+  const REST = 1.6;
+  const box = lines[0].li.parentElement;
+  const listen = $('[data-demo]');
   const stamp = (s) =>
     `[${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(2).padStart(5, '0')}]`;
-  // bez ruchu pierwsza linijka stoi zaśpiewana w całości, jak w HTML bez skryptu
-  let clock = moving ? 0 : lines[0].dur;
+
+  // [dźwięk MIDI, ćwierćnuty]; każda fraza leci dwa razy, tak jak w słowach
+  const TUNE = [
+    [
+      [65, 1],
+      [67, 1],
+      [69, 1],
+      [65, 1],
+    ],
+    [
+      [69, 1],
+      [70, 1],
+      [72, 2],
+    ],
+    [
+      [72, 0.5],
+      [74, 0.5],
+      [72, 0.5],
+      [70, 0.5],
+      [69, 1],
+      [65, 1],
+    ],
+    [
+      [65, 1],
+      [60, 1],
+      [65, 2],
+    ],
+  ].flatMap((phrase) => [...phrase, ...phrase]);
+
+  let sound = null;
+  let clock = 0;
   let last = performance.now();
   let raf = 0;
 
-  const paint = () => {
-    let start = 0;
-    for (const l of lines) {
-      const local = clock - start;
-      const active = local >= 0 && local < l.dur + GAP;
-      l.li.classList.toggle('now', active);
-      l.li.classList.toggle('done', local >= l.dur + GAP);
-      l.words.forEach((w, i) => w.classList.toggle('on', local >= l.starts[i]));
-      l.time.textContent = stamp(l.base + (active ? Math.min(local, l.dur) : 0));
-      start += l.dur + GAP;
+  /** Pozytywka: sinus z dwoma alikwotami i szybkim wybrzmieniem. */
+  function pluck({ ctx, out }, midi, when, level) {
+    const hz = 440 * 2 ** ((midi - 69) / 12);
+    for (const [k, share, fade] of [
+      [1, 1, 1.5],
+      [2, 0.35, 0.8],
+      [5.4, 0.08, 0.25],
+    ]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = hz * k;
+      gain.gain.setValueAtTime(level * share, when);
+      gain.gain.exponentialRampToValueAtTime(0.0001, when + fade);
+      osc.connect(gain).connect(out);
+      osc.start(when);
+      osc.stop(when + fade);
     }
+  }
+
+  function silence() {
+    if (!sound) return;
+    const { ctx } = sound;
+    sound = null;
+    listen.textContent = t.demoPlay;
+    ctx.close().catch(() => {});
+  }
+
+  /** Gra od podanej sekundy do końca; to kanon, więc drugi głos wchodzi dwie linijki później, oktawę niżej. */
+  function playFrom(at) {
+    silence();
+    const ctx = new AudioContext();
+    const out = ctx.createGain();
+    out.gain.value = 0.22;
+    out.connect(ctx.destination);
+    const zero = ctx.currentTime + 0.08 - at;
+    sound = { ctx, out, zero };
+    for (const [shift, octave, level] of [
+      [0, 0, 1],
+      [LINE * 2, -12, 0.5],
+    ]) {
+      let beat = shift;
+      for (const [midi, len] of TUNE) {
+        if (beat >= at - 0.01 && beat < LENGTH) pluck(sound, midi + octave, zero + beat, level);
+        beat += len * BEAT;
+      }
+    }
+    listen.textContent = t.demoStop;
+    run();
+  }
+
+  const paint = () => {
+    const current = Math.min(Math.floor(clock / LINE), lines.length - 1);
+    lines.forEach((l, i) => {
+      const local = clock - l.start;
+      l.li.classList.toggle('now', i === current);
+      l.li.classList.toggle('done', i < current);
+      l.time.textContent = stamp(i === current ? Math.min(clock, LENGTH) : l.start);
+      if (i !== current) return;
+      for (const w of l.words) {
+        const sung = Math.min(1, Math.max(0, (local - w.at) / (w.len * 0.9)));
+        w.node.style.setProperty('--sung', sung.toFixed(3));
+      }
+    });
   };
-  // jeden zegar zamiast łańcucha timerów, więc linijki i licznik zawsze idą razem
-  const box = lines[0].li.parentElement;
   const frame = (now) => {
-    if (!moving || !shown(box)) return;
-    clock = (clock + Math.min(now - last, 100) / 1000) % total;
+    if (sound) {
+      clock = Math.max(0, sound.ctx.currentTime - sound.zero);
+      // ostatni dźwięk wybrzmiewa, zanim demo wróci do cichej pętli
+      if (clock > LENGTH + REST) {
+        silence();
+        clock = 0;
+      }
+    } else {
+      if (!moving || !shown(box)) return;
+      clock = (clock + Math.min(now - last, 100) / 1000) % (LENGTH + REST);
+    }
     last = now;
     paint();
     raf = requestAnimationFrame(frame);
   };
-  paint();
   const run = () => {
     cancelAnimationFrame(raf);
     last = performance.now();
-    if (moving && shown(box)) raf = requestAnimationFrame(frame);
+    raf = requestAnimationFrame(frame);
   };
-  onMotion.push(run);
+
+  listen.hidden = false;
+  listen.addEventListener('click', () => {
+    if (sound) silence();
+    else playFrom(0);
+  });
+  // klik w linijkę przewija jak w aplikacji, a dźwięk włącza tylko przycisk
+  lines.forEach((l) =>
+    l.li.querySelector('button').addEventListener('click', () => {
+      clock = l.start;
+      if (sound) playFrom(clock);
+      else {
+        if (!moving) clock += LINE - 0.01;
+        paint();
+      }
+    })
+  );
+  // bez ruchu pierwsza linijka stoi zaśpiewana w całości, jak w HTML bez skryptu
+  if (!moving) clock = LINE - 0.01;
+  paint();
+  onMotion.push(() => !sound && run());
   run();
   watch.observe(box);
 

@@ -1,15 +1,19 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { markdown } from '../site/_src/docs.mjs';
+import { LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
-  fillCheck,
   fillRelease,
   fillSecurityTxt,
   lastPlaybackCheck,
+  loadTexts,
   lockRemotePage,
+  renderPages,
+  sitemap,
 } from './build-site.mjs';
 
-const read = (p) => readFileSync(resolve(import.meta.dirname, '../site', p), 'utf8');
+const site = resolve(import.meta.dirname, '../site');
 const SUFFIXES = [
   'x64-setup.exe',
   'x64_portable.exe',
@@ -27,6 +31,7 @@ const SUFFIXES = [
 ];
 const release = {
   tag_name: 'v9.8.7',
+  published_at: '2030-03-02T23:05:49Z',
   assets: [
     ...SUFFIXES.flatMap((s) => [
       { name: `Zenith_9.8.7_${s}`, size: 10595225, browser_download_url: `https://dl/${s}` },
@@ -36,20 +41,143 @@ const release = {
   ],
 };
 
-describe('fillRelease', () => {
-  for (const page of ['index.html', 'pl/index.html']) {
-    it(`${page}: each file link and size comes from the release`, () => {
-      const html = fillRelease(read(page), release);
-      expect(html).not.toContain('releases/latest"');
-      expect(html).toContain('href="https://dl/x64-setup.exe"');
-      expect(html).not.toContain('.sig"');
-      expect(html).toMatch(/<span data-size="x64-setup.exe">10\.1 MB<\/span>/);
-      expect(html).toMatch(page === 'index.html' ? /\b10 MB installer/ : /Instalator 10 MB/);
-      expect(html).toContain('href="https://dl/aarch64.AppImage"');
-      expect(html).not.toMatch(/<span data-version>(?!9\.8\.7<)/);
-    });
-  }
+const CHECKED = new Date('2030-03-05T05:17:00Z');
+const pages = renderPages(release, CHECKED);
+const homes = Object.entries(LANGS).map(([lang, root]) => [
+  lang,
+  pages[`${root.slice(1)}index.html`],
+]);
+const parse = (html) => new DOMParser().parseFromString(html, 'text/html');
 
+/** Kształt tekstów bez treści: te same klucze i długości list w każdym języku. */
+const shape = (v) =>
+  Array.isArray(v)
+    ? v.map(shape)
+    : typeof v === 'object'
+      ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, shape(x)]))
+      : typeof v;
+
+describe('pages', () => {
+  it('exist for every language, plus privacy, help and 404', () => {
+    const expected = Object.values(LANGS).flatMap((r) => [
+      `${r}index.html`,
+      `${r}compare/index.html`,
+    ]);
+    expect(Object.keys(pages).sort()).toEqual(
+      [...expected, '/privacy/index.html', '/help/index.html', '/404.html']
+        .map((p) => p.slice(1))
+        .sort()
+    );
+  });
+
+  it('every language has every text', () => {
+    const { en, ...rest } = loadTexts(release);
+    for (const [lang, t] of Object.entries(rest)) expect(shape(t), lang).toEqual(shape(en));
+  });
+
+  it.each(Object.entries(pages))('%s has no gaps and no broken links', (path, html) => {
+    expect(html).not.toMatch(/\{\w+\}|undefined|NaN|\[object/);
+    const dom = parse(html);
+    const here = `/${path.replace(/index\.html$/, '')}`;
+    for (const a of dom.querySelectorAll('[href], [src], [poster]')) {
+      const raw = a.getAttribute('href') ?? a.getAttribute('src') ?? a.getAttribute('poster');
+      const url = new URL(raw, ORIGIN + here);
+      if (url.origin !== ORIGIN) continue;
+      const file = url.pathname.slice(1).replace(/(^|\/)$/, '$1index.html');
+      const target = pages[file];
+      expect(target || existsSync(resolve(site, file)), `${path}: ${raw}`).toBeTruthy();
+      if (url.hash) {
+        const id = decodeURIComponent(url.hash.slice(1));
+        expect(parse(target).getElementById(id), `${path}: ${raw}`).toBeTruthy();
+      }
+    }
+    const ids = [...dom.querySelectorAll('[id]')].map((n) => n.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(dom.querySelectorAll('h1')).toHaveLength(1);
+  });
+
+  it.each(homes)('%s: numbers, links and dates come from the release', (lang, html) => {
+    const dom = parse(html);
+    expect(dom.documentElement.lang).toBe(lang);
+    expect(html).not.toContain('releases/latest"');
+    expect(html).not.toContain('.sig"');
+    expect(html).toContain('href="https://dl/x64-setup.exe"');
+    expect(html).toContain('href="https://dl/aarch64.AppImage"');
+    expect(html).toContain('/releases/tag/v9.8.7"');
+    expect(dom.querySelector('[data-size="x64-setup.exe"]').textContent).toMatch(
+      /^10[.,]1\sM[Bo]$/
+    );
+    expect(
+      [...dom.querySelectorAll('[data-version]')].every((n) => n.textContent === '9.8.7')
+    ).toBe(true);
+    expect(dom.querySelector('.numbers dd').textContent).toMatch(/^10\sM[Bo]$/);
+    const also = dom.querySelector('.also').textContent;
+    expect(also.match(/2030/g)).toHaveLength(2);
+    const alternates = dom.querySelectorAll('link[rel="alternate"][hreflang]');
+    expect([...alternates].map((l) => l.getAttribute('hreflang'))).toEqual([
+      ...Object.keys(LANGS),
+      'x-default',
+    ]);
+  });
+
+  it('says nothing about the playback check when there was none', () => {
+    const also = (html) => parse(html).querySelector('.also').textContent;
+    expect(also(pages['index.html'])).toContain('5 March 2030');
+    const without = also(renderPages(release, null)['index.html']);
+    expect(without).toContain('2 March 2030');
+    expect(without).not.toContain('5 March 2030');
+  });
+
+  it('the lyrics demo has a translation only where the language differs', () => {
+    for (const [lang, html] of homes)
+      expect(parse(html).querySelectorAll('.line small'), lang).toHaveLength(lang === 'fr' ? 0 : 3);
+  });
+});
+
+describe('markdown', () => {
+  const md = (s) => markdown(s, 'docs/A.md', { 'PRIVACY.md': '/privacy/' });
+
+  it('renders what the documents use', () => {
+    expect(md('## Two *words*')).toContain('<h2 id="two-words">');
+    expect(md('a **b** and _c_ in `x_y_z <br>`')).toBe(
+      '<p>a <strong>b</strong> and <em>c</em> in <code>x_y_z &lt;br&gt;</code></p>'
+    );
+    expect(md('- one\n  more\n- two')).toBe('<ul><li>one more</li><li>two</li></ul>');
+    expect(md('| A | B |\n| - | - |\n| 1 | 2 |')).toContain('<tbody><tr><td>1</td><td>2</td></tr>');
+  });
+
+  it('keeps links to pages of the site on the site and sends the rest to GitHub', () => {
+    expect(md('[p](../PRIVACY.md#contact)')).toContain('href="/privacy/#contact"');
+    expect(md('[b](B.md)')).toContain('/blob/main/docs/B.md"');
+  });
+
+  it('stops the build on syntax it does not know', () => {
+    expect(() => md('> quote')).toThrow(/docs\/A\.md/);
+    expect(() => md('1. one')).toThrow();
+  });
+});
+
+describe('sitemap', () => {
+  it('lists every page once, with the later of the release and the last change', () => {
+    const xml = sitemap(release, (...paths) =>
+      paths.includes('PRIVACY.md') ? '2031-01-01' : '2029-01-01'
+    );
+    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>\s*<lastmod>([^<]+)/g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
+    const expected = Object.keys(pages).filter((p) => p !== '404.html');
+    expect(locs.map(([l]) => l).sort()).toEqual(
+      expected.map((p) => `${ORIGIN}/${p.replace(/index\.html$/, '')}`).sort()
+    );
+    const dates = Object.fromEntries(locs);
+    expect(dates[`${ORIGIN}/`]).toBe('2030-03-02');
+    expect(dates[`${ORIGIN}/compare/`]).toBe('2029-01-01');
+    expect(dates[`${ORIGIN}/privacy/`]).toBe('2031-01-01');
+  });
+});
+
+describe('fillRelease', () => {
   it('pins the remote page source link to the release tag', () => {
     const page = readFileSync(
       resolve(import.meta.dirname, '../src-tauri/remote/index.html'),
@@ -62,7 +190,7 @@ describe('fillRelease', () => {
 
   it('fails loudly when a release lacks a file the page links to', () => {
     const missing = { ...release, assets: release.assets.filter((a) => !a.name.endsWith('.dmg')) };
-    expect(() => fillRelease(read('index.html'), missing)).toThrow(/universal\.dmg/);
+    expect(() => renderPages(missing, null)).toThrow(/universal\.dmg/);
   });
 });
 
@@ -105,17 +233,5 @@ describe('daily playback check', () => {
     expect(await lastPlaybackCheck(api({ ...run, conclusion: 'failure' }, played), now)).toBeNull();
     expect(await lastPlaybackCheck(api(run, played), now + 4 * 86_400_000)).toBeNull();
     expect(await lastPlaybackCheck(api(null, []), now)).toBeNull();
-  });
-
-  it('shows the date on both pages and stays hidden without one', () => {
-    const at = new Date(now);
-    for (const [page, day] of [
-      ['index.html', '12 December 2026'],
-      ['pl/index.html', '12 grudnia 2026'],
-    ]) {
-      const html = fillCheck(read(page), at);
-      expect(html).toMatch(new RegExp(`<p class="also" data-yt-check>[^<]*<span>${day}</span>`));
-      expect(fillCheck(read(page), null)).toContain('data-yt-check hidden');
-    }
   });
 });

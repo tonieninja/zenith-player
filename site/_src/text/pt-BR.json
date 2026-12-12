@@ -1,0 +1,324 @@
+{
+  "name": "Português (Brasil)",
+  "locale": "pt_BR",
+  "title": "Zenith Player, um app de desktop para o YouTube Music",
+  "description": "Player do YouTube Music para computador, gratuito e de código aberto, com letras sincronizadas e motor de áudio próprio em Rust. Instalador de {installer} MB, cerca de {tray} MB de RAM na bandeja no Windows. Windows, Linux e macOS.",
+  "ogDescription": "Letras sincronizadas, motor de áudio em Rust, {tray} MB na bandeja no Windows. Windows, Linux, macOS.",
+  "skip": "Ir para o download",
+  "nav": "Site",
+  "navTracks": "O que tem",
+  "navDownload": "Baixar",
+  "navCompare": "Comparação",
+  "navHelp": "Ajuda",
+  "language": "Idioma",
+  "subtitle": "um player do YouTube&nbsp;Music para o computador, com motor de áudio próprio",
+  "numbersLabel": "Zenith em números",
+  "numbers": [
+    ["{installer} MB", "para baixar no Windows"],
+    ["~{tray} MB", "de RAM na bandeja, com a música tocando"],
+    ["{sources}", "fontes onde ele procura letras sincronizadas"],
+    ["0", "anúncios, rastreadores e contas do Zenith"]
+  ],
+  "demoLabel": "Letras sincronizadas, do jeito que o Zenith mostra",
+  "demoPlay": "Tocar com som",
+  "demoStop": "Desligar o som",
+  "demoLines": [
+    "Irmão Tiago, irmão Tiago",
+    "Está dormindo? Está dormindo?",
+    "Toque as matinas! Toque as matinas!",
+    ""
+  ],
+  "demoNote": "Um cânone francês do século XVIII, tocado nota por nota no seu navegador. Clique em uma linha para pular até ela, como no app.",
+  "os": {
+    "windows-x64": ["Baixar para Windows", "instalador x64", "Windows 10 e 11"],
+    "windows-arm": ["Baixar para Windows ARM", "instalador ARM64", "Windows 11"],
+    "windows-x86": ["Baixar para Windows de 32 bits", "instalador de 32 bits", "Windows 10"],
+    "mac": ["Baixar para macOS", ".dmg universal", "macOS 11 ou mais novo"]
+  },
+  "linuxSpec": ".deb para Debian e Ubuntu, .rpm para Fedora, AppImage para o resto",
+  "phone": "O Zenith é para Windows, Linux e macOS. Abra esta página no computador.",
+  "copyLink": "Copiar link",
+  "copy": "Copiar",
+  "copied": "Copiado",
+  "pause": "Pausar animações",
+  "play": "Iniciar animações",
+  "trust": "Ainda não é assinado, então o SmartScreen vai perguntar: clique em Mais informações e depois em Executar assim mesmo.",
+  "trustMac": "Ainda não é assinado: abra uma vez e depois vá em Ajustes do Sistema, Privacidade e Segurança, Abrir Mesmo Assim.",
+  "released": "Lançado em {date}. <a>O que mudou</a>",
+  "checked": "No teste automático de {date}, as músicas tocaram sem problemas.",
+  "also": "<a>Todos os arquivos</a>: portátil, ARM64, 32 bits, Linux e macOS.",
+  "videoLabel": "Zenith tocando On &amp; On: a câmera se aproxima da letra, a fonte muda para LRCLib e volta, depois pausa, reprodução e um clique em uma linha anterior que leva a música de volta até ela",
+  "videoCaption": "A tela de letras no Zenith. Música: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], música fornecida por NoCopyrightSounds (<a>ncs.io/onandon</a>).",
+  "tracksTitle": "O que tem",
+  "tracks": [
+    [
+      "Letras sincronizadas",
+      "{sources} fontes",
+      "Cada linha se preenche palavra por palavra com a música, na janela, flutuando por cima ou na segunda tela."
+    ],
+    [
+      "Motor de áudio em Rust",
+      "15 bandas",
+      "Equalizador, volume normalizado e um limitador, para que os ajustes mais altos não distorçam."
+    ],
+    [
+      "Crossfade e sem pausas",
+      "de 2 a 12 s",
+      "Um crossfade de alguns segundos, ou músicas que emendam uma na outra sem silêncio."
+    ],
+    [
+      "Discreto na bandeja",
+      "~{tray} MB",
+      "No Windows e no Linux, feche a janela e a interface some por completo. A música, o scrobbling e o Discord continuam."
+    ],
+    [
+      "Seu celular é o controle",
+      "Wi-Fi ou de qualquer lugar",
+      "Escaneie o código, pareie uma vez e depois pule, curta e busque do sofá, ou de qualquer lugar por um relay criptografado. A letra também aparece no celular."
+    ],
+    [
+      "Cast",
+      "Chromecast · DLNA · AirPlay",
+      "Mande a música para um Chromecast, um Google TV, um receptor DLNA ou uma TV com AirPlay direto da barra do player."
+    ],
+    [
+      "Offline, e seus arquivos",
+      "FLAC · MP3 · Opus",
+      "Salve músicas para o caminho, ou adicione uma pasta com seus arquivos e as músicas correspondentes tocam do disco."
+    ],
+    [
+      "Velocidade e tom",
+      "±6 semitons",
+      "Mais rápido ou mais devagar sem mudar o tom, ou o tom mais alto ou mais baixo sem mudar o andamento."
+    ],
+    [
+      "Karaokê",
+      "no seu computador",
+      "A voz principal é removida aqui mesmo, nada é enviado, e as próximas músicas da fila ficam prontas antes de tocar."
+    ],
+    [
+      "Play Anywhere",
+      "criptografado de ponta a ponta",
+      "Passe a música, no mesmo segundo, para o Zenith do seu outro computador, ou traga de volta."
+    ],
+    [
+      "Sob medida para o seu fone",
+      "AutoEq · bit-perfect",
+      "Correção para o modelo do seu fone e, no Windows, saída exclusiva na taxa de amostragem da própria música."
+    ],
+    [
+      "Seu resumo de escuta",
+      "ano · mês · tudo",
+      "Minutos, artistas e músicas mais ouvidos, sequências e horários em que você escuta, calculados no seu computador."
+    ],
+    [
+      "Recursos opcionais",
+      "{features}",
+      "Last.fm, ListenBrainz, Discord, crossfade, equalizador, miniplayer. A maioria fica desligada até você ligar, e dá para adicionar plugins escritos por você."
+    ]
+  ],
+  "creditsTitle": "Créditos <em>e como é feito</em>",
+  "credits": {
+    "engine": [
+      "Motor",
+      "Rust, com symphonia e cpal, mais um reamostrador e um time stretch que eu escrevi"
+    ],
+    "window": ["Janela", "Tauri 2 no WebView2 ou WebKitGTK"],
+    "lyrics": "Letras",
+    "scrobbling": ["Scrobbling", "Last.fm e ListenBrainz"],
+    "languages": "Idiomas",
+    "linux": [
+      "Testes no Linux",
+      "melo, no Fedora KDE com Wayland, uma RTX 3080 Ti e uma tela 4K em 200%"
+    ],
+    "author": "Escrito por",
+    "license": ["Licença", "<a>código no GitHub</a>"]
+  },
+  "ramTitle": "Medido no Windows 11",
+  "ram": [
+    "Janela principal e miniplayer",
+    "Janela principal",
+    "Bandeja e miniplayer",
+    "Bandeja, só a música"
+  ],
+  "ramNote": "Uma música tocando com letra sincronizada, somando todos os processos do Zenith e do WebView2 no Gerenciador de Tarefas.",
+  "helpersTitle": "Sem programas auxiliares",
+  "helpers": "O próprio Zenith decodifica e mixa o áudio. Não há yt&#8209;dlp, Node, mpv nem ffmpeg rodando em segundo plano.",
+  "compareLink": "Ao lado do Pear Desktop e do ytm-rs",
+  "filesTitle": "Todos os arquivos",
+  "filesHead": ["Sistema", "Arquivo", "Tamanho"],
+  "files": {
+    "win": "Windows 10 e 11",
+    "winArm": "Windows em ARM",
+    "win32": "Windows antigo de 32 bits",
+    "anyLinux": "Qualquer Linux",
+    "linuxArm": "Linux em ARM64",
+    "mac": "macOS 11 ou mais novo",
+    "installer": "Instalador, {arch}",
+    "portable": "Portátil, {arch}",
+    "bit64": "64 bits",
+    "bit32": "32 bits",
+    "dmg": ".dmg universal",
+    "installerNote": "Para a maioria dos PCs. Atualiza sozinho.",
+    "portableNote": "Um único exe, nada para instalar.",
+    "appImageNote": "Maior, porque traz as próprias bibliotecas.",
+    "macNote": "Apple Silicon e Intel. Compilado pela CI, não tenho um Mac para testar."
+  },
+  "scoop": "Ou com o Scoop no Windows:",
+  "fine": [
+    "Os arquivos ainda não são assinados, então o Windows SmartScreen vai avisar: clique em Mais informações e depois em Executar assim mesmo. Estou preparando a assinatura gratuita pela SignPath (<a>política de assinatura</a>).",
+    "No macOS, abra o app uma vez, depois vá em Ajustes do Sistema, Privacidade e Segurança, e clique em Abrir Mesmo Assim.",
+    "Cada versão tem um arquivo <a>SHA256SUMS</a>, e o <a>registro de mudanças</a> lista o que mudou.",
+    "As versões depois da 4.10.2 também têm um atestado de build. Com a GitHub CLI, <code>gh attestation verify &lt;arquivo&gt; --repo tonieninja/zenith-player</code> confere que o GitHub Actions compilou o arquivo a partir deste repositório e que ninguém mexeu nele depois."
+  ],
+  "faqTitle": "Perguntas",
+  "faq": [
+    [
+      "Preciso do Premium ou de uma conta Google?",
+      "Não. Sem entrar você tem tudo, menos sua biblioteca, suas curtidas e playlists. O Zenith toca a melhor transmissão gratuita, Opus a cerca de 160 kbps; com uma conta Premium ele escolhe 256 kbps quando o YouTube oferece, mas ninguém confirmou isso ainda com uma conta Premium."
+    ],
+    [
+      "É permitido? Minha conta pode ser banida?",
+      "Os termos do YouTube não permitem clientes não oficiais, então você usa o Zenith por sua conta e risco. Ele conversa com o YouTube Music como o site faz, e seus cookies só vão para o Google. Se não quiser arriscar sua conta principal, não entre nela."
+    ],
+    [
+      "Por que parece mais leve que os outros?",
+      "A maioria coloca o site do YouTube Music em uma janela de navegador. O Zenith desenha a própria interface e toca o áudio em Rust, então no Windows e no Linux não há nenhum motor de navegador rodando enquanto ele fica na bandeja."
+    ],
+    [
+      "O que ainda não funciona?",
+      [
+        "Por enquanto só há tema escuro. Outros vêm aí, veja abaixo.",
+        "O AirPlay só alcança receptores que aceitam um link sem pareamento; as Apple TVs mais novas pedem um pareamento que o Zenith não faz. A Sala de escuta (ouvir com amigos) ainda não se conecta a outros computadores.",
+        "Os pacotes Flatpak, AUR e Homebrew estão prontos, mas ainda não foram publicados."
+      ]
+    ],
+    [
+      "O que vem depois?",
+      "Efeitos VST3, temas (Apple Music, Windows 11, Windows 98), um novo miniplayer, um visualizador, cartões para compartilhar, clipes em até 1440p, capas animadas, Lyrics Studio para corrigir letras em conjunto, uma loja de plugins em que cada um é verificado antes e, mais tarde, Android e iOS."
+    ]
+  ],
+  "faqMore": "Algo não funciona? <a>A página de ajuda</a> (em inglês) reúne os problemas conhecidos e as soluções.",
+  "privacyTitle": "Letras miúdas <em>sobre privacidade</em>",
+  "privacy": [
+    "<strong>Sem telemetria e sem conta para criar.</strong> Configurações, histórico e seus cookies do Google ficam no seu computador.",
+    "A música, a busca e sua biblioteca vêm do YouTube Music. Os cookies do Google só vão para o Google.",
+    "Para as letras, o título, o artista e a duração da música vão para as fontes que você deixar ligadas.",
+    "Ao iniciar e a cada 6 horas, o Zenith pergunta ao GitHub se há uma versão mais nova.",
+    "Só depois que você liga: Discord, Last.fm, ListenBrainz, Spotify, o webhook, o controle pelo celular e o Cast na sua rede, o controle pela internet e o Play Anywhere (criptografados, pelo ntfy.sh ou pelo seu servidor), a tradução de letras pelo Google Tradutor, o Deezer para Artistas parecidos, ordenação por gênero e links de playlists, o karaokê (um download do modelo no GitHub e do ONNX Runtime no NuGet) e a correção de fones do índice AutoEq no GitHub.",
+    "O SponsorBlock recebe os 4 primeiros caracteres de um hash do id do vídeo, e o Contador de não gostei envia ao Return YouTube Dislike o id de cada música que você abre na tela de reprodução. Pular música de IA baixa a lista assinada de ailist.flow-tube.org no máximo uma vez por dia, e a romanização do japonês baixa o dicionário do jsDelivr uma única vez. O microfone só é usado por Abaixar com a voz enquanto está ligado, e nada é gravado."
+  ],
+  "privacyFull": "<a>Política de privacidade completa</a> (em inglês)",
+  "footReleases": "Versões",
+  "footDiscussions": "Discussões",
+  "footPrivacy": "Privacidade",
+  "footCoffee": "Me pague um café",
+  "disclaimer": "O Zenith é um projeto independente, sem vínculo com o Google ou o YouTube, que não o apoiam nem patrocinam. YouTube, YouTube Music e Google são marcas da Google LLC.",
+  "compare": {
+    "title": "Comparação: Zenith, Pear Desktop e ytm-rs",
+    "description": "No que o Zenith Player difere do Pear Desktop e do ytm-rs: do que cada um é feito, tamanhos, letras, som, envio para outros aparelhos, temas e o que falta no Zenith.",
+    "heading": "Ao lado do Pear Desktop <em>e do ytm-rs</em>",
+    "intro": "Três players do YouTube Music gratuitos e de código aberto para Windows, Linux e macOS. Um deles sou eu que escrevo, então leia sabendo disso: as linhas em que os outros estão na frente também estão aqui.",
+    "dated": "Verificado em {date} com o Pear Desktop {pear} e o ytm-rs {ytm}, a partir dos READMEs, do código-fonte e dos arquivos publicados.",
+    "feature": "O quê",
+    "yes": "Sim",
+    "no": "Não",
+    "rows": {
+      "built": [
+        "Do que é feito",
+        "Interface própria na visualização web do sistema (Tauri), som em Rust",
+        "O site do YouTube Music no Electron",
+        "Interface própria desenhada de forma nativa (egui), som em Rust"
+      ],
+      "installer": [
+        "Download para Windows",
+        "{installer} MB",
+        "cerca de 127 MB, baixados por um pequeno instalador web",
+        "14 MB"
+      ],
+      "deb": [".deb para Linux", "{deb} MB", "110 MB", "17 MB"],
+      "appimage": ["AppImage", "{appimage} MB", "135 MB", "21 MB, usa as bibliotecas do sistema"],
+      "ram": [
+        "RAM com uma música tocando",
+        "~{window} MB com a janela aberta, ~{tray} MB na bandeja",
+        "não medida aqui",
+        "~130 MB segundo o README"
+      ],
+      "signed": ["Instalador assinado no Windows", "ainda não", "{no}", "{yes}"],
+      "lyrics": [
+        "Letras sincronizadas",
+        "palavra por palavra, {sources} fontes, letra flutuante e segunda tela",
+        "um plugin, 3 fontes",
+        "palavra por palavra, as fontes do Better Lyrics"
+      ],
+      "sound": [
+        "Som",
+        "equalizador de 15 bandas, correção de fones, crossfade, sem pausas, bit-perfect no Windows",
+        "equalizador e crossfade como plugins",
+        "equalizador de 10 bandas, crossfade, sem pausas"
+      ],
+      "cast": [
+        "Outras caixas de som e TVs",
+        "Chromecast, DLNA, TVs com AirPlay",
+        "{no}",
+        "caixas AirPlay e Chromecast"
+      ],
+      "remote": [
+        "Celular como controle",
+        "{yes}, com a letra, também pela internet",
+        "uma API para as suas ferramentas",
+        "só um plugin de Stream Deck"
+      ],
+      "karaoke": ["Remover a voz", "{yes}, no seu computador", "{no}", "{no}"],
+      "files": [
+        "Seus arquivos de música",
+        "toca do seu disco",
+        "envia para o YouTube Music",
+        "envia para o YouTube Music"
+      ],
+      "together": [
+        "Ouvir em grupo",
+        "pela internet ainda não",
+        "{yes}, um plugin",
+        "{yes}, até 16 pessoas"
+      ],
+      "themes": ["Temas", "só escuro, mais o seu CSS", "o seu CSS", "30 prontos, claros e escuros"],
+      "plugins": [
+        "Plugins",
+        "{features} recursos opcionais e os seus scripts em uma sandbox",
+        "cerca de 40 embutidos, os seus depois de compilar o app",
+        "{no}"
+      ],
+      "languages": ["Idiomas da interface", "{languages}", "mais de 60", "21"],
+      "license": ["Licença", "AGPL-3.0", "MIT", "GPL-3.0"]
+    },
+    "pickTitle": "Qual escolher",
+    "pick": [
+      [
+        "Pear Desktop",
+        "se você quer o próprio site do YouTube Music, com tudo o que o Google coloca nele, e plugins por cima."
+      ],
+      [
+        "ytm-rs",
+        "se você quer temas prontos ou ouvir com amigos, e nenhuma visualização web no computador."
+      ],
+      [
+        "Zenith",
+        "se ele vai ficar o dia todo na bandeja, tocar na TV ou nas caixas de som, obedecer ao celular ou ajustar o som ao seu fone."
+      ]
+    ],
+    "methodTitle": "Como eu medi",
+    "method": [
+      "RAM: Windows 11, uma música tocando com letra sincronizada, somando todos os processos do app no Gerenciador de Tarefas, incluindo a visualização web. Medi só o Zenith. O número do ytm-rs vem do README dele, ou seja, de outro computador.",
+      "Tamanhos: arquivos das versões mais recentes no GitHub, arredondados, em MiB como o GitHub mostra.",
+      "Algo está errado ou desatualizado? <a>Abra uma issue</a> e eu corrijo."
+    ],
+    "back": "Baixar o Zenith"
+  },
+  "lost": {
+    "title": "Página não encontrada",
+    "heading": "Nada toca aqui",
+    "text": "Esta página não existe ou mudou de lugar.",
+    "home": "Ir para o início"
+  }
+}
