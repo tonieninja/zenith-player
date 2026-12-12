@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 
 export const UpNextItem = memo(function UpNextItem({
   track,
@@ -25,6 +26,7 @@ export const UpNextItem = memo(function UpNextItem({
           {track.title}
         </span>
         <span className="up-next-artist" title={track.artist}>
+          <ExplicitBadge on={track.explicit} />
           {track.artist}
         </span>
       </div>

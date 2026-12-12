@@ -6,6 +6,7 @@ import { coverAttrs } from '../../utils/covers';
 import { useWindowedList } from '../../hooks/useWindowedList';
 import { RadioChips, type RadioState } from './RadioChips';
 import { PopoverMenu } from '../ui/PopoverMenu';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 import type { QueueSortBy } from '../../api/feel';
 
 type QueueDrawerProps = {
@@ -296,6 +297,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                           {track.title}
                         </span>
                         <span className="up-next-artist" title={track.artist}>
+                          <ExplicitBadge on={track.explicit} />
                           {track.artist}
                         </span>
                       </div>

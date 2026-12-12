@@ -22,7 +22,7 @@ export function isPrimaryButton(button: number | undefined): boolean {
 
 export function ctxTrackAttr(
   item: Pick<Track, 'id' | 'title' | 'artist' | 'cover'> &
-    Partial<Pick<Track, 'type' | 'artistId' | 'albumId' | 'album' | 'durationSec'>>
+    Partial<Pick<Track, 'type' | 'artistId' | 'albumId' | 'album' | 'durationSec' | 'explicit'>>
 ): string | undefined {
   if (!isVideoTrackId(item.id)) return undefined;
   if (item.type && item.type !== 'track') return undefined;
@@ -36,6 +36,7 @@ export function ctxTrackAttr(
     albumId: item.albumId,
     album: item.album,
     durationSec: item.durationSec,
+    explicit: item.explicit,
   });
 }
 
@@ -63,6 +64,7 @@ export function parseCtxTrackAttr(raw: string | undefined | null): Track | null 
         albumId: optString(track.albumId),
         album: optString(track.album),
         durationSec: typeof track.durationSec === 'number' ? track.durationSec : undefined,
+        explicit: track.explicit === true || undefined,
       };
     }
   } catch {

@@ -1662,3 +1662,90 @@ async fn daily_search_and_home() {
     println!("home: {full} shelves, next page {}", home.next.is_some());
     assert!(full >= 2 && home.next.is_some());
 }
+
+fn marked(mut v: Value, renderer: &str, key: &str) -> Value {
+    let badge = json!({ "icon": { "iconType": "MUSIC_EXPLICIT_BADGE" } });
+    v[renderer][key] = json!([{ "musicInlineBadgeRenderer": badge }]);
+    v
+}
+
+#[test]
+fn explicit_badge_is_read_from_rows_and_cards() {
+    let s = parse_shelves(&load(HOME), &l());
+    let marked_ids: Vec<&str> = s
+        .iter()
+        .flat_map(|x| &x.items)
+        .filter(|t| t.explicit)
+        .map(|t| t.id.as_str())
+        .collect();
+    assert!(marked_ids.iter().all(|id| id.starts_with("MPREb_")));
+    assert!(!marked_ids.is_empty());
+
+    let rude = marked(
+        item("rudesong001", "Rude"),
+        "musicResponsiveListItemRenderer",
+        "badges",
+    );
+    let page = carousel("Songs", vec![rude, item("cleansong01", "Clean")]);
+    let found = all_items(&page);
+    assert_eq!(
+        found.iter().map(|t| t.explicit).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let sent = serde_json::to_value(&found).unwrap();
+    assert_eq!(sent[0]["explicit"], true);
+    assert!(sent[1].get("explicit").is_none());
+}
+
+#[tokio::test]
+async fn unmarked_songs_are_looked_up_once_and_clean_versions_stay() {
+    let (http, log) = server(|_, body| {
+        let q = body["query"].as_str().unwrap_or("");
+        if q.starts_with("Offline") {
+            return fake::json(500, json!({}));
+        }
+        let title = q
+            .trim_end_matches(" Band")
+            .trim_start_matches("Band - ")
+            .trim_end_matches(" ft. Guest");
+        let other = row("wrongartist", title, &["Somebody Else", " • ", "Album"]);
+        let hit = row("songversion", title, &["Band", " • ", "Album"]);
+        let badge = |r| marked(r, "musicResponsiveListItemRenderer", "badges");
+        let rows = if q.starts_with("Soft") {
+            vec![badge(other), hit]
+        } else {
+            vec![other, badge(hit)]
+        };
+        fake::json(200, carousel("Songs", rows))
+    });
+    let c = ctx("", http, "en");
+    let ask = || {
+        [
+            ("xpl_video01", "Band - Rude (Official Video)"),
+            ("xpl_video02", "Soft"),
+            ("xpl_video03", "Rude (Clean Version)"),
+            ("xpl_video04", "Offline"),
+            ("xpl_video05", "Still Rude ft. Guest"),
+        ]
+        .map(|(id, title)| Song {
+            id: id.into(),
+            title: title.into(),
+            artist: "Band • Album".into(),
+        })
+        .into()
+    };
+    assert_eq!(
+        explicit_among(&c, ask()).await,
+        ["xpl_video01", "xpl_video05"]
+    );
+    assert_eq!(log.lock().unwrap().len(), 4);
+    assert_eq!(
+        explicit_among(&c, ask()).await,
+        ["xpl_video01", "xpl_video05"]
+    );
+    assert_eq!(
+        log.lock().unwrap().len(),
+        5,
+        "only the failed one is asked again"
+    );
+}

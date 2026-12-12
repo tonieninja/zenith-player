@@ -7,6 +7,7 @@ import { ctxTrackAttr } from '../../utils/tracks';
 import { SectionRow } from './FeedCarousel';
 import { SkeletonText } from '../FeedUI';
 import { RowPlayIcon } from '../ui/NowPlayingMark';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 
 export type ArtistPlayMode = 'all' | 'shuffle' | 'radio';
 
@@ -183,7 +184,10 @@ export const ArtistView = memo(function ArtistView({
                   </div>
                   <div className="search-result-meta">
                     <span className="search-result-title">{item.title}</span>
-                    <span className="search-result-artist">{item.artist}</span>
+                    <span className="search-result-artist">
+                      <ExplicitBadge on={item.explicit} />
+                      {item.artist}
+                    </span>
                   </div>
                   {!!item.durationSec && (
                     <span className="artist-song-duration">{formatTime(item.durationSec)}</span>

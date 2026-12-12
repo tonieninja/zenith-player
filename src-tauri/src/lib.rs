@@ -1467,6 +1467,7 @@ pub fn run() {
             innertube::ytm_related,
             innertube::ytm_search,
             innertube::ytm_suggestions,
+            innertube::ytm_explicit,
             innertube::ytm_signed_in,
             innertube::ytm_session,
             innertube::ytm_account,

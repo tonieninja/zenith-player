@@ -3,6 +3,7 @@ import { Play, Radio, Shuffle, UserRound } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
 import { clickOnKey } from '../ui/keyboard';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 import type { ArtistPlayMode } from './ArtistView';
 
 export const HeroSection = memo(function HeroSection({
@@ -47,7 +48,10 @@ export const HeroSection = memo(function HeroSection({
               {track.title}
             </span>
           </h1>
-          <h2 className="hero-artist-name">{track.artist}</h2>
+          <h2 className="hero-artist-name">
+            <ExplicitBadge on={track.explicit} />
+            {track.artist}
+          </h2>
           <div className="hero-action-buttons">
             {/* wykonawcy nie gra się wprost: YouTube Music daje przy nim losowanie i radio */}
             {artist ? (

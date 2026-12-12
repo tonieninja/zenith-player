@@ -1,11 +1,17 @@
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use serde::Serialize;
+use futures_util::StreamExt;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{Manager, Webview};
 
 use crate::lyrics::http::{Http, Reply};
+use crate::lyrics::matching::{artist_similarity, title_similarity};
 use crate::lyrics::{truthy, Lang};
+use crate::scrobble_clean::credited_artist;
 
 mod parse;
 
@@ -436,6 +442,80 @@ pub(crate) async fn radio_for(
         .filter(|t| t.kind == "track" && t.id != seed)
         .filter_map(|t| serde_json::to_value(t).ok())
         .collect())
+}
+
+const SONGS_PARAMS: &str = "EgWKAQIIAWoKEAMQBBAJEAoQBQ==";
+
+#[derive(Deserialize)]
+pub struct Song {
+    id: String,
+    title: String,
+    artist: String,
+}
+
+// „Clean Version” w tytule to wersja bez przekleństw, choć wyszukiwarka oddaje pod nią oryginał
+fn clean_version(title: &str) -> bool {
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)[(\[–-][^)\]]*(?-u:\b)clean(?-u:\b)").unwrap());
+    RE.is_match(title)
+}
+
+async fn is_explicit(ctx: &Ctx, s: &Song) -> Result<bool, String> {
+    if clean_version(&s.title) {
+        return Ok(false);
+    }
+    let artist = credited_artist(&s.artist);
+    let query = format!("{} {artist}", s.title);
+    let params = Some(SONGS_PARAMS.to_string());
+    let page = search(ctx, &Labels::default(), Some(query), params, None).await?;
+    let rows = || page.sections.iter().flat_map(|x| &x.items);
+    // „Tytuł ft. Ktoś” zawiera tytuł piosenki; najbliższy wygrywa, a przy remisie wyższy na liście
+    let closest = || {
+        rows()
+            .filter(|t| artist_similarity(artist, credited_artist(&t.artist)) >= 4)
+            .map(|t| (title_similarity(&s.title, &t.title), t))
+            .filter(|(score, _)| *score >= 4)
+            .min_by_key(|(score, _)| -score)
+            .map(|(_, t)| t)
+    };
+    let hit = rows().find(|t| t.id == s.id).or_else(closest);
+    Ok(hit.is_some_and(|t| t.explicit))
+}
+
+async fn explicit_among(ctx: &Ctx, songs: Vec<Song>) -> Vec<String> {
+    static KNOWN: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+    let known = || KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    futures_util::stream::iter(songs)
+        .map(|s| async move {
+            let cached = known().get(&s.id).copied();
+            let explicit = match cached {
+                Some(v) => v,
+                None => {
+                    let v = is_explicit(ctx, &s).await.ok()?;
+                    known().insert(s.id.clone(), v);
+                    v
+                }
+            };
+            explicit.then_some(s.id)
+        })
+        .buffered(6)
+        .filter_map(std::future::ready)
+        .collect()
+        .await
+}
+
+/// Radio nie oznacza utworów z „E”, wie o nich wyszukiwarka; pytana bez konta nie śmieci w jego historii.
+#[tauri::command]
+pub async fn ytm_explicit(app: tauri::AppHandle, songs: Vec<Song>) -> Result<Vec<String>, String> {
+    let ctx = Ctx::with_cookie(&app, "en", String::new())?;
+    Ok(explicit_among(&ctx, songs).await)
+}
+
+pub(crate) async fn without_explicit(app: &tauri::AppHandle, mut list: Vec<Value>) -> Vec<Value> {
+    let songs = serde_json::from_value(json!(list)).unwrap_or_default();
+    let ids = ytm_explicit(app.clone(), songs).await.unwrap_or_default();
+    list.retain(|t| !ids.iter().any(|id| t["id"] == id.as_str()));
+    list
 }
 
 /// Kolejka radia, miksu lub strojenia z endpointu next razem z przełącznikami nad „Następne”.

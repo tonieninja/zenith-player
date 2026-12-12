@@ -1823,7 +1823,10 @@ pub mod headless {
                     return;
                 }
             };
-            let picked = smart_pick(&seed, found, &cfg);
+            let mut picked = smart_pick(&seed, found, &cfg);
+            if cfg["hideExplicit"] == true {
+                picked = crate::innertube::without_explicit(&app, picked).await;
+            }
             RADIO_BUSY.store(false, Ordering::SeqCst);
             let added = h(|h| {
                 let (at, was_last) = append_radio(&mut h.plan, &mut h.queue_rev, &id, picked)?;

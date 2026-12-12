@@ -17,7 +17,7 @@ macro_rules! re {
 }
 
 /// Teksty zastępcze w języku interfejsu; tłumaczenia ma tylko frontend.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Labels {
     pub unknown_track: String,
@@ -45,6 +45,8 @@ pub struct Track {
     pub album_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub explicit: bool,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -759,6 +761,13 @@ fn item_artist(r: &Value, l: &Labels) -> String {
     }
 }
 
+// wiersze i kolejka mają plakietki w `badges`, karty i albumy w `subtitleBadges`
+fn explicit(r: &Value) -> bool {
+    let all = arr(&r["badges"]).iter().chain(arr(&r["subtitleBadges"]));
+    all.into_iter()
+        .any(|b| b["musicInlineBadgeRenderer"]["icon"]["iconType"] == "MUSIC_EXPLICIT_BADGE")
+}
+
 fn track_of(
     r: &Value,
     id: String,
@@ -777,6 +786,7 @@ fn track_of(
         cover_small: c.small,
         cover_large: c.large,
         duration_sec: duration_sec(r),
+        explicit: explicit(r),
         ..Default::default()
     }
 }
@@ -922,6 +932,7 @@ fn card_items(card: &Value, l: &Labels) -> Vec<Track> {
     for (key, v) in [
         ("title", &card["title"]),
         ("subtitle", &card["subtitle"]),
+        ("subtitleBadges", &card["subtitleBadges"]),
         ("thumbnailRenderer", &card["thumbnail"]),
         ("thumbnail", &card["thumbnail"]),
         (

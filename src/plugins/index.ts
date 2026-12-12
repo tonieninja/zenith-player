@@ -43,6 +43,7 @@ import { zenithLinksPlugin } from './zenithLinks';
 import { blockArtistsPlugin } from './blockArtists';
 import { skipAiMusicPlugin } from './skipAiMusic';
 import { skipDislikedPlugin } from './skipDisliked';
+import { hideExplicitPlugin } from './hideExplicit';
 import { NowPlayingInfo, PluginCategory, PLUGIN_CATEGORY_ORDER, ZenithPlugin } from './types';
 import { PRIVATE_SILENCED, isPrivate, subscribePrivate } from './privateSession';
 
@@ -59,6 +60,7 @@ export const PLUGIN_ORDER = [
   'karaoke',
   'sponsorblock',
   'skip-disliked',
+  'hide-explicit',
   'block-artists',
   'skip-ai-music',
   'auto-pause-blur',
@@ -103,6 +105,7 @@ export const CORE_SETTINGS_IDS = [
   'preload-next',
   'crossfade',
   'skip-disliked',
+  'hide-explicit',
   'media-session',
   'keyboard-shortcuts',
   'system-tray',
@@ -132,6 +135,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   abLoopPlugin,
   karaokePlugin,
   skipDislikedPlugin,
+  hideExplicitPlugin,
   blockArtistsPlugin,
   skipAiMusicPlugin,
   ambientGlowPlugin,

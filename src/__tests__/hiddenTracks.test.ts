@@ -34,6 +34,7 @@ describe('hidden songs and blocked artists in lists', () => {
     saveBlocked(['Blocked Band']);
     filtersChanged();
     const f = filtersSnapshot();
+    const off = { block: false, explicit: false };
     const sections: Section[] = [
       {
         title: 'Shelf',
@@ -41,11 +42,13 @@ describe('hidden songs and blocked artists in lists', () => {
       },
       { title: 'Gone', items: [song('bbbbbbbbbbb')] },
     ];
-    expect(ids(filterSections(sections, trackFilter(f, false)))).toEqual([
+    expect(ids(filterSections(sections, trackFilter(f, off)))).toEqual([
       ['aaaaaaaaaaa', 'ccccccccccc'],
     ]);
-    expect(ids(filterSections(sections, trackFilter(f, true)))).toEqual([['aaaaaaaaaaa']]);
-    expect(sections[0].items.filter(trackFilter(f, false, 'PLmix')).map((i) => i.id)).toEqual([
+    expect(ids(filterSections(sections, trackFilter(f, { ...off, block: true })))).toEqual([
+      ['aaaaaaaaaaa'],
+    ]);
+    expect(sections[0].items.filter(trackFilter(f, off, 'PLmix')).map((i) => i.id)).toEqual([
       'ccccccccccc',
     ]);
 

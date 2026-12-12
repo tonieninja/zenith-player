@@ -7,6 +7,7 @@ import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
 import { coverAttrs } from '../utils/covers';
 import { PAGE_SIZE, PagerArrows } from './feed/FeedCarousel';
+import { ExplicitBadge } from './ui/ExplicitBadge';
 import { getExploreLayout } from '../i18n/plugins';
 import { preBlur, preBlurred } from '../utils/preBlur';
 
@@ -61,7 +62,10 @@ export const FeedHero = memo(function FeedHero({
       <div className="feed-hero-body">
         <span className="feed-hero-eyebrow">{eyebrow}</span>
         <h1 className="feed-hero-title">{track.title}</h1>
-        <p className="feed-hero-artist">{track.artist}</p>
+        <p className="feed-hero-artist">
+          <ExplicitBadge on={track.explicit} />
+          {track.artist}
+        </p>
         <button type="button" className="feed-hero-play" onClick={onPlay}>
           <Play size={20} fill="currentColor" /> {playLabel}
         </button>
@@ -225,7 +229,10 @@ const ExploreTrendingShelf = memo(function ExploreTrendingShelf({
             </div>
             <div className="explore-trending-meta">
               <span className="explore-trending-title">{track.title}</span>
-              <span className="explore-trending-artist">{track.artist}</span>
+              <span className="explore-trending-artist">
+                <ExplicitBadge on={track.explicit} />
+                {track.artist}
+              </span>
             </div>
           </button>
         ))}

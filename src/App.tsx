@@ -185,6 +185,7 @@ import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetti
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
 import { LicenseDialog } from './components/LicenseDialog';
+import { ExplicitBadge } from './components/ui/ExplicitBadge';
 import { VoteCounts } from './components/player/VoteCounts';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
 import { LogsSetting, ReportSetting } from './components/LogsSetting';
@@ -237,6 +238,7 @@ import {
 import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
 import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
 import { isDisliked, markDisliked, skipIfDisliked } from './plugins/skipDisliked';
+import { checkExplicit, dropExplicit, skipIfExplicit } from './plugins/hideExplicit';
 import { isPrivate, setPrivate, subscribePrivate } from './plugins/privateSession';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
@@ -3178,7 +3180,9 @@ export default function App() {
         ? undefined
         : (items: Track[]) => {
             if (started || !items.length || req !== collectionReqRef.current) return;
-            started = withCollectionMeta(collection, items, L.variousArtists);
+            const page = dropExplicit(withCollectionMeta(collection, items, L.variousArtists));
+            if (!page.length) return;
+            started = page;
             void start(started);
           };
       try {
@@ -3192,7 +3196,7 @@ export default function App() {
         if (req !== collectionReqRef.current) return;
         const first = started as Track[] | null;
         if (first) {
-          const all = withCollectionMeta(collection, res.items, L.variousArtists);
+          const all = dropExplicit(withCollectionMeta(collection, res.items, L.variousArtists));
           if (all.length <= first.length || playingFromIdRef.current !== sourceId) return;
           const tail = all.slice(first.length);
           const q = queueRef.current;
@@ -3203,11 +3207,12 @@ export default function App() {
           setQueue(next);
           return;
         }
-        if (!res.items.length) {
+        const all = dropExplicit(withCollectionMeta(collection, res.items, L.variousArtists));
+        if (!all.length) {
           await openCollectionPage(collection);
           return;
         }
-        await start(withCollectionMeta(collection, res.items, L.variousArtists));
+        await start(all);
       } catch {
         if (req === collectionReqRef.current) pushToast(L.playlistOpenFailed, 'error');
       } finally {
@@ -3241,7 +3246,9 @@ export default function App() {
       resetRadio();
       openPlayer();
       const items = (sectionItems || []).filter(
-        (i) => i.type === 'track' || /^[\w-]{11}$/.test(i.id)
+        (i) =>
+          (i.type === 'track' || /^[\w-]{11}$/.test(i.id)) &&
+          (i.id === track.id || dropExplicit([i]).length > 0)
       );
       setShuffleOn(false);
       originalQueueRef.current = null;
@@ -3422,7 +3429,7 @@ export default function App() {
         seed: pick(seed),
         candidates: list.map(pick),
         exclude: q.slice(-200).map((t) => t.id),
-        blockedArtists: readBlocked(),
+        blockedArtists: pluginManager.isEnabled('block-artists') ? readBlocked() : [],
         limit: 25,
       }).catch(() => null);
       if (!ids) return list;
@@ -3450,6 +3457,8 @@ export default function App() {
         );
       }
       more = await smartPick(cur, more, q);
+      await checkExplicit(more);
+      more = dropExplicit(more);
       const latest = queueRef.current;
       // w trakcie pobierania włączono inną kolejkę; radio starego utworu nie może się do niej dokleić
       if (more.length === 0 || !latest.some((t) => t.id === cur.id)) return 0;
@@ -3696,6 +3705,7 @@ export default function App() {
         artistId: src.artistId,
         albumId: src.albumId,
         album: src.album,
+        explicit: src.explicit,
       };
       const wasSaved = savedTracks.some((x) => x.id === track.id);
       // stan serduszka w odtwarzaczu dotyczy tylko bieżącego utworu, nie tego z menu kontekstowego
@@ -4807,7 +4817,8 @@ export default function App() {
           tune: radioRef.current?.tuned
             ? (radioRef.current.chips[radioRef.current.active] ?? null)
             : null,
-          blocked: readBlocked(),
+          blocked: blockArtists ?? [],
+          hideExplicit: pluginManager.isEnabled('hide-explicit'),
         },
         // bez okna tekst dla telefonu z pilotem pobiera Rust, z tymi samymi źródłami co okno
         lyrics: pluginManager.isEnabled('remote-control')
@@ -6658,7 +6669,12 @@ export default function App() {
   // ukryte utwory i zablokowani wykonawcy znikają z półek, wyników i stron kolekcji
   const filters = useSyncExternalStore(subscribeFilters, filtersSnapshot);
   const blockOn = !!pluginStates['block-artists'];
-  const keepTrack = useMemo(() => trackFilter(filters, blockOn), [filters, blockOn]);
+  const explicitOff = !!pluginStates['hide-explicit'];
+  const filterOn = useMemo(
+    () => ({ block: blockOn, explicit: explicitOff }),
+    [blockOn, explicitOff]
+  );
+  const keepTrack = useMemo(() => trackFilter(filters, filterOn), [filters, filterOn]);
   const shownSections = useMemo(() => filterSections(sections, keepTrack), [sections, keepTrack]);
   const shownHome = useMemo(
     () => filterSections(homeSections, keepTrack),
@@ -6671,14 +6687,32 @@ export default function App() {
   const shownQuickPicks = useMemo(() => quickPicks.filter(keepTrack), [quickPicks, keepTrack]);
   const collectionPlainId = collectionPage ? toPlainPlaylistId(collectionPage.collection.id) : null;
   const shownCollectionItems = useMemo(
-    () => collectionPage?.items.filter(trackFilter(filters, blockOn, collectionPlainId)) ?? [],
-    [collectionPage, filters, blockOn, collectionPlainId]
+    () => collectionPage?.items.filter(trackFilter(filters, filterOn, collectionPlainId)) ?? [],
+    [collectionPage, filters, filterOn, collectionPlainId]
   );
 
   const currentId = currentTrack?.id;
   useEffect(() => {
     if (currentId) skipIfHidden(currentId, playingFromIdRef.current);
   }, [currentId, filters]);
+  const [explicitFound, setExplicitFound] = useState(0);
+  useEffect(() => {
+    if (!explicitOff) return;
+    const q = queueRef.current;
+    const at = queueIndexRef.current;
+    const before = dropExplicit(q.slice(0, at));
+    const after = dropExplicit(q.slice(at + 1));
+    if (before.length + after.length + 1 < q.length) {
+      const next = [...before, ...q.slice(at, at + 1), ...after];
+      queueRef.current = next;
+      queueIndexRef.current = before.length;
+      setQueue(next);
+      setQueueIndex(before.length);
+    }
+    if (currentTrack) skipIfExplicit(currentTrack);
+    // 25 naprzód: tyle dokleja radio, a dalsze utwory sprawdzą się, gdy kolejka do nich dojdzie
+    void checkExplicit(q.slice(at, at + 25)).then((more) => more && setExplicitFound((n) => n + 1));
+  }, [queue, queueIndex, currentTrack, explicitOff, explicitFound, queueRef, queueIndexRef]);
 
   const playCollectionPage = useCallback(
     (mode: 'all' | 'shuffle') => {
@@ -7488,11 +7522,17 @@ export default function App() {
                             title={currentTrack.artist}
                             onClick={() => void openTrackArtist()}
                           >
-                            {currentTrack.artist}
+                            <span>
+                              <ExplicitBadge on={currentTrack.explicit} />
+                              {currentTrack.artist}
+                            </span>
                           </button>
                         ) : (
                           <div className="player-view-artist" title={currentTrack.artist}>
-                            {currentTrack.artist}
+                            <span>
+                              <ExplicitBadge on={currentTrack.explicit} />
+                              {currentTrack.artist}
+                            </span>
                           </div>
                         )}
                         {currentRefs?.albumId && currentRefs.album && (
@@ -7671,7 +7711,10 @@ export default function App() {
                                         />
                                         <div className="up-next-meta">
                                           <span className="up-next-title">{item.title}</span>
-                                          <span className="up-next-artist">{item.artist}</span>
+                                          <span className="up-next-artist">
+                                            <ExplicitBadge on={item.explicit} />
+                                            {item.artist}
+                                          </span>
                                         </div>
                                       </button>
                                     ))}
@@ -7899,7 +7942,10 @@ export default function App() {
                                       </div>
                                       <div className="search-result-meta">
                                         <span className="search-result-title">{item.title}</span>
-                                        <span className="search-result-artist">{item.artist}</span>
+                                        <span className="search-result-artist">
+                                          <ExplicitBadge on={item.explicit} />
+                                          {item.artist}
+                                        </span>
                                       </div>
                                       {/* w sekcji samych playlist plakietka „Playlista” przy każdym wierszu nic nie mówi */}
                                       {mixed && (
@@ -8202,10 +8248,12 @@ export default function App() {
                           void openTrackArtist();
                         }}
                       >
+                        <ExplicitBadge on={currentTrack.explicit} />
                         {currentTrack.artist}
                       </button>
                     ) : (
                       <span className="player-artist" title={currentTrack.artist}>
+                        <ExplicitBadge on={currentTrack.explicit} />
                         {currentTrack.artist}
                       </span>
                     )}

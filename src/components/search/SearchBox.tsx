@@ -17,6 +17,7 @@ import {
   type Track,
 } from '../../api/youtube';
 import type { Language } from '../../i18n';
+import { dropExplicit } from '../../plugins/hideExplicit';
 import { coverAttrs } from '../../utils/covers';
 import {
   addSearchHistory,
@@ -119,7 +120,7 @@ export const SearchBox = memo(function SearchBox({
       ...hints.data.texts
         .filter((s) => s.query.toLowerCase().startsWith(lower))
         .map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
-      ...hints.data.items.map((item): Row => ({ kind: 'item', item })),
+      ...dropExplicit(hints.data.items).map((item): Row => ({ kind: 'item', item })),
     ];
   }, [q, recent, hints, link]);
   const shown = open && rows.length > 0;

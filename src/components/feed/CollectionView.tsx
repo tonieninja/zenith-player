@@ -6,6 +6,7 @@ import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
 import { ctxTrackAttr } from '../../utils/tracks';
 import { WindowedList } from '../ui/WindowedList';
+import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { HeroBackdrop } from '../FeedUI';
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
 import { NowPlayingBars } from '../ui/NowPlayingMark';
@@ -146,7 +147,10 @@ export const CollectionView = memo(function CollectionView({
               )}
               <div className="search-result-meta">
                 <span className="search-result-title">{item.title}</span>
-                <span className="search-result-artist">{item.artist}</span>
+                <span className="search-result-artist">
+                  <ExplicitBadge on={item.explicit} />
+                  {item.artist}
+                </span>
               </div>
               {!album && item.album && <span className="collection-row-album">{item.album}</span>}
               {!!item.durationSec && (
