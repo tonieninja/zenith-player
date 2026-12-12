@@ -2674,6 +2674,14 @@ button.modal-close-icon {
   line-height: 1.5;
 }
 
+.linux-rules {
+  margin: 6px 0 0;
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .plugin-toggle {
   position: relative;
   flex-shrink: 0;

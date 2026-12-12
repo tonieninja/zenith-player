@@ -670,16 +670,23 @@ pub fn aux_windows_use_transparency() -> bool {
 
 // GTK3 na Waylandzie ignoruje keep_above i skip_taskbar; w KWin ustawia je tylko jego własny skrypt
 #[cfg(target_os = "linux")]
+pub(crate) static KWIN_PINS: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "linux")]
 pub(crate) fn kwin_pin_aux_windows() {
     std::thread::spawn(|| {
         let run = || -> Result<(), Box<dyn std::error::Error>> {
             const KWIN: Option<&str> = Some("org.kde.KWin");
             const SCRIPTING: Option<&str> = Some("org.kde.kwin.Scripting");
             let conn = zbus::blocking::Connection::session()?;
-            let file = std::env::var_os("XDG_RUNTIME_DIR")
+            let mut dir = std::env::var_os("XDG_RUNTIME_DIR")
                 .map(std::path::PathBuf::from)
-                .unwrap_or_else(std::env::temp_dir)
-                .join(format!("zenith-kwin-pin-{}.js", std::process::id()));
+                .unwrap_or_else(std::env::temp_dir);
+            // z piaskownicy Flatpaka KWin widzi tylko ten jeden katalog, pod tą samą ścieżką
+            if let Some(id) = std::env::var_os("FLATPAK_ID") {
+                dir = dir.join("app").join(id);
+            }
+            let file = dir.join(format!("zenith-kwin-pin-{}.js", std::process::id()));
             // KWin 6 ma stackingOrder i windowAdded, KWin 5 clientList() i clientAdded
             const PIN_JS: &str = r#"function pin(w) {
   if (w && w.pid == ZENITH_PID && /^Zenith (Lyrics|Mini)/.test(w.caption)) {
@@ -719,8 +726,9 @@ pub(crate) fn kwin_pin_aux_windows() {
             conn.call_method(KWIN, "/Scripting", SCRIPTING, "start", &())?;
             Ok(())
         };
-        if let Err(e) = run() {
-            crate::diag::debug(format!("[zenith] kwin pin unavailable: {e}"));
+        match run() {
+            Ok(()) => KWIN_PINS.store(true, Ordering::SeqCst),
+            Err(e) => crate::diag::debug(format!("[zenith] kwin pin unavailable: {e}")),
         }
     });
 }

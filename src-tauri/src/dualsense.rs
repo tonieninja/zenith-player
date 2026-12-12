@@ -205,13 +205,18 @@ fn is_bt_basic_report(buf: &[u8]) -> bool {
     buf.first() == Some(&0x01) && (10..64).contains(&buf.len())
 }
 
+// na Linuksie bez reguły udev pad jest na liście, ale czytać go może tylko root
+pub static DENIED: AtomicBool = AtomicBool::new(false);
+
 fn open_pad(api: &mut HidApi) -> Option<(HidDevice, bool)> {
     let _ = api.refresh_devices();
     let info = api
         .device_list()
         .find(|d| d.vendor_id() == VID && PIDS.contains(&d.product_id()))?
         .clone();
-    let dev = info.open_device(api).ok()?;
+    let dev = info.open_device(api);
+    DENIED.store(dev.is_err(), Ordering::SeqCst);
+    let dev = dev.ok()?;
     Some((dev, matches!(info.bus_type(), BusType::Bluetooth)))
 }
 

@@ -4,6 +4,7 @@ mod duck;
 mod exclusive;
 mod output;
 mod plugins;
+mod sinks;
 mod source;
 pub mod tempo;
 
@@ -1301,8 +1302,8 @@ pub async fn zaudio_crossfade(url: String, seconds: f64) -> Result<Snapshot, Str
 
 // async, bo na Linuksie wyliczanie otwiera każde PCM i zamroziłoby wątek GTK
 #[tauri::command(async)]
-pub fn zaudio_output_devices() -> Vec<String> {
-    output::device_names()
+pub fn zaudio_output_devices() -> Vec<(String, String)> {
+    output::devices()
 }
 
 #[tauri::command]

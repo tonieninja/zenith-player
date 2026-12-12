@@ -121,7 +121,10 @@
           "gstreamer1-plugin-libav",
           "gstreamer-plugins-base",
           "gstreamer-plugins-good",
-          "gstreamer-plugins-libav"
+          "gstreamer-plugins-libav",
+          "pulseaudio-utils",
+          "default-fonts-cjk-sans",
+          "default-fonts-core-emoji"
         ]
       },
       "deb": {
@@ -139,7 +142,8 @@
           "gstreamer1.0-plugins-base",
           "gstreamer1.0-plugins-good",
           "gstreamer1.0-libav"
-        ]
+        ],
+        "recommends": ["pulseaudio-utils", "fonts-noto-cjk", "fonts-noto-color-emoji"]
       }
     }
   },

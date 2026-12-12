@@ -38,8 +38,9 @@ mkdir -p "$WORK/bin" "$OUT"
 # updater szuka klucza linux-x86_64-appimage tylko przy typie paczki AppImage, a ten wpisuje sam bundler Tauri
 node scripts/bundle-type-variant.mjs src-tauri/target/release/zenith-player "$WORK/bin/zenith-player" APP
 chmod +x "$WORK/bin/zenith-player"
+# nazwa pliku równa app id okna i wpisowi MPRIS, bo po niej pulpit szuka ikony
 sed -e 's/{{name}}/Zenith/' -e 's/{{exec}}/zenith-player/' -e 's/{{icon}}/zenith-player/' \
-  src-tauri/linux/zenith.desktop > "$WORK/zenith-player.desktop"
+  src-tauri/linux/zenith.desktop > "$WORK/Zenith.desktop"
 cp src-tauri/icons/128x128@2x.png "$WORK/zenith-player.png"
 
 cd "$WORK"
@@ -49,7 +50,7 @@ echo "$QS_SHA256  quick-sharun" | sha256sum -c -
 chmod +x quick-sharun
 
 export APPDIR="$WORK/AppDir" OUTPATH="$OUT" OUTNAME="${APP##*/}" VERSION
-export DESKTOP="$WORK/zenith-player.desktop" ICON="$WORK/zenith-player.png"
+export DESKTOP="$WORK/Zenith.desktop" ICON="$WORK/zenith-player.png"
 # cpal gra przez ALSA; bez wtyczek PipeWire/Pulse w paczce trafiałby wprost na kartę zajętą przez serwer dźwięku
 export DEPLOY_PIPEWIRE=1
 # zasobnik systemowy Tauri ładuje appindicator przez dlopen, więc ldd go nie widzi

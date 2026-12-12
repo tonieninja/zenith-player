@@ -856,6 +856,46 @@ pub(crate) fn native_wayland() -> bool {
         && !std::env::var("GDK_BACKEND").is_ok_and(|b| b.starts_with("x11"))
 }
 
+/// Czego na tym pulpicie Linuksa aplikacja nie zrobi sama; karty wtyczek podają wtedy drogę ręczną.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LinuxLimits {
+    // pulpit, na którym okna nie zostaną na wierzchu
+    no_pin: Option<String>,
+    no_hotkeys: bool,
+    no_pad: bool,
+}
+
+// Sway nie ustawia XDG_CURRENT_DESKTOP, gdy startuje z konsoli
+fn linux_desktop(env: impl Fn(&str) -> Option<String>) -> String {
+    if env("HYPRLAND_INSTANCE_SIGNATURE").is_some() {
+        return "hyprland".into();
+    }
+    if env("SWAYSOCK").is_some() {
+        return "sway".into();
+    }
+    env("XDG_CURRENT_DESKTOP")
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+#[tauri::command(async)]
+fn linux_limits() -> LinuxLimits {
+    let wayland = native_wayland();
+    #[cfg(target_os = "linux")]
+    let (pins, hotkeys) = (
+        windows::KWIN_PINS.load(Ordering::SeqCst),
+        !wayland || portal_hotkeys::works(),
+    );
+    #[cfg(not(target_os = "linux"))]
+    let (pins, hotkeys) = (true, true);
+    LinuxLimits {
+        no_pin: (wayland && !pins).then(|| linux_desktop(|k| std::env::var(k).ok())),
+        no_hotkeys: !hotkeys,
+        no_pad: dualsense::DENIED.load(Ordering::SeqCst),
+    }
+}
+
 fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let _guard = HOTKEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1310,6 +1350,7 @@ pub fn run() {
             private_session,
             tray_available,
             set_global_hotkeys,
+            linux_limits,
             set_global_hotkey_bindings,
             lastfm::lastfm_status,
             lastfm::lastfm_set_keys,
@@ -1468,6 +1509,23 @@ pub fn run() {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
+
+    #[test]
+    fn compositors_are_known_even_without_the_desktop_variable() {
+        let env = |set: &'static [(&str, &str)]| {
+            linux_desktop(move |k| {
+                let hit = set.iter().find(|(n, _)| *n == k);
+                hit.map(|(_, v)| v.to_string())
+            })
+        };
+        assert_eq!(env(&[("SWAYSOCK", "/run/sway.sock")]), "sway");
+        assert_eq!(env(&[("HYPRLAND_INSTANCE_SIGNATURE", "x")]), "hyprland");
+        assert_eq!(
+            env(&[("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")]),
+            "ubuntu:gnome"
+        );
+        assert_eq!(env(&[]), "");
+    }
 
     #[test]
     fn command_line_flags_map_to_player_actions() {

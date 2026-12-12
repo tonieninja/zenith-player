@@ -11,6 +11,7 @@ import {
   saveHotkeyBindings,
 } from '../../plugins/globalHotkeys';
 import { isLinuxDesktop } from '../../utils/auxWindow';
+import { LinuxNote } from './LinuxNotes';
 
 type T = (typeof translations)['en'];
 
@@ -29,6 +30,7 @@ export function HotkeySettings({ t }: { t: T }) {
   return (
     <div className="plugin-setting-col" data-testid="hotkey-settings">
       {isLinuxDesktop() && <p className="plugin-desc">{t.hkLinuxMpris}</p>}
+      <LinuxNote t={t} about="noHotkeys" />
       <p className="plugin-desc">{t.hkHint}</p>
       {HOTKEY_ACTIONS.map((a) => (
         <div className="plugin-setting-row hotkey-row" key={a}>

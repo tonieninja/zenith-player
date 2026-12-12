@@ -3,7 +3,12 @@ import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn(async (cmd: string, _args?: unknown): Promise<unknown> =>
-  cmd === 'zaudio_output_devices' ? ['Speakers', 'Headphones'] : undefined
+  cmd === 'zaudio_output_devices'
+    ? [
+        ['id-1', 'Speakers'],
+        ['id-2', 'Headphones'],
+      ]
+    : undefined
 );
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invoke(...(a as [string])),
@@ -50,8 +55,8 @@ describe('audio output setting', () => {
     open(el);
     expect(options(el)).toEqual(['System default', 'Speakers', 'Headphones']);
     act(() => [...el.querySelectorAll<HTMLElement>('[role="option"]')][2].click());
-    expect(localStorage.getItem(OUTPUT_DEVICE_KEY)).toBe('Headphones');
-    expect(invoke).toHaveBeenLastCalledWith('zaudio_set_output_device', { name: 'Headphones' });
+    expect(localStorage.getItem(OUTPUT_DEVICE_KEY)).toBe('id-2');
+    expect(invoke).toHaveBeenLastCalledWith('zaudio_set_output_device', { name: 'id-2' });
     open(el);
     act(() => [...el.querySelectorAll<HTMLElement>('[role="option"]')][0].click());
     expect(localStorage.getItem(OUTPUT_DEVICE_KEY)).toBeNull();

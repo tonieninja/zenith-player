@@ -29,7 +29,7 @@ export function exclusiveNote(t: Strings, n: ExclusiveNote): string {
 
 export function AudioOutputSettings({ lang }: { lang: Language }) {
   const t = translations[lang];
-  const [devices, setDevices] = useState<string[] | null>(null);
+  const [devices, setDevices] = useState<[id: string, label: string][] | null>(null);
   const [value, setValue] = useState(() => localStorage.getItem(OUTPUT_DEVICE_KEY) ?? SYSTEM);
   const [exclusive, setExclusive] = useState(() => localStorage.getItem(EXCLUSIVE_KEY) === '1');
   const [pauseOnLoss, setPauseOnLoss] = useState(
@@ -38,7 +38,7 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
 
   useEffect(() => {
     let alive = true;
-    invoke<string[]>('zaudio_output_devices')
+    invoke<[string, string][]>('zaudio_output_devices')
       .catch(() => [])
       .then((d) => alive && setDevices(d));
     return () => {
@@ -71,13 +71,15 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
     void invoke('zaudio_set_pause_on_loss', { on }).catch(fail);
   };
 
-  const names = devices ?? [];
+  const list = devices ?? [];
   // odłączone urządzenie zostaje na liście z dopiskiem, żeby zapisany wybór nie znikał po cichu
-  const missing = devices !== null && value !== SYSTEM && !names.includes(value);
+  const missing = devices !== null && value !== SYSTEM && !list.some(([id]) => id === value);
   const options = [
     { value: SYSTEM, label: t.audioOutputSystem },
-    ...names.map((n) => ({ value: n, label: n })),
-    ...(missing ? [{ value, label: `${value} (${t.audioOutputMissing})` }] : []),
+    ...list.map(([id, label]) => ({ value: id, label })),
+    ...(missing
+      ? [{ value, label: `${value.replace(/^sink:/, '')} (${t.audioOutputMissing})` }]
+      : []),
   ];
 
   return (

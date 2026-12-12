@@ -1,6 +1,7 @@
 import type { translations } from '../../i18n';
 import type { StoredFlag } from '../../lyrics/flag';
 import { miniHidden, miniLyrics, MINI_PARTS, type MiniPart } from '../../plugins/miniPlayer';
+import { LinuxNote } from './LinuxNotes';
 
 type T = (typeof translations)['en'];
 
@@ -47,6 +48,7 @@ export function FlagRow({
 export function MiniPlayerSettings({ t }: { t: T }) {
   return (
     <div className="plugin-setting-col" data-testid="mini-player-settings">
+      <LinuxNote t={t} about="noPin" />
       <FlagRow flag={miniLyrics} label={t.miniLyrics} desc={t.miniLyricsDesc} />
       {MINI_PARTS.map((p) => (
         <FlagRow key={p} flag={miniHidden[p]} inverted label={t[PART_LABEL[p]]} />

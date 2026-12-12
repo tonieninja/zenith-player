@@ -1,5 +1,6 @@
 use super::dsp::{Eq, Limiter, Peq, PeqBand, Reverb};
 use super::exclusive::{self, OutFmt, Sample};
+use super::sinks;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -448,24 +449,42 @@ fn lost(gone: Option<&str>, next: Option<&str>, present: &[String]) -> bool {
     gone.is_some_and(|g| next != Some(g) && !present.iter().any(|n| n == g))
 }
 
-pub fn device_names() -> Vec<String> {
+pub fn devices() -> sinks::Outputs {
     use cpal::traits::{DeviceTrait, HostTrait};
+    #[cfg(target_os = "linux")]
+    {
+        let sinks = sinks::list();
+        if !sinks.is_empty() {
+            return sinks;
+        }
+    }
     cpal::default_host()
         .output_devices()
-        .map(|it| it.filter_map(|d| d.name().ok()).collect())
+        .map(|it| it.filter_map(|d| d.name().ok()).map(|n| (n.clone(), n)))
+        .map(Iterator::collect)
         .unwrap_or_default()
 }
 
 // wybrane w ustawieniach, a gdy go nie ma (odłączone słuchawki), domyślne systemu; po podłączeniu wraca samo
-fn pick_output(host: &cpal::Host) -> Option<cpal::Device> {
+fn pick_output(host: &cpal::Host) -> Option<(cpal::Device, String)> {
     use cpal::traits::{DeviceTrait, HostTrait};
     let want = PREFERRED.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some(sink) = want.as_ref().filter(|w| w.starts_with(sinks::PREFIX)) {
+        let dev = host.default_output_device()?;
+        let name = if sinks::present(sink) {
+            sink.clone()
+        } else {
+            dev.name().ok()?
+        };
+        return Some((dev, name));
+    }
     want.and_then(|w| {
         host.output_devices()
             .ok()?
             .find(|d| d.name().is_ok_and(|n| n == w))
     })
     .or_else(|| host.default_output_device())
+    .and_then(|d| d.name().ok().map(|n| (d, n)))
 }
 
 pub fn wake() {
@@ -538,9 +557,9 @@ pub fn start() -> bool {
                         gone = dev.take().and_then(|d| d.name);
                     }
                     if dev.is_none() && gone.is_some() && PAUSE_ON_LOSS.load(Ordering::SeqCst) {
-                        use cpal::traits::DeviceTrait;
-                        let next = pick_output(&cpal::default_host()).and_then(|d| d.name().ok());
-                        if lost(gone.as_deref(), next.as_deref(), &device_names()) {
+                        let next = pick_output(&cpal::default_host()).map(|(_, n)| n);
+                        let present: Vec<_> = devices().into_iter().map(|(id, _)| id).collect();
+                        if lost(gone.as_deref(), next.as_deref(), &present) {
                             gone = None;
                             super::headless::pause_local();
                             continue;
@@ -587,7 +606,7 @@ pub fn start() -> bool {
 
 fn probe_device() -> Option<u32> {
     use cpal::traits::DeviceTrait;
-    let dev = pick_output(&cpal::default_host())?;
+    let (dev, _) = pick_output(&cpal::default_host())?;
     let cfg = dev.default_output_config().ok()?;
     Some(cfg.sample_rate().0)
 }
@@ -623,16 +642,15 @@ struct Opened {
 impl Opened {
     // strumień cpal zostaje przy urządzeniu, na którym go otwarto; słuchawki BT inaczej grałyby dopiero po pauzie
     fn moved(&self) -> bool {
-        use cpal::traits::DeviceTrait;
         // ALSA widzi otwarte przez nas hw: jako zajęte i gubi je z listy, co co 500 ms otwierało strumień od nowa
         let want = PREFERRED.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if want.is_some() && want == self.name {
-            return false;
+            // serwer dźwięku sam przenosi strumień na głośniki, więc bez pytania pauza by nie zadziałała
+            return PAUSE_ON_LOSS.load(Ordering::SeqCst)
+                && want.is_some_and(|w| w.starts_with(sinks::PREFIX) && !sinks::present(&w));
         }
         self.name.is_some()
-            && pick_output(&cpal::default_host())
-                .and_then(|d| d.name().ok())
-                .is_some_and(|n| Some(n) != self.name)
+            && pick_output(&cpal::default_host()).is_some_and(|(_, n)| Some(n) != self.name)
     }
 }
 
@@ -698,8 +716,7 @@ impl Device {
 // odmowa urządzenia nie zostawia ciszy: zapisujemy powód dla okna i gra zwykły strumień współdzielony
 #[cfg(windows)]
 fn open_exclusive(decks: &[Arc<DeckOut>; 2], want: u64) -> Option<Opened> {
-    use cpal::traits::DeviceTrait;
-    let name = pick_output(&cpal::default_host())?.name().ok()?;
+    let (_, name) = pick_output(&cpal::default_host())?;
     match exclusive::device::open(decks.clone(), name.clone(), want) {
         Ok((stream, o)) => {
             exclusive::set_out(o);
@@ -719,8 +736,9 @@ fn open_exclusive(decks: &[Arc<DeckOut>; 2], want: u64) -> Option<Opened> {
 
 fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
     use cpal::traits::{DeviceTrait, StreamTrait};
-    let dev = pick_output(&cpal::default_host())?;
-    let name = dev.name().ok();
+    let (dev, name) = pick_output(&cpal::default_host())?;
+    // cpal otwiera PCM już przy pytaniu o format i używa go ponownie, więc kierunek obowiązuje od tego miejsca
+    let _route = sinks::Route::to(&name);
     let sup = dev.default_output_config().ok()?;
     let sr = sup.sample_rate().0;
     let ch = sup.channels() as usize;
@@ -790,7 +808,7 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
             broken,
         },
         sr,
-        name,
+        name: Some(name),
         key: None,
     })
 }

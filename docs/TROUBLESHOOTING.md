@@ -37,6 +37,26 @@ plugin can read the pad without root. It matches only the DualSense and DualSens
 can't install it: copy [the rule](../src-tauri/linux/70-zenith-dualsense.rules) to `/etc/udev/rules.d/` and
 plug the pad in again.
 
+On Wayland an app can't keep its own window on top. On KDE Plasma Zenith asks KWin to do it for the mini player
+and the lyrics window; elsewhere you set it yourself:
+
+- GNOME: click the window, press Alt+Space, choose _Always on Top_.
+- Sway: `for_window [title="^Zenith (Mini|Lyrics)"] floating enable, sticky enable`
+- Hyprland 0.53 or newer, `hyprland.conf`: `windowrule = match:title ^Zenith (Mini|Lyrics).*, float on, pin on`
+- Hyprland 0.55 or newer, `hyprland.lua`:
+  `hl.window_rule({ match = { title = "^Zenith (Mini|Lyrics).*" }, float = true, pin = true })`
+
+Global hotkeys on Wayland need a desktop with the GlobalShortcuts portal (KDE Plasma 6, GNOME 48, Hyprland). Without
+it, bind keys in the compositor to `playerctl -p zenith play-pause`, `next` or `previous`.
+
+_Settings → Audio output_ lists the outputs of PipeWire or PulseAudio, Bluetooth included, through `pactl`
+(`pulseaudio-utils`, or `libpulse` on Arch). Without `pactl` it falls back to raw ALSA names; picking an `hw:` one
+there takes the card away from other apps.
+
+Missing Chinese, Japanese or Korean letters, or empty boxes instead of emoji, mean the system has no font for them:
+install `fonts-noto-cjk` and `fonts-noto-color-emoji` (Debian, Ubuntu) or `noto-fonts-cjk` and `noto-fonts-emoji`
+(Arch).
+
 The Flatpak and AUR packages aren't published yet. Once they are, they update through `flatpak update` and your
 AUR helper, and Zenith shows a link to the new release instead of installing it over the package.
 
