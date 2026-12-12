@@ -1189,6 +1189,8 @@ pub fn run() {
             post_webhook,
             prefs::prefs_load,
             prefs::prefs_apply,
+            db::db_notice,
+            db::db_retry,
             prefs::favorites_load,
             prefs::favorites_save,
             clear_ytm_auth,

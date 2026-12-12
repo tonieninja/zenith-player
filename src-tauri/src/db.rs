@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use rusqlite::{params, Connection, OpenFlags};
 use serde::Deserialize;
@@ -8,6 +9,18 @@ use tauri::{AppHandle, Manager};
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 static READ: OnceLock<Mutex<Connection>> = OnceLock::new();
+static PATH: OnceLock<PathBuf> = OnceLock::new();
+static NOTICE: Mutex<Option<Health>> = Mutex::new(None);
+const COPY_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Co okno ma powiedzieć o bazie po starcie; bez tego historia i biblioteka znikały po cichu.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Health {
+    Restored,
+    Fresh,
+    Unavailable,
+}
 
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS plays(
@@ -54,17 +67,133 @@ pub fn init(app: &AppHandle) {
     };
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("zenith.db");
-    if let Some(c) = open(&path) {
-        let _ = DB.set(Mutex::new(c));
-        if let Ok(r) = open_read(&path) {
-            let _ = READ.set(Mutex::new(r));
-        }
-        std::thread::spawn(|| {
-            if let Err(e) = with(upgrade) {
-                crate::diag::error(format!("[db] upgrade failed: {e}"));
-            }
-        });
+    let (c, notice) = open_or_repair(&path);
+    *NOTICE.lock().unwrap_or_else(|p| p.into_inner()) = notice;
+    if let Some(c) = c {
+        install(c, &path);
     }
+    let _ = PATH.set(path);
+}
+
+fn install(c: Connection, path: &Path) {
+    let _ = DB.set(Mutex::new(c));
+    if let Ok(r) = open_read(path) {
+        let _ = READ.set(Mutex::new(r));
+    }
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        if let Err(e) = with(upgrade) {
+            crate::diag::error(format!("[db] upgrade failed: {e}"));
+        }
+        keep_copy(&path);
+    });
+}
+
+fn open_or_repair(path: &Path) -> (Option<Connection>, Option<Health>) {
+    // plik chwilowo trzymany przez antywirus SQLite na Windows sam próbuje otworzyć jeszcze przez ok. 1,4 s
+    let e = match open(path) {
+        Ok(c) => return (Some(c), None),
+        Err(e) => e,
+    };
+    crate::diag::error(format!("[db] cannot open zenith.db: {e}"));
+    if !is_corrupt(&e) || !set_aside(path) {
+        return (None, Some(Health::Unavailable));
+    }
+    if std::fs::copy(sibling(path, ".bak"), path).is_ok() {
+        match open(path) {
+            Ok(c) => return (Some(c), Some(Health::Restored)),
+            Err(e) => {
+                crate::diag::error(format!("[db] the daily copy is damaged too: {e}"));
+                remove_db(path);
+            }
+        }
+    }
+    match open(path) {
+        Ok(c) => (Some(c), Some(Health::Fresh)),
+        Err(e) => {
+            crate::diag::error(format!("[db] cannot create a new zenith.db: {e}"));
+            (None, Some(Health::Unavailable))
+        }
+    }
+}
+
+fn is_corrupt(e: &rusqlite::Error) -> bool {
+    matches!(
+        e.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
+    )
+}
+
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+fn remove_db(path: &Path) {
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(sibling(path, ext));
+    }
+}
+
+// uszkodzony plik zostaje obok jako .corrupt, żeby dało się z niego jeszcze coś odzyskać
+fn set_aside(path: &Path) -> bool {
+    ["", "-wal", "-shm"].iter().all(|ext| {
+        let from = sibling(path, ext);
+        let to = sibling(path, &format!(".corrupt{ext}"));
+        let _ = std::fs::remove_file(&to);
+        !from.exists() || std::fs::rename(&from, &to).is_ok()
+    })
+}
+
+/// Raz na dobę spójna kopia obok bazy, z której Zenith sam wraca po uszkodzeniu pliku.
+fn keep_copy(path: &Path) {
+    let bak = sibling(path, ".bak");
+    let age = std::fs::metadata(&bak).and_then(|m| m.modified()).ok();
+    if age
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|a| a < COPY_EVERY)
+    {
+        return;
+    }
+    let tmp = sibling(path, ".bak-new");
+    let _ = std::fs::remove_file(&tmp);
+    // osobne połączenie nie blokuje statystyk; uszkodzona baza wywróci VACUUM i nie nadpisze dobrej kopii
+    let made = open_read(path).and_then(|c| copy_into(&c, &tmp));
+    match made
+        .map_err(|e| e.to_string())
+        .and_then(|()| std::fs::rename(&tmp, &bak).map_err(|e| e.to_string()))
+    {
+        Ok(()) => {}
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            crate::diag::warn(format!("[db] daily copy not made: {e}"));
+        }
+    }
+}
+
+fn copy_into(c: &Connection, to: &Path) -> rusqlite::Result<()> {
+    c.execute("VACUUM INTO ?1", [to.to_string_lossy()])
+        .map(|_| ())
+}
+
+#[tauri::command]
+pub fn db_notice() -> Option<Health> {
+    NOTICE.lock().unwrap_or_else(|p| p.into_inner()).take()
+}
+
+/// Ponowne otwarcie bazy, którą przy starcie trzymał inny program; None znaczy, że wszystko działa.
+#[tauri::command(async)]
+pub fn db_retry() -> Option<Health> {
+    if DB.get().is_some() {
+        return None;
+    }
+    let path = PATH.get()?;
+    let (c, notice) = open_or_repair(path);
+    if let Some(c) = c {
+        install(c, path);
+    }
+    notice
 }
 
 /// Przy dużej historii indeks i sprzątanie trwają ponad sekundę, więc idą w tle, a nie przed pokazaniem okna.
@@ -91,14 +220,14 @@ pub fn drop_lastfm_dupes(c: &Connection) -> rusqlite::Result<usize> {
     )
 }
 
-fn open(path: &Path) -> Option<Connection> {
-    let c = Connection::open(path).ok()?;
+fn open(path: &Path) -> rusqlite::Result<Connection> {
+    let c = Connection::open(path)?;
     // WAL: zapis odtworzenia nie blokuje odczytu statystyk z drugiego wątku
     let _ = c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
-    c.execute_batch(SCHEMA).ok()?;
+    c.execute_batch(SCHEMA)?;
     crate::library::migrate(&c);
     crate::local_files::migrate(&c);
-    Some(c)
+    Ok(c)
 }
 
 fn open_read(path: &Path) -> rusqlite::Result<Connection> {
@@ -707,6 +836,79 @@ mod tests {
         let (heard, songs) = heard_in(&c, now).unwrap();
         assert_eq!(heard, vec!["aaaaaaaaaaA"]);
         assert!(songs.contains(&(artist_key("Band"), title_key("Song A (Official Video)"))));
+    }
+
+    #[test]
+    fn a_damaged_file_comes_back_from_the_daily_copy() {
+        let dir = std::env::temp_dir().join(format!("zenith-repair-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("zenith.db");
+        let plays = |c: &Connection| -> i64 {
+            c.query_row("SELECT COUNT(*) FROM plays", [], |x| x.get(0))
+                .unwrap()
+        };
+        let damage = |p: &Path| {
+            remove_db(p);
+            std::fs::write(p, vec![b'x'; 4096]).unwrap();
+        };
+        {
+            let c = open(&p).unwrap();
+            c.execute(
+                "INSERT INTO plays(title,artist,at,artist_key,title_key) VALUES('t','a',1,'a','t')",
+                [],
+            )
+            .unwrap();
+        }
+        keep_copy(&p);
+        let made = std::fs::metadata(sibling(&p, ".bak"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        keep_copy(&p);
+        let again = std::fs::metadata(sibling(&p, ".bak"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(made, again, "one copy a day");
+
+        damage(&p);
+        let (c, notice) = open_or_repair(&p);
+        assert_eq!(notice, Some(Health::Restored));
+        assert_eq!(plays(&c.unwrap()), 1);
+        assert_eq!(std::fs::read(sibling(&p, ".corrupt")).unwrap().len(), 4096);
+
+        damage(&p);
+        std::fs::remove_file(sibling(&p, ".bak")).unwrap();
+        let (c, notice) = open_or_repair(&p);
+        assert_eq!(notice, Some(Health::Fresh));
+        assert_eq!(plays(&c.unwrap()), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_file_is_reported_and_left_alone() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("zenith-locked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("zenith.db");
+        drop(open(&p).unwrap());
+        let lock = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&p)
+            .unwrap();
+        let (c, notice) = open_or_repair(&p);
+        assert!(c.is_none());
+        assert_eq!(notice, Some(Health::Unavailable));
+        assert!(!sibling(&p, ".corrupt").exists());
+        drop(lock);
+        let (c, notice) = open_or_repair(&p);
+        assert!(c.is_some() && notice.is_none());
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
