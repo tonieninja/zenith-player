@@ -104,8 +104,9 @@ Set before starting Zenith, mostly for finding problems:
 - `ZENITH_TRACE=1` prints timing marks for startup and stream loading to the console; `ZENITH_DEBUG` (any value)
   also prints the debug lines that otherwise only go to Settings → Advanced → Logs.
 - `ZENITH_UI_DROP=0` keeps the WebView when Zenith sits in the tray. `ZENITH_UI_DROP_MS` sets the wait after
-  closing to the tray (30000 on Windows, 3000 on Linux), `ZENITH_MIN_DROP_MS` the wait while minimized on Windows
-  (90000; `0` keeps the WebView).
+  closing to the tray (30000 on Windows, 3000 on Linux), `ZENITH_UI_PARK_MS` how long the window then sleeps on
+  Windows before it's dropped (600000), `ZENITH_MIN_DROP_MS` the wait while minimized on Windows (90000; `0` keeps
+  the WebView).
 - `ZENITH_SAFE_MODE=1` starts in safe mode, `0` skips it even after failed starts.
 - `ZENITH_AUDIO_SINK=fake` plays into a silent sink instead of the sound card.
 - `ZENITH_REMOTE_MDNS=0` stops announcing the phone remote as `zenith.local`.

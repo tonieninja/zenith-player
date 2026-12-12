@@ -178,7 +178,7 @@
     ],
     [
       "Pourquoi paraît-il plus léger que les autres ?",
-      "La plupart mettent le site de YouTube Music dans une fenêtre de navigateur. Zenith dessine sa propre interface et joue le son en Rust : sous Windows et Linux, aucun moteur de navigateur ne tourne quand il est dans la zone de notification."
+      "La plupart mettent le site de YouTube Music dans une fenêtre de navigateur. Zenith dessine sa propre interface et joue le son en Rust : sous Windows et Linux, plus aucun moteur de navigateur ne tourne après dix minutes dans la zone de notification."
     ],
     [
       "Qu'est-ce qui ne marche pas encore ?",

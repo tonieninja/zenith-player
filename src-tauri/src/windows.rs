@@ -365,7 +365,10 @@ static REBUILDING: AtomicBool = AtomicBool::new(false);
 static WAKING: AtomicBool = AtomicBool::new(false);
 // ukryte okno nie zostało zmaksymalizowane, bo maximize je pokazuje; robi to dopiero pierwsze pokazanie
 static WOKE_HIDDEN: AtomicBool = AtomicBool::new(false);
-const RESTORED_JS: &str = "window.__ZENITH_RESTORED__ = true; window.close = function () {};";
+// uśpiona strona schowanego okna: gra i liczy sam Rust, a powrót przeładowuje ją zamiast budować okno od nowa
+static PARKED: AtomicBool = AtomicBool::new(false);
+pub(crate) const RESTORED_JS: &str =
+    "window.__ZENITH_RESTORED__ = true; window.close = function () {};";
 // zanim JS okna głównego podepnie nasłuchy, akcje z zasobnika, skrótów i mini czekają tutaj zamiast przepaść
 static UI_READY: AtomicBool = AtomicBool::new(false);
 static NOT_READY_AT: AtomicU64 = AtomicU64::new(0);
@@ -389,6 +392,11 @@ fn mark_not_ready() {
     UI_READY.store(false, Ordering::SeqCst);
 }
 
+/// Okno istnieje i jego JS działa; uśpione dostałoby zdarzenie, którego nikt już nie odbierze.
+pub fn main_alive(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some() && !PARKED.load(Ordering::SeqCst)
+}
+
 /// Zwraca false, gdy okno jest gotowe i zdarzenie trzeba wysłać od razu.
 pub fn defer_ui_event(event: &'static str, payload: &str) -> bool {
     if ui_is_ready() {
@@ -405,6 +413,7 @@ pub fn defer_ui_event(event: &'static str, payload: &str) -> bool {
 pub fn ui_ready(app: AppHandle) {
     // test dymny AppImage czeka na tę linię, bo żywy proces WebKit to jeszcze nie działający interfejs
     crate::diag::log("ui ready".into());
+    crate::mark("ui ready");
     UI_READY.store(true, Ordering::SeqCst);
     crate::webview_tuning::gpu_render_ok();
     crate::safe_mode::ui_ready();
@@ -423,14 +432,16 @@ pub fn ui_ready(app: AppHandle) {
 
 /// Akcja, której Rust nie obsłuży bez okna (polubienie z kontem, tasowanie): ukryte okno wstaje i dostaje ją po starcie JS.
 pub fn wake_for(app: &AppHandle, event: &'static str, payload: &str) {
-    if app.get_webview_window("main").is_some() {
+    if main_alive(app) {
         if !defer_ui_event(event, payload) {
             let _ = app.emit_to("main", event, payload);
         }
         return;
     }
     WAKING.store(true, Ordering::SeqCst);
-    rebuild_main(app, false);
+    if !unpark(app) {
+        rebuild_main(app, false);
+    }
     defer_ui_event(event, payload);
 }
 
@@ -478,8 +489,17 @@ fn ui_drop_delay_ms() -> u64 {
     std::env::var("ZENITH_UI_DROP_MS")
         .ok()
         .and_then(|v| v.parse().ok())
-        // na Windows okno często chowa się i wraca co chwilę, a każde zwolnienie to sekunda budowania od nowa
+        // na Windows okno często chowa się i wraca co chwilę, a powrót uśpionego to przeładowanie strony
         .unwrap_or(if cfg!(windows) { 30_000 } else { 3000 })
+}
+
+/// Uśpione okno wraca w ułamku sekundy i zajmuje kilka MB więcej niż żadne, więc znika dopiero po tym czasie.
+#[cfg(windows)]
+fn park_ms() -> u64 {
+    std::env::var("ZENITH_UI_PARK_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(600_000)
 }
 
 fn min_drop_delay_ms() -> u64 {
@@ -510,10 +530,6 @@ pub fn main_minimized(app: &AppHandle) {
     });
 }
 
-pub fn main_restored() {
-    HIDE_GEN.fetch_add(1, Ordering::SeqCst);
-}
-
 pub fn main_hidden(app: &AppHandle) {
     if !ui_drop_enabled() {
         return;
@@ -521,26 +537,87 @@ pub fn main_hidden(app: &AppHandle) {
     let gen = HIDE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let app = app.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(ui_drop_delay_ms()));
-        if HIDE_GEN.load(Ordering::SeqCst) != gen || is_shutting_down() {
-            return;
+        type Step = (u64, fn(&AppHandle));
+        #[cfg(windows)]
+        let steps: [Step; 2] = [(ui_drop_delay_ms(), park_main), (park_ms(), drop_main)];
+        #[cfg(not(windows))]
+        let steps: [Step; 1] = [(ui_drop_delay_ms(), drop_main)];
+        for (wait, step) in steps {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            if HIDE_GEN.load(Ordering::SeqCst) != gen || is_shutting_down() {
+                return;
+            }
+            let a = app.clone();
+            let _ = app.run_on_main_thread(move || step(&a));
         }
-        let a = app.clone();
-        let _ = app.run_on_main_thread(move || drop_main(&a));
     });
 }
 
-pub fn drop_main(app: &AppHandle) {
+/// Okno główne, o ile wolno zabrać mu WebView; druga wartość mówi, czy jest zminimalizowane.
+fn idle_main(app: &AppHandle) -> Option<(tauri::WebviewWindow, bool)> {
     // okna wtyczek i telefon z pilotem nie trzymają okna: stan, tekst i wyszukiwarkę daje im wtedy Rust
     if KEEP_UI.load(Ordering::SeqCst) {
+        return None;
+    }
+    let w = app.get_webview_window("main")?;
+    let minimized = cfg!(windows) && w.is_minimized().unwrap_or(false);
+    (minimized || !w.is_visible().unwrap_or(true)).then_some((w, minimized))
+}
+
+#[cfg(windows)]
+fn park_main(app: &AppHandle) {
+    let Some((w, minimized)) = idle_main(app) else {
+        return;
+    };
+    if PARKED.swap(true, Ordering::SeqCst) {
         return;
     }
+    mark_not_ready();
+    if let (true, Ok(h)) = (minimized, w.hwnd()) {
+        crate::thumbbar::iconic(app, h.0 as isize, true);
+    }
+    crate::native_audio::set_headless(true);
+    crate::mark("window parked");
+    let a = app.clone();
+    crate::wv2_mem::suspend(&w, move || {
+        // stary WebView2 nie umie usypiać; z wątku obok, bo okno nie może zniknąć we własnym wywołaniu zwrotnym
+        let a = a.clone();
+        std::thread::spawn(move || {
+            let b = a.clone();
+            let _ = a.run_on_main_thread(move || {
+                if PARKED.load(Ordering::SeqCst) {
+                    drop_main(&b);
+                }
+            });
+        });
+    });
+    crate::wv2_mem::aux_low(app, true);
+}
+
+/// Budzi uśpione okno; false, gdy nie spało.
+#[cfg(windows)]
+fn unpark(app: &AppHandle) -> bool {
+    if !PARKED.swap(false, Ordering::SeqCst) {
+        return false;
+    }
     if let Some(w) = app.get_webview_window("main") {
-        // zminimalizowane okno zostaje z przyciskiem na pasku i miniaturą, odchodzi tylko WebView
-        let minimized = cfg!(windows) && w.is_minimized().unwrap_or(false);
-        if w.is_visible().unwrap_or(true) && !minimized {
-            return;
+        mark_not_ready();
+        if let Ok(h) = w.hwnd() {
+            crate::thumbbar::iconic(app, h.0 as isize, false);
         }
+        crate::wv2_mem::aux_low(app, false);
+        crate::wv2_mem::wake(&w);
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn unpark(_app: &AppHandle) -> bool {
+    false
+}
+
+pub fn drop_main(app: &AppHandle) {
+    if let Some((w, minimized)) = idle_main(app) {
         let geo_now = (!minimized && !WOKE_HIDDEN.load(Ordering::SeqCst))
             .then(|| w.outer_position().ok().zip(w.inner_size().ok()))
             .flatten();
@@ -559,12 +636,16 @@ pub fn drop_main(app: &AppHandle) {
                 }
             }
         }
+        crate::mark("window dropped");
         mark_not_ready();
         #[cfg(windows)]
         if let (true, Ok(h)) = (minimized, w.hwnd()) {
             crate::thumbbar::iconic(app, h.0 as isize, true);
         }
-        crate::native_audio::set_headless(true);
+        // uśpione okno oddało już kolejkę, a drugie przejęcie skasowałoby to, co Rust od tej pory zagrał
+        if !PARKED.swap(false, Ordering::SeqCst) {
+            crate::native_audio::set_headless(true);
+        }
         #[cfg(target_os = "linux")]
         let _ = w.with_webview(|wv| {
             use webkit2gtk::WebViewExt;
@@ -583,7 +664,7 @@ pub fn drop_main(app: &AppHandle) {
                 libc::malloc_trim(0);
             }
             // szybki powrót okna w tych 1,5 s nie może zostawić mini i nakładki na niskim limicie pamięci
-            if app.get_webview_window("main").is_none() {
+            if !main_alive(&app) {
                 crate::wv2_mem::aux_low(&app, true);
             }
         });
@@ -593,6 +674,7 @@ pub fn drop_main(app: &AppHandle) {
 pub fn ensure_main(app: &AppHandle) -> bool {
     HIDE_GEN.fetch_add(1, Ordering::SeqCst);
     if app.get_webview_window("main").is_some() {
+        unpark(app);
         return false;
     }
     rebuild_main(app, true)

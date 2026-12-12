@@ -183,7 +183,7 @@
     ],
     [
       "Warum fühlt es sich leichter an als andere Clients?",
-      "Die meisten stecken die Website von YouTube Music in ein Browserfenster. Zenith zeichnet seine eigene Oberfläche und spielt den Ton in Rust, unter Windows und Linux läuft im Infobereich also gar keine Browser-Engine."
+      "Die meisten stecken die Website von YouTube Music in ein Browserfenster. Zenith zeichnet seine eigene Oberfläche und spielt den Ton in Rust, unter Windows und Linux läuft nach zehn Minuten im Infobereich also gar keine Browser-Engine mehr."
     ],
     [
       "Was geht noch nicht?",

@@ -408,6 +408,7 @@ fn debug_log_enabled() -> bool {
 }
 
 pub(crate) fn show_main_window(app: &tauri::AppHandle) {
+    mark("show requested");
     if windows::ensure_main(app) {
         return;
     }
@@ -684,9 +685,7 @@ fn apply_private(app: &tauri::AppHandle, on: bool) {
         });
     }
     let flag = if on { "1" } else { "0" };
-    if app.get_webview_window("main").is_some()
-        && !windows::defer_ui_event("zenith-private-session", flag)
-    {
+    if windows::main_alive(app) && !windows::defer_ui_event("zenith-private-session", flag) {
         let _ = app.emit_to("main", "zenith-private-session", flag);
     }
 }
@@ -1228,9 +1227,8 @@ pub fn run() {
                     && !windows::is_shutting_down()
                 {
                     // pierwsze zamknięcie pyta okno, co dalej; drugie chowa je nawet przy zawieszonym JS
-                    if CLOSE_ASK.swap(false, Ordering::SeqCst)
-                        && window.emit_to("main", "zenith-close-ask", ()).is_ok()
-                    {
+                    if CLOSE_ASK.swap(false, Ordering::SeqCst) {
+                        windows::wake_for(window.app_handle(), "zenith-close-ask", "");
                         let _ = window.unminimize();
                         let _ = window.set_focus();
                         return;
@@ -1239,8 +1237,11 @@ pub fn run() {
                     if let Some(wv) = window.app_handle().get_webview_window("main") {
                         wv2_mem::set_low(&wv, true);
                     }
-                    windows::hold_ui();
-                    let _ = window.emit_to("main", "zenith-hidden-to-tray", ());
+                    // bez żywego JS nikt by tej blokady nie zdjął
+                    if windows::main_alive(window.app_handle()) {
+                        windows::hold_ui();
+                        let _ = window.emit_to("main", "zenith-hidden-to-tray", ());
+                    }
                     windows::main_hidden(window.app_handle());
                 } else {
                     windows::graceful_shutdown(window.app_handle());
@@ -1254,7 +1255,7 @@ pub fn run() {
                     if minimized {
                         windows::main_minimized(window.app_handle());
                     } else if !hidden {
-                        windows::main_restored();
+                        windows::ensure_main(window.app_handle());
                     }
                 } else if window.is_visible().unwrap_or(false)
                     && !window.is_minimized().unwrap_or(true)
@@ -1265,7 +1266,10 @@ pub fn run() {
             }
             WindowEvent::Focused(focused) if window.label() == "main" => {
                 if let Some(wv) = window.app_handle().get_webview_window("main") {
-                    if *focused && !wv.is_minimized().unwrap_or(false) {
+                    // chowane okno dostaje jeszcze fokus od WebView2, a widoczny WebView nie da się uśpić
+                    let shown =
+                        wv.is_visible().unwrap_or(true) && !wv.is_minimized().unwrap_or(false);
+                    if *focused && shown {
                         wv2_mem::set_low(&wv, false);
                     }
                 } else if *focused && !window.is_minimized().unwrap_or(true) {
@@ -1282,7 +1286,7 @@ pub fn run() {
                     && !windows::is_shutting_down()
                 {
                     let app = window.app_handle();
-                    if app.get_webview_window("main").is_some() && windows::ui_is_ready() {
+                    if windows::main_alive(app) && windows::ui_is_ready() {
                         let _ = app.emit_to("main", "zenith-aux-window-closed", label);
                     } else {
                         windows::note_aux_closed(app, &label);

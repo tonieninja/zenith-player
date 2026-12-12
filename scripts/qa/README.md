@@ -5,13 +5,16 @@ real thing, not jsdom.
 
 ```
 pnpm qa:build   # debug build with its own identifier, com.zenithplayer.qa
-pnpm qa         # about 20 seconds
+pnpm qa         # about a minute
 ```
 
 `smoke.spec.ts` goes through a first start, a search, a song from YouTube Music, files opened from the system,
 synced lyrics, the player view at three window sizes and the queue, all at volume 0. The files are silent WAVs
 made on the spot and the lyrics are made up, so only the search and the YouTube song need the network. CI runs
 it on every push and leaves out the YouTube song, which YouTube refuses to play to data centres.
+
+`tray.spec.ts` closes the window to the tray, lets the next song start without it, and opens it again twice: while
+it sleeps and after it was dropped.
 
 The test app never touches an installed Zenith. Its own profile, `%APPDATA%\com.zenithplayer.qa` and the same
 folder in `%LOCALAPPDATA%`, is deleted before each run.

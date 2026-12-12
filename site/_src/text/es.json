@@ -183,7 +183,7 @@
     ],
     [
       "¿Por qué se siente más ligero que otros clientes?",
-      "La mayoría mete la web de YouTube Music en una ventana de navegador. Zenith dibuja su propia interfaz y reproduce el audio en Rust, así que en Windows y Linux no hay ningún motor de navegador funcionando mientras está en la bandeja."
+      "La mayoría mete la web de YouTube Music en una ventana de navegador. Zenith dibuja su propia interfaz y reproduce el audio en Rust, así que en Windows y Linux no queda ningún motor de navegador funcionando tras diez minutos en la bandeja."
     ],
     [
       "¿Qué no funciona todavía?",

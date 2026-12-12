@@ -7,6 +7,69 @@ pub fn set_low(win: &tauri::WebviewWindow, low: bool) {
     apply(win, if low { 2 } else { 1 });
 }
 
+// po wznowieniu stara strona działa jeszcze chwilę: nie może wysłać polecenia ani nadpisać zapisanej kolejki
+#[cfg(windows)]
+const STILL_JS: &str =
+    "window.fetch = () => new Promise(() => {}); Storage.prototype.setItem = () => {};";
+
+/// Strona schowanego okna zostaje w pamięci jako obraz, bez JS i prawie bez RAM-u; `failed`, gdy się nie da.
+#[cfg(windows)]
+pub fn suspend(win: &tauri::WebviewWindow, failed: impl Fn() + Clone + Send + 'static) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::{
+        AddScriptToExecuteOnDocumentCreatedCompletedHandler, ExecuteScriptCompletedHandler,
+        TrySuspendCompletedHandler,
+    };
+    use windows_core::{Interface, HSTRING};
+    apply(win, 2);
+    let _ = win.with_webview(move |wv| unsafe {
+        let start = || -> windows_core::Result<()> {
+            let core = wv.controller().CoreWebView2()?;
+            let c3 = core.cast::<ICoreWebView2_3>()?;
+            // okna odbudowane później mają go od razu, więc raz na uruchomienie wystarczy
+            if !MARKED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let done = Box::new(|_, _| Ok(()));
+                core.AddScriptToExecuteOnDocumentCreated(
+                    &HSTRING::from(crate::windows::RESTORED_JS),
+                    &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(done),
+                )?;
+            }
+            let failed = failed.clone();
+            let then = ExecuteScriptCompletedHandler::create(Box::new(move |_, _| {
+                let late = failed.clone();
+                let end = TrySuspendCompletedHandler::create(Box::new(move |r, ok| {
+                    if r.is_err() || !ok {
+                        late();
+                    }
+                    Ok(())
+                }));
+                if c3.TrySuspend(&end).is_err() {
+                    failed();
+                }
+                Ok(())
+            }));
+            core.ExecuteScript(&HSTRING::from(STILL_JS), &then)
+        };
+        if start().is_err() {
+            failed();
+        }
+    });
+}
+
+#[cfg(windows)]
+pub fn wake(win: &tauri::WebviewWindow) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use windows_core::Interface;
+    let _ = win.with_webview(|wv| unsafe {
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
+                let _ = c3.Resume();
+            }
+            let _ = core.Reload();
+        }
+    });
+}
+
 /// Okna wtyczek dzielą renderer z oknem głównym; niski cel oddaje to, co po nim zostało (pomiar: z 28 do 8 MB).
 #[cfg(windows)]
 pub fn aux_low(app: &tauri::AppHandle, low: bool) {
@@ -72,6 +135,9 @@ fn apply(win: &tauri::WebviewWindow, want: u8) {
         }
     });
 }
+
+#[cfg(windows)]
+static MARKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(windows)]
 static STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
