@@ -551,6 +551,34 @@ fn bylines_join_credits_and_drop_type_words_and_lengths() {
         "X • 2023"
     );
     assert_eq!(byline_from_runs(&runs(&["Odcinek", " • ", "Pod"])), "Pod");
+    // interfejs YouTube Music w innych językach daje te same wiersze z innym słowem typu
+    for word in [
+        "Titel",
+        "Canción",
+        "Titre",
+        "Brano",
+        "Música",
+        "Vídeo",
+        "Vidéo",
+        "Lista de reproducción",
+        "Folge",
+        "Puntata",
+        "Episódio",
+    ] {
+        assert_eq!(
+            byline_from_runs(&runs(&[
+                word,
+                " • ",
+                "Daft Punk",
+                " • ",
+                "TRON",
+                " • ",
+                "1:36"
+            ])),
+            "Daft Punk • TRON",
+            "{word}"
+        );
+    }
     assert_eq!(byline_from_runs(&runs(&["AC/DC"])), "AC/DC");
     assert_eq!(byline_from_runs(&[]), "");
     let mut song = vec!["Song", " • "];
@@ -596,6 +624,21 @@ fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
         ("Mix • 1:02:33", "Mix"),
         ("7 min 9 sec • DJ Vini", "DJ Vini"),
         ("1.5B plays • 4:09", "1.5B plays • 4:09"),
+        ("Daft Punk • 65 Mio. Aufrufe", "Daft Punk"),
+        ("REDEFINED TV • 369.585 Aufrufe", "REDEFINED TV"),
+        ("Beyoncé • 2,7 Mrd. Wiedergaben", "Beyoncé"),
+        ("The Weeknd • 1505 M de visualizaciones", "The Weeknd"),
+        ("REDEFINED TV • 369 K visualizaciones", "REDEFINED TV"),
+        ("Los Yakis • 18 K reproducciones", "Los Yakis"),
+        ("Daft Punk • 43 M de vues", "Daft Punk"),
+        ("Bouss • 900 k lectures", "Bouss"),
+        ("Mariah Carey • 2,5 Md lectures", "Mariah Carey"),
+        ("Daft Punk • 19 Mln di visualizzazioni", "Daft Punk"),
+        ("Carla Morrison • 1,4 Mld riproduzioni", "Carla Morrison"),
+        ("Daft Punk • 43 mi de visualizações", "Daft Punk"),
+        ("REDEFINED TV • 369 mil visualizações", "REDEFINED TV"),
+        ("Charli xcx • Tocou 601 mi vezes", "Charli xcx"),
+        ("Bruno Rosa • Tocou 1,1 mi vezes", "Bruno Rosa"),
     ];
     for (raw, want) in cases {
         assert_eq!(tidy_byline(raw), want, "{raw}");

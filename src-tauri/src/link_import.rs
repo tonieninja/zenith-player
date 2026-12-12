@@ -345,7 +345,7 @@ pub async fn deezer_genre(artist: &str, title: &str) -> Result<Option<String>, S
     let http = Http::net().ok_or("network")?;
     let q = format!(
         "artist:\"{}\" track:\"{}\"",
-        artist.replace('"', ""),
+        crate::scrobble_clean::credited_artist(artist).replace('"', ""),
         title.replace('"', "")
     );
     let url = Url::parse_with_params(

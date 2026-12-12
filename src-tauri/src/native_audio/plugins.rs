@@ -157,7 +157,7 @@ fn listen_of(track: &Value, playing: bool) -> Listen {
     Listen {
         id: s("id"),
         title: s("title"),
-        artist: s("artist"),
+        artist: crate::scrobble_clean::credited_artist(&s("artist")).to_string(),
         album: s("album"),
         cover: [s("coverLarge"), s("cover")]
             .into_iter()

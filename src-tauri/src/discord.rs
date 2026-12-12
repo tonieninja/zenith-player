@@ -222,7 +222,8 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
             .map(str::to_string)
     };
     let track_url = link(p.track_url.as_deref(), URL_MAX);
-    let artist = p.artist.trim();
+    // wiersz wyszukiwania niesie w artyście także album, a Discord pokazałby „Daft Punk • TRON”
+    let artist = crate::scrobble_clean::credited_artist(&p.artist);
     let artist_url = (!artist.is_empty())
         .then(|| format!("https://music.youtube.com/search?q={}", url_encode(artist)))
         .filter(|u| u.len() <= URL_MAX);

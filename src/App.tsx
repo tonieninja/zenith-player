@@ -5077,7 +5077,8 @@ export default function App() {
     const info = {
       id: currentTrack.id,
       title: currentTrack.title,
-      artist: currentTrack.artist,
+      // wiersz wyszukiwania niesie w artyście też album; scrobble, MediaSession i Discord dostają samego wykonawcę
+      artist: currentTrack.artist.split(' • ')[0],
       duration:
         !castActiveRef.current && isFinite(audio.duration) && audio.duration > 0
           ? audio.duration

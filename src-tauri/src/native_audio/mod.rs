@@ -2774,7 +2774,9 @@ pub mod headless {
         crate::mpris_update(
             app,
             track["title"].as_str().map(String::from),
-            track["artist"].as_str().map(String::from),
+            track["artist"]
+                .as_str()
+                .map(|a| crate::scrobble_clean::credited_artist(a).to_string()),
             art,
             playing && !s.paused,
             s.t,

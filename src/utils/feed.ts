@@ -2,7 +2,7 @@ import type { HomeChip, Section, Track } from '../api/youtube';
 
 // licznik odsłuchań i czas z kafelka to nie wykonawca, a trafiłyby do MediaSession, Discorda i scrobbli
 const STAT_PART =
-  /^(?:\d[\d.,\s]*\s*(?:[KMB]|tys\.|mln|mld)?\s*(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*)|no views|\d{1,2}(?::\d{2}){1,2}|\d+\s*min(?:\s*\d+\s*s(?:ec)?)?|\d+\s*s(?:ec)?)$/iu;
+  /^(?:\d[\d.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*|wiedergaben|aufrufe|reprodu\p{L}+|riprodu\p{L}+|visuali\p{L}+|lectures?|vues?)|tocou\s+\d[\d.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?|no views|\d{1,2}(?::\d{2}){1,2}|\d+\s*min(?:\s*\d+\s*s(?:ec)?)?|\d+\s*s(?:ec)?)$/iu;
 
 export function tidyByline(artist: string): string {
   if (!artist.includes('•')) return artist;

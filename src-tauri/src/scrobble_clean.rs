@@ -75,15 +75,59 @@ fn clean_title(title: &str) -> String {
     }
 }
 
+/// Sam wykonawca z podpisu „Wykonawca • Album • …”, który wiersze wyszukiwania niosą w polu artist.
+pub fn credited_artist(byline: &str) -> &str {
+    byline.split(" • ").next().unwrap_or(byline).trim()
+}
+
+// kanał „KatyPerryVEVO” to „Katy Perry”: zbite słowa rozdziela wielka litera po małej
+fn without_vevo(artist: &str) -> Option<String> {
+    let name = artist.strip_suffix("VEVO")?.trim_end();
+    if name.is_empty() || name.contains(' ') {
+        return (!name.is_empty()).then(|| name.to_string());
+    }
+    let mut out = String::new();
+    let mut lower = false;
+    for c in name.chars() {
+        if c.is_uppercase() && lower {
+            out.push(' ');
+        }
+        lower = c.is_lowercase();
+        out.push(c);
+    }
+    Some(out)
+}
+
 /// Wykonawca i tytuł bez dopisków YouTube, wspólne dla Last.fm i ListenBrainz.
 pub fn tidy(artist: &str, track: &str) -> (String, String) {
+    let artist = credited_artist(artist);
     let artist = artist.strip_suffix(" - Topic").unwrap_or(artist);
-    (artist.to_string(), clean_title(track))
+    let artist = without_vevo(artist).unwrap_or_else(|| artist.to_string());
+    (artist, clean_title(track))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scrobbles_get_the_artist_without_album_topic_or_vevo() {
+        for (raw, want) in [
+            ("Daft Punk • TRON: Legacy", "Daft Punk"),
+            (
+                "Daft Punk, Pharrell Williams & Nile Rodgers • Random Access Memories",
+                "Daft Punk, Pharrell Williams & Nile Rodgers",
+            ),
+            ("Daft Punk - Topic", "Daft Punk"),
+            ("KatyPerryVEVO", "Katy Perry"),
+            ("BTSVEVO", "BTS"),
+            ("Katy Perry VEVO", "Katy Perry"),
+            ("VEVO", "VEVO"),
+            ("deadmau5", "deadmau5"),
+        ] {
+            assert_eq!(tidy(raw, "Song").0, want, "{raw}");
+        }
+    }
 
     #[test]
     fn upload_tags_are_dropped() {

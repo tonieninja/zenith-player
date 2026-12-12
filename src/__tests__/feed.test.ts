@@ -102,6 +102,23 @@ describe('byline play counts', () => {
     expect(tidyByline('7 min 9 sec • DJ Vini')).toBe('DJ Vini');
     expect(tidyByline('1.5B plays • 4:09')).toBe('1.5B plays • 4:09');
   });
+
+  it('drops the counters YouTube Music shows in German, Spanish, French, Italian and Portuguese', () => {
+    for (const [raw, want] of [
+      ['Daft Punk • 65 Mio. Aufrufe', 'Daft Punk'],
+      ['REDEFINED TV • 369.585 Aufrufe', 'REDEFINED TV'],
+      ['Beyoncé • 2,7 Mrd. Wiedergaben', 'Beyoncé'],
+      ['The Weeknd • 1505 M de visualizaciones', 'The Weeknd'],
+      ['Los Yakis • 18 K reproducciones', 'Los Yakis'],
+      ['Daft Punk • 43 M de vues', 'Daft Punk'],
+      ['Mariah Carey • 2,5 Md lectures', 'Mariah Carey'],
+      ['Daft Punk • 19 Mln di visualizzazioni', 'Daft Punk'],
+      ['Carla Morrison • 1,4 Mld riproduzioni', 'Carla Morrison'],
+      ['REDEFINED TV • 369 mil visualizações', 'REDEFINED TV'],
+      ['Charli xcx • Tocou 601 mi vezes', 'Charli xcx'],
+    ])
+      expect(tidyByline(raw), raw).toBe(want);
+  });
 });
 
 const track = (id: string): Track => ({ id, type: 'track', title: id, artist: '', cover: '' });
