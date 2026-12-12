@@ -967,6 +967,28 @@ pub fn snap_layouts(window: tauri::WebviewWindow) {
     let _ = window;
 }
 
+// skróty z instalatorów mają AUMID równy identyfikatorowi, a start wprost z exe (autostart, zenith://, aktualizacja)
+// dostałby ID ze ścieżki i drugi przycisk na pasku zadań obok przypiętej ikony
+#[cfg(windows)]
+pub fn set_app_id(id: &str) -> bool {
+    let id = windows_core::HSTRING::from(id);
+    unsafe { ::windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&id) }.is_ok()
+}
+
+#[cfg(all(windows, test))]
+mod app_id_tests {
+    #[test]
+    fn the_process_gets_the_app_id_its_shortcuts_carry() {
+        use ::windows::Win32::System::Com::CoTaskMemFree;
+        use ::windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
+        assert!(super::set_app_id("com.zenithplayer.test"));
+        let got = unsafe { GetCurrentProcessExplicitAppUserModelID() }.unwrap();
+        let id = unsafe { got.to_string() }.unwrap();
+        unsafe { CoTaskMemFree(Some(got.0 as *const _)) };
+        assert_eq!(id, "com.zenithplayer.test");
+    }
+}
+
 #[cfg(windows)]
 mod snap {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};

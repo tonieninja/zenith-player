@@ -946,6 +946,8 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     webkit2gtk::glib::set_prgname(Some("Zenith"));
     let mut ctx = windows::with_user_webview_args(tauri::generate_context!());
+    #[cfg(windows)]
+    windows::set_app_id(&ctx.config().identifier);
     // start z autostartu do zasobnika: okno schowane w setup zdążyłoby mignąć
     if autostart::launched_minimized(&std::env::args().collect::<Vec<_>>()) {
         if let Some(w) = ctx.config_mut().app.windows.first_mut() {
