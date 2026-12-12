@@ -27,6 +27,12 @@ function flush() {
   );
 }
 
+export function flushPrefs(): Promise<unknown> {
+  window.clearTimeout(timer);
+  flush();
+  return inflight;
+}
+
 function mark(k: string, v: string | null, trigger: boolean) {
   dirty.set(k, v != null && v.length > MAX_VALUE ? null : v);
   if (!trigger) return;

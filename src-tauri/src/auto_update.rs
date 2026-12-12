@@ -14,6 +14,7 @@ struct Staged {
 
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 static RELAUNCH: AtomicBool = AtomicBool::new(false);
+static APPLYING: Mutex<()> = Mutex::new(());
 
 fn staged() -> std::sync::MutexGuard<'static, Option<Staged>> {
     STAGED.lock().unwrap_or_else(|e| e.into_inner())
@@ -144,7 +145,12 @@ pub fn auto_update_restart(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+pub fn wait_applied() {
+    drop(APPLYING.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
 pub fn apply_on_exit() {
+    let _g = APPLYING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(Staged { update, file, sha }) = staged().take() else {
         return;
     };
@@ -162,10 +168,14 @@ fn apply(
     relaunch: bool,
 ) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if crate::portable::is_portable() {
-        crate::portable::swap_exe(&exe, bytes).map_err(|e| e.to_string())?;
+    let appimage = std::env::var_os("APPIMAGE")
+        .filter(|_| cfg!(target_os = "linux"))
+        .map(PathBuf::from);
+    let own = appimage.or_else(|| crate::portable::is_portable().then(|| exe.clone()));
+    if let Some(file) = own {
+        crate::portable::swap_exe(&file, bytes).map_err(|e| e.to_string())?;
         if relaunch {
-            crate::portable::relaunch_after_exit(&exe);
+            crate::portable::relaunch_after_exit(&file);
         }
         return Ok(());
     }
@@ -177,10 +187,7 @@ fn apply(
     {
         update.install(bytes).map_err(|e| e.to_string())?;
         if relaunch {
-            let path = std::env::var_os("APPIMAGE")
-                .map(PathBuf::from)
-                .unwrap_or(exe);
-            crate::portable::relaunch_after_exit(&path);
+            crate::portable::relaunch_after_exit(&exe);
         }
         Ok(())
     }

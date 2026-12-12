@@ -2,6 +2,7 @@ import {
   FAVORITES_MAX,
   mergeFavoriteTracks,
   readSavedTracks,
+  favoritesSaved,
   persistFavorites,
 } from './utils/favorites';
 import { applyWheelVolume, isTypingEvent } from './utils/dom';
@@ -281,7 +282,8 @@ import { padNeedsWindow, registerDualSenseHandler } from './plugins/dualSense';
 import { lastfmPlugin } from './plugins/lastfm';
 import { listenbrainzPlugin } from './plugins/listenbrainz';
 import { ytmHistoryPlugin } from './plugins/ytmHistory';
-import { applyListenDelta } from './plugins/statsTracker';
+import { applyListenDelta, flushListenStats } from './plugins/statsTracker';
+import { flushPrefs } from './utils/prefsMirror';
 import { getWebhookUrl, markWebhookSent } from './plugins/webhook';
 import { isAiArtist } from './plugins/skipAiMusic';
 import { isBlocked, readBlocked } from './plugins/blockArtists';
@@ -838,12 +840,16 @@ export default function App() {
     getVersion().then(setAppVersion);
   }, []);
 
+  const saveAllRef = useRef<() => Promise<unknown>>(() => Promise.resolve());
   const installAppUpdate = useCallback(async () => {
     if (updateInstalling !== false) return;
     setUpdateInstalling(null);
     pushToast(t.updateDownloading, 'info', 3200, undefined, { key: 'updateDownloading' });
     try {
-      await installPendingUpdate((pct) => setUpdateInstalling(pct));
+      await installPendingUpdate(
+        (pct) => setUpdateInstalling(pct),
+        () => saveAllRef.current()
+      );
     } catch {
       setUpdateInstalling(false);
       pushToast(
@@ -4843,9 +4849,14 @@ export default function App() {
       .then((fn) => {
         unlisten = fn;
       });
-    listen('zenith-app-quitting', () => {
-      playLogSwitch(null);
+    saveAllRef.current = () => {
+      const played = playLogSwitch(null);
+      flushListenStats();
       persistQueueNow();
+      return Promise.all([played, favoritesSaved(), flushPrefs()]);
+    };
+    listen('zenith-app-quitting', () => {
+      void saveAllRef.current().finally(() => invoke('app_saved'));
     }).then((fn) => {
       unlistenQuit = fn;
     });

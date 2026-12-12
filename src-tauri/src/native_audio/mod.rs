@@ -2851,6 +2851,11 @@ pub mod headless {
         }
     }
 
+    pub fn save_on_quit() {
+        save_state();
+        log_current(h(|h| h.heard));
+    }
+
     pub fn take_restore(s: Snapshot) -> Value {
         let (ext, disk) = {
             let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
