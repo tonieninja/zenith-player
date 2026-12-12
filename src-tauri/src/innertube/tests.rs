@@ -858,12 +858,13 @@ async fn radio_queue_sends_the_tune_and_reads_tracks_and_chips() {
 }
 
 #[tokio::test]
-async fn radio_queue_is_empty_when_youtube_refuses_and_errors_without_network() {
-    let (http, _) = server(|_, _| fake::reply(500, ""));
-    let q = next_queue(&ctx("", http, "en"), &l(), None, "RDx".into(), None)
-        .await
-        .unwrap();
-    assert!(q.tracks.is_empty() && q.chips.is_empty());
+async fn radio_queue_errors_when_youtube_refuses_or_there_is_no_network() {
+    // pusta kolejka przy 429 wyglądałaby jak radio bez utworów i silnik bez okna przestałby grać na dobre
+    for status in [429, 401, 500] {
+        let (http, _) = server(move |_, _| fake::reply(status, ""));
+        let res = next_queue(&ctx("", http, "en"), &l(), None, "RDx".into(), None).await;
+        assert_eq!(res.err(), Some(format!("next: HTTP {status}")));
+    }
     let (http, _) = server(|_, _| (0, Err("offline".into())));
     let res = next_queue(&ctx("", http, "en"), &l(), None, "RDx".into(), None).await;
     assert!(res.is_err());

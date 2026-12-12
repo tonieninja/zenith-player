@@ -1781,10 +1781,9 @@ export interface RelatedResult {
   about: string | null;
 }
 
+/** Odrzuca przy braku sieci lub odmowie YouTube, żeby panel nie pokazał tego jako „brak powiązanych”. */
 export async function getWatchRelated(videoId: string, lang: Language): Promise<RelatedResult> {
-  return invoke<RelatedResult>('ytm_related', { lang, labels: labels(lang), videoId }).catch(
-    () => ({ sections: [], about: null })
-  );
+  return invoke<RelatedResult>('ytm_related', { lang, labels: labels(lang), videoId });
 }
 
 export async function getRelatedTracks(

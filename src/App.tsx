@@ -567,6 +567,7 @@ export default function App() {
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const [related, setRelated] = useState<RelatedResult | null>(null);
   const [relatedLoading, setRelatedLoading] = useState(false);
+  const [relatedFailed, setRelatedFailed] = useState(false);
   const [panelTab, setPanelTab] = useState<'upnext' | 'related'>('upnext');
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
@@ -2531,6 +2532,7 @@ export default function App() {
     (track: Track) => {
       const relReqId = ++relatedReqIdRef.current;
       setRelatedLoading(true);
+      setRelatedFailed(false);
       setRelated(null);
       getWatchRelated(track.id, lang)
         .then((data) => {
@@ -2541,6 +2543,7 @@ export default function App() {
         .catch(() => {
           if (relReqId !== relatedReqIdRef.current) return;
           setRelated(null);
+          setRelatedFailed(true);
           setRelatedLoading(false);
         });
     },
@@ -7532,6 +7535,17 @@ export default function App() {
                         <div className="related-panel">
                           {relatedLoading ? (
                             <div className="up-next-empty">{t.loadingRelated}</div>
+                          ) : relatedFailed ? (
+                            <div className="up-next-empty">
+                              <p>{t.loadFailed}</p>
+                              <button
+                                type="button"
+                                className="primary-action-btn"
+                                onClick={() => currentTrack && fetchRelatedForTrack(currentTrack)}
+                              >
+                                {t.retry}
+                              </button>
+                            </div>
                           ) : !related || (related.sections.length === 0 && !related.about) ? (
                             <div className="up-next-empty">{t.relatedEmpty}</div>
                           ) : (

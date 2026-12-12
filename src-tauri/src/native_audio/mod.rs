@@ -1756,6 +1756,7 @@ pub mod headless {
     }
 
     static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
+    static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 
     /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
     // shortcut: bez zapasowego szukania podobnych, gdy radio jest puste; dodać, jeśli kolejka bez okna będzie stawać
@@ -1777,7 +1778,25 @@ pub mod headless {
             return;
         }
         tauri::async_runtime::spawn(async move {
-            let found = crate::innertube::radio_for(&app, &id, &cfg).await;
+            let found = match crate::innertube::radio_for(&app, &id, &cfg).await {
+                Ok(found) => {
+                    RADIO_RETRY.store(0, Ordering::SeqCst);
+                    found
+                }
+                // bez ponowienia odmowa YouTube lub brak sieci zatrzymałyby granie na końcu kolejki na dobre
+                Err(e) => {
+                    let wait = 30u64 << RADIO_RETRY.fetch_add(1, Ordering::SeqCst).min(4);
+                    crate::diag::warn(format!(
+                        "[zaudio] headless: radio failed ({e}), retry in {wait}s"
+                    ));
+                    tokio::time::sleep(Duration::from_secs(wait)).await;
+                    RADIO_BUSY.store(false, Ordering::SeqCst);
+                    if is_headless() {
+                        extend_radio();
+                    }
+                    return;
+                }
+            };
             let picked = smart_pick(&seed, found, &cfg);
             RADIO_BUSY.store(false, Ordering::SeqCst);
             let added = h(|h| {
