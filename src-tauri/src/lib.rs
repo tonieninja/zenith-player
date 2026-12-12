@@ -21,6 +21,8 @@ mod fsx;
 mod innertube;
 mod jsc;
 mod karaoke;
+#[cfg(target_os = "linux")]
+mod keyring;
 mod lastfm;
 mod library;
 mod link_import;
@@ -338,9 +340,8 @@ async fn open_google_login(app: tauri::AppHandle, title: String) -> Result<(), S
 
 #[tauri::command]
 async fn clear_ytm_auth(app: tauri::AppHandle) -> Result<(), String> {
-    let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        auth_store::with_webview_on_main(&app2, |handle| {
+        auth_store::with_webview_on_main(&app, |handle| {
             auth_store::wipe_webview_auth_cookies(handle);
             Ok(())
         })
@@ -348,7 +349,6 @@ async fn clear_ytm_auth(app: tauri::AppHandle) -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())??;
     auth_store::forget_session();
-    stream::wipe_netscape_cookie_file(&app);
     Ok(())
 }
 
@@ -1012,6 +1012,11 @@ pub fn run() {
             tauri::async_runtime::spawn(stream_proxy::start_background());
             potoken::init(app.handle());
             stream::init(app.handle());
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                stream::wipe_netscape_cookie_file(&handle);
+                browser_cookies::sweep_copies(&std::env::temp_dir());
+            });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 crate::deps::hydrate(&handle);

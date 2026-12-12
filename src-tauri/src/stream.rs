@@ -399,6 +399,7 @@ pub fn evict_cached_url(video_id: &str) {
     stream_proxy::remove_direct_url(video_id);
 }
 
+/// Jawny plik z czasów yt-dlp; nic go już nie tworzy ani nie czyta.
 pub fn wipe_netscape_cookie_file(app: &AppHandle) {
     if let Ok(dir) = app.path().app_local_data_dir() {
         let path = dir.join("bin").join("youtube-cookies.txt");

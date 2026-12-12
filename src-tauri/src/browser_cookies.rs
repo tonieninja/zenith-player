@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -95,9 +96,9 @@ fn chromium_family() -> Vec<Chromium> {
         "Chromium Safe Storage",
         "Vivaldi Safe Storage",
     ];
-    // shortcut: Edge pod Linuksem zgadnięty jako "chromium", sprawdzić na prawdziwej instalacji Edge
+    // Edge i Vivaldi nie zmieniają nazwy z Chromium i Chrome; tak samo czyta je yt-dlp
     #[cfg(not(target_os = "macos"))]
-    let keys = ["chrome", "chromium", "brave", "chromium", "vivaldi"];
+    let keys = ["chrome", "chromium", "brave", "chromium", "chrome"];
     names
         .iter()
         .zip(dirs)
@@ -107,25 +108,53 @@ fn chromium_family() -> Vec<Chromium> {
 }
 
 #[cfg(windows)]
-fn chromium_base() -> Option<PathBuf> {
-    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+fn chromium_roots(b: &Chromium) -> Vec<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    base.into_iter().map(|d| d.join(b.dir)).collect()
 }
 
 #[cfg(target_os = "macos")]
-fn chromium_base() -> Option<PathBuf> {
-    home().map(|h| h.join("Library/Application Support"))
+fn chromium_roots(b: &Chromium) -> Vec<PathBuf> {
+    let base = home().map(|h| h.join("Library/Application Support"));
+    base.into_iter().map(|d| d.join(b.dir)).collect()
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
-fn chromium_base() -> Option<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| home().map(|h| h.join(".config")))
+fn chromium_roots(b: &Chromium) -> Vec<PathBuf> {
+    let Some(home) = home() else {
+        return Vec::new();
+    };
+    let mut out = vec![config_dir(&home).join(b.dir)];
+    out.extend(sandboxed_roots(&home, b.name, b.dir));
+    out
+}
+
+// Flatpak i Snap dają przeglądarce własny katalog zamiast ~/.config
+#[cfg(any(test, all(unix, not(target_os = "macos"))))]
+fn sandboxed_roots(home: &Path, name: &str, dir: &str) -> Vec<PathBuf> {
+    let (flatpak, snap) = match name {
+        "Chrome" => ("com.google.Chrome", None),
+        "Edge" => ("com.microsoft.Edge", None),
+        "Brave" => ("com.brave.Browser", Some("brave/current/.config")),
+        "Chromium" => ("org.chromium.Chromium", Some("chromium/common")),
+        _ => ("com.vivaldi.Vivaldi", None),
+    };
+    let flatpak = home.join(".var/app").join(flatpak).join("config");
+    let snap = snap.map(|s| home.join("snap").join(s));
+    std::iter::once(flatpak)
+        .chain(snap)
+        .map(|base| base.join(dir))
+        .collect()
 }
 
 #[cfg(unix)]
 fn home() -> Option<PathBuf> {
     std::env::var_os("HOME").map(PathBuf::from)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn config_dir(home: &Path) -> PathBuf {
+    std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from)
 }
 
 fn firefox_roots() -> Vec<(&'static str, PathBuf)> {
@@ -143,6 +172,8 @@ fn firefox_roots() -> Vec<(&'static str, PathBuf)> {
     #[cfg(all(unix, not(target_os = "macos")))]
     if let Some(h) = home() {
         out.push(("Firefox", h.join(".mozilla/firefox")));
+        // Firefox 147 i nowsze zakładają tu profile, gdy nie ma starego ~/.mozilla
+        out.push(("Firefox", config_dir(&h).join("mozilla/firefox")));
         out.push(("Firefox", h.join("snap/firefox/common/.mozilla/firefox")));
         out.push((
             "Firefox",
@@ -236,22 +267,20 @@ pub fn list_profiles() -> Vec<BrowserProfile> {
             }
         }
     }
-    let Some(base) = chromium_base() else {
-        return out;
-    };
     for b in chromium_family() {
-        let root = base.join(b.dir);
-        let Ok(text) = std::fs::read_to_string(root.join("Local State")) else {
-            continue;
-        };
-        for (profile, dir) in parse_local_state(&text, &root) {
-            if chromium_cookie_db(&dir).is_some() {
-                out.push(BrowserProfile {
-                    browser: b.name.into(),
-                    profile,
-                    path: dir.to_string_lossy().into_owned(),
-                    firefox: false,
-                });
+        for root in chromium_roots(&b) {
+            let Ok(text) = std::fs::read_to_string(root.join("Local State")) else {
+                continue;
+            };
+            for (profile, dir) in parse_local_state(&text, &root) {
+                if chromium_cookie_db(&dir).is_some() {
+                    out.push(BrowserProfile {
+                        browser: b.name.into(),
+                        profile,
+                        path: dir.to_string_lossy().into_owned(),
+                        firefox: false,
+                    });
+                }
             }
         }
     }
@@ -261,15 +290,30 @@ pub fn list_profiles() -> Vec<BrowserProfile> {
 /// Kopia bazy z dziennikiem w świeżym katalogu, bo przeglądarka trzyma oryginał otwarty.
 struct DbCopy(PathBuf);
 
+const COPY_PREFIX: &str = "zenith-import-";
+
+/// Kopie po awarii w trakcie importu; wołane przy starcie, gdy żaden import jeszcze nie trwa.
+pub fn sweep_copies(temp: &Path) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with(COPY_PREFIX) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 impl DbCopy {
     fn new(db: &Path) -> Result<(Self, PathBuf), ImportError> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let dir =
-            std::env::temp_dir().join(format!("zenith-import-{}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir).map_err(unreadable)?;
+        let dir = std::env::temp_dir().join(format!("{COPY_PREFIX}{}-{nanos}", std::process::id()));
+        #[cfg_attr(windows, allow(unused_mut))]
+        let mut private = std::fs::DirBuilder::new();
+        // baza ma ciasteczka ze wszystkich stron, a /tmp czytają też inni użytkownicy komputera
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+        private.create(&dir).map_err(unreadable)?;
         let copy = DbCopy(dir);
         let name = db.file_name().ok_or_else(|| unreadable("no file name"))?;
         let target = copy.0.join(name);
@@ -301,25 +345,47 @@ impl Drop for DbCopy {
     }
 }
 
+fn signed_in(cookies: &[RawCookie]) -> bool {
+    cookies
+        .iter()
+        .any(|c| crate::auth_store::is_auth_marker(Some(&c.host), &c.name))
+}
+
 fn read_firefox(db: &Path) -> Result<Vec<RawCookie>, ImportError> {
     let (_copy, path) = DbCopy::new(db)?;
     let conn = rusqlite::Connection::open(&path).map_err(unreadable)?;
+    // partitionKey mają ciasteczka ramek na cudzych stronach; expiry od schematu 16 jest w milisekundach
     let mut stmt = conn
-        .prepare("SELECT name, value, host, path, isSecure, isHttpOnly FROM moz_cookies")
+        .prepare(
+            "SELECT name, value, host, path, isSecure, isHttpOnly, originAttributes FROM moz_cookies
+             WHERE originAttributes NOT LIKE '%partitionKey=%'
+             AND expiry > unixepoch() * CASE WHEN expiry > 100000000000 THEN 1000 ELSE 1 END",
+        )
         .map_err(unreadable)?;
     let rows = stmt
         .query_map([], |r| {
-            Ok(RawCookie {
+            let cookie = RawCookie {
                 name: r.get(0)?,
                 value: r.get(1)?,
                 host: r.get(2)?,
                 path: r.get(3)?,
                 secure: r.get::<_, i64>(4)? != 0,
                 http_only: r.get::<_, i64>(5)? != 0,
-            })
+            };
+            Ok((r.get::<_, String>(6)?, cookie))
         })
         .map_err(unreadable)?;
-    Ok(rows.flatten().filter(|c| wanted_host(&c.host)).collect())
+    // każdy kontener to osobne konto, więc sesja pochodzi z jednego: domyślnego albo pierwszego zalogowanego
+    let mut jars: BTreeMap<String, Vec<RawCookie>> = BTreeMap::new();
+    for (container, cookie) in rows.flatten() {
+        if wanted_host(&cookie.host) {
+            jars.entry(container).or_default().push(cookie);
+        }
+    }
+    Ok(jars
+        .into_values()
+        .find(|jar| signed_in(jar))
+        .unwrap_or_default())
 }
 
 enum Key {
@@ -332,22 +398,14 @@ enum Key {
     },
 }
 
-#[derive(Debug, PartialEq)]
-enum Plain {
-    Value(Vec<u8>),
-    AppBound,
-}
-
-fn decrypt_value(enc: &[u8], key: &Key) -> Result<Plain, ImportError> {
+fn decrypt_value(enc: &[u8], key: &Key) -> Result<Vec<u8>, ImportError> {
     if enc.starts_with(b"v20") {
-        return Ok(Plain::AppBound);
+        return Err(ImportError::AppBound);
     }
     let v11 = enc.starts_with(b"v11");
     if !enc.starts_with(b"v10") && !v11 {
         #[cfg(windows)]
-        return crate::secret_store::unprotect(enc)
-            .map(Plain::Value)
-            .map_err(unreadable);
+        return crate::secret_store::unprotect(enc).map_err(unreadable);
         #[cfg(not(windows))]
         return Err(unreadable("unknown cookie format"));
     }
@@ -363,7 +421,7 @@ fn decrypt_value(enc: &[u8], key: &Key) -> Result<Plain, ImportError> {
             let plain = key
                 .open_in_place(nonce, Aad::empty(), &mut buf)
                 .map_err(|_| unreadable("cookie did not decrypt"))?;
-            Ok(Plain::Value(plain.to_vec()))
+            Ok(plain.to_vec())
         }
         Key::Cbc { v10, v11: k11 } => {
             use aes::cipher::{block_padding::Pkcs7, BlockDecryptMut, KeyIvInit};
@@ -376,7 +434,7 @@ fn decrypt_value(enc: &[u8], key: &Key) -> Result<Plain, ImportError> {
             let plain = cbc::Decryptor::<aes::Aes128>::new(k.into(), &[b' '; 16].into())
                 .decrypt_padded_mut::<Pkcs7>(&mut buf)
                 .map_err(|_| unreadable("cookie did not decrypt"))?;
-            Ok(Plain::Value(plain.to_vec()))
+            Ok(plain.to_vec())
         }
     }
 }
@@ -436,19 +494,23 @@ fn chromium_key(_root: &Path, b: &Chromium) -> Result<Key, ImportError> {
 // v10 to stałe hasło Chromium bez pęku kluczy; v11 wymaga hasła z Secret Service
 #[cfg(all(unix, not(target_os = "macos")))]
 fn chromium_key(_root: &Path, b: &Chromium) -> Result<Key, ImportError> {
-    let v11 = std::process::Command::new("secret-tool")
-        .args(["lookup", "application", b.keyring])
-        .output()
-        .ok()
-        .filter(|o| o.status.success() && !o.stdout.is_empty())
-        .map(|o| pbkdf2_key(String::from_utf8_lossy(&o.stdout).trim().as_bytes(), 1));
+    let password = zbus::blocking::Connection::session()
+        .and_then(|bus| crate::keyring::lookup(&bus, b.keyring))
+        .unwrap_or_else(|e| {
+            crate::diag::log(format!("[zenith] browser import: no keyring: {e}"));
+            None
+        });
+    let v11 = password.map(|p| pbkdf2_key(&p, 1));
     Ok(Key::Cbc {
         v10: pbkdf2_key(b"peanuts", 1),
         v11,
     })
 }
 
-fn read_chromium(profile: &Path, b: &Chromium, root: &Path) -> Result<Vec<RawCookie>, ImportError> {
+fn read_chromium(
+    profile: &Path,
+    load_key: impl FnOnce() -> Result<Key, ImportError>,
+) -> Result<Vec<RawCookie>, ImportError> {
     let db = chromium_cookie_db(profile).ok_or_else(|| unreadable("no cookie database"))?;
     let (_copy, path) = DbCopy::new(&db)?;
     let conn = rusqlite::Connection::open(&path).map_err(unreadable)?;
@@ -485,49 +547,46 @@ fn read_chromium(profile: &Path, b: &Chromium, root: &Path) -> Result<Vec<RawCoo
     let needs_key = rows
         .iter()
         .any(|r| !r.2.is_empty() && !r.2.starts_with(b"v20"));
-    let key = if needs_key {
-        Some(chromium_key(root, b)?)
-    } else {
-        None
+    let key = if needs_key { Some(load_key()?) } else { None };
+    let plain = |enc: &[u8], value: String| {
+        if enc.is_empty() {
+            return Ok(value);
+        }
+        let mut v = decrypt_value(enc, key.as_ref().ok_or(ImportError::AppBound)?)?;
+        if version >= 24 && v.len() >= 32 {
+            v.drain(..32);
+        }
+        String::from_utf8(v).map_err(unreadable)
     };
-    let (mut out, mut app_bound) = (Vec::new(), 0usize);
+    let (mut out, mut skipped, mut why) = (Vec::new(), 0, None);
     for (name, value, enc, host, path, secure, http_only) in rows {
-        let value = if enc.is_empty() {
-            value
-        } else {
-            let Some(key) = key.as_ref() else {
-                app_bound += 1;
-                continue;
-            };
-            match decrypt_value(&enc, key)? {
-                Plain::AppBound => {
-                    app_bound += 1;
-                    continue;
-                }
-                Plain::Value(mut v) => {
-                    if version >= 24 && v.len() >= 32 {
-                        v.drain(..32);
-                    }
-                    match String::from_utf8(v) {
-                        Ok(s) => s,
-                        Err(_) => continue,
-                    }
+        match plain(&enc, value) {
+            Ok(value) => out.push(RawCookie {
+                name,
+                value,
+                host,
+                path,
+                secure,
+                http_only,
+            }),
+            Err(e) => {
+                skipped += 1;
+                if why.is_none() || crate::auth_store::is_auth_marker(Some(&host), &name) {
+                    why = Some(e);
                 }
             }
-        };
-        out.push(RawCookie {
-            name,
-            value,
-            host,
-            path,
-            secure,
-            http_only,
-        });
+        }
     }
-    if out.is_empty() && app_bound > 0 {
-        return Err(ImportError::AppBound);
+    if skipped > 0 {
+        crate::diag::log(format!(
+            "[zenith] browser import: {skipped} cookies did not decrypt"
+        ));
     }
-    Ok(out)
+    // pojedyncze złe ciasteczko nie szkodzi; bez ciasteczka logowania liczy się powód, dla którego go brak
+    match why {
+        Some(e) if !signed_in(&out) => Err(e),
+        _ => Ok(out),
+    }
 }
 
 /// Czyta ciasteczka Google wskazanego profilu; ścieżka musi pochodzić z list_profiles.
@@ -545,7 +604,7 @@ pub fn read_profile(path: &str) -> Result<Vec<RawCookie>, ImportError> {
             .find(|b| b.name == profile.browser)
             .ok_or_else(|| unreadable("unknown browser"))?;
         let root = dir.parent().ok_or_else(|| unreadable("no browser root"))?;
-        read_chromium(&dir, &b, root)?
+        read_chromium(&dir, || chromium_key(root, &b))?
     };
     if cookies.is_empty() {
         return Err(ImportError::NoGoogle);
@@ -626,13 +685,10 @@ mod tests {
             .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut buf)
             .unwrap();
         let enc = [b"v10".as_slice(), &nonce, &buf].concat();
+        assert_eq!(decrypt_value(&enc, &Key::Gcm(k)).unwrap(), b"secret-value");
         assert_eq!(
-            decrypt_value(&enc, &Key::Gcm(k)).unwrap(),
-            Plain::Value(b"secret-value".to_vec())
-        );
-        assert_eq!(
-            decrypt_value(b"v20xxxx", &Key::Gcm(k)).unwrap(),
-            Plain::AppBound
+            decrypt_value(b"v20xxxx", &Key::Gcm(k)),
+            Err(ImportError::AppBound)
         );
     }
 
@@ -644,33 +700,167 @@ mod tests {
             .encrypt_padded_vec_mut::<Pkcs7>(b"another-value");
         let enc = [b"v10".as_slice(), &ct].concat();
         let key = Key::Cbc { v10: k, v11: None };
-        assert_eq!(
-            decrypt_value(&enc, &key).unwrap(),
-            Plain::Value(b"another-value".to_vec())
-        );
+        assert_eq!(decrypt_value(&enc, &key).unwrap(), b"another-value");
         let v11 = [b"v11".as_slice(), &ct].concat();
         assert_eq!(decrypt_value(&v11, &key), Err(ImportError::Keyring));
     }
 
-    #[test]
-    fn reads_firefox_cookies_from_a_copy() {
-        let dir = std::env::temp_dir().join(format!("zenith-ff-test-{}", std::process::id()));
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenith-{name}-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // (nazwa, wartość, host, originAttributes, expiry względem teraz w sekundach)
+    fn firefox(name: &str, ms: bool, rows: &[(&str, &str, &str, &str, i64)]) -> Vec<String> {
+        let dir = test_dir(name);
         let db = dir.join("cookies.sqlite");
         let conn = rusqlite::Connection::open(&db).unwrap();
         conn.execute_batch(
-            "CREATE TABLE moz_cookies (name TEXT, value TEXT, host TEXT, path TEXT, isSecure INTEGER, isHttpOnly INTEGER);
-             INSERT INTO moz_cookies VALUES ('SAPISID','a','.youtube.com','/',1,0);
-             INSERT INTO moz_cookies VALUES ('sid','b','.example.com','/',1,1);",
+            "CREATE TABLE moz_cookies (name TEXT, value TEXT, host TEXT, path TEXT, isSecure INTEGER,
+             isHttpOnly INTEGER, originAttributes TEXT NOT NULL DEFAULT '', expiry INTEGER)",
         )
         .unwrap();
+        for (name, value, host, attrs, left) in rows {
+            conn.execute(
+                "INSERT INTO moz_cookies VALUES (?1, ?2, ?3, '/', 1, 0, ?4, (unixepoch() + ?5) * ?6)",
+                rusqlite::params![name, value, host, attrs, left, if ms { 1000 } else { 1 }],
+            )
+            .unwrap();
+        }
         drop(conn);
         let got = read_firefox(&db).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(got.len(), 1);
+        got.into_iter().map(|c| c.value).collect()
+    }
+
+    const YT: &str = ".youtube.com";
+
+    #[test]
+    fn firefox_session_comes_from_one_container() {
+        let work = "^userContextId=2";
+        let rows = [
+            ("SAPISID", "work", YT, work, 60),
+            ("SAPISID", "own", YT, "", 60),
+            ("__Secure-1PSID", "work-psid", YT, work, 60),
+            ("__Secure-1PSID", "own-psid", YT, "", 60),
+            ("sid", "other-site", ".example.com", "", 60),
+        ];
+        assert_eq!(firefox("ff-default", false, &rows), ["own", "own-psid"]);
+        // w domyślnym kontenerze nikt nie jest zalogowany
+        let rows = [
+            ("PREF", "guest", YT, "", 60),
+            ("SAPISID", "work", YT, work, 60),
+            (
+                "SAPISID",
+                "frame",
+                YT,
+                "^partitionKey=%28https%2Cexample.com%29",
+                60,
+            ),
+        ];
+        assert_eq!(firefox("ff-container", false, &rows), ["work"]);
+    }
+
+    #[test]
+    fn firefox_skips_expired_cookies_in_both_units() {
+        let rows = [
+            ("SAPISID", "live", YT, "", 60),
+            ("SID", "expired", YT, "", -60),
+        ];
+        assert_eq!(firefox("ff-seconds", false, &rows), ["live"]);
+        assert_eq!(firefox("ff-millis", true, &rows), ["live"]);
+        let expired = [("SAPISID", "expired", YT, "", -60)];
+        assert!(firefox("ff-expired", true, &expired).is_empty());
+    }
+
+    fn chromium(name: &str, rows: &[(&str, &str, &[u8])]) -> Result<Vec<String>, ImportError> {
+        let dir = test_dir(name);
+        let conn = rusqlite::Connection::open(dir.join("Cookies")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE cookies (name TEXT, value TEXT, encrypted_value BLOB, host_key TEXT,
+             path TEXT, is_secure INTEGER, is_httponly INTEGER)",
+        )
+        .unwrap();
+        for (name, value, enc) in rows {
+            conn.execute(
+                "INSERT INTO cookies VALUES (?1, ?2, ?3, '.youtube.com', '/', 1, 0)",
+                rusqlite::params![name, value, enc],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        let key = Key::Cbc {
+            v10: pbkdf2_key(b"peanuts", 1),
+            v11: None,
+        };
+        let got = read_chromium(&dir, || Ok(key));
+        let _ = std::fs::remove_dir_all(&dir);
+        got.map(|c| c.into_iter().map(|c| c.value).collect())
+    }
+
+    #[test]
+    fn one_bad_cookie_does_not_stop_the_import() {
+        let ok = ("SAPISID", "plain", &b""[..]);
+        let got = chromium("cr-one-bad", &[("NID", "", b"v10garbage"), ok]);
+        assert_eq!(got.unwrap(), ["plain"]);
+    }
+
+    #[test]
+    fn a_missing_login_reports_why_its_cookie_failed() {
+        let pref = ("PREF", "plain", &b""[..]);
+        let odd = ("NID", "", &b"v10garbage"[..]);
+        let got = chromium("cr-keyring", &[odd, ("SAPISID", "", b"v11secret"), pref]);
+        assert_eq!(got, Err(ImportError::Keyring));
+        let got = chromium("cr-bound", &[("SAPISID", "", b"v20secret"), odd, pref]);
+        assert_eq!(got, Err(ImportError::AppBound));
+        assert_eq!(chromium("cr-guest", &[pref]).unwrap(), ["plain"]);
+    }
+
+    #[test]
+    fn sweeps_copies_left_by_a_crash() {
+        let dir = test_dir("sweep");
+        let left = dir.join("zenith-import-1-2");
+        std::fs::create_dir(&left).unwrap();
+        std::fs::write(left.join("Cookies"), "x").unwrap();
+        std::fs::write(dir.join("other.txt"), "x").unwrap();
+        sweep_copies(&dir);
+        assert!(!left.exists());
+        assert!(dir.join("other.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_copy_is_private_and_goes_away() {
+        let dir = test_dir("copy");
+        std::fs::write(dir.join("Cookies"), "x").unwrap();
+        let (copy, path) = DbCopy::new(&dir.join("Cookies")).unwrap();
+        let private = path.parent().unwrap().to_path_buf();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&private).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o700);
+        }
+        drop(copy);
+        assert!(!private.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_flatpak_and_snap_profiles() {
+        let home = Path::new("/h");
         assert_eq!(
-            (got[0].name.as_str(), got[0].host.as_str()),
-            ("SAPISID", ".youtube.com")
+            sandboxed_roots(home, "Chrome", "google-chrome"),
+            [home.join(".var/app/com.google.Chrome/config/google-chrome")]
+        );
+        assert_eq!(
+            sandboxed_roots(home, "Chromium", "chromium"),
+            [
+                home.join(".var/app/org.chromium.Chromium/config/chromium"),
+                home.join("snap/chromium/common/chromium"),
+            ]
         );
     }
 }

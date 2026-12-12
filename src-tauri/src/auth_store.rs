@@ -195,14 +195,15 @@ fn is_youtube_domain(domain: Option<&str>) -> bool {
     d == "youtube.com" || d.ends_with(".youtube.com")
 }
 
+pub fn is_auth_marker(domain: Option<&str>, name: &str) -> bool {
+    is_youtube_domain(domain)
+        && matches!(name, "SAPISID" | "__Secure-3PAPISID" | "__Secure-1PAPISID")
+}
+
 fn has_auth_marker(cookies: &[StoredCookie]) -> bool {
-    cookies.iter().any(|c| {
-        is_youtube_domain(c.domain.as_deref())
-            && matches!(
-                c.name.as_str(),
-                "SAPISID" | "__Secure-3PAPISID" | "__Secure-1PAPISID"
-            )
-    })
+    cookies
+        .iter()
+        .any(|c| is_auth_marker(c.domain.as_deref(), &c.name))
 }
 
 pub fn with_webview_on_main<T, F>(app: &AppHandle, f: F) -> Result<T, String>
