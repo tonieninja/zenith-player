@@ -1066,9 +1066,12 @@ pub async fn url_reachable(url: &str, user_agent: &str) -> bool {
     for wait in [0u64, 700, 1800] {
         tokio::time::sleep(Duration::from_millis(wait)).await;
         match probe(url, user_agent, "bytes=0-98303").await {
-            Some(true) => return true,
-            Some(false) => continue,
-            None => return false,
+            Ok(res) => {
+                crate::stream_head::keep(url, res);
+                return true;
+            }
+            Err(true) => continue,
+            Err(false) => return false,
         }
     }
     false
@@ -1092,11 +1095,15 @@ async fn tail_reachable(url: &str, user_agent: &str) -> bool {
         return true;
     };
     let at = len * 6 / 10;
-    probe(url, user_agent, &format!("bytes={at}-{}", at + 98_303)).await == Some(true)
+    probe(url, user_agent, &format!("bytes={at}-{}", at + 98_303))
+        .await
+        .is_ok()
 }
 
-async fn probe(url: &str, user_agent: &str, range: &str) -> Option<bool> {
-    let r = crate::stream_proxy::preferred_client()?
+// Err(true): 403, więc adres może jeszcze ożyć
+async fn probe(url: &str, user_agent: &str, range: &str) -> Result<reqwest::Response, bool> {
+    let r = crate::stream_proxy::preferred_client()
+        .ok_or(false)?
         .get(url)
         .header(reqwest::header::USER_AGENT, user_agent)
         .header("Range", range)
@@ -1105,13 +1112,13 @@ async fn probe(url: &str, user_agent: &str, range: &str) -> Option<bool> {
         .timeout(Duration::from_secs(8))
         .send()
         .await
-        .ok()?;
+        .map_err(|_| false)?;
     match r.status().as_u16() {
-        200 | 206 => Some(true),
-        403 => Some(false),
+        200 | 206 => Ok(r),
+        403 => Err(true),
         code => {
             crate::diag::log(format!("[Zenith] stream probe http {code}"));
-            None
+            Err(false)
         }
     }
 }
@@ -1323,9 +1330,11 @@ mod tests {
                     reach = match super::finish_url(cand, player.as_ref(), None).await {
                         Some(u) => {
                             let itag = super::query_param(&u, "itag").unwrap_or_default();
-                            let head = super::probe(&u, spec.user_agent, "bytes=0-98303").await;
+                            let head = super::probe(&u, spec.user_agent, "bytes=0-98303")
+                                .await
+                                .is_ok();
                             let tail = super::tail_reachable(&u, spec.user_agent).await;
-                            format!("itag {itag} head {head:?} tail {tail}")
+                            format!("itag {itag} head {head} tail {tail}")
                         }
                         None => "finish_url failed".into(),
                     };

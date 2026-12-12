@@ -538,6 +538,18 @@ async fn serve(
     let mut upstream = upstream;
     let mut attempt = 0usize;
     let want = range.as_deref().and_then(parse_range);
+    if let Some(head) = want
+        .filter(|w| *w == (0, None))
+        .and_then(|_| crate::stream_head::get(&upstream.url))
+    {
+        crate::mark(format!("proxy head from memory {id}"));
+        let mut builder = Response::builder().header(header::ACCEPT_RANGES, "bytes");
+        if let Some(v) = &head.content_type {
+            builder = builder.header(header::CONTENT_TYPE, v);
+        }
+        let span = (0, head.last, head.total - 1, head.total);
+        return chunked(builder, kind, (id, upstream, 0), span, head.stream());
+    }
     let first = want.map(|(s, e)| format!("bytes={s}-{}", chunk_last(s, e)));
     let upstream_res = fetch_upstream(
         kind,
@@ -549,9 +561,7 @@ async fn serve(
     .await?;
     let status = upstream_res.status();
     crate::mark(format!("proxy upstream headers {id} {}", status.as_u16()));
-    let mut builder = Response::builder()
-        .status(status)
-        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    let mut builder = Response::builder().status(status);
 
     let span = want
         .zip(content_range(&upstream_res))
@@ -584,11 +594,23 @@ async fn serve(
     let first = upstream_res
         .bytes_stream()
         .map(|chunk| chunk.map_err(std::io::Error::other));
-    let Some((start, got, last, total)) = span else {
+    let Some(span) = span else {
         return builder
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(Body::from_stream(first))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
     };
+    chunked(builder, kind, (id, upstream, attempt), span, first)
+}
+
+/// Odpowiedź `start..=last`, z której `first` ma bajty do `got`, a resztę dobiera kawałkami.
+fn chunked(
+    builder: axum::http::response::Builder,
+    kind: Kind,
+    (id, upstream, attempt): (String, Upstream, usize),
+    (start, got, last, total): (u64, u64, u64, u64),
+    first: impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static,
+) -> Result<Response, StatusCode> {
     crate::mark(format!("proxy chunked {id} {start}-{last}/{total}"));
     let rest = futures_util::stream::unfold(
         Some((id, upstream, attempt, got + 1)),
@@ -620,6 +642,7 @@ async fn serve(
     .flatten();
     builder
         .status(StatusCode::PARTIAL_CONTENT)
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
         .header(
             header::CONTENT_RANGE,
             format!("bytes {start}-{last}/{total}"),
@@ -812,6 +835,30 @@ mod tests {
             .to_str()
             .unwrap()
             .ends_with("/za%C5%BC%C3%B3%C5%82%C4%87=w120"));
+    }
+
+    #[tokio::test]
+    async fn the_start_of_a_song_comes_from_the_probe() {
+        let up = Upstream {
+            url: "https://a.googlevideo.com/headed".into(),
+            user_agent: "ua".into(),
+        };
+        let (tx, res) = crate::stream_head::tests::response("bytes 0-5/6");
+        crate::stream_head::keep(&up.url, res);
+        tx.send(Ok(b"abcdef".to_vec())).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(header::RANGE, "bytes=0-".parse().unwrap());
+        let r = serve("aaaaaaaaaaa".into(), up, headers, Kind::Audio)
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::PARTIAL_CONTENT);
+        let h = |k| r.headers().get(k).and_then(|v| v.to_str().ok());
+        assert_eq!(h(header::CONTENT_RANGE), Some("bytes 0-5/6"));
+        assert_eq!(h(header::CONTENT_LENGTH), Some("6"));
+        assert_eq!(h(header::CONTENT_TYPE), Some("audio/webm"));
+        assert_eq!(h(header::ACCESS_CONTROL_ALLOW_ORIGIN), Some("*"));
+        let body = axum::body::to_bytes(r.into_body(), 100).await.unwrap();
+        assert_eq!(body, "abcdef");
     }
 
     #[test]
