@@ -15,14 +15,18 @@ const info = (id: string) => ({
   isPlaying: true,
 });
 
+const tick = () => new Promise((r) => setTimeout(r, 1));
+
 describe('skip disliked songs', () => {
   it('skips what was disliked here or in the database, and stops after ten in a row', async () => {
     skipDislikedPlugin.onEnable?.();
     await vi.waitFor(() => expect(isDisliked('dbDisliked1')).toBe(true));
     markDisliked('fresh', true);
     skipDislikedPlugin.onTrackChange?.(info('fresh'), null);
+    await tick();
     skipDislikedPlugin.onTrackChange?.(info('dbDisliked1'), null);
     expect(emit).toHaveBeenCalledTimes(2);
+    await tick();
 
     markDisliked('fresh', false);
     skipDislikedPlugin.onTrackChange?.(info('fresh'), null);
@@ -31,6 +35,7 @@ describe('skip disliked songs', () => {
     for (let i = 0; i < 12; i++) {
       markDisliked(`bad${i}`, true);
       skipDislikedPlugin.onTrackChange?.(info(`bad${i}`), null);
+      await tick();
     }
     expect(emit).toHaveBeenCalledTimes(12);
   });

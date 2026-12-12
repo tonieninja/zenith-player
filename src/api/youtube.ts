@@ -1181,7 +1181,7 @@ export async function getAudioStream(
     if (existing) return existing;
   }
 
-  const task = (async () => {
+  const task: Promise<string | null> = (async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const started = Date.now();
       try {
@@ -1200,7 +1200,8 @@ export async function getAudioStream(
     }
     return null;
   })().finally(() => {
-    inflightStreams.delete(videoId);
+    // starsze zapytanie kończące się po nowszym (fresh) nie może skasować jego wpisu
+    if (inflightStreams.get(videoId) === task) inflightStreams.delete(videoId);
   });
 
   inflightStreams.set(videoId, task);

@@ -90,6 +90,33 @@ async function startOn(a: InstanceType<typeof DualAudio>, url: string) {
   await a.play();
 }
 
+// przełączenie na korektor ładuje bieżący adres od nowa, żeby WebAudio dostało próbki
+const reload = (a: InstanceType<typeof DualAudio>) =>
+  (a as unknown as { reloadForCors(): void }).reloadForCors();
+
+describe('turning the equalizer on', () => {
+  it('returns to the same second of the same track', async () => {
+    const a = new DualAudio();
+    await startOn(a, 'u1');
+    FakeAudio.all[0].currentTime = 90;
+    reload(a);
+    FakeAudio.all[0].currentTime = 0;
+    await settle(100);
+    expect(a.currentTime).toBe(90);
+  });
+
+  it('does not move a track that started before the reload finished', async () => {
+    const a = new DualAudio();
+    await startOn(a, 'u1');
+    FakeAudio.all[0].currentTime = 90;
+    reload(a);
+    a.src = 'u2';
+    FakeAudio.all.forEach((x) => (x.currentTime = 0));
+    await settle(100);
+    expect([a.src, a.currentTime]).toEqual(['u2', 0]);
+  });
+});
+
 describe('skipping near the end of a track', () => {
   for (const left of [15, 5, 1, 0.3]) {
     it(`skip with ${left}s left onto the prerolled next track starts it right away`, async () => {

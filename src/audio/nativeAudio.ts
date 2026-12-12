@@ -221,13 +221,15 @@ export class NativeAudio {
   }
 
   async play(): Promise<void> {
-    ++this.seq;
+    const seq = ++this.seq;
     this.s = { ...this.s, paused: false, ended: false };
     this.at = performance.now();
     try {
       const s = await invoke<EngineSnapshot>('zaudio_play');
       this.take(s, true);
     } catch (err) {
+      // nowsza komenda ma już własny stan; bez niej mini, pilot i pokój widziałyby, że gra
+      if (seq === this.seq) this.s = { ...this.s, paused: true };
       const msg = String(err);
       throw domError(msg.startsWith('AbortError') ? 'AbortError' : 'NotAllowedError', msg);
     }

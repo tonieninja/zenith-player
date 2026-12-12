@@ -32,7 +32,6 @@ import {
   cycleAbLoop,
   getAbLoop,
   registerAbLoopSink,
-  setAbPoint,
   subscribeAbLoop,
 } from '../plugins/abLoop';
 import { DualAudio } from '../audio/dualAudio';
@@ -212,15 +211,12 @@ describe('plugins storage', () => {
     expect(restored.queue.length).toBeLessThanOrEqual(200);
     expect(restored.queue[restored.index].id).toBe('450');
   });
-  it('a-b loop only activates with b after a', () => {
+  it('loops from the earlier point when B is set before A', () => {
     clearAbLoop();
-    setAbPoint('a', 10);
-    setAbPoint('b', 5);
-    expect(getAbLoop().active).toBe(false);
-    setAbPoint('b', 20);
-    expect(getAbLoop().active).toBe(true);
-    setAbPoint('a', 30);
-    expect(getAbLoop().active).toBe(false);
+    cycleAbLoop(10);
+    expect(cycleAbLoop(5)).toEqual({ a: 5, b: 10, active: true });
+    cycleAbLoop(7);
+    expect(getAbLoop()).toEqual({ a: null, b: null, active: false });
   });
 
   it('cycles A, then B, then clear on successive clicks', () => {
@@ -230,11 +226,11 @@ describe('plugins storage', () => {
     expect(cycleAbLoop(30)).toEqual({ a: null, b: null, active: false });
   });
 
-  it('third click still clears when B was too close to A to arm the loop', () => {
+  it('keeps waiting for B when the click was too close to A', () => {
     clearAbLoop();
     cycleAbLoop(10);
-    expect(cycleAbLoop(10.1)).toEqual({ a: 10, b: 10.1, active: false });
-    expect(cycleAbLoop(12)).toEqual({ a: null, b: null, active: false });
+    expect(cycleAbLoop(10.1)).toEqual({ a: 10, b: null, active: false });
+    expect(cycleAbLoop(12)).toEqual({ a: 10, b: 12, active: true });
   });
 
   it('hands the loop to the audio engine and clears it on a new track', () => {

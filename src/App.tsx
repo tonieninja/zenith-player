@@ -304,6 +304,7 @@ import {
   getRoomCode,
   isRoomHost,
   registerRoomStatusHandler,
+  createRoomFollower,
   registerRoomSyncHandler,
   unregisterRoomSyncHandler,
 } from './plugins/listeningRoom';
@@ -2975,7 +2976,13 @@ export default function App() {
   );
 
   const playByIndex = useCallback(
-    async (index: number, fadeSeconds?: number, recordHistory = true) => {
+    async (
+      index: number,
+      fadeSeconds?: number,
+      recordHistory = true,
+      startAt = 0,
+      autoPlay = true
+    ) => {
       const q = queueRef.current;
       if (index < 0 || index >= q.length) return;
       const nextTrack = q[index];
@@ -2992,7 +2999,7 @@ export default function App() {
       }
       queueIndexRef.current = index;
       setQueueIndex(index);
-      await loadTrack(nextTrack, true, manualFade);
+      await loadTrack(nextTrack, autoPlay, manualFade, startAt);
     },
     [loadTrack, crossfadeEnabled, currentTrackIdRef, queueIndexRef, queueRef]
   );
@@ -6089,41 +6096,41 @@ export default function App() {
       unregisterRoomSyncHandler();
       return;
     }
+    const follow = createRoomFollower({
+      trackId: () => currentTrackIdRef.current,
+      open: (state, at) => {
+        let q = queueRef.current;
+        let idx = q.findIndex((t) => t.id === state.trackId);
+        if (idx < 0) {
+          const guestTrack: Track = {
+            id: state.trackId,
+            type: 'track',
+            title: state.title || translations[langRef.current].unknownTrack,
+            artist: state.artist || translations[langRef.current].unknownArtist,
+            cover: state.coverUrl || '',
+            coverSmall: state.coverUrl,
+            coverLarge: state.coverUrl,
+          };
+          q = [...q, guestTrack];
+          queueRef.current = q;
+          setQueue(q);
+          idx = q.length - 1;
+        }
+        return playByIndex(idx, undefined, true, at, state.isPlaying);
+      },
+      time: () => audio.currentTime,
+      seek: seekTo,
+      paused: () => audio.paused,
+      setPlaying: (on) => {
+        if (on) void audio.play().catch(() => undefined);
+        else audio.pause();
+      },
+    });
     registerRoomSyncHandler((state) => {
-      if (isRoomHost()) return;
-      let q = queueRef.current;
-      let idx = q.findIndex((t) => t.id === state.trackId);
-      if (idx < 0) {
-        const guestTrack: Track = {
-          id: state.trackId,
-          type: 'track',
-          title: state.title || translations[langRef.current].unknownTrack,
-          artist: state.artist || translations[langRef.current].unknownArtist,
-          cover: state.coverUrl || '',
-          coverSmall: state.coverUrl,
-          coverLarge: state.coverUrl,
-        };
-        q = [...q, guestTrack];
-        queueRef.current = q;
-        setQueue(q);
-        idx = q.length - 1;
-      }
-      if (idx >= 0 && idx !== queueIndexRef.current) void playByIndex(idx);
-
-      let targetPos = state.position;
-      if (state.sentAt && state.isPlaying) {
-        targetPos += Math.max(0, (Date.now() - state.sentAt) / 1000);
-      }
-      if (Math.abs(audio.currentTime - targetPos) > 1.25) seekTo(targetPos);
-
-      if (state.isPlaying && audio.paused) {
-        void audio.play().catch(() => undefined);
-      } else if (!state.isPlaying && !audio.paused) {
-        audio.pause();
-      }
+      if (!isRoomHost()) follow(state);
     });
     return () => unregisterRoomSyncHandler();
-  }, [pluginStates, audio, playByIndex, seekTo, queueIndexRef, queueRef, langRef]);
+  }, [pluginStates, audio, playByIndex, seekTo, currentTrackIdRef, queueRef, langRef]);
 
   useEffect(() => {
     registerDualSenseHandler((action) => {

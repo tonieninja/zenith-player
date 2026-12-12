@@ -37,7 +37,13 @@ export function isBlocked(artist: string, blocked: string[]): boolean {
   });
 }
 
+let skipping = false;
+
 export function skipCurrent() {
+  // kilka wtyczek naraz odrzuca ten sam utwór, a każde „next” przeskoczyłoby o jeden dalej
+  if (skipping) return;
+  skipping = true;
+  setTimeout(() => (skipping = false), 0);
   void emit('zenith-mini-action', 'next').catch(() => undefined);
 }
 

@@ -32,6 +32,51 @@ function setRole(role: Role, code: string, port?: number) {
   else localStorage.removeItem(ROOM_PORT_KEY);
 }
 
+// mniejszej różnicy nie słychać, a każde przewinięcie to przerwa w dźwięku
+const ROOM_DRIFT_S = 1.25;
+
+export interface RoomGuest {
+  trackId: () => string | null;
+  /** Włącza utwór od podanej sekundy; obietnica kończy się, gdy jest załadowany. */
+  open: (state: RoomState, at: number) => Promise<unknown>;
+  time: () => number;
+  seek: (time: number) => void;
+  paused: () => boolean;
+  setPlaying: (on: boolean) => void;
+}
+
+/** Odtwarzacz gościa idzie za gospodarzem; w trakcie ładowania czeka, a potem wyrównuje do ostatniego stanu. */
+export function createRoomFollower(guest: RoomGuest): (state: RoomState) => void {
+  let last: RoomState;
+  let opening: string | null = null;
+  const hostTime = (s: RoomState) =>
+    s.position + (s.sentAt && s.isPlaying ? Math.max(0, (Date.now() - s.sentAt) / 1000) : 0);
+  const align = (s: RoomState) => {
+    const at = hostTime(s);
+    if (Math.abs(guest.time() - at) > ROOM_DRIFT_S) guest.seek(at);
+    if (s.isPlaying === guest.paused()) guest.setPlaying(s.isPlaying);
+  };
+  return (state) => {
+    last = state;
+    const id = state.trackId;
+    if (opening === id) return;
+    if (guest.trackId() === id) {
+      align(state);
+      return;
+    }
+    opening = id;
+    const at = hostTime(state);
+    void guest
+      .open(state, at > ROOM_DRIFT_S ? at : 0)
+      .catch(() => undefined)
+      .then(() => {
+        if (opening !== id) return;
+        opening = null;
+        if (guest.trackId() === id && last.trackId === id) align(last);
+      });
+  };
+}
+
 export function registerRoomSyncHandler(fn: (state: RoomState) => void) {
   onSync = fn;
 }
