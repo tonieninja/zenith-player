@@ -1,0 +1,364 @@
+use crate::diag::{self, Entry};
+use serde::Serialize;
+use std::fs::File;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use tauri::utils::{config::BundleType, platform::bundle_type};
+
+const FILE: &str = "zenith.log";
+const OLD: &str = "zenith.old.log";
+const MAX_BYTES: u64 = 1024 * 1024;
+// tyle poprzednich uruchomień wraca do panelu; reszta bufora zostaje na bieżące
+const RESTORED: usize = 300;
+const MAX_CRASHES: usize = 5;
+const MAX_CRASH_CHARS: usize = 4000;
+const CLOSED: &str = "[zenith] closed";
+const PANIC: &str = "[panic]";
+const UI_CRASH: &str = "[ui crash]";
+
+struct Disk {
+    dir: PathBuf,
+    file: File,
+    len: u64,
+}
+
+static DISK: Mutex<Option<Disk>> = Mutex::new(None);
+
+impl Disk {
+    fn open(dir: &Path) -> io::Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let file = File::options()
+            .create(true)
+            .append(true)
+            .open(dir.join(FILE))?;
+        let len = file.metadata()?.len();
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            file,
+            len,
+        })
+    }
+
+    fn write(&mut self, e: &Entry) -> io::Result<()> {
+        let mut line = serde_json::to_vec(e)?;
+        line.push(b'\n');
+        if self.len > 0 && self.len + line.len() as u64 > MAX_BYTES {
+            std::fs::rename(self.dir.join(FILE), self.dir.join(OLD))?;
+            *self = Self::open(&self.dir)?;
+        }
+        self.len += line.len() as u64;
+        self.file.write_all(&line)
+    }
+}
+
+fn read(dir: &Path) -> Vec<Entry> {
+    [OLD, FILE]
+        .iter()
+        .filter_map(|f| std::fs::read(dir.join(f)).ok())
+        .flat_map(|b| {
+            // zanik prądu urywa ostatnią linię w połowie
+            b.split(|&c| c == b'\n')
+                .filter_map(|l| serde_json::from_slice(l).ok())
+                .collect::<Vec<Entry>>()
+        })
+        .collect()
+}
+
+fn disk() -> std::sync::MutexGuard<'static, Option<Disk>> {
+    DISK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Zapis od razu, bez bufora: po awarii liczą się właśnie ostatnie linie.
+pub fn write(e: &Entry) {
+    // wpisy niosą ID utworów, a prywatna sesja nie zostawia po sobie śladu na dysku
+    if crate::native_audio::is_private() {
+        return;
+    }
+    if let Some(d) = disk().as_mut() {
+        let _ = d.write(e);
+    }
+}
+
+pub fn init(dir: &Path) {
+    let mut before = read(dir);
+    let torn = before.last().is_some_and(|e| e.msg() != CLOSED);
+    let early = diag::restore(before.split_off(before.len().saturating_sub(RESTORED)));
+    match Disk::open(dir) {
+        Ok(mut d) => {
+            // urwana linia bez końca wiersza skleiłaby się z pierwszą nową
+            let _ = d.file.write_all(b"\n");
+            *disk() = Some(d);
+        }
+        Err(e) => diag::warn(format!("[zenith] no log file: {e}")),
+    }
+    early.iter().for_each(write);
+    if torn {
+        diag::warn("[zenith] the previous run ended without closing (crash, kill, update)".into());
+    }
+    diag::log(format!("[zenith] started {}", env!("CARGO_PKG_VERSION")));
+}
+
+pub fn close() {
+    let mut g = disk();
+    if let Some(d) = g.as_mut() {
+        let _ = d.write(&Entry::info(CLOSED));
+    }
+    // wątki kończące po zamknięciu nie mogą dopisać się za znacznikiem
+    *g = None;
+}
+
+pub fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        // domyślny opis idzie na stderr bez anonimizacji, a na Linuksie stamtąd do journald
+        if std::env::var_os("RUST_BACKTRACE").is_some() {
+            default(info);
+        }
+        let thread = std::thread::current();
+        let text = format!("{PANIC} {}: {info}", thread.name().unwrap_or("?"));
+        diag::error(text.chars().take(MAX_CRASH_CHARS).collect());
+    }));
+}
+
+#[tauri::command(async)]
+pub fn diag_ui_crash(text: String) {
+    let text: String = text.chars().take(MAX_CRASH_CHARS).collect();
+    diag::error(format!("{UI_CRASH} {text}"));
+}
+
+fn crashes(all: Vec<Entry>) -> Vec<Entry> {
+    let mut hits: Vec<Entry> = all
+        .into_iter()
+        .filter(|e| e.msg().starts_with(PANIC) || e.msg().starts_with(UI_CRASH))
+        .collect();
+    hits.split_off(hits.len().saturating_sub(MAX_CRASHES))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemInfo {
+    version: &'static str,
+    system: String,
+    webview: String,
+    desktop: Option<String>,
+    // dokładne brzmienie opcji z .github/ISSUE_TEMPLATE/bug.yml; inne GitHub pomija przy wypełnianiu
+    form_os: &'static str,
+    form_install: &'static str,
+    crashes: Vec<Entry>,
+}
+
+#[tauri::command(async)]
+pub fn diag_system() -> SystemInfo {
+    let flatpak = std::env::var_os("FLATPAK_ID").is_some();
+    let dir = disk().as_ref().map(|d| d.dir.clone());
+    SystemInfo {
+        version: env!("CARGO_PKG_VERSION"),
+        system: format!("{} {}", os_name(), std::env::consts::ARCH),
+        webview: tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        desktop: desktop(),
+        form_os: form_os(flatpak),
+        form_install: form_install(flatpak),
+        crashes: dir.map(|d| crashes(read(&d))).unwrap_or_default(),
+    }
+}
+
+#[cfg(windows)]
+fn win_build() -> u32 {
+    crate::windows::snap::build()
+}
+#[cfg(not(windows))]
+fn win_build() -> u32 {
+    0
+}
+
+fn form_os(flatpak: bool) -> &'static str {
+    let arch = std::env::consts::ARCH;
+    if cfg!(target_os = "macos") {
+        return if arch == "aarch64" {
+            "macOS (Apple Silicon)"
+        } else {
+            "macOS (Intel)"
+        };
+    }
+    if cfg!(windows) {
+        return match arch {
+            "aarch64" => "Windows on ARM",
+            "x86" => "Windows, 32-bit build",
+            _ if win_build() >= 22000 => "Windows 11",
+            _ => "Windows 10",
+        };
+    }
+    match bundle_type() {
+        _ if flatpak => "Linux (Flatpak)",
+        Some(BundleType::Deb) => "Linux (deb)",
+        Some(BundleType::Rpm) => "Linux (rpm)",
+        Some(BundleType::AppImage) => "Linux (AppImage)",
+        _ => "Linux (AUR, Nix or your own build)",
+    }
+}
+
+fn form_install(flatpak: bool) -> &'static str {
+    if std::env::current_exe().is_ok_and(|exe| crate::portable::under_scoop(&exe)) {
+        return "Scoop";
+    }
+    match bundle_type() {
+        Some(BundleType::Nsis | BundleType::Msi) => "Windows installer (setup.exe or msi)",
+        Some(BundleType::App | BundleType::Dmg) => "macOS (.dmg)",
+        Some(_) => "A Linux package",
+        None if flatpak => "A Linux package",
+        None if crate::portable::is_portable() => "Portable exe",
+        None => "Built it myself",
+    }
+}
+
+#[cfg(windows)]
+fn os_name() -> String {
+    let build = win_build();
+    let name = if build >= 22000 { 11 } else { 10 };
+    format!("Windows {name} (build {build})")
+}
+
+#[cfg(target_os = "macos")]
+fn os_name() -> String {
+    let v = std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    format!("macOS {v}")
+}
+
+#[cfg(target_os = "linux")]
+fn os_name() -> String {
+    // w piaskownicy Flatpaka /etc/os-release opisuje runtime, a nie system użytkownika
+    ["/run/host/os-release", "/etc/os-release"]
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .find_map(|s| pretty_name(&s))
+        .unwrap_or_else(|| "Linux".into())
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn pretty_name(os_release: &str) -> Option<String> {
+    os_release
+        .lines()
+        .find_map(|l| l.strip_prefix("PRETTY_NAME="))
+        .map(|v| v.trim_matches('"').to_string())
+}
+
+fn desktop() -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let nvidia = Path::new("/proc/driver/nvidia/version").exists();
+    let parts = [
+        std::env::var("XDG_CURRENT_DESKTOP").ok(),
+        std::env::var("XDG_SESSION_TYPE").ok(),
+        nvidia.then(|| "NVIDIA".into()),
+    ];
+    Some(parts.into_iter().flatten().collect::<Vec<_>>().join(", "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenith-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn the_log_survives_a_restart_and_a_torn_line() {
+        let dir = tmp("log");
+        let mut d = Disk::open(&dir).unwrap();
+        d.write(&Entry::info("one\ntwo")).unwrap();
+        d.file.write_all(b"{\"seq\":2,\"t\":1,\"lev").unwrap();
+        d.file.write_all(b"\n").unwrap();
+        d.write(&Entry::info(CLOSED)).unwrap();
+        let back = read(&dir);
+        let msgs: Vec<_> = back.iter().map(Entry::msg).collect();
+        assert_eq!(msgs, ["one\ntwo", CLOSED]);
+        drop(d);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_log_stays_under_two_files_of_one_megabyte() {
+        let dir = tmp("log-size");
+        let mut d = Disk::open(&dir).unwrap();
+        let big = "x".repeat(100_000);
+        for i in 0..35 {
+            d.write(&Entry::info(&format!("{i} {big}"))).unwrap();
+        }
+        for f in [FILE, OLD] {
+            let len = std::fs::metadata(dir.join(f)).unwrap().len();
+            assert!(len > 0 && len <= MAX_BYTES, "{f} {len}");
+        }
+        assert!(read(&dir).last().unwrap().msg().starts_with("34 "));
+        drop(d);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_panicking_thread_leaves_a_line_in_the_log() {
+        install_panic_hook();
+        let run = std::thread::Builder::new()
+            .name("doomed".into())
+            .spawn(|| panic!("kaboom token=abc"))
+            .unwrap();
+        assert!(run.join().is_err());
+        let _ = std::panic::take_hook();
+        let hit = diag::diag_logs(None)
+            .into_iter()
+            .find(|e| e.msg().contains("kaboom"));
+        let hit = hit.expect("no panic in the log");
+        assert!(hit.msg().starts_with("[panic] doomed: panicked at"));
+        assert!(!hit.msg().contains("abc"), "{}", hit.msg());
+    }
+
+    #[test]
+    fn crashes_are_picked_out_of_the_log() {
+        let list = (0..8)
+            .flat_map(|i| {
+                [
+                    Entry::info("[zaudio] fine"),
+                    Entry::info(&format!("{PANIC} {i}")),
+                    Entry::info(&format!("{UI_CRASH} {i}")),
+                ]
+            })
+            .collect();
+        let got = crashes(list);
+        assert_eq!(got.len(), MAX_CRASHES);
+        assert_eq!(got[4].msg(), "[ui crash] 7");
+    }
+
+    #[test]
+    fn the_bug_form_has_every_option_the_app_fills_in() {
+        let form = include_str!("../../.github/ISSUE_TEMPLATE/bug.yml").replace('\r', "");
+        let src = include_str!("report.rs");
+        let body = |name: &str| {
+            let at = src.find(&format!("fn {name}(")).unwrap();
+            src[at..at + src[at..].find("\n}").unwrap()].to_string()
+        };
+        let mut seen = 0;
+        for text in [body("form_os"), body("form_install")] {
+            let quoted = text.split('"').skip(1).step_by(2);
+            for opt in quoted.filter(|q| !matches!(*q, "macos" | "aarch64" | "x86")) {
+                assert!(form.contains(&format!("\n        - {opt}\n")), "{opt}");
+                seen += 1;
+            }
+        }
+        assert_eq!(seen, 18);
+        assert!(form.contains("id: log\n"));
+    }
+
+    #[test]
+    fn reads_the_distribution_name() {
+        let s = "NAME=Fedora\nPRETTY_NAME=\"Fedora Linux 43 (KDE)\"\nID=fedora\n";
+        assert_eq!(pretty_name(s).as_deref(), Some("Fedora Linux 43 (KDE)"));
+        assert_eq!(pretty_name("ID=x"), None);
+    }
+}

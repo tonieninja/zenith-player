@@ -1173,7 +1173,7 @@ mod app_id_tests {
 }
 
 #[cfg(windows)]
-mod snap {
+pub mod snap {
     use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP,
@@ -1183,7 +1183,7 @@ mod snap {
 
     const FIRST_WIN11_BUILD: u32 = 22000;
 
-    fn build() -> u32 {
+    pub fn build() -> u32 {
         let key: Vec<u16> = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\0"
             .encode_utf16()
             .collect();

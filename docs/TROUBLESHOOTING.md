@@ -72,6 +72,19 @@ Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same au
 most players and phones open them as they are. For an MP3 player, _Plugins → Offline downloads_ saves copies
 into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
 
+## Reporting a problem
+
+_Settings → General → Report a problem_ opens a GitHub issue with your version and system filled in and copies the
+log to your clipboard. The log has no cookies, tokens, user names or stream addresses.
+
+When Zenith doesn't start at all, attach `zenith.log` (and `zenith.old.log`, if it's there) from:
+
+- Windows: `%LOCALAPPDATA%\com.zenithplayer.desktop\logs`
+- Linux: `~/.local/share/com.zenithplayer.desktop/logs`
+- macOS: `~/Library/Logs/com.zenithplayer.desktop`
+
+The two files together stay under 2 MB. Nothing is written there during a private session.
+
 ## Environment variables
 
 Set before starting Zenith, mostly for finding problems:

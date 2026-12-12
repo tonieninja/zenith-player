@@ -48,6 +48,7 @@ mod recap;
 mod relay;
 mod remote;
 mod renderer;
+mod report;
 mod resolve_plan;
 mod room;
 mod scrobble_clean;
@@ -857,10 +858,11 @@ pub(crate) fn native_wayland() -> bool {
 }
 
 // komendy mini odtwarzacza i okien tekstu; każda inna jest dla nich zamknięta, więc błąd XSS w nich nie sięgnie sesji
-const AUX_COMMANDS: [&str; 6] = [
+const AUX_COMMANDS: [&str; 7] = [
     "aux_emit",
     "close_window",
     "db_rate",
+    "diag_ui_crash",
     "favorites_save",
     "lyrics_get",
     "ytm_action",
@@ -1061,6 +1063,7 @@ fn rpm_update_blocked() -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     mark("app start");
+    report::install_panic_hook();
     win_proxy::init();
     #[cfg(windows)]
     if !webview2_check::ensure() {
@@ -1126,6 +1129,9 @@ pub fn run() {
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);
+            }
+            if let Ok(dir) = app.path().app_log_dir() {
+                report::init(&dir);
             }
             portable::cleanup_old_exe();
             cover_cache::init(app.handle());
@@ -1476,6 +1482,8 @@ pub fn run() {
             discord::discord_disconnect,
             discord::discord_status,
             diag::diag_logs,
+            report::diag_system,
+            report::diag_ui_crash,
             diag::nerd_stats,
             cast::cast_discover,
             cast::cast_connect,
@@ -1538,6 +1546,7 @@ pub fn run() {
                 } else {
                     auto_update::apply_on_exit();
                 }
+                report::close();
             }
         });
 }

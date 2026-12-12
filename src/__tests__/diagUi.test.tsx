@@ -29,18 +29,31 @@ const NATIVE = {
   bitPerfect: false,
 };
 
+const SYSTEM = {
+  version: '4.11.0',
+  system: 'Windows 11 (build 26300) x86_64',
+  webview: '143.0.1',
+  desktop: null,
+  formOs: 'Windows 11',
+  formInstall: 'Portable exe',
+  crashes: [{ seq: 0, t: at(1, 0, 0), level: 'error', msg: '[panic] main: boom' }],
+};
+
 const invoke = vi.fn(async (cmd: string, args?: unknown): Promise<unknown> =>
   cmd === 'diag_logs'
     ? LOGS.filter((e) => e.seq > ((args as { after?: number } | undefined)?.after ?? 0))
     : cmd === 'nerd_stats'
       ? NATIVE
-      : undefined
+      : cmd === 'diag_system'
+        ? SYSTEM
+        : undefined
 );
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invoke(...(a as [string])),
 }));
 
-const { LogsSetting, filterLogs, formatLog } = await import('../components/LogsSetting');
+const { LogsSetting } = await import('../components/LogsSetting');
+const { bugUrl, filterLogs, formatLog, reportText } = await import('../utils/report');
 const { NerdStats, nerdRows } = await import('../components/player/NerdStats');
 const { translations } = await import('../i18n');
 type Entry = Parameters<typeof formatLog>[0];
@@ -63,12 +76,13 @@ describe('logs', () => {
     expect(filterLogs(list, 'info').map((e) => e.level)).toEqual(['info', 'warn', 'error']);
     expect(filterLogs(list, 'warn').map((e) => e.level)).toEqual(['warn', 'error']);
     expect(filterLogs(list, 'error').map((e) => e.level)).toEqual(['error']);
-    expect(formatLog(list[2])).toBe('01:02:07 WARN  [Zenith] upstream route failed');
+    expect(formatLog(list[2])).toBe('2026-01-01 01:02:07 WARN  [Zenith] upstream route failed');
   });
 
   it('copies the chosen level oldest first and shows the list newest first', async () => {
     const writeText = vi.fn(async (_: string) => undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    localStorage.setItem('zenith_plugins_enabled', '{"lyrics":true,"mini-player":false}');
     const el = document.createElement('div');
     document.body.appendChild(el);
     await act(async () => createRoot(el).render(<LogsSetting lang="en" />));
@@ -79,8 +93,18 @@ describe('logs', () => {
     act(() => [...el.querySelectorAll<HTMLElement>('[role="option"]')][2].click());
     act(() => button('Copy anonymized logs').click());
     await flush();
-    expect(writeText).toHaveBeenCalledWith(
-      '01:02:07 WARN  [Zenith] upstream route failed\n01:02:08 ERROR [zaudio] deck0 decode failed: eof'
+    expect(writeText.mock.calls[0][0]).toBe(
+      [
+        'Zenith 4.11.0 · Windows 11 (build 26300) x86_64 · Portable exe · WebView 143.0.1',
+        'Plugins: lyrics',
+        '',
+        'Crashes: 1',
+        '2026-01-01 01:00:00 ERROR [panic] main: boom',
+        '',
+        'Log:',
+        '2026-01-01 01:02:07 WARN  [Zenith] upstream route failed',
+        '2026-01-01 01:02:08 ERROR [zaudio] deck0 decode failed: eof',
+      ].join('\n')
     );
 
     expect(el.querySelector('[role="log"]')).toBeNull();
@@ -88,6 +112,33 @@ describe('logs', () => {
     await flush();
     const rows = [...el.querySelectorAll('.diag-log-row')].map((r) => r.className);
     expect(rows).toEqual(['diag-log-row is-error', 'diag-log-row is-warn']);
+  });
+});
+
+describe('bug report', () => {
+  it('keeps the newest lines within the GitHub limit', () => {
+    const logs = Array.from({ length: 3000 }, (_, i) => ({
+      ...(LOGS[0] as Entry),
+      msg: `${i} ${'x'.repeat(60)}`,
+    }));
+    const text = reportText(SYSTEM as never, logs);
+    expect(text.length).toBeLessThanOrEqual(55_000);
+    expect(text).toContain('2999 x');
+    expect(text).not.toContain(' 0 x');
+  });
+
+  it('opens the bug form with the version, system and package filled in', () => {
+    const linux = { ...SYSTEM, system: 'Fedora Linux 43 x86_64', desktop: 'KDE, wayland, NVIDIA' };
+    const url = new URL(bugUrl(linux as never));
+    expect(url.pathname).toBe('/tonieninja/zenith-player/issues/new');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      template: 'bug.yml',
+      version: '4.11.0',
+      os: 'Windows 11',
+      install: 'Portable exe',
+      desktop: 'Fedora Linux 43 x86_64, KDE, wayland, NVIDIA',
+    });
+    expect(new URL(bugUrl(SYSTEM as never)).searchParams.has('desktop')).toBe(false);
   });
 });
 

@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { reportProblem } from '../utils/report';
 
 type Props = { children: ReactNode };
 
@@ -8,6 +10,7 @@ const TEXT = {
     body: 'Playback may still be running. Reload the window to recover.',
     reload: 'Reload',
     copy: 'Copy error details',
+    report: 'Report a problem',
     copied: 'Copied',
   },
   pl: {
@@ -15,6 +18,7 @@ const TEXT = {
     body: 'Muzyka może nadal grać. Przeładuj okno, żeby znów działało.',
     reload: 'Przeładuj',
     copy: 'Kopiuj szczegóły błędu',
+    report: 'Zgłoś problem',
     copied: 'Skopiowano',
   },
   de: {
@@ -22,6 +26,7 @@ const TEXT = {
     body: 'Die Musik läuft vielleicht weiter. Lade das Fenster neu, damit es wieder funktioniert.',
     reload: 'Neu laden',
     copy: 'Fehlerdetails kopieren',
+    report: 'Problem melden',
     copied: 'Kopiert',
   },
   es: {
@@ -29,6 +34,7 @@ const TEXT = {
     body: 'Puede que la música siga sonando. Recarga la ventana para recuperarla.',
     reload: 'Recargar',
     copy: 'Copiar detalles del error',
+    report: 'Informar de un problema',
     copied: 'Copiado',
   },
   fr: {
@@ -36,6 +42,7 @@ const TEXT = {
     body: 'La musique continue peut-être. Rechargez la fenêtre pour la rétablir.',
     reload: 'Recharger',
     copy: "Copier les détails de l'erreur",
+    report: 'Signaler un problème',
     copied: 'Copié',
   },
   it: {
@@ -43,6 +50,7 @@ const TEXT = {
     body: 'La musica potrebbe continuare. Ricarica la finestra per ripristinarla.',
     reload: 'Ricarica',
     copy: "Copia i dettagli dell'errore",
+    report: 'Segnala un problema',
     copied: 'Copiato',
   },
   'pt-BR': {
@@ -50,6 +58,7 @@ const TEXT = {
     body: 'A música pode continuar tocando. Recarregue a janela para voltar ao normal.',
     reload: 'Recarregar',
     copy: 'Copiar detalhes do erro',
+    report: 'Relatar um problema',
     copied: 'Copiado',
   },
 };
@@ -59,21 +68,10 @@ function uiText() {
 }
 type State = { error: Error | null; copied?: boolean };
 
-const CRASH_KEY = 'zenith_crash_log';
-
-export function recordCrash(error: Error, stack?: string | null) {
-  try {
-    const prev = JSON.parse(localStorage.getItem(CRASH_KEY) || '[]') as unknown[];
-    const entry = {
-      at: new Date().toISOString(),
-      message: String(error?.message || error),
-      stack: String(error?.stack || '').slice(0, 4000),
-      component: String(stack || '').slice(0, 2000),
-    };
-    localStorage.setItem(CRASH_KEY, JSON.stringify([...prev, entry].slice(-20)));
-  } catch {
-    localStorage.removeItem(CRASH_KEY);
-  }
+// log z Rusta przetrwa restart i trafia do „Kopiuj logi”; małe okna też mogą w nim pisać
+function recordCrash(error: Error, component?: string | null) {
+  const text = `${location.pathname} ${error}\n${error?.stack ?? ''}\n${component ?? ''}`;
+  void invoke('diag_ui_crash', { text }).catch(() => undefined);
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -159,6 +157,23 @@ export class ErrorBoundary extends Component<Props, State> {
         >
           {this.state.copied ? txt.copied : txt.copy}
         </button>
+        {/* mini i tekst na ekranie nie mogą otwierać stron ani czytać logów */}
+        {!/mini|overlay/.test(location.pathname) && (
+          <button
+            type="button"
+            onClick={() => void reportProblem().catch(() => undefined)}
+            style={{
+              border: 0,
+              padding: '4px 8px',
+              background: 'transparent',
+              color: '#f6f7ff',
+              textDecoration: 'underline',
+              cursor: 'pointer',
+            }}
+          >
+            {txt.report}
+          </button>
+        )}
       </div>
     );
   }

@@ -3,27 +3,17 @@ import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
 import { pushToast } from './Toast';
 import { Select } from './ui/Select';
-
-export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
-export type LogEntry = { seq: number; t: number; level: LogLevel; msg: string };
+import {
+  copyReport,
+  filterLogs,
+  formatLog,
+  reportProblem,
+  type LogEntry,
+  type LogLevel,
+} from '../utils/report';
 
 // tyle samo trzyma bufor w Ruście
 const MAX_LINES = 1000;
-
-const RANK: Record<LogLevel, number> = { error: 0, warn: 1, info: 2, debug: 3 };
-
-// poziom działa jak próg: przy ostrzeżeniach widać też błędy
-export function filterLogs(list: LogEntry[], min: LogLevel): LogEntry[] {
-  return list.filter((e) => RANK[e.level] <= RANK[min]);
-}
-
-const pad = (n: number) => String(n).padStart(2, '0');
-
-export function formatLog(e: LogEntry): string {
-  const d = new Date(e.t * 1000);
-  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-  return `${time} ${e.level.toUpperCase().padEnd(5)} ${e.msg}`;
-}
 
 export function LogsSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
@@ -54,16 +44,11 @@ export function LogsSetting({ lang }: { lang: Language }) {
     };
   }, [open]);
 
-  // Rust anonimizuje wpisy przy zapisie, więc kopia jest bezpieczna także bez otwierania listy
   const copy = () =>
-    void invoke<LogEntry[]>('diag_logs')
-      .then((list) =>
-        navigator.clipboard.writeText(filterLogs(list, level).map(formatLog).join('\n') || '-')
-      )
-      .then(
-        () => pushToast(t.logsCopied, 'success'),
-        () => pushToast(t.loadFailed, 'error')
-      );
+    void copyReport(level).then(
+      () => pushToast(t.logsCopied, 'success'),
+      () => pushToast(t.loadFailed, 'error')
+    );
 
   const shown = filterLogs(logs, level).reverse();
   return (
@@ -112,6 +97,30 @@ export function LogsSetting({ lang }: { lang: Language }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+export function ReportSetting({ lang }: { lang: Language }) {
+  const t = translations[lang];
+  return (
+    <div className="settings-row-item settings-toggle-row">
+      <div className="settings-account-info">
+        <span className="setting-label">{t.reportTitle}</span>
+        <span className="plugin-desc">{t.reportDesc}</span>
+      </div>
+      <button
+        type="button"
+        className="lang-option-btn settings-action-btn"
+        onClick={() =>
+          void reportProblem().then(
+            () => pushToast(t.reportCopied, 'success'),
+            () => pushToast(t.loadFailed, 'error')
+          )
+        }
+      >
+        {t.reportButton}
+      </button>
     </div>
   );
 }

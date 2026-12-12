@@ -187,7 +187,7 @@ import { BrowserImport } from './components/BrowserImport';
 import { LicenseDialog } from './components/LicenseDialog';
 import { VoteCounts } from './components/player/VoteCounts';
 import { AutoUpdateSetting } from './components/AutoUpdateSetting';
-import { LogsSetting } from './components/LogsSetting';
+import { LogsSetting, ReportSetting } from './components/LogsSetting';
 import { addToCollection, listCollections, type Collection } from './api/library';
 import { PanelGapSetting } from './components/PanelGapSetting';
 import { CustomCssSetting } from './components/CustomCssSetting';
@@ -8923,6 +8923,7 @@ export default function App() {
               <AutoUpdateSetting lang={lang} />
               <LocalApiSetting lang={lang} />
               <LogsSetting lang={lang} />
+              <ReportSetting lang={lang} />
               <div className="settings-row-item settings-toggle-row">
                 <div className="settings-account-info">
                   <span className="setting-label">{t.downloadPage}</span>

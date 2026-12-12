@@ -1,8 +1,8 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-#[derive(Clone, Copy, Serialize, PartialEq, Debug)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Error,
@@ -11,12 +11,27 @@ pub enum Level {
     Debug,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
     seq: u64,
     t: u64,
     level: Level,
     msg: String,
+}
+
+impl Entry {
+    pub fn info(msg: &str) -> Self {
+        Self {
+            seq: 0,
+            t: crate::now_secs(),
+            level: Level::Info,
+            msg: msg.into(),
+        }
+    }
+
+    pub fn msg(&self) -> &str {
+        &self.msg
+    }
 }
 
 static LOG: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());
@@ -294,12 +309,31 @@ fn push(level: Level, line: String) {
     if g.len() >= MAX_LINES {
         g.pop_front();
     }
-    g.push_back(Entry {
-        seq: SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1,
+    let entry = Entry {
+        seq: next_seq(),
         t: crate::now_secs(),
         level,
         msg,
-    });
+    };
+    g.push_back(entry.clone());
+    drop(g);
+    crate::report::write(&entry);
+}
+
+fn next_seq() -> u64 {
+    SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+}
+
+/// Wstawia wpisy sprzed restartu na początek i oddaje te, które zdążyły powstać przed otwarciem pliku.
+pub fn restore(before: Vec<Entry>) -> Vec<Entry> {
+    let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
+    let early: Vec<Entry> = g.drain(..).collect();
+    let all = before.into_iter().chain(early.iter().cloned());
+    g.extend(all.map(|e| Entry {
+        seq: next_seq(),
+        ..e
+    }));
+    early
 }
 
 pub fn log(line: String) {
