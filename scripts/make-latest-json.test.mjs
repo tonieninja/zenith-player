@@ -6,6 +6,7 @@ import {
   REQUIRED,
   changelogNotes,
   missingPlatforms,
+  stamp,
   updaterPlatforms,
 } from './make-latest-json.mjs';
 
@@ -96,4 +97,14 @@ describe('changelogNotes', () => {
     const heads = read('CHANGELOG.md').match(/^## .*/gm);
     expect(heads).toEqual(releases);
   });
+});
+
+it('counts the hold from publishing, not from the build', () => {
+  const built = {
+    version: '9.8.7',
+    pub_date: '2026-01-01T00:00:00.000Z',
+    platforms: { a: { url: 'u' } },
+  };
+  const out = JSON.parse(stamp(JSON.stringify(built), Date.UTC(2026, 0, 5)));
+  expect(out).toEqual({ ...built, pub_date: '2026-01-05T00:00:00.000Z' });
 });

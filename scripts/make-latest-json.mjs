@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { readdirSync, readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -75,10 +75,20 @@ export function updaterPlatforms(bundleDir, base) {
   return platforms;
 }
 
+export const stamp = (json, now) =>
+  JSON.stringify({ ...JSON.parse(json), pub_date: new Date(now).toISOString() }, null, 2) + '\n';
+
 function main() {
+  if (process.argv[2] === '--stamp') {
+    const file = process.argv[3] || 'latest.json';
+    writeFileSync(file, stamp(readFileSync(file, 'utf8'), Date.now()));
+    return;
+  }
   const [bundleDir, versionArg, notesArg = ''] = process.argv.slice(2);
   if (!bundleDir || !versionArg) {
-    console.error('usage: make-latest-json.mjs <bundleDir> <version> [notes]');
+    console.error(
+      'usage: make-latest-json.mjs <bundleDir> <version> [notes] | --stamp <latest.json>'
+    );
     process.exit(2);
   }
   const version = versionArg.replace(/^v/, '');
