@@ -124,13 +124,22 @@ pub(crate) async fn send_webhook(url: &str, body: String) -> Result<u16, String>
     Ok(res.status().as_u16())
 }
 
-static LOGIN_SYNC_SCHEDULED: AtomicBool = AtomicBool::new(false);
+// pokolenie działającej pętli prób (0 = żadna); reset podbija LOGIN_CAPTURE_GEN, a stara pętla na nim się kończy
+static LOGIN_SYNC_GEN: AtomicU64 = AtomicU64::new(0);
 static LOGIN_CAPTURE_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn reset_login_sync_state() {
     auth_store::set_login_popup_sync_ready(false);
-    LOGIN_SYNC_SCHEDULED.store(false, Ordering::SeqCst);
     LOGIN_CAPTURE_GEN.fetch_add(1, Ordering::SeqCst);
+}
+
+fn claim_login_sync(slot: &AtomicU64, gen: u64) -> bool {
+    slot.swap(gen, Ordering::SeqCst) != gen
+}
+
+// stara pętla, kończąc się, nie może zwolnić miejsca pętli z nowszego pokolenia
+fn release_login_sync(slot: &AtomicU64, gen: u64) {
+    let _ = slot.compare_exchange(gen, 0, Ordering::SeqCst, Ordering::SeqCst);
 }
 
 fn login_popup_exists(app: &tauri::AppHandle) -> bool {
@@ -145,26 +154,27 @@ fn try_capture_login_session(app: &tauri::AppHandle) -> bool {
     auth_store::capture_login_session(app).unwrap_or(false)
 }
 
-fn schedule_login_cookie_sync(app: &tauri::AppHandle) {
-    if LOGIN_SYNC_SCHEDULED.swap(true, Ordering::SeqCst) {
+fn schedule_login_cookie_sync(app: &tauri::AppHandle, gen: u64) {
+    if !claim_login_sync(&LOGIN_SYNC_GEN, gen) {
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
-        struct WatchGuard;
+        struct WatchGuard(u64);
         impl Drop for WatchGuard {
             fn drop(&mut self) {
-                LOGIN_SYNC_SCHEDULED.store(false, Ordering::SeqCst);
+                release_login_sync(&LOGIN_SYNC_GEN, self.0);
             }
         }
-        let _guard = WatchGuard;
+        let _guard = WatchGuard(gen);
+        let stale = || LOGIN_CAPTURE_GEN.load(Ordering::SeqCst) != gen;
 
         auth_store::set_login_popup_sync_ready(true);
 
         for attempt in 0..15 {
             let delay_ms = 500 + attempt * 500;
             std::thread::sleep(std::time::Duration::from_millis(delay_ms));
-            if app.get_webview_window("google-login").is_none() {
+            if stale() || app.get_webview_window("google-login").is_none() {
                 return;
             }
             let (tx, rx) = std::sync::mpsc::channel();
@@ -182,7 +192,9 @@ fn schedule_login_cookie_sync(app: &tauri::AppHandle) {
                 .recv_timeout(std::time::Duration::from_secs(8))
                 .unwrap_or(false)
             {
-                emit_login_synced(&app);
+                if !stale() {
+                    emit_login_synced(&app);
+                }
                 return;
             }
         }
@@ -222,7 +234,7 @@ fn queue_login_capture(app: &tauri::AppHandle) {
             emit_login_synced(&app);
             return;
         }
-        schedule_login_cookie_sync(&app);
+        schedule_login_cookie_sync(&app, gen);
     });
 }
 
@@ -1425,6 +1437,24 @@ mod hotkey_tests {
         );
         assert!(parse_accelerator("Ctrl+KeyC").is_none());
         assert!(parse_accelerator("Ctrl+KeyQ").is_none());
+    }
+}
+
+#[cfg(test)]
+mod login_sync_tests {
+    use super::*;
+
+    #[test]
+    fn a_reset_during_login_sync_leaves_one_loop() {
+        let slot = AtomicU64::new(0);
+        assert!(claim_login_sync(&slot, 3));
+        assert!(!claim_login_sync(&slot, 3));
+        // po resecie nowe pokolenie przejmuje miejsce, a stara pętla kończąc się go nie zwalnia
+        assert!(claim_login_sync(&slot, 5));
+        release_login_sync(&slot, 3);
+        assert!(!claim_login_sync(&slot, 5));
+        release_login_sync(&slot, 5);
+        assert!(claim_login_sync(&slot, 5));
     }
 }
 
