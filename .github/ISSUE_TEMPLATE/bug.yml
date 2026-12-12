@@ -13,7 +13,7 @@ body:
     id: version
     attributes:
       label: Zenith version
-      description: Settings → General shows it next to Check for updates.
+      description: Settings → General shows it next to Check for updates. Report a problem there fills in this page for you.
     validations:
       required: true
   - type: dropdown
@@ -28,6 +28,8 @@ body:
         - Linux (deb)
         - Linux (rpm)
         - Linux (AppImage)
+        - Linux (Flatpak)
+        - Linux (AUR, Nix or your own build)
         - macOS (Apple Silicon)
         - macOS (Intel)
     validations:
@@ -46,7 +48,7 @@ body:
         - Windows installer (setup.exe or msi)
         - Portable exe
         - Scoop
-        - A Linux package (deb, rpm or AppImage)
+        - A Linux package
         - macOS (.dmg)
         - Built it myself
     validations:
@@ -55,7 +57,10 @@ body:
     id: log
     attributes:
       label: Log
-      description: Start Zenith with `ZENITH_DEBUG=1` and paste what it prints. There are no cookies in it.
+      description: >-
+        Settings → General → Report a problem puts the log in your clipboard, so paste it here. Cookies, tokens, your
+        user name and stream addresses are already removed. If Zenith doesn't start, attach the zenith.log file
+        described in docs/TROUBLESHOOTING.md.
       render: text
   - type: textarea
     id: extra

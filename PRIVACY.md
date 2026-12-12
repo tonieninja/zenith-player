@@ -21,12 +21,14 @@ Zenith keeps its data in folders named after the app:
   build uses the same ones)
 - Linux: `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
   `~/.cache/com.zenithplayer.desktop`
-- macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop`
-  and `~/Library/WebKit/com.zenithplayer.desktop`
+- macOS: `~/Library/Application Support/com.zenithplayer.desktop`, `~/Library/Caches/com.zenithplayer.desktop`,
+  `~/Library/WebKit/com.zenithplayer.desktop` and `~/Library/Logs/com.zenithplayer.desktop`
 
 Together they hold your settings and favorites, listening history and stats, saved offline tracks, the karaoke
 model, cached covers and lyrics, window positions, plugin settings and your own plugins, the web view's own data,
-and a list of the last 20 crashes (error text only) to help when you report a bug.
+and a log of recent events and errors (up to 2 MB) to help when you report a bug. Cookies, tokens, e-mail addresses,
+your user name and stream addresses are removed before anything is logged; the ids of songs you play can be in it,
+except in a private session, which isn't logged to disk. The log leaves your computer only if you paste it somewhere.
 
 When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. On Windows the
 file is encrypted with your Windows account (DPAPI). On Linux and macOS it's readable only by your user. The
