@@ -1898,6 +1898,7 @@ pub mod headless {
             }
             return;
         }
+        let replaced = url.is_some();
         let started = match url {
             Some(url) if fade > 0.0 => match crossfade(url.clone(), fade).await {
                 Ok(_) => true,
@@ -1925,9 +1926,9 @@ pub mod headless {
             mark_started(i, listened);
             return;
         }
-        // bez sieci padłby i następny, więc utwór czeka na swoim miejscu; grający jeszcze ogon dogra do końca
+        // bez sieci padłby i następny, więc utwór czeka na miejscu; ogon poprzedniego bez nowego adresu dogra do końca
         if is_headless() && !reachable().await {
-            if !overtaken() && snapshot().paused {
+            if !overtaken() && (replaced || snapshot().paused) {
                 resume_when_online(i, None);
             }
             return;
@@ -2196,15 +2197,16 @@ pub mod headless {
     /// Jak okno po zerwanym strumieniu: świeży adres i ta sama sekunda, bez sieci czekanie, a dopiero potem następny.
     async fn recover(i: usize, t: f64, fresh: bool) {
         let manual = MANUAL.load(Ordering::SeqCst);
-        if fresh && resume_at(i, t, manual).await {
-            return;
-        }
+        // bez sieci rozwiązywanie adresu kręciłoby się do 45 s, a i tak niczego nie da
         let online = reachable().await;
         if !still_on(i, manual) {
             return;
         }
         if !online {
             return resume_when_online(i, Some(t));
+        }
+        if fresh && resume_at(i, t, manual).await {
+            return;
         }
         if ERR_STREAK.load(Ordering::SeqCst) >= 3 {
             save_state();
