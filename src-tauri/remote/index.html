@@ -200,7 +200,22 @@ if(onSite&&/(^|&)k=/.test(location.hash.slice(1)))localStorage.setItem('zenithRe
 const RS=new URLSearchParams(onSite?location.hash.slice(1)||localStorage.getItem('zenithRelay')||'':'');
 const relay=RS.get('k')&&RS.get('r')&&window.crypto&&crypto.subtle?{srv:(RS.get('s')||'https://ntfy.sh').replace(/\/+$/,''),room:RS.get('r'),k:RS.get('k')}:null;
 let es=null,helloT=0,heardAt=0,sentAt=0,skew=0,cryptoKey=null;
-const auth=()=>`pin=${encodeURIComponent(pin)}&key=${encodeURIComponent(key)}`;
+// pilot w sieci lokalnej chodzi po HTTP, a tam przeglądarka nie daje crypto.subtle, stąd własny SHA-256
+const H0=[],KC=[];for(let p=2,c=0;c<64;p++){let i=2;while(i*i<=p&&p%i)i++;if(i*i>p){const f=x=>(x%1)*4294967296|0;if(c<8)H0[c]=f(Math.sqrt(p));KC[c++]=f(Math.cbrt(p))}}
+function sha256(m){const n=m.length,d=new DataView(new ArrayBuffer((n+72>>6)<<6)),h=[...H0],w=[],r=(x,k)=>x>>>k|x<<32-k;
+ new Uint8Array(d.buffer).set(m);d.setUint8(n,128);d.setUint32(d.byteLength-4,n*8);
+ for(let o=0;o<d.byteLength;o+=64){let[a,b,c,e,f,g,u,v]=h;
+  for(let i=0;i<64;i++){if(i<16)w[i]=d.getInt32(o+i*4);else{const x=w[i-15],y=w[i-2];w[i]=w[i-16]+(r(x,7)^r(x,18)^x>>>3)+w[i-7]+(r(y,17)^r(y,19)^y>>>10)|0}
+   const t=v+(r(f,6)^r(f,11)^r(f,25))+(f&g^~f&u)+KC[i]+w[i]|0,z=(r(a,2)^r(a,13)^r(a,22))+(a&b^a&c^b&c)|0;v=u;u=g;g=f;f=e+t|0;e=c;c=b;b=a;a=t+z|0}
+  [a,b,c,e,f,g,u,v].forEach((x,i)=>{h[i]=h[i]+x|0})}
+ const out=new DataView(new ArrayBuffer(32));h.forEach((x,i)=>out.setInt32(i*4,x));return new Uint8Array(out.buffer)}
+function mac(k,s){const e=new TextEncoder();let b=e.encode(k);if(b.length>64)b=sha256(b);const pad=x=>Uint8Array.from({length:64},(_,i)=>(b[i]||0)^x);
+ return[...sha256([...pad(92),...sha256([...pad(54),...e.encode(s)])])].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const askPin=()=>{$('pin').classList.add('show');$('pinin').focus()};
+const nonce=async()=>{const r=await fetch('/api/nonce',H);if(!r.ok)throw 0;return r.json()};
+// null: nie ma się czym przedstawić; PIN i klucz nie wychodzą z telefonu, idzie tylko podpis liczby od serwera
+async function auth(){const{n,pair}=await nonce();if(pair?!key:!pin)return null;
+ return pair?`id=${mac(key,'id').slice(0,16)}&n=${n}&h=${mac(key,'key:'+n)}`:`n=${n}&h=${mac(pin,'pin:'+n)}`}
 let ws=null,st={},seeking=false,volDrag=false,raf=0,req=0,retry=0,rt=0,lastQueueKey='';
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -272,16 +287,18 @@ function lyrTick(){
  if(i!==lyrIdx){const ps=$('lyr').children;for(let k=0;k<ps.length;k++){ps[k].className=k===i?'on':k<i?'past':''}lyrIdx=i;const cur=ps[i];if(cur)scrollWithin($('lyr'),cur,true)}
  if(st.isPlaying)lyrTimer=setTimeout(lyrTick,250);
 }
-function connect(){
+let turn=0;
+async function connect(){
  // powrót na kartę i zaplanowane ponowienie nie mogą otworzyć dwóch gniazd naraz
- clearTimeout(rt);if(ws){ws.onclose=null;try{ws.close()}catch(e){console.debug(e)}}
- const proto=location.protocol==='https:'?'wss':'ws';
- const s=new WebSocket(`${proto}://${location.host}/ws?${auth()}`);ws=s;
- const later=ms=>{rt=setTimeout(connect,ms)};
+ clearTimeout(rt);if(ws){ws.onclose=null;try{ws.close()}catch(e){console.debug(e)}ws=null}
+ const me=++turn,later=ms=>{rt=setTimeout(connect,ms)},again=()=>later(Math.min(10000,500*2**retry++));
+ let q;try{q=await auth()}catch{if(me===turn){setConn(false);again()}return}
+ if(me!==turn)return;if(!q){askPin();return}
+ const s=new WebSocket(`ws://${location.host}/ws?${q}`);ws=s;
  s.onopen=()=>{retry=0;setConn(true);$('pin').classList.remove('show')};
  s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMsg(m)};
  s.onclose=()=>{if(ws!==s)return;setConn(false);ws=null;
-  fetch('/api/state?'+auth(),H).then(r=>{if(ws)return;if(r.status===401){$('pin').classList.add('show');$('pinin').focus()}else if(r.status===429){toast(T('tooMany'));later(60000)}else later(Math.min(10000,500*2**retry++))}).catch(()=>{if(!ws)later(Math.min(10000,500*2**retry++))})};
+  auth().then(q=>q?fetch('/api/state?'+q,H):{status:401}).then(r=>{if(me!==turn)return;if(r.status===401)askPin();else if(r.status===429){toast(T('tooMany'));later(60000)}else again()}).catch(()=>{if(me===turn)again()})};
 }
 function showResults(items){
  $('results').innerHTML=items.length?items.map((x,i)=>`<div class="it" data-r="${i}"><button class="main" data-a="playTrack">${img(x.cover)}<div class="m"><div class="t">${esc(x.title)}</div><div class="s">${esc(x.artist)}</div></div></button><div class="acts"><button data-a="playTrack" aria-label="${T('play')}"><svg viewBox="0 0 24 24"><path d="${ICON_PLAY}"/></svg></button><button data-a="playNextTrack" aria-label="${T('playNext')}"><svg viewBox="0 0 24 24"><path d="M3 10h11v2H3zm0-4h11v2H3zm0 8h7v2H3zm13-1v8l6-4z"/></svg></button><button data-a="addTrack" aria-label="${T('add')}"><svg viewBox="0 0 24 24"><path d="M14 10H3v2h11v-2zm0-4H3v2h11V6zm4 8v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM3 16h7v-2H3v2z"/></svg></button></div></div>`).join(''):`<div class="empty">${T('noRes')}</div>`;
@@ -322,8 +339,9 @@ if(relay)fetch('manifest.webmanifest').then(r=>r.json()).then(m=>{const abs=u=>n
  document.querySelector('link[rel=manifest]').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m))}).catch(()=>{});
 (async()=>{if(relay){relayConnect();return}
  if(onSite){$('title').textContent=T('scan');$('artist').textContent=T('scanWhere');return}
- const t=new URLSearchParams(location.search).get('pair');
- if(t){try{const r=await fetch('/api/pair?t='+encodeURIComponent(t)+(key?'&old='+encodeURIComponent(key):''),H);if(r.ok){const j=await r.json();key=j.key;localStorage.setItem('zenithRemoteKey',key);toast(T('paired'))}else if(!key){toast(T('used'))}}catch(e){console.debug(e)}
+ // kod z QR jest za „#”, więc nie trafia do żadnego żądania; klucz telefonu obie strony liczą z niego same
+ const t=new URLSearchParams(location.hash.slice(1)).get('pair');
+ if(t){try{const{n}=await nonce();const r=await fetch(`/api/pair?n=${n}&h=${mac(t,'pair:'+n)}`+(key?'&id='+mac(key,'id').slice(0,16):''),H);if(r.ok){key=mac(t,'new:'+n).slice(0,48);localStorage.setItem('zenithRemoteKey',key);toast(T('paired'))}else if(!key){toast(T('used'))}}catch(e){console.debug(e)}
   history.replaceState(null,'','/')}
  connect()})();
 })();

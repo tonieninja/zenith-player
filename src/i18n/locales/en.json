@@ -447,6 +447,7 @@
   "remoteFwBusy": "Waiting for Windows...",
   "remoteFwBlocked": "Windows Firewall has a rule that blocks Zenith (it appears when the Windows \"Allow access\" popup is cancelled). Allow it once to replace it.",
   "remoteFwFailed": "Windows didn't add the rule. Click again and choose Yes in the Windows prompt. If no prompt shows up, sign in to an administrator account.",
+  "remoteLinuxFw": "A firewall is on. If the phone can't connect, run this in a terminal:",
   "pluginOnCount": "{on} of {n} on",
   "pluginNoMatch": "No plugins match that.",
   "offlineBadge": "Offline",

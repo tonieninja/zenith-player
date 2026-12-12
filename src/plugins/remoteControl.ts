@@ -232,6 +232,8 @@ export interface FirewallStatus {
   ruleOk: boolean;
   publicNetwork: boolean;
   blocked: boolean;
+  /** Polecenie otwierające port na Linuksie; null, gdy zapora nie przeszkadza albo to inny system. */
+  openPort?: string | null;
 }
 
 export async function getFirewallStatus(): Promise<FirewallStatus | null> {

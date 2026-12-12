@@ -1,6 +1,6 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
-import { webcrypto } from 'node:crypto';
+import { createHmac, webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
 
 const LOG = resolve('src-tauri', process.env.ZENITH_REMOTE_E2E_LOG || 'target-e2e-cmds.log');
@@ -40,6 +40,47 @@ test('manifest and icons for the home-screen app', async ({ request }) => {
   expect(await (await request.get('/')).text()).toContain(
     'rel="apple-touch-icon" href="icon-256.png"'
   );
+});
+
+// sieć lokalna to zwykłe HTTP: w adresach mogą iść tylko podpisy jednorazowej liczby
+const mac = (k: string, s: string) => createHmac('sha256', k).update(s).digest('hex');
+const N = 'ab'.repeat(16);
+
+async function watchUrls(page: Page, pair: boolean) {
+  const urls: string[] = [];
+  page.on('request', (r) => urls.push(r.url()));
+  await page.routeWebSocket(/\/ws\?/, (ws) => void urls.push(ws.url()));
+  await page.route('**/api/nonce', (r) => r.fulfill({ json: { n: N, pair } }));
+  await page.route('**/api/pair?*', (r) => r.fulfill({ json: {} }));
+  return {
+    query: (path: string) => {
+      const u = urls.findLast((x) => new URL(x).pathname === path);
+      return u ? Object.fromEntries(new URL(u).searchParams) : null;
+    },
+    all: () => urls.map((u) => u.split('#')[0]).join('\n'),
+  };
+}
+
+test('the QR code and the phone key never leave the phone', async ({ page }) => {
+  const sent = await watchUrls(page, true);
+  const code = '0123456789abcdef01234567';
+  await page.goto(`/#pair=${code}`);
+  const key = mac(code, `new:${N}`).slice(0, 48);
+  await expect
+    .poll(() => sent.query('/ws'))
+    .toEqual({ id: mac(key, 'id').slice(0, 16), n: N, h: mac(key, `key:${N}`) });
+  expect(sent.query('/api/pair')).toEqual({ n: N, h: mac(code, `pair:${N}`) });
+  expect(sent.all()).not.toContain(code);
+  expect(sent.all()).not.toContain(key);
+});
+
+test('the PIN never leaves the phone', async ({ page }) => {
+  const sent = await watchUrls(page, false);
+  const pin = 'zażółć ' + 'x'.repeat(70);
+  await page.addInitScript((p) => localStorage.setItem('zenithRemotePin', p), pin);
+  await page.goto('/');
+  await expect.poll(() => sent.query('/ws')).toEqual({ n: N, h: mac(pin, `pin:${N}`) });
+  expect(sent.all()).not.toContain(encodeURIComponent(pin));
 });
 
 test('PIN gate, state and controls', async ({ page }) => {
@@ -357,13 +398,16 @@ test('reconnect after a drop keeps a single socket', async ({ page }) => {
     await new Promise((r) => setTimeout(r, 150));
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await page.waitForTimeout(2500);
-  const open = await page.evaluate(
-    () =>
-      (window as unknown as { __socks: WebSocket[] }).__socks.filter(
-        (s) => s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING
-      ).length
-  );
-  expect(open).toBe(1);
+  const open = () =>
+    page.evaluate(
+      () =>
+        (window as unknown as { __socks: WebSocket[] }).__socks.filter(
+          (s) => s.readyState === WebSocket.OPEN || s.readyState === WebSocket.CONNECTING
+        ).length
+    );
+  await expect.poll(open, { timeout: 15_000 }).toBe(1);
+  // zaplanowane ponowienie rusza najpóźniej po sekundzie i nie może dołożyć drugiego gniazda
+  await page.waitForTimeout(1500);
+  expect(await open()).toBe(1);
   await expect(page.locator('#dot')).toHaveClass(/on/);
 });

@@ -1195,6 +1195,12 @@ export function PluginsPanel({
                 </button>
               </div>
             )}
+            {remoteOn && fw?.openPort && !remoteInfo?.clients && (
+              <div className="remote-fw-warn" data-testid="remote-open-port">
+                <span>{t.remoteLinuxFw}</span>
+                <pre className="plugin-desc linux-rules">{fw.openPort}</pre>
+              </div>
+            )}
             {remoteOn && remoteInfo?.qrSvg && (
               <div
                 className="remote-qr"

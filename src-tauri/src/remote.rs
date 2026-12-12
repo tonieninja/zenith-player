@@ -11,6 +11,7 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -55,7 +56,8 @@ lazy_static::lazy_static! {
     static ref GLOBAL_FAILS: Mutex<GlobalFails> = Mutex::new(GlobalFails::default());
     static ref CLIENTS: Mutex<u32> = Mutex::new(0);
     static ref LAST_LYRICS: Mutex<String> = Mutex::new(String::new());
-    static ref DEVICE_KEYS: Mutex<std::collections::VecDeque<String>> = Mutex::new(Default::default());
+    static ref DEVICE_KEYS: Mutex<VecDeque<Device>> = Mutex::new(Default::default());
+    static ref NONCES: Mutex<VecDeque<(IpAddr, String, Instant)>> = Mutex::new(Default::default());
     static ref KEYS_FILE: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
     // podbijany przy każdej zmianie uprawnień; połączone telefony sprawdzają wtedy dostęp od nowa
     static ref GEN: tokio::sync::watch::Sender<u64> = tokio::sync::watch::channel(0).0;
@@ -149,9 +151,9 @@ pub(crate) fn ct_eq(a: &str, b: &str) -> bool {
 
 fn save_keys() {
     let path = KEYS_FILE.lock().ok().and_then(|g| g.clone());
-    let keys: Vec<String> = DEVICE_KEYS
+    let keys: Vec<(String, u64)> = DEVICE_KEYS
         .lock()
-        .map(|k| k.iter().cloned().collect())
+        .map(|k| k.iter().map(|d| (d.key.clone(), d.seen)).collect())
         .unwrap_or_default();
     if let Some(p) = path {
         // ucięty plik przy awarii wylogowałby wszystkie sparowane telefony
@@ -160,16 +162,31 @@ fn save_keys() {
     }
 }
 
-fn load_keys(path: std::path::PathBuf) {
-    let keys: Vec<String> = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    if let Ok(mut k) = DEVICE_KEYS.lock() {
-        k.clear();
-        for x in keys.into_iter().filter(|x| x.len() == 48) {
-            add_device_key(&mut k, x, None);
+fn parse_keys(body: &str, today: u64) -> VecDeque<Device> {
+    // do 4.10 plik miał same klucze bez daty; liczą się jak użyte dziś
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Stored {
+        Old(String),
+        Dated(String, u64),
+    }
+    let mut out = VecDeque::new();
+    for x in serde_json::from_str::<Vec<Stored>>(body).unwrap_or_default() {
+        let (key, seen) = match x {
+            Stored::Old(k) => (k, today),
+            Stored::Dated(k, d) => (k, d),
+        };
+        if key.len() == 48 && fresh(seen, today) {
+            add_device_key(&mut out, Device { key, seen }, None);
         }
+    }
+    out
+}
+
+fn load_keys(path: std::path::PathBuf) {
+    let body = std::fs::read_to_string(&path).unwrap_or_default();
+    if let Ok(mut k) = DEVICE_KEYS.lock() {
+        *k = parse_keys(&body, today());
     }
     if let Ok(mut f) = KEYS_FILE.lock() {
         *f = Some(path);
@@ -178,14 +195,87 @@ fn load_keys(path: std::path::PathBuf) {
 
 type Fails = std::collections::HashMap<IpAddr, (u32, Option<Instant>)>;
 
-fn key_ok(q: &PinQuery) -> bool {
-    q.key.as_deref().is_some_and(|k| {
-        !k.is_empty()
-            && DEVICE_KEYS
-                .lock()
-                .map(|s| s.iter().any(|x| x == k))
-                .unwrap_or(false)
-    })
+#[derive(Clone)]
+struct Device {
+    key: String,
+    // dzień ostatniego połączenia, licząc od 1970
+    seen: u64,
+}
+
+const KEY_DAYS: u64 = 90;
+
+fn today() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() / 86_400)
+}
+
+fn fresh(seen: u64, today: u64) -> bool {
+    today.saturating_sub(seen) <= KEY_DAYS
+}
+
+// HTTP w sieci lokalnej każdy może podsłuchać, więc PIN ani klucz nigdy nie jadą wprost, tylko jako podpis liczby
+fn mac(secret: &str, msg: &str) -> String {
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+    let tag = ring::hmac::sign(&key, msg.as_bytes());
+    tag.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn key_id(key: &str) -> String {
+    mac(key, "id")[..16].to_string()
+}
+
+const NONCE_TTL: Duration = Duration::from_secs(60);
+
+fn add_nonce(ip: IpAddr) -> Option<String> {
+    let n = random_hex(16)?;
+    let mut q = NONCES.lock().ok()?;
+    q.retain(|(_, _, at)| at.elapsed() < NONCE_TTL);
+    // limit na adres: jedno urządzenie nie wypchnie liczb pozostałym
+    if q.iter().filter(|(i, _, _)| *i == ip).count() >= 64 {
+        let oldest = q.iter().position(|(i, _, _)| *i == ip)?;
+        q.remove(oldest);
+    }
+    q.push_back((ip, n.clone(), Instant::now()));
+    Some(n)
+}
+
+// każda liczba działa raz, więc powtórzone żądanie z podsłuchu nic nie da
+fn take_nonce(n: &str, ip: IpAddr) -> bool {
+    let Ok(mut q) = NONCES.lock() else {
+        return false;
+    };
+    let found = q
+        .iter()
+        .position(|(i, x, at)| *i == ip && x == n && at.elapsed() < NONCE_TTL);
+    found.is_some_and(|i| q.remove(i).is_some())
+}
+
+/// Kim jest połączony telefon; po zmianie uprawnień sprawdzany od nowa.
+#[derive(Clone, Debug, PartialEq)]
+enum Who {
+    Key(String),
+    Pin(String),
+}
+
+fn paired_key(q: &Proof) -> Option<String> {
+    let (id, n, h) = (q.id.as_deref()?, q.n.as_deref()?, q.h.as_deref()?);
+    let today = today();
+    let mut keys = DEVICE_KEYS.lock().ok()?;
+    let d = keys
+        .iter_mut()
+        .find(|d| ct_eq(id, &key_id(&d.key)) && fresh(d.seen, today))?;
+    if !ct_eq(h, &mac(&d.key, &format!("key:{n}"))) {
+        return None;
+    }
+    let key = d.key.clone();
+    let save = d.seen != today;
+    d.seen = today;
+    drop(keys);
+    if save {
+        save_keys();
+    }
+    Some(key)
 }
 
 fn server_auth() -> Option<(String, bool)> {
@@ -200,28 +290,32 @@ fn only_paired(pin: &str, pair: bool) -> bool {
     pair || pin.is_empty()
 }
 
-fn auth_ok(q: &PinQuery, ip: IpAddr) -> Result<(), StatusCode> {
-    if key_ok(q) {
-        return Ok(());
+// o drodze decyduje tryb: w trybie QR sam klucz, w trybie PIN sam PIN, więc zmiana PIN-u odcina wszystkich
+fn auth(q: &Proof, ip: IpAddr) -> Result<Who, StatusCode> {
+    let n = q.n.as_deref().unwrap_or("");
+    if !take_nonce(n, ip) {
+        return Err(StatusCode::UNAUTHORIZED);
     }
     // bez wpisu serwera (start, zmiana portu, zatrzymanie) nie ma PIN-u do porównania, więc nikt nie wchodzi
     let Some((pin, pair)) = server_auth() else {
         return Err(StatusCode::UNAUTHORIZED);
     };
-    // w trybie QR wpuszcza tylko klucz z parowania, jak obiecuje opis przełącznika; PIN dałby drugą furtkę
     if only_paired(&pin, pair) {
-        return Err(StatusCode::UNAUTHORIZED);
+        return paired_key(q).map(Who::Key).ok_or(StatusCode::UNAUTHORIZED);
     }
-    pin_ok(q.pin.as_deref(), &pin, ip)
+    pin_ok(q.h.as_deref(), &mac(&pin, &format!("pin:{n}")), ip)?;
+    Ok(Who::Pin(pin))
 }
 
-// ponowne sprawdzenie po zmianie uprawnień; nie liczy prób, bo telefon niczego tu nie zgaduje
-fn still_ok(q: &PinQuery) -> bool {
-    if key_ok(q) {
-        return true;
-    }
-    match server_auth() {
-        Some((pin, false)) => !pin.is_empty() && ct_eq(q.pin.as_deref().unwrap_or(""), &pin),
+fn still_ok(who: &Who) -> bool {
+    match (who, server_auth()) {
+        (Who::Key(k), Some((pin, pair))) => {
+            only_paired(&pin, pair)
+                && DEVICE_KEYS
+                    .lock()
+                    .is_ok_and(|d| d.iter().any(|d| d.key == *k))
+        }
+        (Who::Pin(p), Some((pin, pair))) => !only_paired(&pin, pair) && *p == pin,
         _ => false,
     }
 }
@@ -286,13 +380,7 @@ fn locked(ip: IpAddr) -> Result<std::sync::MutexGuard<'static, Fails>, StatusCod
 
 fn pin_ok(given: Option<&str>, want: &str, ip: IpAddr) -> Result<(), StatusCode> {
     let mut f = locked(ip)?;
-    let g = given.unwrap_or("").as_bytes();
-    let w = want.as_bytes();
-    let mut diff = (g.len() ^ w.len()) as u8;
-    for (i, b) in w.iter().enumerate() {
-        diff |= b ^ g.get(i).copied().unwrap_or(0);
-    }
-    if diff == 0 {
+    if ct_eq(given.unwrap_or(""), want) {
         f.remove(&ip);
         if let Ok(mut g) = GLOBAL_FAILS.lock() {
             g.strikes = 0;
@@ -304,78 +392,95 @@ fn pin_ok(given: Option<&str>, want: &str, ip: IpAddr) -> Result<(), StatusCode>
     }
 }
 
-#[derive(Deserialize, Default, Clone)]
-struct PinQuery {
-    pin: Option<String>,
-    key: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct PairQuery {
-    t: Option<String>,
-    // klucz, który telefon już ma; ponowne skanowanie QR podmienia go zamiast dokładać nowy
-    old: Option<String>,
+#[derive(Deserialize, Default)]
+struct Proof {
+    // liczba od serwera i jej podpis PIN-em, kluczem telefonu albo jednorazowym kodem z QR
+    n: Option<String>,
+    h: Option<String>,
+    // skrót klucza, który telefon już ma; ponowne skanowanie QR podmienia go zamiast dokładać nowy
+    id: Option<String>,
 }
 
 const MAX_DEVICE_KEYS: usize = 32;
 
 /// Przy limicie wypada najstarszy telefon, a nie wszystkie naraz.
-fn add_device_key(keys: &mut std::collections::VecDeque<String>, key: String, old: Option<&str>) {
+fn add_device_key(keys: &mut VecDeque<Device>, device: Device, old: Option<&str>) {
     if let Some(old) = old {
-        keys.retain(|k| k != old);
+        keys.retain(|d| key_id(&d.key) != old);
     }
     while keys.len() >= MAX_DEVICE_KEYS {
         keys.pop_front();
     }
-    keys.push_back(key);
+    keys.push_back(device);
 }
 
-async fn api_pair(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    Query(q): Query<PairQuery>,
-) -> Response {
+async fn api_pair(ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(q): Query<Proof>) -> Response {
     let ip = addr.ip();
+    let n = q.n.as_deref().unwrap_or("");
+    if !take_nonce(n, ip) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
     let mut f = match locked(ip) {
         Ok(f) => f,
         Err(c) => return c.into_response(),
     };
-    let ok = {
+    let code = {
         let mut g = match SERVER.lock() {
             Ok(g) => g,
             Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
         match g.as_mut() {
-            Some(s) if s.pair && ct_eq(q.t.as_deref().unwrap_or(""), &s.pair_token) => {
+            Some(s)
+                if s.pair
+                    && ct_eq(
+                        q.h.as_deref().unwrap_or(""),
+                        &mac(&s.pair_token, &format!("pair:{n}")),
+                    ) =>
+            {
                 let Some(t) = random_hex(12) else {
                     return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                 };
-                s.pair_token = t;
-                true
+                Some(std::mem::replace(&mut s.pair_token, t))
             }
-            _ => false,
+            _ => None,
         }
     };
-    if !ok {
+    let Some(code) = code else {
         record_fail(&mut f, ip);
         return StatusCode::UNAUTHORIZED.into_response();
-    }
+    };
     f.remove(&ip);
     drop(f);
-    let Some(key) = random_hex(24) else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    // telefon liczy ten sam klucz z kodu QR, więc odpowiedź nie musi go nieść
+    let device = Device {
+        key: mac(&code, &format!("new:{n}"))[..48].to_string(),
+        seen: today(),
     };
     if let Ok(mut k) = DEVICE_KEYS.lock() {
-        add_device_key(&mut k, key.clone(), q.old.as_deref());
+        add_device_key(&mut k, device, q.id.as_deref());
     }
     save_keys();
+    json_response("{}".into())
+}
+
+fn json_response(body: String) -> Response {
     (
         [
             (header::CONTENT_TYPE, "application/json"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        json!({ "key": key }).to_string(),
+        body,
     )
         .into_response()
+}
+
+async fn api_nonce(ConnectInfo(addr): ConnectInfo<SocketAddr>) -> Response {
+    match (add_nonce(addr.ip()), server_auth()) {
+        (Some(n), Some((pin, pair))) => {
+            json_response(json!({ "n": n, "pair": only_paired(&pin, pair) }).to_string())
+        }
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn manifest() -> Response {
@@ -587,43 +692,33 @@ async fn page() -> Response {
         .into_response()
 }
 
-async fn api_state(
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    Query(q): Query<PinQuery>,
-) -> Response {
-    if let Err(code) = auth_ok(&q, addr.ip()) {
-        return code.into_response();
+async fn api_state(ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(q): Query<Proof>) -> Response {
+    match auth(&q, addr.ip()) {
+        Ok(_) => json_response(aged_state()),
+        Err(code) => code.into_response(),
     }
-    let s = aged_state();
-    (
-        [
-            (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        s,
-    )
-        .into_response()
 }
 
 async fn ws_upgrade(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     ws: WebSocketUpgrade,
-    Query(q): Query<PinQuery>,
+    Query(q): Query<Proof>,
 ) -> Response {
-    if let Err(code) = auth_ok(&q, addr.ip()) {
-        return code.into_response();
+    match auth(&q, addr.ip()) {
+        Ok(who) => ws
+            .max_message_size(16 * 1024)
+            .on_upgrade(move |s| client(s, who))
+            .into_response(),
+        Err(code) => code.into_response(),
     }
-    ws.max_message_size(16 * 1024)
-        .on_upgrade(move |s| client(s, q))
-        .into_response()
 }
 
-async fn client(socket: WebSocket, q: PinQuery) {
+async fn client(socket: WebSocket, who: Who) {
     let (mut sink, mut stream) = socket.split();
     let mut rx = TX.subscribe();
     let mut gen = GEN.subscribe();
     // uprawnienia mogły się zmienić między sprawdzeniem PIN-u a zapisaniem się na zmiany
-    if !still_ok(&q) {
+    if !still_ok(&who) {
         let _ = sink.send(Message::Text(BYE.into())).await;
         let _ = sink.send(Message::Close(None)).await;
         return;
@@ -642,7 +737,7 @@ async fn client(socket: WebSocket, q: PinQuery) {
         loop {
             tokio::select! {
                 Ok(()) = gen.changed() => {
-                    if !still_ok(&q) {
+                    if !still_ok(&who) {
                         let _ = sink.send(Message::Text(BYE.into())).await;
                         let _ = sink.send(Message::Close(None)).await;
                         break;
@@ -731,7 +826,7 @@ fn info() -> RemoteInfo {
         .filter(|_| mdns)
         .map(|p| format!("http://zenith.local:{p}/"));
     let qr_url = match (&url, pair) {
-        (Some(u), Some(t)) => Some(format!("{u}?pair={t}")),
+        (Some(u), Some(t)) => Some(format!("{u}#pair={t}")),
         (u, _) => u.clone(),
     };
     let qr_svg = qr_url.as_deref().and_then(qr_svg);
@@ -842,6 +937,7 @@ async fn start_server(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, 
         .route("/icon-512.png", get(|| async { png(ICON_512) }))
         .route("/icon-maskable.png", get(|| async { png(ICON_MASKABLE) }))
         .route("/manifest.webmanifest", get(manifest))
+        .route("/api/nonce", get(api_nonce))
         .route("/api/pair", get(api_pair))
         .route("/api/state", get(api_state))
         .route("/ws", get(ws_upgrade))
@@ -1034,6 +1130,40 @@ pub struct FirewallStatus {
     pub public_network: bool,
     // reguła blokująca (np. po „Anuluj” w okienku zapory Windows) wygrywa z każdą regułą zezwalającą
     pub blocked: bool,
+    // polecenie otwierające port, gdy na Linuksie działa ufw albo firewalld go zamyka
+    pub open_port: Option<String>,
+}
+
+// „1025-65535/tcp 8765/tcp” z firewall-cmd; domyślna strefa Fedory ma otwarte wysokie porty
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn port_open(ports: &str, port: u16) -> bool {
+    ports
+        .split_whitespace()
+        .filter_map(|p| p.strip_suffix("/tcp"))
+        .any(|p| {
+            let (a, b) = p.split_once('-').unwrap_or((p, p));
+            matches!((a.parse::<u16>(), b.parse::<u16>()), (Ok(a), Ok(b)) if a <= port && port <= b)
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn linux_firewall(port: u16) -> Option<String> {
+    // reguły ufw czyta tylko root, więc bez niego wiadomo najwyżej, że ufw jest włączony
+    let ufw = std::fs::read_to_string("/etc/ufw/ufw.conf").unwrap_or_default();
+    if ufw
+        .lines()
+        .any(|l| l.trim().eq_ignore_ascii_case("enabled=yes"))
+    {
+        return Some(format!("sudo ufw allow {port}/tcp"));
+    }
+    let out = std::process::Command::new("firewall-cmd")
+        .arg("--list-ports")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    (!port_open(&String::from_utf8_lossy(&out.stdout), port)).then(|| {
+        format!("sudo firewall-cmd --permanent --add-port={port}/tcp && sudo firewall-cmd --reload")
+    })
 }
 
 #[cfg(windows)]
@@ -1089,12 +1219,23 @@ pub async fn remote_firewall_status() -> FirewallStatus {
                 public_network: out.starts_with('1'),
                 rule_ok: out.get(1..2) == Some("1"),
                 blocked: out.get(2..3) == Some("1"),
+                open_port: None,
             }
         })
         .await
         .unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let port = SERVER.lock().ok().and_then(|g| g.as_ref().map(|s| s.port));
+        let check = tokio::task::spawn_blocking(move || linux_firewall(port?));
+        FirewallStatus {
+            open_port: check.await.ok().flatten(),
+            ..Default::default()
+        }
+    }
+    // macOS sam pyta o zgodę przy pierwszym połączeniu
+    #[cfg(target_os = "macos")]
     {
         FirewallStatus::default()
     }
@@ -1213,16 +1354,57 @@ mod tests {
 
     #[test]
     fn pairing_past_the_limit_drops_only_the_oldest_phone_and_a_rescan_replaces_its_key() {
-        let mut keys = std::collections::VecDeque::new();
+        let dev = |k: &str| Device {
+            key: k.into(),
+            seen: 1,
+        };
+        let has = |keys: &VecDeque<Device>, k: &str| keys.iter().any(|d| d.key == k);
+        let mut keys = VecDeque::new();
         for i in 0..MAX_DEVICE_KEYS {
-            add_device_key(&mut keys, format!("k{i}"), None);
+            add_device_key(&mut keys, dev(&format!("k{i}")), None);
         }
-        add_device_key(&mut keys, "new".into(), None);
+        add_device_key(&mut keys, dev("new"), None);
         assert_eq!(keys.len(), MAX_DEVICE_KEYS);
-        assert!(!keys.contains(&"k0".to_string()) && keys.contains(&"k1".to_string()));
-        add_device_key(&mut keys, "again".into(), Some("k5"));
+        assert!(!has(&keys, "k0") && has(&keys, "k1") && has(&keys, "new"));
+        add_device_key(&mut keys, dev("again"), Some(&key_id("k5")));
         assert_eq!(keys.len(), MAX_DEVICE_KEYS);
-        assert!(!keys.contains(&"k5".to_string()) && keys.contains(&"k1".to_string()));
+        assert!(!has(&keys, "k5") && has(&keys, "again") && has(&keys, "k1"));
+    }
+
+    #[test]
+    fn a_phone_unused_for_three_months_has_to_pair_again() {
+        let k = |c: &str| c.repeat(48);
+        let body = format!(
+            r#"["{}",["{}",1000],["{}",909],["short",1000]]"#,
+            k("a"),
+            k("b"),
+            k("c")
+        );
+        let keys = parse_keys(&body, 1000);
+        let got: Vec<_> = keys.iter().map(|d| (d.key.clone(), d.seen)).collect();
+        assert_eq!(got, [(k("a"), 1000), (k("b"), 1000)]);
+    }
+
+    #[test]
+    fn a_number_from_the_server_works_once_and_only_for_its_address() {
+        let (a, b): (IpAddr, IpAddr) =
+            ("10.250.1.1".parse().unwrap(), "10.250.1.2".parse().unwrap());
+        let n = add_nonce(a).unwrap();
+        assert!(!take_nonce(&n, b));
+        assert!(take_nonce(&n, a) && !take_nonce(&n, a));
+        let first = add_nonce(b).unwrap();
+        for _ in 0..100 {
+            add_nonce(a).unwrap();
+        }
+        assert!(take_nonce(&first, b));
+    }
+
+    #[test]
+    fn firewalld_ranges_are_read() {
+        assert!(port_open("1025-65535/udp 1025-65535/tcp", 8765));
+        assert!(port_open("22/tcp 8765/tcp", 8765));
+        assert!(!port_open("1025-65535/udp 22/tcp", 8765));
+        assert!(!port_open("", 8765));
     }
 
     #[test]
@@ -1275,6 +1457,24 @@ mod tests {
         assert!(!is_lan("8.8.8.8".parse().unwrap()));
         assert!(!is_lan("2001:db8::1".parse().unwrap()));
     }
+    fn get(port: u16, path: &str) -> String {
+        http(
+            port,
+            &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
+        )
+    }
+
+    fn nonce(port: u16) -> String {
+        let r = get(port, "/api/nonce");
+        let i = r.find("\"n\":\"").expect(&r) + 5;
+        r[i..i + 32].to_string()
+    }
+
+    fn pin_proof(port: u16, pin: &str) -> String {
+        let n = nonce(port);
+        format!("n={n}&h={}", mac(pin, &format!("pin:{n}")))
+    }
+
     fn http(port: u16, req: &str) -> String {
         use std::io::{Read, Write};
         let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -1294,13 +1494,13 @@ mod tests {
         let r = tokio::task::spawn_blocking(move || {
             (
                 http(port, "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: evil.example\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n"),
-                http(port, "GET /ws?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"),
+                get(port, "/api/state?pin=1234"),
+                get(port, &format!("/api/state?{}", pin_proof(port, "1234"))),
+                http(port, "GET /api/nonce HTTP/1.1\r\nHost: evil.example\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/nonce HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nOrigin: https://evil.example\r\nConnection: close\r\n\r\n"),
+                get(port, &format!("/api/state?{}", pin_proof(port, "4321"))),
                 // obrazek albo fetch no-cors z obcej strony: bez własnego nagłówka, więc bez sprawdzania PIN-u
-                http(port, "GET /api/state?pin=0000 HTTP/1.1\r\nHost: 127.0.0.2\r\nConnection: close\r\n\r\n"),
+                http(port, "GET /api/nonce HTTP/1.1\r\nHost: 127.0.0.2\r\nConnection: close\r\n\r\n"),
             )
         })
         .await
@@ -1316,7 +1516,7 @@ mod tests {
             "{}",
             r.2
         );
-        assert!(r.5.starts_with("HTTP/1.1 101"), "{}", r.5);
+        assert!(r.5.starts_with("HTTP/1.1 401"), "{}", r.5);
         assert!(r.3.starts_with("HTTP/1.1 403"), "{}", r.3);
         assert!(r.4.starts_with("HTTP/1.1 403"), "{}", r.4);
         assert!(r.6.starts_with("HTTP/1.1 403"), "{}", r.6);
@@ -1332,17 +1532,11 @@ mod tests {
             let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
             s.set_read_timeout(Some(Duration::from_millis(800)))
                 .unwrap();
-            s.write_all(
-                b"GET /ws?pin=1234 HTTP/1.1
-Host: 127.0.0.1
-Connection: Upgrade
-Upgrade: websocket
-Sec-WebSocket-Version: 13
-Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
-
-",
-            )
-            .unwrap();
+            let proof = pin_proof(port, "1234");
+            let req = format!(
+                "GET /ws?{proof} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            );
+            s.write_all(req.as_bytes()).unwrap();
             let mut all = Vec::new();
             let mut buf = vec![0u8; 65536];
             let deadline = Instant::now() + Duration::from_secs(3);
@@ -1390,7 +1584,7 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
         assert!(!info().running);
         assert_eq!(
-            auth_ok(&PinQuery::default(), "127.0.0.1".parse().unwrap()),
+            auth(&Proof::default(), "127.0.0.1".parse().unwrap()),
             Err(StatusCode::UNAUTHORIZED)
         );
 
@@ -1399,29 +1593,24 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         let qr = info().qr_url.unwrap();
         let tok = qr.split("pair=").nth(1).unwrap().to_string();
         let r = tokio::task::spawn_blocking(move || {
-            let a = http(
-                port,
-                "GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n",
-            );
-            let b = http(
-                port,
-                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
-            );
-            let c = http(
-                port,
-                &format!("GET /api/pair?t={tok} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"),
-            );
-            let key = b
-                .split("\"key\":\"")
-                .nth(1)
-                .map(|x| x[..48].to_string())
-                .unwrap_or_default();
-            let d = http(
-                port,
-                &format!(
-                    "GET /api/state?key={key} HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n"
-                ),
-            );
+            let key_proof = |key: &str| {
+                let n = nonce(port);
+                format!("id={}&n={n}&h={}", key_id(key), mac(key, &format!("key:{n}")))
+            };
+            let a = get(port, &format!("/api/state?{}", key_proof(&"0".repeat(48))));
+            let n = nonce(port);
+            let pair = |n: &str| {
+                let h = mac(&tok, &format!("pair:{n}"));
+                get(port, &format!("/api/pair?n={n}&h={h}"))
+            };
+            let b = pair(&n);
+            let c = pair(&nonce(port));
+            let key = mac(&tok, &format!("new:{n}"))[..48].to_string();
+            assert!(!b.contains(&key), "{b}");
+            let q = format!("/api/state?{}", key_proof(&key));
+            let d = get(port, &q);
+            let replayed = get(port, &q);
+            assert!(replayed.starts_with("HTTP/1.1 401"), "{replayed}");
             let m = http(
                 port,
                 "GET /manifest.webmanifest HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
@@ -1431,11 +1620,7 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         .await
         .unwrap();
         assert!(r.0.starts_with("HTTP/1.1 401"), "{}", r.0);
-        assert!(
-            r.1.starts_with("HTTP/1.1 200") && r.1.contains("key"),
-            "{}",
-            r.1
-        );
+        assert!(r.1.starts_with("HTTP/1.1 200"), "{}", r.1);
         assert!(
             r.2.starts_with("HTTP/1.1 401"),
             "token must be single-use: {}",
@@ -1445,10 +1630,7 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         assert!(r.4.contains("Zenith Remote"), "{}", r.4);
         start_server(port, "1234".into(), true).await.unwrap();
         let r = tokio::task::spawn_blocking(move || {
-            http(
-                port,
-                "GET /api/state?pin=1234 HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Zenith-Remote: 1\r\nConnection: close\r\n\r\n",
-            )
+            get(port, &format!("/api/state?{}", pin_proof(port, "1234")))
         })
         .await
         .unwrap();
@@ -1508,23 +1690,6 @@ Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
         assert!(only_paired("", false));
         assert!(only_paired("123456", true));
         assert!(!only_paired("123456", false));
-    }
-
-    #[test]
-    fn a_paired_phone_skips_the_pin_lockout() {
-        let ip: IpAddr = "10.250.0.9".parse().unwrap();
-        let key = "k".repeat(48);
-        DEVICE_KEYS.lock().unwrap().push_back(key.clone());
-        FAILS
-            .lock()
-            .unwrap()
-            .insert(ip, (8, Some(Instant::now() + GLOBAL_WINDOW)));
-        let q = PinQuery {
-            pin: None,
-            key: Some(key.clone()),
-        };
-        assert_eq!(auth_ok(&q, ip), Ok(()));
-        DEVICE_KEYS.lock().unwrap().retain(|k| k != &key);
     }
 
     #[test]

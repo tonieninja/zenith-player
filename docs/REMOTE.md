@@ -8,8 +8,14 @@ Add the page to your home screen and it opens like an app.
 
 - Only local addresses get an answer, and a phone has to be paired with the QR code or know the PIN before it
   can do anything. Without a PIN the one-time QR link stays on.
-- On Windows tick the firewall option at the end of the installer or use the button in the plugin. On Linux open
-  the port yourself, for example `sudo ufw allow 8765/tcp`.
+- The page runs over plain HTTP, because browsers don't accept a certificate for a home address. The PIN, the QR
+  code and the phone's key are never sent: the phone signs a one-time number from Zenith with them, so someone
+  listening on the same Wi-Fi gets nothing to log in with. They could still see what's playing, and work out a
+  short PIN from what they recorded, so on a network you don't trust keep the QR link on.
+- With the QR link on only paired phones get in; with it off only the PIN counts, so changing the PIN cuts everyone
+  off. A phone you haven't used for 90 days has to pair again.
+- On Windows tick the firewall option at the end of the installer or use the button in the plugin. On Linux
+  Zenith shows the command to open the port when ufw or firewalld is on, for example `sudo ufw allow 8765/tcp`.
 - With the plugin off there's no server at all.
 - At school or in a hotel the network is often marked Public or blocks devices from seeing each other, see
   [Problems](TROUBLESHOOTING.md).
