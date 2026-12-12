@@ -277,6 +277,18 @@ fn take_from(calls: &Calls, limit: u32, video_id: &str, now: Instant) -> bool {
     true
 }
 
+// zapytanie bez odpowiedzi YouTube (np. brak sieci) nie zużywa limitu, inaczej utwór po awarii stałby 10 minut
+fn refund_call<T>(video_id: &str) -> Option<T> {
+    if let Some(e) = calls()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get_mut(video_id)
+    {
+        e.0 = e.0.saturating_sub(1);
+    }
+    None
+}
+
 fn calls_done(video_id: &str) {
     calls()
         .lock()
@@ -777,9 +789,9 @@ async fn player_request(
     visitor: Option<&str>,
     sts: Option<u64>,
     auth: Option<&Auth>,
-) -> Option<Value> {
+) -> Result<Value, bool> {
     let embed = if spec.name == "WEB_EMBEDDED_PLAYER" {
-        Some(embed_tokens(video_id, spec.user_agent).await?)
+        Some(embed_tokens(video_id, spec.user_agent).await.ok_or(false)?)
     } else {
         None
     };
@@ -800,7 +812,7 @@ async fn player_request(
         });
         body["playbackContext"]["contentPlaybackContext"]["encryptedHostFlags"] = json!(e.flags);
     }
-    let http = client(spec.user_agent, 10, true)?;
+    let http = client(spec.user_agent, 10, true).ok_or(false)?;
     let origin = format!("https://{}", spec.host);
     let url = if spec.name == "VISIONOS" {
         format!("{PLAYER_URL}?prettyPrint=false&key={ANDROID_KEY}")
@@ -826,7 +838,7 @@ async fn player_request(
             req = req.header("Authorization", authz);
         }
     }
-    let res = req.json(&body).send().await.ok()?;
+    let res = req.json(&body).send().await.map_err(|_| false)?;
     if !res.status().is_success() {
         crate::diag::log(format!(
             "[Zenith] innertube {} {} http {}",
@@ -837,16 +849,16 @@ async fn player_request(
         if res.status().as_u16() == 429 {
             mark_rate_limited(video_id);
         }
-        return None;
+        return Err(true);
     }
-    let data: Value = res.json().await.ok()?;
+    let data: Value = res.json().await.map_err(|_| true)?;
     if let Some(db) = data
         .pointer("/playerConfig/audioConfig/loudnessDb")
         .and_then(Value::as_f64)
     {
         remember_loudness(video_id, db);
     }
-    Some(data)
+    Ok(data)
 }
 
 /// Adres pingu odsłuchu z /player klienta WEB_REMIX z ciasteczkami, jak w ytmusicapi `get_song`.
@@ -855,7 +867,9 @@ pub async fn playback_stats_url(video_id: &str, auth: &Auth) -> Option<String> {
     if rate_limited() {
         return None;
     }
-    let data = player_request(video_id, &spec(Client::WebMusic), None, None, Some(auth)).await?;
+    let data = player_request(video_id, &spec(Client::WebMusic), None, None, Some(auth))
+        .await
+        .ok()?;
     data.pointer("/playbackTracking/videostatsPlaybackUrl/baseUrl")?
         .as_str()
         .map(String::from)
@@ -933,7 +947,11 @@ pub async fn client_once(
         return None;
     }
     let player = if spec.needs_js {
-        Some(crate::player_js::current().await?)
+        Some(
+            crate::player_js::current()
+                .await
+                .or_else(|| refund_call(video_id))?,
+        )
     } else {
         None
     };
@@ -943,19 +961,29 @@ pub async fn client_once(
         let binding = match auth {
             Some(a) => a.data_sync_id.clone().or_else(|| visitor.map(String::from)),
             None => visitor.map(String::from),
-        }?;
-        Some(crate::potoken::mint(&binding).await?)
+        }
+        .or_else(|| refund_call(video_id))?;
+        Some(
+            crate::potoken::mint(&binding)
+                .await
+                .or_else(|| refund_call(video_id))?,
+        )
     } else {
         None
     };
-    let data = player_request(
+    let data = match player_request(
         video_id,
         &spec,
         visitor,
         player.as_ref().and_then(|p| p.sts),
         auth,
     )
-    .await?;
+    .await
+    {
+        Ok(d) => d,
+        Err(true) => return None,
+        Err(false) => return refund_call(video_id),
+    };
     let ready_at = tokio::time::Instant::now() + preroll_wait(&data);
     let status = data
         .pointer("/playabilityStatus/status")
@@ -1120,7 +1148,7 @@ async fn guest_once(
     let sts = player.as_ref().and_then(|p| p.sts);
     let data = player_request(video_id, &spec, visitor, sts, None)
         .await
-        .ok_or(false)?;
+        .map_err(|_| false)?;
     if is_bot_check(&data) {
         mark_bot_blocked();
     }
@@ -1218,7 +1246,9 @@ pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
     let spec = spec(Client::WebMusic);
     let sts = crate::player_js::current().await.and_then(|p| p.sts);
     let visitor = visitor_data().await;
-    let data = player_request(video_id, &spec, visitor.as_deref(), sts, Some(auth)).await?;
+    let data = player_request(video_id, &spec, visitor.as_deref(), sts, Some(auth))
+        .await
+        .ok()?;
     premium_verdict(&data)
 }
 
@@ -1264,7 +1294,7 @@ mod tests {
                     None
                 };
                 let sts = player.as_ref().and_then(|p| p.sts);
-                let Some(data) =
+                let Ok(data) =
                     super::player_request(id, &spec, visitor.as_deref(), sts, None).await
                 else {
                     println!("{id} {}: no response", spec.name);
@@ -1499,7 +1529,7 @@ mod tests {
 
     #[test]
     fn each_video_gets_a_bounded_number_of_player_calls() {
-        use super::{calls_done, take_call, CALLS_PER_VIDEO, CALLS_WINDOW};
+        use super::{calls_done, refund_call, take_call, CALLS_PER_VIDEO, CALLS_WINDOW};
         let t0 = std::time::Instant::now();
         let id = "budget00001";
         calls_done(id);
@@ -1507,6 +1537,12 @@ mod tests {
             assert!(take_call(id, t0));
         }
         assert!(!take_call(id, t0), "13th call must be refused");
+        assert!(refund_call::<()>(id).is_none());
+        assert!(
+            take_call(id, t0),
+            "a call YouTube never answered comes back"
+        );
+        assert!(!take_call(id, t0));
         assert!(
             take_call("budget00002", t0),
             "other videos keep their own budget"
