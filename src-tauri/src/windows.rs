@@ -127,7 +127,7 @@ pub fn remember_position(app: &AppHandle, label: &str, pos: PhysicalPosition<i32
     });
 }
 
-fn saved_position(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
+fn saved_pixels(app: &AppHandle, label: &str) -> Option<PhysicalPosition<i32>> {
     let pos = with_positions(app, |map| map.get(label).copied())?;
     let monitors = app.available_monitors().ok()?;
     let visible = monitors.iter().any(|m| {
@@ -137,9 +137,12 @@ fn saved_position(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
         let cy = pos.y + 20;
         cx >= mp.x && cy >= mp.y && cx < mp.x + ms.width as i32 && cy < mp.y + ms.height as i32
     });
-    if !visible {
-        return None;
-    }
+    visible.then(|| PhysicalPosition::new(pos.x, pos.y))
+}
+
+fn saved_position(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
+    let pos = saved_pixels(app, label)?;
+    let monitors = app.available_monitors().ok()?;
     let scale = monitors
         .iter()
         .find(|m| {
@@ -693,7 +696,42 @@ fn style_aux_window<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
 
 fn reveal_aux_window(win: &tauri::WebviewWindow) {
     let _ = win.show();
+    if let Some(at) = saved_pixels(win.app_handle(), win.label()) {
+        if win.outer_position().is_ok_and(|now| now != at) {
+            let _ = win.set_position(at);
+        }
+    }
     keep_on_screen(win);
+}
+
+pub(crate) fn bring_back_if_lost(win: &tauri::WebviewWindow) {
+    if win.is_maximized().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+        return;
+    }
+    let (Ok(pos), Ok(size), Ok(monitors)) = (
+        win.outer_position(),
+        win.outer_size(),
+        win.available_monitors(),
+    ) else {
+        return;
+    };
+    let bar = (pos.x, pos.y, size.width as i32, 40);
+    let screens = monitors.iter().map(|m| {
+        let (p, s) = (m.position(), m.size());
+        (p.x, p.y, s.width as i32, s.height as i32)
+    });
+    if out_of_reach(bar, screens) {
+        keep_on_screen(win);
+    }
+}
+
+fn out_of_reach(
+    (x, y, w, h): (i32, i32, i32, i32),
+    mut screens: impl Iterator<Item = (i32, i32, i32, i32)>,
+) -> bool {
+    !screens.any(|(sx, sy, sw, sh)| {
+        (x + w).min(sx + sw) - x.max(sx) >= 40 && (y + h).min(sy + sh) - y.max(sy) >= h / 2
+    })
 }
 
 fn refocus_main(app: &AppHandle) {
@@ -706,6 +744,7 @@ fn show_without_focus(win: &tauri::WebviewWindow) -> Result<(), String> {
     if !win.is_visible().unwrap_or(false) {
         win.show().map_err(|e| e.to_string())?;
     }
+    bring_back_if_lost(win);
     refocus_main(win.app_handle());
     Ok(())
 }
@@ -746,6 +785,9 @@ pub async fn open_lyrics_overlay(app: AppHandle) -> Result<(), String> {
 
 pub fn first_open_size((w, h): (u32, u32), (aw, ah): (u32, u32)) -> (u32, u32) {
     let fit = |cur: u32, area: u32| (area / 5 * 4).max(cur).min(area);
+    if aw == 0 || ah == 0 {
+        return (w, h);
+    }
     (fit(w, aw), fit(h, ah))
 }
 
@@ -772,6 +814,9 @@ pub fn clamp_rect(
     (x, y, w, h): (i32, i32, i32, i32),
     (ax, ay, aw, ah): (i32, i32, i32, i32),
 ) -> (i32, i32, i32, i32) {
+    if aw < 1 || ah < 1 {
+        return (x, y, w, h);
+    }
     let w = w.min(aw).max(1);
     let h = h.min(ah).max(1);
     let x = x.clamp(ax, ax + aw - w);
@@ -808,13 +853,34 @@ pub(crate) fn keep_on_screen(win: &tauri::WebviewWindow) {
 
 #[cfg(test)]
 mod clamp_tests {
-    use super::{clamp_rect, first_open_size};
+    use super::{clamp_rect, first_open_size, out_of_reach};
 
     #[test]
     fn first_open_takes_most_of_a_big_screen() {
         assert_eq!(first_open_size((2560, 1600), (3840, 2080)), (3072, 1664));
         assert_eq!(first_open_size((1280, 800), (1920, 1040)), (1536, 832));
         assert_eq!(first_open_size((1280, 800), (1366, 728)), (1280, 728));
+    }
+
+    #[test]
+    fn an_empty_work_area_leaves_the_window_alone() {
+        assert_eq!(
+            clamp_rect((10, 20, 800, 300), (0, 0, 0, 0)),
+            (10, 20, 800, 300)
+        );
+        assert_eq!(first_open_size((1280, 800), (0, 0)), (1280, 800));
+    }
+
+    #[test]
+    fn only_a_window_nobody_can_grab_is_brought_back() {
+        let left = (0, 0, 1920, 1080);
+        let right = (1920, 0, 2560, 1440);
+        let lost = |x, y, screens: &[_]| out_of_reach((x, y, 800, 40), screens.iter().copied());
+        assert!(!lost(2000, 100, &[left, right]));
+        assert!(lost(2000, 100, &[left]));
+        assert!(!lost(-700, 1050, &[left]));
+        assert!(lost(-790, 1050, &[left]));
+        assert!(lost(100, -60, &[left]));
     }
 
     #[test]

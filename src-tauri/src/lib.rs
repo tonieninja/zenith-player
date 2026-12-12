@@ -415,6 +415,7 @@ pub(crate) fn show_main_window(app: &tauri::AppHandle) {
         windows::reveal_woken(&win);
         let _ = win.show();
         let _ = win.unminimize();
+        windows::bring_back_if_lost(&win);
         let _ = win.set_focus();
     }
 }
@@ -991,6 +992,7 @@ pub fn run() {
             std::thread::spawn(move || {
                 stream::wipe_netscape_cookie_file(&handle);
                 browser_cookies::sweep_copies(&std::env::temp_dir());
+                autostart::repair();
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {

@@ -17,8 +17,8 @@ import { emit, listen } from '@tauri-apps/api/event';
 import {
   currentMonitor,
   getCurrentWindow,
-  LogicalSize,
   PhysicalPosition,
+  PhysicalSize,
 } from '@tauri-apps/api/window';
 import { Heart, MicVocal } from 'lucide-react';
 import type { Track } from '../api/youtube';
@@ -85,7 +85,8 @@ type MiniLyricsState = {
 
 async function fitOnScreen(width: number, height: number) {
   const win = getCurrentWindow();
-  await win.setSize(new LogicalSize(width, height));
+  const dpr = window.devicePixelRatio;
+  await win.setSize(new PhysicalSize(Math.round(width * dpr), Math.round(height * dpr)));
   const [mon, pos, size] = await Promise.all([
     currentMonitor(),
     win.outerPosition(),
@@ -443,8 +444,22 @@ function MiniApp() {
     lyrics: showLyrics,
   });
   useEffect(() => {
-    if (Math.abs(window.innerWidth - wantW) < 2 && Math.abs(window.innerHeight - wantH) < 2) return;
-    void fitOnScreen(wantW, wantH).catch(() => undefined);
+    const fit = () => {
+      if (Math.abs(window.innerWidth - wantW) < 2 && Math.abs(window.innerHeight - wantH) < 2)
+        return;
+      void fitOnScreen(wantW, wantH).catch(() => undefined);
+    };
+    fit();
+    let timer = 0;
+    const onResize = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(fit, 300);
+    };
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', onResize);
+    };
   }, [wantW, wantH]);
 
   const [grad, setGrad] = useState<[string, string] | null>(null);

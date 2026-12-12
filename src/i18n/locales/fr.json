@@ -775,6 +775,7 @@
   "autostartDesc": "Zenith s'ouvre quand vous vous connectez à votre ordinateur.",
   "autostartMinimized": "Démarrer dans la zone de notification",
   "autostartMinimizedDesc": "Démarre caché dans la zone de notification, sans ouvrir la fenêtre.",
+  "autostartMoveApp": "Déplacez d'abord Zenith dans le dossier Applications, puis ouvrez-le depuis ce dossier.",
   "backupTitle": "Sauvegarde",
   "discoverRow": "En dehors de vos habitudes",
   "backupDesc": "Un fichier avec vos paramètres, la configuration des plugins, les dossiers de playlists, les favoris, les notes et l'historique d'écoute. Les connexions et les titres téléchargés n'y sont pas.",

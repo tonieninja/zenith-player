@@ -775,6 +775,7 @@
   "autostartDesc": "Zenith opens when you sign in to your computer.",
   "autostartMinimized": "Start in the tray",
   "autostartMinimizedDesc": "Starts hidden in the tray, without opening the window.",
+  "autostartMoveApp": "Move Zenith to the Applications folder and open it from there first.",
   "backupTitle": "Backup",
   "discoverRow": "Outside your usual",
   "backupDesc": "One file with your settings, plugin setup, playlist folders, favorites, ratings and listening history. Sign-ins and downloaded songs are not in it.",

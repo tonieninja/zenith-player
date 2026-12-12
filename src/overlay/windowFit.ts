@@ -1,4 +1,4 @@
-import { LogicalSize } from '@tauri-apps/api/dpi';
+import { PhysicalSize } from '@tauri-apps/api/dpi';
 import { cursorPosition, getCurrentWindow } from '@tauri-apps/api/window';
 
 export const OVERLAY_MIN_WIDTH = 420;
@@ -76,7 +76,8 @@ export function attachOverlayWindowFit(panel: HTMLElement): () => void {
     lastW = width;
     lastH = height;
     try {
-      await win.setSize(new LogicalSize(width, height));
+      const dpr = window.devicePixelRatio;
+      await win.setSize(new PhysicalSize(Math.round(width * dpr), Math.round(height * dpr)));
     } catch {
       lastW = 0;
       lastH = 0;
@@ -84,13 +85,10 @@ export function attachOverlayWindowFit(panel: HTMLElement): () => void {
   };
 
   let origin: { x: number; y: number } | null = null;
-  let scale = 0;
   let hitTestOff = false;
   const refreshGeom = async () => {
     try {
-      const [o, s] = await Promise.all([win.innerPosition(), win.scaleFactor()]);
-      origin = o;
-      scale = s;
+      origin = await win.innerPosition();
     } catch {
       origin = null;
     }
@@ -114,6 +112,7 @@ export function attachOverlayWindowFit(panel: HTMLElement): () => void {
         return false;
       }
       const rect = panel.getBoundingClientRect();
+      const scale = window.devicePixelRatio;
       const hit = cursorHitsOverlayPanel(cursor, origin, scale, rect);
       if (ignoring !== !hit) {
         ignoring = !hit;

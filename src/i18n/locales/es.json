@@ -775,6 +775,7 @@
   "autostartDesc": "Zenith se abre cuando inicias sesión en el ordenador.",
   "autostartMinimized": "Iniciar en la bandeja",
   "autostartMinimizedDesc": "Se inicia oculto en la bandeja, sin abrir la ventana.",
+  "autostartMoveApp": "Primero mueve Zenith a la carpeta Aplicaciones y ábrelo desde ahí.",
   "backupTitle": "Copia de seguridad",
   "discoverRow": "Fuera de lo habitual",
   "backupDesc": "Un archivo con tus ajustes, la configuración de plugins, las carpetas de playlists, los favoritos, las valoraciones y el historial de escucha. No incluye inicios de sesión ni canciones descargadas.",
