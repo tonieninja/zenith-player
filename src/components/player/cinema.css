@@ -55,10 +55,13 @@
 
 .zenith-app.cinema :is(.synced-lyrics-rail, .lyrics-plain) {
   --font-size: inherit;
+}
+
+.zenith-app.cinema :is(.synced-lyrics-full-list, .lyrics-plain) {
   scrollbar-width: none;
 }
 
-.zenith-app.cinema :is(.synced-lyrics-rail, .lyrics-plain)::-webkit-scrollbar {
+.zenith-app.cinema :is(.synced-lyrics-full-list, .lyrics-plain)::-webkit-scrollbar {
   display: none;
 }
 

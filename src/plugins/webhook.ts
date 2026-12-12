@@ -15,20 +15,9 @@ export function setWebhookUrl(url: string) {
 async function postWebhook(info: NowPlayingInfo) {
   const url = getWebhookUrl();
   if (!url) return;
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return;
-  }
-  const host = parsed.hostname.toLowerCase();
-  const loopback =
-    host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-  const httpsOk = parsed.protocol === 'https:';
-  const localHttp = parsed.protocol === 'http:' && loopback;
-  if (!httpsOk && !localHttp) return;
+  // adres sprawdza Rust, ten sam dla okna i dla grania z zasobnika
   await invoke<number>('post_webhook', {
-    url: parsed.toString(),
+    url,
     body: JSON.stringify({
       event: 'track_change',
       title: info.title,

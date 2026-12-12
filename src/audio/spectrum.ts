@@ -36,7 +36,8 @@ export class Levels {
     this.peak = Math.max(top, this.peak - 6 * BYTES_PER_DB * dt);
     let moving = false;
     for (let i = 0; i < BANDS; i++) {
-      const want = Math.max(0, 1 - (this.peak - level(i)) / RANGE);
+      // kwadrat rozciąga różnice: bez niego prawie cała muzyka stoi w górnej połowie
+      const want = Math.max(0, 1 - (this.peak - level(i)) / RANGE) ** 2;
       const now = this.bars[i];
       this.bars[i] =
         want > now

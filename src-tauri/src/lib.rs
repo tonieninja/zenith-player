@@ -99,14 +99,29 @@ async fn post_webhook(webview: tauri::Webview, url: String, body: String) -> Res
     send_webhook(&url, body).await
 }
 
+// Home Assistant i podobne stoją w domu pod zwykłym http; przez internet tytuły szłyby otwartym tekstem
+fn in_home_network(url: &url::Url) -> bool {
+    match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        Some(url::Host::Ipv6(ip)) => {
+            ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local()
+        }
+        Some(url::Host::Domain(name)) => {
+            !name.contains('.')
+                || [".local", ".lan", ".home.arpa", ".internal"]
+                    .iter()
+                    .any(|end| name.ends_with(end))
+        }
+        None => false,
+    }
+}
+
 pub(crate) async fn send_webhook(url: &str, body: String) -> Result<u16, String> {
     let parsed = url::Url::parse(url.trim()).map_err(|_| "invalid url".to_string())?;
-    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
-    let loopback = matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]");
     match parsed.scheme() {
         "https" => {}
-        "http" if loopback => {}
-        _ => return Err("only https (or http on localhost) is allowed".into()),
+        "http" if in_home_network(&parsed) => {}
+        _ => return Err("plain http is allowed only inside your own network".into()),
     }
     if body.len() > 64 * 1024 {
         return Err("payload too large".into());
@@ -1436,6 +1451,7 @@ pub fn run() {
             local_api::local_api_start,
             local_api::local_api_stop,
             local_api::local_api_new_token,
+            local_api::local_api_widget,
             autoeq::autoeq_search,
             autoeq::autoeq_fetch,
             autoeq::peq_parse,
@@ -1698,6 +1714,35 @@ mod login_sync_tests {
         assert!(!claim_login_sync(&slot, 5));
         release_login_sync(&slot, 5);
         assert!(claim_login_sync(&slot, 5));
+    }
+}
+
+#[cfg(test)]
+mod webhook_address {
+    #[test]
+    fn plain_http_stays_inside_the_home_network() {
+        let home = |u: &str| super::in_home_network(&url::Url::parse(u).unwrap());
+        for ok in [
+            "http://localhost:5678/x",
+            "http://127.0.0.1/x",
+            "http://[::1]/x",
+            "http://192.168.1.20:8123/api/webhook/a",
+            "http://10.0.0.5/x",
+            "http://homeassistant.local:8123/api/webhook/a",
+            "http://nas/x",
+            "http://[fd00::1]/x",
+        ] {
+            assert!(home(ok), "{ok}");
+        }
+        for far in [
+            "http://example.com/x",
+            "http://8.8.8.8/x",
+            "http://192.168.1.20.example.com/x",
+            "http://local.example.com/x",
+            "http://[2001:db8::1]/x",
+        ] {
+            assert!(!home(far), "{far}");
+        }
     }
 }
 

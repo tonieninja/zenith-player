@@ -2,13 +2,19 @@ use axum::{
     body::Bytes,
     extract::{DefaultBodyLimit, Query},
     http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::{
+        sse::{Event, KeepAlive, Sse},
+        Html, IntoResponse, Response,
+    },
     routing::{get, post},
     Json, Router,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::convert::Infallible;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
 
 pub const PORT: u16 = 47815;
@@ -26,8 +32,50 @@ fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn token() -> Option<String> {
+    lock(&SERVER).as_ref().map(|s| s.token.clone())
+}
+
+/// Klucz tylko do odczytu, bo adres widżetu leży jawnie w ustawieniach OBS; nowy token unieważnia i jego.
+fn read_key(token: &str) -> String {
+    Sha256::digest(format!("zenith read-only {token}"))
+        .iter()
+        .take(16)
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
 /// Strona z przepiętym DNS wysyła obcy Host albo Origin; token odcina resztę.
 fn authorized(h: &HeaderMap) -> Result<(), StatusCode> {
+    local_only(h)?;
+    let given = h
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    let want = token().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    if crate::remote::ct_eq(given, &want) {
+        Ok(())
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+/// Odczyt także z kluczem w adresie: EventSource i źródło przeglądarki w OBS nie wyślą nagłówka.
+fn may_read(h: &HeaderMap, key: Option<&str>) -> Result<(), StatusCode> {
+    let Some(key) = key else {
+        return authorized(h);
+    };
+    local_only(h)?;
+    let want = token().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    if crate::remote::ct_eq(key, &read_key(&want)) {
+        Ok(())
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+fn local_only(h: &HeaderMap) -> Result<(), StatusCode> {
     let local = [format!("127.0.0.1:{PORT}"), format!("localhost:{PORT}")];
     let get = |name| {
         h.get(name)
@@ -39,20 +87,10 @@ fn authorized(h: &HeaderMap) -> Result<(), StatusCode> {
             .iter()
             .any(|l| o.eq_ignore_ascii_case(&format!("http://{l}")))
     });
-    if !host_ok || !origin_ok {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let given = get(header::AUTHORIZATION)
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    let want = lock(&SERVER)
-        .as_ref()
-        .map(|s| s.token.clone())
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    if crate::remote::ct_eq(given, &want) {
+    if host_ok && origin_ok {
         Ok(())
     } else {
-        Err(StatusCode::UNAUTHORIZED)
+        Err(StatusCode::FORBIDDEN)
     }
 }
 
@@ -94,9 +132,80 @@ fn state() -> Value {
     crate::native_audio::headless::api_state()
 }
 
-async fn now_playing_route(h: HeaderMap) -> Response {
-    match authorized(&h) {
+#[derive(Deserialize)]
+struct ReadKey {
+    key: Option<String>,
+}
+
+async fn now_playing_route(h: HeaderMap, Query(k): Query<ReadKey>) -> Response {
+    match may_read(&h, k.key.as_deref()) {
         Ok(()) => Json(state()).into_response(),
+        Err(s) => s.into_response(),
+    }
+}
+
+/// Sama płynąca pozycja to nie zmiana, klient liczy ją sam; przewinięcie już tak.
+fn changed(old: &Value, now: &Value, elapsed: Duration) -> bool {
+    let rest = |v: &Value| {
+        let mut v = v.clone();
+        v["position"] = Value::Null;
+        v
+    };
+    let at = |v: &Value| v["position"].as_f64().unwrap_or(0.0);
+    let ran = match old["playing"].as_bool() {
+        Some(true) => elapsed.as_secs_f64(),
+        _ => 0.0,
+    };
+    rest(old) != rest(now) || (at(now) - at(old) - ran).abs() > 1.5
+}
+
+/// Strumień zdarzeń: stan od razu po połączeniu, a potem przy każdej zmianie.
+async fn events_route(h: HeaderMap, Query(k): Query<ReadKey>) -> Response {
+    if let Err(s) = may_read(&h, k.key.as_deref()) {
+        return s.into_response();
+    }
+    let opened = token();
+    let stream = futures_util::stream::unfold(None::<(Value, Instant)>, move |sent| {
+        let opened = opened.clone();
+        async move {
+            loop {
+                if sent.is_some() {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                }
+                // wyłączony serwer albo nowy token zamyka też otwarte strumienie
+                if token() != opened {
+                    return None;
+                }
+                let now = state();
+                if sent
+                    .as_ref()
+                    .is_none_or(|(old, at)| changed(old, &now, at.elapsed()))
+                {
+                    let event = Event::default().event("now-playing").data(now.to_string());
+                    return Some((Ok::<_, Infallible>(event), Some((now, Instant::now()))));
+                }
+            }
+        }
+    });
+    Sse::new(stream)
+        .keep_alive(KeepAlive::default())
+        .into_response()
+}
+
+// klucz z adresu nie może wyjść w nagłówku Referer do serwera z okładkami
+const WIDGET_HEADERS: [(header::HeaderName, &str); 3] = [
+    (header::REFERRER_POLICY, "no-referrer"),
+    (header::CACHE_CONTROL, "no-store"),
+    (
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; \
+         connect-src 'self'; img-src https: http://127.0.0.1:*",
+    ),
+];
+
+async fn widget_route(h: HeaderMap) -> Response {
+    match local_only(&h) {
+        Ok(()) => (WIDGET_HEADERS, Html(include_str!("../widget/index.html"))).into_response(),
         Err(s) => s.into_response(),
     }
 }
@@ -303,6 +412,17 @@ fn load_or_new_token(app: &AppHandle, fresh: bool) -> Result<String, String> {
     Ok(t)
 }
 
+fn router() -> Router {
+    Router::new()
+        .route("/api/v1/now-playing", get(now_playing_route))
+        .route("/api/v1/command", post(command_route))
+        .route("/api/v1/search", get(search_route))
+        .route("/api/v1/events", get(events_route))
+        .route("/widget", get(widget_route))
+        .route("/mcp", post(mcp_route))
+        .layer(DefaultBodyLimit::max(64 * 1024))
+}
+
 /// Zwraca token, którym klienci (np. serwer MCP w edytorze) się przedstawiają.
 #[tauri::command]
 pub async fn local_api_start(app: AppHandle) -> Result<String, String> {
@@ -325,14 +445,8 @@ pub async fn local_api_start(app: AppHandle) -> Result<String, String> {
             stop,
         });
     }
-    let router = Router::new()
-        .route("/api/v1/now-playing", get(now_playing_route))
-        .route("/api/v1/command", post(command_route))
-        .route("/api/v1/search", get(search_route))
-        .route("/mcp", post(mcp_route))
-        .layer(DefaultBodyLimit::max(64 * 1024));
     tauri::async_runtime::spawn(async move {
-        let _ = axum::serve(listener, router)
+        let _ = axum::serve(listener, router())
             .with_graceful_shutdown(async {
                 let _ = stopped.await;
             })
@@ -358,6 +472,15 @@ pub fn local_api_new_token(app: AppHandle) -> Result<String, String> {
     Ok(t)
 }
 
+#[tauri::command]
+pub fn local_api_widget() -> Result<String, String> {
+    let token = token().ok_or("not running")?;
+    Ok(format!(
+        "http://127.0.0.1:{PORT}/widget?key={}",
+        read_key(&token)
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,13 +495,52 @@ mod tests {
         h
     }
 
-    #[test]
-    fn auth_needs_local_host_origin_and_token() {
-        let (stop, _rx) = tokio::sync::oneshot::channel();
+    // oba testy ustawiają ten sam globalny token
+    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    fn serve_with(token: &str) {
+        let (stop, _) = tokio::sync::oneshot::channel();
         *lock(&SERVER) = Some(Server {
-            token: "a".repeat(64),
+            token: token.into(),
             stop,
         });
+    }
+
+    #[tokio::test]
+    async fn the_event_stream_opens_with_the_key_and_ends_with_a_new_token() {
+        let _turn = TURN.lock().await;
+        serve_with("first");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router()).await });
+        let get = |path: String| {
+            reqwest::Client::new()
+                .get(format!("{base}{path}"))
+                .header("Host", format!("127.0.0.1:{PORT}"))
+                .send()
+        };
+        let widget = get("/widget".into()).await.unwrap();
+        assert_eq!(widget.headers()["referrer-policy"], "no-referrer");
+        assert!(widget.text().await.unwrap().contains("EventSource"));
+        let refused = get("/api/v1/events?key=nope".into()).await.unwrap();
+        assert_eq!(refused.status(), 401);
+
+        let key = read_key("first");
+        let mut stream = get(format!("/api/v1/events?key={key}")).await.unwrap();
+        assert_eq!(stream.headers()["content-type"], "text/event-stream");
+        let first = stream.chunk().await.unwrap().unwrap();
+        let first = std::str::from_utf8(&first).unwrap();
+        assert!(first.starts_with("event: now-playing\ndata: {"), "{first}");
+        serve_with("second");
+        let end = tokio::time::timeout(Duration::from_secs(3), stream.chunk()).await;
+        assert!(matches!(end, Ok(Ok(None))), "{end:?}");
+        *lock(&SERVER) = None;
+    }
+
+    #[test]
+    fn auth_needs_local_host_origin_and_token() {
+        let _turn = TURN.blocking_lock();
+        serve_with(&"a".repeat(64));
         let good = format!("Bearer {}", "a".repeat(64));
         let host = format!("127.0.0.1:{PORT}");
         assert!(authorized(&headers(&host, None, &good)).is_ok());
@@ -396,7 +558,39 @@ mod tests {
             authorized(&headers(&host, Some(&evil), &good)),
             Err(StatusCode::FORBIDDEN)
         );
+        let key = read_key(&"a".repeat(64));
+        let plain = headers(&host, None, "");
+        assert!(may_read(&plain, Some(&key)).is_ok());
+        assert!(may_read(&headers(&host, None, &good), None).is_ok());
+        assert_eq!(
+            authorized(&headers(&host, None, &format!("Bearer {key}"))),
+            Err(StatusCode::UNAUTHORIZED),
+            "the widget key cannot control anything"
+        );
+        for wrong in [None, Some(""), Some("b"), Some(good.as_str())] {
+            assert_eq!(may_read(&plain, wrong), Err(StatusCode::UNAUTHORIZED));
+        }
+        assert_eq!(
+            may_read(&headers("evil.test", None, ""), Some(&key)),
+            Err(StatusCode::FORBIDDEN)
+        );
         *lock(&SERVER) = None;
+    }
+
+    #[test]
+    fn events_skip_the_running_clock_but_not_a_seek() {
+        let at = |position: f64, playing: bool, title: &str| json!({ "position": position, "playing": playing, "track": { "title": title } });
+        let after = Duration::from_secs(10);
+        let old = at(5.0, true, "A");
+        assert!(!changed(&old, &at(15.2, true, "A"), after));
+        assert!(changed(&old, &at(60.0, true, "A"), after));
+        assert!(
+            changed(&old, &at(5.0, true, "A"), after),
+            "the sound stalled"
+        );
+        assert!(changed(&old, &at(15.0, false, "A"), after));
+        assert!(changed(&old, &at(15.0, true, "B"), after));
+        assert!(!changed(&at(5.0, false, "A"), &at(5.0, false, "A"), after));
     }
 
     #[test]

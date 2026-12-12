@@ -77,6 +77,17 @@ export function LocalApiSetting({ lang }: { lang: Language }) {
               type="button"
               className="lang-option-btn settings-action-btn"
               onClick={() =>
+                void invoke<string>('local_api_widget')
+                  .then(copy)
+                  .catch(() => undefined)
+              }
+            >
+              {t.apiCopyWidget}
+            </button>
+            <button
+              type="button"
+              className="lang-option-btn settings-action-btn"
+              onClick={() =>
                 void invoke<string>('local_api_new_token')
                   .then(setToken)
                   .catch(() => undefined)
