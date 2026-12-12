@@ -219,6 +219,18 @@
   z-index: 2;
 }
 
+/* dymek wyśrodkowany nad skrajną godziną wychodził poza kartę */
+.recap-bar:nth-child(-n + 3):hover::after {
+  left: 0;
+  transform: none;
+}
+
+.recap-bar:nth-last-child(-n + 3):hover::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 .recap-axis {
   position: relative;
   height: 18px;

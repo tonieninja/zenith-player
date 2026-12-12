@@ -137,7 +137,8 @@ html.window-occluded * {
   height: var(--titlebar-h);
   background: linear-gradient(180deg, rgba(16, 18, 26, 0.98), rgba(10, 12, 18, 0.96));
   display: grid;
-  grid-template-columns: minmax(80px, 1fr) minmax(240px, 2fr) minmax(280px, 1fr);
+  /* nazwa konta i sesja prywatna mają różną szerokość, więc ustępuje wyszukiwarka, a nie przyciski */
+  grid-template-columns: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr);
   align-items: stretch;
   z-index: 10000;
   position: absolute;
