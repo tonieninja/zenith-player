@@ -55,7 +55,7 @@ async function main() {
   cpSync(src, out, { recursive: true });
   const remote = join(out, 'remote');
   mkdirSync(remote, { recursive: true });
-  for (const f of ['index.html', 'manifest.webmanifest'])
+  for (const f of ['index.html', 'manifest.webmanifest', 'icon-maskable.png'])
     cpSync(`src-tauri/remote/${f}`, join(remote, f));
   cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
   cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
