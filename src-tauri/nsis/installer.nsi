@@ -1182,6 +1182,12 @@ Section Uninstall
   ; po odinstalowaniu wpis Run uruchamiałby nieistniejący program, a przy aktualizacji autostart ma zostać
   ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${PRODUCTNAME}"
+    ; zenith:// rejestruje sama aplikacja (deeplink.rs), więc szablon go nie zna; klucz innej kopii, np. portable, zostaje
+    ReadRegStr $R7 HKCU "Software\Classes\zenith\shell\open\command" ""
+    ${If} $R7 == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+      DeleteRegKey HKCU "Software\Classes\zenith"
+    ${EndIf}
   ${EndIf}
 
   ; Delete app data if the checkbox is selected
