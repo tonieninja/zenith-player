@@ -27,7 +27,7 @@ static MISSING: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const MISSING_FOR: Duration = Duration::from_secs(3600);
 const MISSING_MAX: usize = 512;
 
-fn is_missing(url: &str) -> bool {
+pub fn missing(url: &str) -> bool {
     let mut m = MISSING.lock().unwrap_or_else(|e| e.into_inner());
     m.get_or_insert_with(HashMap::new)
         .get(url)
@@ -234,15 +234,11 @@ pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {
     .flatten()
 }
 
-pub fn missing(url: &str) -> bool {
-    is_missing(url)
-}
-
 // ta sama okładka bywa naraz w kilku miejscach strony, a pobrać i przeskalować wystarczy ją raz
 pub fn fill_later(px: u32, url: String) {
     {
         let mut busy = FILLING.lock().unwrap_or_else(|e| e.into_inner());
-        if is_missing(&url) || busy.iter().any(|(p, u)| *p == px && *u == url) {
+        if missing(&url) || busy.iter().any(|(p, u)| *p == px && *u == url) {
             return;
         }
         busy.push((px, url.clone()));
@@ -263,7 +259,7 @@ pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {
     if let Some(bytes) = cached(px, &url).await {
         return Ok(bytes);
     }
-    if is_missing(&url) {
+    if missing(&url) {
         return Err(404);
     }
     let dir = DIR.get().cloned();
@@ -440,9 +436,9 @@ mod tests {
     #[test]
     fn a_cover_missing_everywhere_is_not_asked_for_again() {
         let url = "https://i.ytimg.com/vi/gone0000000/hq720.jpg";
-        assert!(!is_missing(url));
+        assert!(!missing(url));
         mark_missing(url);
-        assert!(is_missing(url));
-        assert!(!is_missing("https://i.ytimg.com/vi/other000000/hq720.jpg"));
+        assert!(missing(url));
+        assert!(!missing("https://i.ytimg.com/vi/other000000/hq720.jpg"));
     }
 }
