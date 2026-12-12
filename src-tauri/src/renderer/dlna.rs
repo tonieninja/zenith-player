@@ -86,6 +86,8 @@ struct Desc {
     // (typ usługi, port, ścieżka sterowania)
     av: (String, u16, String),
     rc: Option<(String, u16, String)>,
+    // (port, ścieżka) opisu usługi głośności z zakresem Volume
+    rc_scpd: Option<(u16, String)>,
 }
 
 fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
@@ -95,6 +97,7 @@ fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
     let host = location.host_str()?;
     let mut av = None;
     let mut rc = None;
+    let mut rc_scpd = None;
     for svc in xml_blocks(xml, "service") {
         let (Some(kind), Some(ctl)) = (xml_text(svc, "serviceType"), xml_text(svc, "controlURL"))
         else {
@@ -115,6 +118,10 @@ fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
             av = Some(entry);
         } else if kind.contains(":service:RenderingControl:") && rc.is_none() {
             rc = Some(entry);
+            rc_scpd = xml_text(svc, "SCPDURL")
+                .and_then(|p| base.join(&p).ok())
+                .filter(|u| u.scheme() == "http" && u.host_str() == Some(host))
+                .and_then(|u| Some((u.port_or_known_default()?, path_of(&u))));
         }
     }
     Some(Desc {
@@ -122,7 +129,26 @@ fn parse_desc(xml: &str, location: &url::Url) -> Option<Desc> {
         udn: xml_text(xml, "UDN").unwrap_or_default(),
         av: av?,
         rc,
+        rc_scpd,
     })
+}
+
+// specyfikacja RenderingControl zostawia maksimum Volume producentowi; bywa 30, 60 albo 100
+fn volume_range(scpd: &str) -> Option<(f64, f64)> {
+    let var = xml_blocks(scpd, "stateVariable")
+        .into_iter()
+        .find(|v| xml_text(v, "name").as_deref() == Some("Volume"))?;
+    let num = |k: &str| xml_text(var, k)?.parse::<u32>().ok().map(f64::from);
+    let (lo, hi) = (num("minimum")?, num("maximum")?);
+    (hi > lo).then_some((lo, hi))
+}
+
+fn to_level(v: f64, (lo, hi): (f64, f64)) -> f64 {
+    ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
+}
+
+fn from_level(level: f64, (lo, hi): (f64, f64)) -> u32 {
+    (lo + level.clamp(0.0, 1.0) * (hi - lo)).round() as u32
 }
 
 fn fetch_desc(host: &str, port: u16, path: &str, wait: Duration) -> Option<Desc> {
@@ -156,6 +182,7 @@ fn describe(ip: IpAddr, port: u16, path: &str) -> Option<Device> {
 pub struct Dlna {
     av: (Http, String, String),
     rc: Option<(Http, String, String)>,
+    vol: (f64, f64),
     polls: u32,
 }
 
@@ -166,9 +193,20 @@ pub fn open(dev: &Device) -> Result<Dlna, String> {
     let http = |(urn, port, path): (String, u16, String)| {
         Http::new(&dev.host, port, Duration::from_secs(8)).map(|h| (h, urn, path))
     };
+    let vol = d
+        .rc_scpd
+        .and_then(|(port, path)| {
+            let r = Http::new(&dev.host, port, Duration::from_secs(5))
+                .ok()?
+                .send("GET", &path, &[], b"")
+                .ok()?;
+            (r.code == 200).then(|| volume_range(&String::from_utf8_lossy(&r.body)))?
+        })
+        .unwrap_or((0.0, 100.0));
     Ok(Dlna {
         av: http(d.av)?,
         rc: d.rc.map(http).transpose()?,
+        vol,
         polls: 0,
     })
 }
@@ -292,7 +330,7 @@ impl Renderer for Dlna {
 
     fn volume(&mut self, level: f64) -> Result<(), String> {
         let rc = self.rc.as_mut().ok_or("no volume control")?;
-        let v = ((level.clamp(0.0, 1.0) * 100.0).round() as u32).to_string();
+        let v = from_level(level, self.vol).to_string();
         soap(
             rc,
             "SetVolume",
@@ -331,7 +369,7 @@ impl Renderer for Dlna {
                 .ok()
                 .and_then(|x| xml_text(&x, "CurrentVolume"))
                 .and_then(|v| v.parse::<f64>().ok())
-                .map(|v| (v / 100.0).clamp(0.0, 1.0));
+                .map(|v| to_level(v, self.vol));
             p.muted = soap(rc, "GetMute", &master)
                 .ok()
                 .and_then(|x| xml_text(&x, "CurrentMute"))
@@ -355,7 +393,7 @@ mod tests {
 <friendlyName>Salon TV &amp; Co</friendlyName><UDN>uuid:abc-123</UDN>
 <serviceList>
 <service><serviceType>urn:schemas-upnp-org:service:RenderingControl:1</serviceType>
-<controlURL>RenderingControl/ctrl</controlURL></service>
+<SCPDURL>/rc.xml</SCPDURL><controlURL>RenderingControl/ctrl</controlURL></service>
 <service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
 <controlURL>http://192.168.1.20:9197/upnp/control/AVTransport1</controlURL></service>
 </serviceList></device></root>"#;
@@ -432,6 +470,21 @@ mod tests {
         assert_eq!(parse_hms("1:2:3:4"), None);
     }
 
+    const SCPD: &str = r#"<scpd><serviceStateTable>
+<stateVariable sendEvents="no"><name>Mute</name><dataType>boolean</dataType></stateVariable>
+<stateVariable sendEvents="no"><name>Volume</name><dataType>ui2</dataType>
+<allowedValueRange><minimum>0</minimum><maximum>50</maximum><step>1</step></allowedValueRange>
+</stateVariable></serviceStateTable></scpd>"#;
+
+    #[test]
+    fn volume_follows_the_range_the_device_declares() {
+        assert_eq!(volume_range(SCPD), Some((0.0, 50.0)));
+        assert_eq!(volume_range("<scpd/>"), None);
+        assert_eq!(from_level(0.5, (0.0, 30.0)), 15);
+        assert_eq!(from_level(2.0, (0.0, 30.0)), 30);
+        assert_eq!(to_level(15.0, (0.0, 30.0)), 0.5);
+    }
+
     // sztuczny odbiornik: po Play dwa razy zgłasza granie pod koniec utworu, potem zatrzymanie
     fn fake_renderer(log: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> u16 {
         use std::io::{BufReader, Read, Write};
@@ -470,7 +523,9 @@ mod tests {
                         let mut body = vec![0; len];
                         r.read_exact(&mut body).unwrap();
                         let body = String::from_utf8(body).unwrap();
-                        let reply = if first.starts_with("GET /desc.xml") {
+                        let reply = if first.starts_with("GET /rc.xml") {
+                            SCPD.into()
+                        } else if first.starts_with("GET /desc.xml") {
                             DESC.replace(
                                 "http://192.168.1.20:9197/upnp/control/AVTransport1",
                                 "/av",
@@ -494,7 +549,7 @@ mod tests {
                                 "<RelTime>0:03:18</RelTime><TrackDuration>0:03:20</TrackDuration>"
                                     .into()
                             }
-                            "GetVolume" => "<CurrentVolume>40</CurrentVolume>".into(),
+                            "GetVolume" => "<CurrentVolume>20</CurrentVolume>".into(),
                             "GetMute" => "<CurrentMute>0</CurrentMute>".into(),
                             _ => String::new(),
                         }

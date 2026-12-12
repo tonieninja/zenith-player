@@ -150,7 +150,16 @@ fn playback(body: &[u8]) -> Poll {
             .or_else(|| v.as_signed_integer().map(|i| i as f64))
             .filter(|x| x.is_finite())
     };
-    let flag = |k: &str| d.get(k).and_then(plist::Value::as_boolean).unwrap_or(false);
+    // UxPlay zapisuje flagi jako liczby 0/1, a Apple TV jako wartości logiczne
+    let flag = |k: &str| {
+        d.get(k)
+            .and_then(|v| {
+                v.as_boolean()
+                    .or_else(|| v.as_unsigned_integer().map(|i| i != 0))
+                    .or_else(|| v.as_signed_integer().map(|i| i != 0))
+            })
+            .unwrap_or(false)
+    };
     p.time = num("position");
     p.duration = num("duration");
     let rate = num("rate").unwrap_or(0.0);
@@ -220,6 +229,27 @@ impl Renderer for AirPlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn flags_sent_as_numbers_count_like_booleans() {
+        let body = |ready: &str| {
+            format!(
+                r#"<?xml version="1.0"?><plist version="1.0"><dict>
+<key>duration</key><real>200</real><key>position</key><real>60</real>
+<key>rate</key><real>0</real><key>readyToPlay</key>{ready}</dict></plist>"#
+            )
+        };
+        assert_eq!(
+            playback(body("<integer>1</integer>").as_bytes()).state,
+            State::Paused
+        );
+        assert_eq!(playback(body("<true/>").as_bytes()).state, State::Paused);
+        assert_eq!(
+            playback(body("<integer>0</integer>").as_bytes()).state,
+            State::Buffering
+        );
+        assert_eq!(playback(b"").state, State::Stopped);
+    }
 
     #[test]
     fn features_combine_both_words_and_keep_the_video_bit() {
