@@ -376,8 +376,15 @@ pub(crate) fn note_network_failure() {
 }
 
 // wiek, region i usunięcie zna tylko odpowiedź YouTube, a skoro przyszła, to sieć działała
-fn reported_failure(kind: Option<&'static str>, network_at: u64, now: u64) -> Option<&'static str> {
+fn reported_failure(
+    kind: Option<&'static str>,
+    restricted: bool,
+    network_at: u64,
+    now: u64,
+) -> Option<&'static str> {
     match kind {
+        // filtr YouTube odpowiada tak samo jak przy usuniętym filmie
+        Some("gone") if restricted => Some("restricted"),
         Some(k @ ("age" | "region" | "gone" | "ratelimit")) => Some(k),
         _ if network_at > 0 && now.saturating_sub(network_at) < 60 => Some("network"),
         k => k,
@@ -387,7 +394,13 @@ fn reported_failure(kind: Option<&'static str>, network_at: u64, now: u64) -> Op
 #[tauri::command]
 pub fn stream_last_failure(video_id: Option<String>) -> Option<String> {
     let kind = video_id.as_deref().and_then(player::failure_of);
-    reported_failure(kind, NETWORK_FAILED_AT.load(Ordering::SeqCst), now_secs()).map(String::from)
+    reported_failure(
+        kind,
+        crate::innertube::restricted(),
+        NETWORK_FAILED_AT.load(Ordering::SeqCst),
+        now_secs(),
+    )
+    .map(String::from)
 }
 
 pub fn evict_cached_url(video_id: &str) {
@@ -890,7 +903,7 @@ pub async fn yt_search(query: &str, limit: usize) -> Result<Vec<Found>, String> 
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
     let body = json!({
-        "context": { "client": { "clientName": spec.name, "clientVersion": spec.version, "hl": "en", "gl": "US" } },
+        "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": "en", "gl": "US" })),
         "query": query,
         "params": "EgIQAQ%3D%3D",
     });
@@ -1177,21 +1190,29 @@ mod tests {
     #[test]
     fn a_youtube_verdict_beats_an_old_network_error() {
         use super::reported_failure;
-        assert_eq!(reported_failure(Some("age"), 1000, 1010), Some("age"));
         assert_eq!(
-            reported_failure(Some("ratelimit"), 1000, 1010),
+            reported_failure(Some("age"), false, 1000, 1010),
+            Some("age")
+        );
+        assert_eq!(
+            reported_failure(Some("ratelimit"), false, 1000, 1010),
             Some("ratelimit")
         );
         assert_eq!(
-            reported_failure(Some("blocked"), 1000, 1010),
+            reported_failure(Some("blocked"), false, 1000, 1010),
             Some("network")
         );
-        assert_eq!(reported_failure(None, 1000, 1010), Some("network"));
+        assert_eq!(reported_failure(None, false, 1000, 1010), Some("network"));
         assert_eq!(
-            reported_failure(Some("blocked"), 1000, 1100),
+            reported_failure(Some("blocked"), false, 1000, 1100),
             Some("blocked")
         );
-        assert_eq!(reported_failure(None, 0, 1100), None);
+        assert_eq!(reported_failure(None, false, 0, 1100), None);
+        assert_eq!(reported_failure(Some("gone"), false, 0, 1), Some("gone"));
+        assert_eq!(
+            reported_failure(Some("gone"), true, 0, 1),
+            Some("restricted")
+        );
     }
 
     #[test]

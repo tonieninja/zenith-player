@@ -304,6 +304,9 @@ describe('stream stuck toast', () => {
     expect(streamStuckMessage(en, 'age', true)).toBe(en.streamAgeRestrictedSignedIn);
     expect(streamStuckMessage(en, 'gone', false)).toBe(en.streamGone);
     expect(streamStuckMessage(en, 'region', false)).toBe(en.streamRegion);
+    expect(streamStuckMessage(en, 'restricted', false)).toBe(en.streamRestricted);
+    expect(streamStuckAsksSignIn('restricted', false)).toBe(false);
+    expect(isDefiniteStreamFailure('restricted')).toBe(true);
     expect(streamStuckMessage(en, 'blocked', false)).toBe(en.streamUnavailableStuck);
     expect(streamStuckAsksSignIn('age', false)).toBe(true);
     expect(streamStuckAsksSignIn('bot', false)).toBe(true);

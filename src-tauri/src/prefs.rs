@@ -171,6 +171,19 @@ fn apply(c: &Connection, changes: HashMap<String, Option<String>>) -> rusqlite::
     tx.commit()
 }
 
+pub fn plugin_on(id: &str) -> bool {
+    let raw = crate::db::with(|c| {
+        c.query_row(
+            "SELECT value FROM prefs WHERE key = 'zenith_plugins_enabled'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+    });
+    raw.ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .is_some_and(|v| v[id] == true)
+}
+
 #[tauri::command(async)]
 pub fn prefs_load(app: AppHandle) -> HashMap<String, String> {
     let legacy = file(&app);

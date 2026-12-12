@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
@@ -80,13 +81,51 @@ impl Ctx {
     }
 }
 
+static RESTRICTED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn restricted() -> bool {
+    RESTRICTED.load(Ordering::Relaxed)
+}
+
+// okno wysyła stan dopiero po wczytaniu, a pierwsze zapytania nie mogą pójść bez filtra
+pub(crate) fn restore_restricted() {
+    RESTRICTED.store(
+        crate::prefs::plugin_on("restricted-mode"),
+        Ordering::Relaxed,
+    );
+}
+
+/// Zwraca, czy stan się zmienił; adresy pobrane przed zmianą ominęłyby filtr, więc znikają.
+#[tauri::command(async)]
+pub fn set_restricted(webview: Webview, on: bool) -> Result<bool, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    let changed = RESTRICTED.swap(on, Ordering::Relaxed) != on;
+    if changed {
+        crate::stream::clear_stream_cache();
+    }
+    Ok(changed)
+}
+
+/// Tryb ograniczony YouTube działa po stronie serwera: wyszukiwanie, albumy, wykonawcy i samo odtwarzanie.
+pub(crate) fn context(client: Value) -> Value {
+    context_for(client, restricted())
+}
+
+fn context_for(client: Value, safe: bool) -> Value {
+    if safe {
+        json!({ "client": client, "user": { "enableSafetyMode": true } })
+    } else {
+        json!({ "client": client })
+    }
+}
+
 fn request(ctx: &Ctx, fields: Value) -> Value {
-    let mut body = json!({"context": {"client": {
+    let mut body = json!({ "context": context(json!({
         "clientName": "WEB_REMIX",
         "clientVersion": ctx.client_version,
         "hl": ctx.lang.hl,
         "gl": ctx.lang.gl,
-    }}});
+    })) });
     if let (Some(b), Value::Object(f)) = (body.as_object_mut(), fields) {
         b.extend(f);
     }

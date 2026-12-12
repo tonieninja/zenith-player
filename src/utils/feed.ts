@@ -210,6 +210,8 @@ export function saveHomeSnapshot(snap: HomeSnapshot) {
   }
 }
 
+export const clearHomeSnapshot = () => localStorage.removeItem(HOME_SNAPSHOT_KEY);
+
 /** Ostatnia Główna dla tego języka i stanu logowania, żeby start nie czekał na sieć. */
 export function loadHomeSnapshot(key: string): HomeSnapshot | null {
   try {

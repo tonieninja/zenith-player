@@ -238,7 +238,12 @@ import {
 import { AUX_WINDOW_PLUGINS, CORE_SETTINGS_IDS, pluginManager } from './plugins';
 import { TRAY_CLOSE_ASKED, syncCloseToTray } from './plugins/systemTray';
 import { isDisliked, markDisliked, skipIfDisliked } from './plugins/skipDisliked';
-import { checkExplicit, dropExplicit, skipIfExplicit } from './plugins/hideExplicit';
+import {
+  checkExplicit,
+  dropExplicit,
+  setHideExplicit,
+  skipIfExplicit,
+} from './plugins/hideExplicit';
 import { isPrivate, setPrivate, subscribePrivate } from './plugins/privateSession';
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import {
@@ -413,6 +418,7 @@ import {
   hiddenShelfEntry,
   isShelfHidden,
   loadHiddenShelves,
+  clearHomeSnapshot,
   loadHomeSnapshot,
   QUICK_PICKS_SHELF,
   saveHiddenShelves,
@@ -1491,18 +1497,14 @@ export default function App() {
     ]
   );
 
-  const changeLanguage = useCallback(
-    (newLang: Language) => {
-      if (newLang === lang) return;
-      localStorage.setItem('zenith_lang', newLang);
-      setLang(newLang);
-      clearHomeBrowseCache();
+  const reloadFeeds = useCallback(
+    (newLang: Language, navigate = false) => {
       homeKeyRef.current = '';
       setHomeSections([]);
       setQuickPicks([]);
       setHomeChips([]);
       setHomeHasMore(false);
-      loadHome(newLang, false);
+      loadHome(newLang, navigate);
       const exploreSeq = ++feedSeqRef.current.explore;
       getExplore(newLang)
         .then((data) => {
@@ -1511,7 +1513,17 @@ export default function App() {
         })
         .catch(() => undefined);
     },
-    [lang, loadHome]
+    [loadHome]
+  );
+  const changeLanguage = useCallback(
+    (newLang: Language) => {
+      if (newLang === lang) return;
+      localStorage.setItem('zenith_lang', newLang);
+      setLang(newLang);
+      clearHomeBrowseCache();
+      reloadFeeds(newLang);
+    },
+    [lang, reloadFeeds]
   );
 
   useEffect(() => saveHiddenShelves(hiddenShelves), [hiddenShelves]);
@@ -4818,7 +4830,8 @@ export default function App() {
             ? (radioRef.current.chips[radioRef.current.active] ?? null)
             : null,
           blocked: blockArtists ?? [],
-          hideExplicit: pluginManager.isEnabled('hide-explicit'),
+          hideExplicit:
+            pluginManager.isEnabled('hide-explicit') || pluginManager.isEnabled('restricted-mode'),
         },
         // bez okna tekst dla telefonu z pilotem pobiera Rust, z tymi samymi źródłami co okno
         lyrics: pluginManager.isEnabled('remote-control')
@@ -6669,7 +6682,8 @@ export default function App() {
   // ukryte utwory i zablokowani wykonawcy znikają z półek, wyników i stron kolekcji
   const filters = useSyncExternalStore(subscribeFilters, filtersSnapshot);
   const blockOn = !!pluginStates['block-artists'];
-  const explicitOff = !!pluginStates['hide-explicit'];
+  const restricted = !!pluginStates['restricted-mode'];
+  const explicitOff = !!pluginStates['hide-explicit'] || restricted;
   const filterOn = useMemo(
     () => ({ block: blockOn, explicit: explicitOff }),
     [blockOn, explicitOff]
@@ -6695,8 +6709,24 @@ export default function App() {
   useEffect(() => {
     if (currentId) skipIfHidden(currentId, playingFromIdRef.current);
   }, [currentId, filters]);
+  const reloadFeedsRef = useLatest(reloadFeeds);
+  useEffect(() => {
+    void invoke<boolean>('set_restricted', { on: restricted }).then(
+      (changed) => {
+        if (!changed) return;
+        clearCaches();
+        clearHomeSnapshot();
+        streamCacheRef.current.clear();
+        // otwarta strona pochodzi sprzed zmiany, więc wraca Główna
+        setSections([]);
+        reloadFeedsRef.current(currentLang(), true);
+      },
+      () => undefined
+    );
+  }, [restricted, reloadFeedsRef]);
   const [explicitFound, setExplicitFound] = useState(0);
   useEffect(() => {
+    setHideExplicit(explicitOff);
     if (!explicitOff) return;
     const q = queueRef.current;
     const at = queueIndexRef.current;

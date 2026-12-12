@@ -19,18 +19,22 @@ export function streamStuckMessage(
   if (kind === 'age') return signedIn ? t.streamAgeRestrictedSignedIn : t.streamAgeRestricted;
   if (kind === 'gone') return t.streamGone;
   if (kind === 'region') return t.streamRegion;
+  if (kind === 'restricted') return t.streamRestricted;
   if (kind === 'ratelimit') return t.streamRateLimited;
   return signedIn ? t.streamUnavailableStuckSignedIn : t.streamUnavailableStuck;
 }
 
 // usunięty film, blokada regionu i zła sieć nie znikają po zalogowaniu, więc tam przycisk tylko by mylił
 export function streamStuckAsksSignIn(kind: string | null | undefined, signedIn: boolean): boolean {
-  return !signedIn && !['network', 'component', 'gone', 'region', 'ratelimit'].includes(kind ?? '');
+  return (
+    !signedIn &&
+    !['network', 'component', 'gone', 'region', 'restricted', 'ratelimit'].includes(kind ?? '')
+  );
 }
 
 // te powody są pewne już po pierwszej porażce, a ogólne „pomijam” nie mówi, że ponowna próba nic nie da
 export function isDefiniteStreamFailure(kind: string | null | undefined): boolean {
-  return kind === 'age' || kind === 'gone' || kind === 'region' || kind === 'ratelimit';
+  return ['age', 'gone', 'region', 'restricted', 'ratelimit'].includes(kind ?? '');
 }
 
 // komunikaty z Rusta i API są po angielsku; znane przypadki tłumaczymy, resztę pokazujemy bez zmian

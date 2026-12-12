@@ -1749,3 +1749,15 @@ async fn unmarked_songs_are_looked_up_once_and_clean_versions_stay() {
         "only the failed one is asked again"
     );
 }
+
+#[test]
+fn restricted_mode_adds_the_safety_flag_next_to_the_client() {
+    let client = json!({ "clientName": "WEB_REMIX" });
+    assert_eq!(
+        context_for(client.clone(), false),
+        json!({ "client": client })
+    );
+    let safe = context_for(client.clone(), true);
+    assert_eq!(safe["client"], client);
+    assert_eq!(safe["user"]["enableSafetyMode"], true);
+}

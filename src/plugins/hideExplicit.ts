@@ -11,6 +11,11 @@ let on = false;
 let skips = 0;
 let skipped = '';
 
+/** Aplikacja ustawia to od pierwszej klatki; wtyczki startują później, gdy wznowiona kolejka już gra. */
+export function setHideExplicit(value: boolean) {
+  on = value;
+}
+
 const unwanted = (t: Track) => on && (!!t.explicit || found.has(t.id));
 
 export const dropExplicit = (list: Track[]) => list.filter((t) => !unwanted(t));
@@ -47,10 +52,14 @@ export const hideExplicitPlugin: ZenithPlugin = {
     'Songs and albums that YouTube Music marks with an E disappear from lists, search, the queue and radio.',
   defaultEnabled: false,
   core: 'toggle',
-  onEnable() {
-    on = true;
-  },
-  onDisable() {
-    on = false;
-  },
+};
+
+export const restrictedModePlugin: ZenithPlugin = {
+  id: 'restricted-mode',
+  name: 'Restricted Mode',
+  category: 'playback',
+  description:
+    "YouTube's own filter for mature content, for kids and for work. It covers search, lists and playback, and hides explicit songs too. No filter catches everything.",
+  defaultEnabled: false,
+  core: 'toggle',
 };

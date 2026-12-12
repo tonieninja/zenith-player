@@ -740,7 +740,7 @@ pub fn request_body(
     if let Some(sts) = sts {
         playback["signatureTimestamp"] = json!(sts);
     }
-    let mut context = json!({ "client": client_obj });
+    let mut context = crate::innertube::context(client_obj);
     if spec.name == "WEB_EMBEDDED_PLAYER" {
         context["thirdParty"] = json!({ "embedUrl": EMBED_URL });
     }
