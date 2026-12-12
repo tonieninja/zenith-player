@@ -193,6 +193,8 @@ export function saveHomeSnapshot(snap: HomeSnapshot) {
   }
 }
 
+export const clearHomeSnapshot = () => localStorage.removeItem(HOME_SNAPSHOT_KEY);
+
 export function loadHomeSnapshot(key: string): HomeSnapshot | null {
   try {
     const v = JSON.parse(localStorage.getItem(HOME_SNAPSHOT_KEY) || 'null');

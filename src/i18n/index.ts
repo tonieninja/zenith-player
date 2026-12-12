@@ -19,16 +19,20 @@ export function streamStuckMessage(
   if (kind === 'age') return signedIn ? t.streamAgeRestrictedSignedIn : t.streamAgeRestricted;
   if (kind === 'gone') return t.streamGone;
   if (kind === 'region') return t.streamRegion;
+  if (kind === 'restricted') return t.streamRestricted;
   if (kind === 'ratelimit') return t.streamRateLimited;
   return signedIn ? t.streamUnavailableStuckSignedIn : t.streamUnavailableStuck;
 }
 
 export function streamStuckAsksSignIn(kind: string | null | undefined, signedIn: boolean): boolean {
-  return !signedIn && !['network', 'component', 'gone', 'region', 'ratelimit'].includes(kind ?? '');
+  return (
+    !signedIn &&
+    !['network', 'component', 'gone', 'region', 'restricted', 'ratelimit'].includes(kind ?? '')
+  );
 }
 
 export function isDefiniteStreamFailure(kind: string | null | undefined): boolean {
-  return kind === 'age' || kind === 'gone' || kind === 'region' || kind === 'ratelimit';
+  return ['age', 'gone', 'region', 'restricted', 'ratelimit'].includes(kind ?? '');
 }
 
 export function errorText(t: Strings, e: unknown): string {

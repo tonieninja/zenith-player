@@ -1106,6 +1106,7 @@ pub fn run() {
             }
             downloads::init(app.handle());
             db::init(app.handle());
+            innertube::restore_restricted();
             user_plugins::init(app.handle());
             relay::init(app.handle());
             karaoke::init(app.handle());
@@ -1425,6 +1426,7 @@ pub fn run() {
             innertube::ytm_search,
             innertube::ytm_suggestions,
             innertube::ytm_explicit,
+            innertube::set_restricted,
             innertube::ytm_signed_in,
             innertube::ytm_session,
             innertube::ytm_account,

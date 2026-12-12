@@ -5,7 +5,7 @@ const emit = vi.fn(async () => undefined);
 vi.mock('@tauri-apps/api/event', () => ({ emit }));
 const invoke = vi.fn(async (_cmd: string, _args: { songs: Track[] }) => ['radiosong01']);
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
-const { checkExplicit, dropExplicit, hideExplicitPlugin, skipIfExplicit } =
+const { checkExplicit, dropExplicit, setHideExplicit, skipIfExplicit } =
   await import('../plugins/hideExplicit');
 const { filtersSnapshot, trackFilter } = await import('../plugins/hiddenTracks');
 const { ctxTrackAttr, parseCtxTrackAttr } = await import('../utils/tracks');
@@ -22,11 +22,11 @@ const list = [song('clean'), song('rude', true)];
 const ids = (l: Track[]) => l.map((t) => t.id);
 
 describe('hiding explicit songs', () => {
-  afterEach(() => hideExplicitPlugin.onDisable?.());
+  afterEach(() => setHideExplicit(false));
 
   it('drops marked songs from new queues only while the option is on', () => {
     expect(ids(dropExplicit(list))).toEqual(['clean', 'rude']);
-    hideExplicitPlugin.onEnable?.();
+    setHideExplicit(true);
     expect(ids(dropExplicit(list))).toEqual(['clean']);
   });
 
@@ -49,7 +49,7 @@ describe('hiding explicit songs', () => {
     };
     play(true);
     expect(emit).not.toHaveBeenCalled();
-    hideExplicitPlugin.onEnable?.();
+    setHideExplicit(true);
     play(true, 3);
     expect(emit).toHaveBeenCalledTimes(1);
     for (let i = 0; i < 15; i++) play(true);
@@ -64,7 +64,7 @@ describe('hiding explicit songs', () => {
     const radio = [song('radiosong01'), song('radiosong02'), song('rudesong001', true)];
     expect(await checkExplicit(radio)).toBe(false);
     expect(invoke).not.toHaveBeenCalled();
-    hideExplicitPlugin.onEnable?.();
+    setHideExplicit(true);
     expect(await checkExplicit(radio)).toBe(true);
     expect(invoke.mock.calls[0][1].songs.map((s) => s.id)).toEqual(['radiosong01', 'radiosong02']);
     expect(ids(dropExplicit(radio))).toEqual(['radiosong02']);
