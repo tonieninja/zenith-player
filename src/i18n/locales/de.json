@@ -111,6 +111,8 @@
   "safeModeHint": "Abgesicherter Modus. Plugins und dein eigenes CSS sind aus, weil du das so wolltest oder Zenith zweimal nicht gestartet ist. Schalte in den Einstellungen aus, was den Start stört, und verlasse dann den Modus.",
   "safeModeLeave": "Abgesicherten Modus verlassen",
   "nerdStats": "Statistiken für Nerds",
+  "fullScreen": "Vollbild",
+  "exitFullScreen": "Vollbild beenden",
   "nerdStatsHint": "Umschalt+I oder Rechtsklick aufs Cover",
   "nerdSource": "Quelle",
   "nerdSourceStream": "YouTube-Stream",

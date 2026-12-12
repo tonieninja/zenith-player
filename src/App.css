@@ -1662,8 +1662,13 @@ button.nav-item {
 .player-view-actions > .primary-action-btn,
 .player-view-actions > .zen-popover {
   display: flex;
-  flex: 1 1 calc(50% - 5px);
+  flex: 1 1 calc(50% - 36px);
   min-width: max-content;
+}
+
+.player-view-actions > .primary-action-btn.is-icon {
+  flex: none;
+  padding: 9px 12px;
 }
 
 .player-view-actions .primary-action-btn {

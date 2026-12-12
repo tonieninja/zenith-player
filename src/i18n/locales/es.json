@@ -111,6 +111,8 @@
   "safeModeHint": "Modo seguro. Los plugins y tu CSS están desactivados porque lo has pedido o porque Zenith no arrancó dos veces seguidas. Desactiva en Ajustes lo que falla y sal del modo seguro.",
   "safeModeLeave": "Salir del modo seguro",
   "nerdStats": "Estadísticas para nerds",
+  "fullScreen": "Pantalla completa",
+  "exitFullScreen": "Salir de pantalla completa",
   "nerdStatsHint": "Mayús+I o clic derecho en la portada",
   "nerdSource": "Origen",
   "nerdSourceStream": "Stream de YouTube",

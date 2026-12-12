@@ -210,6 +210,8 @@ import { CastButton } from './components/player/CastButton';
 import { EffectsButton } from './components/player/EffectsButton';
 import { SleepTimerButton } from './components/player/SleepTimerButton';
 import { NerdStats } from './components/player/NerdStats';
+import { CinemaClock } from './components/player/CinemaClock';
+import { useCinema } from './hooks/useCinema';
 import {
   castCmd,
   castErrorText,
@@ -468,6 +470,7 @@ import {
   Minus,
   Square,
   Maximize2,
+  Minimize2,
   LogOut,
   Loader2,
   Folder,
@@ -1293,6 +1296,13 @@ export default function App() {
     setActiveLyricLine(activeLyricLineRef.current);
     setActiveTab('player');
   }, []);
+  const cinema = useCinema(activeTab === 'player' && !!currentTrack);
+  const toggleCinema = () => {
+    if (cinema.on) return cinema.setCinema(false);
+    if (!currentTrack) return;
+    if (activeTab !== 'player') openPlayer();
+    cinema.setCinema(true);
+  };
 
   useEffect(() => {
     if (activeTab !== 'player') return;
@@ -3432,12 +3442,13 @@ export default function App() {
   }, [currentTrack?.id, isPlaying, togglePlay]);
 
   useEffect(() => {
-    syncKeepAwake(keepAwake, isPlaying);
+    const on = keepAwake || cinema.on;
+    syncKeepAwake(on, isPlaying);
     // blokada znika przy ukrytym oknie, więc po powrocie trzeba o nią poprosić jeszcze raz
-    const back = () => syncKeepAwake(keepAwake, isPlaying);
+    const back = () => syncKeepAwake(on, isPlaying);
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
-  }, [keepAwake, isPlaying]);
+  }, [keepAwake, cinema.on, isPlaying]);
 
   useEffect(() => {
     // natywne wyjście trzyma blokadę uśpienia samo; WebKitGTK na Linuksie jej nie zakłada
@@ -5363,6 +5374,14 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [volume, effects.speed, loopMode, shuffleOn, playbackTime]);
   const openSettingsRef = useLatest(openSettings);
+  const toggleCinemaRef = useLatest(toggleCinema);
+  // Escape cofa o jeden krok: z pełnego ekranu do odtwarzacza, z odtwarzacza na poprzednią stronę
+  const escapePlayerRef = useLatest((): boolean => {
+    if (cinema.on) cinema.setCinema(false);
+    else if (activeTab === 'player') leavePlayer();
+    else return false;
+    return true;
+  });
   const overlayStackRef = useLatest({
     np: npOpen,
     plEdit: plEdit !== null,
@@ -5374,7 +5393,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       const typing = isTypingEvent(e);
       if (e.key === 'Escape') {
-        if (document.querySelector('.zen-select.open')) return;
+        if (document.querySelector('.zen-select.open, .zen-popover.open')) return;
         // menu leży nad wszystkimi oknami, więc Escape zamyka najpierw je, a nie okno pod spodem
         if (overlayStackRef.current.ctx) {
           e.preventDefault();
@@ -5394,9 +5413,14 @@ export default function App() {
         else if (open.plEdit) setPlEdit(null);
         else if (open.fdEdit) setFdEdit(null);
         else if (open.queue) setQueueOpen(false);
-        else return;
+        else if (typing || !escapePlayerRef.current()) return;
         e.preventDefault();
         e.stopPropagation();
+        return;
+      }
+      if (e.key === 'F11' && !e.repeat) {
+        e.preventDefault();
+        if (!modalOpen()) toggleCinemaRef.current();
         return;
       }
       // Shift+I jak statystyki w mpv; sama litera przełączałaby nakładkę przy przypadkowym wciśnięciu
@@ -5429,7 +5453,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [overlayStackRef, openSettingsRef]);
+  }, [overlayStackRef, openSettingsRef, toggleCinemaRef, escapePlayerRef]);
 
   const currentTrackLatest = useLatest(currentTrack);
   useEffect(() => {
@@ -7148,7 +7172,7 @@ export default function App() {
   const canGoBack = activeTab === 'player' || backDepth > 0;
 
   return (
-    <div className="zenith-app">
+    <div className={`zenith-app${cinema.on ? ' cinema' : ''}${cinema.idle ? ' idle' : ''}`}>
       <ToastHost lang={lang} />
       {showOnboarding && (
         <Suspense fallback={null}>
@@ -7699,7 +7723,10 @@ export default function App() {
         <div className="main-column">
           <main className="content-area">
             {activeTab === 'player' && currentTrack && (
-              <div className="content-scrollable player-view">
+              <div
+                className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}`}
+              >
+                {cinema.on && <CinemaClock />}
                 <div className="player-view-inner">
                   <div className="player-col-cover">
                     <div
@@ -7864,6 +7891,20 @@ export default function App() {
                             )}
                           />
                         )}
+                        <button
+                          type="button"
+                          className="primary-action-btn is-icon"
+                          aria-label={cinema.on ? t.exitFullScreen : t.fullScreen}
+                          title={`${cinema.on ? t.exitFullScreen : t.fullScreen} (F11)`}
+                          data-testid="cinema-btn"
+                          onClick={toggleCinema}
+                        >
+                          {cinema.on ? (
+                            <Minimize2 size={15} aria-hidden="true" />
+                          ) : (
+                            <Maximize2 size={15} aria-hidden="true" />
+                          )}
+                        </button>
                       </div>
                     </div>
                   </div>

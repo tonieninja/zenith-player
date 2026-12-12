@@ -111,6 +111,8 @@
   "safeModeHint": "Mode sans échec. Les plugins et votre CSS sont désactivés, à votre demande ou parce que Zenith n'a pas démarré deux fois de suite. Désactivez ce qui pose problème dans les paramètres, puis quittez ce mode.",
   "safeModeLeave": "Quitter le mode sans échec",
   "nerdStats": "Statistiques pour les geeks",
+  "fullScreen": "Plein écran",
+  "exitFullScreen": "Quitter le plein écran",
   "nerdStatsHint": "Maj+I ou clic droit sur la pochette",
   "nerdSource": "Source",
   "nerdSourceStream": "Flux YouTube",

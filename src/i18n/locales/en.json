@@ -111,6 +111,8 @@
   "safeModeHint": "Safe mode. Plugins and your own CSS are off, because you asked for it or Zenith failed to start twice. Turn off what breaks it in Settings, then leave safe mode.",
   "safeModeLeave": "Leave safe mode",
   "nerdStats": "Stats for nerds",
+  "fullScreen": "Full screen",
+  "exitFullScreen": "Exit full screen",
   "nerdStatsHint": "Shift+I or right-click the cover",
   "nerdSource": "Source",
   "nerdSourceStream": "YouTube stream",

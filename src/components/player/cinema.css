@@ -1,0 +1,107 @@
+.zenith-app.cinema {
+  --titlebar-h: 0px;
+  --sidebar-w: 0px;
+  --cinema-cover: min(40vw, 62vh);
+}
+
+.zenith-app.cinema
+  :is(.titlebar, .sidebar, .player-col-upnext, .lyrics-provider-header, .lyrics-tools) {
+  display: none;
+}
+
+.zenith-app.cinema .app-main-layout {
+  grid-template-columns: 1fr;
+}
+
+.zenith-app.cinema .player-view {
+  padding: 5vh 5vw;
+  scrollbar-gutter: auto;
+}
+
+.zenith-app.cinema .player-view-inner {
+  grid-template-columns: var(--cinema-cover) minmax(0, 1fr);
+  grid-template-rows: 100%;
+  gap: 6vw;
+  height: 100%;
+  min-height: 0;
+}
+
+.zenith-app.cinema .player-col-cover {
+  grid-row: 1;
+  align-self: center;
+}
+
+.zenith-app.cinema .player-view-inner .player-view-art {
+  width: 100%;
+}
+
+.zenith-app.cinema .player-col-lyrics {
+  grid-row: 1;
+  height: 100%;
+  min-height: 0;
+}
+
+.zenith-app.cinema .lyrics-panel-full {
+  --font-size: calc(clamp(24px, 2.9vw, 64px) * var(--lyrics-scale, 1));
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.zenith-app.cinema :is(.synced-lyrics-rail, .lyrics-plain) {
+  --font-size: inherit;
+}
+
+.zenith-app.cinema .lyrics-plain {
+  font-size: var(--font-size);
+}
+
+/* bez tekstu sama okładka na środku, zamiast pustej połowy ekranu */
+.zenith-app.cinema .player-view.no-lyrics .player-view-inner {
+  grid-template-columns: min(60vw, 66vh);
+  justify-content: center;
+}
+
+.zenith-app.cinema .player-view.no-lyrics .player-col-lyrics {
+  display: none;
+}
+
+.zenith-app.cinema .player-bar {
+  position: absolute;
+  inset: auto 0 0;
+  transition:
+    opacity 0.35s var(--ease-standard),
+    transform 0.35s var(--ease-standard);
+}
+
+.zenith-app.cinema .player-view-actions {
+  transition: opacity 0.35s var(--ease-standard);
+}
+
+.zenith-app.cinema.idle {
+  cursor: none;
+}
+
+.zenith-app.cinema.idle .player-bar {
+  opacity: 0;
+  transform: translateY(100%);
+  pointer-events: none;
+}
+
+.zenith-app.cinema.idle .player-view-actions {
+  opacity: 0;
+}
+
+.cinema-clock {
+  position: absolute;
+  top: 2.4vh;
+  right: 5vw;
+  z-index: 2;
+  color: var(--text-muted);
+  font-size: clamp(18px, 2.6vh, 34px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

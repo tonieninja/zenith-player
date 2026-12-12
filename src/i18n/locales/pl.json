@@ -111,6 +111,8 @@
   "safeModeHint": "Tryb awaryjny. Wtyczki i własny CSS są wyłączone, bo tak wybrano albo Zenith dwa razy z rzędu się nie uruchomił. Wyłącz w Ustawieniach to, co psuje start, i wyjdź z trybu awaryjnego.",
   "safeModeLeave": "Wyjdź z trybu awaryjnego",
   "nerdStats": "Statystyki dla nerdów",
+  "fullScreen": "Pełny ekran",
+  "exitFullScreen": "Zamknij pełny ekran",
   "nerdStatsHint": "Shift+I albo prawy przycisk na okładce",
   "nerdSource": "Źródło",
   "nerdSourceStream": "Strumień YouTube",
