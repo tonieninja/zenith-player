@@ -11,6 +11,7 @@ export type RelayStatus = {
   remoteUrl: string | null;
   remoteQr: string | null;
   groupOn: boolean;
+  groupServer: string | null;
   peers: RelayPeer[];
 };
 
@@ -26,6 +27,7 @@ export const relaySetServer = (server: string) =>
 export const relayRemoteSet = (on: boolean) => invoke<RelayStatus>('relay_remote_set', { on });
 export const relayRemoteReset = () => invoke<RelayStatus>('relay_remote_reset');
 export const relayGroupCode = () => invoke<string>('relay_group_code');
+export const relayGroupReset = () => invoke<string>('relay_group_reset');
 export const relayGroupJoin = (code: string) => invoke<RelayStatus>('relay_group_join', { code });
 export const relayGroupLeave = () => invoke<RelayStatus>('relay_group_leave');
 export const handoffSend = (to: string) => invoke<void>('relay_handoff_send', { to });

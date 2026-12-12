@@ -567,6 +567,8 @@
   "handoffLinked": "Linked computers",
   "handoffNone": "None yet. Paste this computer's code in Zenith on the other one while both are open.",
   "handoffLeave": "Unlink",
+  "handoffNewCode": "New code",
+  "handoffNewCodeDesc": "A new code cuts off every computer linked so far, for example a laptop you sold. It's copied right away; paste it in the computers you keep.",
   "handoffSendTo": "Continue on {device}",
   "handoffTakeFrom": "Take over from {device}",
   "handoffSent": "Now playing on {device}",

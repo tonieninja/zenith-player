@@ -195,7 +195,9 @@ let key=localStorage.getItem('zenithRemoteKey')||'';
 let lyr=null,lyrIdx=-2,lyrTimer=0,lyrFor='';
 const onSite=location.protocol==='https:';
 if(onSite&&/(^|&)k=/.test(location.hash.slice(1)))localStorage.setItem('zenithRelay',location.hash.slice(1));
-const RS=new URLSearchParams(onSite?location.hash.slice(1)||localStorage.getItem('zenithRelay')||'':'');
+const HASH=location.hash.slice(1);
+if(onSite&&HASH&&!('standalone'in navigator))history.replaceState(null,'',location.pathname);
+const RS=new URLSearchParams(onSite?HASH||localStorage.getItem('zenithRelay')||'':'');
 const relay=RS.get('k')&&RS.get('r')&&window.crypto&&crypto.subtle?{srv:(RS.get('s')||'https://ntfy.sh').replace(/\/+$/,''),room:RS.get('r'),k:RS.get('k')}:null;
 let es=null,helloT=0,heardAt=0,sentAt=0,skew=0,cryptoKey=null;
 const H0=[],KC=[];for(let p=2,c=0;c<64;p++){let i=2;while(i*i<=p&&p%i)i++;if(i*i>p){const f=x=>(x%1)*4294967296|0;if(c<8)H0[c]=f(Math.sqrt(p));KC[c++]=f(Math.cbrt(p))}}
@@ -323,7 +325,7 @@ $('pinok').onclick=()=>{pin=$('pinin').value.trim();localStorage.setItem('zenith
 $('pinin').onkeydown=e=>{if(e.key==='Enter')$('pinok').click()};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){if(relay){if(es&&es.readyState===2)relayConnect();else hello()}else if(!ws&&!onSite)connect();render()}});
 if(relay)fetch('manifest.webmanifest').then(r=>r.json()).then(m=>{const abs=u=>new URL(u,location.href).href;
- m.start_url=location.origin+location.pathname+'#'+(location.hash.slice(1)||localStorage.getItem('zenithRelay'));m.scope=abs(m.scope);m.icons.forEach(i=>{i.src=abs(i.src)});
+ m.start_url=location.origin+location.pathname+'#'+(HASH||localStorage.getItem('zenithRelay'));m.scope=abs(m.scope);m.icons.forEach(i=>{i.src=abs(i.src)});
  document.querySelector('link[rel=manifest]').href='data:application/manifest+json,'+encodeURIComponent(JSON.stringify(m))}).catch(()=>{});
 (async()=>{if(relay){relayConnect();return}
  if(onSite){$('title').textContent=T('scan');$('artist').textContent=T('scanWhere');return}

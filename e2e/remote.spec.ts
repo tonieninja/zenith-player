@@ -2,6 +2,7 @@ import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHmac, webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
+import { lockRemotePage } from '../scripts/build-site.mjs';
 
 const LOG = resolve('src-tauri', process.env.ZENITH_REMOTE_E2E_LOG || 'target-e2e-cmds.log');
 const cmds = () =>
@@ -271,10 +272,12 @@ async function site(page: Page, sse: (n: number) => { status: number; body: stri
     const f = new URL(r.request().url()).pathname.replace('/remote/', '') || 'index.html';
     const file = resolve('src-tauri/remote', f);
     if (!existsSync(file)) return r.fulfill({ status: 404 });
-    return r.fulfill({
-      body: readFileSync(file),
-      contentType: f.endsWith('.html') ? 'text/html' : undefined,
-    });
+    if (f.endsWith('.html'))
+      return r.fulfill({
+        body: lockRemotePage(readFileSync(file, 'utf8')),
+        contentType: 'text/html',
+      });
+    return r.fulfill({ body: readFileSync(file) });
   });
   await page.route(`${RELAY}/zrroom1d/sse`, (r) => {
     const { status, body } = sse(++opens);
@@ -295,12 +298,21 @@ const stream = async (...msgs: object[]) =>
 
 test('over the internet the page reconnects after the relay refuses', async ({ page }) => {
   const body = await stream({ type: 'state', track: null, queue: [] });
+  const blocked: string[] = [];
+  page.on('console', (m) => {
+    if (m.text().includes('Content Security Policy')) blocked.push(m.text());
+  });
   const relay = await site(page, (n) =>
     n === 1 ? { status: 429, body: '' } : { status: 200, body }
   );
   await page.goto(LINK);
   await expect.poll(relay.opens, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
   await expect.poll(() => relay.posts.length).toBeGreaterThanOrEqual(1);
+  expect(blocked).toEqual([]);
+  expect(page.url()).toBe(SITE);
+  const before = relay.opens();
+  await page.reload();
+  await expect.poll(relay.opens).toBeGreaterThan(before);
 });
 
 test('over the internet the home-screen app keeps the link', async ({ page }) => {

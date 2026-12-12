@@ -567,6 +567,8 @@
   "handoffLinked": "Połączone komputery",
   "handoffNone": "Jeszcze żadnego. Wklej kod tego komputera w Zenithu na drugim, gdy oba są otwarte.",
   "handoffLeave": "Rozłącz",
+  "handoffNewCode": "Nowy kod",
+  "handoffNewCodeDesc": "Nowy kod odcina wszystkie połączone dotąd komputery, na przykład sprzedany laptop. Od razu trafia do schowka; wklej go w komputerach, które zostają.",
   "handoffSendTo": "Graj dalej na: {device}",
   "handoffTakeFrom": "Przejmij z: {device}",
   "handoffSent": "Gra teraz na: {device}",

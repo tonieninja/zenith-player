@@ -33,6 +33,8 @@ network.
 - ntfy.sh takes about 250 messages a day from one address, so Zenith only sends the state while the phone page
   is open and something changed. You can set your own ntfy server in _Settings → Play Anywhere_.
 - _New link_ changes the key, and phones with the old link stop working.
+- The page takes the key out of the address bar once it's open, so it doesn't stay in the browser history. On an
+  iPhone it stays, because the home-screen icon is made from that address.
 - _Continue on this phone_ opens the song in YouTube at the same second and pauses Zenith.
 
 ## Play Anywhere
@@ -41,3 +43,8 @@ In _Settings → Play Anywhere_ copy this computer's code and paste it into Zeni
 both open. After that the cast menu has _Continue on …_ and _Take over from …_: the song, the second it's at and
 the next few songs move to the other computer, and the first one pauses. Songs from your own files stay where
 they are.
+
+Every computer with the code is trusted the same: it can see the current song and the next few, and pause the
+others. So link only your own computers. If you sell one or lose it, press _New code_ and paste the new code in the
+ones you keep; the old code stops working. A code from someone with their own ntfy server changes the server only
+for Play Anywhere, not for the phone remote.
