@@ -414,6 +414,8 @@ pub(crate) async fn netease(http: &Http, q: &Query) -> Result<Option<Hit>, Strin
         artist: names(first_set(s.get("artists"), s.get("ar"))),
         duration: some_num(js_num(first_set(s.get("duration"), s.get("dt"))) / 1000.0),
     });
+    // błąd przy pierwszym kandydacie nie przekreśla drugiego; zwracamy go dopiero, gdy żaden nie dał tekstu
+    let mut failed = None;
     for (i, score) in ranked.into_iter().take(2) {
         let url = format!(
             "https://music.163.com/api/song/lyric?{}",
@@ -424,7 +426,13 @@ pub(crate) async fn netease(http: &Http, q: &Query) -> Result<Option<Hit>, Strin
                 ("tv", "-1".into()),
             ])
         );
-        let data = get_json(http, &url, "Netease", None, &[NETEASE_REFERER]).await?;
+        let data = match get_json(http, &url, "Netease", None, &[NETEASE_REFERER]).await {
+            Ok(data) => data,
+            Err(e) => {
+                failed = Some(e);
+                continue;
+            }
+        };
         let Some(lrc) =
             str_of(data.get("lrc").and_then(|l| l.get("lyric"))).filter(|l| !l.trim().is_empty())
         else {
@@ -435,7 +443,7 @@ pub(crate) async fn netease(http: &Http, q: &Query) -> Result<Option<Hit>, Strin
             return Ok(synced_hit(synced, Some(score)));
         }
     }
-    Ok(None)
+    failed.map_or(Ok(None), Err)
 }
 
 const QQ_REFERER: (&str, &str) = ("Referer", "https://y.qq.com/");
@@ -472,6 +480,7 @@ pub(crate) async fn qq_music(http: &Http, q: &Query) -> Result<Option<Hit>, Stri
         artist: names(s.get("singer")),
         duration: some_num(js_num(s.get("interval"))),
     });
+    let mut failed = None;
     for (i, score) in ranked.into_iter().take(2) {
         let url = format!(
             "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?{}",
@@ -481,7 +490,13 @@ pub(crate) async fn qq_music(http: &Http, q: &Query) -> Result<Option<Hit>, Stri
                 ("nobase64", "1".into()),
             ])
         );
-        let data = get_json(http, &url, "QQ Music", None, &[QQ_REFERER]).await?;
+        let data = match get_json(http, &url, "QQ Music", None, &[QQ_REFERER]).await {
+            Ok(data) => data,
+            Err(e) => {
+                failed = Some(e);
+                continue;
+            }
+        };
         let mut lrc = str_of(data.get("lyric")).unwrap_or("").to_string();
         // mimo nobase64 czasem i tak przychodzi base64
         if !lrc.is_empty() && !lrc.contains('[') {
@@ -495,7 +510,7 @@ pub(crate) async fn qq_music(http: &Http, q: &Query) -> Result<Option<Hit>, Stri
             return Ok(synced_hit(synced, Some(score)));
         }
     }
-    Ok(None)
+    failed.map_or(Ok(None), Err)
 }
 
 // wyszukiwarka Kugou co któreś zapytanie oddaje pustą listę, więc pytamy dwa razy
@@ -529,6 +544,7 @@ pub(crate) async fn kugou(http: &Http, q: &Query) -> Result<Option<Hit>, String>
         artist: strip_tags(s.get("SingerName")),
         duration: some_num(js_num(s.get("Duration"))),
     });
+    let mut failed = None;
     for (i, score) in ranked.into_iter().take(2) {
         let hash = js_text(lists[i].get("FileHash"));
         if !re!(r"(?i)^[0-9a-f]+$").is_match(&hash) {
@@ -543,7 +559,13 @@ pub(crate) async fn kugou(http: &Http, q: &Query) -> Result<Option<Hit>, String>
                 ("hash", hash),
             ])
         );
-        let found = get_json(http, &url, "Kugou", None, &[]).await?;
+        let found = match get_json(http, &url, "Kugou", None, &[]).await {
+            Ok(found) => found,
+            Err(e) => {
+                failed = Some(e);
+                continue;
+            }
+        };
         let cand = found.get("candidates").and_then(|c| c.get(0));
         let (id, key) = (
             cand.and_then(|c| c.get("id")),
@@ -562,7 +584,13 @@ pub(crate) async fn kugou(http: &Http, q: &Query) -> Result<Option<Hit>, String>
                 ("fmt", "lrc".into()),
             ])
         );
-        let dl = get_json(http, &url, "Kugou", None, &[]).await?;
+        let dl = match get_json(http, &url, "Kugou", None, &[]).await {
+            Ok(dl) => dl,
+            Err(e) => {
+                failed = Some(e);
+                continue;
+            }
+        };
         let Some(content) = str_of(dl.get("content")).filter(|c| !c.is_empty()) else {
             continue;
         };
@@ -574,7 +602,7 @@ pub(crate) async fn kugou(http: &Http, q: &Query) -> Result<Option<Hit>, String>
             return Ok(synced_hit(synced, Some(score)));
         }
     }
-    Ok(None)
+    failed.map_or(Ok(None), Err)
 }
 
 #[derive(Clone, Debug)]
@@ -1192,6 +1220,98 @@ mod tests {
             vec![line(27.39, "line one"), line(30.18, "line two")]
         );
         assert!(!urls.lock().unwrap().iter().any(|u| u.contains("id=3")));
+    }
+
+    // limit albo zerwane połączenie przy pierwszym kandydacie nie może ukryć tekstu drugiego
+    #[tokio::test]
+    async fn a_failed_first_candidate_still_tries_the_second() {
+        let lrc = "[00:27.39]line one\n[00:30.18]line two";
+        let (http, _) = serve(move |r| {
+            if r.url.contains("search/get") {
+                return json(
+                    200,
+                    json!({"result": {"songs": [
+                        {"id": 1, "name": "Blinding Lights", "artists": [{"name": "The Weeknd"}], "duration": 200045},
+                        {"id": 2, "name": "Blinding Lights", "artists": [{"name": "The Weeknd"}], "duration": 201000}
+                    ]}}),
+                );
+            }
+            if r.url.contains("id=1") {
+                return json(429, json!({}));
+            }
+            json(200, json!({"lrc": {"lyric": lrc}}))
+        });
+        assert_eq!(
+            texts(&netease(&http, &q()).await.unwrap()),
+            ["line one", "line two"]
+        );
+
+        let (http, _) = serve(move |r| {
+            if r.url.contains("smartbox") {
+                return json(
+                    200,
+                    json!({"data": {"song": {"itemlist": [{"mid": "aaa"}, {"mid": "bbb"}]}}}),
+                );
+            }
+            if r.url.contains("play_single_song") {
+                return json(
+                    200,
+                    json!({"data": [
+                        {"mid": "aaa", "name": "Blinding Lights", "singer": [{"name": "The Weeknd"}], "interval": 200},
+                        {"mid": "bbb", "name": "Blinding Lights", "singer": [{"name": "The Weeknd"}], "interval": 201}
+                    ]}),
+                );
+            }
+            if r.url.contains("songmid=aaa") {
+                return json(503, json!({}));
+            }
+            json(200, json!({"lyric": lrc}))
+        });
+        assert_eq!(
+            texts(&qq_music(&http, &q()).await.unwrap()),
+            ["line one", "line two"]
+        );
+
+        let (http, _) = serve(move |r| {
+            if r.url.contains("song_search_v2") {
+                return json(
+                    200,
+                    json!({"data": {"lists": [
+                        {"SongName": "Blinding Lights", "SingerName": "The Weeknd", "Duration": 200, "FileHash": "AAA"},
+                        {"SongName": "Blinding Lights", "SingerName": "The Weeknd", "Duration": 201, "FileHash": "BBB"}
+                    ]}}),
+                );
+            }
+            if r.url.contains("hash=AAA") {
+                return json(500, json!({}));
+            }
+            if r.url.contains("krcs.kugou.com") {
+                return json(
+                    200,
+                    json!({"candidates": [{"id": "42", "accesskey": "KEY"}]}),
+                );
+            }
+            json(
+                200,
+                json!({"content": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, lrc)}),
+            )
+        });
+        assert_eq!(
+            texts(&kugou(&http, &q()).await.unwrap()),
+            ["line one", "line two"]
+        );
+
+        // oba nieosiągalne: to błąd źródła, a nie „brak tekstu”
+        let (http, _) = serve(|r| {
+            if r.url.contains("search/get") {
+                return json(
+                    200,
+                    json!({"result": {"songs": [{"id": 1, "name": "Blinding Lights", "artists": [{"name": "The Weeknd"}], "duration": 200045}]}}),
+                );
+            }
+            json(429, json!({}))
+        });
+        assert!(netease(&http, &q()).await.is_err());
     }
 
     #[tokio::test]
