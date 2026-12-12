@@ -1231,6 +1231,20 @@ async fn signed_in_requests_carry_the_account_headers_and_guests_none() {
     assert!(guest[0].header("cookie").is_none());
 }
 
+#[tokio::test]
+async fn charts_ask_for_the_country_and_other_pages_do_not() {
+    let (http, log) = answering(json!({}));
+    let c = ctx("", http, "de");
+    for id in ["FEmusic_charts", "FEmusic_explore"] {
+        browse_page(&c, &Labels::default(), Some(id.into()), None, None, None)
+            .await
+            .unwrap();
+    }
+    let sent = log.lock().unwrap();
+    assert_eq!(sent[0].body["formData"]["selectedValues"], json!(["DE"]));
+    assert!(sent[1].body.get("formData").is_none());
+}
+
 async fn session_with(status: u16, body: Value) -> &'static str {
     let (http, _) = server(move |_, _| fake::reply(status, &body.to_string()));
     session_state(&ctx(SIGNED, http, "en")).await

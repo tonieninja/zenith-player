@@ -16,6 +16,8 @@ import { applyPanelGap } from './components/PanelGapSetting';
 import { setupCustomCss } from './utils/customCss';
 import './reducedMotion.css';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
+import { systemLang } from './i18n';
+import { isLegalAcked } from './utils/onboarding';
 
 applyPanelGap();
 rescanLocalFolders();
@@ -40,6 +42,10 @@ void Promise.allSettled([
     pluginManager.reloadFromStorage();
   } catch {
     /* wtyczki zostają przy domyślnych ustawieniach */
+  }
+  // do 4.10 brak wyboru znaczył angielski, więc kto już używał aplikacji, przy nim zostaje
+  if (!localStorage.getItem('zenith_lang')) {
+    localStorage.setItem('zenith_lang', isLegalAcked() ? 'en' : systemLang());
   }
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <ErrorBoundary>

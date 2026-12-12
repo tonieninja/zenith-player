@@ -306,7 +306,7 @@ async fn ytm_post(ctx: &Ctx, action: &str, key: &str, value: &str) -> Result<Rep
             "clientName": "WEB_REMIX",
             "clientVersion": ctx.client_version,
             "hl": ctx.lang.hl,
-            "gl": ctx.lang.gl,
+            "gl": crate::region::content(ctx.lang.gl),
         }},
         key: value,
     });

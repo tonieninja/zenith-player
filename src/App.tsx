@@ -184,6 +184,7 @@ import type { RelayEvent } from './api/relay';
 import { LocalFilesSetting, addLocalFolders } from './components/LocalFilesSetting';
 import { LocalApiSetting } from './components/LocalApiSetting';
 import { BrowserImport } from './components/BrowserImport';
+import { RegionSetting } from './components/RegionSetting';
 import { LicenseDialog } from './components/LicenseDialog';
 import { ExplicitBadge } from './components/ui/ExplicitBadge';
 import { VoteCounts } from './components/player/VoteCounts';
@@ -1525,6 +1526,11 @@ export default function App() {
     },
     [lang, reloadFeeds]
   );
+  const changeRegion = useCallback(() => {
+    clearHomeBrowseCache();
+    clearHomeSnapshot();
+    reloadFeeds(lang);
+  }, [lang, reloadFeeds]);
 
   useEffect(() => saveHiddenShelves(hiddenShelves), [hiddenShelves]);
   const showShelf = useCallback(
@@ -6638,9 +6644,7 @@ export default function App() {
 
   useEffect(() => {
     if (showSplash) return;
-    if (!shouldShowOnboarding()) return;
-    const t = window.setTimeout(() => setShowOnboarding(true), 600);
-    return () => window.clearTimeout(t);
+    if (shouldShowOnboarding()) setShowOnboarding(true);
   }, [showSplash]);
 
   const ambientGlowOn = pluginStates['ambient-glow'];
@@ -6945,6 +6949,12 @@ export default function App() {
             open={showOnboarding}
             onClose={() => setShowOnboarding(false)}
             onSignIn={() => void handleLogin()}
+            onImportSession={importBrowserSession}
+            onLanguage={changeLanguage}
+            onRegion={changeRegion}
+            onPlaylists={() => void loadUserPlaylists()}
+            pluginStates={pluginChoices}
+            togglePlugin={togglePlugin}
             libAuthed={libAuthed}
           />
         </Suspense>
@@ -8956,6 +8966,7 @@ export default function App() {
                   onChange={changeLanguage}
                 />
               </div>
+              <RegionSetting lang={lang} onChanged={changeRegion} />
               {libAuthed === false && (
                 <div className="settings-row-item settings-toggle-row">
                   <div className="settings-account-info">

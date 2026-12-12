@@ -26,6 +26,14 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: async (cmd: string, args: Args) => {
     if (cmd === 'ytm_signed_in') return signedIn;
     if (cmd === 'ytm_mood_groups') return groups();
+    if (cmd === 'ytm_playlist_page')
+      return {
+        tracks: [tr(`in:${args.browseId}`)],
+        next: null,
+        empty: false,
+        albumArtist: '',
+        title: '',
+      };
     if (cmd !== 'ytm_browse_page') return null;
     calls.push(args);
     return route(args);
@@ -102,6 +110,32 @@ beforeEach(async () => {
   route = () => page([]);
   groups = () => [];
   yt = await import('../api/youtube');
+});
+
+describe('explore', () => {
+  it('takes "trending" from the chosen country and from YouTube when none is chosen', async () => {
+    const explore = [
+      shelf('Nowe albumy', [of('MPREb_x', 'album')]),
+      shelf('Na czasie', [tr('pl1')]),
+    ];
+    const charts = ['Top 100 występów', '20\u00a0utworów na czasie – Niemcy'].map((title, i) => ({
+      ...of(`VLPLde${i}`, 'playlist'),
+      title,
+    }));
+    route = (a) =>
+      page(a.browseId === 'FEmusic_charts' ? [shelf('Listy przebojów', charts)] : explore);
+    const trending = async () =>
+      (await yt.getExplore('pl')).find((s) => s.title === 'Na czasie')?.items.map((i) => i.id);
+    expect(await trending()).toEqual(['pl1']);
+    expect(calls.map((c) => c.browseId)).toEqual(['FEmusic_explore']);
+    localStorage.setItem('zenith_region', 'DE');
+    yt.clearHomeBrowseCache();
+    expect(await trending()).toEqual(['in:VLPLde1']);
+    charts.pop();
+    yt.clearHomeBrowseCache();
+    expect(await trending()).toEqual(['pl1']);
+    localStorage.removeItem('zenith_region');
+  });
 });
 
 describe('home feed', () => {

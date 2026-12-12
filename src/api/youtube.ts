@@ -405,13 +405,7 @@ export function clearCaches() {
 export function clearHomeBrowseCache() {
   browseEpoch += 1;
   for (const key of browseCache.keys()) {
-    if (
-      key.startsWith('FEmusic_home:') ||
-      key.startsWith('FEmusic_explore:') ||
-      key.startsWith('FEmusic_new_releases:')
-    ) {
-      browseCache.delete(key);
-    }
+    if (isHomeExploreCacheKey(key)) browseCache.delete(key);
   }
 }
 
@@ -677,8 +671,25 @@ function orderExploreSectionsData(sections: Section[]): Section[] {
     .map((e) => e.section);
 }
 
+// „Na czasie” w Odkrywaj idzie za krajem łącza, więc wybrany kraj ma swoją listę ze strony przebojów
+async function chosenCountryTop(lang: Language): Promise<Track[]> {
+  if (!localStorage.getItem('zenith_region')) return [];
+  const charts = await fetchBrowse('FEmusic_charts', lang);
+  // „Trending 20 Germany”, „20 utworów na czasie – Niemcy”: w każdym języku zgadza się tylko liczba
+  const top = charts.flatMap((s) => s.items).find((i) => /\b20\b/.test(i.title));
+  return top ? (await loadPlaylistItems(top.id, lang)).items : [];
+}
+
 export async function getExplore(lang: Language): Promise<Section[]> {
-  let explore = await fetchBrowse('FEmusic_explore', lang);
+  const [page, top] = await Promise.all([
+    fetchBrowse('FEmusic_explore', lang),
+    chosenCountryTop(lang).catch(() => []),
+  ]);
+  let explore = top.length
+    ? page.map((s) =>
+        getExploreLayout(s.title) === 'trending' ? { title: s.title, items: top } : s
+      )
+    : page;
   if (explore.length === 0) {
     explore = await fetchBrowse('FEmusic_new_releases', lang);
   }
@@ -868,6 +879,7 @@ function isHomeExploreCacheKey(cacheKey: string): boolean {
   return (
     cacheKey.startsWith('FEmusic_home:') ||
     cacheKey.startsWith('FEmusic_explore:') ||
+    cacheKey.startsWith('FEmusic_charts:') ||
     cacheKey.startsWith('FEmusic_new_releases:')
   );
 }

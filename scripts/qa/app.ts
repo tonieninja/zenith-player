@@ -167,21 +167,19 @@ export async function stubLyrics(page: Page, lines: { time: number; text: string
   });
 }
 
-/** Pierwsze uruchomienie: zgoda na zastrzeżenie i pominięcie powitania. */
+/** Pierwsze uruchomienie: jeden ekran ze zgodą. */
 export async function passOnboarding(page: Page) {
-  const box = page.locator('.onboarding-legal-check input');
+  const play = page.locator('.onboarding-btn.primary');
   // powitanie pokazuje się z opóźnieniem, a na zachowanym profilu (QA_KEEP) wcale
   if (
-    !(await box.waitFor({ timeout: 10_000 }).then(
+    !(await play.waitFor({ timeout: 10_000 }).then(
       () => true,
       () => false
     ))
   )
     return;
-  await box.check();
-  await page.locator('.onboarding-btn.primary').click();
-  await page.locator('.onboarding-skip').click();
-  await expect(page.locator('.onboarding-skip')).toHaveCount(0);
+  await play.click();
+  await expect(page.locator('.onboarding-root')).toHaveCount(0);
 }
 
 export async function muteVolume(page: Page) {

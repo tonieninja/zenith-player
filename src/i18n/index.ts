@@ -58,15 +58,14 @@ export function errorText(t: Strings, e: unknown): string {
 }
 
 // nazwy w swoim języku, bo ktoś, kto nie zna bieżącego, musi znaleźć własny
-// hl i gl idą do YouTube Music: język nazw półek i region list przebojów
 export const LANGUAGES = [
-  { code: 'en', name: 'English', locale: 'en-GB', hl: 'en', gl: 'US' },
-  { code: 'pl', name: 'Polski', locale: 'pl-PL', hl: 'pl', gl: 'PL' },
-  { code: 'de', name: 'Deutsch', locale: 'de-DE', hl: 'de', gl: 'DE' },
-  { code: 'es', name: 'Español', locale: 'es-ES', hl: 'es', gl: 'ES' },
-  { code: 'fr', name: 'Français', locale: 'fr-FR', hl: 'fr', gl: 'FR' },
-  { code: 'pt-BR', name: 'Português (Brasil)', locale: 'pt-BR', hl: 'pt', gl: 'BR' },
-  { code: 'it', name: 'Italiano', locale: 'it-IT', hl: 'it', gl: 'IT' },
+  { code: 'en', name: 'English', locale: 'en-GB', hl: 'en' },
+  { code: 'pl', name: 'Polski', locale: 'pl-PL', hl: 'pl' },
+  { code: 'de', name: 'Deutsch', locale: 'de-DE', hl: 'de' },
+  { code: 'es', name: 'Español', locale: 'es-ES', hl: 'es' },
+  { code: 'fr', name: 'Français', locale: 'fr-FR', hl: 'fr' },
+  { code: 'pt-BR', name: 'Português (Brasil)', locale: 'pt-BR', hl: 'pt' },
+  { code: 'it', name: 'Italiano', locale: 'it-IT', hl: 'it' },
 ] as const;
 export type Language = (typeof LANGUAGES)[number]['code'];
 
@@ -87,6 +86,16 @@ export function isLanguage(v: unknown): v is Language {
   return LANGUAGES.some((l) => l.code === v);
 }
 
+/** Pierwszy język z ustawień systemu, który znamy; portugalski z Portugalii dostaje brazylijski. */
+export function systemLang(wanted: readonly string[] = navigator.languages): Language {
+  const base = (code: string) => code.toLowerCase().split('-')[0];
+  for (const w of wanted) {
+    const hit = LANGUAGES.find((l) => base(l.code) === base(w));
+    if (hit) return hit.code;
+  }
+  return 'en';
+}
+
 export function currentLang(): Language {
   const stored = localStorage.getItem('zenith_lang');
   return isLanguage(stored) ? stored : 'en';
@@ -96,11 +105,6 @@ const entry = (lang: Language) => LANGUAGES.find((l) => l.code === lang) ?? LANG
 
 export function localeOf(lang: Language): string {
   return entry(lang).locale;
-}
-
-export function regionOf(lang: Language): { hl: string; gl: string } {
-  const { hl, gl } = entry(lang);
-  return { hl, gl };
 }
 
 export function acceptLanguage(lang: Language): string {

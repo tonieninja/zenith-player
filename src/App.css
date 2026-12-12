@@ -5309,22 +5309,23 @@ html.has-cover-theme .main-play-pause-circle {
   margin-inline: auto;
 }
 
-.onboarding-legal-check {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  text-align: left;
-  max-width: 400px;
-  margin: 0 auto 22px;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-  cursor: pointer;
+.onboarding-consent {
+  margin: 0 auto 18px;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 
-.onboarding-legal-check input {
-  margin-top: 3px;
-  flex-shrink: 0;
+.onboarding-lang {
+  align-self: center;
+  margin-top: 18px;
+}
+
+.onboarding-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+  margin-bottom: 18px;
 }
 
 .onboarding-btn:disabled {
@@ -5950,13 +5951,15 @@ html.sidebar-collapsed .nav-history {
   display: flex;
   flex-direction: column;
   min-height: 430px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
 }
 
 .onboarding-card .onboarding-actions {
   margin-top: auto;
 }
 
-.onboarding-card .onboarding-desc {
+.onboarding-card .onboarding-desc:not(.short) {
   min-height: calc(15px * 1.65 * 4);
 }
 
@@ -5964,8 +5967,6 @@ html.sidebar-collapsed .nav-history {
 @media (max-height: 560px) {
   .onboarding-card {
     min-height: 0;
-    max-height: calc(100vh - 24px);
-    overflow-y: auto;
     padding-block: 24px 20px;
   }
   .onboarding-hero-icon {
