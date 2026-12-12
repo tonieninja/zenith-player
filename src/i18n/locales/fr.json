@@ -787,6 +787,8 @@
   "audioOutputMissing": "non connecté",
   "audioExclusive": "Bit-perfect (exclusif)",
   "audioExclusiveDesc": "Zenith prend l'appareil en exclusivité et envoie chaque titre sans modification, à sa propre fréquence d'échantillonnage. L'égaliseur, la normalisation, le fondu enchaîné et le curseur de volume sont désactivés : réglez le volume sur l'appareil.",
+  "audioPauseOnLoss": "Pause si la sortie disparaît",
+  "audioPauseOnLossDesc": "Si vous débranchez le casque ou si le Bluetooth se coupe, la musique se met en pause au lieu de passer sur les haut-parleurs.",
   "audioExclusiveBusy": "Bit-perfect désactivé : une autre app utilise l'appareil.",
   "audioExclusiveDenied": "Bit-perfect désactivé : Windows n'autorise pas le mode exclusif pour cet appareil.",
   "audioExclusiveFormat": "Bit-perfect désactivé : l'appareil ne prend pas en charge ce format.",

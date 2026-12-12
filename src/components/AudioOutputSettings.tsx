@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { errorText, translations, type Language, type Strings } from '../i18n';
-import { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY } from '../audio/engine';
+import { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY, PAUSE_ON_LOSS_KEY } from '../audio/engine';
 import { Toggle } from './AutostartSetting';
 import { khz } from './player/NerdStats';
 import { Select } from './ui/Select';
@@ -32,6 +32,9 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
   const [devices, setDevices] = useState<string[] | null>(null);
   const [value, setValue] = useState(() => localStorage.getItem(OUTPUT_DEVICE_KEY) ?? SYSTEM);
   const [exclusive, setExclusive] = useState(() => localStorage.getItem(EXCLUSIVE_KEY) === '1');
+  const [pauseOnLoss, setPauseOnLoss] = useState(
+    () => localStorage.getItem(PAUSE_ON_LOSS_KEY) === '1'
+  );
 
   useEffect(() => {
     let alive = true;
@@ -60,6 +63,14 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
     void invoke('zaudio_set_exclusive', { on }).catch(fail);
   };
 
+  const togglePauseOnLoss = () => {
+    const on = !pauseOnLoss;
+    setPauseOnLoss(on);
+    if (on) localStorage.setItem(PAUSE_ON_LOSS_KEY, '1');
+    else localStorage.removeItem(PAUSE_ON_LOSS_KEY);
+    void invoke('zaudio_set_pause_on_loss', { on }).catch(fail);
+  };
+
   const names = devices ?? [];
   // odłączone urządzenie zostaje na liście z dopiskiem, żeby zapisany wybór nie znikał po cichu
   const missing = devices !== null && value !== SYSTEM && !names.includes(value);
@@ -78,6 +89,12 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
         </div>
         <Select value={value} options={options} onChange={choose} ariaLabel={t.audioOutput} />
       </div>
+      <Toggle
+        label={t.audioPauseOnLoss}
+        desc={t.audioPauseOnLossDesc}
+        on={pauseOnLoss}
+        onChange={togglePauseOnLoss}
+      />
       {exclusiveAvailable() && (
         <Toggle
           label={t.audioExclusive}

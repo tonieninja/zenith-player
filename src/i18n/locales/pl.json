@@ -787,6 +787,8 @@
   "audioOutputMissing": "niepodłączone",
   "audioExclusive": "Bit-perfect (tryb wyłączny)",
   "audioExclusiveDesc": "Zenith zajmuje urządzenie na wyłączność i wysyła każdy utwór bez zmian, w jego własnym próbkowaniu. EQ, normalizacja, płynne przejścia i suwak głośności nie działają, więc głośność ustaw na urządzeniu.",
+  "audioPauseOnLoss": "Pauza, gdy zniknie wyjście",
+  "audioPauseOnLossDesc": "Po odłączeniu słuchawek albo zerwaniu Bluetootha muzyka się zatrzymuje, zamiast przejść na głośniki.",
   "audioExclusiveBusy": "Bit-perfect wyłączony: urządzenia używa inna aplikacja.",
   "audioExclusiveDenied": "Bit-perfect wyłączony: Windows nie pozwala na tryb wyłączny tego urządzenia.",
   "audioExclusiveFormat": "Bit-perfect wyłączony: urządzenie nie przyjmuje tego formatu.",

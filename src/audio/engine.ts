@@ -44,6 +44,7 @@ let restore: AudioRestore | null = null;
 
 export const OUTPUT_DEVICE_KEY = 'zenith_audio_output';
 export const EXCLUSIVE_KEY = 'zenith_audio_exclusive';
+export const PAUSE_ON_LOSS_KEY = 'zenith_audio_pause_on_loss';
 
 export async function initAudioBackend(): Promise<void> {
   if (!('__TAURI_INTERNALS__' in window)) return;
@@ -55,6 +56,9 @@ export async function initAudioBackend(): Promise<void> {
     if (native && device) void invoke('zaudio_set_output_device', { name: device });
     if (native && localStorage.getItem(EXCLUSIVE_KEY) === '1') {
       void invoke('zaudio_set_exclusive', { on: true });
+    }
+    if (native && localStorage.getItem(PAUSE_ON_LOSS_KEY) === '1') {
+      void invoke('zaudio_set_pause_on_loss', { on: true });
     }
   } catch {
     native = false;

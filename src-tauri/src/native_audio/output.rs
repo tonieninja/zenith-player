@@ -440,6 +440,14 @@ pub fn set_preferred(name: Option<String>) {
     wake();
 }
 
+pub static PAUSE_ON_LOSS: AtomicBool = AtomicBool::new(false);
+
+// strumień padł albo odjechał z `gone`, a następny byłby gdzie indziej: zniknięcie, jeśli `gone` nie ma już na liście;
+// gdy wciąż jest, użytkownik sam zmienił wyjście w systemie
+fn lost(gone: Option<&str>, next: Option<&str>, present: &[String]) -> bool {
+    gone.is_some_and(|g| next != Some(g) && !present.iter().any(|n| n == g))
+}
+
 pub fn device_names() -> Vec<String> {
     use cpal::traits::{DeviceTrait, HostTrait};
     cpal::default_host()
@@ -516,6 +524,7 @@ pub fn start() -> bool {
         .spawn(move || {
             let mut dev: Option<Opened> = None;
             let mut idle_since: Option<Instant> = None;
+            let mut gone: Option<String> = None;
             loop {
                 let playing = any_playing(&decks);
                 if playing {
@@ -526,21 +535,37 @@ pub fn start() -> bool {
                         .as_ref()
                         .is_some_and(|d| d.broken() || d.moved() || d.key != want)
                     {
-                        dev = None;
+                        gone = dev.take().and_then(|d| d.name);
+                    }
+                    if dev.is_none() && gone.is_some() && PAUSE_ON_LOSS.load(Ordering::SeqCst) {
+                        use cpal::traits::DeviceTrait;
+                        let next = pick_output(&cpal::default_host()).and_then(|d| d.name().ok());
+                        if lost(gone.as_deref(), next.as_deref(), &device_names()) {
+                            gone = None;
+                            super::headless::pause_local();
+                            continue;
+                        }
                     }
                     if dev.is_none() {
                         dev = Device::open(&decks, fake, want);
+                        if dev.is_some() {
+                            gone = None;
+                        }
                         NO_DEVICE.store(dev.is_none(), Ordering::SeqCst);
                         if let (Some(d), Some(o)) = (&dev, OUT.get()) {
                             o.sr.store(d.sr, Ordering::Relaxed);
                         }
                     }
-                } else if dev.is_some() {
-                    let since = *idle_since.get_or_insert_with(Instant::now);
-                    if since.elapsed() > Duration::from_secs(4) {
-                        dev = None;
-                        idle_since = None;
-                        exclusive::retry();
+                } else {
+                    // play po pauzie to świadomy wybór nowego wyjścia, nie zniknięcie starego
+                    gone = None;
+                    if dev.is_some() {
+                        let since = *idle_since.get_or_insert_with(Instant::now);
+                        if since.elapsed() > Duration::from_secs(4) {
+                            dev = None;
+                            idle_since = None;
+                            exclusive::retry();
+                        }
                     }
                 }
                 // blokada uśpienia żyje tyle co otwarte urządzenie, czyli do 4 s po pauzie, jak na Windows
@@ -902,6 +927,23 @@ mod tests {
         });
         d.queue().frames = frames;
         d
+    }
+
+    #[test]
+    fn only_a_vanished_output_counts_as_lost() {
+        let list = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let speakers = Some("Speakers");
+        // słuchawki odłączone: następne byłyby głośniki, a słuchawek nie ma na liście
+        assert!(lost(Some("Buds"), speakers, &list(&["Speakers"])));
+        assert!(
+            lost(Some("Buds"), None, &list(&[])),
+            "no output left at all"
+        );
+        // użytkownik przełączył domyślne wyjście w systemie: słuchawki wciąż są podłączone
+        assert!(!lost(Some("Buds"), speakers, &list(&["Buds", "Speakers"])));
+        // ten sam sprzęt po zmianie formatu albo chwilowym błędzie
+        assert!(!lost(Some("Buds"), Some("Buds"), &list(&[])));
+        assert!(!lost(None, speakers, &list(&["Speakers"])));
     }
 
     #[test]

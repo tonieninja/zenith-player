@@ -1369,6 +1369,11 @@ pub fn zaudio_snapshot() -> Snapshot {
 }
 
 #[tauri::command]
+pub fn zaudio_set_pause_on_loss(on: bool) {
+    output::PAUSE_ON_LOSS.store(on, Ordering::SeqCst);
+}
+
+#[tauri::command]
 pub fn zaudio_set_exclusive(on: bool) {
     exclusive::set_on(on);
     output::wake();
