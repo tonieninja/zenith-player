@@ -947,6 +947,68 @@ mod tests {
         d
     }
 
+    // ustawienia korektora są globalne, więc mierzy osobny proces, żeby nie zmienić wyników sąsiednich testów
+    #[test]
+    fn equalizer_and_headphone_profile_reach_the_output() {
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--nocapture", "measures_the_output_curve"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("1 passed"), "{text}");
+    }
+
+    #[test]
+    #[ignore = "sets the global equalizer; started by the test above"]
+    fn measures_the_output_curve() {
+        #[derive(serde::Deserialize)]
+        struct Profile {
+            preamp: f64,
+            bands: Vec<PeqBand>,
+        }
+        #[derive(serde::Deserialize)]
+        struct Fixture {
+            bands: Vec<f64>,
+            bass: f64,
+            peq: Profile,
+            hz: Vec<f64>,
+            db: Vec<f64>,
+        }
+        let f: Fixture = serde_json::from_str(include_str!("../../../e2e/equalizer.json")).unwrap();
+        let level = |v: &[f32]| (v.iter().map(|s| (*s as f64).powi(2)).sum::<f64>()).sqrt();
+        let gain = |hz: f64| {
+            let d = deck_with(96_000, 0.0);
+            for (i, fr) in d.queue().chunks[0]
+                .data
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .enumerate()
+            {
+                let t = i as f64 / 48_000.0;
+                *fr = [0.02 * (std::f64::consts::TAU * hz * t).sin() as f32; 2];
+            }
+            let dry = d.queue().chunks[0].data[96_000..].to_vec();
+            d.set_gain(1.0);
+            d.playing.store(true, Ordering::Relaxed);
+            let mut m = Mixer::new([d, Arc::new(DeckOut::default())], 48_000);
+            let mut out = vec![0f32; 96_000 * 2];
+            for part in out.chunks_mut(960) {
+                m.render(part);
+            }
+            20.0 * (level(&out[96_000..]) / level(&dry)).log10()
+        };
+        assert!(gain(1000.0).abs() < 0.01, "no equalizer, no change");
+        set_eq(&f.bands, f.bass);
+        set_peq(&f.peq.bands, f.peq.preamp);
+        let got: Vec<f64> = f.hz.iter().map(|&hz| gain(hz)).collect();
+        println!("curve {got:.2?}");
+        assert_eq!(f.db.len(), got.len());
+        for ((hz, g), want) in f.hz.iter().zip(&got).zip(&f.db) {
+            assert!((g - want).abs() < 0.1, "{hz} Hz: {g}, expected {want}");
+        }
+    }
+
     #[test]
     fn only_a_vanished_output_counts_as_lost() {
         let list = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();

@@ -1,4 +1,4 @@
-import { EQ_FREQS, EQ_Q } from '../plugins/equalizer';
+import { EQ_FREQS, EQ_Q, type PeqBand, type PeqProfile } from '../plugins/equalizer';
 
 export { EQ_FREQS };
 
@@ -10,6 +10,73 @@ export function normGainDb(sum: number, n: number): number | null {
   if (n < 5) return null;
   const mean = 10 * Math.log10(sum / n);
   return Math.max(NORM_MAX_CUT_DB, Math.min(0, NORM_TARGET_DB - mean));
+}
+
+// BiquadFilterNode pomija dobroć półek, więc profil liczy te same współczynniki co dsp.rs
+function profileFilter(ctx: BaseAudioContext, { kind, freq, gain, q }: PeqBand): AudioNode {
+  const a = 10 ** (gain / 40);
+  const w = (2 * Math.PI * freq) / ctx.sampleRate;
+  const c = Math.cos(w);
+  const al = Math.sin(w) / (2 * q);
+  if (kind === 'peak')
+    return ctx.createIIRFilter([1 + al * a, -2 * c, 1 - al * a], [1 + al / a, -2 * c, 1 - al / a]);
+  const s = kind === 'lowShelf' ? 1 : -1;
+  const k = 2 * Math.sqrt(a) * al;
+  const up = a + 1 - s * (a - 1) * c;
+  const down = a + 1 + s * (a - 1) * c;
+  return ctx.createIIRFilter(
+    [a * (up + k), 2 * s * a * (a - 1 - s * (a + 1) * c), a * (up - k)],
+    [down + k, -2 * s * (a - 1 + s * (a + 1) * c), down - k]
+  );
+}
+
+// ten sam tor co w Ruście: profil słuchawek, pasma, półka basowa, odcięcie poniżej 22 Hz, limiter
+export function fxChain(ctx: BaseAudioContext) {
+  const input = ctx.createGain();
+  const filter = (type: BiquadFilterType, hz: number, q: number) => {
+    const b = ctx.createBiquadFilter();
+    b.type = type;
+    b.frequency.value = hz;
+    b.Q.value = q;
+    b.gain.value = 0;
+    return b;
+  };
+  const bands = EQ_FREQS.map((f) => filter('peaking', f, EQ_Q));
+  const bass = filter('lowshelf', 90, 0);
+  // dla highpass przeglądarka liczy Q w decybelach: -3,01 dB to 0,707, czyli brak podbicia
+  const hp = filter('highpass', 22, 20 * Math.log10(Math.SQRT1_2));
+  const lim = ctx.createDynamicsCompressor();
+  lim.threshold.value = -1.5;
+  lim.knee.value = 0;
+  lim.ratio.value = 20;
+  lim.attack.value = 0.003;
+  lim.release.value = 0.15;
+  // kompresor sam podgłaśnia całość o 0,6 tego, co ścina przy pełnej skali; tu to wraca
+  const output = ctx.createGain();
+  output.gain.value = 10 ** ((-0.6 * (1.5 - 1.5 / 20)) / 20);
+  const link = (nodes: AudioNode[]) => nodes.reduce((from, to) => from.connect(to));
+  link([input, ...bands, bass, hp, lim, output]);
+  let profile: AudioNode[] = [];
+  let sent = 'null';
+  return {
+    input,
+    output,
+    set(gains: number[], bassDb: number, at: number) {
+      bands.forEach((f, i) => f.gain.setTargetAtTime(gains[i] ?? 0, at, 0.05));
+      bass.gain.setTargetAtTime(bassDb, at, 0.05);
+    },
+    setPeq(p: PeqProfile | null) {
+      const key = JSON.stringify(p);
+      if (key === sent) return;
+      sent = key;
+      [input, ...profile].forEach((n) => n.disconnect());
+      profile = (p?.bands ?? [])
+        .filter((b) => b.freq < ctx.sampleRate * 0.47)
+        .map((b) => profileFilter(ctx, b));
+      input.gain.value = 10 ** ((p?.preamp ?? 0) / 20);
+      link([input, ...profile, bands[0]]);
+    },
+  };
 }
 
 type Deck = {
@@ -25,9 +92,9 @@ type Deck = {
 export class WebFx {
   private ctx: AudioContext | null = null;
   private decks: Deck[] = [];
-  private filters: BiquadFilterNode[] = [];
-  private bass: BiquadFilterNode | null = null;
+  private chain: ReturnType<typeof fxChain> | null = null;
   private bassDb = 0;
+  private peq: PeqProfile | null = null;
   private bands: number[] = EQ_FREQS.map(() => 0);
   private norm = false;
   private buf = new Float32Array(2048);
@@ -47,11 +114,12 @@ export class WebFx {
     return this.ctx ? this.ctx.state : this.waiting ? 'waiting-for-gesture' : 'off';
   }
 
-  configure(bands: number[] | null, norm: boolean, bass = 0) {
+  configure(bands: number[] | null, norm: boolean, bass = 0, peq: PeqProfile | null = null) {
     this.bands = bands ? bands.slice(0, EQ_FREQS.length) : EQ_FREQS.map(() => 0);
     this.norm = norm;
     this.bassDb = bass;
-    const wanted = Boolean(bands && bands.some((b) => b !== 0)) || bass > 0 || norm;
+    this.peq = peq;
+    const wanted = Boolean(bands && bands.some((b) => b !== 0)) || bass > 0 || norm || peq !== null;
     if (!this.ctx && wanted) this.build();
     this.apply();
   }
@@ -82,34 +150,9 @@ export class WebFx {
       return;
     }
     this.ctx = ctx;
-    this.filters = EQ_FREQS.map((f) => {
-      const b = ctx.createBiquadFilter();
-      b.type = 'peaking';
-      b.frequency.value = f;
-      b.Q.value = EQ_Q;
-      b.gain.value = 0;
-      return b;
-    });
-    for (let i = 0; i < this.filters.length - 1; i += 1)
-      this.filters[i].connect(this.filters[i + 1]);
-    // ten sam łańcuch co w Ruście: półka basowa, odcięcie poniżej 22 Hz i limiter zamiast przyciszania
-    this.bass = ctx.createBiquadFilter();
-    this.bass.type = 'lowshelf';
-    this.bass.frequency.value = 90;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 22;
-    hp.Q.value = Math.SQRT1_2;
-    const lim = ctx.createDynamicsCompressor();
-    lim.threshold.value = -1.5;
-    lim.knee.value = 0;
-    lim.ratio.value = 20;
-    lim.attack.value = 0.003;
-    lim.release.value = 0.15;
-    this.filters[this.filters.length - 1].connect(this.bass);
-    this.bass.connect(hp);
-    hp.connect(lim);
-    lim.connect(ctx.destination);
+    const chain = fxChain(ctx);
+    this.chain = chain;
+    chain.output.connect(ctx.destination);
     this.els.forEach((el) => {
       el.crossOrigin = 'anonymous';
       const src = ctx.createMediaElementSource(el);
@@ -118,7 +161,7 @@ export class WebFx {
       an.fftSize = 2048;
       src.connect(gain);
       src.connect(an);
-      gain.connect(this.filters[0]);
+      gain.connect(chain.input);
       this.decks.push({ el, src, gain, an, sum: 0, n: 0, timer: 0 });
     });
     this.reloadActive();
@@ -144,8 +187,8 @@ export class WebFx {
   private apply() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.filters.forEach((f, i) => f.gain.setTargetAtTime(this.bands[i] ?? 0, t, 0.05));
-    this.bass?.gain.setTargetAtTime(this.bassDb, t, 0.05);
+    this.chain?.set(this.bands, this.bassDb, t);
+    this.chain?.setPeq(this.peq);
     for (const d of this.decks) {
       if (!this.norm) {
         this.stopMeasure(d);
