@@ -263,3 +263,32 @@ export async function romanizeLines(lines: string[]): Promise<(string | undefine
   }
   return out;
 }
+
+export const wantsFurigana = (text: string) => KANA.test(text) && HAN.test(text);
+
+const RUBY = /<ruby>([^<]+)<rp>\(<\/rp><rt>([^<]+)<\/rt><rp>\)<\/rp><\/ruby>/g;
+
+export type Ruby = [text: string, reading?: string][];
+
+export function parseRuby(html: string, line: string): Ruby | null {
+  const out: Ruby = [];
+  let at = 0;
+  for (const m of html.matchAll(RUBY)) {
+    if (m.index > at) out.push([html.slice(at, m.index)]);
+    out.push([m[1], m[2]]);
+    at = m.index + m[0].length;
+  }
+  if (at < html.length) out.push([html.slice(at)]);
+  return out.some((r) => r[1]) && out.map((r) => r[0]).join('') === line ? out : null;
+}
+
+export async function furiganaLines(lines: string[]): Promise<(string | undefined)[]> {
+  const kuro = await japanese();
+  const out: (string | undefined)[] = [];
+  for (const [i, line] of lines.entries()) {
+    if (!HAN.test(line)) continue;
+    const r = await kuro.convert(line, { to: 'hiragana', mode: 'furigana' });
+    if (parseRuby(r, line)) out[i] = r;
+  }
+  return out;
+}

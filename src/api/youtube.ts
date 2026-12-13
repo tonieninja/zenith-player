@@ -118,10 +118,12 @@ export interface LyricsResult {
   via?: string;
   upgradedFrom?: string;
   unreachable?: boolean;
+  ownFile?: boolean;
 }
 
 export type LyricsProvider =
   | 'Auto'
+  | 'File'
   | 'LRCLib'
   | 'Musixmatch'
   | 'YouTube Music'

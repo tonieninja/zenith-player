@@ -90,6 +90,7 @@ function OverlayLines({
           <>
             <LyricKaraokeText
               text={cur.text}
+              ruby={extras?.ruby}
               active
               start={cur.time}
               end={end}

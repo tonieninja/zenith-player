@@ -1,6 +1,6 @@
 # Features and plugins
 
-Zenith has 47 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
+Zenith has 48 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
 below, and the search there finds them in all seven languages of the app. The set of enabled features is stored
 in the `localStorage` key `zenith_plugins_enabled`, options without an id have keys of their own.
 
@@ -60,6 +60,7 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 | Smart lyrics search  | `smart-lyrics`         | yes           | Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.                                                                             |
 | Translated lyrics    | -                      | no            | Adds a translation into the app language under each line in another language. Lines go to Google Translate.                                                                                   |
 | Romanized lyrics     | -                      | no            | Adds a Latin-letter line under Japanese, Korean, Chinese, Cyrillic and Arabic-script lyrics and fills it with the karaoke. Done on your computer; Japanese downloads a 12 MB dictionary once. |
+| Furigana             | -                      | no            | Small kana above the kanji in Japanese lyrics, in the window, on the second screen and in the overlay. Uses the same 12 MB dictionary as the romanization.                                    |
 | Light lyrics mode    | -                      | no            | Lyrics scroll and the current line gets highlighted, minus the karaoke animation. Easier on the CPU.                                                                                          |
 | Lyrics overlay       | `lyrics-overlay`       | no            | Always-on-top transparent overlay with synced lyrics and automatic font size.                                                                                                                 |
 | Second screen lyrics | `second-screen-lyrics` | no            | Fullscreen lyrics on your second monitor with large, centered text.                                                                                                                           |

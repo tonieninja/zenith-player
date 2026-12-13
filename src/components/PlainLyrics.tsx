@@ -1,4 +1,5 @@
 import { useLyricsExtras } from '../lyrics/extras';
+import { RubyText } from './RubyText';
 
 export function PlainLyrics({
   text,
@@ -15,10 +16,10 @@ export function PlainLyrics({
   return (
     <div className={className}>
       {lines.map((line, i) => {
-        const { roman, trans } = extras[i] ?? {};
+        const { roman, trans, ruby } = extras[i] ?? {};
         return (
           <div key={i} className="plain-lyrics-line">
-            {line || ' '}
+            {ruby ? <RubyText ruby={ruby} /> : line || ' '}
             {roman && <span className="plain-lyrics-sub plain-lyrics-roman">{roman}</span>}
             {trans && <span className="plain-lyrics-sub plain-lyrics-trans">{trans}</span>}
           </div>

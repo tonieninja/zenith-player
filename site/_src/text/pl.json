@@ -205,7 +205,7 @@
     "Przy szukaniu tekstu tytuł, wykonawca i długość utworu idą do źródeł tekstów, które masz włączone.",
     "Po starcie i co 6 godzin Zenith pyta GitHuba, czy jest nowsze wydanie.",
     "Dopiero gdy je włączysz: Discord, Last.fm, ListenBrainz, Spotify, webhook, pilot w telefonie i Cast w twojej sieci, pilot przez internet i Play Anywhere (szyfrowane, przez ntfy.sh albo twój serwer), tłumaczenie tekstów przez Tłumacza Google, Deezer dla funkcji Podobni wykonawcy, sortowania po gatunku i linków do playlist, karaoke (jednorazowo model z GitHuba i ONNX Runtime z NuGet) oraz korekcja słuchawek z indeksu AutoEq na GitHubie.",
-    "SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu, a Licznik łapek w dół wysyła do Return YouTube Dislike identyfikator każdego utworu otwartego w widoku Teraz gra. Pomijanie muzyki AI pobiera podpisaną listę z ailist.flow-tube.org najwyżej raz dziennie, a latynizacja japońskiego raz pobiera słownik z jsDelivr. Mikrofonu używa tylko Ściszanie przy mówieniu, gdy jest włączone, i nic nie jest nagrywane."
+    "SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu, a Licznik łapek w dół wysyła do Return YouTube Dislike identyfikator każdego utworu otwartego w widoku Teraz gra. Pomijanie muzyki AI pobiera podpisaną listę z ailist.flow-tube.org najwyżej raz dziennie, a latynizacja japońskiego i furigana raz pobierają słownik z jsDelivr. Mikrofonu używa tylko Ściszanie przy mówieniu, gdy jest włączone, i nic nie jest nagrywane."
   ],
   "privacyFull": "<a>Pełna polityka prywatności</a> (po angielsku)",
   "footReleases": "Wydania",

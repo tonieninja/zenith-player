@@ -1,9 +1,10 @@
-import { romanizeLines } from './romanize';
+import { furiganaLines, romanizeLines } from './romanize';
 
-self.onmessage = async (e: MessageEvent<{ id: number; lines: string[] }>) => {
+self.onmessage = async (e: MessageEvent<{ id: number; lines: string[]; furigana?: boolean }>) => {
+  const { id, lines, furigana } = e.data;
   try {
-    postMessage({ id: e.data.id, out: await romanizeLines(e.data.lines) });
+    postMessage({ id, out: await (furigana ? furiganaLines : romanizeLines)(lines) });
   } catch (err) {
-    postMessage({ id: e.data.id, err: String(err) });
+    postMessage({ id, err: String(err) });
   }
 };

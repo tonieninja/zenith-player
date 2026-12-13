@@ -28,8 +28,9 @@ export function LyricsSourceBar({
   onManage,
 }: Props) {
   const t = translations[lang];
+  const name = (p: string) => (p === 'File' ? t.lyricsFromFile : p);
   const shown = !loading && lyrics?.provider && lyrics.provider !== 'Auto' ? lyrics.provider : null;
-  const title = shown ?? (selected === 'Auto' ? t.lyrics : selected);
+  const title = name(shown ?? (selected === 'Auto' ? t.lyrics : selected));
   const missed = new Map((lyrics?.failures ?? []).map((f) => [f.provider, f.reason]));
   const items: PopoverItem[] = providers.map((p) => {
     const reason = missed.get(p);
@@ -37,7 +38,7 @@ export function LyricsSourceBar({
     return {
       key: p,
       section: t.lyricsSources,
-      label: p,
+      label: name(p),
       hint: [
         p === top && t.lyricsSourceTop,
         inUse && t.lyricsInUse,

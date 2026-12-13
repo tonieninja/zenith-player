@@ -100,6 +100,7 @@ describe('lyrics controls', () => {
         secondScreen={false}
         lang="en"
         onToggle={() => {}}
+        kanji={false}
       />
     );
     const press = (name: string) =>

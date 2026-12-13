@@ -1,4 +1,4 @@
-import { romanizeLines } from './romanize';
+import { furiganaLines, romanizeLines } from './romanize';
 
 type Lines = (string | undefined)[];
 type Reply = { id: number; out?: Lines; err?: string };
@@ -8,8 +8,8 @@ localStorage.removeItem('zenith_romanized_v1');
 const STORE_MAX = 60;
 const JOB_TIMEOUT_MS = 60_000;
 
-function inWorker(lines: string[]): Promise<Lines> {
-  if (typeof Worker !== 'function') return romanizeLines(lines);
+function inWorker(lines: string[], furigana: boolean): Promise<Lines> {
+  if (typeof Worker !== 'function') return (furigana ? furiganaLines : romanizeLines)(lines);
   const w = new Worker(new URL('./romanize.worker.ts', import.meta.url), { type: 'module' });
   let timer = 0;
   return new Promise<Lines>((resolve, reject) => {
@@ -17,7 +17,7 @@ function inWorker(lines: string[]): Promise<Lines> {
     w.onmessage = (e: MessageEvent<Reply>) =>
       e.data.err ? reject(new Error(e.data.err)) : resolve(e.data.out ?? []);
     w.onerror = () => reject(new Error('romanize worker crashed'));
-    w.postMessage({ id: 1, lines });
+    w.postMessage({ id: 1, lines, furigana });
   }).finally(() => {
     window.clearTimeout(timer);
     w.terminate();
@@ -51,13 +51,13 @@ function remember(key: string, lines: Lines) {
   }
 }
 
-export async function romanizeOffThread(lines: string[]): Promise<Lines> {
-  const key = hash(lines.join('\n'));
+export async function romanizeOffThread(lines: string[], furigana = false): Promise<Lines> {
+  const key = (furigana ? 'f' : '') + hash(lines.join('\n'));
   const cached = () => readStore()[key]?.map((l) => l ?? undefined);
   const run = async (): Promise<Lines> => {
     const known = cached();
     if (known) return known;
-    const out = await inWorker(lines);
+    const out = await inWorker(lines, furigana);
     remember(key, out.map((l) => l ?? null) as Lines);
     return out;
   };

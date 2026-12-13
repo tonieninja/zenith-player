@@ -53,6 +53,14 @@
     transform var(--slide-ms, 520ms) var(--slide-ease);
 }
 
+.synced-lyrics-rail .lyric-row:has(rt) {
+  line-height: 1.7;
+}
+.synced-lyrics-rail rt {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .synced-lyrics-rail .lyric-row.is-right {
   padding: 11px 4px 11px 6%;
   text-align: right;

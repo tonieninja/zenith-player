@@ -66,7 +66,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 
 ## What it does
 
-<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="47 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
+<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="48 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
 
 ### Listening
 
@@ -100,7 +100,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
-  from the disk, with the same playlists and covers. The files also get their own category in the Library
+  from the disk, with the same playlists and covers. The files also get their own category in the Library,
+  and lyrics from an `.lrc` file next to the song or from its tags come before any lyrics from the internet
 - Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
   end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
 - Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
@@ -238,8 +239,8 @@ computer. What leaves it:
   AutoEq index on GitHub).
 - SponsorBlock only gets the first 4 characters of a hash of the video id, while Thumbs down count sends
   Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed
-  list from ailist.flow-tube.org at most once a day. Japanese romanization downloads its dictionary from
-  jsDelivr once.
+  list from ailist.flow-tube.org at most once a day. Japanese romanization and furigana download a dictionary
+  from jsDelivr once.
 - The microphone is used only by Voice ducking while it's on, and nothing is recorded.
 
 The full version, with where the data is stored and how to delete it: [PRIVACY.md](PRIVACY.md).

@@ -113,7 +113,7 @@ fn synchsafe(n: usize) -> [u8; 4] {
     [21, 14, 7, 0].map(|s| ((n >> s) & 0x7f) as u8)
 }
 
-fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
+pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
     let tagged = mp3.len() >= 10 && mp3.starts_with(b"ID3");
     let ver = if tagged { mp3[3] } else { 3 };
     if !matches!(ver, 3 | 4) || (tagged && mp3[5] & 0xC0 != 0) {

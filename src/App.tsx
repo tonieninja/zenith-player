@@ -383,6 +383,7 @@ import {
   lyricsUpgrade,
   useLyricsPrefs,
 } from './lyrics/prefs';
+import { wantsFurigana } from './lyrics/romanize';
 import { saveLyricsFix } from './lyrics/fixes';
 import { useLyricsScale } from './lyrics/scale';
 import {
@@ -1122,11 +1123,12 @@ export default function App() {
   const lyricsPrefs = useLyricsPrefs();
   const lyricsUpgradeOn = lyricsUpgrade.useValue();
   const lyricProviders = useMemo<LyricsProvider[]>(
-    () => ['Auto', ...enabledSources(lyricsPrefs)],
-    [lyricsPrefs]
+    () => ['Auto', ...(lyrics?.ownFile ? (['File'] as const) : []), ...enabledSources(lyricsPrefs)],
+    [lyricsPrefs, lyrics?.ownFile]
   );
   useEffect(() => {
-    if (!lyricProviders.includes(lyricsProvider)) setLyricsProvider('Auto');
+    if (lyricsProvider !== 'File' && !lyricProviders.includes(lyricsProvider))
+      setLyricsProvider('Auto');
   }, [lyricProviders, lyricsProvider]);
 
   const prefetchInflightRef = useRef(0);
@@ -7895,6 +7897,9 @@ export default function App() {
                             secondScreen={pluginStates['second-screen-lyrics']}
                             lang={lang}
                             onToggle={togglePlugin}
+                            kanji={wantsFurigana(
+                              lyrics?.synced?.map((l) => l.text).join('\n') ?? lyrics?.text ?? ''
+                            )}
                             karaoke={
                               isNativeAudio() && !casting
                                 ? {
