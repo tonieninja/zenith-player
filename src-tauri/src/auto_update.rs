@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -31,11 +32,13 @@ fn target_dir() -> Option<PathBuf> {
             .filter(|_| !crate::portable::under_scoop(&exe))
             .map(Path::to_path_buf);
     }
-    match bundle_type()? {
+    dir_for(&bundle_type()?, &exe, std::env::var_os("APPIMAGE"))
+}
+
+fn dir_for(kind: &BundleType, exe: &Path, appimage: Option<OsString>) -> Option<PathBuf> {
+    match kind {
         BundleType::Nsis => Some(std::env::temp_dir()),
-        BundleType::AppImage => Path::new(&std::env::var_os("APPIMAGE")?)
-            .parent()
-            .map(Path::to_path_buf),
+        BundleType::AppImage => Path::new(&appimage?).parent().map(Path::to_path_buf),
         BundleType::App | BundleType::Dmg => exe.ancestors().nth(4).map(Path::to_path_buf),
         // deb, rpm i msi instalują się przez pkexec albo UAC z pytaniem, więc zostaje im ręczny przycisk
         _ => None,
@@ -288,25 +291,60 @@ fn apply(update: &Update, bytes: &[u8], relaunch: bool) -> Result<(), String> {
 fn run_nsis_after_exit(bytes: &[u8], version: &str, relaunch: bool) -> std::io::Result<()> {
     let setup = std::env::temp_dir().join(format!("zenith-{version}-setup.exe"));
     std::fs::write(&setup, bytes)?;
-    let args = if relaunch {
-        "'/S','/UPDATE','/R'"
-    } else {
-        "'/S','/UPDATE'"
-    };
-    let script = format!(
-        "Wait-Process -Id {} -ErrorAction SilentlyContinue; Start-Process -FilePath $env:ZENITH_SETUP -ArgumentList {args}",
-        std::process::id()
-    );
     crate::remote::hidden_powershell()
-        .arg(script)
+        .arg(nsis_script(std::process::id(), relaunch))
         .env("ZENITH_SETUP", &setup)
         .spawn()
         .map(|_| ())
 }
 
+#[cfg(windows)]
+fn nsis_script(pid: u32, relaunch: bool) -> String {
+    let relaunch = if relaunch { ",'/R'" } else { "" };
+    format!("Wait-Process -Id {pid} -ErrorAction SilentlyContinue; Start-Process -FilePath $env:ZENITH_SETUP -ArgumentList '/S','/UPDATE'{relaunch}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_package_updates_in_its_own_place() {
+        let dir = |kind, exe, image: Option<&str>| {
+            dir_for(&kind, Path::new(exe), image.map(OsString::from))
+        };
+        let path = |p: &str| Some(PathBuf::from(p));
+        let mac = "/Applications/Zenith.app/Contents/MacOS/zenith-player";
+        let linux = "/usr/bin/zenith-player";
+        assert_eq!(dir(BundleType::App, mac, None), path("/Applications"));
+        assert_eq!(dir(BundleType::Dmg, mac, None), path("/Applications"));
+        assert_eq!(
+            dir(
+                BundleType::AppImage,
+                "/tmp/.mount_Zen/usr/bin/zenith-player",
+                Some("/home/a/Zenith.AppImage")
+            ),
+            path("/home/a")
+        );
+        // AppImage uruchomiony po rozpakowaniu nie ma pliku, który dałoby się podmienić
+        assert_eq!(dir(BundleType::AppImage, linux, None), None);
+        assert_eq!(
+            dir(BundleType::Nsis, "C:/Zenith/zenith-player.exe", None),
+            Some(std::env::temp_dir())
+        );
+        for asks_for_a_password in [BundleType::Deb, BundleType::Rpm, BundleType::Msi] {
+            assert_eq!(dir(asks_for_a_password, linux, None), None);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_installer_reopens_zenith_only_after_a_restart_for_the_update() {
+        let quiet = nsis_script(7, false);
+        assert!(quiet.starts_with("Wait-Process -Id 7 "));
+        assert!(quiet.ends_with("-ArgumentList '/S','/UPDATE'"));
+        assert!(nsis_script(7, true).ends_with("'/S','/UPDATE','/R'"));
+    }
 
     #[test]
     fn a_release_waits_a_day_before_it_installs_itself() {
