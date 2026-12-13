@@ -8,6 +8,7 @@ const loadTexts = () =>
     import('../../NOTICE?raw'),
     import('../../THIRD_PARTY_NOTICES.md?raw'),
     import('../../LICENSE?raw'),
+    import('../../src-tauri/src/romanize/LICENSE?raw'),
     import('virtual:library-licenses'),
   ]).then((files) => files.flatMap((f) => f.default));
 
