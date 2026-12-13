@@ -8,7 +8,8 @@ import {
   popoverMenuCoords,
 } from '../components/ui/PopoverMenu';
 import { ctxTrackAttr, isVideoTrackId, parseCtxTrackAttr, isPrimaryButton } from '../utils/tracks';
-import appCss from '../App.css?raw';
+import dialogsCss from '../styles/dialogs.css?raw';
+import menusCss from '../styles/menus.css?raw';
 
 describe('song context menu payload', () => {
   it('serializes real songs so Add to playlist can open the picker', () => {
@@ -192,8 +193,9 @@ describe('Add to playlist picker', () => {
 });
 
 describe('popover menu stacking', () => {
+  const css = dialogsCss + menusCss;
   const z = (sel: string) => {
-    const block = appCss.slice(appCss.indexOf(`${sel} {`));
+    const block = css.slice(css.indexOf(`${sel} {`));
     return Number(/z-index:\s*(\d+)/.exec(block.slice(0, block.indexOf('}')))?.[1]);
   };
 

@@ -16,7 +16,7 @@ import { autoplaySimilar, queueSections, type QueueSection } from '../../utils/q
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
 import type { translations } from '../../i18n';
 
-// ta sama wysokość co .queue-section w App.css
+// ta sama wysokość co .queue-section w styles/queue.css
 const SECTION_HEIGHT = 30;
 const NO_TRACKS: Track[] = [];
 

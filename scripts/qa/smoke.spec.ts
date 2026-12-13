@@ -77,7 +77,7 @@ test('keeps the queue and skips to the next song', async ({ app: { page } }) => 
   await expect(page.locator('.up-next-item')).toHaveCount(2);
 });
 
-// niżej niż 650 px widok celowo się przewija (min-height w App.css), a węziej niż 1025 ma jedną kolumnę
+// niżej niż 650 px widok celowo się przewija (min-height w playerView.css), a węziej niż 1025 ma jedną kolumnę
 for (const [width, height, upNext] of [
   [1040, 650, 48],
   [1366, 768, 120],

@@ -1,0 +1,215 @@
+.artist-skeleton {
+  padding-bottom: 48px;
+}
+
+.artist-skeleton > .library-skeleton,
+.artist-skeleton > .skeleton-cards-row {
+  margin: 0 var(--content-gutter);
+}
+
+.artist-skeleton .artist-hero-text {
+  flex: 1;
+}
+
+.feed-skeleton {
+  padding: 0 0 48px;
+}
+
+.skeleton-block {
+  --skeleton-sweep: linear-gradient(
+    90deg,
+    rgb(var(--ink) / 0.03),
+    rgb(var(--ink) / 0.08),
+    rgb(var(--ink) / 0.03)
+  );
+  background: rgb(var(--ink) / 0.05);
+}
+
+.skeleton-chip {
+  flex-shrink: 0;
+  width: 92px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.explore-top-nav .skeleton-chip {
+  width: 130px;
+  height: 38px;
+  border-radius: 999px;
+}
+
+/* wysokość strzałek 32 px, których szkielet nie ma */
+.yt-section-head .skeleton-line.skeleton-title {
+  margin: 5px 0;
+}
+
+.skeleton-text {
+  color: transparent;
+  border-radius: 8px;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+.feed-skeleton .hero-text-block {
+  flex: 1;
+}
+
+.feed-hero-eyebrow.skeleton-text,
+.hero-badge.skeleton-text {
+  width: 120px;
+}
+
+.feed-hero-title.skeleton-text,
+.hero-title-massive.skeleton-text {
+  width: 60%;
+}
+
+.feed-hero-artist.skeleton-text,
+.hero-artist-name.skeleton-text,
+.artist-hero-meta.skeleton-text {
+  width: 30%;
+}
+
+.artist-hero-name.skeleton-text {
+  width: 45%;
+}
+
+/* trzy linie opisu przy line-height 1.55 */
+.artist-hero-description.skeleton-text {
+  height: 4.65em;
+}
+
+.artist-hero-more.skeleton-text {
+  width: 60px;
+}
+
+.feed-hero-play.skeleton-text {
+  width: 130px;
+  height: 44px;
+  border-radius: 999px;
+}
+
+.search-results-list .library-skeleton {
+  padding: 0;
+  gap: 0;
+}
+
+.search-results-list .library-skeleton-row {
+  padding: 10px 14px;
+}
+
+.skeleton-line {
+  height: 14px;
+  border-radius: 8px;
+  --skeleton-sweep: linear-gradient(
+    90deg,
+    rgb(var(--ink) / 0.04),
+    rgb(var(--ink) / 0.1),
+    rgb(var(--ink) / 0.04)
+  );
+}
+
+.skeleton-line.skeleton-title {
+  width: 180px;
+  height: 22px;
+  margin-bottom: 16px;
+}
+
+.skeleton-line.short {
+  width: 55%;
+}
+
+.skeleton-cards-row {
+  display: flex;
+  gap: 16px;
+  overflow: hidden;
+}
+
+.skeleton-card {
+  flex: 0 0 176px;
+  aspect-ratio: 1;
+  border-radius: var(--card-radius);
+  --skeleton-sweep: linear-gradient(
+    90deg,
+    rgb(var(--ink) / 0.03),
+    rgb(var(--ink) / 0.08),
+    rgb(var(--ink) / 0.03)
+  );
+}
+
+.library-skeleton {
+  padding: 16px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.library-skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.skeleton-cover {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  --skeleton-sweep: linear-gradient(
+    90deg,
+    rgb(var(--ink) / 0.04),
+    rgb(var(--ink) / 0.09),
+    rgb(var(--ink) / 0.04)
+  );
+}
+
+.skeleton-lines {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* przesuwana warstwa: ten sam obraz co background-position, bez malowania 21 prostokątów na klatkę */
+.skeleton-line,
+.skeleton-card,
+.skeleton-cover,
+.skeleton-block,
+.pm-skeleton span {
+  position: relative;
+  overflow: hidden;
+}
+
+/* 5 szerokości z kafelkiem 2x: przesunięcie o 4 odtwarza dawne background-position od 200% do -200% */
+.skeleton-line::after,
+.skeleton-card::after,
+.skeleton-cover::after,
+.skeleton-block::after,
+.pm-skeleton span::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -400%;
+  right: 0;
+  background: var(--skeleton-sweep) 0 0 / 40% 100% repeat-x;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes coverSweep {
+  from {
+    background-position: -70% 0;
+  }
+  to {
+    background-position: 170% 0;
+  }
+}
+
+@keyframes skeletonShimmer {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(80%);
+  }
+}

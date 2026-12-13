@@ -1,0 +1,262 @@
+.titlebar {
+  height: var(--titlebar-h);
+  background: linear-gradient(180deg, rgb(var(--bar) / 0.98), rgb(var(--bg) / 0.96));
+  display: grid;
+  /* nazwa konta i sesja prywatna mają różną szerokość, więc ustępuje wyszukiwarka, a nie przyciski */
+  grid-template-columns: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr);
+  align-items: stretch;
+  z-index: 10000;
+  position: absolute;
+  top: 0;
+  width: 100%;
+  padding: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent-2) 12%, transparent);
+  overflow: visible;
+  box-shadow: 0 8px 32px rgb(0 0 0 / calc(0.35 * var(--shade)));
+  -webkit-app-region: drag;
+  app-region: drag;
+  cursor: default;
+  user-select: none;
+}
+
+.no-window-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+.titlebar-drag-spacer {
+  min-width: 0;
+}
+
+.titlebar-center {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 0 12px;
+  overflow: visible;
+}
+
+.titlebar-search {
+  display: flex;
+  align-items: center;
+  background: rgb(var(--ink) / 0.044);
+  border-radius: 999px;
+  padding: 8px 18px;
+  min-height: 36px;
+  width: 100%;
+  max-width: 520px;
+  border: 1px solid color-mix(in srgb, var(--accent-2) 14%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 28px rgb(0 0 0 / calc(0.4 * var(--shade)));
+  transition:
+    background-color 0.2s var(--ease-standard),
+    border-color 0.2s var(--ease-standard),
+    box-shadow 0.2s var(--ease-standard);
+}
+
+.titlebar-search:hover,
+.titlebar-search:focus-within {
+  background: color-mix(in srgb, var(--accent-2) 8%, transparent);
+  border-color: color-mix(in srgb, var(--accent-2) 35%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--accent-2) 12%, transparent),
+    0 16px 36px rgb(0 0 0 / calc(0.45 * var(--shade)));
+}
+
+.search-icon {
+  color: var(--text-secondary);
+  margin-right: 12px;
+}
+
+.search-input {
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  outline: none;
+  font-size: 14px;
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+
+.search-input::placeholder {
+  color: var(--text-muted);
+}
+
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-right: 0;
+  padding-left: 8px;
+  height: 100%;
+  min-width: 0;
+}
+
+.titlebar-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.04);
+  border: 1px solid rgb(var(--ink) / 0.08);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.18s var(--ease-standard);
+}
+
+.titlebar-pill-btn:hover {
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent-2) 35%, transparent);
+  color: var(--text-primary);
+  transform: translateY(-1px);
+}
+
+.titlebar-pill-btn.logged-in {
+  border-color: rgba(76, 217, 100, 0.35);
+  background: linear-gradient(
+    135deg,
+    rgba(76, 217, 100, 0.14),
+    color-mix(in srgb, var(--accent-2) 8%, transparent)
+  );
+}
+
+/* macOS: przyciski okna są po lewej, więc konto stoi przy samej krawędzi */
+.titlebar-actions > :last-child:not(.titlebar-window-controls) {
+  margin-right: 14px;
+}
+
+.titlebar-window-controls {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  margin-left: 4px;
+  flex-shrink: 0;
+}
+
+.win-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: rgb(var(--ink) / calc(0.75 + var(--text-boost)));
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+  font-family: inherit;
+  padding: 0;
+}
+
+.win-ctrl-btn:hover {
+  background: rgb(var(--ink) / 0.08);
+  color: var(--text-strong);
+}
+
+.win-ctrl-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+
+.settings-account-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-width: 180px;
+}
+
+.settings-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 90, 80, 0.35);
+  background: rgba(255, 70, 60, 0.1);
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease;
+}
+
+.settings-logout-btn:hover {
+  background: rgba(255, 70, 60, 0.2);
+  border-color: rgba(255, 90, 80, 0.55);
+}
+
+@media (max-width: 768px) {
+  .titlebar-search {
+    max-width: 240px;
+  }
+  .titlebar-pill-btn {
+    padding: 7px 10px;
+  }
+  .titlebar-window-controls {
+    margin-left: 0;
+  }
+  .win-ctrl-btn {
+    width: 40px;
+  }
+}
+
+.titlebar-pill-btn.logged-in .titlebar-user-name {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-input:focus,
+.search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.titlebar-pill-btn.offline {
+  opacity: 0.75;
+  border-style: dashed;
+}
+
+.titlebar-pill-btn.private-session-btn:not(.active) {
+  padding: 7px 9px;
+}
+
+.titlebar-pill-btn.private-session-btn.active {
+  color: var(--accent-1);
+  border-color: currentColor;
+}
+
+.account-menu-current {
+  display: block;
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  opacity: 0.7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.account-menu-anchor {
+  display: flex;
+}

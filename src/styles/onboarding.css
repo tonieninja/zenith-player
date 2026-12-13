@@ -1,0 +1,293 @@
+.onboarding-root {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: fadeIn 0.35s ease;
+}
+
+.onboarding-root.leaving {
+  animation: fadeOut 0.28s ease forwards;
+}
+
+.onboarding-root.tour-mode {
+  align-items: flex-start;
+  justify-content: flex-start;
+  pointer-events: none;
+}
+
+.onboarding-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(6, 8, 14, 0.82);
+  backdrop-filter: blur(12px);
+}
+
+.onboarding-card {
+  position: relative;
+  width: min(480px, calc(100vw - 40px));
+  padding: 36px 32px 28px;
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgb(var(--raised) / 0.96), rgb(var(--bar) / 0.98));
+  border: 1px solid rgb(var(--ink) / 0.1);
+  box-shadow: 0 32px 80px rgb(0 0 0 / calc(0.55 * var(--shade)));
+  text-align: center;
+  animation: fadeSlideUp 0.4s var(--ease-spring);
+  display: flex;
+  flex-direction: column;
+  min-height: 430px;
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+}
+
+.onboarding-skip {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.onboarding-skip:hover {
+  color: var(--text-primary);
+  background: rgb(var(--ink) / 0.06);
+}
+
+.onboarding-hero-icon {
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 20px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-1) 35%, transparent),
+    color-mix(in srgb, var(--accent-3) 20%, transparent)
+  );
+  border: 1px solid rgb(var(--ink) / 0.12);
+  color: color-mix(in srgb, var(--accent-1) 45%, var(--text-strong));
+}
+
+.onboarding-title {
+  font-size: clamp(22px, 4vw, 28px);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  margin: 0 0 12px;
+  color: var(--text-primary);
+}
+
+.onboarding-desc {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  margin: 0 0 24px;
+  max-width: 400px;
+  margin-inline: auto;
+}
+
+.onboarding-consent {
+  margin: 0 auto 18px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.onboarding-lang {
+  align-self: center;
+  margin-top: 18px;
+}
+
+.onboarding-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+  margin-bottom: 18px;
+}
+
+.onboarding-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.onboarding-dots {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 22px;
+}
+
+.onboarding-dots.compact {
+  margin-bottom: 14px;
+}
+
+.onboarding-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgb(var(--ink) / 0.2);
+  transition:
+    width 0.25s ease,
+    background 0.25s ease;
+}
+
+.onboarding-dot.active {
+  width: 22px;
+  background: var(--accent-1);
+}
+
+.onboarding-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+.onboarding-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  border: none;
+  cursor: pointer;
+  transition:
+    transform 0.2s,
+    opacity 0.2s;
+}
+
+.onboarding-btn.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+
+.onboarding-btn.secondary {
+  background: color-mix(in srgb, var(--accent-1) 25%, transparent);
+  color: color-mix(in srgb, var(--accent-1) 20%, var(--text-strong));
+  border: 1px solid color-mix(in srgb, var(--accent-1) 45%, transparent);
+}
+
+.onboarding-btn.ghost {
+  background: rgb(var(--ink) / 0.06);
+  color: var(--text-secondary);
+  border: 1px solid rgb(var(--ink) / 0.08);
+}
+
+.onboarding-btn:hover {
+  transform: translateY(-2px);
+  opacity: 0.92;
+}
+
+.onboarding-spotlight-hole {
+  position: fixed;
+  border-radius: 12px;
+  /* bez przejścia: każda klatka ruchu przemalowywała cień 9999 px, czyli całe okno */
+  box-shadow: 0 0 0 9999px rgba(6, 8, 14, 0.78);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.onboarding-tour-card {
+  position: fixed;
+  z-index: 2;
+  width: min(320px, calc(100vw - 32px));
+  padding: 18px 18px 16px;
+  border-radius: 16px;
+  background: rgb(var(--raised) / 0.96);
+  border: 1px solid rgb(var(--ink) / 0.12);
+  box-shadow: 0 20px 50px rgb(0 0 0 / calc(0.45 * var(--shade)));
+  pointer-events: auto;
+  animation: fadeSlideUp 0.3s var(--ease-spring);
+}
+
+.onboarding-tour-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+}
+
+.onboarding-tour-close {
+  margin-left: auto;
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 8px;
+}
+
+.onboarding-tour-title {
+  font-size: 17px;
+  font-weight: 800;
+  margin: 0 0 8px;
+  color: var(--text-primary);
+}
+
+.onboarding-tour-desc {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 0 0 12px;
+}
+
+.onboarding-btn.is-placeholder {
+  display: none;
+}
+
+.onboarding-card .onboarding-actions {
+  margin-top: auto;
+}
+
+.onboarding-card .onboarding-desc:not(.short) {
+  min-height: calc(15px * 1.65 * 4);
+}
+
+/* Ostatni krok z czterema przyciskami był wyższy niż okno 460 px i wychodził poza ekran. */
+@media (max-height: 560px) {
+  .onboarding-card {
+    min-height: 0;
+    padding-block: 24px 20px;
+  }
+  .onboarding-hero-icon {
+    display: none;
+  }
+  .onboarding-actions {
+    gap: 8px;
+  }
+}
+
+.onboarding-tour-card.docked {
+  top: 36vh;
+  left: calc(var(--sidebar-w, 240px) + (100vw - var(--sidebar-w, 240px)) / 2);
+  transform: translateX(-50%);
+  min-height: 250px;
+  display: flex;
+  flex-direction: column;
+  animation: fadeIn 0.25s ease;
+}
+
+.onboarding-tour-card.docked .onboarding-actions {
+  margin-top: auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+}
+
+.onboarding-tour-card.docked .onboarding-tour-desc {
+  min-height: 4.8em;
+}
