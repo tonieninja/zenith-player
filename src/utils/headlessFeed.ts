@@ -30,7 +30,7 @@ function youtubeApi(): Promise<YoutubeApi> {
   return api;
 }
 
-// moduł i18n ciągnie JSON-y wszystkich języków, więc okna pomocnicze biorą go dopiero razem z API YouTube
+// moduł i18n ciągnie cały angielski, więc okna pomocnicze biorą go dopiero razem z API YouTube
 const lang = async (): Promise<Language> => (await import('../i18n')).currentLang();
 
 // klucz bez przedrostka zenith, żeby tekst nie trafiał do kopii ustawień na dysku

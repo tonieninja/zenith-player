@@ -1,12 +1,10 @@
 import en from './locales/en.json';
-import pl from './locales/pl.json';
-import de from './locales/de.json';
-import es from './locales/es.json';
-import fr from './locales/fr.json';
-import ptBR from './locales/pt-BR.json';
-import it from './locales/it.json';
 
 export type Strings = typeof en;
+
+const FILES = import.meta.glob<Partial<Strings>>(['./locales/*.json', '!./locales/en.json'], {
+  import: 'default',
+});
 
 export function streamStuckMessage(
   t: Strings,
@@ -70,18 +68,18 @@ export const LANGUAGES = [
 ] as const;
 export type Language = (typeof LANGUAGES)[number]['code'];
 
-// tłumaczenie z Weblate bywa niepełne; brakujący klucz pokazuje angielski tekst zamiast pustego miejsca
-const withFallback = (part: Partial<Strings>): Strings => ({ ...en, ...part });
+/** Każdy język poza angielskim jest angielski, dopóki `loadLanguage` go nie wczyta. */
+export const translations = Object.fromEntries(LANGUAGES.map((l) => [l.code, en])) as Record<
+  Language,
+  Strings
+>;
 
-export const translations: Record<Language, Strings> = {
-  en,
-  pl: withFallback(pl),
-  de: withFallback(de),
-  es: withFallback(es),
-  fr: withFallback(fr),
-  'pt-BR': withFallback(ptBR),
-  it: withFallback(it),
-};
+export async function loadLanguage(lang: Language): Promise<void> {
+  if (translations[lang] !== en) return;
+  const part = await FILES[`./locales/${lang}.json`]?.().catch(() => null);
+  // tłumaczenie z Weblate bywa niepełne; brakujący klucz pokazuje angielski tekst zamiast pustego miejsca
+  if (part) translations[lang] = { ...en, ...part };
+}
 
 export function isLanguage(v: unknown): v is Language {
   return LANGUAGES.some((l) => l.code === v);

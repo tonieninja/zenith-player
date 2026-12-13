@@ -11,7 +11,7 @@ import {
 } from '../api/youtube';
 import { pushToast } from '../components/Toast';
 import { useLatest } from '../hooks/useLatest';
-import { type Language, type Strings, translations } from '../i18n';
+import { type Language, loadLanguage, type Strings, translations } from '../i18n';
 import { pluginManager } from '../plugins';
 import { discoverSection, peekDiscoverSection } from '../plugins/discover';
 import {
@@ -226,8 +226,9 @@ export function useHome({ feeds, lang, setLang, t, prefetchStream, nav }: HomeDe
     ]
   );
   const changeLanguage = useCallback(
-    (newLang: Language) => {
+    async (newLang: Language) => {
       if (newLang === lang) return;
+      await loadLanguage(newLang);
       localStorage.setItem('zenith_lang', newLang);
       setLang(newLang);
       clearHomeBrowseCache();

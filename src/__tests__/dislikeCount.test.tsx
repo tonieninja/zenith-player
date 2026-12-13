@@ -7,7 +7,8 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMoc
 
 const { parseVotes, fetchVotes } = await import('../plugins/dislikeCount');
 const { VoteCounts } = await import('../components/player/VoteCounts');
-const { localeOf } = await import('../i18n');
+const { loadLanguage, localeOf } = await import('../i18n');
+await loadLanguage('pl');
 
 const compact = (lang: 'en' | 'pl', n: number) =>
   new Intl.NumberFormat(localeOf(lang), { notation: 'compact' }).format(n);

@@ -1,4 +1,4 @@
-import { LANGUAGES, translations, type Language, type Strings } from '../../i18n';
+import { LANGUAGES, loadLanguage, translations, type Language, type Strings } from '../../i18n';
 import { pluginText } from '../../i18n/plugins';
 import { ALL_PLUGINS, pluginSupported, type ZenithPlugin } from '../../plugins';
 import { ageBypass } from '../../api/youtube';
@@ -542,6 +542,14 @@ function buildIndex() {
     })
   );
 }
+
+let everyLanguage: Promise<void> | undefined;
+
+/** Ustawienie da się znaleźć po nazwie w każdym języku, a te teksty są potrzebne dopiero przy szukaniu. */
+export const loadSearchTexts = () =>
+  (everyLanguage ??= Promise.all(LANGUAGES.map((l) => loadLanguage(l.code))).then(() => {
+    index = null;
+  }));
 
 /** Trafienie w opcji rozwija wiersz, bo inaczej nie widać, czemu jest na liście. */
 export function findSettings(query: string): Map<string, 'title' | 'options'> {

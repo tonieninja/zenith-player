@@ -17,7 +17,7 @@ import { setupAppearance } from './utils/appearance';
 import { setupCustomCss } from './utils/customCss';
 import './reducedMotion.css';
 import { startLocalApiIfEnabled } from './components/LocalApiSetting';
-import { systemLang } from './i18n';
+import { currentLang, loadLanguage, systemLang } from './i18n';
 import { isLegalAcked } from './utils/onboarding';
 
 setupAppearance();
@@ -26,6 +26,7 @@ rescanLocalFolders();
 startLocalApiIfEnabled();
 
 void initCoverCache();
+void loadLanguage(currentLang());
 
 const safeMode = invoke<boolean>('safe_mode').then((on) => {
   if (on) pluginManager.startSafe();
@@ -38,7 +39,7 @@ void Promise.allSettled([
   initPrefsMirror(),
   initFavoritesStore(),
   initSpotifyToken(),
-]).finally(() => {
+]).finally(async () => {
   // pełny localStorage przy zapisie stanu wtyczek nie może zostawić pustego okna
   try {
     pluginManager.reloadFromStorage();
@@ -49,6 +50,7 @@ void Promise.allSettled([
   if (!localStorage.getItem('zenith_lang')) {
     localStorage.setItem('zenith_lang', isLegalAcked() ? 'en' : systemLang());
   }
+  await loadLanguage(currentLang());
   ReactDOM.createRoot(document.getElementById('root') as HTMLElement).render(
     <ErrorBoundary>
       <App />

@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...
 const { discordPresencePlugin, getDiscordClientId, refreshDiscord, DEFAULT_CLIENT_ID } =
   await import('../plugins/discordPresence');
 const { discordStatusText } = await import('../components/plugins/DiscordStatus');
+await (await import('../i18n')).loadLanguage('pl');
 
 const info = {
   id: 'StZcUAPRRac',

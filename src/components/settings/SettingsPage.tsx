@@ -70,6 +70,7 @@ import { useUserPlugins, UserPlugins } from '../UserPlugins';
 import { NEEDS_SETUP, PLUGIN_OPTIONS, PluginOptions } from './PluginOptions';
 import {
   findSettings,
+  loadSearchTexts,
   pluginOf,
   SETTINGS,
   SETTINGS_CATEGORIES,
@@ -146,6 +147,7 @@ export function SettingsPage(props: SettingsPageProps) {
   // po „Przywróć domyślne” wiersze montują się od nowa, bo trzymają wartości odczytane przy otwarciu
   const [version, setVersion] = useState(0);
   const deferred = useDeferredValue(query).trim();
+  const [, setSearchReady] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const userPlugins = useUserPlugins(t, target.cat === 'plugins' || deferred !== '');
@@ -259,6 +261,7 @@ export function SettingsPage(props: SettingsPageProps) {
             value={query}
             placeholder={t.settingsSearch}
             aria-label={t.settingsSearch}
+            onFocus={() => void loadSearchTexts().then(() => setSearchReady(true))}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Escape' || !query) return;

@@ -276,7 +276,8 @@ describe('ownership', () => {
 describe('tracksLabel', () => {
   it('picks the right plural form', async () => {
     const { tracksLabel } = await import('../utils/playlists');
-    const { translations } = await import('../i18n');
+    const { loadLanguage, translations } = await import('../i18n');
+    await loadLanguage('pl');
     expect(tracksLabel(1, translations.en)).toBe('1 track');
     expect(tracksLabel(3, translations.en)).toBe('3 tracks');
     expect(tracksLabel(1, translations.pl)).toBe('1 utwór');
