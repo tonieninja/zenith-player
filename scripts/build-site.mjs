@@ -236,6 +236,9 @@ async function main() {
   cpSync('src-tauri/icons/128x128.png', join(remote, 'icon.png'));
   cpSync('src-tauri/icons/128x128@2x.png', join(remote, 'icon-256.png'));
   cpSync('src-tauri/icons/icon.png', join(remote, 'icon-512.png'));
+  // ekran telewizora przy Chromecaście ma czcionkę aplikacji, nie strony
+  for (const f of ['outfit-latin-wght.woff2', 'outfit-latin-ext-wght.woff2'])
+    cpSync(`src/assets/fonts/${f}`, join(out, 'cast', f));
   const pages = renderPages(release, checked);
   for (const [page, html] of Object.entries(pages)) {
     mkdirSync(dirname(join(out, page)), { recursive: true });
