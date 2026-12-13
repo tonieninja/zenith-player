@@ -58,8 +58,10 @@ async fn send(
         .header("X-Origin", ORIGIN)
         .header("Cookie", &ctx.cookie)
         .header("Authorization", ctx.authorization())
-        .header("X-Goog-AuthUser", "0")
         .header("X-Goog-Upload-Protocol", "resumable");
+    for (k, v) in ctx.who.headers() {
+        req = req.header(k, v);
+    }
     for (k, v) in headers {
         req = req.header(*k, *v);
     }

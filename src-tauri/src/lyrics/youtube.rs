@@ -311,6 +311,7 @@ async fn ytm_post(ctx: &Ctx, action: &str, key: &str, value: &str) -> Result<Rep
         key: value,
     });
     let accept = ctx.lang.accept_language();
+    let who = crate::auth_store::identity().headers();
     let mut headers = vec![
         ("Content-Type", "application/json"),
         ("Origin", YTM_ORIGIN),
@@ -328,8 +329,8 @@ async fn ytm_post(ctx: &Ctx, action: &str, key: &str, value: &str) -> Result<Rep
             ("Cookie", ctx.cookie.as_str()),
             ("Authorization", auth.as_str()),
             ("X-Origin", YTM_ORIGIN),
-            ("X-Goog-AuthUser", "0"),
         ]);
+        headers.extend(who.iter().map(|(k, v)| (*k, v.as_str())));
     }
     ctx.http.post(&url, &headers, body.to_string()).await
 }

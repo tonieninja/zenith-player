@@ -425,6 +425,7 @@ pub fn spec(c: Client) -> ClientSpec {
 pub struct Auth {
     pub cookie: String,
     pub data_sync_id: Option<String>,
+    pub who: crate::auth_store::Identity,
 }
 
 impl Auth {
@@ -433,9 +434,13 @@ impl Auth {
             let k = p.trim().split('=').next().unwrap_or("");
             matches!(k, "SAPISID" | "__Secure-3PAPISID" | "__Secure-1PAPISID")
         });
-        (has_sid && !cookie.trim().is_empty()).then(|| Auth {
-            cookie: cookie.to_string(),
-            data_sync_id: None,
+        (has_sid && !cookie.trim().is_empty()).then(|| {
+            let who = crate::auth_store::identity();
+            Auth {
+                cookie: cookie.to_string(),
+                data_sync_id: Some(who.sync_id.clone()).filter(|id| !id.is_empty()),
+                who,
+            }
         })
     }
 }
@@ -881,8 +886,10 @@ async fn player_request(
         let authz = crate::ytm_api::sapisid_authorization(&a.cookie, &origin, now_secs());
         req = req
             .header("Cookie", a.cookie.as_str())
-            .header("X-Goog-AuthUser", "0")
             .header("X-Origin", origin.as_str());
+        for (k, v) in a.who.headers() {
+            req = req.header(k, v);
+        }
         if !authz.is_empty() {
             req = req.header("Authorization", authz);
         }

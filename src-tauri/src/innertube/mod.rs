@@ -9,11 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{Manager, Webview};
 
+use crate::auth_store::Identity;
 use crate::lyrics::http::{Http, Reply};
 use crate::lyrics::matching::{artist_similarity, title_similarity};
 use crate::lyrics::{truthy, Lang};
 use crate::scrobble_clean::credited_artist;
 
+pub mod channels;
 pub mod cover;
 mod parse;
 pub mod releases;
@@ -49,6 +51,8 @@ pub(crate) struct Ctx {
     cookie: String,
     client_version: String,
     api_key: String,
+    /// Wzięte raz, żeby zmiana kanału w trakcie długiej operacji nie przeniosła jej reszty gdzie indziej.
+    who: Identity,
 }
 
 // sesję dostaje tylko okno główne; mini i nakładki tekstu jej nie potrzebują, więc pytają jako gość
@@ -78,6 +82,7 @@ impl Ctx {
             cookie,
             client_version: cfg.client_version,
             api_key: cfg.api_key,
+            who: crate::auth_store::identity(),
         })
     }
 
@@ -155,6 +160,7 @@ async fn post_masked(
     );
     let accept = ctx.lang.accept_language();
     let auth = ctx.authorization();
+    let who = ctx.who.headers();
     let mut headers = vec![
         ("Content-Type", "application/json"),
         ("Origin", ORIGIN),
@@ -169,8 +175,8 @@ async fn post_masked(
         headers.extend([
             ("Cookie", ctx.cookie.as_str()),
             ("Authorization", auth.as_str()),
-            ("X-Goog-AuthUser", "0"),
         ]);
+        headers.extend(who.iter().map(|(k, v)| (*k, v.as_str())));
     }
     let send = ctx.http.post(&url, &headers, body.to_string());
     tokio::time::timeout(Duration::from_secs(secs), send)

@@ -141,6 +141,7 @@ pub fn ctx(cookie: &str, http: Http, lang: &str) -> Ctx {
         cookie: cookie.into(),
         client_version: "1.20261204.01.00".into(),
         api_key: "KEY".into(),
+        who: Identity::default(),
     }
 }
 
@@ -1847,6 +1848,7 @@ async fn daily_search_and_home() {
         cookie: String::new(),
         client_version: cfg.client_version,
         api_key: cfg.api_key,
+        who: Identity::default(),
     };
     let l = l();
     let query = Some("daft punk one more time".into());

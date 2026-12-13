@@ -27,9 +27,12 @@ import { isLocalTrackId, isYouTubeVideoId, trackCover } from './utils/covers';
 import {
   forgetAccount,
   listAccounts,
+  listChannels,
+  pickChannel,
   rememberAccount,
   switchAccount,
   type AccountInfo,
+  type ChannelInfo,
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
@@ -534,6 +537,9 @@ const TagsDialog = lazy(() =>
 );
 const ShareCardDialog = lazy(() =>
   import('./components/ShareCardDialog').then((m) => ({ default: m.ShareCardDialog }))
+);
+const ChannelDialog = lazy(() =>
+  import('./components/ChannelDialog').then((m) => ({ default: m.ChannelDialog }))
 );
 const CollectionDialog = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.CollectionDialog }))
@@ -2270,6 +2276,11 @@ export default function App() {
       void loadUserPlaylists();
       void refreshAccountProfile();
       void appWindow.setFocus();
+      // biblioteka bywa na koncie marki, a logowanie wybiera zawsze główny kanał
+      void listChannels(lang).then(
+        (list) => list.length > 1 && setChannelPick(list),
+        () => undefined
+      );
     } finally {
       loginFinishingRef.current = false;
     }
@@ -2296,6 +2307,8 @@ export default function App() {
   }, [completeLogin]);
 
   const [logoutAsk, setLogoutAsk] = useState(false);
+  // otwarte okno wyboru kanału; niepusta lista przyszła już po logowaniu
+  const [channelPick, setChannelPick] = useState<ChannelInfo[] | null>(null);
   const [closeAsk, setCloseAsk] = useState(false);
   const privateOn = useSyncExternalStore(subscribePrivate, isPrivate);
   const handleLogout = useCallback(() => {
@@ -2463,14 +2476,8 @@ export default function App() {
     await handleLogin();
   }, [handleLogin, libAccount]);
 
-  const switchToAccount = useCallback(
-    async (a: AccountInfo) => {
-      try {
-        await switchAccount(a.id);
-      } catch {
-        pushToast(translations[lang].accountSwitchFailed, 'error');
-        return;
-      }
+  const reloadAccount = useCallback(
+    async (name: string) => {
       feedSeqRef.current.home += 1;
       feedSeqRef.current.mood += 1;
       libReqIdRef.current += 1;
@@ -2495,7 +2502,7 @@ export default function App() {
       setLibAuthed(true);
       setSessionExpired(false);
       pushToast(
-        translations[lang].accountSwitched.replace('{name}', () => a.name),
+        translations[lang].accountSwitched.replace('{name}', () => name),
         'success'
       );
       loadHome(lang);
@@ -2505,6 +2512,37 @@ export default function App() {
       void refreshAccountProfile();
     },
     [lang, loadHome, loadLibrary, loadUserPlaylists, refreshAccountProfile]
+  );
+
+  const switchToAccount = useCallback(
+    async (a: AccountInfo) => {
+      try {
+        await switchAccount(a.id);
+      } catch {
+        pushToast(translations[lang].accountSwitchFailed, 'error');
+        return;
+      }
+      await reloadAccount(a.name);
+    },
+    [lang, reloadAccount]
+  );
+
+  const switchToChannel = useCallback(
+    async (to: ChannelInfo, from?: ChannelInfo) => {
+      setChannelPick(null);
+      try {
+        await pickChannel(to);
+        clearAuthCache();
+        if (!(await resolveLoginState(lang, true))) throw new Error('channel refused');
+      } catch {
+        if (from) await pickChannel(from).catch(() => undefined);
+        clearAuthCache();
+        pushToast(translations[lang].accountChannelFailed, 'error');
+        return;
+      }
+      await reloadAccount(to.name);
+    },
+    [lang, reloadAccount]
   );
 
   const cancelLogin = useCallback(async () => {
@@ -7666,6 +7704,15 @@ export default function App() {
                       label: t.accountSwitchTo.replace('{name}', () => a.email || a.name),
                       onSelect: () => void switchToAccount(a),
                     })),
+                  ...(libAuthed && !isOffline
+                    ? [
+                        {
+                          key: 'channel',
+                          label: t.accountChannels,
+                          onSelect: () => setChannelPick([]),
+                        },
+                      ]
+                    : []),
                   libAuthed
                     ? { key: 'add', label: t.accountAdd, onSelect: () => void addAccount() }
                     : { key: 'login', label: t.login, onSelect: () => void handleLogin() },
@@ -9203,6 +9250,14 @@ export default function App() {
         </ModalOverlay>
       )}
       <Suspense fallback={null}>
+        {channelPick && (
+          <ChannelDialog
+            known={channelPick}
+            lang={lang}
+            onPick={(to, from) => void switchToChannel(to, from)}
+            onClose={() => setChannelPick(null)}
+          />
+        )}
         {localLibOpen !== null && (
           <LocalLibrary
             lang={lang}

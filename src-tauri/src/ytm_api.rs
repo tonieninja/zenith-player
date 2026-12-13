@@ -533,18 +533,18 @@ pub async fn report_play(app: &AppHandle, id: &str) -> Result<bool, String> {
     let url = stats_ping_url(&base, &cpn).ok_or("stats url outside google")?;
     let http =
         crate::player::client(crate::login_nav::user_agent(), 10, false).ok_or("http client")?;
-    let res = http
+    let mut req = http
         .get(url)
         .header("Cookie", auth.cookie.as_str())
         .header(
             "Authorization",
             sapisid_authorization(&auth.cookie, MUSIC_ORIGIN, now_secs()),
         )
-        .header("X-Goog-AuthUser", "0")
-        .header("Origin", MUSIC_ORIGIN)
-        .send()
-        .await
-        .map_err(|e| format!("stats send: {e}"))?;
+        .header("Origin", MUSIC_ORIGIN);
+    for (k, v) in auth.who.headers() {
+        req = req.header(k, v);
+    }
+    let res = req.send().await.map_err(|e| format!("stats send: {e}"))?;
     if !res.status().is_success() {
         return Err(format!("stats http {}", res.status().as_u16()));
     }

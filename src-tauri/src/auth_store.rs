@@ -14,7 +14,48 @@ static SESSION: Mutex<Vec<StoredCookie>> = Mutex::new(Vec::new());
 // inaczej przy następnym starcie przykryłaby nowszą sesję z pliku
 static JAR_KEPT: AtomicBool = AtomicBool::new(false);
 
-fn adopt(cookies: Vec<StoredCookie>) {
+/// W czyim imieniu idą podpisane zapytania: które konto Google z ciasteczek i który jego kanał.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Identity {
+    pub auth_user: u8,
+    /// Puste przy głównym kanale konta.
+    pub page_id: String,
+    /// Do tokenu PO; strona YouTube Music podałaby id głównego kanału, nie wybranego.
+    pub sync_id: String,
+}
+
+impl Identity {
+    pub fn headers(&self) -> Vec<(&'static str, String)> {
+        let mut h = vec![("X-Goog-AuthUser", self.auth_user.to_string())];
+        if !self.page_id.is_empty() {
+            h.push(("X-Goog-PageId", self.page_id.clone()));
+        }
+        h
+    }
+
+    fn valid(&self) -> bool {
+        let plain = |s: &str| s.len() < 100 && s.bytes().all(|b| b.is_ascii_alphanumeric());
+        self.auth_user < 10 && plain(&self.page_id) && plain(&self.sync_id)
+    }
+}
+
+static IDENTITY: Mutex<Identity> = Mutex::new(Identity {
+    auth_user: 0,
+    page_id: String::new(),
+    sync_id: String::new(),
+});
+
+pub fn identity() -> Identity {
+    IDENTITY.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn act_as(who: Identity) {
+    *IDENTITY.lock().unwrap_or_else(|e| e.into_inner()) = who;
+}
+
+fn adopt(cookies: Vec<StoredCookie>, who: Identity) {
+    act_as(who);
     crate::ytm_api::replace_cookie_cache(stored_to_header(&cookies));
     *SESSION.lock().unwrap_or_else(|e| e.into_inner()) = cookies;
 }
@@ -248,7 +289,7 @@ pub fn capture_login_session(app: &AppHandle) -> Result<bool, String> {
     if cookies.is_empty() || !marker {
         return Ok(false);
     }
-    adopt(cookies);
+    adopt(cookies, Identity::default());
     Ok(true)
 }
 
@@ -269,7 +310,7 @@ pub fn import_cookies(raw: Vec<crate::browser_cookies::RawCookie>) -> Result<boo
     if !has_auth_marker(&cookies) {
         return Err("no_google".into());
     }
-    adopt(cookies);
+    adopt(cookies, Identity::default());
     Ok(true)
 }
 
@@ -387,7 +428,8 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     let path = session_path(&app)?;
     let live = take_session_from_webview(&app, Some(&path)).await?;
     if has_auth_marker(&live) {
-        adopt(live);
+        let who = saved_identity(&app, &live);
+        adopt(live, who);
         return Ok(true);
     }
     let load_path = if path.exists() {
@@ -428,7 +470,8 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
             Err(e) => crate::diag::warn(format!("[zenith] moving the saved sign-in failed: {e}")),
         }
     }
-    adopt(cookies);
+    let who = saved_identity(&app, &cookies);
+    adopt(cookies, who);
     Ok(true)
 }
 
@@ -445,6 +488,7 @@ pub async fn clear_ytm_session_store(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn forget_session() {
+    act_as(Identity::default());
     SESSION.lock().unwrap_or_else(|e| e.into_inner()).clear();
     crate::ytm_api::clear_cookie_cache();
 }
@@ -553,6 +597,8 @@ struct Account {
     #[serde(default)]
     avatar: String,
     cookies: Vec<StoredCookie>,
+    #[serde(default)]
+    who: Identity,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -606,15 +652,31 @@ fn sapisid(cookies: &[StoredCookie]) -> Option<&str> {
         .map(|c| c.value.as_str())
 }
 
-/// To samo konto po e-mailu albo po tym samym logowaniu Google; nazwa tylko, gdy e-maila brak.
-fn same_account(a: &Account, name: &str, email: &str, cookies: &[StoredCookie]) -> bool {
-    if !email.is_empty() && a.email.eq_ignore_ascii_case(email) {
-        return true;
-    }
-    if sapisid(&a.cookies).is_some() && sapisid(&a.cookies) == sapisid(cookies) {
-        return true;
-    }
-    email.is_empty() && a.email.is_empty() && a.name == name
+/// To samo logowanie Google (kanały mają w nim różne e-maile), potem ten sam e-mail, a bez e-maila nazwa.
+fn same_account(
+    list: &[Account],
+    name: &str,
+    email: &str,
+    cookies: &[StoredCookie],
+) -> Option<usize> {
+    let find = |f: &dyn Fn(&Account) -> bool| list.iter().position(f);
+    let login = sapisid(cookies);
+    find(&|a| login.is_some() && sapisid(&a.cookies) == login)
+        .or_else(|| find(&|a| !email.is_empty() && a.email.eq_ignore_ascii_case(email)))
+        .or_else(|| find(&|a| email.is_empty() && a.email.is_empty() && a.name == name))
+}
+
+fn saved_identity(app: &AppHandle, cookies: &[StoredCookie]) -> Identity {
+    with_accounts(app, |acc| identity_in(acc, cookies)).unwrap_or_default()
+}
+
+// numer konta Google pasuje tylko do ciasteczek, z którymi go wybrano
+fn identity_in(acc: &Accounts, cookies: &[StoredCookie]) -> Identity {
+    acc.list
+        .iter()
+        .find(|a| acc.active.as_deref() == Some(&a.id) && sapisid(&a.cookies) == sapisid(cookies))
+        .map(|a| a.who.clone())
+        .unwrap_or_default()
 }
 
 fn remember_in(
@@ -623,17 +685,16 @@ fn remember_in(
     email: &str,
     avatar: &str,
     cookies: Vec<StoredCookie>,
+    who: Identity,
 ) -> String {
-    let id = match acc
-        .list
-        .iter_mut()
-        .find(|a| same_account(a, name, email, &cookies))
-    {
-        Some(a) => {
+    let id = match same_account(&acc.list, name, email, &cookies) {
+        Some(i) => {
+            let a = &mut acc.list[i];
             a.name = name.into();
             a.email = email.into();
             a.avatar = avatar.into();
             a.cookies = cookies;
+            a.who = who;
             a.id.clone()
         }
         None => {
@@ -645,6 +706,7 @@ fn remember_in(
                 email: email.into(),
                 avatar: avatar.into(),
                 cookies,
+                who,
             });
             id
         }
@@ -688,7 +750,8 @@ pub fn accounts_remember(
         return Err("not signed in".into());
     }
     with_accounts(&app, |acc| {
-        let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies);
+        let who = identity();
+        let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies, who);
         save_accounts(&app, acc, persist).map(|()| id)
     })?
 }
@@ -701,17 +764,17 @@ pub fn accounts_switch(
     persist: bool,
 ) -> Result<(), String> {
     main_window_only(&webview)?;
-    let cookies = with_accounts(&app, |acc| {
+    let (cookies, who) = with_accounts(&app, |acc| {
         let a = acc.list.iter().find(|a| a.id == id)?;
-        let c = a.cookies.clone();
+        let found = (a.cookies.clone(), a.who.clone());
         acc.active = Some(id.clone());
-        Some(c)
+        Some(found)
     })?
     .ok_or("unknown account")?;
     if !has_auth_marker(&cookies) {
         return Err("no auth cookies".into());
     }
-    adopt(cookies.clone());
+    adopt(cookies.clone(), who);
     let path = session_path(&app)?;
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
@@ -726,6 +789,28 @@ pub fn accounts_switch(
         }
     }
     with_accounts(&app, |acc| save_accounts(&app, acc, persist))?
+}
+
+/// Kanał albo drugie konto Google z tych samych ciasteczek.
+#[tauri::command(async)]
+pub fn accounts_use_channel(
+    app: AppHandle,
+    webview: tauri::Webview,
+    channel: Identity,
+    persist: bool,
+) -> Result<(), String> {
+    main_window_only(&webview)?;
+    if !channel.valid() {
+        return Err("bad channel".into());
+    }
+    act_as(channel.clone());
+    with_accounts(&app, |acc| {
+        let active = acc.active.clone();
+        if let Some(a) = acc.list.iter_mut().find(|a| Some(&a.id) == active.as_ref()) {
+            a.who = channel;
+        }
+        save_accounts(&app, acc, persist)
+    })?
 }
 
 /// Usuwa konto z listy; sesja bieżąca zostaje, wylogowanie to osobny krok.
@@ -764,19 +849,104 @@ mod account_tests {
     #[test]
     fn remembering_updates_the_same_account_and_adds_others() {
         let mut acc = Accounts::default();
-        let a = remember_in(&mut acc, "Ala", "ala@example.com", "", cookie("1"));
-        let again = remember_in(&mut acc, "Ala K.", "ALA@example.com", "pic", cookie("2"));
+        let a = remember_in(
+            &mut acc,
+            "Ala",
+            "ala@example.com",
+            "",
+            cookie("1"),
+            Identity::default(),
+        );
+        let again = remember_in(
+            &mut acc,
+            "Ala K.",
+            "ALA@example.com",
+            "pic",
+            cookie("2"),
+            Identity::default(),
+        );
         assert_eq!(a, again);
         assert_eq!(acc.list.len(), 1);
         assert_eq!(acc.list[0].name, "Ala K.");
         assert_eq!(sapisid(&acc.list[0].cookies), Some("2"));
-        let b = remember_in(&mut acc, "Bob", "bob@example.com", "", cookie("3"));
+        let b = remember_in(
+            &mut acc,
+            "Bob",
+            "bob@example.com",
+            "",
+            cookie("3"),
+            Identity::default(),
+        );
         assert_ne!(a, b);
         assert_eq!(acc.active.as_deref(), Some(b.as_str()));
         // ta sama sesja bez e-maila w profilu to nadal to samo konto
-        assert_eq!(remember_in(&mut acc, "Bob", "", "", cookie("3")), b);
+        assert_eq!(
+            remember_in(&mut acc, "Bob", "", "", cookie("3"), Identity::default()),
+            b
+        );
         let shown = infos(&acc);
         assert_eq!(shown.iter().filter(|i| i.active).count(), 1);
         assert_eq!(shown.len(), 2);
+    }
+
+    #[test]
+    fn a_picked_channel_stays_with_its_sign_in() {
+        let mut acc = Accounts::default();
+        let main = remember_in(
+            &mut acc,
+            "Ala",
+            "ala@example.com",
+            "",
+            cookie("1"),
+            Identity::default(),
+        );
+        let other = remember_in(
+            &mut acc,
+            "Bob",
+            "bob@example.com",
+            "",
+            cookie("2"),
+            Identity::default(),
+        );
+        // Bob jest też drugim kontem Google w ciasteczkach Ali, a kanał marki nie ma e-maila
+        for (name, email, auth_user, page) in
+            [("Bob", "bob@example.com", 1, ""), ("Band", "", 0, "10203")]
+        {
+            let who = Identity {
+                auth_user,
+                page_id: page.into(),
+                ..Default::default()
+            };
+            let id = remember_in(&mut acc, name, email, "", cookie("1"), who.clone());
+            assert_eq!(id, main);
+            assert_eq!(acc.list.len(), 2);
+            assert_eq!(identity_in(&acc, &cookie("1")), who);
+            assert_eq!(identity_in(&acc, &cookie("2")), Identity::default());
+        }
+        assert_eq!(acc.list[1].id, other);
+        assert_eq!(acc.list[1].name, "Bob");
+        let saved = serde_json::to_string(&acc).unwrap();
+        let back: Accounts = serde_json::from_str(&saved).unwrap();
+        assert_eq!(identity_in(&back, &cookie("1")).page_id, "10203");
+        // zapis sprzed wyboru kanału
+        let old: Account = serde_json::from_str(r#"{"id":"a","name":"Ala","cookies":[]}"#).unwrap();
+        assert_eq!(old.who, Identity::default());
+    }
+
+    #[test]
+    fn only_plain_ids_go_into_the_headers() {
+        let who = |auth_user, page: &str| Identity {
+            auth_user,
+            page_id: page.into(),
+            ..Default::default()
+        };
+        assert_eq!(who(0, "").headers(), [("X-Goog-AuthUser", "0".to_string())]);
+        assert_eq!(
+            who(2, "10203").headers()[1],
+            ("X-Goog-PageId", "10203".to_string())
+        );
+        assert!(who(1, "10203").valid());
+        assert!(!who(0, "1\r\nCookie: a").valid());
+        assert!(!who(10, "").valid());
     }
 }

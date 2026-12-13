@@ -1415,6 +1415,8 @@ pub fn run() {
             auth_store::accounts_list,
             auth_store::accounts_remember,
             auth_store::accounts_switch,
+            auth_store::accounts_use_channel,
+            innertube::channels::account_channels,
             auth_store::accounts_forget,
             auth_store::clear_ytm_session_store,
             auth_store::forget_ytm_session_file,

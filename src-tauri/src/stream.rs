@@ -154,7 +154,7 @@ fn set_preferred(c: Client) {
 fn auth() -> Option<Auth> {
     let app = APP.get()?;
     let mut a = Auth::from_cookie_header(&ytm_api::resolve_cookies_public(app))?;
-    a.data_sync_id = data_sync_id(&a.cookie);
+    a.data_sync_id = a.data_sync_id.or_else(|| data_sync_id(&a.cookie));
     Some(a)
 }
 
@@ -183,16 +183,17 @@ fn premium_paused(now: u64) -> bool {
     now < PREMIUM_PAUSED_UNTIL.load(Ordering::SeqCst)
 }
 
-fn account_key(cookie: &str) -> Option<u64> {
-    let sapisid = cookie.split(';').find_map(|p| {
+fn account_key(a: &Auth) -> Option<u64> {
+    let sapisid = a.cookie.split(';').find_map(|p| {
         let (k, v) = p.trim().split_once('=')?;
         matches!(k, "SAPISID" | "__Secure-3PAPISID").then_some(v)
     })?;
-    Some(cookie_fingerprint(sapisid))
+    let (n, page) = (a.who.auth_user, &a.who.page_id);
+    Some(cookie_fingerprint(&format!("{sapisid} {n} {page}")))
 }
 
 fn premium_known(a: &Auth) -> Option<bool> {
-    let key = account_key(&a.cookie)?;
+    let key = account_key(a)?;
     let g = PREMIUM.lock().ok()?;
     g.filter(|(k, _)| *k == key).map(|(_, p)| p)
 }
@@ -207,7 +208,7 @@ fn set_premium(key: u64, p: bool) {
 }
 
 fn check_premium_later(video_id: &str, a: Auth) {
-    let Some(key) = account_key(&a.cookie) else {
+    let Some(key) = account_key(&a) else {
         return;
     };
     if PREMIUM_PROBING.swap(true, Ordering::SeqCst) {
@@ -289,6 +290,10 @@ pub fn parse_data_sync_id(page: &str) -> Option<String> {
 async fn warm_data_sync_id(a: &Auth) -> Option<String> {
     if let Some(id) = a.data_sync_id.clone() {
         return Some(id);
+    }
+    // ta strona podaje id głównego kanału konta 0
+    if a.who != Default::default() {
+        return None;
     }
     let http = crate::player::client(crate::login_nav::user_agent(), 10, true)?;
     let page = http
@@ -1148,11 +1153,21 @@ mod tests {
 
     #[test]
     fn premium_state_survives_cookie_rotation() {
-        let a = super::account_key("SID=1; __Secure-1PSIDTS=old; SAPISID=abc");
-        let b = super::account_key("SAPISID=abc; __Secure-1PSIDTS=new; SID=1");
+        let auth = |cookie: &str, page: &str| super::Auth {
+            cookie: cookie.into(),
+            data_sync_id: None,
+            who: crate::auth_store::Identity {
+                page_id: page.into(),
+                ..Default::default()
+            },
+        };
+        let key = |cookie: &str| super::account_key(&auth(cookie, ""));
+        let a = key("SID=1; __Secure-1PSIDTS=old; SAPISID=abc");
+        let b = key("SAPISID=abc; __Secure-1PSIDTS=new; SID=1");
         assert!(a.is_some() && a == b);
-        assert_ne!(a, super::account_key("SAPISID=other"));
-        assert_eq!(super::account_key("SID=1"), None);
+        assert_ne!(a, key("SAPISID=other"));
+        assert_ne!(a, super::account_key(&auth("SAPISID=abc", "10203")));
+        assert_eq!(key("SID=1"), None);
     }
 
     #[test]
