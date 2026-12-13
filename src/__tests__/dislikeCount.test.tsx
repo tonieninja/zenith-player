@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const fetchMock = vi.fn();
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMock(...a) }));
@@ -13,10 +13,6 @@ const compact = (lang: 'en' | 'pl', n: number) =>
   new Intl.NumberFormat(localeOf(lang), { notation: 'compact' }).format(n);
 
 const ok = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 describe('dislike count', () => {
   it('takes only non-negative numbers from the answer', () => {

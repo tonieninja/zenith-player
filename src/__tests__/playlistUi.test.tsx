@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   contextMenuCoords,
   menuKeyIndex,
@@ -155,11 +155,6 @@ describe('playlist picker placement', () => {
 });
 
 describe('Add to playlist picker', () => {
-  beforeAll(() => {
-    (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
-      true;
-  });
-
   it('opens the menu on document.body so overflow:hidden parents cannot clip it', async () => {
     const host = document.createElement('div');
     host.style.overflow = 'hidden';

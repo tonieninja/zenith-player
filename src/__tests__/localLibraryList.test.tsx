@@ -23,7 +23,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 const { LocalLibrary } = await import('../components/LocalLibrary');
 
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}

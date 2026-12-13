@@ -11,7 +11,6 @@ const total = (list: Element) =>
   [...list.children].reduce((h, e) => h + (e as HTMLElement).offsetHeight, 0);
 
 beforeEach(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   resized = [];
   vi.stubGlobal(
     'ResizeObserver',

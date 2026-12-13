@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PlaylistDetails } from '../api/playlistManager';
 
 const h = vi.hoisted(() => ({
@@ -36,10 +36,6 @@ vi.mock('../api/playlistManager', async (orig) => ({
 }));
 
 import { PlaylistManager } from '../components/PlaylistManager';
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 const rows = () => [...document.querySelectorAll<HTMLButtonElement>('.pm-list-row')];

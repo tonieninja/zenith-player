@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const load = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({
@@ -13,10 +13,6 @@ vi.mock('../api/playlistManager', async (orig) => ({
 
 import { initSpotifyToken } from '../api/spotify';
 import { PlaylistManager } from '../components/PlaylistManager';
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 

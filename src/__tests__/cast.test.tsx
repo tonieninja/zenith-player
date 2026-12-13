@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   castErrorText,
   castPosition,
@@ -29,9 +29,6 @@ const status = (over: Partial<CastStatus> = {}): CastStatus => ({
   ...over,
 });
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   document.body.innerHTML = '';
 });

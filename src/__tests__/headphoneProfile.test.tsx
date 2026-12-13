@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 const hit = (name: string, source: string) => ({ name, source, path: `${source}/${name}` });
 vi.mock('@tauri-apps/api/core', () => ({
@@ -11,10 +11,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 const { HeadphoneProfile } = await import('../components/plugins/HeadphoneProfile');
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 it('lists each headphone model once with its measurements as choices', async () => {
   vi.useFakeTimers();

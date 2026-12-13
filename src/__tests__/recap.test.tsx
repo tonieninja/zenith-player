@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
@@ -9,9 +9,6 @@ const { periodRange, recapBanner, defaultRecapPeriod } = await import('../api/re
 const { RecapView } = await import('../components/RecapView');
 const { RecapBanner } = await import('../components/feed/RecapBanner');
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   invoke.mockReset();
   vi.useRealTimers();

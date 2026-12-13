@@ -6,8 +6,6 @@ import { CollectionView } from '../components/feed/CollectionView';
 import { translations } from '../i18n';
 import { letterCover } from '../utils/covers';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const song: Track = {
   id: 'abcdefghijk',
   type: 'track',

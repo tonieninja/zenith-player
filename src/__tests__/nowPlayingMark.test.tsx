@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { RowPlayIcon } from '../components/ui/NowPlayingMark';
 import { setNowPlaying } from '../utils/nowPlaying';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 describe('now playing mark', () => {
   it('shows bars only on the playing row, and a click there pauses instead of restarting', () => {
     const host = document.createElement('div');

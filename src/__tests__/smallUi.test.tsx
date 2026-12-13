@@ -17,7 +17,6 @@ const { translations } = await import('../i18n');
 let host: HTMLDivElement;
 let root: Root;
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => {

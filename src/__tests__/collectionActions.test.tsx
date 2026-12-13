@@ -24,8 +24,6 @@ import { CollectionActions, LibraryButton } from '../components/feed/CollectionA
 import { translations } from '../i18n';
 import { downloadAll, getBulk, stopBulk } from '../plugins/offlineDownloads';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const t = translations.en;
 const song = (n: number): Track => ({
   id: `song${String(n).padStart(7, '0')}`,

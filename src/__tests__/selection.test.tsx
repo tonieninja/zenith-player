@@ -39,7 +39,6 @@ const button = (label: string) =>
   [...bar()!.querySelectorAll('button')].find((b) => b.textContent?.includes(label))!;
 
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.ResizeObserver ??= class {
     observe() {}
     unobserve() {}

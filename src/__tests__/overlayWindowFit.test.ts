@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 
 const setSize = vi.fn(async (_size: { width: number; height: number }) => {});

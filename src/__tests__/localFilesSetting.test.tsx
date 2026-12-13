@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 let picked: () => Promise<unknown> = async () => null;
 let onScan: ((e: { payload: unknown }) => void) | null = null;
@@ -28,9 +28,6 @@ const KEY = 'zenith_local_folders';
 const folders = () => JSON.parse(localStorage.getItem(KEY) || '[]');
 const scans = () => invoke.mock.calls.filter(([c]) => c === 'local_scan').length;
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   localStorage.clear();
   invoke.mockClear();

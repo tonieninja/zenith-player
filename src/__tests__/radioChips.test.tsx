@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const invokeMock = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({
@@ -33,9 +33,6 @@ const chips = [
 const track = (id: string) => ({ id, type: 'track', title: id, artist: 'A', cover: '' });
 const queueArgs = (call: number) => invokeMock.mock.calls[call][1];
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 beforeEach(() => invokeMock.mockReset());
 
 describe('radio from the next endpoint', () => {

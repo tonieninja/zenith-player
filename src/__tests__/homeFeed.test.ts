@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Section, Track } from '../api/youtube';
 import { translations } from '../i18n';

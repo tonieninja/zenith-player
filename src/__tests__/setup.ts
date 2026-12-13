@@ -60,5 +60,8 @@ function adoptWebStorage(name: 'localStorage' | 'sessionStorage') {
   }
 }
 
+// bez tej flagi React ostrzega przy każdym act()
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 adoptWebStorage('localStorage');
 adoptWebStorage('sessionStorage');

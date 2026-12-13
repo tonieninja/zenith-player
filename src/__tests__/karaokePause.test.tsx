@@ -4,7 +4,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   (HTMLElement.prototype as unknown as { animate: unknown }).animate = () => ({});
 });
 afterEach(() => {

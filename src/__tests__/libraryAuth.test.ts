@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // parsowanie odpowiedzi i nagłówki konta sprawdzają testy w src-tauri/src/innertube/tests.rs

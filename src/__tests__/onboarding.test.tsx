@@ -21,7 +21,6 @@ let root: Root;
 const onClose = vi.fn();
 const onSignIn = vi.fn();
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Element.prototype.scrollIntoView = () => {};
 });
 beforeEach(() => {

@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const status = {
   server: 'https://ntfy.sh',
@@ -40,9 +40,6 @@ const { HandoffSetting, RelayRemoteSetting } = await import('../components/Relay
 const { translations } = await import('../i18n');
 const t = translations.en;
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   invoke.mockClear();
   toast.mockClear();

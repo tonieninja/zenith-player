@@ -1,14 +1,10 @@
 import { act } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { clickOnKey, sliderKeyValue } from '../components/ui/keyboard';
 import { PopoverMenu } from '../components/ui/PopoverMenu';
 import { toastLifetime } from '../components/Toast';
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 describe('slider keys', () => {
   it('steps, jumps to the ends and clamps', () => {

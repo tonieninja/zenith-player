@@ -1,10 +1,9 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, it, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { SyncedLyricsRail } from '../components/SyncedLyricsRail';
 
 it('puts the second singer on the right and keeps backing vocals on their own line', () => {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   HTMLElement.prototype.scrollTo = () => {};
   const el = document.createElement('div');
   const root = createRoot(el);
