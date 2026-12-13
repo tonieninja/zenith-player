@@ -268,6 +268,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { workspaces: src-tauri, key: '${{ matrix.target }}' }
       - run: pnpm install --frozen-lockfile
+      # MSI przyjmuje same liczby, więc 4.11.0-rc.2 ma w nim numer 4.11.0.2
+      - name: MSI version of a release candidate
+        run: node scripts/msi-version.mjs src-tauri/tauri.conf.json
       - name: rust tests (x64, kod tylko dla Windows)
         if: matrix.arch == 'x64'
         run: cargo test --manifest-path src-tauri/Cargo.toml

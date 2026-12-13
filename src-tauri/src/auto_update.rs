@@ -4,11 +4,12 @@ use std::sync::Mutex;
 
 use sha2::{Digest, Sha256};
 use tauri::utils::{config::BundleType, platform::bundle_type};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, ResourceId, Webview};
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 // paczka czeka na dysku, nie w RAM (AppImage ~150 MB); skrót łapie podmianę pliku przed instalacją przy zamknięciu
 struct Staged {
-    update: tauri_plugin_updater::Update,
+    update: Update,
     file: PathBuf,
     sha: [u8; 32],
 }
@@ -58,7 +59,7 @@ pub fn auto_update_supported() -> bool {
 }
 
 /// `checked` bez wersji znaczy, że latest.json już pobrano i nowszej nie ma, więc okno nie pyta drugi raz.
-#[derive(serde::Serialize, Default, Debug, PartialEq)]
+#[derive(serde::Serialize, Default)]
 pub struct Prepared {
     checked: bool,
     version: Option<String>,
@@ -66,7 +67,7 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    pub fn of(update: &tauri_plugin_updater::Update) -> Self {
+    fn of(update: &Update) -> Self {
         Prepared {
             checked: true,
             version: Some(update.version.clone()),
@@ -77,27 +78,82 @@ impl Prepared {
 
 const HOLD_SECS: i64 = 24 * 3600;
 
-// doba na wycofanie wadliwego wydania, zanim rozejdzie się samo; ręczne sprawdzenie nie czeka
-fn held(published: Option<i64>, now: i64) -> bool {
-    published.is_some_and(|p| now - p < HOLD_SECS)
+// doba na wycofanie wadliwego wydania, zanim rozejdzie się samo; ręczne sprawdzenie i wersje próbne nie czekają
+fn held(version: &str, published: Option<i64>, now: i64) -> bool {
+    !version.contains('-') && published.is_some_and(|p| now - p < HOLD_SECS)
 }
 
-async fn find(app: &AppHandle) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    if crate::portable::is_portable() {
-        return crate::portable::find_update(app).await;
+// strona składa ten plik z ostatniego wydania, także próbnego, które releases/latest na GitHubie pomija
+const BETA_FEED: &str = "https://zenithplayer.me/beta/latest.json";
+
+type Found<T> = Result<Option<T>, String>;
+
+async fn check(app: &AppHandle, beta: bool) -> Found<Update> {
+    let mut builder = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(10));
+    if let Some(target) = crate::portable::update_target()? {
+        builder = builder.target(target);
     }
-    use tauri_plugin_updater::UpdaterExt;
-    let updater = app.updater().map_err(|e| e.to_string())?;
+    if beta {
+        let feed = url::Url::parse(BETA_FEED).map_err(|e| e.to_string())?;
+        builder = builder.endpoints(vec![feed]).map_err(|e| e.to_string())?;
+    }
+    let updater = builder.build().map_err(|e| e.to_string())?;
     updater.check().await.map_err(|e| e.to_string())
 }
 
+// milczenie jednego źródła nie znaczy, że nowszej wersji nie ma, więc wtedy liczy się jego błąd
+fn newest<T>(a: Found<T>, b: Found<T>, version: impl Fn(&T) -> &str) -> Found<T> {
+    let parsed = |u: &T| semver::Version::parse(version(u)).ok();
+    match (a, b) {
+        (Ok(Some(a)), Ok(Some(b))) => Ok(Some(if parsed(&b) > parsed(&a) { b } else { a })),
+        (Ok(Some(u)), _) | (_, Ok(Some(u))) => Ok(Some(u)),
+        (Err(e), _) | (_, Err(e)) => Err(e),
+        _ => Ok(None),
+    }
+}
+
+pub(crate) async fn find(app: &AppHandle, beta: bool) -> Found<Update> {
+    if crate::portable::managed() {
+        return Ok(None);
+    }
+    let stable = check(app, false).await;
+    if !beta {
+        return stable;
+    }
+    newest(stable, check(app, true).await, |u| &u.version)
+}
+
+/// Pola, z których okno składa `Update` z wtyczki; jej własne `check` nie przyjmuje adresu kanału próbnego.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Offer {
+    rid: ResourceId,
+    current_version: String,
+    version: String,
+    body: Option<String>,
+    raw_json: serde_json::Value,
+}
+
 #[tauri::command]
-pub async fn auto_update_prepare(app: AppHandle) -> Result<Prepared, String> {
+pub async fn update_check(webview: Webview, beta: bool) -> Result<Option<Offer>, String> {
+    Ok(find(webview.app_handle(), beta).await?.map(|u| Offer {
+        current_version: u.current_version.clone(),
+        version: u.version.clone(),
+        body: u.body.clone().filter(|b| !b.trim().is_empty()),
+        raw_json: u.raw_json.clone(),
+        rid: webview.resources_table().add(u),
+    }))
+}
+
+#[tauri::command]
+pub async fn auto_update_prepare(app: AppHandle, beta: bool) -> Result<Prepared, String> {
     if !supported() {
         return Ok(Prepared::default());
     }
     let waiting = staged().as_ref().map(|s| Prepared::of(&s.update));
-    let found = match (find(&app).await, waiting) {
+    let found = match (find(&app, beta).await, waiting) {
         (Err(_), Some(w)) => return Ok(w),
         (r, _) => r?,
     };
@@ -115,7 +171,8 @@ pub async fn auto_update_prepare(app: AppHandle) -> Result<Prepared, String> {
             return Ok(Prepared::of(&s.update));
         }
     }
-    if held(update.date.map(|d| d.unix_timestamp()), now) {
+    let published = update.date.map(|d| d.unix_timestamp());
+    if held(&update.version, published, now) {
         return Ok(match staged().as_ref() {
             Some(s) => Prepared::of(&s.update),
             None => Prepared {
@@ -198,11 +255,7 @@ pub fn apply_on_exit() {
     }
 }
 
-fn apply(
-    update: &tauri_plugin_updater::Update,
-    bytes: &[u8],
-    relaunch: bool,
-) -> Result<(), String> {
+fn apply(update: &Update, bytes: &[u8], relaunch: bool) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     // wtyczka pisałaby nowy AppImage prosto pod starą nazwą i dopiero na końcu nadawała mu prawo uruchamiania
     let appimage = std::env::var_os("APPIMAGE")
@@ -258,12 +311,27 @@ mod tests {
     #[test]
     fn a_release_waits_a_day_before_it_installs_itself() {
         let now = 1_800_000_000;
-        assert!(held(Some(now - 60), now));
-        assert!(held(Some(now - HOLD_SECS + 1), now));
-        assert!(!held(Some(now - HOLD_SECS), now));
+        let held = |published| held("4.11.0", published, now);
+        assert!(held(Some(now - 60)));
+        assert!(held(Some(now - HOLD_SECS + 1)));
+        assert!(!held(Some(now - HOLD_SECS)));
         // zegar komputera trochę spóźniony względem GitHuba
-        assert!(held(Some(now + 300), now));
-        assert!(!held(None, now));
+        assert!(held(Some(now + 300)));
+        assert!(!held(None));
+        assert!(!super::held("4.11.0-rc.1", Some(now - 60), now));
+    }
+
+    #[test]
+    fn the_beta_channel_takes_the_newer_of_the_two_versions() {
+        let pick = |a: Found<&'static str>, b| newest(a, b, |v| v);
+        let (old, rc, done) = ("4.10.3", "4.11.0-rc.10", "4.11.0");
+        assert_eq!(pick(Ok(Some(old)), Ok(Some(rc))), Ok(Some(rc)));
+        assert_eq!(pick(Ok(Some(rc)), Ok(Some("4.11.0-rc.9"))), Ok(Some(rc)));
+        assert_eq!(pick(Ok(Some(done)), Ok(Some(rc))), Ok(Some(done)));
+        assert_eq!(pick(Ok(None), Ok(Some(rc))), Ok(Some(rc)));
+        assert_eq!(pick(Err("x".into()), Ok(Some(rc))), Ok(Some(rc)));
+        assert_eq!(pick(Ok(None), Ok(None)), Ok(None));
+        assert_eq!(pick(Ok(None), Err("x".into())), Err("x".into()));
     }
 
     #[test]

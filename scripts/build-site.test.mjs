@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { markdown } from '../site/_src/docs.mjs';
 import { LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
+  betaRelease,
   fillRelease,
   fillSecurityTxt,
   lastPlaybackCheck,
@@ -234,4 +235,19 @@ describe('daily playback check', () => {
     expect(await lastPlaybackCheck(api(run, played), now + 4 * 86_400_000)).toBeNull();
     expect(await lastPlaybackCheck(api(null, []), now)).toBeNull();
   });
+});
+
+it('feeds the beta channel the newest release candidate until the finished version is out', () => {
+  const rel = (tag_name, prerelease = true, name = 'latest.json') => ({
+    tag_name,
+    prerelease,
+    assets: [{ name }],
+  });
+  const pick = (latest, ...rest) => betaRelease(rel(latest, false), rest).tag_name;
+  const rcs = [rel('v4.11.0-rc.9'), rel('v4.11.0-rc.10'), rel('v4.10.1-rc.1')];
+  expect(pick('v4.10.3', ...rcs)).toBe('v4.11.0-rc.10');
+  expect(pick('v4.11.0', ...rcs)).toBe('v4.11.0');
+  expect(pick('v4.10.3')).toBe('v4.10.3');
+  expect(pick('v4.10.3', rel('v4.11.0-rc.1', true, 'SHA256SUMS'))).toBe('v4.10.3');
+  expect(pick('v4.10.3', rel('v5.0.0', false))).toBe('v4.10.3');
 });

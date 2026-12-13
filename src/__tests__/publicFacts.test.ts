@@ -18,7 +18,8 @@ const INSTALLER_MB = 12;
 // wiersze ustawień z jednym przełącznikiem; funkcje zawsze włączone się nie liczą
 const FEATURES = SETTINGS.filter((e) => {
   const p = pluginOf(e.id);
-  return e.flag || (p && !p.always);
+  // kanał wydań to sposób aktualizacji, nie funkcja
+  return (e.flag && e.id !== 'beta-updates') || (p && !p.always);
 }).length;
 
 const FILES: Record<string, string> = {

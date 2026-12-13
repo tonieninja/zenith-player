@@ -31,48 +31,31 @@ pub fn cleanup_old_exe() {
     }
 }
 
-pub(crate) async fn find_update(
-    app: &AppHandle,
-) -> Result<Option<tauri_plugin_updater::Update>, String> {
-    use tauri_plugin_updater::UpdaterExt;
-    if std::env::current_exe().is_ok_and(|e| under_scoop(&e)) {
-        return Ok(None);
-    }
-    // bez własnego klucza aktualizator bierze instalator NSIS, który instaluje obok i zostawia portable stary
-    let target = tauri_plugin_updater::target()
-        .map(|t| format!("{t}-portable"))
-        .ok_or("unsupported platform")?;
-    app.updater_builder()
-        .target(target)
-        .timeout(std::time::Duration::from_secs(10))
-        .build()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())
+pub(crate) fn managed() -> bool {
+    is_portable() && std::env::current_exe().is_ok_and(|e| under_scoop(&e))
 }
 
-#[tauri::command]
-pub async fn portable_update_check(
-    app: AppHandle,
-) -> Result<Option<crate::auto_update::Prepared>, String> {
+// bez własnego klucza aktualizator bierze instalator NSIS, który instaluje obok i zostawia portable stary
+pub(crate) fn update_target() -> Result<Option<String>, &'static str> {
     if !is_portable() {
         return Ok(None);
     }
-    Ok(find_update(&app)
-        .await?
-        .map(|u| crate::auto_update::Prepared::of(&u)))
+    let target = tauri_plugin_updater::target().ok_or("unsupported platform")?;
+    Ok(Some(format!("{target}-portable")))
 }
 
 #[tauri::command]
 pub async fn portable_update_install(
     app: AppHandle,
+    beta: bool,
     on_progress: Channel<Option<u32>>,
 ) -> Result<(), String> {
     if !is_portable() {
         return Err("not portable".into());
     }
-    let update = find_update(&app).await?.ok_or("no update")?;
+    let update = crate::auto_update::find(&app, beta)
+        .await?
+        .ok_or("no update")?;
     crate::auto_update::auto_update_forget();
     let (mut got, mut last) = (0u64, None);
     let bytes = update

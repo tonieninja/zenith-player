@@ -1183,6 +1183,8 @@
   "pluginDesc_system-tray": "Closing the window keeps Zenith playing in the tray.",
   "autoUpdateTitle": "Install updates automatically",
   "autoUpdateDesc": "New versions download in the background and install when you close Zenith, so the next start runs the new one.",
+  "betaUpdates": "Beta versions",
+  "betaUpdatesDesc": "Get new versions a few days before everyone else, while bugs are still being caught. When you turn this off, you keep your version until a newer finished one is out.",
   "updateStaged": "Zenith {tag} is downloaded and installs when you close the app",
   "updateRestart": "Restart now",
   "updateDialogTitle": "Zenith {tag} is available",

@@ -1,27 +1,25 @@
-import type { Update } from '@tauri-apps/plugin-updater';
+import { Update } from '@tauri-apps/plugin-updater';
 import { fetch } from '@tauri-apps/plugin-http';
 import { Channel, invoke } from '@tauri-apps/api/core';
+import { storedFlag, type StoredFlag } from '../lyrics/flag';
 
 export const GITHUB_REPO = 'tonieninja/zenith-player';
 export const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases`;
 export const DONATE_URL = 'https://buymeacoffee.com/tonieninja';
 
+// wersja próbna (4.11.0-rc.2) jest starsza od gotowej, więc gotowa dostaje na końcu największy numer
 function parseVer(v: string): number[] {
-  return v
-    .replace(/^v/i, '')
-    .split(/[.-]/)
-    .map((p) => Number.parseInt(p, 10) || 0);
+  const [core, pre] = v.replace(/^v/i, '').split('-');
+  const [major = 0, minor = 0, patch = 0] = core.split('.').map((p) => Number.parseInt(p, 10) || 0);
+  return [major, minor, patch, pre ? Number(/\d+/.exec(pre)?.[0] ?? 0) : Number.MAX_SAFE_INTEGER];
 }
 
 export function isNewerVersion(latest: string, current: string): boolean {
-  const a = parseVer(latest);
   const b = parseVer(current);
-  const n = Math.max(a.length, b.length);
-  for (let i = 0; i < n; i += 1) {
-    const d = (a[i] || 0) - (b[i] || 0);
-    if (d !== 0) return d > 0;
-  }
-  return false;
+  const diff = parseVer(latest)
+    .map((n, i) => n - b[i])
+    .find(Boolean);
+  return (diff ?? 0) > 0;
 }
 
 export function classifyRelease(current: string, latest: string): 'newer' | 'current' | 'ahead' {
@@ -29,6 +27,27 @@ export function classifyRelease(current: string, latest: string): 'newer' | 'cur
   if (isNewerVersion(current, latest)) return 'ahead';
   return 'current';
 }
+
+// ten sam plik czyta auto_update.rs
+const BETA_FEED = 'https://zenithplayer.me/beta/latest.json';
+const betaFlag = storedFlag('zenith_beta_updates');
+
+// pobrana już wersja próbna zainstalowałaby się przy zamknięciu mimo wyłączonego kanału
+function dropStagedBeta() {
+  if (!betaFlag.get() && staged?.includes('-')) forgetStaged();
+}
+
+export const betaUpdates: StoredFlag = {
+  ...betaFlag,
+  set(on) {
+    betaFlag.set(on);
+    dropStagedBeta();
+  },
+  reset() {
+    betaFlag.reset();
+    dropStagedBeta();
+  },
+};
 
 export type UpdateCheck =
   | { status: 'newer'; tag: string; url: string }
@@ -38,13 +57,17 @@ export type UpdateCheck =
 
 const UPDATE_TIMEOUT_MS = 10000;
 
-export async function checkGithubUpdate(currentVersion: string): Promise<UpdateCheck> {
+export async function checkGithubUpdate(
+  currentVersion: string,
+  beta = betaUpdates.get()
+): Promise<UpdateCheck> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error('GitHub request timed out')), UPDATE_TIMEOUT_MS);
   });
+  const source = beta ? BETA_FEED : `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
   const res = await Promise.race([
-    fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+    fetch(source, {
       method: 'GET',
       connectTimeout: UPDATE_TIMEOUT_MS,
       headers: {
@@ -54,12 +77,17 @@ export async function checkGithubUpdate(currentVersion: string): Promise<UpdateC
     }),
     timeout,
   ]).finally(() => clearTimeout(timer));
+  if (res.status === 404 && beta) return checkGithubUpdate(currentVersion, false);
   if (res.status === 404) return { status: 'missing' };
   if (!res.ok) throw new Error(`GitHub HTTP ${res.status}`);
-  const data = JSON.parse(await res.text()) as { tag_name?: string; html_url?: string };
-  const tag = String(data.tag_name || '').trim();
+  const data = JSON.parse(await res.text()) as {
+    tag_name?: string;
+    html_url?: string;
+    version?: string;
+  };
+  const tag = String(data.tag_name || (data.version && `v${data.version}`) || '').trim();
   if (!tag) return { status: 'missing' };
-  const url = data.html_url || `${GITHUB_RELEASES}/latest`;
+  const url = data.html_url || `${GITHUB_RELEASES}/tag/${tag}`;
   const kind = classifyRelease(currentVersion, tag);
   if (kind === 'newer') return { status: 'newer', tag, url };
   if (kind === 'ahead') return { status: 'ahead', tag };
@@ -86,25 +114,15 @@ export type FoundUpdate = { version: string; notes?: string | null };
 
 export async function checkSignedUpdate(currentVersion?: string): Promise<FoundUpdate | null> {
   try {
-    // zwykły check pobrałby instalator NSIS, który instaluje obok, a plik portable zostaje w starej wersji
-    if (await isPortableApp()) {
-      const found = await invoke<{ version: string | null; notes: string | null } | null>(
-        'portable_update_check'
-      );
-      const version = found?.version;
-      portablePending = !!version && (!currentVersion || isNewerVersion(version, currentVersion));
-      return portablePending && version ? { version, notes: found?.notes } : null;
-    }
     // null przekazuje sprawdzanie do GitHuba, który pokaże link do wydania zamiast nieudanej instalacji
     if (await isRpmUpdateBlocked()) return null;
-    const { check } = await import('@tauri-apps/plugin-updater');
-    const upd = await check({ timeout: UPDATE_TIMEOUT_MS });
-    if (upd && currentVersion && !isNewerVersion(upd.version, currentVersion)) {
-      pendingUpdate = null;
-      return null;
-    }
-    pendingUpdate = upd;
-    return upd ? { version: upd.version, notes: upd.body } : null;
+    const found = await invoke<ConstructorParameters<typeof Update>[0] | null>('update_check', {
+      beta: betaUpdates.get(),
+    });
+    const newer = !!found && (!currentVersion || isNewerVersion(found.version, currentVersion));
+    portablePending = newer && (await isPortableApp());
+    pendingUpdate = newer ? new Update(found) : null;
+    return newer ? { version: found.version, notes: found.body } : null;
   } catch {
     return null;
   }
@@ -113,15 +131,18 @@ export async function checkSignedUpdate(currentVersion?: string): Promise<FoundU
 const AUTO_INSTALL_KEY = 'zenith_auto_update_install';
 let staged: string | null = null;
 
+function forgetStaged() {
+  staged = null;
+  void invoke('auto_update_forget').catch(() => undefined);
+}
+
 export function getAutoInstall(): boolean {
   return localStorage.getItem(AUTO_INSTALL_KEY) !== '0';
 }
 
 export function setAutoInstall(on: boolean): void {
   localStorage.setItem(AUTO_INSTALL_KEY, on ? '1' : '0');
-  if (on) return;
-  staged = null;
-  void invoke('auto_update_forget').catch(() => undefined);
+  if (!on) forgetStaged();
 }
 
 // null, gdy wyłączone albo paczka instaluje się tylko z hasłem (deb, rpm, msi); wtedy zostaje zwykły przycisk.
@@ -131,7 +152,8 @@ export async function stageUpdateSilently(): Promise<
 > {
   if (!getAutoInstall()) return null;
   const r = await invoke<{ checked: boolean; version: string | null; notes: string | null }>(
-    'auto_update_prepare'
+    'auto_update_prepare',
+    { beta: betaUpdates.get() }
   ).catch(() => null);
   if (!r?.checked) return null;
   const version = r.version;
@@ -152,7 +174,7 @@ export async function installPendingUpdate(
   if (portablePending) {
     const progress = new Channel<number | null>();
     progress.onmessage = (pct) => onProgress?.(pct);
-    await invoke('portable_update_install', { onProgress: progress });
+    await invoke('portable_update_install', { beta: betaUpdates.get(), onProgress: progress });
     return;
   }
   const upd = pendingUpdate;

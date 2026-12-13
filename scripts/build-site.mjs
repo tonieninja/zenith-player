@@ -51,6 +51,22 @@ export function fillSecurityTxt(text, now) {
   return text.replace(/^Expires: .*$/m, () => `Expires: ${expires}`);
 }
 
+const order = (tag) => {
+  const [core, rc] = tag.replace(/^v/, '').split('-');
+  return [...core.split('.').map(Number), rc ? Number(/\d+/.exec(rc)) : Infinity];
+};
+const newer = (a, b) => {
+  const [x, y] = [order(a), order(b)];
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+};
+
+/** Wydanie dla kanału beta; wersję próbną wycofuje się, kasując jej latest.json. */
+export const betaRelease = (latest, releases) =>
+  releases
+    .filter((r) => r.prerelease && r.assets.some((a) => a.name === 'latest.json'))
+    .reduce((best, r) => (newer(r.tag_name, best.tag_name) ? r : best), latest);
+
 const CHECK_MAX_AGE = 3 * 86_400_000;
 
 /** Data ostatniego przebiegu youtube.yml, w którym utwory naprawdę zagrały, albo null. */
@@ -218,9 +234,16 @@ async function main() {
   writeFileSync(join(out, 'sitemap.xml'), sitemap(release, changed));
   const remotePage = join(remote, 'index.html');
   writeFileSync(remotePage, lockRemotePage(fillRelease(readFileSync(remotePage, 'utf8'), release)));
+  const beta = betaRelease(release, await get('/releases?per_page=30'));
+  const feed = await fetch(asset(beta, 'latest.json').browser_download_url);
+  if (!feed.ok) throw new Error(`latest.json ${beta.tag_name}: ${feed.status}`);
+  mkdirSync(join(out, 'beta'));
+  writeFileSync(join(out, 'beta', 'latest.json'), await feed.text());
   const security = join(out, '.well-known', 'security.txt');
   writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));
-  process.stdout.write(`${release.tag_name}: ${Object.keys(pages).length} stron w ${out}\n`);
+  process.stdout.write(
+    `${release.tag_name}, beta ${beta.tag_name}: ${Object.keys(pages).length} stron w ${out}\n`
+  );
   // README nie przechodzi przez ten skrypt, więc rozjazd widać tylko jako ostrzeżenie w logu wdrożenia
   const said = /(\d+) MB installer/.exec(readFileSync('README.md', 'utf8'))?.[1];
   const real = sizeMb(release, 'x64-setup.exe');

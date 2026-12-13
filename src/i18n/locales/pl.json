@@ -1183,6 +1183,8 @@
   "pluginDesc_system-tray": "Po zamknięciu okna Zenith dalej gra w zasobniku systemowym.",
   "autoUpdateTitle": "Instaluj aktualizacje automatycznie",
   "autoUpdateDesc": "Nowa wersja pobiera się w tle i instaluje przy zamknięciu Zenith, więc kolejne uruchomienie to już nowa wersja.",
+  "betaUpdates": "Wersje beta",
+  "betaUpdatesDesc": "Nowe wersje dostajesz kilka dni przed wszystkimi, gdy wciąż wyłapywane są błędy. Po wyłączeniu zostajesz przy swojej wersji, aż wyjdzie nowsza gotowa.",
   "updateStaged": "Zenith {tag} jest pobrany i zainstaluje się przy zamknięciu aplikacji",
   "updateRestart": "Uruchom ponownie teraz",
   "updateDialogTitle": "Dostępny jest Zenith {tag}",

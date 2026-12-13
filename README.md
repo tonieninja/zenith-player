@@ -151,6 +151,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Your own plugins: a folder with a manifest and a script, run in a sandbox with only the permissions it asks for
 - Updates download in the background and install when you close Zenith; with the .msi, .deb and .rpm Zenith
   offers the update and you install it yourself
+- Beta versions, if you turn them on in Settings, come a few days before everyone else gets the update
 - English, Polish, German, Spanish, French, Brazilian Portuguese and Italian
 
 Every optional feature is described in [docs/PLUGINS.md](docs/PLUGINS.md).

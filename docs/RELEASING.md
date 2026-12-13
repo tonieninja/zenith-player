@@ -1,5 +1,26 @@
 # Releasing
 
+Every release goes to the beta channel first, as a release candidate, and stays there for a few days. People who turned
+on "Beta versions" in Settings get it right away, everyone else waits for the finished version.
+
+## Release candidate
+
+1. Do step 1 below with the version `X.Y.Z-rc.1`. The CHANGELOG and metainfo entries are the ones of X.Y.Z, dated with
+   the day you plan to release; the update window takes the notes of a candidate from there.
+2. `gh release create vX.Y.Z-rc.1 --draft --prerelease --title "X.Y.Z RC 1" --notes-file notes.md`, then tag
+   `vX.Y.Z-rc.1` and push. CI uploads everything into that draft.
+3. Check the files, then `gh release edit vX.Y.Z-rc.1 --draft=false --prerelease`. Never mark a candidate as latest:
+   that would send it to everyone.
+4. `gh workflow run site.yml --ref main` puts it in https://zenithplayer.me/beta/latest.json, which is what the beta channel reads.
+   The `packages` workflow skips candidates.
+5. Fixes go into `rc.2` and so on. After a few quiet days release X.Y.Z as below, with the real date in both entries.
+   Run the `site` workflow after it too: until then beta users still get it from the usual address.
+
+To pull a candidate: `gh release delete-asset vX.Y.Z-rc.1 latest.json`, then run the `site` workflow again. The channel
+goes back to the previous candidate or the latest release.
+
+## Release
+
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` (and `Cargo.lock`), `src-tauri/tauri.conf.json`
    and `src-tauri/linux/zenith.metainfo.xml`, add a CHANGELOG entry headed `## X.Y.Z (YYYY-MM-DD)` with the same date
    as the metainfo release, which gets a one-line description and the release link like the ones below it. Run everything CI runs first: `pnpm test`,
