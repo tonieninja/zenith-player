@@ -61,6 +61,7 @@ const HOSTS: [string, string | null][] = [
   ['www.apple.com', null],
   // linki otwierane w przeglądarce
   ['discord.com', null],
+  ['discord.gg', null],
   ['souloverai.com', null],
   ['buymeacoffee.com', null],
   ['microsoft.com', null],

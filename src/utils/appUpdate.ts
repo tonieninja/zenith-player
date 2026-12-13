@@ -5,6 +5,7 @@ import { storedFlag, type StoredFlag } from '../lyrics/flag';
 import { GITHUB_REPO } from './report';
 
 export const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases`;
+export const DISCORD_URL = 'https://discord.gg/b5raDnbFQY';
 export const DONATE_URL = 'https://buymeacoffee.com/tonieninja';
 
 // wersja próbna (4.11.0-rc.2) jest starsza od gotowej, więc gotowa dostaje na końcu największy numer

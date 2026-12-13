@@ -162,6 +162,7 @@ export function layout({ t, lang, page = '', langs, title, description, schema, 
                 <a href="${home}compare/">${t.navCompare}</a> ·
                 <a href="/help/" ${english(lang)}>${t.navHelp}</a> ·
                 <a ${repo('/discussions')}>${t.footDiscussions}</a> ·
+                <a href="https://discord.gg/b5raDnbFQY">Discord</a> ·
                 <a href="/privacy/" ${english(lang)}>${t.footPrivacy}</a> ·
                 <a href="https://buymeacoffee.com/tonieninja">${t.footCoffee}</a>
               </p>

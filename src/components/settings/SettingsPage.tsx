@@ -36,7 +36,7 @@ import {
   LYRICS_SYNC_OFFSET_STEP,
   setLyricsSyncOffset,
 } from '../../plugins/lyricsOverlay';
-import { DONATE_URL, GITHUB_RELEASES } from '../../utils/appUpdate';
+import { DISCORD_URL, DONATE_URL, GITHUB_RELEASES } from '../../utils/appUpdate';
 import { GITHUB_REPO } from '../../utils/report';
 import { QUICK_PICKS_SHELF, type HiddenShelf } from '../../utils/feed';
 import { releaseNotify } from '../../utils/releases';
@@ -644,6 +644,14 @@ function SettingBody(p: BodyProps): ReactNode {
       );
     case 'license':
       return <LicenseRow {...p} />;
+    case 'community':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <button type="button" className="np-cancel-btn" onClick={() => void openUrl(DISCORD_URL)}>
+            {t.communityJoin}
+          </button>
+        </SettingRow>
+      );
     case 'support':
       return (
         <SettingRow t={t} name={name} desc={desc}>

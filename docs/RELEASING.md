@@ -28,7 +28,8 @@ goes back to the previous candidate or the latest release.
 warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `pnpm qa`, which check the built
    app ([scripts/qa](../scripts/qa/README.md)).
 2. Create the draft yourself first, so the release shows up under your name and not the bot's:
-   `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. End the notes with thanks by name to
+   `gh release create vX.Y.Z --draft --title X.Y.Z --notes-file notes.md`. Start the notes with the Discord
+   invite from the README, end them with thanks by name to
    everyone whose PR, translation or bug report made it in; `git log vPREV..HEAD --format='%aN' | sort -u` lists
    the authors.
 3. Tag and push. CI uploads everything into that draft.
