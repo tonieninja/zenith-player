@@ -9,7 +9,8 @@ pnpm qa         # about three minutes
 ```
 
 `smoke.spec.ts` goes through a first start, a search, a song from YouTube Music, files opened from the system,
-synced lyrics, the player view at three window sizes and the queue, all at volume 0. The files are silent WAVs
+synced lyrics, the queue, the palette, a song dragged to Favorites, a swipe on the cover and the player view at four
+window sizes, all at volume 0. The files are silent WAVs
 made on the spot and the lyrics are made up, so only the search and the YouTube song need the network. CI runs
 it on every push and leaves out the YouTube song, which YouTube refuses to play to data centres.
 

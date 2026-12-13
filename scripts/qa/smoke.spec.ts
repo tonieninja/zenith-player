@@ -78,6 +78,41 @@ test('keeps the queue and skips to the next song', async ({ app: { page } }) => 
   await expect(page.locator('.up-next-item')).toHaveCount(2);
 });
 
+test('opens the palette, takes a dragged song and a swipe', async ({ app: { page } }) => {
+  const palette = page.locator('.command-palette');
+  await page.keyboard.press('Control+k');
+  await palette.locator('input').fill('zenith');
+  await expect(palette.locator('.search-suggest-row').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette).toHaveCount(0);
+
+  const middle = async (sel: string) => {
+    const b = (await page.locator(sel).first().boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const from = await middle('.up-next-item');
+  const to = await middle('[data-drop-list=favorites]');
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await expect(page.locator('.track-drag-ghost')).toContainText('Third');
+  await page.mouse.up();
+  await expect(page.locator('.toast-item')).toHaveCount(1);
+  await expect(page.locator('.player-view-title')).toHaveText('Second');
+
+  const { x, y } = await middle('.player-view-cover-wrap');
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', dx?: number) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: dx === undefined ? [] : [{ x: x + dx, y }],
+    });
+  await touch('touchStart', 60);
+  for (const dx of [30, 0, -30, -60]) await touch('touchMove', dx);
+  await touch('touchEnd');
+  await expect(page.locator('.player-view-title')).toHaveText('Third');
+});
+
 // niżej niż ok. 530 px widok celowo się przewija (min-height w playerView.css)
 for (const [width, height, side] of [
   [900, 700, false],
