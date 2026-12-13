@@ -138,11 +138,27 @@ export async function loadPlaylistDetails(
 }
 
 async function edit(id: string, actions: Record<string, unknown>[], lang: Language) {
-  if (!actions.length) return;
+  if (!actions.length) return null;
   if (!isEditablePlaylist(id)) throw new Error('playlist not editable');
-  await ytmAction('browse/edit_playlist', { playlistId: toPlainPlaylistId(id), actions }, lang);
+  const playlistId = toPlainPlaylistId(id);
+  const got = await ytmAction('browse/edit_playlist', { playlistId, actions }, lang);
   invalidateLibraryCache();
+  return got;
 }
+
+/** Link, z którym ktoś inny dopisuje się do listy; prywatną trzeba najpierw otworzyć, bo inaczej jej nie zobaczy. */
+export async function inviteLink(id: string, isPrivate: boolean, lang: Language): Promise<string> {
+  if (isPrivate) await edit(id, detailActions({ privacy: 'UNLISTED' }), lang);
+  const url = await edit(id, [{ action: 'ACTION_CREATE_COLLABORATION_INVITE_LINK' }], lang);
+  if (!url?.startsWith('https://')) throw new Error('no invite link');
+  return url;
+}
+
+export const closeInvites = (id: string, lang: Language) =>
+  edit(id, [{ action: 'ACTION_SET_CLOSED_TO_CONTRIBUTIONS', closedToContributions: true }], lang);
+
+export const joinPlaylist = (id: string, token: string, lang: Language) =>
+  edit(id, [{ action: 'ACTION_JOIN_COLLABORATION', joinCollaborationToken: token }], lang);
 
 export function detailActions(change: {
   title?: string;

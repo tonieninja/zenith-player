@@ -33,6 +33,8 @@ export const MAX_SEARCH_LENGTH = 200;
 
 const linkPlays = (l: MusicLink) =>
   l.kind === 'track' || (l.kind === 'spotify' && /[/:]track[/:]/.test(l.url));
+const linkLabel = (l: MusicLink, t: Record<'linkPlay' | 'linkJoin' | 'linkOpen', string>) =>
+  linkPlays(l) ? t.linkPlay : l.kind === 'playlist' && l.join ? t.linkJoin : t.linkOpen;
 const SUGGEST_DELAY_MS = 120;
 const LIST_ID = 'search-suggest-list';
 
@@ -260,9 +262,7 @@ export const SearchBox = memo(function SearchBox({
                       <ExternalLink size={18} aria-hidden />
                     )}
                     <span className="search-suggest-text">
-                      {(linkPlays(row.link) ? t.linkPlay : t.linkOpen).replace('{service}', () =>
-                        linkService(row.link)
-                      )}
+                      {linkLabel(row.link, t).replace('{service}', () => linkService(row.link))}
                     </span>
                   </>
                 ) : row.kind === 'item' ? (

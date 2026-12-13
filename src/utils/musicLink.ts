@@ -1,7 +1,8 @@
 /** Wklejony adres rozpoznany w wyszukiwarce; Spotify i kanały po @nazwie rozwiązuje dopiero Rust. */
 export type MusicLink =
   | { kind: 'track'; id: string }
-  | { kind: 'playlist'; id: string }
+  /** `join` to zaproszenie do dopisywania z linku wspólnej listy. */
+  | { kind: 'playlist'; id: string; join?: string }
   | { kind: 'album'; id: string }
   | { kind: 'artist'; id: string }
   | { kind: 'handle'; path: string }
@@ -41,7 +42,9 @@ export function parseMusicLink(text: string): MusicLink | null {
   }
   if (first === 'playlist') {
     if (!LIST.test(list)) return null;
-    return { kind: list.startsWith('OLAK5uy_') ? 'album' : 'playlist', id: list };
+    if (list.startsWith('OLAK5uy_')) return { kind: 'album', id: list };
+    const join = url.searchParams.get('jct') ?? '';
+    return { kind: 'playlist', id: list, ...(/^[\w-]+$/.test(join) && { join }) };
   }
   if (first === 'channel') return CHANNEL.test(second) ? { kind: 'artist', id: second } : null;
   if (first === 'browse') {

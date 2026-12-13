@@ -1145,6 +1145,20 @@ fn playlist_entries_keep_slot_ids_and_skip_suggestions() {
     assert_eq!(got[0].duration_sec, Some(185.0));
     assert_eq!(got[1].duration_sec, Some(3723.0));
     assert_eq!(parse_duration("4:07"), Some(247.0));
+    // na wspólnej liście czas stoi między wykonawcą a albumem i nie ma stałej kolumny
+    let mut shared = entry_row("ggggggggggg", "s7", "Four", "Ado", "");
+    let row = &mut shared["musicResponsiveListItemRenderer"];
+    row.as_object_mut().unwrap().remove("fixedColumns");
+    for extra in ["3:05", "Kyougen"] {
+        let col = json!({ "musicResponsiveListItemFlexColumnRenderer": { "text": text(extra) } });
+        row["flexColumns"].as_array_mut().unwrap().push(col);
+    }
+    let shelf = json!({ "musicPlaylistShelfRenderer": { "contents": [shared] } });
+    let got = &playlist_entries(&shelf)[0];
+    assert_eq!(
+        (got.album.as_str(), got.duration_sec),
+        ("Kyougen", Some(185.0))
+    );
     assert_eq!(parse_duration("soon"), None);
 }
 
@@ -1389,6 +1403,12 @@ async fn actions_map_a_lost_session_and_api_errors() {
     assert_eq!(
         act(SIGNED, 200, api, "like/like").await.0,
         Err("like/like: nope".into())
+    );
+    let link = "https://music.youtube.com/playlist?list=PLx&jct=tok";
+    let invite = json!({ "status": "STATUS_SUCCEEDED", "collaborationInviteLink": link });
+    assert_eq!(
+        act(SIGNED, 200, invite, "browse/edit_playlist").await.0,
+        Ok(Some(link.into()))
     );
     let failed = json!({ "status": "STATUS_FAILED" });
     assert_eq!(

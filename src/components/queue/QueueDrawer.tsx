@@ -17,7 +17,7 @@ import { useSelection } from '../../hooks/useSelection';
 import { useWindowedList } from '../../hooks/useWindowedList';
 import { RadioChips, type RadioState } from './RadioChips';
 import { PopoverMenu, type PopoverItem } from '../ui/PopoverMenu';
-import { ExplicitBadge } from '../ui/ExplicitBadge';
+import { ExplicitBadge, SuggestedBadge } from '../ui/ExplicitBadge';
 import { FlagRow } from '../ui/FlagRow';
 import { SelectionBar } from '../ui/SelectionBar';
 import type { QueueSortBy } from '../../api/feel';
@@ -376,6 +376,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                             {track.title}
                           </span>
                           <span className="up-next-artist" title={track.artist}>
+                            <SuggestedBadge on={track.suggested} />
                             <ExplicitBadge on={track.explicit} />
                             {track.artist}
                           </span>

@@ -33,7 +33,13 @@ import {
 } from './api/accounts';
 import { RecapView } from './components/RecapView';
 import { getLocalRecs, getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
-import { addMissingTracks, addTracks, classifyPlaylist, removeTracks } from './api/playlistManager';
+import {
+  addMissingTracks,
+  addTracks,
+  classifyPlaylist,
+  joinPlaylist,
+  removeTracks,
+} from './api/playlistManager';
 import { loadLocalLibrary, openDropped } from './api/localLibrary';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { listen } from '@tauri-apps/api/event';
@@ -56,6 +62,7 @@ import {
   nextLikeStatus,
   type TrackLikeStatus,
   isEditablePlaylist,
+  type RadioTune,
   toPlainPlaylistId,
   invalidateLibraryCache,
   getAccountProfile,
@@ -424,6 +431,9 @@ import {
   autoplaySimilar,
   dropFromQueue,
   insertAdded,
+  hasMix,
+  mixIn,
+  wantsMix,
   moveInQueue,
   shuffleUpcoming,
   unshuffle,
@@ -455,6 +465,7 @@ import {
   Volume1,
   VolumeX,
   Shuffle,
+  Star,
   Repeat,
   Repeat1,
   Plus,
@@ -727,6 +738,9 @@ export default function App() {
   const [shuffleOn, setShuffleOn] = useState(false);
   const originalQueueRef = useRef<Track[] | null>(null);
   const shuffleOnRef = useLatest(shuffleOn);
+  // trzeci stan przycisku losowania: między utwory listy wchodzą propozycje
+  const [mixOn, setMixOn] = useState(false);
+  const mixOnRef = useLatest(mixOn);
   const playHistoryRef = useRef<string[]>([]);
   const autoFadeTrackRef = useRef<string | null>(null);
   const autoFadePendingRef = useRef(false);
@@ -3495,31 +3509,25 @@ export default function App() {
   const tailRef = useRef<{ id: string; end: number | null } | null>(null);
   const radioLangRef = useLatest(lang);
   const radioBusyRef = useRef<Promise<number> | null>(null);
-  const extendQueueWithRadio = useCallback((): Promise<number> => {
-    // Rust odsiewa remiksy tej samej piosenki, świeżo grane i pomijane; bez niego zostaje surowe radio
-    const smartPick = async (seed: Track, list: Track[], q: Track[]) => {
-      const pick = (t: Track) => ({ id: t.id, title: t.title, artist: t.artist });
-      const ids = await invoke<string[]>('smart_queue', {
-        seed: pick(seed),
-        candidates: list.map(pick),
-        exclude: q.slice(-200).map((t) => t.id),
-        blockedArtists: pluginManager.isEnabled('block-artists') ? readBlocked() : [],
-        limit: 25,
-      }).catch(() => null);
-      if (!ids) return list;
-      const byId = new Map(list.map((t) => [t.id, t]));
-      return ids.flatMap((id) => byId.get(id) ?? []);
-    };
-    if (!autoplaySimilar.get()) return Promise.resolve(0);
-    if (radioBusyRef.current) return radioBusyRef.current;
-    const job = (async () => {
-      const q = queueRef.current;
-      const cur = q[queueIndexRef.current] ?? q[q.length - 1];
-      if (!cur) return 0;
+  // najwyżej 25 utworów podobnych do bieżącego, których nie ma w kolejce
+  const similarTo = useCallback(
+    async (cur: Track, q: Track[], tune?: RadioTune) => {
+      // Rust odsiewa remiksy tej samej piosenki, świeżo grane i pomijane; bez niego zostaje surowe radio
+      const smartPick = async (seed: Track, list: Track[]) => {
+        const pick = (t: Track) => ({ id: t.id, title: t.title, artist: t.artist });
+        const ids = await invoke<string[]>('smart_queue', {
+          seed: pick(seed),
+          candidates: list.map(pick),
+          exclude: q.slice(-200).map((t) => t.id),
+          blockedArtists: pluginManager.isEnabled('block-artists') ? readBlocked() : [],
+          limit: 25,
+        }).catch(() => null);
+        if (!ids) return list;
+        const byId = new Map(list.map((t) => [t.id, t]));
+        return ids.flatMap((id) => byId.get(id) ?? []);
+      };
       const have = new Set(q.map((t) => t.id));
       const fresh = (list: Track[]) => list.filter((t) => t.type === 'track' && !have.has(t.id));
-      const r = radioRef.current;
-      const tune = r?.tuned ? r.chips[r.active] : undefined;
       let more = fresh(
         await getRadioTracks(cur.id, radioLangRef.current, false, tune).catch(() => [])
       );
@@ -3531,16 +3539,27 @@ export default function App() {
           )
         );
       }
-      more = await smartPick(cur, more, q);
+      more = await smartPick(cur, more);
       await checkExplicit(more);
-      more = dropExplicit(more);
+      return dropExplicit(more).slice(0, 25);
+    },
+    [radioLangRef]
+  );
+  const extendQueueWithRadio = useCallback((): Promise<number> => {
+    if (!autoplaySimilar.get()) return Promise.resolve(0);
+    if (radioBusyRef.current) return radioBusyRef.current;
+    const job = (async () => {
+      const q = queueRef.current;
+      const cur = q[queueIndexRef.current] ?? q[q.length - 1];
+      if (!cur) return 0;
+      const r = radioRef.current;
+      const more = await similarTo(cur, q, r?.tuned ? r.chips[r.active] : undefined);
       const latest = queueRef.current;
       // w trakcie pobierania włączono inną kolejkę; radio starego utworu nie może się do niej dokleić
       if (more.length === 0 || !latest.some((t) => t.id === cur.id)) return 0;
       const next = [
         ...latest,
         ...more
-          .slice(0, 25)
           .filter((t) => !latest.some((x) => x.id === t.id))
           .map((t) => ({ ...t, similar: true })),
       ];
@@ -3553,7 +3572,7 @@ export default function App() {
       radioBusyRef.current = null;
     });
     return job;
-  }, [queueIndexRef, queueRef, radioLangRef, radioRef]);
+  }, [queueIndexRef, queueRef, radioRef, similarTo]);
   extendRadioRef.current = extendQueueWithRadio;
 
   const playNext = useCallback(
@@ -3731,6 +3750,27 @@ export default function App() {
     }
   }, [queue, queueIndex, shuffleOn]);
   const toggleShuffleRef = useLatest(toggleShuffle);
+
+  useEffect(() => {
+    if (!shuffleOn) setMixOn(false);
+  }, [shuffleOn]);
+  // pięć propozycji na raz: następne dobiera utwór, który gra, gdy te się skończą
+  const mixedForRef = useRef('');
+  useEffect(() => {
+    const cur = queue[queueIndex];
+    if (!mixOn) mixedForRef.current = '';
+    if (!mixOn || !cur || mixedForRef.current === cur.id || !wantsMix(queue, queueIndex)) return;
+    mixedForRef.current = cur.id;
+    void similarTo(cur, queue).then((picks) => {
+      const latest = queueRef.current;
+      const at = queueIndexRef.current;
+      if (!mixOnRef.current || !latest.some((t) => t.id === cur.id)) return;
+      const fresh = picks.filter((t) => !latest.some((x) => x.id === t.id)).slice(0, 5);
+      const next = mixIn(latest, at, fresh);
+      queueRef.current = next;
+      setQueue(next);
+    });
+  }, [mixOn, mixOnRef, queue, queueIndex, queueRef, queueIndexRef, similarTo]);
 
   const ratingReqRef = useRef(0);
   const fetchTrackRating = useEffectEvent((id: string, req: number) => {
@@ -4814,6 +4854,7 @@ export default function App() {
       // okno odbudowane z zasobnika nie może zgubić powtarzania ani shuffle
       setLoopMode(plan.loopMode === 'all' || plan.loopMode === 'one' ? plan.loopMode : 'off');
       setShuffleOn(!!plan.shuffle);
+      setMixOn(!!plan.shuffle && hasMix(plan.queue));
       setPlayingFrom(plan.playingFrom ?? null);
       playingFromRef.current = plan.playingFrom ?? null;
       playingFromIdRef.current = plan.playingFromId ?? null;
@@ -5035,6 +5076,7 @@ export default function App() {
             playingAlbumRef.current = isAlbumCollectionId(playingFromIdRef.current);
             if (saved.shuffle && remembers('shuffle')) {
               setShuffleOn(true);
+              setMixOn(hasMix(saved.queue));
               originalQueueRef.current = unshuffledOrder(saved.queue, saved.shuffle);
             }
             const restoredDur = knownDurationSec(track);
@@ -5901,6 +5943,17 @@ export default function App() {
           return;
         case 'playlist':
         case 'album':
+          if (link.kind === 'playlist' && link.join) {
+            if (!libAuthed) return pushToast(L.linkJoinAccount, 'info');
+            // YouTube odmawia też komuś, kto już należy do listy, więc lista otwiera się tak czy inaczej
+            await joinPlaylist(link.id, link.join, langRef.current).then(
+              () => {
+                pushToast(L.linkJoined, 'success');
+                void loadUserPlaylists();
+              },
+              () => pushToast(L.linkJoinFailed, 'error', 6000)
+            );
+          }
           return void handleItemClick(bare(link.id, link.kind));
         case 'artist':
           return openBrowsePage(bare(link.id, 'artist'));
@@ -8815,12 +8868,13 @@ export default function App() {
                 <button
                   type="button"
                   className={`control-icon-btn pb-mode-btn ${shuffleOn ? 'active' : ''}`}
-                  aria-label={t.shuffle}
-                  aria-pressed={shuffleOn}
-                  title={t.shuffle}
-                  onClick={toggleShuffle}
+                  aria-label={mixOn ? t.shuffleMix : t.shuffle}
+                  aria-pressed={mixOn ? 'mixed' : shuffleOn}
+                  title={mixOn ? t.shuffleMix : t.shuffle}
+                  onClick={() => (shuffleOn && !mixOn ? setMixOn(true) : toggleShuffle())}
                 >
                   <Shuffle size={18} />
+                  {mixOn && <Star size={9} className="pb-mix-star" fill="currentColor" />}
                 </button>
                 <button
                   type="button"

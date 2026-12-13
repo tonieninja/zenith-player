@@ -17,6 +17,7 @@ import {
   Plus,
   Search,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { errorText, type Language, translations } from '../i18n';
@@ -34,7 +35,9 @@ import {
 import {
   addMissingTracks,
   changeCover,
+  closeInvites,
   createWithTracks,
+  inviteLink,
   samePlaylist,
   markOwned,
   preserveOwned,
@@ -79,6 +82,7 @@ import {
 } from '../api/linkImport';
 import { Select } from './ui/Select';
 import { PopoverMenu } from './ui/PopoverMenu';
+import { copyLink } from '../plugins/copyTrackLink';
 import { pushToast } from './Toast';
 import './PlaylistManager.css';
 
@@ -444,6 +448,26 @@ export function PlaylistManager({
       pushToast(t.pmSaved, 'success', 1800);
       onChanged?.();
     }, t.pmCoverFailed);
+
+  const invite = () =>
+    run(async () => {
+      if (!active || !details) return;
+      const req = reqRef.current;
+      const url = await inviteLink(active.id, details.privacy === 'PRIVATE', lang);
+      if (details.privacy === 'PRIVATE' && req === reqRef.current) {
+        setDetails({ ...details, privacy: 'UNLISTED' });
+        setForm((f) => ({ ...f, privacy: 'UNLISTED' }));
+      }
+      const ok = await copyLink(url);
+      pushToast(ok ? t.pmInviteCopied : t.linkCopyFailed, ok ? 'success' : 'error', 5000);
+    }, t.pmInviteFailed);
+
+  const stopInvites = () =>
+    run(async () => {
+      if (!active) return;
+      await closeInvites(active.id, lang);
+      pushToast(t.pmInviteStopped, 'success');
+    }, t.pmInviteStopFailed);
 
   const createNew = () =>
     run(async () => {
@@ -840,6 +864,32 @@ export function PlaylistManager({
                           label: t.pmCoverRemove,
                           disabled: busy,
                           onSelect: () => void setCover(true),
+                        },
+                      ]}
+                    />
+                  )}
+                  {active.editable && (
+                    <PopoverMenu
+                      ariaLabel={t.pmInvite}
+                      triggerClassName="pm-btn"
+                      trigger={
+                        <>
+                          <UserPlus size={15} /> {t.pmInvite}
+                        </>
+                      }
+                      items={[
+                        {
+                          key: 'link',
+                          label: t.pmInviteCopy,
+                          hint: details?.privacy === 'PRIVATE' ? t.pmInviteUnlists : undefined,
+                          disabled: busy || partial || !details,
+                          onSelect: () => void invite(),
+                        },
+                        {
+                          key: 'stop',
+                          label: t.pmInviteStop,
+                          disabled: busy,
+                          onSelect: () => void stopInvites(),
                         },
                       ]}
                     />

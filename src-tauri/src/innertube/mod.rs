@@ -807,10 +807,11 @@ async fn change(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Value, Strin
 
 async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<String>, String> {
     let data = change(ctx, endpoint, fields).await?;
-    Ok(created_playlist_id(&data))
+    let invite = data["collaborationInviteLink"].as_str().map(String::from);
+    Ok(invite.or_else(|| created_playlist_id(&data)))
 }
 
-/// Zmiana na koncie YouTube Music; zwraca id utworzonej playlisty, a wygasła sesja to błąd „session expired”.
+/// Zmiana na koncie; zwraca id nowej playlisty albo link z zaproszeniem, wygasła sesja to „session expired”.
 #[tauri::command]
 pub async fn ytm_action(
     webview: Webview,

@@ -3,12 +3,15 @@ import type { Track } from '../api/youtube';
 import {
   addedEnd,
   dropFromQueue,
+  hasMix,
   insertAdded,
+  mixIn,
   moveInQueue,
   queueSections,
   shuffleUpcoming,
   unshuffle,
   asSource,
+  wantsMix,
 } from '../utils/queue';
 
 // „+” przed nazwą oznacza utwór dołożony przez użytkownika
@@ -95,5 +98,45 @@ describe('dropFromQueue', () => {
   });
   it('can empty the queue', () => {
     expect(drop(1, 0, 1, 2, 3, 4)).toEqual(['', 0, true, false]);
+  });
+});
+
+describe('shuffle with suggestions', () => {
+  const ids = (list: Track[]) => list.map((t) => (t.suggested ? '*' : '') + t.id).join(' ');
+  const radio = q('r1', 'r2').map((t) => ({ ...t, similar: true }));
+
+  it('puts one suggestion after every four songs of the list', () => {
+    const list = q('a', '+x', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j');
+    expect(wantsMix(list, 0)).toBe(true);
+    const mixed = mixIn(list, 0, q('s1', 's2', 's3'));
+    // dołożone przez użytkownika nie liczy się do czwórki, a trzecia propozycja nie ma już miejsca
+    expect(ids(mixed)).toBe('a x b c d e *s1 f g h i *s2 j');
+    expect(hasMix(mixed)).toBe(true);
+    expect(wantsMix(mixed, 0)).toBe(false);
+    expect(ids(mixIn(mixed, 0, q('s4')))).toBe(ids(mixed));
+  });
+
+  it('asks again once they have played, and leaves the radio at the end alone', () => {
+    const mixed = mixIn(q('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'), 0, q('s1'));
+    expect(ids(mixed)).toBe('a b c d e *s1 f g h i');
+    expect(wantsMix(mixed, 5)).toBe(true);
+    expect(wantsMix(mixed, 6)).toBe(false);
+    const tail = [...q('a', 'b', 'c'), ...radio];
+    expect(wantsMix(tail, 0)).toBe(false);
+    expect(ids(mixIn([...q('a', 'b', 'c', 'd', 'e'), ...radio], 0, q('s1', 's2')))).toBe(
+      'a b c d e *s1 r1 r2'
+    );
+  });
+
+  it('drops suggestions when shuffle goes off, except the one playing', () => {
+    const original = q('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i');
+    const mixed = mixIn(original, 0, q('s1', 's2'));
+    expect(ids(unshuffle(mixed, 1, original).queue)).toBe('a b c d e f g h i');
+    const shuffled = mixIn(q('d', 'i', 'b', 'a', 'f', 'h', 'c', 'e', 'g'), 0, q('s1'));
+    expect(ids(shuffled)).toBe('d i b a f *s1 h c e g');
+    const back = unshuffle(shuffled, 5, original);
+    expect(ids(back.queue)).toBe('a b c d e f *s1 g h i');
+    expect(back.index).toBe(6);
+    expect(ids(asSource(mixed))).toBe('a b c d e s1 f g h i s2');
   });
 });

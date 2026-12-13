@@ -74,6 +74,9 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A queue with drag and drop, shuffle and loop, and a radio that keeps going after the last track. It skips
   remixes and sped-up copies of the song you just heard, songs you skipped or disliked, and anything played in
   the last two days
+- Shuffle has a third state that slips a starred suggestion in after every few songs of the list
+- Shared playlists: send an invitation link from the playlist manager, or paste one you got into the search bar to
+  join
 - Chapters of a mix or a concert on the progress bar, with their names and a shortcut to jump between them, and the
   most played parts of a song when you point at the bar.
 - Sound quality of your choice, a lower one on a metered network and another for downloads.

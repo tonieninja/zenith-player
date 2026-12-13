@@ -1300,6 +1300,15 @@ button.nav-item {
   vertical-align: 0.1em;
 }
 
+.suggested-badge {
+  margin-right: 5px;
+  color: var(--accent-1);
+}
+
+.suggested-badge svg {
+  vertical-align: -1px;
+}
+
 .yt-card-sub {
   font-size: 12px;
   font-weight: 500;
@@ -3406,7 +3415,15 @@ button.modal-close-icon {
 }
 
 .pb-mode-btn {
+  position: relative;
   opacity: 0.75;
+}
+
+.pb-mix-star {
+  position: absolute;
+  top: 5px;
+  right: 4px;
+  color: var(--accent-1);
 }
 
 .pb-mode-btn.active {

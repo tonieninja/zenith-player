@@ -91,6 +91,8 @@ export interface Track {
   added?: boolean;
   /** Tylko w kolejce: dociągnięty z radia, gdy źródło się skończyło. */
   similar?: boolean;
+  /** Tylko w kolejce: propozycja wpleciona między utwory listy przy losowaniu. */
+  suggested?: boolean;
 }
 
 export interface Section {
@@ -1313,7 +1315,7 @@ export type PlaylistLoad = PlaylistInfo & {
 
 /** Przełącznik strojenia radia nad „Następne” (Wszystko, Popularne…) z endpointem nowej kolejki. */
 export type RadioChip = { label: string; playlistId: string; params: string; selected: boolean };
-type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
+export type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
 
 type NextQueue = { tracks: Track[]; chips: RadioChip[] };
 
@@ -1727,7 +1729,6 @@ export class SessionExpiredError extends Error {
   }
 }
 
-/** Zmiana na koncie; zwraca id utworzonej playlisty, jeśli odpowiedź je podała. */
 /** Komenda, która zmienia coś na koncie; wygasła sesja ma własny błąd, bo prosi o ponowne logowanie. */
 export async function accountCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   try {
@@ -1739,6 +1740,7 @@ export async function accountCall<T>(cmd: string, args: Record<string, unknown>)
   }
 }
 
+/** Zmiana na koncie; zwraca id utworzonej playlisty albo link z zaproszeniem, jeśli odpowiedź go podała. */
 export const ytmAction = (endpoint: string, body: Record<string, unknown>, lang: Language) =>
   accountCall<string | null>('ytm_action', { lang, endpoint, body });
 

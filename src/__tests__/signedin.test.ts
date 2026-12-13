@@ -33,6 +33,8 @@ import {
   addMissingTracks,
   addTracks,
   changeCover,
+  inviteLink,
+  joinPlaylist,
   removeEntries,
   removeTracks,
 } from '../api/playlistManager';
@@ -211,6 +213,21 @@ describe('add to playlist', () => {
       playlistId: 'PLxyz',
       actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'bbbbbbbbbbb' }],
     });
+  });
+
+  it('opens a private playlist before inviting, and joins with the token from a link', async () => {
+    route(() => 'https://music.youtube.com/playlist?list=PLxyz&jct=tok');
+    expect(await inviteLink('VLPLxyz', true, 'en')).toContain('jct=tok');
+    await inviteLink('PLxyz', false, 'en');
+    await joinPlaylist('PLabc', 'tok', 'en');
+    expect(editsOf().map((e) => (e.body as { actions: unknown[] }).actions[0])).toEqual([
+      { action: 'ACTION_SET_PLAYLIST_PRIVACY', playlistPrivacy: 'UNLISTED' },
+      { action: 'ACTION_CREATE_COLLABORATION_INVITE_LINK' },
+      { action: 'ACTION_CREATE_COLLABORATION_INVITE_LINK' },
+      { action: 'ACTION_JOIN_COLLABORATION', joinCollaborationToken: 'tok' },
+    ]);
+    route(() => null);
+    await expect(inviteLink('PLxyz', false, 'en')).rejects.toThrow('no invite link');
   });
 
   it('sets a cover only on a playlist of your own', async () => {
