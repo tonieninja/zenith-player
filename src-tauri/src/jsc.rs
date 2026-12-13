@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -73,6 +73,10 @@ pub fn set_cache_dir(dir: PathBuf) {
 }
 
 fn pp_path(player_id: &str) -> Option<PathBuf> {
+    pp_in(CACHE_DIR.get()?, player_id)
+}
+
+fn pp_in(dir: &Path, player_id: &str) -> Option<PathBuf> {
     let safe: String = player_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
@@ -80,9 +84,7 @@ fn pp_path(player_id: &str) -> Option<PathBuf> {
     if safe.is_empty() {
         return None;
     }
-    CACHE_DIR
-        .get()
-        .map(|d| d.join(format!("pp-{}-{safe}.js", env!("CARGO_PKG_VERSION"))))
+    Some(dir.join(format!("pp-{}-{safe}.js", env!("CARGO_PKG_VERSION"))))
 }
 
 pub fn has_preprocessed(player_id: &str) -> bool {
@@ -91,13 +93,14 @@ pub fn has_preprocessed(player_id: &str) -> bool {
 
 /// Skrypt był już tu potrzebny, ale przygotowany jest w innej wersji niż obecna.
 pub fn outdated(player_id: &str) -> bool {
-    let used = CACHE_DIR
-        .get()
-        .and_then(|d| std::fs::read_dir(d).ok())
-        .is_some_and(|mut rd| {
-            rd.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("pp-")))
-        });
-    used && !has_preprocessed(player_id)
+    CACHE_DIR.get().is_some_and(|d| outdated_in(d, player_id))
+}
+
+fn outdated_in(dir: &Path, player_id: &str) -> bool {
+    let used = std::fs::read_dir(dir).is_ok_and(|mut rd| {
+        rd.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("pp-")))
+    });
+    used && !pp_in(dir, player_id).is_some_and(|p| p.is_file())
 }
 
 fn prune_old(keep: &str) {
@@ -373,15 +376,13 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
 
     #[test]
     fn only_a_script_needed_before_is_prepared_ahead() {
-        set_cache_dir(std::env::temp_dir().join("zenith-jsc-test"));
-        let dir = CACHE_DIR.get().unwrap();
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
-            std::fs::remove_file(e.path()).unwrap();
-        }
-        assert!(!outdated("0badcafe"));
-        std::fs::write(pp_path("deadbeef").unwrap(), "x").unwrap();
-        assert!(outdated("0badcafe"));
-        assert!(!outdated("deadbeef"));
+        let dir = std::env::temp_dir().join(format!("zenith-jsc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!outdated_in(&dir, "0badcafe"));
+        std::fs::write(pp_in(&dir, "deadbeef").unwrap(), "x").unwrap();
+        assert!(outdated_in(&dir, "0badcafe"));
+        assert!(!outdated_in(&dir, "deadbeef"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
