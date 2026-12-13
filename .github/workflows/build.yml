@@ -436,6 +436,11 @@ jobs:
           mkdir -p bundle/extension
           # ten sam zip idzie do Chrome Web Store i do Firefox Add-ons, więc bez README
           (cd extension && zip -qrX "../bundle/extension/open-in-zenith-$V.zip" . -x README.md)
+      - name: Stream Deck plugin
+        run: |
+          mkdir -p bundle/streamdeck
+          # stała nazwa, bo instrukcja prowadzi do releases/latest/download
+          (cd streamdeck && zip -qrX ../bundle/streamdeck/zenith.streamDeckPlugin me.zenithplayer.control.sdPlugin)
       - name: latest.json
         if: env.SIGNED == 'true'
         run: |
@@ -483,6 +488,7 @@ jobs:
             bundle/rpm/*
             bundle/portable/*
             bundle/extension/*
+            bundle/streamdeck/*
             bundle/latest.json
             bundle/zenith-sbom.json
             bundle/SHA256SUMS

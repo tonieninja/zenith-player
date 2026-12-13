@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Zenith</title>
+  <style>
+    body {
+      margin: 12px;
+      color: #d8d8d8;
+      font:
+        12px/1.5 system-ui,
+        sans-serif;
+    }
+    input {
+      box-sizing: border-box;
+      width: 100%;
+      margin: 4px 0 8px;
+      padding: 6px 8px;
+      border: 1px solid #666;
+      border-radius: 4px;
+      background: #3d3d3d;
+      color: inherit;
+      font: inherit;
+    }
+    p {
+      margin: 0;
+    }
+  </style>
+  <label>
+    <span id="label"></span>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" />
+  </label>
+  <p id="status" role="status"></p>
+  <script>
+    const TEXT = {
+      en: {
+        label: 'Token from Zenith: Settings → Advanced → Local API and MCP server',
+        on: 'Connected.',
+        off: "Can't reach Zenith. Open it and turn on the local API.",
+        token: 'Paste the token. After pressing "New token" in Zenith, paste it again.',
+      },
+      de: {
+        label: 'Token aus Zenith: Einstellungen → Erweitert → Lokale API und MCP-Server',
+        on: 'Verbunden.',
+        off: 'Zenith ist nicht erreichbar. Öffne es und schalte die lokale API ein.',
+        token: 'Füge das Token ein. Nach einem neuen Token in Zenith füge es hier noch einmal ein.',
+      },
+      es: {
+        label: 'Token de Zenith: Ajustes → Avanzado → API local y servidor MCP',
+        on: 'Conectado.',
+        off: 'No se puede conectar con Zenith. Ábrelo y activa la API local.',
+        token: 'Pega el token. Si creas uno nuevo en Zenith, vuelve a pegarlo aquí.',
+      },
+      fr: {
+        label: 'Jeton de Zenith : Paramètres → Avancé → API locale et serveur MCP',
+        on: 'Connecté.',
+        off: 'Zenith ne répond pas. Ouvrez-le et activez l’API locale.',
+        token: 'Collez le jeton. Après en avoir créé un nouveau dans Zenith, collez-le à nouveau.',
+      },
+    };
+    const $ = (id) => document.getElementById(id);
+
+    window.connectElgatoStreamDeckSocket = (port, uuid, event, info) => {
+      const text = TEXT[JSON.parse(info).application.language] ?? TEXT.en;
+      const deck = new WebSocket(`ws://127.0.0.1:${port}`);
+      const send = (name, payload) =>
+        deck.send(JSON.stringify({ event: name, context: uuid, payload }));
+      $('label').textContent = text.label;
+      $('token').onchange = (e) => send('setGlobalSettings', { token: e.target.value.trim() });
+      deck.onopen = () => {
+        deck.send(JSON.stringify({ event, uuid }));
+        send('getGlobalSettings');
+      };
+      deck.onmessage = ({ data }) => {
+        const { event: name, payload } = JSON.parse(data);
+        if (name === 'didReceiveGlobalSettings') $('token').value = payload.settings.token ?? '';
+        if (name === 'sendToPropertyInspector') $('status').textContent = text[payload.status];
+      };
+    };
+  </script>
+</html>

@@ -141,7 +141,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord presence, DualSense, global hotkeys you can rebind
 - Scrobbles with the album and the right artist also for uploads titled “Artist - Title”, a correction for any song, and
   your likes as loved tracks on Last.fm if you want
-- A now playing card and a webhook for Stream Deck or Home Assistant
+- A now playing card for OBS, ready keys for Stream Deck and a webhook for Home Assistant
 - A notification when the song changes, and a card of the song with your own text, as a PNG or a moving GIF
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
   or a Chromium browser, and switch between several accounts and their channels from the title bar
@@ -247,7 +247,7 @@ else (COPR, OBS, Snap, a distro), open an issue and it gets a link here.
   [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
 - Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
 - Phone remote setup: [docs/REMOTE.md](docs/REMOTE.md).
-- Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md). OBS, Home Assistant and Rainmeter: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
+- Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md). OBS, Stream Deck, Home Assistant and Rainmeter: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 - Building it and sending a PR: [docs/BUILDING.md](docs/BUILDING.md) and
   [CONTRIBUTING](.github/CONTRIBUTING.md).
 

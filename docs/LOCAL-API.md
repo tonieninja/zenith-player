@@ -22,7 +22,7 @@ curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:47815/api/v1/now-playing
 curl -X POST -H "Authorization: Bearer $TOKEN" -d '{"cmd":"next"}' http://127.0.0.1:47815/api/v1/command
 ```
 
-Ready recipes for OBS, Home Assistant, Rainmeter and others are in [INTEGRATIONS.md](INTEGRATIONS.md).
+Ready recipes for OBS, Stream Deck, Home Assistant, Rainmeter and others are in [INTEGRATIONS.md](INTEGRATIONS.md).
 
 ### Events
 
