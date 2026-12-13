@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import base from '../theme.css?raw';
-import { SKINS } from '../utils/appearance';
+import { SKINS, tintSurface } from '../utils/appearance';
+import { PALETTES } from '../utils/palettes';
 
 type Rgba = [number, number, number, number];
 
@@ -72,4 +73,19 @@ describe.each(looks)('%s', (name, css) => {
           4.5
         );
   });
+  it.each([
+    ['dark', dark, false],
+    ['light', bright, true],
+  ] as [string, Record<string, string>, boolean][])(
+    'keeps %s text readable in every theme',
+    (_t, v, isLight) => {
+      for (const [id, { tint }] of Object.entries(PALETTES))
+        for (const text of ['text-primary', 'text-secondary', 'text-muted'])
+          for (const surface of ['bg', 'bg-low', 'bar', 'raised', 'raised-2'])
+            expect(
+              contrast(v[text]!, tintSurface(v[surface]!, tint, isLight)),
+              `${id}: ${text} na ${surface}`
+            ).toBeGreaterThanOrEqual(4.5);
+    }
+  );
 });

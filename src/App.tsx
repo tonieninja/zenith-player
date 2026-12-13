@@ -84,6 +84,7 @@ import { miniLyrics } from './plugins/miniPlayer';
 import { setPrivate } from './plugins/privateSession';
 import { trackCover } from './utils/covers';
 import { applyCoverTheme, resetCoverTheme } from './utils/coverTheme';
+import { paletteOf } from './utils/palettes';
 import { useGuestLibrary } from './utils/guestLibrary';
 import { Watch } from './utils/live';
 import { type Pin, playlistShelf } from './utils/playlists';
@@ -482,7 +483,9 @@ export default function App() {
   const colorSource = useColorSource();
   useEffect(() => {
     const tint = colorSource === 'cover';
-    if (ambientGlowOn || tint) void applyCoverTheme(coverForTheme, { glow: ambientGlowOn, tint });
+    // gotowy motyw ma własne kolory i własną poświatę, okładka by je nadpisała
+    if ((ambientGlowOn && !paletteOf(colorSource)) || tint)
+      void applyCoverTheme(coverForTheme, { glow: ambientGlowOn, tint });
     else resetCoverTheme();
   }, [coverForTheme, ambientGlowOn, colorSource]);
   useAutoDownloads({

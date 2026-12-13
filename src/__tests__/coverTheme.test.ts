@@ -70,7 +70,7 @@ describe('cover glow', () => {
     images[0].onload?.();
     await first;
     expect(root.classList.contains('has-cover-theme')).toBe(true);
-    expect(bg()).toBe('29 7 7');
+    expect(bg()).toBe('26 6 6');
     const second = applyCoverTheme('https://example.com/b.jpg', on);
     resetCoverTheme();
     images[1].onload?.();

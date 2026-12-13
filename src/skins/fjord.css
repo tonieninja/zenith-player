@@ -1,5 +1,5 @@
-/* styl Windows 11: jedna rama okna, treść na osobnej warstwie, karty z cienką kreską */
-:root[data-skin='fluent'] {
+/* Fjord: jedna rama okna, treść na osobnej warstwie, karty z cienką kreską */
+:root[data-skin='fjord'] {
   --skin-font: 'Segoe UI Variable Text', 'Segoe UI';
   --round: 0.5;
   --pill: 4px;
@@ -27,14 +27,14 @@
 }
 
 /* ciemny blok w jasnym motywie bierze akcent z ciemnej wersji */
-:root[data-skin='fluent'],
-:root[data-skin='fluent'] .on-dark {
+:root[data-skin='fjord'],
+:root[data-skin='fjord'] .on-dark {
   --skin-primary: #fff;
   --skin-accent: #60cdff;
   --skin-accent-2: #4cc2ff;
 }
 
-:root[data-skin='fluent'][data-theme='light'] {
+:root[data-skin='fjord'][data-theme='light'] {
   --skin-primary: #1b1b1b;
   --skin-accent: #005fb8;
   --skin-accent-2: #005fb8;
@@ -55,35 +55,35 @@
   --layer: rgb(255 255 255 / 0.5);
 }
 
-:root[data-skin='fluent'] .glass-static-backdrop:not(.has-track),
-:root[data-skin='fluent'] .glass-overlay-dark {
+:root[data-skin='fjord'] .glass-static-backdrop:not(.has-track),
+:root[data-skin='fjord'] .glass-overlay-dark {
   background: rgb(var(--bar));
 }
 
-:root[data-skin='fluent'] .titlebar,
-:root[data-skin='fluent'] .sidebar,
-:root[data-skin='fluent'] .player-bar {
+:root[data-skin='fjord'] .titlebar,
+:root[data-skin='fjord'] .sidebar,
+:root[data-skin='fjord'] .player-bar {
   background: rgb(var(--bar));
   box-shadow: none;
 }
 
-:root[data-skin='fluent'] .titlebar,
-:root[data-skin='fluent'] .sidebar {
+:root[data-skin='fjord'] .titlebar,
+:root[data-skin='fjord'] .sidebar {
   border-color: transparent;
 }
 
-:root[data-skin='fluent'] .player-bar {
+:root[data-skin='fjord'] .player-bar {
   border-top-color: var(--line);
 }
 
-:root[data-skin='fluent'] .main-column {
+:root[data-skin='fjord'] .main-column {
   border: 1px solid var(--line);
   border-width: 1px 0 0 1px;
   border-top-left-radius: 8px;
   background: var(--layer);
 }
 
-:root[data-skin='fluent'] .brand {
+:root[data-skin='fjord'] .brand {
   background: none;
   color: var(--text-primary);
   font-size: 14px;
@@ -92,11 +92,11 @@
   -webkit-text-fill-color: currentColor;
 }
 
-:root[data-skin='fluent'] .titlebar-search,
-:root[data-skin='fluent'] .settings-search,
-:root[data-skin='fluent'] .settings-text-input,
-:root[data-skin='fluent'] .pm-search,
-:root[data-skin='fluent'] .lib-input {
+:root[data-skin='fjord'] .titlebar-search,
+:root[data-skin='fjord'] .settings-search,
+:root[data-skin='fjord'] .settings-text-input,
+:root[data-skin='fjord'] .pm-search,
+:root[data-skin='fjord'] .lib-input {
   border: 1px solid var(--line);
   border-bottom-color: var(--line-strong);
   border-radius: 4px;
@@ -104,37 +104,37 @@
   box-shadow: none;
 }
 
-:root[data-skin='fluent'] .titlebar-search {
+:root[data-skin='fjord'] .titlebar-search {
   min-height: 32px;
   padding-block: 5px;
 }
 
-:root[data-skin='fluent'] :is(.titlebar-search, .settings-search):focus-within,
-:root[data-skin='fluent'] :is(.settings-text-input, .lib-input):focus {
+:root[data-skin='fjord'] :is(.titlebar-search, .settings-search):focus-within,
+:root[data-skin='fjord'] :is(.settings-text-input, .lib-input):focus {
   border-bottom-color: var(--accent-1);
   background: rgb(var(--bg));
   box-shadow: inset 0 -1px 0 var(--accent-1);
 }
 
-:root[data-skin='fluent'] .nav-item {
+:root[data-skin='fjord'] .nav-item {
   padding-block: 8px;
   border: none;
   font-size: 14px;
 }
 
-:root[data-skin='fluent'] .nav-item.active,
-:root[data-skin='fluent'] .settings-nav-item.active {
+:root[data-skin='fjord'] .nav-item.active,
+:root[data-skin='fjord'] .settings-nav-item.active {
   border-color: transparent;
   background: var(--fill-hover);
   box-shadow: none;
 }
 
-:root[data-skin='fluent'] .settings-nav-item {
+:root[data-skin='fjord'] .settings-nav-item {
   position: relative;
 }
 
-:root[data-skin='fluent'] .nav-item.active::before,
-:root[data-skin='fluent'] .settings-nav-item.active::before {
+:root[data-skin='fjord'] .nav-item.active::before,
+:root[data-skin='fjord'] .settings-nav-item.active::before {
   content: '';
   position: absolute;
   left: 0;
@@ -145,11 +145,11 @@
   box-shadow: none;
 }
 
-:root[data-skin='fluent'] .nav-item:hover svg {
+:root[data-skin='fjord'] .nav-item:hover svg {
   transform: none;
 }
 
-:root[data-skin='fluent']
+:root[data-skin='fjord']
   :is(
     .titlebar-pill-btn,
     .mood-chip,
@@ -182,7 +182,7 @@
   color: var(--text-primary);
 }
 
-:root[data-skin='fluent']
+:root[data-skin='fjord']
   :is(
     .titlebar-pill-btn,
     .mood-chip,
@@ -204,7 +204,7 @@
   transform: none;
 }
 
-:root[data-skin='fluent']
+:root[data-skin='fjord']
   :is(
     .mood-chip.active,
     .library-chip.active,
@@ -228,21 +228,21 @@
   color: var(--on-accent);
 }
 
-:root[data-skin='fluent'] .settings-list,
-:root[data-skin='fluent'] .own-shelf {
+:root[data-skin='fjord'] .settings-list,
+:root[data-skin='fjord'] .own-shelf {
   border: none;
   background: none;
 }
 
 /* w Ustawieniach Windows 11 każda pozycja jest osobną kartą */
-:root[data-skin='fluent'] .setting-entry {
+:root[data-skin='fjord'] .setting-entry {
   margin-bottom: 4px;
   border: 1px solid var(--line);
   border-radius: 4px;
   background: var(--fill);
 }
 
-:root[data-skin='fluent'] .plugin-toggle {
+:root[data-skin='fjord'] .plugin-toggle {
   width: 40px;
   height: 20px;
   border-color: var(--line-strong);
@@ -250,46 +250,46 @@
   background: transparent;
 }
 
-:root[data-skin='fluent'] .plugin-toggle-knob {
+:root[data-skin='fjord'] .plugin-toggle-knob {
   width: 12px;
   height: 12px;
   background: var(--text-secondary);
 }
 
-:root[data-skin='fluent'] .plugin-toggle.on {
+:root[data-skin='fjord'] .plugin-toggle.on {
   border-color: var(--accent-1);
   background: var(--accent-1);
 }
 
-:root[data-skin='fluent'] .plugin-toggle.on .plugin-toggle-knob {
+:root[data-skin='fjord'] .plugin-toggle.on .plugin-toggle-knob {
   background: var(--on-accent);
 }
 
-:root[data-skin='fluent'] .yt-card-thumb,
-:root[data-skin='fluent'] .player-mini-cover,
-:root[data-skin='fluent'] .collection-cover {
+:root[data-skin='fjord'] .yt-card-thumb,
+:root[data-skin='fjord'] .player-mini-cover,
+:root[data-skin='fjord'] .collection-cover {
   border-radius: 4px;
   box-shadow: 0 2px 6px rgb(0 0 0 / calc(0.26 * var(--shade)));
 }
 
-:root[data-skin='fluent'] .feed-hero {
+:root[data-skin='fjord'] .feed-hero {
   border-radius: 8px;
   box-shadow: none;
 }
 
-:root[data-skin='fluent'] :is(.main-play-pause-circle, .yt-card-play-btn) {
+:root[data-skin='fjord'] :is(.main-play-pause-circle, .yt-card-play-btn) {
   background: var(--accent-1);
   box-shadow: none;
   color: var(--on-accent);
 }
 
-:root[data-skin='fluent'] :is(.progress-bar-fill, .volume-bar-fill),
-:root[data-skin='fluent'] .progress-bar-wrapper:hover .progress-bar-fill,
-:root[data-skin='fluent'] .volume-bar-track:hover .volume-bar-fill {
+:root[data-skin='fjord'] :is(.progress-bar-fill, .volume-bar-fill),
+:root[data-skin='fjord'] .progress-bar-wrapper:hover .progress-bar-fill,
+:root[data-skin='fjord'] .volume-bar-track:hover .volume-bar-fill {
   background: var(--accent-1);
 }
 
-:root[data-skin='fluent'] .progress-bar-handle {
+:root[data-skin='fjord'] .progress-bar-handle {
   width: 18px;
   height: 18px;
   border: 4px solid rgb(var(--raised-2));
@@ -297,7 +297,7 @@
   background: var(--accent-1);
 }
 
-:root[data-skin='fluent']
+:root[data-skin='fjord']
   :is(.ctx-menu, .zen-select-list, .search-suggest, .command-palette, .glass-modal-container) {
   border: 1px solid var(--edge);
   border-radius: 8px;

@@ -276,6 +276,21 @@ textarea,
   }
 }
 
+:root[data-palette] .glass-static-backdrop {
+  background:
+    radial-gradient(
+      circle at 12% 6%,
+      color-mix(in srgb, var(--primary) 20%, transparent),
+      transparent 44%
+    ),
+    radial-gradient(
+      circle at 90% 88%,
+      color-mix(in srgb, var(--accent-2) 18%, transparent),
+      transparent 42%
+    ),
+    linear-gradient(180deg, rgb(var(--bg)), rgb(var(--bg-low)));
+}
+
 html.has-cover-theme .glass-static-backdrop.has-track {
   background:
     radial-gradient(

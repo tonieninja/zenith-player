@@ -131,10 +131,10 @@ Every feature with its details: [docs/FEATURES.md](docs/FEATURES.md). The option
 
 ## What it looks like
 
-<img src="assets/styles.webp" width="100%" alt="One window cut into five strips, each in another style: modeled on Apple Music, on Windows 11 and on Windows 98, then Zenith's own and black and white">
+<img src="assets/styles.webp" width="100%" alt="One window cut into five strips, each in another style: Coral, Fjord, Pixel, Zenith's own and black and white">
 
-Five styles for the whole window, each dark and light: one modeled on Apple Music, one on Windows 11, one on Windows 98,
-Zenith's own, and black and white. Colors can come from the cover or from your wallpaper.
+Five styles for the whole window, each dark and light, and 22 color themes that go with any of them, Hatsune Miku and
+Kasane Teto among them. Colors can also come from the cover or from your wallpaper.
 
 |  ![The list of favorites with a cover in every row](assets/shot-favorites.webp)   |    ![The queue next to the cover](assets/shot-queue.webp)     |
 | :-------------------------------------------------------------------------------: | :-----------------------------------------------------------: |

@@ -26,7 +26,8 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Headphone correction from the AutoEq index or an Equalizer APO file, and bit-perfect output on Windows
   (WASAPI exclusive, at the song's own sample rate and bit depth)
 - A waveform in the seek bar, drawn from the loudness of the whole song
-- Five styles for the whole window: Zenith, ones modeled on Apple Music, Windows 11 and Windows 98, and black and white
+- Five styles for the whole window (Zenith, Coral, Fjord, Pixel, and black and white) and 22 color themes that go
+  with any of them, from Hatsune Miku and Kasane Teto to Espresso and Terminal
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
   your wallpaper
 - Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11

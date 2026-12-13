@@ -71,6 +71,19 @@ it('takes the accent from the system when asked to, and keeps the own color for 
   expect(localStorage.getItem('zenith_color_source')).toBeNull();
 });
 
+it('paints the whole window in a chosen theme and leaves the own colors alone', () => {
+  setColor('primary', '#ff8800');
+  setSource('miku');
+  expect(root.dataset.palette).toBe('miku');
+  expect(root.style.getPropertyValue('--user-primary')).toBe('#39c5bb');
+  setSource('own');
+  expect(root.dataset.palette).toBeUndefined();
+  expect(root.style.getPropertyValue('--user-primary')).toBe('#ff8800');
+  localStorage.setItem('zenith_color_source', 'toString');
+  applyAppearance();
+  expect(root.dataset.palette).toBeUndefined();
+});
+
 it('uses the chosen font, without characters that could leave the quotes', () => {
   setFont('Comic "Sans"; } body { MS');
   expect(root.style.getPropertyValue('--user-font')).toBe('"Comic Sans  body  MS"');
@@ -110,8 +123,8 @@ it('ignores a broken color from an imported backup', () => {
 });
 
 it('marks the window with the chosen style and drops an unknown one', () => {
-  setSkin('retro');
-  expect(root.dataset.skin).toBe('retro');
+  setSkin('pixel');
+  expect(root.dataset.skin).toBe('pixel');
   setSkin('zenith');
   expect(root.dataset.skin).toBeUndefined();
   expect(localStorage.getItem('zenith_skin')).toBeNull();

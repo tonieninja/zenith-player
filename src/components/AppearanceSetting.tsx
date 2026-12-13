@@ -19,9 +19,11 @@ import {
   setSource,
   setTheme,
   type ColorKind,
+  type ColorSource,
   type Skin,
   type Theme,
 } from '../utils/appearance';
+import { PALETTES, paletteOf, type PaletteId } from '../utils/palettes';
 import { setZoom, useZoom, ZOOMS } from '../utils/zoom';
 import { pushToast } from './Toast';
 import { Select } from './ui/Select';
@@ -53,9 +55,9 @@ export function SkinSelect({ t }: { t: Strings }) {
       value={skin}
       options={[
         { value: 'zenith', label: 'Zenith' },
-        { value: 'cupertino', label: 'Apple Music' },
-        { value: 'fluent', label: 'Windows 11' },
-        { value: 'retro', label: 'Windows 98' },
+        { value: 'coral', label: 'Coral' },
+        { value: 'fjord', label: 'Fjord' },
+        { value: 'pixel', label: 'Pixel' },
         { value: 'contrast', label: t.skinContrast },
       ]}
       ariaLabel={t.skin}
@@ -117,6 +119,15 @@ function ColorRow({
 
 export function ColorOptions({ t }: { t: Strings }) {
   const source = useSyncExternalStore(onSource, readSource);
+  const tiles: [ColorSource, string][] = [
+    ['own', t.colorSourceOwn],
+    ['cover', t.colorSourceCover],
+    ['system', t.colorSourceSystem],
+    ...(Object.keys(PALETTES) as PaletteId[]).map((id): [PaletteId, string] => [
+      id,
+      PALETTES[id].name,
+    ]),
+  ];
   return (
     <>
       <div className="settings-row-item settings-toggle-row">
@@ -124,19 +135,36 @@ export function ColorOptions({ t }: { t: Strings }) {
           <span className="setting-label">{t.colorSource}</span>
           <span className="plugin-desc">{t.colorSourceDesc}</span>
         </div>
-        <Select
-          value={source}
-          options={[
-            { value: 'own', label: t.colorSourceOwn },
-            { value: 'cover', label: t.colorSourceCover },
-            { value: 'system', label: t.colorSourceSystem },
-          ]}
-          ariaLabel={t.colorSource}
-          onChange={setSource}
-        />
       </div>
-      <ColorRow t={t} kind="primary" name={t.colorPrimary} desc={t.colorPrimaryDesc} />
-      {source !== 'system' && (
+      <div className="palette-grid" role="group" aria-label={t.colorSource}>
+        {tiles.map(([id, name]) => {
+          const palette = paletteOf(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              className="palette-tile"
+              aria-pressed={source === id}
+              onClick={() => setSource(id)}
+            >
+              {palette && (
+                <span
+                  className="palette-swatch"
+                  aria-hidden
+                  style={{
+                    background: `linear-gradient(100deg, ${palette.tint} 34%, ${palette.primary} 34% 67%, ${palette.accent} 67%)`,
+                  }}
+                />
+              )}
+              {name}
+            </button>
+          );
+        })}
+      </div>
+      {!paletteOf(source) && (
+        <ColorRow t={t} kind="primary" name={t.colorPrimary} desc={t.colorPrimaryDesc} />
+      )}
+      {(source === 'own' || source === 'cover') && (
         <ColorRow t={t} kind="secondary" name={t.colorSecondary} desc={t.colorSecondaryDesc} />
       )}
     </>
