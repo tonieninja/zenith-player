@@ -206,7 +206,9 @@
   color: var(--text-muted);
 }
 
+/* bok listy; Biblioteka ma już własny odstęp */
 .collection-view {
+  --list-gutter: clamp(16px, 3vw, 52px);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -218,7 +220,7 @@
   display: flex;
   align-items: flex-end;
   gap: clamp(18px, 2.4vw, 32px);
-  padding: 32px clamp(16px, 3vw, 52px) 12px;
+  padding: 32px var(--list-gutter) 12px;
   isolation: isolate;
 }
 
@@ -294,10 +296,57 @@
   margin-top: 10px;
 }
 
+/* w Bibliotece lista jest zakładką, więc nagłówek oddaje miejsce utworom */
+.collection-view.is-compact {
+  --list-gutter: 0px;
+  gap: 12px;
+}
+
+.is-compact .collection-hero {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+  padding: 0 14px;
+}
+
+.is-compact .collection-cover {
+  width: 72px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.is-compact .collection-hero-text {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
+}
+
+.is-compact .collection-title {
+  font-size: 24px;
+  letter-spacing: -0.5px;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
+.is-compact .collection-meta {
+  grid-column: 1;
+}
+
+.is-compact .artist-hero-actions {
+  grid-area: 1 / 2 / 3;
+  margin: 0;
+}
+
+.is-compact .artist-hero-actions > :disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .collection-tracks {
   display: flex;
   flex-direction: column;
-  padding: 0 clamp(16px, 3vw, 52px);
+  padding: 0 var(--list-gutter);
 }
 
 .collection-tools {
@@ -308,10 +357,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 0 clamp(16px, 3vw, 52px) 8px;
+  margin: 0 var(--list-gutter) 8px;
   padding: 8px 14px;
   border-radius: 12px;
-  background: rgb(var(--bg) / 0.96);
+  background: rgb(var(--bg));
 }
 
 .collection-tools .lib-input {
@@ -323,7 +372,7 @@
 }
 
 .suggest-shelf {
-  margin: 28px clamp(16px, 3vw, 52px) 0;
+  margin: 28px var(--list-gutter) 0;
   padding-top: 20px;
   border-top: 1px solid rgb(var(--ink) / 0.08);
 }
@@ -398,6 +447,13 @@
   .collection-hero {
     flex-direction: column;
     align-items: flex-start;
+  }
+  .is-compact .collection-hero-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .is-compact .artist-hero-actions {
+    grid-area: auto;
+    margin-top: 6px;
   }
 }
 

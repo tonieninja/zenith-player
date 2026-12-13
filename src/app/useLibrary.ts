@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { listAccounts, rememberAccount } from '../api/accounts';
+import { loadShelfTracks, useOwnShelf } from '../api/library';
 import { loadLocalLibrary } from '../api/localLibrary';
 import {
   clearAuthCache,
@@ -9,15 +10,25 @@ import {
   getLibrary,
   getUserPlaylists,
   isLoggedIn,
+  isOwnCategory,
   type LibraryCategory,
+  loadPlaylistItems,
+  type OwnCategory,
   peekLibraryCache,
   prefetchLibrary,
   type Section,
   SessionExpiredError,
+  type Track,
 } from '../api/youtube';
-import { nextLibraryViewState } from '../constants/library';
 import { type Language, translations } from '../i18n';
-import { guestSections } from '../utils/guestLibrary';
+import {
+  DOWNLOADS_ID,
+  entryToTrack,
+  formatBytes,
+  listDownloads,
+  onDownloadProgress,
+} from '../plugins/offlineDownloads';
+import { guestSections, ownHistory } from '../utils/guestLibrary';
 import type { LibraryState } from './useLibraryState';
 import type { Navigation } from './useNavigation';
 
@@ -33,6 +44,7 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
     setLibAccount,
     setAccounts,
     libCategory,
+    libView,
     libReqIdRef,
     setLibError,
     setLibSections,
@@ -42,7 +54,9 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
     setSessionExpired,
     authBootstrapping,
     libAuthed,
-    setLibCategory,
+    accountLikes,
+    setAccountLikes,
+    likesAtRef,
   } = library;
   const { activeTab } = nav;
 
@@ -73,24 +87,66 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
       .catch(() => undefined);
   }, [lang, setAccounts, setLibAccount]);
 
+  const loadLikes = useCallback(async () => {
+    // pełna lista polubionych to do 51 stron; przy każdym wejściu w zakładkę to proszenie się o limit zapytań
+    if (accountLikes.length && Date.now() - likesAtRef.current < 3 * 60_000) return;
+    const songs = (items: Track[]) => items.filter((x) => x.type === 'track');
+    let likes: Track[] = [];
+    if (await isLoggedIn()) {
+      likes = songs((await loadPlaylistItems('VLLM', lang)).items);
+      if (!likes.length) likes = songs((await getLibrary('songs', lang)).flatMap((x) => x.items));
+    }
+    likesAtRef.current = likes.length ? Date.now() : 0;
+    setAccountLikes(likes);
+  }, [accountLikes.length, lang, likesAtRef, setAccountLikes]);
+
+  const loadOwn = useCallback(
+    async (category: OwnCategory, reqId: number) => {
+      const live = () => reqId === libReqIdRef.current;
+      const show = (own: Section[], done = true) => {
+        if (!live()) return false;
+        // lista już na ekranie czeka na komplet, bo skrócona do pierwszej strony zgubiłaby przewinięcie
+        setLibSections((prev) => (!done && prev[0] && prev[0].id === own[0]?.id ? prev : own));
+        setLibLoading(false);
+        return true;
+      };
+      const t = translations[lang];
+      try {
+        if (category === 'local') await loadLocalLibrary(t.libLocalSection, show);
+        else if (category === 'heard') show(await ownHistory(t));
+        else if (category === 'downloads') {
+          const files = await listDownloads();
+          const strapline = formatBytes(files.reduce((n, f) => n + f.size, 0));
+          const items = files.map(entryToTrack);
+          show(items.length ? [{ id: DOWNLOADS_ID, title: '', strapline, items }] : []);
+        } else if (category === 'favorites') {
+          // wiersze układa useFavoritesSave, razem z zapisanymi na tym komputerze
+          if (savedTracksRef.current.length) setLibLoading(false);
+          await loadLikes();
+        } else if (libView) await loadShelfTracks(libView, '', show);
+      } catch {
+        if (live() && category !== 'favorites') setLibError(t.libraryLoadError);
+      } finally {
+        if (live()) setLibLoading(false);
+      }
+    },
+    [
+      lang,
+      libReqIdRef,
+      libView,
+      loadLikes,
+      savedTracksRef,
+      setLibError,
+      setLibLoading,
+      setLibSections,
+    ]
+  );
+
   const loadLibrary = useCallback(
     async (category: LibraryCategory = libCategory) => {
       const reqId = ++libReqIdRef.current;
       setLibError(null);
-      if (category === 'local') {
-        // pliki z dysku nie potrzebują konta YouTube Music
-        const show = (local: Section[], done: boolean) => {
-          if (reqId !== libReqIdRef.current) return false;
-          // lista już na ekranie czeka na komplet, bo skrócona do pierwszej strony zgubiłaby przewinięcie
-          setLibSections((prev) => (!done && prev[0]?.id === 'local' ? prev : local));
-          setLibLoading(false);
-          return true;
-        };
-        await loadLocalLibrary(translations[lang].libLocalSection, show).catch(() =>
-          show([], true)
-        );
-        return;
-      }
+      if (isOwnCategory(category)) return loadOwn(category, reqId);
       const cached = peekLibraryCache(category, lang);
       if (cached?.length) {
         setLibSections(cached);
@@ -150,6 +206,7 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
       lang,
       libCategory,
       libReqIdRef,
+      loadOwn,
       loadUserPlaylists,
       refreshAccountProfile,
       savedTracksRef,
@@ -164,34 +221,33 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
   const loadLibraryOnOpen = useEffectEvent((category: LibraryCategory) => {
     void loadLibrary(category);
   });
+  const open = activeTab === 'library' ? libCategory : null;
+  // lista z tego komputera nie czeka na konto
+  const ready = open !== null && (!authBootstrapping || isOwnCategory(open));
+  const ownShelf = useOwnShelf();
+  const shelfSeen = open === 'collections' ? ownShelf : null;
   useEffect(() => {
-    if (activeTab === 'library' && !authBootstrapping) loadLibraryOnOpen(libCategory);
-  }, [activeTab, libAuthed, authBootstrapping, libCategory]);
+    if (ready) loadLibraryOnOpen(libCategory);
+  }, [ready, libAuthed, libCategory, libView, shelfSeen]);
   useEffect(() => {
-    if (activeTab !== 'library' || libCategory !== 'local') return;
+    if (open !== 'local') return;
     const off = listen<{ done: boolean }>('local-scan', (e) => {
       if (e.payload.done) loadLibraryOnOpen('local');
     });
     return () => void off.then((f) => f());
-  }, [activeTab, libCategory]);
-
-  const changeLibCategory = useCallback(
-    (category: LibraryCategory) => {
-      const plan = nextLibraryViewState(libCategory, category);
-      if (!plan.clear) return;
-      setLibSections([]);
-      setLibLoading(true);
-      setLibCategory(plan.category);
-    },
-    [libCategory, setLibCategory, setLibLoading, setLibSections]
-  );
+  }, [open]);
+  useEffect(() => {
+    if (open !== 'downloads') return;
+    return onDownloadProgress((p) => {
+      if (p.finished) loadLibraryOnOpen('downloads');
+    });
+  }, [open]);
 
   return {
     userPlaylistsSeqRef,
     loadUserPlaylists,
     refreshAccountProfile,
     loadLibrary,
-    changeLibCategory,
   };
 }
 

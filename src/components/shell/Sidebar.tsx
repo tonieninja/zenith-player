@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Archive,
   ChartColumn,
   ChevronLeft,
   ChevronRight,
@@ -15,7 +14,8 @@ import {
   Settings2,
   Sparkles,
 } from 'lucide-react';
-import { FAVORITES_ID, FOR_YOU_ID, SIDEBAR_COLLAPSED_KEY } from '../../app/shared';
+import { useOwnShelf } from '../../api/library';
+import { FOR_YOU_ID, SIDEBAR_COLLAPSED_KEY } from '../../app/shared';
 import type { Browse } from '../../app/useBrowse';
 import type { Dialogs } from '../../app/useDialogs';
 import type { FeedState } from '../../app/useFeedState';
@@ -57,13 +57,14 @@ export function Sidebar({
   openPin,
   canGoBack,
 }: SidebarProps) {
-  const { settingsAt, activeTab, forwardDepth, navigateTo, openSettings } = nav;
+  const { settingsAt, activeTab, forwardDepth, navigateTo, openLibrary, openSettings } = nav;
   const { homeKeyRef, loadHome } = home;
-  const { loadExplore, openFavorites, openForYou } = browse;
+  const { loadExplore, openForYou } = browse;
   const { goBack, goForward } = pageHistory;
   const { activeMood } = feeds;
-  const { libAuthed, userPlaylists } = library;
-  const { setPmOpen, setLocalLibOpen, setPlEdit, setFdEdit } = dialogs;
+  const { libAuthed, userPlaylists, libCategory, libView } = library;
+  const { collections } = useOwnShelf();
+  const { setPmOpen, setPlEdit, setFdEdit } = dialogs;
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
   );
@@ -72,9 +73,26 @@ export function Sidebar({
     document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
   }, [sidebarCollapsed]);
   const sidebarPlaylists = useMemo(
-    () => userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
-    [userPlaylists]
+    () => [
+      // „Polubione” z konta to te same utwory co Ulubione wyżej
+      ...userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
+      ...collections.map((c) => ({
+        id: `lib:${c.id}`,
+        type: 'playlist' as const,
+        title: c.name,
+        artist: '',
+        cover: '',
+      })),
+    ],
+    [userPlaylists, collections]
   );
+  const inFavorites = activeTab === 'library' && libCategory === 'favorites';
+  const openId =
+    activeTab === 'mood'
+      ? browseIdFromMood(activeMood)
+      : activeTab === 'library' && libCategory === 'collections'
+        ? libView
+        : null;
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -171,7 +189,7 @@ export function Sidebar({
           </div>
         )}
         <div
-          className={`nav-item ${activeTab === 'library' ? 'active' : ''}`}
+          className={`nav-item ${activeTab === 'library' && !inFavorites ? 'active' : ''}`}
           role="button"
           tabIndex={0}
           aria-label={t.library}
@@ -200,9 +218,8 @@ export function Sidebar({
           )}
         </div>
         <SidebarPlaylists
-          // „Polubione” z konta to te same utwory co Ulubione wyżej
           playlists={sidebarPlaylists}
-          activeId={activeTab === 'mood' ? browseIdFromMood(activeMood) : null}
+          activeId={openId}
           onOpen={openPin}
           onEdit={(mode, pl) => setPlEdit({ mode, pl })}
           onMoveToFolder={(id) => setFdEdit({ mode: 'move', plId: id })}
@@ -210,29 +227,16 @@ export function Sidebar({
           t={t}
         >
           <div
-            className={`nav-item playlist-link ${activeTab === 'mood' && activeMood === FAVORITES_ID ? 'active' : ''}`}
+            className={`nav-item playlist-link ${inFavorites ? 'active' : ''}`}
             role="button"
             tabIndex={0}
             aria-label={t.favs}
             title={t.favs}
             onKeyDown={clickOnKey}
-            onClick={openFavorites}
+            onClick={() => openLibrary('favorites')}
           >
             <Heart size={18} />
             <span>{t.favs}</span>
-          </div>
-          <div
-            className="nav-item playlist-link"
-            role="button"
-            tabIndex={0}
-            aria-label={t.libMine}
-            title={t.libMine}
-            onKeyDown={clickOnKey}
-            onClick={() => setLocalLibOpen('all')}
-            data-testid="local-library-link"
-          >
-            <Archive size={18} />
-            <span>{t.libMine}</span>
           </div>
         </SidebarPlaylists>
       </div>

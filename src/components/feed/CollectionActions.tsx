@@ -21,8 +21,15 @@ import {
 import { exportPlaylist, type PlaylistFile } from '../../api/playlistManager';
 import { currentLang, errorText, translations } from '../../i18n';
 import { copyLink } from '../../plugins/copyTrackLink';
-import { downloadAll, getBulk, stopBulk, subscribeBulk } from '../../plugins/offlineDownloads';
+import {
+  downloadAll,
+  DOWNLOADS_ID,
+  getBulk,
+  stopBulk,
+  subscribeBulk,
+} from '../../plugins/offlineDownloads';
 import { pluginManager } from '../../plugins';
+import { isYouTubeVideoId } from '../../utils/covers';
 import { isPinned, playlistShelf } from '../../utils/playlists';
 import { withCollectionMeta } from '../../utils/tracks';
 import { pinAndTell } from '../SidebarPlaylists';
@@ -113,6 +120,7 @@ export function CollectionActions({
   onSave,
   onQueue,
   onRadio,
+  extra,
   t,
 }: {
   collection: OpenedCollection;
@@ -121,6 +129,8 @@ export function CollectionActions({
   onSave: OnSave;
   onQueue: (tracks: Track[], title: string) => void;
   onRadio: (collection: OpenedCollection) => void;
+  /** Czynności tylko tej listy, np. zmiana nazwy kolekcji. */
+  extra?: PopoverItem[];
   t: T;
 }) {
   const [busy, setBusy] = useState(false);
@@ -179,13 +189,15 @@ export function CollectionActions({
   if (/^(PL|OLAK5uy|RDCLAK)/.test(playlistId ?? '') && !collection.id.startsWith('MPSP'))
     menu.unshift({ key: 'radio', label: t.artistRadio, onSelect: () => onRadio(collection) });
 
-  if (/^(VL|PL|OLAK5uy|RDCLAK|MPREb|MPSP)/.test(collection.id))
+  if (extra) menu.unshift(...extra);
+  if (/^(VL|PL|OLAK5uy|RDCLAK|MPREb|MPSP|lib:)/.test(collection.id))
     menu.unshift({
       key: 'pin',
       label: isPinned(shelf, collection.id) ? t.unpin : t.pin,
       onSelect: () => pinAndTell(collection, t),
     });
 
+  const canDownload = collection.id !== DOWNLOADS_ID && items.some((x) => isYouTubeVideoId(x.id));
   const downloading = bulk?.lists.includes(collection.id) ? bulk : null;
   const dlLabel = downloading ? t.dlAllStop : t.dlAll;
   return (
@@ -199,29 +211,32 @@ export function CollectionActions({
         aria-label={t.ctxAddToQueue}
         title={t.ctxAddToQueue}
         aria-busy={busy}
+        disabled={!items.length}
         onClick={() => void withAll((tracks) => onQueue(tracks.filter(keep), title))}
       >
         <ListPlus size={18} />
       </button>
-      <button
-        type="button"
-        className={'primary-action-btn artist-action-btn' + (downloading ? '' : ' is-icon')}
-        aria-label={dlLabel}
-        title={dlLabel}
-        aria-busy={busy}
-        onClick={() => {
-          if (downloading) stopBulk();
-          else void withAll((tracks) => void downloadAndTell(collection.id, tracks.filter(keep)));
-        }}
-      >
-        {downloading ? (
-          <>
-            <Loader2 size={18} className="spin-icon" /> {downloading.done + 1}/{downloading.total}
-          </>
-        ) : (
-          <Download size={18} />
-        )}
-      </button>
+      {canDownload && (
+        <button
+          type="button"
+          className={'primary-action-btn artist-action-btn' + (downloading ? '' : ' is-icon')}
+          aria-label={dlLabel}
+          title={dlLabel}
+          aria-busy={busy}
+          onClick={() => {
+            if (downloading) stopBulk();
+            else void withAll((tracks) => void downloadAndTell(collection.id, tracks.filter(keep)));
+          }}
+        >
+          {downloading ? (
+            <>
+              <Loader2 size={18} className="spin-icon" /> {downloading.done + 1}/{downloading.total}
+            </>
+          ) : (
+            <Download size={18} />
+          )}
+        </button>
+      )}
       <PopoverMenu
         align="left"
         ariaLabel={t.more}

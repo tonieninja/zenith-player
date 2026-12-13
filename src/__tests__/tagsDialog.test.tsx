@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
-const { TagsDialog } = await import('../components/LocalLibrary');
+const { TagsDialog } = await import('../components/library/TagsDialog');
 
 afterEach(() => {
   invoke.mockReset();

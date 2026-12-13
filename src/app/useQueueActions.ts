@@ -6,7 +6,7 @@ import {
   sortUpcoming,
   type TrackFeel,
 } from '../api/feel';
-import { listCollections, saveAsPlaylist } from '../api/library';
+import { saveAsPlaylist } from '../api/library';
 import type { Track } from '../api/youtube';
 import { pushToast } from '../components/Toast';
 import { type Language, type Strings, translations } from '../i18n';
@@ -79,7 +79,7 @@ export function useQueueActions({
   } = player;
   const { playByIndexRef } = playback;
   const { insertTrack } = trackActions;
-  const { setLibCollections, setQueueOpen } = dialogs;
+  const { setQueueOpen } = dialogs;
   const { togglePlayRef } = controls;
   const { paintProgressUiRef } = progressUi;
   const { libAuthedRef } = library;
@@ -120,9 +120,8 @@ export function useQueueActions({
           tracks,
           tracks.length > 1 ? tracksLabel(tracks.length, t) : tracks[0].title
         ),
-      refresh: () => void listCollections().then(setLibCollections),
     });
-  }, [t, listTargets, queueCollection, setLibCollections]);
+  }, [t, listTargets, queueCollection]);
 
   // szuflada kolejki jest w memo; akcje czytają stan z refów, więc pisanie w wyszukiwarce jej nie renderuje
   const queueActions = useMemo(

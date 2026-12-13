@@ -16,7 +16,7 @@ export interface FolderState {
   order?: string[];
 }
 
-/** Przypięta playlista, album, wykonawca albo, z id `lib:<numer>`, kolekcja z Mojej biblioteki. */
+/** Przypięta playlista, album, wykonawca albo, z id `lib:<numer>`, kolekcja z tego komputera. */
 export type Pin = Pick<Track, 'id' | 'type' | 'title' | 'artist' | 'cover'>;
 export const MAX_PINS = 6;
 
@@ -85,17 +85,41 @@ export function forgetPlaylist(id: string) {
   playlistShelf.set({ ...open, pins: open.pins?.filter((p) => bare(p.id) !== bare(id)) });
 }
 
-/** Przypięte kolekcje z Mojej biblioteki idą za zmianą nazwy i za usunięciem. */
-export function syncLibraryPins(cols: { id: number; name: string }[]) {
+/**
+ * Pasek idzie za zmianą nazwy i usunięciem kolekcji. Numer usuniętej dostaje następna nowa,
+ * więc nic po starej nie może zostać.
+ */
+export function syncCollections(cols: { id: number; name: string }[]) {
   const s = playlistShelf.get();
   const names = new Map(cols.map((c) => [`lib:${c.id}`, c.name]));
-  const pins = s.pins?.flatMap((p) => {
-    if (!p.id.startsWith('lib:')) return [p];
-    const title = names.get(p.id);
-    return title === undefined ? [] : [title === p.title ? p : { ...p, title }];
-  });
-  if (pins?.some((p, i) => p !== s.pins![i]) || pins?.length !== s.pins?.length)
-    playlistShelf.set({ ...s, pins });
+  const keep = (id: string) => !id.startsWith('lib:') || names.has(id);
+  const next: FolderState = {
+    ...s,
+    assign: Object.fromEntries(Object.entries(s.assign).filter(([id]) => keep(id))),
+    pins: s.pins
+      ?.filter((p) => keep(p.id))
+      .map((p) => ({ ...p, title: names.get(p.id) ?? p.title })),
+    hidden: s.hidden?.filter(keep),
+    order: s.order?.filter(keep),
+  };
+  if (JSON.stringify(next) !== JSON.stringify(s)) playlistShelf.set(next);
+}
+
+/** Kolekcje miały kiedyś własne foldery z samej nazwy; trafiają do folderów playlist. */
+export const adoptFolders = (
+  shelf: FolderState,
+  cols: { id: number; folder: string }[]
+): FolderState =>
+  cols.reduce((s, c) => {
+    const known = s.folders.find((f) => f.name === c.folder.trim());
+    const [next, folder] = known ? [s, known.id] : addFolder(s, c.folder);
+    return moveToFolder(next, `lib:${c.id}`, folder);
+  }, shelf);
+
+/** „Praca / Skupienie”, bo w menu dodawania nie widać folderów. */
+export function collectionLabel(s: FolderState, c: { id: number; name: string }): string {
+  const folder = s.folders.find((f) => f.id === s.assign[`lib:${c.id}`]);
+  return folder ? `${folder.name} / ${c.name}` : c.name;
 }
 
 /** Własna kolejność; nowej listy w niej nie ma, więc staje na górze, jak w YouTube Music. */
@@ -133,7 +157,7 @@ export function arrangeLibrary<S extends { items: Track[] }>(
   category: string
 ): S[] {
   if (!s.pins?.length && !s.hidden?.length && !s.order) return sections;
-  if (['songs', 'history', 'local'].includes(category)) return sections;
+  if (sections.every((x) => x.items[0]?.type === 'track')) return sections;
   const rank = (x: Track) => {
     const i = s.pins?.findIndex((p) => bare(p.id) === bare(x.id)) ?? -1;
     return i < 0 ? MAX_PINS : i;
@@ -163,7 +187,7 @@ export function renameFolder(s: FolderState, id: string, name: string): FolderSt
 
 export function removeFolder(s: FolderState, id: string): FolderState {
   const assign = Object.fromEntries(Object.entries(s.assign).filter(([, f]) => f !== id));
-  return { folders: s.folders.filter((f) => f.id !== id), assign };
+  return { ...s, folders: s.folders.filter((f) => f.id !== id), assign };
 }
 
 export function toggleFolder(s: FolderState, id: string): FolderState {

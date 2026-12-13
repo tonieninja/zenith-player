@@ -1,8 +1,10 @@
 import { useCallback, useMemo } from 'react';
+import { collectionOf, removeFromCollection, tagOf, useOwnShelf } from '../api/library';
 import { classifyPlaylist } from '../api/playlistManager';
 import {
   invalidateLibraryCache,
   isEditablePlaylist,
+  type LibraryCategory,
   type OpenedCollection,
   toPlainPlaylistId,
   type Track,
@@ -11,19 +13,31 @@ import {
 } from '../api/youtube';
 import { pushToast } from '../components/Toast';
 import { useLatest } from '../hooks/useLatest';
-import type { Language, Strings } from '../i18n';
+import { errorText, type Language, type Strings } from '../i18n';
+import { getMixSize, autoLiked } from '../plugins/autoDownloads';
+import { refuseDownload } from '../plugins/downloadMarks';
 import { trackFilter } from '../plugins/hiddenTracks';
+import { deleteDownload, DOWNLOADS_ID } from '../plugins/offlineDownloads';
 import { tracksLabel } from '../utils/playlists';
 import { smartShuffle } from '../utils/smartShuffle';
 import { browseIdFromMood, browseMoodId, isBrowseMood } from '../utils/tracks';
 import { FAVORITES_ID } from './shared';
 import type { FeedState } from './useFeedState';
+import type { LibraryActions } from './useLibrary';
 import type { LibraryState } from './useLibraryState';
 import type { Navigation } from './useNavigation';
 import type { PlayerState } from './usePlayerState';
 import type { PlayItems } from './usePlayItems';
 import type { TrackActions } from './useTrackActions';
 import type { TrackFilterState } from './useTrackFilter';
+
+/** Zakładki Biblioteki, które są jedną listą utworów. */
+const TRACK_LISTS: Partial<Record<LibraryCategory, { id: string; title: keyof Strings }>> = {
+  favorites: { id: FAVORITES_ID, title: 'favs' },
+  songs: { id: '__songs', title: 'libSongs' },
+  downloads: { id: DOWNLOADS_ID, title: 'settingDownloads' },
+  local: { id: '__local', title: 'libLocal' },
+};
 
 interface OpenedCollectionDeps {
   feeds: FeedState;
@@ -41,6 +55,15 @@ interface OpenedCollectionDeps {
   ) => void;
   addCurrentToPlaylist: (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<boolean>;
   trackActions: TrackActions;
+  loadLibrary: LibraryActions['loadLibrary'];
+}
+
+async function dropDownloads(tracks: Track[]) {
+  for (const { id } of tracks) {
+    await deleteDownload(id);
+    // bez tego utwór usunięty ręcznie pobrałby się sam od nowa
+    if (autoLiked.get() || getMixSize()) refuseDownload(id);
+  }
 }
 
 export function useOpenedCollection({
@@ -55,10 +78,11 @@ export function useOpenedCollection({
   applyTrackRating,
   addCurrentToPlaylist,
   trackActions,
+  loadLibrary,
 }: OpenedCollectionDeps) {
   const { activeTab, lastCollectionRef } = nav;
   const { artistPage, activeMood, sections, browseTitle, feedSeqRef, setSections } = feeds;
-  const { userPlaylists, libAccount, setLibSections } = library;
+  const { userPlaylists, libAccount, setLibSections, libSections, libCategory, libView } = library;
   const { filters, filterOn } = filter;
   const { removeFromOpenPlaylist } = trackActions;
   const { handleItemClick, handleCollectionClick } = playItems;
@@ -69,10 +93,31 @@ export function useOpenedCollection({
       ? artistPage.header
       : null;
 
-  // playlista, album albo ulubione: jedna sekcja samych utworów, którą lepiej czytać jako listę niż karuzelę
-  const collectionPage = useMemo(() => {
+  const { collections } = useOwnShelf();
+  const ownCollection = collections.find((c) => c.id === collectionOf(libView));
+  const libraryList = useMemo(() => {
+    if (activeTab !== 'library' || libSections.length > 1) return null;
+    const items = libSections[0]?.items ?? [];
+    const page = (id: string, title: string, artist = '') => ({
+      collection: { id, type: 'playlist' as const, title, artist, cover: '' },
+      items,
+    });
+    // pusta kolekcja też ma stronę, bo tam zmienia się jej nazwę i regułę; skasowana już nie
+    if (libCategory === 'collections') {
+      const tag = tagOf(libView);
+      const title =
+        libView === 'all' ? t.libAllSaved : tag !== null ? `#${tag}` : ownCollection?.name;
+      return libView && title !== undefined ? page(libView, title) : null;
+    }
+    const list = TRACK_LISTS[libCategory];
+    if (!list || !items.length || !items.every((i) => i.type === 'track')) return null;
+    return page(list.id, t[list.title], libSections[0].strapline);
+  }, [activeTab, libSections, libCategory, libView, ownCollection?.name, t]);
+
+  // playlista albo album: jedna sekcja samych utworów, którą lepiej czytać jako listę niż karuzelę
+  const browsedList = useMemo(() => {
     if (activeTab !== 'mood' || artistHeader || sections.length !== 1) return null;
-    if (!isBrowseMood(activeMood) && activeMood !== FAVORITES_ID) return null;
+    if (!isBrowseMood(activeMood)) return null;
     const section = sections[0];
     if (!section.items.length || !section.items.every((i) => i.type === 'track')) return null;
     const last = lastCollectionRef.current;
@@ -88,6 +133,7 @@ export function useOpenedCollection({
           };
     return { collection, items: section.items };
   }, [activeTab, artistHeader, sections, activeMood, lastCollectionRef, browseTitle]);
+  const collectionPage = libraryList || browsedList;
   const collectionPlainId = collectionPage ? toPlainPlaylistId(collectionPage.collection.id) : null;
   // „zapisane” playlisty innych osób też są na liście użytkownika, a usuwać można tylko z własnej
   const ownPlaylist = userPlaylists.some(
@@ -100,16 +146,28 @@ export function useOpenedCollection({
     () => trackFilter(filters, filterOn, collectionPlainId),
     [filters, filterOn, collectionPlainId]
   );
+  // ukryty utwór dalej zajmuje miejsce na dysku, więc w pobranych zostaje
   const shownCollectionItems = useMemo(
-    () => collectionPage?.items.filter(keepInCollection) ?? [],
+    () =>
+      collectionPage?.items.filter(
+        collectionPage.collection.id === DOWNLOADS_ID ? () => true : keepInCollection
+      ) ?? [],
     [collectionPage, keepInCollection]
   );
 
-  const removeOpenedRef = useLatest((tracks: Track[]) => {
-    if (!collectionPage) return;
+  const removeOpenedRef = useLatest(async (tracks: Track[]) => {
+    if (!collectionPage) return false;
     if (ownPlaylist) return removeFromOpenPlaylist(tracks, collectionPage.collection);
     const batch = { tail: Promise.resolve<unknown>(null) };
-    for (const x of tracks) applyTrackRating('INDIFFERENT', x, batch);
+    try {
+      if (ownCollection) await removeFromCollection(ownCollection.id, tracks);
+      else if (libCategory === 'downloads') {
+        await dropDownloads(tracks).finally(() => loadLibrary('downloads'));
+      } else for (const x of tracks) applyTrackRating('INDIFFERENT', x, batch);
+    } catch (e) {
+      pushToast(errorText(t, e), 'error');
+      return false;
+    }
     pushToast(
       t.pmRemoved.replace('{count}', () => tracksLabel(tracks.length, t)),
       'success'
@@ -152,8 +210,17 @@ export function useOpenedCollection({
   });
   const addSuggested = useCallback((x: Track) => addSuggestedRef.current(x), [addSuggestedRef]);
 
-  const removeLabel =
-    activeMood === FAVORITES_ID ? t.ctxRemoveFav : ownPlaylist ? t.pmRemove : undefined;
+  const removeLabel = ownPlaylist
+    ? t.pmRemove
+    : !libraryList
+      ? undefined
+      : libCategory === 'favorites'
+        ? t.ctxRemoveFav
+        : libCategory === 'downloads'
+          ? t.dlDelete
+          : ownCollection && !ownCollection.rule
+            ? t.libRemoveFromCollection
+            : undefined;
   const collectionRemoval = useMemo(
     () =>
       removeLabel

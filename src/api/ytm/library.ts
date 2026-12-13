@@ -5,8 +5,12 @@ import { type LibraryEntry, libraryEpoch, libraryHeads, librarySectionCache } fr
 import { applyPlaylistOverrides } from './overrides';
 import type { Section, Track } from './types';
 
+/** Zakładki z tego komputera: ulubione, kolekcje i tagi, pobrane, pliki z dysku i własna historia. */
+export const OWN_CATEGORIES = ['favorites', 'collections', 'downloads', 'local', 'heard'] as const;
+export type OwnCategory = (typeof OWN_CATEGORIES)[number];
+
 export type LibraryCategory =
-  | 'local'
+  | OwnCategory
   | 'landing'
   | 'playlists'
   | 'songs'
@@ -16,8 +20,11 @@ export type LibraryCategory =
   | 'history'
   | 'podcasts';
 
-/** Kategorie z konta YouTube Music; „local” to pliki z dysku i nie ma odpowiednika w YTM. */
-export type YtLibraryCategory = Exclude<LibraryCategory, 'local'>;
+/** Kategorie z konta YouTube Music. */
+export type YtLibraryCategory = Exclude<LibraryCategory, OwnCategory>;
+
+export const isOwnCategory = (c: LibraryCategory): c is OwnCategory =>
+  (OWN_CATEGORIES as readonly string[]).includes(c);
 
 export const LIBRARY_BROWSE_IDS: Record<YtLibraryCategory, string> = {
   landing: 'FEmusic_library_landing',

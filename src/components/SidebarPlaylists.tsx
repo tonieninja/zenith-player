@@ -10,6 +10,7 @@ import {
   PinOff,
   UserRound,
 } from 'lucide-react';
+import { collectionOf } from '../api/library';
 import { isEditablePlaylist, type Track } from '../api/youtube';
 import { useReorder } from '../hooks/useReorder';
 import type { translations } from '../i18n';
@@ -101,11 +102,8 @@ function Rows<I extends Pin>({
         });
         const moves =
           items.length > 1 ? [move('up', t.moveUp, i - 1), move('down', t.moveDown, i + 1)] : [];
-        const Icon = item.id.startsWith('lib:')
-          ? Archive
-          : item.type === 'artist'
-            ? UserRound
-            : ListMusic;
+        const Icon =
+          collectionOf(item.id) !== null ? Archive : item.type === 'artist' ? UserRound : ListMusic;
         return (
           <div
             key={item.id}
@@ -185,7 +183,7 @@ export function SidebarPlaylists({
       label: isHidden(shelf, pl.id) ? t.plShow : t.plHide,
       onSelect: () => playlistShelf.set(setHidden(shelf, pl.id, !isHidden(shelf, pl.id))),
     },
-    ...(isEditablePlaylist(pl.id)
+    ...(isEditablePlaylist(pl.id) || collectionOf(pl.id) !== null
       ? [
           { key: 'rename', label: t.renamePlaylist, onSelect: () => onEdit('rename', pl) },
           {

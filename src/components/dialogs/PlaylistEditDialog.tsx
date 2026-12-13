@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { collectionOf } from '../../api/library';
 import type { Track } from '../../api/youtube';
 import type { Strings } from '../../i18n';
 import { TitledDialog } from './TitledDialog';
@@ -27,6 +28,15 @@ export function PlaylistEditDialog({
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const rename = mode === 'rename';
+  // kolekcja jest tylko na tym komputerze, więc nie znika z YouTube Music
+  const own = collectionOf(pl.id) !== null;
+  const heading = own
+    ? rename
+      ? t.libRenameCollection
+      : t.libDeleteCollection
+    : rename
+      ? t.renamePlaylist
+      : t.deletePlaylist;
 
   const submit = async () => {
     if (busy || (rename && !title.trim())) return;
@@ -43,12 +53,7 @@ export function PlaylistEditDialog({
   };
 
   return (
-    <TitledDialog
-      title={rename ? t.renamePlaylist : t.deletePlaylist}
-      onClose={onClose}
-      onBackdrop={() => !busy && onClose()}
-      t={t}
-    >
+    <TitledDialog title={heading} onClose={onClose} onBackdrop={() => !busy && onClose()} t={t}>
       {rename ? (
         <label className="np-field">
           <span className="np-field-label">{t.npTitle}</span>
@@ -66,7 +71,9 @@ export function PlaylistEditDialog({
           />
         </label>
       ) : (
-        <p className="plugin-desc">{t.deletePlaylistConfirm.replace('{name}', () => pl.title)}</p>
+        <p className="plugin-desc">
+          {(own ? t.libDeleteConfirm : t.deletePlaylistConfirm).replace('{name}', () => pl.title)}
+        </p>
       )}
       {failed && <div className="np-error">{t.playlistEditFailed}</div>}
       <div className="np-actions">
@@ -78,7 +85,7 @@ export function PlaylistEditDialog({
           disabled={busy || (rename && !title.trim())}
           onClick={() => void submit()}
         >
-          {busy ? t.working : rename ? t.saveChanges : t.deletePlaylist}
+          {busy ? t.working : rename ? t.saveChanges : heading}
         </button>
       </div>
     </TitledDialog>

@@ -423,31 +423,6 @@
   min-width: 0;
 }
 
-.plugin-mini-list-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.plugin-mini-list-btn:hover:not(:disabled) {
-  background: rgb(var(--ink) / 0.06);
-}
-
-.plugin-mini-list-btn > * {
-  max-width: 100%;
-}
-
 .hotkey-field {
   display: flex;
   gap: 6px;
@@ -473,11 +448,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.dl-row .plugin-mini-list-btn {
-  flex: 1;
-  min-width: 0;
 }
 
 .dl-export-row {

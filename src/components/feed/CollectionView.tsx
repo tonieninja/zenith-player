@@ -1,19 +1,14 @@
-import { memo, useDeferredValue, useMemo, useRef, useState } from 'react';
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, Pause, Play, Shuffle } from 'lucide-react';
+import { memo, type ReactNode, useDeferredValue, useMemo, useRef } from 'react';
+import { Pause, Play, Shuffle } from 'lucide-react';
 import type { OpenedCollection, Track } from '../../api/youtube';
 import { currentLang, type translations } from '../../i18n';
 import { useSelection } from '../../hooks/useSelection';
 import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
 import { ctxTrackAttr } from '../../utils/tracks';
-import {
-  filterList,
-  PLAIN_VIEW,
-  sortList,
-  type ListSort,
-  type ListView,
-} from '../../utils/listView';
-import { Select } from '../ui/Select';
+import { filterList, sortList, useListView, type ListView } from '../../utils/listView';
+import { ListTools } from '../ui/ListTools';
+import type { PopoverItem } from '../ui/PopoverMenu';
 import { SelectionBar, type RowsRemoval } from '../ui/SelectionBar';
 import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
@@ -55,9 +50,6 @@ type T = (typeof translations)['en'];
 // liczbę utworów podajemy sami, więc ta z bylinu YouTube Music byłaby w nagłówku drugi raz
 const COUNT_PART = /^\d[\d.,\s]*\s*(?:songs?|tracks?|utw\p{L}*|episodes?|odcink\p{L}*)$/iu;
 
-// powrót z wykonawcy na długą listę ma ją pokazać tak, jak została
-const views = new Map<string, ListView>();
-
 export const CollectionView = memo(function CollectionView({
   collection,
   kind,
@@ -73,6 +65,7 @@ export const CollectionView = memo(function CollectionView({
   onRadio,
   remove,
   onAdd,
+  library,
   t,
 }: {
   collection: OpenedCollection;
@@ -92,14 +85,14 @@ export const CollectionView = memo(function CollectionView({
   remove?: RowsRemoval;
   /** Tylko dla własnych playlist: dopisuje podpowiedziany utwór. */
   onAdd?: (track: Track) => Promise<boolean>;
+  /** Lista w zakładce Biblioteki: niski nagłówek, własne czynności i dopiski przy utworach. */
+  library?: { menu?: PopoverItem[]; order?: string; notice?: ReactNode; empty: ReactNode };
   t: T;
 }) {
-  const [view, setView] = useState(() => views.get(collection.id) ?? PLAIN_VIEW);
+  const [view, setView] = useListView(collection.id);
   const listTop = useRef<HTMLDivElement | null>(null);
   const change = (patch: Partial<ListView>) => {
-    const next = { ...view, ...patch };
-    views.set(collection.id, next);
-    setView(next);
+    setView(patch);
     // pasek jest przyklejony, więc z głębi listy wyniki zaczynałyby się nad ekranem
     const top = listTop.current;
     const box = top?.closest('.content-scrollable');
@@ -130,9 +123,11 @@ export const CollectionView = memo(function CollectionView({
   const cover = ownCover ? collection : items[0];
 
   return (
-    <div className="collection-view">
+    <div className={'collection-view' + (library ? ' is-compact' : '')}>
       <section className="collection-hero" aria-labelledby="collection-title">
-        {cover && <HeroBackdrop track={cover} className="collection-backdrop" size="thumb" />}
+        {cover && !library && (
+          <HeroBackdrop track={cover} className="collection-backdrop" size="thumb" />
+        )}
         {cover && (
           <img
             className="collection-cover"
@@ -145,7 +140,7 @@ export const CollectionView = memo(function CollectionView({
           />
         )}
         <div className="collection-hero-text">
-          <span className="collection-kind">{kind}</span>
+          {!library && <span className="collection-kind">{kind}</span>}
           <h1 id="collection-title" className="collection-title">
             {collection.title}
           </h1>
@@ -154,6 +149,7 @@ export const CollectionView = memo(function CollectionView({
             <button
               type="button"
               className="feed-hero-play artist-play-all"
+              disabled={!rows.length}
               onClick={() => onPlay('all', rows)}
             >
               <Play size={20} fill="currentColor" /> {t.artistPlayAll}
@@ -161,6 +157,7 @@ export const CollectionView = memo(function CollectionView({
             <button
               type="button"
               className="primary-action-btn artist-action-btn"
+              disabled={!rows.length}
               onClick={() => onPlay('shuffle', rows)}
             >
               <Shuffle size={18} /> {t.shuffle}
@@ -172,48 +169,32 @@ export const CollectionView = memo(function CollectionView({
               onSave={onSave}
               onQueue={onQueue}
               onRadio={onRadio}
+              extra={library?.menu}
               t={t}
             />
           </div>
         </div>
       </section>
 
+      {library?.notice}
       <div ref={listTop} />
       {items.length > 1 && (
-        <div className="collection-tools">
-          <input
-            type="search"
-            data-find=""
-            className="lib-input"
-            aria-label={t.libSearch}
-            placeholder={t.libSearch}
-            value={view.query}
-            onChange={(e) => change({ query: e.target.value })}
-          />
-          <Select<ListSort>
-            value={view.by}
-            ariaLabel={t.libSort}
-            onChange={(by) => change({ by, desc: false })}
-            options={[
-              { value: 'order', label: album ? t.sortAlbumOrder : t.libSortOrder },
-              { value: 'title', label: t.libSortTitle },
-              { value: 'artist', label: t.libSortArtist },
-              ...(album ? [] : [{ value: 'album' as const, label: t.typeAlbum }]),
-              { value: 'time', label: t.sortTime },
-            ]}
-          />
-          <button
-            type="button"
-            className="np-cancel-btn"
-            aria-label={t.sortReverse}
-            title={t.sortReverse}
-            aria-pressed={view.desc}
-            onClick={() => change({ desc: !view.desc })}
-          >
-            {view.desc ? <ArrowDownWideNarrow size={16} /> : <ArrowUpNarrowWide size={16} />}
-          </button>
-        </div>
+        <ListTools
+          view={view}
+          onChange={change}
+          order={album ? t.sortAlbumOrder : library?.order}
+          sorts={[
+            'order',
+            'title',
+            'artist',
+            ...(album ? [] : ['album' as const]),
+            'time',
+            ...(library && items[0].own ? ['plays' as const, 'recent' as const] : []),
+          ]}
+          t={t}
+        />
       )}
+      {!items.length && library?.empty}
       {!rows.length && view.query && (
         <p className="empty-state-message" role="status">
           {t.noResults}
@@ -255,11 +236,12 @@ export const CollectionView = memo(function CollectionView({
                 <span className="search-result-artist">
                   <ExplicitBadge on={item.explicit} />
                   {item.artist}
+                  {library && item.note && ` • ${item.note}`}
                 </span>
               </div>
               {!album && <span className="collection-row-album">{item.album}</span>}
               {item.playCount && <span className="row-play-count">{item.playCount}</span>}
-              <OwnPlays track={item} />
+              <OwnPlays track={item} own={library && item.own} />
               {!!item.durationSec && (
                 <span className="artist-song-duration">{formatTime(item.durationSec)}</span>
               )}

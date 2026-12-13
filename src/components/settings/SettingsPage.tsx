@@ -122,6 +122,7 @@ export type SettingsPageProps = {
   togglePlugin: (id: string) => void;
   currentTrack: Track | null;
   onPlayTrack: (track: Track, list: Track[]) => void;
+  onDownloads: () => void;
   account: { name: string; email?: string; avatarUrl?: string } | null;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -539,7 +540,7 @@ function SettingBody(p: BodyProps): ReactNode {
           desc={desc}
           defaultOpen={openOptions}
           options={() => (
-            <DownloadsSettings t={t} currentTrack={p.currentTrack} onPlayTrack={p.onPlayTrack} />
+            <DownloadsSettings t={t} onPlayTrack={p.onPlayTrack} onOpenList={p.onDownloads} />
           )}
         />
       );

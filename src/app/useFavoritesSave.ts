@@ -3,21 +3,15 @@ import { pushToast } from '../components/Toast';
 import { currentLang, type Strings, translations } from '../i18n';
 import { FAVORITES_MAX, mergeFavoriteTracks, persistFavorites } from '../utils/favorites';
 import { FAVORITES_ID } from './shared';
-import type { FeedState } from './useFeedState';
 import type { LibraryState } from './useLibraryState';
-import type { Navigation } from './useNavigation';
 
 interface FavoritesSaveDeps {
-  feeds: FeedState;
   library: LibraryState;
   t: Strings;
-  nav: Navigation;
 }
 
-export function useFavoritesSave({ feeds, library, t, nav }: FavoritesSaveDeps) {
-  const { savedTracks, accountLikes } = library;
-  const { activeTab } = nav;
-  const { activeMood, setSections } = feeds;
+export function useFavoritesSave({ library, t }: FavoritesSaveDeps) {
+  const { savedTracks, accountLikes, libCategory, setLibSections } = library;
 
   const favSyncedRef = useRef(false);
   useEffect(() => {
@@ -39,8 +33,8 @@ export function useFavoritesSave({ feeds, library, t, nav }: FavoritesSaveDeps) 
   }, [savedTracks]);
 
   useEffect(() => {
-    if (activeTab !== 'mood' || activeMood !== FAVORITES_ID) return;
+    if (libCategory !== 'favorites') return;
     const items = mergeFavoriteTracks(savedTracks, accountLikes);
-    setSections(items.length ? [{ title: t.favs, items }] : []);
-  }, [activeTab, activeMood, savedTracks, accountLikes, t.favs, setSections]);
+    setLibSections(items.length ? [{ id: FAVORITES_ID, title: t.favs, items }] : []);
+  }, [libCategory, savedTracks, accountLikes, t.favs, setLibSections]);
 }

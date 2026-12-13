@@ -50,7 +50,6 @@ beforeEach(async () => {
   setListActions({
     t: translations.en,
     enqueue,
-    refresh: () => undefined,
     targets: [{ key: 'PL1', section: 'YouTube Music', label: 'Mine', online: true, add }],
   });
   root = createRoot(document.body.appendChild(document.createElement('div')));

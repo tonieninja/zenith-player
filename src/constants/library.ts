@@ -1,56 +1,38 @@
 import type { LibraryCategory } from '../api/youtube';
+import type { Strings } from '../i18n';
 
+/** Zakładki Biblioteki; `account` znika bez zalogowania, bo nie ma czego pokazać. */
 export const LIBRARY_CATEGORIES: {
   id: LibraryCategory;
-  labelKey:
-    | 'libAll'
-    | 'libPlaylists'
-    | 'libSongs'
-    | 'libAlbums'
-    | 'libArtists'
-    | 'libSubscriptions'
-    | 'libHistory'
-    | 'libPodcasts'
-    | 'libLocal';
+  labelKey: keyof Strings;
+  account?: boolean;
 }[] = [
   { id: 'landing', labelKey: 'libAll' },
   { id: 'playlists', labelKey: 'libPlaylists' },
-  { id: 'songs', labelKey: 'libSongs' },
+  { id: 'favorites', labelKey: 'favs' },
+  { id: 'songs', labelKey: 'libSongs', account: true },
   { id: 'albums', labelKey: 'libAlbums' },
   { id: 'artists', labelKey: 'libArtists' },
-  { id: 'subscriptions', labelKey: 'libSubscriptions' },
-  { id: 'history', labelKey: 'libHistory' },
+  { id: 'subscriptions', labelKey: 'libSubscriptions', account: true },
   { id: 'podcasts', labelKey: 'libPodcasts' },
+  { id: 'collections', labelKey: 'libCollectionsTags' },
+  { id: 'downloads', labelKey: 'settingDownloads' },
   { id: 'local', labelKey: 'libLocal' },
+  { id: 'history', labelKey: 'libHistory' },
 ];
 
-export const LIB_EMPTY_KEYS: Record<
-  LibraryCategory,
-  | 'libraryNoItems'
-  | 'libEmptyPlaylists'
-  | 'libEmptySongs'
-  | 'libEmptyAlbums'
-  | 'libEmptyArtists'
-  | 'libEmptyPodcasts'
-  | 'libEmptySubscriptions'
-  | 'libEmptyHistory'
-  | 'libEmptyLocal'
-> = {
+export const LIB_EMPTY_KEYS: Record<LibraryCategory, keyof Strings> = {
   landing: 'libraryNoItems',
   playlists: 'libEmptyPlaylists',
+  favorites: 'favsEmptyDesc',
   songs: 'libEmptySongs',
   albums: 'libEmptyAlbums',
   artists: 'libEmptyArtists',
   subscriptions: 'libEmptySubscriptions',
-  history: 'libEmptyHistory',
   podcasts: 'libEmptyPodcasts',
+  collections: 'libLocalEmpty',
+  downloads: 'settingDownloadsDesc',
   local: 'libEmptyLocal',
+  history: 'libEmptyHistory',
+  heard: 'libEmptyHistory',
 };
-
-export function nextLibraryViewState(
-  current: LibraryCategory,
-  next: LibraryCategory
-): { category: LibraryCategory; clear: boolean } {
-  if (current === next) return { category: current, clear: false };
-  return { category: next, clear: true };
-}

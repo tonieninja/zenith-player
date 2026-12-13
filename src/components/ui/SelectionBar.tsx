@@ -20,20 +20,18 @@ export function SelectionBar({
   remove,
   inline,
   inQueue,
-  onAdded,
 }: {
   sel: Selection;
   remove?: RowsRemoval;
   inline?: boolean;
   inQueue?: boolean;
-  onAdded?: () => void;
 }) {
   const actions = useSyncExternalStore(subscribeListActions, listActions);
   const [busy, setBusy] = useState(false);
   const [last, setLast] = useState(lastPlaylist);
   const { tracks, indices, clear, all } = sel;
   if (!tracks.length || !actions) return null;
-  const { t, enqueue, targets, refresh } = actions;
+  const { t, enqueue, targets } = actions;
   const count = t.pmSelected.replace('{n}', String(tracks.length));
   const online = tracks.some((x) => isYouTubeVideoId(x.id));
 
@@ -91,10 +89,7 @@ export function SelectionBar({
             <ListPlus size={14} /> {t.ctxAddToPlaylist}
           </>
         }
-        onOpen={() => {
-          setLast(lastPlaylist());
-          refresh();
-        }}
+        onOpen={() => setLast(lastPlaylist())}
         items={lastFirst(
           targets.filter((x) => online || !x.online),
           last,
@@ -108,10 +103,7 @@ export function SelectionBar({
           onSelect: () =>
             void run(async () => {
               const ok = await x.add(tracks);
-              if (ok) {
-                rememberPlaylist(x.key);
-                onAdded?.();
-              }
+              if (ok) rememberPlaylist(x.key);
               return ok;
             }),
         }))}

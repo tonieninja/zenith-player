@@ -1,14 +1,12 @@
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { getLocalRecs } from '../api/localRecs';
 import {
   clearHomeBrowseCache,
   getArtistPage,
   getExplore,
   getForYou,
-  getLibrary,
   getMoodPage,
   getMoodPlaylist,
-  isLoggedIn,
   loadPlaylistItems,
   moodBrowseIdFor,
   type OpenedCollection,
@@ -21,20 +19,18 @@ import { pushToast } from '../components/Toast';
 import { type Language, type Strings, translations } from '../i18n';
 import { stableOrderSections } from '../utils/feed';
 import { browseMoodId, withCollectionMeta } from '../utils/tracks';
-import { FAVORITES_ID, FOR_YOU_ID } from './shared';
+import { FOR_YOU_ID } from './shared';
 import type { FeedState } from './useFeedState';
-import type { LibraryState } from './useLibraryState';
 import type { Navigation } from './useNavigation';
 
 interface BrowseDeps {
   feeds: FeedState;
-  library: LibraryState;
   lang: Language;
   t: Strings;
   nav: Navigation;
 }
 
-export function useBrowse({ feeds, library, lang, t, nav }: BrowseDeps) {
+export function useBrowse({ feeds, lang, t, nav }: BrowseDeps) {
   const {
     feedSeqRef,
     setFeedTabLoading,
@@ -47,7 +43,6 @@ export function useBrowse({ feeds, library, lang, t, nav }: BrowseDeps) {
     setArtistPage,
   } = feeds;
   const { navigateTo, lastCollectionRef } = nav;
-  const { savedTracks, accountLikes, setAccountLikes } = library;
 
   const loadExplore = useCallback(
     (language: Language = lang) => {
@@ -269,59 +264,6 @@ export function useBrowse({ feeds, library, lang, t, nav }: BrowseDeps) {
     ]
   );
 
-  const likesAtRef = useRef(0);
-  const openFavorites = useCallback(() => {
-    const seq = ++feedSeqRef.current.mood;
-    ++feedSeqRef.current.search;
-    setFeedTabLoading('search', false);
-    navigateTo('mood');
-    setSearchQuery('');
-    setBrowseTitle(t.favs);
-    setBrowseEmptyKind(null);
-    setActiveMood(FAVORITES_ID);
-    if (savedTracks.length === 0) setFeedTabLoading('mood', true);
-    else setFeedTabLoading('mood', false);
-    // pełna lista polubionych to do 51 stron; przy każdym wejściu w zakładkę to proszenie się o limit zapytań
-    if (accountLikes.length && Date.now() - likesAtRef.current < 3 * 60_000) {
-      setFeedTabLoading('mood', false);
-      return;
-    }
-    void (async () => {
-      let remote: Track[] = [];
-      try {
-        if (await isLoggedIn()) {
-          const playlist = await loadPlaylistItems('VLLM', lang);
-          remote = playlist.items.filter((item) => item.type === 'track');
-          if (!remote.length) {
-            const songs = await getLibrary('songs', lang);
-            remote = songs
-              .flatMap((section) => section.items)
-              .filter((item) => item.type === 'track');
-          }
-        }
-      } catch {
-        remote = [];
-      }
-      if (seq !== feedSeqRef.current.mood) return;
-      likesAtRef.current = remote.length ? Date.now() : 0;
-      setAccountLikes(remote);
-      setFeedTabLoading('mood', false);
-    })();
-  }, [
-    feedSeqRef,
-    setFeedTabLoading,
-    navigateTo,
-    setSearchQuery,
-    setBrowseTitle,
-    t.favs,
-    setBrowseEmptyKind,
-    setActiveMood,
-    savedTracks.length,
-    accountLikes.length,
-    setAccountLikes,
-    lang,
-  ]);
-
   const openForYou = useCallback(() => {
     const seq = ++feedSeqRef.current.mood;
     ++feedSeqRef.current.search;
@@ -389,8 +331,6 @@ export function useBrowse({ feeds, library, lang, t, nav }: BrowseDeps) {
     loadMood,
     openBrowsePage,
     openCollectionPage,
-    likesAtRef,
-    openFavorites,
     openForYou,
     openMoodById,
   };

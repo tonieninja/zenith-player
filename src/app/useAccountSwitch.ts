@@ -56,7 +56,7 @@ export function useAccountSwitch({
     setAccounts,
     setLibAuthed,
     setSessionExpired,
-    setLibCategory,
+    showLibrary,
   } = library;
   const { feedSeqRef } = feeds;
   const { userPlaylistsSeqRef, loadLibrary, loadUserPlaylists, refreshAccountProfile } =
@@ -103,7 +103,7 @@ export function useAccountSwitch({
         'success'
       );
       loadHome(lang);
-      setLibCategory('landing');
+      showLibrary('landing');
       void loadLibrary('landing');
       void loadUserPlaylists();
       void refreshAccountProfile();
@@ -121,7 +121,7 @@ export function useAccountSwitch({
       setAccounts,
       setLibAccount,
       setLibAuthed,
-      setLibCategory,
+      showLibrary,
       setLibSections,
       setSessionExpired,
       setUserPlaylists,

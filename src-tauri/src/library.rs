@@ -84,6 +84,7 @@ fn save_track(c: &Connection, t: &TrackIn) -> rusqlite::Result<()> {
 pub struct Collection {
     id: i64,
     name: String,
+    /// Etykieta sprzed wspólnych folderów; okno przenosi ją do swoich i pierwszy zapis ją czyści.
     folder: String,
     count: i64,
     /// Reguła inteligentnej playlisty; zwykła kolekcja jej nie ma.
@@ -95,7 +96,7 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
     with_read(|c| {
         let mut q = c.prepare(
             "SELECT c.id, c.name, c.folder, (SELECT COUNT(*) FROM lib_collection_items i WHERE i.collection_id=c.id), c.rule
-             FROM lib_collections c ORDER BY c.folder COLLATE NOCASE, c.name COLLATE NOCASE",
+             FROM lib_collections c ORDER BY c.name COLLATE NOCASE",
         )?;
         let rows = q.query_map([], |r| {
             Ok(Collection {
@@ -116,26 +117,25 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
 pub fn lib_collection_save(
     id: Option<i64>,
     name: String,
-    folder: String,
     rule: Option<Rule>,
 ) -> Result<i64, String> {
     let rule = rule.and_then(|r| serde_json::to_string(&r).ok());
-    let (name, folder) = (clean(&name, 120), clean(&folder, 120));
+    let name = clean(&name, 120);
     if name.is_empty() {
         return Err("empty name".into());
     }
     with(|c| match id {
         Some(id) => {
             c.execute(
-                "UPDATE lib_collections SET name=?1, folder=?2, rule=?4 WHERE id=?3",
-                params![name, folder, id, rule],
+                "UPDATE lib_collections SET name=?1, folder='', rule=?3 WHERE id=?2",
+                params![name, id, rule],
             )?;
             Ok(id)
         }
         None => {
             c.execute(
-                "INSERT INTO lib_collections(name,folder,created_at,rule) VALUES(?1,?2,?3,?4)",
-                params![name, folder, now_ms(), rule],
+                "INSERT INTO lib_collections(name,created_at,rule) VALUES(?1,?2,?3)",
+                params![name, now_ms(), rule],
             )?;
             Ok(c.last_insert_rowid())
         }
@@ -239,8 +239,6 @@ pub fn lib_set_tags(track: TrackIn, tags: Vec<String>) -> Result<(), String> {
 pub struct Query {
     pub collection: Option<i64>,
     pub tag: Option<String>,
-    pub search: Option<String>,
-    pub sort: Option<String>,
     pub limit: Option<u32>,
 }
 
@@ -277,40 +275,18 @@ impl LibTrack {
     }
 }
 
-/// Wyszukiwanie i sortowanie listy z reguły; bez sortowania zostaje kolejność, w jakiej ułożyła ją reguła.
-fn refine(mut rows: Vec<LibTrack>, q: &Query) -> Vec<LibTrack> {
-    if let Some(s) = q.search.as_deref().map(|s| s.trim().to_lowercase()) {
-        let has = |x: &str| x.to_lowercase().contains(&s);
-        rows.retain(|t| has(&t.title) || has(&t.artist) || t.album.as_deref().is_some_and(has));
-    }
-    let low = |s: &str| s.to_lowercase();
-    match q.sort.as_deref() {
-        Some("title") => rows.sort_by_cached_key(|t| low(&t.title)),
-        Some("artist") => rows.sort_by_cached_key(|t| (low(&t.artist), low(&t.title))),
-        Some("plays") => rows.sort_by_key(|t| std::cmp::Reverse(t.plays)),
-        Some("recent") => rows.sort_by_key(|t| std::cmp::Reverse(t.last_played)),
-        _ => {}
-    }
-    rows
-}
-
 pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
     if let Some(rule) = q.collection.map_or(Ok(None), |id| rule_of(c, id))? {
-        return Ok(refine(crate::smart::pick(c, &rule, now_ms())?.0, q));
+        return Ok(crate::smart::pick(c, &rule, now_ms())?.0);
     }
-    // kolejność w kolekcji to pozycja dodania; poza kolekcją domyślnie najnowsze na górze
-    let order = match q.sort.as_deref() {
-        Some("title") => "t.title COLLATE NOCASE",
-        Some("artist") => "t.artist COLLATE NOCASE, t.title COLLATE NOCASE",
-        Some("plays") => "plays DESC, t.title COLLATE NOCASE",
-        Some("recent") => "last_played IS NULL, last_played DESC",
-        _ if q.collection.is_some() => "i.pos",
-        _ => "t.added_at DESC",
-    };
-    let join = if q.collection.is_some() {
-        "JOIN lib_collection_items i ON i.video_id=t.video_id AND i.collection_id=:col"
+    // kolejność w kolekcji to pozycja dodania; poza kolekcją najnowsze na górze
+    let (join, order) = if q.collection.is_some() {
+        (
+            "JOIN lib_collection_items i ON i.video_id=t.video_id AND i.collection_id=:col",
+            "i.pos",
+        )
     } else {
-        ""
+        ("", "t.added_at DESC")
     };
     let sql = format!(
         "SELECT t.video_id, t.title, t.artist, t.album, t.duration, t.cover, t.added_at,
@@ -319,20 +295,12 @@ pub fn query(c: &Connection, q: &Query) -> rusqlite::Result<Vec<LibTrack>> {
            (SELECT group_concat(tag, char(31)) FROM lib_tags g WHERE g.video_id=t.video_id) tags
          FROM lib_tracks t {join}
          WHERE (:tag IS NULL OR EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=t.video_id AND g.tag=:tag))
-           AND (:search IS NULL OR t.title LIKE :search OR t.artist LIKE :search OR t.album LIKE :search)
          ORDER BY {order}, t.rowid LIMIT :limit"
     );
-    let search = q
-        .search
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| format!("%{}%", s.replace(['%', '_'], "")));
     let mut st = c.prepare(&sql)?;
     // -1 to w SQLite brak limitu
     let limit = q.limit.map_or(-1, i64::from);
-    let mut named: Vec<(&str, &dyn rusqlite::ToSql)> =
-        vec![(":tag", &q.tag), (":search", &search), (":limit", &limit)];
+    let mut named: Vec<(&str, &dyn rusqlite::ToSql)> = vec![(":tag", &q.tag), (":limit", &limit)];
     if q.collection.is_some() {
         named.push((":col", &q.collection));
     }
@@ -390,11 +358,10 @@ mod tests {
             save_track(&tx, &t(&format!("v{i:09}x"), "Song", "Band")).unwrap();
         }
         tx.commit().unwrap();
-        // ten sam tytuł i czas dodania: bez stałej kolejności wiersze skakałyby po doczytaniu reszty
+        // ten sam czas dodania: bez stałej kolejności wiersze skakałyby po doczytaniu reszty
         let ids = |limit| {
             let q = Query {
                 limit,
-                sort: Some("title".into()),
                 ..Query::default()
             };
             let rows = query(&c, &q).unwrap();
@@ -406,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn tags_collections_sort_and_search() {
+    fn tags_and_collections_pick_their_songs() {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         migrate(&c);
@@ -441,31 +408,10 @@ mod tests {
         };
         assert_eq!(
             ids(Query {
-                sort: Some("title".into()),
-                ..Default::default()
-            }),
-            ["a", "b"]
-        );
-        assert_eq!(
-            ids(Query {
-                sort: Some("plays".into()),
-                ..Default::default()
-            }),
-            ["b", "a"]
-        );
-        assert_eq!(
-            ids(Query {
                 tag: Some("gym".into()),
                 ..Default::default()
             }),
             ["b"]
-        );
-        assert_eq!(
-            ids(Query {
-                search: Some("alp%".into()),
-                ..Default::default()
-            }),
-            ["a"]
         );
         assert_eq!(
             ids(Query {

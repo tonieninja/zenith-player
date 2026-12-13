@@ -1,5 +1,11 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { addToCollection, type Collection } from '../api/library';
+import {
+  addToCollection,
+  type Collection,
+  collectionOf,
+  deleteCollection,
+  renameCollection,
+} from '../api/library';
 import { addMissingTracks } from '../api/playlistManager';
 import {
   addToPlaylist,
@@ -13,15 +19,15 @@ import {
 } from '../api/youtube';
 import { pushToast } from '../components/Toast';
 import { errorText, type Language, type Strings, translations } from '../i18n';
-import type { ViewTab } from '../types/views';
 import { isYouTubeVideoId } from '../utils/covers';
 import { lastPlaylist, rememberPlaylist } from '../utils/lastPlaylist';
 import type { ListTarget } from '../utils/listActions';
-import { tracksLabel } from '../utils/playlists';
+import { collectionLabel, playlistShelf, tracksLabel } from '../utils/playlists';
 import { isViewingPlaylist } from '../utils/tracks';
 import type { Dialogs } from './useDialogs';
 import type { FeedState } from './useFeedState';
 import type { LibraryState } from './useLibraryState';
+import type { Navigation } from './useNavigation';
 import type { PlayerState } from './usePlayerState';
 
 interface PlaylistTargetsDeps {
@@ -29,10 +35,9 @@ interface PlaylistTargetsDeps {
   player: PlayerState;
   library: LibraryState;
   dialogs: Dialogs;
-  activeTab: ViewTab;
+  nav: Navigation;
   lang: Language;
   t: Strings;
-  navigateTo: (tab: ViewTab) => void;
   loadUserPlaylists: () => Promise<void>;
   loadLibrary: (category?: LibraryCategory) => Promise<void>;
 }
@@ -42,17 +47,19 @@ export function usePlaylistTargets({
   player,
   library,
   dialogs,
-  activeTab,
+  nav,
   lang,
   t,
-  navigateTo,
   loadUserPlaylists,
   loadLibrary,
 }: PlaylistTargetsDeps) {
   const { setSections, activeMood, setActiveMood, setBrowseTitle, setBrowseEmptyKind, feedSeqRef } =
     feeds;
   const { currentTrack, setPlayingFrom, playingFromIdRef } = player;
-  const { libAuthed, userPlaylists, setUserPlaylists, setLibSections, libCategory } = library;
+  const { activeTab, navigateTo, openLibrary } = nav;
+  const { libAuthed, userPlaylists, setUserPlaylists, setLibSections, libCategory, libView } =
+    library;
+  const plShelf = playlistShelf.useValue();
   const { ctxMenu, setCtxMenu, libCollections, setNewCollectionFor } = dialogs;
   const addCurrentToPlaylistRef = useRef<
     (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<boolean>
@@ -94,7 +101,7 @@ export function usePlaylistTargets({
   const addTracksToCollection = useCallback(
     async (c: Pick<Collection, 'id' | 'name'>, tracks: Track[]) => {
       try {
-        for (const x of tracks) await addToCollection(c.id, x);
+        await addToCollection(c.id, tracks);
       } catch (e) {
         pushToast(errorText(t, e), 'error');
         return false;
@@ -144,13 +151,13 @@ export function usePlaylistTargets({
         : []),
       ...libCollections.map((c) => ({
         key: `collection:${c.id}`,
-        section: t.libMine,
-        label: c.folder ? `${c.folder} / ${c.name}` : c.name,
+        section: t.libCollections,
+        label: collectionLabel(plShelf, c),
         add: (tracks: Track[]) => addTracksToCollection(c, tracks),
       })),
       {
         key: 'collection:new',
-        section: t.libMine,
+        section: t.libCollections,
         label: t.libNewCollection,
         add: async (tracks: Track[]) => {
           setNewCollectionFor(tracks);
@@ -163,6 +170,7 @@ export function usePlaylistTargets({
       libAuthed,
       userPlaylists,
       libCollections,
+      plShelf,
       addTracksToPlaylist,
       addTracksToCollection,
       setNewCollectionFor,
@@ -204,6 +212,11 @@ export function usePlaylistTargets({
     if (activeTab === 'library') void loadLibrary(libCategory);
   };
   const renameOwnPlaylist = async (pl: Track, title: string) => {
+    const own = collectionOf(pl.id);
+    if (own !== null) {
+      await renameCollection(own, title);
+      return pushToast(translations[lang].playlistRenamed, 'success');
+    }
     await renamePlaylist(pl.id, title, lang);
     const renamed = (list: Track[]) => list.map((p) => (p.id === pl.id ? { ...p, title } : p));
     setUserPlaylists(renamed);
@@ -213,6 +226,12 @@ export function usePlaylistTargets({
     refreshPlaylists();
   };
   const deleteOwnPlaylist = async (pl: Track) => {
+    const own = collectionOf(pl.id);
+    if (own !== null) {
+      await deleteCollection(own);
+      if (libView === pl.id) openLibrary('collections');
+      return pushToast(translations[lang].playlistDeleted, 'success');
+    }
     const plain = toPlainPlaylistId(pl.id);
     await deletePlaylist(pl.id, lang);
     setUserPlaylists((prev) => prev.filter((p) => p.id !== pl.id));

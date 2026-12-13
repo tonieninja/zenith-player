@@ -5,7 +5,7 @@ import { ago } from '../../utils/ago';
 import { useOwnPlays, type OwnPlays as Own } from '../../utils/ownPlays';
 
 /** „12× • 3 dni temu” z historii na tym komputerze; puste, gdy utwór nie był grany. */
-export function PlaysLabel({ plays, last }: Own) {
+function PlaysLabel({ plays, last }: Own) {
   const lang = currentLang();
   if (!plays) return <span className="own-plays" />;
   const date = last && new Intl.DateTimeFormat(lang, { dateStyle: 'medium' }).format(last);
@@ -25,8 +25,7 @@ function Counted({ track }: { track: Track }) {
 }
 
 /** Wyłączona historia słuchania nic nie liczy, więc jej stare liczby tylko by myliły. */
-export function OwnPlays({ track }: { track: Track }) {
-  return track.type === 'track' && pluginManager.isEnabled('play-history') ? (
-    <Counted track={track} />
-  ) : null;
+export function OwnPlays({ track, own }: { track: Track; own?: Own }) {
+  if (track.type !== 'track' || !pluginManager.isEnabled('play-history')) return null;
+  return own ? <PlaysLabel {...own} /> : <Counted track={track} />;
 }

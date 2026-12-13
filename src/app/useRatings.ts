@@ -1,6 +1,5 @@
 import {
   type Dispatch,
-  type RefObject,
   type SetStateAction,
   useCallback,
   useEffect,
@@ -33,7 +32,6 @@ interface RatingsDeps {
   setTrackRatingState: Dispatch<SetStateAction<TrackLikeStatus>>;
   lang: Language;
   t: Strings;
-  likesAtRef: RefObject<number>;
 }
 
 export function useRatings({
@@ -43,7 +41,6 @@ export function useRatings({
   setTrackRatingState,
   lang,
   t,
-  likesAtRef,
 }: RatingsDeps) {
   const { currentTrack } = player;
   const {
@@ -54,6 +51,7 @@ export function useRatings({
     setAccountLikes,
     likedIdSet,
     likedIdSetRef,
+    likesAtRef,
   } = library;
   const ratingReqRef = useRef(0);
   const fetchTrackRating = useEffectEvent((id: string, req: number) => {

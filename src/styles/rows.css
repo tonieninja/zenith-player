@@ -384,8 +384,7 @@
 }
 
 /* stała szerokość trzyma album i czas w jednej linii, także przy utworach bez odtworzeń */
-.collection-row .own-plays,
-.local-lib-play .own-plays {
+.collection-row .own-plays {
   flex-basis: 124px;
 }
 
@@ -393,8 +392,7 @@
   .own-plays-when {
     display: none;
   }
-  .collection-row .own-plays,
-  .local-lib-play .own-plays {
+  .collection-row .own-plays {
     flex-basis: 34px;
   }
 }

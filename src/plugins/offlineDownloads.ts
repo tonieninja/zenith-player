@@ -46,6 +46,9 @@ export interface DownloadProgress {
   finished?: boolean;
 }
 
+/** Lista pobranych w Bibliotece nie jest playlistą z YouTube Music, więc ma własne id. */
+export const DOWNLOADS_ID = '__downloads';
+
 export function listDownloads(): Promise<DownloadEntry[]> {
   return invoke<DownloadEntry[]>('downloads_list').catch(() => []);
 }
@@ -198,5 +201,14 @@ export function formatBytes(n: number): string {
 }
 
 export function entryToTrack(d: DownloadEntry): Track {
-  return { id: d.id, type: 'track', title: d.title, artist: d.artist, cover: d.cover };
+  return {
+    id: d.id,
+    type: 'track',
+    title: d.title,
+    artist: d.artist,
+    cover: d.cover,
+    album: d.album || undefined,
+    durationSec: Math.round(d.duration) || undefined,
+    note: formatBytes(d.size),
+  };
 }

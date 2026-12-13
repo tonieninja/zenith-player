@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { X } from 'lucide-react';
-import type { Collection } from '../api/library';
-import { errorText, translations, type Language } from '../i18n';
+import { saveCollection, type Collection } from '../../api/library';
+import { errorText, translations, type Language } from '../../i18n';
 import {
   daysFor,
   DEFAULT_RULE,
@@ -15,10 +14,10 @@ import {
   tempoLabel,
   TEMPOS,
   type SmartRule,
-} from '../utils/smartRule';
-import { pushToast } from './Toast';
-import { ModalOverlay } from './ui/ModalOverlay';
-import { Select, type SelectOption } from './ui/Select';
+} from '../../utils/smartRule';
+import { pushToast } from '../Toast';
+import { ModalOverlay } from '../ui/ModalOverlay';
+import { Select, type SelectOption } from '../ui/Select';
 
 /** Nowa playlista z reguły albo zmiana istniejącej. */
 export function SmartPlaylistDialog({
@@ -39,15 +38,9 @@ export function SmartPlaylistDialog({
   const [name, setName] = useState(() =>
     initial?.rule && initial.name !== ruleName(initial.rule, lang) ? initial.name : ''
   );
-  const [folder, setFolder] = useState(initial?.folder ?? '');
   const set = (part: Partial<SmartRule>) => setRule((r) => ({ ...r, ...part }));
   const save = () =>
-    void invoke<number>('lib_collection_save', {
-      id: initial?.id ?? null,
-      name: name.trim() || auto,
-      folder,
-      rule,
-    })
+    void saveCollection(initial?.id ?? null, name.trim() || auto, rule)
       .then(onDone)
       .catch((e) => pushToast(errorText(t, e), 'error'));
 
@@ -126,15 +119,6 @@ export function SmartPlaylistDialog({
             LIMITS.map((value) => ({ value, label: String(value) })),
             (limit) => set({ limit })
           )}
-          <label className="np-field">
-            <span className="np-field-label">{t.libFolderOptional}</span>
-            <input
-              className="lib-input"
-              value={folder}
-              maxLength={120}
-              onChange={(e) => setFolder(e.target.value)}
-            />
-          </label>
           <label className="np-field smart-wide">
             <span className="np-field-label">{t.smartName}</span>
             <input

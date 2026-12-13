@@ -1,5 +1,6 @@
 import { type RefObject, useCallback, useRef, useState } from 'react';
-import type { OpenedCollection } from '../api/youtube';
+import type { ShelfView } from '../api/library';
+import type { LibraryCategory, OpenedCollection } from '../api/youtube';
 import type { SearchBoxHandle } from '../components/search/SearchBox';
 import type { SettingsCategory, SettingsTarget } from '../components/settings/registry';
 import { useLatest } from '../hooks/useLatest';
@@ -27,7 +28,7 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
     searchChips,
     artistPage,
   } = feeds;
-  const { libCategory } = library;
+  const { libCategory, libView, showLibrary } = library;
   const { activeLyricLineRef } = lyricsState;
   const [settingsAt, setSettingsAt] = useState<SettingsTarget>({ cat: 'account' });
   const [activeTab, setActiveTab] = useState<ViewTab>('home');
@@ -45,6 +46,7 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
     searchQuery,
     searchChips,
     libCategory,
+    libView,
     collection: lastCollectionRef.current,
     artistPage,
   });
@@ -63,9 +65,9 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
     return { ...cur, tab: cur.tab === 'player' ? cur.prevTab : cur.tab, scrollTop };
   }, [pageSnapRef]);
   const navigateTo = useCallback(
-    (tab: ViewTab) => {
+    (tab: ViewTab, newPage = false) => {
       const from = currentPageEntry();
-      const sameMain = tab === from.tab && tab !== 'mood' && tab !== 'search';
+      const sameMain = tab === from.tab && !newPage && tab !== 'mood' && tab !== 'search';
       if (!skipBackPushRef.current && tab !== 'player' && !sameMain) {
         const stack = backStackRef.current;
         const top = stack[stack.length - 1];
@@ -76,6 +78,8 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
         forwardStackRef.current = [];
         setForwardDepth(0);
       }
+      // inaczej „Grane z” kolekcji o tym samym tytule prowadziłoby do tamtej playlisty
+      if (tab === 'library') lastCollectionRef.current = null;
       if (tab !== 'player') {
         setPrevTab(tab);
         // zakładki feedu dzielą jeden przewijany kontener, więc nowa otworzyłaby się na pozycji poprzedniej
@@ -101,7 +105,17 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
     },
     [navigateTo]
   );
-  const openDownloads = useCallback(() => openSettings('library', 'downloads'), [openSettings]);
+  /** Zakładka Biblioteki; kolekcja albo tag to osobna strona, z której „Wstecz” wraca do listy. */
+  const openLibrary = useCallback(
+    (category: LibraryCategory, view: ShelfView | null = null) => {
+      const here = pageSnapRef.current;
+      if (here.tab === 'library' && here.libCategory === category && here.libView === view) return;
+      navigateTo('library', view !== null);
+      showLibrary(category, view);
+    },
+    [navigateTo, pageSnapRef, showLibrary]
+  );
+  const openDownloads = useCallback(() => openLibrary('downloads'), [openLibrary]);
 
   const openPlayer = useCallback(() => {
     setPrevTab((prev) => (prev === 'player' ? 'home' : prev));
@@ -129,6 +143,7 @@ export function useNavigation({ feeds, searchBoxRef, lyricsState, library }: Nav
     currentPageEntry,
     navigateTo,
     openSettings,
+    openLibrary,
     openDownloads,
     openPlayer,
   };

@@ -11,10 +11,19 @@ export type BackEntry = Pick<
   | 'searchQuery'
   | 'searchChips'
   | 'libCategory'
+  | 'libView'
   | 'collection'
   | 'artistPage'
   | 'scrollTop'
 >;
 export const BACK_LIMIT = 30;
 export const backKey = (e: Omit<BackEntry, 'scrollTop'>) =>
-  [e.tab, e.activeMood, e.searchQuery, e.browseTitle, e.artistPage?.id, e.libCategory].join('|');
+  [
+    e.tab,
+    e.activeMood,
+    e.searchQuery,
+    e.browseTitle,
+    e.artistPage?.id,
+    e.libCategory,
+    e.libView,
+  ].join('|');

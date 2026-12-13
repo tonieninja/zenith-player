@@ -51,22 +51,24 @@ const TYPES: Partial<Record<LibraryCategory, Track['type']>> = {
   podcasts: 'podcast',
 };
 
+/** Ostatnio słuchane na tym komputerze, każdy utwór raz. */
+export async function ownHistory(t: T): Promise<Section[]> {
+  const items = await invoke<Track[]>('db_recent');
+  return items.length ? [{ id: 'heard', title: t.libHistory, items }] : [];
+}
+
 /** Biblioteka bez konta: zapisane tutaj, lokalne ulubione i własna historia słuchania. */
 export async function guestSections(
   category: LibraryCategory,
   favorites: Track[],
   t: T
 ): Promise<Section[]> {
-  if (category === 'history') {
-    const items = await invoke<Track[]>('db_recent').catch(() => []);
-    return items.length ? [{ title: t.libHistory, items }] : [];
-  }
+  if (category === 'history') return ownHistory(t).catch(() => []);
   const all = Object.values(get()).reverse();
   const of = (type: Track['type'] | undefined, title: string) => ({
     title,
     items: all.filter((x) => x.type === type),
   });
-  const songs = { title: t.favs, items: favorites };
   const shown =
     category === 'landing'
       ? [
@@ -74,11 +76,9 @@ export async function guestSections(
           of('album', t.libAlbums),
           of('artist', t.libArtists),
           of('podcast', t.libPodcasts),
-          songs,
+          { title: t.favs, items: favorites },
         ]
-      : category === 'songs'
-        ? [songs]
-        : [of(TYPES[category], '')];
+      : [of(TYPES[category], '')];
   return shown.filter((s) => s.items.length);
 }
 

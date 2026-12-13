@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { collectionOf } from './api/library';
 import { getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
 import { clearCaches, getRememberLogin, type Track, type TrackLikeStatus } from './api/youtube';
 import { PlaybackEffects } from './app/PlaybackEffects';
@@ -121,7 +122,7 @@ export default function App() {
   const searchBoxRef = useRef<SearchBoxHandle | null>(null);
   useEffect(() => searchBoxRef.current?.setText(searchQuery), [searchQuery]);
   const dialogs = useDialogs();
-  const { queueOpen, setLocalLibOpen, showOnboarding, setShowOnboarding } = dialogs;
+  const { queueOpen, showOnboarding, setShowOnboarding } = dialogs;
   const [abLoop, setAbLoop] = useState(getAbLoop);
   useEffect(() => subscribeAbLoop(setAbLoop), []);
   const nerdSrc = useCallback(() => audioRef.current?.src ?? '', [audioRef]);
@@ -195,7 +196,7 @@ export default function App() {
   const isSaved = currentTrack ? likedIdSet.has(currentTrack.id) || trackRating === 'LIKE' : false;
   const isSavedRef = useLatest(isSaved);
   const nav = useNavigation({ feeds, searchBoxRef, lyricsState, library });
-  const { activeTab, activeTabRef, backDepth, navigateTo, openPlayer } = nav;
+  const { activeTab, activeTabRef, backDepth, navigateTo, openLibrary, openPlayer } = nav;
   const cinema = useCinema(activeTab === 'player' && !!currentTrack);
   const toggleCinema = () => {
     if (cinema.on) return cinema.setCinema(false);
@@ -215,8 +216,8 @@ export default function App() {
   const home = useHome({ feeds, lang, setLang, t, prefetchStream, nav });
   const { changeLanguage, changeRegion } = home;
 
-  const browse = useBrowse({ feeds, library, lang, t, nav });
-  const { openBrowsePage, openCollectionPage, likesAtRef } = browse;
+  const browse = useBrowse({ feeds, lang, t, nav });
+  const { openBrowsePage, openCollectionPage } = browse;
   const pageHistory = useHistoryNav({
     feeds,
     searchBoxRef,
@@ -300,7 +301,6 @@ export default function App() {
     setTrackRatingState,
     lang,
     t,
-    likesAtRef,
   });
   const { applyTrackRating, toggleSave } = ratings;
   const targets = usePlaylistTargets({
@@ -308,10 +308,9 @@ export default function App() {
     player,
     library,
     dialogs,
-    activeTab,
+    nav,
     lang,
     t,
-    navigateTo,
     loadUserPlaylists,
     loadLibrary,
   });
@@ -357,7 +356,7 @@ export default function App() {
     autoplay,
     transport,
   });
-  useFavoritesSave({ feeds, library, t, nav });
+  useFavoritesSave({ library, t });
 
   useEffect(() => {
     const streamCache = streamCacheRef.current;
@@ -478,12 +477,13 @@ export default function App() {
   });
   const openPin = useCallback(
     (item: Pin) => {
-      if (item.id.startsWith('lib:')) setLocalLibOpen(Number(item.id.slice(4)));
+      const collection = collectionOf(item.id);
+      if (collection !== null) openLibrary('collections', `lib:${collection}`);
       else if (sidebarClickPlan(item).kind === 'browse-page' && item.type !== 'artist')
         void openCollectionPage(item);
       else void handleItemClick(item);
     },
-    [handleItemClick, openCollectionPage, setLocalLibOpen]
+    [handleItemClick, openCollectionPage, openLibrary]
   );
   const shown = useShownFeeds({ feeds, library, plShelf, t, filter, nav, playItems });
 
@@ -504,6 +504,7 @@ export default function App() {
     applyTrackRating,
     addCurrentToPlaylist,
     trackActions,
+    loadLibrary,
   });
   const pickSuggestion = useCallback(
     (item: Track) => void handleItemClick(item),
@@ -644,7 +645,6 @@ export default function App() {
               <PlayerView
                 currentTrack={currentTrack}
                 player={player}
-                dialogs={dialogs}
                 castState={castState}
                 lyricsState={lyricsState}
                 lang={lang}
@@ -699,16 +699,19 @@ export default function App() {
                   />
                 ) : activeTab === 'library' ? (
                   <LibraryView
+                    player={player}
                     dialogs={dialogs}
                     library={library}
                     lang={lang}
                     t={t}
+                    nav={nav}
                     libraryActions={libraryActions}
                     account={account}
                     playItems={playItems}
                     openPin={openPin}
                     shown={shown}
                     opened={opened}
+                    queueView={queueView}
                   />
                 ) : (
                   <FeedView

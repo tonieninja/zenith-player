@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChannelInfo } from '../api/accounts';
-import { type Collection, listCollections } from '../api/library';
+import { refreshShelf, useOwnShelf } from '../api/library';
 import type { Track } from '../api/youtube';
 import type { FolderEdit } from '../components/dialogs/FolderDialog';
 import type { PlaylistEdit } from '../components/dialogs/PlaylistEditDialog';
@@ -22,16 +22,14 @@ export function useDialogs() {
     added?: string[];
     last?: string | null;
   } | null>(null);
-  // numer otwiera od razu tę kolekcję, np. z przypiętej pozycji w pasku
-  const [localLibOpen, setLocalLibOpen] = useState<number | 'all' | null>(null);
-  const [libCollections, setLibCollections] = useState<Collection[]>([]);
+  useEffect(() => void refreshShelf(), []);
+  const { collections } = useOwnShelf();
+  // inteligentne playlisty układa reguła, więc utworu się do nich nie dodaje
+  const libCollections = useMemo(() => collections.filter((c) => !c.rule), [collections]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
   const [scrobbleTrack, setScrobbleTrack] = useState<Track | null>(null);
   const [newCollectionFor, setNewCollectionFor] = useState<Track[] | null>(null);
-  useEffect(() => {
-    if (ctxMenu) void listCollections().then(setLibCollections);
-  }, [ctxMenu]);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
   const [npOpen, setNpOpen] = useState(false);
@@ -56,10 +54,7 @@ export function useDialogs() {
     setPmLink,
     ctxMenu,
     setCtxMenu,
-    localLibOpen,
-    setLocalLibOpen,
     libCollections,
-    setLibCollections,
     tagTrack,
     setTagTrack,
     tweakTrack,

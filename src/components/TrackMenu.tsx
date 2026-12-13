@@ -12,14 +12,16 @@ import type { TrackActions } from '../app/useTrackActions';
 import type { TrackMenuState } from '../app/useTrackMenu';
 import type { TrackPages } from '../app/useTrackPages';
 import { isNativeAudio } from '../audio/engine';
-import { errorText, type Strings } from '../i18n';
+import type { Strings } from '../i18n';
 import { copyTrackLink } from '../plugins/copyTrackLink';
 import { hideTrack } from '../plugins/hiddenTracks';
-import { downloadTrack } from '../plugins/offlineDownloads';
 import { isLocalTrackId, isYouTubeVideoId, trackCover } from '../utils/covers';
 import { lastFirst } from '../utils/lastPlaylist';
+import { DOWNLOADS_ID } from '../plugins/offlineDownloads';
 import { formatTime } from '../utils/playback';
+import { collectionLabel, playlistShelf } from '../utils/playlists';
 import { isVideoTrackId } from '../utils/tracks';
+import { downloadNow, saveCopies } from './library/downloads';
 import { pushToast } from './Toast';
 import { menuKeyIndex } from './ui/PopoverMenu';
 
@@ -65,9 +67,10 @@ export function TrackMenu({
     setPmOpen,
   } = dialogs;
   const { ctxMenuRef, ctxLiked, ctxRating } = menu;
-  const { insertTrack, startRadio, removeFromOpenPlaylist, blockTrackArtist } = trackActions;
+  const { insertTrack, startRadio, blockTrackArtist } = trackActions;
   const { applyTrackRating } = ratings;
-  const { historyRemoval, ownPlaylist, collectionPage } = opened;
+  const { historyRemoval, collectionRemoval, collectionPage } = opened;
+  const inPage = collectionPage?.items.some((i) => i.id === ctxMenu.track.id);
   const { openTrackArtist, openTrackAlbum } = pages;
   const { pluginStates } = plugins;
   const { ctxPick, addTracksToCollection, addCurrentToPlaylist } = targets;
@@ -205,19 +208,20 @@ export function TrackMenu({
             {t.historyRemove}
           </button>
         )}
-        {ownPlaylist && collectionPage?.items.some((i) => i.id === ctxMenu.track.id) && (
+        {/* zdjęcie serca jest już wyżej */}
+        {inPage && collectionRemoval && collectionRemoval.label !== t.ctxRemoveFav && (
           <button
             role="menuitem"
             onClick={() => {
               const track = ctxMenu.track;
               setCtxMenu(null);
-              void removeFromOpenPlaylist([track], collectionPage.collection);
+              void collectionRemoval.run([track]);
             }}
           >
-            {t.pmRemove}
+            {collectionRemoval.label}
           </button>
         )}
-        {collectionPage && collectionPage.items.some((i) => i.id === ctxMenu.track.id) && (
+        {inPage && collectionPage && collectionPage.collection.id !== DOWNLOADS_ID && (
           <button
             role="menuitem"
             onClick={() => {
@@ -340,29 +344,31 @@ export function TrackMenu({
               {t.scrobbleFix}
             </button>
           )}
-        {isYouTubeVideoId(ctxMenu.track.id) && (
+        {inPage && collectionPage?.collection.id === DOWNLOADS_ID ? (
           <button
             role="menuitem"
-            data-testid="ctx-download"
             onClick={() => {
-              const track = ctxMenu.track;
+              const { id } = ctxMenu.track;
               setCtxMenu(null);
-              pushToast(
-                t.dlStarted.replace('{title}', () => track.title),
-                'info'
-              );
-              void downloadTrack(track, track.durationSec ?? 0).then(
-                () => pushToast(t.dlSaved, 'success'),
-                (e) =>
-                  pushToast(
-                    t.dlFailed.replace('{err}', () => errorText(t, e)),
-                    'error'
-                  )
-              );
+              void saveCopies([id], t);
             }}
           >
-            {t.ctxDownload}
+            {t.dlExportOne}
           </button>
+        ) : (
+          isYouTubeVideoId(ctxMenu.track.id) && (
+            <button
+              role="menuitem"
+              data-testid="ctx-download"
+              onClick={() => {
+                const track = ctxMenu.track;
+                setCtxMenu(null);
+                void downloadNow(track, t);
+              }}
+            >
+              {t.ctxDownload}
+            </button>
+          )
         )}
         {isVideoTrackId(ctxMenu.track.id) && (
           <>
@@ -386,7 +392,7 @@ export function TrackMenu({
                   )
                 }
               >
-                {c.folder ? `${c.folder} / ${c.name}` : c.name}
+                {collectionLabel(playlistShelf.get(), c)}
                 {ctxMenu.added?.includes(`collection:${c.id}`) && (
                   <Check size={13} className="ctx-added-mark" role="img" aria-label={t.addedMark} />
                 )}

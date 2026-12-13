@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { type AccountInfo, listAccounts } from '../api/accounts';
+import type { ShelfView } from '../api/library';
 import type { AccountProfile, LibraryCategory, Section, Track } from '../api/youtube';
 import { useLatest } from '../hooks/useLatest';
 import { readSavedTracks } from '../utils/favorites';
@@ -37,6 +38,20 @@ export function useLibraryState() {
   }, []);
   const [libLoading, setLibLoading] = useState(false);
   const [libCategory, setLibCategory] = useState<LibraryCategory>('landing');
+  const [libView, setLibView] = useState<ShelfView | null>(null);
+  const libAtRef = useLatest({ libCategory, libView });
+  /** Pokazuje zakładkę Biblioteki; wiersze poprzedniej znikają, bo nowe dopiero się wczytają. */
+  const showLibrary = useCallback(
+    (category: LibraryCategory, view: ShelfView | null = null) => {
+      const at = libAtRef.current;
+      if (at.libCategory === category && at.libView === view) return;
+      setLibSections([]);
+      setLibLoading(true);
+      setLibCategory(category);
+      setLibView(view);
+    },
+    [libAtRef]
+  );
   const libReqIdRef = useRef(0);
   const loginFinishingRef = useRef(false);
   const loginClosingRef = useRef(false);
@@ -48,6 +63,7 @@ export function useLibraryState() {
     readSavedTracks(localStorage.getItem('zenith_saved_tracks'))
   );
   const [accountLikes, setAccountLikes] = useState<Track[]>([]);
+  const likesAtRef = useRef(0);
   const likedIdSet = useMemo(() => {
     const ids = new Set(savedTracks.map((x) => x.id));
     for (const x of accountLikes) ids.add(x.id);
@@ -82,7 +98,8 @@ export function useLibraryState() {
     libLoading,
     setLibLoading,
     libCategory,
-    setLibCategory,
+    libView,
+    showLibrary,
     libReqIdRef,
     loginFinishingRef,
     loginClosingRef,
@@ -92,6 +109,7 @@ export function useLibraryState() {
     setSavedTracks,
     accountLikes,
     setAccountLikes,
+    likesAtRef,
     likedIdSet,
     likedIdSetRef,
     savedTracksRef,

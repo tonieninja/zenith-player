@@ -23,8 +23,10 @@ export interface Track {
   historyToken?: string;
   /** Tylko w kolejce: propozycja wpleciona między utwory listy przy losowaniu. */
   suggested?: boolean;
-  /** Dopisek po wykonawcy na karcie, np. „Singiel • wczoraj”. */
+  /** Dopisek po wykonawcy: „Singiel • wczoraj” na karcie, tagi albo rozmiar pliku w Bibliotece. */
   note?: string;
+  /** Tylko w kolekcjach: odsłuchy policzone od razu z listą, do sortowania. */
+  own?: { plays: number; last: number | null };
 }
 
 export interface Section {

@@ -1,13 +1,14 @@
 import { lazy, type RefObject, Suspense } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { LogOut } from 'lucide-react';
-import type { ArtistHeader, OpenedCollection, Track, TrackLikeStatus } from '../../api/youtube';
+import type { Track, TrackLikeStatus } from '../../api/youtube';
 import type { Account } from '../../app/useAccount';
 import type { AccountSwitch } from '../../app/useAccountSwitch';
 import type { AppUpdate } from '../../app/useAppUpdate';
 import type { Dialogs } from '../../app/useDialogs';
 import type { LibraryActions } from '../../app/useLibrary';
 import type { LibraryState } from '../../app/useLibraryState';
+import type { OpenedCollectionState } from '../../app/useOpenedCollection';
 import type { PlayerState } from '../../app/usePlayerState';
 import type { PlayItems } from '../../app/usePlayItems';
 import type { PlaylistTargets } from '../../app/usePlaylistTargets';
@@ -25,16 +26,15 @@ const NerdStats = lazy(() => import('../player/NerdStats').then((m) => ({ defaul
 const PlaylistManager = lazy(() =>
   import('../playlists/PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
 );
-const LocalLibrary = lazy(() =>
-  import('../LocalLibrary').then((m) => ({ default: m.LocalLibrary }))
-);
 const ScrobbleFixDialog = lazy(() =>
   import('../ScrobbleFixDialog').then((m) => ({ default: m.ScrobbleFixDialog }))
 );
 const SongTweakDialog = lazy(() =>
   import('../SongTweakDialog').then((m) => ({ default: m.SongTweakDialog }))
 );
-const TagsDialog = lazy(() => import('../LocalLibrary').then((m) => ({ default: m.TagsDialog })));
+const TagsDialog = lazy(() =>
+  import('../library/TagsDialog').then((m) => ({ default: m.TagsDialog }))
+);
 const ShareCardDialog = lazy(() =>
   import('../ShareCardDialog').then((m) => ({ default: m.ShareCardDialog }))
 );
@@ -42,7 +42,7 @@ const ChannelDialog = lazy(() =>
   import('../ChannelDialog').then((m) => ({ default: m.ChannelDialog }))
 );
 const CollectionDialog = lazy(() =>
-  import('../LocalLibrary').then((m) => ({ default: m.CollectionDialog }))
+  import('../library/CollectionDialog').then((m) => ({ default: m.CollectionDialog }))
 );
 
 interface AppDialogsProps {
@@ -93,19 +93,7 @@ interface AppDialogsProps {
     removeFromOpenPlaylist: (tracks: Track[], list: Track) => Promise<boolean>;
     insertTrack: (t: Track | Track[], next: boolean) => boolean;
   };
-  opened: {
-    artistHeader: ArtistHeader | null;
-    collectionPage: { collection: Track; items: Track[] } | null;
-    ownPlaylist: boolean;
-    keepInCollection: (t: Track) => boolean;
-    shownCollectionItems: Track[];
-    historyRemoval: { label: string; run: (tracks: Track[]) => Promise<false | undefined> };
-    addSuggested: (x: Track) => Promise<boolean>;
-    collectionRemoval:
-      { label: string; run: (tracks: Track[]) => Promise<boolean> | undefined } | undefined;
-    playCollectionPage: (mode: 'all' | 'shuffle', items: Track[]) => void;
-    playCollectionRadio: (c: OpenedCollection) => undefined;
-  };
+  opened: OpenedCollectionState;
 }
 
 export function AppDialogs({
@@ -136,8 +124,6 @@ export function AppDialogs({
     setLogoutAsk,
     channelPick,
     setChannelPick,
-    localLibOpen,
-    setLocalLibOpen,
     cardInfo,
     setCardInfo,
     tweakTrack,
@@ -168,7 +154,7 @@ export function AppDialogs({
   const { currentTrack, progressRef } = player;
   const { addTracksToCollection, leaveDeletedPlaylist, renameOwnPlaylist, deleteOwnPlaylist } =
     targets;
-  const { libAccount, expireSession, setLibCategory } = library;
+  const { libAccount, expireSession, showLibrary } = library;
   const { loadUserPlaylists, loadLibrary } = libraryActions;
   const { updateOffer, setUpdateOffer, installAppUpdateRef } = update;
 
@@ -225,17 +211,6 @@ export function AppDialogs({
             onClose={() => setChannelPick(null)}
           />
         )}
-        {localLibOpen !== null && (
-          <LocalLibrary
-            lang={lang}
-            start={localLibOpen === 'all' ? undefined : localLibOpen}
-            onClose={() => setLocalLibOpen(null)}
-            onPlay={(tracks, index, title) => {
-              setLocalLibOpen(null);
-              if (tracks[index]) void handleItemClick(tracks[index], title, tracks);
-            }}
-          />
-        )}
         {cardInfo && (
           <ShareCardDialog lang={lang} info={cardInfo} onClose={() => setCardInfo(null)} />
         )}
@@ -257,7 +232,7 @@ export function AppDialogs({
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
         {newCollectionFor && (
           <CollectionDialog
-            lang={lang}
+            t={t}
             onClose={() => setNewCollectionFor(null)}
             onDone={(id, name) => {
               setNewCollectionFor(null);
@@ -340,7 +315,7 @@ export function AppDialogs({
         open={npOpen}
         onClose={() => setNpOpen(false)}
         onCreated={() => {
-          setLibCategory('playlists');
+          showLibrary('playlists');
           loadLibrary('playlists');
         }}
         onSessionExpired={() => {

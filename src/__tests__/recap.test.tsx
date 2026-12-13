@@ -100,7 +100,7 @@ describe('listening recap', () => {
     expect(invoke).toHaveBeenCalledWith('lib_collection_save', {
       id: null,
       name: expect.stringContaining('Zenith top 1'),
-      folder: '',
+      rule: null,
     });
     expect(invoke).toHaveBeenCalledWith(
       'lib_collection_add',

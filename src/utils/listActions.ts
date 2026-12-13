@@ -15,8 +15,6 @@ export type ListActions = {
   t: (typeof translations)['en'];
   enqueue: (tracks: Track[]) => void;
   targets: ListTarget[];
-  /** Kolekcje mogły się zmienić od ostatniego otwarcia menu. */
-  refresh: () => void;
 };
 
 let now: ListActions | null = null;

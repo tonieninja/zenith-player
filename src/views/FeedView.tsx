@@ -10,7 +10,7 @@ import {
   setSaved,
   type Track,
 } from '../api/youtube';
-import { FAVORITES_ID, FOR_YOU_ID } from '../app/shared';
+import { FOR_YOU_ID } from '../app/shared';
 import type { Account } from '../app/useAccount';
 import type { Browse } from '../app/useBrowse';
 import type { FeedState } from '../app/useFeedState';
@@ -269,10 +269,7 @@ export function FeedView({
   ) : (
     <>
       {(activeTab === 'home' ||
-        (activeTab === 'mood' &&
-          !isBrowseMood(activeMood) &&
-          activeMood !== FAVORITES_ID &&
-          activeMood !== FOR_YOU_ID)) && (
+        (activeTab === 'mood' && !isBrowseMood(activeMood) && activeMood !== FOR_YOU_ID)) && (
         <MoodChips
           chips={homeChips}
           activeCategory={activeMood}
@@ -283,15 +280,14 @@ export function FeedView({
           t={t}
         />
       )}
-      {activeTab === 'mood' &&
-        browseTitle &&
-        !isBrowseMood(activeMood) &&
-        activeMood !== FAVORITES_ID && <h2 className="moods-genres-heading">{browseTitle}</h2>}
+      {activeTab === 'mood' && browseTitle && !isBrowseMood(activeMood) && (
+        <h2 className="moods-genres-heading">{browseTitle}</h2>
+      )}
       {activeTab === 'mood' &&
         browseTitle &&
         !artistHeader &&
         !collectionPage &&
-        (isBrowseMood(activeMood) || activeMood === FAVORITES_ID) &&
+        isBrowseMood(activeMood) &&
         sections[0]?.title !== browseTitle && (
           <h2 className="library-section-title">{browseTitle}</h2>
         )}

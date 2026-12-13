@@ -1,9 +1,7 @@
 import type { CSSProperties } from 'react';
 import { Heart, ListMusic, ListPlus, Maximize2, Minimize2 } from 'lucide-react';
-import { listCollections } from '../../api/library';
 import type { Track } from '../../api/youtube';
 import type { CastState } from '../../app/useCastState';
-import type { Dialogs } from '../../app/useDialogs';
 import type { KaraokeState } from '../../app/useKaraoke';
 import type { LyricsLoader } from '../../app/useLyricsLoader';
 import type { LyricsState } from '../../app/useLyricsState';
@@ -50,7 +48,6 @@ import { VoteCounts } from './VoteCounts';
 interface PlayerViewProps {
   currentTrack: Track;
   player: PlayerState;
-  dialogs: Dialogs;
   castState: CastState;
   lyricsState: LyricsState;
   lang: Language;
@@ -76,7 +73,6 @@ interface PlayerViewProps {
 export function PlayerView({
   currentTrack,
   player,
-  dialogs,
   castState,
   lyricsState,
   lang,
@@ -131,7 +127,6 @@ export function PlayerView({
   const { pluginStates, togglePlugin } = plugins;
   const { toggleSave } = ratings;
   const { setPlAdded, setPlLast, listTargets, plAdded, pickPlaylist, plLast } = targets;
-  const { setLibCollections } = dialogs;
   const { cast } = castState;
   const { seekTo, onLyricLineClick } = seek;
   const { radio, tuneRadio } = radioQueue;
@@ -268,7 +263,6 @@ export function PlayerView({
                   onOpen={() => {
                     setPlAdded([]);
                     setPlLast(lastPlaylist());
-                    void listCollections().then(setLibCollections);
                   }}
                   trigger={<ListPlus size={17} aria-hidden="true" />}
                   items={lastFirst(

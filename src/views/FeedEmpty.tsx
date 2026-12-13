@@ -1,4 +1,4 @@
-import { FAVORITES_ID, FOR_YOU_ID } from '../app/shared';
+import { FOR_YOU_ID } from '../app/shared';
 import type { Browse } from '../app/useBrowse';
 import type { FeedState } from '../app/useFeedState';
 import type { HomeFeed } from '../app/useHome';
@@ -29,11 +29,6 @@ export function FeedEmpty({ feeds, lang, t, nav, handleSearch, home, browse }: F
       <button type="button" className="primary-action-btn empty-state-retry" onClick={openForYou}>
         {t.retry}
       </button>
-    </div>
-  ) : activeTab === 'mood' && activeMood === FAVORITES_ID ? (
-    <div className="empty-state-message">
-      <h2>{t.favsEmptyTitle}</h2>
-      <p>{t.favsEmptyDesc}</p>
     </div>
   ) : activeTab === 'mood' && browseEmptyKind === 'episodes' ? (
     <div className="empty-state-message">

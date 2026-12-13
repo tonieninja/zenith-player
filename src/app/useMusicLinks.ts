@@ -51,7 +51,7 @@ export function useMusicLinks({
   handleItemClick,
   startFromVideoRef,
 }: MusicLinksDeps) {
-  const { libAuthed, setLibCategory } = library;
+  const { libAuthed, showLibrary } = library;
   const { setPmOpen, setPmLink } = dialogs;
   // klik w powiadomienie: jedna premiera otwiera swój album, kilka stronę nowości
   const openReleaseRef = useLatest(async (id: string) => {
@@ -74,7 +74,7 @@ export function useMusicLinks({
         if (folders.length) {
           if (addLocalFolders(folders)) pushToast(tt.dropFoldersAdded);
           if (!tracks.length) {
-            setLibCategory('local');
+            showLibrary('local');
             navigateTo('library');
           }
         }
