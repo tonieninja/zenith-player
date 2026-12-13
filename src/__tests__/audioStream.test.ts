@@ -22,7 +22,10 @@ it('sends the title along, so a file from the library wins over the stream', () 
   void getAudioStream({ id: 'bbbbbbbbbbb', title: 'Song', artist: 'Band', durationSec: 61 });
   expect(invokeMock).toHaveBeenLastCalledWith('track_stream_url', {
     videoId: 'bbbbbbbbbbb',
-    track: { title: 'Song', artist: 'Band', duration: 61 },
+    track: { title: 'Song', artist: 'Band', duration: 61, upload: false },
     fresh: null,
   });
+  // plik wgrany na konto musi dać znać, że gość go nie odtworzy
+  void getAudioStream({ id: 'ccccccccccc', title: 'Mine', upload: '' });
+  expect(invokeMock.mock.lastCall![1]).toMatchObject({ track: { upload: true } });
 });

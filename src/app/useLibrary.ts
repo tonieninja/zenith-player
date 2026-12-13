@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { listAccounts, rememberAccount } from '../api/accounts';
 import { loadShelfTracks, useOwnShelf } from '../api/library';
 import { loadLocalLibrary } from '../api/localLibrary';
+import { deleteUploads, type UploadProgress, uploadSummary } from '../api/uploads';
 import {
   clearAuthCache,
   extendLibrarySections,
   getAccountProfile,
   getLibrary,
   getUserPlaylists,
+  invalidateLibraryCache,
   isLoggedIn,
   isOwnCategory,
   type LibraryCategory,
@@ -20,7 +22,8 @@ import {
   SessionExpiredError,
   type Track,
 } from '../api/youtube';
-import { type Language, translations } from '../i18n';
+import { pushToast } from '../components/Toast';
+import { errorText, type Language, translations } from '../i18n';
 import {
   DOWNLOADS_ID,
   entryToTrack,
@@ -31,6 +34,7 @@ import {
 import { TRANSFER_SAVED } from '../api/transfer';
 import { mergeFavoriteTracks } from '../utils/favorites';
 import { guestSections, ownHistory } from '../utils/guestLibrary';
+import { tracksLabel } from '../utils/playlists';
 import type { LibraryState } from './useLibraryState';
 import type { Navigation } from './useNavigation';
 
@@ -196,10 +200,10 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
         setLibLoading(false);
         window.clearTimeout(safety);
         prefetchLibrary(lang, category);
-        void extendLibrarySections(category, lang, sections).then((more) => {
-          if (reqId !== libReqIdRef.current) return;
-          if (more !== sections) setLibSections(more);
-        });
+        const show = (more: Section[]) => {
+          if (reqId === libReqIdRef.current && more !== sections) setLibSections(more);
+        };
+        void extendLibrarySections(category, lang, sections, show).then(show);
       } catch (e) {
         if (reqId === libReqIdRef.current && e instanceof SessionExpiredError) {
           setLibAuthed(false);
@@ -257,7 +261,43 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
     });
   }, [open]);
 
+  const [uploads, setUploads] = useState<UploadProgress | null>(null);
+  const onUploads = useEffectEvent((now: UploadProgress) => {
+    setUploads(now.report ? null : now);
+    if (!now.report) return;
+    const t = translations[lang];
+    const { added, big, failed, expired } = now.report;
+    const text = uploadSummary(now.report, t);
+    if (text) pushToast(text, big.length + failed.length ? 'error' : 'success', 8000);
+    if (expired) setSessionExpired(true);
+    if (!added) return;
+    invalidateLibraryCache();
+    if (open === 'uploads' || open === 'uploadAlbums') void loadLibrary(open);
+  });
+  useEffect(() => {
+    const off = listen<UploadProgress>('uploads', (e) => onUploads(e.payload));
+    return () => void off.then((f) => f());
+  }, []);
+  const removeUploads = async (tracks: Track[]) => {
+    const t = translations[lang];
+    const { gone, error } = await deleteUploads(tracks, lang);
+    if (error) pushToast(errorText(t, error), 'error');
+    if (!gone.size) return;
+    invalidateLibraryCache();
+    setLibSections((prev) =>
+      prev
+        .map((s) => ({ ...s, items: s.items.filter((i) => !gone.has(i.id)) }))
+        .filter((s) => s.items.length)
+    );
+    pushToast(
+      t.pmRemoved.replace('{count}', () => tracksLabel(gone.size, t)),
+      'success'
+    );
+  };
+
   return {
+    uploads,
+    removeUploads,
     userPlaylistsSeqRef,
     loadUserPlaylists,
     refreshAccountProfile,

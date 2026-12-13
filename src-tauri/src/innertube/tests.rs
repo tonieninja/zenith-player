@@ -1280,6 +1280,82 @@ async fn playlist_page_reads_episodes_for_later() {
 }
 
 #[tokio::test]
+async fn own_uploaded_files_keep_their_album_cover_and_delete_id() {
+    let cover = "https://i9.ytimg.com/vi_locker/uuuuuuuuuuu/locker.png?sqp=abc&rs=def";
+    let album = format!("{UPLOADED_ALBUM}b_po_1");
+    let link = |id: &str| json!({ "browseEndpoint": { "browseId": id } });
+    let col = |name: &str, to: Value| {
+        json!({ "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [
+            { "text": name, "navigationEndpoint": to }
+        ]}}})
+    };
+    let watch = json!({ "watchEndpoint": {
+        "videoId": "uuuuuuuuuuu",
+        "watchEndpointMusicSupportedConfigs": { "watchEndpointMusicConfig": {
+            "musicVideoType": "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
+        }},
+    }});
+    let delete = json!({ "menuNavigationItemRenderer": { "navigationEndpoint": {
+        "confirmDialogEndpoint": { "content": { "confirmDialogRenderer": { "confirmButton": {
+            "buttonRenderer": { "command": { "musicDeletePrivatelyOwnedEntityCommand": {
+                "entityId": "t_po_1"
+            }}}
+        }}}}
+    }}});
+    let row = json!({ "musicResponsiveListItemRenderer": {
+        "playlistItemData": { "videoId": "uuuuuuuuuuu" },
+        "thumbnail": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+            { "url": cover, "width": 120, "height": 120 }
+        ]}}},
+        "flexColumns": [
+            col("Mine", watch),
+            col("Me", link("FEmusic_library_privately_owned_artist_detaila_po_1")),
+            col("Demo", link(&album)),
+        ],
+        "fixedColumns": [{ "musicResponsiveListItemFixedColumnRenderer": { "text": text("5:46") } }],
+        "menu": { "menuRenderer": { "items": [delete] } },
+    }});
+    let shuffle = json!({ "musicResponsiveListItemRenderer": {
+        "flexColumns": [col("Shuffle all", json!({}))],
+        "navigationEndpoint": { "watchPlaylistEndpoint": { "playlistId": "MLPT" } },
+    }});
+    let page = |rows: Value| list_page(json!([{ "musicShelfRenderer": { "contents": rows } }]));
+    let shelves = parse_shelves(&page(json!([shuffle, row, item("bbbbbbbbbbb", "B")])), &l());
+    let [mine, other] = &shelves[0].items[..] else {
+        panic!("{shelves:?}")
+    };
+    assert_eq!(mine.upload.as_deref(), Some("t_po_1"));
+    assert_eq!(
+        (mine.artist.as_str(), mine.duration_sec),
+        ("Me", Some(346.0))
+    );
+    assert_eq!(mine.album_id.as_deref(), Some(album.as_str()));
+    assert_eq!(mine.album.as_deref(), Some("Demo"));
+    assert_eq!([&mine.cover_small, &mine.cover_large], [cover, cover]);
+    assert_eq!(other.upload, None);
+
+    let mut opened = page(json!([row]));
+    opened["header"] = json!({ "musicDetailHeaderRenderer": {
+        "title": text("Demo"),
+        "subtitle": { "runs": [
+            { "text": "Album" }, { "text": " • " },
+            { "text": "Me", "navigationEndpoint": link("FEmusic_library_x") },
+            { "text": " • " }, { "text": "2015" },
+        ]},
+    }});
+    let (http, _) = answering(opened);
+    let page = playlist_page(&ctx(SIGNED, http, "en"), &l(), &album, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        (page.title.as_str(), page.album_artist.as_str()),
+        ("Demo", "Me")
+    );
+    assert_eq!(page.tracks[0].upload.as_deref(), Some("t_po_1"));
+    assert_eq!(page.saved, None);
+}
+
+#[tokio::test]
 async fn album_page_gives_the_header_artist_for_tracks_without_one() {
     let no_artist = json!({ "musicResponsiveListItemRenderer": {
         "playlistItemData": { "videoId": "aaaaaaaaaaa" },

@@ -33,7 +33,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 url = "2"
 semver = "1"
 tauri-plugin-http = { version = "2.10", features = ["unsafe-headers"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "fs"] }
 axum = { version = "0.8", features = ["ws"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "rustls-tls-native-roots", "system-proxy", "http2", "charset", "stream", "blocking", "json", "gzip", "brotli"] }
 getrandom = "0.2"

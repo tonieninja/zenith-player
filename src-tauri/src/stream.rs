@@ -521,6 +521,8 @@ pub struct TrackHint {
     artist: String,
     title: String,
     duration: Option<f64>,
+    #[serde(default)]
+    upload: bool,
 }
 
 /// Adres dla okna; plik z lokalnej biblioteki wygrywa ze streamem, więc dopasowanie idzie przed szukaniem adresu.
@@ -533,6 +535,9 @@ pub async fn track_stream_url(
 ) -> Result<Option<String>, String> {
     if let Some(t) = track {
         crate::local_files::bind(&video_id, &t.artist, &t.title, t.duration);
+        if t.upload {
+            player::note_upload(&video_id);
+        }
     }
     get_stream_url(app, video_id, fresh).await
 }
@@ -664,6 +669,9 @@ async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio
         ));
         return None;
     }
+    if player::is_upload(video_id) {
+        return uploaded_audio(video_id).await;
+    }
     if let Some(got) = premium_audio(video_id).await {
         crate::mark(format!("layer premium {video_id}"));
         return Some(got);
@@ -754,6 +762,29 @@ async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio
         "[Zenith] no stream for {video_id}: {}",
         player::failure_of(video_id).unwrap_or("?")
     ));
+    None
+}
+
+async fn uploaded_audio(video_id: &str) -> Option<DirectAudio> {
+    for delay in resolve_plan::retry_delays_ms() {
+        let Some(a) = auth() else {
+            player::note_kind(video_id, "gone");
+            return None;
+        };
+        if *delay > 0 {
+            tokio::time::sleep(Duration::from_millis(*delay)).await;
+            player::fresh_start();
+            crate::player_js::forget();
+        }
+        let got = run_clients(video_id, resolve_plan::UPLOADED, Some(&a)).await;
+        if got.is_some() || player::rate_limited() {
+            return got;
+        }
+    }
+    if player::failure_of(video_id).is_none() {
+        player::note_kind(video_id, "blocked");
+    }
+    crate::diag::error(format!("[Zenith] no stream for the uploaded {video_id}"));
     None
 }
 

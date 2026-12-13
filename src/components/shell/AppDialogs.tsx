@@ -1,6 +1,6 @@
 import { lazy, type RefObject, Suspense } from 'react';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { LogOut } from 'lucide-react';
+import { LogOut, Trash2 } from 'lucide-react';
 import type { Track, TrackLikeStatus } from '../../api/youtube';
 import type { Account } from '../../app/useAccount';
 import type { AccountSwitch } from '../../app/useAccountSwitch';
@@ -15,6 +15,7 @@ import type { PlaylistTargets } from '../../app/usePlaylistTargets';
 import type { Ratings } from '../../app/useRatings';
 import { type Language, type Strings, translations } from '../../i18n';
 import { GITHUB_RELEASES } from '../../utils/appUpdate';
+import { tracksLabel } from '../../utils/playlists';
 import { ConfirmDialog } from '../dialogs/ConfirmDialog';
 import { FolderDialog } from '../dialogs/FolderDialog';
 import { NewPlaylistDialog } from '../dialogs/NewPlaylistDialog';
@@ -130,6 +131,8 @@ export function AppDialogs({
     setCloseAsk,
     logoutAsk,
     setLogoutAsk,
+    uploadsAsk,
+    setUploadsAsk,
     channelPick,
     setChannelPick,
     cardInfo,
@@ -171,7 +174,7 @@ export function AppDialogs({
   const { addTracksToCollection, leaveDeletedPlaylist, renameOwnPlaylist, deleteOwnPlaylist } =
     targets;
   const { libAccount, expireSession, showLibrary } = library;
-  const { loadUserPlaylists, loadLibrary } = libraryActions;
+  const { loadUserPlaylists, loadLibrary, removeUploads } = libraryActions;
   const { updateOffer, setUpdateOffer, installAppUpdateRef } = update;
 
   return (
@@ -192,6 +195,29 @@ export function AppDialogs({
           </button>
           <button type="button" className="np-create-btn" onClick={() => void answerCloseAsk(true)}>
             {t.trayCloseKeep}
+          </button>
+        </ConfirmDialog>
+      )}
+      {uploadsAsk && (
+        <ConfirmDialog
+          title={t.upDeleteTitle}
+          text={t.upDeleteDesc.replace('{count}', () => tracksLabel(uploadsAsk.length, t))}
+          testId="uploads-confirm"
+          onClose={() => setUploadsAsk(null)}
+        >
+          <button type="button" className="np-cancel-btn" onClick={() => setUploadsAsk(null)}>
+            {t.pmCancel}
+          </button>
+          <button
+            type="button"
+            className="settings-logout-btn"
+            onClick={() => {
+              setUploadsAsk(null);
+              void removeUploads(uploadsAsk);
+            }}
+          >
+            <Trash2 size={16} />
+            {t.upDelete}
           </button>
         </ConfirmDialog>
       )}

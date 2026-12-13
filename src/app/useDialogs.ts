@@ -49,6 +49,7 @@ export function useDialogs() {
   const [fdEdit, setFdEdit] = useState<FolderEdit | null>(null);
 
   const [logoutAsk, setLogoutAsk] = useState(false);
+  const [uploadsAsk, setUploadsAsk] = useState<Track[] | null>(null);
   // otwarte okno wyboru kanału; niepusta lista przyszła już po logowaniu
   const [channelPick, setChannelPick] = useState<ChannelInfo[] | null>(null);
   const [closeAsk, setCloseAsk] = useState(false);
@@ -95,6 +96,8 @@ export function useDialogs() {
     setFdEdit,
     logoutAsk,
     setLogoutAsk,
+    uploadsAsk,
+    setUploadsAsk,
     channelPick,
     setChannelPick,
     closeAsk,

@@ -1532,6 +1532,8 @@ pub fn run() {
             innertube::ytm_account,
             innertube::ytm_action,
             innertube::cover::playlist_cover,
+            innertube::uploads::uploads_add,
+            innertube::uploads::uploads_stop,
             innertube::releases::releases_follow,
             innertube::releases::releases_list,
             innertube::releases::releases_check,

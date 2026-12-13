@@ -524,6 +524,7 @@ export default function App() {
     addCurrentToPlaylist,
     trackActions,
     loadLibrary,
+    askUploads: dialogs.setUploadsAsk,
   });
   const pickSuggestion = useCallback(
     (item: Track) => void handleItemClick(item),

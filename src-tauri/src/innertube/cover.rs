@@ -45,13 +45,14 @@ fn square(bytes: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-async fn send(
+pub(super) async fn send(
     ctx: &Ctx,
     url: &str,
     headers: &[(&str, &str)],
-    body: Vec<u8>,
+    body: impl Into<reqwest::Body>,
+    secs: u64,
 ) -> Result<reqwest::Response, String> {
-    let http = crate::player::client(UA, 60, false).ok_or("HTTP client unavailable")?;
+    let http = crate::player::client(UA, secs, false).ok_or("HTTP client unavailable")?;
     let mut req = http
         .post(url)
         .header("Origin", ORIGIN)
@@ -69,7 +70,7 @@ async fn send(
     match res.status().as_u16() {
         200..=299 => Ok(res),
         401 => Err(SESSION_EXPIRED.into()),
-        s => Err(format!("cover upload HTTP {s}")),
+        s => Err(format!("upload HTTP {s}")),
     }
 }
 
@@ -81,7 +82,7 @@ async fn upload(ctx: &Ctx, host: &str, jpeg: Vec<u8>) -> Result<String, String> 
         ("X-Goog-Upload-Header-Content-Length", size.as_str()),
         ("X-Goog-Upload-Header-Content-Type", "image/jpeg"),
     ];
-    let res = send(ctx, &format!("{host}{UPLOAD}"), &start, Vec::new()).await?;
+    let res = send(ctx, &format!("{host}{UPLOAD}"), &start, Vec::new(), 60).await?;
     // adres z odpowiedzi dostałby ciasteczko konta, więc bierzemy z niej tylko numer wysyłki
     let id = res
         .headers()
@@ -98,7 +99,7 @@ async fn upload(ctx: &Ctx, host: &str, jpeg: Vec<u8>) -> Result<String, String> 
         ("X-Goog-Upload-Command", "upload, finalize"),
         ("X-Goog-Upload-Offset", "0"),
     ];
-    let res = send(ctx, &url, &finish, jpeg).await?;
+    let res = send(ctx, &url, &finish, jpeg, 60).await?;
     let data: Value = res.json().await.map_err(|e| e.to_string())?;
     data["encryptedBlobId"]
         .as_str()

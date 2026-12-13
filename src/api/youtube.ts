@@ -30,6 +30,7 @@ export {
   isGeneratedMixId,
   toPlaylistBrowseId,
   playlistBrowseCandidates,
+  isAlbumId,
   toPlainPlaylistId,
   isEditablePlaylist,
 } from './ytm/ids';

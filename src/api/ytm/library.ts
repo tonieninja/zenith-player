@@ -18,7 +18,9 @@ export type LibraryCategory =
   | 'artists'
   | 'subscriptions'
   | 'history'
-  | 'podcasts';
+  | 'podcasts'
+  | 'uploads'
+  | 'uploadAlbums';
 
 /** Kategorie z konta YouTube Music. */
 export type YtLibraryCategory = Exclude<LibraryCategory, OwnCategory>;
@@ -35,10 +37,15 @@ export const LIBRARY_BROWSE_IDS: Record<YtLibraryCategory, string> = {
   subscriptions: 'FEmusic_library_corpus_artists',
   history: 'FEmusic_history',
   podcasts: 'FEmusic_library_non_music_audio_list',
+  uploads: 'FEmusic_library_privately_owned_tracks',
+  uploadAlbums: 'FEmusic_library_privately_owned_releases',
 };
 
-// limit chroni tylko przed pętlą bez końca
-const LIBRARY_PAGE_LIMIT = 40;
+// 100 tys. pozycji po 25 na stronę, czyli tyle, ile plików wolno wgrać na konto
+const LIBRARY_PAGE_LIMIT = 4000;
+// strona bez niczego nowego bywa, gdy wszystkie jej utwory zniknęły z YouTube; kilka z rzędu to pętla
+const DRY_PAGES = 3;
+const SHOW_EVERY = 10;
 const LIBRARY_CACHE_TTL_MS = 10 * 60 * 1000;
 
 function libraryCacheKey(category: LibraryCategory, lang: Language) {
@@ -46,9 +53,9 @@ function libraryCacheKey(category: LibraryCategory, lang: Language) {
 }
 
 // token leży przy swojej liście: wspólny dla kategorii zabierał ten, kto pierwszy sięgnął po drugą stronę
-async function appendLibraryPage(entry: LibraryEntry, lang: Language) {
+async function appendLibraryPage(entry: LibraryEntry, lang: Language): Promise<boolean> {
   const token = entry.next;
-  if (!token) return;
+  if (!token) return false;
   const cont = await browsePage(lang, { continuation: token }, 14000);
   const last = entry.sections[entry.sections.length - 1];
   const seen = new Set(last.items.map((i) => i.id));
@@ -60,6 +67,7 @@ async function appendLibraryPage(entry: LibraryEntry, lang: Language) {
   }
   entry.sections = [...entry.sections.slice(0, -1), { ...last, items }];
   entry.next = cont.next !== token ? cont.next : null;
+  return items.length > last.items.length;
 }
 
 async function fetchLibraryHead(category: YtLibraryCategory, lang: Language) {
@@ -72,7 +80,7 @@ async function fetchLibraryHead(category: YtLibraryCategory, lang: Language) {
   };
   if (!entry.sections.length) return entry;
   // nieudana druga strona nie kasuje pierwszej, a token czeka na doczytanie reszty
-  await appendLibraryPage(entry, lang).catch(() => undefined);
+  await appendLibraryPage(entry, lang).catch(() => false);
   if (epoch === libraryEpoch) librarySectionCache.set(libraryCacheKey(category, lang), entry);
   return entry;
 }
@@ -89,12 +97,21 @@ function libraryHead(category: YtLibraryCategory, lang: Language): Promise<Libra
   return run;
 }
 
-function readWholeLibrary(entry: LibraryEntry, lang: Language): Promise<void> {
+function readWholeLibrary(
+  entry: LibraryEntry,
+  lang: Language,
+  show: LibraryEntry['show']
+): Promise<void> {
   if (!entry.next || !entry.sections.length) return Promise.resolve();
   const epoch = libraryEpoch;
+  entry.show = show ?? entry.show;
   entry.rest ??= (async () => {
-    for (let i = 0; entry.next && i < LIBRARY_PAGE_LIMIT && epoch === libraryEpoch; i += 1)
-      await appendLibraryPage(entry, lang);
+    let dry = 0;
+    for (let i = 1; entry.next && i <= LIBRARY_PAGE_LIMIT && dry < DRY_PAGES; i += 1) {
+      dry = (await appendLibraryPage(entry, lang)) ? 0 : dry + 1;
+      if (epoch !== libraryEpoch) return;
+      if (i % SHOW_EVERY === 0) entry.show?.(withOverrides(entry.sections));
+    }
   })()
     // zostaje to, co przyszło; następne pytanie o całość zacznie od tej samej strony
     .catch(() => undefined)
@@ -102,14 +119,29 @@ function readWholeLibrary(entry: LibraryEntry, lang: Language): Promise<void> {
   return entry.rest;
 }
 
-/** Reszta kategorii pokazanej z pierwszych stron. */
+/** Wiersz wgranego utworu ma okładkę 120 px, a jego album tę samą w 544. */
+async function sharpenUploads(entry: LibraryEntry, lang: Language) {
+  const albums = (await getLibrary('uploadAlbums', lang, { whole: true })).flatMap((s) => s.items);
+  const covers = new Map(albums.map((a) => [a.id, a.coverLarge || a.cover]));
+  entry.sections = entry.sections.map((s) => ({
+    ...s,
+    items: s.items.map((i) => {
+      const cover = covers.get(i.albumId ?? '');
+      return cover ? { ...i, cover, coverLarge: cover } : i;
+    }),
+  }));
+}
+
+/** Reszta kategorii pokazanej z pierwszych stron; `show` dostaje kolejne porcje długiej listy. */
 export async function extendLibrarySections(
   category: YtLibraryCategory,
   lang: Language,
-  sections: Section[]
+  sections: Section[],
+  show?: (sections: Section[]) => void
 ): Promise<Section[]> {
   if (!sections.length) return sections;
-  const whole = await getLibrary(category, lang, { whole: true });
+  const whole = await getLibrary(category, lang, { whole: true, show });
+  if (category === 'uploads') return whole;
   // bez nowych stron ta sama referencja, żeby Biblioteka nie renderowała się drugi raz po nic
   const count = (list: Section[]) => list.reduce((n, s) => n + s.items.length, 0);
   return count(whole) > count(sections) ? whole : sections;
@@ -147,14 +179,20 @@ export function prefetchLibrary(lang: Language, except?: LibraryCategory) {
 export async function getLibrary(
   category: YtLibraryCategory,
   lang: Language,
-  opts: { whole?: boolean; bypassCache?: boolean; strict?: boolean } = {}
+  opts: {
+    whole?: boolean;
+    show?: LibraryEntry['show'];
+    bypassCache?: boolean;
+    strict?: boolean;
+  } = {}
 ): Promise<Section[]> {
   if (!(await isLoggedIn())) return [];
   const hit = opts.bypassCache ? null : librarySectionCache.get(libraryCacheKey(category, lang));
   try {
     const entry =
       hit && Date.now() - hit.at < LIBRARY_CACHE_TTL_MS ? hit : await libraryHead(category, lang);
-    if (opts.whole) await readWholeLibrary(entry, lang);
+    if (opts.whole) await readWholeLibrary(entry, lang, opts.show);
+    if (opts.whole && category === 'uploads') await sharpenUploads(entry, lang);
     return withOverrides(entry.sections);
   } catch (e) {
     const status = failureStatus(e);

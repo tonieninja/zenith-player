@@ -152,6 +152,37 @@ describe('signed-in library', () => {
     expect(await extendLibrarySections('artists', 'en', filled)).toBe(filled);
   });
 
+  it('reads past 1025 uploads, shows them as they come and gives them the album cover', async () => {
+    const song = (n: number): Track => ({ ...item(`up${n}`, `Song ${n}`, 'track'), albumId: 'A' });
+    const last = 60;
+    answer((_cmd, args) => {
+      if (args.browseId === 'FEmusic_library_privately_owned_releases')
+        return page([{ ...item('A', 'Demo', 'album'), coverLarge: 'big.png' }]);
+      const n = Number(String(args.continuation ?? 'p0').slice(1));
+      // dwie strony pod rząd bez dostępnych utworów to jeszcze nie koniec listy
+      const gap = n === 20 || n === 21;
+      const songs = gap ? [] : Array.from({ length: 25 }, (_, i) => song(n * 25 + i));
+      return page(songs, n < last ? `p${n + 1}` : null);
+    });
+    const first = await getLibrary('uploads', 'en');
+    const grown: number[] = [];
+    const all = await extendLibrarySections('uploads', 'en', first, (s) =>
+      grown.push(s[0].items.length)
+    );
+    expect(all[0].items).toHaveLength((last + 1 - 2) * 25);
+    expect(grown.length).toBeGreaterThan(3);
+    expect(grown).toEqual([...grown].sort((a, b) => a - b));
+    expect(new Set(all[0].items.map((i) => i.coverLarge))).toEqual(new Set(['big.png']));
+    expect(peekLibraryCache('uploads', 'en')![0].items[0].coverLarge).toBe('big.png');
+  });
+
+  it('stops when the next pages bring nothing new', async () => {
+    let n = 0;
+    answer(() => page([item('VLPLsame', 'Same')], `t${(n += 1)}`));
+    await extendLibrarySections('playlists', 'en', await getLibrary('playlists', 'en'));
+    expect(calls('ytm_browse_page').length).toBeLessThan(8);
+  });
+
   // pięć stron po jednej playliście; strona 3 raz pada, gdy test tego chce
   const pagedPlaylists = (failOnce = false) => {
     let broken = failOnce;

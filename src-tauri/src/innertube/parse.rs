@@ -70,6 +70,9 @@ pub struct Track {
     /// „1 gru • 3 godz. 40 min”, gotowy napis YouTube przy odcinku.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Tylko przy własnym pliku wgranym na konto: id do usunięcia, puste, gdy YouTube go nie podał.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upload: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -338,7 +341,7 @@ pub fn is_video_id(id: &str) -> bool {
 const YTIMG_BASE: &str = "https://i.ytimg.com/vi/";
 const LETTER_COVER: &str = "data:image/svg+xml;charset=utf-8,";
 
-fn encode_uri_component(s: &str) -> String {
+pub(super) fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 2);
     for b in s.bytes() {
         if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
@@ -382,7 +385,8 @@ fn optimized_cover(url: &str, size: Size) -> String {
         Some(rest) => format!("https://{rest}"),
         None => url.to_string(),
     };
-    if u.contains("ytimg.com/vi") {
+    // okładka wgranego pliku (vi_locker) ma podpis na jeden rozmiar, więc adres zostaje bez zmian
+    if u.contains("ytimg.com/vi/") {
         let res = if matches!(size, Size::Small) {
             "/mqdefault.jpg"
         } else {
@@ -690,6 +694,8 @@ struct Refs {
     play_count: Option<String>,
 }
 
+pub(super) const UPLOADED_ALBUM: &str = "FEmusic_library_privately_owned_release_detail";
+
 // wykonawca (UC…) i album (MPRE…) z runów bylinu, żeby dało się otworzyć ich strony, oraz licznik odtworzeń
 fn refs_from_runs<'a>(runs: impl IntoIterator<Item = &'a Value>) -> Refs {
     let mut out = Refs::default();
@@ -703,7 +709,9 @@ fn refs_from_runs<'a>(runs: impl IntoIterator<Item = &'a Value>) -> Refs {
         };
         if out.artist_id.is_none() && id.starts_with("UC") {
             out.artist_id = Some(id.into());
-        } else if out.album_id.is_none() && id.starts_with("MPRE") {
+        } else if out.album_id.is_none()
+            && (id.starts_with("MPRE") || id.starts_with(UPLOADED_ALBUM))
+        {
             out.album_id = Some(id.into());
             out.album = non_empty(js_text(&run["text"]).trim());
         }
@@ -807,24 +815,44 @@ pub fn episode_about(page: &Value) -> String {
         .into()
 }
 
-fn is_episode(r: &Value) -> bool {
-    // własny wiersz mają tylko odcinki; tylko w nim są te dwa pola
-    if t(&r["secondTitle"]) || t(&r["playbackProgress"]) {
-        return true;
-    }
+fn has_video_type(r: &Value, kind: &str) -> bool {
     let play = &r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]
         ["musicPlayButtonRenderer"]["playNavigationEndpoint"];
-    [&r["onTap"], &r["navigationEndpoint"], play]
+    let title = &flex_runs(r, 0)[0]["navigationEndpoint"];
+    [&r["onTap"], &r["navigationEndpoint"], play, title]
         .iter()
         .any(|n| {
             n["watchEndpoint"]["watchEndpointMusicSupportedConfigs"]["watchEndpointMusicConfig"]
                 ["musicVideoType"]
-                == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+                == kind
         })
 }
 
-/// Odcinek: wykonawcą jest audycja, a data i długość idą do dopisku.
-fn with_episode(mut track: Track, r: &Value, l: &Labels) -> Track {
+fn is_episode(r: &Value) -> bool {
+    // własny wiersz mają tylko odcinki; tylko w nim są te dwa pola
+    t(&r["secondTitle"])
+        || t(&r["playbackProgress"])
+        || has_video_type(r, "MUSIC_VIDEO_TYPE_PODCAST_EPISODE")
+}
+
+pub const UPLOADED_TYPE: &str = "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK";
+
+fn upload_id(r: &Value) -> Option<String> {
+    let delete = |i: &Value| {
+        let ask = &i["menuNavigationItemRenderer"]["navigationEndpoint"]["confirmDialogEndpoint"];
+        let button = &ask["content"]["confirmDialogRenderer"]["confirmButton"]["buttonRenderer"];
+        text(&button["command"]["musicDeletePrivatelyOwnedEntityCommand"]["entityId"])
+            .map(String::from)
+    };
+    has_video_type(r, UPLOADED_TYPE).then(|| {
+        let menu = arr(&r["menu"]["menuRenderer"]["items"]);
+        menu.iter().find_map(delete).unwrap_or_default()
+    })
+}
+
+/// Odcinek: wykonawcą jest audycja, a data i długość idą do dopisku. Wgrany plik dostaje swoje id.
+fn with_kind(mut track: Track, r: &Value, l: &Labels) -> Track {
+    track.upload = upload_id(r);
     if !is_episode(r) {
         return track;
     }
@@ -1084,7 +1112,7 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
         let mut track = track_of(r, id, kind, title, artist, vid.as_deref());
         items.push(if kind == "track" {
             track.history_token = history_token(r);
-            with_episode(with_refs(track, refs_from_runs(row_runs(r))), r, l)
+            with_kind(with_refs(track, refs_from_runs(row_runs(r))), r, l)
         } else {
             track
         });
@@ -1339,7 +1367,7 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
                 .unwrap_or_else(|| l.various_artists.clone());
             let track = track_of(panel, vid.clone(), "track", title, artist, Some(&vid));
             let track = with_refs(track, refs_from_runs(byline_runs));
-            out.push(with_episode(track, panel, l));
+            out.push(with_kind(track, panel, l));
         }
         return;
     }
@@ -1357,7 +1385,7 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
             item_artist(r, l),
             Some(&vid),
         );
-        out.push(with_episode(
+        out.push(with_kind(
             with_refs(track, refs_from_runs(row_runs(r))),
             r,
             l,

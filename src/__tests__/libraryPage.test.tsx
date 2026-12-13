@@ -25,6 +25,8 @@ let rows: ReturnType<typeof song>[];
 let files: { id: string; title: string; size: number }[];
 let unknown: string[];
 let hold: Promise<void> | null;
+let signedIn = false;
+let uploaded: Track[] = [];
 const calls: [string, Record<string, unknown>][] = [];
 const called = (cmd: string) => calls.filter(([c]) => c === cmd).map(([, a]) => a);
 
@@ -51,15 +53,28 @@ vi.mock('@tauri-apps/api/core', () => ({
     }
     if (cmd === 'downloads_list') return files;
     if (cmd === 'downloads_delete') files = files.filter((f) => f.id !== args.id);
+    if (cmd === 'ytm_signed_in') return signedIn;
+    if (cmd === 'ytm_browse_page') {
+      const items =
+        signedIn && args.browseId === 'FEmusic_library_privately_owned_tracks' ? uploaded : [];
+      return { sections: [{ title: 'Section', items }], next: null, chips: [] };
+    }
     if (cmd === 'db_recent') return [{ ...song('heard'), type: 'track', cover: '' }];
     return [];
   },
 }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => undefined }));
+const heard = new Map<string, (e: { payload: unknown }) => void>();
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: async (name: string, cb: (e: { payload: unknown }) => void) => {
+    heard.set(name, cb);
+    return () => undefined;
+  },
+}));
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({}) }));
 vi.mock('../components/LocalFilesSetting', () => ({ LocalFilesSetting: () => null }));
 
 const { refreshShelf } = await import('../api/library');
+const { uploadSummary } = await import('../api/uploads');
 const { useDialogs } = await import('../app/useDialogs');
 const { useFavoritesSave } = await import('../app/useFavoritesSave');
 const { useFeedState } = await import('../app/useFeedState');
@@ -79,6 +94,7 @@ const t = translations.en;
 const noop = () => undefined;
 const handleItemClick = vi.fn();
 const rate = vi.fn();
+let actions: ReturnType<typeof useLibrary>;
 let nav: ReturnType<typeof useNavigation>;
 let library: ReturnType<typeof useLibraryState>;
 let dialogs: ReturnType<typeof useDialogs>;
@@ -95,6 +111,7 @@ function Page() {
     lyricsState: { activeLyricLineRef: { current: 0 } },
   } as unknown as Parameters<typeof useNavigation>[0]);
   const libraryActions = useLibrary({ library, lang: 'en', nav });
+  actions = libraryActions;
   useFavoritesSave({ library, t });
   const filter = useTrackFilter({ pluginStates: {} });
   const common = {
@@ -110,6 +127,7 @@ function Page() {
     applyTrackRating: rate,
     trackActions: {},
     loadLibrary: libraryActions.loadLibrary,
+    askUploads: dialogs.setUploadsAsk,
     libraryActions,
     dialogs,
     account: {},
@@ -167,6 +185,7 @@ beforeEach(async () => {
   files = [];
   unknown = [];
   hold = null;
+  signedIn = false;
   setListActions({ t, enqueue: noop, targets: [] });
   el = document.body.appendChild(document.createElement('div'));
   root = createRoot(el);
@@ -308,4 +327,52 @@ it('shows favorites saved here and follows a removed heart', async () => {
   expect(titles()).toEqual(['s']);
   await act(async () => library.setSavedTracks([]));
   expect(el.textContent).toContain(t.favsEmptyTitle);
+});
+
+it('uploads files with a progress bar, lists them and asks before deleting one', async () => {
+  signedIn = true;
+  uploaded = [
+    { ...song('mine'), type: 'track', cover: 'c', upload: 't_po_1' },
+    { ...song('two'), type: 'track', cover: 'c', upload: 't_po_2' },
+  ];
+  await act(async () => {
+    library.setAuthBootstrapping(false);
+    library.setLibAuthed(true);
+  });
+  await go('uploads');
+  expect(titles()).toEqual(['mine', 'two']);
+  await click(button(t.upAdd));
+  expect(called('uploads_add')).toEqual([{ lang: 'en' }]);
+  const tell = async (payload: object) => {
+    await act(async () => heard.get('uploads')!({ payload }));
+    await settle();
+  };
+  await tell({ done: 1, total: 3, percent: 40, report: null });
+  expect(el.querySelector('.uploads-bar')!.textContent).toContain('Uploading 2 of 3 · 40%');
+  await click(button(t.upStop));
+  expect(called('uploads_stop')).toHaveLength(1);
+  const asked = called('ytm_browse_page').length;
+  const report = { added: 1, known: 0, big: [], failed: [], stopped: true, expired: false };
+  await tell({ done: 3, total: 3, percent: 0, report });
+  expect(button(t.upAdd)).toBeTruthy();
+  expect(called('ytm_browse_page').length).toBeGreaterThan(asked);
+
+  await pickFirst();
+  await click(button(t.upDelete));
+  expect(called('ytm_action')).toEqual([]);
+  await act(async () => actions.removeUploads(dialogs.uploadsAsk!));
+  await settle();
+  expect(called('ytm_action')).toMatchObject([
+    { endpoint: 'music/delete_privately_owned_entity', body: { entityId: 't_po_1' } },
+  ]);
+  expect(titles()).toEqual(['two']);
+  await go('uploadAlbums');
+  expect(el.querySelector('.library-chip.active')!.textContent).toBe(t.libUploads);
+});
+
+it('sums up an upload in plain words', () => {
+  const none = { added: 0, known: 0, big: [], failed: [], stopped: false, expired: false };
+  expect(uploadSummary(none, t)).toBe('');
+  const text = uploadSummary({ ...none, known: 2, big: ['a', 'b', 'c', 'd'] }, t);
+  expect(text).toBe('Already in your account: 2. Over 300 MB: a, b, c….');
 });

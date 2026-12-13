@@ -98,6 +98,14 @@ pub fn began() {
 
 async fn resolve(id: &str) -> Option<String> {
     let e = engine()?;
+    let own = |t: &Value| t["id"] == id && t["upload"].is_string();
+    if h(|h| {
+        h.plan["queue"]
+            .as_array()
+            .is_some_and(|q| q.iter().any(own))
+    }) {
+        crate::player::note_upload(id);
+    }
     crate::stream::get_stream_url(e.app.clone()?, id.to_string(), None)
         .await
         .ok()

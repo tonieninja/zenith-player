@@ -20,6 +20,7 @@ pub mod cover;
 pub mod credits;
 mod parse;
 pub mod releases;
+pub mod uploads;
 
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, chart_countries,
@@ -28,14 +29,16 @@ use parse::{
     parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
     says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
     suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Credits, Labels, MoodGroup,
-    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track,
+    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
 };
+
+pub use parse::UPLOADED_TYPE;
 
 const ORIGIN: &str = "https://music.youtube.com";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SESSION_EXPIRED: &str = "session expired";
 // tylko zmiany, których używa frontend; ciasteczko konta nie może podpisać dowolnego wywołania z okna
-const ACTIONS: [&str; 9] = [
+const ACTIONS: [&str; 10] = [
     "playlist/create",
     "playlist/delete",
     "browse/edit_playlist",
@@ -45,6 +48,7 @@ const ACTIONS: [&str; 9] = [
     "subscription/subscribe",
     "subscription/unsubscribe",
     "feedback",
+    "music/delete_privately_owned_entity",
 ];
 
 pub(crate) struct Ctx {
@@ -373,6 +377,13 @@ async fn playlist_page(
             .unwrap_or_default()
     } else if browse_id.starts_with("MPSP") {
         title.clone()
+    } else if browse_id.starts_with(UPLOADED_ALBUM) {
+        // „Album • Wykonawca • 2015”, a tylko wykonawca jest linkiem
+        let runs =
+            find_renderer(&data, "musicDetailHeaderRenderer").map(|h| &h["subtitle"]["runs"]);
+        let linked = |r: &&Value| r["navigationEndpoint"].is_object();
+        let names = runs.map_or(&[][..], arr).iter().find(linked);
+        names.map_or_else(String::new, |r| artist_names(std::slice::from_ref(r)))
     } else {
         String::new()
     };

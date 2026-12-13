@@ -13,6 +13,8 @@ export interface LibraryEntry {
   sections: Section[];
   next: string | null;
   rest?: Promise<void>;
+  /** Dostaje to, co już doczytano, zanim przyjdzie całość. */
+  show?: (sections: Section[]) => void;
 }
 export const librarySectionCache = new Map<string, LibraryEntry>();
 export const searchCache = new Map<string, { data: SearchPage; ts: number }>();

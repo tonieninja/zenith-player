@@ -33,7 +33,8 @@ export async function getAudioStream(
   }
 
   const { title, artist = '', durationSec } = track;
-  const hint = title ? { title, artist, duration: durationSec ?? null } : null;
+  const upload = track.upload !== undefined;
+  const hint = title ? { title, artist, duration: durationSec ?? null, upload } : null;
   const task: Promise<string | null> = (async () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const started = Date.now();

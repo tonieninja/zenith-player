@@ -542,20 +542,36 @@ pub async fn pick_file(
     label: &'static str,
     types: &'static [&'static str],
 ) -> Result<Option<PathBuf>, String> {
+    let picked = ask_for(window, label, types, |d| d.pick_file()).await?;
+    Ok(picked.map(|f| f.path().to_path_buf()))
+}
+
+/// Jak `pick_file`, ale wielu plików naraz; pusto, gdy okno zamknięto.
+pub async fn pick_files(
+    window: &tauri::WebviewWindow,
+    label: &'static str,
+    types: &'static [&'static str],
+) -> Result<Vec<PathBuf>, String> {
+    let picked = ask_for(window, label, types, |d| d.pick_files()).await?;
+    let files = picked.unwrap_or_default();
+    Ok(files.iter().map(|f| f.path().to_path_buf()).collect())
+}
+
+async fn ask_for<F: std::future::Future + Send + 'static>(
+    window: &tauri::WebviewWindow,
+    label: &'static str,
+    types: &'static [&'static str],
+    open: impl FnOnce(rfd::AsyncFileDialog) -> F + Send + 'static,
+) -> Result<F::Output, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let parent = window.clone();
     window
         .run_on_main_thread(move || {
-            let _ = tx.send(
-                rfd::AsyncFileDialog::new()
-                    .set_parent(&parent)
-                    .add_filter(label, types)
-                    .pick_file(),
-            );
+            let dialog = rfd::AsyncFileDialog::new().set_parent(&parent);
+            let _ = tx.send(open(dialog.add_filter(label, types)));
         })
         .map_err(|e| e.to_string())?;
-    let picked = rx.await.map_err(|e| e.to_string())?.await;
-    Ok(picked.map(|f| f.path().to_path_buf()))
+    Ok(rx.await.map_err(|e| e.to_string())?.await)
 }
 
 /// Systemowe okno wyboru folderu; Ok(None), gdy użytkownik je zamknął bez wyboru.

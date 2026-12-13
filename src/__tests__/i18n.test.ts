@@ -51,6 +51,7 @@ describe('backend errors', () => {
     expect(errorText(t, 'not a Zenith backup')).toBe(t.errNotBackup);
     expect(errorText(t, 'backup from a newer Zenith')).toBe(t.errNewerBackup);
     expect(errorText(t, 'backup too big')).toBe(t.errBackupTooBig);
+    expect(errorText(t, 'session expired')).toBe(t.sessionExpired);
   });
 });
 

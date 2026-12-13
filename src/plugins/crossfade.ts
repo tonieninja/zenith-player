@@ -1,3 +1,4 @@
+import { isAlbumId } from '../api/ytm/ids';
 import { storedFlag } from '../lyrics/flag';
 import { ZenithPlugin } from './types';
 
@@ -64,7 +65,5 @@ export function planAutoTransition(opts: {
 }
 
 export function isAlbumCollectionId(id: string | null | undefined): boolean {
-  if (!id) return false;
-  const plain = id.startsWith('VL') ? id.slice(2) : id;
-  return plain.startsWith('MPREb') || plain.startsWith('OLAK5uy');
+  return !!id && isAlbumId(id);
 }

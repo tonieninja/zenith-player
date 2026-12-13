@@ -27,6 +27,8 @@ export interface Track {
   note?: string;
   /** Tylko przy odcinku podcastu: strona audycji (MPSP…) albo pusto, gdy jej nie znamy. */
   show?: string;
+  /** Tylko przy pliku wgranym na konto: id do usunięcia albo pusto, gdy YouTube go nie podał. */
+  upload?: string;
   /** Tylko w kolekcjach: odsłuchy policzone od razu z listą, do sortowania. */
   own?: { plays: number; last: number | null };
 }

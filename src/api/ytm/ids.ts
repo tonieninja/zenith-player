@@ -42,6 +42,10 @@ export function toPlainPlaylistId(id: string): string {
   return id.startsWith('VL') ? id.slice(2) : id;
 }
 
+/** Album z katalogu albo z plików wgranych na konto. */
+export const isAlbumId = (id: string) =>
+  /^(MPREb|OLAK5uy|FEmusic_library_privately_owned_release)/.test(toPlainPlaylistId(id));
+
 /** Lista układana przez Zenitha: miks z historii albo radio z kilku wykonawców. */
 export const isOwnMix = (id: string) => id.startsWith('mix:');
 
