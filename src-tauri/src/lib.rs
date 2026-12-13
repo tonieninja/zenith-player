@@ -305,7 +305,7 @@ async fn open_google_login(app: tauri::AppHandle) -> Result<(), String> {
         .join("webview-google-login");
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
 
-    let url = windows::app_url(login_nav::LOADING_PAGE)?;
+    let url = tauri::WebviewUrl::App(login_nav::LOADING_PAGE.into());
 
     let app_nav = app.clone();
     let app_page = app.clone();

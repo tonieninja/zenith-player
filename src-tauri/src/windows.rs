@@ -206,17 +206,6 @@ fn main_monitor_rect(app: &AppHandle) -> Option<(f64, f64, f64, f64)> {
     ))
 }
 
-pub(crate) fn app_url(page: &str) -> Result<WebviewUrl, String> {
-    if cfg!(debug_assertions) {
-        let raw = format!("http://localhost:1420/{}", page);
-        raw.parse::<url::Url>()
-            .map(WebviewUrl::External)
-            .map_err(|e| e.to_string())
-    } else {
-        Ok(WebviewUrl::App(page.into()))
-    }
-}
-
 pub fn close_auxiliary_windows(app: &AppHandle) {
     for label in AUX_WINDOW_LABELS {
         if let Some(win) = app.get_webview_window(label) {
@@ -943,7 +932,7 @@ pub async fn open_lyrics_overlay(app: AppHandle) -> Result<(), String> {
     let builder = crate::proxy::through(WebviewWindowBuilder::new(
         &app,
         "lyrics-overlay",
-        app_url("overlay.html")?,
+        WebviewUrl::App("overlay.html".into()),
     ))
     .additional_browser_args(&merged_webview_args())
     .enable_clipboard_access()
@@ -1142,7 +1131,7 @@ pub async fn open_lyrics_second_screen(app: AppHandle) -> Result<(), String> {
     let builder = crate::proxy::through(WebviewWindowBuilder::new(
         &app,
         "lyrics-second",
-        app_url("overlay.html")?,
+        WebviewUrl::App("overlay.html".into()),
     ))
     .additional_browser_args(&merged_webview_args())
     .enable_clipboard_access()
@@ -1198,7 +1187,7 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
     let builder = crate::proxy::through(WebviewWindowBuilder::new(
         &app,
         "mini-player",
-        app_url("mini.html")?,
+        WebviewUrl::App("mini.html".into()),
     ))
     .additional_browser_args(&merged_webview_args())
     .enable_clipboard_access()
