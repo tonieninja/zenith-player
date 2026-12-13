@@ -19,6 +19,9 @@ it sleeps and after it was dropped.
 `offline.spec.ts` plays a YouTube song from the tray through its own proxy, cuts the connection for a minute and
 checks that the song waits and goes on from the same second. It needs YouTube, so CI skips it.
 
+`update.spec.ts` runs only on CI, for a release tag: it installs the last release, gives it some history and
+favorites, lets it update itself to the new installer from a local copy of GitHub, and looks for the same data.
+
 The test app never touches an installed Zenith. Its own profile, `%APPDATA%\com.zenithplayer.qa` and the same
 folder in `%LOCALAPPDATA%`, is deleted before each run.
 
