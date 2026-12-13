@@ -21,9 +21,9 @@ use parse::{
     about_text, account_profile, artist_header, continuation_token, created_playlist_id,
     extract_all_tracks, find_renderer, home_chips, is_generated_mix_id, like_status, mood_groups,
     page_library, parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips,
-    related_browse_id, runs_text, says_logged_in, says_logged_out, search_chips, suggestions,
-    AccountProfile, ArtistHeader, Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip,
-    Section, Suggestions, Track,
+    related_browse_id, runs_text, says_logged_in, says_logged_out, search_chips, suggested_songs,
+    suggestions, suggestions_token, AccountProfile, ArtistHeader, Chip, Labels, MoodGroup,
+    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, Track,
 };
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -297,6 +297,8 @@ pub struct PlaylistPage {
     playlist_id: Option<String>,
     /// Brak, gdy strony nie da się zapisać: własna playlista albo miks.
     saved: Option<bool>,
+    /// Token propozycji pod własną playlistą.
+    suggest: Option<String>,
 }
 
 async fn playlist_page(
@@ -340,6 +342,7 @@ async fn playlist_page(
     Ok(PlaylistPage {
         playlist_id,
         saved,
+        suggest: suggestions_token(&data),
         tracks: extract_all_tracks(root, l),
         next: continuation_token(root),
         empty: false,
@@ -396,6 +399,30 @@ pub async fn ytm_playlist_page(
         continuation,
     )
     .await
+}
+
+#[derive(Serialize)]
+pub struct SuggestedPage {
+    tracks: Vec<Track>,
+    next: Option<String>,
+}
+
+async fn suggested_page(ctx: &Ctx, l: &Labels, token: String) -> Result<SuggestedPage, String> {
+    let data = post_json(ctx, "browse", json!({ "continuation": token }), 14).await?;
+    let (tracks, next) = suggested_songs(&data, l);
+    Ok(SuggestedPage { tracks, next })
+}
+
+/// Utwory, które YouTube podpowiada do własnej playlisty.
+#[tauri::command]
+pub async fn ytm_playlist_suggestions(
+    webview: Webview,
+    lang: String,
+    labels: Labels,
+    continuation: String,
+) -> Result<SuggestedPage, String> {
+    let ctx = Ctx::new(&webview, &lang)?;
+    suggested_page(&ctx, &labels, continuation).await
 }
 
 #[derive(Serialize)]

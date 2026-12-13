@@ -4663,6 +4663,62 @@ button.modal-close-icon {
   text-overflow: ellipsis;
 }
 
+.suggest-shelf {
+  margin: 28px clamp(16px, 3vw, 52px) 0;
+  padding-top: 20px;
+  border-top: 1px solid rgb(var(--ink) / 0.08);
+}
+
+.suggest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+  padding: 0 14px;
+}
+
+.suggest-head h2 {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.suggest-head p,
+.suggest-note {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.suggest-note {
+  padding: 0 14px;
+}
+
+.suggest-spin {
+  display: block;
+  margin: 16px auto;
+}
+
+.suggest-shelf .np-cancel-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+}
+
+.suggest-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 14px;
+}
+
+.suggest-row > .collection-row {
+  flex: 1;
+  min-width: 0;
+}
+
 /* w długiej liście przesuwanie wiersza przy najechaniu wygląda jak drżenie */
 .collection-row:hover {
   transform: none;

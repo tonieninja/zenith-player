@@ -1756,9 +1756,9 @@ export default function App() {
         // kolekcja z wklejonego linku przychodzi bez nazwy, więc bierzemy ją z nagłówka strony
         let named: OpenedCollection = collection;
         const learn = (info: PlaylistInfo = {}, partial = true) => {
-          const { playlistId, saved } = info;
+          const { playlistId, saved, suggest } = info;
           const title = collection.title || info.title || '';
-          named = { ...collection, title, playlistId, saved, partial };
+          named = { ...collection, title, playlistId, saved, suggest, partial };
           lastCollectionRef.current = named;
           if (!collection.title && info.title) setBrowseTitle(info.title);
         };
@@ -7099,6 +7099,20 @@ export default function App() {
       'success'
     );
   });
+  const addSuggestedRef = useLatest(async (track: Track) => {
+    const list = collectionPage?.collection;
+    const page = feedSeqRef.current.mood;
+    if (!list || !(await addCurrentToPlaylist(list, false, track))) return false;
+    if (page === feedSeqRef.current.mood)
+      setSections((prev) =>
+        prev.map((s) =>
+          s.items.some((i) => i.id === track.id) ? s : { ...s, items: [...s.items, track] }
+        )
+      );
+    return true;
+  });
+  const addSuggested = useCallback((x: Track) => addSuggestedRef.current(x), [addSuggestedRef]);
+
   const removeLabel =
     activeMood === FAVORITES_ID ? t.ctxRemoveFav : ownPlaylist ? t.pmRemove : undefined;
   const collectionRemoval = useMemo(
@@ -8649,6 +8663,7 @@ export default function App() {
                           onQueue={queueCollection}
                           onRadio={playCollectionRadio}
                           remove={collectionRemoval}
+                          onAdd={ownPlaylist ? addSuggested : undefined}
                           t={t}
                         />
                       </div>

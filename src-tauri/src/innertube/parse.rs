@@ -1220,6 +1220,26 @@ pub fn page_library(data: &Value, browse_id: &str) -> (Option<String>, Option<bo
     (id.map(String::from), saved)
 }
 
+/// Token półki „Propozycje”: wisi przy liście sekcji, a nie przy utworach, i tylko na własnej playliście.
+pub fn suggestions_token(data: &Value) -> Option<String> {
+    find_renderer(data, "musicEditablePlaylistDetailHeaderRenderer")?;
+    let list = &data["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+        ["sectionListRenderer"];
+    let last = arr(&list["contents"]).last().unwrap_or(&NULL);
+    continuation_token(&list["continuations"]).or_else(|| {
+        last.get("continuationItemRenderer")
+            .and_then(|_| continuation_token(last))
+    })
+}
+
+/// Propozycje i token następnych; odświeżenie oddaje samą półkę, bez listy sekcji.
+pub fn suggested_songs(data: &Value, l: &Labels) -> (Vec<Track>, Option<String>) {
+    let reloaded = &data["continuationContents"]["musicShelfContinuation"];
+    let shelf = find_renderer(data, "musicShelfRenderer").unwrap_or(reloaded);
+    let next = &shelf["continuations"][0]["reloadContinuationData"]["continuation"];
+    (extract_all_tracks(shelf, l), text(next).map(String::from))
+}
+
 pub const BROWSE_PARAMS_SEP: &str = "::";
 
 pub fn mood_groups(data: &Value) -> Vec<MoodGroup> {

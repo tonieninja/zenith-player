@@ -1302,6 +1302,8 @@ export type PlaylistInfo = {
   playlistId?: string;
   /** Brak, gdy YouTube nie pozwala zapisać: własna playlista albo miks. */
   saved?: boolean;
+  /** Token propozycji, tylko przy własnej playliście. */
+  suggest?: string;
 };
 
 /** `partial`: strona opuszczona w trakcie wczytywania, więc „Wstecz” otwiera ją od nowa. */
@@ -1389,6 +1391,7 @@ type PlaylistPage = {
   title?: string;
   playlistId?: string | null;
   saved?: boolean | null;
+  suggest?: string | null;
 };
 
 const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
@@ -1397,6 +1400,13 @@ const playlistPage = (lang: Language, browseId: string | null, continuation: str
     labels: labels(lang),
     browseId,
     continuation,
+  });
+
+export const playlistSuggestions = (token: string, lang: Language) =>
+  invoke<{ tracks: Track[]; next: string | null }>('ytm_playlist_suggestions', {
+    lang,
+    labels: labels(lang),
+    continuation: token,
   });
 
 // ponowne wejście w album lub playlistę nie czeka na YouTube; listy LM, SE, WL i miksy RD zmieniają się same
@@ -1479,6 +1489,7 @@ export async function loadPlaylistItems(
           title: head.title || undefined,
           playlistId: head.playlistId ?? undefined,
           saved: head.saved ?? undefined,
+          suggest: head.suggest ?? undefined,
         };
         if (tracks.length) onPage?.(tracks.slice(), info);
         let token = head.next;

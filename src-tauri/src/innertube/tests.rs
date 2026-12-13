@@ -1079,6 +1079,54 @@ async fn album_page_gives_the_header_artist_for_tracks_without_one() {
 }
 
 #[tokio::test]
+async fn own_playlist_gives_a_token_for_suggestions_and_they_can_be_refreshed() {
+    let mut data = playlist_page_of(vec![item("aaaaaaaaaaa", "Own")], vec![]);
+    data["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+        ["sectionListRenderer"]["continuations"] =
+        json!([{ "nextContinuationData": { "continuation": "s1" } }]);
+    // cudza playlista ma w tym miejscu token podobnych list, a nie propozycji
+    assert_eq!(suggestions_token(&data), None);
+    data["contents"]["twoColumnBrowseResultsRenderer"]["tabs"] =
+        json!([{ "musicEditablePlaylistDetailHeaderRenderer": {} }]);
+    let (http, _) = answering(data);
+    let page = playlist_page(&ctx("", http, "en"), &l(), "VLPLmine", None)
+        .await
+        .unwrap();
+    assert_eq!(ids(&page.tracks), ["aaaaaaaaaaa"]);
+    assert_eq!((page.next, page.suggest.as_deref()), (None, Some("s1")));
+
+    let shelf = |id: &str, next: &str| {
+        json!({
+            "contents": [item(id, "Song")],
+            "continuations": [{ "reloadContinuationData": { "continuation": next } }],
+        })
+    };
+    let first = json!({ "continuationContents": { "sectionListContinuation": {
+        "contents": [{ "musicShelfRenderer": shelf("bbbbbbbbbbb", "s2") }],
+        "continuations": [{ "nextContinuationData": { "continuation": "related" } }],
+    }}});
+    let reloaded =
+        json!({ "continuationContents": { "musicShelfContinuation": shelf("ccccccccccc", "s3") } });
+    for (answer, id, next) in [
+        (first, "bbbbbbbbbbb", "s2"),
+        (reloaded, "ccccccccccc", "s3"),
+    ] {
+        let (http, log) = answering(answer);
+        let got = suggested_page(&ctx("", http, "en"), &l(), "s1".into())
+            .await
+            .unwrap();
+        assert_eq!(ids(&got.tracks), [id]);
+        assert_eq!(got.next.as_deref(), Some(next));
+        assert_eq!(log.lock().unwrap()[0].body["continuation"], "s1");
+    }
+    // same podobne playlisty to brak propozycji
+    let only_related = json!({ "continuationContents": { "sectionListContinuation": {
+        "contents": [{ "musicCarouselShelfRenderer": { "contents": [] } }],
+    }}});
+    assert_eq!(suggested_songs(&only_related, &l()), (vec![], None));
+}
+
+#[tokio::test]
 async fn playlist_continuation_reads_appended_items_and_the_next_token() {
     let items = [
         item("mix00000001", "A"),

@@ -1497,6 +1497,7 @@ pub fn run() {
             innertube::ytm_browse_page,
             innertube::ytm_mood_groups,
             innertube::ytm_playlist_page,
+            innertube::ytm_playlist_suggestions,
             innertube::ytm_resolve_url,
             innertube::ytm_playlist_details,
             innertube::ytm_next_queue,
