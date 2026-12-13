@@ -1,7 +1,7 @@
 @import './lyricsTypography.css';
 
 .synced-lyrics-rail {
-  --font-size: clamp(18px, 2.15vw, 26px);
+  --font-size: calc(clamp(18px, 2.15vw, 26px) * var(--lyrics-scale, 1));
   --slide-ease: cubic-bezier(0.22, 1, 0.36, 1);
   flex: 1;
   min-height: 0;

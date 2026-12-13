@@ -13,6 +13,7 @@ export type PopoverItem = {
   key: string;
   label: string;
   section?: string;
+  hint?: string;
   danger?: boolean;
   disabled?: boolean;
   keepOpen?: boolean;
@@ -207,7 +208,10 @@ export function PopoverMenu({
               item.onSelect();
             }}
           >
-            <span>{item.label}</span>
+            <span>
+              {item.label}
+              {item.hint && <small>{item.hint}</small>}
+            </span>
             {item.mark && <Check size={14} role="img" aria-label={item.mark} />}
           </li>,
         ])}

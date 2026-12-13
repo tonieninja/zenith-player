@@ -386,7 +386,7 @@ export function clearCaches() {
   browseCache.clear();
   searchCache.clear();
   suggestCache.clear();
-  clearLyricsCache();
+  void clearLyricsCache();
   browseEpoch += 1;
   invalidateLibraryCache();
   deletedPlaylists.clear();
