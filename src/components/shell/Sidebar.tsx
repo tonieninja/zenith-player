@@ -23,6 +23,7 @@ import type { HistoryNav } from '../../app/useHistoryNav';
 import type { HomeFeed } from '../../app/useHome';
 import type { LibraryState } from '../../app/useLibraryState';
 import type { Navigation } from '../../app/useNavigation';
+import { DROP_FAVORITES } from '../../app/useTrackDrag';
 import type { Strings } from '../../i18n';
 import { withKey } from '../../plugins/keyboardShortcuts';
 import { scrollBehavior } from '../../utils/motion';
@@ -225,6 +226,7 @@ export function Sidebar({
             title={t.favs}
             onKeyDown={clickOnKey}
             onClick={() => openLibrary('favorites')}
+            data-drop-list={DROP_FAVORITES}
           >
             <Heart size={18} />
             <span>{t.favs}</span>

@@ -56,6 +56,7 @@ import { useStreams } from './app/useStreams';
 import { useSystemControls } from './app/useSystemControls';
 import { useTrackActions } from './app/useTrackActions';
 import { useTrackFilter } from './app/useTrackFilter';
+import { useTrackDrag } from './app/useTrackDrag';
 import { useTrackMenu } from './app/useTrackMenu';
 import { useTrackPages } from './app/useTrackPages';
 import { useTransport } from './app/useTransport';
@@ -442,6 +443,11 @@ export default function App() {
     menu,
   });
   const { startFromVideoRef } = trackActions;
+  useTrackDrag((tracks) => {
+    if (tracks.every((x) => savedTracks.some((s) => s.id === x.id))) pushToast(t.saved, 'info');
+    const batch = { tail: Promise.resolve<unknown>(null) };
+    for (const track of tracks) applyTrackRating('LIKE', track, batch);
+  });
   const links = useMusicLinks({
     library,
     dialogs,

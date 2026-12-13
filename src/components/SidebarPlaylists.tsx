@@ -102,12 +102,13 @@ function Rows<I extends Pin>({
         });
         const moves =
           items.length > 1 ? [move('up', t.moveUp, i - 1), move('down', t.moveDown, i + 1)] : [];
-        const Icon =
-          collectionOf(item.id) !== null ? Archive : item.type === 'artist' ? UserRound : ListMusic;
+        const own = collectionOf(item.id);
+        const Icon = own !== null ? Archive : item.type === 'artist' ? UserRound : ListMusic;
         return (
           <div
             key={item.id}
             data-reorder={i}
+            data-drop-list={own === null ? item.id : `collection:${own}`}
             className={`nav-item playlist-link user-playlist-link ${rowClass(i)}${
               item.id === activeId ? ' active' : ''
             }`}

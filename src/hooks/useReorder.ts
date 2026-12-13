@@ -7,6 +7,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
+import { edgeScroll, scrollerOf } from '../utils/edgeScroll';
 import { useLatest } from './useLatest';
 
 type Drag = { from: number; over: number; pointerId: number; startY: number; moved: boolean };
@@ -17,16 +18,6 @@ export type ReorderHandlers = {
   onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
   onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void;
   onClickCapture: (e: ReactMouseEvent<HTMLElement>) => void;
-};
-
-const scrollerOf = (el: HTMLElement | null) => {
-  let box = el;
-  while (
-    box &&
-    !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))
-  )
-    box = box.parentElement;
-  return box;
 };
 
 /**
@@ -40,15 +31,11 @@ export function useReorder(
 ) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  const scrollRaf = useRef(0);
+  const [scroll] = useState(edgeScroll);
   const skipClick = useRef(false);
   const latest = useLatest({ count, onMove });
 
-  const stopScroll = useCallback(() => {
-    if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
-    scrollRaf.current = 0;
-  }, []);
-  useEffect(() => stopScroll, [stopScroll]);
+  useEffect(() => scroll.stop, [scroll]);
 
   const grab = useCallback(
     (idx: number): ReorderHandlers => {
@@ -65,23 +52,10 @@ export function useReorder(
         }
         return Number(rows[rows.length - 1].dataset.reorder) + 1;
       };
-      const autoScroll = (y: number) => {
-        stopScroll();
-        const box = scrollerOf(listRef.current);
-        if (!box) return;
-        const r = box.getBoundingClientRect();
-        const speed = y < r.top + 48 ? -10 : y > r.bottom - 48 ? 10 : 0;
-        if (!speed) return;
-        const step = () => {
-          box.scrollTop += speed;
-          scrollRaf.current = requestAnimationFrame(step);
-        };
-        scrollRaf.current = requestAnimationFrame(step);
-      };
       const finish = (e: ReactPointerEvent<HTMLElement>, commit: boolean) => {
         const cur = dragRef.current;
         if (!cur || cur.pointerId !== e.pointerId) return;
-        stopScroll();
+        scroll.stop();
         put(null);
         skipClick.current = cur.moved;
         if (!commit || !cur.moved) return;
@@ -110,7 +84,7 @@ export function useReorder(
           const moved = cur.moved || Math.abs(e.clientY - cur.startY) > 4;
           if (!moved) return;
           const over = slotAt(e.clientY);
-          autoScroll(e.clientY);
+          scroll.at(scrollerOf(listRef.current), e.clientY);
           if (over !== cur.over || !cur.moved)
             put({ ...cur, over: over < 0 ? cur.over : over, moved });
         },
@@ -124,7 +98,7 @@ export function useReorder(
         },
       };
     },
-    [latest, listRef, stopScroll]
+    [latest, listRef, scroll]
   );
 
   const rowClass = (idx: number) => {
