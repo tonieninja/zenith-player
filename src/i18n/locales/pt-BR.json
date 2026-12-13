@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Pausa quando você muda para outra janela.",
   "pluginName_ambient-glow": "Brilho ambiente",
   "pluginDesc_ambient-glow": "Um brilho suave nas cores da capa.",
+  "pluginName_visualizer": "Visualizador",
+  "pluginDesc_visualizer": "Barras que se movem com a música na parte de baixo da tela do player e na tela cheia.",
   "pluginName_music-video": "Clipe",
   "pluginDesc_music-video": "Mostra o clipe no lugar da capa, em até 1440p na tela cheia. Os botões Áudio e Vídeo embaixo da capa trocam isso em qualquer música; se a música não tiver imagem, o Zenith toca o clipe dela.",
   "pluginName_smooth-volume": "Volume suave",

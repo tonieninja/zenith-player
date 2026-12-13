@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Pausiert, wenn du zu einem anderen Fenster wechselst.",
   "pluginName_ambient-glow": "Umgebungsleuchten",
   "pluginDesc_ambient-glow": "Ein sanftes Leuchten in den Farben des Covers.",
+  "pluginName_visualizer": "Visualizer",
+  "pluginDesc_visualizer": "Balken, die sich unten in der Wiedergabeansicht und im Vollbild zur Musik bewegen.",
   "pluginName_music-video": "Musikvideo",
   "pluginDesc_music-video": "Zeigt das Musikvideo statt des Covers, im Vollbild mit bis zu 1440p. Die Tasten Audio und Video unter dem Cover schalten das bei jedem Song um; hat der Song selbst kein Bild, spielt Zenith sein Musikvideo.",
   "pluginName_smooth-volume": "Sanfte Lautstärke",

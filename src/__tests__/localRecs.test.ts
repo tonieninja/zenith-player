@@ -8,6 +8,7 @@ const search = vi.fn();
 vi.mock('../api/youtube', () => ({
   getRadioTracks: (...a: unknown[]) => radio(...a),
   searchFilterPage: (...a: unknown[]) => search(...a),
+  VIDEOS_PARAMS: 'videos',
 }));
 
 import { getLocalRecs, interleave } from '../api/localRecs';

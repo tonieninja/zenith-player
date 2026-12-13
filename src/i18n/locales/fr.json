@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Met en pause quand vous passez à une autre fenêtre.",
   "pluginName_ambient-glow": "Lueur d'ambiance",
   "pluginDesc_ambient-glow": "Une lueur douce aux couleurs de la pochette.",
+  "pluginName_visualizer": "Visualiseur",
+  "pluginDesc_visualizer": "Des barres qui bougent avec la musique en bas de la vue du lecteur et en plein écran.",
   "pluginName_music-video": "Clip vidéo",
   "pluginDesc_music-video": "Affiche le clip à la place de la pochette, jusqu'à 1440p en plein écran. Les boutons Audio et Vidéo sous la pochette le changent pour chaque titre ; si le titre n'a pas d'image, Zenith lit son clip.",
   "pluginName_smooth-volume": "Volume progressif",

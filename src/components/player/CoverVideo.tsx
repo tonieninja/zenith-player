@@ -26,7 +26,7 @@ export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, o
   const [hidden, setHidden] = useState(() => document.hidden);
   const [got, setGot] = useState<{ url: string; height: number } | null>(null);
   const url = got?.url;
-  const height = videoHeight((full ? window.innerHeight : TILE_PX) * devicePixelRatio);
+  const height = videoHeight((full ? screen.height : TILE_PX) * devicePixelRatio);
   const [off, setOff] = useState(false);
   const [shown, setShown] = useState(false);
   const bufferingRef = useRef(buffering);

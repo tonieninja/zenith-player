@@ -1025,6 +1025,8 @@
   "pluginDesc_auto-pause-blur": "Pauses when you switch to another window.",
   "pluginName_ambient-glow": "Ambient glow",
   "pluginDesc_ambient-glow": "A soft glow in the colors of the cover art.",
+  "pluginName_visualizer": "Visualizer",
+  "pluginDesc_visualizer": "Bars that move with the music at the bottom of the player view and in full screen.",
   "pluginName_music-video": "Music video",
   "pluginDesc_music-video": "Plays the music video in place of the cover art, up to 1440p in full screen. The Audio and Video buttons under the cover switch it for any song; when the song itself has no picture, Zenith plays its music video instead.",
   "pluginName_smooth-volume": "Smooth volume",
