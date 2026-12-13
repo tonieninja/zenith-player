@@ -127,3 +127,7 @@
 :root[data-skin='contrast'] :is(.yt-card-thumb, .player-mini-cover, .collection-cover, .feed-hero) {
   box-shadow: none;
 }
+
+:root[data-skin='contrast'] .synced-lyrics-rail .lyric-row:not(.is-active) {
+  opacity: 0.75;
+}

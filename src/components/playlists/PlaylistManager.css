@@ -399,16 +399,6 @@
   justify-content: center;
   gap: 12px;
 }
-.pm-dialog-backdrop {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.5);
-  border-radius: inherit;
-  z-index: 5;
-}
 .pm-dialog {
   width: min(460px, 90%);
   padding: 20px;

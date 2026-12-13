@@ -300,6 +300,7 @@ export function LibraryView({
 
   return (
     <div className="library-view">
+      <h1 className="sr-only">{t.library}</h1>
       <div className="library-chips-row" role="group" aria-label={t.library}>
         {LIBRARY_CATEGORIES.filter((c) => !guest || !c.account).map((c) =>
           chip(

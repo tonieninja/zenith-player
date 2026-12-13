@@ -114,8 +114,12 @@ export function PlaylistManager(props: PlaylistManagerProps) {
         </div>
 
         {confirmDelete && active && (
-          <div className="pm-dialog-backdrop" onClick={() => setConfirmDelete(false)}>
-            <div className="pm-dialog" role="alertdialog" onClick={(e) => e.stopPropagation()}>
+          <ModalOverlay
+            label={t.pmDeleteYes}
+            onClick={() => setConfirmDelete(false)}
+            onEscape={() => setConfirmDelete(false)}
+          >
+            <div className="pm-dialog" onClick={(e) => e.stopPropagation()}>
               <p>{fill(t.pmDeleteConfirm, { name: active.title })}</p>
               <div className="pm-dialog-actions">
                 <button className="pm-btn" autoFocus onClick={() => setConfirmDelete(false)}>
@@ -126,7 +130,7 @@ export function PlaylistManager(props: PlaylistManagerProps) {
                 </button>
               </div>
             </div>
-          </div>
+          </ModalOverlay>
         )}
 
         {spotifyOpen && active && (

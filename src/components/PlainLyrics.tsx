@@ -1,4 +1,5 @@
 import { useLyricsExtras } from '../lyrics/extras';
+import { lyricsLang } from '../lyrics/lang';
 import { RubyText } from './RubyText';
 
 /** Tekst bez czasów: przewijany, z romanizacją i tłumaczeniem pod linią, jak tekst zsynchronizowany. */
@@ -13,16 +14,30 @@ export function PlainLyrics({
 }) {
   const lines = text.split('\n');
   const extras = useLyricsExtras(lines, translateTo);
-  if (!extras.length) return <div className={className}>{text}</div>;
+  const songLang = lyricsLang(text);
+  if (!extras.length)
+    return (
+      <div className={className} lang={songLang}>
+        {text}
+      </div>
+    );
   return (
-    <div className={className}>
+    <div className={className} lang={songLang}>
       {lines.map((line, i) => {
         const { roman, trans, ruby } = extras[i] ?? {};
         return (
           <div key={i} className="plain-lyrics-line">
             {ruby ? <RubyText ruby={ruby} /> : line || ' '}
-            {roman && <span className="plain-lyrics-sub plain-lyrics-roman">{roman}</span>}
-            {trans && <span className="plain-lyrics-sub plain-lyrics-trans">{trans}</span>}
+            {roman && (
+              <span className="plain-lyrics-sub plain-lyrics-roman" lang={`${songLang}-Latn`}>
+                {roman}
+              </span>
+            )}
+            {trans && (
+              <span className="plain-lyrics-sub plain-lyrics-trans" lang={translateTo}>
+                {trans}
+              </span>
+            )}
           </div>
         );
       })}

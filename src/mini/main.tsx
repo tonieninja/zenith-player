@@ -3,6 +3,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -27,6 +28,7 @@ import type { Strings } from '../i18n';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { useLyricsExtras } from '../lyrics/extras';
+import { lyricsLang } from '../lyrics/lang';
 import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
 import type { LyricsResult } from '../api/youtube';
 import type { OverlayLyricsLine, OverlayPayload } from '../overlay/types';
@@ -303,6 +305,7 @@ function MiniLyrics({
   const lines = lyr?.synced;
   const offsetMs = lyr?.syncOffsetMs ?? 0;
   const extras = useLyricsExtras(lines?.map((l) => l.text) ?? [], lang);
+  const songLang = useMemo(() => lyricsLang(lines?.map((l) => l.text).join('\n') ?? ''), [lines]);
   // prev to linia, która właśnie schodzi; jej wyjście i wejście następnej to jedno płynne przejście
   const [{ idx, prev, moved }, setPos] = useState({ idx: -1, prev: -1, moved: false });
   const now = useCallback(() => clockNow(clockRef.current), [clockRef]);
@@ -370,7 +373,7 @@ function MiniLyrics({
           <div className="mini-lyric is-next is-ghost">{lines[prev + 1]?.text || ' '}</div>
         </div>
       )}
-      <div className={`mini-lyrics-page${moved ? ' is-entering' : ''}`} key={idx}>
+      <div className={`mini-lyrics-page${moved ? ' is-entering' : ''}`} key={idx} lang={songLang}>
         <div className="mini-lyric is-active">
           {cur?.text ? (
             <LyricKaraokeText
@@ -386,7 +389,7 @@ function MiniLyrics({
           )}
         </div>
         {cur && roman && (
-          <div className="mini-lyric is-sub is-roman">
+          <div className="mini-lyric is-sub is-roman" lang={`${songLang}-Latn`}>
             <LyricKaraokeText
               text={roman}
               active
@@ -397,7 +400,11 @@ function MiniLyrics({
             />
           </div>
         )}
-        {cur && trans && <div className="mini-lyric is-sub is-trans">{trans}</div>}
+        {cur && trans && (
+          <div className="mini-lyric is-sub is-trans" lang={lang}>
+            {trans}
+          </div>
+        )}
         {!(roman && trans) && (
           <div className="mini-lyric is-next" aria-hidden>
             {next?.text || ' '}
@@ -625,19 +632,19 @@ function MiniApp() {
 
   if (!data?.title) {
     return (
-      <div
+      <main
         className={`mini-root${card ? ' is-card' : ''}`}
         onMouseDown={startWindowDrag}
         title={t.auxDrag}
       >
         <span className="mini-idle">{t.nothingPlaying}</span>
         {chips}
-      </div>
+      </main>
     );
   }
 
   return (
-    <div
+    <main
       className={`mini-root${card ? ' is-card' : ''}${showLyrics ? ' has-lyrics' : ''}`}
       style={grad ? ({ '--mini-c1': grad[0], '--mini-c2': grad[1] } as CSSProperties) : undefined}
       onMouseDown={startWindowDrag}
@@ -757,7 +764,7 @@ function MiniApp() {
           lang={lang}
         />
       )}
-    </div>
+    </main>
   );
 }
 

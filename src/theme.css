@@ -69,21 +69,32 @@
   --on-accent: #fff;
 }
 
-/* kolor z okładki albo wybrany przez użytkownika bywa zbyt bliski tłu, więc jasność ma granicę w każdym motywie */
+/* kolor z okładki albo wybrany przez użytkownika: granice jasności dają napisom kontrast 4,5:1 w każdym odcieniu */
 @supports (color: oklch(from red l c h)) {
   :root,
   .on-dark {
-    --primary: oklch(from var(--user-primary, var(--skin-primary, #fff)) max(l, 0.5) c h);
-    --on-primary: oklch(from var(--primary) clamp(0.12, (0.6 - l) * 1000, 1) 0 0);
-    --accent-1: oklch(from var(--accent-base) max(l, 0.5) c h);
-    --accent-fill: oklch(from var(--accent-base-2) min(l, 0.66) c h);
-    --on-accent: oklch(from var(--accent-1) clamp(0.12, (0.6 - l) * 1000, 1) 0 0);
+    --primary: oklch(from var(--user-primary, var(--skin-primary, #fff)) max(l, 0.66) c h);
+    --accent-1: oklch(from var(--accent-base) max(l, 0.66) c h);
+    --accent-2: oklch(from var(--accent-base-2) max(l, 0.66) c h);
+    --accent-fill: oklch(from var(--accent-base-2) min(l, 0.5) c h);
   }
 
   :root[data-theme='light'] {
-    --primary: oklch(from var(--user-primary, var(--skin-primary, #161a29)) min(l, 0.6) c h);
+    --primary: oklch(from var(--user-primary, var(--skin-primary, #161a29)) min(l, 0.5) c h);
     --accent-1: oklch(from var(--accent-base) min(l, 0.5) c h);
-    --accent-2: oklch(from var(--accent-base-2) min(l, 0.6) c h);
+    --accent-2: oklch(from var(--accent-base-2) min(l, 0.5) c h);
+  }
+}
+
+/* tło pod biały napis: luminancja najwyżej 0,18; mnożenie w XYZ nie gasi czerwieni tak jak samo l */
+@supports (color: color(from red xyz calc(x * min(1, 0.18 / y)) y z)) {
+  :root,
+  .on-dark {
+    --fill-k: min(1, 0.18 / y);
+    --accent-fill: color(
+      from var(--accent-base-2) xyz calc(x * var(--fill-k)) calc(y * var(--fill-k))
+        calc(z * var(--fill-k))
+    );
   }
 }
 

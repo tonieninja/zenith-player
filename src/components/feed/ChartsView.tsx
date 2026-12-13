@@ -54,7 +54,7 @@ export const ChartsView = memo(function ChartsView({
   return (
     <div className="explore-view-wrapper" data-testid="charts">
       <div className="page-head">
-        <h2 className="moods-genres-heading">{t.charts}</h2>
+        <h1 className="moods-genres-heading">{t.charts}</h1>
         {page && (
           <Select
             value={country || page.country}

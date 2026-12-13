@@ -642,7 +642,9 @@
   transition: opacity 0.22s;
 }
 
-.yt-card:hover .yt-card-overlay {
+.yt-card:hover .yt-card-overlay,
+.yt-card:focus-visible .yt-card-overlay,
+.yt-card-overlay:focus-within {
   opacity: 1;
 }
 
@@ -666,7 +668,9 @@
   flex-shrink: 0;
 }
 
-.yt-card:hover .yt-card-play-btn {
+.yt-card:hover .yt-card-play-btn,
+.yt-card:focus-visible .yt-card-play-btn,
+.yt-card-play-btn:focus-visible {
   transform: translateY(0) scale(1);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
 }

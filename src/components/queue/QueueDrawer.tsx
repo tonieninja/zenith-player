@@ -148,7 +148,7 @@ export const QueueDrawer = memo(function QueueDrawer({
       <aside className="queue-drawer" aria-label={t.openQueue}>
         <div className="queue-drawer-head">
           <div className="queue-drawer-title">
-            <h3>{t.openQueue}</h3>
+            <h2>{t.openQueue}</h2>
             {sortProgress ? (
               <span className="queue-drawer-summary" role="status">
                 {t.queueSortProgress
@@ -252,7 +252,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                         <span
                           className="queue-drag-handle"
                           title={t.queueDragHandle}
-                          aria-label={t.queueDragHandle}
+                          aria-hidden="true"
                           {...grab(idx)}
                         >
                           <GripVertical size={16} />

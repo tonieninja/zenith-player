@@ -387,6 +387,10 @@
 }
 
 /* hero to pulpit, stąd morski kolor */
+:root[data-skin='retro'] .feed-hero-artist {
+  color: #fff;
+}
+
 :root[data-skin='retro'] .feed-hero {
   --accent-1: #fff;
   border: none;

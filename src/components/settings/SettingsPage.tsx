@@ -316,11 +316,11 @@ export function SettingsPage(props: SettingsPageProps) {
           <>
             {groups.map(({ cat, entries }) => (
               <section key={cat} className="settings-section">
-                <h3 className="settings-section-title">
+                <h2 className="settings-section-title">
                   <button type="button" onClick={() => onCategory(cat)}>
                     {catName(cat)}
                   </button>
-                </h3>
+                </h2>
                 {entries.length > 0 && (
                   <div className="settings-list">
                     {entries.map((e) => row(e, hits?.get(e.id) === 'options'))}
@@ -340,7 +340,7 @@ export function SettingsPage(props: SettingsPageProps) {
         ) : (
           <section className="settings-section">
             <header className="settings-head">
-              <h2>{catName(target.cat)}</h2>
+              <h1>{catName(target.cat)}</h1>
               {target.cat !== 'about' && (
                 <ArmedButton
                   key={target.cat}

@@ -1,7 +1,8 @@
-import { memo, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type CSSProperties } from 'react';
 import { LyricKaraokeText } from './LyricKaraokeText';
 import type { LyricsLine } from '../api/youtube';
 import { lyricLineEnd } from '../lyrics/active';
+import { lyricsLang } from '../lyrics/lang';
 import { useLightLyrics } from '../lyrics/light';
 import { useLyricsExtras } from '../lyrics/extras';
 import { reducedMotion } from '../utils/motion';
@@ -75,6 +76,7 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
     synced.map((l) => l.text),
     translateTo
   );
+  const songLang = useMemo(() => lyricsLang(synced.map((l) => l.text).join('\n')), [synced]);
   const activeLineRef = useRef<HTMLButtonElement | HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -105,7 +107,7 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
       className={`synced-lyrics-rail${light ? ' synced-lyrics-rail--light' : ''} ${className}`.trim()}
       style={{ '--slide-ms': `${slideMs}ms`, '--slide-ease': slideEase(slideMs) } as CSSProperties}
     >
-      <div className="synced-lyrics-full-list" ref={listRef}>
+      <div className="synced-lyrics-full-list" ref={listRef} lang={songLang}>
         <div className="synced-lyrics-track" ref={trackRef}>
           {visible.map((line, i) => {
             let state = ' is-upcoming';
@@ -132,8 +134,16 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
               roman || trans || line.bg ? (
                 <span className="lyric-row-stack">
                   {karaoke(line.text, ruby)}
-                  {roman && <span className="lyric-row-sub lyric-row-roman">{karaoke(roman)}</span>}
-                  {trans && <span className="lyric-row-sub lyric-row-trans">{trans}</span>}
+                  {roman && (
+                    <span className="lyric-row-sub lyric-row-roman" lang={`${songLang}-Latn`}>
+                      {karaoke(roman)}
+                    </span>
+                  )}
+                  {trans && (
+                    <span className="lyric-row-sub lyric-row-trans" lang={translateTo}>
+                      {trans}
+                    </span>
+                  )}
                   {line.bg && <span className="lyric-row-sub lyric-row-bg">{line.bg}</span>}
                 </span>
               ) : (

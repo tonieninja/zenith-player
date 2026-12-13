@@ -52,7 +52,7 @@ export const MoodsGenresView = memo(function MoodsGenresView({
 
   return (
     <div className="explore-view-wrapper moods-genres-page">
-      <h2 className="moods-genres-heading">{t.moodsAndGenres}</h2>
+      <h1 className="moods-genres-heading">{t.moodsAndGenres}</h1>
       {groups?.map((group, gi) => (
         <div key={`${group.title}-${gi}`}>
           <h3

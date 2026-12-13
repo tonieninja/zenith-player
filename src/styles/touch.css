@@ -1,0 +1,12 @@
+/* na dotyku nie ma najechania, więc to, co zwykle czeka na kursor, jest widoczne od razu */
+@media (hover: none) {
+  .yt-section-hide,
+  .yt-card-overlay,
+  .queue-drag-handle {
+    opacity: 1;
+  }
+
+  .yt-card-play-btn {
+    transform: none;
+  }
+}

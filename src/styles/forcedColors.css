@@ -1,0 +1,59 @@
+/* wysoki kontrast Windows zabiera tła, a nimi pokazujemy stan i paski; tu rysują je kolory systemu.
+   !important, bo skórki i mini mają mocniejsze selektory, a ten tryb ma z nimi wygrać */
+@media (forced-colors: active) {
+  :is([aria-pressed='true'], [aria-pressed='mixed'], [aria-selected='true']),
+  :is([aria-current='page'], [aria-current='true']):not(.yt-card),
+  .up-next-item.active,
+  .plugin-toggle.on {
+    forced-color-adjust: none !important;
+    background: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  :is([aria-pressed='true'], [aria-pressed='mixed'], [aria-selected='true']) *,
+  :is([aria-current='page'], [aria-current='true']):not(.yt-card) *,
+  .up-next-item.active * {
+    color: inherit !important;
+  }
+
+  .plugin-toggle-knob {
+    background: ButtonText !important;
+  }
+
+  .plugin-toggle.on .plugin-toggle-knob {
+    background: HighlightText !important;
+  }
+
+  .progress-bar-track,
+  .volume-bar-track,
+  .mini-progress {
+    background: GrayText !important;
+  }
+
+  .progress-bar-fill,
+  .volume-bar-fill,
+  .mini-progress-fill,
+  .progress-bar-handle,
+  .mini-seek-thumb,
+  .np-bars i,
+  .recap-bar span {
+    background: Highlight !important;
+  }
+
+  .np-create-btn,
+  .feed-hero-play,
+  .library-signin-btn,
+  .main-play-pause-circle {
+    border: 1px solid ButtonText !important;
+  }
+
+  input[type='range'] {
+    appearance: auto !important;
+  }
+}
+
+@media (forced-colors: active), (prefers-contrast: more) {
+  .synced-lyrics-rail .lyric-row:not(.is-active) {
+    opacity: 0.75 !important;
+  }
+}

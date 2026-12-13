@@ -238,6 +238,7 @@ export function CommandPalette({
     <ModalOverlay
       className="command-palette-overlay"
       testId="command-palette"
+      label={t.paletteTitle}
       onClick={onClose}
       onEscape={onClose}
     >

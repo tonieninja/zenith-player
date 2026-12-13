@@ -1,6 +1,7 @@
 @import '../theme.css';
 @import '../skins/index.css';
 @import '../components/lyricsTypography.css';
+@import '../styles/forcedColors.css';
 
 html.opaque-window,
 html.opaque-window body,
@@ -79,10 +80,10 @@ html.opaque-window .mini-root {
 
 .mini-chips {
   position: absolute;
-  top: 3px;
-  right: 5px;
+  top: 1px;
+  right: 3px;
   display: flex;
-  gap: 4px;
+  gap: 1px;
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.15s ease;
@@ -102,8 +103,8 @@ html.opaque-window .mini-root {
 }
 
 .mini-chip {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   display: grid;
   place-items: center;
   padding: 0;
@@ -610,11 +611,6 @@ html.opaque-window .mini-root {
   gap: 6px;
 }
 
-.is-card .mini-chip {
-  width: 24px;
-  height: 24px;
-}
-
 .is-card .mini-chip:not(.on, :hover) {
   background: rgb(var(--bg) / 0.6);
 }
@@ -657,4 +653,12 @@ html.opaque-window .mini-root {
 .is-card .mini-lyrics {
   margin: 4px 14px;
   border-top: none;
+}
+
+@media (hover: none) {
+  .mini-chips,
+  .is-card :is(.mini-controls, .mini-rail) {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }

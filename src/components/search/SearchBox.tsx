@@ -222,7 +222,7 @@ export const SearchBox = memo(function SearchBox({
         <button
           type="button"
           className="search-palette-btn"
-          aria-label={t.paletteTitle}
+          aria-label={`${t.paletteTitle} (${prettyKey(paletteKey)})`}
           title={t.paletteTitle}
           onClick={onPalette}
         >

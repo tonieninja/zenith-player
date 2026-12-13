@@ -269,14 +269,17 @@
 }
 
 .player-view-artist {
-  margin-top: 6px;
+  padding: 2px 0;
+  margin: 4px 0 -2px;
   font-size: 16px;
   color: var(--text-secondary);
   font-weight: var(--fw-semi);
 }
 
 .player-view-album {
-  margin-top: 2px;
+  /* 24 px wysokości celu bez przesuwania sąsiadów */
+  padding: 3px 0;
+  margin: -1px 0 -3px;
   font-size: 14px;
   color: var(--text-muted);
   font-weight: var(--fw-medium);

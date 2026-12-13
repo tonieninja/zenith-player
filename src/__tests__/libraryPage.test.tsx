@@ -229,7 +229,7 @@ it('checks the songs of a rule it has just saved', async () => {
   await go('collections');
   await click(button('New smart playlist'));
   const dialog = document.querySelector('[data-testid=smart-dialog]')!;
-  await click(dialog.querySelector<HTMLElement>('[aria-label=Tempo]')!);
+  await click(dialog.querySelector<HTMLElement>('[aria-label^=Tempo]')!);
   await click(
     [...dialog.querySelectorAll<HTMLElement>('[role=option]')].find((o) =>
       o.textContent?.startsWith('Fast')

@@ -112,6 +112,7 @@ function Rows<I extends Pin>({
             className={`nav-item playlist-link user-playlist-link ${rowClass(i)}${
               item.id === activeId ? ' active' : ''
             }`}
+            aria-current={item.id === activeId ? 'page' : undefined}
             role="button"
             tabIndex={0}
             onKeyDown={clickOnKey}

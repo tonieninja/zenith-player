@@ -134,7 +134,7 @@ export function Select<T extends string | number>({
         aria-expanded={open}
         aria-controls={listId}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel && current ? `${ariaLabel}: ${current.label}` : ariaLabel}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="zen-select-value">{current?.label}</span>

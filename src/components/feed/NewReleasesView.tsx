@@ -75,7 +75,7 @@ export const NewReleasesView = memo(function NewReleasesView({
   return (
     <div className="explore-view-wrapper" data-testid="new-releases">
       <div className="page-head">
-        <h2 className="moods-genres-heading">{t.newReleases}</h2>
+        <h1 className="moods-genres-heading">{t.newReleases}</h1>
         {canNotify() && (
           <button
             type="button"

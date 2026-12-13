@@ -2,6 +2,7 @@ import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import { readFileSync, existsSync } from 'node:fs';
 import { createHmac, webcrypto } from 'node:crypto';
 import { resolve } from 'node:path';
+import axe from 'axe-core';
 import { lockRemotePage } from '../scripts/build-site.mjs';
 
 const LOG = resolve('src-tauri', process.env.ZENITH_REMOTE_E2E_LOG || 'target-e2e-cmds.log');
@@ -424,4 +425,25 @@ test('reconnect after a drop keeps a single socket', async ({ page }) => {
   await page.waitForTimeout(1500);
   expect(await open()).toBe(1);
   await expect(page.locator('#dot')).toHaveClass(/on/);
+});
+
+test('a screen reader gets a name, a role and enough contrast everywhere', async ({ page }) => {
+  await unlock(page);
+  await page.evaluate(axe.source);
+  for (const scheme of ['dark', 'light'] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const tab of await page.locator('[role=tab]').all()) {
+      await tab.click();
+      await page.waitForTimeout(400);
+      const found = await page.evaluate(async () => {
+        const { violations } = await window.axe.run({
+          rules: { 'target-size': { enabled: true } },
+        });
+        return violations
+          .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+          .map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(', ')}`);
+      });
+      expect.soft(found, `${scheme} ${await tab.textContent()}`).toEqual([]);
+    }
+  }
 });

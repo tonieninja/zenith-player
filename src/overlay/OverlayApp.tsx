@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import type { OverlayPayload } from './types';
@@ -9,6 +9,7 @@ import { headlessLyrics, listenHeadless } from '../utils/headlessFeed';
 import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
 import type { LyricsResult } from '../api/youtube';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
+import { lyricsLang } from '../lyrics/lang';
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import {
   auxEmit,
@@ -76,8 +77,9 @@ function OverlayLines({
   const end = lyricLineEnd(synced, idx);
   const prev = idx > 0 ? synced[idx - 1] : null;
   const next = synced[idx + 1] ?? null;
+  const songLang = useMemo(() => lyricsLang(synced.map((l) => l.text).join('\n')), [synced]);
   return (
-    <div className="ov-lines" key={idx}>
+    <div className="ov-lines" key={idx} lang={songLang}>
       <div className="ov-line ov-line--side ov-line--prev" aria-hidden>
         {prev?.text || '\u00a0'}
       </div>
@@ -97,7 +99,7 @@ function OverlayLines({
               playing={playing}
             />
             {extras?.roman && (
-              <span className="ov-sub ov-sub--roman">
+              <span className="ov-sub ov-sub--roman" lang={`${songLang}-Latn`}>
                 <LyricKaraokeText
                   text={extras.roman}
                   active
@@ -108,7 +110,11 @@ function OverlayLines({
                 />
               </span>
             )}
-            {extras?.trans && <span className="ov-sub ov-sub--trans">{extras.trans}</span>}
+            {extras?.trans && (
+              <span className="ov-sub ov-sub--trans" lang={document.documentElement.lang}>
+                {extras.trans}
+              </span>
+            )}
           </>
         ) : (
           '\u266a'

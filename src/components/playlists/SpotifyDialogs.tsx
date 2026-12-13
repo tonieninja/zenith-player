@@ -1,5 +1,5 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import type { PlaylistEntry } from '../../api/playlistManager';
 import {
   connectSpotify,
@@ -12,26 +12,9 @@ import {
   SPOTIFY_REDIRECT_URI,
   spotifyTokenUnreadable,
 } from '../../api/spotify';
-import { useLatest } from '../../hooks/useLatest';
 import { errorText, type Language, translations } from '../../i18n';
+import { ModalOverlay } from '../ui/ModalOverlay';
 import { fill } from './format';
-
-// fokus na okienko i Escape jak klik w tło; w trakcie dopasowywania close jest puste, więc nic się nie dzieje
-export function useSpotifyDialog(close: (() => void) | undefined) {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const closeRef = useLatest(close);
-  useEffect(() => ref.current?.focus(), []);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || !closeRef.current) return;
-      e.preventDefault();
-      closeRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [closeRef]);
-  return ref;
-}
 
 export function SpotifyExport({
   lang,
@@ -49,7 +32,7 @@ export function SpotifyExport({
   const t = translations[lang];
   const [connected, setConnected] = useState(isSpotifyConnected());
   const [phase, setPhase] = useState<'idle' | 'matching' | 'done'>('idle');
-  const dialogRef = useSpotifyDialog(phase === 'matching' ? undefined : onClose);
+  const close = phase === 'matching' ? undefined : onClose;
   const [progress, setProgress] = useState({ done: 0, total: entries.length });
   const [result, setResult] = useState<ExportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -71,15 +54,8 @@ export function SpotifyExport({
   };
 
   return (
-    <div className="pm-dialog-backdrop" onClick={phase === 'matching' ? undefined : onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="pm-dialog pm-spotify"
-        role="dialog"
-        aria-label={t.pmSpotify}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalOverlay onClick={close} onEscape={close}>
+      <div className="pm-dialog pm-spotify" onClick={(e) => e.stopPropagation()}>
         <h3>{t.pmSpotify}</h3>
         {!connected ? (
           <SpotifyConnect
@@ -147,7 +123,7 @@ export function SpotifyExport({
         )}
         {error && <p className="pm-error">{error}</p>}
       </div>
-    </div>
+    </ModalOverlay>
   );
 }
 

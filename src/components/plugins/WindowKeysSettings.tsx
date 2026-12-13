@@ -79,9 +79,9 @@ export function WindowKeysSettings({ t }: { t: Strings }) {
   return (
     <div className="plugin-setting-col" data-testid="window-keys">
       <p className="plugin-desc">{t.hkWindowHint}</p>
-      <h4 className="key-group">{t.settingsCat_playback}</h4>
+      <h3 className="key-group">{t.settingsCat_playback}</h3>
       <ul className="key-list">{PLAYBACK_ACTIONS.map(row)}</ul>
-      <h4 className="key-group">{t.hkWindow}</h4>
+      <h3 className="key-group">{t.hkWindow}</h3>
       <ul className="key-list">
         {WINDOW_ACTIONS.map(row)}
         {fixed('Esc', t.hkEscape)}

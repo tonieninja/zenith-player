@@ -31,12 +31,15 @@ export function ModalOverlay({
   onClick,
   onEscape,
   className = '',
+  label,
   testId = 'global-modal-overlay',
 }: {
   children: ReactNode;
   onClick?: (e: MouseEvent<HTMLDivElement>) => void;
   onEscape?: () => void;
   className?: string;
+  /** Nazwa dla czytnika, gdy okno nie ma nagłówka. */
+  label?: string;
   testId?: string;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -89,6 +92,7 @@ export function ModalOverlay({
       data-testid={testId}
       role="dialog"
       aria-modal="true"
+      aria-label={label}
       tabIndex={-1}
       onClick={onClick}
     >

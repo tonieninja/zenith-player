@@ -281,7 +281,7 @@ export function FeedView({
         />
       )}
       {activeTab === 'mood' && browseTitle && !isBrowseMood(activeMood) && (
-        <h2 className="moods-genres-heading">{browseTitle}</h2>
+        <h1 className="moods-genres-heading">{browseTitle}</h1>
       )}
       {activeTab === 'mood' &&
         browseTitle &&
@@ -289,7 +289,7 @@ export function FeedView({
         !collectionPage &&
         isBrowseMood(activeMood) &&
         sections[0]?.title !== browseTitle && (
-          <h2 className="library-section-title">{browseTitle}</h2>
+          <h1 className="library-section-title">{browseTitle}</h1>
         )}
 
       {forYouHero && (
