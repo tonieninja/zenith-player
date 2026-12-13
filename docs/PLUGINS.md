@@ -273,8 +273,9 @@ export const myPlugin: ZenithPlugin = {
 ### When the window is gone
 
 On Windows and Linux, closing to the tray (after 30 s on Windows, 3 s on Linux), or keeping Zenith minimized
-for 90 seconds on Windows, lets go of the WebView and the Rust engine plays the queue on its own. macOS keeps
-the WebView. These features keep working there: media session,
+for 90 seconds on Windows, puts the window away and the Rust engine plays the queue on its own. On Windows the
+WebView sleeps for the first ten minutes, so the window comes back at once, and then goes like on Linux. macOS
+keeps the WebView. These features keep working there: media session,
 global hotkeys, crossfade, Discord, Last.fm, ListenBrainz, YouTube Music history, the webhook, listening history,
 SponsorBlock, the sleep timer, Block artists, Skip AI music, the phone remote (playback, volume, seek,
 jumping in the queue, adding songs, search and lyrics) and hosting a listening room. Two songs before

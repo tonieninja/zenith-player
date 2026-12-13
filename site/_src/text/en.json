@@ -183,7 +183,7 @@
     ],
     [
       "Why does it feel lighter than other clients?",
-      "Most of them put the YouTube Music website in a browser window. Zenith draws its own interface and plays the audio in Rust, so on Windows and Linux there's no browser engine running at all while it sits in the tray."
+      "Most of them put the YouTube Music website in a browser window. Zenith draws its own interface and plays the audio in Rust, so on Windows and Linux there's no browser engine running at all once it has sat in the tray for ten minutes."
     ],
     [
       "What doesn't work yet?",

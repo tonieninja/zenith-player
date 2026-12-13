@@ -130,15 +130,16 @@ Every optional feature is described in [docs/PLUGINS.md](docs/PLUGINS.md).
 
 <img src="assets/card-ram.svg" width="100%" alt="RAM use while a song plays: main window and mini player about 160 MB, main window alone about 135 MB, in the tray with the mini player about 40 MB, in the tray alone 15 MB, measured on Windows 11">
 
-On Windows and Linux, closing to the tray drops the main window (after 30 s on Windows, 3 s on Linux) and the
-Rust engine keeps playing. On Windows the same happens after 90 s minimized; the taskbar button stays and a click
-brings the window back where you left it. On macOS the window stays loaded in the tray.
-With the mini player closed too there's no WebView2 running at all, one process and next to no CPU.
+On Windows and Linux, closing to the tray puts the main window away and the Rust engine keeps playing. On Linux the
+window is dropped after 3 s. On Windows it falls asleep after 30 s, which takes a few MB more but brings it back in
+about 0.2 s, and is dropped ten minutes later. The same happens after 90 s minimized; the taskbar button stays and a
+click brings the window back where you left it. On macOS the window stays loaded in the tray.
+With the window dropped and the mini player closed there's no WebView2 running at all, one process and next to no CPU.
 Scrobbling, Discord, the webhook, stats, SponsorBlock and the sleep timer keep going without it
 ([which features](docs/PLUGINS.md#when-the-window-is-gone)).
 
 Measured on Windows 11 with a song playing and synced lyrics on screen: the Memory column in Task Manager for
-every Zenith and WebView2 process, added up. The tray numbers settle about a minute after the window goes away.
+every Zenith and WebView2 process, added up. The tray numbers are from after the window was dropped.
 
 ## Questions
 

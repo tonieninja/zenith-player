@@ -183,7 +183,7 @@
     ],
     [
       "Perché sembra più leggero degli altri client?",
-      "Quasi tutti mettono il sito di YouTube Music in una finestra del browser. Zenith disegna la propria interfaccia e riproduce l'audio in Rust, così su Windows e Linux non gira nessun motore di browser mentre sta nell'area di notifica."
+      "Quasi tutti mettono il sito di YouTube Music in una finestra del browser. Zenith disegna la propria interfaccia e riproduce l'audio in Rust, così su Windows e Linux, dopo dieci minuti nell'area di notifica, non gira più nessun motore di browser."
     ],
     [
       "Cosa non funziona ancora?",

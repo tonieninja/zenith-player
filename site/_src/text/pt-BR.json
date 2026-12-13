@@ -183,7 +183,7 @@
     ],
     [
       "Por que parece mais leve que os outros?",
-      "A maioria coloca o site do YouTube Music em uma janela de navegador. O Zenith desenha a própria interface e toca o áudio em Rust, então no Windows e no Linux não há nenhum motor de navegador rodando enquanto ele fica na bandeja."
+      "A maioria coloca o site do YouTube Music em uma janela de navegador. O Zenith desenha a própria interface e toca o áudio em Rust, então no Windows e no Linux não há nenhum motor de navegador rodando depois de dez minutos na bandeja."
     ],
     [
       "O que ainda não funciona?",

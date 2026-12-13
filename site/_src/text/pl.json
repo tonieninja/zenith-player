@@ -183,7 +183,7 @@
     ],
     [
       "Czemu działa lżej niż inne klienty?",
-      "Większość z nich wkłada stronę YouTube Music do okna przeglądarki. Zenith rysuje własny interfejs i gra dźwięk w Rust, więc na Windows i Linuksie w zasobniku nie działa żaden silnik przeglądarki."
+      "Większość z nich wkłada stronę YouTube Music do okna przeglądarki. Zenith rysuje własny interfejs i gra dźwięk w Rust, więc na Windows i Linuksie po dziesięciu minutach w zasobniku nie działa żaden silnik przeglądarki."
     ],
     [
       "Co jeszcze nie działa?",
