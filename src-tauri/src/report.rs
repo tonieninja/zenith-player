@@ -199,10 +199,10 @@ fn form_os(flatpak: bool) -> &'static str {
     }
     match bundle_type() {
         _ if flatpak => "Linux (Flatpak)",
-        Some(BundleType::Deb) => "Linux (deb)",
+        Some(BundleType::Deb) if !crate::repackaged_deb() => "Linux (deb)",
         Some(BundleType::Rpm) => "Linux (rpm)",
         Some(BundleType::AppImage) => "Linux (AppImage)",
-        _ => "Linux (AUR, Nix or your own build)",
+        _ => "Linux (AUR, Nix, tar.gz or your own build)",
     }
 }
 

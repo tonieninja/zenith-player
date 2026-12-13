@@ -1,6 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { markdown } from '../site/_src/docs.mjs';
 import { LANGS, ORIGIN } from '../site/_src/layout.mjs';
 import {
@@ -11,6 +13,7 @@ import {
   loadTexts,
   lockRemotePage,
   renderPages,
+  rpmRepo,
   sitemap,
 } from './build-site.mjs';
 
@@ -250,4 +253,21 @@ it('feeds the beta channel the newest release candidate until the finished versi
   expect(pick('v4.10.3')).toBe('v4.10.3');
   expect(pick('v4.10.3', rel('v4.11.0-rc.1', true, 'SHA256SUMS'))).toBe('v4.10.3');
   expect(pick('v4.10.3', rel('v5.0.0', false))).toBe('v4.10.3');
+});
+
+it('puts the dnf index from the release on the website, and skips a release without one', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'zenith-rpm-'));
+  try {
+    mkdirSync(join(dir, 'made', 'repodata'), { recursive: true });
+    writeFileSync(join(dir, 'made', 'repodata', 'repomd.xml'), '<repomd/>');
+    const archive = execFileSync('tar', ['-czf', '-', '.'], { cwd: join(dir, 'made') });
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(archive)));
+    await rpmRepo({ assets: [] }, dir);
+    expect(existsSync(join(dir, 'rpm'))).toBe(false);
+    await rpmRepo({ assets: [{ name: 'rpm-repo.tar.gz', browser_download_url: 'x' }] }, dir);
+    expect(readFileSync(join(dir, 'rpm', 'repodata', 'repomd.xml'), 'utf8')).toBe('<repomd/>');
+  } finally {
+    vi.unstubAllGlobals();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

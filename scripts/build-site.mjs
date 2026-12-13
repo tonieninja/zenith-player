@@ -199,6 +199,17 @@ export function lockRemotePage(html) {
   );
 }
 
+// spis paczek dla dnf; wydania bez klucza repozytorium go nie mają
+export async function rpmRepo(release, out) {
+  const archive = release.assets.find((a) => a.name === 'rpm-repo.tar.gz');
+  if (!archive) return;
+  const res = await fetch(archive.browser_download_url);
+  if (!res.ok) throw new Error(`rpm-repo.tar.gz: ${res.status}`);
+  const cwd = join(out, 'rpm');
+  mkdirSync(cwd);
+  execFileSync('tar', ['-xzf', '-'], { cwd, input: Buffer.from(await res.arrayBuffer()) });
+}
+
 async function main() {
   const [src = 'site', out = '_site'] = process.argv.slice(2);
   const headers = { accept: 'application/vnd.github+json' };
@@ -239,6 +250,7 @@ async function main() {
   if (!feed.ok) throw new Error(`latest.json ${beta.tag_name}: ${feed.status}`);
   mkdirSync(join(out, 'beta'));
   writeFileSync(join(out, 'beta', 'latest.json'), await feed.text());
+  await rpmRepo(release, out);
   const security = join(out, '.well-known', 'security.txt');
   writeFileSync(security, fillSecurityTxt(readFileSync(security, 'utf8'), Date.now()));
   process.stdout.write(

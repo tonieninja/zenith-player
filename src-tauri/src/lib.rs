@@ -1055,14 +1055,25 @@ fn install_edit_menu(app: &tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-// Flatpak i Nix mają binarkę tylko do odczytu, AUR wgrałby .deb obok pacmana, a rpm 6 (Fedora 45+)
-// odrzuca niepodpisaną paczkę; wtedy zostaje link do wydania i menedżer pakietów
+/// Paczka pacmana i archiwum z install.sh mają binarkę z .deb, ale dpkg o nich nie wie; mówi o tym plik obok.
+pub(crate) fn repackaged_deb() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    cfg!(target_os = "linux")
+        && ["managed-by-pacman", "installed-by-script"]
+            .iter()
+            .any(|f| exe.with_file_name("../lib/Zenith").join(f).exists())
+}
+
+// Flatpak i Nix mają binarkę tylko do odczytu, a rpm 6 (Fedora 45+) odrzuca niepodpisaną paczkę;
+// wtedy zostaje link do wydania i menedżer pakietów
 #[tauri::command(async)]
 fn rpm_update_blocked() -> bool {
     use tauri::utils::{config::BundleType, platform::bundle_type};
     if cfg!(target_os = "linux")
         && (std::env::var_os("FLATPAK_ID").is_some()
-            || std::path::Path::new("/usr/lib/Zenith/managed-by-pacman").exists()
+            || repackaged_deb()
             || std::env::current_exe().is_ok_and(|p| p.starts_with("/nix/store")))
     {
         return true;

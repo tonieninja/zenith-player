@@ -53,7 +53,8 @@ is being set up ([code signing policy](CODE_SIGNING.md)).
 | Old 32-bit Windows   | `Zenith_<version>_x86-setup.exe` / `_x86_portable.exe`                              |
 | Debian, Ubuntu, Mint | `Zenith_<version>_amd64.deb`                                                        |
 | Fedora, openSUSE     | `Zenith-<version>-1.x86_64.rpm`                                                     |
-| Any Linux            | `Zenith_<version>_amd64.AppImage`                                                   |
+| Arch Linux           | `zenith-player-bin-<version>-1-x86_64.pkg.tar.zst`                                  |
+| Any Linux            | `Zenith_<version>_amd64.AppImage`, or the `.tar.gz` with `install.sh`               |
 | Linux on ARM64       | `Zenith_<version>_arm64.deb`, `Zenith-<version>-1.aarch64.rpm`, `_aarch64.AppImage` |
 | macOS 11+            | `Zenith_<version>_universal.dmg` (built by CI, I don't have a Mac to test it)       |
 

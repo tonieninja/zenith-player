@@ -29,7 +29,7 @@ body:
         - Linux (rpm)
         - Linux (AppImage)
         - Linux (Flatpak)
-        - Linux (AUR, Nix or your own build)
+        - Linux (AUR, Nix, tar.gz or your own build)
         - macOS (Apple Silicon)
         - macOS (Intel)
     validations:

@@ -18,6 +18,7 @@ env:
   # paczki budujemy tylko dla tagów i na żądanie, zwykły push na main to same testy
   BUNDLE: ${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch' }}
   SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+  LINUX_REPO: ${{ secrets.LINUX_REPO_KEY != '' }}
 jobs:
   linux:
     strategy:
@@ -430,6 +431,12 @@ jobs:
             esac
           done
           find bundle -type f | sort
+      - name: tar.gz and Arch Linux packages
+        run: |
+          for deb in bundle/deb/*.deb; do bash scripts/linux-tarball.sh "$deb" bundle/tarball; done
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/bundle:/bundle" archlinux:base-devel \
+            bash /src/scripts/arch-packages.sh /bundle/deb /bundle/pacman
+          ls -l bundle/tarball bundle/pacman
       - name: browser extension
         run: |
           V=$(node -p "require('./extension/manifest.json').version")
@@ -450,6 +457,15 @@ jobs:
           cat bundle/latest.json
           # aktualizator czyta treść podpisu z latest.json, a osobne .sig tylko zaśmiecały listę plików wydania
           find bundle -name '*.sig' -delete
+      # kandydaci (z myślnikiem w tagu) nie trafiają do releases/latest, skąd apt i dnf biorą paczki
+      - name: APT and RPM repository
+        if: env.LINUX_REPO == 'true' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+        env:
+          LINUX_REPO_KEY: ${{ secrets.LINUX_REPO_KEY }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils createrepo-c
+          bash scripts/linux-repo.sh bundle "${GITHUB_REF_NAME#v}"
       - name: checksums
         run: |
           cd bundle
@@ -489,6 +505,9 @@ jobs:
             bundle/portable/*
             bundle/extension/*
             bundle/streamdeck/*
+            bundle/tarball/*
+            bundle/pacman/*
+            bundle/repo/*
             bundle/latest.json
             bundle/zenith-sbom.json
             bundle/SHA256SUMS
