@@ -8,6 +8,7 @@ import { currentT } from '../../i18n';
 import { QUICK_PICKS_SHELF } from '../../utils/feed';
 import { ctxTrackAttr, hitsPlayIcon, isPrimaryButton } from '../../utils/tracks';
 import { clickOnKey } from '../ui/keyboard';
+import { EpisodeNote } from '../ui/EpisodeNote';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { NowPlayingIcon, RowPlayIcon } from '../ui/NowPlayingMark';
 import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
@@ -135,7 +136,8 @@ const AlbumCard = memo(function AlbumCard({
           <span>
             <ExplicitBadge on={track.explicit} />
             {track.artist}
-            {track.note && ` • ${track.note}`}
+            {track.show === undefined && track.note && ` • ${track.note}`}
+            <EpisodeNote track={track} />
           </span>
         </div>
       </div>

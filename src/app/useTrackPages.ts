@@ -4,6 +4,7 @@ import { pushToast } from '../components/Toast';
 import type { Language, Strings } from '../i18n';
 import type { ViewTab } from '../types/views';
 import { isYouTubeVideoId } from '../utils/covers';
+import { showOf } from '../utils/episodes';
 import { isVideoTrackId } from '../utils/tracks';
 import type { PlayerState } from './usePlayerState';
 
@@ -58,6 +59,12 @@ export function useTrackPages({
     async (picked?: Track) => {
       const track = picked ?? currentTrack;
       if (!track) return;
+      const show = showOf(track);
+      if (show) {
+        const { artist, cover, coverSmall, coverLarge } = track;
+        const page = { id: show, type: 'podcast' as const, title: artist, artist: '' };
+        return openCollectionPage({ ...page, cover, coverSmall, coverLarge });
+      }
       const known = picked ?? currentRefs;
       const lookupId = picked ? picked.id : refsTrackId;
       const refs: Pick<Track, 'artistId'> = known?.artistId
@@ -69,7 +76,7 @@ export function useTrackPages({
       const name = track.artist.split(' • ')[0].split(/,| & /)[0].trim();
       openBrowsePage({ id: refs.artistId, type: 'artist', title: name, artist: '', cover: '' });
     },
-    [currentTrack, currentRefs, refsTrackId, openBrowsePage, radioLangRef]
+    [currentTrack, currentRefs, refsTrackId, openBrowsePage, openCollectionPage, radioLangRef]
   );
 
   const openTrackAlbum = useCallback(

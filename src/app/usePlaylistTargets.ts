@@ -5,8 +5,9 @@ import {
   collectionOf,
   deleteCollection,
   renameCollection,
+  saveCollection,
 } from '../api/library';
-import { addMissingTracks } from '../api/playlistManager';
+import { addMissingTracks, saveEpisode } from '../api/playlistManager';
 import {
   addToPlaylist,
   AlreadyInPlaylistError,
@@ -20,6 +21,7 @@ import {
 import { pushToast } from '../components/Toast';
 import { errorText, type Language, type Strings, translations } from '../i18n';
 import { isYouTubeVideoId } from '../utils/covers';
+import { episodeStart, rememberEpisode } from '../utils/episodes';
 import { lastPlaylist, rememberPlaylist } from '../utils/lastPlaylist';
 import type { ListTarget } from '../utils/listActions';
 import { collectionLabel, playlistShelf, tracksLabel } from '../utils/playlists';
@@ -113,6 +115,26 @@ export function usePlaylistTargets({
       return true;
     },
     [t]
+  );
+  /** Z kontem na listę YouTube Music „Odcinki na później”, bez konta do kolekcji o tej nazwie. */
+  const saveForLater = useCallback(
+    async (track: Track) => {
+      rememberEpisode(track, episodeStart(track));
+      const name = t.episodesLater;
+      try {
+        if (!libAuthed) {
+          const id =
+            libCollections.find((c) => c.name === name)?.id ?? (await saveCollection(null, name));
+          await addTracksToCollection({ id, name }, [track]);
+          return;
+        }
+        await saveEpisode(track.id, lang);
+        pushToast(t.episodeSaved, 'success');
+      } catch (e) {
+        pushToast(errorText(t, e), 'error');
+      }
+    },
+    [t, lang, libAuthed, libCollections, addTracksToCollection]
   );
   const addTracksToPlaylist = useCallback(
     async (pl: Track, tracks: Track[]) => {
@@ -253,6 +275,7 @@ export function usePlaylistTargets({
   return {
     addCurrentToPlaylist,
     addTracksToCollection,
+    saveForLater,
     listTargets,
     plAdded,
     setPlAdded,

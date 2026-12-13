@@ -179,7 +179,7 @@ export function CommandPalette({
           />
         ),
         text: item.title,
-        sub: [trackTypeLabel(item.type, t), item.artist].filter(Boolean).join(' • '),
+        sub: [trackTypeLabel(item, t), item.artist].filter(Boolean).join(' • '),
         run: () => onPick(item),
       })),
     ];

@@ -16,6 +16,7 @@ import type { Strings } from '../i18n';
 import { copyTrackLink } from '../plugins/copyTrackLink';
 import { hideTrack } from '../plugins/hiddenTracks';
 import { isLocalTrackId, isYouTubeVideoId, trackCover } from '../utils/covers';
+import { isEpisode, showOf } from '../utils/episodes';
 import { lastFirst } from '../utils/lastPlaylist';
 import { DOWNLOADS_ID } from '../plugins/offlineDownloads';
 import { formatTime } from '../utils/playback';
@@ -73,7 +74,8 @@ export function TrackMenu({
   const inPage = collectionPage?.items.some((i) => i.id === ctxMenu.track.id);
   const { openTrackArtist, openTrackAlbum } = pages;
   const { pluginStates } = plugins;
-  const { ctxPick, addTracksToCollection, addCurrentToPlaylist } = targets;
+  const { ctxPick, addTracksToCollection, addCurrentToPlaylist, saveForLater } = targets;
+  const episode = isEpisode(ctxMenu.track);
   const { userPlaylists, libAuthed } = library;
   const openShareCard = () => {
     if (!currentTrack) return;
@@ -162,7 +164,19 @@ export function TrackMenu({
         >
           {t.ctxAddToQueue}
         </button>
-        {isYouTubeVideoId(ctxMenu.track.id) && (
+        {episode && (
+          <button
+            role="menuitem"
+            onClick={() => {
+              const track = ctxMenu.track;
+              setCtxMenu(null);
+              void saveForLater(track);
+            }}
+          >
+            {t.ctxSaveForLater}
+          </button>
+        )}
+        {isYouTubeVideoId(ctxMenu.track.id) && !episode && (
           <button
             role="menuitem"
             onClick={() => {
@@ -258,17 +272,19 @@ export function TrackMenu({
             {t.ctxBlockArtist}
           </button>
         )}
-        <button
-          role="menuitem"
-          onClick={() => {
-            const track = ctxMenu.track;
-            setCtxMenu(null);
-            void openTrackArtist(track);
-          }}
-        >
-          {t.ctxGoToArtist}
-        </button>
-        {(ctxMenu.track.albumId || isYouTubeVideoId(ctxMenu.track.id)) && (
+        {(!episode || showOf(ctxMenu.track)) && (
+          <button
+            role="menuitem"
+            onClick={() => {
+              const track = ctxMenu.track;
+              setCtxMenu(null);
+              void openTrackArtist(track);
+            }}
+          >
+            {episode ? t.ctxGoToPodcast : t.ctxGoToArtist}
+          </button>
+        )}
+        {!episode && (ctxMenu.track.albumId || isYouTubeVideoId(ctxMenu.track.id)) && (
           <button
             role="menuitem"
             onClick={() => {

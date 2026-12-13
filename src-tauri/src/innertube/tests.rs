@@ -308,6 +308,62 @@ fn podcast_chip_episodes_carry_the_show_name() {
     let ep = &s[0].items[0];
     assert_eq!((ep.kind, ep.artist.as_str()), ("track", "Scandalous Women"));
     assert!(is_video_id(&ep.id));
+    assert!(ep.show.as_deref().unwrap().starts_with("MPSP"));
+}
+
+#[test]
+fn an_episode_keeps_its_show_date_and_length_apart() {
+    let show = json!({ "text": "The Show", "navigationEndpoint": { "browseEndpoint": { "browseId": "MPSPPLshow" } } });
+    let watch = json!({ "watchEndpoint": { "videoId": "eeeeeeeeeee", "watchEndpointMusicSupportedConfigs": {
+        "watchEndpointMusicConfig": { "musicVideoType": "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" } } } });
+    let dot = json!({ "text": " • " });
+    let found = json!({ "musicResponsiveListItemRenderer": {
+        "playlistItemData": { "videoId": "eeeeeeeeeee" },
+        "overlay": { "musicItemThumbnailOverlayRenderer": { "content": { "musicPlayButtonRenderer": { "playNavigationEndpoint": watch } } } },
+        "flexColumns": [
+            { "musicResponsiveListItemFlexColumnRenderer": { "text": text("Episode 1") } },
+            { "musicResponsiveListItemFlexColumnRenderer": { "text": { "runs": [{ "text": "Episode" }, dot, { "text": "Dec 1" }, dot, show] } } },
+        ],
+    }});
+    let on_page = json!({ "musicMultiRowListItemRenderer": {
+        "title": text("Episode 1"),
+        "onTap": watch,
+        "subtitle": { "runs": [{ "text": "1.1M views" }, dot, { "text": "Dec 1" }] },
+        "playbackProgress": { "musicPlaybackProgressRenderer": { "durationText": { "runs": [dot, { "text": "3 hr 40 min" }] } } },
+    }});
+    let queued = json!({ "playlistPanelVideoRenderer": {
+        "videoId": "eeeeeeeeeee", "title": text("Episode 1"),
+        "navigationEndpoint": watch, "longBylineText": { "runs": [show] },
+    }});
+    let got = |row: &Value| {
+        let t = extract_all_tracks(row, &l()).remove(0);
+        (t.artist, t.show, t.note)
+    };
+    let want = |artist: &str, show: &str, note: Option<&str>| {
+        (artist.into(), Some(show.into()), note.map(String::from))
+    };
+    assert_eq!(got(&found), want("The Show", "MPSPPLshow", Some("Dec 1")));
+    assert_eq!(
+        got(&on_page),
+        want(&l().various_artists, "", Some("Dec 1 • 3 hr 40 min"))
+    );
+    assert_eq!(got(&queued), want("The Show", "MPSPPLshow", None));
+}
+
+#[test]
+fn an_episode_description_gets_its_full_links_back() {
+    let link = json!({ "text": "https://example.com/very-long…", "navigationEndpoint": {
+        "urlEndpoint": { "url": "https://example.com/very-long-address" } } });
+    let page = json!({ "contents": { "twoColumnBrowseResultsRenderer": { "secondaryContents": {
+        "sectionListRenderer": { "contents": [{ "musicDescriptionShelfRenderer": {
+            "description": { "runs": [{ "text": "Notes: " }, link, { "text": "\n0:00 Start\n" }] },
+        } }] },
+    } } } });
+    assert_eq!(
+        episode_about(&page),
+        "Notes: https://example.com/very-long-address\n0:00 Start"
+    );
+    assert_eq!(episode_about(&json!({})), "");
 }
 
 #[test]

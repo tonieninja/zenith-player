@@ -6,12 +6,14 @@ interface PlayerTabsProps {
   tabs: PanelTab[];
   active: PanelTab;
   t: Strings;
+  /** Odcinek podcastu ma w miejscu tekstu swój opis. */
+  episode: boolean;
   onPick: (tab: PanelTab) => void;
 }
 
-export function PlayerTabs({ tabs, active, t, onPick }: PlayerTabsProps) {
+export function PlayerTabs({ tabs, active, t, episode, onPick }: PlayerTabsProps) {
   const label = {
-    lyrics: t.lyrics,
+    lyrics: episode ? t.npDesc : t.lyrics,
     upnext: t.upNext,
     related: t.relatedTab,
     comments: t.commentsTab,

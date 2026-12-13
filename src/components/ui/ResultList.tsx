@@ -3,6 +3,7 @@ import type { Track } from '../../api/youtube';
 import { useSelection } from '../../hooks/useSelection';
 import { coverAttrs } from '../../utils/covers';
 import { ctxTrackAttr } from '../../utils/tracks';
+import { EpisodeNote } from './EpisodeNote';
 import { ExplicitBadge } from './ExplicitBadge';
 import { RowPlayIcon } from './NowPlayingMark';
 import { OwnPlays } from './OwnPlays';
@@ -44,6 +45,7 @@ const ResultRow = memo(function ResultRow({
           <ExplicitBadge on={item.explicit} />
           {item.artist}
           {item.playCount && ` • ${item.playCount}`}
+          <EpisodeNote track={item} />
         </span>
       </div>
       <OwnPlays track={item} />

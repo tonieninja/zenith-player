@@ -23,11 +23,12 @@ pub mod releases;
 
 use parse::{
     about_text, account_profile, arr, artist_header, artist_names, chart_countries,
-    continuation_token, created_playlist_id, extract_all_tracks, find_renderer, home_chips,
-    is_generated_mix_id, like_status, mood_groups, page_library, parse_shelves, playlist_entries,
-    playlist_head, playlist_root, radio_chips, related_browse_id, says_logged_in, says_logged_out,
-    search_chips, suggested_songs, suggestions, suggestions_token, AccountProfile, ArtistHeader,
-    Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, Track,
+    continuation_token, created_playlist_id, episode_about, extract_all_tracks, find_renderer,
+    home_chips, is_generated_mix_id, is_video_id, like_status, mood_groups, page_library,
+    parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
+    says_logged_in, says_logged_out, search_chips, suggested_songs, suggestions, suggestions_token,
+    AccountProfile, ArtistHeader, Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip,
+    Section, Suggestions, Track,
 };
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -364,11 +365,14 @@ async fn playlist_page(
             ..Default::default()
         });
     };
-    // utwory albumu nie mają wykonawcy, a karta z artysty bywa samym „Album • 2019”; nagłówek go zna
+    // utwory albumu nie mają wykonawcy, a odcinki nazwy audycji; nagłówek je zna
+    let title = playlist_head(&data).title;
     let album_artist = if browse_id.starts_with("MPRE") {
         find_renderer(&data, "musicResponsiveHeaderRenderer")
             .map(|h| artist_names(arr(&h["straplineTextOne"]["runs"])))
             .unwrap_or_default()
+    } else if browse_id.starts_with("MPSP") {
+        title.clone()
     } else {
         String::new()
     };
@@ -382,7 +386,7 @@ async fn playlist_page(
         empty: false,
         album_artist,
         // otwarte z wklejonego linku nie ma karty, z której wziąć nazwę
-        title: playlist_head(&data).title,
+        title,
     })
 }
 
@@ -492,6 +496,21 @@ pub async fn ytm_playlist_details(
 ) -> Result<DetailsPage, String> {
     let ctx = Ctx::new(&webview, &lang)?;
     details_page(&ctx, browse_id, continuation).await
+}
+
+/// Opis odcinka ze strony MPED…; skrócony przez YouTube adres wraca w całości.
+#[tauri::command]
+pub async fn ytm_episode_about(
+    webview: Webview,
+    lang: String,
+    video_id: String,
+) -> Result<String, String> {
+    if !is_video_id(&video_id) {
+        return Err("bad id".into());
+    }
+    let ctx = Ctx::new(&webview, &lang)?;
+    let page = json!({ "browseId": format!("MPED{video_id}") });
+    Ok(episode_about(&post_json(&ctx, "browse", page, 14).await?))
 }
 
 #[derive(Serialize, Default, Debug)]

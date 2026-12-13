@@ -9,7 +9,9 @@ const TABS: PanelTab[] = ['lyrics', 'upnext', 'related', 'comments'];
 
 function Host() {
   const [tab, setTab] = useState<PanelTab>('lyrics');
-  return <PlayerTabs tabs={TABS} active={tab} t={translations.en} onPick={setTab} />;
+  return (
+    <PlayerTabs tabs={TABS} active={tab} t={translations.en} episode={false} onPick={setTab} />
+  );
 }
 
 it('walks the tabs with the arrow keys and keeps the song where it was', () => {

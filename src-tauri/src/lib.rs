@@ -1506,6 +1506,7 @@ pub fn run() {
             innertube::ytm_playlist_suggestions,
             innertube::ytm_resolve_url,
             innertube::ytm_playlist_details,
+            innertube::ytm_episode_about,
             innertube::ytm_next_queue,
             innertube::ytm_like_status,
             innertube::ytm_related,

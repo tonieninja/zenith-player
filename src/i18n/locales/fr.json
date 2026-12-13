@@ -1101,6 +1101,7 @@
   "typeArtist": "Artiste",
   "typeProfile": "Profil",
   "typePodcast": "Podcast",
+  "typeEpisode": "Épisode",
   "winMinimize": "Réduire",
   "winMaximize": "Agrandir",
   "winRestore": "Restaurer",
@@ -1401,5 +1402,17 @@
   "guestLibraryDesc": "Connectez-vous pour voir ici votre bibliothèque YouTube Music.",
   "guestToAccount": "Enregistrés sur cet ordinateur avant la connexion : {n}",
   "guestMove": "Ajouter à mon compte",
-  "guestMoved": "Ajouté à votre bibliothèque YouTube Music"
+  "guestMoved": "Ajouté à votre bibliothèque YouTube Music",
+  "episodeLeft": "{n} min restantes",
+  "episodeHeard": "Écouté",
+  "episodeAboutLoading": "Chargement de la description…",
+  "episodeAboutEmpty": "Cet épisode n'a pas de description",
+  "episodeAboutFailed": "Impossible de charger la description",
+  "seekBack15": "Reculer de 15 secondes",
+  "seekForward30": "Avancer de 30 secondes",
+  "ctxGoToPodcast": "Aller au podcast",
+  "ctxSaveForLater": "Enregistrer pour plus tard",
+  "episodesLater": "Épisodes pour plus tard",
+  "episodeSaved": "Enregistré dans Épisodes pour plus tard",
+  "newEpisodes": "Nouveaux épisodes"
 }

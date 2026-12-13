@@ -25,6 +25,8 @@ export interface Track {
   suggested?: boolean;
   /** Dopisek po wykonawcy: „Singiel • wczoraj” na karcie, tagi albo rozmiar pliku w Bibliotece. */
   note?: string;
+  /** Tylko przy odcinku podcastu: strona audycji (MPSP…) albo pusto, gdy jej nie znamy. */
+  show?: string;
   /** Tylko w kolekcjach: odsłuchy policzone od razu z listą, do sortowania. */
   own?: { plays: number; last: number | null };
 }

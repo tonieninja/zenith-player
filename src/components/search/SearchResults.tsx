@@ -117,7 +117,7 @@ export const SearchResults = memo(function SearchResults({
   );
   // w liście jednego filtra wszystkie wiersze mają ten sam typ, więc plakietka nic by nie mówiła
   const mixed = !filter || items.some((i) => i.type !== items[0]?.type);
-  const badge = (i: Track) => (mixed ? trackTypeLabel(i.type, t) : null);
+  const badge = (i: Track) => (mixed ? trackTypeLabel(i, t) : null);
 
   return (
     <>

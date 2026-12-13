@@ -19,6 +19,7 @@ import {
 import { getCrossfadeSeconds } from '../plugins/crossfade';
 import { cancelRamps } from '../plugins/smoothVolume';
 import { knownDurationSec, pushPlayHistory } from '../utils/playback';
+import { episodeStart } from '../utils/episodes';
 import { playLogRepeat, playLogSwitch } from '../utils/playLog';
 import { MANUAL_FADE_SECS } from './shared';
 import type { Account } from './useAccount';
@@ -157,6 +158,7 @@ export function usePlayback({
       if (!adopt && isNativeAudio()) void invoke('zaudio_manual').catch(() => undefined);
       cancelRamps();
       const switchingTrack = currentTrackIdRef.current !== track.id;
+      if (switchingTrack && startAt <= 0) startAt = episodeStart(track);
       currentTrackIdRef.current = track.id;
       playLogSwitch(track, durationRef.current);
       setCurrentTrack(track);
@@ -210,6 +212,7 @@ export function usePlayback({
         streamErrorRetryRef.current = null;
         autoFadePendingRef.current = false;
         syncDurationFromAudioRef.current();
+        if (startAt > 0) audio.currentTime = startAt;
         return;
       }
       try {

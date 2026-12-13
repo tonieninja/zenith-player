@@ -59,6 +59,12 @@ const playlistPage = (lang: Language, browseId: string | null, continuation: str
     continuation,
   });
 
+/** Kilka pierwszych, czyli najnowszych odcinków audycji. */
+export async function newestEpisodes(show: string, n: number, lang: Language): Promise<Track[]> {
+  const { tracks, albumArtist } = await playlistPage(lang, show, null);
+  return tracks.slice(0, n).map((t) => ({ ...t, artist: albumArtist || t.artist, show }));
+}
+
 export const playlistSuggestions = (token: string, lang: Language) =>
   invoke<{ tracks: Track[]; next: string | null }>('ytm_playlist_suggestions', {
     lang,
@@ -130,7 +136,11 @@ export async function loadPlaylistItems(
           for (const t of page) {
             if (!seen.has(t.id)) {
               seen.add(t.id);
-              tracks.push(albumArtist && t.artist === various ? { ...t, artist: albumArtist } : t);
+              tracks.push(
+                albumArtist && t.artist === various
+                  ? { ...t, artist: albumArtist, ...(t.show === '' && { show: id }) }
+                  : t
+              );
               added += 1;
             }
           }

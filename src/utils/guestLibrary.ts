@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
+  newestEpisodes,
   setSaved,
   setSavedAsGuest,
   type LibraryCategory,
@@ -8,6 +9,7 @@ import {
   type Track,
 } from '../api/youtube';
 import { translations, type Language } from '../i18n';
+import { minutesLeft } from './episodes';
 import type { Pin } from './playlists';
 import { pushToast } from '../components/Toast';
 
@@ -61,8 +63,9 @@ export async function ownHistory(t: T): Promise<Section[]> {
 export async function guestSections(
   category: LibraryCategory,
   favorites: Track[],
-  t: T
+  lang: Language
 ): Promise<Section[]> {
+  const t = translations[lang];
   if (category === 'history') return ownHistory(t).catch(() => []);
   const all = Object.values(get()).reverse();
   const of = (type: Track['type'] | undefined, title: string) => ({
@@ -79,7 +82,22 @@ export async function guestSections(
           { title: t.favs, items: favorites },
         ]
       : [of(TYPES[category], '')];
+  if (category === 'podcasts') {
+    const items = await freshEpisodes(shown[0].items, lang);
+    if (items.length) shown[0].title = t.libPodcasts;
+    shown.unshift({ title: t.newEpisodes, items });
+  }
   return shown.filter((s) => s.items.length);
+}
+
+// strony audycji nie podają daty do sortowania, więc idą na przemian: najpierw najnowszy z każdej
+async function freshEpisodes(shows: Track[], lang: Language): Promise<Track[]> {
+  const lists = await Promise.all(
+    shows.slice(0, 12).map((s) => newestEpisodes(s.id, 3, lang).catch(() => []))
+  );
+  return [0, 1, 2]
+    .flatMap((n) => lists.flatMap((l) => l[n] ?? []))
+    .filter((e) => minutesLeft(e.id) !== 0);
 }
 
 /** Przenosi zapisane na zalogowane konto, po jednym; co się nie uda, zostaje tutaj. */

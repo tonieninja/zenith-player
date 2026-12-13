@@ -9,6 +9,8 @@ import {
   Play,
   Repeat,
   Repeat1,
+  RotateCcw,
+  RotateCw,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -36,6 +38,7 @@ import { useSwipe } from '../../hooks/useSwipe';
 import type { Strings } from '../../i18n';
 import type { AbLoopState } from '../../plugins/abLoop';
 import { isYouTubeVideoId } from '../../utils/covers';
+import { isEpisode } from '../../utils/episodes';
 import { Watch } from '../../utils/live';
 import { coverAttrs } from '../FeedUI';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
@@ -133,6 +136,20 @@ export function PlayerBar({
   const { queueOpen, setQueueOpen } = dialogs;
   const { pluginStates, togglePlugin } = plugins;
 
+  // przy odcinku losowanie i powtarzanie ustępują miejsca skokom, a ich skróty działają dalej
+  const episode = isEpisode(currentTrack);
+  const jump = (by: number, label: string) => (
+    <button
+      type="button"
+      className="control-icon-btn pb-jump"
+      aria-label={label}
+      title={label}
+      onClick={() => seekTo(Math.min(Math.max(0, progressRef.current + by), duration || Infinity))}
+    >
+      {by < 0 ? <RotateCcw size={26} /> : <RotateCw size={26} />}
+      <span aria-hidden="true">{Math.abs(by)}</span>
+    </button>
+  );
   const swipe = useSwipe({
     left: () => playNext(),
     right: playPrev,
@@ -213,17 +230,19 @@ export function PlayerBar({
 
       <div className="player-core-controls">
         <div className="playback-buttons-group">
-          <button
-            type="button"
-            className={`control-icon-btn pb-mode-btn ${shuffleOn ? 'active' : ''}`}
-            aria-label={mixOn ? t.shuffleMix : t.shuffle}
-            aria-pressed={mixOn ? 'mixed' : shuffleOn}
-            title={mixOn ? t.shuffleMix : t.shuffle}
-            onClick={() => (shuffleOn && !mixOn ? setMixOn(true) : toggleShuffle())}
-          >
-            <Shuffle size={18} />
-            {mixOn && <Star size={9} className="pb-mix-star" fill="currentColor" />}
-          </button>
+          {!episode && (
+            <button
+              type="button"
+              className={`control-icon-btn pb-mode-btn ${shuffleOn ? 'active' : ''}`}
+              aria-label={mixOn ? t.shuffleMix : t.shuffle}
+              aria-pressed={mixOn ? 'mixed' : shuffleOn}
+              title={mixOn ? t.shuffleMix : t.shuffle}
+              onClick={() => (shuffleOn && !mixOn ? setMixOn(true) : toggleShuffle())}
+            >
+              <Shuffle size={18} />
+              {mixOn && <Star size={9} className="pb-mix-star" fill="currentColor" />}
+            </button>
+          )}
           <button
             type="button"
             className="control-icon-btn"
@@ -233,6 +252,7 @@ export function PlayerBar({
           >
             <SkipBack size={22} />
           </button>
+          {episode && jump(-15, t.seekBack15)}
           <Watch live={playing}>
             {(on) => (
               <button
@@ -256,6 +276,7 @@ export function PlayerBar({
               </button>
             )}
           </Watch>
+          {episode && jump(30, t.seekForward30)}
           <button
             type="button"
             className="control-icon-btn"
@@ -265,16 +286,18 @@ export function PlayerBar({
           >
             <SkipForward size={22} />
           </button>
-          <button
-            type="button"
-            className={`control-icon-btn pb-mode-btn ${loopMode === 'off' ? '' : 'active'}`}
-            aria-label={loopMode === 'one' ? t.loopOne : loopMode === 'all' ? t.loopAll : t.loop}
-            aria-pressed={loopMode !== 'off'}
-            title={loopMode === 'one' ? t.loopOne : loopMode === 'all' ? t.loopAll : t.loop}
-            onClick={cycleLoop}
-          >
-            {loopMode === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
-          </button>
+          {!episode && (
+            <button
+              type="button"
+              className={`control-icon-btn pb-mode-btn ${loopMode === 'off' ? '' : 'active'}`}
+              aria-label={loopMode === 'one' ? t.loopOne : loopMode === 'all' ? t.loopAll : t.loop}
+              aria-pressed={loopMode !== 'off'}
+              title={loopMode === 'one' ? t.loopOne : loopMode === 'all' ? t.loopAll : t.loop}
+              onClick={cycleLoop}
+            >
+              {loopMode === 'one' ? <Repeat1 size={18} /> : <Repeat size={18} />}
+            </button>
+          )}
         </div>
         <div className={`progress-bar-wrapper${progressScrubbing ? ' scrubbing' : ''}`}>
           <span ref={progressTimeElRef} className="progress-time-text" />

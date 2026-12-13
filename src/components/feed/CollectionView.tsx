@@ -11,6 +11,7 @@ import { ListTools } from '../ui/ListTools';
 import type { PopoverItem } from '../ui/PopoverMenu';
 import { SelectionBar, type RowsRemoval } from '../ui/SelectionBar';
 import { WindowedList } from '../ui/WindowedList';
+import { EpisodeNote } from '../ui/EpisodeNote';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { OwnPlays } from '../ui/OwnPlays';
 import { HeroBackdrop } from '../FeedUI';
@@ -236,7 +237,8 @@ export const CollectionView = memo(function CollectionView({
                 <span className="search-result-artist">
                   <ExplicitBadge on={item.explicit} />
                   {item.artist}
-                  {library && item.note && ` • ${item.note}`}
+                  {library && item.show === undefined && item.note && ` • ${item.note}`}
+                  <EpisodeNote track={item} timed />
                 </span>
               </div>
               {!album && <span className="collection-row-album">{item.album}</span>}

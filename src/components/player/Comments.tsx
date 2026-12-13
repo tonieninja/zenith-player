@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Pin, ThumbsUp } from 'lucide-react';
-import { parseClock } from '../../audio/songTweaks';
 import { translations, type Language } from '../../i18n';
 import { isYouTubeVideoId } from '../../utils/covers';
 import { LoadMoreSentinel } from '../feed/LoadMoreSentinel';
+import { TimedText } from './TimedText';
 
 interface Comment {
   id: string;
@@ -29,26 +29,11 @@ interface Page {
 
 // dłuższy komentarz zająłby cały panel, więc zaczyna zwinięty
 const LONG = 320;
-const CLOCK = /(?<![\d:])(\d{1,2}(?::\d{2}){1,2})(?![\d:])/;
 
 type Shared = { id: string; lang: Language; duration: number; onSeek: (t: number) => void };
 
 const ask = (id: string, lang: Language, token: string | null) =>
   invoke<Page>('track_comments', { videoId: id, token, lang });
-
-function Text({ text, duration, onSeek }: { text: string } & Pick<Shared, 'duration' | 'onSeek'>) {
-  // split z grupą oddaje na nieparzystych miejscach same czasy
-  return text.split(CLOCK).map((part, i) => {
-    const t = i % 2 ? parseClock(part) : null;
-    return t !== null && t < duration ? (
-      <button key={i} type="button" className="link-btn comment-time" onClick={() => onSeek(t)}>
-        {part}
-      </button>
-    ) : (
-      <Fragment key={i}>{part}</Fragment>
-    );
-  });
-}
 
 function CommentItem({ c, ...shared }: { c: Comment } & Shared) {
   const t = translations[shared.lang];
@@ -82,7 +67,7 @@ function CommentItem({ c, ...shared }: { c: Comment } & Shared) {
           {c.pinned && <Pin size={12} aria-label={t.commentsPinned} />}
         </header>
         <p className="comment-text">
-          <Text
+          <TimedText
             text={open || c.text.length <= LONG ? c.text : `${c.text.slice(0, LONG).trimEnd()}…`}
             duration={shared.duration}
             onSeek={shared.onSeek}

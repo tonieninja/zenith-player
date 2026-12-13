@@ -64,6 +64,12 @@ pub struct Track {
     pub history_token: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
+    /// Tylko przy odcinku podcastu: strona audycji (MPSP…), pusta, gdy YouTube jej nie podał.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// „1 gru • 3 godz. 40 min”, gotowy napis YouTube przy odcinku.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -730,6 +736,75 @@ fn with_refs(mut track: Track, refs: Refs) -> Track {
     track
 }
 
+pub fn episode_about(page: &Value) -> String {
+    let shelf = &page["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"];
+    let about = find_renderer(shelf, "musicDescriptionShelfRenderer").unwrap_or(&NULL);
+    arr(&about["description"]["runs"])
+        .iter()
+        .map(|run| {
+            let url = text(&run["navigationEndpoint"]["urlEndpoint"]["url"]);
+            url.map_or_else(|| js_text(&run["text"]), String::from)
+        })
+        .collect::<String>()
+        .trim()
+        .into()
+}
+
+fn is_episode(r: &Value) -> bool {
+    // własny wiersz mają tylko odcinki; tylko w nim są te dwa pola
+    if t(&r["secondTitle"]) || t(&r["playbackProgress"]) {
+        return true;
+    }
+    let play = &r["overlay"]["musicItemThumbnailOverlayRenderer"]["content"]
+        ["musicPlayButtonRenderer"]["playNavigationEndpoint"];
+    [&r["onTap"], &r["navigationEndpoint"], play]
+        .iter()
+        .any(|n| {
+            n["watchEndpoint"]["watchEndpointMusicSupportedConfigs"]["watchEndpointMusicConfig"]
+                ["musicVideoType"]
+                == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+        })
+}
+
+/// Odcinek: wykonawcą jest audycja, a data i długość idą do dopisku.
+fn with_episode(mut track: Track, r: &Value, l: &Labels) -> Track {
+    if !is_episode(r) {
+        return track;
+    }
+    let second = &r["secondTitle"];
+    let show = arr(&second["runs"])
+        .iter()
+        .chain(row_runs(r))
+        .chain(arr(&r["longBylineText"]["runs"]))
+        .find_map(|run| {
+            let id = run["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str()?;
+            let name = js_text(&run["text"]).trim().to_string();
+            id.starts_with("MPSP").then(|| (id.to_string(), name))
+        });
+    let name = show
+        .as_ref()
+        .map(|s| s.1.clone())
+        .or_else(|| non_empty(&runs_text(second)));
+    let length = &r["playbackProgress"]["musicPlaybackProgressRenderer"]["durationText"]["runs"];
+    let mut note: Vec<String> = Vec::new();
+    for run in row_runs(r).chain(arr(length)) {
+        let part = js_text(&run["text"]).trim().to_string();
+        let known = part.is_empty()
+            || part == "•"
+            || name.as_ref() == Some(&part)
+            || BYLINE_TYPE_WORDS.contains(&part.as_str())
+            || is_play_count(&part)
+            || note.contains(&part);
+        if !known {
+            note.push(part);
+        }
+    }
+    track.artist = name.unwrap_or_else(|| l.various_artists.clone());
+    track.show = Some(show.map(|s| s.0).unwrap_or_default());
+    track.note = non_empty(&note.join(" • "));
+    track
+}
+
 pub fn resolve_feed_item(
     video_id: Option<&str>,
     browse_id: Option<&str>,
@@ -858,15 +933,6 @@ fn greyed(r: &Value) -> bool {
     r["musicItemRendererDisplayPolicy"] == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT"
 }
 
-// odcinek podcastu ma nazwę audycji w secondTitle, a w subtitle tylko wyświetlenia i datę
-fn with_show(ep: &Map<String, Value>) -> Value {
-    let mut ep = ep.clone();
-    if let Some(second) = ep.get("secondTitle").filter(|v| !v.is_null()).cloned() {
-        ep.insert("subtitle".into(), second);
-    }
-    Value::Object(ep)
-}
-
 fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
     let mut items = Vec::new();
     for content in contents {
@@ -877,10 +943,8 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
             &content["musicTwoRowItemRenderer"],
             &content["gridVideoRenderer"],
         ]);
-        let owned;
-        let r = if let Some(ep) = episode.as_object() {
-            owned = with_show(ep);
-            &owned
+        let r = if episode.is_object() {
+            episode
         } else {
             let bare = if t(nested) && !t(&nested["musicTwoRowItemRenderer"]) {
                 nested
@@ -963,7 +1027,7 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
         let mut track = track_of(r, id, kind, title, artist, vid.as_deref());
         items.push(if kind == "track" {
             track.history_token = history_token(r);
-            with_refs(track, refs_from_runs(row_runs(r)))
+            with_episode(with_refs(track, refs_from_runs(row_runs(r))), r, l)
         } else {
             track
         });
@@ -1217,21 +1281,16 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
             let artist = non_empty(byline.split(" • ").next().unwrap_or("").trim())
                 .unwrap_or_else(|| l.various_artists.clone());
             let track = track_of(panel, vid.clone(), "track", title, artist, Some(&vid));
-            out.push(with_refs(track, refs_from_runs(byline_runs)));
+            let track = with_refs(track, refs_from_runs(byline_runs));
+            out.push(with_episode(track, panel, l));
         }
         return;
     }
-    let owned;
-    let r = match obj["musicMultiRowListItemRenderer"].as_object() {
-        Some(ep) => {
-            owned = with_show(ep);
-            &owned
-        }
-        None => or([
-            &obj["musicResponsiveListItemRenderer"],
-            &obj["musicTwoRowItemRenderer"],
-        ]),
-    };
+    let r = or([
+        &obj["musicMultiRowListItemRenderer"],
+        &obj["musicResponsiveListItemRenderer"],
+        &obj["musicTwoRowItemRenderer"],
+    ]);
     if let Some(vid) = (t(r) && !greyed(r)).then(|| video_id(r)).flatten() {
         let track = track_of(
             r,
@@ -1241,7 +1300,11 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
             item_artist(r, l),
             Some(&vid),
         );
-        out.push(with_refs(track, refs_from_runs(row_runs(r))));
+        out.push(with_episode(
+            with_refs(track, refs_from_runs(row_runs(r))),
+            r,
+            l,
+        ));
     }
     for v in o.values() {
         all_tracks(v, l, out);

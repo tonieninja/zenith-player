@@ -665,8 +665,21 @@
   color: inherit;
 }
 
-.comments .comment-time {
+.comments .comment-time,
+.episode-about .comment-time,
+.episode-about a {
   color: var(--accent-1);
+}
+
+.episode-about {
+  margin: 0;
+  padding-bottom: 24px;
+  overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.6;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .comment-foot span {

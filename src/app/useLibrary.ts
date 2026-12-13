@@ -163,7 +163,7 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
           if (!(await isLoggedIn())) {
             if (reqId !== libReqIdRef.current) return;
             setLibAuthed(false);
-            const own = await guestSections(category, savedTracksRef.current, translations[lang]);
+            const own = await guestSections(category, savedTracksRef.current, lang);
             if (reqId === libReqIdRef.current) setLibSections(own);
             return;
           }

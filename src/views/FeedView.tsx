@@ -395,7 +395,7 @@ export function FeedView({
           <CollectionView
             key={collectionPage.collection.id}
             collection={collectionPage.collection}
-            kind={trackTypeLabel(collectionPage.collection.type, t)}
+            kind={trackTypeLabel(collectionPage.collection, t)}
             allItems={collectionPage.items}
             items={shownCollectionItems}
             keep={keepInCollection}

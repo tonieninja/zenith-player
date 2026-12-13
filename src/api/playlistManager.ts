@@ -230,6 +230,13 @@ export async function addTracks(
   }
 }
 
+/** Lista „Odcinki na później” ma stałe id i nie jest zwykłą playlistą do edycji. */
+export async function saveEpisode(videoId: string, lang: Language) {
+  const actions = [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }];
+  await ytmAction('browse/edit_playlist', { playlistId: 'SE', actions }, lang);
+  invalidateLibraryCache();
+}
+
 // jeden utwór, który już jest na liście docelowej, sprawia, że YouTube odrzuca całą paczkę
 export async function addMissingTracks(id: string, videoIds: string[], lang: Language) {
   const have = new Set((await loadPlaylistDetails(id, lang)).entries.map((e) => e.videoId));

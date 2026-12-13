@@ -272,9 +272,7 @@ export const SearchBox = memo(function SearchBox({
                     <span className="search-suggest-meta">
                       <span className="search-suggest-title">{row.item.title}</span>
                       <span className="search-suggest-sub">
-                        {[trackTypeLabel(row.item.type, t), row.item.artist]
-                          .filter(Boolean)
-                          .join(' • ')}
+                        {[trackTypeLabel(row.item, t), row.item.artist].filter(Boolean).join(' • ')}
                       </span>
                     </span>
                   </>

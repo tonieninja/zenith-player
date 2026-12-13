@@ -100,7 +100,7 @@ function LibrarySections({
             <ResultList
               items={section.items}
               // w sekcji samych playlist plakietka „Playlista” przy każdym wierszu nic nie mówi
-              badge={(item) => (mixed ? trackTypeLabel(item.type, t) : null)}
+              badge={(item) => (mixed ? trackTypeLabel(item, t) : null)}
               remove={remove}
               onClick={(item, e) => {
                 if (collectionOf(item.id) !== null) return openPin(item);
