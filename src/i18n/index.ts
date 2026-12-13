@@ -47,6 +47,7 @@ export function errorText(t: Strings, e: unknown): string {
   if (/no stream|empty download/i.test(raw)) return t.errNoStream;
   if (/cancelled/i.test(raw)) return t.errCancelled;
   if (/not a zenith backup/i.test(raw)) return t.errNotBackup;
+  if (/backup from a newer zenith/i.test(raw)) return t.errNewerBackup;
   if (/backup too big/i.test(raw)) return t.errBackupTooBig;
   if (/not connected/i.test(raw)) return t.errNotConnected;
   if (/port \d+.*(10048|in use|busy)/i.test(raw)) return t.errPortBusy;

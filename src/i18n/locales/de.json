@@ -534,6 +534,7 @@
   "errNotConnected": "nicht verbunden",
   "errCancelled": "abgebrochen",
   "errNotBackup": "diese Datei ist keine Zenith-Sicherung",
+  "errNewerBackup": "diese Sicherung stammt von einer neueren Zenith-Version, bitte zuerst aktualisieren",
   "errBackupTooBig": "die Datei ist zu groß",
   "dlSaved": "Offline gespeichert",
   "dlStarted": "{title} wird heruntergeladen…",

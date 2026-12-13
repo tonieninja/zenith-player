@@ -22,6 +22,9 @@ pub enum Health {
     Unavailable,
 }
 
+#[cfg(test)]
+pub const FROM_4_8: &str = include_str!("fixtures/db-4.8.sql");
+
 pub const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS plays(
   id INTEGER PRIMARY KEY,
@@ -1002,6 +1005,56 @@ mod tests {
         let (heard, songs) = heard_in(&c, now).unwrap();
         assert_eq!(heard, vec!["aaaaaaaaaaA"]);
         assert!(songs.contains(&(artist_key("Band"), title_key("Song A (Official Video)"))));
+    }
+
+    /// Kolumny i indeksy całej bazy; nowa kolumna w tabeli, która już jest, wymaga `ALTER TABLE`.
+    fn shape(c: &Connection) -> Vec<String> {
+        let mut q = c
+            .prepare(
+                "SELECT m.name || '.' || t.name || ' ' || t.type || t.\"notnull\" || t.pk || coalesce(t.dflt_value, '')
+                 FROM sqlite_master m, pragma_table_info(m.name) t WHERE m.type='table'
+                 UNION ALL SELECT 'index ' || name FROM sqlite_master WHERE type='index' ORDER BY 1",
+            )
+            .unwrap();
+        let rows = q.query_map([], |r| r.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn a_database_from_4_8_gets_every_new_column_and_keeps_its_rows() {
+        let dir = std::env::temp_dir().join(format!("zenith-db48-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = |name: &str| {
+            let c = open(&dir.join(name)).unwrap();
+            upgrade(&c).unwrap();
+            c
+        };
+        Connection::open(dir.join("old.db"))
+            .unwrap()
+            .execute_batch(FROM_4_8)
+            .unwrap();
+        let (old, new) = (start("old.db"), start("new.db"));
+        assert_eq!(shape(&old), shape(&new));
+        assert!(shape(&new)
+            .iter()
+            .any(|c| c.starts_with("lib_collections.rule")));
+        for (table, rows) in [
+            ("plays", 3),
+            ("ratings", 2),
+            ("lib_tracks", 1),
+            ("lib_tags", 1),
+            ("lib_collections", 1),
+            ("lib_collection_items", 1),
+            ("local_files", 1),
+        ] {
+            let n: i64 = old
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, rows, "{table}");
+        }
+        drop((old, new));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -534,6 +534,7 @@
   "errNotConnected": "brak połączenia z kontem",
   "errCancelled": "anulowano",
   "errNotBackup": "ten plik nie jest kopią zapasową Zenith",
+  "errNewerBackup": "tę kopię zrobił nowszy Zenith, najpierw zaktualizuj program",
   "errBackupTooBig": "plik jest za duży",
   "dlSaved": "Zapisano offline",
   "dlStarted": "Pobieram {title}…",

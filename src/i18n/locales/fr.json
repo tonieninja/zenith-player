@@ -534,6 +534,7 @@
   "errNotConnected": "non connecté",
   "errCancelled": "annulé",
   "errNotBackup": "ce fichier n'est pas une sauvegarde Zenith",
+  "errNewerBackup": "cette sauvegarde vient d'une version plus récente de Zenith, faites d'abord la mise à jour",
   "errBackupTooBig": "le fichier est trop volumineux",
   "dlSaved": "Enregistré hors ligne",
   "dlStarted": "Téléchargement de {title}…",

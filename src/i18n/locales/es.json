@@ -534,6 +534,7 @@
   "errNotConnected": "sin conectar",
   "errCancelled": "cancelado",
   "errNotBackup": "este archivo no es una copia de seguridad de Zenith",
+  "errNewerBackup": "esta copia es de una versión más nueva de Zenith, actualiza primero",
   "errBackupTooBig": "el archivo es demasiado grande",
   "dlSaved": "Guardada para escuchar sin conexión",
   "dlStarted": "Descargando {title}…",

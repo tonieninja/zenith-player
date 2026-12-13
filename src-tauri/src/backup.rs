@@ -6,6 +6,8 @@ use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager};
 
 const FORMAT: &str = "zenith-backup";
+// podnosić, gdy starszy Zenith źle odczytałby nową kopię; nowe kolumny i tabele tego nie wymagają
+const VERSION: i64 = 1;
 const TABLES: [&str; 6] = [
     "plays",
     "ratings",
@@ -270,7 +272,7 @@ pub fn backup_export(
     let db = crate::db::with_read(dump)?;
     let body = json!({
         "format": FORMAT,
-        "version": 1,
+        "version": VERSION,
         "app": env!("CARGO_PKG_VERSION"),
         "createdAt": stamp(),
         "prefs": prefs,
@@ -296,6 +298,20 @@ pub fn backup_export(
     Ok(path.display().to_string())
 }
 
+fn parse(body: &str) -> Result<Value, &'static str> {
+    if body.len() > MAX_BYTES {
+        return Err("backup too big");
+    }
+    let v: Value = serde_json::from_str(body).map_err(|_| "not a Zenith backup")?;
+    if v["format"] != FORMAT {
+        return Err("not a Zenith backup");
+    }
+    if v["version"].as_i64().is_none_or(|n| n > VERSION) {
+        return Err("backup from a newer Zenith");
+    }
+    Ok(v)
+}
+
 #[derive(serde::Serialize)]
 pub struct Restored {
     prefs: HashMap<String, String>,
@@ -310,13 +326,7 @@ pub fn backup_import(
     body: String,
 ) -> Result<Restored, String> {
     crate::auth_store::main_window_only(&webview)?;
-    if body.len() > MAX_BYTES {
-        return Err("backup too big".into());
-    }
-    let v: Value = serde_json::from_str(&body).map_err(|_| "not a Zenith backup")?;
-    if v["format"] != FORMAT {
-        return Err("not a Zenith backup".into());
-    }
+    let v = parse(&body)?;
     let in_prefs: Value = v["prefs"]["zenith_saved_tracks"]
         .as_str()
         .and_then(|s| serde_json::from_str(s).ok())
@@ -371,6 +381,28 @@ mod tests {
             }
         });
         assert_eq!(restore(&mem(), &d).unwrap(), (1, 2));
+    }
+
+    #[test]
+    fn a_backup_from_4_8_comes_back_whole() {
+        let old = rusqlite::Connection::open_in_memory().unwrap();
+        old.execute_batch(crate::db::FROM_4_8).unwrap();
+        let d = dump(&old).unwrap();
+        let c = mem();
+        assert_eq!(restore(&c, &d).unwrap(), (9, 0));
+        assert_eq!(restore(&c, &d).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn only_backups_this_version_can_read_are_taken() {
+        let with = |version: Value| {
+            parse(&json!({ "format": FORMAT, "version": version }).to_string()).err()
+        };
+        assert_eq!(with(json!(1)), None);
+        assert_eq!(with(json!(VERSION + 1)), Some("backup from a newer Zenith"));
+        assert_eq!(with(json!("1.5")), Some("backup from a newer Zenith"));
+        assert_eq!(parse("{}").err(), Some("not a Zenith backup"));
+        assert_eq!(parse("[").err(), Some("not a Zenith backup"));
     }
 
     #[test]
