@@ -81,12 +81,14 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
   (WASAPI exclusive, at the song's own sample rate and bit depth)
 - A waveform in the seek bar, drawn from the loudness of the whole song
 - A dark or light theme, or the same one as your system, in your own colors
+- The music video in place of the cover, up to 1440p, and a full screen view (F11) with the lyrics, a clock and
+  bars that move with the music
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
 - Karaoke: the lead vocals come out on your own computer, with a model from
-  [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui). Nothing is uploaded, and the
-  next songs in the queue are ready before they play
+  [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), and a slider brings back as much
+  of the voice as you want. Nothing is uploaded, and the next songs in the queue are ready before they play
 - Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, and use the
   phone remote away from home. Both go encrypted through an ntfy relay
 - Block artists you don't want to hear, or skip AI-generated music with a community list
@@ -112,6 +114,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 
 - Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord presence, DualSense, global hotkeys you can rebind
 - A now playing card and a webhook for Stream Deck or Home Assistant
+- A notification when the song changes, and a card of the song with your own text, as a PNG or a moving GIF
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
   or a Chromium browser, and switch between several accounts from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
@@ -178,7 +181,6 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 <summary>What doesn't work yet?</summary>
 <br>
 
-- No light theme yet. Themes are next on the list below.
 - AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
   doesn't do. The Listening Room doesn't connect to other computers yet.
 - Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
@@ -195,10 +197,9 @@ Planned for the next releases, roughly in this order:
 
 - VST3 effects in the audio chain
 - ready-made themes, including ones that look like Apple Music, Windows 11 and Windows 98
-- a new mini player and a visualizer plugin
-- cards to share what you're listening to, as an image or a GIF
+- a new mini player
 - YouTube comments, and your own covers for playlists
-- music videos up to 1440p with an Audio/Video switch, and animated covers in Now Playing
+- animated covers in Now Playing
 - Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
 - a plugin store, where every plugin is checked before it's listed
 - one process in Task Manager instead of several

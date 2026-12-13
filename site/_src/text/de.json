@@ -188,14 +188,13 @@
     [
       "Was geht noch nicht?",
       [
-        "Es gibt vorerst nur ein dunkles Design. Weitere kommen, siehe unten.",
         "AirPlay erreicht nur Empfänger, die einen Link ohne Kopplung annehmen; neuere Apple TVs verlangen eine Kopplung, die Zenith nicht kann. Der Hörraum (gemeinsam mit Freunden hören) verbindet sich noch nicht mit anderen Computern.",
         "Pakete für Flatpak, AUR und Homebrew sind vorbereitet, aber noch nicht veröffentlicht."
       ]
     ],
     [
       "Was kommt als Nächstes?",
-      "VST3-Effekte, Designs (Apple Music, Windows 11, Windows 98), ein neuer Mini-Player, ein Visualizer, Karten zum Teilen, Musikvideos bis 1440p, animierte Cover, Lyrics Studio zum gemeinsamen Verbessern von Songtexten, ein Plugin-Store, in dem jedes Plugin vorher geprüft wird, und später Android und iOS."
+      "VST3-Effekte, Designs (Apple Music, Windows 11, Windows 98), ein neuer Mini-Player, animierte Cover, Lyrics Studio zum gemeinsamen Verbessern von Songtexten, ein Plugin-Store, in dem jedes Plugin vorher geprüft wird, und später Android und iOS."
     ]
   ],
   "faqMore": "Etwas funktioniert nicht? <a>Die Hilfeseite</a> (auf Englisch) sammelt bekannte Probleme und Lösungen.",

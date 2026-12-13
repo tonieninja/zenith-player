@@ -188,14 +188,13 @@
     [
       "What doesn't work yet?",
       [
-        "There's only a dark theme for now. Themes are coming, see below.",
         "AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith doesn't do. The Listening room (listening together with friends) doesn't connect to other computers yet.",
         "Flatpak, AUR and Homebrew packages are prepared but not published yet."
       ]
     ],
     [
       "What's coming next?",
-      "VST3 effects, themes (Apple Music, Windows 11, Windows 98), a new mini player, a visualizer, share cards, music videos up to 1440p, animated covers, Lyrics Studio for fixing lyrics together, a plugin store where every plugin is checked first, and later Android and iOS."
+      "VST3 effects, themes (Apple Music, Windows 11, Windows 98), a new mini player, animated covers, Lyrics Studio for fixing lyrics together, a plugin store where every plugin is checked first, and later Android and iOS."
     ]
   ],
   "faqMore": "Something doesn't work? <a>The help page</a> has the known problems and fixes.",

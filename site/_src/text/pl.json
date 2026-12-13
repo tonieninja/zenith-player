@@ -188,14 +188,13 @@
     [
       "Co jeszcze nie działa?",
       [
-        "Na razie jest tylko ciemny motyw. Motywy są w planach, niżej.",
         "AirPlay działa tylko z odbiornikami, które przyjmują link bez parowania; nowsze Apple TV wymagają parowania, którego Zenith nie robi. Wspólne słuchanie (Pokój słuchania) nie łączy się jeszcze z innymi komputerami.",
         "Paczki Flatpak, AUR i Homebrew są przygotowane, ale jeszcze nie opublikowane."
       ]
     ],
     [
       "Co dalej?",
-      "Efekty VST3, motywy (Apple Music, Windows 11, Windows 98), nowy miniodtwarzacz, wizualizer, karty do udostępniania, teledyski do 1440p, animowane okładki, Lyrics Studio do wspólnego poprawiania tekstów, sklep wtyczek, w którym każda jest sprawdzana, a później Android i iOS."
+      "Efekty VST3, motywy (Apple Music, Windows 11, Windows 98), nowy miniodtwarzacz, animowane okładki, Lyrics Studio do wspólnego poprawiania tekstów, sklep wtyczek, w którym każda jest sprawdzana, a później Android i iOS."
     ]
   ],
   "faqMore": "Coś nie działa? <a>Strona pomocy</a> (po angielsku) zbiera znane problemy i rozwiązania.",
