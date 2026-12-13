@@ -100,6 +100,8 @@ export interface Section {
 export interface LyricsLine {
   time: number;
   text: string;
+  right?: boolean;
+  bg?: string;
 }
 
 export interface LyricsFailure {

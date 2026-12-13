@@ -53,6 +53,12 @@
     transform var(--slide-ms, 520ms) var(--slide-ease);
 }
 
+.synced-lyrics-rail .lyric-row.is-right {
+  padding: 11px 4px 11px 6%;
+  text-align: right;
+  transform-origin: right center;
+}
+
 .synced-lyrics-rail .lyric-row:is(.is-active, .is-next) {
   will-change: transform, opacity;
   backface-visibility: hidden;
@@ -171,6 +177,12 @@
 .synced-lyrics-rail .lyric-row-roman {
   font-style: italic;
   font-synthesis: style;
+}
+
+.synced-lyrics-rail .lyric-row-bg {
+  opacity: 0.7;
+  font-weight: 560;
+  overflow-wrap: anywhere;
 }
 
 .synced-lyrics-rail .lyric-row-trans {
