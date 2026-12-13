@@ -1,6 +1,6 @@
 # Features and plugins
 
-Zenith has 51 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
+Zenith has 52 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
 below, and the search there finds them in all seven languages of the app. The set of enabled features is stored
 in the `localStorage` key `zenith_plugins_enabled`, options without an id have keys of their own.
 
@@ -69,15 +69,16 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 
 ### Language and look
 
-| Name              | Id              | On by default | What it does                                                                                                                                                                                                              |
-| ----------------- | --------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Similar artists   | `discover`      | no            | A home row with artists close to the ones you play most, found through Deezer's related artists and matched on YouTube Music. Sends only the names of your six most played artists; the answer is kept for 6 hours.       |
-| Ambient glow      | `ambient-glow`  | no            | Tints the player backdrop with colors sampled from the current album art.                                                                                                                                                 |
-| Music video       | `music-video`   | no            | Plays the music video in place of the cover art, up to 1440p in full screen. The Audio and Video buttons under the cover switch it for any song; a song without a picture is swapped for its music video.                 |
-| Visualizer        | `visualizer`    | no            | Bars that move with the music at the bottom of the player view and in full screen.                                                                                                                                        |
-| Thumbs down count | `dislike-count` | no            | Under the title in Now playing, how many people liked and disliked the song on YouTube, as estimated by [Return YouTube Dislike](https://returnyoutubedislike.com). Sends the id of each song you open there.             |
-| Waveform seek bar | -               | no            | Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing.                                                                    |
-| Mini player       | `mini-player`   | no            | Compact always-on-top player: cover, draggable timeline, volume, like, previous, play/pause, next and optional synced lyrics with the karaoke fill. A bar or a square filled with the cover. Every control can be hidden. |
+| Name              | Id               | On by default | What it does                                                                                                                                                                                                                                  |
+| ----------------- | ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Similar artists   | `discover`       | no            | A home row with artists close to the ones you play most, found through Deezer's related artists and matched on YouTube Music. Sends only the names of your six most played artists; the answer is kept for 6 hours.                           |
+| Ambient glow      | `ambient-glow`   | no            | Tints the player backdrop with colors sampled from the current album art.                                                                                                                                                                     |
+| Animated covers   | `animated-cover` | no            | Plays a short silent loop from the music video in place of the cover, cut from its most replayed moment. Songs without a music video keep their cover; nothing is fetched while the window is hidden or when the system asks for less motion. |
+| Music video       | `music-video`    | no            | Plays the music video in place of the cover art, up to 1440p in full screen. The Audio and Video buttons under the cover switch it for any song; a song without a picture is swapped for its music video.                                     |
+| Visualizer        | `visualizer`     | no            | Bars that move with the music at the bottom of the player view and in full screen.                                                                                                                                                            |
+| Thumbs down count | `dislike-count`  | no            | Under the title in Now playing, how many people liked and disliked the song on YouTube, as estimated by [Return YouTube Dislike](https://returnyoutubedislike.com). Sends the id of each song you open there.                                 |
+| Waveform seek bar | -                | no            | Shows the loudness of the whole track in the seek bar, so you can see where the drop or the quiet part is. Read from the file that is already playing.                                                                                        |
+| Mini player       | `mini-player`    | no            | Compact always-on-top player: cover, draggable timeline, volume, like, previous, play/pause, next and optional synced lyrics with the karaoke fill. A bar or a square filled with the cover. Every control can be hidden.                     |
 
 ### Library and files
 

@@ -1201,6 +1201,8 @@
   "pluginDesc_ambient-glow": "Un bagliore tenue nei colori della copertina.",
   "pluginName_visualizer": "Visualizzatore",
   "pluginDesc_visualizer": "Barre che si muovono a ritmo di musica in fondo alla vista del lettore e a schermo intero.",
+  "pluginName_animated-cover": "Copertine animate",
+  "pluginDesc_animated-cover": "Al posto della copertina scorre un breve spezzone muto del videoclip, preso dal momento più riprodotto. I brani senza videoclip tengono la copertina. Scarica pochi megabyte per brano.",
   "pluginName_music-video": "Videoclip",
   "pluginDesc_music-video": "Mostra il videoclip al posto della copertina, fino a 1440p a schermo intero. I pulsanti Audio e Video sotto la copertina lo cambiano per ogni brano; se il brano non ha immagini, Zenith riproduce il suo videoclip.",
   "pluginName_smooth-volume": "Volume graduale",
