@@ -335,7 +335,7 @@ import {
 } from './plugins/rememberSession';
 import { saveRememberedVolume, startupVolume } from './plugins/rememberVolume';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from './plugins/keyboardShortcuts';
-import { copyShareCardToClipboard } from './plugins/shareCard';
+import type { NowPlayingInfo } from './plugins/types';
 import { copyTrackLink } from './plugins/copyTrackLink';
 import {
   getSleep,
@@ -506,6 +506,9 @@ const LocalLibrary = lazy(() =>
 );
 const TagsDialog = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.TagsDialog }))
+);
+const ShareCardDialog = lazy(() =>
+  import('./components/ShareCardDialog').then((m) => ({ default: m.ShareCardDialog }))
 );
 const CollectionDialog = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.CollectionDialog }))
@@ -6534,9 +6537,10 @@ export default function App() {
     };
   }, [currentTrackIdRef, durationRef, isPlayingRef, isSavedRef, lyricsRef]);
 
-  const handleShareCard = useCallback(async () => {
+  const [cardInfo, setCardInfo] = useState<NowPlayingInfo | null>(null);
+  const openShareCard = () => {
     if (!currentTrack) return;
-    const ok = await copyShareCardToClipboard({
+    setCardInfo({
       id: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
@@ -6545,8 +6549,7 @@ export default function App() {
       isPlaying,
       coverUrl: currentTrack.coverLarge || currentTrack.cover,
     });
-    pushToast(ok ? t.shareCardCopied : t.shareCardFailed, ok ? 'success' : 'error');
-  }, [currentTrack, duration, isPlaying, t]);
+  };
 
   const playUpNext = useCallback(
     (i: number) => {
@@ -8833,6 +8836,9 @@ export default function App() {
             }}
           />
         )}
+        {cardInfo && (
+          <ShareCardDialog lang={lang} info={cardInfo} onClose={() => setCardInfo(null)} />
+        )}
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
         {newCollectionFor && (
           <CollectionDialog
@@ -9106,7 +9112,7 @@ export default function App() {
                   role="menuitem"
                   onClick={() => {
                     setCtxMenu(null);
-                    void handleShareCard();
+                    openShareCard();
                   }}
                 >
                   {t.shareCard}
