@@ -493,6 +493,39 @@ pub struct Cand {
     pub artist: String,
 }
 
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct OwnPlays {
+    plays: i64,
+    last: Option<i64>,
+}
+
+/// Własne odtworzenia utworów w podanej kolejności; jak w inteligentnych playlistach liczy każde wydanie piosenki.
+fn own_plays_in(c: &Connection, songs: &[Cand]) -> rusqlite::Result<Vec<OwnPlays>> {
+    let mut q = c.prepare(OWN_PLAYS)?;
+    songs
+        .iter()
+        .map(|s| {
+            q.query_row(
+                params![s.id, artist_key(&s.artist), title_key(&s.title)],
+                |r| {
+                    Ok(OwnPlays {
+                        plays: r.get(0)?,
+                        last: r.get(1)?,
+                    })
+                },
+            )
+        })
+        .collect()
+}
+
+const OWN_PLAYS: &str = "SELECT COUNT(*), MAX(at) FROM plays
+     WHERE skipped=0 AND (video_id=?1 OR (artist_key=?2 AND title_key=?3 AND title_key<>''))";
+
+#[tauri::command(async)]
+pub fn db_own_plays(songs: Vec<Cand>) -> Result<Vec<OwnPlays>, String> {
+    with_read(|c| own_plays_in(c, &songs))
+}
+
 /// Co wiemy o guście: świeżo grane, pomijane, oceny i ulubieni wykonawcy.
 #[derive(Default)]
 pub struct Taste {
@@ -793,6 +826,36 @@ mod tests {
         c.execute_batch(SCHEMA).unwrap();
         upgrade(&c).unwrap();
         c
+    }
+
+    #[test]
+    fn own_plays_count_every_release_of_a_song_but_not_skips() {
+        let c = mem();
+        play(&c, "a", "Song", "Band", 10, false);
+        play(&c, "b", "Song (Live)", "Band & Friend", 30, false);
+        // z importu nie ma id, a pominięty utwór nie był słuchany
+        play(&c, "", "Song", "Band", 20, false);
+        play(&c, "a", "Song", "Band", 40, true);
+        play(&c, "c", "???", "Band", 50, false);
+        let cand = |id: &str, title: &str| Cand {
+            id: id.into(),
+            title: title.into(),
+            artist: "Band".into(),
+        };
+        let got = own_plays_in(&c, &[cand("a", "Song"), cand("z", "Other"), cand("c", "!")]);
+        let own = |plays, last| OwnPlays { plays, last };
+        assert_eq!(
+            got.unwrap(),
+            [own(3, Some(30)), own(0, None), own(1, Some(50))]
+        );
+        let plan: Vec<String> = c
+            .prepare(&format!("EXPLAIN QUERY PLAN {OWN_PLAYS}"))
+            .unwrap()
+            .query_map(params!["a", "b", "c"], |r| r.get(3))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert!(!plan.iter().any(|p| p.starts_with("SCAN")), "{plan:?}");
     }
 
     #[test]

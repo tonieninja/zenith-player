@@ -17,6 +17,7 @@ import { Select } from '../ui/Select';
 import { SelectionBar, type RowsRemoval } from '../ui/SelectionBar';
 import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
+import { OwnPlays } from '../ui/OwnPlays';
 import { HeroBackdrop } from '../FeedUI';
 import { CollectionActions, type OnSave } from './CollectionActions';
 import { PlaylistSuggestions } from './PlaylistSuggestions';
@@ -256,7 +257,9 @@ export const CollectionView = memo(function CollectionView({
                   {item.artist}
                 </span>
               </div>
-              {!album && item.album && <span className="collection-row-album">{item.album}</span>}
+              {!album && <span className="collection-row-album">{item.album}</span>}
+              {item.playCount && <span className="row-play-count">{item.playCount}</span>}
+              <OwnPlays track={item} />
               {!!item.durationSec && (
                 <span className="artist-song-duration">{formatTime(item.durationSec)}</span>
               )}

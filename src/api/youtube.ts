@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { storedFlag } from '../lyrics/flag';
 import { Language, LANGUAGES, translations } from '../i18n';
 import { getExploreLayout, moodLabel } from '../i18n/plugins';
+import { pruneOldest } from '../utils/cache';
 import { pickForYou } from '../utils/feed';
 import { forgetPlaylist } from '../utils/playlists';
 import { clearLyricsCache } from '../lyrics/fetch';
@@ -92,6 +93,8 @@ export interface Track {
   added?: boolean;
   /** Tylko w kolejce: dociągnięty z radia, gdy źródło się skończyło. */
   similar?: boolean;
+  /** „1,2 mld odtworzeń”, gotowy napis YouTube. */
+  playCount?: string;
   /** Tylko w kolejce: propozycja wpleciona między utwory listy przy losowaniu. */
   suggested?: boolean;
 }
@@ -390,14 +393,6 @@ const SEARCH_CACHE_LIMIT = 8;
 function dropExpired<T extends { ts: number }>(cache: Map<string, T>, ttl: number) {
   const now = Date.now();
   for (const [k, v] of cache) if (now - v.ts >= ttl) cache.delete(k);
-}
-
-function pruneOldest<T>(cache: Map<string, T>, limit: number) {
-  while (cache.size > limit) {
-    const oldestKey = cache.keys().next().value as string | undefined;
-    if (!oldestKey) break;
-    cache.delete(oldestKey);
-  }
 }
 
 let browseEpoch = 0;

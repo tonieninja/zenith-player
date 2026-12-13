@@ -683,6 +683,44 @@ fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
     }
 }
 
+#[test]
+fn play_counts_come_from_the_row_in_every_language() {
+    let row = |cols: Vec<Value>| {
+        json!({ "musicResponsiveListItemRenderer": {
+            "playlistItemData": { "videoId": "aaaaaaaaaaa" },
+            "flexColumns": cols.into_iter().map(|t| json!({
+                "musicResponsiveListItemFlexColumnRenderer": { "text": t }
+            })).collect::<Vec<_>>(),
+        }})
+    };
+    let count = |r: Value| extract_all_tracks(&json!([r]), &l())[0].play_count.clone();
+    for said in [
+        "1.9B plays",
+        "1,9\u{a0}mld\u{a0}odtworzeń",
+        "85.851\u{a0}Wiedergaben",
+        "1933\u{a0}M reproducciones",
+        "85\u{a0}k\u{a0}lectures",
+        "97\u{a0}Mln riproduzioni",
+        "Tocou 1,9\u{a0}bi vezes",
+    ] {
+        let album = row(vec![text("Song"), text("Daft Punk"), text(said)]);
+        assert_eq!(count(album).as_deref(), Some(said));
+    }
+    // film ma wyświetlenia między wykonawcą a czasem
+    let film = json!({ "runs": [
+        { "text": "Daft Punk" }, { "text": " • " }, { "text": "888M views" }, { "text": " • " }, { "text": "4:09" }
+    ]});
+    assert_eq!(
+        count(row(vec![text("Song"), film])).as_deref(),
+        Some("888M views")
+    );
+    // album bez strony to sama nazwa, nawet gdy zaczyna się od liczby
+    assert_eq!(
+        count(row(vec![text("Song"), text("Band"), text("1989")])),
+        None
+    );
+}
+
 fn top_card(on_tap: Value, songs: Vec<Value>) -> Value {
     list_page(json!([{ "musicCardShelfRenderer": {
         "header": { "musicCardShelfHeaderBasicRenderer": { "title": text("Top result") } },

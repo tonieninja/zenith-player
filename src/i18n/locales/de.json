@@ -1260,6 +1260,7 @@
   "queueNextFrom": "Weiter mit: {source}",
   "queueSimilar": "Ähnliche Musik",
   "queueSuggested": "Vorschlag, nicht in dieser Liste",
+  "ownPlays": "Deine Wiedergaben: {n}, zuletzt am {date}",
   "suggestTitle": "Vorschläge",
   "suggestHint": "Anhand der Songs in dieser Playlist",
   "suggestMore": "Andere anzeigen",

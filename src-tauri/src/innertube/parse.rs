@@ -45,6 +45,9 @@ pub struct Track {
     pub album_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub album: Option<String>,
+    /// „1,2 mld odtworzeń”, gotowy napis YouTube w języku aplikacji.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_count: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
 }
@@ -617,6 +620,14 @@ pub fn byline_from_runs(runs: &[Value]) -> String {
     tidy_byline(&parts.join(" • "))
 }
 
+// „65 Mio. Aufrufe”, „51 M de visualizaciones”, „2,5 Md lectures”, „Tocou 989 mi vezes” i ich odpowiedniki
+fn is_play_count(text: &str) -> bool {
+    re!(
+        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*|wiedergaben|aufrufe|reprodu\p{L}+|riprodu\p{L}+|visuali\p{L}+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?)$"
+    )
+    .is_match(text)
+}
+
 // licznik odsłuchań i czas z kafelka to nie wykonawca, a trafiłyby do MediaSession, Discorda i scrobbli
 pub fn tidy_byline(artist: &str) -> String {
     if !artist.contains('•') {
@@ -625,14 +636,13 @@ pub fn tidy_byline(artist: &str) -> String {
     let a = re!(r"\s*•\s*,\s*•\s*").replace_all(artist, ", ");
     let a = re!(r"\s*•\s*([&/+])\s*•\s*").replace_all(&a, " ${1} ");
     let parts: Vec<&str> = a.split(" • ").collect();
-    // „65 Mio. Aufrufe”, „51 M de visualizaciones”, „2,5 Md lectures”, „Tocou 989 mi vezes” i ich odpowiedniki
-    let stat = re!(
-        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*|wiedergaben|aufrufe|reprodu\p{L}+|riprodu\p{L}+|visuali\p{L}+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?|no views|[0-9]{1,2}(?::[0-9]{2}){1,2}|[0-9]+\s*min(?:\s*[0-9]+\s*s(?:ec)?)?|[0-9]+\s*s(?:ec)?)$"
+    let clock = re!(
+        r"(?i)^(?:no views|[0-9]{1,2}(?::[0-9]{2}){1,2}|[0-9]+\s*min(?:\s*[0-9]+\s*s(?:ec)?)?|[0-9]+\s*s(?:ec)?)$"
     );
     let kept: Vec<&str> = parts
         .iter()
         .copied()
-        .filter(|p| !stat.is_match(p.trim()))
+        .filter(|p| !is_play_count(p.trim()) && !clock.is_match(p.trim()))
         .collect();
     let shown = if kept.is_empty() { parts } else { kept };
     shown.join(" • ")
@@ -643,13 +653,18 @@ struct Refs {
     artist_id: Option<String>,
     album_id: Option<String>,
     album: Option<String>,
+    play_count: Option<String>,
 }
 
-// pierwszy wykonawca (UC…) i album (MPRE…) z runów bylinu, żeby dało się otworzyć ich strony
+// wykonawca (UC…) i album (MPRE…) z runów bylinu, żeby dało się otworzyć ich strony, oraz licznik odtworzeń
 fn refs_from_runs<'a>(runs: impl IntoIterator<Item = &'a Value>) -> Refs {
     let mut out = Refs::default();
     for run in runs {
         let Some(id) = run["navigationEndpoint"]["browseEndpoint"]["browseId"].as_str() else {
+            let text = js_text(&run["text"]);
+            if out.play_count.is_none() && is_play_count(text.trim()) {
+                out.play_count = non_empty(text.trim());
+            }
             continue;
         };
         if out.artist_id.is_none() && id.starts_with("UC") {
@@ -674,6 +689,7 @@ fn with_refs(mut track: Track, refs: Refs) -> Track {
     track.artist_id = refs.artist_id;
     track.album_id = refs.album_id;
     track.album = refs.album;
+    track.play_count = refs.play_count;
     track
 }
 

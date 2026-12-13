@@ -5,6 +5,7 @@ import { coverAttrs } from '../../utils/covers';
 import { ctxTrackAttr } from '../../utils/tracks';
 import { ExplicitBadge } from './ExplicitBadge';
 import { RowPlayIcon } from './NowPlayingMark';
+import { OwnPlays } from './OwnPlays';
 import { SelectionBar } from './SelectionBar';
 import { WindowedList } from './WindowedList';
 
@@ -42,8 +43,10 @@ const ResultRow = memo(function ResultRow({
         <span className="search-result-artist">
           <ExplicitBadge on={item.explicit} />
           {item.artist}
+          {item.playCount && ` • ${item.playCount}`}
         </span>
       </div>
+      <OwnPlays track={item} />
       {badge && <span className="search-result-badge">{badge}</span>}
     </button>
   );

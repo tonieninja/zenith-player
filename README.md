@@ -114,6 +114,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Pin up to six playlists, albums or artists to the top of the sidebar, drag your playlists into your own order and
   hide the ones you never open
 - Suggestions under your own playlists, each with an Add button
+- Play counts in lists: YouTube's total and how many times you played the song yourself
 - Smart playlists that fill themselves by a rule: the songs you spent the most time on this month, the ones you
   haven't heard in a while or the newest in your library, also by tempo and genre
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays

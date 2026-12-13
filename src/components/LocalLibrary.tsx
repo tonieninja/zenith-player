@@ -17,6 +17,7 @@ import { allCollections, trackIn, type Collection } from '../api/library';
 import { errorText, translations, type Language } from '../i18n';
 import { SmartPlaylistDialog } from './SmartPlaylistDialog';
 import { ModalOverlay } from './ui/ModalOverlay';
+import { PlaysLabel } from './ui/OwnPlays';
 import { Select } from './ui/Select';
 import { SelectionBar } from './ui/SelectionBar';
 import { WindowedList } from './ui/WindowedList';
@@ -664,7 +665,7 @@ export function LocalLibrary({
                             ))}
                           </span>
                         </span>
-                        <span className="local-lib-count">{r.plays > 0 ? `${r.plays}×` : ''}</span>
+                        <PlaysLabel plays={r.plays} last={r.lastPlayed ?? null} />
                       </button>
                       <button
                         type="button"

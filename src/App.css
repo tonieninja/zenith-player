@@ -4849,6 +4849,33 @@ button.modal-close-icon {
   text-overflow: ellipsis;
 }
 
+.row-play-count,
+.own-plays {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* stała szerokość trzyma album i czas w jednej linii, także przy utworach bez odtworzeń */
+.collection-row .own-plays,
+.local-lib-play .own-plays {
+  flex-basis: 124px;
+}
+
+@media (max-width: 1100px) {
+  .own-plays-when {
+    display: none;
+  }
+
+  .collection-row .own-plays,
+  .local-lib-play .own-plays {
+    flex-basis: 34px;
+  }
+}
+
 @media (max-width: 900px) {
   .collection-row-album {
     display: none;

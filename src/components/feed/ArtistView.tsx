@@ -10,6 +10,7 @@ import { RowPlayIcon } from '../ui/NowPlayingMark';
 import { isPinned, playlistShelf } from '../../utils/playlists';
 import { PinButton, pinAndTell } from '../SidebarPlaylists';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
+import { OwnPlays } from '../ui/OwnPlays';
 import { CopyLinkButton, LibraryButton, type OnSave } from './CollectionActions';
 
 export type ArtistPlayMode = 'all' | 'shuffle' | 'radio';
@@ -220,6 +221,8 @@ export const ArtistView = memo(function ArtistView({
                       {item.artist}
                     </span>
                   </div>
+                  {item.playCount && <span className="row-play-count">{item.playCount}</span>}
+                  <OwnPlays track={item} />
                   {!!item.durationSec && (
                     <span className="artist-song-duration">{formatTime(item.durationSec)}</span>
                   )}
