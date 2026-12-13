@@ -3151,24 +3151,27 @@ pub mod headless {
         log_current(h(|h| h.heard));
     }
 
-    pub fn take_restore(s: Snapshot) -> Value {
-        // odczyt i przepisanie pod tą samą blokadą co zapis, inaczej starsza kopia przykrywała nowszy stan
-        let (ext, disk) = {
-            let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
-            let mut disk = state_path()
-                .and_then(|p| std::fs::read_to_string(p).ok())
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-                .unwrap_or(Value::Null);
-            // liczniki z pliku tylko po starcie aplikacji; potem wypadają z niego, żeby nie liczyć ich drugi raz
-            let ext = plugins::take().unwrap_or_else(|| disk["ext"].clone());
-            if let (Some(o), Some(p)) = (disk.as_object_mut(), state_path()) {
-                if o.remove("ext").is_some() {
-                    let _ = crate::fsx::write_atomic(&p, Value::Object(o.clone()).to_string());
-                }
-            }
-            (ext, disk)
-        };
+    /// Zapisany stan i liczniki; te od razu wypadają z pliku, żeby nie liczyć ich drugi raz.
+    pub(super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>) {
+        let mut disk = std::fs::read_to_string(p)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or(Value::Null);
+        let ext = disk.as_object_mut().and_then(|o| o.remove("ext"));
+        if ext.is_some() {
+            let _ = crate::fsx::write_atomic(p, disk.to_string());
+        }
+        (disk, ext)
+    }
 
+    pub fn take_restore(s: Snapshot) -> Value {
+        let (disk, ext) = {
+            // wszystko pod blokadą zapisu, inaczej liczniki oddane oknu wracały jeszcze raz do pliku
+            let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+            let (disk, saved) = state_path().map(|p| read_saved(&p)).unwrap_or_default();
+            // te z pliku liczą się tylko po starcie aplikacji
+            (disk, plugins::take().or(saved))
+        };
         h(|h| {
             serde_json::json!({
                 "plan": h.plan,
@@ -3186,9 +3189,25 @@ pub mod headless {
 #[cfg(test)]
 mod fade_tests {
     use super::headless::{
-        append_radio, apply_edit, auto_fade, cast_toggle, insert_edit, jump_target, remote_view,
-        QueueEdit,
+        append_radio, apply_edit, auto_fade, cast_toggle, insert_edit, jump_target, read_saved,
+        remote_view, QueueEdit,
     };
+
+    #[test]
+    fn saved_counters_are_taken_once_and_a_cut_off_file_is_an_empty_state() {
+        use serde_json::{json, Value};
+        let p = std::env::temp_dir().join(format!("zenith-state-{}.json", std::process::id()));
+        let full = json!({ "plan": { "index": 2 }, "progress": 41.5, "ext": { "plays": 3 } });
+        std::fs::write(&p, full.to_string()).unwrap();
+        let rest = json!({ "plan": { "index": 2 }, "progress": 41.5 });
+        assert_eq!(read_saved(&p), (rest.clone(), Some(json!({ "plays": 3 }))));
+        assert_eq!(read_saved(&p), (rest, None));
+        let text = full.to_string();
+        std::fs::write(&p, &text[..text.len() / 2]).unwrap();
+        assert_eq!(read_saved(&p), (Value::Null, None));
+        std::fs::remove_file(&p).unwrap();
+        assert_eq!(read_saved(&p), (Value::Null, None));
+    }
 
     #[test]
     fn a_phone_add_extends_a_restored_queue_instead_of_replacing_it() {
