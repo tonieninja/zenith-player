@@ -20,6 +20,8 @@
 }
 
 .player-now-playing-block {
+  /* palec zmienia tu utwór albo otwiera odtwarzacz, więc nie może przewijać */
+  touch-action: none;
   display: flex;
   align-items: center;
   gap: 14px;

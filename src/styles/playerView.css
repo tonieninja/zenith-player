@@ -116,6 +116,8 @@
 }
 
 .player-view-cover-wrap {
+  /* w poziomie palec zmienia utwór, w pionie dalej przewija stronę */
+  touch-action: pan-y;
   width: 100%;
   aspect-ratio: 1;
   border-radius: clamp(10px, 6%, 22px);

@@ -16,9 +16,11 @@ import type { RadioQueue } from '../../app/useRadio';
 import type { Ratings } from '../../app/useRatings';
 import type { SeekControls } from '../../app/useSeek';
 import type { TrackPages } from '../../app/useTrackPages';
+import type { Transport } from '../../app/useTransport';
 import type { VolumeControls } from '../../app/useVolume';
 import { isNativeAudio } from '../../audio/engine';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { useSwipe } from '../../hooks/useSwipe';
 import type { Language, Strings } from '../../i18n';
 import { wantsFurigana } from '../../lyrics/romanize';
 import { useLyricsScale } from '../../lyrics/scale';
@@ -69,6 +71,7 @@ interface PlayerViewProps {
   karaoke: KaraokeState;
   video: MusicVideo;
   queueView: QueueView;
+  transport: Transport;
 }
 
 export function PlayerView({
@@ -94,6 +97,7 @@ export function PlayerView({
   karaoke,
   video,
   queueView,
+  transport,
 }: PlayerViewProps) {
   const {
     lyricsLoading,
@@ -136,6 +140,7 @@ export function PlayerView({
   const { openSettings } = nav;
   const { casting, vocalsOff, karaokeJob, toggleVocals, vocalLevel, setVocalLevel } = karaoke;
   const lyricsScale = useLyricsScale();
+  const swipe = useSwipe({ left: () => transport.playNext(), right: transport.playPrev });
   const synced = lyrics?.synced;
   // ta sama granica co w playerView.css: szerzej lista stoi obok tekstu i zakładka „Tekst” znika
   const wide = useMediaQuery('(min-width: 1600px)');
@@ -163,6 +168,7 @@ export function PlayerView({
                 <div
                   className={`player-view-cover-wrap${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
                   ref={coverWheelRef}
+                  {...swipe}
                   title={`${Math.round(volume * 100)}%`}
                 >
                   <img

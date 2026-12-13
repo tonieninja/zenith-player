@@ -32,6 +32,7 @@ import type { TrackPages } from '../../app/useTrackPages';
 import type { Transport } from '../../app/useTransport';
 import type { VolumeControls } from '../../app/useVolume';
 import type { CastDevice } from '../../hooks/useCast';
+import { useSwipe } from '../../hooks/useSwipe';
 import type { Strings } from '../../i18n';
 import type { AbLoopState } from '../../plugins/abLoop';
 import { isYouTubeVideoId } from '../../utils/covers';
@@ -132,9 +133,17 @@ export function PlayerBar({
   const { queueOpen, setQueueOpen } = dialogs;
   const { pluginStates, togglePlugin } = plugins;
 
+  const swipe = useSwipe({
+    left: () => playNext(),
+    right: playPrev,
+    up: () => currentTrack && openPlayer(),
+    down: () => activeTab === 'player' && leavePlayer(),
+  });
+
   return (
     <footer className="player-bar">
       <div
+        {...swipe}
         className={`player-now-playing-block ${currentTrack ? 'clickable' : ''}`}
         onClick={() => currentTrack && openPlayer()}
       >
