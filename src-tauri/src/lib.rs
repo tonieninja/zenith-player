@@ -78,6 +78,7 @@ mod stream_proxy;
 mod system_color;
 mod takeout;
 mod thumbbar;
+mod transfer;
 mod user_plugins;
 mod vault;
 #[cfg(windows)]
@@ -1365,6 +1366,9 @@ pub fn run() {
             m3u::m3u_export,
             m3u::m3u_import,
             takeout::takeout_import,
+            transfer::spotify_file_lists,
+            transfer::transfer_load,
+            transfer::transfer_save,
             local_files::local_pick_folder,
             library::lib_collections,
             library::lib_collection_save,

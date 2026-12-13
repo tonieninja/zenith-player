@@ -107,6 +107,11 @@
       "Minutes, artistes et morceaux les plus écoutés, séries et heures d'écoute, calculés sur votre ordinateur."
     ],
     [
+      "Quitter Spotify",
+      "titres likés · playlists",
+      "Vos titres likés arrivent dans le même ordre, avec toutes vos playlists. Les correspondances douteuses attendent votre choix. <a>Comment ça marche</a>"
+    ],
+    [
       "Fonctions en option",
       "{features}",
       "Last.fm, ListenBrainz, Discord, fondu enchaîné, égaliseur, mini-lecteur. La plupart restent éteintes tant que vous ne les activez pas, et vous pouvez ajouter vos propres extensions."
@@ -326,5 +331,35 @@
     "heading": "Rien ne joue ici",
     "text": "Cette page n'existe pas ou a été déplacée.",
     "home": "Aller à l'accueil"
+  },
+  "moving": {
+    "title": "Passer de Spotify à YouTube Music avec Zenith Player",
+    "description": "Transférez gratuitement vos titres likés et playlists de Spotify vers YouTube Music : même ordre, correspondances douteuses vérifiées par vous, et reprise là où le transfert s'est arrêté.",
+    "heading": "Quitter Spotify <em>sans perdre sa musique</em>",
+    "intro": "Dans Zenith, ouvrez Paramètres, Bibliothèque et fichiers, Transférer ma musique. C'est gratuit, sans limite de titres, et tout se passe sur votre ordinateur.",
+    "waysTitle": "Trois chemins",
+    "ways": [
+      [
+        "Votre fichier de données",
+        "Demandez les « données du compte » sur la <a>page de confidentialité de Spotify</a>. Le ZIP arrive par e-mail en quelques jours et contient vos titres likés et toutes vos playlists. Choisissez-le dans Zenith. Les CSV d'Exportify ou de TuneMyMusic conviennent aussi."
+      ],
+      [
+        "Un lien",
+        "Les playlists et albums publics marchent tout de suite : collez le lien. Sans compte connecté, Spotify ne montre que les 100 premiers titres d'une liste."
+      ],
+      [
+        "Votre compte",
+        "Connectez Spotify avec le client ID d'une application gratuite créée sur developer.spotify.com. Zenith lit alors directement vos titres likés et playlists."
+      ]
+    ],
+    "nextTitle": "La suite",
+    "next": [
+      "Zenith cherche chaque titre sur YouTube Music. Un titre présent dans cinq playlists n'est cherché qu'une fois.",
+      "Si aucun résultat n'est sûr, vous voyez les plus proches et choisissez le bon ou le laissez de côté. Rien ne disparaît en silence : à la fin, une liste montre les titres absents de YouTube Music.",
+      "Fermez la fenêtre ou toute l'application quand vous voulez. Le transfert reprend au même titre.",
+      "Connecté, vous retrouvez les titres dans vos likes et playlists YouTube Music. Sans compte, ils restent dans Zenith sur votre ordinateur."
+    ],
+    "othersTitle": "Pas seulement Spotify",
+    "others": "La même fenêtre accepte les liens Apple Music, Deezer et TIDAL, une liste de titres collée, votre historique YouTube Music depuis Google Takeout et des dossiers avec vos fichiers."
   }
 }

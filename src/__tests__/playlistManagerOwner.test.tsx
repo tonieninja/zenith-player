@@ -33,7 +33,13 @@ it('asks who owns a saved playlist once, and again only after a failure', async 
   const show = (ownerName: string) =>
     act(async () => {
       root.render(
-        <PlaylistManager lang="en" ownerName={ownerName} onClose={() => {}} onPlay={() => {}} />
+        <PlaylistManager
+          lang="en"
+          onImport={() => {}}
+          ownerName={ownerName}
+          onClose={() => {}}
+          onPlay={() => {}}
+        />
       );
       await new Promise((r) => setTimeout(r, 0));
     });

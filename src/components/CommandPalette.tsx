@@ -66,6 +66,7 @@ interface CommandPaletteProps {
   onSearch: (query: string) => void;
   onPick: (item: Track) => void;
   onRadioMany: () => void;
+  onMoveMusic: () => void;
   onClose: () => void;
 }
 
@@ -84,6 +85,7 @@ export function CommandPalette({
   onSearch,
   onPick,
   onRadioMany,
+  onMoveMusic,
   onClose,
 }: CommandPaletteProps) {
   const [text, setText] = useState('');
@@ -116,6 +118,7 @@ export function CommandPalette({
       page('explore', t.explore, () => void browse.loadExplore()),
       ...(libAuthed || hasTaste ? [page('for-you', t.forYou, () => void browse.openForYou())] : []),
       page('radio-many', t.radioMany, onRadioMany),
+      page('move-music', t.moveTitle, onMoveMusic),
       ...(hasTaste ? [page('recap', t.recapTitle, () => nav.navigateTo('recap'))] : []),
       ...LIBRARY_CATEGORIES.filter((c) => libAuthed || !c.account).map((c) =>
         page(`library-${c.id}`, t[c.labelKey], () => nav.openLibrary(c.id), t.library)

@@ -450,6 +450,7 @@ export const SETTINGS: SettingEntry[] = [
     options: ['historyImport', 'historyImportDesc', 'historyClear'],
   },
   { id: 'playlist-manager', cat: 'library', text: ['pmOpen', 'settingPlaylistsDesc'] },
+  { id: 'move-music', cat: 'library', text: ['moveTitle', 'moveSettingDesc'] },
   {
     id: 'backup',
     cat: 'library',

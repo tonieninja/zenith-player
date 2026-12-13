@@ -135,6 +135,7 @@ export type SettingsPageProps = {
   onSignIn: () => void;
   onSignOut: () => void;
   onTaste: () => void;
+  onMoveMusic: () => void;
   onImportSession: () => Promise<boolean>;
   onRememberLogin: () => Promise<void>;
   discordClientId: string;
@@ -591,6 +592,14 @@ function SettingBody(p: BodyProps): ReactNode {
       return (
         <SettingRow t={t} name={name} desc={desc}>
           <button type="button" className="np-cancel-btn" onClick={p.onPlaylistManager}>
+            {t.openAction}
+          </button>
+        </SettingRow>
+      );
+    case 'move-music':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <button type="button" className="np-cancel-btn" onClick={p.onMoveMusic}>
             {t.openAction}
           </button>
         </SettingRow>

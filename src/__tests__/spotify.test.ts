@@ -8,10 +8,11 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 
 import {
+  canReadSpotifyLibrary,
   canReadSpotifyPlaylists,
   exportToSpotify,
   listSpotifyPlaylists,
-  matchOnYoutube,
+  findOnYoutube,
   spotifyPlaylistTracks,
   pickBest,
   scoreMatch,
@@ -146,6 +147,7 @@ describe('spotify import', () => {
       })
     );
     expect(canReadSpotifyPlaylists()).toBe(true);
+    expect(canReadSpotifyLibrary()).toBe(false);
     httpFetch.mockReset();
     httpFetch.mockImplementation(async (url: string) => {
       const u = String(url);
@@ -191,44 +193,30 @@ describe('spotify import', () => {
     expect(canReadSpotifyPlaylists()).toBe(false);
   });
 
-  it('matches tracks on youtube music and keeps the misses', async () => {
-    const search = vi.fn(async (q: string) =>
-      q.startsWith('Hello')
-        ? [
-            {
-              id: 'cover000000',
-              title: 'Hello (Piano Cover)',
-              artist: 'Someone',
-              durationSec: 250,
-            },
-            { id: 'YQHsXMglC9A', title: 'Hello', artist: 'Adele', durationSec: 296 },
-          ]
-        : []
-    );
-    const r = await matchOnYoutube(
-      [
-        { title: 'Hello', artist: 'Adele', durationSec: 295 },
-        { title: 'Nothing Here', artist: 'Nobody', durationSec: 100 },
-      ],
-      search
-    );
-    expect(r.videoIds).toEqual(['YQHsXMglC9A']);
-    expect(r.unmatched.map((t) => t.title)).toEqual(['Nothing Here']);
-  });
-
-  it('stops on a failed search instead of counting the rest as unmatched', async () => {
-    const search = vi.fn(async () => {
-      throw new Error('search HTTP 429');
+  it('takes only the sure song and offers the rest to pick from', async () => {
+    const song = (id: string, title: string, artist: string, durationSec: number) => ({
+      id,
+      title,
+      artist,
+      durationSec,
     });
-    await expect(
-      matchOnYoutube(
-        [
-          { title: 'A', artist: 'X', durationSec: 100 },
-          { title: 'B', artist: 'Y', durationSec: 100 },
-        ],
-        search
-      )
-    ).rejects.toThrow(/429/);
-    expect(search).toHaveBeenCalledTimes(1);
+    const adele = { title: 'Hello', artist: 'Adele', durationSec: 295 };
+    const songs = vi.fn(async () => [
+      song('cover000000', 'Hello (Piano Cover)', 'Some Pianist', 200),
+      song('YQHsXMglC9A', 'Hello', 'Adele', 296),
+    ]);
+    const videos = vi.fn(async () => [song('video000000', 'Adele - Hello (Live)', 'Adele', 300)]);
+    expect((await findOnYoutube(adele, songs, videos)).sure?.id).toBe('YQHsXMglC9A');
+    expect(songs).toHaveBeenCalledWith('Hello adele');
+    expect(videos).not.toHaveBeenCalled();
+
+    // ten sam wykonawca i podobny tytuł to za mało, żeby brać bez pytania
+    const other = async () => [song('helloagain0', 'Hello Again', 'Adele', 180)];
+    const r = await findOnYoutube(adele, other, videos);
+    expect(r.sure).toBeNull();
+    expect(r.options.map((o) => o.id)).toEqual(['helloagain0', 'video000000']);
+
+    const none = await findOnYoutube(adele, async () => [song('x', 'Zzz', 'Qqq', 10)]);
+    expect(none).toEqual({ sure: null, options: [] });
   });
 });

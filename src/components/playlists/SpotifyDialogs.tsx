@@ -135,7 +135,7 @@ export function SpotifyConnect({
 }: {
   lang: Language;
   failText: string;
-  onClose: () => void;
+  onClose?: () => void;
   onConnected: () => void;
 }) {
   const t = translations[lang];
@@ -169,9 +169,11 @@ export function SpotifyConnect({
         <p className="pm-error">{fill(t.pmSpotifyUnreadable, { err: unreadable })}</p>
       )}
       <div className="pm-dialog-actions">
-        <button className="pm-btn" onClick={onClose}>
-          {t.pmCancel}
-        </button>
+        {onClose && (
+          <button className="pm-btn" onClick={onClose}>
+            {t.pmCancel}
+          </button>
+        )}
         <button
           className="pm-btn pm-btn-accent"
           disabled={!clientId.trim() || waiting}

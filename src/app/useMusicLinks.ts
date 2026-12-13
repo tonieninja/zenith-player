@@ -2,7 +2,7 @@ import { type RefObject, useCallback, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openDropped } from '../api/localLibrary';
 import { joinPlaylist } from '../api/playlistManager';
-import { matchOnYoutube } from '../api/spotify';
+import { findOnYoutube } from '../api/spotify';
 import { searchSongsStrict, type Track } from '../api/youtube';
 import { addLocalFolders } from '../components/LocalFilesSetting';
 import type { SearchBoxHandle } from '../components/search/SearchBox';
@@ -52,7 +52,7 @@ export function useMusicLinks({
   startFromVideoRef,
 }: MusicLinksDeps) {
   const { libAuthed, showLibrary } = library;
-  const { setPmOpen, setPmLink } = dialogs;
+  const { setMoveLink } = dialogs;
   // klik w powiadomienie: jedna premiera otwiera swój album, kilka stronę nowości
   const openReleaseRef = useLatest(async (id: string) => {
     const list = id ? await listReleases().catch(() => []) : [];
@@ -132,17 +132,14 @@ export function useMusicLinks({
             durationSec: number | null;
           }>('spotify_link_meta', { url: link.url });
           if (meta.kind === 'track') {
-            const { videoIds } = await matchOnYoutube([meta], (q) =>
+            const { sure } = await findOnYoutube({ ...meta }, (q) =>
               searchSongsStrict(q, langRef.current)
             );
-            if (!videoIds[0] || !(await startFromVideoRef.current(videoIds[0], false))) failed();
+            if (!sure || !(await startFromVideoRef.current(sure.id, false))) failed();
           } else if (meta.kind === 'artist') {
             handleSearch(meta.title);
-          } else if (libAuthed) {
-            setPmLink(link.url);
-            setPmOpen(true);
           } else {
-            pushToast(L.linkNeedsAccount, 'info');
+            setMoveLink(link.url);
           }
           return;
         }

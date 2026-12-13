@@ -22,7 +22,6 @@ import {
 import { LANGUAGES, translations, type Language } from '../i18n';
 import { pluginText } from '../i18n/plugins';
 import { pluginManager } from '../plugins';
-import { pushToast } from './Toast';
 import { isLegalAcked, markLegalAcked, markOnboardingDone } from '../utils/onboarding';
 import { Toggle } from './AutostartSetting';
 import { BrowserImport } from './BrowserImport';
@@ -31,9 +30,6 @@ import { modalOpen } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 
 const TastePicker = lazy(() => import('./TastePicker').then((m) => ({ default: m.TastePicker })));
-const PlaylistImport = lazy(() =>
-  import('./playlists/PlaylistImport').then((m) => ({ default: m.PlaylistImport }))
-);
 
 // przełączniki, o których warto zdecydować od razu: co widać na Discordzie, co robi zamknięcie okna
 const CHOICES = ['system-tray', 'discord-rpc', 'crossfade', 'restricted-mode'];
@@ -72,7 +68,7 @@ type OnboardingProps = {
   onImportSession: () => Promise<boolean>;
   onLanguage: (lang: Language) => void;
   onRegion: () => void;
-  onPlaylists: () => void;
+  onMoveMusic: () => void;
   pluginStates: Record<string, boolean>;
   togglePlugin: (id: string) => void;
   libAuthed: boolean | null;
@@ -86,7 +82,7 @@ export function Onboarding({
   onImportSession,
   onLanguage,
   onRegion,
-  onPlaylists,
+  onMoveMusic,
   pluginStates,
   togglePlugin,
   libAuthed,
@@ -98,7 +94,6 @@ export function Onboarding({
   const [step, setStep] = useState(0);
   const [tourRect, setTourRect] = useState<Rect | null>(null);
   const [leaving, setLeaving] = useState(false);
-  const [importing, setImporting] = useState(false);
 
   const finish = useCallback(() => {
     markLegalAcked();
@@ -118,14 +113,14 @@ export function Onboarding({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       // bez zgody nie ma wyjścia, a okno importu nad powitaniem zamyka się samo
-      if (e.key !== 'Escape' || phase === 'start' || importing || modalOpen()) return;
+      if (e.key !== 'Escape' || phase === 'start' || modalOpen()) return;
       e.preventDefault();
       e.stopPropagation();
       finish();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, phase, importing, finish]);
+  }, [open, phase, finish]);
 
   const blocking = open && phase !== 'tour';
   // powitanie blokuje aplikację pod spodem; bez inert Tab i Enter trafiały np. w „Zaloguj się”
@@ -213,8 +208,8 @@ export function Onboarding({
   }
 
   if (phase === 'setup') {
-    // gust i import zapisują na koncie, więc bez logowania te kroki nie miałyby co zrobić
-    const steps = libAuthed ? ['account', 'taste', 'import', 'choices'] : ['account', 'choices'];
+    // gust zapisuje się tylko na koncie, a przeniesiona muzyka bez konta zostaje na komputerze
+    const steps = ['account', ...(libAuthed ? ['taste'] : []), 'import', 'choices'];
     const current = steps[Math.min(step, steps.length - 1)];
     const last = current === 'choices';
     const next = (label: string, style = 'primary') => (
@@ -299,40 +294,21 @@ export function Onboarding({
     if (current === 'import') {
       return card(
         <ListMusic size={42} strokeWidth={1.4} />,
-        t.onbImportTitle,
+        t.moveTitle,
         <>
           <p className="onboarding-desc" id="onb-desc">
             {t.onbImportDesc}
           </p>
           {nav(
             <>
-              <button
-                type="button"
-                className="onboarding-btn secondary"
-                onClick={() => setImporting(true)}
-              >
+              <button type="button" className="onboarding-btn secondary" onClick={onMoveMusic}>
                 <ListMusic size={18} />
-                {t.pmImportTitle}
+                {t.moveChoose}
               </button>
               {next(t.onbNext)}
             </>
           )}
-        </>,
-        importing && (
-          <Suspense fallback={null}>
-            <PlaylistImport
-              lang={lang}
-              onClose={() => setImporting(false)}
-              onImported={(name) => {
-                pushToast(
-                  t.pmSpotifyImported.replace('{name}', () => name),
-                  'success'
-                );
-                onPlaylists();
-              }}
-            />
-          </Suspense>
-        )
+        </>
       );
     }
     return card(

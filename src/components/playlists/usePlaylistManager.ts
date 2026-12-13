@@ -22,6 +22,7 @@ import {
   samePlaylist,
   updatePlaylistDetails,
 } from '../../api/playlistManager';
+import { TRANSFER_SAVED } from '../../api/transfer';
 import {
   createPlaylist,
   deletePlaylist,
@@ -44,7 +45,7 @@ import type { PmRowActions } from './PmTrackRow';
 export interface PlaylistManagerProps {
   lang: Language;
   ownerName: string | null;
-  importLink?: string;
+  onImport: () => void;
   onClose: () => void;
   onPlay: (tracks: Track[], index: number, title: string) => void;
   onChanged?: (change?: { deletedId?: string }) => void;
@@ -58,7 +59,7 @@ export function usePlaylistManager({
   onPlay,
   onChanged,
   onSessionExpired,
-  importLink,
+  onImport,
 }: PlaylistManagerProps) {
   const t = translations[lang];
   const [lists, setLists] = useState<PlaylistSummary[] | null>(null);
@@ -81,7 +82,6 @@ export function usePlaylistManager({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const tracksRef = useRef<HTMLDivElement | null>(null);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(!!importLink);
   const reqRef = useRef(0);
   const aliveRef = useRef(true);
   // po zamknięciu menedżera doczytywanie stron i sprawdzanie właściciela zabierały limit zapytań odtwarzaczowi
@@ -125,6 +125,9 @@ export function usePlaylistManager({
 
   useEffect(() => {
     void refreshLists();
+    const saved = () => void refreshLists();
+    window.addEventListener(TRANSFER_SAVED, saved);
+    return () => window.removeEventListener(TRANSFER_SAVED, saved);
   }, [refreshLists]);
 
   const active = useMemo(
@@ -144,13 +147,13 @@ export function usePlaylistManager({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || isTypingEvent(e)) return;
-      if (spotifyOpen || importOpen) return;
+      if (spotifyOpen) return;
       if (confirmDelete) setConfirmDelete(false);
       else if (!dirty) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, confirmDelete, spotifyOpen, importOpen, dirty]);
+  }, [onClose, confirmDelete, spotifyOpen, dirty]);
   const shown = useMemo(
     () => filterAndSort(lists ?? [], query, sort, kind === 'all' ? undefined : [kind]),
     [lists, query, sort, kind]
@@ -477,9 +480,7 @@ export function usePlaylistManager({
     tracksRef,
     spotifyOpen,
     setSpotifyOpen,
-    importOpen,
-    setImportOpen,
-    refreshLists,
+    onImport,
     active,
     dirty,
     shown,

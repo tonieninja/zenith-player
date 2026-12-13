@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compare } from '../site/_src/compare.mjs';
 import { doc, notFound } from '../site/_src/docs.mjs';
+import { moving } from '../site/_src/moving.mjs';
 import { home } from '../site/_src/home.mjs';
 import { LANGS, megabytes, ORIGIN } from '../site/_src/layout.mjs';
 
@@ -144,6 +145,7 @@ export function renderPages(release, checked) {
     const t = texts[lang];
     out[`${root}index.html`] = home({ t, lang, release, checked });
     out[`${root}compare/index.html`] = compare({ t, lang });
+    out[`${root}spotify/index.html`] = moving({ t, lang });
   }
   const pages = Object.fromEntries(DOCS.map((d) => [d.file, `/${d.page}`]));
   for (const d of DOCS) {
@@ -172,7 +174,7 @@ export function sitemap(release, changed) {
   };
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
-${all('', last('site'))}${all('compare/', changed('site/_src'))}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
+${all('', last('site'))}${['compare/', 'spotify/'].map((p) => all(p, changed('site/_src'))).join('')}${DOCS.map((d) => url(`/${d.page}`, changed(d.file))).join('')}</urlset>
 `;
 }
 

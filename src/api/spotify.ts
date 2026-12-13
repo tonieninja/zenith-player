@@ -6,7 +6,7 @@ import type { PlaylistEntry } from './playlistManager';
 export const SPOTIFY_REDIRECT_PORT = 8766;
 export const SPOTIFY_REDIRECT_URI = `http://127.0.0.1:${SPOTIFY_REDIRECT_PORT}/callback`;
 const SCOPES =
-  'playlist-modify-private playlist-modify-public playlist-read-private playlist-read-collaborative';
+  'playlist-modify-private playlist-modify-public playlist-read-private playlist-read-collaborative user-library-read';
 const CLIENT_KEY = 'zenith_spotify_client_id';
 const TOKEN_KEY = 'zenith_spotify_token';
 
@@ -138,6 +138,13 @@ export function isSpotifyConnected(): boolean {
 // tokeny sprzed importu mają tylko prawa zapisu, więc do czytania playlist trzeba połączyć się jeszcze raz
 export function canReadSpotifyPlaylists(): boolean {
   return Boolean(loadToken()?.scope?.split(' ').includes('playlist-read-private'));
+}
+
+/** Połączenia sprzed przenoszenia biblioteki nie mogą czytać polubionych utworów. */
+export function canReadSpotifyLibrary(): boolean {
+  return (
+    canReadSpotifyPlaylists() && !!loadToken()?.scope?.split(' ').includes('user-library-read')
+  );
 }
 
 export function disconnectSpotify() {
@@ -406,8 +413,14 @@ export type SpotifyTrack = Pick<PlaylistEntry, 'title' | 'artist' | 'durationSec
 
 export async function spotifyPlaylistTracks(id: string): Promise<SpotifyTrack[]> {
   const q = `/playlists/${encodeURIComponent(id)}`;
-  const items = await pages(`${q}/items?limit=100`, `${q}/tracks?limit=100`);
-  return items
+  return tracksOf(await pages(`${q}/items?limit=100`, `${q}/tracks?limit=100`));
+}
+
+/** Polubione utwory połączonego konta, od najnowszego. */
+export const spotifyLikedTracks = async () => tracksOf(await pages('/me/tracks?limit=50'));
+
+const tracksOf = (items: any[]): SpotifyTrack[] =>
+  items
     .map((it) => it?.item ?? it?.track)
     .filter((t) => t && t.type === 'track' && !t.is_local && t.name)
     .map((t) => ({
@@ -415,7 +428,6 @@ export async function spotifyPlaylistTracks(id: string): Promise<SpotifyTrack[]>
       artist: (t.artists || []).map((a: any) => a.name).join(', '),
       durationSec: t.duration_ms ? Math.round(t.duration_ms / 1000) : null,
     }));
-}
 
 export interface YtmCandidate {
   id: string;
@@ -424,36 +436,40 @@ export interface YtmCandidate {
   durationSec?: number;
 }
 
-export interface ImportResult {
-  videoIds: string[];
-  unmatched: SpotifyTrack[];
-}
+const OPTIONS = 3;
 
-export async function matchOnYoutube(
-  tracks: SpotifyTrack[],
-  search: (query: string) => Promise<YtmCandidate[]>,
-  onProgress?: (done: number, total: number) => void
-): Promise<ImportResult> {
-  const videoIds: string[] = [];
-  const unmatched: SpotifyTrack[] = [];
-  for (let i = 0; i < tracks.length; i += 1) {
-    // setki wyszukiwań bez przerwy kończą się limitem 429; błąd wyszukiwania przerywa import
-    if (i) await new Promise((r) => setTimeout(r, 300));
-    const t = tracks[i];
-    const artist = splitArtists(t.artist)[0] || '';
-    const found = await search(`${t.title} ${artist}`.trim());
-    const best = pickBest(
-      t,
-      found.map((c) => ({
+/** Najpodobniejsze utwory w YouTube Music: `sure` można wziąć bez pytania, a z `options` wybiera człowiek. */
+export async function findOnYoutube<T extends YtmCandidate>(
+  track: SpotifyTrack,
+  search: (query: string) => Promise<T[]>,
+  videos?: (query: string) => Promise<T[]>
+): Promise<{ sure: T | null; options: T[] }> {
+  const query = `${track.title} ${splitArtists(track.artist)[0] || ''}`.trim();
+  const title = normalizeTitle(track.title);
+  const rate = (list: T[]) =>
+    list.map((c) => {
+      const score = scoreMatch(track, {
         uri: c.id,
         name: c.title,
         artists: splitArtists(c.artist),
         durationMs: (c.durationSec ?? 0) * 1000,
-      }))
-    );
-    if (best) videoIds.push(best.c.uri);
-    else unmatched.push(t);
-    onProgress?.(i + 1, tracks.length);
-  }
-  return { videoIds, unmatched };
+      });
+      const sameLength =
+        !!track.durationSec && !!c.durationSec && Math.abs(track.durationSec - c.durationSec) <= 3;
+      // sam wykonawca daje pół wyniku, więc bez tego „Hello Again” przeszłoby za „Hello”
+      const sameTitle = sameLength || similarity(title, normalizeTitle(c.title)) >= 0.8;
+      return { c, score, sure: score >= MATCH_THRESHOLD && sameTitle };
+    });
+  const best = (list: ReturnType<typeof rate>) => list.sort((a, b) => b.score - a.score);
+  const songs = best(rate(await search(query)));
+  const sure = songs.find((r) => r.sure);
+  if (sure) return { sure: sure.c, options: [] };
+  const all = best([...songs, ...rate(videos ? await videos(query) : [])]);
+  return {
+    sure: null,
+    options: all
+      .filter((r) => r.score >= 0.35)
+      .slice(0, OPTIONS)
+      .map((r) => r.c),
+  };
 }

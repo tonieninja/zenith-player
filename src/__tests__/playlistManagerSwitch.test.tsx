@@ -51,7 +51,13 @@ describe('playlist manager switching playlists', () => {
     const root = createRoot(host);
     await act(async () =>
       root.render(
-        <PlaylistManager lang="en" ownerName={null} onClose={() => {}} onPlay={() => {}} />
+        <PlaylistManager
+          lang="en"
+          onImport={() => {}}
+          ownerName={null}
+          onClose={() => {}}
+          onPlay={() => {}}
+        />
       )
     );
     await flush();

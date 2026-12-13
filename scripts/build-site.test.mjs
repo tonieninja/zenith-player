@@ -67,6 +67,7 @@ describe('pages', () => {
     const expected = Object.values(LANGS).flatMap((r) => [
       `${r}index.html`,
       `${r}compare/index.html`,
+      `${r}spotify/index.html`,
     ]);
     expect(Object.keys(pages).sort()).toEqual(
       [...expected, '/privacy/index.html', '/help/index.html', '/404.html']

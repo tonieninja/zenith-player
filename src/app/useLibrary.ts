@@ -28,6 +28,8 @@ import {
   listDownloads,
   onDownloadProgress,
 } from '../plugins/offlineDownloads';
+import { TRANSFER_SAVED } from '../api/transfer';
+import { mergeFavoriteTracks } from '../utils/favorites';
 import { guestSections, ownHistory } from '../utils/guestLibrary';
 import type { LibraryState } from './useLibraryState';
 import type { Navigation } from './useNavigation';
@@ -51,6 +53,7 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
     setLibLoading,
     setLibAuthed,
     savedTracksRef,
+    setSavedTracks,
     setSessionExpired,
     authBootstrapping,
     libAuthed,
@@ -71,6 +74,17 @@ export function useLibrary({ library, lang, nav }: LibraryDeps) {
     const playlists = await getUserPlaylists(lang);
     if (seq === userPlaylistsSeqRef.current) setUserPlaylists(playlists);
   }, [lang, setUserPlaylists]);
+
+  useEffect(() => {
+    const saved = (e: Event) => {
+      const own = (e as CustomEvent<Track[]>).detail;
+      if (own.length) setSavedTracks((prev) => mergeFavoriteTracks(own, prev));
+      likesAtRef.current = 0;
+      void loadUserPlaylists();
+    };
+    window.addEventListener(TRANSFER_SAVED, saved);
+    return () => window.removeEventListener(TRANSFER_SAVED, saved);
+  }, [likesAtRef, loadUserPlaylists, setSavedTracks]);
 
   const refreshAccountProfile = useCallback(async () => {
     if (!(await isLoggedIn())) {

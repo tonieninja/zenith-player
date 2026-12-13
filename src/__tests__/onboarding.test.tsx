@@ -20,6 +20,7 @@ let host: HTMLDivElement;
 let root: Root;
 const onClose = vi.fn();
 const onSignIn = vi.fn();
+const onMove = vi.fn();
 beforeAll(() => {
   Element.prototype.scrollIntoView = () => {};
 });
@@ -29,6 +30,7 @@ beforeEach(() => {
   calls.length = 0;
   onClose.mockClear();
   onSignIn.mockClear();
+  onMove.mockClear();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -50,7 +52,7 @@ const show = (libAuthed: boolean) =>
         onImportSession={async () => true}
         onLanguage={() => {}}
         onRegion={() => {}}
-        onPlaylists={() => {}}
+        onMoveMusic={onMove}
         pluginStates={{}}
         togglePlugin={() => {}}
         libAuthed={libAuthed}
@@ -89,13 +91,15 @@ it('the setup offers signing in, and the import only to someone signed in', asyn
   await press(t.onbSignInCta);
   expect(onSignIn).toHaveBeenCalled();
   await press(t.onbNoAccount);
-  expect(title()).toBe(t.onbChoicesTitle);
+  expect(title()).toBe(t.moveTitle);
   await press(t.onbBack);
   await show(true);
   await press(t.onbNext);
   expect(title()).toBe(t.tasteTitle);
   await press(t.onbNext);
-  expect(title()).toBe(t.onbImportTitle);
+  expect(title()).toBe(t.moveTitle);
+  await press(t.moveChoose);
+  expect(onMove).toHaveBeenCalledOnce();
   await press(t.onbNext);
   expect(title()).toBe(t.onbChoicesTitle);
 });
@@ -116,6 +120,7 @@ it('the country is saved and sent to the backend, and automatic clears it', asyn
   await show(false);
   await press(t.onbSetupCta);
   await press(t.onbNoAccount);
+  await press(t.onbNext);
   const trigger = document.querySelector<HTMLButtonElement>(
     '.onboarding-choices .zen-select-trigger'
   )!;
