@@ -11,25 +11,13 @@ export interface NowPlayingInfo {
   album?: string;
 }
 
-export type PluginCategory =
-  'playback' | 'sound' | 'lyrics' | 'control' | 'integrations' | 'interface';
-
-export const PLUGIN_CATEGORY_ORDER: PluginCategory[] = [
-  'playback',
-  'sound',
-  'lyrics',
-  'control',
-  'integrations',
-  'interface',
-];
-
 export interface ZenithPlugin {
   id: string;
   name: string;
   description: string;
-  category: PluginCategory;
   defaultEnabled: boolean;
-  core?: 'always' | 'toggle';
+  always?: true;
+  extra?: 'sound' | 'control' | 'integrations';
   platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;
   onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;

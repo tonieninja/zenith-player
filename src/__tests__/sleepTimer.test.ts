@@ -7,7 +7,6 @@ import {
   sleepInMinutes,
   sleepSecondsLeft,
   sleepStopsHere,
-  sleepTimerPlugin,
   subscribeSleep,
 } from '../plugins/sleepTimer';
 
@@ -28,13 +27,11 @@ describe('sleep timer', () => {
     vi.advanceTimersByTime(1);
     expect(cb).toHaveBeenCalledTimes(1);
     expect(getSleep()).toBeNull();
-    sleepTimerPlugin.onPlayStateChange?.(true);
-    sleepTimerPlugin.onNowPlaying?.({ isPlaying: true } as never);
     vi.advanceTimersByTime(120 * 60_000);
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
-  it('a new choice replaces the old one, and turning the plugin off cancels it', () => {
+  it('a new choice replaces the old one, and turning the timer off cancels it', () => {
     const cb = vi.fn();
     registerSleepTimerCallback(cb);
     sleepInMinutes(15);
@@ -42,7 +39,7 @@ describe('sleep timer', () => {
     sleepInMinutes(45);
     vi.advanceTimersByTime(40 * 60_000);
     expect(cb).not.toHaveBeenCalled();
-    sleepTimerPlugin.onDisable?.();
+    setSleep(null);
     vi.advanceTimersByTime(60 * 60_000);
     expect(cb).not.toHaveBeenCalled();
     expect(getSleep()).toBeNull();

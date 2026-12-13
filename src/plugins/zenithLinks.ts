@@ -6,7 +6,6 @@ const register = (on: boolean) => void invoke('deeplink_register', { on }).catch
 export const zenithLinksPlugin: ZenithPlugin = {
   id: 'zenith-links',
   name: 'zenith:// links',
-  category: 'control',
   description: 'Opens zenith://play?v=<id> links from the browser or other apps in Zenith.',
   defaultEnabled: false,
   platforms: ['windows', 'linux'],

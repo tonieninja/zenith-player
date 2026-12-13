@@ -8,7 +8,7 @@ const SKIP = new Set([
   'zenith_overlay_last',
   'zenith_ui_snapshot',
 ]);
-const NO_TRIGGER = new Set(['zenith_queue_pos', 'zenith_listen_stats']);
+const NO_TRIGGER = new Set(['zenith_queue_pos']);
 const dirty = new Map<string, string | null>();
 let timer: number | undefined;
 let inflight: Promise<unknown> = Promise.resolve();

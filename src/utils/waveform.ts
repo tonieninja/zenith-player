@@ -1,4 +1,6 @@
-export const WAVE_SEEK_KEY = 'zenith_wave_seekbar';
+import { storedFlag } from '../lyrics/flag';
+
+export const waveSeek = storedFlag('zenith_wave_seekbar');
 
 export function waveMask(levels: number[]): string {
   const bars = levels

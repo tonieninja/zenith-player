@@ -23,7 +23,6 @@ async function closeSecond() {
 export const secondScreenLyricsPlugin: ZenithPlugin = {
   id: 'second-screen-lyrics',
   name: 'Second screen lyrics',
-  category: 'lyrics',
   description: 'Fullscreen lyrics on your second monitor with large, centered text.',
   defaultEnabled: false,
   async onEnable() {

@@ -88,15 +88,14 @@ describe('session persistence', () => {
 });
 
 describe('plugin defaults / offline', () => {
-  it('offline downloads and remember-session exist', () => {
+  it('remember-session and global hotkeys exist', () => {
     const ids = ALL_PLUGINS.map((p) => p.id);
-    expect(ids).toContain('offline-downloads');
     expect(ids).toContain('remember-session');
     expect(ids).toContain('global-hotkeys');
   });
 
   it('toggling a plugin persists', () => {
-    const id = 'share-card';
+    const id = 'webhook';
     pluginManager.reloadFromStorage();
     pluginManager.setEnabled(id, true);
     expect(pluginManager.isEnabled(id)).toBe(true);

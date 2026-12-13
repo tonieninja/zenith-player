@@ -5,6 +5,14 @@ import { Select } from './ui/Select';
 
 const KEY = 'zenith_region';
 
+function saveRegion(code: string): Promise<unknown> {
+  if (code) localStorage.setItem(KEY, code);
+  else localStorage.removeItem(KEY);
+  return invoke('set_content_region', { code });
+}
+
+export const resetRegion = () => saveRegion('').catch(() => undefined);
+
 export function RegionSetting({ lang, onChanged }: { lang: Language; onChanged: () => void }) {
   const t = translations[lang];
   const [regions, setRegions] = useState<string[]>([]);
@@ -31,9 +39,7 @@ export function RegionSetting({ lang, onChanged }: { lang: Language; onChanged: 
         ]}
         onChange={(next) => {
           setCode(next);
-          if (next) localStorage.setItem(KEY, next);
-          else localStorage.removeItem(KEY);
-          void invoke('set_content_region', { code: next }).then(onChanged, () => undefined);
+          void saveRegion(next).then(onChanged, () => undefined);
         }}
       />
     </div>

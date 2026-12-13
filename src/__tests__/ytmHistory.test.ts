@@ -27,9 +27,8 @@ describe('send listening history to YouTube Music', () => {
   const listen = (s: number) => vi.setSystemTime(Date.now() + s * 1000);
   const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it('is off by default and lives in the settings, not the plugins panel', () => {
+  it('is off by default', () => {
     expect(ytmHistoryPlugin.defaultEnabled).toBe(false);
-    expect(ytmHistoryPlugin.core).toBe('toggle');
   });
 
   it('reports the play once after half the song was heard', async () => {

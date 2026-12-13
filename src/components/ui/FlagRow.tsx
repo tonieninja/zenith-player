@@ -1,4 +1,5 @@
 import type { StoredFlag } from '../../lyrics/flag';
+import { OptionRow, Switch } from './OptionRow';
 
 export function FlagRow({
   flag,
@@ -14,20 +15,8 @@ export function FlagRow({
   const value = flag.useValue();
   const on = inverted ? !value : value;
   return (
-    <div className="plugin-setting-row">
-      <div className="plugin-setting-label">
-        <span>{label}</span>
-        {desc && <span className="plugin-desc">{desc}</span>}
-      </div>
-      <button
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        className={`plugin-toggle ${on ? 'on' : ''}`}
-        onClick={() => flag.set(inverted ? on : !on)}
-      >
-        <span className="plugin-toggle-knob" />
-      </button>
-    </div>
+    <OptionRow label={label} desc={desc}>
+      <Switch on={on} label={label} onChange={() => flag.set(inverted ? on : !on)} />
+    </OptionRow>
   );
 }

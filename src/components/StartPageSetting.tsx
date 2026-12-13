@@ -11,6 +11,8 @@ export function readStartPage(): StartPage {
   return PAGES.find((p) => p === v) ?? 'auto';
 }
 
+export const saveStartPage = (p: StartPage) => localStorage.setItem(KEY, p);
+
 export function StartPageSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [value, setValue] = useState(readStartPage);
@@ -31,7 +33,7 @@ export function StartPageSetting({ lang }: { lang: Language }) {
         options={PAGES.map((p) => ({ value: p, label: label[p] }))}
         onChange={(p: StartPage) => {
           setValue(p);
-          localStorage.setItem(KEY, p);
+          saveStartPage(p);
         }}
         ariaLabel={t.startPage}
       />

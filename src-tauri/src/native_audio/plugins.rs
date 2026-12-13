@@ -37,9 +37,6 @@ struct Seg {
 struct St {
     cfg: Value,
     cur: Option<Listen>,
-    stats_total: f64,
-    stats_sessions: u32,
-    stats_since: Option<Instant>,
     failed: Vec<Value>,
     segs: HashMap<String, Option<Vec<Seg>>>,
     seg_retry: HashMap<String, Instant>,
@@ -77,15 +74,15 @@ pub fn set_private(on: bool) {
 }
 
 fn silenced(k: &str, private: bool) -> bool {
-    private
-        && matches!(
-            k,
-            "lastfm" | "listenbrainz" | "ytmHistory" | "stats" | "webhook"
-        )
+    private && matches!(k, "lastfm" | "listenbrainz" | "ytmHistory" | "webhook")
 }
 
 fn on(cfg: &Value, k: &str) -> bool {
     cfg[k].as_bool().unwrap_or(false) && !silenced(k, is_private())
+}
+
+pub fn keeps_history() -> bool {
+    !is_private() && st(|s| s.cfg["history"].as_bool().unwrap_or(true))
 }
 
 pub fn scrobble_threshold(d: f64) -> f64 {
@@ -162,17 +159,6 @@ fn tally(s: &mut St) {
         if let Some(t) = c.since {
             c.listened += t.elapsed().as_secs_f64();
             c.since = Some(Instant::now());
-        }
-    }
-    if let Some(t) = s.stats_since {
-        let d = t.elapsed().as_secs_f64();
-        s.stats_since = Some(Instant::now());
-        if on(&s.cfg, "stats")
-            && d > 0.0
-            && d <= 120.0
-            && s.cur.as_ref().is_some_and(|c| !c.id.is_empty())
-        {
-            s.stats_total += d;
         }
     }
 }
@@ -309,7 +295,6 @@ pub fn began(track: &Value, playing: bool) {
         }
         s.cur = Some(c);
         s.active = true;
-        s.stats_since = playing.then(Instant::now);
         s.kept.clear();
         s.last_jump = f64::NAN;
     });
@@ -320,12 +305,8 @@ pub fn track_started(track: &Value) {
         tally(s);
         maybe_scrobble(s);
         let c = listen_of(track, true);
-        if on(&s.cfg, "stats") && !c.id.is_empty() {
-            s.stats_sessions += 1;
-        }
         announce_track(&s.cfg, &c);
         s.cur = Some(c);
-        s.stats_since = Some(Instant::now());
         s.kept.clear();
         s.last_jump = f64::NAN;
     });
@@ -342,11 +323,6 @@ pub fn play_state(playing: bool) {
                 None
             };
         }
-        s.stats_since = if playing {
-            s.stats_since.or_else(|| Some(Instant::now()))
-        } else {
-            None
-        };
     });
 }
 
@@ -547,8 +523,6 @@ pub fn take() -> Option<Value> {
     s.active = false;
     tally(s);
     let v = state_json(s);
-    s.stats_total = 0.0;
-    s.stats_sessions = 0;
     s.failed.clear();
     Some(v)
 }
@@ -566,10 +540,6 @@ fn state_json(s: &St) -> Value {
             "start": c.start_ms,
             "duration": c.duration,
         })),
-        "stats": {
-            "totalSeconds": s.stats_total,
-            "sessions": s.stats_sessions,
-        },
         "failed": s.failed,
         "sleep": match s.stop_after.as_deref() {
             Some(k) => json!({ "kind": k }),
@@ -585,7 +555,7 @@ mod tests {
 
     #[test]
     fn a_private_session_silences_only_what_reports_listens() {
-        for k in ["lastfm", "listenbrainz", "ytmHistory", "stats", "webhook"] {
+        for k in ["lastfm", "listenbrainz", "ytmHistory", "webhook"] {
             assert!(silenced(k, true) && !silenced(k, false), "{k}");
         }
         assert!(!silenced("sponsorblock", true));

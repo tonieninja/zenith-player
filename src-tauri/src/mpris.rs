@@ -32,7 +32,6 @@ struct State {
     rate: f64,
     loop_mode: String,
     shuffle: bool,
-    speed_control: bool,
 }
 
 impl State {
@@ -52,13 +51,6 @@ impl State {
             self.rate
         } else {
             1.0
-        }
-    }
-    fn rate_range(&self) -> (f64, f64) {
-        if self.speed_control {
-            (SPEED_MIN, SPEED_MAX)
-        } else {
-            (self.rate().min(1.0), self.rate().max(1.0))
         }
     }
     fn track_id(&self) -> String {
@@ -241,18 +233,17 @@ impl Player {
             }
             return;
         }
-        let (lo, hi) = self.st.rate_range();
-        if r.is_finite() && (lo..=hi).contains(&r) && r != self.st.rate() {
+        if (SPEED_MIN..=SPEED_MAX).contains(&r) && r != self.st.rate() {
             self.act(&format!("rate:{r}"));
         }
     }
     #[zbus(property)]
     fn minimum_rate(&self) -> f64 {
-        self.st.rate_range().0
+        SPEED_MIN
     }
     #[zbus(property)]
     fn maximum_rate(&self) -> f64 {
-        self.st.rate_range().1
+        SPEED_MAX
     }
     #[zbus(property)]
     fn volume(&self) -> f64 {
@@ -360,7 +351,6 @@ pub fn mpris_update(
     track_id: Option<String>,
     album: Option<String>,
     url: Option<String>,
-    speed_control: Option<bool>,
 ) {
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
@@ -394,7 +384,6 @@ pub fn mpris_update(
             rate: rate.filter(|r| *r > 0.0).unwrap_or(prev.rate),
             loop_mode: loop_mode.unwrap_or_else(|| prev.loop_mode.clone()),
             shuffle: shuffle.unwrap_or(prev.shuffle),
-            speed_control: speed_control.unwrap_or(prev.speed_control),
         };
         let meta_changed = st.title != prev.title
             || st.artist != prev.artist
@@ -423,10 +412,8 @@ pub fn mpris_update(
             if st.volume != prev.volume {
                 let _ = p.volume_changed(em).await;
             }
-            if st.rate() != prev.rate() || st.speed_control != prev.speed_control {
+            if st.rate() != prev.rate() {
                 let _ = p.rate_changed(em).await;
-                let _ = p.minimum_rate_changed(em).await;
-                let _ = p.maximum_rate_changed(em).await;
             }
             if st.loop_mode != prev.loop_mode {
                 let _ = p.loop_status_changed(em).await;
@@ -454,7 +441,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn trackid_follows_the_track_id_and_rate_range_follows_the_speed_plugin() {
+    fn trackid_follows_the_track_id() {
         let a = |id: &str, title: &str| State {
             id: id.into(),
             title: title.into(),
@@ -470,13 +457,6 @@ mod tests {
             &a("aaaaaaaaaaa", "Song (Live)")
         ));
         assert!(new_track(&a("", "Song"), &a("", "Other")));
-        let mut st = State {
-            rate: 1.25,
-            ..State::default()
-        };
-        assert_eq!(st.rate_range(), (1.0, 1.25));
-        st.speed_control = true;
-        assert_eq!(st.rate_range(), (SPEED_MIN, SPEED_MAX));
     }
 
     fn playing_at(pos_s: i64, len_s: i64, rate: f64, at: Instant) -> State {

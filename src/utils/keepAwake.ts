@@ -1,4 +1,6 @@
-export const KEEP_AWAKE_KEY = 'zenith_keep_awake';
+import { storedFlag } from '../lyrics/flag';
+
+export const keepAwake = storedFlag('zenith_keep_awake');
 
 export const keepAwakeSupported = () => 'wakeLock' in navigator;
 

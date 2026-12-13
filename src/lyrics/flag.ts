@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 export interface StoredFlag {
   get(): boolean;
   set(on: boolean): void;
+  reset(): void;
   useValue(): boolean;
 }
 
@@ -40,6 +41,11 @@ export function storedFlag(
     set(on) {
       current = on;
       localStorage.setItem(key, on ? '1' : '0');
+      for (const l of listeners) l();
+    },
+    reset() {
+      current = null;
+      localStorage.removeItem(key);
       for (const l of listeners) l();
     },
     useValue: () => useSyncExternalStore(subscribe, get, () => false),

@@ -198,10 +198,10 @@ function stopGamepad() {
 export const dualSensePlugin: ZenithPlugin = {
   id: 'dualsense-pad',
   name: 'DualSense pad',
-  category: 'control',
   description:
     'Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. LED follows cover art while playing.',
   defaultEnabled: false,
+  extra: 'control',
   async onEnable() {
     await startHid();
     if (!unlistenStatus) return;

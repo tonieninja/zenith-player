@@ -39,6 +39,9 @@ export function Toggle({
   );
 }
 
+export const resetAutostart = () =>
+  invoke('autostart_set', { enabled: false, minimized: false }).catch(() => undefined);
+
 export function AutostartSetting({ lang }: { lang: Language }) {
   const t = translations[lang];
   const [state, setState] = useState<State | null>(null);

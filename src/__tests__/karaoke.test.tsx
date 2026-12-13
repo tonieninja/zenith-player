@@ -21,7 +21,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => undefined }));
 
 const { KaraokeSettings } = await import('../components/plugins/KaraokeSettings');
-const { ALL_PLUGINS, PLUGIN_ORDER } = await import('../plugins');
 const { translations } = await import('../i18n');
 const t = translations.en;
 
@@ -43,16 +42,11 @@ async function render() {
 const button = (el: ParentNode, text: string) =>
   [...el.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === text)!;
 
-describe('karaoke plugin', () => {
-  it('is registered next to the other playback tools', () => {
-    expect(ALL_PLUGINS.some((p) => p.id === 'karaoke')).toBe(true);
-    expect(PLUGIN_ORDER.indexOf('karaoke')).toBe(PLUGIN_ORDER.indexOf('ab-loop') + 1);
-  });
-
+describe('karaoke files', () => {
   it('says so when this computer has no runtime build', async () => {
     status = { supported: false, installed: false, downloadMb: 0 };
     const el = await render();
-    expect(el.textContent).toContain(t.karaokeUnsupported);
+    expect(el.textContent).toContain(t.settingNotHere);
     expect(el.querySelector('button')).toBeNull();
   });
 

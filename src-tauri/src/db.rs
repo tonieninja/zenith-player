@@ -426,6 +426,11 @@ pub fn db_log_play(play: PlayIn) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+pub fn db_clear_plays() -> Result<usize, String> {
+    with(|c| c.execute("DELETE FROM plays", []))
+}
+
+#[tauri::command(async)]
 pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> Result<(), String> {
     with(|c| {
         if rating == 0 {
@@ -1050,5 +1055,8 @@ mod tests {
         assert!(t.disliked_ids.contains("ccccccccccc"));
         assert!(t.artist_score["nope"] < 0.0);
         assert_eq!(db_disliked().unwrap(), vec!["ccccccccccc".to_string()]);
+        db_clear_plays().unwrap();
+        let t = load_taste(now_ms());
+        assert!(t.recent_ids.is_empty() && t.disliked_ids.contains("ccccccccccc"));
     }
 }

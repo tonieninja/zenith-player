@@ -1,6 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { ZenithPlugin } from './types';
-
 export type KaraokeStatus = { supported: boolean; installed: boolean; downloadMb: number };
 
 export type KaraokeEvent =
@@ -16,15 +14,3 @@ export const karaokeInstall = () => invoke<void>('karaoke_install');
 export const karaokeRemove = () => invoke<void>('karaoke_remove');
 export const karaokeSet = (on: boolean, ids: string[]) =>
   invoke<string[]>('karaoke_set', { on, ids });
-
-export const karaokePlugin: ZenithPlugin = {
-  id: 'karaoke',
-  name: 'Karaoke',
-  category: 'playback',
-  description:
-    'Removes the vocals on this computer, ahead of time for the next songs in the queue.',
-  defaultEnabled: false,
-  onDisable() {
-    void karaokeSet(false, []).catch(() => undefined);
-  },
-};

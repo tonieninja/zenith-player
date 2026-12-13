@@ -2,16 +2,16 @@
 
 - **Window doesn't open on Windows:** it needs the WebView2 Runtime. The installer sets it up, the portable
   exe installs it on first start.
-- **Home stays empty:** press _Copy anonymized logs_ in _Settings → Logs_ and open an issue with them, cookies,
+- **Home stays empty:** press _Copy anonymized logs_ in _Settings → Advanced → Logs_ and open an issue with them, cookies,
   tokens and your user name are already removed. Proxies with their own root cert are fine.
 - **Playback stutters:** _Shift+I_ (or right-click the cover) opens stats for nerds with the codec, buffer,
   output latency and underruns. A screenshot of it helps in an issue.
 - **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks.
 - **Phone remote can't connect at school or in a hotel:** Windows marks that network as Public. Allow it in the
-  plugin (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
+  remote's options (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
 - **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without
   the age check, those need a signed-in account that Google has age-verified.
-- **High CPU in lyrics:** turn on _Settings → Light lyrics mode_.
+- **High CPU in lyrics:** turn on _Settings → Lyrics → Light lyrics mode_.
 - **Karaoke doesn't start on Windows:** it needs the Microsoft Visual C++ Redistributable. Install it and restart
   Zenith.
 - **Bit-perfect turns itself off:** Windows doesn't allow exclusive mode for that device, or another app holds it.
@@ -23,14 +23,14 @@
 
 ## Safe mode
 
-Zenith starts without plugins, your own plugins, your own CSS and the graphics shortcuts when it failed to start
+Zenith starts without the optional features, your own plugins, your own CSS and the graphics shortcuts when it failed to start
 twice in a row. To get there yourself, quit Zenith first, then:
 
 - Windows and macOS: hold _Shift_ while opening it
 - Linux: right-click the icon → _Start in Safe Mode_
 - anywhere: start it with `--safe-mode`
 
-Your choices in _Plugins_ stay as they were. Turn off what breaks Zenith there and press _Leave safe mode_ at the
+Your choices in _Settings_ stay as they were. Turn off what breaks Zenith there and press _Leave safe mode_ at the
 top of the window.
 
 ## Linux
@@ -61,7 +61,7 @@ and the lyrics window; elsewhere you set it yourself:
 Global hotkeys on Wayland need a desktop with the GlobalShortcuts portal (KDE Plasma 6, GNOME 48, Hyprland). Without
 it, bind keys in the compositor to `playerctl -p zenith play-pause`, `next` or `previous`.
 
-_Settings → Audio output_ lists the outputs of PipeWire or PulseAudio, Bluetooth included, through `pactl`
+_Settings → Sound → Audio output_ lists the outputs of PipeWire or PulseAudio, Bluetooth included, through `pactl`
 (`pulseaudio-utils`, or `libpulse` on Arch). Without `pactl` it falls back to raw ALSA names; picking an `hw:` one
 there takes the card away from other apps.
 
@@ -81,12 +81,12 @@ Downloaded tracks are plain files on your disk, so you can copy them to a USB st
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop/downloads`
 
 Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same audio YouTube Music streams, and
-most players and phones open them as they are. For an MP3 player, _Plugins → Offline downloads_ saves copies
+most players and phones open them as they are. For an MP3 player, _Settings → Library and files → Downloads_ saves copies
 into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
 
 ## Reporting a problem
 
-_Settings → General → Report a problem_ opens a GitHub issue with your version and system filled in and copies the
+_Settings → About and help → Report a problem_ opens a GitHub issue with your version and system filled in and copies the
 log to your clipboard. The log has no cookies, tokens, user names or stream addresses.
 
 When Zenith doesn't start at all, attach `zenith.log` (and `zenith.old.log`, if it's there) from:
@@ -102,7 +102,7 @@ The two files together stay under 2 MB. Nothing is written there during a privat
 Set before starting Zenith, mostly for finding problems:
 
 - `ZENITH_TRACE=1` prints timing marks for startup and stream loading to the console; `ZENITH_DEBUG` (any value)
-  also prints the debug lines that otherwise only go to Settings → Logs.
+  also prints the debug lines that otherwise only go to Settings → Advanced → Logs.
 - `ZENITH_UI_DROP=0` keeps the WebView when Zenith sits in the tray. `ZENITH_UI_DROP_MS` sets the wait after
   closing to the tray (30000 on Windows, 3000 on Linux), `ZENITH_MIN_DROP_MS` the wait while minimized on Windows
   (90000; `0` keeps the WebView).
@@ -118,6 +118,6 @@ Try safe mode first, it keeps everything. Otherwise delete
 `%LOCALAPPDATA%\com.zenithplayer.desktop` and `%APPDATA%\com.zenithplayer.desktop` on Windows;
 `~/.local/share/com.zenithplayer.desktop`, `~/.config/com.zenithplayer.desktop` and
 `~/.cache/com.zenithplayer.desktop` on Linux; or `~/Library/Application Support/com.zenithplayer.desktop`,
-`~/Library/Caches/com.zenithplayer.desktop` and `~/Library/WebKit/com.zenithplayer.desktop` on macOS. Settings → Backup can save your settings to one file first.
+`~/Library/Caches/com.zenithplayer.desktop` and `~/Library/WebKit/com.zenithplayer.desktop` on macOS. Settings → Library and files → Backup can save your settings to one file first.
 
 Still stuck? [Open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).

@@ -5,7 +5,7 @@ A browser extension for Chromium browsers and Firefox. On youtube.com and music.
 of YouTube links on any page. Both send the song to Zenith as next in the queue, through a `zenith://play?v=<id>`
 link.
 
-Zenith needs the **zenith:// links** plugin turned on (Plugins, Windows and Linux). The browser asks once
+Zenith needs **zenith:// links** turned on (Settings → System and updates, Windows and Linux). The browser asks once
 whether it may open Zenith.
 
 ## Install

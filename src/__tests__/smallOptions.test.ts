@@ -36,9 +36,9 @@ describe('keep the screen on', () => {
 describe('effect presets', () => {
   it('names a preset only when speed, key and reverb all match it', async () => {
     const { presetOf } = await import('../plugins/playbackSpeed');
-    expect(presetOf(0.85, -3, 0.35)).toBe('slowed');
-    expect(presetOf(1.25, 4, 0)).toBe('nightcore');
-    expect(presetOf(1, 0, 0)).toBe('normal');
-    expect(presetOf(0.85, -3, 0)).toBe('custom');
+    expect(presetOf({ speed: 0.85, pitch: -3, reverb: 0.35 })).toBe('slowed');
+    expect(presetOf({ speed: 1.25, pitch: 4, reverb: 0 })).toBe('nightcore');
+    expect(presetOf({ speed: 1, pitch: 0, reverb: 0 })).toBe('normal');
+    expect(presetOf({ speed: 0.85, pitch: -3, reverb: 0 })).toBe('custom');
   });
 });

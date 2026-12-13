@@ -107,6 +107,15 @@ describe('cast picker', () => {
     await act(async () => items[1].click());
     expect(all.onStop).toHaveBeenCalled();
   });
+
+  it('ends the list with a way to the phone remote settings', async () => {
+    const onPhone = vi.fn();
+    const { menu } = await mount({ devices: [tv], onPhone });
+    const last = [...menu().querySelectorAll<HTMLElement>('[role="menuitem"]')].at(-1)!;
+    expect(last.textContent).toBe(t['pluginName_remote-control']);
+    await act(async () => last.click());
+    expect(onPhone).toHaveBeenCalledOnce();
+  });
 });
 
 describe('other receivers', () => {

@@ -1406,7 +1406,6 @@ pub mod headless {
     #[derive(Default)]
     struct H {
         plan: Value,
-        played: Vec<Value>,
         moved: bool,
         fade_started_for: Option<usize>,
         prefetched_for: Option<usize>,
@@ -1521,7 +1520,6 @@ pub mod headless {
 
     pub fn began() {
         h(|h| {
-            h.played.clear();
             h.moved = false;
             h.fade_started_for = None;
             h.prefetched_for = None;
@@ -1686,16 +1684,9 @@ pub mod headless {
         }
         crate::diag::log(format!("[zaudio] headless: started queue index {i}"));
         log_current(listened);
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
         h(|h| {
             h.plan["index"] = Value::from(i as u64);
             h.moved = true;
-            let id = h.plan["queue"][i]["id"].clone();
-            h.played
-                .push(serde_json::json!({ "index": i, "id": id, "at": now }));
             h.fade_started_for = None;
             h.prefetched_for = None;
             h.tail = None;
@@ -2242,7 +2233,7 @@ pub mod headless {
     fn log_current(listened: f64) {
         let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
         let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
-        if !plugins::is_private() {
+        if plugins::keeps_history() {
             let _ = crate::db::log_play(&crate::db::PlayIn {
                 video_id: s("id"),
                 title: s("title"),
@@ -2762,7 +2753,6 @@ pub mod headless {
                 .as_str()
                 .filter(|id| crate::downloads::valid_id(id) && !crate::local_files::is_local_id(id))
                 .map(|id| format!("https://music.youtube.com/watch?v={id}")),
-            None,
         );
     }
 
@@ -2886,7 +2876,6 @@ pub mod headless {
         h(|h| {
             serde_json::json!({
                 "plan": h.plan,
-                "played": std::mem::take(&mut h.played),
                 "moved": std::mem::replace(&mut h.moved, false),
                 "pending": h.busy,
                 "volume": with(|st| st.master),

@@ -72,7 +72,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Listening Room                  | the song and its position, only within Zenith on this computer; it doesn't reach other computers yet |
 | Local API and MCP server        | nothing; it answers only on 127.0.0.1 and only with the token                                        |
 | Your own plugins                | nothing; they run with no file, network or window access                                             |
-| Discover                        | the names of your top artists, to Deezer                                                             |
+| Similar artists                 | the names of your top artists, to Deezer                                                             |
 | Sort queue by genre             | the artist and title of the next songs in your queue, to Deezer                                      |
 | SponsorBlock                    | the first 4 characters of a hash of the video id                                                     |
 | Thumbs down count               | the id of each song you open in Now playing, to Return YouTube Dislike                               |

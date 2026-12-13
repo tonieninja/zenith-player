@@ -9,11 +9,9 @@ export function setSmartLyricsEnabled(on: boolean) {
 export const smartLyricsPlugin: ZenithPlugin = {
   id: 'smart-lyrics',
   name: 'Smart lyrics search',
-  category: 'lyrics',
   description:
     'Cleans track titles before lyrics lookup (drops Artist - prefix and feat. credits). Turn off if a match is wrong.',
   defaultEnabled: true,
-  core: 'toggle',
   onEnable() {
     setSmartLyricsEnabled(true);
   },

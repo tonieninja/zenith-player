@@ -9,7 +9,6 @@ export function registerAutoPauseCallback(cb: () => void) {
 export const autoPauseBlurPlugin: ZenithPlugin = {
   id: 'auto-pause-blur',
   name: 'Pause when unfocused',
-  category: 'playback',
   description: 'Pauses playback when you switch to another app or minimize Zenith.',
   defaultEnabled: false,
   onAppFocus(focused) {

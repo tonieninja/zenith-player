@@ -221,9 +221,9 @@ export async function refreshRoomPeerCount(): Promise<number> {
 export const listeningRoomPlugin: ZenithPlugin = {
   id: 'listening-room',
   name: 'Listening room',
-  category: 'integrations',
   description: 'A local room on this computer: share the code and listen in sync.',
   defaultEnabled: false,
+  extra: 'integrations',
   async onEnable() {
     if (guestSocket || !getRoomCode()) return;
     const live = await invoke<string | null>('room_get_code').catch(() => null);
