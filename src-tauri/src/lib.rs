@@ -21,6 +21,7 @@ mod file_open;
 mod fsx;
 mod i18n;
 mod innertube;
+mod js_box;
 mod jsc;
 mod karaoke;
 #[cfg(target_os = "linux")]
@@ -1061,6 +1062,9 @@ fn rpm_update_blocked() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if js_box::run_child() {
+        return;
+    }
     mark("app start");
     report::install_panic_hook();
     let ctx = tauri::generate_context!();

@@ -1,12 +1,11 @@
-use rquickjs::function::Opt;
-use rquickjs::{Context, Function, Runtime};
+use crate::js_box::{Engine, Limits};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
@@ -35,12 +34,6 @@ static SERVED: (Mutex<u64>, Condvar) = (Mutex::new(0), Condvar::new());
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-// zegar monotoniczny: przestawienie czasu systemu nie może przerwać wtyczki ani przedłużyć jej pętli
-fn now_ms() -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
 // Windows nie utworzy folderu ani pliku o nazwie urządzenia
@@ -293,12 +286,9 @@ impl Host {
 }
 
 // natywny most znika z globalnego zakresu, zanim ruszy kod wtyczki; uprawnienia i tak sprawdza Host
-const PRELUDE: &str = r#"
-(() => {
+const PRELUDE: &str = r#"(perms) => {
   const native = globalThis.__native;
   delete globalThis.__native;
-  const perms = JSON.parse(globalThis.__perms);
-  delete globalThis.__perms;
   const handlers = {};
   const z = {
     on(event, fn) {
@@ -343,54 +333,17 @@ const PRELUDE: &str = r#"
       }
     }
   };
-})();
-"#;
+}"#;
 
 struct Loaded {
     id: String,
-    ctx: Context,
-    // termin osobny dla każdej wtyczki: wspólny zerowałby się w trakcie cudzego wywołania
-    deadline: Arc<AtomicU64>,
-    host: Arc<Host>,
+    js: Engine,
+    host: Host,
     strikes: u32,
 }
 
-fn thrown(v: &rquickjs::Value<'_>) -> Option<String> {
-    match v.as_exception() {
-        Some(ex) => Some(ex.message().unwrap_or_default()),
-        None => v.as_string().and_then(|s| s.to_string().ok()),
-    }
-}
-
-fn js_err(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
-    if matches!(e, rquickjs::Error::Exception) {
-        if let Some(s) = thrown(&ctx.catch()) {
-            return s;
-        }
-    }
-    e.to_string()
-}
-
-// interpreter dzieli proces z sesją Google, więc bez Proxy, tablic typowanych, WeakRef i reszty, z której wtyczki nie korzystają
-type Builtins = (
-    rquickjs::context::intrinsic::Eval,
-    rquickjs::context::intrinsic::Json,
-    rquickjs::context::intrinsic::Promise,
-    rquickjs::context::intrinsic::Date,
-    rquickjs::context::intrinsic::RegExpCompiler,
-    rquickjs::context::intrinsic::RegExp,
-    rquickjs::context::intrinsic::MapSet,
-);
-
-/// Osobny runtime na wtyczkę: limit pamięci jednej nie zabiera jej innym, a błąd nie psuje cudzego stanu.
+/// Osobny proces na wtyczkę: błąd ani wyłom w jednej nie sięga drugiej.
 fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loaded, String> {
-    let rt = Runtime::new().map_err(|e| e.to_string())?;
-    rt.set_memory_limit(MEM_LIMIT);
-    rt.set_max_stack_size(STACK);
-    let deadline = Arc::new(AtomicU64::new(now_ms() + LOAD_BUDGET_MS));
-    let d = deadline.clone();
-    rt.set_interrupt_handler(Some(Box::new(move || now_ms() > d.load(Ordering::Relaxed))));
-    let ctx = Context::custom::<Builtins>(&rt).map_err(|e| e.to_string())?;
     let storage = m.permissions.iter().any(|p| p == "storage").then(|| {
         let path = storage_path.unwrap_or_default();
         let map = read_capped(&path, MAX_STORAGE as u64)
@@ -403,60 +356,37 @@ fn load(m: &Manifest, code: &str, storage_path: Option<PathBuf>) -> Result<Loade
             dirty: Default::default(),
         }
     });
-    let host = Arc::new(Host {
+    let host = Host {
         id: m.id.clone(),
         player: m.permissions.iter().any(|p| p == "player"),
         storage,
         budget: Mutex::new((Instant::now(), 0, Instant::now(), 0)),
-    });
-    let bridge = host.clone();
-    let r = ctx.with(|ctx| -> Result<(), String> {
-        let g = ctx.globals();
-        let native = Function::new(
-            ctx.clone(),
-            move |ctx: rquickjs::Ctx<'_>, op: String, a: Opt<String>, b: Opt<String>| {
-                bridge
-                    .call(&op, a.0, b.0)
-                    .map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
-            },
-        )
-        .map_err(|e| e.to_string())?;
-        g.set("__native", native).map_err(|e| e.to_string())?;
-        g.set("__perms", json!(m.permissions).to_string())
-            .map_err(|e| e.to_string())?;
-        ctx.eval::<(), _>(PRELUDE).map_err(|e| js_err(&ctx, e))?;
-        ctx.eval::<(), _>(code).map_err(|e| js_err(&ctx, e))?;
-        Ok(())
-    });
-    deadline.store(u64::MAX, Ordering::Relaxed);
-    r?;
+    };
+    let mut js = Engine::start(Limits {
+        memory: MEM_LIMIT,
+        stack: STACK,
+        full: false,
+        must_lock: true,
+    })?;
+    let prelude = format!("({PRELUDE})({})", json!(m.permissions));
+    for code in [prelude.as_str(), code] {
+        js.eval(code, LOAD_BUDGET_MS, &|op, a, b| host.call(op, a, b))?;
+    }
     host.flush();
     Ok(Loaded {
         id: m.id.clone(),
-        ctx,
-        deadline,
+        js,
         host,
         strikes: 0,
     })
 }
 
 fn emit(p: &mut Loaded, event: &str, payload: &Value) {
-    p.deadline
-        .store(now_ms() + CALL_BUDGET_MS, Ordering::Relaxed);
-    let r = p.ctx.with(|ctx| -> Result<(), String> {
-        let f: Function = ctx
-            .globals()
-            .get("__zenithEmit")
-            .map_err(|e| e.to_string())?;
-        f.call::<_, ()>((event, payload.to_string()))
-            .map_err(|e| js_err(&ctx, e))?;
-        // async w obsłudze zdarzenia dokańcza się tutaj, w tym samym limicie czasu
-        ctx.drain_jobs().map_err(|e| {
-            let v = e.into_value(&ctx).ok();
-            v.as_ref().and_then(thrown).unwrap_or_else(|| e.to_string())
-        })
-    });
-    p.deadline.store(u64::MAX, Ordering::Relaxed);
+    let args = [event, &payload.to_string()];
+    let r =
+        p.js.call("__zenithEmit", &args, CALL_BUDGET_MS, &|op, a, b| {
+            p.host.call(op, a, b)
+        });
     p.host.flush();
     if let Err(e) = r {
         p.strikes += 1;
@@ -703,9 +633,8 @@ pub fn user_plugins_set_enabled(
     }
     save_enabled(&root, &ids)?;
     set_error(&id, None);
-    reload(Some(&id));
-    // błąd ładowania pojawia się dopiero po wczytaniu, więc lista chwilę na niego czeka
-    std::thread::sleep(Duration::from_millis(if on { 300 } else { 0 }));
+    // błąd ładowania pojawia się dopiero po wczytaniu, więc lista na nie czeka
+    wait_reloaded(reload(Some(&id)));
     Ok(infos(&root))
 }
 
@@ -743,14 +672,13 @@ mod tests {
         }
     }
 
-    fn storage(p: &Loaded, key: &str) -> Option<String> {
-        p.ctx
-            .with(|ctx| {
-                ctx.eval::<Option<String>, _>(format!(
-                    "JSON.stringify(zenith.storage.get('{key}'))"
-                ))
-            })
+    fn eval(p: &mut Loaded, code: &str) -> Option<String> {
+        p.js.eval(code, 1000, &|op, a, b| p.host.call(op, a, b))
             .unwrap()
+    }
+
+    fn storage(p: &mut Loaded, key: &str) -> Option<String> {
+        eval(p, &format!("JSON.stringify(zenith.storage.get('{key}'))"))
     }
 
     #[test]
@@ -773,16 +701,14 @@ mod tests {
         let code = "zenith.on('track', (t) => zenith.storage.set('last', t.title));";
         let mut p = load(&manifest(&["storage"]), code, None).unwrap();
         emit(&mut p, "track", &json!({ "title": "Song" }));
-        assert_eq!(storage(&p, "last").as_deref(), Some("\"Song\""));
+        assert_eq!(storage(&mut p, "last").as_deref(), Some("\"Song\""));
         assert_eq!(p.strikes, 0);
-        let bare = load(&manifest(&[]), "", None).unwrap();
-        let seen = bare.ctx.with(|ctx| {
-            ctx.eval::<String, _>(
-                "[typeof zenith.player, typeof zenith.storage, typeof __native].join()",
-            )
-            .unwrap()
-        });
-        assert_eq!(seen, "undefined,undefined,undefined");
+        let mut bare = load(&manifest(&[]), "", None).unwrap();
+        let seen = "[typeof zenith.player, typeof zenith.storage, typeof __native].join()";
+        assert_eq!(
+            eval(&mut bare, seen).as_deref(),
+            Some("undefined,undefined,undefined")
+        );
     }
 
     #[test]
@@ -924,20 +850,17 @@ mod tests {
         assert!(!path.exists());
         emit(&mut p, "tick", &json!({}));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"n":499}"#);
-        let again = load(&manifest(&["storage"]), "", Some(path)).unwrap();
-        assert_eq!(storage(&again, "n").as_deref(), Some("499"));
+        let mut again = load(&manifest(&["storage"]), "", Some(path)).unwrap();
+        assert_eq!(storage(&mut again, "n").as_deref(), Some("499"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn storage_is_capped() {
-        let p = load(&manifest(&["storage"]), "", None).unwrap();
-        let r = p.ctx.with(|ctx| {
-            ctx.eval::<String, _>(
-                "try { zenith.storage.set('a', 'x'.repeat(70000)); 'saved' } catch (e) { String(e) }",
-            )
-            .unwrap()
-        });
+        let mut p = load(&manifest(&["storage"]), "", None).unwrap();
+        let set =
+            "try { zenith.storage.set('a', 'x'.repeat(70000)); 'saved' } catch (e) { String(e) }";
+        let r = eval(&mut p, set).unwrap();
         assert!(r.contains("storage is full"), "{r}");
     }
 }

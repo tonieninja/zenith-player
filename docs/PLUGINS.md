@@ -234,8 +234,13 @@ zenith.on('track', (track) => {
 
 The script runs in QuickJS with no file, network or window access. Everyday JavaScript is there (`JSON`,
 `Math`, `Date`, `RegExp`, `Map`, `Set`, `Promise` and `async` functions); `Proxy`, typed arrays, `WeakRef` and
-`performance` are not. `manifest.json` may be up to 16 KB and the script up to 512 KB. Each plugin gets 16 MB of memory, a 256 KB stack, 1 s to load and 100 ms per event;
-after three overruns it is stopped until you turn it on again.
+`performance` are not. `manifest.json` may be up to 16 KB and the script up to 512 KB. Each plugin gets 16 MB
+of memory, a 256 KB stack, 1 s to load and 100 ms per event; after three overruns it is stopped until you turn
+it on again.
+
+Every plugin has its own process, and the system holds it back too, in case someone breaks out of QuickJS. On
+Windows it is an AppContainer, on Linux a seccomp filter: no files, no network, no new processes and no DPAPI.
+When the system can't do that, plugins don't start. On macOS it is a separate process without those limits for now.
 Player commands are limited to 10 a second.
 
 ## Adding a built-in feature

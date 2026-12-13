@@ -429,13 +429,6 @@ fn has_render_node() -> bool {
 #[cfg(not(target_os = "linux"))]
 pub fn early_init() {}
 
-pub fn trim_heap() {
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::malloc_trim(0);
-    }
-}
-
 #[cfg(test)]
 mod cpu_tests {
     #[test]

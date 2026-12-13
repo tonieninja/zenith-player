@@ -1,6 +1,6 @@
+use crate::js_box::{no_native, Engine, Limits};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -59,12 +59,6 @@ struct Job {
 static TX: Mutex<Option<Sender<Job>>> = Mutex::new(None);
 // zapętlony player.js trzymał wątek solvera, a każde kolejne rozwiązanie czekało 90 s na timeout
 const JOB_BUDGET_MS: u64 = 45_000;
-static DEADLINE_MS: AtomicU64 = AtomicU64::new(u64::MAX);
-
-fn now_ms() -> u64 {
-    static BASE: OnceLock<Instant> = OnceLock::new();
-    BASE.get_or_init(Instant::now).elapsed().as_millis() as u64
-}
 static CACHE_DIR: OnceLock<PathBuf> = OnceLock::new();
 
 pub fn set_cache_dir(dir: PathBuf) {
@@ -125,7 +119,6 @@ fn sender() -> Sender<Job> {
     *g = Some(tx.clone());
     let spawned = std::thread::Builder::new()
         .name("zenith-jsc".into())
-        .stack_size(STACK + 8 * 1024 * 1024)
         .spawn(move || worker(rx));
     if spawned.is_err() {
         *g = None;
@@ -166,63 +159,40 @@ pub async fn solve_async(
         .map_err(|e| e.to_string())?
 }
 
-struct Engine {
-    _rt: rquickjs::Runtime,
-    ctx: rquickjs::Context,
+struct Solver {
+    js: Engine,
     loaded: Option<String>,
 }
 
-fn new_engine() -> Result<Engine, String> {
-    let rt = rquickjs::Runtime::new().map_err(|e| e.to_string())?;
-    rt.set_memory_limit(MEM_LIMIT);
-    rt.set_max_stack_size(STACK);
-    rt.set_interrupt_handler(Some(Box::new(|| {
-        now_ms() > DEADLINE_MS.load(Ordering::Relaxed)
-    })));
-    let ctx = rquickjs::Context::full(&rt).map_err(|e| e.to_string())?;
-    ctx.with(|ctx| -> Result<(), String> {
-        ctx.eval::<(), _>(LIB).map_err(|e| js_err(&ctx, e))?;
-        ctx.eval::<(), _>(HOST).map_err(|e| js_err(&ctx, e))?;
-        ctx.eval::<(), _>(CORE).map_err(|e| js_err(&ctx, e))?;
-        ctx.eval::<(), _>(GLUE).map_err(|e| js_err(&ctx, e))?;
-        Ok(())
+fn new_solver() -> Result<Solver, String> {
+    let mut js = Engine::start(Limits {
+        memory: MEM_LIMIT,
+        stack: STACK,
+        full: true,
+        // na nim stoi zapasowy klient YouTube, więc system bez piaskownicy nie może zatrzymać muzyki
+        must_lock: false,
     })?;
-    Ok(Engine {
-        _rt: rt,
-        ctx,
-        loaded: None,
-    })
-}
-
-fn js_err(ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error) -> String {
-    if matches!(e, rquickjs::Error::Exception) {
-        let v = ctx.catch();
-        if let Some(ex) = v.as_exception() {
-            return ex.message().unwrap_or_default();
-        }
-        if let Ok(s) = ctx
-            .globals()
-            .get::<_, rquickjs::Function>("String")
-            .and_then(|f| f.call::<_, String>((v,)))
-        {
-            return s;
-        }
+    for code in [LIB, HOST, CORE, GLUE] {
+        js.eval(code, JOB_BUDGET_MS, &no_native)?;
     }
-    e.to_string()
+    Ok(Solver { js, loaded: None })
 }
 
-fn handle(engine: &mut Engine, job: &mut Job) -> Result<Solved, String> {
-    if engine.loaded.as_deref() != Some(job.player_id.as_str()) {
+fn handle(solver: &mut Solver, job: &mut Job) -> Result<Solved, String> {
+    let until = Instant::now() + Duration::from_millis(JOB_BUDGET_MS);
+    let js = &mut solver.js;
+    let mut ask = |name: &str, args: &[&str]| {
+        let left = until.saturating_duration_since(Instant::now());
+        js.call(name, args, left.as_millis() as u64, &no_native)
+            .map(Option::unwrap_or_default)
+    };
+    if solver.loaded.as_deref() != Some(job.player_id.as_str()) {
         let cached = pp_path(&job.player_id).and_then(|p| std::fs::read_to_string(p).ok());
         let pp = match cached {
             Some(pp) if !pp.is_empty() => pp,
             _ => {
                 let player = job.player_js.take().ok_or("need player")?;
-                let pp = engine.ctx.with(|ctx| -> Result<String, String> {
-                    let f: rquickjs::Function =
-                        ctx.globals().get("__zprep").map_err(|e| js_err(&ctx, e))?;
-                    f.call::<_, String>((player,)).map_err(|e| js_err(&ctx, e))
-                })?;
+                let pp = ask("__zprep", &[&player])?;
                 if let Some(p) = pp_path(&job.player_id) {
                     let tmp = p.with_extension("part");
                     if std::fs::write(&tmp, &pp).is_ok() {
@@ -233,21 +203,11 @@ fn handle(engine: &mut Engine, job: &mut Job) -> Result<Solved, String> {
                 pp
             }
         };
-        engine.ctx.with(|ctx| -> Result<(), String> {
-            let f: rquickjs::Function =
-                ctx.globals().get("__zload").map_err(|e| js_err(&ctx, e))?;
-            f.call::<_, ()>((job.player_id.as_str(), pp))
-                .map_err(|e| js_err(&ctx, e))
-        })?;
-        engine.loaded = Some(job.player_id.clone());
+        ask("__zload", &[&job.player_id, &pp])?;
+        solver.loaded = Some(job.player_id.clone());
     }
     let req = serde_json::json!({ "n": job.n, "sig": job.sig }).to_string();
-    let raw = engine.ctx.with(|ctx| -> Result<String, String> {
-        let f: rquickjs::Function = ctx.globals().get("__zsolve").map_err(|e| js_err(&ctx, e))?;
-        f.call::<_, String>((job.player_id.as_str(), req))
-            .map_err(|e| js_err(&ctx, e))
-    })?;
-    parse_out(&raw)
+    parse_out(&ask("__zsolve", &[&job.player_id, &req])?)
 }
 
 fn parse_out(raw: &str) -> Result<Solved, String> {
@@ -278,33 +238,27 @@ fn parse_out(raw: &str) -> Result<Solved, String> {
 }
 
 fn worker(rx: Receiver<Job>) {
-    let mut engine: Option<Engine> = None;
+    let mut solver: Option<Solver> = None;
     loop {
         match rx.recv_timeout(IDLE) {
             Ok(mut job) => {
-                if engine.is_none() {
-                    match new_engine() {
-                        Ok(e) => engine = Some(e),
+                if solver.is_none() {
+                    match new_solver() {
+                        Ok(s) => solver = Some(s),
                         Err(e) => {
                             let _ = job.reply.send(Err(e));
                             continue;
                         }
                     }
                 }
-                let Some(eng) = engine.as_mut() else { continue };
-                DEADLINE_MS.store(now_ms() + JOB_BUDGET_MS, Ordering::Relaxed);
-                let res = handle(eng, &mut job);
-                DEADLINE_MS.store(u64::MAX, Ordering::Relaxed);
+                let Some(s) = solver.as_mut() else { continue };
+                let res = handle(s, &mut job);
                 if res.is_err() {
-                    engine = None;
+                    solver = None;
                 }
                 let _ = job.reply.send(res);
             }
-            Err(RecvTimeoutError::Timeout) => {
-                if engine.take().is_some() {
-                    crate::webview_tuning::trim_heap();
-                }
-            }
+            Err(RecvTimeoutError::Timeout) => solver = None,
             Err(RecvTimeoutError::Disconnected) => return,
         }
     }
@@ -316,23 +270,16 @@ mod tests {
 
     #[test]
     fn a_runaway_script_is_interrupted() {
-        let e = new_engine().expect("engine");
-        DEADLINE_MS.store(now_ms() + 200, Ordering::Relaxed);
-        let r = e.ctx.with(|ctx| ctx.eval::<(), _>("for(;;){}").is_err());
-        DEADLINE_MS.store(u64::MAX, Ordering::Relaxed);
-        assert!(r);
+        let mut s = new_solver().expect("engine");
+        assert!(s.js.eval("for(;;){}", 200, &no_native).is_err());
     }
 
     #[test]
     fn bundled_solver_loads() {
-        let e = new_engine().expect("engine");
-        let ok = e.ctx.with(|ctx| {
-            ctx.eval::<bool, _>(
-                "typeof jsc.default === 'function' && typeof lib.lib.meriyah.parse === 'function'",
-            )
-            .unwrap()
-        });
-        assert!(ok);
+        let mut s = new_solver().expect("engine");
+        let types = "typeof jsc.default + typeof lib.lib.meriyah.parse";
+        let types = s.js.eval(types, 1000, &no_native).unwrap();
+        assert_eq!(types.as_deref(), Some("functionfunction"));
     }
 
     #[test]
@@ -346,7 +293,7 @@ Xy.prototype.zz=function(){var n=this.u.get('n');if(n)this.u.set('n',n.split('')
 g.mk=function(a,b,c){a=new Xy(a);if(c)a.set(b,c);return a};
 g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
 })(_yt_player);"#;
-        let mut eng = new_engine().unwrap();
+        let mut solver = new_solver().unwrap();
         let mut job = Job {
             player_id: "testonly".into(),
             player_js: Some(player.into()),
@@ -354,7 +301,7 @@ g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
             sig: vec![],
             reply: channel().0,
         };
-        let r = handle(&mut eng, &mut job);
+        let r = handle(&mut solver, &mut job);
         // atrapa nie ma prawdziwej funkcji n; ta treść znaczy, że parser, generator i uruchomienie zadziałały
         assert!(r.unwrap_err().starts_with("n: no solutions"));
     }

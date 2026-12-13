@@ -32,7 +32,8 @@ The solver is [yt-dlp/ejs](https://github.com/yt-dlp/ejs). The daily check warns
 3. Run `daily_player_script` from above with the old and the new files. The answers must be the same.
 
 It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `jsc.rs` fills those in, and a new
-release may need more of them.
+release may need more of them. The player script is code from the internet, so it runs in a separate process
+without files or network (`js_box`), which ends 90 s after the last use.
 
 **Why the app doesn't download solver updates by itself.** The first try for every song doesn't use the solver, so
 a broken solver costs the fallback, not playback. A second update channel would let one leaked key run code in
