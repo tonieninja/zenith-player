@@ -53,6 +53,30 @@ pub struct PresencePayload {
     pub paused_text: Option<String>,
 }
 
+/// Wybory z ustawień; pusta baza to wygląd sprzed ich dodania.
+#[derive(Debug, PartialEq)]
+struct Look {
+    list: u8,
+    on_pause: bool,
+    buttons: bool,
+}
+
+impl Look {
+    fn of(value: impl Fn(&str) -> Option<String>) -> Look {
+        let on = |key: &str| value(key).as_deref() != Some("0");
+        Look {
+            // status_display_type: 0 to nazwa aplikacji, 1 linia wykonawcy, 2 linia tytułu
+            list: match value("zenith_discord_list").as_deref() {
+                Some("app") => 0,
+                Some("artist") => 1,
+                _ => 2,
+            },
+            on_pause: on("zenith_discord_paused"),
+            buttons: on("zenith_discord_buttons"),
+        }
+    }
+}
+
 const ICON: &str =
     "https://raw.githubusercontent.com/tonieninja/zenith-player/main/src-tauri/icons/128x128@2x.png";
 // URL zamiast klucza assetu, bo własne ID aplikacji z ustawień nie ma naszych assetów; plik to site/img
@@ -216,7 +240,10 @@ fn big_cover(u: &str) -> String {
     }
 }
 
-fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
+fn build_activity(p: &PresencePayload, look: &Look, now_ms: i64) -> Value {
+    if !p.is_playing && !look.on_pause {
+        return Value::Null;
+    }
     let link = |u: Option<&str>, max: usize| {
         u.filter(|u| u.starts_with("https://") && u.len() <= max)
             .map(str::to_string)
@@ -236,10 +263,9 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
         .map(|c| big_cover(&c))
         .filter(|c| c.len() <= URL_MAX);
 
-    // status_display_type 2: lista członków pokazuje „Słucha <tytuł>” zamiast nazwy aplikacji
     let mut a = json!({
         "type": 2,
-        "status_display_type": 2,
+        "status_display_type": look.list,
         "details": fit(&p.title),
         "state": fit(artist),
         "assets": {
@@ -278,12 +304,14 @@ fn build_activity(p: &PresencePayload, now_ms: i64) -> Value {
         let end = start + (p.duration * 1000.0) as i64;
         a["timestamps"] = json!({ "start": start, "end": end });
     }
-    let mut buttons = Vec::new();
-    if let Some(u) = link(p.track_url.as_deref(), BUTTON_URL_MAX) {
-        buttons.push(json!({ "label": "Listen on YouTube Music", "url": u }));
+    if look.buttons {
+        let mut buttons = Vec::new();
+        if let Some(u) = link(p.track_url.as_deref(), BUTTON_URL_MAX) {
+            buttons.push(json!({ "label": "Listen on YouTube Music", "url": u }));
+        }
+        buttons.push(json!({ "label": "Get Zenith", "url": REPO }));
+        a["buttons"] = json!(buttons);
     }
-    buttons.push(json!({ "label": "Get Zenith", "url": REPO }));
-    a["buttons"] = json!(buttons);
     a
 }
 
@@ -336,7 +364,8 @@ async fn off_runtime(
 
 fn update_presence(guard: &mut Option<Conn>, payload: &PresencePayload) -> Result<(), String> {
     ensure_connected(guard, &payload.client_id)?;
-    set_activity(guard, build_activity(payload, now_millis()))
+    let look = Look::of(crate::prefs::value);
+    set_activity(guard, build_activity(payload, &look, now_millis()))
 }
 
 // wołane z własnego wątku silnika natywnego, który wysyła tylko najświeższy stan, więc może czekać na blokadę
@@ -493,9 +522,30 @@ mod tests {
         assert_eq!(reply_for(&err, "n1"), Some(Err("rejected:bad".into())));
     }
 
+    fn card(p: &PresencePayload, now_ms: i64) -> Value {
+        build_activity(p, &Look::of(|_| None), now_ms)
+    }
+
+    #[test]
+    fn the_card_follows_the_settings() {
+        let look = Look::of(|key| {
+            let v = if key == "zenith_discord_list" {
+                "artist"
+            } else {
+                "0"
+            };
+            Some(v.into())
+        });
+        let a = build_activity(&payload(true), &look, 0);
+        assert_eq!(a["status_display_type"], 1);
+        assert!(a.get("buttons").is_none());
+        assert_eq!(build_activity(&payload(false), &look, 0), Value::Null);
+        assert_eq!(card(&payload(true), 0)["status_display_type"], 2);
+    }
+
     #[test]
     fn playing_card_has_progress_big_cover_and_buttons() {
-        let a = build_activity(&payload(true), 1_000_000);
+        let a = card(&payload(true), 1_000_000);
         assert_eq!(a["type"], 2);
         let t = &a["timestamps"];
         assert_eq!(
@@ -516,7 +566,7 @@ mod tests {
 
     #[test]
     fn pause_keeps_the_card_without_a_running_bar() {
-        let a = build_activity(&payload(false), 1_000_000);
+        let a = card(&payload(false), 1_000_000);
         assert_eq!(a["type"], 2);
         assert!(a.get("timestamps").is_none());
         assert_eq!(a["details"], "Sonne");
@@ -531,18 +581,18 @@ mod tests {
         let mut p = payload(false);
         p.paused_text = None;
         p.artist = String::new();
-        assert_eq!(build_activity(&p, 0)["state"], "Paused");
+        assert_eq!(card(&p, 0)["state"], "Paused");
     }
 
     #[test]
     fn album_names_the_cover_before_the_queue_source() {
         let mut p = payload(true);
         p.album = Some("Mutter".into());
-        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Mutter");
+        assert_eq!(card(&p, 0)["assets"]["large_text"], "Mutter");
         p.album = Some("  ".into());
-        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Liked songs");
+        assert_eq!(card(&p, 0)["assets"]["large_text"], "Liked songs");
         p.context = None;
-        assert_eq!(build_activity(&p, 0)["assets"]["large_text"], "Zenith");
+        assert_eq!(card(&p, 0)["assets"]["large_text"], "Zenith");
     }
 
     #[test]
@@ -550,12 +600,12 @@ mod tests {
         let mut p = payload(true);
         p.cover_url = Some(format!("https://x.com/{}", "a".repeat(300)));
         p.artist = "東京事変".repeat(10);
-        let a = build_activity(&p, 0);
+        let a = card(&p, 0);
         assert_eq!(a["assets"]["large_image"], ICON);
         assert!(a["assets"].get("small_image").is_none());
         assert!(a.get("state_url").is_none());
         p.cover_url = Some("http://insecure/cover.jpg".into());
-        assert_eq!(build_activity(&p, 0)["assets"]["large_image"], ICON);
+        assert_eq!(card(&p, 0)["assets"]["large_image"], ICON);
         let yt = "https://i.ytimg.com/vi/x/hqdefault.jpg";
         assert_eq!(big_cover(yt), yt);
     }

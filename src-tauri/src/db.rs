@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
 use tauri::{AppHandle, Manager};
 
@@ -464,8 +464,41 @@ pub fn db_clear_plays() -> Result<usize, String> {
 
 /// Ocena utworu: 1 lubię, -1 nie lubię, 0 zdejmuje ocenę.
 #[tauri::command(async)]
-pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> Result<(), String> {
+pub fn db_rate(
+    app: tauri::AppHandle,
+    video_id: String,
+    rating: i32,
+    title: String,
+    artist: String,
+) -> Result<(), String> {
+    let was = rate(&video_id, rating, &title, &artist)?;
+    if (was > 0) != (rating > 0) {
+        let t = crate::scrobble_clean::Listen {
+            artist,
+            track: title,
+            video_id: Some(video_id),
+            ..Default::default()
+        };
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = crate::lastfm::love(&app, &t, rating > 0).await {
+                crate::diag::warn(format!("[zenith] last.fm love: {e}"));
+            }
+        });
+    }
+    Ok(())
+}
+
+/// Oddaje poprzednią ocenę.
+fn rate(video_id: &str, rating: i32, title: &str, artist: &str) -> Result<i32, String> {
     with(|c| {
+        let was = c
+            .query_row(
+                "SELECT rating FROM ratings WHERE video_id=?1",
+                params![video_id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
         if rating == 0 {
             c.execute("DELETE FROM ratings WHERE video_id=?1", params![video_id])
         } else {
@@ -476,14 +509,14 @@ pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> 
                     video_id,
                     rating.signum(),
                     title,
-                    artist_key(&artist),
+                    artist_key(artist),
                     artist,
                     now_ms()
                 ],
             )
-        }
+        }?;
+        Ok(was)
     })
-    .map(|_| ())
 }
 
 /// Utwory z kciukiem w dół dla wtyczki, która pomija je w każdej kolejce.
@@ -1160,7 +1193,8 @@ mod tests {
             ..base
         })
         .unwrap();
-        db_rate("ccccccccccc".into(), -1, "Bad".into(), "Nope".into()).unwrap();
+        assert_eq!(rate("ccccccccccc", 1, "Bad", "Nope"), Ok(0));
+        assert_eq!(rate("ccccccccccc", -1, "Bad", "Nope"), Ok(1));
         let t = load_taste(now_ms());
         assert!(t.recent_ids.contains("aaaaaaaaaaa"));
         assert!(t.recent_titles.contains("hit"));

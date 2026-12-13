@@ -5,6 +5,7 @@ const info = (position: number) => ({
   id: 'abcdefghijk',
   title: 'Blinding Lights',
   artist: 'The Weeknd',
+  album: 'After Hours',
   duration: 200,
   position,
   isPlaying: true,
@@ -65,7 +66,11 @@ describe('scrobbler', () => {
     listen(30);
     p.onNowPlaying?.(info(120));
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(submit.mock.calls[0][0]).toMatchObject({ track: 'Blinding Lights', duration: 200 });
+    expect(submit.mock.calls[0][0]).toMatchObject({
+      track: 'Blinding Lights',
+      album: 'After Hours',
+      duration: 200,
+    });
   });
 
   it('counts every loop of repeat one, also when crossfade restarts it before the end', () => {

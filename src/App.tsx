@@ -529,6 +529,9 @@ const PlaylistManager = lazy(() =>
 const LocalLibrary = lazy(() =>
   import('./components/LocalLibrary').then((m) => ({ default: m.LocalLibrary }))
 );
+const ScrobbleFixDialog = lazy(() =>
+  import('./components/ScrobbleFixDialog').then((m) => ({ default: m.ScrobbleFixDialog }))
+);
 const SongTweakDialog = lazy(() =>
   import('./components/SongTweakDialog').then((m) => ({ default: m.SongTweakDialog }))
 );
@@ -823,6 +826,7 @@ export default function App() {
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
+  const [scrobbleTrack, setScrobbleTrack] = useState<Track | null>(null);
   const [newCollectionFor, setNewCollectionFor] = useState<Track[] | null>(null);
   useEffect(() => {
     if (ctxMenu) void listCollections().then(setLibCollections);
@@ -9280,6 +9284,13 @@ export default function App() {
             onClose={() => setTweakTrack(null)}
           />
         )}
+        {scrobbleTrack && (
+          <ScrobbleFixDialog
+            lang={lang}
+            track={scrobbleTrack}
+            onClose={() => setScrobbleTrack(null)}
+          />
+        )}
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
         {newCollectionFor && (
           <CollectionDialog
@@ -9587,6 +9598,18 @@ export default function App() {
                   {t.tweakTitle}
                 </button>
               )}
+              {(pluginStates['lastfm-scrobbler'] || pluginStates['listenbrainz-scrobbler']) &&
+                isVideoTrackId(ctxMenu.track.id) && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setScrobbleTrack(ctxMenu.track);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    {t.scrobbleFix}
+                  </button>
+                )}
               {isYouTubeVideoId(ctxMenu.track.id) && (
                 <button
                   role="menuitem"

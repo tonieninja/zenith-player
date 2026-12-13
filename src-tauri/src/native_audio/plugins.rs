@@ -181,6 +181,7 @@ fn scrobble_json(c: &Listen) -> Value {
     json!({
         "artist": c.artist,
         "track": c.title,
+        "album": c.album,
         "duration": c.duration.round() as u64,
         "timestamp": c.start_ms / 1000,
         "video_id": c.id,
@@ -266,6 +267,7 @@ fn announce_track(cfg: &Value, c: &Listen) {
     let np = json!({
         "artist": c.artist,
         "track": c.title,
+        "album": c.album,
         "duration": (c.duration > 0.0).then(|| c.duration.round() as u64),
         "video_id": c.id,
     });

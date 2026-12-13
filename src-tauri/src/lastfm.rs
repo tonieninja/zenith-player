@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
+use crate::scrobble_clean::{name, Listen, Named};
+
 const API: &str = "https://ws.audioscrobbler.com/2.0/";
 const LIBRE_API: &str = "https://libre.fm/2.0/";
 const LIBREFM: &str = "librefm";
@@ -245,40 +247,56 @@ pub fn lastfm_logout(app: AppHandle) -> Result<LastfmStatus, String> {
     Ok(status_of(&c))
 }
 
-#[derive(Deserialize)]
-pub struct ScrobbleTrack {
-    artist: String,
-    track: String,
-    album: Option<String>,
-    duration: Option<u32>,
-    timestamp: Option<u64>,
-}
-
-fn track_params(t: &ScrobbleTrack) -> BTreeMap<String, String> {
-    let (artist, track) = crate::scrobble_clean::tidy(&t.artist, &t.track);
-    let mut p = BTreeMap::new();
-    p.insert("artist".into(), artist.chars().take(300).collect());
-    p.insert("track".into(), track.chars().take(300).collect());
-    if let Some(a) = t.album.as_ref().filter(|a| !a.is_empty()) {
-        p.insert("album".into(), a.chars().take(300).collect());
-    }
-    if let Some(d) = t.duration.filter(|d| *d > 0) {
+fn track_params(n: &Named, duration: Option<u32>) -> BTreeMap<String, String> {
+    let mut p: BTreeMap<String, String> = [
+        ("artist", &n.artist),
+        ("track", &n.track),
+        ("album", &n.album),
+        ("albumArtist", &n.album_artist),
+    ]
+    .into_iter()
+    .filter(|(_, v)| !v.is_empty())
+    .map(|(k, v)| (k.to_string(), v.chars().take(300).collect()))
+    .collect();
+    if let Some(d) = duration.filter(|d| *d > 0) {
         p.insert("duration".into(), d.to_string());
     }
     p
 }
 
 #[tauri::command]
-pub async fn lastfm_now_playing(app: AppHandle, t: ScrobbleTrack) -> Result<(), String> {
+pub async fn lastfm_now_playing(app: AppHandle, t: Listen) -> Result<(), String> {
     let c = load(&app)?;
     if c.session.is_empty() {
         return Ok(());
     }
-    let mut p = track_params(&t);
+    let mut p = track_params(&name(&app, &t).await, t.duration);
     p.insert("sk".into(), c.session.clone());
     call(&c, "track.updateNowPlaying", p, true)
         .await
         .map(|_| ())
+}
+
+/// Serduszko w Zenith to „loved” na Last.fm, gdy użytkownik o to poprosił; każde inne przejście nic nie wysyła.
+pub async fn love(app: &AppHandle, t: &Listen, on: bool) -> Result<(), String> {
+    // setki polubień naraz Last.fm by odrzucił, więc idą po kolei
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let wanted = crate::prefs::value("zenith_lastfm_love").as_deref() == Some("1")
+        && crate::prefs::plugin_on("lastfm-scrobbler")
+        && !crate::native_audio::is_private();
+    if !wanted {
+        return Ok(());
+    }
+    let _one = ONE.lock().await;
+    let c = load(app)?;
+    if c.session.is_empty() {
+        return Ok(());
+    }
+    let mut p = track_params(&name(app, t).await, None);
+    p.retain(|k, _| k == "artist" || k == "track");
+    p.insert("sk".into(), c.session.clone());
+    let method = if on { "track.love" } else { "track.unlove" };
+    call(&c, method, p, true).await.map(|_| ())
 }
 
 /// Kod i opis odrzucenia z `scrobbles.@attr.ignored`; Last.fm podaje liczby raz jako liczby, raz jako tekst.
@@ -307,12 +325,12 @@ fn ignored(v: &serde_json::Value) -> Option<(u64, String)> {
 const IGNORED_DAILY_LIMIT: u64 = 5;
 
 #[tauri::command]
-pub async fn lastfm_scrobble(app: AppHandle, t: ScrobbleTrack) -> Result<(), String> {
+pub async fn lastfm_scrobble(app: AppHandle, t: Listen) -> Result<(), String> {
     let c = load(&app)?;
     if c.session.is_empty() {
         return Err("not connected".into());
     }
-    let mut p = track_params(&t);
+    let mut p = track_params(&name(&app, &t).await, t.duration);
     // bez znacznika czasu Last.fm dostałby 0, czyli rok 1970, i odrzucił odsłuch jako za stary
     let ts = t.timestamp.filter(|&s| s > 0).unwrap_or_else(|| {
         std::time::SystemTime::now()
@@ -391,15 +409,23 @@ mod tests {
     }
 
     #[test]
-    fn scrobbles_go_out_without_youtube_tags() {
-        let p = track_params(&ScrobbleTrack {
-            artist: "Rammstein - Topic".into(),
-            track: "Sonne (Official Video)".into(),
-            album: None,
-            duration: Some(272),
-            timestamp: None,
-        });
-        assert_eq!(p["artist"], "Rammstein");
-        assert_eq!(p["track"], "Sonne");
+    fn empty_fields_are_left_out() {
+        let mut n = Named {
+            artist: "Rammstein".into(),
+            track: "Sonne".into(),
+            album: String::new(),
+            album_artist: String::new(),
+        };
+        let p = track_params(&n, Some(272));
+        assert_eq!(
+            p.keys().collect::<Vec<_>>(),
+            ["artist", "duration", "track"]
+        );
+        n.album = "Mutter".into();
+        n.album_artist = "Various Artists".into();
+        let p = track_params(&n, Some(0));
+        assert_eq!(p["album"], "Mutter");
+        assert_eq!(p["albumArtist"], "Various Artists");
+        assert!(!p.contains_key("duration"));
     }
 }

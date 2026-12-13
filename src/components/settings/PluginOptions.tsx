@@ -2,7 +2,15 @@ import { useState, type ReactNode } from 'react';
 import type { Track } from '../../api/youtube';
 import { isNativeAudio } from '../../audio/engine';
 import { errorText, translations, type Language, type Strings } from '../../i18n';
-import { DEFAULT_CLIENT_ID } from '../../plugins/discordPresence';
+import {
+  DEFAULT_CLIENT_ID,
+  DISCORD_LISTS,
+  discordButtons,
+  discordOnPause,
+  getDiscordList,
+  refreshDiscord,
+  setDiscordList,
+} from '../../plugins/discordPresence';
 import {
   automix,
   CROSSFADE_MAX_SECS,
@@ -166,32 +174,56 @@ function WebhookOptions({ t }: Props) {
 }
 
 function DiscordOptions({ t, discordClientId, onDiscordClientId }: Props) {
+  const [list, setList] = useState(getDiscordList);
+  const names = { song: t.npTitle, artist: t.typeArtist, app: 'Zenith' };
+  const changed = () => void refreshDiscord();
   return (
-    <OptionRow
-      label={t.discordAppId}
-      desc={
-        <>
-          {t.discordAppIdDesc}
-          <DiscordStatus
-            connected={t.discordConnected}
-            waiting={t.discordWaiting}
-            noDiscord={t.discordNoApp}
-            badId={t.discordBadId}
-            rejected={t.discordRejected}
-          />
-        </>
-      }
-    >
-      <input
-        className="settings-text-input"
-        inputMode="numeric"
-        placeholder={DEFAULT_CLIENT_ID}
-        aria-label={t.discordAppId}
-        value={discordClientId}
-        onChange={(e) => onDiscordClientId(e.target.value)}
-        spellCheck={false}
+    <>
+      <OptionRow label={t.discordList} desc={t.discordListDesc}>
+        <Select
+          value={list}
+          ariaLabel={t.discordList}
+          options={DISCORD_LISTS.map((l) => ({ value: l, label: names[l] }))}
+          onChange={(l) => {
+            setList(l);
+            setDiscordList(l);
+            changed();
+          }}
+        />
+      </OptionRow>
+      <FlagRow flag={discordOnPause} label={t.discordOnPause} onChanged={changed} />
+      <FlagRow
+        flag={discordButtons}
+        label={t.discordButtons}
+        desc={t.discordButtonsDesc}
+        onChanged={changed}
       />
-    </OptionRow>
+      <OptionRow
+        label={t.discordAppId}
+        desc={
+          <>
+            {t.discordAppIdDesc}
+            <DiscordStatus
+              connected={t.discordConnected}
+              waiting={t.discordWaiting}
+              noDiscord={t.discordNoApp}
+              badId={t.discordBadId}
+              rejected={t.discordRejected}
+            />
+          </>
+        }
+      >
+        <input
+          className="settings-text-input"
+          inputMode="numeric"
+          placeholder={DEFAULT_CLIENT_ID}
+          aria-label={t.discordAppId}
+          value={discordClientId}
+          onChange={(e) => onDiscordClientId(e.target.value)}
+          spellCheck={false}
+        />
+      </OptionRow>
+    </>
   );
 }
 

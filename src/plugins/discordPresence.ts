@@ -1,7 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { currentT } from '../i18n';
+import { storedFlag } from '../lyrics/flag';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 import { isYouTubeVideoId } from '../utils/covers';
+import { flushPrefs } from '../utils/prefsMirror';
 
 export const DEFAULT_CLIENT_ID = '1514342633374486709';
 
@@ -15,6 +17,17 @@ export function getDiscordClientId(): string {
   return /^\d{17,20}$/.test(own) ? own : DEFAULT_CLIENT_ID;
 }
 
+// te trzy ustawienia czyta Rust z bazy, więc obowiązują też, gdy kolejka gra bez okna
+export const discordOnPause = storedFlag('zenith_discord_paused', () => true);
+export const discordButtons = storedFlag('zenith_discord_buttons', () => true);
+const LIST_KEY = 'zenith_discord_list';
+export const DISCORD_LISTS = ['song', 'artist', 'app'] as const;
+export type DiscordList = (typeof DISCORD_LISTS)[number];
+export const getDiscordList = () =>
+  DISCORD_LISTS.find((l) => l === localStorage.getItem(LIST_KEY)) ?? 'song';
+export const setDiscordList = (list: DiscordList) => localStorage.setItem(LIST_KEY, list);
+
+let shown: NowPlayingInfo | null = null;
 let lastSentKey = '';
 let lastSentAt = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -27,7 +40,16 @@ function stopTimers() {
   retryTimer = null;
 }
 
+/** Zmienione ustawienia mają być widać od razu, a nie od następnego utworu. */
+export async function refreshDiscord() {
+  await flushPrefs();
+  if (!shown) return;
+  const passed = shown.isPlaying ? (Date.now() - lastSentAt) / 1000 : 0;
+  send({ ...shown, position: shown.position + passed });
+}
+
 function send(info: NowPlayingInfo) {
+  shown = info;
   lastSentAt = Date.now();
   const sentAt = lastSentAt;
   void invoke('discord_update_presence', {
@@ -72,6 +94,7 @@ export const discordPresencePlugin: ZenithPlugin = {
   onNowPlaying(info: NowPlayingInfo | null) {
     stopTimers();
     if (!info) {
+      shown = null;
       lastSentKey = '';
       void invoke('discord_clear_presence');
       return;
@@ -93,6 +116,7 @@ export const discordPresencePlugin: ZenithPlugin = {
 
   onDisable() {
     stopTimers();
+    shown = null;
     lastSentKey = '';
     lastSentAt = 0;
     void invoke('discord_disconnect');

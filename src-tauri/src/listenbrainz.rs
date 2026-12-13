@@ -3,6 +3,8 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager};
 
+use crate::scrobble_clean::{name, Listen, Named};
+
 const API: &str = "https://api.listenbrainz.org/1";
 
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -161,17 +163,7 @@ pub fn listenbrainz_logout(app: AppHandle) -> Result<ListenbrainzStatus, String>
     Ok(status_of(&c))
 }
 
-#[derive(Deserialize)]
-pub struct Listen {
-    artist: String,
-    track: String,
-    album: Option<String>,
-    duration: Option<u32>,
-    timestamp: Option<u64>,
-    video_id: Option<String>,
-}
-
-fn listen_body(t: &Listen, playing_now: bool) -> Value {
+fn listen_body(t: &Listen, n: &Named, playing_now: bool) -> Value {
     let clip = |s: &str| s.chars().take(300).collect::<String>();
     let mut info = json!({
         "media_player": "Zenith",
@@ -189,14 +181,16 @@ fn listen_body(t: &Listen, playing_now: bool) -> Value {
     {
         info["origin_url"] = json!(format!("https://music.youtube.com/watch?v={id}"));
     }
-    let (artist, track) = crate::scrobble_clean::tidy(&t.artist, &t.track);
+    if !n.album_artist.is_empty() {
+        info["release_artist_name"] = json!(clip(&n.album_artist));
+    }
     let mut meta = json!({
-        "artist_name": clip(&artist),
-        "track_name": clip(&track),
+        "artist_name": clip(&n.artist),
+        "track_name": clip(&n.track),
         "additional_info": info,
     });
-    if let Some(a) = t.album.as_ref().filter(|a| !a.is_empty()) {
-        meta["release_name"] = json!(clip(a));
+    if !n.album.is_empty() {
+        meta["release_name"] = json!(clip(&n.album));
     }
     let mut listen = json!({ "track_metadata": meta });
     if !playing_now {
@@ -221,7 +215,7 @@ async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), St
         client()?
             .post(format!("{}/submit-listens", c.root()))
             .header("Authorization", format!("Token {}", c.token))
-            .json(&listen_body(t, playing_now))
+            .json(&listen_body(t, &name(app, t).await, playing_now))
             .send()
             .await
             .map_err(|e| e.to_string())?,
@@ -275,14 +269,18 @@ mod tests {
     #[test]
     fn single_listens_carry_a_timestamp_and_playing_now_does_not() {
         let t = Listen {
-            artist: "The Weeknd".into(),
-            track: "Blinding Lights".into(),
-            album: Some(String::new()),
             duration: Some(200),
             timestamp: Some(1_700_000_000),
             video_id: Some("4NRXx6U8ABQ".into()),
+            ..Default::default()
         };
-        let single = listen_body(&t, false);
+        let mut n = Named {
+            artist: "The Weeknd".into(),
+            track: "Blinding Lights".into(),
+            album: String::new(),
+            album_artist: String::new(),
+        };
+        let single = listen_body(&t, &n, false);
         assert_eq!(single["listen_type"], "single");
         assert_eq!(single["payload"][0]["listened_at"], 1_700_000_000);
         let meta = &single["payload"][0]["track_metadata"];
@@ -293,23 +291,14 @@ mod tests {
             meta["additional_info"]["origin_url"],
             "https://music.youtube.com/watch?v=4NRXx6U8ABQ"
         );
-        let now = listen_body(&t, true);
+        n.album = "After Hours".into();
+        n.album_artist = "Various Artists".into();
+        let now = listen_body(&t, &n, true);
         assert_eq!(now["listen_type"], "playing_now");
         assert!(now["payload"][0].get("listened_at").is_none());
-    }
-
-    #[test]
-    fn listens_go_out_without_youtube_tags() {
-        let t = Listen {
-            artist: "Rammstein - Topic".into(),
-            track: "Sonne [4K]".into(),
-            album: None,
-            duration: None,
-            timestamp: None,
-            video_id: None,
-        };
-        let meta = &listen_body(&t, true)["payload"][0]["track_metadata"];
-        assert_eq!(meta["artist_name"], "Rammstein");
-        assert_eq!(meta["track_name"], "Sonne");
+        let meta = &now["payload"][0]["track_metadata"];
+        assert_eq!(meta["release_name"], "After Hours");
+        let by = &meta["additional_info"]["release_artist_name"];
+        assert_eq!(by, "Various Artists");
     }
 }

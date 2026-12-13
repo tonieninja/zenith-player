@@ -3,6 +3,7 @@ import type { NowPlayingInfo, ZenithPlugin } from './types';
 export type Scrobble = {
   artist: string;
   track: string;
+  album?: string;
   duration?: number;
   timestamp: number;
   video_id?: string;
@@ -120,6 +121,7 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
     const p: Scrobble = {
       artist: cur.info.artist,
       track: cur.info.title,
+      album: cur.info.album,
       duration: Math.round(d),
       timestamp: Math.floor(cur.start / 1000),
       video_id: cur.info.id,
@@ -164,6 +166,7 @@ export function createScrobbler(o: ScrobblerOptions): Scrobbler {
           .nowPlaying({
             artist: info.artist,
             track: info.title,
+            album: info.album,
             duration: Math.round(info.duration) || undefined,
             video_id: info.id,
           })

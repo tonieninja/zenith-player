@@ -7,7 +7,9 @@ import {
   listenbrainzStatus,
   type ListenbrainzStatus,
 } from '../../plugins/listenbrainz';
+import { scrobbleMainArtist } from '../../plugins/scrobbleData';
 import { ExternalLink } from '../ui/ExternalLink';
+import { FlagRow } from '../ui/FlagRow';
 import { OptionRow } from '../ui/OptionRow';
 
 export function ListenbrainzOptions({ t }: { t: Strings }) {
@@ -44,6 +46,7 @@ export function ListenbrainzOptions({ t }: { t: Strings }) {
             {t.lastfmDisconnect}
           </button>
         </OptionRow>
+        <FlagRow flag={scrobbleMainArtist} label={t.scrobbleMain} desc={t.scrobbleMainDesc} />
         {err}
       </>
     );

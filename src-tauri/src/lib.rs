@@ -1452,6 +1452,7 @@ pub fn run() {
             lastfm::lastfm_logout,
             lastfm::lastfm_now_playing,
             lastfm::lastfm_scrobble,
+            scrobble_clean::scrobble_preview,
             listenbrainz::listenbrainz_status,
             listenbrainz::listenbrainz_set_token,
             listenbrainz::listenbrainz_logout,

@@ -82,9 +82,27 @@ export const SETTINGS: SettingEntry[] = [
   { id: 'remember-login', cat: 'account', text: ['rememberLogin', 'rememberLoginDesc'] },
   { id: 'browser-session', cat: 'account', text: ['biTitle', 'biDesc'] },
   { id: 'ytm-history', cat: 'account' },
-  { id: 'lastfm-scrobbler', cat: 'account', options: ['lfmApiKey', 'lfmSecret'] },
-  { id: 'listenbrainz-scrobbler', cat: 'account', options: ['lbToken', 'lbServer'] },
-  { id: 'discord-rpc', cat: 'account', options: ['discordAppId', 'discordAppIdDesc'] },
+  {
+    id: 'lastfm-scrobbler',
+    cat: 'account',
+    options: ['lfmApiKey', 'lfmSecret', 'scrobbleMain', 'lastfmLove'],
+  },
+  {
+    id: 'listenbrainz-scrobbler',
+    cat: 'account',
+    options: ['lbToken', 'lbServer', 'scrobbleMain'],
+  },
+  {
+    id: 'discord-rpc',
+    cat: 'account',
+    options: [
+      'discordList',
+      'discordOnPause',
+      'discordButtons',
+      'discordAppId',
+      'discordAppIdDesc',
+    ],
+  },
 
   {
     id: 'remember-session',

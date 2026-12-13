@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
-const { discordPresencePlugin, getDiscordClientId, DEFAULT_CLIENT_ID } =
+const { discordPresencePlugin, getDiscordClientId, refreshDiscord, DEFAULT_CLIENT_ID } =
   await import('../plugins/discordPresence');
 const { discordStatusText } = await import('../components/plugins/DiscordStatus');
 
@@ -44,6 +44,17 @@ describe('discord presence', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(updates()).toHaveLength(2);
     expect(updates()[1][1].payload.isPlaying).toBe(false);
+  });
+
+  it('shows changed settings at once, with the position moved on', async () => {
+    invoke.mockResolvedValue(undefined);
+    await refreshDiscord();
+    expect(updates()).toHaveLength(0);
+    discordPresencePlugin.onNowPlaying?.(info);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await refreshDiscord();
+    expect(updates()).toHaveLength(2);
+    expect(updates()[1][1].payload.position).toBeCloseTo(info.position + 8, 0);
   });
 
   it('keeps retrying until Discord is started and then stops', async () => {

@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Darf",
   "userPluginPermNone": "nur Titel und Wiedergabestatus sehen",
   "userPluginPerm_player": "die Wiedergabe steuern",
-  "userPluginPerm_storage": "eigene Einstellungen speichern"
+  "userPluginPerm_storage": "eigene Einstellungen speichern",
+  "scrobbleMain": "Nur Hauptinterpret",
+  "scrobbleMainDesc": "Songs mit Gästen zählen für den ersten Interpreten. Einen einzelnen Song korrigierst du über sein Rechtsklickmenü.",
+  "lastfmLove": "„Mag ich“ mitsenden",
+  "lastfmLoveDesc": "Ein Song in den Favoriten wird in deinem Profil als „loved“ markiert, beim Entfernen wieder nicht mehr.",
+  "scrobbleFix": "Scrobble korrigieren…",
+  "scrobbleFixDesc": "Das bekommen Last.fm und ListenBrainz für diesen Song. Ein leeres Feld bleibt automatisch. Bereits gesendete Wiedergaben ändern sich nicht.",
+  "discordList": "In der Mitgliederliste",
+  "discordListDesc": "Was Freunde nach „Hört“ sehen.",
+  "discordOnPause": "Bei Pause anzeigen",
+  "discordButtons": "Schaltflächen unter dem Song",
+  "discordButtonsDesc": "Ein Link zum Song auf YouTube Music und einer zu Zenith."
 }

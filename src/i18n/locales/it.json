@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Può",
   "userPluginPermNone": "solo vedere il brano e lo stato di riproduzione",
   "userPluginPerm_player": "controllare la riproduzione",
-  "userPluginPerm_storage": "salvare le proprie impostazioni"
+  "userPluginPerm_storage": "salvare le proprie impostazioni",
+  "scrobbleMain": "Solo l'artista principale",
+  "scrobbleMainDesc": "I brani con ospiti contano per il primo artista. Puoi correggere un singolo brano dal suo menu del tasto destro.",
+  "lastfmLove": "Invia i tuoi «Mi piace»",
+  "lastfmLoveDesc": "Un brano aggiunto ai preferiti diventa «loved» sul tuo profilo; rimuovendolo si annulla.",
+  "scrobbleFix": "Correggi lo scrobble…",
+  "scrobbleFixDesc": "Questo è ciò che Last.fm e ListenBrainz ricevono per questo brano. Un campo vuoto resta automatico. Gli ascolti già inviati non cambiano.",
+  "discordList": "Nell'elenco dei membri",
+  "discordListDesc": "Ciò che gli amici vedono dopo «Sta ascoltando».",
+  "discordOnPause": "Mostra in pausa",
+  "discordButtons": "Pulsanti sotto il brano",
+  "discordButtonsDesc": "Un link al brano su YouTube Music e uno a Zenith."
 }

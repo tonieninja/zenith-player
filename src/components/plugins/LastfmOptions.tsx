@@ -11,7 +11,9 @@ import {
   lastfmStatus,
   type LastfmStatus,
 } from '../../plugins/lastfm';
+import { lastfmLove, scrobbleMainArtist } from '../../plugins/scrobbleData';
 import { ExternalLink } from '../ui/ExternalLink';
+import { FlagRow } from '../ui/FlagRow';
 import { OptionRow } from '../ui/OptionRow';
 import { Select } from '../ui/Select';
 
@@ -51,6 +53,8 @@ export function LastfmOptions({ t }: { t: Strings }) {
             {t.lastfmDisconnect}
           </button>
         </OptionRow>
+        <FlagRow flag={scrobbleMainArtist} label={t.scrobbleMain} desc={t.scrobbleMainDesc} />
+        <FlagRow flag={lastfmLove} label={t.lastfmLove} desc={t.lastfmLoveDesc} />
         {err}
       </>
     );

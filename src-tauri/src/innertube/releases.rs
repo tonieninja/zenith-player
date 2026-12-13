@@ -135,7 +135,12 @@ pub async fn releases_check(app: AppHandle) -> Result<(), String> {
     check(&app).await
 }
 
-async fn masked(ctx: &Ctx, action: &str, fields: Value, mask: &str) -> Result<Value, String> {
+pub(super) async fn masked(
+    ctx: &Ctx,
+    action: &str,
+    fields: Value,
+    mask: &str,
+) -> Result<Value, String> {
     let reply = post_masked(ctx, action, &request(ctx, fields), 14, Some(mask)).await?;
     if !reply.ok() {
         return Err(format!("{action} HTTP {}", reply.status));
