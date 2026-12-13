@@ -407,7 +407,7 @@ import {
   stableOrderSections,
   upsertSections,
 } from './utils/feed';
-import { queueSplice } from './utils/queueSync';
+import { queueSplice, shiftedIndex } from './utils/queueSync';
 import {
   addedEnd,
   autoplaySimilar,
@@ -4657,7 +4657,7 @@ export default function App() {
               edit: {
                 base: sent.rev,
                 ...(diff ?? { start: 0, delete: 0, insert: [] }),
-                index: index === sent.index ? null : index,
+                index: index === shiftedIndex(sent.index, diff) ? null : index,
               },
             })
           : await full(0);
