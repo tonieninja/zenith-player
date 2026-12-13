@@ -1,0 +1,363 @@
+use super::*;
+
+// suwak w skali słuchu (połowa to ok. -18 dB); ta sama krzywa co volumeGain w dualAudio.ts
+pub(super) fn volume_gain(v: f64) -> f64 {
+    v.clamp(0.0, 1.0).powi(3)
+}
+
+pub(super) fn apply_volume(st: &State, i: usize) {
+    let d = &st.decks[i];
+    let v = if st.muted {
+        0.0
+    } else {
+        // ponad 1 wychodzi tylko podbicie normalizacji albo utworu, a szczyty łapie limiter miksera
+        (volume_gain(st.master) * st.duck * d.gain * d.norm * d.tweak.gain()).clamp(0.0, 8.0)
+    };
+    d.out.set_gain(v);
+}
+
+// warunek sprawdzany pod blokadą silnika: wyłączenie wtyczki w trakcie callbacku nie zostawi wyciszenia
+pub(super) fn set_duck(f: f64, still: impl FnOnce() -> bool) {
+    let Some(e) = engine() else { return };
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    if !still() || (st.duck - f).abs() < 1e-9 {
+        return;
+    }
+    st.duck = f;
+    apply_volume(&st, 0);
+    apply_volume(&st, 1);
+}
+
+pub(super) fn set_playing(d: &Deck, on: bool) {
+    d.out.armed.store(false, Ordering::SeqCst);
+    d.out.playing.store(on, Ordering::SeqCst);
+    if on {
+        output::wake();
+        let _ = d.tx.send(DecCmd::Wake);
+        kick();
+    }
+}
+
+pub(super) fn clear_deck(d: &mut Deck) {
+    stop_deck(d);
+    d.out.queue().flush();
+}
+
+// kolejka zostaje do następnego load_deck: mikser wygasza z niej ułamek sekundy zamiast uciąć falę w pół
+pub(super) fn stop_deck(d: &mut Deck) {
+    set_playing(d, false);
+    if let Some(b) = d.buf.take() {
+        b.cancel();
+    }
+    d.out.set_pos(0.0);
+    d.out.starved.store(false, Ordering::SeqCst);
+    d.out.drained.store(false, Ordering::SeqCst);
+    let _ = d.tx.send(DecCmd::Stop);
+    d.src.clear();
+    d.alt = false;
+    d.ready = 0;
+    d.dur = None;
+    d.ended = false;
+    d.want_play = false;
+    d.buffering = false;
+    d.pending_seek = None;
+    d.retune = false;
+    d.errored = false;
+    d.last_t = 0.0;
+    d.underruns = 0;
+    d.seek_at = None;
+    d.tweak = SongTweak::default();
+    d.gen = GEN.fetch_add(1, Ordering::SeqCst);
+}
+
+// powtórka grającego utworu czyta pobrany już plik zamiast ściągać go drugi raz
+pub(super) fn open_src(st: &State, url: &str) -> Src {
+    // gotowa wersja bez wokalu zastępuje strumień, a deck dalej nosi adres oryginału
+    if let Some((backing, vocals)) = crate::karaoke::swap(url) {
+        return Src {
+            buf: source::open(&backing),
+            voice: vocals.map(|v| source::open(&v)),
+            alt: true,
+        };
+    }
+    let buf = st
+        .decks
+        .iter()
+        .filter(|d| d.holds(url))
+        .find_map(|d| d.buf.as_ref()?.fork())
+        .unwrap_or_else(|| source::open(url));
+    Src {
+        buf,
+        voice: None,
+        alt: false,
+    }
+}
+
+pub(super) struct Src {
+    pub(super) buf: Arc<Buf>,
+    pub(super) voice: Option<Arc<Buf>>,
+    pub(super) alt: bool,
+}
+
+pub(super) fn known_loudness(url: &str) -> Option<f64> {
+    crate::player::loudness_db(url.rsplit('/').next()?)
+}
+
+pub(super) static NORM_LEVEL: Mutex<dsp::NormLevel> = Mutex::new(dsp::NormLevel::Normal);
+
+pub(super) fn norm_level() -> dsp::NormLevel {
+    *NORM_LEVEL.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Początek, koniec i głośność, które użytkownik ustawił jednemu utworowi.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct SongTweak {
+    pub(super) from: f64,
+    pub(super) to: Option<f64>,
+    pub(super) db: f64,
+}
+
+impl SongTweak {
+    pub(super) fn gain(&self) -> f64 {
+        10f64.powf(self.db / 20.0)
+    }
+
+    // wartości przychodzą z localStorage, także z cudzej kopii zapasowej
+    pub(super) fn checked(self) -> Self {
+        let real = |v: f64| if v.is_finite() { v } else { 0.0 };
+        let from = real(self.from).max(0.0);
+        SongTweak {
+            from,
+            to: self.to.filter(|t| t.is_finite() && *t > from + 1.0),
+            db: real(self.db).clamp(-12.0, 12.0),
+        }
+    }
+}
+
+pub(super) static TWEAKS: Mutex<Option<HashMap<String, SongTweak>>> = Mutex::new(None);
+
+pub(super) fn tweak_for(url: &str) -> SongTweak {
+    let id = url.rsplit('/').next().unwrap_or_default();
+    let all = TWEAKS.lock().unwrap_or_else(|p| p.into_inner());
+    all.as_ref()
+        .and_then(|m| m.get(id).copied())
+        .unwrap_or_default()
+}
+
+pub(super) fn load_deck(d: &mut Deck, url: &str, src: Src, rate: f64, lead: bool) {
+    clear_deck(d);
+    d.alt = src.alt;
+    d.tweak = tweak_for(url);
+    d.out.set_stop(d.tweak.to);
+    d.pending_seek = Some(d.tweak.from).filter(|t| *t > 0.0);
+    let known = known_loudness(url).filter(|_| decode::NORM_ON.load(Ordering::SeqCst));
+    d.norm = known.map_or(1.0, |db| norm_level().youtube_pregain(db));
+    d.loud_sum = 0.0;
+    // wartość głośności od YouTube jest dokładniejsza niż 12 s pomiaru od cichego intro
+    d.loud_n = if known.is_some() { dsp::NORM_BLOCKS } else { 0 };
+    d.src = url.to_string();
+    d.buf = Some(src.buf.clone());
+    let epoch = d.out.queue().epoch;
+    let _ = d.tx.send(DecCmd::Load {
+        buf: src.buf,
+        voice: src.voice,
+        gen: d.gen,
+        epoch,
+        rate,
+        lead,
+    });
+}
+
+// seek w miejscu wprowadza nowe tempo i tonację; skończony utwór zostaje skończony, play zacznie go od zera
+pub(super) fn retune(decks: &mut [Deck], rate: f64) {
+    for d in decks.iter_mut().filter(|d| !d.ended && !d.src.is_empty()) {
+        if d.ready >= 4 {
+            let t = pos_of(d);
+            do_seek(d, t, rate);
+        } else {
+            d.retune = true;
+        }
+    }
+}
+
+/// Głośność wokalu w karaoke, 0–1. Przy zmienionym tempie wokal jest już w próbkach, więc trzeba je zrobić od nowa.
+pub fn set_vocals(v: f32) {
+    let was = output::vocals();
+    output::set_vocals(v);
+    let Some(e) = engine() else { return };
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let rate = st.rate;
+    let plain = (rate - 1.0).abs() < 1e-3 && decode::PITCH_CENTS.load(Ordering::SeqCst) == 0;
+    if plain || (was - output::vocals()).abs() < 1e-3 {
+        return;
+    }
+    for d in st.decks.iter_mut().filter(|d| d.alt) {
+        retune(std::slice::from_mut(d), rate);
+    }
+}
+
+pub(super) fn do_seek(d: &mut Deck, t: f64, rate: f64) {
+    // powrót na początek to powrót tam, gdzie utwór zaczyna się dla użytkownika
+    let t = if t < 0.5 { d.tweak.from } else { t };
+    d.last_t = t;
+    d.ended = false;
+    if d.ready < 1 {
+        d.pending_seek = Some(t);
+        return;
+    }
+    d.pending_seek = None;
+    d.seek_at = Some(Instant::now());
+    let epoch = d.out.queue().flush();
+    d.out.set_pos(t);
+    d.out.drained.store(false, Ordering::SeqCst);
+    let _ = d.tx.send(DecCmd::Seek { t, epoch, rate });
+    // dopiero po send: wybudzony dekoder musi zastać seek w kanale, inaczej znów zaśnie na sieci
+    if let Some(b) = &d.buf {
+        b.interrupt();
+    }
+}
+
+pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
+    let Some(e) = engine() else { return };
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    if st.decks[i].gen != gen {
+        return;
+    }
+    let is_active = st.active == i;
+    let rate = st.rate;
+    let norm_on = st.norm_on;
+    let mut out: Vec<&'static str> = Vec::new();
+    let mut norm_changed = false;
+    {
+        let d = &mut st.decks[i];
+        match ev {
+            DeckEv::Ready(dur) => {
+                if d.ready < 4 && !d.src.is_empty() {
+                    d.dur = dur;
+                    d.ready = 4;
+                    let t = d.pending_seek.take().unwrap_or(0.0);
+                    if std::mem::take(&mut d.retune) || t > 0.05 {
+                        do_seek(d, t, rate);
+                    }
+                    out.extend(["loadedmetadata", "durationchange", "canplay"]);
+                    if d.want_play && !d.buffering {
+                        set_playing(d, true);
+                    }
+                }
+            }
+            DeckEv::Duration(v) => {
+                d.dur = Some(v);
+                out.push("durationchange");
+            }
+            DeckEv::Level(db) => {
+                // deck wczytany zawczasu mierzy się przed startem, żeby crossfade nie zaczynał od złej głośności
+                if norm_on && d.loud_n < dsp::NORM_BLOCKS {
+                    if let Some(g) =
+                        dsp::norm_update(&mut d.loud_sum, &mut d.loud_n, db, norm_level())
+                    {
+                        let cur = 20.0 * d.norm.max(1e-4).log10();
+                        // niegrający deck jest wyciszony, więc skok do pomiaru nie będzie słyszalny
+                        let next = if d.want_play {
+                            cur + (g - cur).clamp(-1.0, 1.0)
+                        } else {
+                            g
+                        };
+                        d.norm = 10f64.powf(next / 20.0);
+                        norm_changed = true;
+                    }
+                }
+            }
+            DeckEv::Error(msg) => {
+                if !d.src.is_empty() && !d.errored {
+                    crate::diag::error(format!("[zaudio] deck{i} error: {msg}"));
+                    d.errored = true;
+                    d.want_play = false;
+                    set_playing(d, false);
+                    out.push("error");
+                }
+            }
+        }
+    }
+    if norm_changed && st.norm_on && !st.fading {
+        apply_volume(&st, i);
+    }
+    if out.is_empty() || !is_active {
+        return;
+    }
+    let errored = out.contains(&"error");
+    let snap = snap_of(&st);
+    drop(st);
+    for k in out {
+        emit(e, k, snap.clone());
+    }
+    // bez okna nikt nie słucha zdarzenia error, więc to Rust musi przejść dalej
+    if errored && HEADLESS.load(Ordering::SeqCst) {
+        std::thread::spawn(headless::on_error);
+    }
+}
+
+pub(super) fn watch_decks(e: &Engine) {
+    let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let active = st.active;
+    let mut out: Vec<&'static str> = Vec::new();
+    let mut ended = false;
+    // album bez przerw: następny już gra, więc koniec poprzedniego to nie pauza ani koniec kolejki
+    let next = &st.decks[1 - active];
+    let taken_over = next.want_play && next.out.playing.load(Ordering::SeqCst);
+    for (i, d) in st.decks.iter_mut().enumerate() {
+        if d.out.drained.swap(false, Ordering::SeqCst) && !d.src.is_empty() && !d.ended {
+            d.last_t = pos_of(d);
+            d.ended = true;
+            d.want_play = false;
+            set_playing(d, false);
+            if i == active && !taken_over {
+                out.extend(["timeupdate", "pause", "ended"]);
+                ended = true;
+            }
+            continue;
+        }
+        if i != active || d.ready < 4 || !d.want_play {
+            continue;
+        }
+        // bez urządzenia kolejka i tak jest pełna; samo „enough” przełączałoby waiting i canplay co tyknięcie
+        let no_dev = output::NO_DEVICE.load(Ordering::SeqCst);
+        let starved = d.out.starved.load(Ordering::SeqCst) || no_dev;
+        if starved && !d.buffering {
+            d.buffering = true;
+            let seeked = d
+                .seek_at
+                .is_some_and(|t| t.elapsed() < Duration::from_secs(2));
+            d.underruns += u32::from(!no_dev && !seeked);
+            // jedno zacięcie bywa winą procesora, a plik z dysku albo cały w pamięci nie mówi nic o sieci
+            let loading = d.buf.as_ref().is_some_and(|b| match b.progress() {
+                (have, Some(total)) => have < total,
+                _ => true,
+            });
+            if d.underruns == 2 && !no_dev && !seeked && loading && d.src.contains("/zenith/") {
+                crate::quality::note_stall();
+            }
+            out.push("waiting");
+        } else if d.buffering {
+            let q = d.out.queue();
+            let enough = q.eof || q.frames as f64 >= 0.3 * output::sample_rate() as f64;
+            drop(q);
+            if enough && !no_dev {
+                d.buffering = false;
+                d.out.starved.store(false, Ordering::SeqCst);
+                out.push("canplay");
+            }
+        }
+    }
+    if out.is_empty() {
+        return;
+    }
+    let snap = snap_of(&st);
+    drop(st);
+    for k in out {
+        emit(e, k, snap.clone());
+    }
+    if ended && headless::driving() {
+        std::thread::spawn(headless::on_ended);
+    }
+}

@@ -1,0 +1,251 @@
+use super::*;
+
+#[test]
+fn a_seek_counts_only_what_could_have_played_since_the_last_tick() {
+    assert_eq!(headless::heard_step(10.0, 10.5, 0.5), 0.5);
+    assert_eq!(headless::heard_step(10.0, 230.0, 0.5), 2.0);
+    assert_eq!(headless::heard_step(230.0, 5.0, 0.5), 0.0);
+    assert_eq!(headless::heard_step(5.0, 65.0, 60.0), 60.0);
+}
+
+#[test]
+fn the_volume_slider_follows_the_cubic_curve() {
+    assert_eq!(volume_gain(0.5), 0.125);
+    assert_eq!(volume_gain(1.5), 1.0);
+    assert_eq!(volume_gain(-0.2), 0.0);
+}
+
+fn url(name: &str) -> String {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    format!("file://{}", p.display())
+}
+
+async fn until(secs: f64, f: impl Fn(&Snapshot) -> bool) -> Snapshot {
+    let start = Instant::now();
+    loop {
+        let s = snapshot();
+        if f(&s) || start.elapsed().as_secs_f64() > secs {
+            return s;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+fn gains() -> (f64, f64) {
+    with(|st| (st.decks[0].gain, st.decks[1].gain)).unwrap()
+}
+
+#[test]
+fn a_song_keeps_its_own_start_end_and_volume() {
+    let tweak = |from, to, db| SongTweak { from, to, db }.checked();
+    assert_eq!(tweak(-3.0, Some(0.5), 40.0), tweak(0.0, None, 12.0));
+    assert_eq!(
+        tweak(f64::NAN, Some(f64::INFINITY), f64::NAN),
+        SongTweak::default()
+    );
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut d = Deck::new(tx, Arc::new(DeckOut::default()));
+    d.tweak = tweak(12.0, Some(90.0), -6.0);
+    d.out.set_stop(d.tweak.to);
+    (d.src, d.dur, d.ready) = ("https://x/a".into(), Some(200.0), 4);
+    assert_eq!(dur_of(&d), Some(90.0));
+    assert!((d.tweak.gain() - 0.501).abs() < 1e-3);
+    let mut sent = |t: f64| {
+        do_seek(&mut d, t, 1.0);
+        match rx.try_recv().unwrap() {
+            DecCmd::Seek { t, .. } => t,
+            _ => unreachable!(),
+        }
+    };
+    // powrót na początek zaczyna od wybranego miejsca, a każde inne miejsce zostaje dostępne
+    assert_eq!([sent(0.0), sent(5.0), sent(40.0)], [12.0, 5.0, 40.0]);
+}
+
+#[test]
+fn only_the_untouched_original_is_shared_with_the_waveform_and_replays() {
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let mut d = Deck::new(tx, Arc::new(DeckOut::default()));
+    d.src = "https://x/a".into();
+    assert!(d.holds("https://x/a") && !d.holds("https://x/b"));
+    d.alt = true;
+    assert!(
+        !d.holds("https://x/a"),
+        "the karaoke version is not the original"
+    );
+    d.alt = false;
+    d.errored = true;
+    assert!(!d.holds("https://x/a"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plays_seeks_loops_and_crossfades_end_to_end() {
+    std::env::set_var("ZENITH_AUDIO_SINK", "fake");
+    assert!(start(None).is_some());
+
+    run_cmd(Cmd::SetSrc {
+        url: url("tone.webm"),
+    });
+    assert!(wait_ready(5000).await);
+    let s = play().await.unwrap();
+    assert!(!s.paused);
+    assert!((s.d.unwrap() - 3.0).abs() < 0.1, "{:?}", s.d);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let t = snapshot().t;
+    assert!(t > 0.35 && t < 0.9, "position moves in real time: {t}");
+    let n = nerd(&s.src).expect("stats for the playing deck");
+    assert_eq!((n.codec, n.sample_rate), (Some("opus"), Some(48000)));
+    assert!(n.channels.is_some() && n.bitrate_kbps.is_some_and(|k| k > 0));
+    assert_eq!(n.downloaded_pct, Some(100.0));
+    assert!(nerd("").is_none());
+
+    output::NO_DEVICE.store(true, Ordering::SeqCst);
+    let s = until(1.0, |s| s.buffering).await;
+    assert!(s.buffering, "no output device shows waiting");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert!(snapshot().buffering, "waiting holds instead of flapping");
+    output::NO_DEVICE.store(false, Ordering::SeqCst);
+    let s = until(1.0, |s| !s.buffering).await;
+    assert!(!s.buffering && !s.paused, "device back resumes");
+    assert_eq!(
+        nerd(&s.src).map(|n| n.underruns),
+        Some(0),
+        "no device is not an underrun"
+    );
+    run_cmd(Cmd::Seek { t: 0.4 });
+
+    // tak pauzuje uśpienie systemu i zniknięte wyjście
+    headless::pause_local();
+    assert!(snapshot().paused, "sleep pauses the engine");
+    let a = snapshot().t;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!((snapshot().t - a).abs() < 0.02, "paused position holds");
+    play().await.unwrap();
+
+    run_cmd(Cmd::Loop {
+        a: Some(1.0),
+        b: Some(1.6),
+    });
+    let mut wraps = 0;
+    let mut last = snapshot().t;
+    let start_t = Instant::now();
+    while wraps < 2 && start_t.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        let t = snapshot().t;
+        if t + 0.3 < last {
+            wraps += 1;
+            assert!((0.95..1.3).contains(&t), "wrapped to {t}");
+        }
+        last = t;
+    }
+    assert_eq!(wraps, 2, "A-B loop wraps twice");
+    run_cmd(Cmd::Loop { a: None, b: None });
+
+    run_cmd(Cmd::Rate { r: 2.0 });
+    let a = snapshot().t;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let moved = snapshot().t - a;
+    assert!(moved > 0.55 && moved < 1.0, "double speed moved {moved}");
+    run_cmd(Cmd::Rate { r: 1.0 });
+
+    run_cmd(Cmd::Eq {
+        bands: vec![6.0; 15],
+        bass: 6.0,
+    });
+    run_cmd(Cmd::Eq {
+        bands: vec![0.0; 15],
+        bass: 0.0,
+    });
+
+    run_cmd(Cmd::Seek { t: 2.7 });
+    let s = until(3.0, |s| s.ended).await;
+    assert!(s.ended && s.paused, "track ends after seek near the end");
+    assert!(s.t > 2.8, "{}", s.t);
+    // nowe tempo albo tonacja po końcu nie może skasować końca, bo play zacząłby od ostatniej sekundy
+    run_cmd(Cmd::Rate { r: 1.25 });
+    run_cmd(Cmd::Pitch { semitones: 2.0 });
+    assert!(snapshot().ended, "a finished track stays finished");
+    run_cmd(Cmd::Rate { r: 1.0 });
+    run_cmd(Cmd::Pitch { semitones: 0.0 });
+
+    play().await.unwrap();
+    let t = until(1.0, |s| s.t > 0.2).await.t;
+    assert!(t < 1.0, "play after end restarts: {t}");
+
+    assert!(preroll(&url("tone.m4a"), true));
+    // pauza przed końcem utworu nie może zgubić wczytanego następnego
+    run_cmd(Cmd::Pause);
+    assert!(with(|st| st.decks[1 - st.active].src.ends_with("tone.m4a")).unwrap());
+    play().await.unwrap();
+    crossfade(url("tone.m4a"), 0.6).await.unwrap();
+    let s = snapshot();
+    assert!(s.crossfading && s.src.ends_with("tone.m4a"));
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let (g0, g1) = gains();
+    assert!(
+        g0 > 0.05 && g0 < 0.99 && g1 > 0.05 && g1 < 0.99,
+        "mid fade {g0} {g1}"
+    );
+    let s = until(2.0, |s| !s.crossfading).await;
+    assert!(!s.crossfading && !s.paused);
+    let (g0, g1) = gains();
+    assert!((g0 - 1.0).abs() < 1e-9 || (g1 - 1.0).abs() < 1e-9);
+    assert!(with(|st| st.decks[1 - st.active].src.is_empty()).unwrap());
+
+    crossfade(url("tone.webm"), 0.3).await.unwrap();
+    let s = until(2.0, |s| !s.crossfading).await;
+    assert!(s.src.ends_with("tone.webm") && !s.paused);
+
+    // powtórka w siebie: drugi deck czyta ten sam plik, a przenikanie mieści się w 0,4 s, które zostały
+    let me = url("tone.webm");
+    run_cmd(Cmd::Seek { t: 2.6 });
+    assert!(preroll(&me, true));
+    let t0 = Instant::now();
+    crossfade(me.clone(), 4.0).await.unwrap();
+    let s = until(3.0, |s| !s.crossfading).await;
+    let took = t0.elapsed();
+    assert!(took < Duration::from_millis(1500), "fade took {took:?}");
+    assert!(s.src == me && !s.paused && s.t < 1.5, "repeat at {}", s.t);
+    assert!(with(|st| st.decks[1 - st.active].src.is_empty()).unwrap());
+
+    // album bez przerw: głośność zmieniona po uzbrojeniu następnego decku gra już w nim
+    run_cmd(Cmd::Seek { t: 2.2 });
+    let next = tokio::spawn(crossfade(url("tone.m4a"), 0.0));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    run_cmd(Cmd::Volume { v: 0.5 });
+    next.await.unwrap().unwrap();
+    let g = with(|st| st.decks[st.active].out.gain()).unwrap();
+    assert!(snapshot().src.ends_with("tone.m4a"));
+    assert!(
+        (g - volume_gain(0.5) as f32).abs() < 1e-6,
+        "gapless deck gain {g}"
+    );
+    run_cmd(Cmd::Volume { v: 0.8 });
+
+    // tempo ustawione, zanim plik się wczytał, obowiązuje od pierwszej próbki
+    run_cmd(Cmd::SetSrc {
+        url: url("tone.webm"),
+    });
+    run_cmd(Cmd::Rate { r: 2.0 });
+    assert!(wait_ready(5000).await);
+    play().await.unwrap();
+    let a = snapshot().t;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let moved = snapshot().t - a;
+    assert!(
+        moved > 0.55 && moved < 1.0,
+        "speed set while loading moved {moved}"
+    );
+    run_cmd(Cmd::Rate { r: 1.0 });
+
+    run_cmd(Cmd::SetSrc {
+        url: "file:///nope/missing.webm".into(),
+    });
+    let r = play().await;
+    assert!(r.is_err(), "missing file reports an error");
+
+    run_cmd(Cmd::AbortAll);
+    let s = snapshot();
+    assert!(!s.has_source && s.paused);
+}
