@@ -43,6 +43,13 @@ curl -fsSL -o quick-sharun \
 echo "$QS_SHA256  quick-sharun" | sha256sum -c -
 chmod +x quick-sharun
 
+for f in tone.webm tone.m4a surround51.flac surround51.ogg; do
+  timeout 60 gst-launch-1.0 -q playbin3 uri="file://$ROOT/src-tauri/tests/fixtures/$f" audio-sink=fakesink
+done
+for e in avdec_h264 h264parse vp9dec mpg123audiodec wavparse scaletempo glupload; do
+  gst-inspect-1.0 --exists "$e" || { echo "GStreamer element missing: $e" >&2; exit 1; }
+done
+
 export APPDIR="$WORK/AppDir" OUTPATH="$OUT" OUTNAME="${APP##*/}" VERSION
 export DESKTOP="$WORK/Zenith.desktop" ICON="$WORK/zenith-player.png"
 export DEPLOY_PIPEWIRE=1
