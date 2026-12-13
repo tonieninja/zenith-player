@@ -30,7 +30,7 @@ const ORIGIN: &str = "https://music.youtube.com";
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const SESSION_EXPIRED: &str = "session expired";
 // tylko zmiany, których używa frontend; ciasteczko konta nie może podpisać dowolnego wywołania z okna
-const ACTIONS: [&str; 8] = [
+const ACTIONS: [&str; 9] = [
     "playlist/create",
     "playlist/delete",
     "browse/edit_playlist",
@@ -39,6 +39,7 @@ const ACTIONS: [&str; 8] = [
     "like/removelike",
     "subscription/subscribe",
     "subscription/unsubscribe",
+    "feedback",
 ];
 
 pub(crate) struct Ctx {
@@ -825,6 +826,14 @@ async fn change(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Value, Strin
     if truthy(data.get("error")) {
         let msg = data["error"]["message"].as_str().filter(|m| !m.is_empty());
         return Err(format!("{endpoint}: {}", msg.unwrap_or("api error")));
+    }
+    // usuwanie z historii zawsze odpowiada 200, a odmowę podaje osobno przy każdym wpisie
+    let refused = |r: &Value| r["isProcessed"] == false;
+    if data["feedbackResponses"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(refused))
+    {
+        return Err(format!("{endpoint}: refused"));
     }
     if let Some(status) = data["status"].as_str().filter(|s| *s != "STATUS_SUCCEEDED") {
         return Err(format!("{endpoint}: {status}"));

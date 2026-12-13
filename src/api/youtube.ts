@@ -95,6 +95,8 @@ export interface Track {
   similar?: boolean;
   /** „1,2 mld odtworzeń”, gotowy napis YouTube. */
   playCount?: string;
+  /** Tylko w historii konta: token, którym wpis z niej znika. */
+  historyToken?: string;
   /** Tylko w kolejce: propozycja wpleciona między utwory listy przy losowaniu. */
   suggested?: boolean;
 }

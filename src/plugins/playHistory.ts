@@ -4,6 +4,11 @@ import type { ZenithPlugin } from './types';
 
 export const clearPlayHistory = () => invoke<number>('db_clear_plays').finally(ownPlaysReset);
 
+type Imported = { found: number; added: number; from: number | null; to: number | null };
+
+/** null, gdy okno wyboru pliku zamknięto. */
+export const importTakeout = () => invoke<Imported | null>('takeout_import').finally(ownPlaysReset);
+
 export const playHistoryPlugin: ZenithPlugin = {
   id: 'play-history',
   name: 'Listening history',

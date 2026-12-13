@@ -132,7 +132,7 @@ fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usi
         }
     }
     n += merge_collections(&tx, db)?;
-    n = n.saturating_sub(crate::db::drop_lastfm_dupes(&tx)?);
+    n = n.saturating_sub(crate::db::drop_import_dupes(&tx)?);
     tx.commit()?;
     Ok((n, bad))
 }

@@ -129,22 +129,10 @@ fn new_cover(data: &Value) -> Option<String> {
 }
 
 async fn pick(window: &tauri::WebviewWindow) -> Result<Option<Vec<u8>>, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let parent = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let _ = tx.send(
-                rfd::AsyncFileDialog::new()
-                    .set_parent(&parent)
-                    .add_filter("JPEG, PNG, WebP", &["jpg", "jpeg", "png", "webp"])
-                    .pick_file(),
-            );
-        })
-        .map_err(|e| e.to_string())?;
-    let Some(file) = rx.await.map_err(|e| e.to_string())?.await else {
+    let types = &["jpg", "jpeg", "png", "webp"];
+    let Some(path) = crate::local_files::pick_file(window, "JPEG, PNG, WebP", types).await? else {
         return Ok(None);
     };
-    let path = file.path().to_path_buf();
     let read = tauri::async_runtime::spawn_blocking(move || {
         let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE);
         small.then(|| square(&std::fs::read(&path).ok()?)).flatten()

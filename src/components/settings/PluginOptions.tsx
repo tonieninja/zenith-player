@@ -19,7 +19,7 @@ import {
 import { getNormLevel, NORM_LEVELS, setNormLevel } from '../../plugins/equalizer';
 import { getFadePauseMs, setFadePauseMs } from '../../plugins/fadeOnPause';
 import { getSecondScreenHideMeta, setSecondScreenHideMeta } from '../../plugins/lyricsOverlay';
-import { clearPlayHistory } from '../../plugins/playHistory';
+import { clearPlayHistory, importTakeout } from '../../plugins/playHistory';
 import { getPreloadDepth, setPreloadDepth } from '../../plugins/preloadNext';
 import { aiListSize } from '../../plugins/skipAiMusic';
 import { getWebhookUrl, setWebhookUrl } from '../../plugins/webhook';
@@ -257,20 +257,67 @@ function DuckOptions({ t }: Props) {
   );
 }
 
-function HistoryOptions({ t }: Props) {
+function HistoryOptions({ t, lang }: Props) {
+  const [busy, setBusy] = useState(false);
+  const day = new Intl.DateTimeFormat(lang, { dateStyle: 'medium' });
+  const importFile = async () => {
+    setBusy(true);
+    try {
+      const r = await importTakeout();
+      if (!r) return;
+      if (!r.found) return pushToast(t.historyImportNone, 'error', 8000);
+      pushToast(
+        r.added
+          ? t.historyImported
+              .replace('{n}', () => r.added.toLocaleString(lang))
+              .replace('{from}', () => day.format(r.from!))
+              .replace('{to}', () => day.format(r.to!))
+          : t.historyImportSame,
+        r.added ? 'success' : 'info',
+        8000
+      );
+    } catch (e) {
+      pushToast(errorText(t, e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
-    <OptionRow label={t.historyClear} desc={t.historyClearDesc}>
-      <ArmedButton
-        label={t.historyClear}
-        armedLabel={t.confirmClick}
-        onConfirm={() =>
-          void clearPlayHistory().then(
-            () => pushToast(t.historyCleared, 'success'),
-            (e) => pushToast(errorText(t, e), 'error')
-          )
+    <>
+      <OptionRow
+        label={t.historyImport}
+        desc={
+          <>
+            {t.historyImportDesc}{' '}
+            <ExternalLink href="https://takeout.google.com/settings/takeout/custom/youtube">
+              Google Takeout
+            </ExternalLink>
+          </>
         }
-      />
-    </OptionRow>
+      >
+        <button
+          type="button"
+          className="np-cancel-btn"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={() => void importFile()}
+        >
+          {t.historyImportPick}
+        </button>
+      </OptionRow>
+      <OptionRow label={t.historyClear} desc={t.historyClearDesc}>
+        <ArmedButton
+          label={t.historyClear}
+          armedLabel={t.confirmClick}
+          onConfirm={() =>
+            void clearPlayHistory().then(
+              () => pushToast(t.historyCleared, 'success'),
+              (e) => pushToast(errorText(t, e), 'error')
+            )
+          }
+        />
+      </OptionRow>
+    </>
   );
 }
 

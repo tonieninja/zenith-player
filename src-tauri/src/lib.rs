@@ -69,6 +69,7 @@ mod spotify_auth;
 mod stream;
 mod stream_head;
 mod stream_proxy;
+mod takeout;
 mod thumbbar;
 mod user_plugins;
 #[cfg(windows)]
@@ -1363,6 +1364,7 @@ pub fn run() {
             local_files::local_open_dropped,
             m3u::m3u_export,
             m3u::m3u_import,
+            takeout::takeout_import,
             local_files::local_pick_folder,
             library::lib_collections,
             library::lib_collection_save,

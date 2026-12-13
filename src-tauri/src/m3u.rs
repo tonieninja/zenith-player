@@ -17,7 +17,7 @@ struct Entry {
     duration: Option<f64>,
 }
 
-fn youtube_id(url: &str) -> Option<String> {
+pub fn youtube_id(url: &str) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     if !scheme.starts_with("http") {
         return None;
@@ -220,22 +220,9 @@ pub(crate) fn open_list(path: &Path) -> Vec<crate::local_files::LocalTrack> {
 /// Wybrana lista M3U staje się nową kolekcją; None, gdy okno wyboru zamknięto.
 #[tauri::command]
 pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let parent = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let _ = tx.send(
-                rfd::AsyncFileDialog::new()
-                    .set_parent(&parent)
-                    .add_filter("M3U", &["m3u", "m3u8"])
-                    .pick_file(),
-            );
-        })
-        .map_err(|e| e.to_string())?;
-    let Some(file) = rx.await.map_err(|e| e.to_string())?.await else {
+    let Some(path) = crate::local_files::pick_file(&window, "M3U", &["m3u", "m3u8"]).await? else {
         return Ok(None);
     };
-    let path = file.path().to_path_buf();
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     let (title, entries) = parse(
         &String::from_utf8_lossy(&bytes),

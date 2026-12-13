@@ -345,7 +345,11 @@ export const SETTINGS: SettingEntry[] = [
       setExportFormat('mp3');
     },
   },
-  { id: 'play-history', cat: 'library', options: ['historyClear'] },
+  {
+    id: 'play-history',
+    cat: 'library',
+    options: ['historyImport', 'historyImportDesc', 'historyClear'],
+  },
   { id: 'playlist-manager', cat: 'library', text: ['pmOpen', 'settingPlaylistsDesc'] },
   {
     id: 'backup',

@@ -6,7 +6,7 @@ import { ctxTrackAttr } from '../../utils/tracks';
 import { ExplicitBadge } from './ExplicitBadge';
 import { RowPlayIcon } from './NowPlayingMark';
 import { OwnPlays } from './OwnPlays';
-import { SelectionBar } from './SelectionBar';
+import { SelectionBar, type RowsRemoval } from './SelectionBar';
 import { WindowedList } from './WindowedList';
 
 const ResultRow = memo(function ResultRow({
@@ -57,10 +57,12 @@ export function ResultList({
   items,
   badge,
   onClick,
+  remove,
 }: {
   items: Track[];
   badge: (item: Track) => string | null;
   onClick: (item: Track, e: MouseEvent) => void;
+  remove?: RowsRemoval;
 }) {
   const sel = useSelection(items);
   return (
@@ -79,7 +81,7 @@ export function ResultList({
           />
         )}
       />
-      <SelectionBar sel={sel} />
+      <SelectionBar sel={sel} remove={remove} />
     </>
   );
 }

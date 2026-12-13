@@ -48,6 +48,9 @@ pub struct Track {
     /// „1,2 mld odtworzeń”, gotowy napis YouTube w języku aplikacji.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub play_count: Option<String>,
+    /// Tylko na stronie historii konta: token, którym wpis z niej znika.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_token: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub explicit: bool,
 }
@@ -685,6 +688,15 @@ fn row_runs(r: &Value) -> impl Iterator<Item = &Value> {
     )
 }
 
+fn history_token(r: &Value) -> Option<String> {
+    arr(&r["menu"]["menuRenderer"]["items"])
+        .iter()
+        .map(|i| &i["menuServiceItemRenderer"])
+        .find(|m| m["icon"]["iconType"] == "REMOVE_FROM_HISTORY")
+        .and_then(|m| text(&m["serviceEndpoint"]["feedbackEndpoint"]["feedbackToken"]))
+        .map(String::from)
+}
+
 fn with_refs(mut track: Track, refs: Refs) -> Track {
     track.artist_id = refs.artist_id;
     track.album_id = refs.album_id;
@@ -923,8 +935,9 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
         ) else {
             continue;
         };
-        let track = track_of(r, id, kind, title, artist, vid.as_deref());
+        let mut track = track_of(r, id, kind, title, artist, vid.as_deref());
         items.push(if kind == "track" {
+            track.history_token = history_token(r);
             with_refs(track, refs_from_runs(row_runs(r)))
         } else {
             track

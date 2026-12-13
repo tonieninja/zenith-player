@@ -683,6 +683,49 @@ fn tidy_byline_drops_play_counts_and_lengths_like_the_frontend() {
     }
 }
 
+#[tokio::test]
+async fn a_history_entry_can_be_removed_and_a_refusal_is_an_error() {
+    let mut row = item("aaaaaaaaaaa", "Song");
+    let service = |icon: &str, token: &str| {
+        json!({ "menuServiceItemRenderer": {
+            "icon": { "iconType": icon },
+            "serviceEndpoint": { "feedbackEndpoint": { "feedbackToken": token } },
+        }})
+    };
+    row["musicResponsiveListItemRenderer"]["menu"]["menuRenderer"]["items"] = json!([
+        service("BOOKMARK", "keep"),
+        service("REMOVE_FROM_HISTORY", "gone")
+    ]);
+    let page = list_page(json!([{ "musicShelfRenderer": {
+        "title": text("Today"),
+        "contents": [row, item("bbbbbbbbbbb", "Other")],
+    }}]));
+    let sections = parse_shelves(&page, &l());
+    let tokens: Vec<_> = sections[0]
+        .items
+        .iter()
+        .map(|i| i.history_token.as_deref())
+        .collect();
+    assert_eq!(tokens, [Some("gone"), None]);
+
+    let (http, log) = answering(json!({ "feedbackResponses": [{ "isProcessed": true }] }));
+    let body = json!({ "feedbackTokens": ["gone"] });
+    assert_eq!(
+        action(&ctx(SIGNED, http, "en"), "feedback", body.clone()).await,
+        Ok(None)
+    );
+    assert_eq!(
+        log.lock().unwrap()[0].body["feedbackTokens"],
+        json!(["gone"])
+    );
+    let (http, _) = answering(
+        json!({ "feedbackResponses": [{ "isProcessed": true }, { "isProcessed": false }] }),
+    );
+    assert!(action(&ctx(SIGNED, http, "en"), "feedback", body)
+        .await
+        .is_err());
+}
+
 #[test]
 fn play_counts_come_from_the_row_in_every_language() {
     let row = |cols: Vec<Value>| {
