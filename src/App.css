@@ -5871,6 +5871,11 @@ html.has-cover-theme .main-play-pause-circle {
   border: 1px solid rgb(var(--ink) / 0.08);
 }
 
+.library-account-banner > button {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
 .library-account-avatar {
   width: 44px;
   height: 44px;

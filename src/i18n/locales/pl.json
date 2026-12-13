@@ -341,7 +341,7 @@
   "libEmptyHistory": "Jeszcze nic nie leciało.",
   "libHistory": "Historia",
   "libraryEmptyTitle": "Zajrzyj do ulubionych",
-  "libraryEmptyDesc": "Zaloguj się, żeby zobaczyć polubione i zapisane utwory. Wszystko pojawi się tutaj.",
+  "libraryEmptyDesc": "Tu pojawią się zapisane albumy, playlisty i wykonawcy, także bez konta. Zaloguj się, żeby zobaczyć też swoją bibliotekę YouTube Music.",
   "libraryNoItems": "Na razie pusto. Polub coś w YouTube Music, a pojawi się tutaj.",
   "signIn": "Zaloguj się",
   "checkAgain": "Już po logowaniu, odśwież",
@@ -370,7 +370,6 @@
   "subscribe": "Subskrybuj",
   "subscribed": "Subskrybujesz",
   "unsubscribe": "Anuluj subskrypcję",
-  "signInToSave": "Zaloguj się, żeby zapisywać muzykę i subskrybować wykonawców.",
   "listIncomplete": "Nie udało się wczytać całej listy. Spróbuj jeszcze raz.",
   "dlAll": "Pobierz całość",
   "dlAllStop": "Zatrzymaj pobieranie",
@@ -1344,5 +1343,10 @@
   "dlLikedDesc": "500 najnowszych ulubionych samo zapisuje się na dysku, ale nie przez łącze taryfowe. Utwór usunięty z ulubionych znika też stąd.",
   "dlMix": "Miks offline",
   "dlMixDesc": "Raz dziennie zapisują się utwory, których słuchasz najczęściej, i podobne do nich, do grania bez internetu. Wczorajsze znikają.",
-  "dlMixSongs": "{n} utworów"
+  "dlMixSongs": "{n} utworów",
+  "guestLibrary": "Zapisane na tym komputerze",
+  "guestLibraryDesc": "Zaloguj się, żeby zobaczyć tu swoją bibliotekę YouTube Music.",
+  "guestToAccount": "Zapisane na tym komputerze przed zalogowaniem: {n}",
+  "guestMove": "Dodaj do konta",
+  "guestMoved": "Dodano do biblioteki YouTube Music"
 }

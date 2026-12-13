@@ -1800,7 +1800,18 @@ export function subscribeSaved(cb: () => void): () => void {
   return () => void savedListeners.delete(cb);
 }
 
-export const inLibrary = (id: string, onPage = false) => savedNow.get(id) ?? onPage;
+// zapisane bez konta; po zalogowaniu pusto, bo liczy się już biblioteka konta
+let savedAsGuest: Record<string, unknown> = {};
+
+export function setSavedAsGuest(items: Record<string, unknown>) {
+  savedAsGuest = items;
+  savedListeners.forEach((cb) => cb());
+}
+
+export const guestArtists = () => Object.values(savedAsGuest) as Track[];
+
+export const inLibrary = (id: string, onPage = false) =>
+  savedNow.get(id) ?? (onPage || id in savedAsGuest);
 
 /** Zapis listy w bibliotece konta albo, dla id kanału, subskrypcja wykonawcy. */
 export async function setSaved(id: string, on: boolean, lang: Language): Promise<void> {

@@ -341,7 +341,7 @@
   "libEmptyHistory": "You haven't played anything yet.",
   "libHistory": "History",
   "libraryEmptyTitle": "Explore your favorites",
-  "libraryEmptyDesc": "Sign in to see the tracks you've liked and saved. Your music will show up here.",
+  "libraryEmptyDesc": "Albums, playlists and artists you save show up here, also without an account. Sign in to see your YouTube Music library too.",
   "libraryNoItems": "Nothing here yet. Like some songs on YouTube Music and they'll show up here.",
   "signIn": "Sign in",
   "checkAgain": "I've signed in, refresh",
@@ -370,7 +370,6 @@
   "subscribe": "Subscribe",
   "subscribed": "Subscribed",
   "unsubscribe": "Unsubscribe",
-  "signInToSave": "Sign in to save music and subscribe to artists.",
   "listIncomplete": "Couldn't load the whole list. Try again.",
   "dlAll": "Download all",
   "dlAllStop": "Stop downloading",
@@ -1344,5 +1343,10 @@
   "dlLikedDesc": "Your 500 newest favorites save themselves to the drive, but not over a metered connection. A song removed from favorites is deleted here too.",
   "dlMix": "Offline mix",
   "dlMixDesc": "Once a day, songs you play most and ones like them are saved for listening without internet. Yesterday's are deleted.",
-  "dlMixSongs": "{n} songs"
+  "dlMixSongs": "{n} songs",
+  "guestLibrary": "Saved on this computer",
+  "guestLibraryDesc": "Sign in to see your YouTube Music library here.",
+  "guestToAccount": "Saved on this computer before signing in: {n}",
+  "guestMove": "Add to my account",
+  "guestMoved": "Added to your YouTube Music library"
 }

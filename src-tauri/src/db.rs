@@ -570,6 +570,43 @@ pub fn db_own_plays(songs: Vec<Cand>) -> Result<Vec<OwnPlays>, String> {
     with_read(|c| own_plays_in(c, &songs))
 }
 
+/// Utwór z własnej historii w kształcie `Track` z okna; okładkę okno bierze z id.
+#[derive(serde::Serialize)]
+pub struct Recent {
+    id: String,
+    r#type: &'static str,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    cover: &'static str,
+}
+
+const RECENT_MAX: u32 = 200;
+
+fn recent_in(c: &Connection) -> rusqlite::Result<Vec<Recent>> {
+    c.prepare_cached(
+        "SELECT video_id, title, artist, album, MAX(at) FROM plays
+         WHERE video_id<>'' AND skipped=0 GROUP BY video_id ORDER BY MAX(at) DESC LIMIT ?1",
+    )?
+    .query_map([RECENT_MAX], |r| {
+        Ok(Recent {
+            id: r.get(0)?,
+            r#type: "track",
+            title: r.get(1)?,
+            artist: r.get(2)?,
+            album: r.get(3)?,
+            cover: "",
+        })
+    })?
+    .collect()
+}
+
+/// Ostatnio słuchane z tego komputera, każdy utwór raz, od najnowszego.
+#[tauri::command(async)]
+pub fn db_recent() -> Result<Vec<Recent>, String> {
+    with_read(recent_in)
+}
+
 /// Co wiemy o guście: świeżo grane, pomijane, oceny i ulubieni wykonawcy.
 #[derive(Default)]
 pub struct Taste {
@@ -943,6 +980,18 @@ mod tests {
         assert_eq!(p.seeds, vec!["aaaaaaaaaaA", "cccccccccc0"]);
         assert_eq!(p.artists[0], "Band");
         assert!(!p.artists.iter().any(|a| a == "Skipper" || a == "Gone"));
+    }
+
+    #[test]
+    fn history_lists_every_song_once_with_the_latest_play_first() {
+        let c = mem();
+        play(&c, "aaaaaaaaaaA", "Song A", "Band", 10, false);
+        play(&c, "bbbbbbbbbbA", "Song B", "Band", 20, false);
+        play(&c, "aaaaaaaaaaA", "Song A", "Band", 30, false);
+        play(&c, "ddddddddddA", "Skipped", "Band", 40, true);
+        play(&c, "", "From Last.fm", "Band", 50, false);
+        let ids: Vec<_> = recent_in(&c).unwrap().into_iter().map(|r| r.id).collect();
+        assert_eq!(ids, ["aaaaaaaaaaA", "bbbbbbbbbbA"]);
     }
 
     #[test]

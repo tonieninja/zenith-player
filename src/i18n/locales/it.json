@@ -341,7 +341,7 @@
   "libEmptyHistory": "Non hai ancora ascoltato niente.",
   "libHistory": "Cronologia",
   "libraryEmptyTitle": "Esplora i tuoi preferiti",
-  "libraryEmptyDesc": "Accedi per vedere i brani che ti piacciono e che hai salvato. La tua musica comparirà qui.",
+  "libraryEmptyDesc": "Qui compaiono gli album, le playlist e gli artisti che salvi, anche senza account. Accedi per vedere anche la tua raccolta di YouTube Music.",
   "libraryNoItems": "Ancora niente. Metti «Mi piace» a qualche brano su YouTube Music e comparirà qui.",
   "signIn": "Accedi",
   "checkAgain": "Ho già fatto l'accesso, aggiorna",
@@ -370,7 +370,6 @@
   "subscribe": "Iscriviti",
   "subscribed": "Iscritto",
   "unsubscribe": "Annulla iscrizione",
-  "signInToSave": "Accedi per salvare musica e iscriverti agli artisti.",
   "listIncomplete": "Impossibile caricare l'elenco completo. Riprova.",
   "dlAll": "Scarica tutto",
   "dlAllStop": "Interrompi il download",
@@ -1344,5 +1343,10 @@
   "dlLikedDesc": "I tuoi 500 preferiti più recenti si salvano da soli, ma non con una connessione a consumo. Un brano tolto dai preferiti viene eliminato anche qui.",
   "dlMix": "Mix offline",
   "dlMixDesc": "Una volta al giorno vengono salvati i brani che ascolti di più e altri simili, da ascoltare senza internet. Quelli di ieri vengono eliminati.",
-  "dlMixSongs": "{n} brani"
+  "dlMixSongs": "{n} brani",
+  "guestLibrary": "Salvato su questo computer",
+  "guestLibraryDesc": "Accedi per vedere qui la tua raccolta di YouTube Music.",
+  "guestToAccount": "Salvati su questo computer prima dell'accesso: {n}",
+  "guestMove": "Aggiungi al mio account",
+  "guestMoved": "Aggiunto alla tua raccolta di YouTube Music"
 }

@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { getLibrary, subscribeSaved, type Track } from '../api/youtube';
+import { getLibrary, guestArtists, subscribeSaved, type Track } from '../api/youtube';
 import { translations, type Language } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
 import { ago } from './ago';
@@ -16,7 +16,7 @@ export type Release = Track & { kind: string; released: number };
 /** Oddaje Rustowi obserwowanych wykonawców (subskrypcje i przypiętych) i mówi, ilu ich jest. */
 export async function followArtists(lang: Language): Promise<number> {
   const subs = await getLibrary('subscriptions', lang, { whole: true, strict: true });
-  const all = [...subs.flatMap((s) => s.items), ...(loadFolders().pins ?? [])];
+  const all = [...subs.flatMap((s) => s.items), ...(loadFolders().pins ?? []), ...guestArtists()];
   const artists = new Map(
     all
       .filter((a) => a.type === 'artist' && a.id.startsWith('UC'))
