@@ -61,6 +61,7 @@ mod sleep_inhibit;
 mod smtc;
 mod spotify_auth;
 mod stream;
+mod stream_head;
 mod stream_proxy;
 mod thumbbar;
 mod user_plugins;
