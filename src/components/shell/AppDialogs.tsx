@@ -17,11 +17,11 @@ import { ConfirmDialog } from '../dialogs/ConfirmDialog';
 import { FolderDialog } from '../dialogs/FolderDialog';
 import { NewPlaylistDialog } from '../dialogs/NewPlaylistDialog';
 import { PlaylistEditDialog } from '../dialogs/PlaylistEditDialog';
-import { NerdStats } from '../player/NerdStats';
 import { pushToast } from '../Toast';
 import { TrackMenu } from '../TrackMenu';
 import { UpdateDialog } from '../UpdateDialog';
 
+const NerdStats = lazy(() => import('../player/NerdStats').then((m) => ({ default: m.NerdStats })));
 const PlaylistManager = lazy(() =>
   import('../playlists/PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
 );
@@ -291,7 +291,11 @@ export function AppDialogs({
           />
         </Suspense>
       )}
-      {nerdOpen && <NerdStats lang={lang} getSrc={nerdSrc} onClose={() => setNerdOpen(false)} />}
+      {nerdOpen && (
+        <Suspense fallback={null}>
+          <NerdStats lang={lang} getSrc={nerdSrc} onClose={() => setNerdOpen(false)} />
+        </Suspense>
+      )}
       {updateOffer && (
         <UpdateDialog
           offer={updateOffer}

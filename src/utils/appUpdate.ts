@@ -2,8 +2,8 @@ import { Update } from '@tauri-apps/plugin-updater';
 import { fetch } from '@tauri-apps/plugin-http';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { storedFlag, type StoredFlag } from '../lyrics/flag';
+import { GITHUB_REPO } from './report';
 
-export const GITHUB_REPO = 'tonieninja/zenith-player';
 export const GITHUB_RELEASES = `https://github.com/${GITHUB_REPO}/releases`;
 export const DONATE_URL = 'https://buymeacoffee.com/tonieninja';
 

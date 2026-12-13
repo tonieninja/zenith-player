@@ -37,7 +37,8 @@ import {
   LYRICS_SYNC_OFFSET_STEP,
   setLyricsSyncOffset,
 } from '../../plugins/lyricsOverlay';
-import { DONATE_URL, GITHUB_RELEASES, GITHUB_REPO } from '../../utils/appUpdate';
+import { DONATE_URL, GITHUB_RELEASES } from '../../utils/appUpdate';
+import { GITHUB_REPO } from '../../utils/report';
 import { QUICK_PICKS_SHELF, type HiddenShelf } from '../../utils/feed';
 import { releaseNotify } from '../../utils/releases';
 import { AudioOutputSettings } from '../AudioOutputSettings';

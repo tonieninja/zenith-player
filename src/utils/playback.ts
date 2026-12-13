@@ -79,6 +79,8 @@ export function replaceUpcoming<T extends { id: string; added?: boolean }>(
   return [...kept, ...upcoming.filter((t) => !have.has(t.id))];
 }
 
+export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`;
+
 export function formatTime(time: number): string {
   if (isNaN(time) || !isFinite(time) || time < 0) return '0:00';
   const secs = Math.floor(time % 60)

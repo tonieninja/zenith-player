@@ -66,7 +66,6 @@ import { PlayerBar } from './components/player/PlayerBar';
 import { PlayerView } from './components/player/PlayerView';
 import { Visualizer } from './components/player/Visualizer';
 import { QueueDrawer } from './components/queue/QueueDrawer';
-import { RecapView } from './components/RecapView';
 import type { SearchBoxHandle } from './components/search/SearchBox';
 import { AppDialogs } from './components/shell/AppDialogs';
 import { Sidebar } from './components/shell/Sidebar';
@@ -95,6 +94,9 @@ import './App.css';
 
 const Onboarding = lazy(() =>
   import('./components/Onboarding').then((m) => ({ default: m.Onboarding }))
+);
+const RecapView = lazy(() =>
+  import('./components/RecapView').then((m) => ({ default: m.RecapView }))
 );
 
 export default function App() {
@@ -669,14 +671,16 @@ export default function App() {
             {isContentTab && (
               <div className="content-scrollable">
                 {activeTab === 'recap' ? (
-                  <RecapView
-                    lang={lang}
-                    authed={libAuthed}
-                    onSaved={() => void loadUserPlaylists()}
-                    onPlay={(track, list) =>
-                      void handleItemClick(track, t.recapTopTracks, list, true)
-                    }
-                  />
+                  <Suspense fallback={null}>
+                    <RecapView
+                      lang={lang}
+                      authed={libAuthed}
+                      onSaved={() => void loadUserPlaylists()}
+                      onPlay={(track, list) =>
+                        void handleItemClick(track, t.recapTopTracks, list, true)
+                      }
+                    />
+                  </Suspense>
                 ) : activeTab === 'settings' ? (
                   <SettingsView
                     feeds={feeds}

@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorText, translations, type Language, type Strings } from '../i18n';
 import { EXCLUSIVE_KEY, OUTPUT_DEVICE_KEY, PAUSE_ON_LOSS_KEY } from '../audio/engine';
 import { Toggle } from './AutostartSetting';
-import { khz } from './player/NerdStats';
+import { khz } from '../utils/playback';
 import { Select } from './ui/Select';
 import { pushToast } from './Toast';
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { X } from 'lucide-react';
 import { translations, type Language } from '../../i18n';
+import { khz } from '../../utils/playback';
 
 export type NerdData = {
   source: 'stream' | 'local' | 'other';
@@ -25,7 +26,6 @@ export type NerdData = {
 
 type Strings = (typeof translations)['en'];
 const DASH = '—';
-export const khz = (hz: number) => `${(hz / 1000).toFixed(1)} kHz`;
 
 function outputMode(s: NerdData, t: Strings): string {
   const mode = s.exclusive ? t.nerdExclusive : t.nerdShared;
