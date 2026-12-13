@@ -856,6 +856,8 @@ button.nav-item {
 }
 
 .hero-title-massive {
+  margin-bottom: -0.16em;
+  padding-bottom: 0.16em;
   font-size: clamp(46px, 6vw, 84px);
   font-weight: 900;
   line-height: 1.05;
@@ -4378,6 +4380,8 @@ button.modal-close-icon {
 }
 
 .collection-title {
+  margin-bottom: -0.16em;
+  padding-bottom: 0.16em;
   font-size: clamp(26px, 4.2vw, 52px);
   font-weight: 900;
   letter-spacing: -1.2px;
