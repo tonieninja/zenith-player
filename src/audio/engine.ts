@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { DualAudio } from './dualAudio';
 import { NativeAudio, type EngineSnapshot } from './nativeAudio';
+import { pushSongTweaks } from './songTweaks';
 import type { Track } from '../api/youtube';
 import type { ListenHandoff, Scrobble } from '../plugins/scrobbler';
 import type { Sleep } from '../plugins/sleepTimer';
@@ -47,6 +48,7 @@ export async function initAudioBackend(): Promise<void> {
   if (!('__TAURI_INTERNALS__' in window)) return;
   try {
     native = await NativeAudio.available();
+    if (native) pushSongTweaks();
     if (native) restore = await invoke<AudioRestore>('zaudio_attach');
     const device = localStorage.getItem(OUTPUT_DEVICE_KEY);
     if (native && device) void invoke('zaudio_set_output_device', { name: device });

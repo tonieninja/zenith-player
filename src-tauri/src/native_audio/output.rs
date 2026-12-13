@@ -1,4 +1,4 @@
-use super::dsp::{Eq, Limiter, Peq, PeqBand, Reverb};
+use super::dsp::{Eq, Limiter, Night, Peq, PeqBand, Reverb, Spread};
 use super::exclusive::{self, OutFmt, Sample};
 use super::sinks;
 use std::collections::VecDeque;
@@ -61,6 +61,7 @@ impl Queue {
 #[derive(Default)]
 pub struct DeckOut {
     pub q: Mutex<Queue>,
+    stop: AtomicU64,
     pub playing: AtomicBool,
     gain: AtomicU32,
     pos: AtomicU64,
@@ -84,6 +85,15 @@ pub fn key_bits(k: u64) -> u32 {
 }
 
 impl DeckOut {
+    pub fn set_stop(&self, at: Option<f64>) {
+        self.stop
+            .store(at.unwrap_or(0.0).to_bits(), Ordering::SeqCst);
+    }
+
+    pub fn stop(&self) -> Option<f64> {
+        Some(f64::from_bits(self.stop.load(Ordering::SeqCst))).filter(|t| *t > 0.0)
+    }
+
     pub fn set_key(&self, k: u64) {
         self.key.store(k, Ordering::SeqCst);
     }
@@ -153,6 +163,8 @@ pub struct Mixer {
     peq_ver: u64,
     lim: Limiter,
     rev: Reverb,
+    night: Night,
+    spread: Spread,
     sr: u32,
     excl: Option<u64>,
     held: bool,
@@ -167,6 +179,21 @@ pub fn set_reverb(wet: f64) {
         0.0
     };
     REVERB_WET.store((wet as f32).to_bits(), Ordering::Relaxed);
+}
+
+static NIGHT: AtomicBool = AtomicBool::new(false);
+static MONO: AtomicBool = AtomicBool::new(false);
+static BALANCE: AtomicU32 = AtomicU32::new(0);
+
+pub fn set_listening(night: bool, mono: bool, balance: f64) {
+    let balance = if balance.is_finite() {
+        balance.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    NIGHT.store(night, Ordering::Relaxed);
+    MONO.store(mono, Ordering::Relaxed);
+    BALANCE.store((balance as f32).to_bits(), Ordering::Relaxed);
 }
 
 static EQ_BANDS: Mutex<(u64, Vec<f64>, f64)> = Mutex::new((0, Vec::new(), 0.0));
@@ -203,6 +230,8 @@ impl Mixer {
             peq_ver: 0,
             lim: Limiter::new(sr),
             rev: Reverb::new(sr),
+            night: Night::new(sr),
+            spread: Spread::new(sr),
             sr,
             excl: None,
             held: false,
@@ -339,6 +368,10 @@ impl Mixer {
             } else {
                 self.rev.clear();
             }
+            self.night.process(out, NIGHT.load(Ordering::Relaxed));
+            let balance = f32::from_bits(BALANCE.load(Ordering::Relaxed));
+            self.spread
+                .process(out, MONO.load(Ordering::Relaxed), balance);
             self.lim.process(out);
             for s in out.iter_mut() {
                 *s = s.clamp(-1.0, 1.0);

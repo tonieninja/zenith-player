@@ -66,7 +66,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 
 ## What it does
 
-<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="48 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
+<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="50 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
 
 ### Listening
 
@@ -74,7 +74,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A queue with drag and drop, shuffle and loop, and a radio that keeps going after the last track. It skips
   remixes and sped-up copies of the song you just heard, songs you skipped or disliked, and anything played in
   the last two days
-- Crossfade, gapless playback, loudness normalization and a pick of the output device. Automix picks the
+- Crossfade, gapless playback, loudness normalization to the level you pick and a choice of the output device. Automix picks the
   crossfade length from the songs' energy and starts it on the beat, and the next songs can be sorted by tempo
   or genre
 - Headphone correction from the AutoEq index or an Equalizer APO file, and bit-perfect output on Windows
@@ -83,6 +83,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A dark or light theme, or the same one as your system, in your own colors
 - The music video in place of the cover, up to 1440p, and a full screen view (F11) with the lyrics, a clock and
   bars that move with the music
+- A night mode that evens out loud and quiet parts, mono, a left and right balance, and a start, an end and
+  a volume of its own for any song
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
