@@ -13,6 +13,8 @@ fn blank(text: &str) -> bool {
 
 // pusta linijka to koniec wokalu: przed dłuższą przerwą wstawiamy ♪, żeby poprzednia linia zgasła
 pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
+    // JSON nie zna nieskończoności, więc okno dostałoby null zamiast czasu
+    lines.retain(|l| l.time.is_finite());
     lines.sort_by(|a, b| a.time.total_cmp(&b.time));
     let mut out: Vec<Line> = Vec::new();
     let mut pause: Option<f64> = None;
@@ -513,6 +515,92 @@ mod tests {
 
     fn l(time: f64, text: &str) -> Line {
         line(time, text)
+    }
+
+    /// Teksty przychodzą z cudzych serwerów; losowo popsute nie mogą wywrócić programu ani dać czasu, którego nie ma.
+    #[test]
+    fn broken_lyrics_never_panic_and_always_have_real_times() {
+        type Parser = fn(&str) -> Vec<Line>;
+        let samples: [(Parser, &str); 5] = [
+            (
+                parse_lrc,
+                "[ti:x]\n[offset:+120]\n[00:01.20]v1: one <00:01.50>two\n[bg: three]\n[00:09.00][01:10]\n[02:00.5]♪",
+            ),
+            (
+                parse_ttml,
+                r#"<tt><head><ttm:agent type="group" xml:id="v9"/></head><body><p begin="1.5s" end="0:02.5" ttm:agent="v1"><span>a</span> <span ttm:role="x-bg"><span>b</span></span><br/>&#x41;&amp;</p><p begin="0:00:09">c</p></body></tt>"#,
+            ),
+            (
+                parse_vtt,
+                "WEBVTT\n\n1\n00:01.000 --> 00:02.000\n<c>one</c> &#39;&nbsp;\n\n01:00:03,500 --> 01:00:04.000\n♪\n\n00:05.000 --> x\ntwo",
+            ),
+            (
+                parse_musixmatch_synced,
+                r#"[{"ts":1.5,"te":2,"l":[{"c":"a","o":0},{"text":"b"}],"x":"ab"},{"time":{"total":12.5},"text":"c"}]"#,
+            ),
+            (parse_mxm_subtitles, r#"[{"time":{"total":1},"text":"a"},{"time":null,"x":"b"}]"#),
+        ];
+        let digits = "9".repeat(400);
+        let junk = [
+            "[",
+            "]",
+            "<",
+            ">",
+            "</",
+            "\"",
+            ":",
+            ".",
+            "-",
+            "-1",
+            "&#x",
+            ";",
+            "\r",
+            "\n\n",
+            "null",
+            "1e999",
+            "NaN",
+            "♪",
+            "ą",
+            "\u{202e}",
+            "🎵",
+            "<p begin=\"",
+            "</p>",
+            "<span x-bg>",
+            "-->",
+            "[offset:-",
+            &digits,
+        ];
+        // stałe ziarno: nieudany przebieg da się powtórzyć
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut pick = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n as u64) as usize
+        };
+        for (parser, sample) in samples {
+            assert!(!parser(sample).is_empty(), "{sample}");
+            for _ in 0..3000 {
+                let mut text: Vec<char> = sample.chars().collect();
+                for _ in 0..=pick(6) {
+                    let at = pick(text.len() + 1);
+                    let end = (at + pick(12)).min(text.len());
+                    match pick(3) {
+                        0 => drop(text.drain(at..end)),
+                        1 => drop(text.splice(at..at, junk[pick(junk.len())].chars())),
+                        _ => {
+                            let copy = text[at..end].to_vec();
+                            let to = pick(text.len() + 1);
+                            text.splice(to..to, copy);
+                        }
+                    }
+                }
+                let text: String = text.into_iter().collect();
+                for l in parser(&text) {
+                    assert!(l.time.is_finite() && !l.text.is_empty(), "{l:?} z {text:?}");
+                }
+            }
+        }
     }
 
     #[test]
