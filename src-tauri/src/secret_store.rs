@@ -1,7 +1,12 @@
 use std::fs;
 use std::path::Path;
 
+use crate::vault::{self, Vault};
+
+/// Na Windows DPAPI; poza nim treść jawna, tak było do 4.11 i tak zostaje bez pęku kluczy.
 const MAGIC: &[u8] = b"ZDP1";
+/// AES-256-GCM z kluczem z pęku kluczy systemu.
+const SEALED: &[u8] = b"ZKV1";
 
 #[cfg(windows)]
 fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
@@ -100,11 +105,27 @@ fn lock_down(path: &Path) {
 static WRITING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub fn write_session(path: &Path, json: &str) -> Result<(), String> {
-    let blob = protect(json.as_bytes())?;
+    let out = encode(json, (!cfg!(windows)).then(vault::key))?;
     let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
-    let mut out = Vec::with_capacity(MAGIC.len() + blob.len());
-    out.extend_from_slice(MAGIC);
-    out.extend_from_slice(&blob);
+    write(path, &out)
+}
+
+/// Dane, o które nie warto pytać pęku kluczy: gość nie ma czego chronić, a zobaczyłby okno z hasłem.
+pub fn write_private(path: &Path, json: &str) -> Result<(), String> {
+    let out = encode(json, (!cfg!(windows)).then_some(Ok(None)))?;
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    write(path, &out)
+}
+
+/// `vault` None to Windows, gdzie szyfruje DPAPI.
+fn encode(json: &str, vault: Option<Vault>) -> Result<Vec<u8>, String> {
+    Ok(match vault.transpose()?.flatten() {
+        Some(key) => [SEALED, &vault::seal(&key, json.as_bytes())?].concat(),
+        None => [MAGIC, &protect(json.as_bytes())?].concat(),
+    })
+}
+
+fn write(path: &Path, out: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     {
         use std::io::Write;
@@ -116,7 +137,7 @@ pub fn write_session(path: &Path, json: &str) -> Result<(), String> {
             opts.mode(0o600);
         }
         let mut f = opts.open(&tmp).map_err(|e| e.to_string())?;
-        f.write_all(&out).map_err(|e| e.to_string())?;
+        f.write_all(out).map_err(|e| e.to_string())?;
         let _ = f.sync_all();
     }
     lock_down(&tmp);
@@ -127,8 +148,41 @@ pub fn write_session(path: &Path, json: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Treść i to, czy plik był jeszcze gołym JSON-em sprzed szyfrowania.
 pub fn read_session(path: &Path) -> Result<(String, bool), String> {
-    decode(fs::read(path).map_err(|e| e.to_string())?)
+    content(path, &fs::read(path).map_err(|e| e.to_string())?)
+}
+
+fn content(path: &Path, raw: &[u8]) -> Result<(String, bool), String> {
+    let out = decode(raw, vault::key)?;
+    if !cfg!(windows) && raw.starts_with(MAGIC) {
+        upgrade(path, raw, &out.0, vault::key());
+    }
+    Ok(out)
+}
+
+/// Jak `read_session`, ale jawnego pliku nie przenosi pod klucz, więc o pęk nie pyta.
+pub fn read_private(path: &Path) -> Result<(String, bool), String> {
+    decode(&fs::read(path).map_err(|e| e.to_string())?, vault::key)
+}
+
+// pod blokadą i tylko, gdy plik się nie zmienił, żeby nie cofnąć nowszego zapisu
+fn upgrade(path: &Path, seen: &[u8], json: &str, vault: Vault) {
+    if !matches!(vault, Ok(Some(_))) {
+        return;
+    }
+    let _one = WRITING.lock().unwrap_or_else(|p| p.into_inner());
+    if fs::read(path).is_ok_and(|now| now == seen) {
+        let done = encode(json, Some(vault)).and_then(|out| write(path, &out));
+        if let Err(e) = done {
+            crate::diag::warn(format!("[zenith] {} not encrypted: {e}", path.display()));
+        }
+    }
+}
+
+/// Zamknięty albo nieobecny pęk kluczy to nie zepsuty plik; takiego nie wolno kasować.
+pub fn no_key(e: &str) -> bool {
+    e == vault::LOCKED || e == vault::GONE
 }
 
 /// Brak pliku to None, a błąd dysku Err, żeby nikt nie zapisał pustych danych na prawdziwe.
@@ -139,8 +193,10 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.to_string()),
     };
-    match decode(raw).and_then(|(json, _)| serde_json::from_str(&json).map_err(|e| e.to_string())) {
+    let json = content(path, &raw).map(|(json, _)| json);
+    match json.and_then(|json| serde_json::from_str(&json).map_err(|e| e.to_string())) {
         Ok(v) => Ok(Some(v)),
+        Err(e) if e == vault::LOCKED => Err(e),
         Err(e) => {
             fs::rename(path, path.with_extension("unreadable")).map_err(|e| e.to_string())?;
             crate::diag::warn(format!(
@@ -152,14 +208,16 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T
     }
 }
 
-fn decode(raw: Vec<u8>) -> Result<(String, bool), String> {
-    if raw.starts_with(MAGIC) {
-        let plain = unprotect(&raw[MAGIC.len()..])?;
-        let json = String::from_utf8(plain).map_err(|e| e.to_string())?;
-        return Ok((json, false));
-    }
-    let json = String::from_utf8(raw).map_err(|e| e.to_string())?;
-    Ok((json, true))
+fn decode(raw: &[u8], key: impl FnOnce() -> Vault) -> Result<(String, bool), String> {
+    let (plain, legacy) = if let Some(sealed) = raw.strip_prefix(SEALED) {
+        (vault::open(&key()?.ok_or(vault::GONE)?, sealed)?, false)
+    } else if let Some(blob) = raw.strip_prefix(MAGIC) {
+        (unprotect(blob)?, false)
+    } else {
+        (raw.to_vec(), true)
+    };
+    let json = String::from_utf8(plain).map_err(|e| e.to_string())?;
+    Ok((json, legacy))
 }
 
 #[cfg(test)]
@@ -187,6 +245,44 @@ mod tests {
             "not json"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_plain_file_moves_under_the_keyring_key_once() {
+        let dir = std::env::temp_dir().join(format!("zenith-vault-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ytm_session.json");
+        let key = [7; 32];
+        let old = encode("[1]", Some(Ok(None))).unwrap();
+        fs::write(&path, &old).unwrap();
+        upgrade(&path, &old, "[1]", Ok(None));
+        upgrade(&path, &old, "[1]", Err(vault::LOCKED.into()));
+        assert_eq!(fs::read(&path).unwrap(), old);
+        upgrade(&path, b"older", "[0]", Ok(Some(key)));
+        assert_eq!(fs::read(&path).unwrap(), old);
+        upgrade(&path, &old, "[1]", Ok(Some(key)));
+        let sealed = fs::read(&path).unwrap();
+        assert!(sealed.starts_with(SEALED));
+        assert_eq!(decode(&sealed, || Ok(Some(key))), Ok(("[1]".into(), false)));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_closed_keyring_neither_loses_nor_exposes_a_session() {
+        let locked = || Err(vault::LOCKED.to_string());
+        assert_eq!(
+            encode("[1]", Some(locked())),
+            Err(vault::LOCKED.to_string())
+        );
+        let sealed = encode("[1]", Some(Ok(Some([7; 32])))).unwrap();
+        for (vault, says) in [(locked(), vault::LOCKED), (Ok(None), vault::GONE)] {
+            let e = decode(&sealed, || vault).unwrap_err();
+            assert_eq!(e, says);
+            assert!(no_key(&e));
+        }
+        let wrong = decode(&sealed, || Ok(Some([8; 32]))).unwrap_err();
+        assert!(!no_key(&wrong));
     }
 
     #[test]

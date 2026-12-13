@@ -329,11 +329,22 @@ pub fn init(identifier: &str) {
     else {
         return;
     };
-    let saved = crate::secret_store::load_json::<String>(&file).unwrap_or_default();
     let _ = FILE.set(file);
-    let Some(up) = saved.as_deref().and_then(parse) else {
-        return;
+    let up = match saved() {
+        Ok(None) => return,
+        Ok(Some(a)) => parse(&a),
+        Err(e) => {
+            crate::diag::error(format!("[zenith] saved proxy not read: {e}"));
+            None
+        }
     };
+    // nieczytelny zapis to nie brak proxy; połączenie wprost zdradziłoby adres, więc nie wychodzi nic
+    let up = up.unwrap_or(Upstream {
+        kind: Kind::Http,
+        host: "127.0.0.1".into(),
+        port: 1,
+        login: None,
+    });
     match listen() {
         Ok(port) => {
             set_upstream(Some(up));
@@ -367,8 +378,13 @@ pub fn through<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
-fn saved() -> Option<String> {
-    crate::secret_store::load_json(FILE.get()?).ok().flatten()
+fn saved() -> Result<Option<String>, String> {
+    let file = FILE.get().ok_or("no data dir")?;
+    if !file.exists() {
+        return Ok(None);
+    }
+    let (json, _) = crate::secret_store::read_session(file)?;
+    serde_json::from_str(&json).map_err(|e| e.to_string())
 }
 
 fn password_at(address: &str) -> Option<std::ops::Range<usize>> {
@@ -396,11 +412,12 @@ fn unmasked(address: &str, saved: Option<&str>) -> String {
     out
 }
 
-/// Zapisany adres z zakrytym hasłem; pusty, gdy proxy jest wyłączone.
+/// Zapisany adres z zakrytym hasłem; pusty przy wyłączonym proxy, błąd „unreadable” przy zapisie nie do odczytania.
 #[tauri::command(async)]
 pub fn proxy_get(webview: tauri::Webview) -> Result<String, String> {
     crate::auth_store::main_window_only(&webview)?;
-    Ok(saved().map(|a| masked(&a)).unwrap_or_default())
+    let a = saved().map_err(|_| "unreadable")?;
+    Ok(a.map(|a| masked(&a)).unwrap_or_default())
 }
 
 #[derive(Serialize)]
@@ -415,10 +432,11 @@ pub struct Applied {
 pub async fn proxy_set(webview: tauri::Webview, address: String) -> Result<Applied, String> {
     crate::auth_store::main_window_only(&webview)?;
     let file = FILE.get().ok_or("no data dir")?;
-    let address =
-        tauri::async_runtime::spawn_blocking(move || unmasked(&address, saved().as_deref()))
-            .await
-            .map_err(|e| e.to_string())?;
+    let address = tauri::async_runtime::spawn_blocking(move || {
+        unmasked(&address, saved().ok().flatten().as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
     if address.is_empty() {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),

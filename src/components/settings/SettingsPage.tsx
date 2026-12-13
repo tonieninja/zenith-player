@@ -50,6 +50,7 @@ import { HiddenTracksSetting } from '../HiddenTracksSetting';
 import { LicenseDialog } from '../LicenseDialog';
 import { QualitySettings } from '../QualitySettings';
 import { LocalApiSetting } from '../LocalApiSetting';
+import { LinuxNote } from '../plugins/LinuxNotes';
 import { ProxySetting } from '../ProxySetting';
 import { LocalFilesSetting } from '../LocalFilesSetting';
 import { LogsSetting, ReportSetting } from '../LogsSetting';
@@ -658,7 +659,16 @@ function FlagSetting({
 function RememberLogin({ lang, name, desc, onRememberLogin }: BodyProps) {
   const [on, setOn] = useState(getRememberLogin);
   return (
-    <SettingRow t={translations[lang]} name={name} desc={desc}>
+    <SettingRow
+      t={translations[lang]}
+      name={name}
+      desc={
+        <>
+          {desc}
+          {on && <LinuxNote t={translations[lang]} about="noKeyring" />}
+        </>
+      }
+    >
       <Switch
         on={on}
         label={name}

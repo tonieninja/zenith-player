@@ -158,7 +158,14 @@ fn save_keys() {
     if let Some(p) = path {
         // ucięty plik przy awarii wylogowałby wszystkie sparowane telefony
         let body = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".into());
-        let _ = crate::fsx::write_atomic(&p, body);
+        let done = if keys.is_empty() {
+            crate::secret_store::write_private(&p, &body)
+        } else {
+            crate::secret_store::write_session(&p, &body)
+        };
+        if let Err(e) = done {
+            crate::diag::warn(format!("[remote] paired phones not saved: {e}"));
+        }
     }
 }
 
@@ -184,12 +191,19 @@ fn parse_keys(body: &str, today: u64) -> VecDeque<Device> {
 }
 
 fn load_keys(path: std::path::PathBuf) {
-    let body = std::fs::read_to_string(&path).unwrap_or_default();
+    let (body, plain) = match crate::secret_store::read_private(&path) {
+        // pusta lista nie może zastąpić kluczy, których ten start nie odczyta
+        Err(e) if crate::secret_store::no_key(&e) => return,
+        r => r.unwrap_or_default(),
+    };
     if let Ok(mut k) = DEVICE_KEYS.lock() {
         *k = parse_keys(&body, today());
     }
     if let Ok(mut f) = KEYS_FILE.lock() {
         *f = Some(path);
+    }
+    if plain {
+        save_keys();
     }
 }
 

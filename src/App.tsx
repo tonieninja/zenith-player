@@ -2153,7 +2153,11 @@ export default function App() {
             void refreshAccountProfile();
           }, 1500);
         if (getRememberLogin()) {
-          restored = await invoke<boolean>('restore_ytm_session').catch(() => false);
+          restored = await invoke<boolean>('restore_ytm_session').catch((e: unknown) => {
+            if (String(e).includes('keyring'))
+              pushToast(translations[lang].keyringLocked, 'error', 12000);
+            return false;
+          });
           clearAuthCache();
         } else {
           await invoke('clear_ytm_session_store').catch(() => undefined);

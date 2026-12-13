@@ -405,6 +405,7 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     });
     let (cookies, was_legacy) = match parsed {
         Ok(v) => v,
+        Err(e) if crate::secret_store::no_key(&e) => return Err(e),
         Err(_) => {
             // plik zablokowany chwilowo (np. przez antywirusa) nie może wylogować; kasujemy tylko zepsuty
             if fs::read(&load_path).is_ok() {

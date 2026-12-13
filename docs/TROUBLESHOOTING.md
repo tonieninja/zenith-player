@@ -70,6 +70,10 @@ _Settings → Sound → Audio output_ lists the outputs of PipeWire or PulseAudi
 (`pulseaudio-utils`, or `libpulse` on Arch). Without `pactl` it falls back to raw ALSA names; picking an `hw:` one
 there takes the card away from other apps.
 
+The sign-in is encrypted with a key from the system keyring: GNOME Keyring, KWallet (KDE Frameworks 5.97 or newer)
+or KeePassXC. If the keyring is locked and you close its question, Zenith starts signed out and leaves the file
+alone: unlock the keyring and restart. Without any keyring the sign-in stays in a file only your user can read.
+
 Missing Chinese, Japanese or Korean letters, or empty boxes instead of emoji, mean the system has no font for them:
 install `fonts-noto-cjk` and `fonts-noto-color-emoji` (Debian, Ubuntu) or `noto-fonts-cjk` and `noto-fonts-emoji`
 (Arch).

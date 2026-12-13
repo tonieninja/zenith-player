@@ -499,7 +499,7 @@ impl Mxm {
         let saved = path
             .as_ref()
             .filter(|p| p.exists())
-            .and_then(|p| crate::secret_store::read_session(p).ok())
+            .and_then(|p| crate::secret_store::read_private(p).ok())
             .and_then(|(json, _)| serde_json::from_str(&json).ok())
             .unwrap_or_default();
         Mxm {
@@ -522,7 +522,8 @@ impl Mxm {
             return;
         };
         if let Ok(json) = serde_json::to_string(saved) {
-            if let Err(e) = crate::secret_store::write_session(path, &json) {
+            // anonimowe tokeny, nie logowanie użytkownika
+            if let Err(e) = crate::secret_store::write_private(path, &json) {
                 crate::diag::warn(format!("[lyrics] musixmatch state not saved: {e}"));
             }
         }

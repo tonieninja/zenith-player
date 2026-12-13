@@ -6,9 +6,12 @@ import { isMac } from '../utils/auxWindow';
 type Note = 'proxyChecking' | 'proxyOn' | 'proxyOff' | 'proxyRestart';
 
 const failure = (t: Strings, e: unknown) =>
-  ({ address: t.proxyBadAddress, login: t.proxyBadLogin, connect: t.proxyNoConnection })[
-    String(e)
-  ] ?? String(e);
+  ({
+    address: t.proxyBadAddress,
+    login: t.proxyBadLogin,
+    connect: t.proxyNoConnection,
+    unreadable: t.proxyUnreadable,
+  })[String(e)] ?? String(e);
 
 /** Wyłącza proxy; połączenia idą wprost od razu, bez restartu. */
 export const turnOffProxy = () => invoke('proxy_set', { address: '' });
@@ -25,9 +28,9 @@ export function ProxySetting({ lang }: { lang: Language }) {
         setSaved(a);
         setAddress(a);
       },
-      () => undefined
+      (e: unknown) => String(e) === 'unreadable' && setError(t.proxyUnreadable)
     );
-  }, []);
+  }, [t]);
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);

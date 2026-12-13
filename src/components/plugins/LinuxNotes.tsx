@@ -15,7 +15,7 @@ hl.window_rule({ match = { title = "^Zenith (Mini|Lyrics).*" }, float = true, pi
   sway: 'for_window [title="^Zenith (Mini|Lyrics)"] floating enable, sticky enable',
 };
 
-type Limits = { noPin: string | null; noHotkeys: boolean; noPad: boolean };
+type Limits = { noPin: string | null; noHotkeys: boolean; noPad: boolean; noKeyring: boolean };
 
 /** Droga ręczna tam, gdzie pulpit Linuksa nie pozwala aplikacji zrobić tego samej. */
 export function LinuxNote({ t, about }: { t: Strings; about: keyof Limits }) {
@@ -33,6 +33,9 @@ export function LinuxNote({ t, about }: { t: Strings; about: keyof Limits }) {
 
   if (about === 'noHotkeys') {
     return limits?.noHotkeys ? <p className="plugin-desc">{t.hkNoPortal}</p> : null;
+  }
+  if (about === 'noKeyring') {
+    return limits?.noKeyring ? <p className="plugin-desc">{t.keyringNone}</p> : null;
   }
   if (about === 'noPad') {
     if (!limits?.noPad) return null;

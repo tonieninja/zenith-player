@@ -190,8 +190,8 @@ phone viewport against the real server: PIN gate, controls, hold-to-scrub, sleep
 ## Last.fm Scrobbler
 
 Bring your own API account (free, <https://www.last.fm/api/account/create>). The key, shared secret
-and session key are stored encrypted (`lastfm.bin` in the app data folder, DPAPI on Windows, 0600
-file elsewhere) and every request is signed in Rust (`src-tauri/src/lastfm.rs`); the web view never
+and session key are stored encrypted (`lastfm.bin` in the app data folder: DPAPI on Windows, AES-256-GCM with a
+key from the Keychain or the Secret Service elsewhere, a plain 0600 file on Linux without one) and every request is signed in Rust (`src-tauri/src/lastfm.rs`); the web view never
 sees them. Scrobble rule: track longer than 30 s, listened (real playback, not seeks) for half its
 length or 4 minutes. Failed scrobbles wait in `localStorage` `zenith.lastfm.queue` (max 50).
 
