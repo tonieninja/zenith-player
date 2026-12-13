@@ -72,6 +72,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 ### Listening
 
 - Home, Explore with charts, moods and genres, Search, and a Library with podcasts and history
+- Recognize a song playing in another app, from the search bar or a global hotkey (Windows and Linux)
 - Your own files on your YouTube Music account: upload them from the Library, play them and delete them
 - New releases with a shelf for the artists you follow and an optional notification on release day, and charts for
   68 countries or the whole world

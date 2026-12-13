@@ -1,4 +1,4 @@
-//! Powiadomienia systemowe: nowy utwór, gdy okna Zenitha nie widać, i premiery wykonawców. Na macOS ich nie ma.
+//! Powiadomienia systemowe: nowy utwór, gdy okna nie widać, premiery i rozpoznany utwór. Na macOS ich nie ma.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -64,6 +64,22 @@ pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, pla
         let shown = tauri::async_runtime::spawn_blocking(move || imp::show(&app, note));
         if let Ok(Err(e)) = shown.await {
             crate::diag::warn(format!("[zenith] song notification failed: {e}"));
+        }
+    });
+}
+
+/// Wynik rozpoznawania, gdy Zenitha nie ma na wierzchu; kliknięcie pokazuje okno z wynikami szukania.
+pub fn recognized(app: &AppHandle, title: String, body: String) {
+    let note = Note {
+        title,
+        body,
+        cover: None,
+        release: None,
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = imp::show(&app, note) {
+            crate::diag::warn(format!("[zenith] notification failed: {e}"));
         }
     });
 }

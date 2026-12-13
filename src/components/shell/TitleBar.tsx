@@ -60,7 +60,7 @@ export function TitleBar({
   const { openDownloads } = nav;
   const { handleLogin } = account;
   const { addAccount, switchToAccount } = accountSwitch;
-  const { openMusicLink } = links;
+  const { openMusicLink, hearing } = links;
   const { libAuthed, isOffline, libAccount, accounts, setAccounts } = library;
   const { setLogoutAsk, setChannelPick, setPaletteOpen } = dialogs;
   const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
@@ -111,6 +111,7 @@ export function TitleBar({
           onPick={pickSuggestion}
           onLink={openMusicLink}
           onPalette={openPalette}
+          hearing={hearing}
         />
       </div>
       <div className="titlebar-actions">

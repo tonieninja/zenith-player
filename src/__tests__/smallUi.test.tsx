@@ -103,6 +103,7 @@ it('drops suggestions that belong to another query', async () => {
         onPick={() => {}}
         onLink={() => {}}
         onPalette={() => {}}
+        hearing={false}
       />
     )
   );

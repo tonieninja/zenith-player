@@ -132,6 +132,32 @@
   cursor: pointer;
 }
 
+.search-recognize-btn {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px -6px -4px 4px;
+  border: 0;
+  border-radius: calc(8px * var(--round));
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.search-recognize-btn:hover {
+  background: rgb(var(--ink) / 0.1);
+  color: var(--text-primary);
+}
+.search-recognize-btn.active {
+  color: var(--accent-1);
+  animation: recognize-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes recognize-pulse {
+  to {
+    opacity: 0.35;
+  }
+}
 .search-palette-btn:hover {
   background: rgb(var(--ink) / 0.1);
   color: var(--text-primary);

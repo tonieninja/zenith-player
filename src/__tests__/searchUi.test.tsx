@@ -45,6 +45,7 @@ describe('search box', () => {
           onPick={vi.fn()}
           onLink={vi.fn()}
           onPalette={() => {}}
+          hearing={false}
         />
       );
     });
@@ -93,6 +94,7 @@ describe('pasted link', () => {
           onPick={vi.fn()}
           onLink={onLink}
           onPalette={() => {}}
+          hearing={false}
         />
       );
     });

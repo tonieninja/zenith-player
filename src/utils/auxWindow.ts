@@ -7,6 +7,9 @@ import type { Strings } from '../i18n';
 
 export const isMac = () => /\bMac/.test(navigator.userAgent);
 
+/** macOS nie daje dostępu do dźwięku innych programów bez osobnego sterownika. */
+export const CAN_RECOGNIZE = !isMac();
+
 type AuxTexts = { lang: string; t: Strings };
 let texts: AuxTexts;
 

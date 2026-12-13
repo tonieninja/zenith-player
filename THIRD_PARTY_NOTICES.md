@@ -18,6 +18,8 @@ Karaoke: the UVR-MDX-NET Karaoke 2 model by Anjok07 and aufr33 of Ultimate Vocal
 (https://github.com/Anjok07/ultimatevocalremovergui, MIT, used with credit to UVR and its developers as they ask),
 run by ONNX Runtime 1.22.1 (MIT, Copyright (c) Microsoft Corporation) through the ort crate (MIT or Apache-2.0)
 and realfft (MIT). The model and ONNX Runtime are downloaded at runtime, not shipped.
+Song recognition: written from the description of the Shazam fingerprint format by SongRec
+(https://github.com/marin-m/SongRec); no code or data of it or of Shazam is included.
 Headphone correction: profiles from the AutoEq project (https://github.com/jaakkopasanen/AutoEq), downloaded at
 runtime when you search, not shipped.
 Every library built into the app, with its license text, is listed in Settings, About, License text. The same list as

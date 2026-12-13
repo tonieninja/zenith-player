@@ -5,7 +5,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { SettingsCategory } from '../components/settings/registry';
 import type { CastState } from './useCastState';
 import type { Controls } from './useControls';
-import type { MusicLinks } from './useMusicLinks';
+import type { MusicLinks, Recognition } from './useMusicLinks';
 import type { PlayerState } from './usePlayerState';
 
 interface LinkEventsDeps {
@@ -25,7 +25,7 @@ export function useLinkEvents({
   hotkeyActionRef,
   openSettingsRef,
 }: LinkEventsDeps) {
-  const { openReleaseRef, playLinkRef, openPathsRef } = links;
+  const { openReleaseRef, playLinkRef, openPathsRef, recognizedRef } = links;
   const { togglePlayRef, playNextRef, playPrevRef, toggleSaveRef, seekToRef } = controls;
   const { castActiveRef } = castState;
   const { audio } = player;
@@ -61,6 +61,9 @@ export function useLinkEvents({
     const files = listen<string>('zenith-open-files', (e) =>
       openPathsRef.current(JSON.parse(e.payload) as string[])
     );
+    const recognized = listen<string>('zenith-recognize', (e) =>
+      recognizedRef.current(JSON.parse(e.payload) as Recognition)
+    );
     // komputer zasypia: po wybudzeniu muzyka nie rusza sama, a telewizor gra dalej, bo uśpienie go nie dotyczy
     keep(
       listen('zenith-suspend', () => {
@@ -72,8 +75,9 @@ export function useLinkEvents({
     keep(link);
     keep(release);
     keep(files);
+    keep(recognized);
     // Rust trzyma akcje z czasu odbudowy okna, dopóki nie wie, że nasłuchy już stoją
-    void Promise.all([tray, mini, link, release, files])
+    void Promise.all([tray, mini, link, release, files, recognized])
       .then(() => invoke('ui_ready'))
       .catch(() => undefined);
     return () => {
@@ -91,6 +95,7 @@ export function useLinkEvents({
     playLinkRef,
     openReleaseRef,
     openPathsRef,
+    recognizedRef,
     openSettingsRef,
     hotkeyActionRef,
   ]);

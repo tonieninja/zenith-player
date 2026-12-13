@@ -8,11 +8,13 @@ import {
   type Ref,
   type RefObject,
 } from 'react';
-import { ExternalLink, History, Play, Search, X } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
+import { AudioLines, ExternalLink, History, Play, Search, X } from 'lucide-react';
 import type { SearchSuggestion, Track } from '../../api/youtube';
 import type { Language } from '../../i18n';
 import { prettyKey, useKeyBindings } from '../../plugins/keyboardShortcuts';
 import { useLatest } from '../../hooks/useLatest';
+import { CAN_RECOGNIZE } from '../../utils/auxWindow';
 import { coverAttrs } from '../../utils/covers';
 import {
   addSearchHistory,
@@ -57,6 +59,7 @@ export const SearchBox = memo(function SearchBox({
   onPick,
   onLink,
   onPalette,
+  hearing,
 }: {
   lang: Language;
   t: Record<string, string>;
@@ -66,6 +69,8 @@ export const SearchBox = memo(function SearchBox({
   onPick: (item: Track) => void;
   onLink: (link: MusicLink) => void;
   onPalette: () => void;
+  /** Trwa rozpoznawanie utworu z innego programu. */
+  hearing: boolean;
 }) {
   const paletteKey = useKeyBindings().palette[0];
   const [text, setText] = useState('');
@@ -227,6 +232,19 @@ export const SearchBox = memo(function SearchBox({
           onClick={onPalette}
         >
           {prettyKey(paletteKey)}
+        </button>
+      )}
+      {CAN_RECOGNIZE && (
+        <button
+          type="button"
+          className={`search-recognize-btn${hearing ? ' active' : ''}`}
+          aria-pressed={hearing}
+          aria-label={t.recognize}
+          title={hearing ? t.recStop : t.recHint}
+          data-testid="recognize"
+          onClick={() => void invoke('recognize_toggle')}
+        >
+          <AudioLines size={15} />
         </button>
       )}
       {shown && (

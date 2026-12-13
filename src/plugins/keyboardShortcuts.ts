@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { Strings } from '../i18n';
-import { isMac } from '../utils/auxWindow';
+import { CAN_RECOGNIZE, isMac } from '../utils/auxWindow';
 import { isInsideDialog, isTypingEvent } from '../utils/dom';
 import { prettyAccelerator } from './globalHotkeys';
 import { ZenithPlugin } from './types';
@@ -42,6 +42,7 @@ const WINDOW = {
   palette: action('paletteTitle', ['Ctrl+K'], { typing: true }),
   search: action('hkAction_search', ['/'], { typing: true }),
   find: action('hkAction_find', ['Ctrl+F'], { typing: true }),
+  recognize: action('hkAction_recognize', []),
   'nav-back': action('back', ['Alt+ArrowLeft'], { repeat: true }),
   'nav-forward': action('navForward', ['Alt+ArrowRight'], { repeat: true }),
   'now-playing': action('nowPlaying', ['I']),
@@ -59,7 +60,9 @@ const WINDOW = {
 export type KeyAction = keyof typeof PLAYBACK | keyof typeof WINDOW;
 export const KEY_ACTIONS: Record<KeyAction, ActionInfo> = { ...PLAYBACK, ...WINDOW };
 export const PLAYBACK_ACTIONS = Object.keys(PLAYBACK) as KeyAction[];
-export const WINDOW_ACTIONS = Object.keys(WINDOW) as KeyAction[];
+export const WINDOW_ACTIONS = (Object.keys(WINDOW) as KeyAction[]).filter(
+  (a) => a !== 'recognize' || CAN_RECOGNIZE
+);
 const ALL = Object.keys(KEY_ACTIONS) as KeyAction[];
 
 export type KeyBindings = Record<KeyAction, string[]>;

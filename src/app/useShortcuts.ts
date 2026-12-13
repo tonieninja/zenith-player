@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { escapeTopModal, modalOpen } from '../components/ui/ModalOverlay';
 import { useLatest } from '../hooks/useLatest';
 import { clearSelection, selectAllRows } from '../hooks/useSelection';
@@ -109,6 +110,8 @@ export function useShortcuts({
         input?.focus();
         return input?.select();
       }
+      case 'recognize':
+        return void invoke('recognize_toggle');
       case 'now-playing':
         if (activeTab === 'player') leavePlayer();
         else if (player.currentTrack) openPlayer();
