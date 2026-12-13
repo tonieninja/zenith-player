@@ -27,7 +27,7 @@ fn seconds(v: &Value, key: &str) -> Option<f64> {
     Some(ms / 1000.0)
 }
 
-fn each<'a>(data: &'a Value, path: &str) -> impl Iterator<Item = &'a Value> {
+pub fn each<'a>(data: &'a Value, path: &str) -> impl Iterator<Item = &'a Value> {
     let path = format!("/{}", path.replace('.', "/"));
     data.pointer(&path)
         .and_then(Value::as_array)
@@ -66,22 +66,20 @@ fn parse(data: &Value) -> Marks {
     Marks { chapters, heat }
 }
 
-#[tauri::command]
-pub async fn track_marks(video_id: String) -> Result<Marks, String> {
-    crate::stream::validate_video_id(&video_id)?;
+/// Strona filmu dla gościa; bez maski odpowiedź ma 0,5-1 MB, z maską kilka do kilkudziesięciu KB.
+pub async fn next(fields: Value, lang: &str, mask: &str) -> Result<Value, String> {
     if player::rate_limited() {
         return Err("rate limited".into());
     }
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
-    let body = json!({
-        "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": "en", "gl": "US" })),
-        "videoId": video_id,
+    let lang = crate::lyrics::Lang::of(lang);
+    let mut body = json!({
+        "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": lang.hl, "gl": lang.gl })),
     });
-    // bez maski odpowiedź ma 0,5-1 MB, z maską ok. 10 KB
-    let mask = format!(
-        "{BAR}.key,{BAR}.value.chapters.chapterRenderer.title,{BAR}.value.chapters.chapterRenderer.timeRangeStartMillis,{LISTS}.markerType,{LISTS}.markers"
-    );
+    if let (Some(b), Value::Object(f)) = (body.as_object_mut(), fields) {
+        b.extend(f);
+    }
     let res = http
         .post("https://www.youtube.com/youtubei/v1/next?prettyPrint=false")
         .header("Content-Type", "application/json")
@@ -96,7 +94,18 @@ pub async fn track_marks(video_id: String) -> Result<Marks, String> {
     if !res.status().is_success() {
         return Err(format!("next http {}", res.status().as_u16()));
     }
-    Ok(parse(&res.json().await.map_err(|e| e.to_string())?))
+    res.json().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn track_marks(video_id: String) -> Result<Marks, String> {
+    crate::stream::validate_video_id(&video_id)?;
+    let mask = format!(
+        "{BAR}.key,{BAR}.value.chapters.chapterRenderer.title,{BAR}.value.chapters.chapterRenderer.timeRangeStartMillis,{LISTS}.markerType,{LISTS}.markers"
+    );
+    Ok(parse(
+        &next(json!({ "videoId": video_id }), "en", &mask).await?,
+    ))
 }
 
 #[cfg(test)]

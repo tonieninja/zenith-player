@@ -13,6 +13,8 @@ const KEY = 'zenith_ui_snapshot';
 export type ArtistPageState = { id: string; avatar: Track; header: ArtistHeader | null };
 
 /** Widok sprzed zwolnienia okna w zasobniku; nowe okno wraca dokładnie tu, bez pobierania od nowa. */
+export type PanelTab = 'upnext' | 'related' | 'comments';
+
 export interface UiSnapshot {
   tab: ViewTab;
   prevTab: ViewTab;
@@ -26,7 +28,7 @@ export interface UiSnapshot {
   searchQuery: string;
   searchChips?: SearchChip[];
   libCategory: LibraryCategory;
-  panelTab: 'upnext' | 'related';
+  panelTab: PanelTab;
   collection: OpenedCollection | null;
   artistPage?: ArtistPageState | null;
   scrollTop: number;

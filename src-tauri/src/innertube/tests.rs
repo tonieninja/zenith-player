@@ -12,7 +12,7 @@ const HOME: &str = include_str!("fixtures/home_feed.json");
 const SONG_RADIO: &str = include_str!("fixtures/next_song_radio.json");
 const TUNED_RADIO: &str = include_str!("fixtures/next_radio_tuned.json");
 
-const SIGNED: &str =
+pub const SIGNED: &str =
     "SAPISID=x; __Secure-1PSID=y1; __Secure-3PSID=y; __Secure-1PAPISID=one; __Secure-3PAPISID=three";
 
 fn load(raw: &str) -> Value {
@@ -134,7 +134,7 @@ fn server(f: impl Fn(&str, &Value) -> fake::Out + Send + Sync + 'static) -> (Htt
     (http, log)
 }
 
-fn ctx(cookie: &str, http: Http, lang: &str) -> Ctx {
+pub fn ctx(cookie: &str, http: Http, lang: &str) -> Ctx {
     Ctx {
         http,
         lang: Lang::of(lang),

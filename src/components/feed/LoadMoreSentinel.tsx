@@ -11,7 +11,7 @@ export function LoadMoreSentinel({ onVisible, tick }: { onVisible: () => void; t
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) onVisible();
       },
-      { root: el.closest('.content-scrollable'), rootMargin: '0px 0px 800px 0px' }
+      { root: el.closest('.related-panel, .content-scrollable'), rootMargin: '0px 0px 800px 0px' }
     );
     io.observe(el);
     return () => io.disconnect();

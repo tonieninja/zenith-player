@@ -8,6 +8,7 @@ import {
   Download,
   GitMerge,
   GripVertical,
+  ImagePlus,
   Import,
   Heart,
   ListMusic,
@@ -32,6 +33,7 @@ import {
 } from '../api/youtube';
 import {
   addMissingTracks,
+  changeCover,
   createWithTracks,
   samePlaylist,
   markOwned,
@@ -430,6 +432,19 @@ export function PlaylistManager({
       onChanged?.();
     }, t.pmSaveFailed);
 
+  const setCover = (remove: boolean) =>
+    run(async () => {
+      if (!active) return;
+      const cover = await changeCover(active.id, remove, lang);
+      if (cover === null) return;
+      setLists(
+        (prev) =>
+          prev?.map((p) => (p.id === active.id ? { ...p, cover, thumb: undefined } : p)) ?? prev
+      );
+      pushToast(t.pmSaved, 'success', 1800);
+      onChanged?.();
+    }, t.pmCoverFailed);
+
   const createNew = () =>
     run(async () => {
       const raw = await createPlaylist(t.pmNewDefaultName, '', 'PRIVATE', lang);
@@ -804,6 +819,31 @@ export function PlaylistManager({
                   >
                     <Copy size={15} /> {t.pmDuplicate}
                   </button>
+                  {active.editable && (
+                    <PopoverMenu
+                      ariaLabel={t.pmCover}
+                      triggerClassName="pm-btn"
+                      trigger={
+                        <>
+                          <ImagePlus size={15} /> {t.pmCover}
+                        </>
+                      }
+                      items={[
+                        {
+                          key: 'pick',
+                          label: t.pmCoverPick,
+                          disabled: busy,
+                          onSelect: () => void setCover(false),
+                        },
+                        {
+                          key: 'remove',
+                          label: t.pmCoverRemove,
+                          disabled: busy,
+                          onSelect: () => void setCover(true),
+                        },
+                      ]}
+                    />
+                  )}
                   <PopoverMenu
                     ariaLabel={t.pmMerge}
                     triggerClassName="pm-btn"

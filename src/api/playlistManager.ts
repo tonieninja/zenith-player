@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Language } from '../i18n';
 import {
+  accountCall,
   createPlaylist,
   getUserPlaylists,
   invalidateLibraryCache,
@@ -164,6 +165,18 @@ export function detailActions(change: {
     actions.push({ action: 'ACTION_SET_PLAYLIST_PRIVACY', playlistPrivacy: change.privacy });
   }
   return actions;
+}
+
+/** Okładka z pliku wybranego w oknie systemu albo znów ta z YouTube; null, gdy okno wyboru zamknięto. */
+export async function changeCover(id: string, remove: boolean, lang: Language) {
+  if (!isEditablePlaylist(id)) throw new Error('playlist not editable');
+  const cover = await accountCall<string | null>('playlist_cover', {
+    id: toPlainPlaylistId(id),
+    remove,
+    lang,
+  });
+  if (cover !== null) invalidateLibraryCache();
+  return cover;
 }
 
 export async function updatePlaylistDetails(

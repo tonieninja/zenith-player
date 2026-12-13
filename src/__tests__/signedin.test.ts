@@ -26,9 +26,16 @@ import {
   pickSongTwins,
   pickVideoTwin,
   searchSongsStrict,
+  SessionExpiredError,
   toPlaylistBrowseId,
 } from '../api/youtube';
-import { addMissingTracks, addTracks, removeEntries, removeTracks } from '../api/playlistManager';
+import {
+  addMissingTracks,
+  addTracks,
+  changeCover,
+  removeEntries,
+  removeTracks,
+} from '../api/playlistManager';
 import { translations } from '../i18n';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 
@@ -204,6 +211,15 @@ describe('add to playlist', () => {
       playlistId: 'PLxyz',
       actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'bbbbbbbbbbb' }],
     });
+  });
+
+  it('sets a cover only on a playlist of your own', async () => {
+    route(() => 'https://cover');
+    expect(await changeCover('VLPLxyz', false, 'en')).toBe('https://cover');
+    expect(calls('playlist_cover')).toEqual([{ id: 'PLxyz', remove: false, lang: 'en' }]);
+    await expect(changeCover('LM', true, 'en')).rejects.toThrow('not editable');
+    route(() => Promise.reject(new Error('session expired')));
+    await expect(changeCover('PLxyz', true, 'en')).rejects.toBeInstanceOf(SessionExpiredError);
   });
 
   const sizes = () =>

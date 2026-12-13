@@ -154,6 +154,7 @@ import { CollectionView } from './components/feed/CollectionView';
 import { UpNextItem } from './components/player/UpNextItem';
 import { CoverVideo } from './components/player/CoverVideo';
 import { VideoSwitch } from './components/player/VideoSwitch';
+import { Comments } from './components/player/Comments';
 import { Visualizer } from './components/player/Visualizer';
 import { ResultList } from './components/ui/ResultList';
 import { QueueDrawer } from './components/queue/QueueDrawer';
@@ -498,6 +499,7 @@ import {
   takeUiSnapshot,
   type ArtistPageState,
   type UiSnapshot,
+  type PanelTab,
 } from './utils/uiSnapshot';
 import './App.css';
 
@@ -607,7 +609,7 @@ export default function App() {
   const [related, setRelated] = useState<RelatedResult | null>(null);
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [relatedFailed, setRelatedFailed] = useState(false);
-  const [panelTab, setPanelTab] = useState<'upnext' | 'related'>('upnext');
+  const [panelTab, setPanelTab] = useState<PanelTab>('upnext');
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsProvider, setLyricsProvider] = useState<LyricsProvider>('Auto');
@@ -8109,8 +8111,22 @@ export default function App() {
                         >
                           {t.relatedTab}
                         </button>
+                        <button
+                          className={`panel-tab ${panelTab === 'comments' ? 'active' : ''}`}
+                          onClick={() => setPanelTab('comments')}
+                        >
+                          {t.commentsTab}
+                        </button>
                       </div>
-                      {panelTab === 'upnext' ? (
+                      {panelTab === 'comments' ? (
+                        <Comments
+                          key={currentTrack.id}
+                          id={currentTrack.id}
+                          lang={lang}
+                          duration={duration}
+                          onSeek={seekTo}
+                        />
+                      ) : panelTab === 'upnext' ? (
                         <>
                           <RadioChips radio={radio} label={t.radioTune} onTune={tuneRadio} />
                           <div className="up-next-list-full">

@@ -1728,19 +1728,19 @@ export class SessionExpiredError extends Error {
 }
 
 /** Zmiana na koncie; zwraca id utworzonej playlisty, jeśli odpowiedź je podała. */
-export async function ytmAction(
-  endpoint: string,
-  body: Record<string, unknown>,
-  lang: Language
-): Promise<string | null> {
+/** Komenda, która zmienia coś na koncie; wygasła sesja ma własny błąd, bo prosi o ponowne logowanie. */
+export async function accountCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   try {
-    return await invoke<string | null>('ytm_action', { lang, endpoint, body });
+    return await invoke<T>(cmd, args);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (message === 'session expired') throw new SessionExpiredError();
     throw new Error(message, { cause: e });
   }
 }
+
+export const ytmAction = (endpoint: string, body: Record<string, unknown>, lang: Language) =>
+  accountCall<string | null>('ytm_action', { lang, endpoint, body });
 
 // nagłówek strony bywa z pamięci podręcznej albo z historii, więc zmiana z tej sesji ma pierwszeństwo
 const savedNow = new Map<string, boolean>();

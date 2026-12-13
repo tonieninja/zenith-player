@@ -6,6 +6,7 @@ mod autostart;
 mod backup;
 mod browser_cookies;
 mod cast;
+mod comments;
 mod cover_cache;
 mod db;
 mod deeplink;
@@ -1488,6 +1489,7 @@ pub fn run() {
             quality::quality_set,
             quality::network_metered,
             marks::track_marks,
+            comments::track_comments,
             stream::clear_stream_cache,
             stream::search_videos,
             stream::resolve_alternate_stream,
@@ -1510,6 +1512,7 @@ pub fn run() {
             innertube::ytm_session,
             innertube::ytm_account,
             innertube::ytm_action,
+            innertube::cover::playlist_cover,
             link_import::playlist_import_link,
             link_import::spotify_link_meta,
             user_plugins::user_plugins_list,
