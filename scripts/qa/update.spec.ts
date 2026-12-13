@@ -19,7 +19,7 @@ const listen = (s: Server) =>
     s.listen(0, '127.0.0.1', () => done((s.address() as AddressInfo).port))
   );
 
-/** GitHub z tego komputera: wydana wersja ma adres latest.json wpisany na stałe, więc podmieniamy serwer, a nie adres. */
+/** Wydana wersja ma adres latest.json wpisany na stałe, więc podmieniamy serwer, a nie adres. */
 async function fakeGithub(dir: string, version: string) {
   const setup = readFileSync(only(join(dir, 'nsis'), '-setup.exe'));
   const feed = JSON.stringify({

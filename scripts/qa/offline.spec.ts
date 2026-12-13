@@ -18,7 +18,7 @@ import {
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const snap = (page: Page) => invoker(page)<Snapshot>('zaudio_snapshot');
 
-/** Sieć Rusta za naszym proxy: `cut` zrywa połączenia i odmawia nowych, a samo audio płynie `rate` bajtów na sekundę. */
+/** Sieć Rusta za naszym proxy: `cut` zrywa połączenia i odmawia nowych, `rate` to bajty audio na sekundę. */
 async function network(rate: number) {
   const live = new Set<Socket>();
   let down = false;
