@@ -78,6 +78,9 @@ Scrobbling, Discord, the webhook, stats, SponsorBlock and the sleep timer keep g
 With [Scoop](https://scoop.sh): `scoop bucket add zenith https://github.com/tonieninja/scoop-zenith`, then `scoop install zenith/zenith`.
 Scoop updates it with `scoop update zenith`; Zenith then only links to the new release.
 
+The portable file needs no installation, but your settings and sign-in stay in your Windows profile, so on another
+computer you start clean and sign in again.
+
 The builds aren't signed yet, so Windows SmartScreen will complain: More info → Run anyway. Free code signing
 from [SignPath.io](https://about.signpath.io), with a certificate by [SignPath Foundation](https://signpath.org),
 is being set up ([code signing policy](CODE_SIGNING.md)).
