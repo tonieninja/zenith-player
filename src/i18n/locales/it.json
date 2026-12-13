@@ -111,6 +111,8 @@
   "safeModeHint": "Modalità provvisoria. I plugin e il tuo CSS sono disattivati perché l'hai chiesto tu o perché Zenith non si è avviato per due volte. Disattiva nelle impostazioni ciò che crea problemi, poi esci dalla modalità.",
   "safeModeLeave": "Esci dalla modalità provvisoria",
   "nerdStats": "Statistiche per nerd",
+  "fullScreen": "Schermo intero",
+  "exitFullScreen": "Esci da schermo intero",
   "nerdStatsHint": "Maiusc+I o clic destro sulla copertina",
   "nerdSource": "Origine",
   "nerdSourceStream": "Stream di YouTube",
