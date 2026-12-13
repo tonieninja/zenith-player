@@ -110,7 +110,10 @@
 
 .queue-drawer-item.active {
   background: rgb(var(--ink) / 0.1);
-  border-color: color-mix(in srgb, var(--accent-1) 40%, transparent);
+}
+
+.queue-drawer-item.active .up-next-title {
+  color: var(--accent-1);
 }
 
 .queue-drawer-head-actions {
@@ -142,11 +145,6 @@
   align-items: center;
   gap: 4px;
   padding: 0;
-}
-
-/* przesunięcie z kolumny „Następne” wypychało wiersz poza listę szuflady, aż pod suwak */
-.queue-drawer-item:hover {
-  transform: none;
 }
 
 .queue-drawer-select {

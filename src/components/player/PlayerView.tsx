@@ -20,6 +20,7 @@ import type { SeekControls } from '../../app/useSeek';
 import type { TrackPages } from '../../app/useTrackPages';
 import type { VolumeControls } from '../../app/useVolume';
 import { isNativeAudio } from '../../audio/engine';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import type { Language, Strings } from '../../i18n';
 import { wantsFurigana } from '../../lyrics/romanize';
 import { useLyricsScale } from '../../lyrics/scale';
@@ -27,7 +28,7 @@ import { saveVocalLevel } from '../../plugins/karaoke';
 import { isYouTubeVideoId } from '../../utils/covers';
 import { lastFirst, lastPlaylist } from '../../utils/lastPlaylist';
 import { Watch } from '../../utils/live';
-import { ctxTrackAttr, isVideoTrackId } from '../../utils/tracks';
+import { isVideoTrackId } from '../../utils/tracks';
 import { coverAttrs } from '../FeedUI';
 import { LyricsSearch } from '../LyricsSearch';
 import { LyricsSourceBar } from '../LyricsSourceBar';
@@ -40,6 +41,8 @@ import { CinemaClock } from './CinemaClock';
 import { Comments } from './Comments';
 import { CoverVideo } from './CoverVideo';
 import { PlayerLyricsRail } from './PlayerLyricsRail';
+import { PlayerTabs } from './PlayerTabs';
+import { RelatedPanel } from './RelatedPanel';
 import { UpNextItem } from './UpNextItem';
 import { VideoSwitch } from './VideoSwitch';
 import { VoteCounts } from './VoteCounts';
@@ -138,6 +141,9 @@ export function PlayerView({
   const { casting, vocalsOff, karaokeJob, toggleVocals, vocalLevel, setVocalLevel } = karaoke;
   const lyricsScale = useLyricsScale();
   const synced = lyrics?.synced;
+  // ta sama granica co w playerView.css: szerzej lista stoi obok tekstu i zakładka „Tekst” znika
+  const wide = useMediaQuery('(min-width: 1600px)');
+  const tab = wide && panelTab === 'lyrics' ? 'upnext' : panelTab;
   return (
     <div
       className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}
@@ -309,29 +315,20 @@ export function PlayerView({
           </div>
         </div>
 
-        <div className="player-col-upnext">
-          <div className="player-view-section h-full">
-            <div className="panel-tabs">
-              <button
-                className={`panel-tab ${panelTab === 'upnext' ? 'active' : ''}`}
-                onClick={() => setPanelTab('upnext')}
-              >
-                {t.upNext}
-              </button>
-              <button
-                className={`panel-tab ${panelTab === 'related' ? 'active' : ''}`}
-                onClick={() => setPanelTab('related')}
-              >
-                {t.relatedTab}
-              </button>
-              <button
-                className={`panel-tab ${panelTab === 'comments' ? 'active' : ''}`}
-                onClick={() => setPanelTab('comments')}
-              >
-                {t.commentsTab}
-              </button>
-            </div>
-            {panelTab === 'comments' ? (
+        {!cinema.on && (
+          <PlayerTabs
+            tabs={
+              wide ? ['upnext', 'related', 'comments'] : ['lyrics', 'upnext', 'related', 'comments']
+            }
+            active={tab}
+            t={t}
+            onPick={setPanelTab}
+          />
+        )}
+
+        {!cinema.on && tab !== 'lyrics' && (
+          <div className="player-col-upnext" role="tabpanel">
+            {tab === 'comments' ? (
               <Watch live={duration}>
                 {(length) => (
                   <Comments
@@ -343,130 +340,83 @@ export function PlayerView({
                   />
                 )}
               </Watch>
-            ) : panelTab === 'upnext' ? (
+            ) : tab === 'related' ? (
+              <RelatedPanel
+                related={related}
+                loading={relatedLoading}
+                failed={relatedFailed}
+                t={t}
+                onRetry={() => fetchRelatedForTrack(currentTrack)}
+                onPick={handleItemClick}
+              />
+            ) : (
               <>
                 <RadioChips radio={radio} label={t.radioTune} onTune={tuneRadio} />
-                <div className="up-next-list-full">
-                  {upNextTracks.length === 0 ? (
-                    <div className="up-next-empty">{t.upNextEmpty}</div>
-                  ) : (
-                    upNextTracks.map((track, i) => (
+                {upNextTracks.length === 0 ? (
+                  <div className="up-next-empty">{t.upNextEmpty}</div>
+                ) : (
+                  <div className="up-next-list">
+                    {upNextTracks.map((track, i) => (
                       <UpNextItem
                         key={`${track.id}-${i}`}
                         track={track}
                         index={i}
                         onPlay={playUpNext}
                       />
-                    ))
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="related-panel">
-                {relatedLoading ? (
-                  <div className="up-next-empty">{t.loadingRelated}</div>
-                ) : relatedFailed ? (
-                  <div className="up-next-empty">
-                    <p>{t.loadFailed}</p>
-                    <button
-                      type="button"
-                      className="primary-action-btn"
-                      onClick={() => currentTrack && fetchRelatedForTrack(currentTrack)}
-                    >
-                      {t.retry}
-                    </button>
-                  </div>
-                ) : !related || (related.sections.length === 0 && !related.about) ? (
-                  <div className="up-next-empty">{t.relatedEmpty}</div>
-                ) : (
-                  <>
-                    {related.sections.map((section, sIdx) => (
-                      <div key={`${section.title}-${sIdx}`} className="related-section">
-                        <h5 className="related-section-title">{section.title}</h5>
-                        <div className="related-section-items">
-                          {section.items.slice(0, 8).map((item) => (
-                            <button
-                              key={item.id}
-                              data-ctx-track={ctxTrackAttr(item)}
-                              className={`up-next-item related-item-${item.type}`}
-                              onClick={() => handleItemClick(item, section.title, section.items)}
-                            >
-                              <img
-                                loading="lazy"
-                                decoding="async"
-                                alt=""
-                                className="up-next-cover"
-                                {...coverAttrs(item, 'thumb')}
-                              />
-                              <div className="up-next-meta">
-                                <span className="up-next-title">{item.title}</span>
-                                <span className="up-next-artist">
-                                  <ExplicitBadge on={item.explicit} />
-                                  {item.artist}
-                                </span>
-                              </div>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
                     ))}
-                    {related.about && (
-                      <div className="related-section">
-                        <h5 className="related-section-title">{t.aboutArtist}</h5>
-                        <p className="related-about-text">{related.about}</p>
-                      </div>
-                    )}
-                  </>
+                  </div>
                 )}
-              </div>
+              </>
             )}
           </div>
-        </div>
+        )}
 
-        <div className="player-col-lyrics">
-          <div className="player-view-section h-full">
+        {(wide || cinema.on || tab === 'lyrics') && (
+          <div className="player-col-lyrics">
             <div
               className="lyrics-panel-full"
               style={{ '--lyrics-scale': lyricsScale / 100 } as CSSProperties}
             >
-              <LyricsSourceBar
-                providers={lyricProviders}
-                selected={lyricsProvider}
-                lyrics={lyrics}
-                loading={lyricsLoading}
-                top={lyricsPrefs.order[0]}
-                lang={lang}
-                onSelect={setLyricsProvider}
-                onSearch={() => setLyricsSearchFor(currentTrack?.id ?? null)}
-                onManage={() => openSettings('lyrics', 'lyrics-sources')}
-              />
-              {currentTrack && (
-                <LyricsTools
-                  key={currentTrack.id}
-                  trackId={currentTrack.id}
-                  overlay={pluginStates['lyrics-overlay']}
-                  secondScreen={pluginStates['second-screen-lyrics']}
+              <div className="lyrics-bar">
+                <LyricsSourceBar
+                  providers={lyricProviders}
+                  selected={lyricsProvider}
+                  lyrics={lyrics}
+                  loading={lyricsLoading}
+                  top={lyricsPrefs.order[0]}
                   lang={lang}
-                  onToggle={togglePlugin}
-                  kanji={wantsFurigana(
-                    lyrics?.synced?.map((l) => l.text).join('\n') ?? lyrics?.text ?? ''
-                  )}
-                  karaoke={
-                    isNativeAudio() && !casting
-                      ? {
-                          off: vocalsOff,
-                          job: karaokeJob,
-                          toggle: () => void toggleVocals(),
-                          level: vocalLevel,
-                          setLevel: (v) => {
-                            saveVocalLevel(v);
-                            setVocalLevel(v);
-                          },
-                        }
-                      : undefined
-                  }
+                  onSelect={setLyricsProvider}
+                  onSearch={() => setLyricsSearchFor(currentTrack?.id ?? null)}
+                  onManage={() => openSettings('lyrics', 'lyrics-sources')}
                 />
-              )}
+                {currentTrack && (
+                  <LyricsTools
+                    key={currentTrack.id}
+                    trackId={currentTrack.id}
+                    overlay={pluginStates['lyrics-overlay']}
+                    secondScreen={pluginStates['second-screen-lyrics']}
+                    lang={lang}
+                    onToggle={togglePlugin}
+                    kanji={wantsFurigana(
+                      lyrics?.synced?.map((l) => l.text).join('\n') ?? lyrics?.text ?? ''
+                    )}
+                    karaoke={
+                      isNativeAudio() && !casting
+                        ? {
+                            off: vocalsOff,
+                            job: karaokeJob,
+                            toggle: () => void toggleVocals(),
+                            level: vocalLevel,
+                            setLevel: (v) => {
+                              saveVocalLevel(v);
+                              setVocalLevel(v);
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+              </div>
               <div className="lyrics-text-content">
                 {lyricsLoading ? (
                   t.loadingLyrics
@@ -504,7 +454,7 @@ export function PlayerView({
               </div>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

@@ -72,17 +72,19 @@ test('keeps the queue and skips to the next song', async ({ app: { page } }) => 
   const rows = page.locator('.queue-drawer [data-reorder]');
   await expect(rows).toHaveCount(4);
   await page.locator('.queue-drawer-close').click();
+  await page.locator('.player-tab[data-tab=upnext]').click();
   await page.locator('.up-next-item').first().click();
   await expect(page.locator('.player-view-title')).toHaveText('Second');
   await expect(page.locator('.up-next-item')).toHaveCount(2);
 });
 
-// niżej niż 650 px widok celowo się przewija (min-height w playerView.css), a węziej niż 1025 ma jedną kolumnę
-for (const [width, height, upNext] of [
-  [1040, 650, 48],
-  [1366, 768, 120],
-  [1920, 1080, 120],
-])
+// niżej niż ok. 530 px widok celowo się przewija (min-height w playerView.css)
+for (const [width, height, side] of [
+  [900, 700, false],
+  [1040, 650, false],
+  [1366, 768, false],
+  [1920, 1080, true],
+] as const)
   test(`player view fits a ${width}x${height} window`, async ({ app: { page } }) => {
     await page.setViewportSize({ width, height });
     const box = (sel: string) =>
@@ -91,34 +93,28 @@ for (const [width, height, upNext] of [
         .first()
         .evaluate((e) => {
           const { left, right, top, bottom, width, height } = e.getBoundingClientRect();
-          return {
-            left,
-            right,
-            top,
-            bottom,
-            width,
-            height,
-            scroll: e.scrollHeight - e.clientHeight,
-          };
+          const scroll = e.scrollHeight - e.clientHeight;
+          return { left, right, top, bottom, width, height, scroll };
         });
     await expect.poll(async () => (await box('.player-bar')).bottom).toBeLessThanOrEqual(height);
-    const view = await box('.player-view');
-    const lyrics = await box('.player-col-lyrics');
-    const next = await box('.up-next-list-full');
-    const art = await box('.player-view-art');
     const bar = await box('.player-bar');
-    // widok nie przewija się w pustkę, a obie kolumny kończą się tuż nad paskiem
+    const view = await box('.player-view');
+    const art = await box('.player-view-art');
+    const meta = await box('.player-view-meta');
+    const next = await box('.player-col-upnext');
+    // widok nie przewija się w pustkę, a lista kończy się tuż nad paskiem
     expect(view.scroll).toBeLessThanOrEqual(1);
-    expect(bar.top - lyrics.bottom).toBeGreaterThanOrEqual(0);
-    expect(bar.top - lyrics.bottom).toBeLessThanOrEqual(40);
-    expect(Math.abs(next.bottom - lyrics.bottom)).toBeLessThanOrEqual(24);
-    // dwa utwory pod okładką, a w najniższym oknie choć jeden
-    expect(next.height).toBeGreaterThanOrEqual(upNext);
-    expect(lyrics.right).toBeLessThanOrEqual(width);
-    // okładka jest cała, kwadratowa i nie szersza od kolumny, której szerokość nie zależy od wysokości okna
+    expect(bar.top - next.bottom).toBeGreaterThanOrEqual(0);
+    expect(bar.top - next.bottom).toBeLessThanOrEqual(40);
+    expect(next.height).toBeGreaterThan(300);
+    expect(next.right).toBeLessThanOrEqual(width);
+    // okładka jest cała i kwadratowa, a opis pod nią nie wchodzi pod pasek
     expect(Math.abs(art.width - art.height)).toBeLessThanOrEqual(1);
+    expect(art.width).toBeGreaterThan(width < 1025 ? 120 : 240);
     expect(art.top).toBeGreaterThanOrEqual(view.top);
-    const col = await box('.player-col-cover');
-    expect(col.width).toBeCloseTo(Math.min(460, Math.max(300, width * 0.26)), 0);
-    expect(art.width).toBeLessThanOrEqual(col.width);
+    expect(meta.bottom).toBeLessThanOrEqual(bar.top);
+    // na szerokim ekranie tekst stoi obok listy, w węższym ma własną zakładkę
+    await expect(page.locator('.lyrics-panel-full')).toHaveCount(side ? 1 : 0);
+    await expect(page.locator('.player-tab[data-tab=lyrics]')).toHaveCount(side ? 0 : 1);
+    if (side) expect((await box('.lyrics-panel-full')).right).toBeLessThan(next.left);
   });

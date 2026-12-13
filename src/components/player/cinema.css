@@ -5,8 +5,7 @@
   --cinema-cover: min(40vw, 62vh, 90vh - var(--player-total) - 250px);
 }
 
-.zenith-app.cinema
-  :is(.titlebar, .sidebar, .player-col-upnext, .lyrics-provider-header, .lyrics-tools) {
+.zenith-app.cinema :is(.titlebar, .sidebar, .lyrics-bar) {
   display: none;
 }
 

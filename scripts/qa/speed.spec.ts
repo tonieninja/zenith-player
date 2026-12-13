@@ -137,6 +137,9 @@ test('speed', async () => {
     await muteVolume(app.page);
     const files = Array.from({ length: RUNS + 1 }, (_, i) => silentTrack(dir, `Track ${i}`, 60));
     await openFiles(exe, app.invoke, files);
+    // starszy build ma listę od razu na wierzchu
+    const tab = app.page.locator('.player-tab[data-tab=upnext]');
+    if (await tab.count()) await tab.click();
     const next = app.page.locator('.up-next-item').first();
     await expect(next).toBeVisible({ timeout: 30_000 });
     for (let i = 0; i < RUNS; i++) {
