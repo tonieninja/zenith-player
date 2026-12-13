@@ -52,8 +52,12 @@ warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first 
 
 - `src-tauri/src/native_audio`: the audio engine (decoding, crossfade, EQ, limiter, output). It also runs the
   queue when the window is gone.
-- `src-tauri/src/innertube`: YouTube Music pages and the Google session; `src/api/youtube.ts` calls it from the
-  UI.
+- `src-tauri/src/innertube`: YouTube Music pages and the Google session; `src/api/ytm` calls it from the UI,
+  and everything else imports `src/api/youtube.ts`.
+- `src/App.tsx` puts the window together from the hooks in `src/app`, the screens in `src/views` and the parts
+  in `src/components`. `src/app/PlaybackEffects.ts` holds what reacts to play, pause and song length, so those
+  don't redraw the whole window.
+- `src/styles`: one stylesheet per area of the window, imported in order by `src/App.css`.
 - `src-tauri/src/lyrics`: the lyrics sources and matching; `src/lyrics` keeps romanization and the lyrics
   settings.
 - `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
