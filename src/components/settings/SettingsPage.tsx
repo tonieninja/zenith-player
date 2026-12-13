@@ -50,6 +50,7 @@ import { HiddenTracksSetting } from '../HiddenTracksSetting';
 import { LicenseDialog } from '../LicenseDialog';
 import { QualitySettings } from '../QualitySettings';
 import { LocalApiSetting } from '../LocalApiSetting';
+import { ProxySetting } from '../ProxySetting';
 import { LocalFilesSetting } from '../LocalFilesSetting';
 import { LogsSetting, ReportSetting } from '../LogsSetting';
 import { LyricsSourcesSettings } from '../LyricsSourcesSettings';
@@ -557,6 +558,8 @@ function SettingBody(p: BodyProps): ReactNode {
       return <AutoUpdateSetting lang={lang} />;
     case 'local-api':
       return <LocalApiSetting lang={lang} />;
+    case 'proxy':
+      return <ProxySetting lang={lang} />;
     case 'logs':
       return <LogsSetting lang={lang} />;
     case 'report':

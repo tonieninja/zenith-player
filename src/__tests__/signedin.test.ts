@@ -25,6 +25,8 @@ import {
   rememberPlaylistRenamed,
   pickSongTwins,
   pickVideoTwin,
+  VIDEOS_PARAMS,
+  findOtherVersions,
   searchSongsStrict,
   SessionExpiredError,
   toPlaylistBrowseId,
@@ -401,6 +403,19 @@ describe('song twin of an age-gated video', () => {
     const concert = t('ddddddddddd', 'Alive (Live 2007)', 'Daft Punk');
     const clip = t('eeeeeeeeeee', 'Alive (Live 2007)', 'Daft Punk');
     expect(pickVideoTwin(concert, [clip])?.id).toBe('eeeeeeeeeee');
+  });
+
+  it('offers the song first and then its video when one of them is blocked', async () => {
+    route((_, args) => {
+      const ids = args.params === VIDEOS_PARAMS ? ['vid'] : ['one', 'two'];
+      const items = ids.map((id) => t(id, 'Alive', 'Daft Punk'));
+      return { sections: [{ title: '', items }], chips: [], next: null };
+    });
+    expect(await findOtherVersions(t('blocked', 'Alive', 'Daft Punk'), 'en')).toEqual([
+      'one',
+      'vid',
+      'two',
+    ]);
   });
 
   it('accepts a longer song title and either part order', () => {

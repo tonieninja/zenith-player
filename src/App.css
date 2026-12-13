@@ -7381,6 +7381,25 @@ html.window-occluded *::after {
   justify-content: flex-end;
 }
 
+.proxy-setting-field {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.proxy-setting-status {
+  flex: 1 0 100%;
+}
+/* czytnik ekranu ogłasza tylko obszar, który już stał na stronie, więc pusty zostaje, ale bez odstępu */
+.proxy-setting-status:empty {
+  margin-top: -12px;
+}
+.proxy-setting-field .settings-text-input {
+  flex: 1 1 260px;
+  width: auto;
+  max-width: none;
+}
+
 /* przyciski od lewej jak pole serwera, a pola na całą szerokość, żeby podpowiedź się mieściła */
 .relay-actions {
   justify-content: flex-start;

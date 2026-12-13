@@ -74,7 +74,7 @@ fn apply(p: String) {
     std::env::set_var("HTTPS_PROXY", &url);
     std::env::set_var("HTTP_PROXY", &url);
     if !has_env("NO_PROXY") {
-        std::env::set_var("NO_PROXY", "localhost,127.0.0.1,::1");
+        std::env::set_var("NO_PROXY", crate::proxy::DIRECT);
     }
 }
 

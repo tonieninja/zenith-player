@@ -182,36 +182,40 @@ fn open() {
 
 fn build(app: &AppHandle) -> Result<(), String> {
     let url: tauri::Url = START_URL.parse().map_err(|e| format!("{e}"))?;
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(url))
-        .title("Zenith")
-        .visible(false)
-        .focused(false)
-        .skip_taskbar(true)
-        .decorations(false)
-        .inner_size(960.0, 640.0)
-        .user_agent(crate::login_nav::user_agent())
-        .initialization_script(INIT_JS)
-        .on_navigation(|u| {
-            if u.host_str() == Some(REPLY_HOST) {
-                deliver(u);
-                return false;
-            }
-            allowed_host(u.host_str().unwrap_or("")) || u.scheme() == "about"
-        })
-        .on_page_load(|_w, p| {
-            if p.event() == PageLoadEvent::Finished
-                && p.url().host_str().map(allowed_host).unwrap_or(false)
-            {
-                LOADED.store(true, Ordering::SeqCst);
-            }
-        })
-        .additional_browser_args(&crate::windows::merged_webview_args())
-        .build()
-        .map(|_w| {
-            #[cfg(windows)]
-            let _ = _w.with_webview(skip_heavy);
-        })
-        .map_err(|e| e.to_string())
+    crate::proxy::through(WebviewWindowBuilder::new(
+        app,
+        LABEL,
+        WebviewUrl::External(url),
+    ))
+    .title("Zenith")
+    .visible(false)
+    .focused(false)
+    .skip_taskbar(true)
+    .decorations(false)
+    .inner_size(960.0, 640.0)
+    .user_agent(crate::login_nav::user_agent())
+    .initialization_script(INIT_JS)
+    .on_navigation(|u| {
+        if u.host_str() == Some(REPLY_HOST) {
+            deliver(u);
+            return false;
+        }
+        allowed_host(u.host_str().unwrap_or("")) || u.scheme() == "about"
+    })
+    .on_page_load(|_w, p| {
+        if p.event() == PageLoadEvent::Finished
+            && p.url().host_str().map(allowed_host).unwrap_or(false)
+        {
+            LOADED.store(true, Ordering::SeqCst);
+        }
+    })
+    .additional_browser_args(&crate::windows::merged_webview_args())
+    .build()
+    .map(|_w| {
+        #[cfg(windows)]
+        let _ = _w.with_webview(skip_heavy);
+    })
+    .map_err(|e| e.to_string())
 }
 
 // do tokenu wystarczy JS; obrazy, czcionki i media tylko zajmują pamięć i CPU renderera

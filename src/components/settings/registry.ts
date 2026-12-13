@@ -39,6 +39,7 @@ import { resetAudioOutput } from '../AudioOutputSettings';
 import { resetQuality } from '../../audio/quality';
 import { resetAutostart } from '../AutostartSetting';
 import { disableLocalApi } from '../LocalApiSetting';
+import { turnOffProxy } from '../ProxySetting';
 import { setPanelGap } from '../PanelGapSetting';
 import { resetRegion } from '../RegionSetting';
 import { saveStartPage } from '../StartPageSetting';
@@ -423,6 +424,12 @@ export const SETTINGS: SettingEntry[] = [
     cat: 'advanced',
     options: ['preloadDepth', 'preloadDepthDesc'],
     reset: () => setPreloadDepth(2),
+  },
+  {
+    id: 'proxy',
+    cat: 'advanced',
+    text: ['proxyTitle', 'proxyDesc'],
+    reset: turnOffProxy,
   },
   { id: 'logs', cat: 'advanced', text: ['logsTitle', 'logsDesc'], options: ['logsCopy'] },
 

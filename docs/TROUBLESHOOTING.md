@@ -6,7 +6,12 @@
   tokens and your user name are already removed. Proxies with their own root cert are fine.
 - **Playback stutters:** _Shift+I_ (or right-click the cover) opens stats for nerds with the codec, buffer,
   output latency and underruns. A screenshot of it helps in an issue.
-- **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks.
+- **Every track fails at school or work:** the network blocks YouTube. The error says so after three tracks. If you
+  have an HTTP, HTTPS or SOCKS5 proxy, enter it in _Settings → Advanced → Proxy_.
+- **A song isn't available in your country:** Zenith plays its music video, or the album version of a video, when that
+  one isn't blocked. The song is skipped only if every version is.
+- **YouTube asks to sign in on a VPN:** many people share that address, so YouTube wants proof you're not a bot. Sign
+  in, switch to another VPN server or use a proxy that isn't shared.
 - **Phone remote can't connect at school or in a hotel:** Windows marks that network as Public. Allow it in the
   remote's options (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
 - **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without

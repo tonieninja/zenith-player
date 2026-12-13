@@ -198,6 +198,30 @@ pub fn note_kind(video_id: &str, kind: &'static str) {
     }
 }
 
+fn says_unavailable(data: &Value) -> bool {
+    let (status, reason) = status_reason(data);
+    status == "UNPLAYABLE" && (reason.contains("unavailable") || reason.contains("not available"))
+}
+
+fn unavailable() -> &'static Mutex<HashMap<String, Vec<Client>>> {
+    static U: OnceLock<Mutex<HashMap<String, Vec<Client>>>> = OnceLock::new();
+    U.get_or_init(Default::default)
+}
+
+/// Jeden klient mówi tak też o filmie dla dzieci, który inny zagra; wszyscy goście to blokada kraju albo licencji.
+fn note_unavailable(video_id: &str, client: Client) {
+    let mut m = unavailable().lock().unwrap_or_else(|p| p.into_inner());
+    if m.len() >= 64 {
+        m.clear();
+    }
+    let said = m.entry(video_id.to_string()).or_default();
+    said.push(client);
+    let guests = crate::resolve_plan::GUEST_JS.iter();
+    if guests.chain([&Client::Visionos]).all(|c| said.contains(c)) {
+        note_kind(video_id, "region");
+    }
+}
+
 pub fn failure_of(video_id: &str) -> Option<&'static str> {
     kinds()
         .lock()
@@ -207,6 +231,10 @@ pub fn failure_of(video_id: &str) -> Option<&'static str> {
 }
 
 pub fn forget_failure(video_id: &str) {
+    unavailable()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .remove(video_id);
     kinds()
         .lock()
         .unwrap_or_else(|p| p.into_inner())
@@ -1028,6 +1056,9 @@ pub async fn client_once(
             spec.name, video_id, status, why
         ));
         note_kind(video_id, failure_kind(&data));
+        if says_unavailable(&data) {
+            note_unavailable(video_id, client);
+        }
         return None;
     }
     let list = candidates(&data);
@@ -1585,6 +1616,29 @@ mod tests {
         );
         calls_done(id);
         calls_done("budget00002");
+    }
+
+    #[test]
+    fn a_song_every_guest_client_calls_unavailable_is_blocked_here() {
+        use super::{
+            failure_of, forget_failure, note_kind, note_unavailable, says_unavailable, Client,
+        };
+        let reply = |reason: &str| json!({ "playabilityStatus": { "status": "UNPLAYABLE", "reason": reason } });
+        assert!(says_unavailable(&reply("Video unavailable")));
+        assert!(says_unavailable(&reply("This video is not available")));
+        assert!(!says_unavailable(&reply(
+            "This video is only available to Music Premium members"
+        )));
+        let id = "unavail0001";
+        note_kind(id, "blocked");
+        note_unavailable(id, Client::Visionos);
+        note_unavailable(id, Client::WebEmbedded);
+        assert_eq!(failure_of(id), Some("blocked"));
+        note_unavailable(id, Client::TvSamsung);
+        assert_eq!(failure_of(id), Some("region"));
+        forget_failure(id);
+        note_unavailable(id, Client::TvSamsung);
+        assert_eq!(failure_of(id), None);
     }
 
     #[test]

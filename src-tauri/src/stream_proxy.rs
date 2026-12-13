@@ -85,16 +85,24 @@ pub(crate) fn preferred_client() -> Option<&'static Client> {
 
 static PREFER_DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+// własne proxy ktoś włączył, żeby nie łączyć się wprost, więc tam druga droga to tylko nowe połączenie przez nie
+fn past_system_proxy(b: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    if crate::proxy::url().is_some() {
+        b
+    } else {
+        b.no_proxy()
+    }
+}
+
 fn direct_client() -> Option<&'static Client> {
     cached_client(&HTTP_DIRECT, || {
-        Client::builder()
+        let b = Client::builder()
             .pool_max_idle_per_host(8)
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
             .no_gzip()
-            .no_brotli()
-            .no_proxy()
-            .build()
+            .no_brotli();
+        past_system_proxy(b).build()
     })
 }
 
@@ -116,7 +124,7 @@ fn hedge_client(direct: bool) -> Option<&'static Client> {
             .no_gzip()
             .no_brotli();
         if direct {
-            b = b.no_proxy();
+            b = past_system_proxy(b);
         }
         b.build()
     })

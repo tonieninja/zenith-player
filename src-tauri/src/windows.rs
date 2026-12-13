@@ -37,11 +37,14 @@ pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkR
 const SAVING_ARGS: &str = " --renderer-process-limit=1 --in-process-gpu";
 
 pub fn merged_webview_args() -> String {
-    let base = if crate::safe_mode::on() {
+    let mut base = if crate::safe_mode::on() {
         WEBVIEW2_ARGS.replace(SAVING_ARGS, "")
     } else {
         WEBVIEW2_ARGS.to_string()
     };
+    if let Some(u) = crate::proxy::url() {
+        base += &format!(" --proxy-server=127.0.0.1:{}", u.port().unwrap_or_default());
+    }
     match std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
         Ok(extra) if !extra.trim().is_empty() => format!("{base} {}", extra.trim()),
         _ => base,
@@ -52,6 +55,8 @@ pub fn with_user_webview_args<R: tauri::Runtime>(mut ctx: tauri::Context<R>) -> 
     let args = merged_webview_args();
     for w in ctx.config_mut().app.windows.iter_mut() {
         w.additional_browser_args = Some(args.clone());
+        // WebView2 z własnymi argumentami to pole pomija i bierze adres z nich
+        w.proxy_url = crate::proxy::url().filter(|_| cfg!(target_os = "linux"));
     }
     ctx
 }
@@ -935,14 +940,18 @@ pub async fn open_lyrics_overlay(app: AppHandle) -> Result<(), String> {
             .unwrap_or((100.0, 100.0))
     });
 
-    let builder = WebviewWindowBuilder::new(&app, "lyrics-overlay", app_url("overlay.html")?)
-        .additional_browser_args(&merged_webview_args())
-        .enable_clipboard_access()
-        .title("Zenith Lyrics")
-        .inner_size(w, h)
-        .min_inner_size(420.0, 96.0)
-        .position(x, y)
-        .resizable(true);
+    let builder = crate::proxy::through(WebviewWindowBuilder::new(
+        &app,
+        "lyrics-overlay",
+        app_url("overlay.html")?,
+    ))
+    .additional_browser_args(&merged_webview_args())
+    .enable_clipboard_access()
+    .title("Zenith Lyrics")
+    .inner_size(w, h)
+    .min_inner_size(420.0, 96.0)
+    .position(x, y)
+    .resizable(true);
     let win = style_aux_window(builder)
         .build()
         .map_err(|e| e.to_string())?;
@@ -1130,15 +1139,19 @@ pub async fn open_lyrics_second_screen(app: AppHandle) -> Result<(), String> {
         saved_position(&app, "lyrics-second").unwrap_or(default_pos)
     };
 
-    let builder = WebviewWindowBuilder::new(&app, "lyrics-second", app_url("overlay.html")?)
-        .additional_browser_args(&merged_webview_args())
-        .enable_clipboard_access()
-        .title("Zenith Lyrics")
-        .resizable(true)
-        .min_inner_size(560.0, 260.0)
-        .inner_size(w, h)
-        .position(x, y)
-        .fullscreen(wl_full);
+    let builder = crate::proxy::through(WebviewWindowBuilder::new(
+        &app,
+        "lyrics-second",
+        app_url("overlay.html")?,
+    ))
+    .additional_browser_args(&merged_webview_args())
+    .enable_clipboard_access()
+    .title("Zenith Lyrics")
+    .resizable(true)
+    .min_inner_size(560.0, 260.0)
+    .inner_size(w, h)
+    .position(x, y)
+    .fullscreen(wl_full);
     let win = style_aux_window(builder)
         .build()
         .map_err(|e| e.to_string())?;
@@ -1182,15 +1195,19 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
             .unwrap_or((100.0, 100.0))
     });
 
-    let builder = WebviewWindowBuilder::new(&app, "mini-player", app_url("mini.html")?)
-        .additional_browser_args(&merged_webview_args())
-        .enable_clipboard_access()
-        .title("Zenith Mini")
-        .inner_size(w, h)
-        .min_inner_size(272.0, 82.0)
-        .position(x, y)
-        // rozmiar wylicza miniSize z widocznych części; układ się nie skaluje, a każda zmiana i tak go nadpisywała
-        .resizable(false);
+    let builder = crate::proxy::through(WebviewWindowBuilder::new(
+        &app,
+        "mini-player",
+        app_url("mini.html")?,
+    ))
+    .additional_browser_args(&merged_webview_args())
+    .enable_clipboard_access()
+    .title("Zenith Mini")
+    .inner_size(w, h)
+    .min_inner_size(272.0, 82.0)
+    .position(x, y)
+    // rozmiar wylicza miniSize z widocznych części; układ się nie skaluje, a każda zmiana i tak go nadpisywała
+    .resizable(false);
     let win = style_aux_window(builder)
         .build()
         .map_err(|e| e.to_string())?;

@@ -1154,6 +1154,16 @@ export async function findVideoTwin(song: Track, lang: Language): Promise<Track 
   );
 }
 
+/** Inne nagrania zablokowanego utworu: najpierw piosenka, potem teledysk, bo mają osobne licencje i blokady. */
+export async function findOtherVersions(track: Track, lang: Language): Promise<string[]> {
+  const [songs, video] = await Promise.all([
+    findSongTwins(track, lang),
+    findVideoTwin(track, lang).catch(() => undefined),
+  ]);
+  const ids = [songs[0], video?.id, ...songs.slice(1)];
+  return [...new Set(ids.filter((id) => id !== undefined))];
+}
+
 // Enter, zmiana języka i ponowienie potrafią zapytać o to samo naraz; drugie wywołanie czeka na pierwsze
 const searchInflight = new Map<string, Promise<SearchPage>>();
 

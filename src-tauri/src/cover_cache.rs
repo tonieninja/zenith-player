@@ -296,12 +296,40 @@ fn trim_sometimes() {
 /// Adres okładki pliku z dysku dla panelu systemowego, który przyjmuje tylko adresy.
 #[tauri::command(async)]
 pub fn local_art(id: String) -> Option<String> {
-    let f = local_file(544, &id)?;
+    file_url(&local_file(PANEL_PX, &id)?)
+}
+
+const PANEL_PX: u32 = 544;
+
+fn file_url(f: &Path) -> Option<String> {
     // souvlaki bierze wszystko po file:// jako ścieżkę Windows, więc bez trzeciego ukośnika
     if cfg!(windows) {
         return Some(format!("file://{}", f.display()));
     }
     url::Url::from_file_path(f).ok().map(String::from)
+}
+
+/// Okładka dla panelu systemu. Adres z sieci system pobrałby z pominięciem własnego proxy, więc z nim dostaje plik;
+/// None, dopóki pliku nie ma.
+pub fn panel_art(url: &str) -> Option<String> {
+    if !url.starts_with("http") || crate::proxy::url().is_none() {
+        return (!url.is_empty()).then(|| url.into());
+    }
+    let f = DIR.get()?.join(format!("{}.jpg", key(PANEL_PX, url)));
+    f.is_file().then(|| file_url(&f)).flatten()
+}
+
+/// Pobiera brakujący plik dla `panel_art` i daje znać, gdy już jest.
+pub fn fetch_panel_art(url: &str, ready: impl FnOnce() + Send + 'static) {
+    if url.is_empty() || panel_art(url).is_some() {
+        return;
+    }
+    let url = url.to_string();
+    tauri::async_runtime::spawn(async move {
+        if get(PANEL_PX, url.clone()).await.is_ok() && panel_art(&url).is_some() {
+            ready();
+        }
+    });
 }
 
 pub async fn get(px: u32, url: String) -> Result<Vec<u8>, u16> {

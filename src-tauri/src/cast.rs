@@ -196,7 +196,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
 
 // Chromecast w sieci domowej nie zna szyfrów postkwantowych, a aws-lc-rs wymaga NASM przy każdym budowaniu
 #[allow(deprecated)]
-fn provider() -> rustls::crypto::CryptoProvider {
+pub(crate) fn provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 

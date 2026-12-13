@@ -216,8 +216,8 @@ impl Player {
         if !self.st.url.is_empty() {
             put("xesam:url", Value::from(self.st.url.as_str()));
         }
-        if !self.st.art.is_empty() {
-            put("mpris:artUrl", Value::from(self.st.art.as_str()));
+        if let Some(art) = crate::cover_cache::panel_art(&self.st.art) {
+            put("mpris:artUrl", Value::from(art.as_str()));
         }
         if self.st.length_us > 0 {
             put("mpris:length", Value::from(self.st.length_us));
@@ -420,6 +420,9 @@ pub fn mpris_update(
         iface.get_mut().st = st.clone();
         *last = Some(st.clone());
         drop(last);
+        if meta_changed {
+            crate::cover_cache::fetch_panel_art(&st.art, move || cover_ready(app));
+        }
         let em = iface.signal_emitter();
         let p = iface.get();
         zbus::block_on(async {
@@ -445,6 +448,15 @@ pub fn mpris_update(
                 let _ = Player::seeked(em, pos).await;
             }
         });
+    });
+}
+
+fn cover_ready(app: AppHandle) {
+    std::thread::spawn(move || {
+        let Some(c) = conn(&app) else { return };
+        if let Ok(iface) = c.object_server().interface::<_, Player>(PATH) {
+            let _ = zbus::block_on(iface.get().metadata_changed(iface.signal_emitter()));
+        }
     });
 }
 
