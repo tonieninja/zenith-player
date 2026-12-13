@@ -184,7 +184,7 @@ fn nullish<const N: usize>(vals: [&Value; N]) -> Option<&Value> {
     vals.into_iter().find(|v| !v.is_null())
 }
 
-fn arr(v: &Value) -> &[Value] {
+pub(super) fn arr(v: &Value) -> &[Value] {
     v.as_array().map(Vec::as_slice).unwrap_or(&[])
 }
 
@@ -613,8 +613,22 @@ const BYLINE_TYPE_WORDS: &[&str] = &[
     "Episódio",
 ];
 
+/// Spójnik w języku interfejsu („et”, „und”, „oraz”) robiłby z tej samej pary innego wykonawcę w historii i scrobblach.
+pub(super) fn artist_names(runs: &[Value]) -> String {
+    let name = |r: &Value| {
+        let s = js_text(&r["text"]);
+        let word = s.trim();
+        let between = s.starts_with(char::is_whitespace) && s.ends_with(char::is_whitespace);
+        match between && !word.is_empty() && word.chars().all(char::is_alphabetic) {
+            true => " & ".into(),
+            false => s,
+        }
+    };
+    runs.iter().map(name).collect()
+}
+
 pub fn byline_from_runs(runs: &[Value]) -> String {
-    let joined = join_text(runs);
+    let joined = artist_names(runs);
     let parts: Vec<String> = joined
         .split('•')
         .map(squash)
@@ -1188,7 +1202,7 @@ fn all_tracks(obj: &Value, l: &Labels, out: &mut Vec<Track>) {
                 &panel["longBylineText"]["runs"],
                 &panel["shortBylineText"]["runs"],
             ]));
-            let byline = join_text(byline_runs);
+            let byline = artist_names(byline_runs);
             let artist = non_empty(byline.split(" • ").next().unwrap_or("").trim())
                 .unwrap_or_else(|| l.various_artists.clone());
             let track = track_of(panel, vid.clone(), "track", title, artist, Some(&vid));

@@ -22,10 +22,10 @@ mod parse;
 pub mod releases;
 
 use parse::{
-    about_text, account_profile, artist_header, chart_countries, continuation_token,
-    created_playlist_id, extract_all_tracks, find_renderer, home_chips, is_generated_mix_id,
-    like_status, mood_groups, page_library, parse_shelves, playlist_entries, playlist_head,
-    playlist_root, radio_chips, related_browse_id, runs_text, says_logged_in, says_logged_out,
+    about_text, account_profile, arr, artist_header, artist_names, chart_countries,
+    continuation_token, created_playlist_id, extract_all_tracks, find_renderer, home_chips,
+    is_generated_mix_id, like_status, mood_groups, page_library, parse_shelves, playlist_entries,
+    playlist_head, playlist_root, radio_chips, related_browse_id, says_logged_in, says_logged_out,
     search_chips, suggested_songs, suggestions, suggestions_token, AccountProfile, ArtistHeader,
     Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, Track,
 };
@@ -360,7 +360,7 @@ async fn playlist_page(
     // utwory albumu nie mają wykonawcy, a karta z artysty bywa samym „Album • 2019”; nagłówek go zna
     let album_artist = if browse_id.starts_with("MPRE") {
         find_renderer(&data, "musicResponsiveHeaderRenderer")
-            .map(|h| runs_text(&h["straplineTextOne"]))
+            .map(|h| artist_names(arr(&h["straplineTextOne"]["runs"])))
             .unwrap_or_default()
     } else {
         String::new()

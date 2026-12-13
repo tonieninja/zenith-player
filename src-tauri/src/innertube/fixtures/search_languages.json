@@ -1,0 +1,2675 @@
+{
+  "de": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicCardShelfRenderer": {
+              "title": {
+                "runs": [
+                  {
+                    "text": "Daft Punk",
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "subtitle": {
+                "runs": [
+                  { "text": "Künstler" },
+                  { "text": " • " },
+                  { "text": "67,4 Mio. Zuschauer/Monat" }
+                ]
+              },
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Beyond",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "RE_XX6jk2Lo",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [{ "text": "Titel" }, { "text": " • " }, { "text": "4:51" }]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "16 Mio. Wiedergaben" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "RE_XX6jk2Lo" }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Random Access Memories" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Album" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "2013" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPREb_K8qWMWVqXGi",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Voyager",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "OWiVJMgms9E",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Titel" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "55 Mio. Wiedergaben" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "OWiVJMgms9E" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Infinity Repeating (2013 Demo) [feat. Julian Casablancas+The Voidz]",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "f903wQHlE3w",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Titel" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": ", " },
+                              {
+                                "text": "Julian Casablancas",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCWhpbdGLnR8XtXLr0yl2nYA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " und " },
+                              {
+                                "text": "The Voidz",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCrAybpZxjq1B0rLp-OyJ0Gg",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "23 Mio. Wiedergaben" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "f903wQHlE3w" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Harder, Better, Faster, Stronger",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "yydNF8tuVmU",
+                                    "playerParams": "0gcJCTsC0OBS9m0t",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_SHOULDER"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Video" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UC_kRDKYrUlrbtrSiyu5Tflg",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "65 Mio. Aufrufe" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "yydNF8tuVmU" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Daft Punk Greatest Hits" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              {
+                                "text": "Brandon G",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UC5276ur6Uyfc2KoL62aZAzA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "78.539 Aufrufe" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLPL5A-FXHBxgj3Gfluaje-MuhXC5iBsZF5w",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Presenting Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              { "text": "YouTube Music" },
+                              { "text": " • " },
+                              { "text": "35 Songs" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "The Weeknd" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Künstler" },
+                              { "text": " • " },
+                              { "text": "251 Mio. Zuschauer/Monat" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UClYV6hHlupm_S_ObS1W-DYw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "DaftPunkFromDiscovery" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Profil" },
+                              { "text": " • " },
+                              { "text": "@DaftPunkFromDiscovery" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCv6FPOuOuhApVgyBzCFgThw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Daft Punk's Electronic Robots Evolution",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPEDyo2rM1F2gSY",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Folge" },
+                              { "text": " • " },
+                              { "text": "25. Feb." },
+                              { "text": " • " },
+                              {
+                                "text": "Podcast-Like Videos About Famous Peoples' Histories",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPSPPLYZOKfCFIusc",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "yo2rM1F2gSY" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Season 1" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Podcast" },
+                              { "text": " • " },
+                              {
+                                "text": "Music Musings Podcast",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCGBy9J3Kmt72MUDe5JSGqHg",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPSPPLHjah-Ded2-QoJ9elu_TrqWIuCDdfW4p5",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "es": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicCardShelfRenderer": {
+              "title": {
+                "runs": [
+                  {
+                    "text": "Daft Punk",
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "subtitle": {
+                "runs": [
+                  { "text": "Artista" },
+                  { "text": " • " },
+                  { "text": "71,4 M usuarios mensuales" }
+                ]
+              },
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Beyond",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "RE_XX6jk2Lo",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [{ "text": "Canción" }, { "text": " • " }, { "text": "4:51" }]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "16 M reproducciones" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "RE_XX6jk2Lo" }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Random Access Memories" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Álbum" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "2013" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPREb_K8qWMWVqXGi",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Around the World (Radio Edit)",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "ARfJ55bUAw0",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Canción" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "307 M reproducciones" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "ARfJ55bUAw0" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Infinity Repeating (2013 Demo) [feat. Julian Casablancas+The Voidz]",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "f903wQHlE3w",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Canción" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": ", " },
+                              {
+                                "text": "Julian Casablancas",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCWhpbdGLnR8XtXLr0yl2nYA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " y " },
+                              {
+                                "text": "The Voidz",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCrAybpZxjq1B0rLp-OyJ0Gg",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "23 M reproducciones" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "f903wQHlE3w" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Giorgio by Moroder (Official Audio)",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "zhl-Cs1-sG4",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Vídeo" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "51 M de visualizaciones" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "zhl-Cs1-sG4" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Lista de reproducción" },
+                              { "text": " • " },
+                              {
+                                "text": "Christian Isbej",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCoFVt4eejXLmpXI780jcMtA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "867 visualizaciones" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLPLZ0oqv-_vPEM",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Presenting Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Lista de reproducción" },
+                              { "text": " • " },
+                              { "text": "YouTube Music" },
+                              { "text": " • " },
+                              { "text": "35 canciones" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "The Weeknd" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Artista" },
+                              { "text": " • " },
+                              { "text": "259 M usuarios mensuales" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UClYV6hHlupm_S_ObS1W-DYw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "DaftPunkFromDiscovery" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Perfil" },
+                              { "text": " • " },
+                              { "text": "@DaftPunkFromDiscovery" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCv6FPOuOuhApVgyBzCFgThw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Daft Punk's Electronic Robots Evolution",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPEDyo2rM1F2gSY",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Episodio" },
+                              { "text": " • " },
+                              { "text": "25 feb" },
+                              { "text": " • " },
+                              {
+                                "text": "Podcast-Like Videos About Famous Peoples' Histories",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPSPPLYZOKfCFIusc",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "yo2rM1F2gSY" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Zantonlan's Album Review" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Pódcast" },
+                              { "text": " • " },
+                              {
+                                "text": "Zantonlan",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCgAVAsTFxX8i3Gs2gTmPGfQ",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPSPPLWE5Puyu_INhkdLVxxu3NZs-npjqmCi2O",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "fr": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicCardShelfRenderer": {
+              "title": {
+                "runs": [
+                  {
+                    "text": "Daft Punk",
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "subtitle": {
+                "runs": [
+                  { "text": "Artiste" },
+                  { "text": " • " },
+                  { "text": "71,4 M auditeurs/mois" }
+                ]
+              },
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Something About Us",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "URzOGF_QGls",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [{ "text": "Titre" }, { "text": " • " }, { "text": "3:53" }]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "232 M lectures" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "URzOGF_QGls" }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Random Access Memories" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Album" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "2013" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPREb_K8qWMWVqXGi",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Voyager",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "OWiVJMgms9E",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Titre" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "55 M lectures" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "OWiVJMgms9E" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Touch (feat. Paul Williams)",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "RRMbhEdmhYw",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Titre" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " et " },
+                              {
+                                "text": "Paul Williams",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCPtp29kketDMCRawl_lT2oQ",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "36 M lectures" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "RRMbhEdmhYw" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Daft Punk COVER - One More Time (KRX5 Remix)",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "lWEA_by_iy8",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_UGC"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Vidéo" },
+                              { "text": " • " },
+                              {
+                                "text": "KRX5",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCHItFG86orKROxINcQ_6iog",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "26 k vues" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "lWEA_by_iy8" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Best Of Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              {
+                                "text": "misterepicpants",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UC8TvRAUfEhL4LtWN9o1l60w",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "5,9 M de vues" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLPLdXJrX9OsbOVq2TKvUc3xGUp2Rm8nTUVh",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Presenting Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              { "text": "YouTube Music" },
+                              { "text": " • " },
+                              { "text": "35 titres" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "The Weeknd" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Artiste" },
+                              { "text": " • " },
+                              { "text": "259 M auditeurs/mois" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UClYV6hHlupm_S_ObS1W-DYw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Natália" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Profil" },
+                              { "text": " • " },
+                              { "text": "@rousseautumn" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCvH_PG1ka_g1E8klX17lE-A",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "[PODCAST] Daft Punk : récit du succès planétaire de deux illustres anonymes",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPEDkbuFjG35pL0",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Épisode" },
+                              { "text": " • " },
+                              { "text": "7 mars 2021" },
+                              { "text": " • " },
+                              {
+                                "text": "Code source, le podcast quotidien d'actualité du Parisien",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPSPPLw6E42YuVQ-GxPXzJP4oDjy7kaOVeiNti",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "kbuFjG35pL0" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Will Vargas" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Podcast" }] }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPSPOLfm2t3AAIU5AwP-BPSDog76nNmIfqpYB4Q",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "it": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicCardShelfRenderer": {
+              "title": {
+                "runs": [
+                  {
+                    "text": "Daft Punk",
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "subtitle": {
+                "runs": [
+                  { "text": "Artista" },
+                  { "text": " • " },
+                  { "text": "67,4 Mln ascoltatori mensili" }
+                ]
+              },
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Superheroes",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "mZdfvOuRvFc",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [{ "text": "Brano" }, { "text": " • " }, { "text": "3:58" }]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "44 Mln riproduzioni" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "mZdfvOuRvFc" }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Random Access Memories" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Album" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "2013" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPREb_K8qWMWVqXGi",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Voyager",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "OWiVJMgms9E",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Brano" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "55 Mln riproduzioni" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "OWiVJMgms9E" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Touch (feat. Paul Williams)",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "RRMbhEdmhYw",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Brano" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " e " },
+                              {
+                                "text": "Paul Williams",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCPtp29kketDMCRawl_lT2oQ",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "36 Mln riproduzioni" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "RRMbhEdmhYw" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Da Funk",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "mmi60Bd4jSs",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Video" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "41 Mln di visualizzazioni" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "mmi60Bd4jSs" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Best Of Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              {
+                                "text": "misterepicpants",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UC8TvRAUfEhL4LtWN9o1l60w",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "5,9 Mln di visualizzazioni" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLPLdXJrX9OsbOVq2TKvUc3xGUp2Rm8nTUVh",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Presenting Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              { "text": "YouTube Music" },
+                              { "text": " • " },
+                              { "text": "35 brani" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "The Weeknd" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Artista" },
+                              { "text": " • " },
+                              { "text": "251 Mln ascoltatori mensili" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UClYV6hHlupm_S_ObS1W-DYw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "daft punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Profilo" },
+                              { "text": " • " },
+                              { "text": "@daftpunk7519" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCqYzmWVTHBszT8J3VGC1zIw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "French Synthwave with a Daft Punk Flavor Marca Tatem - El-sa",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPEDclkGEPi6r_4",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Puntata" },
+                              { "text": " • " },
+                              { "text": "21 nov 2025" },
+                              { "text": " • " },
+                              {
+                                "text": "Synthwave Pro Music Spotlight",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPSPPLFMaM9KqWdTRP71qM01ybVUAJCyS9NeKX",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "clkGEPi6r_4" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Des Goûts Et Des Couleurs" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Podcast" }] }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPSPOLXpN2WBtCiQMoGYQcogKcad1PT_kfC_7XQ",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "pt": {
+    "contents": {
+      "sectionListRenderer": {
+        "contents": [
+          {
+            "musicCardShelfRenderer": {
+              "title": {
+                "runs": [
+                  {
+                    "text": "Daft Punk",
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              "subtitle": {
+                "runs": [
+                  { "text": "Artista" },
+                  { "text": " • " },
+                  { "text": "71,4 mi ouvintes mensais" }
+                ]
+              },
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Beyond",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "RE_XX6jk2Lo",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [{ "text": "Música" }, { "text": " • " }, { "text": "4:51" }]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Tocou 16 mi vezes" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "RE_XX6jk2Lo" }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "itemSectionRenderer": {
+              "contents": [
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Random Access Memories" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Álbum" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "2013" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPREb_K8qWMWVqXGi",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ALBUM"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Human After All",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "j_Wv4iVKbL0",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_ATV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Música" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Tocou 27 mi vezes" }] }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "j_Wv4iVKbL0" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Technologic",
+                                "navigationEndpoint": {
+                                  "watchEndpoint": {
+                                    "videoId": "D8K90hX4PrE",
+                                    "watchEndpointMusicSupportedConfigs": {
+                                      "watchEndpointMusicConfig": {
+                                        "musicVideoType": "MUSIC_VIDEO_TYPE_OMV"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Vídeo" },
+                              { "text": " • " },
+                              {
+                                "text": "Daft Punk",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCRr1xG_2WIDs18a6cIiCxeA",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "43 mi de visualizações" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "D8K90hX4PrE" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Daft Punk Essentials" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              {
+                                "text": "Ilan Maury",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCwPtNz_AtSuNVG01p-0leyQ",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              },
+                              { "text": " • " },
+                              { "text": "8,4 mil visualizações" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLPLqmMe-kkl4c3OAYDkBdoPPctCyRAsNe1f",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Presenting Daft Punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Playlist" },
+                              { "text": " • " },
+                              { "text": "YouTube Music" },
+                              { "text": " • " },
+                              { "text": "35 músicas" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "VLRDCLAK5uy_n20FRYQXNt1p1wS55Nj2r14IouO5weaYU",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PLAYLIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "The Weeknd" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Artista" },
+                              { "text": " • " },
+                              { "text": "259 mi ouvintes mensais" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UClYV6hHlupm_S_ObS1W-DYw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_ARTIST"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "daft punk" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Perfil" },
+                              { "text": " • " },
+                              { "text": "@daftpunk7519" }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "UCqYzmWVTHBszT8J3VGC1zIw",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              {
+                                "text": "Daft Punk Made Us Cry",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPEDILU16BkikFw",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_NON_MUSIC_AUDIO_TRACK_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Episódio" },
+                              { "text": " • " },
+                              { "text": "24 de fev. de 2021" },
+                              { "text": " • " },
+                              {
+                                "text": "JusMusic Channel",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "MPSPOLIpaq5ETh348VLJfJmyBcTvb9deRQ57n_w",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "playlistItemData": { "videoId": "ILU16BkikFw" }
+                  }
+                },
+                {
+                  "musicResponsiveListItemRenderer": {
+                    "flexColumns": [
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": { "runs": [{ "text": "Zantonlan's Album Review" }] }
+                        }
+                      },
+                      {
+                        "musicResponsiveListItemFlexColumnRenderer": {
+                          "text": {
+                            "runs": [
+                              { "text": "Podcast" },
+                              { "text": " • " },
+                              {
+                                "text": "Zantonlan",
+                                "navigationEndpoint": {
+                                  "browseEndpoint": {
+                                    "browseId": "UCgAVAsTFxX8i3Gs2gTmPGfQ",
+                                    "browseEndpointContextSupportedConfigs": {
+                                      "browseEndpointContextMusicConfig": {
+                                        "pageType": "MUSIC_PAGE_TYPE_USER_CHANNEL"
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    ],
+                    "navigationEndpoint": {
+                      "browseEndpoint": {
+                        "browseId": "MPSPPLWE5Puyu_INhkdLVxxu3NZs-npjqmCi2O",
+                        "browseEndpointContextSupportedConfigs": {
+                          "browseEndpointContextMusicConfig": {
+                            "pageType": "MUSIC_PAGE_TYPE_PODCAST_SHOW_DETAIL_PAGE"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

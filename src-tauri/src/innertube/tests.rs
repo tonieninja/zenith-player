@@ -11,6 +11,7 @@ const ARTIST: &str = include_str!("fixtures/artist_daft_punk.json");
 const HOME: &str = include_str!("fixtures/home_feed.json");
 const SONG_RADIO: &str = include_str!("fixtures/next_song_radio.json");
 const TUNED_RADIO: &str = include_str!("fixtures/next_radio_tuned.json");
+const SEARCH: &str = include_str!("fixtures/search_languages.json");
 
 pub const SIGNED: &str =
     "SAPISID=x; __Secure-1PSID=y1; __Secure-3PSID=y; __Secure-1PAPISID=one; __Secure-3PAPISID=three";
@@ -780,6 +781,45 @@ fn all_items(data: &Value) -> Vec<Track> {
         .into_iter()
         .flat_map(|s| s.items)
         .collect()
+}
+
+#[test]
+fn search_results_read_the_same_in_every_interface_language() {
+    let by_language = load(SEARCH);
+    for (lang, data) in by_language.as_object().unwrap() {
+        let items = all_items(data);
+        let mut rows = items.iter().map(|t| (t.kind, t.artist.as_str()));
+        let mut next = || rows.next().unwrap();
+        assert_eq!(next().0, "artist", "{lang}");
+        assert_eq!(next(), ("track", "Daft Punk"), "{lang}");
+        assert!(items[1].duration_sec.is_some_and(|s| s > 200.0), "{lang}");
+        assert_eq!(next(), ("album", "Daft Punk • 2013"), "{lang}");
+        assert_eq!(next(), ("track", "Daft Punk"), "{lang}");
+        // w nagraniu po portugalsku nie ma utworu dwóch wykonawców
+        if lang != "pt" {
+            let duo = next();
+            let two = [
+                "Daft Punk & Paul Williams",
+                "Daft Punk, Julian Casablancas & The Voidz",
+            ];
+            assert!(two.contains(&duo.1), "{lang}: {duo:?}");
+        }
+        for (kind, plain) in [
+            ("track", true),
+            ("playlist", true),
+            ("playlist", false),
+            ("artist", false),
+            ("profile", false),
+            ("track", false),
+            ("podcast", true),
+        ] {
+            let (k, artist) = next();
+            assert_eq!(k, kind, "{lang}");
+            // licznik wyświetleń i słowo typu nie mogą udawać wykonawcy
+            assert!(!plain || !artist.contains('•'), "{lang}: {artist}");
+        }
+        assert!(rows.next().is_none());
+    }
 }
 
 #[test]

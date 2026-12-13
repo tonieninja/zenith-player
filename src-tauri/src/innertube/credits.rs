@@ -55,7 +55,9 @@ fn song(data: &Value, id: &str) -> Option<(Credits, Option<String>)> {
 
 fn album_artist(data: &Value) -> String {
     let header = find_renderer(data, "musicResponsiveHeaderRenderer");
-    header.map_or_else(String::new, |h| runs_text(&h["straplineTextOne"]))
+    header.map_or_else(String::new, |h| {
+        artist_names(arr(&h["straplineTextOne"]["runs"]))
+    })
 }
 
 async fn ask(names: &Ctx, english: &Ctx, id: &str) -> Result<Credits, String> {
