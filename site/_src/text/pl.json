@@ -47,8 +47,8 @@
   "released": "Wydany {date}. <a>Co się zmieniło</a>",
   "checked": "{date} utwory zagrały bez problemu w automatycznym teście.",
   "also": "<a>Wszystkie pliki</a>: przenośne, ARM64, 32-bitowe, na Linuksa i macOS.",
-  "videoLabel": "Zenith odtwarza On &amp; On: kamera zbliża się do tekstu, źródło przełącza się na LRCLib i z powrotem, potem pauza, odtwarzanie i klik we wcześniejszą linijkę, która cofa utwór",
-  "videoCaption": "Widok tekstu w Zenicie. Utwór: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], muzyka od NoCopyrightSounds (<a>ncs.io/onandon</a>).",
+  "videoLabel": "Zenith odtwarza On &amp; On, a okno zmienia wygląd: styl Zenitha, Coral, Fjord, Pixel, na końcu czerń i biel",
+  "videoCaption": "Pięć stylów okna. Utwór: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], muzyka od NoCopyrightSounds (<a>ncs.io/onandon</a>).",
   "tracksTitle": "Co w środku",
   "tracks": [
     [
@@ -289,7 +289,7 @@
       ],
       "themes": [
         "Motywy",
-        "pięć stylów okna, ciemny albo jasny motyw, własne kolory i CSS",
+        "pięć stylów okna i 22 motywy kolorów, ciemne albo jasne, własne kolory i CSS",
         "własny CSS",
         "30 gotowych, jasne i ciemne"
       ],
