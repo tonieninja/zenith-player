@@ -282,7 +282,7 @@
       "karaoke": ["Gesang entfernen", "{yes}, auf deinem Computer", "{no}", "{no}"],
       "files": [
         "Deine Musikdateien",
-        "spielt sie von der Festplatte",
+        "spielt sie von der Festplatte, lädt sie auch hoch",
         "lädt sie zu YouTube Music hoch",
         "lädt sie zu YouTube Music hoch"
       ],
@@ -294,7 +294,7 @@
       ],
       "themes": [
         "Designs",
-        "dunkel, hell oder wie im System, eigene Farben und CSS",
+        "fünf Stile, dunkel oder hell, eigene Farben und CSS",
         "eigenes CSS",
         "30 fertige, hell und dunkel"
       ],

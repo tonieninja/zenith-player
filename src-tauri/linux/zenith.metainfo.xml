@@ -25,16 +25,20 @@
   <categories><category>AudioVideo</category><category>Audio</category><category>Player</category></categories>
   <screenshots>
     <screenshot type="default">
+      <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/player.png</image>
+      <caption>The player with lyrics that follow every word</caption>
+    </screenshot>
+    <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/home.png</image>
-      <caption>Home with moods, a featured album and Quick picks</caption>
+      <caption>The library with your favorites</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/explore.png</image>
-      <caption>Explore with new releases, charts and moods</caption>
+      <caption>Moods, moments and genres in Explore</caption>
     </screenshot>
     <screenshot>
       <image>https://raw.githubusercontent.com/tonieninja/zenith-player/main/assets/screenshots/plugins.png</image>
-      <caption>Features you switch on and off</caption>
+      <caption>Settings with a search and a switch for every feature</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>

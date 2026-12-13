@@ -35,10 +35,11 @@ const FACTS: [string, RegExp, number][] = [
   ['zenith.metainfo.xml', /(\d+) optional features/g, FEATURES],
   ['card-plugins.svg', /(\d+) optional features/g, FEATURES],
   ['README.md', /(\d+) MB of RAM/g, TRAY_RAM_MB],
-  ['README.md', /main window and mini player about (\d+) MB/g, RAM_BOTH],
-  ['README.md', /main window alone about (\d+) MB/g, RAM_WINDOW],
-  ['README.md', /with the mini player about (\d+) MB/g, RAM_MINI],
-  ['README.md', /in the tray alone (\d+) MB/g, TRAY_RAM_MB],
+  ['README.md', /RAM, window open[^|]*\|\s*\*\*(\d+) MB/g, RAM_WINDOW],
+  ['README.md', /RAM, playing from the tray\s*\|\s*\*\*(\d+) MB/g, TRAY_RAM_MB],
+  ['README.md', /With the mini player open Zenith takes about (\d+) MB/g, RAM_BOTH],
+  ['README.md', /about (\d+) MB when only the mini player is left/g, RAM_MINI],
+  ['README.md', /Windows download\s*\|\s*\*\*(\d+) MB/g, INSTALLER_MB],
   ['README.md', /(\d+) MB installer/g, INSTALLER_MB],
 ];
 

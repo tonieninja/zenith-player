@@ -277,7 +277,7 @@
       "karaoke": ["Wyciszanie wokalu", "{yes}, na twoim komputerze", "{no}", "{no}"],
       "files": [
         "Twoje pliki z muzyką",
-        "gra je z dysku",
+        "gra je z dysku, umie też wgrywać",
         "wgrywa do YouTube Music",
         "wgrywa do YouTube Music"
       ],
@@ -289,7 +289,7 @@
       ],
       "themes": [
         "Motywy",
-        "ciemny, jasny albo jak w systemie, własne kolory i CSS",
+        "pięć stylów okna, ciemny albo jasny motyw, własne kolory i CSS",
         "własny CSS",
         "30 gotowych, jasne i ciemne"
       ],
