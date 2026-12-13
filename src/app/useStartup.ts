@@ -182,6 +182,8 @@ export function useStartup({
       Math.abs(r.volume - volumeRef.current) > 0.001
     ) {
       setVolume(r.volume);
+      // efekty tego samego renderu czytają ref i oddałyby silnikowi poprzednią głośność
+      volumeRef.current = r.volume;
       audio.volume = r.volume;
       saveRememberedVolume(r.volume);
     }
