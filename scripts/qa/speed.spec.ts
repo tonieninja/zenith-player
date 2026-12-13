@@ -85,6 +85,8 @@ async function clickToSound({ page, invoke }: Running, click: () => Promise<void
   return heard - clicked;
 }
 
+const SONGS = [9, 8, 7, 6];
+
 const note = (s: string) => process.stdout.write(s + '\n');
 const add = (to: Samples, values: Record<string, number>, prefix = '') => {
   for (const [k, v] of Object.entries(values)) (to[prefix + k] ??= []).push(v);
@@ -137,22 +139,28 @@ test('speed', async () => {
         'resume after a pause': await clickToSound(app, () => play.click({ delay: 80 })),
       });
     }
-    if (!process.env.CI) {
+    await app.quit();
+  }
+  for (let i = 0; i < (process.env.CI ? 0 : RUNS); i += SONGS.length)
+    for (const [name, exe] of (i / SONGS.length) % 2 ? [...exes].reverse() : exes) {
+      note(`songs ${i + SONGS.length}/${RUNS}, ${name}`);
+      wipeProfile();
+      const app = await launch(exe);
+      await passOnboarding(app.page);
+      await muteVolume(app.page);
       await app.page.locator('[data-tour=search] input').fill('bach cello suite');
       await app.page.keyboard.press('Enter');
       const rows = app.page.locator('.search-results-list .search-result-type-track');
-      await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(3);
-      const picks = Array.from({ length: await rows.count() }, (_, i) => i).slice(2, 2 + RUNS);
+      await expect.poll(() => rows.count(), { timeout: 30_000 }).toBeGreaterThan(SONGS[0]);
       for (const kind of ['new song', 'song played before'])
-        for (const i of picks) {
-          const ms = await clickToSound(app, () => rows.nth(i).click({ delay: 80 }));
+        for (const row of SONGS) {
+          const ms = await clickToSound(app, () => rows.nth(row).click({ delay: 80 }));
           add(out[name], { [`${kind}, click to sound`]: ms });
           await app.page.waitForTimeout(500);
           await app.page.keyboard.press('Alt+ArrowLeft');
         }
+      await app.quit();
     }
-    await app.quit();
-  }
   rmSync(dir, { recursive: true, force: true });
 
   const rows = compare(out.base, out.head);
