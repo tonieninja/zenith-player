@@ -379,9 +379,9 @@ test('previous, shuffle, like, mute and volume send commands', async ({ page }) 
     .poll(() =>
       cmds()
         .slice(before)
-        .map((c) => c.cmd)
+        .map((c) => (c.cmd === 'volume' ? `volume ${c.value}` : c.cmd))
     )
-    .toEqual(expect.arrayContaining(['prev', 'shuffle', 'like', 'mute']));
+    .toEqual(expect.arrayContaining(['prev', 'shuffle', 'like', 'mute', 'volume 0.2']));
 });
 
 test('queue and search tabs are reachable', async ({ page }) => {

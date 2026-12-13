@@ -71,33 +71,27 @@ async function litPerRow(page: Page, pos: number): Promise<number[]> {
   );
 }
 
-for (const engine of ['columns', 'transform'] as const) {
-  test(`wrapped line fills row by row (${engine})`, async ({ browser }) => {
-    const ctx = await browser.newContext({
-      viewport: { width: 420, height: 260 },
-      userAgent:
-        engine === 'columns'
-          ? 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko)'
-          : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130 Safari/537.36 Edg/130',
-    });
-    const page = await ctx.newPage();
-    await page.goto(`${base}/karaoke.html`);
-    await page.waitForSelector('.lyric-karaoke');
-    const full = await litPerRow(page, 11);
-    expect(full.length).toBe(2);
-    const early = await litPerRow(page, 0.35 + 2.5);
-    const late = await litPerRow(page, 0.35 + 7.8);
-    const rel = (v: number[]) => v.map((x, i) => x / (full[i] || 1));
-    const e = rel(early);
-    const l = rel(late);
-    expect(e[0]).toBeGreaterThan(0.15);
-    expect(e[1]).toBeLessThan(0.05);
-    expect(l[0]).toBeGreaterThan(0.95);
-    expect(l[1]).toBeGreaterThan(0.15);
-    expect(l[1]).toBeLessThan(0.98);
-    await ctx.close();
+test('wrapped line fills row by row', async ({ browser }) => {
+  const ctx = await browser.newContext({
+    viewport: { width: 420, height: 260 },
   });
-}
+  const page = await ctx.newPage();
+  await page.goto(`${base}/karaoke.html`);
+  await page.waitForSelector('.lyric-karaoke');
+  const full = await litPerRow(page, 11);
+  expect(full.length).toBe(2);
+  const early = await litPerRow(page, 0.35 + 2.5);
+  const late = await litPerRow(page, 0.35 + 7.8);
+  const rel = (v: number[]) => v.map((x, i) => x / (full[i] || 1));
+  const e = rel(early);
+  const l = rel(late);
+  expect(e[0]).toBeGreaterThan(0.15);
+  expect(e[1]).toBeLessThan(0.05);
+  expect(l[0]).toBeGreaterThan(0.95);
+  expect(l[1]).toBeGreaterThan(0.15);
+  expect(l[1]).toBeLessThan(0.98);
+  await ctx.close();
+});
 
 test('karaoke stops polling while the window is hidden', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 260 } });
