@@ -244,6 +244,7 @@
         "nie mierzyłem",
         "~130 MB według README"
       ],
+      "start": ["Start", "gotowy do użycia po ~{ready} ms", "nie mierzyłem", "nie mierzyłem"],
       "signed": ["Podpisany instalator na Windows", "jeszcze nie", "{no}", "{yes}"],
       "lyrics": [
         "Zsynchronizowany tekst",
@@ -315,6 +316,7 @@
     "methodTitle": "Jak mierzyłem",
     "method": [
       "RAM: Windows 11, gra utwór ze zsynchronizowanym tekstem, suma wszystkich procesów aplikacji z Menedżera zadań, razem z oknem WWW. Mierzyłem tylko Zenitha. Liczba dla ytm-rs pochodzi z jego README, czyli z innego komputera.",
+      "Szybkość: Zenith na Windowsie 11 i Ryzenie 5 3600, mediany z {runs} przebiegów. Od uruchomienia programu do okna, którego można używać: {ready} ms. Od kliknięcia do dźwięku: {file} ms dla pliku z dysku, {known} ms dla utworu, który już grał, {fresh} ms dla nowego, a to zależy też od łącza. <a>Skrypty</a> są w repozytorium. Mierzą start, pamięć i procesor dowolnego odtwarzacza, więc wszystkie trzy możesz sprawdzić na swoim komputerze.",
       "Rozmiary: pliki z najnowszych wydań na GitHubie, zaokrąglone, w MiB, tak jak pokazuje je GitHub.",
       "Coś tu się nie zgadza albo jest nieaktualne? <a>Napisz zgłoszenie</a>, poprawię."
     ],

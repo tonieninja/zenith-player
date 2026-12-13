@@ -249,6 +249,12 @@
         "not measured here",
         "~130 MB according to its README"
       ],
+      "start": [
+        "Start",
+        "ready to use after ~{ready} ms",
+        "not measured here",
+        "not measured here"
+      ],
       "signed": ["Signed installer on Windows", "not yet", "{no}", "{yes}"],
       "lyrics": [
         "Synced lyrics",
@@ -320,6 +326,7 @@
     "methodTitle": "How I measured",
     "method": [
       "RAM: Windows 11, a song playing with synced lyrics, every process of the app in Task Manager added up, web view included. I measured only Zenith. The number for ytm-rs comes from its README, so it was taken on another computer.",
+      "Speed: Zenith on Windows 11 and a Ryzen 5 3600, medians of {runs} runs. From starting the program to a window you can use: {ready} ms. From a click to the sound: {file} ms for a file on the disk, {known} ms for a song played before, {fresh} ms for a new one, which also depends on your connection. <a>The scripts</a> are in the repository. They measure start, memory and CPU of any player, so you can check all three on your own computer.",
       "Sizes: files of the latest releases on GitHub, rounded, in MiB like GitHub shows them.",
       "Something here is wrong or out of date? <a>Open an issue</a> and I'll fix it."
     ],

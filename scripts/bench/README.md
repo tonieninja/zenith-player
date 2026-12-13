@@ -1,4 +1,27 @@
-# Soak test
+# Measuring Zenith and other players
+
+Everything here works from the outside, so it measures any desktop player on Windows the same way.
+
+## Start, memory, CPU and size
+
+```
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bench/app.ps1 -Exe "C:\path\to\player.exe"
+```
+
+Starts the program 20 times and takes the median time until its window shows up, then waits a minute for you to
+play a song with the lyrics open and samples memory and CPU of all its processes for two minutes. The program is
+killed between the starts, so save anything open in it first.
+
+To compare players fairly:
+
+- use the same computer, the same song and the same window size, with other programs closed
+- sign out everywhere or sign in everywhere, and start each player once by hand before measuring
+- an empty window counts as shown, so a player that shows a frame first and loads later looks faster than it is
+- write down the version of each player and of Windows
+
+How long Zenith takes inside, from a click to the first sample, is in [`scripts/qa`](../qa/README.md#speed).
+
+## Soak test
 
 Samples a running Zenith on Windows (`zenith-player.exe` and every WebView2 process under it) into a CSV,
 then checks the run for leaks.
@@ -27,7 +50,7 @@ CSV columns, all summed over the process tree:
 
 Rows are written as they're taken, so a run stopped with Ctrl+C keeps its data.
 
-## Summary
+### Summary
 
 Runs by itself at the end when `node` is on PATH. By hand:
 

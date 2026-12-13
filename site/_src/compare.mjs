@@ -3,6 +3,12 @@ import { day, html, layout, links, repo, LANGS } from './layout.mjs';
 export const CHECKED = { date: '2026-12-12', pear: '3.12.1', ytm: '0.4.2' };
 const PEAR = 'https://github.com/pear-devs/pear-desktop';
 const YTM = 'https://github.com/grapedjuice/ytm-rs';
+const METHOD_LINKS = [
+  [],
+  [repo('/tree/main/scripts/bench#readme')],
+  [],
+  [repo('/issues/new/choose')],
+];
 
 export function compare({ t, lang }) {
   const c = t.compare;
@@ -40,7 +46,7 @@ export function compare({ t, lang }) {
       <dl class="pick">${c.pick.map(([name, why]) => `<dt>${name}</dt><dd>${why}</dd>`)}</dl>
 
       <h2 id="method">${c.methodTitle}</h2>
-      ${c.method.map((p, i) => `<p>${i === 2 ? links(p, repo('/issues/new/choose')) : p}</p>`)}
+      ${c.method.map((p, i) => `<p>${links(p, ...METHOD_LINKS[i])}</p>`)}
 
       <p><a class="btn" href="${LANGS[lang]}#download">${c.back}</a></p>
     </article>

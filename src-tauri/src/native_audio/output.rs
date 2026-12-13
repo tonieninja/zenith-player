@@ -44,6 +44,7 @@ pub struct DeckOut {
     pub drained: AtomicBool,
     pub armed: AtomicBool,
     key: AtomicU64,
+    heard: AtomicU64,
 }
 
 pub fn key(rate: u32, bits: u32) -> u64 {
@@ -368,6 +369,9 @@ fn fill(
     }
     q.frames = q.frames.saturating_sub(n);
     if n > 0 {
+        if d.heard.swap(q.epoch, Ordering::Relaxed) != q.epoch {
+            crate::perf::first_sample();
+        }
         *cur = if unity && (target - g).abs() < 1e-3 {
             target
         } else {
@@ -540,7 +544,12 @@ pub fn start() -> bool {
                         }
                     }
                     if dev.is_none() {
+                        for d in &decks {
+                            d.heard.store(u64::MAX, Ordering::Relaxed);
+                        }
+                        crate::mark("device open start");
                         dev = Device::open(&decks, fake, want);
+                        crate::mark("device open end");
                         if dev.is_some() {
                             gone = None;
                         }

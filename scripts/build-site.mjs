@@ -63,13 +63,14 @@ const read = (file) => readFileSync(join(import.meta.dirname, '..', file), 'utf8
 const source = (file) => JSON.parse(read(`site/_src/${file}`));
 
 export function loadTexts(release) {
-  const { ramMb, features, sources } = source('facts.json');
+  const { ramMb, speed, features, sources } = source('facts.json');
   const values = {
     installer: sizeMb(release, 'x64-setup.exe'),
     deb: sizeMb(release, 'amd64.deb'),
     appimage: sizeMb(release, 'amd64.AppImage'),
     window: ramMb[1],
     tray: ramMb[3],
+    ...speed,
     features,
     sources: sources.length,
     languages: Object.keys(LANGS).length,
@@ -78,7 +79,7 @@ export function loadTexts(release) {
     typeof v === 'string'
       ? v
           .replace(/\{(\w+)\}/g, (all, key) => values[key] ?? all)
-          .replace(/(\d) (?=(?:MB|Mo)\b)/g, '$1\u00a0')
+          .replace(/(\d) (?=(?:MB|Mo|ms)\b)/g, '$1\u00a0')
       : Array.isArray(v)
         ? v.map(fill)
         : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, fill(x)]));

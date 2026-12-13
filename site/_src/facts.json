@@ -1,5 +1,6 @@
 {
   "ramMb": [160, 135, 40, 15],
+  "speed": { "runs": 20, "ready": 750, "file": 27, "known": 120, "fresh": 130 },
   "features": 45,
   "sources": [
     "LRCLib",

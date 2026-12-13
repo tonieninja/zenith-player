@@ -36,6 +36,7 @@ mod m3u;
 mod mpris;
 mod native_audio;
 mod opus_tags;
+mod perf;
 mod player;
 mod player_js;
 mod portable;
@@ -81,17 +82,7 @@ use tauri::{
     Emitter, Manager, RunEvent, WindowEvent,
 };
 
-pub(crate) fn mark(label: impl Into<String>) {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if !*ON.get_or_init(|| std::env::var("ZENITH_TRACE").as_deref() == Ok("1")) {
-        return;
-    }
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    eprintln!("[trace {ms}] {}", label.into());
-}
+pub(crate) use perf::mark;
 
 pub(crate) fn now_secs() -> u64 {
     std::time::SystemTime::now()
@@ -1093,6 +1084,7 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
+            mark("setup start");
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);
@@ -1181,6 +1173,7 @@ pub fn run() {
                 file_open::deliver(app.handle(), file_open::from_args(&args, &cwd));
             }
             wv2_mem::start_watch(app.handle());
+            mark("setup end");
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -1257,6 +1250,7 @@ pub fn run() {
         .invoke_handler(aux_gate(tauri::generate_handler![
             mpris_update,
             rpm_update_blocked,
+            perf::perf_marks,
             native_audio::zaudio_available,
             native_audio::zaudio_duck,
             native_audio::zaudio_duck_meter,

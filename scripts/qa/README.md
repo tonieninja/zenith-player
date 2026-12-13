@@ -16,16 +16,33 @@ it on every push and leaves out the YouTube song, which YouTube refuses to play 
 The test app never touches an installed Zenith. Its own profile, `%APPDATA%\com.zenithplayer.qa` and the same
 folder in `%LOCALAPPDATA%`, is deleted before each run.
 
-| Variable      | Meaning                                                         |
-| ------------- | --------------------------------------------------------------- |
-| `QA_EXE`      | another build to test, made with the same `--config`            |
-| `QA_KEEP=1`   | keep the profile from the last run, for example a signed-in one |
-| `QA_QUIET=1`  | start minimized, so the window doesn't take your keyboard       |
-| `QA_PORT`     | debugging port, 9223 by default                                 |
-| `QA_SOAK_MIN` | also run `soak.spec.ts` for this many minutes, usually 480      |
+| Variable      | Meaning                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------ |
+| `QA_EXE`      | another build to test, made with the same `--config`                                       |
+| `QA_KEEP=1`   | keep the profile from the last run, for example a signed-in one                            |
+| `QA_QUIET=1`  | start on a separate, invisible desktop, so the window doesn't take your screen or keyboard |
+| `QA_PORT`     | debugging port, 9223 by default                                                            |
+| `QA_SOAK_MIN` | also run `soak.spec.ts` for this many minutes, usually 480                                 |
 
 To keep a check you've just made by hand, put it in a new `*.spec.ts` here. `test` from `app.ts` gives it the
 window (`app.page`), Rust commands (`app.invoke`) and opening files (`app.open`).
+
+## Speed
+
+```
+QA_SPEED=20 pnpm qa speed
+QA_SPEED=20 QA_BASE_EXE=path/to/older/zenith-qa.exe pnpm qa speed
+```
+
+Starts Zenith 20 times with an empty profile and 20 times with a used one, clicks 20 local files, resumes 20
+times after a pause and clicks 20 songs from YouTube Music. Prints the medians: setup in Rust, the first render,
+the moment the window can be used, and the time from a click to the first sample handed to the sound card. The times come from marks that the
+app only keeps with `ZENITH_TRACE=1` (`src-tauri/src/perf.rs` and `performance.mark` in the window).
+
+With `QA_BASE_EXE` both builds start in turns and the run fails when a median gets worse by more than 10% and
+5 ms, and the difference is too regular to be noise. CI does this on every push against the last build from
+`main`, without the YouTube songs. If something is slower on purpose, run the workflow by hand on `main`: it
+measures without comparing and the next runs compare with that build. Use a release build for numbers you want to publish; the default is a debug one.
 
 ## Memory
 
