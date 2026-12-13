@@ -21,13 +21,13 @@ describe('spotify import dialog', () => {
 describe('mini player', () => {
   it('gives the seek bar a fixed box so hovering it does not move the title', () => {
     const seek = rule(miniCss, '.mini-seek');
-    expect(seek).toMatch(/height:\s*15px/);
+    expect(seek).toMatch(/height:\s*16px/);
     expect(seek).not.toMatch(/padding/);
   });
 
   it('shows a focus ring on every button', () => {
     expect(miniCss).toMatch(
-      /\.mini-btn:focus-visible,\s*\.mini-like:focus-visible,\s*\.mini-chip:focus-visible \{[^}]*outline: 2px solid/
+      /\.mini-btn:focus-visible,\s*\.mini-like:focus-visible,\s*\.mini-chip:focus-visible,\s*\.mini-mute:focus-visible,\s*\.mini-volume input:focus-visible \{[^}]*outline: 2px solid/
     );
   });
 });

@@ -13,6 +13,7 @@ export interface HeadlessNow {
   d: number | null;
   playing: boolean;
   rate: number;
+  volume: number;
 }
 
 export function listenHeadless(cb: (now: HeadlessNow) => void) {

@@ -53,7 +53,7 @@ export function useLinkEvents({
       else if (a.startsWith('seek:')) {
         const t = Number(a.slice(5));
         if (Number.isFinite(t) && t >= 0) seekToRef.current(t);
-      }
+      } else if (a === 'mute' || a.startsWith('volume:')) hotkeyActionRef.current?.(a);
     });
     const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
     const release = listen<string>('zenith-release', (e) => void openReleaseRef.current(e.payload));

@@ -396,6 +396,7 @@ export default function App() {
     modes,
     controls,
     sound,
+    setVolumeTo: volumeUi.setVolumeTo,
   });
   const { openSettingsRef } = useShortcuts({
     pageHistory,
@@ -554,6 +555,7 @@ export default function App() {
         miniLyricsActive={miniLyricsActive}
         isSaved={isSaved}
         isSavedRef={isSavedRef}
+        setVolumeTo={volumeUi.setVolumeTo}
         radioRef={radioRef}
         radioLangRef={radioLangRef}
         langRef={langRef}

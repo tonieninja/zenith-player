@@ -221,7 +221,16 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
         (g - volume_gain(0.5) as f32).abs() < 1e-6,
         "gapless deck gain {g}"
     );
-    run_cmd(Cmd::Volume { v: 0.8 });
+
+    headless::action("mute");
+    assert_eq!(headless::remote_state()["muted"], true);
+    headless::action("volume:NaN");
+    headless::action("volume:0.8");
+    let s = headless::remote_state();
+    assert!(
+        s["muted"] == false && s["volume"] == 0.8,
+        "slider unmutes: {s}"
+    );
 
     // tempo ustawione, zanim plik się wczytał, obowiązuje od pierwszej próbki
     run_cmd(Cmd::SetSrc {

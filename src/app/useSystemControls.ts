@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { chapterJump } from '../audio/marks';
+import { useLatest } from '../hooks/useLatest';
 import { pushToast } from '../components/Toast';
 import { castCmd } from '../hooks/useCast';
 import { pluginManager } from '../plugins';
@@ -8,9 +9,7 @@ import { registerAutoPauseCallback } from '../plugins/autoPauseBlur';
 import { registerDualSenseHandler } from '../plugins/dualSense';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from '../plugins/keyboardShortcuts';
 import { registerMediaSessionHandlers, setMprisExtras } from '../plugins/mediaSession';
-import { saveRememberedVolume } from '../plugins/rememberVolume';
 import { registerSleepTimerCallback } from '../plugins/sleepTimer';
-import { rampVolume } from '../plugins/smoothVolume';
 import type { LoopMode } from '../types/views';
 import type { CastState } from './useCastState';
 import type { Controls } from './useControls';
@@ -30,6 +29,7 @@ interface SystemControlsDeps {
   modes: QueueModes;
   controls: Controls;
   sound: Sound;
+  setVolumeTo: (v: number) => void;
 }
 
 export function useSystemControls({
@@ -41,7 +41,9 @@ export function useSystemControls({
   modes,
   controls,
   sound,
+  setVolumeTo,
 }: SystemControlsDeps) {
+  const setVolumeToRef = useLatest(setVolumeTo);
   const { pluginStates } = plugins;
   const { goBackRef, goForwardRef } = pageHistory;
   const { marksRef } = seek;
@@ -53,14 +55,13 @@ export function useSystemControls({
     progressRef,
     setLoopMode,
     volumeRef,
-    setVolume,
     volume,
     loopMode,
     shuffleOn,
   } = player;
   const { togglePlayRef, playNextRef, playPrevRef, seekToRef, toggleMuteRef, toggleSaveRef } =
     controls;
-  const { castActiveRef, castStatusRef, castSetVolume, playbackTime } = castState;
+  const { castActiveRef, castStatusRef, playbackTime } = castState;
   const { toggleShuffleRef } = modes;
   const { applyRateRef, effects } = sound;
   const hotkeyActionRef = useRef<((action: string) => void) | null>(null);
@@ -126,20 +127,13 @@ export function useSystemControls({
     };
     const volumeBase = () =>
       (castActiveRef.current ? castStatusRef.current?.volume : undefined) ?? volumeRef.current;
-    const applyVolume = (raw: number) => {
-      const v = Math.min(1, Math.max(0, raw));
-      if (castActiveRef.current) return castSetVolume(v);
-      setVolume(v);
-      rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
-      saveRememberedVolume(v);
-    };
+    const applyVolume = (v: number) => setVolumeToRef.current(Math.min(1, Math.max(0, v)));
     hotkeyActionRef.current = onHotkey;
     registerKeyboardHandler(onHotkey);
   }, [
     applyRateRef,
     audio,
     castActiveRef,
-    castSetVolume,
     castStatusRef,
     durationRef,
     goBackRef,
@@ -152,7 +146,7 @@ export function useSystemControls({
     seekToRef,
     setIsPlaying,
     setLoopMode,
-    setVolume,
+    setVolumeToRef,
     toggleMuteRef,
     togglePlayRef,
     toggleSaveRef,

@@ -6,8 +6,10 @@ import { ZenithPlugin } from './types';
 
 // tekst pod sterowaniem; przełącznik działa z mini okna i z ustawień wtyczki
 export const miniLyrics = storedFlag('zenith_mini_lyrics');
+// kwadrat z okładką na całe okno zamiast paska
+export const miniCard = storedFlag('zenith_mini_card');
 
-export const MINI_PARTS = ['play', 'seek', 'like', 'prev', 'next'] as const;
+export const MINI_PARTS = ['play', 'seek', 'like', 'prev', 'next', 'volume'] as const;
 export type MiniPart = (typeof MINI_PARTS)[number];
 
 // zapisujemy ukrycie, więc brak wpisu (np. nowa instalacja) znaczy, że element jest widoczny
@@ -20,11 +22,13 @@ export interface MiniPlayerPayload {
   artist: string;
   trackId?: string;
   coverUrl?: string;
+  coverLarge?: string;
   progress: number;
   rate?: number;
   duration: number;
   isPlaying: boolean;
   liked?: boolean;
+  volume?: number;
 }
 
 export async function pushMiniPlayerState(payload: MiniPlayerPayload) {
@@ -53,7 +57,7 @@ export const miniPlayerPlugin: ZenithPlugin = {
   id: 'mini-player',
   name: 'Mini player',
   description:
-    'Compact always-on-top player with cover, a seekable timeline, like button and optional synced lyrics.',
+    'Compact always-on-top player with cover, a seekable timeline, volume, like button and optional synced lyrics.',
   defaultEnabled: false,
   async onEnable() {
     await openMini();
@@ -63,14 +67,30 @@ export const miniPlayerPlugin: ZenithPlugin = {
   },
 };
 
-export type MiniLayout = Record<'play' | 'seek' | 'prev' | 'next', boolean> & { lyrics: boolean };
+export type MiniLayout = Record<'play' | 'seek' | 'prev' | 'next' | 'volume', boolean> & {
+  lyrics: boolean;
+  card: boolean;
+};
 
-/** Rozmiar okna z widocznych części: przyciski i pasek dokładają tylko swoje miejsce, tytuł ma stałe 176 px. */
+/** Rozmiar okna z widocznych części: w pasku przyciski dokładają tylko swoje miejsce, kwadrat ma stały bok. */
 export function miniSize(show: MiniLayout): { w: number; h: number } {
-  const btns = [show.prev && 34, show.play && 40, show.next && 34].filter(Boolean) as number[];
-  // padding okna 28, okładka z odstępem 68, tytuł 176; sterowanie: przyciski, odstępy 6, margines 14 i odstęp 12
-  const controls = btns.length ? btns.reduce((a, b) => a + b, 0) + (btns.length - 1) * 6 + 26 : 0;
-  // z tekstem wiersz wyznacza okładka 56 px (pasek postępu mieści się obok), więc wysokość nie zależy od paska
-  const h = show.lyrics ? 152 : show.seek ? 96 : 82;
-  return { w: 28 + 68 + 176 + controls, h };
+  if (show.card) return { w: 288, h: show.lyrics ? 354 : 288 };
+  const btns = [show.prev && 32, show.play && 36, show.next && 32].filter(Boolean) as number[];
+  // padding okna 28, okładka z odstępem 68, tytuł 198; sterowanie: przyciski, odstępy 6 i 12 od tytułu
+  const controls = btns.length ? btns.reduce((a, b) => a + b, 0) + (btns.length - 1) * 6 + 12 : 0;
+  const rail = show.seek || show.volume;
+  return { w: 28 + 68 + 198 + controls, h: (rail ? 104 : 82) + (show.lyrics ? 66 : 0) };
+}
+
+type Spot = { x: number; y: number };
+type Box = { width: number; height: number };
+
+/** Miejsce okna po zmianie rozmiaru: zostaje przy bliższym boku ekranu i w całości w obszarze roboczym. */
+export function miniSpot(pos: Spot, old: Box, size: Box, area: Spot & Box): Spot {
+  const right = pos.x + old.width / 2 > area.x + area.width / 2;
+  const x = right ? pos.x + old.width - size.width : pos.x;
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + area.width - size.width)),
+    y: Math.max(area.y, Math.min(pos.y, area.y + area.height - size.height)),
+  };
 }

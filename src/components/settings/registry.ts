@@ -14,7 +14,7 @@ import { EQ_PRESETS, setEqBands, setNormLevel, setPeq } from '../../plugins/equa
 import { setFadePauseMs } from '../../plugins/fadeOnPause';
 import { DEFAULT_HOTKEYS, saveHotkeyBindings } from '../../plugins/globalHotkeys';
 import { resetOverlaySettings, setLyricsSyncOffset } from '../../plugins/lyricsOverlay';
-import { miniHidden, miniLyrics } from '../../plugins/miniPlayer';
+import { miniCard, miniHidden, miniLyrics } from '../../plugins/miniPlayer';
 import {
   downloadLyrics,
   downloadTags,
@@ -334,8 +334,16 @@ export const SETTINGS: SettingEntry[] = [
   {
     id: 'mini-player',
     cat: 'look',
-    options: ['miniLyrics', 'miniShowPlay', 'miniShowSeek', 'miniShowLike'],
+    options: [
+      'miniCard',
+      'miniLyrics',
+      'miniShowPlay',
+      'miniShowSeek',
+      'miniShowLike',
+      'miniShowVolume',
+    ],
     reset: () => {
+      miniCard.reset();
       miniLyrics.reset();
       for (const f of Object.values(miniHidden)) f.reset();
     },

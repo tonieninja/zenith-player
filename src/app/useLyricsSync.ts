@@ -8,6 +8,7 @@ import {
   pushLyricsOverlay,
   setMiniLyricsTarget,
 } from '../plugins/lyricsOverlay';
+import { useLatest } from '../hooks/useLatest';
 import { pushMiniPlayerState } from '../plugins/miniPlayer';
 import { trackCover } from '../utils/covers';
 import type { CastState } from './useCastState';
@@ -51,6 +52,24 @@ export function useLyricsSync({
     lyricsRef,
   } = lyricsState;
   const { playbackTime, playbackRunning, castPlayer } = castState;
+  const volume = castState.shownMuted ? 0 : castState.shownVolume;
+  const pushMiniRef = useLatest((progress: number, playing: boolean, rate?: number) => {
+    if (!currentTrackIdRef.current) return;
+    const m = overlayMetaRef.current;
+    void pushMiniPlayerState({
+      liked: isSavedRef.current,
+      title: m.title,
+      artist: m.artist,
+      coverUrl: m.miniCover,
+      coverLarge: m.coverUrl,
+      trackId: m.trackId,
+      progress,
+      duration: durationRef.current,
+      isPlaying: playing,
+      rate,
+      volume,
+    });
+  });
   useEffect(() => {
     const idx = getActiveLyricIndex(
       lyrics?.synced,
@@ -291,26 +310,16 @@ export function useLyricsSync({
       );
     }
     if (pluginStates['mini-player'] && changed) {
-      pushMiniPlayerState({
-        liked: isSavedRef.current,
-        title: currentTrack.title,
-        artist: currentTrack.artist,
-        trackId: currentTrack.id,
-        coverUrl: trackCover(currentTrack, true),
-        progress: progressRef.current,
-        duration: durationRef.current,
-        isPlaying: isPlayingRef.current,
-      });
+      pushMiniRef.current(progressRef.current, isPlayingRef.current);
     }
   }, [
     pluginStates,
     currentTrack,
     lyrics,
     isPlaying,
-    durationRef,
     isPlayingRef,
-    isSavedRef,
     miniLyricsActive,
+    pushMiniRef,
     overlayMetaRef,
     progressRef,
     activeLyricLineRef,
@@ -324,22 +333,12 @@ export function useLyricsSync({
     const miniOn = pluginStates['mini-player'];
     if (!miniOn) return;
 
-    const send = () => {
-      const track = currentTrackIdRef.current;
-      if (!track) return;
-      const m = overlayMetaRef.current;
-      pushMiniPlayerState({
-        liked: isSavedRef.current,
-        title: m.title,
-        artist: m.artist,
-        coverUrl: m.miniCover,
-        trackId: m.trackId,
-        progress: playbackTime() || progressRef.current,
-        duration: durationRef.current,
-        isPlaying: playbackRunning(),
-        rate: audio.playbackRate,
-      });
-    };
+    const send = () =>
+      pushMiniRef.current(
+        playbackTime() || progressRef.current,
+        playbackRunning(),
+        audio.playbackRate
+      );
     let iv = 0;
     // w pauzie zegar mini stoi, więc odświeżanie co 4 s tylko budziłoby oba procesy
     const sync = () => {
@@ -357,17 +356,15 @@ export function useLyricsSync({
   }, [
     pluginStates,
     audio,
-    currentTrackIdRef,
-    durationRef,
     isSaved,
-    isSavedRef,
     miniLyricsActive,
     playbackTime,
     playbackRunning,
     castPlayer,
+    volume,
+    pushMiniRef,
     overlayPluginsOnRef,
     secondScreenLyricsRef,
-    overlayMetaRef,
     progressRef,
   ]);
 
@@ -391,20 +388,6 @@ export function useLyricsSync({
         { secondScreen: secondScreenLyricsRef.current, force: true }
       );
     };
-    const pushMiniNow = () => {
-      if (!currentTrackIdRef.current) return;
-      const m = overlayMetaRef.current;
-      void pushMiniPlayerState({
-        liked: isSavedRef.current,
-        title: m.title,
-        artist: m.artist,
-        coverUrl: m.miniCover,
-        trackId: m.trackId,
-        progress: progressRef.current,
-        duration: durationRef.current,
-        isPlaying: isPlayingRef.current,
-      });
-    };
     const unlisteners: Array<() => void> = [];
     let disposed = false;
     const keep = (fn: () => void) => {
@@ -413,7 +396,7 @@ export function useLyricsSync({
     };
     listen('zenith-overlay-ready', pushOverlayNow).then(keep);
     listen('zenith-mini-ready', () => {
-      pushMiniNow();
+      pushMiniRef.current(progressRef.current, isPlayingRef.current);
       pushOverlayNow();
     }).then(keep);
     window.addEventListener(OVERLAY_SETTINGS_EVENT, pushOverlayNow);
@@ -425,13 +408,12 @@ export function useLyricsSync({
   }, [
     activeLyricLineRef,
     currentTrackIdRef,
-    durationRef,
     isPlayingRef,
-    isSavedRef,
     lyricsRef,
     overlayMetaRef,
     overlayPluginsOnRef,
     progressRef,
+    pushMiniRef,
     secondScreenLyricsRef,
   ]);
 }

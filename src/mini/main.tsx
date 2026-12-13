@@ -21,7 +21,7 @@ import {
   PhysicalPosition,
   PhysicalSize,
 } from '@tauri-apps/api/window';
-import { Heart, MicVocal } from 'lucide-react';
+import { AppWindow, Heart, Image, MicVocal, Volume1, Volume2, VolumeX } from 'lucide-react';
 import type { Track } from '../api/youtube';
 import type { Strings } from '../i18n';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
@@ -31,7 +31,14 @@ import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
 import type { LyricsResult } from '../api/youtube';
 import type { OverlayLyricsLine, OverlayPayload } from '../overlay/types';
 import { getLyricsSyncOffset } from '../plugins/lyricsOverlay';
-import { miniHidden, miniLyrics, miniSize, type MiniPlayerPayload } from '../plugins/miniPlayer';
+import {
+  miniCard,
+  miniHidden,
+  miniLyrics,
+  miniSize,
+  miniSpot,
+  type MiniPlayerPayload,
+} from '../plugins/miniPlayer';
 import {
   headlessLyrics,
   headlessToggleLike,
@@ -41,6 +48,7 @@ import {
 } from '../utils/headlessFeed';
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import { coverLedColor } from '../utils/coverTheme';
+import { applyWheelVolume } from '../utils/dom';
 import { formatTime } from '../utils/playback';
 import {
   auxEmit,
@@ -87,9 +95,13 @@ type MiniLyricsState = {
   unreachable?: boolean;
 };
 
-// okno rośnie w dół: zaparkowane przy dolnej krawędzi wyjechałoby za ekran, więc wraca w obszar roboczy
-async function fitOnScreen(width: number, height: number) {
+type Place = { pos: { x: number; y: number }; size: { width: number; height: number } };
+// okno odsunięte od krawędzi po powiększeniu wraca po zmniejszeniu dokładnie tam, gdzie stało
+let parked: { from: Place; at: Place['pos'] } | null = null;
+
+async function fitOnScreen(width: number, height: number, resized: boolean) {
   const win = getCurrentWindow();
+  const old = await win.outerSize();
   // skala strony obejmuje też powiększenie tekstu w systemie, którego skala okna nie zna
   const dpr = window.devicePixelRatio;
   await win.setSize(new PhysicalSize(Math.round(width * dpr), Math.round(height * dpr)));
@@ -99,10 +111,14 @@ async function fitOnScreen(width: number, height: number) {
     win.outerSize(),
   ]);
   if (!mon) return;
-  const { position: a, size: s } = mon.workArea;
-  const x = Math.max(a.x, Math.min(pos.x, a.x + s.width - size.width));
-  const y = Math.max(a.y, Math.min(pos.y, a.y + s.height - size.height));
-  if (x !== pos.x || y !== pos.y) await win.setPosition(new PhysicalPosition(x, y));
+  const { position, size: work } = mon.workArea;
+  const area = { x: position.x, y: position.y, width: work.width, height: work.height };
+  const still = parked?.at.x === pos.x && parked.at.y === pos.y;
+  // świeże okno ma rozmiar z Rusta, a nie z poprzedniego układu, więc nie ma którego boku trzymać
+  const from = still && parked ? parked.from : { pos, size: resized ? old : size };
+  const at = miniSpot(from.pos, from.size, size, area);
+  parked = { from, at };
+  if (at.x !== pos.x || at.y !== pos.y) await win.setPosition(new PhysicalPosition(at.x, at.y));
 }
 
 const act = (action: string) => void auxEmit('zenith-mini-action', action);
@@ -128,6 +144,41 @@ function CloseButton({ label }: { label: string }) {
         <path d="M6 6l12 12M18 6L6 18" />
       </svg>
     </button>
+  );
+}
+
+function Volume({
+  value,
+  t,
+  onMute,
+  onChange,
+}: {
+  value: number;
+  t: Strings;
+  onMute: () => void;
+  onChange: (v: number) => void;
+}) {
+  const Icon = value === 0 ? VolumeX : value < 0.5 ? Volume1 : Volume2;
+  const label = value === 0 ? t.unmute : t.mute;
+  const pct = `${Math.round(value * 100)}%`;
+  return (
+    <div className="mini-volume">
+      <button type="button" className="mini-mute" onClick={onMute} aria-label={label} title={label}>
+        <Icon size={15} />
+      </button>
+      <input
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        aria-label={t.volume}
+        aria-valuetext={pct}
+        title={pct}
+        style={{ '--v': pct } as CSSProperties}
+      />
+    </div>
   );
 }
 
@@ -367,13 +418,17 @@ function MiniApp() {
   const [headNow, setHeadNow] = useState<HeadlessNow | null>(null);
   const headTrackRef = useRef<Track | null>(null);
   const showLyrics = miniLyrics.useValue();
+  const card = miniCard.useValue();
   const hide = {
     play: miniHidden.play.useValue(),
     seek: miniHidden.seek.useValue(),
     like: miniHidden.like.useValue(),
     prev: miniHidden.prev.useValue(),
     next: miniHidden.next.useValue(),
+    volume: miniHidden.volume.useValue(),
   };
+  const volumeRef = useRef(1);
+  const volumeAtRef = useRef(-Infinity);
   const clockRef = useRef<Clock>({ progress: 0, at: 0, playing: false, rate: 1 });
 
   const anchor = (progress: number, playing: boolean, rate?: number) => {
@@ -385,12 +440,29 @@ function MiniApp() {
     clockRef.current = { progress, at: performance.now(), playing, rate: r };
   };
 
+  // echo z głównego okna spóźnia się za suwakiem i kółkiem, więc tuż po własnej zmianie cofałoby głośność
+  const heardVolume = (v?: number) => {
+    if (v !== undefined && performance.now() - volumeAtRef.current > 600) volumeRef.current = v;
+    return volumeRef.current;
+  };
+  const changeVolume = (v: number) => {
+    if (v === volumeRef.current) return;
+    volumeRef.current = v;
+    volumeAtRef.current = performance.now();
+    act(`volume:${v.toFixed(3)}`);
+    setData((prev) => prev && { ...prev, volume: v });
+  };
+  const toggleMute = () => {
+    volumeAtRef.current = -Infinity;
+    act('mute');
+  };
+
   useEffect(() => {
     const stateReady = listen<MiniPlayerPayload>('zenith-mini-state', (e) => {
       headTrackRef.current = null;
       setHeadNow(null);
       anchor(e.payload.progress, e.payload.isPlaying, e.payload.rate);
-      setData(e.payload);
+      setData({ ...e.payload, volume: heardVolume(e.payload.volume) });
     });
     const lyricsReady = listen<OverlayPayload>('zenith-mini-lyrics', (e) => {
       const p = e.payload;
@@ -413,11 +485,13 @@ function MiniApp() {
         artist: tr.artist,
         trackId: tr.id,
         coverUrl: tr.coverSmall || tr.cover,
+        coverLarge: tr.coverLarge || tr.cover,
         progress: now.t,
         duration: now.d ?? tr.durationSec ?? 0,
         isPlaying: now.playing,
         rate: now.rate,
         liked: prev?.trackId === tr.id ? prev.liked : isFavorite(tr.id),
+        volume: heardVolume(now.volume),
       }));
       setHeadNow((prev) => (prev?.track.id === tr.id ? prev : now));
     });
@@ -461,15 +535,19 @@ function MiniApp() {
     seek: !hide.seek,
     prev: !hide.prev,
     next: !hide.next,
+    volume: !hide.volume,
     lyrics: showLyrics,
+    card,
   });
+  const fittedRef = useRef(false);
   useEffect(() => {
-    const fit = () => {
+    const fit = (resized = false) => {
       if (Math.abs(window.innerWidth - wantW) < 2 && Math.abs(window.innerHeight - wantH) < 2)
         return;
-      void fitOnScreen(wantW, wantH).catch(() => undefined);
+      void fitOnScreen(wantW, wantH, resized).catch(() => undefined);
     };
-    fit();
+    fit(fittedRef.current);
+    fittedRef.current = true;
     // rozmiaru nie zmienia użytkownik, więc inny niż liczony to skutek przejścia na monitor o innej skali
     let timer = 0;
     const onResize = () => {
@@ -520,7 +598,26 @@ function MiniApp() {
         aria-label={showLyrics ? t.auxLyricsHide : t.auxLyricsShow}
         title={showLyrics ? t.auxLyricsHide : t.auxLyricsShow}
       >
-        <MicVocal size={10} strokeWidth={2.6} />
+        <MicVocal size={11} strokeWidth={2.6} />
+      </button>
+      <button
+        type="button"
+        className={`mini-chip${card ? ' on' : ''}`}
+        onClick={() => miniCard.set(!card)}
+        aria-pressed={card}
+        aria-label={t.miniCard}
+        title={t.miniCard}
+      >
+        <Image size={11} strokeWidth={2.6} />
+      </button>
+      <button
+        type="button"
+        className="mini-chip"
+        onClick={() => act('open-main')}
+        aria-label={t.trayShow}
+        title={t.trayShow}
+      >
+        <AppWindow size={11} strokeWidth={2.6} />
       </button>
       <CloseButton label={t.winClose} />
     </div>
@@ -528,7 +625,11 @@ function MiniApp() {
 
   if (!data?.title) {
     return (
-      <div className="mini-root" onMouseDown={startWindowDrag} title={t.auxDrag}>
+      <div
+        className={`mini-root${card ? ' is-card' : ''}`}
+        onMouseDown={startWindowDrag}
+        title={t.auxDrag}
+      >
         <span className="mini-idle">{t.nothingPlaying}</span>
         {chips}
       </div>
@@ -537,15 +638,18 @@ function MiniApp() {
 
   return (
     <div
-      className={`mini-root${showLyrics ? ' has-lyrics' : ''}`}
+      className={`mini-root${card ? ' is-card' : ''}${showLyrics ? ' has-lyrics' : ''}`}
       style={grad ? ({ '--mini-c1': grad[0], '--mini-c2': grad[1] } as CSSProperties) : undefined}
       onMouseDown={startWindowDrag}
+      onWheel={(e) => {
+        if (!hide.volume) changeVolume(applyWheelVolume(volumeRef.current, e));
+      }}
     >
       {chips}
       <div className="mini-main">
         {data.coverUrl && (
           <img
-            src={data.coverUrl}
+            src={(card && data.coverLarge) || data.coverUrl}
             alt=""
             className="mini-cover"
             onLoad={imgLoaded}
@@ -585,9 +689,6 @@ function MiniApp() {
             )}
           </div>
           <div className="mini-artist">{data.artist}</div>
-          {!hide.seek && (
-            <SeekBar data={data} clock={clockRef.current} label={t.seekLabel} onSeek={seek} />
-          )}
         </div>
         {!(hide.prev && hide.play && hide.next) && (
           <div className="mini-controls">
@@ -632,6 +733,16 @@ function MiniApp() {
                   <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
                 </svg>
               </button>
+            )}
+          </div>
+        )}
+        {!(hide.seek && hide.volume) && (
+          <div className="mini-rail">
+            {!hide.seek && (
+              <SeekBar data={data} clock={clockRef.current} label={t.seekLabel} onSeek={seek} />
+            )}
+            {!hide.volume && (
+              <Volume value={data.volume ?? 1} t={t} onMute={toggleMute} onChange={changeVolume} />
             )}
           </div>
         )}

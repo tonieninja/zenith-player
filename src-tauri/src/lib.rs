@@ -1010,21 +1010,6 @@ async fn cover_cache_base() -> Result<String, String> {
     stream_proxy::cover_base().ok_or_else(|| "proxy not ready".to_string())
 }
 
-// macOS ma domyślne menu Tauri z Quit, Hide i Undo; podmiana zostawiłaby samo Edit jako menu aplikacji
-#[cfg(windows)]
-fn install_edit_menu(app: &tauri::AppHandle) -> Result<(), String> {
-    use tauri::menu::{PredefinedMenuItem, Submenu};
-    let cut = PredefinedMenuItem::cut(app, None).map_err(|e| e.to_string())?;
-    let copy = PredefinedMenuItem::copy(app, None).map_err(|e| e.to_string())?;
-    let paste = PredefinedMenuItem::paste(app, None).map_err(|e| e.to_string())?;
-    let select_all = PredefinedMenuItem::select_all(app, None).map_err(|e| e.to_string())?;
-    let edit = Submenu::with_items(app, "Edit", true, &[&cut, &copy, &paste, &select_all])
-        .map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&edit]).map_err(|e| e.to_string())?;
-    app.set_menu(menu).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 /// Paczka pacmana i archiwum z install.sh mają binarkę z .deb, ale dpkg o nich nie wie; mówi o tym plik obok.
 pub(crate) fn repackaged_deb() -> bool {
     let Ok(exe) = std::env::current_exe() else {
@@ -1160,10 +1145,6 @@ pub fn run() {
                 std::thread::spawn(move || relay::init(&relay));
             }
             karaoke::init(app.handle());
-            #[cfg(windows)]
-            if let Err(e) = install_edit_menu(app.handle()) {
-                diag::warn(format!("[zenith] edit menu unavailable: {e}"));
-            }
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
                 // 1280x800 z konfiguracji nie mieści się na 1366x768 ani na 1080p przy skali 150%
@@ -1215,12 +1196,17 @@ pub fn run() {
             power::init(app.handle());
             {
                 use tauri::Listener;
+                let handle = app.handle().clone();
                 // bez okna głównego przyciski mini odtwarzacza obsługuje sam Rust
-                app.listen_any("zenith-mini-action", |ev| {
+                app.listen_any("zenith-mini-action", move |ev| {
                     let Ok(action) = serde_json::from_str::<String>(ev.payload()) else {
                         return;
                     };
-                    if native_audio::is_headless() {
+                    if action == "open-main" {
+                        // budowa okna z komendy mini stanęłaby na jego własnym wątku, więc idzie z boku
+                        let app = handle.clone();
+                        std::thread::spawn(move || show_main_window(&app));
+                    } else if native_audio::is_headless() {
                         native_audio::headless::mini_action(&action);
                     } else {
                         windows::defer_ui_event("zenith-mini-action", &action);

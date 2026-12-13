@@ -4,9 +4,7 @@ import { searchMusic, type Track } from '../api/youtube';
 import { pushToast } from '../components/Toast';
 import { useLatest } from '../hooks/useLatest';
 import { errorText, type Language, translations } from '../i18n';
-import { pluginManager } from '../plugins';
 import { PLAN_CHANGED_EVENT } from '../plugins/crossfade';
-import { saveRememberedVolume } from '../plugins/rememberVolume';
 import {
   pushRemoteLyrics,
   pushRemoteMessage,
@@ -18,7 +16,6 @@ import {
   stopRemote,
 } from '../plugins/remoteControl';
 import { sleepInMinutes, sleepSecondsLeft, subscribeSleep } from '../plugins/sleepTimer';
-import { rampVolume } from '../plugins/smoothVolume';
 import type { CastState } from './useCastState';
 import type { Controls } from './useControls';
 import type { LibraryState } from './useLibraryState';
@@ -40,6 +37,7 @@ interface RemoteBridgeDeps {
   castState: CastState;
   library: LibraryState;
   langRef: RefObject<Language>;
+  setVolumeTo: (v: number) => void;
 }
 
 export function useRemoteBridge({
@@ -53,6 +51,7 @@ export function useRemoteBridge({
   castState,
   library,
   langRef,
+  setVolumeTo,
 }: RemoteBridgeDeps) {
   const { pluginStates } = plugins;
   const { playByIndexRef } = playback;
@@ -73,9 +72,7 @@ export function useRemoteBridge({
     queue,
     queueIndex,
     volume,
-    setVolume,
     isMuted,
-    setIsMuted,
     shuffleOn,
     isPlayingRef,
     durationRef,
@@ -85,7 +82,7 @@ export function useRemoteBridge({
   } = player;
   const isPlaying = player.playing.useValue();
   const { lyrics } = lyricsState;
-  const { castActiveRef, castSetVolume, playbackTime } = castState;
+  const { castActiveRef, playbackTime } = castState;
   const { savedTracks } = library;
   const remoteEnabled = Boolean(pluginStates['remote-control']);
   const remoteSnapRef = useLatest<() => void>(() => {
@@ -150,17 +147,6 @@ export function useRemoteBridge({
     queueIndex,
     remoteSnapRef,
   ]);
-  // pilot w telefonie i lokalne API sterują odtwarzaczem tym samym kodem
-  const setVol = (v: number) => {
-    if (castActiveRef.current) return castSetVolume(v);
-    setVolume(v);
-    rampVolume(audio, v, pluginManager.isEnabled('smooth-volume'));
-    saveRememberedVolume(v);
-    if (audio.muted && v > 0) {
-      audio.muted = false;
-      setIsMuted(false);
-    }
-  };
   const asTrack = (r: RemoteTrack): Track => ({
     id: r.id,
     type: 'track',
@@ -191,7 +177,7 @@ export function useRemoteBridge({
         seekToRef.current(Math.min(c.value, durationRef.current || c.value));
         break;
       case 'volume':
-        setVol(c.value);
+        setVolumeTo(c.value);
         break;
       case 'mute':
         toggleMuteRef.current();

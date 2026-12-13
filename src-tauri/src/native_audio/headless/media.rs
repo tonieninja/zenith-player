@@ -46,7 +46,10 @@ pub fn now_playing(force: bool) {
     let rate = with(|st| st.rate).unwrap_or(1.0);
     let _ = app.emit(
         "zenith-headless-now",
-        serde_json::json!({ "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate }),
+        serde_json::json!({
+            "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate,
+            "volume": shown_volume(),
+        }),
     );
 }
 

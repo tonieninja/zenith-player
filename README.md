@@ -228,7 +228,6 @@ Planned for the next releases, roughly in this order:
 
 - VST3 effects in the audio chain
 - ready-made themes, including ones that look like Apple Music, Windows 11 and Windows 98
-- a new mini player
 - animated covers in Now Playing
 - Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
 - a plugin store, where every plugin is checked before it's listed
