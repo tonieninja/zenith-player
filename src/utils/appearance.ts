@@ -1,5 +1,6 @@
 export type Theme = 'dark' | 'light' | 'system';
 export type ColorKind = 'primary' | 'secondary';
+export type ColorSource = 'own' | 'cover' | 'system';
 
 const THEME = 'zenith_theme';
 // wynik razem z „jak w systemie”: czyta go wstawka w index.html i okno budowane w Ruście, zanim ruszy ten moduł
@@ -8,9 +9,12 @@ const COLOR: Record<ColorKind, string> = {
   primary: 'zenith_color_primary',
   secondary: 'zenith_color_secondary',
 };
+const SOURCE = 'zenith_color_source';
+// ostatni kolor systemu: okna pomocnicze nie mogą o niego pytać, a przy starcie ma być od pierwszej klatki
+const SYSTEM_ACCENT = 'zenith_system_accent';
 export const DEFAULT_SECONDARY = '#4d8cff';
 
-const system =
+const system = () =>
   typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
 
 export function readTheme(): Theme {
@@ -18,14 +22,21 @@ export function readTheme(): Theme {
   return v === 'light' || v === 'system' ? v : 'dark';
 }
 
-export function readColor(kind: ColorKind): string | null {
-  const v = localStorage.getItem(COLOR[kind]);
+const storedHex = (key: string) => {
+  const v = localStorage.getItem(key);
   return v && /^#[0-9a-f]{6}$/i.test(v) ? v : null;
+};
+
+export const readColor = (kind: ColorKind) => storedHex(COLOR[kind]);
+
+export function readSource(): ColorSource {
+  const v = localStorage.getItem(SOURCE);
+  return v === 'cover' || v === 'system' ? v : 'own';
 }
 
 const isLight = () => {
   const theme = readTheme();
-  return theme === 'light' || (theme === 'system' && !!system?.matches);
+  return theme === 'light' || (theme === 'system' && !!system()?.matches);
 };
 
 /** Domyślny kolor przycisków zależy od motywu: biały na ciemnym, prawie czarny na jasnym. */
@@ -45,14 +56,62 @@ const lighten = (hex: string) =>
     .map((n) => n.toString(16).padStart(2, '0'))
     .join('')}`;
 
+const SURFACES = ['--bg', '--bg-low', '--bar', '--raised', '--raised-2'];
+let coverTint: string | null = null;
+
+const hslParts = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [
+    number,
+    number,
+    number,
+  ];
+  const max = Math.max(r, g, b);
+  const d = max - Math.min(r, g, b);
+  const l = max - d / 2;
+  if (!d) return { h: 0, s: 0 };
+  const h = max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return { h: (h * 60) % 360, s: d / (1 - Math.abs(2 * l - 1)) };
+};
+
+/** Barwi tło i panele; jasność rusza się najwyżej o 2,5%, więc tekst zostaje tak samo czytelny. */
+function paintSurfaces(light: boolean) {
+  const tint = coverTint ?? (readSource() === 'system' ? storedHex(SYSTEM_ACCENT) : null);
+  const { style } = document.documentElement;
+  for (const name of SURFACES) style.removeProperty(name);
+  if (!tint) return;
+  const { h, s } = hslParts(tint);
+  const base = getComputedStyle(document.documentElement);
+  const tinted = SURFACES.map((name) => {
+    const rgb = base.getPropertyValue(name).trim().split(/\s+/).map(Number);
+    // przy samej czerni i bieli nie ma miejsca na barwę
+    const l = (Math.max(...rgb) + Math.min(...rgb)) / 510 + (light ? -0.025 : 0.02);
+    const a = Math.min(s, 1) * 0.8 * Math.min(l, 1 - l);
+    const part = (n: number) => {
+      const k = (n + h / 30) % 12;
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+    };
+    return `${part(0)} ${part(8)} ${part(4)}`;
+  });
+  SURFACES.forEach((name, i) => style.setProperty(name, tinted[i]!));
+}
+
+/** Kolor okładki na całym oknie; null oddaje powierzchnie motywowi albo kolorowi systemu. */
+export function tintWindow(hex: string | null) {
+  if (hex === coverTint) return;
+  coverTint = hex;
+  paintSurfaces(isLight());
+}
+
 export function applyAppearance() {
   const light = isLight();
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  const secondary = readColor('secondary');
+  const secondary =
+    (readSource() === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary');
   setVar('--user-primary', readColor('primary'));
   setVar('--user-accent', secondary && lighten(secondary));
   setVar('--user-accent-2', secondary);
+  paintSurfaces(light);
   if ((localStorage.getItem(LIGHT) === '1') !== light)
     localStorage.setItem(LIGHT, light ? '1' : '0');
 }
@@ -68,11 +127,31 @@ export function setColor(kind: ColorKind, hex: string | null) {
   applyAppearance();
 }
 
+const sourceSubs = new Set<() => void>();
+export const onSource = (f: () => void) => {
+  sourceSubs.add(f);
+  return () => void sourceSubs.delete(f);
+};
+
+export function setSource(source: ColorSource) {
+  if (source === 'own') localStorage.removeItem(SOURCE);
+  else localStorage.setItem(SOURCE, source);
+  applyAppearance();
+  sourceSubs.forEach((f) => f());
+}
+
+export function setSystemAccent(hex: string | null) {
+  if (hex === storedHex(SYSTEM_ACCENT)) return;
+  if (hex) localStorage.setItem(SYSTEM_ACCENT, hex);
+  else localStorage.removeItem(SYSTEM_ACCENT);
+  applyAppearance();
+}
+
 /** Nakłada wygląd i pilnuje zmian: motywu w systemie oraz ustawień zmienionych w innym oknie. */
 export function setupAppearance() {
   applyAppearance();
-  system?.addEventListener('change', applyAppearance);
-  const keys = [THEME, ...Object.values(COLOR)];
+  system()?.addEventListener('change', applyAppearance);
+  const keys = [THEME, SOURCE, SYSTEM_ACCENT, ...Object.values(COLOR)];
   window.addEventListener('storage', (e) => {
     if (e.key && keys.includes(e.key)) applyAppearance();
   });

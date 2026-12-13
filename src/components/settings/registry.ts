@@ -31,7 +31,7 @@ import { rememberFlags } from '../../plugins/rememberSession';
 import { setFixedVolume } from '../../plugins/rememberVolume';
 import { REMOTE_DEFAULT_PORT, setRemotePairMode, setRemotePort } from '../../plugins/remoteControl';
 import { betaUpdates, setAutoInstall } from '../../utils/appUpdate';
-import { setColor, setTheme } from '../../utils/appearance';
+import { setColor, setSource, setTheme } from '../../utils/appearance';
 import { setCustomCssOn } from '../../utils/customCss';
 import type { HiddenShelf } from '../../utils/feed';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
@@ -316,8 +316,19 @@ export const SETTINGS: SettingEntry[] = [
     id: 'colors',
     cat: 'look',
     text: ['colors', 'colorsDesc'],
-    options: ['colorPrimary', 'colorPrimaryDesc', 'colorSecondary', 'colorSecondaryDesc'],
+    options: [
+      'colorSource',
+      'colorSourceDesc',
+      'colorSourceOwn',
+      'colorSourceCover',
+      'colorSourceSystem',
+      'colorPrimary',
+      'colorPrimaryDesc',
+      'colorSecondary',
+      'colorSecondaryDesc',
+    ],
     reset: () => {
+      setSource('own');
       setColor('primary', null);
       setColor('secondary', null);
     },

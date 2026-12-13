@@ -72,6 +72,7 @@ import { AppDialogs } from './components/shell/AppDialogs';
 import { Sidebar } from './components/shell/Sidebar';
 import { TitleBar } from './components/shell/TitleBar';
 import { pushToast, ToastHost } from './components/Toast';
+import { useColorSource } from './hooks/useColorSource';
 import { useAutoDownloads } from './hooks/useAutoDownloads';
 import { useCinema } from './hooks/useCinema';
 import { useLatest } from './hooks/useLatest';
@@ -478,13 +479,12 @@ export default function App() {
   const ambientGlowOn = pluginStates['ambient-glow'];
   const video = useMusicVideo({ player, t, pluginStates, loadTrack });
   const coverForTheme = currentTrack && trackCover(currentTrack);
+  const colorSource = useColorSource();
   useEffect(() => {
-    if (ambientGlowOn) {
-      applyCoverTheme(coverForTheme);
-    } else {
-      resetCoverTheme();
-    }
-  }, [currentTrack?.id, coverForTheme, ambientGlowOn]);
+    const tint = colorSource === 'cover';
+    if (ambientGlowOn || tint) void applyCoverTheme(coverForTheme, { glow: ambientGlowOn, tint });
+    else resetCoverTheme();
+  }, [coverForTheme, ambientGlowOn, colorSource]);
   useAutoDownloads({
     lang,
     saved: savedTracks,

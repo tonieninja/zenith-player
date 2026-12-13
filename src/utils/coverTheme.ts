@@ -1,3 +1,4 @@
+import { tintWindow } from './appearance';
 import { cachedCoverUrl } from './covers';
 
 function rgbToHex(r: number, g: number, b: number) {
@@ -25,9 +26,14 @@ export function resetCoverTheme() {
   const root = document.documentElement;
   for (const name of COVER_VARS) root.style.removeProperty(name);
   root.classList.remove('has-cover-theme');
-  (document.querySelector('.zenith-app') as HTMLElement | null)?.style.removeProperty(
-    '--ambient-color'
-  );
+  ambient(null);
+  tintWindow(null);
+}
+
+function ambient(color: string | null) {
+  const app = document.querySelector<HTMLElement>('.zenith-app');
+  if (color) app?.style.setProperty('--ambient-color', color);
+  else app?.style.removeProperty('--ambient-color');
 }
 
 type Rgb = [number, number, number];
@@ -52,118 +58,105 @@ export function vividColor([r, g, b]: Rgb): Rgb | null {
   return [cr!, cg!, cb!].map((c) => Math.round(255 * (1 - s + s * c))) as Rgb;
 }
 
-// średnia ważona nasyceniem, żeby szare tło okładki nie zjadało koloru
-export function coverLedColor(coverUrl: string): Promise<Rgb | null> {
+/** Piksele pomniejszonej okładki; null, gdy się nie wczytała albo przeglądarka nie daje ich odczytać. */
+function coverPixels(coverUrl: string): Promise<Uint8ClampedArray | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.referrerPolicy = 'no-referrer';
     img.onload = () => {
       try {
-        const size = 24;
+        const size = 32;
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, size, size);
-        const { data } = ctx.getImageData(0, 0, size, size);
-        let r = 0;
-        let g = 0;
-        let b = 0;
-        let w = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          const pr = data[i]!;
-          const pg = data[i + 1]!;
-          const pb = data[i + 2]!;
-          const max = Math.max(pr, pg, pb);
-          if (data[i + 3]! < 40 || max < 40) continue;
-          const sat = (max - Math.min(pr, pg, pb)) / max;
-          const wt = sat * sat;
-          r += pr * wt;
-          g += pg * wt;
-          b += pb * wt;
-          w += wt;
-        }
-        resolve(w ? vividColor([r / w, g / w, b / w]) : null);
+        ctx?.drawImage(img, 0, 0, size, size);
+        resolve(ctx?.getImageData(0, 0, size, size).data ?? null);
       } catch {
         resolve(null);
       }
     };
     img.onerror = () => resolve(null);
+    // lokalne proxy okładek zawsze daje nagłówek CORS, bez niego canvas bywa zablokowany
     img.src = cachedCoverUrl(coverUrl, 120);
   });
 }
 
-export function applyCoverTheme(coverUrl: string | undefined | null) {
-  if (!coverUrl) {
-    resetCoverTheme();
-    return;
+const HUES = 12;
+
+/** Najmocniejszy kolor okładki; średnia z całości robiła z czerwieni i zieleni brąz. */
+export function mainColor(data: ArrayLike<number>): Rgb | null {
+  const bins = Array.from({ length: HUES }, () => [0, 0, 0, 0]);
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i]!, data[i + 1]!, data[i + 2]!];
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    if (data[i + 3]! < 40 || max < 40 || !d) continue;
+    const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    const w = (d / max) ** 2;
+    const bin = bins[Math.round((h / 6) * HUES) % HUES]!;
+    [r, g, b, 1].forEach((v, k) => (bin[k]! += v * w));
   }
+  // barwa z granicy dwóch przedziałów dzieli się między nie, więc liczą się też sąsiedzi
+  const wide = bins.map((bin, i) =>
+    bin.map((v, k) => v + bins[(i + 1) % HUES]![k]! + bins[(i + HUES - 1) % HUES]![k]!)
+  );
+  const best = wide.reduce((a, b) => (b[3]! > a[3]! ? b : a));
+  // pojedyncze kolorowe piksele szarej okładki to szum kompresji
+  if (best[3]! < data.length / 4 / 100) return null;
+  return [0, 1, 2].map((k) => Math.round(best[k]! / best[3]!)) as Rgb;
+}
+
+function averageOf(data: ArrayLike<number> | null): Rgb | null {
+  if (!data) return null;
+  const sum = [0, 0, 0];
+  let n = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const lum = 0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!;
+    if (data[i + 3]! < 40 || lum < 24 || lum > 230) continue;
+    for (let k = 0; k < 3; k += 1) sum[k]! += data[i + k]!;
+    n += 1;
+  }
+  // szary akcent wygląda jak wyłączony, więc jest rozjaśniony
+  return n ? (sum.map((v) => mix(v / n, 255, 0.5)) as Rgb) : null;
+}
+
+export async function coverLedColor(coverUrl: string): Promise<Rgb | null> {
+  const data = await coverPixels(coverUrl);
+  const color = data && mainColor(data);
+  return color && vividColor(color);
+}
+
+/** Kolory z okładki na akcentach; `glow` to poświata w tle, a `tint` barwi też powierzchnie okna. */
+export async function applyCoverTheme(
+  coverUrl: string | undefined | null,
+  { glow, tint }: { glow: boolean; tint: boolean }
+) {
+  if (!coverUrl) return resetCoverTheme();
   const job = ++themeJob;
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.referrerPolicy = 'no-referrer';
-  img.onload = () => {
-    if (job !== themeJob) return;
-    try {
-      const canvas = document.createElement('canvas');
-      const size = 32;
-      canvas.width = size;
-      canvas.height = size;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) {
-        resetCoverTheme();
-        return;
-      }
-      ctx.drawImage(img, 0, 0, size, size);
-      const { data } = ctx.getImageData(0, 0, size, size);
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      let n = 0;
-      for (let i = 0; i < data.length; i += 4) {
-        const pr = data[i];
-        const pg = data[i + 1];
-        const pb = data[i + 2];
-        const pa = data[i + 3];
-        if (pa < 40) continue;
-        const lum = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
-        if (lum < 24 || lum > 230) continue;
-        r += pr;
-        g += pg;
-        b += pb;
-        n += 1;
-      }
-      // sama czerń albo biel nie daje akcentu, a zostawienie poprzedniego pokazywałoby kolor innej okładki
-      if (!n) {
-        resetCoverTheme();
-        return;
-      }
-      r = Math.round(r / n);
-      g = Math.round(g / n);
-      b = Math.round(b / n);
-      const accent = rgbToHex(mix(r, 255, 0.15), mix(g, 255, 0.12), mix(b, 255, 0.1));
-      const accent2 = rgbToHex(mix(r, 0, 0.25), mix(g, 0, 0.25), mix(b, 0, 0.25));
-      const values = [
-        accent,
-        accent2,
-        `rgba(${r}, ${g}, ${b}, 0.32)`,
-        `rgba(${r}, ${g}, ${b}, 0.24)`,
-        `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.12)`,
-      ];
-      const root = document.documentElement;
-      COVER_VARS.forEach((name, i) => root.style.setProperty(name, values[i]!));
-      root.classList.add('has-cover-theme');
-      const app = document.querySelector('.zenith-app') as HTMLElement | null;
-      app?.style.setProperty('--ambient-color', `rgb(${r}, ${g}, ${b})`);
-    } catch {
-      resetCoverTheme();
-    }
-  };
-  img.onerror = () => {
-    if (job === themeJob) resetCoverTheme();
-  };
-  // lokalne proxy okładek zawsze daje nagłówek CORS, bez niego canvas bywa zablokowany i motyw się resetuje
-  img.src = cachedCoverUrl(coverUrl, 120);
+  const data = await coverPixels(coverUrl);
+  if (job !== themeJob) return;
+  const main = data && mainColor(data);
+  const vivid = main && vividColor(main);
+  // sam kolor z ciemnej okładki jest na akcencie brudny, więc idzie do połowy w stronę czystej barwy
+  const color =
+    main && vivid ? (main.map((v, i) => mix(v, vivid[i]!, 0.5)) as Rgb) : averageOf(data);
+  // sama czerń albo biel nie daje akcentu, a zostawienie poprzedniego pokazywałoby kolor innej okładki
+  if (!color) return resetCoverTheme();
+  const [r, g, b] = color;
+  const values = [
+    rgbToHex(mix(r, 255, 0.15), mix(g, 255, 0.12), mix(b, 255, 0.1)),
+    rgbToHex(mix(r, 0, 0.25), mix(g, 0, 0.25), mix(b, 0, 0.25)),
+    `rgba(${r}, ${g}, ${b}, 0.32)`,
+    glow ? `rgba(${r}, ${g}, ${b}, 0.24)` : 'transparent',
+    glow
+      ? `rgba(${mix(r, 255, 0.3)}, ${mix(g, 255, 0.3)}, ${mix(b, 255, 0.3)}, 0.12)`
+      : 'transparent',
+  ];
+  const root = document.documentElement;
+  COVER_VARS.forEach((name, i) => root.style.setProperty(name, values[i]!));
+  root.classList.add('has-cover-theme');
+  ambient(glow ? `rgb(${r}, ${g}, ${b})` : null);
+  tintWindow(tint ? rgbToHex(r, g, b) : null);
 }

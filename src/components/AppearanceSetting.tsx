@@ -2,9 +2,12 @@ import { useState, useSyncExternalStore } from 'react';
 import type { Strings } from '../i18n';
 import {
   defaultColor,
+  onSource,
   readColor,
+  readSource,
   readTheme,
   setColor,
+  setSource,
   setTheme,
   type ColorKind,
   type Theme,
@@ -80,10 +83,29 @@ function ColorRow({
 }
 
 export function ColorOptions({ t }: { t: Strings }) {
+  const source = useSyncExternalStore(onSource, readSource);
   return (
     <>
+      <div className="settings-row-item settings-toggle-row">
+        <div className="settings-account-info">
+          <span className="setting-label">{t.colorSource}</span>
+          <span className="plugin-desc">{t.colorSourceDesc}</span>
+        </div>
+        <Select
+          value={source}
+          options={[
+            { value: 'own', label: t.colorSourceOwn },
+            { value: 'cover', label: t.colorSourceCover },
+            { value: 'system', label: t.colorSourceSystem },
+          ]}
+          ariaLabel={t.colorSource}
+          onChange={setSource}
+        />
+      </div>
       <ColorRow t={t} kind="primary" name={t.colorPrimary} desc={t.colorPrimaryDesc} />
-      <ColorRow t={t} kind="secondary" name={t.colorSecondary} desc={t.colorSecondaryDesc} />
+      {source !== 'system' && (
+        <ColorRow t={t} kind="secondary" name={t.colorSecondary} desc={t.colorSecondaryDesc} />
+      )}
     </>
   );
 }

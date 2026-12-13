@@ -73,6 +73,7 @@ mod spotify_auth;
 mod stream;
 mod stream_head;
 mod stream_proxy;
+mod system_color;
 mod takeout;
 mod thumbbar;
 mod user_plugins;
@@ -1449,6 +1450,7 @@ pub fn run() {
             local_api::local_api_widget,
             notify::song_notify_blocked,
             share_card::save_share_card,
+            system_color::system_accent,
             autoeq::autoeq_search,
             autoeq::autoeq_fetch,
             autoeq::peq_parse,

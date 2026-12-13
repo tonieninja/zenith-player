@@ -497,25 +497,10 @@ fn cover_bgra(jpeg: &[u8], w: u32, h: u32, pad: bool) -> Option<(u32, u32, Vec<u
 
 #[cfg(windows)]
 fn light_taskbar() -> bool {
-    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (key, name) = (
-        wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-        wide("SystemUsesLightTheme"),
-    );
-    let (mut v, mut n) = (0u32, 4u32);
-    let r = unsafe {
-        RegGetValueW(
-            HKEY_CURRENT_USER,
-            key.as_ptr(),
-            name.as_ptr(),
-            RRF_RT_REG_DWORD,
-            std::ptr::null_mut(),
-            (&mut v as *mut u32).cast(),
-            &mut n,
-        )
-    };
-    r == 0 && v == 1
+    crate::system_color::user_dword(
+        r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "SystemUsesLightTheme",
+    ) == Some(1)
 }
 
 type Poly = Vec<(f32, f32)>;
