@@ -52,7 +52,8 @@ function load(url: string): Promise<string | null> {
         const canvas = document.createElement('canvas');
         canvas.width = SIZE;
         canvas.height = SIZE;
-        const ctx = canvas.getContext('2d');
+        // bez tej opcji odczyt pikseli czeka na proces grafiki, przy starcie nawet 200 ms
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return resolve(null);
         ctx.drawImage(img, 0, 0, SIZE, SIZE);
         const data = ctx.getImageData(0, 0, SIZE, SIZE);

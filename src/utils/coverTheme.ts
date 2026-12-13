@@ -64,7 +64,7 @@ export function coverLedColor(coverUrl: string): Promise<Rgb | null> {
         const canvas = document.createElement('canvas');
         canvas.width = size;
         canvas.height = size;
-        const ctx = canvas.getContext('2d');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) return resolve(null);
         ctx.drawImage(img, 0, 0, size, size);
         const { data } = ctx.getImageData(0, 0, size, size);
@@ -111,7 +111,7 @@ export function applyCoverTheme(coverUrl: string | undefined | null) {
       const size = 32;
       canvas.width = size;
       canvas.height = size;
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) {
         resetCoverTheme();
         return;
