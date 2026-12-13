@@ -1,5 +1,6 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { Play, Radio, Shuffle, SlidersHorizontal } from 'lucide-react';
+import { openUrl } from '@tauri-apps/plugin-opener';
+import { Play, Radio, Shuffle, SlidersHorizontal, Ticket } from 'lucide-react';
 import type { ArtistHeader, Section, Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
@@ -14,6 +15,10 @@ import { OwnPlays } from '../ui/OwnPlays';
 import { CopyLinkButton, LibraryButton, type OnSave } from './CollectionActions';
 
 export type ArtistPlayMode = 'all' | 'shuffle' | 'radio';
+
+// tylko strona w przeglądarce: API koncertów wymagają umowy albo odpytywania w tle
+export const concertsUrl = (name: string) =>
+  `https://www.songkick.com/search?type=initial&query=${encodeURIComponent(name)}`;
 
 type ItemClick = (t: Track, st?: string, si?: Track[]) => void;
 
@@ -189,6 +194,17 @@ export const ArtistView = memo(function ArtistView({
               }
               t={{ pin: t.pin, unpin: t.unpin }}
             />
+            {header.channelId && header.name && (
+              <button
+                type="button"
+                className="primary-action-btn artist-action-btn is-icon"
+                aria-label={t.artistConcerts}
+                title={t.artistConcerts}
+                onClick={() => void openUrl(concertsUrl(header.name))}
+              >
+                <Ticket size={18} />
+              </button>
+            )}
             <CopyLinkButton url={`https://music.youtube.com/channel/${avatar.id}`} t={t} />
           </div>
         </div>

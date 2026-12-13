@@ -371,6 +371,7 @@
   "dlAllSaved": "Offline gespeicherte Titel: {n}.",
   "dlAllFailed": "Fehlgeschlagen: {n} ({err}).",
   "dlAllNothing": "Hier ist schon alles heruntergeladen.",
+  "artistConcerts": "Konzerte",
   "artistRadio": "Radio",
   "artistSubscribers": "{n} Abonnenten",
   "artistShowAll": "Alle anzeigen",

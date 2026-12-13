@@ -371,6 +371,7 @@
   "dlAllSaved": "Músicas salvas offline: {n}.",
   "dlAllFailed": "Falharam: {n} ({err}).",
   "dlAllNothing": "Tudo aqui já foi baixado.",
+  "artistConcerts": "Shows",
   "artistRadio": "Rádio",
   "artistSubscribers": "{n} inscritos",
   "artistShowAll": "Ver tudo",

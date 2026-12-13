@@ -371,6 +371,7 @@
   "dlAllSaved": "Canciones guardadas sin conexión: {n}.",
   "dlAllFailed": "Con error: {n} ({err}).",
   "dlAllNothing": "Aquí ya está todo descargado.",
+  "artistConcerts": "Conciertos",
   "artistRadio": "Radio",
   "artistSubscribers": "{n} suscriptores",
   "artistShowAll": "Ver todo",
