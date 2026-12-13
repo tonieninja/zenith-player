@@ -35,6 +35,7 @@ mod m3u;
 #[cfg(target_os = "linux")]
 mod mpris;
 mod native_audio;
+mod notify;
 mod opus_tags;
 mod perf;
 mod player;

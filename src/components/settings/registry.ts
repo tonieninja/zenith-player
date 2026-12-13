@@ -336,6 +336,7 @@ export const SETTINGS: SettingEntry[] = [
     reset: resetAutostart,
   },
   { id: 'system-tray', cat: 'system' },
+  { id: 'track-notify', cat: 'system' },
   { id: 'window-title', cat: 'system' },
   { id: 'zenith-links', cat: 'system' },
   { id: 'updates', cat: 'system', text: ['checkUpdates'], options: ['appVersion'] },

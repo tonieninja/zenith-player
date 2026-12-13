@@ -1027,6 +1027,8 @@
   "pluginDesc_smooth-volume": "Die Lautstärke ändert sich allmählich statt sprunghaft.",
   "pluginName_media-session": "Mediensteuerung",
   "pluginDesc_media-session": "„Wird gerade abgespielt“ im System, Sperrbildschirm und Medientasten (MPRIS unter Linux).",
+  "pluginName_track-notify": "Titel-Benachrichtigungen",
+  "pluginDesc_track-notify": "Zeigt den neuen Titel mit Cover in einer Systembenachrichtigung, während Zenith im Infobereich oder minimiert ist.",
   "pluginName_taskbar-buttons": "Taskleisten-Tasten",
   "pluginDesc_taskbar-buttons": "Zurück, Wiedergabe/Pause und weiter unter der Fenstervorschau, Songfortschritt und ein Pausezeichen auf dem Taskleistensymbol sowie dieselben Tasten in dessen Rechtsklickmenü. Nur Windows.",
   "pluginName_skip-disliked": "Abgelehnte Titel überspringen",

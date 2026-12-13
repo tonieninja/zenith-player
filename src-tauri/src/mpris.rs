@@ -352,6 +352,13 @@ pub fn mpris_update(
     album: Option<String>,
     url: Option<String>,
 ) {
+    crate::notify::song(
+        &app,
+        title.as_deref().unwrap_or_default(),
+        artist.as_deref().unwrap_or_default(),
+        art.as_deref().unwrap_or_default(),
+        playing,
+    );
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
         let Some(c) = conn(&app) else { return };
