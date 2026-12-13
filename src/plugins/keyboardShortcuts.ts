@@ -1,91 +1,208 @@
+import { useSyncExternalStore } from 'react';
+import type { Strings } from '../i18n';
+import { isMac } from '../utils/auxWindow';
 import { isInsideDialog, isTypingEvent } from '../utils/dom';
+import { prettyAccelerator } from './globalHotkeys';
+import { ZenithPlugin } from './types';
 
-export type KeyboardAction =
-  | 'toggle-play'
-  | 'next'
-  | 'prev'
-  | 'seek-forward'
-  | 'seek-back'
-  | 'next-chapter'
-  | 'prev-chapter'
-  | 'volume-up'
-  | 'volume-down'
-  | 'mute'
-  | 'nav-back'
-  | 'nav-forward';
-
-export interface KeyboardHandler {
-  (action: KeyboardAction): void;
-}
-
-let handler: KeyboardHandler | null = null;
-
-// jak w Spotify: same strzałki przewijają listy, utwory i głośność są pod Ctrl (Cmd), Alt to wstecz/dalej
-const ARROW_KEYS: Record<string, KeyboardAction> = {
-  'shift:ArrowLeft': 'seek-back',
-  'shift:ArrowRight': 'seek-forward',
-  'mod+shift:ArrowLeft': 'prev-chapter',
-  'mod+shift:ArrowRight': 'next-chapter',
-  'alt:ArrowLeft': 'nav-back',
-  'alt:ArrowRight': 'nav-forward',
-  'mod:ArrowLeft': 'prev',
-  'mod:ArrowRight': 'next',
-  'mod:ArrowUp': 'volume-up',
-  'mod:ArrowDown': 'volume-down',
+type ActionInfo = {
+  label: keyof Strings;
+  keys: string[];
+  /** Przytrzymany klawisz powtarza akcję. */
+  repeat?: true;
+  /** Działa też podczas pisania, o ile skrót ma Ctrl albo jest klawiszem F. */
+  typing?: true;
 };
 
-export function registerKeyboardHandler(h: KeyboardHandler) {
-  handler = h;
-}
+const action = (
+  label: keyof Strings,
+  keys: string[],
+  extra: Omit<ActionInfo, 'label' | 'keys'> = {}
+): ActionInfo => ({ label, keys, ...extra });
 
-export function setupKeyboardShortcuts(enabled: boolean) {
-  const onKey = (e: KeyboardEvent) => {
-    if (!enabled || !handler) return;
-    if (isTypingEvent(e) || isInsideDialog(e)) return;
-    if (e.defaultPrevented || (e.repeat && e.code === 'Space')) return;
-    // Spacja na elemencie wybranym z klawiatury naciska go; po kliknięciu myszą dalej przełącza odtwarzanie
-    const el = e.target as HTMLElement | null;
-    if (
-      e.code === 'Space' &&
-      el?.matches?.(':focus-visible') &&
-      el.closest('button, a, [role="button"], [role="slider"], [role="menuitem"], [role="option"]')
-    )
-      return;
-    const letterCombo = (e.ctrlKey || e.metaKey || e.altKey) && e.code.startsWith('Key');
-    if (letterCombo) return;
+// jak w Spotify: same strzałki przewijają listy, utwory i głośność są pod Ctrl (Cmd), Alt to wstecz/dalej
+const PLAYBACK = {
+  'toggle-play': action('hkAction_toggle_play', ['Space']),
+  next: action('hkAction_next', ['Ctrl+ArrowRight', 'N'], { repeat: true }),
+  prev: action('hkAction_prev', ['Ctrl+ArrowLeft', 'P'], { repeat: true }),
+  'seek-forward': action('hkAction_seek_forward', ['Shift+ArrowRight'], { repeat: true }),
+  'seek-back': action('hkAction_seek_back', ['Shift+ArrowLeft'], { repeat: true }),
+  'next-chapter': action('hkAction_next_chapter', ['Ctrl+Shift+ArrowRight'], { repeat: true }),
+  'prev-chapter': action('hkAction_prev_chapter', ['Ctrl+Shift+ArrowLeft'], { repeat: true }),
+  'volume-up': action('hkAction_volume_up', ['Ctrl+ArrowUp'], { repeat: true }),
+  'volume-down': action('hkAction_volume_down', ['Ctrl+ArrowDown'], { repeat: true }),
+  mute: action('mute', ['M']),
+  like: action('hkAction_like', ['L']),
+  dislike: action('hkAction_dislike', ['Shift+L']),
+  'toggle-shuffle': action('shuffle', ['S']),
+  'cycle-loop': action('loop', ['R']),
+} satisfies Record<string, ActionInfo>;
 
-    const mods = [(e.ctrlKey || e.metaKey) && 'mod', e.altKey && 'alt', e.shiftKey && 'shift']
-      .filter(Boolean)
-      .join('+');
-    const pick = ARROW_KEYS[`${mods}:${e.code}`];
-    if (pick) {
-      e.preventDefault();
-      handler(pick);
-    } else if (e.code.startsWith('Arrow')) {
-      return;
-    } else if (e.code === 'Space') {
-      e.preventDefault();
-      handler('toggle-play');
-    } else if (e.code === 'KeyM') {
-      handler('mute');
-    } else if (e.code === 'KeyN' && !e.shiftKey) {
-      handler('next');
-    } else if (e.code === 'KeyP' && !e.shiftKey) {
-      handler('prev');
-    }
+const WINDOW = {
+  palette: action('paletteTitle', ['Ctrl+K'], { typing: true }),
+  search: action('hkAction_search', ['/'], { typing: true }),
+  find: action('hkAction_find', ['Ctrl+F'], { typing: true }),
+  'nav-back': action('back', ['Alt+ArrowLeft'], { repeat: true }),
+  'nav-forward': action('navForward', ['Alt+ArrowRight'], { repeat: true }),
+  'now-playing': action('nowPlaying', ['I']),
+  queue: action('openQueue', ['Q']),
+  fullscreen: action('fullScreen', ['F11'], { typing: true }),
+  'mini-player': action('pluginName_mini-player', []),
+  settings: action('settings', ['Ctrl+,'], { typing: true }),
+  'nerd-stats': action('nerdStats', ['Shift+I']),
+  shortcuts: action('pluginName_keyboard-shortcuts', ['?']),
+} satisfies Record<string, ActionInfo>;
+
+export type KeyAction = keyof typeof PLAYBACK | keyof typeof WINDOW;
+export const KEY_ACTIONS: Record<KeyAction, ActionInfo> = { ...PLAYBACK, ...WINDOW };
+export const PLAYBACK_ACTIONS = Object.keys(PLAYBACK) as KeyAction[];
+export const WINDOW_ACTIONS = Object.keys(WINDOW) as KeyAction[];
+const ALL = Object.keys(KEY_ACTIONS) as KeyAction[];
+
+export type KeyBindings = Record<KeyAction, string[]>;
+
+const STORE = 'zenith_window_keys';
+const listeners = new Set<() => void>();
+let current: KeyBindings | null = null;
+
+/** Zapisane są tylko zmienione akcje, więc nowe domyślne skróty dojdą po aktualizacji. */
+export function getKeyBindings(): KeyBindings {
+  if (current) return current;
+  let saved: Partial<Record<string, unknown>> = {};
+  try {
+    saved = (JSON.parse(localStorage.getItem(STORE) || '{}') as typeof saved | null) ?? {};
+  } catch {
+    // uszkodzony zapis to domyślne skróty
+  }
+  const own = (a: KeyAction) => {
+    const keys = saved[a];
+    return Array.isArray(keys) ? keys.filter((k): k is string => typeof k === 'string') : null;
   };
-
-  window.addEventListener('keydown', onKey);
-  return () => window.removeEventListener('keydown', onKey);
+  // skrót wybrany przez użytkownika wygrywa z domyślnym innej akcji, także dodanym w nowszej wersji
+  const taken = new Set(ALL.flatMap((a) => own(a) ?? []));
+  current = Object.fromEntries(
+    ALL.map((a) => [a, own(a) ?? KEY_ACTIONS[a].keys.filter((k) => !taken.has(k))])
+  ) as KeyBindings;
+  return current;
 }
 
-import { ZenithPlugin } from './types';
+function save(next: KeyBindings | null) {
+  if (next) {
+    const changed = ALL.filter((a) => next[a].join() !== KEY_ACTIONS[a].keys.join());
+    localStorage.setItem(
+      STORE,
+      JSON.stringify(Object.fromEntries(changed.map((a) => [a, next[a]])))
+    );
+  } else localStorage.removeItem(STORE);
+  current = next;
+  listeners.forEach((cb) => cb());
+}
+
+export const resetKeyBindings = () => save(null);
+
+export const removeKey = (from: KeyAction, combo: string) => {
+  const all = getKeyBindings();
+  save({ ...all, [from]: all[from].filter((k) => k !== combo) });
+};
+
+/** Skrót ma jedną akcję, więc poprzedniej go zabiera; zwraca ją, żeby było to widać. */
+export function addKey(to: KeyAction, combo: string): KeyAction | null {
+  const all = getKeyBindings();
+  const from = ALL.find((a) => a !== to && all[a].includes(combo)) ?? null;
+  save({
+    ...all,
+    ...(from && { [from]: all[from].filter((k) => k !== combo) }),
+    [to]: [...all[to].filter((k) => k !== combo), combo],
+  });
+  return from;
+}
+
+export const useKeyBindings = () =>
+  useSyncExternalStore((cb) => {
+    listeners.add(cb);
+    return () => listeners.delete(cb);
+  }, getKeyBindings);
+
+const MODIFIERS = [
+  'Control',
+  'Alt',
+  'Shift',
+  'Meta',
+  'OS',
+  'AltGraph',
+  'Dead',
+  'Process',
+  'CapsLock',
+];
+type Pressed = Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey'>;
+
+/** Skrót wciśniętego klawisza, np. „Ctrl+Shift+K”; znak bez wielkości liter, np. „?”, zawiera już Shift. */
+export function comboOf(e: Pressed): string | null {
+  if (MODIFIERS.includes(e.key)) return null;
+  // Alt zmienia znak (AltGr, Option), a cyrylica nie ma liter łacińskich: wtedy liczy się miejsce klawisza
+  const typed = e.altKey ? '' : e.key;
+  const place = /^Key([A-Z])$/.exec(e.code)?.[1];
+  const sign = typed.length === 1 && typed !== ' ';
+  const symbol = sign && !place && typed.toLowerCase() === typed.toUpperCase();
+  const name = /^[a-z]$/i.test(typed)
+    ? typed.toUpperCase()
+    : (place ??
+      (typed === '+' ? 'Plus' : sign ? typed.toUpperCase() : e.code.replace(/^Digit/, '')));
+  if (!name) return null;
+  const mods = [
+    (e.ctrlKey || e.metaKey) && 'Ctrl',
+    e.altKey && 'Alt',
+    e.shiftKey && !symbol && 'Shift',
+  ];
+  return [...mods, name].filter(Boolean).join('+');
+}
+
+// klawisze, którymi chodzi się po oknie i edytuje tekst
+const RESERVED =
+  /^((Shift\+)?(Escape|Tab|Enter|NumpadEnter)|Arrow\w+|Page\w+|Home|End|Ctrl\+[ACVXYZ]|Ctrl\+Shift\+[VZ]|Alt\+F4)$/;
+export const isReserved = (combo: string) => RESERVED.test(combo);
+
+// Ctrl+Alt to także AltGr, którym wpisuje się polskie litery
+const WHILE_TYPING = /^(Ctrl\+(Shift\+)?[^+]|F\d+)$/;
+
+export function prettyKey(combo: string): string {
+  const text = prettyAccelerator(combo).replace(/Plus$/, '+');
+  return isMac() ? text.replace('Ctrl', '⌘').replace('Alt', '⌥').replace('Shift', '⇧') : text;
+}
+
+/** „Wstecz” → „Wstecz (Alt + ←)”, a bez skrótu sama nazwa. */
+export function withKey(text: string, a: KeyAction): string {
+  const combo = getKeyBindings()[a][0];
+  return combo ? `${text} (${prettyKey(combo)})` : text;
+}
+
+/** Akcja klawisza, który nie idzie już wtedy dalej, albo null, gdy należy do pola, przycisku lub okna dialogowego. */
+export function keyAction(e: KeyboardEvent): KeyAction | null {
+  if (e.defaultPrevented) return null;
+  const combo = comboOf(e);
+  if (!combo) return null;
+  const bindings = getKeyBindings();
+  const found = ALL.find((a) => bindings[a].includes(combo));
+  if (!found) return null;
+  const info = KEY_ACTIONS[found];
+  if (isInsideDialog(e)) return null;
+  if (isTypingEvent(e) && !(info.typing && WHILE_TYPING.test(combo))) return null;
+  // Spacja na elemencie wybranym z klawiatury naciska go; po kliknięciu myszą dalej przełącza odtwarzanie
+  const el = e.target as HTMLElement | null;
+  const presses =
+    e.code === 'Space' &&
+    el?.matches?.(':focus-visible') &&
+    el.closest('button, a, [role="button"], [role="slider"], [role="menuitem"], [role="option"]');
+  if (presses) return null;
+  e.preventDefault();
+  return e.repeat && !info.repeat ? null : found;
+}
 
 export const keyboardShortcutsPlugin: ZenithPlugin = {
   id: 'keyboard-shortcuts',
   name: 'Keyboard shortcuts',
   description:
-    'Space = play/pause, Ctrl+←/→ or P/N = prev/next, Shift+←/→ = seek ±10s, Ctrl+Shift+←/→ = chapters, Ctrl+↑/↓ = volume, M = mute, Alt+←/→ = back/forward, Ctrl+F or / = search.',
+    'Playback, search, pages and the queue from the keyboard. Every shortcut can be changed or turned off, and ? shows the whole list.',
   defaultEnabled: true,
   always: true,
 };

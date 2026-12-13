@@ -23,6 +23,7 @@ import type { Language, Strings } from '../../i18n';
 import { wantsFurigana } from '../../lyrics/romanize';
 import { useLyricsScale } from '../../lyrics/scale';
 import { saveVocalLevel } from '../../plugins/karaoke';
+import { withKey } from '../../plugins/keyboardShortcuts';
 import { isYouTubeVideoId } from '../../utils/covers';
 import { lastFirst, lastPlaylist } from '../../utils/lastPlaylist';
 import { Watch } from '../../utils/live';
@@ -295,7 +296,7 @@ export function PlayerView({
                 type="button"
                 className="primary-action-btn is-icon"
                 aria-label={cinema.on ? t.exitFullScreen : t.fullScreen}
-                title={`${cinema.on ? t.exitFullScreen : t.fullScreen} (F11)`}
+                title={withKey(cinema.on ? t.exitFullScreen : t.fullScreen, 'fullscreen')}
                 data-testid="cinema-btn"
                 onClick={toggleCinema}
               >

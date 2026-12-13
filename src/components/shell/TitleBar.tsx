@@ -1,4 +1,11 @@
-import { type RefObject, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { LifeBuoy, Maximize2, Minus, Square, UserCircle, VenetianMask, X } from 'lucide-react';
 import { forgetAccount, listAccounts } from '../../api/accounts';
@@ -55,7 +62,8 @@ export function TitleBar({
   const { addAccount, switchToAccount } = accountSwitch;
   const { openMusicLink } = links;
   const { libAuthed, isOffline, libAccount, accounts, setAccounts } = library;
-  const { setLogoutAsk, setChannelPick } = dialogs;
+  const { setLogoutAsk, setChannelPick, setPaletteOpen } = dialogs;
+  const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
   const [isMaximized, setIsMaximized] = useState(false);
   const macDblClickAt = useRef<[number, number] | null>(null);
   const [safeMode, setSafeMode] = useState(false);
@@ -102,6 +110,7 @@ export function TitleBar({
           onSearch={handleSearch}
           onPick={pickSuggestion}
           onLink={openMusicLink}
+          onPalette={openPalette}
         />
       </div>
       <div className="titlebar-actions">

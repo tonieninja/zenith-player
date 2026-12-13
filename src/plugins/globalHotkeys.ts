@@ -19,6 +19,7 @@ export const HOTKEY_ACTIONS = [
   'volume-up',
   'volume-down',
   'like',
+  'dislike',
 ] as const;
 export type HotkeyAction = (typeof HOTKEY_ACTIONS)[number];
 export type HotkeyBindings = Record<HotkeyAction, string>;
@@ -31,6 +32,7 @@ export const DEFAULT_HOTKEYS: HotkeyBindings = {
   'volume-up': '',
   'volume-down': '',
   like: '',
+  dislike: '',
 };
 
 export function getHotkeyBindings(): HotkeyBindings {
@@ -125,7 +127,7 @@ export const globalHotkeysPlugin: ZenithPlugin = {
   id: 'global-hotkeys',
   name: 'Global hotkeys',
   description:
-    'Play/pause, next, previous, volume and like from any app. Every combo can be changed.',
+    'Play/pause, next, previous, volume, like and dislike from any app. Every combo can be changed.',
   // na Linuksie klawisze mediów obsługuje MPRIS, a prośba KDE/GNOME o skróty ma paść dopiero po włączeniu
   defaultEnabled: !isLinuxDesktop(),
   onEnable() {

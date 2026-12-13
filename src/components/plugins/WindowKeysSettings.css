@@ -1,0 +1,71 @@
+.key-group {
+  margin: 6px 0 -4px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.key-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.key-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 36px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgb(var(--ink) / 0.06);
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.key-row-keys {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.key-row kbd {
+  font: inherit;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.key-chip,
+.key-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid rgb(var(--ink) / 0.14);
+  border-radius: 8px;
+  background: rgb(var(--ink) / 0.06);
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.key-chip svg {
+  opacity: 0.5;
+}
+
+.key-chip:hover,
+.key-add:hover {
+  background: rgb(var(--ink) / 0.12);
+}
+
+.key-chip:hover svg {
+  opacity: 1;
+}
+
+.key-add {
+  border-style: dashed;
+  background: none;
+}

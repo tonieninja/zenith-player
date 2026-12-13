@@ -8,10 +8,18 @@ interface ControlsDeps {
   transport: Transport;
   modes: QueueModes;
   toggleSave: () => void;
+  toggleDislike: () => void;
   seekTo: (time: number) => void;
 }
 
-export function useControls({ playItems, transport, modes, toggleSave, seekTo }: ControlsDeps) {
+export function useControls({
+  playItems,
+  transport,
+  modes,
+  toggleSave,
+  toggleDislike,
+  seekTo,
+}: ControlsDeps) {
   const { togglePlay, playNext, playPrev } = transport;
   const { toggleMute, cycleLoop } = modes;
   const { handleItemClick } = playItems;
@@ -21,6 +29,7 @@ export function useControls({ playItems, transport, modes, toggleSave, seekTo }:
   const seekToRef = useLatest(seekTo);
   const toggleMuteRef = useLatest(toggleMute);
   const toggleSaveRef = useLatest(toggleSave);
+  const toggleDislikeRef = useLatest(toggleDislike);
   const cycleLoopRef = useLatest(cycleLoop);
   const handleItemClickRef = useLatest(handleItemClick);
 
@@ -31,6 +40,7 @@ export function useControls({ playItems, transport, modes, toggleSave, seekTo }:
     seekToRef,
     toggleMuteRef,
     toggleSaveRef,
+    toggleDislikeRef,
     cycleLoopRef,
     handleItemClickRef,
   };

@@ -30,7 +30,6 @@ vi.mock('@tauri-apps/api/event', () => ({
 import type { Track } from '../api/youtube';
 import { ALL_PLUGINS, pluginManager } from '../plugins';
 import { errorText, translations } from '../i18n';
-import { setupKeyboardShortcuts, registerKeyboardHandler } from '../plugins/keyboardShortcuts';
 import { getRememberLogin, setRememberLogin } from '../api/youtube';
 import { loadPersistedQueue, savePersistedQueue } from '../plugins/queuePersist';
 import {
@@ -132,66 +131,9 @@ describe('plugin manager', () => {
   });
 });
 
-describe('keyboard shortcuts', () => {
-  it('does not steal clipboard combos', () => {
-    expect(
-      acceleratorFromEvent({
-        key: 'v',
-        code: 'KeyV',
-        ctrlKey: true,
-        altKey: false,
-        shiftKey: false,
-        metaKey: false,
-      })
-    ).toBeNull();
-    const seen: string[] = [];
-    registerKeyboardHandler((a) => seen.push(a));
-    const stop = setupKeyboardShortcuts(true);
-    const ev = new KeyboardEvent('keydown', {
-      key: 'v',
-      code: 'KeyV',
-      ctrlKey: true,
-      bubbles: true,
-    });
-    window.dispatchEvent(ev);
-    expect(seen).toEqual([]);
-    const space = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true });
-    window.dispatchEvent(space);
-    expect(seen).toContain('toggle-play');
-    stop();
-  });
-
-  it('plain arrows scroll lists; tracks and volume need Ctrl, Alt goes back and forward', () => {
-    const seen: string[] = [];
-    registerKeyboardHandler((a) => seen.push(a));
-    const stop = setupKeyboardShortcuts(true);
-    const press = (code: string, mods: KeyboardEventInit = {}) => {
-      const e = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true, ...mods });
-      window.dispatchEvent(e);
-      return e.defaultPrevented;
-    };
-    expect([press('ArrowUp'), press('ArrowDown'), press('ArrowLeft'), press('ArrowRight')]).toEqual(
-      [false, false, false, false]
-    );
-    press('ArrowRight', { ctrlKey: true });
-    press('ArrowLeft', { metaKey: true });
-    press('ArrowUp', { ctrlKey: true });
-    press('ArrowDown', { ctrlKey: true });
-    press('ArrowLeft', { altKey: true });
-    press('ArrowRight', { altKey: true });
-    press('ArrowRight', { shiftKey: true });
-    press('ArrowRight', { ctrlKey: true, altKey: true });
-    expect(seen).toEqual([
-      'next',
-      'prev',
-      'volume-up',
-      'volume-down',
-      'nav-back',
-      'nav-forward',
-      'seek-forward',
-    ]);
-    stop();
-  });
+it('a global hotkey can not take Ctrl+V from other apps', () => {
+  const ctrlV = { key: 'v', code: 'KeyV', ctrlKey: true, altKey: false, shiftKey: false };
+  expect(acceleratorFromEvent({ ...ctrlV, metaKey: false })).toBeNull();
 });
 
 describe('saved settings', () => {

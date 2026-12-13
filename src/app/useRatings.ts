@@ -9,6 +9,7 @@ import {
 import { invoke } from '@tauri-apps/api/core';
 import {
   getTrackLikeStatus,
+  nextLikeStatus,
   SessionExpiredError,
   setTrackRating,
   type Track,
@@ -186,7 +187,14 @@ export function useRatings({
     applyTrackRating(liked ? 'INDIFFERENT' : 'LIKE');
   }, [applyTrackRating, savedTracks, currentTrack, trackRating]);
 
-  return { applyTrackRating, toggleSave };
+  const toggleDislike = useCallback(() => {
+    if (!currentTrack) return;
+    const next = nextLikeStatus(trackRating, 'dislike');
+    applyTrackRating(next);
+    pushToast(next === 'DISLIKE' ? t.disliked : t.dislikeRemoved, 'success', 1800);
+  }, [applyTrackRating, currentTrack, trackRating, t]);
+
+  return { applyTrackRating, toggleSave, toggleDislike };
 }
 
 export type Ratings = ReturnType<typeof useRatings>;

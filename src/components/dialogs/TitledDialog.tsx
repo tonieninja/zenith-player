@@ -20,7 +20,7 @@ export function TitledDialog({
   children,
 }: TitledDialogProps) {
   return (
-    <ModalOverlay onClick={onBackdrop}>
+    <ModalOverlay onClick={onBackdrop} onEscape={onClose}>
       <div className="glass-modal-container" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <h2>{title}</h2>

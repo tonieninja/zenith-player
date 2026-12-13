@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
+import { withKey } from '../plugins/keyboardShortcuts';
 import { pushToast } from './Toast';
 import { Select } from './ui/Select';
 import {
@@ -57,7 +58,7 @@ export function LogsSetting({ lang }: { lang: Language }) {
         <span className="setting-label">{t.logsTitle}</span>
         <span className="plugin-desc">{t.logsDesc}</span>
         <span className="plugin-desc">
-          {t.nerdStats}: {t.nerdStatsHint}
+          {withKey(t.nerdStats, 'nerd-stats')}: {t.nerdStatsHint}
         </span>
       </div>
       <div className="local-files-add">

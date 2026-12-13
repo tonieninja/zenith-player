@@ -44,6 +44,7 @@ import { OverlayOptions } from '../plugins/OverlayOptions';
 import { RememberSettings } from '../plugins/RememberSettings';
 import { RemoteOptions } from '../plugins/RemoteOptions';
 import { RoomOptions } from '../plugins/RoomOptions';
+import { WindowKeysSettings } from '../plugins/WindowKeysSettings';
 import { pushToast } from '../Toast';
 import { ArmedButton } from '../ui/ArmedButton';
 import { ExternalLink } from '../ui/ExternalLink';
@@ -369,6 +370,7 @@ export const PLUGIN_OPTIONS: Record<string, (p: Props) => ReactNode> = {
   'second-screen-lyrics': SecondScreenOptions,
   'mini-player': ({ t }) => <MiniPlayerSettings t={t} />,
   'play-history': HistoryOptions,
+  'keyboard-shortcuts': ({ t }) => <WindowKeysSettings t={t} />,
   'global-hotkeys': ({ t }) => <HotkeySettings t={t} />,
   'remote-control': ({ lang, on }) => <RemoteOptions lang={lang} on={on} />,
   'discord-rpc': DiscordOptions,

@@ -7,7 +7,6 @@ import { pluginManager } from '../plugins';
 import { registerAbLoopSink } from '../plugins/abLoop';
 import { registerAutoPauseCallback } from '../plugins/autoPauseBlur';
 import { registerDualSenseHandler } from '../plugins/dualSense';
-import { registerKeyboardHandler, setupKeyboardShortcuts } from '../plugins/keyboardShortcuts';
 import { registerMediaSessionHandlers, setMprisExtras } from '../plugins/mediaSession';
 import { registerSleepTimerCallback } from '../plugins/sleepTimer';
 import type { LoopMode } from '../types/views';
@@ -15,13 +14,11 @@ import type { CastState } from './useCastState';
 import type { Controls } from './useControls';
 import type { HistoryNav } from './useHistoryNav';
 import type { PlayerState } from './usePlayerState';
-import type { PluginStatesBag } from './usePluginStates';
 import type { QueueModes } from './useQueueModes';
 import type { SeekControls } from './useSeek';
 import type { Sound } from './useSound';
 
 interface SystemControlsDeps {
-  plugins: PluginStatesBag;
   pageHistory: HistoryNav;
   seek: SeekControls;
   player: PlayerState;
@@ -33,7 +30,6 @@ interface SystemControlsDeps {
 }
 
 export function useSystemControls({
-  plugins,
   pageHistory,
   seek,
   player,
@@ -44,7 +40,6 @@ export function useSystemControls({
   setVolumeTo,
 }: SystemControlsDeps) {
   const setVolumeToRef = useLatest(setVolumeTo);
-  const { pluginStates } = plugins;
   const { goBackRef, goForwardRef } = pageHistory;
   const { marksRef } = seek;
   const {
@@ -59,8 +54,16 @@ export function useSystemControls({
     loopMode,
     shuffleOn,
   } = player;
-  const { togglePlayRef, playNextRef, playPrevRef, seekToRef, toggleMuteRef, toggleSaveRef } =
-    controls;
+  const {
+    togglePlayRef,
+    playNextRef,
+    playPrevRef,
+    seekToRef,
+    toggleMuteRef,
+    toggleSaveRef,
+    toggleDislikeRef,
+    cycleLoopRef,
+  } = controls;
   const { castActiveRef, castStatusRef, playbackTime } = castState;
   const { toggleShuffleRef } = modes;
   const { applyRateRef, effects } = sound;
@@ -113,7 +116,9 @@ export function useSystemControls({
       else if (action === 'nav-back') goBackRef.current();
       else if (action === 'nav-forward') goForwardRef.current();
       else if (action === 'like') toggleSaveRef.current();
+      else if (action === 'dislike') toggleDislikeRef.current();
       else if (action === 'toggle-shuffle') toggleShuffleRef.current();
+      else if (action === 'cycle-loop') cycleLoopRef.current();
       else if (action === 'loop:off' || action === 'loop:all' || action === 'loop:one')
         setLoopMode(action.slice(5) as LoopMode);
       else if (action.startsWith('seek:')) {
@@ -129,12 +134,12 @@ export function useSystemControls({
       (castActiveRef.current ? castStatusRef.current?.volume : undefined) ?? volumeRef.current;
     const applyVolume = (v: number) => setVolumeToRef.current(Math.min(1, Math.max(0, v)));
     hotkeyActionRef.current = onHotkey;
-    registerKeyboardHandler(onHotkey);
   }, [
     applyRateRef,
     audio,
     castActiveRef,
     castStatusRef,
+    cycleLoopRef,
     durationRef,
     goBackRef,
     goForwardRef,
@@ -147,16 +152,13 @@ export function useSystemControls({
     setIsPlaying,
     setLoopMode,
     setVolumeToRef,
+    toggleDislikeRef,
     toggleMuteRef,
     togglePlayRef,
     toggleSaveRef,
     toggleShuffleRef,
     volumeRef,
   ]);
-
-  useEffect(() => {
-    return setupKeyboardShortcuts(pluginManager.isEnabled('keyboard-shortcuts'));
-  }, [pluginStates]);
 
   // pozycja idzie świeża, bo plugin pamięta ją tylko z ostatniej zmiany utworu albo pauzy
   // przeciąganie głośności to ~60 zmian na sekundę, a każda to IPC do SMTC albo nowy wątek D-Bus

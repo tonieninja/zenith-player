@@ -13,6 +13,8 @@ import { setDuckLevel, setDuckSensitivity } from '../../plugins/duckOnVoice';
 import { EQ_PRESETS, setEqBands, setNormLevel, setPeq } from '../../plugins/equalizer';
 import { setFadePauseMs } from '../../plugins/fadeOnPause';
 import { DEFAULT_HOTKEYS, saveHotkeyBindings } from '../../plugins/globalHotkeys';
+import { filtersSnapshot } from '../../plugins/hiddenTracks';
+import { KEY_ACTIONS, resetKeyBindings } from '../../plugins/keyboardShortcuts';
 import { resetOverlaySettings, setLyricsSyncOffset } from '../../plugins/lyricsOverlay';
 import { miniCard, miniHidden, miniLyrics } from '../../plugins/miniPlayer';
 import {
@@ -31,6 +33,7 @@ import { REMOTE_DEFAULT_PORT, setRemotePairMode, setRemotePort } from '../../plu
 import { betaUpdates, setAutoInstall } from '../../utils/appUpdate';
 import { setColor, setTheme } from '../../utils/appearance';
 import { setCustomCssOn } from '../../utils/customCss';
+import type { HiddenShelf } from '../../utils/feed';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
 import { autoplaySimilar } from '../../utils/queue';
 import { canNotify, releaseNotify } from '../../utils/releases';
@@ -399,7 +402,12 @@ export const SETTINGS: SettingEntry[] = [
     options: ['backupExport', 'backupImport'],
   },
 
-  { id: 'keyboard-shortcuts', cat: 'shortcuts' },
+  {
+    id: 'keyboard-shortcuts',
+    cat: 'shortcuts',
+    options: Object.values(KEY_ACTIONS).map((a) => a.label),
+    reset: resetKeyBindings,
+  },
   {
     id: 'global-hotkeys',
     cat: 'shortcuts',
@@ -520,6 +528,17 @@ export function settingText(e: SettingEntry, lang: Language): { name: string; de
   const p = pluginOf(e.id);
   return pluginText(lang, e.id, { name: p?.name ?? e.id, desc: p?.description ?? '' });
 }
+
+/** Wiersz, który teraz niczego by nie pokazał: lista do przywracania jest pusta albo brakuje konta. */
+export const settingHidden = (
+  e: SettingEntry,
+  signedIn: boolean,
+  hiddenShelves: Record<string, HiddenShelf>
+): boolean =>
+  (e.id === 'browser-session' && signedIn) ||
+  (e.id === 'playlist-manager' && !signedIn) ||
+  (e.id === 'hidden-tracks' && !filtersSnapshot().hidden.length) ||
+  (e.id === 'hidden-shelves' && !Object.keys(hiddenShelves).length);
 
 const OS_NAMES = { windows: 'Windows', macos: 'macOS', linux: 'Linux' };
 

@@ -9,6 +9,8 @@ import type { NowPlayingInfo } from '../plugins/types';
 export function useDialogs() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [nerdOpen, setNerdOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [pmOpen, setPmOpen] = useState(false);
   // wklejony link do playlisty lub albumu Spotify otwiera menedżera od razu na imporcie
   const [pmLink, setPmLink] = useState<string | null>(null);
@@ -48,6 +50,10 @@ export function useDialogs() {
     setQueueOpen,
     nerdOpen,
     setNerdOpen,
+    paletteOpen,
+    setPaletteOpen,
+    keysOpen,
+    setKeysOpen,
     pmOpen,
     setPmOpen,
     pmLink,

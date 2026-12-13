@@ -116,6 +116,22 @@ export const adoptFolders = (
     return moveToFolder(next, `lib:${c.id}`, folder);
   }, shelf);
 
+/** Playlisty z konta i kolekcje z tego komputera na jednej liście, jak w pasku bocznym. */
+export const sidebarLists = (
+  playlists: Track[],
+  collections: { id: number; name: string }[]
+): Track[] => [
+  // „Polubione” z konta to te same utwory co Ulubione
+  ...playlists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
+  ...collections.map((c) => ({
+    id: `lib:${c.id}`,
+    type: 'playlist' as const,
+    title: c.name,
+    artist: '',
+    cover: '',
+  })),
+];
+
 /** „Praca / Skupienie”, bo w menu dodawania nie widać folderów. */
 export function collectionLabel(s: FolderState, c: { id: number; name: string }): string {
   const folder = s.folders.find((f) => f.id === s.assign[`lib:${c.id}`]);

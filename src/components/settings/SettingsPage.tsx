@@ -29,7 +29,6 @@ import { getRememberLogin, setRememberLogin, type Track } from '../../api/youtub
 import { setBalance, useBalance } from '../../audio/listening';
 import { LANGUAGES, translations, type Language } from '../../i18n';
 import { pluginManager } from '../../plugins';
-import { filtersSnapshot } from '../../plugins/hiddenTracks';
 import {
   getLyricsSyncOffset,
   LYRICS_SYNC_OFFSET_MAX,
@@ -75,6 +74,7 @@ import {
   pluginOf,
   SETTINGS,
   SETTINGS_CATEGORIES,
+  settingHidden,
   settingText,
   settingUnavailable,
   type SettingEntry,
@@ -175,11 +175,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const catName = (cat: SettingsCategory) =>
     cat === 'plugins' ? t.plugins : t[`settingsCat_${cat}`];
 
-  const hidden = (e: SettingEntry) =>
-    (e.id === 'browser-session' && !!props.account) ||
-    (e.id === 'playlist-manager' && !props.onPlaylistManager) ||
-    (e.id === 'hidden-tracks' && !filtersSnapshot().hidden.length) ||
-    (e.id === 'hidden-shelves' && !Object.keys(props.hiddenShelves).length);
+  const hidden = (e: SettingEntry) => settingHidden(e, !!props.account, props.hiddenShelves);
 
   const restore = async (cat: SettingsCategory) => {
     const entries = SETTINGS.filter((e) => e.cat === cat);

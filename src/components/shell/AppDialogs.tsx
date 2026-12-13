@@ -12,17 +12,22 @@ import type { OpenedCollectionState } from '../../app/useOpenedCollection';
 import type { PlayerState } from '../../app/usePlayerState';
 import type { PlayItems } from '../../app/usePlayItems';
 import type { PlaylistTargets } from '../../app/usePlaylistTargets';
+import type { Ratings } from '../../app/useRatings';
 import { type Language, type Strings, translations } from '../../i18n';
 import { GITHUB_RELEASES } from '../../utils/appUpdate';
 import { ConfirmDialog } from '../dialogs/ConfirmDialog';
 import { FolderDialog } from '../dialogs/FolderDialog';
 import { NewPlaylistDialog } from '../dialogs/NewPlaylistDialog';
 import { PlaylistEditDialog } from '../dialogs/PlaylistEditDialog';
+import { TitledDialog } from '../dialogs/TitledDialog';
 import { pushToast } from '../Toast';
 import { TrackMenu } from '../TrackMenu';
 import { UpdateDialog } from '../UpdateDialog';
 
 const NerdStats = lazy(() => import('../player/NerdStats').then((m) => ({ default: m.NerdStats })));
+const WindowKeysSettings = lazy(() =>
+  import('../plugins/WindowKeysSettings').then((m) => ({ default: m.WindowKeysSettings }))
+);
 const PlaylistManager = lazy(() =>
   import('../playlists/PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
 );
@@ -65,14 +70,7 @@ interface AppDialogsProps {
   account: Account;
   accountSwitch: AccountSwitch;
   playItems: PlayItems;
-  ratings: {
-    applyTrackRating: (
-      next: TrackLikeStatus,
-      picked?: Track,
-      batch?: { tail: Promise<unknown> } | undefined
-    ) => void;
-    toggleSave: () => void;
-  };
+  ratings: Ratings;
   targets: PlaylistTargets;
   menu: {
     currentTrackLatest: RefObject<Track | null>;
@@ -140,6 +138,8 @@ export function AppDialogs({
     setPmLink,
     nerdOpen,
     setNerdOpen,
+    keysOpen,
+    setKeysOpen,
     ctxMenu,
     plEdit,
     setPlEdit,
@@ -270,6 +270,17 @@ export function AppDialogs({
         <Suspense fallback={null}>
           <NerdStats lang={lang} getSrc={nerdSrc} onClose={() => setNerdOpen(false)} />
         </Suspense>
+      )}
+      {keysOpen && (
+        <TitledDialog
+          title={t['pluginName_keyboard-shortcuts']}
+          onClose={() => setKeysOpen(false)}
+          t={t}
+        >
+          <Suspense fallback={null}>
+            <WindowKeysSettings t={t} />
+          </Suspense>
+        </TitledDialog>
       )}
       {updateOffer && (
         <UpdateDialog

@@ -113,3 +113,33 @@
 .search-chips {
   margin-bottom: 8px;
 }
+
+.search-suggest-row kbd,
+.search-palette-btn {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border: 1px solid rgb(var(--ink) / 0.14);
+  border-radius: 6px;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.search-palette-btn {
+  cursor: pointer;
+}
+
+.search-palette-btn:hover {
+  background: rgb(var(--ink) / 0.1);
+  color: var(--text-primary);
+}
+
+/* w wąskim pasku liczy się miejsce na pytanie */
+@media (max-width: 1000px) {
+  .search-palette-btn {
+    display: none;
+  }
+}

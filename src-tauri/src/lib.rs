@@ -732,13 +732,14 @@ fn tray_available() -> bool {
     TRAY_READY.load(Ordering::SeqCst)
 }
 
-pub(crate) const HOTKEY_ACTIONS: [&str; 6] = [
+pub(crate) const HOTKEY_ACTIONS: [&str; 7] = [
     "toggle-play",
     "next",
     "prev",
     "volume-up",
     "volume-down",
     "like",
+    "dislike",
 ];
 
 static HOTKEY_BINDINGS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
@@ -761,6 +762,7 @@ pub(crate) fn default_hotkey_bindings() -> Vec<(String, String)> {
         ("volume-up".into(), String::new()),
         ("volume-down".into(), String::new()),
         ("like".into(), String::new()),
+        ("dislike".into(), String::new()),
     ]
 }
 

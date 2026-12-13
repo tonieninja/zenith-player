@@ -24,8 +24,9 @@ import type { HomeFeed } from '../../app/useHome';
 import type { LibraryState } from '../../app/useLibraryState';
 import type { Navigation } from '../../app/useNavigation';
 import type { Strings } from '../../i18n';
+import { withKey } from '../../plugins/keyboardShortcuts';
 import { scrollBehavior } from '../../utils/motion';
-import type { Pin } from '../../utils/playlists';
+import { type Pin, sidebarLists } from '../../utils/playlists';
 import { browseIdFromMood } from '../../utils/tracks';
 import { SidebarPlaylists } from '../SidebarPlaylists';
 import { clickOnKey } from '../ui/keyboard';
@@ -73,17 +74,7 @@ export function Sidebar({
     document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
   }, [sidebarCollapsed]);
   const sidebarPlaylists = useMemo(
-    () => [
-      // „Polubione” z konta to te same utwory co Ulubione wyżej
-      ...userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
-      ...collections.map((c) => ({
-        id: `lib:${c.id}`,
-        type: 'playlist' as const,
-        title: c.name,
-        artist: '',
-        cover: '',
-      })),
-    ],
+    () => sidebarLists(userPlaylists, collections),
     [userPlaylists, collections]
   );
   const inFavorites = activeTab === 'library' && libCategory === 'favorites';
@@ -106,7 +97,7 @@ export function Sidebar({
             role="button"
             tabIndex={canGoBack ? 0 : -1}
             aria-label={t.back}
-            title={`${t.back} (Alt+←)`}
+            title={withKey(t.back, 'nav-back')}
             onKeyDown={clickOnKey}
             onClick={goBack}
           >
@@ -119,7 +110,7 @@ export function Sidebar({
               role="button"
               tabIndex={0}
               aria-label={t.navForward}
-              title={`${t.navForward} (Alt+→)`}
+              title={withKey(t.navForward, 'nav-forward')}
               data-testid="nav-forward"
               onKeyDown={clickOnKey}
               onClick={goForward}

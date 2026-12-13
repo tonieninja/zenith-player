@@ -1,11 +1,14 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useCallback, useEffect } from 'react';
 import { escapeTopModal, modalOpen } from '../components/ui/ModalOverlay';
 import { useLatest } from '../hooks/useLatest';
 import { clearSelection, selectAllRows } from '../hooks/useSelection';
+import { type KeyAction, keyAction } from '../plugins/keyboardShortcuts';
 import { isTypingEvent } from '../utils/dom';
 import type { Dialogs } from './useDialogs';
 import type { HistoryNav } from './useHistoryNav';
 import type { Navigation } from './useNavigation';
+import type { PlayerState } from './usePlayerState';
+import type { PluginStatesBag } from './usePluginStates';
 
 interface ShortcutsDeps {
   pageHistory: HistoryNav;
@@ -14,6 +17,10 @@ interface ShortcutsDeps {
   nav: Navigation;
   cinema: { on: boolean; idle: boolean; setCinema: (next: boolean) => void };
   toggleCinema: () => void;
+  player: PlayerState;
+  plugins: PluginStatesBag;
+  /** Akcje odtwarzania, wspólne z zasobnikiem, skrótami globalnymi i mini odtwarzaczem. */
+  hotkeyActionRef: RefObject<((action: string) => void) | null>;
 }
 
 export function useShortcuts({
@@ -23,24 +30,23 @@ export function useShortcuts({
   nav,
   cinema,
   toggleCinema,
+  player,
+  plugins,
+  hotkeyActionRef,
 }: ShortcutsDeps) {
   const { leavePlayer } = pageHistory;
-  const { openSettings, activeTab } = nav;
+  const { openSettings, activeTab, openPlayer } = nav;
   const {
-    npOpen,
-    plEdit,
-    fdEdit,
     queueOpen,
     ctxMenu,
     setCtxMenu,
-    setNpOpen,
-    setPlEdit,
-    setFdEdit,
     setQueueOpen,
     setNerdOpen,
+    paletteOpen,
+    setPaletteOpen,
+    setKeysOpen,
   } = dialogs;
   const openSettingsRef = useLatest(openSettings);
-  const toggleCinemaRef = useLatest(toggleCinema);
   // Escape cofa o jeden krok: z pełnego ekranu do odtwarzacza, z odtwarzacza na poprzednią stronę
   const escapePlayerRef = useLatest((): boolean => {
     if (cinema.on) cinema.setCinema(false);
@@ -49,9 +55,6 @@ export function useShortcuts({
     return true;
   });
   const overlayStackRef = useLatest({
-    np: npOpen,
-    plEdit: plEdit !== null,
-    fdEdit: fdEdit !== null,
     queue: queueOpen,
     ctx: ctxMenu !== null,
   });
@@ -59,7 +62,10 @@ export function useShortcuts({
     const onKey = (e: KeyboardEvent) => {
       const typing = isTypingEvent(e);
       if (e.key === 'Escape') {
-        if (document.querySelector('.zen-select.open, .zen-popover.open')) return;
+        if (
+          document.querySelector('.zen-select.open, .zen-popover.open, .hotkey-capture.listening')
+        )
+          return;
         // menu leży nad wszystkimi oknami, więc Escape zamyka najpierw je, a nie okno pod spodem
         if (overlayStackRef.current.ctx) {
           e.preventDefault();
@@ -74,74 +80,65 @@ export function useShortcuts({
           return;
         }
         if (typing && (e.target as HTMLInputElement | null)?.value) return;
-        const open = overlayStackRef.current;
-        if (open.np) setNpOpen(false);
-        else if (open.plEdit) setPlEdit(null);
-        else if (open.fdEdit) setFdEdit(null);
-        else if (open.queue) setQueueOpen(false);
+        if (overlayStackRef.current.queue) setQueueOpen(false);
         else if (typing || !escapePlayerRef.current()) return;
         e.preventDefault();
         e.stopPropagation();
         return;
       }
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        !e.altKey &&
-        e.code === 'KeyA' &&
-        !typing &&
-        selectAllRows()
-      ) {
-        e.preventDefault();
-        return;
-      }
-      if (e.key === 'F11' && !e.repeat) {
-        e.preventDefault();
-        if (!modalOpen()) toggleCinemaRef.current();
-        return;
-      }
-      // Shift+I jak statystyki w mpv; sama litera przełączałaby nakładkę przy przypadkowym wciśnięciu
-      const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
-      if (plain && e.shiftKey && e.code === 'KeyI' && !e.repeat) {
-        e.preventDefault();
-        setNerdOpen((v) => !v);
-        return;
-      }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === ',') {
-        if (overlayStackRef.current.np || modalOpen()) return;
-        e.preventDefault();
-        openSettingsRef.current(undefined, undefined, true);
-        return;
-      }
-      const findCombo = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyF';
-      const slash = e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing;
-      if (findCombo || slash) {
-        const open = overlayStackRef.current;
-        if (open.np || modalOpen()) return;
-        e.preventDefault();
-        // otwarta lista ma własne szukanie i to ono odpowiada na Ctrl+F; „/” zawsze szuka w YouTube Music
-        const here = findCombo && document.querySelector<HTMLInputElement>('input[data-find]');
-        const input = here || searchInputRef.current;
-        if (input) {
-          input.focus();
-          input.select();
-        }
-      }
+      const ctrlA = (e.ctrlKey || e.metaKey) && !e.altKey && e.code === 'KeyA';
+      if (ctrlA && !typing && selectAllRows()) e.preventDefault();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [
-    overlayStackRef,
-    openSettingsRef,
-    toggleCinemaRef,
-    escapePlayerRef,
-    setNpOpen,
-    setPlEdit,
-    setFdEdit,
-    setQueueOpen,
-    setCtxMenu,
-    setNerdOpen,
-    searchInputRef,
-  ]);
+  }, [overlayStackRef, escapePlayerRef, setQueueOpen, setCtxMenu]);
 
-  return { openSettingsRef };
+  const runRef = useLatest((action: KeyAction) => {
+    switch (action) {
+      case 'palette':
+        return setPaletteOpen(true);
+      case 'search':
+      case 'find': {
+        // otwarta lista ma własne szukanie i to ono odpowiada na Ctrl+F; „/” zawsze szuka w YouTube Music
+        const here =
+          action === 'find' && document.querySelector<HTMLInputElement>('input[data-find]');
+        const input = here || searchInputRef.current;
+        input?.focus();
+        return input?.select();
+      }
+      case 'now-playing':
+        if (activeTab === 'player') leavePlayer();
+        else if (player.currentTrack) openPlayer();
+        return;
+      case 'queue':
+        return setQueueOpen((v) => !v);
+      case 'fullscreen':
+        return toggleCinema();
+      case 'mini-player':
+        return plugins.togglePlugin('mini-player');
+      case 'settings':
+        return openSettings(undefined, undefined, true);
+      case 'nerd-stats':
+        return setNerdOpen((v) => !v);
+      case 'shortcuts':
+        return setKeysOpen(true);
+      default:
+        return hotkeyActionRef.current?.(action);
+    }
+  });
+  const paletteOpenRef = useLatest(paletteOpen);
+  const runAction = useCallback((action: KeyAction) => runRef.current(action), [runRef]);
+
+  // faza bąbelkowania: suwak, lista albo pole nagrywania skrótu biorą swój klawisz pierwsze
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // paleta doczytuje się chwilę, a litery wpisywane już do niej uruchamiałyby akcje
+      const action = modalOpen() || paletteOpenRef.current ? null : keyAction(e);
+      if (action) runAction(action);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [runAction, paletteOpenRef]);
+
+  return { openSettingsRef, runAction };
 }
