@@ -1,0 +1,250 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { addToCollection, type Collection } from '../api/library';
+import { addMissingTracks } from '../api/playlistManager';
+import {
+  addToPlaylist,
+  AlreadyInPlaylistError,
+  deletePlaylist,
+  isEditablePlaylist,
+  type LibraryCategory,
+  renamePlaylist,
+  toPlainPlaylistId,
+  type Track,
+} from '../api/youtube';
+import { pushToast } from '../components/Toast';
+import { errorText, type Language, type Strings, translations } from '../i18n';
+import type { ViewTab } from '../types/views';
+import { isYouTubeVideoId } from '../utils/covers';
+import { lastPlaylist, rememberPlaylist } from '../utils/lastPlaylist';
+import type { ListTarget } from '../utils/listActions';
+import { tracksLabel } from '../utils/playlists';
+import { isViewingPlaylist } from '../utils/tracks';
+import type { Dialogs } from './useDialogs';
+import type { FeedState } from './useFeedState';
+import type { LibraryState } from './useLibraryState';
+import type { PlayerState } from './usePlayerState';
+
+interface PlaylistTargetsDeps {
+  feeds: FeedState;
+  player: PlayerState;
+  library: LibraryState;
+  dialogs: Dialogs;
+  activeTab: ViewTab;
+  lang: Language;
+  t: Strings;
+  navigateTo: (tab: ViewTab) => void;
+  loadUserPlaylists: () => Promise<void>;
+  loadLibrary: (category?: LibraryCategory) => Promise<void>;
+}
+
+export function usePlaylistTargets({
+  feeds,
+  player,
+  library,
+  dialogs,
+  activeTab,
+  lang,
+  t,
+  navigateTo,
+  loadUserPlaylists,
+  loadLibrary,
+}: PlaylistTargetsDeps) {
+  const { setSections, activeMood, setActiveMood, setBrowseTitle, setBrowseEmptyKind, feedSeqRef } =
+    feeds;
+  const { currentTrack, setPlayingFrom, playingFromIdRef } = player;
+  const { libAuthed, userPlaylists, setUserPlaylists, setLibSections, libCategory } = library;
+  const { ctxMenu, setCtxMenu, libCollections, setNewCollectionFor } = dialogs;
+  const addCurrentToPlaylistRef = useRef<
+    (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<boolean>
+  >(() => Promise.resolve(false));
+  // true, gdy utwór jest już w playliście, także jako duplikat, który odrzucił YouTube
+  const addCurrentToPlaylist = useCallback(
+    async (pl: Track, allowDuplicate = false, picked?: Track) => {
+      const track = picked ?? currentTrack;
+      if (!track) return false;
+      const L = translations[lang];
+      try {
+        await addToPlaylist(pl.id, track.id, lang, { allowDuplicate });
+        pushToast(
+          L.addedToPlaylist.replace('{name}', () => pl.title),
+          'success'
+        );
+        return true;
+      } catch (e) {
+        if (e instanceof AlreadyInPlaylistError) {
+          pushToast(
+            L.alreadyInPlaylist.replace('{name}', () => pl.title),
+            'info',
+            6000,
+            {
+              label: L.addAnyway,
+              onClick: () => void addCurrentToPlaylistRef.current(pl, true, track),
+            }
+          );
+          return true;
+        }
+        pushToast(L.addToPlaylistFailed, 'error');
+        return false;
+      }
+    },
+    [currentTrack, lang]
+  );
+  addCurrentToPlaylistRef.current = addCurrentToPlaylist;
+
+  const addTracksToCollection = useCallback(
+    async (c: Pick<Collection, 'id' | 'name'>, tracks: Track[]) => {
+      try {
+        for (const x of tracks) await addToCollection(c.id, x);
+      } catch (e) {
+        pushToast(errorText(t, e), 'error');
+        return false;
+      }
+      pushToast(
+        t.ctxAddedToCollection.replace('{name}', () => c.name),
+        'success'
+      );
+      return true;
+    },
+    [t]
+  );
+  const addTracksToPlaylist = useCallback(
+    async (pl: Track, tracks: Track[]) => {
+      if (tracks.length === 1) return addCurrentToPlaylist(pl, false, tracks[0]);
+      const ids = tracks.map((x) => x.id).filter(isYouTubeVideoId);
+      try {
+        const added = await addMissingTracks(pl.id, ids, lang);
+        pushToast(
+          (added
+            ? t.pmAdded.replace('{count}', () => tracksLabel(added, t))
+            : t.alreadyInPlaylist
+          ).replace('{name}', () => pl.title),
+          added ? 'success' : 'info'
+        );
+        return true;
+      } catch {
+        pushToast(t.addToPlaylistFailed, 'error');
+        return false;
+      }
+    },
+    [addCurrentToPlaylist, lang, t]
+  );
+  const listTargets = useMemo<ListTarget[]>(
+    () => [
+      // bez konta zostają kolekcje z Mojej biblioteki, więc lista nigdy nie jest pusta
+      ...(libAuthed
+        ? userPlaylists
+            .filter((pl) => isEditablePlaylist(pl.id))
+            .map((pl) => ({
+              key: pl.id,
+              section: 'YouTube Music',
+              label: pl.title,
+              online: true,
+              add: (tracks: Track[]) => addTracksToPlaylist(pl, tracks),
+            }))
+        : []),
+      ...libCollections.map((c) => ({
+        key: `collection:${c.id}`,
+        section: t.libMine,
+        label: c.folder ? `${c.folder} / ${c.name}` : c.name,
+        add: (tracks: Track[]) => addTracksToCollection(c, tracks),
+      })),
+      {
+        key: 'collection:new',
+        section: t.libMine,
+        label: t.libNewCollection,
+        add: async (tracks: Track[]) => {
+          setNewCollectionFor(tracks);
+          return true;
+        },
+      },
+    ],
+    [
+      t,
+      libAuthed,
+      userPlaylists,
+      libCollections,
+      addTracksToPlaylist,
+      addTracksToCollection,
+      setNewCollectionFor,
+    ]
+  );
+  // menu zostaje otwarte, więc jednym otwarciem można dodać utwór do kilku playlist
+  const [plAdded, setPlAdded] = useState<string[]>([]);
+  const [plLast, setPlLast] = useState(lastPlaylist);
+  const pickPlaylist = (key: string, add: () => Promise<boolean>) => {
+    if (plAdded.includes(key)) return;
+    void add().then((ok) => {
+      if (!ok) return;
+      rememberPlaylist(key);
+      setPlAdded((a) => [...a, key]);
+    });
+  };
+  const ctxPick = (key: string, track: Track, add: () => Promise<boolean>) => {
+    if (ctxMenu?.added?.includes(key)) return;
+    void add().then((ok) => {
+      if (!ok) return;
+      rememberPlaylist(key);
+      setCtxMenu((m) =>
+        m && m.track.id === track.id ? { ...m, added: [...(m.added ?? []), key] } : m
+      );
+    });
+  };
+
+  const leaveDeletedPlaylist = (id: string) => {
+    if (!isViewingPlaylist(activeTab, activeMood, id)) return;
+    ++feedSeqRef.current.mood;
+    setSections([]);
+    setBrowseTitle(null);
+    setBrowseEmptyKind(null);
+    setActiveMood(null);
+    navigateTo('library');
+  };
+  const refreshPlaylists = () => {
+    void loadUserPlaylists();
+    if (activeTab === 'library') void loadLibrary(libCategory);
+  };
+  const renameOwnPlaylist = async (pl: Track, title: string) => {
+    await renamePlaylist(pl.id, title, lang);
+    const renamed = (list: Track[]) => list.map((p) => (p.id === pl.id ? { ...p, title } : p));
+    setUserPlaylists(renamed);
+    setLibSections((prev) => prev.map((sec) => ({ ...sec, items: renamed(sec.items) })));
+    if (playingFromIdRef.current === toPlainPlaylistId(pl.id)) setPlayingFrom(title);
+    pushToast(translations[lang].playlistRenamed, 'success');
+    refreshPlaylists();
+  };
+  const deleteOwnPlaylist = async (pl: Track) => {
+    const plain = toPlainPlaylistId(pl.id);
+    await deletePlaylist(pl.id, lang);
+    setUserPlaylists((prev) => prev.filter((p) => p.id !== pl.id));
+    setLibSections((prev) =>
+      prev.map((sec) => ({
+        ...sec,
+        items: sec.items.filter((p) => toPlainPlaylistId(p.id) !== plain),
+      }))
+    );
+    if (playingFromIdRef.current === plain) {
+      playingFromIdRef.current = null;
+      setPlayingFrom(null);
+    }
+    leaveDeletedPlaylist(pl.id);
+    pushToast(translations[lang].playlistDeleted, 'success');
+    refreshPlaylists();
+  };
+
+  return {
+    addCurrentToPlaylist,
+    addTracksToCollection,
+    listTargets,
+    plAdded,
+    setPlAdded,
+    plLast,
+    setPlLast,
+    pickPlaylist,
+    ctxPick,
+    leaveDeletedPlaylist,
+    renameOwnPlaylist,
+    deleteOwnPlaylist,
+  };
+}
+
+export type PlaylistTargets = ReturnType<typeof usePlaylistTargets>;

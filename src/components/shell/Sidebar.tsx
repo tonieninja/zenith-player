@@ -1,0 +1,281 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Archive,
+  ChartColumn,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Heart,
+  Home,
+  Library,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Puzzle,
+  Settings,
+  Settings2,
+  Sparkles,
+} from 'lucide-react';
+import { FAVORITES_ID, FOR_YOU_ID, SIDEBAR_COLLAPSED_KEY } from '../../app/shared';
+import type { Browse } from '../../app/useBrowse';
+import type { Dialogs } from '../../app/useDialogs';
+import type { FeedState } from '../../app/useFeedState';
+import type { HistoryNav } from '../../app/useHistoryNav';
+import type { HomeFeed } from '../../app/useHome';
+import type { LibraryState } from '../../app/useLibraryState';
+import type { Navigation } from '../../app/useNavigation';
+import type { Strings } from '../../i18n';
+import { scrollBehavior } from '../../utils/motion';
+import type { Pin } from '../../utils/playlists';
+import { browseIdFromMood } from '../../utils/tracks';
+import { SidebarPlaylists } from '../SidebarPlaylists';
+import { clickOnKey } from '../ui/keyboard';
+
+interface SidebarProps {
+  nav: Navigation;
+  home: HomeFeed;
+  browse: Browse;
+  pageHistory: HistoryNav;
+  feeds: FeedState;
+  library: LibraryState;
+  dialogs: Dialogs;
+  hasTaste: boolean;
+  t: Strings;
+  openPin: (item: Pin) => void;
+  canGoBack: boolean;
+}
+
+export function Sidebar({
+  nav,
+  home,
+  browse,
+  pageHistory,
+  feeds,
+  library,
+  dialogs,
+  hasTaste,
+  t,
+  openPin,
+  canGoBack,
+}: SidebarProps) {
+  const { settingsAt, activeTab, forwardDepth, navigateTo, openSettings } = nav;
+  const { homeKeyRef, loadHome } = home;
+  const { loadExplore, openFavorites, openForYou } = browse;
+  const { goBack, goForward } = pageHistory;
+  const { activeMood } = feeds;
+  const { libAuthed, userPlaylists } = library;
+  const { setPmOpen, setLocalLibOpen, setPlEdit, setFdEdit } = dialogs;
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+  }, [sidebarCollapsed]);
+  const sidebarPlaylists = useMemo(
+    () => userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
+    [userPlaylists]
+  );
+  return (
+    <aside className="sidebar">
+      <div className="brand">
+        <span>ZENITH</span>
+      </div>
+      <nav className="nav-menu">
+        <div className="nav-history">
+          <div
+            className={`nav-item back-btn${canGoBack ? '' : ' is-placeholder'}`}
+            aria-hidden={!canGoBack}
+            role="button"
+            tabIndex={canGoBack ? 0 : -1}
+            aria-label={t.back}
+            title={`${t.back} (Alt+←)`}
+            onKeyDown={clickOnKey}
+            onClick={goBack}
+          >
+            <ChevronLeft size={22} />
+            <span>{t.back}</span>
+          </div>
+          {forwardDepth > 0 && (
+            <div
+              className="nav-item forward-btn"
+              role="button"
+              tabIndex={0}
+              aria-label={t.navForward}
+              title={`${t.navForward} (Alt+→)`}
+              data-testid="nav-forward"
+              onKeyDown={clickOnKey}
+              onClick={goForward}
+            >
+              <ChevronRight size={22} />
+            </div>
+          )}
+        </div>
+        <div
+          className={`nav-item ${activeTab === 'home' ? 'active' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label={t.home}
+          title={t.home}
+          onKeyDown={clickOnKey}
+          onClick={() => {
+            // drugi klik na Głównej tylko wraca na górę, bez pobierania i przebudowy półek
+            if (activeTab === 'home' && homeKeyRef.current) {
+              document
+                .querySelector<HTMLElement>('.content-area .content-scrollable')
+                ?.scrollTo({ top: 0, behavior: scrollBehavior() });
+            } else loadHome();
+          }}
+          data-tour="home"
+        >
+          <Home size={22} />
+          <span>{t.home}</span>
+        </div>
+        <div
+          className={`nav-item ${activeTab === 'explore' ? 'active' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label={t.explore}
+          title={t.explore}
+          onKeyDown={clickOnKey}
+          onClick={() => loadExplore()}
+        >
+          <Compass size={22} />
+          <span>{t.explore}</span>
+        </div>
+        {(libAuthed || hasTaste) && (
+          <div
+            className={`nav-item ${activeTab === 'mood' && activeMood === FOR_YOU_ID ? 'active' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label={t.forYou}
+            title={t.forYou}
+            onKeyDown={clickOnKey}
+            onClick={openForYou}
+          >
+            <Sparkles size={22} />
+            <span>{t.forYou}</span>
+          </div>
+        )}
+        {hasTaste && (
+          <div
+            className={`nav-item ${activeTab === 'recap' ? 'active' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label={t.recapTitle}
+            title={t.recapTitle}
+            onKeyDown={clickOnKey}
+            onClick={() => navigateTo('recap')}
+          >
+            <ChartColumn size={22} />
+            <span>{t.recapTitle}</span>
+          </div>
+        )}
+        <div
+          className={`nav-item ${activeTab === 'library' ? 'active' : ''}`}
+          role="button"
+          tabIndex={0}
+          aria-label={t.library}
+          title={t.library}
+          onKeyDown={clickOnKey}
+          onClick={() => navigateTo('library')}
+          data-tour="library"
+        >
+          <Library size={22} />
+          <span>{t.library}</span>
+        </div>
+      </nav>
+      <div className="playlists-section">
+        <div className="section-title-row">
+          <span className="section-title">{t.playlistsTitle}</span>
+          {libAuthed && (
+            <button
+              type="button"
+              className="section-title-action pm-open-link"
+              aria-label={t.pmOpen}
+              title={t.pmOpen}
+              onClick={() => setPmOpen(true)}
+            >
+              <Settings2 size={15} />
+            </button>
+          )}
+        </div>
+        <SidebarPlaylists
+          // „Polubione” z konta to te same utwory co Ulubione wyżej
+          playlists={sidebarPlaylists}
+          activeId={activeTab === 'mood' ? browseIdFromMood(activeMood) : null}
+          onOpen={openPin}
+          onEdit={(mode, pl) => setPlEdit({ mode, pl })}
+          onMoveToFolder={(id) => setFdEdit({ mode: 'move', plId: id })}
+          onRenameFolder={(f) => setFdEdit({ mode: 'rename', folderId: f.id, name: f.name })}
+          t={t}
+        >
+          <div
+            className={`nav-item playlist-link ${activeTab === 'mood' && activeMood === FAVORITES_ID ? 'active' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label={t.favs}
+            title={t.favs}
+            onKeyDown={clickOnKey}
+            onClick={openFavorites}
+          >
+            <Heart size={18} />
+            <span>{t.favs}</span>
+          </div>
+          <div
+            className="nav-item playlist-link"
+            role="button"
+            tabIndex={0}
+            aria-label={t.libMine}
+            title={t.libMine}
+            onKeyDown={clickOnKey}
+            onClick={() => setLocalLibOpen('all')}
+            data-testid="local-library-link"
+          >
+            <Archive size={18} />
+            <span>{t.libMine}</span>
+          </div>
+        </SidebarPlaylists>
+      </div>
+      <div className="sidebar-bottom-actions">
+        <button
+          type="button"
+          className="nav-item settings-link hide-on-mobile"
+          data-testid="sidebar-collapse"
+          aria-label={sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}
+          title={sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}
+          aria-expanded={!sidebarCollapsed}
+          onClick={() => {
+            localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '0' : '1');
+            setSidebarCollapsed(!sidebarCollapsed);
+          }}
+        >
+          {sidebarCollapsed ? <PanelLeftOpen size={22} /> : <PanelLeftClose size={22} />}
+          <span>{sidebarCollapsed ? t.sidebarExpand : t.sidebarCollapse}</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat === 'plugins' ? 'active' : ''}`}
+          data-tour="plugins"
+          data-testid="open-plugins"
+          aria-label={t.plugins}
+          title={t.plugins}
+          onClick={() => openSettings('plugins')}
+        >
+          <Puzzle size={22} />
+          <span>{t.plugins}</span>
+        </button>
+        <button
+          type="button"
+          className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat !== 'plugins' ? 'active' : ''}`}
+          data-testid="open-settings"
+          aria-label={t.settings}
+          title={t.settings}
+          onClick={() => openSettings()}
+        >
+          <Settings size={22} />
+          <span>{t.settings}</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

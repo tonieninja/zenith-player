@@ -1,3 +1,4 @@
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useEffect, useState } from 'react';
@@ -189,3 +190,6 @@ export function markOpaqueAuxWindow() {
   const root = document.getElementById('root');
   if (root) root.style.background = 'rgb(var(--bg, 10 11 16))';
 }
+
+export const auxWindowExists = (label: string) =>
+  WebviewWindow.getByLabel(label).then(Boolean, () => false);

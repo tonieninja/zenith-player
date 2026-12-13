@@ -12,3 +12,6 @@ export type ViewTab =
   | 'settings';
 
 export type LoopMode = 'off' | 'all' | 'one';
+
+/** Strony, które wczytują półki z sieci i mają własny licznik zapytań. */
+export type FeedLoadTab = 'home' | 'explore' | 'mood' | 'search';
