@@ -10,7 +10,7 @@
   max-height: min(560px, calc(100vh - min(14vh, 120px) - 32px));
   overflow: hidden;
   border: 1px solid rgb(var(--ink) / 0.1);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--round));
   background: rgb(var(--raised));
   box-shadow: 0 24px 70px rgb(0 0 0 / calc(0.6 * var(--shade)));
   animation: fadeSlideUp 0.2s var(--ease-spring);
@@ -45,6 +45,6 @@
 .command-palette-group {
   padding: 10px 10px 4px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-muted);
 }

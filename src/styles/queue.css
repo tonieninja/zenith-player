@@ -44,7 +44,7 @@
 
 .queue-drawer-head h3 {
   font-size: 15px;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.5px;
 }
 
@@ -52,7 +52,7 @@
 .queue-drawer-more {
   background: rgb(var(--ink) / 0.06);
   border: none;
-  border-radius: 999px;
+  border-radius: var(--pill);
   width: 36px;
   height: 36px;
   display: grid;
@@ -84,7 +84,7 @@
   display: flex;
   align-items: flex-end;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
@@ -127,11 +127,11 @@
   background: rgb(var(--ink) / 0.08);
   color: rgb(var(--ink) / calc(0.75 + var(--text-boost)));
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   cursor: pointer;
 }
 
@@ -168,7 +168,7 @@
   color: rgb(var(--ink) / calc(0.35 + var(--text-boost)));
   padding: 8px 10px;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
 }
 
 .queue-remove-btn:hover {
@@ -183,7 +183,7 @@
 .queue-drawer-hint {
   margin: 10px 18px 8px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -220,7 +220,7 @@
   color: var(--text-muted);
   cursor: grab;
   touch-action: none;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   opacity: 0.55;
   transition:
     opacity 0.15s ease,

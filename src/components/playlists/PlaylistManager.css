@@ -28,7 +28,7 @@
   gap: 8px;
   padding: 0 12px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: rgb(var(--ink) / 0.05);
   border: 1px solid rgb(var(--ink) / 0.08);
   color: rgb(var(--ink) / calc(0.55 + var(--text-boost)));
@@ -73,7 +73,7 @@
 }
 .pm-chip {
   padding: 4px 11px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   border: 1px solid rgb(var(--ink) / 0.1);
   background: transparent;
   color: rgb(var(--ink) / calc(0.7 + var(--text-boost)));
@@ -100,7 +100,7 @@
   align-items: center;
   gap: 10px;
   padding: 7px 8px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   border: 0;
   background: transparent;
   color: inherit;
@@ -120,7 +120,7 @@
 .pm-list-row .pm-cover-ph {
   width: 42px;
   height: 42px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--round));
   object-fit: cover;
   flex: none;
 }
@@ -141,7 +141,7 @@
 .pm-list-title,
 .pm-track-title {
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -159,7 +159,7 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: rgb(var(--ink) / 0.06);
   color: rgb(var(--ink) / calc(0.6 + var(--text-boost)));
   flex: none;
@@ -186,7 +186,7 @@
 .pm-head-cover {
   width: 128px;
   height: 128px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   object-fit: cover;
   flex: none;
   box-shadow: 0 8px 30px rgb(0 0 0 / calc(0.45 * var(--shade)));
@@ -234,7 +234,7 @@
   color: var(--text-strong);
   background: rgb(var(--ink) / 0.05);
   border: 1px solid rgb(var(--ink) / 0.1);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   padding: 7px 10px;
   outline: none;
   resize: vertical;
@@ -273,7 +273,7 @@
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--round));
   border: 1px solid rgb(var(--ink) / 0.12);
   background: rgb(var(--ink) / 0.05);
   color: var(--text-strong);
@@ -298,7 +298,7 @@
   background: rgb(var(--ink) / 0.92);
   color: var(--on-primary);
   border-color: transparent;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 .pm-btn-accent:hover:not(:disabled) {
   background: var(--primary);
@@ -336,7 +336,7 @@
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--round));
   border-top: 2px solid transparent;
   user-select: none;
 }
@@ -357,7 +357,7 @@
 .pm-track .pm-cover-ph {
   width: 38px;
   height: 38px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   object-fit: cover;
   flex: none;
 }
@@ -412,7 +412,7 @@
 .pm-dialog {
   width: min(460px, 90%);
   padding: 20px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
   background: rgb(var(--raised));
   border: 1px solid rgb(var(--ink) / 0.1);
   box-shadow: 0 20px 60px rgb(0 0 0 / calc(0.6 * var(--shade)));
@@ -432,7 +432,7 @@
 .pm-progress {
   position: relative;
   height: 26px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--ink) / 0.06);
   overflow: hidden;
 }
@@ -476,14 +476,14 @@
 .pm-track-cover {
   width: 44px;
   height: 44px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   object-fit: cover;
   flex: none;
 }
 .pm-track-cover {
   width: 38px;
   height: 38px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
 }
 .pm-cover-ph {
   color: rgba(255, 255, 255, 0.92);
@@ -503,7 +503,7 @@
 .pm-head-cover {
   width: 168px;
   height: 168px;
-  border-radius: 14px;
+  border-radius: calc(14px * var(--round));
 }
 
 .pm-head {
@@ -559,7 +559,7 @@
 }
 .pm-skeleton span {
   height: 44px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--ink) / 0.04);
   --skeleton-sweep: linear-gradient(
     90deg,

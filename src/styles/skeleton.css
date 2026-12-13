@@ -29,13 +29,13 @@
   flex-shrink: 0;
   width: 92px;
   height: 36px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
 }
 
 .explore-top-nav .skeleton-chip {
   width: 130px;
   height: 38px;
-  border-radius: 999px;
+  border-radius: var(--pill);
 }
 
 /* wysokość strzałek 32 px, których szkielet nie ma */
@@ -45,7 +45,7 @@
 
 .skeleton-text {
   color: transparent;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   box-shadow: none;
   text-shadow: none;
 }
@@ -86,7 +86,7 @@
 .feed-hero-play.skeleton-text {
   width: 130px;
   height: 44px;
-  border-radius: 999px;
+  border-radius: var(--pill);
 }
 
 .search-results-list .library-skeleton {
@@ -100,7 +100,7 @@
 
 .skeleton-line {
   height: 14px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   --skeleton-sweep: linear-gradient(
     90deg,
     rgb(var(--ink) / 0.04),
@@ -153,7 +153,7 @@
 .skeleton-cover {
   width: 48px;
   height: 48px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   flex-shrink: 0;
   --skeleton-sweep: linear-gradient(
     90deg,

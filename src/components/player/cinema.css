@@ -166,6 +166,6 @@
   z-index: 2;
   color: var(--text-muted);
   font-size: clamp(18px, 2.6vh, 34px);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   font-variant-numeric: tabular-nums;
 }

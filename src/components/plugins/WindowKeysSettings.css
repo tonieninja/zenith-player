@@ -1,7 +1,7 @@
 .key-group {
   margin: 6px 0 -4px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-secondary);
 }
 
@@ -32,7 +32,7 @@
 
 .key-row kbd {
   font: inherit;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   white-space: nowrap;
 }
 
@@ -45,7 +45,7 @@
   min-width: 0;
   padding: 0 8px;
   border: 1px solid rgb(var(--ink) / 0.14);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--ink) / 0.06);
   color: var(--text-primary);
   font-size: 12px;

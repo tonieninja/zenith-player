@@ -33,7 +33,7 @@
   gap: 8px;
   padding: 6px 10px;
   border: none;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: transparent;
   color: rgb(var(--ink) / calc(0.85 + var(--text-boost)));
   cursor: pointer;
@@ -112,7 +112,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--round));
   background: transparent;
   color: rgb(var(--ink) / calc(0.65 + var(--text-boost)));
   cursor: pointer;
@@ -205,7 +205,7 @@
   gap: 8px;
   padding: 9px 16px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: rgb(var(--ink) / 0.1);
   color: var(--text-primary);
   font-size: 13px;
@@ -230,7 +230,7 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   background: rgb(var(--ink) / 0.03);
 }
 
@@ -239,7 +239,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 9px;
+  border-radius: calc(9px * var(--round));
   transition: background 0.15s ease;
 }
 
@@ -276,7 +276,7 @@
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--round));
   background: transparent;
   color: rgb(var(--ink) / calc(0.45 + var(--text-boost)));
   cursor: pointer;
@@ -310,7 +310,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  font-family: var(--user-font, Outfit), 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  font-family:
+    var(--user-font, var(--skin-font, Outfit)), 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   font-size: calc(clamp(17px, 2vw, 24px) * var(--lyrics-scale, 1));
   font-weight: 560;
   line-height: 1.45;

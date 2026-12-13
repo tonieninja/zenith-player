@@ -1,7 +1,7 @@
 .local-lib-icon {
   padding: 8px;
   border: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -64,7 +64,7 @@
 
 .lib-input {
   padding: 9px 12px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   border: 1px solid rgb(var(--ink) / 0.12);
   background: rgb(var(--ink) / 0.05);
   color: inherit;
@@ -87,7 +87,7 @@
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   border: 1px solid rgb(var(--ink) / 0.12);
   background: rgb(var(--ink) / 0.04);
   color: var(--text-secondary);
@@ -127,7 +127,7 @@
   justify-content: space-between;
   gap: 8px;
   padding: 4px 4px 4px 12px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--ink) / 0.05);
   font-size: 13px;
 }

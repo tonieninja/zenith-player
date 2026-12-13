@@ -11,7 +11,7 @@
   background: rgb(var(--ink) / 0.14);
   border: 2px solid transparent;
   background-clip: padding-box;
-  border-radius: 9999px;
+  border-radius: var(--pill);
   transition: background 0.2s ease;
 }
 
@@ -61,7 +61,7 @@
 body {
   color: var(--text-primary);
   font-family:
-    var(--user-font, -apple-system),
+    var(--user-font, var(--skin-font, -apple-system)),
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI Variable Display',
@@ -198,7 +198,7 @@ textarea,
 
 .startup-splash-title {
   font-size: clamp(42px, 7vw, 72px);
-  font-weight: 900;
+  font-weight: var(--fw-black);
   letter-spacing: -2px;
   line-height: 1;
   color: var(--text-strong);
@@ -208,7 +208,7 @@ textarea,
 
 .startup-splash-subtitle {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 4px;
   text-transform: uppercase;
   color: rgb(var(--ink) / calc(0.68 + var(--text-boost)));

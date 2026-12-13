@@ -29,7 +29,7 @@
   position: relative;
   width: min(480px, calc(100vw - 40px));
   padding: 36px 32px 28px;
-  border-radius: 24px;
+  border-radius: calc(24px * var(--round));
   background: linear-gradient(145deg, rgb(var(--raised) / 0.96), rgb(var(--bar) / 0.98));
   border: 1px solid rgb(var(--ink) / 0.1);
   box-shadow: 0 32px 80px rgb(0 0 0 / calc(0.55 * var(--shade)));
@@ -50,10 +50,10 @@
   border: none;
   color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   cursor: pointer;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
 }
 
 .onboarding-skip:hover {
@@ -65,7 +65,7 @@
   width: 88px;
   height: 88px;
   margin: 0 auto 20px;
-  border-radius: 22px;
+  border-radius: calc(22px * var(--round));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -80,7 +80,7 @@
 
 .onboarding-title {
   font-size: clamp(22px, 4vw, 28px);
-  font-weight: 900;
+  font-weight: var(--fw-black);
   letter-spacing: -0.03em;
   margin: 0 0 12px;
   color: var(--text-primary);
@@ -134,7 +134,7 @@
 .onboarding-dot {
   width: 8px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: rgb(var(--ink) / 0.2);
   transition:
     width 0.25s ease,
@@ -158,9 +158,9 @@
   align-items: center;
   gap: 8px;
   padding: 12px 20px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   border: none;
   cursor: pointer;
   transition:
@@ -192,7 +192,7 @@
 
 .onboarding-spotlight-hole {
   position: fixed;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   /* bez przejścia: każda klatka ruchu przemalowywała cień 9999 px, czyli całe okno */
   box-shadow: 0 0 0 9999px rgba(6, 8, 14, 0.78);
   pointer-events: none;
@@ -204,7 +204,7 @@
   z-index: 2;
   width: min(320px, calc(100vw - 32px));
   padding: 18px 18px 16px;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--round));
   background: rgb(var(--raised) / 0.96);
   border: 1px solid rgb(var(--ink) / 0.12);
   box-shadow: 0 20px 50px rgb(0 0 0 / calc(0.45 * var(--shade)));
@@ -217,7 +217,7 @@
   align-items: center;
   gap: 8px;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-secondary);
   margin-bottom: 10px;
 }
@@ -229,12 +229,12 @@
   color: var(--text-secondary);
   cursor: pointer;
   padding: 4px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
 }
 
 .onboarding-tour-title {
   font-size: 17px;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   margin: 0 0 8px;
   color: var(--text-primary);
 }

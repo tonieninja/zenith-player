@@ -10,7 +10,7 @@
   align-items: center;
   gap: 14px;
   padding: 9px 14px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   cursor: pointer;
   background: transparent;
   border: none;
@@ -32,7 +32,7 @@
   flex-shrink: 0;
   width: 50px;
   height: 50px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   overflow: hidden;
   background: rgb(var(--ink) / 0.08);
 }
@@ -77,7 +77,7 @@
 
 .search-result-title {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -87,7 +87,7 @@
 
 .search-result-artist {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -97,11 +97,11 @@
 
 .search-result-badge {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.8px;
   text-transform: uppercase;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   flex-shrink: 0;
   margin-left: auto;
   background: rgb(var(--ink) / 0.09);
@@ -146,7 +146,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   cursor: pointer;
   background: transparent;
   border: none;
@@ -163,7 +163,7 @@
 
 .explore-trending-num {
   font-size: 18px;
-  font-weight: 900;
+  font-weight: var(--fw-black);
   color: var(--text-primary);
   width: 26px;
   text-align: right;
@@ -176,7 +176,7 @@
   flex-shrink: 0;
   width: 44px;
   height: 44px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   overflow: hidden;
   background: rgb(var(--ink) / 0.08);
 }
@@ -215,7 +215,7 @@
 
 .explore-trending-title {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -225,7 +225,7 @@
 
 .explore-trending-artist {
   font-size: 12px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;

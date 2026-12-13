@@ -34,7 +34,7 @@
 .player-mini-cover {
   width: 56px;
   height: 56px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   box-shadow: 0 6px 18px rgb(0 0 0 / calc(0.5 * var(--shade)));
   border: var(--glass-border);
   object-fit: cover;
@@ -50,7 +50,7 @@
 
 .player-title {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   margin-bottom: 4px;
   display: -webkit-box;
   -webkit-line-clamp: 1;
@@ -61,7 +61,7 @@
 .player-artist {
   font-size: 12px;
   color: var(--text-secondary);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   display: block;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -103,7 +103,7 @@ button.control-icon-btn {
   margin: -3px;
   padding: 3px;
   border: none;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: transparent;
   font: inherit;
 }
@@ -146,7 +146,7 @@ button.control-icon-btn {
   color: var(--text-muted);
   min-width: 35px;
   text-align: center;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   font-variant-numeric: tabular-nums;
 }
 
@@ -285,7 +285,7 @@ button.control-icon-btn {
   justify-content: center;
   padding: 4px;
   border: none;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: transparent;
   -webkit-appearance: none;
   appearance: none;
@@ -360,7 +360,7 @@ svg.lucide {
 .volume-pct {
   min-width: 36px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 0.02em;
   color: rgb(var(--ink) / calc(0.55 + var(--text-boost)));
   font-variant-numeric: tabular-nums;
@@ -387,7 +387,7 @@ svg.lucide {
   gap: 2px;
   max-width: 260px;
   padding: 5px 9px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--raised) / 0.94);
   box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.35 * var(--shade)));
   color: var(--text-primary);
@@ -492,7 +492,7 @@ svg.lucide {
 
 .player-now-playing-block.clickable {
   cursor: pointer;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   padding: 6px 10px;
   margin: -6px -10px;
   transition: background 0.2s var(--ease-standard);
@@ -601,9 +601,9 @@ svg.lucide {
   height: 26px;
   padding: 0 8px;
   border: 1px solid rgb(var(--ink) / 0.18);
-  border-radius: 999px;
+  border-radius: var(--pill);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   line-height: 1;
   letter-spacing: 0.04em;
   transition:
@@ -670,7 +670,7 @@ svg.lucide {
   width: min(430px, calc(100vw - 24px));
   padding: 16px;
   border: 1px solid rgb(var(--ink) / 0.12);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--round));
   background: rgb(var(--raised));
   box-shadow: 0 18px 50px rgb(0 0 0 / calc(0.55 * var(--shade)));
 }
@@ -706,12 +706,12 @@ svg.lucide {
   flex: 1;
   padding: 8px 6px;
   border: 1px solid rgb(var(--ink) / 0.1);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: rgb(var(--ink) / 0.05);
   color: var(--text-secondary);
   font: inherit;
   font-size: 12.5px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 
@@ -733,7 +733,7 @@ html.has-cover-theme .main-play-pause-circle {
 .progress-time-text.remaining-toggle {
   font-family: inherit;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   line-height: inherit;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
@@ -745,7 +745,7 @@ html.has-cover-theme .main-play-pause-circle {
 
 .progress-time-text.remaining-toggle:focus-visible {
   outline-offset: 1px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--round));
 }
 
 @media (max-width: 768px) {
@@ -797,7 +797,7 @@ html.has-cover-theme .main-play-pause-circle {
   z-index: 9500;
   width: 300px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   background: rgb(var(--bg) / 0.86);
   border: var(--glass-border);
   box-shadow: var(--shadow-card);
@@ -824,7 +824,7 @@ html.has-cover-theme .main-play-pause-circle {
   width: 22px;
   height: 22px;
   border: none;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -864,7 +864,7 @@ html.has-cover-theme .main-play-pause-circle {
   min-width: 0;
   margin-top: 3px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   color: var(--accent-1);
 }
 
@@ -879,6 +879,6 @@ html.has-cover-theme .main-play-pause-circle {
 
 .sleep-left {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
 }

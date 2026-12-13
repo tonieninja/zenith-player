@@ -7,12 +7,12 @@
   padding: 8px 14px;
   overflow: hidden;
   border: 1px solid rgb(var(--ink) / 0.14);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: rgb(var(--raised));
   box-shadow: 0 10px 30px rgb(0 0 0 / calc(0.5 * var(--shade)));
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   text-overflow: ellipsis;
   white-space: nowrap;
   pointer-events: none;

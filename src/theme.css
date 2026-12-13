@@ -1,4 +1,14 @@
-/* --ink: kolor przezroczystości, --shade: siła cieni, --lift: siła bieli na panelach; reguły są wspólne dla motywów */
+/* --ink: kolor przezroczystości, --shade: siła cieni, --lift: siła bieli na panelach, --round: siła zaokrągleń */
+:root {
+  --round: 1;
+  --pill: 999px;
+  --fw-medium: 500;
+  --fw-semi: 600;
+  --fw-bold: 700;
+  --fw-heavy: 800;
+  --fw-black: 900;
+}
+
 :root,
 .on-dark {
   color-scheme: dark;
@@ -19,11 +29,11 @@
   --danger-text: #ff8f8a;
   --ok-text: #7ce8a0;
   --warn-text: #f5c96a;
-  --primary: var(--user-primary, #fff);
+  --primary: var(--user-primary, var(--skin-primary, #fff));
   --primary-2: color-mix(in srgb, var(--primary) 87%, #000);
   --on-primary: #07070b;
-  --accent-base: var(--cover-accent, var(--user-accent, #7eb4ff));
-  --accent-base-2: var(--cover-accent-2, var(--user-accent-2, #4d8cff));
+  --accent-base: var(--cover-accent, var(--user-accent, var(--skin-accent, #7eb4ff)));
+  --accent-base-2: var(--cover-accent-2, var(--user-accent-2, var(--skin-accent-2, #4d8cff)));
   --accent-1: var(--accent-base);
   --accent-2: var(--accent-base-2);
   --accent-3: color-mix(in srgb, var(--accent-2) 78%, #000);
@@ -52,7 +62,7 @@
   --danger-text: #b3261e;
   --ok-text: #11703a;
   --warn-text: #7a5200;
-  --primary: var(--user-primary, #161a29);
+  --primary: var(--user-primary, var(--skin-primary, #161a29));
   --primary-2: color-mix(in srgb, var(--primary) 87%, #fff);
   --on-primary: #fff;
   --accent-1: #1d5fd1;
@@ -63,7 +73,7 @@
 @supports (color: oklch(from red l c h)) {
   :root,
   .on-dark {
-    --primary: oklch(from var(--user-primary, #fff) max(l, 0.5) c h);
+    --primary: oklch(from var(--user-primary, var(--skin-primary, #fff)) max(l, 0.5) c h);
     --on-primary: oklch(from var(--primary) clamp(0.12, (0.6 - l) * 1000, 1) 0 0);
     --accent-1: oklch(from var(--accent-base) max(l, 0.5) c h);
     --accent-fill: oklch(from var(--accent-base-2) min(l, 0.66) c h);
@@ -71,7 +81,7 @@
   }
 
   :root[data-theme='light'] {
-    --primary: oklch(from var(--user-primary, #161a29) min(l, 0.6) c h);
+    --primary: oklch(from var(--user-primary, var(--skin-primary, #161a29)) min(l, 0.6) c h);
     --accent-1: oklch(from var(--accent-base) min(l, 0.5) c h);
     --accent-2: oklch(from var(--accent-base-2) min(l, 0.6) c h);
   }

@@ -40,7 +40,7 @@
   display: flex;
   align-items: center;
   background: rgb(var(--ink) / 0.044);
-  border-radius: 999px;
+  border-radius: var(--pill);
   padding: 8px 18px;
   min-height: 36px;
   width: 100%;
@@ -79,7 +79,7 @@
   width: 100%;
   min-width: 0;
   text-overflow: ellipsis;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   letter-spacing: 0.2px;
 }
 
@@ -103,12 +103,12 @@
   align-items: center;
   gap: 7px;
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: rgb(var(--ink) / 0.04);
   border: 1px solid rgb(var(--ink) / 0.08);
   color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-family: inherit;
   cursor: pointer;
   transition: all 0.18s var(--ease-standard);
@@ -183,12 +183,12 @@
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   border: 1px solid rgba(255, 90, 80, 0.35);
   background: rgba(255, 70, 60, 0.1);
   color: var(--danger-text);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-family: inherit;
   cursor: pointer;
   transition:
