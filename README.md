@@ -218,7 +218,7 @@ else (COPR, OBS, Snap, a distro), open an issue and it gets a link here.
   [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
 - Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
 - Phone remote setup: [docs/REMOTE.md](docs/REMOTE.md).
-- Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md).
+- Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md). OBS, Home Assistant and Rainmeter: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 - Building it and sending a PR: [docs/BUILDING.md](docs/BUILDING.md) and
   [CONTRIBUTING](.github/CONTRIBUTING.md).
 
