@@ -30,17 +30,13 @@
     "qa": "playwright test -c scripts/qa"
   },
   "dependencies": {
-    "@sglkc/kuroshiro": "^1.0.1",
-    "@sglkc/kuroshiro-analyzer-kuromoji": "^1.0.1",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-http": "^2.10.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "@tauri-apps/plugin-process": "~2.4.0",
     "@tauri-apps/plugin-updater": "~2.14.1",
-    "es-hangul": "^2.4.0",
     "lucide-react": "^1.91.0",
-    "pinyin-pro": "^3.29.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

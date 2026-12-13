@@ -4,8 +4,11 @@ src-tauri/src/ejs: yt-dlp EJS challenge solver 0.9.0 (Unlicense), bundles meriya
 and astring (MIT), license texts kept in the files and in src-tauri/src/ejs/LICENSE.
 QuickJS-ng through the rquickjs crate (MIT).
 src-tauri/nsis/installer.nsi starts from the Tauri 2.11 NSIS template (MIT or Apache-2.0, Copyright The Tauri Programme within The Commons Conservancy).
-Lyrics romanization: kuroshiro (MIT), kuromoji (Apache-2.0, its dictionary is built from mecab-ipadic
-2.7.0-20070801 and is downloaded at runtime, not shipped), es-hangul (MIT) and pinyin-pro (MIT).
+src-tauri/src/romanize: Rust ports of kuroshiro (MIT, Copyright (c) 2015-2021 Hexen Qi), es-hangul (MIT,
+Copyright (c) 2024 Viva Republica, Inc), pinyin-pro with its readings (MIT, Copyright (c) 2022-present zh-lx) and
+kuromoji.js (Apache-2.0, Copyright 2014 Takuya Asano, 2010-2014 Atilika Inc. and contributors), license texts in
+src-tauri/src/romanize/LICENSE. The Japanese dictionary is built from mecab-ipadic 2.7.0-20070801 and is
+downloaded at runtime, not shipped.
 src/assets/fonts: Outfit (SIL Open Font License 1.1, Copyright 2021 The Outfit Project Authors), full text in
 src/assets/fonts/OFL.txt.
 MP3 copies: LAME, built from source by the mp3lame-sys crate (LGPL; the complete source of Zenith and LAME is

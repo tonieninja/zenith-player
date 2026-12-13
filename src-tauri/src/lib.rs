@@ -57,6 +57,7 @@ mod remote;
 mod renderer;
 mod report;
 mod resolve_plan;
+mod romanize;
 mod room;
 mod safe_mode;
 mod scrobble_clean;
@@ -862,13 +863,16 @@ pub(crate) fn native_wayland() -> bool {
 }
 
 // komendy mini odtwarzacza i okien tekstu; każda inna jest dla nich zamknięta, więc błąd XSS w nich nie sięgnie sesji
-const AUX_COMMANDS: [&str; 7] = [
+const AUX_COMMANDS: [&str; 10] = [
     "aux_emit",
     "close_window",
     "db_rate",
     "diag_ui_crash",
     "favorites_save",
+    "furigana_lyrics",
     "lyrics_get",
+    "romanize_lyrics",
+    "translate_lyrics",
     "ytm_action",
 ];
 
@@ -1543,6 +1547,9 @@ pub fn run() {
             user_plugins::user_plugins_remove,
             lyrics::lyrics_get,
             lyrics::lyrics_clear_cache,
+            romanize::romanize_lyrics,
+            romanize::furigana_lyrics,
+            romanize::translate_lyrics,
             ytm_api::ytm_report_play,
             discord::cmd::discord_update_presence,
             discord::discord_clear_presence,

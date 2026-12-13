@@ -18,6 +18,7 @@ describe('prefs mirror', () => {
     const { initPrefsMirror } = await import('../utils/prefsMirror');
     await initPrefsMirror();
     expect(localStorage.getItem('zenith_a')).toBe('1');
+    expect(localStorage.getItem('zenith_romanized_v2')).toBeNull();
     await vi.advanceTimersByTimeAsync(1000);
     expect(invoke).toHaveBeenLastCalledWith('prefs_apply', {
       changes: { zenith_overlay_last: null, zenith_b: '2' },

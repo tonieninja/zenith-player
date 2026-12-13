@@ -2,18 +2,16 @@ import { invoke } from '@tauri-apps/api/core';
 
 const MAX_VALUE = 1 << 20;
 const SECRET = /token|secret|session|password|apikey|api_key|cookie|_pin$|webhook_url/i;
-// pamięci podręczne (strona główna, romanizacja, nakładka, migawka okna) odtwarzają się same, więc nie idą do bazy
-const SKIP = new Set([
-  'zenith_home_cache_v1',
-  'zenith_romanized_v2',
-  'zenith_overlay_last',
-  'zenith_ui_snapshot',
-]);
+// pamięci podręczne (strona główna, nakładka, migawka okna) odtwarzają się same, więc nie idą do bazy
+const SKIP = new Set(['zenith_home_cache_v1', 'zenith_overlay_last', 'zenith_ui_snapshot']);
 // pozycja (co 12 s) i statystyki (co 15 s) jadą do bazy przy najbliższej innej zmianie, bez własnego zapisu
 const NO_TRIGGER = new Set(['zenith_queue_pos']);
 const dirty = new Map<string, string | null>();
 let timer: number | undefined;
 let inflight: Promise<unknown> = Promise.resolve();
+
+// wyniki romanizacji i tłumaczenia z wersji do 4.10 zajmowały miejsce ustawieniom
+for (const k of ['zenith_romanized_v2', 'zh_translated_v1']) localStorage.removeItem(k);
 
 const mirrored = (k: string) => k.startsWith('zenith') && !SECRET.test(k) && !SKIP.has(k);
 

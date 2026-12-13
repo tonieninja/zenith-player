@@ -58,8 +58,8 @@ warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first 
   in `src/components`. `src/app/PlaybackEffects.ts` holds what reacts to play, pause and song length, so those
   don't redraw the whole window.
 - `src/styles`: one stylesheet per area of the window, imported in order by `src/App.css`.
-- `src-tauri/src/lyrics`: the lyrics sources and matching; `src/lyrics` keeps romanization and the lyrics
-  settings.
+- `src-tauri/src/lyrics`: the lyrics sources and matching; `src-tauri/src/romanize`: romanization, furigana and
+  translation; `src/lyrics` keeps the lyrics settings.
 - `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
   and AirPlay.
 - `src-tauri/src/karaoke.rs`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
