@@ -16,6 +16,7 @@ import { ExternalLink } from '../ui/ExternalLink';
 import { FlagRow } from '../ui/FlagRow';
 import { OptionRow } from '../ui/OptionRow';
 import { Select } from '../ui/Select';
+import { OtherPlayers } from './OtherPlayers';
 
 const SERVICE_NAME: Record<LastfmStatus['service'], string> = {
   lastfm: 'Last.fm',
@@ -55,6 +56,7 @@ export function LastfmOptions({ t }: { t: Strings }) {
         </OptionRow>
         <FlagRow flag={scrobbleMainArtist} label={t.scrobbleMain} desc={t.scrobbleMainDesc} />
         <FlagRow flag={lastfmLove} label={t.lastfmLove} desc={t.lastfmLoveDesc} />
+        <OtherPlayers t={t} />
         {err}
       </>
     );

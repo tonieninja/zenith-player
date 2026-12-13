@@ -148,6 +148,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Last.fm, Libre.fm and ListenBrainz scrobbling (also to Maloja, Koito or another ListenBrainz-compatible server), Discord presence, DualSense, global hotkeys you can rebind
 - Scrobbles with the album and the right artist also for uploads titled “Artist - Title”, a correction for any song, and
   your likes as loved tracks on Last.fm if you want
+- Scrobbles for the other apps you pick too, like Spotify or a browser (Windows and Linux)
 - A now playing card for OBS, ready keys for Stream Deck and a webhook for Home Assistant
 - A notification when the song changes, and a card of the song with your own text, as a PNG or a moving GIF
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox

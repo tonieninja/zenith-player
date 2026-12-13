@@ -105,12 +105,12 @@ export const SETTINGS: SettingEntry[] = [
   {
     id: 'lastfm-scrobbler',
     cat: 'account',
-    options: ['lfmApiKey', 'lfmSecret', 'scrobbleMain', 'lastfmLove'],
+    options: ['lfmApiKey', 'lfmSecret', 'scrobbleMain', 'lastfmLove', 'scrobbleOthers'],
   },
   {
     id: 'listenbrainz-scrobbler',
     cat: 'account',
-    options: ['lbToken', 'lbServer', 'scrobbleMain'],
+    options: ['lbToken', 'lbServer', 'scrobbleMain', 'scrobbleOthers'],
   },
   {
     id: 'discord-rpc',

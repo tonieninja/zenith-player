@@ -29,7 +29,7 @@ pub use decode::{pcm, FileDecoder};
 use decode::{DecCmd, DeckEv};
 pub use dsp::{parse_equalizer_apo, PeqBand};
 use output::DeckOut;
-pub(crate) use plugins::{is_private, set_private, sleep_now};
+pub(crate) use plugins::{is_private, scrobble_threshold, set_private, sleep_now};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use source::set_spool_dir;

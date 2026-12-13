@@ -217,7 +217,7 @@ fn split_title(artist: &str, title: &str, channel: bool) -> Option<(String, Stri
 }
 
 /// Odsłuch tak, jak przychodzi z okna albo z kolejki grającej bez niego.
-#[derive(Deserialize, Default)]
+#[derive(Clone, Deserialize, Default)]
 pub struct Listen {
     pub artist: String,
     pub track: String,
@@ -225,6 +225,9 @@ pub struct Listen {
     pub duration: Option<u32>,
     pub timestamp: Option<u64>,
     pub video_id: Option<String>,
+    /// Nazwa innego programu, który to gra; puste, gdy gra Zenith.
+    #[serde(skip)]
+    pub player: Option<String>,
 }
 
 /// To, co dostają Last.fm i ListenBrainz.

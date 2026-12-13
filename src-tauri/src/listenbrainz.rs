@@ -166,11 +166,13 @@ pub fn listenbrainz_logout(app: AppHandle) -> Result<ListenbrainzStatus, String>
 fn listen_body(t: &Listen, n: &Named, playing_now: bool) -> Value {
     let clip = |s: &str| s.chars().take(300).collect::<String>();
     let mut info = json!({
-        "media_player": "Zenith",
+        "media_player": t.player.as_deref().unwrap_or("Zenith"),
         "submission_client": "Zenith",
         "submission_client_version": env!("CARGO_PKG_VERSION"),
-        "music_service": "youtube.com",
     });
+    if t.player.is_none() {
+        info["music_service"] = json!("youtube.com");
+    }
     if let Some(d) = t.duration.filter(|d| *d > 0) {
         info["duration_ms"] = json!(d as u64 * 1000);
     }
@@ -300,5 +302,13 @@ mod tests {
         assert_eq!(meta["release_name"], "After Hours");
         let by = &meta["additional_info"]["release_artist_name"];
         assert_eq!(by, "Various Artists");
+        let other = Listen {
+            player: Some("Spotify".into()),
+            ..Default::default()
+        };
+        let body = listen_body(&other, &n, true);
+        let info = &body["payload"][0]["track_metadata"]["additional_info"];
+        assert_eq!(info["media_player"], "Spotify");
+        assert!(info.get("music_service").is_none());
     }
 }

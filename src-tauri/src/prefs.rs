@@ -219,6 +219,7 @@ pub fn prefs_apply(
     let language = changes.contains_key("zenith_lang");
     let zoom = changes.contains_key("zenith_zoom");
     let icon = changes.contains_key("zenith_app_icon");
+    let others = changes.contains_key(crate::other_players::KEY);
     crate::db::with(|c| apply(c, changes))?;
     if background {
         crate::windows::apply_background(webview.app_handle());
@@ -228,6 +229,9 @@ pub fn prefs_apply(
     }
     if icon {
         crate::app_icon::apply(webview.app_handle());
+    }
+    if others {
+        crate::other_players::watch(webview.app_handle());
     }
     if language {
         crate::i18n::changed(webview.app_handle());

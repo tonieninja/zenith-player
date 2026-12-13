@@ -11,6 +11,7 @@ import { scrobbleMainArtist } from '../../plugins/scrobbleData';
 import { ExternalLink } from '../ui/ExternalLink';
 import { FlagRow } from '../ui/FlagRow';
 import { OptionRow } from '../ui/OptionRow';
+import { OtherPlayers } from './OtherPlayers';
 
 export function ListenbrainzOptions({ t }: { t: Strings }) {
   const [st, setSt] = useState<ListenbrainzStatus | null>(null);
@@ -47,6 +48,7 @@ export function ListenbrainzOptions({ t }: { t: Strings }) {
           </button>
         </OptionRow>
         <FlagRow flag={scrobbleMainArtist} label={t.scrobbleMain} desc={t.scrobbleMainDesc} />
+        <OtherPlayers t={t} />
         {err}
       </>
     );
