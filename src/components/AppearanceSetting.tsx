@@ -1,0 +1,81 @@
+import { useState } from 'react';
+import type { Strings } from '../i18n';
+import {
+  defaultColor,
+  readColor,
+  readTheme,
+  setColor,
+  setTheme,
+  type ColorKind,
+  type Theme,
+} from '../utils/appearance';
+import { Select } from './ui/Select';
+
+export function ThemeSelect({ t }: { t: Strings }) {
+  const [theme, setLocal] = useState(readTheme);
+  const options: { value: Theme; label: string }[] = [
+    { value: 'dark', label: t.themeDark },
+    { value: 'light', label: t.themeLight },
+    { value: 'system', label: t.themeSystem },
+  ];
+  return (
+    <Select
+      value={theme}
+      options={options}
+      ariaLabel={t.theme}
+      onChange={(next) => {
+        setLocal(next);
+        setTheme(next);
+      }}
+    />
+  );
+}
+
+function ColorRow({
+  t,
+  kind,
+  name,
+  desc,
+}: {
+  t: Strings;
+  kind: ColorKind;
+  name: string;
+  desc: string;
+}) {
+  const [color, setLocal] = useState(() => readColor(kind));
+  const change = (hex: string | null) => {
+    setLocal(hex);
+    setColor(kind, hex);
+  };
+  return (
+    <div className="settings-row-item settings-toggle-row">
+      <div className="settings-account-info">
+        <span className="setting-label">{name}</span>
+        <span className="plugin-desc">{desc}</span>
+      </div>
+      <div className="color-control">
+        {color && (
+          <button type="button" className="settings-action-btn" onClick={() => change(null)}>
+            {t.colorDefault}
+          </button>
+        )}
+        <input
+          type="color"
+          className="color-input"
+          aria-label={name}
+          value={color ?? defaultColor(kind)}
+          onChange={(e) => change(e.target.value)}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function ColorOptions({ t }: { t: Strings }) {
+  return (
+    <>
+      <ColorRow t={t} kind="primary" name={t.colorPrimary} desc={t.colorPrimaryDesc} />
+      <ColorRow t={t} kind="secondary" name={t.colorSecondary} desc={t.colorSecondaryDesc} />
+    </>
+  );
+}

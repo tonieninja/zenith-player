@@ -83,7 +83,7 @@ export const ArtistView = memo(function ArtistView({
 
   return (
     <div className="artist-view">
-      <section className="artist-hero" aria-labelledby="artist-name">
+      <section className="artist-hero on-dark" aria-labelledby="artist-name">
         {header.banner && (
           <img
             key={header.banner}
@@ -228,7 +228,7 @@ export const ArtistView = memo(function ArtistView({
 export const ArtistSkeleton = memo(function ArtistSkeleton() {
   return (
     <div className="artist-view artist-skeleton" aria-hidden>
-      <section className="artist-hero">
+      <section className="artist-hero on-dark">
         <div className="artist-hero-body">
           <div className="artist-hero-identity">
             <div className="artist-hero-avatar skeleton-block" />

@@ -80,6 +80,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Headphone correction from the AutoEq index or an Equalizer APO file, and bit-perfect output on Windows
   (WASAPI exclusive, at the song's own sample rate and bit depth)
 - A waveform in the seek bar, drawn from the loudness of the whole song
+- A dark or light theme, or the same one as your system, in your own colors
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
@@ -193,7 +194,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 Planned for the next releases, roughly in this order:
 
 - VST3 effects in the audio chain
-- themes, including ones that look like Apple Music, Windows 11 and Windows 98
+- ready-made themes, including ones that look like Apple Music, Windows 11 and Windows 98
 - a new mini player and a visualizer plugin
 - cards to share what you're listening to, as an image or a GIF
 - YouTube comments, and your own covers for playlists

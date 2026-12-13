@@ -17,6 +17,22 @@
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --paper: #f7f5ef;
+    --paper-2: #eeebe2;
+    --ink: #17181b;
+    --ink-2: #43454b;
+    --ink-3: #5f6268;
+    --ink-4: #696c72;
+    --rule: #d8d4c8;
+    --rule-2: #b5b1a4;
+    --blue: #1d5fd1;
+    --blue-hi: #164ba8;
+  }
+}
+
 *,
 *::before,
 *::after {

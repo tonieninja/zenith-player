@@ -288,7 +288,12 @@
         "{yes}, um plugin",
         "{yes}, até 16 pessoas"
       ],
-      "themes": ["Temas", "só escuro, mais o seu CSS", "o seu CSS", "30 prontos, claros e escuros"],
+      "themes": [
+        "Temas",
+        "escuro, claro ou igual ao sistema, suas cores e CSS",
+        "o seu CSS",
+        "30 prontos, claros e escuros"
+      ],
       "plugins": [
         "Plugins",
         "{features} recursos opcionais e os seus scripts em uma sandbox",
