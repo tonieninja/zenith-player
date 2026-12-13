@@ -1,10 +1,18 @@
-import { memo } from 'react';
-import { Pause, Play, Shuffle } from 'lucide-react';
+import { memo, useDeferredValue, useMemo, useRef, useState } from 'react';
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, Pause, Play, Shuffle } from 'lucide-react';
 import type { OpenedCollection, Track } from '../../api/youtube';
-import type { translations } from '../../i18n';
+import { currentLang, type translations } from '../../i18n';
 import { coverAttrs, isPlaceholderCover } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
 import { ctxTrackAttr } from '../../utils/tracks';
+import {
+  filterList,
+  PLAIN_VIEW,
+  sortList,
+  type ListSort,
+  type ListView,
+} from '../../utils/listView';
+import { Select } from '../ui/Select';
 import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { HeroBackdrop } from '../FeedUI';
@@ -41,6 +49,8 @@ type T = (typeof translations)['en'];
 
 const COUNT_PART = /^\d[\d.,\s]*\s*(?:songs?|tracks?|utw\p{L}*|episodes?|odcink\p{L}*)$/iu;
 
+const views = new Map<string, ListView>();
+
 export const CollectionView = memo(function CollectionView({
   collection,
   kind,
@@ -64,12 +74,30 @@ export const CollectionView = memo(function CollectionView({
   album: boolean;
   currentId?: string;
   onItemClick: (track: Track, sectionTitle?: string, sectionItems?: Track[]) => void;
-  onPlay: (mode: 'all' | 'shuffle') => void;
+  onPlay: (mode: 'all' | 'shuffle', items: Track[]) => void;
   onSave: OnSave;
   onQueue: (tracks: Track[], title: string) => void;
   onRadio: (collection: OpenedCollection) => void;
   t: T;
 }) {
+  const [view, setView] = useState(() => views.get(collection.id) ?? PLAIN_VIEW);
+  const listTop = useRef<HTMLDivElement | null>(null);
+  const change = (patch: Partial<ListView>) => {
+    const next = { ...view, ...patch };
+    views.set(collection.id, next);
+    setView(next);
+    const top = listTop.current;
+    const box = top?.closest('.content-scrollable');
+    if (top && box && top.getBoundingClientRect().top < box.getBoundingClientRect().top)
+      top.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+  const query = useDeferredValue(view.query);
+  const sorted = useMemo(
+    () => sortList(items, view.by, view.desc, currentLang()),
+    [items, view.by, view.desc]
+  );
+  const rows = useMemo(() => filterList(sorted, query), [sorted, query]);
+
   const owner = collection.artist
     .split(' • ')
     .map((x) => x.trim())
@@ -109,14 +137,14 @@ export const CollectionView = memo(function CollectionView({
             <button
               type="button"
               className="feed-hero-play artist-play-all"
-              onClick={() => onPlay('all')}
+              onClick={() => onPlay('all', rows)}
             >
               <Play size={20} fill="currentColor" /> {t.artistPlayAll}
             </button>
             <button
               type="button"
               className="primary-action-btn artist-action-btn"
-              onClick={() => onPlay('shuffle')}
+              onClick={() => onPlay('shuffle', rows)}
             >
               <Shuffle size={18} /> {t.shuffle}
             </button>
@@ -133,11 +161,52 @@ export const CollectionView = memo(function CollectionView({
         </div>
       </section>
 
+      <div ref={listTop} />
+      {items.length > 1 && (
+        <div className="collection-tools">
+          <input
+            type="search"
+            data-find=""
+            className="lib-input"
+            aria-label={t.libSearch}
+            placeholder={t.libSearch}
+            value={view.query}
+            onChange={(e) => change({ query: e.target.value })}
+          />
+          <Select<ListSort>
+            value={view.by}
+            ariaLabel={t.libSort}
+            onChange={(by) => change({ by, desc: false })}
+            options={[
+              { value: 'order', label: album ? t.sortAlbumOrder : t.libSortOrder },
+              { value: 'title', label: t.libSortTitle },
+              { value: 'artist', label: t.libSortArtist },
+              ...(album ? [] : [{ value: 'album' as const, label: t.typeAlbum }]),
+              { value: 'time', label: t.sortTime },
+            ]}
+          />
+          <button
+            type="button"
+            className="np-cancel-btn"
+            aria-label={t.sortReverse}
+            title={t.sortReverse}
+            aria-pressed={view.desc}
+            onClick={() => change({ desc: !view.desc })}
+          >
+            {view.desc ? <ArrowDownWideNarrow size={16} /> : <ArrowUpNarrowWide size={16} />}
+          </button>
+        </div>
+      )}
+      {!rows.length && view.query && (
+        <p className="empty-state-message" role="status">
+          {t.noResults}
+        </p>
+      )}
       <WindowedList
         className={'collection-tracks' + (album ? ' is-album' : '')}
-        count={items.length}
+        count={rows.length}
         renderRow={(i) => {
-          const item = items[i];
+          const item = rows[i];
           return (
             <button
               key={`${item.id}-${i}`}
@@ -148,9 +217,9 @@ export const CollectionView = memo(function CollectionView({
               }
               aria-current={item.id === currentId ? 'true' : undefined}
               data-ctx-track={ctxTrackAttr(item)}
-              onClick={() => onItemClick(item, collection.title, items)}
+              onClick={() => onItemClick(item, collection.title, sorted)}
             >
-              <CollectionIndex id={item.id} n={i + 1} />
+              <CollectionIndex id={item.id} n={(album ? items.indexOf(item) : i) + 1} />
               {!album && (
                 <div className="search-result-cover-wrap artist-song-cover">
                   <img

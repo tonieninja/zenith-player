@@ -400,6 +400,7 @@ export function LocalLibrary({
             <div className="local-lib-toolbar">
               <h3>{title}</h3>
               <input
+                data-find=""
                 className="lib-input"
                 aria-label={t.libSearch}
                 placeholder={t.libSearch}
