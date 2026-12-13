@@ -365,17 +365,6 @@ pub fn lib_query(query: Query) -> Result<Vec<LibTrack>, String> {
     Ok(rows)
 }
 
-/// Kolekcje, w których już jest ten utwór: menu kontekstowe pokazuje przy nich znacznik.
-#[tauri::command(async)]
-pub fn lib_track_collections(video_id: String) -> Result<Vec<i64>, String> {
-    with_read(|c| {
-        let mut q =
-            c.prepare("SELECT collection_id FROM lib_collection_items WHERE video_id=?1")?;
-        let rows = q.query_map(params![video_id], |r| r.get(0))?;
-        Ok(rows.flatten().collect())
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

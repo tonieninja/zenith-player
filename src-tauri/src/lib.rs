@@ -268,19 +268,6 @@ fn on_login_popup_page_loaded(app: &tauri::AppHandle, url: &url::Url) {
 }
 
 #[tauri::command]
-async fn finish_login_if_ready(app: tauri::AppHandle) -> Result<bool, String> {
-    if !login_popup_exists(&app) {
-        return Ok(false);
-    }
-    auth_store::set_login_popup_sync_ready(true);
-    let synced = auth_store::capture_ytm_login_session(app.clone()).await?;
-    if synced {
-        emit_login_synced(&app);
-    }
-    Ok(synced)
-}
-
-#[tauri::command]
 async fn close_google_login(app: tauri::AppHandle) -> Result<(), String> {
     let Some(win) = app.get_webview_window("google-login") else {
         return Ok(());
@@ -1384,7 +1371,6 @@ pub fn run() {
             discover::discover_picks,
             local_files::local_scan,
             local_files::local_status,
-            local_files::local_forget,
             local_files::local_list,
             local_files::local_open_dropped,
             m3u::m3u_export,
@@ -1401,7 +1387,6 @@ pub fn run() {
             library::lib_track_tags,
             library::lib_set_tags,
             library::lib_query,
-            library::lib_track_collections,
             native_audio::zaudio_attach,
             native_audio::zaudio_snapshot,
             windows::ui_ready,
@@ -1436,7 +1421,6 @@ pub fn run() {
             auth_store::capture_ytm_login_session,
             open_google_login,
             close_google_login,
-            finish_login_if_ready,
             windows::open_lyrics_overlay,
             windows::open_lyrics_second_screen,
             windows::open_mini_player,

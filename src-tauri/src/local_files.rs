@@ -607,16 +607,6 @@ pub fn local_status(folders: Vec<String>) -> LocalStatus {
     }
 }
 
-#[tauri::command(async)]
-pub fn local_forget() -> Result<(), String> {
-    if let Ok(mut b) = BOUND.lock() {
-        *b = None;
-    }
-    let r = with(|c| c.execute("DELETE FROM local_files", []).map(|_| ()));
-    files_changed();
-    r
-}
-
 /// Plik dla utworu po wykonawcy i tytule; przy znanej długości różnica ponad 6 s znaczy inną wersję.
 pub fn find(
     c: &Connection,
