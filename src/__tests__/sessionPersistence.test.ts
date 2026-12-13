@@ -94,12 +94,28 @@ describe('plugin defaults / offline', () => {
     expect(ids).toContain('global-hotkeys');
   });
 
-  it('toggling a plugin persists', () => {
+  // świeże moduły to jak start aplikacji: w pamięci nie zostaje nic, liczy się tylko zapis
+  const restart = async () => {
+    vi.resetModules();
+    return {
+      ...(await import('../plugins')),
+      ...(await import('../plugins/queuePersist')),
+      ...(await import('../api/youtube')),
+    };
+  };
+
+  it('a restart brings back plugins, the queue and the login choice', async () => {
     const id = 'webhook';
     pluginManager.reloadFromStorage();
     pluginManager.setEnabled(id, true);
-    expect(pluginManager.isEnabled(id)).toBe(true);
-    pluginManager.setEnabled(id, false);
-    expect(pluginManager.isEnabled(id)).toBe(false);
+    savePersistedQueue([track('1'), track('2')], 1, 'mix', 42, true);
+    setRememberLogin(false);
+    const app = await restart();
+    expect(app.pluginManager).not.toBe(pluginManager);
+    expect(app.pluginManager.isEnabled(id)).toBe(true);
+    expect(app.loadPersistedQueue()).toMatchObject({ index: 1, progress: 42, wasPlaying: true });
+    expect(app.getRememberLogin()).toBe(false);
+    app.pluginManager.setEnabled(id, false);
+    expect((await restart()).pluginManager.isEnabled(id)).toBe(false);
   });
 });
