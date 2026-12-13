@@ -103,7 +103,7 @@ Zenith doesn't collect personal data from anyone, including children.
 
 ## Changes
 
-Changes to this policy go into this file, and its history shows every edit.
+Changes to this policy go into this file, and [its history](https://github.com/tonieninja/zenith-player/commits/main/PRIVACY.md) shows every edit.
 
 ## Contact
 

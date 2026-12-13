@@ -1,0 +1,17 @@
+{
+  "ramMb": [160, 135, 40, 15],
+  "features": 45,
+  "sources": [
+    "LRCLib",
+    "Musixmatch",
+    "YouTube Music",
+    "LyricsPlus",
+    "Boidu",
+    "Unison",
+    "NetEase",
+    "QQ Music",
+    "Kugou",
+    "Genius",
+    "lyrics.ovh"
+  ]
+}
