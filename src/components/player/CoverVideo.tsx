@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { PlayerAudio } from '../../audio/engine';
-import { proxiedId, videoStep } from '../../audio/videoSync';
+import { proxiedId, videoHeight, videoStep } from '../../audio/videoSync';
 
 type Props = {
   audio: PlayerAudio | null;
   trackId: string;
   buffering: boolean;
+  full: boolean;
+  wanted: boolean;
   onShown: (shown: boolean) => void;
+  onNone: (trackId: string) => void;
 };
+
+const TILE_PX = 260;
 
 const AUDIO_EVENTS = ['timeupdate', 'play', 'pause', 'waiting', 'canplay', 'ended'];
 
@@ -16,10 +21,12 @@ let avcOk: boolean | null = null;
 const canAvc = () =>
   (avcOk ??= document.createElement('video').canPlayType('video/mp4; codecs="avc1.4d401f"') !== '');
 
-export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
+export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, onNone }: Props) {
   const ref = useRef<HTMLVideoElement>(null);
   const [hidden, setHidden] = useState(() => document.hidden);
-  const [url, setUrl] = useState<string | null>(null);
+  const [got, setGot] = useState<{ url: string; height: number } | null>(null);
+  const url = got?.url;
+  const height = videoHeight((full ? window.innerHeight : TILE_PX) * devicePixelRatio);
   const [off, setOff] = useState(false);
   const [shown, setShown] = useState(false);
   const bufferingRef = useRef(buffering);
@@ -32,20 +39,20 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!audio || off || url || hidden) return;
+    if (!audio || off || got?.height === height || hidden) return;
     let dead = false;
     let asked = false;
     const check = () => {
-      if (asked || proxiedId(audio.src) !== trackId || audio.paused || audio.currentTime < 4)
-        return;
+      if (asked || proxiedId(audio.src) !== trackId) return;
+      if (!wanted && !got && (audio.paused || audio.currentTime < 4)) return;
       asked = true;
-      invoke<string | null>('zvideo_stream', {
-        videoId: trackId,
-        maxHeight: devicePixelRatio > 2 ? 480 : 360,
-        avc: canAvc(),
-      })
-        .then((u) => !dead && (u ? setUrl(u) : setOff(true)))
-        .catch(() => !dead && setOff(true));
+      invoke<string | null>('zvideo_stream', { videoId: trackId, maxHeight: height, avc: canAvc() })
+        .then((u) => {
+          if (dead) return;
+          if (u) setGot({ url: u, height });
+          else if (!got) setOff(true);
+        })
+        .catch(() => !dead && !got && setOff(true));
     };
     check();
     AUDIO_EVENTS.forEach((e) => audio.addEventListener(e, check));
@@ -53,7 +60,7 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
       dead = true;
       AUDIO_EVENTS.forEach((e) => audio.removeEventListener(e, check));
     };
-  }, [audio, trackId, off, url, hidden]);
+  }, [audio, trackId, off, got, height, wanted, hidden]);
 
   useEffect(() => {
     const v = ref.current;
@@ -98,10 +105,16 @@ export function CoverVideo({ audio, trackId, buffering, onShown }: Props) {
       v.pause();
       v.removeAttribute('src');
       v.load();
-      setShown(false);
     };
   }, [audio, trackId, url, hidden, off]);
 
+  useEffect(() => {
+    if (hidden || off) setShown(false);
+  }, [hidden, off]);
+
+  useEffect(() => {
+    if (off) onNone(trackId);
+  }, [off, onNone, trackId]);
   useEffect(() => {
     onShown(shown);
   }, [shown, onShown]);

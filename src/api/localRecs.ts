@@ -1,10 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
 import { translations, type Language } from '../i18n';
 import { readBlocked } from '../plugins/blockArtists';
-import { getRadioTracks, searchFilterPage, type Section, type Track } from './youtube';
+import {
+  getRadioTracks,
+  searchFilterPage,
+  VIDEOS_PARAMS,
+  type Section,
+  type Track,
+} from './youtube';
 
 const ALBUMS_PARAMS = 'EgWKAQIYAWoKEAMQBBAJEAoQBQ==';
-const VIDEOS_PARAMS = 'EgWKAQIQAWoKEAMQBBAJEAoQBQ==';
 export const MIN_TASTE_PLAYS = 15;
 
 export interface TasteProfile {

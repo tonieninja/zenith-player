@@ -927,6 +927,7 @@ async function fetchBrowseUncached(
 }
 
 const SONGS_PARAMS = 'EgWKAQIIAWoKEAMQBBAJEAoQBQ==';
+export const VIDEOS_PARAMS = 'EgWKAQIQAWoKEAMQBBAJEAoQBQ==';
 
 export interface SearchChip {
   title: string;
@@ -1028,27 +1029,29 @@ export function songOfVideo(title: string, uploader: string): { song: string; ar
   return [{ artist: uploader.replace(/\s*-\s*Topic$|VEVO$/i, '').trim(), song: parts[0] ?? title }];
 }
 
-export function pickSongTwins(track: Track, found: Track[]): string[] {
+function sameSong(track: Track, found: Track[]): Track[] {
   const wants = songOfVideo(track.title, track.artist).map((w) => ({
     s: letters(w.song),
     a: letters(w.artist),
   }));
-  return found
-    .filter((f) => {
-      const t = letters(f.title);
-      const fa = letters(f.artist);
-      return (
-        f.id !== track.id &&
-        wants.some(
-          ({ s, a }) =>
-            (t === s || (s.length >= 3 && t.startsWith(s)) || (t.length >= 3 && s.startsWith(t))) &&
-            (!a || fa.includes(a) || (fa.length >= 3 && a.includes(fa)))
-        )
-      );
-    })
+  return found.filter((f) => {
+    const t = letters(f.title);
+    const fa = letters(f.artist);
+    return (
+      f.id !== track.id &&
+      wants.some(
+        ({ s, a }) =>
+          (t === s || (s.length >= 3 && t.startsWith(s)) || (t.length >= 3 && s.startsWith(t))) &&
+          (!a || fa.includes(a) || (fa.length >= 3 && a.includes(fa)))
+      )
+    );
+  });
+}
+
+export const pickSongTwins = (track: Track, found: Track[]): string[] =>
+  sameSong(track, found)
     .map((f) => f.id)
     .slice(0, 3);
-}
 
 export async function findSongTwins(track: Track, lang: Language): Promise<string[]> {
   const [w] = songOfVideo(track.title, track.artist);
@@ -1057,6 +1060,25 @@ export async function findSongTwins(track: Track, lang: Language): Promise<strin
   } catch {
     return [];
   }
+}
+
+const OTHER_TAKE =
+  /\b(live|lyrics?|karaoke|cover|remix|acoustic|instrumental|slowed|sped|nightcore|reaction|teaser|trailer|audio|na żywo|akustycz\w*|en vivo|ao vivo|en directo|dal vivo|unplugged)\b/i;
+
+export function pickVideoTwin(song: Track, found: Track[]): Track | undefined {
+  const twins = sameSong(song, found).filter(
+    (f) => !OTHER_TAKE.test(f.title) || OTHER_TAKE.test(song.title)
+  );
+  return twins.find((f) => letters(f.title) === letters(song.title)) ?? twins[0];
+}
+
+export async function findVideoTwin(song: Track, lang: Language): Promise<Track | undefined> {
+  const [w] = songOfVideo(song.title, song.artist);
+  const { items } = await searchFilterPage(`${w.song} ${w.artist}`, VIDEOS_PARAMS, lang);
+  return pickVideoTwin(
+    song,
+    items.filter((i) => i.type === 'track')
+  );
 }
 
 const searchInflight = new Map<string, Promise<SearchPage>>();

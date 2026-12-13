@@ -18,3 +18,8 @@ export function videoStep(audio: AudioClock, videoTime: number) {
 export function proxiedId(src: string): string | null {
   return /\/(?:zenith|offline)\/[^/]+\/([\w-]{11})(?:[?#]|$)/.exec(src)?.[1] ?? null;
 }
+
+const HEIGHTS = [360, 480, 720, 1080, 1440];
+
+export const videoHeight = (px: number): number =>
+  HEIGHTS.find((h) => h >= px * 0.9) ?? HEIGHTS[HEIGHTS.length - 1];
