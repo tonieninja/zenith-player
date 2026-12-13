@@ -92,6 +92,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A waveform in the seek bar, drawn from the loudness of the whole song
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
   your wallpaper
+- Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11
 - The music video in place of the cover, up to 1440p, and a full screen view (F11) with the lyrics, a clock and
   bars that move with the music
 - A night mode that evens out loud and quiet parts, mono, a left and right balance, and a start, an end and

@@ -20,7 +20,7 @@ html.opaque-window #root {
   overflow: hidden;
   pointer-events: none;
   font-family:
-    Outfit,
+    var(--user-font, Outfit),
     'Segoe UI Variable Display',
     'Segoe UI',
     -apple-system,

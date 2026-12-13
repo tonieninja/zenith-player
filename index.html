@@ -53,6 +53,8 @@
       // przed pierwszą klatką: moduły ruszają później i jasny motyw zaczynałby się ciemnym błyskiem
       if (localStorage.getItem('zenith_theme_light') === '1')
         document.documentElement.dataset.theme = 'light';
+      if (localStorage.getItem('zenith_glass') && /Windows/.test(navigator.userAgent))
+        document.documentElement.dataset.glass = '';
     </script>
     <style>
       html {

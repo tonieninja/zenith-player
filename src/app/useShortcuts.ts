@@ -4,6 +4,7 @@ import { useLatest } from '../hooks/useLatest';
 import { clearSelection, selectAllRows } from '../hooks/useSelection';
 import { type KeyAction, keyAction } from '../plugins/keyboardShortcuts';
 import { isTypingEvent } from '../utils/dom';
+import { setZoom, stepZoom } from '../utils/zoom';
 import type { Dialogs } from './useDialogs';
 import type { HistoryNav } from './useHistoryNav';
 import type { Navigation } from './useNavigation';
@@ -120,6 +121,12 @@ export function useShortcuts({
         return plugins.togglePlugin('mini-player');
       case 'settings':
         return openSettings(undefined, undefined, true);
+      case 'zoom-in':
+        return stepZoom(1);
+      case 'zoom-out':
+        return stepZoom(-1);
+      case 'zoom-reset':
+        return setZoom(1);
       case 'nerd-stats':
         return setNerdOpen((v) => !v);
       case 'shortcuts':

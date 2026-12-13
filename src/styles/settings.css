@@ -676,3 +676,31 @@
   gap: 4px;
   max-width: 62%;
 }
+
+.font-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 220px;
+}
+
+.font-control > .settings-text-input {
+  width: 100%;
+  max-width: none;
+}
+
+.font-control > .plugin-desc:empty {
+  display: none;
+}
+
+.app-icon-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-icon-control > img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}

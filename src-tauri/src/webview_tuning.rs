@@ -129,32 +129,59 @@ fn step_down_and_restart(app: &tauri::AppHandle) {
 pub fn tune(win: &tauri::WebviewWindow) {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetSystemMetrics, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL, IMAGE_ICON,
-        LR_DEFAULTCOLOR, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        CreateIconFromResourceEx, GetSystemMetrics, LoadImageW, SendMessageW, ICON_BIG, ICON_SMALL,
+        IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
+        WM_SETICON,
     };
     let Ok(hwnd) = win.hwnd() else {
         return;
     };
-    unsafe {
-        let module = GetModuleHandleW(std::ptr::null());
-        if module.is_null() {
-            return;
-        }
-        for (kind, cx, cy) in [
-            (ICON_BIG, SM_CXICON, SM_CYICON),
-            (ICON_SMALL, SM_CXSMICON, SM_CYSMICON),
-        ] {
-            let icon = LoadImageW(
-                module,
+    let icon = |cx, cy, own: Option<&[u8]>| unsafe {
+        let (cx, cy) = (GetSystemMetrics(cx), GetSystemMetrics(cy));
+        match own {
+            // 0x00030000 to jedyna wersja formatu ikon, jaką przyjmuje ta funkcja
+            Some(png) => CreateIconFromResourceEx(
+                png.as_ptr(),
+                png.len() as u32,
+                1,
+                0x0003_0000,
+                cx,
+                cy,
+                LR_DEFAULTCOLOR,
+            ),
+            None => LoadImageW(
+                GetModuleHandleW(std::ptr::null()),
                 32512 as *const u16,
                 IMAGE_ICON,
-                GetSystemMetrics(cx),
-                GetSystemMetrics(cy),
+                cx,
+                cy,
                 LR_DEFAULTCOLOR | LR_SHARED,
-            );
-            if !icon.is_null() {
-                SendMessageW(hwnd.0 as _, WM_SETICON, kind as usize, icon as isize);
+            ),
+        }
+    };
+    let pair = |own: Option<&[u8]>| {
+        [
+            icon(SM_CXSMICON, SM_CYSMICON, own) as isize,
+            icon(SM_CXICON, SM_CYICON, own) as isize,
+        ]
+    };
+    let icons = match crate::app_icon::custom() {
+        None => pair(None),
+        Some(png) => {
+            // własne uchwyty są wspólne dla okien, więc po zmianie obrazu stare zostają do końca programu
+            static OWN: std::sync::Mutex<(Vec<u8>, [isize; 2])> =
+                std::sync::Mutex::new((Vec::new(), [0; 2]));
+            let mut own = OWN.lock().unwrap_or_else(|p| p.into_inner());
+            if own.0 != png {
+                *own = (png.clone(), pair(Some(&png)));
             }
+            own.1
+        }
+    };
+    // dopiero po zwolnieniu blokady: wywołanie z innego wątku czeka tu na wątek okna
+    for (kind, icon) in [ICON_SMALL, ICON_BIG].into_iter().zip(icons) {
+        if icon != 0 {
+            unsafe { SendMessageW(hwnd.0 as _, WM_SETICON, kind as usize, icon) };
         }
     }
 }

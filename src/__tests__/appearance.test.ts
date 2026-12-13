@@ -8,11 +8,14 @@ const {
   defaultColor,
   readColor,
   setColor,
+  setFont,
+  setGlass,
   setSource,
   setSystemAccent,
   setTheme,
   setupAppearance,
 } = await import('../utils/appearance');
+const { readZoom, setZoom, stepZoom } = await import('../utils/zoom');
 
 const root = document.documentElement;
 const flag = () => localStorage.getItem('zenith_theme_light');
@@ -65,6 +68,37 @@ it('takes the accent from the system when asked to, and keeps the own color for 
   expect(root.style.getPropertyValue('--user-accent-2')).toBe('#00aa77');
   setSource('own');
   expect(localStorage.getItem('zenith_color_source')).toBeNull();
+});
+
+it('uses the chosen font, without characters that could leave the quotes', () => {
+  setFont('Comic "Sans"; } body { MS');
+  expect(root.style.getPropertyValue('--user-font')).toBe('"Comic Sans  body  MS"');
+  setFont(' ');
+  expect(root.style.getPropertyValue('--user-font')).toBe('');
+  expect(localStorage.getItem('zenith_font')).toBeNull();
+});
+
+it('makes the window see-through only on Windows', () => {
+  void setGlass('mica');
+  expect(root.dataset.glass).toBeUndefined();
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+  applyAppearance();
+  expect(root.dataset.glass).toBe('mica');
+  void setGlass('off');
+  expect(root.dataset.glass).toBeUndefined();
+});
+
+it('zooms by one step and stops at both ends', () => {
+  stepZoom(1);
+  expect(readZoom()).toBe(1.1);
+  for (let i = 0; i < 9; i += 1) stepZoom(1);
+  expect(readZoom()).toBe(1.5);
+  for (let i = 0; i < 9; i += 1) stepZoom(-1);
+  expect(readZoom()).toBe(0.8);
+  setZoom(1);
+  expect(localStorage.getItem('zenith_zoom')).toBeNull();
+  localStorage.setItem('zenith_zoom', '40');
+  expect(readZoom()).toBe(1);
 });
 
 it('ignores a broken color from an imported backup', () => {

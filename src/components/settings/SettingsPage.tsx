@@ -55,7 +55,14 @@ import { ProxySetting } from '../ProxySetting';
 import { LocalFilesSetting } from '../LocalFilesSetting';
 import { LogsSetting, ReportSetting } from '../LogsSetting';
 import { LyricsSourcesSettings } from '../LyricsSourcesSettings';
-import { ColorOptions, ThemeSelect } from '../AppearanceSetting';
+import {
+  AppIconSetting,
+  ColorOptions,
+  FontSetting,
+  GlassSelect,
+  ThemeSelect,
+  ZoomSelect,
+} from '../AppearanceSetting';
 import { PanelGapSetting } from '../PanelGapSetting';
 import { DownloadsSettings } from '../plugins/DownloadsSettings';
 import { KaraokeSettings } from '../plugins/KaraokeSettings';
@@ -521,6 +528,30 @@ function SettingBody(p: BodyProps): ReactNode {
           options={() => <ColorOptions t={t} />}
           defaultOpen={openOptions}
         />
+      );
+    case 'window-glass':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <GlassSelect t={t} />
+        </SettingRow>
+      );
+    case 'font':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <FontSetting t={t} />
+        </SettingRow>
+      );
+    case 'app-icon':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <AppIconSetting t={t} />
+        </SettingRow>
+      );
+    case 'zoom':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <ZoomSelect t={t} />
+        </SettingRow>
       );
     case 'panel-gap':
       return <PanelGapSetting lang={lang} />;

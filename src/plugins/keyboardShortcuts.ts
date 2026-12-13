@@ -49,6 +49,9 @@ const WINDOW = {
   fullscreen: action('fullScreen', ['F11'], { typing: true }),
   'mini-player': action('pluginName_mini-player', []),
   settings: action('settings', ['Ctrl+,'], { typing: true }),
+  'zoom-in': action('zoomIn', ['Ctrl+Plus', 'Ctrl+='], { typing: true, repeat: true }),
+  'zoom-out': action('zoomOut', ['Ctrl+-'], { typing: true, repeat: true }),
+  'zoom-reset': action('zoomReset', ['Ctrl+0'], { typing: true }),
   'nerd-stats': action('nerdStats', ['Shift+I']),
   shortcuts: action('pluginName_keyboard-shortcuts', ['?']),
 } satisfies Record<string, ActionInfo>;

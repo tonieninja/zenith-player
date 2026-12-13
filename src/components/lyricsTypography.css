@@ -24,7 +24,7 @@
 .lyric-row,
 .lyrics-text-content,
 .overlay-plain {
-  font-family: Outfit, 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  font-family: var(--user-font, Outfit), 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   font-optical-sizing: auto;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;

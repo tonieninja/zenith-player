@@ -1,3 +1,4 @@
+mod app_icon;
 mod audio_export;
 mod auth_store;
 mod auto_update;
@@ -18,6 +19,7 @@ mod downloads;
 mod dualsense;
 mod export_file;
 mod file_open;
+mod fonts;
 mod fsx;
 mod i18n;
 mod innertube;
@@ -531,6 +533,21 @@ fn app_menu_action(app: &tauri::AppHandle, id: &str) {
     }
 }
 
+// domyślna ikona to 16 px (Windows) albo 32 px (Linux), rozmyta w zasobniku przy skali powyżej 100%
+pub(crate) fn default_tray_icon(app: &tauri::AppHandle) -> Option<tauri::image::Image<'static>> {
+    let png: &[u8] = if cfg!(windows) {
+        include_bytes!("../icons/32x32.png")
+    } else if cfg!(target_os = "macos") {
+        include_bytes!("../icons/tray-mac.png")
+    } else {
+        include_bytes!("../icons/128x128.png")
+    };
+    tauri::image::Image::from_bytes(png)
+        .ok()
+        .or_else(|| app.default_window_icon().cloned())
+        .map(tauri::image::Image::to_owned)
+}
+
 fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
     if !tray_host_present() {
@@ -550,17 +567,9 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let title = MenuItem::with_id(app, "tray-title", "", false, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "tray-sleep", "", false, None::<&str>)?;
 
-    // domyślna ikona to 16 px (Windows) albo 32 px (Linux), rozmyta w zasobniku przy skali powyżej 100%
-    let tray_png: &[u8] = if cfg!(windows) {
-        include_bytes!("../icons/32x32.png")
-    } else if cfg!(target_os = "macos") {
-        include_bytes!("../icons/tray-mac.png")
-    } else {
-        include_bytes!("../icons/128x128.png")
-    };
-    let icon = tauri::image::Image::from_bytes(tray_png)
-        .ok()
-        .or_else(|| app.default_window_icon().cloned())
+    let icon = app_icon::for_tray()
+        .filter(|_| !cfg!(target_os = "macos"))
+        .or_else(|| default_tray_icon(app.handle()))
         .ok_or("missing default window icon")?;
 
     TrayIconBuilder::with_id("zenith-tray")
@@ -1134,8 +1143,11 @@ pub fn run() {
             }
             downloads::init(app.handle());
             db::init(app.handle());
-            if windows::light_theme() {
+            if windows::light_theme() || windows::glass().is_some() {
                 windows::apply_background(app.handle());
+            }
+            if prefs::value("zenith_zoom").is_some() {
+                windows::apply_zoom(app.handle());
             }
             innertube::restore_restricted();
             region::restore();
@@ -1150,6 +1162,8 @@ pub fn run() {
             karaoke::init(app.handle());
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
+                #[cfg(target_os = "linux")]
+                app_icon::window(&main);
                 // 1280x800 z konfiguracji nie mieści się na 1366x768 ani na 1080p przy skali 150%
                 windows::keep_on_screen(&main);
                 windows::fit_first_open(&main);
@@ -1451,6 +1465,8 @@ pub fn run() {
             notify::song_notify_blocked,
             share_card::save_share_card,
             system_color::system_accent,
+            windows::glass_supported,
+            fonts::system_fonts,
             autoeq::autoeq_search,
             autoeq::autoeq_fetch,
             autoeq::peq_parse,

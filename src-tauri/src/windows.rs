@@ -388,7 +388,9 @@ fn mark_not_ready() {
 
 /// Tło widoczne, zanim strona się narysuje, i przy rozciąganiu okna; te same kolory ma index.html.
 fn start_background(light: bool) -> tauri::window::Color {
-    if light {
+    if glass().is_some() {
+        tauri::window::Color(0, 0, 0, 0)
+    } else if light {
         tauri::window::Color(246, 247, 251, 255)
     } else {
         tauri::window::Color(23, 26, 34, 255)
@@ -399,9 +401,82 @@ pub fn light_theme() -> bool {
     crate::prefs::value("zenith_theme_light").is_some_and(|v| v == "1")
 }
 
+/// Mica i Acrylic w tej postaci są od Windows 11 22H2; wcześniej okno zostaje przy zwykłym tle.
+#[tauri::command(async)]
+pub fn glass_supported() -> bool {
+    #[cfg(windows)]
+    return snap::build() >= 22621;
+    #[cfg(not(windows))]
+    false
+}
+
+/// Wybrany materiał jako wartość DWM_SYSTEMBACKDROP_TYPE.
+pub fn glass() -> Option<u32> {
+    let kind = match crate::prefs::value("zenith_glass")?.as_str() {
+        "mica" => 2,
+        "acrylic" => 3,
+        _ => return None,
+    };
+    glass_supported().then_some(kind)
+}
+
 pub fn apply_background(app: &AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
+        #[cfg(windows)]
+        backdrop(&main);
         let _ = main.set_background_color(Some(start_background(light_theme())));
+    }
+}
+
+/// Powiększenie interfejsu; najmniejsze okno rośnie razem z nim, żeby układ miał tyle samo miejsca.
+pub fn apply_zoom(app: &AppHandle) {
+    let Some(main) = app.get_webview_window("main") else {
+        return;
+    };
+    let zoom = crate::prefs::value("zenith_zoom")
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|z| (0.5..=2.0).contains(z))
+        .unwrap_or(1.0);
+    let _ = main.set_zoom(zoom);
+    if let Some(cfg) = app.config().app.windows.first() {
+        let side = |v: Option<f64>| v.unwrap_or_default() * zoom.max(1.0);
+        let min = tauri::LogicalSize::new(side(cfg.min_width), side(cfg.min_height));
+        let _ = main.set_min_size(Some(min));
+    }
+}
+
+/// Kładzie za oknem materiał systemu albo go zdejmuje.
+#[cfg(windows)]
+fn backdrop(win: &tauri::WebviewWindow) {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
+        DWMWA_USE_IMMERSIVE_DARK_MODE, DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND,
+    };
+    use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject};
+    if !glass_supported() {
+        return;
+    }
+    let Ok(h) = win.hwnd() else { return };
+    let h = h.0 as HWND;
+    let kind = glass();
+    unsafe {
+        for (what, value) in [
+            (DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(!light_theme())),
+            (DWMWA_SYSTEMBACKDROP_TYPE, kind.unwrap_or(1)),
+        ] {
+            let _ = DwmSetWindowAttribute(h, what as u32, (&raw const value).cast(), 4);
+        }
+        // pusty obszar rozmycia: od tej chwili DWM bierze pod uwagę przezroczystość tego, co rysuje okno
+        let region = CreateRectRgn(0, 0, -1, -1);
+        let blur = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: i32::from(kind.is_some()),
+            hRgnBlur: region,
+            fTransitionOnMaximized: 0,
+        };
+        let _ = DwmEnableBlurBehindWindow(h, &blur);
+        DeleteObject(region);
     }
 }
 
@@ -717,8 +792,9 @@ fn rebuild_main(app: &AppHandle, show: bool) -> bool {
                 .enable_clipboard_access()
                 .initialization_script(RESTORED_JS);
             match win.add_child(b, PhysicalPosition::new(0, 0), size) {
-                Ok(_) if !show => {}
+                Ok(_) if !show => apply_zoom(&h),
                 Ok(_) => {
+                    apply_zoom(&h);
                     crate::wv2_mem::aux_low(&h, false);
                     // okno przywrócone z paska ma już fokus; zasobnik przywraca też schowane po zminimalizowaniu
                     if win.is_minimized().unwrap_or(false) {
@@ -743,6 +819,13 @@ fn rebuild_main(app: &AppHandle, show: bool) -> bool {
         match built.and_then(|b| b.build()) {
             Ok(w) => {
                 crate::webview_tuning::tune(&w);
+                #[cfg(target_os = "linux")]
+                crate::app_icon::window(&w);
+                #[cfg(windows)]
+                if glass().is_some() {
+                    backdrop(&w);
+                }
+                apply_zoom(&h);
                 if show {
                     crate::wv2_mem::aux_low(&h, false);
                 }

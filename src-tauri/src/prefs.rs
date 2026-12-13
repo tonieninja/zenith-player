@@ -213,11 +213,21 @@ pub fn prefs_apply(
     changes: HashMap<String, Option<String>>,
 ) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
-    let theme = changes.contains_key("zenith_theme_light");
+    let background = ["zenith_theme_light", "zenith_glass"]
+        .iter()
+        .any(|k| changes.contains_key(*k));
     let language = changes.contains_key("zenith_lang");
+    let zoom = changes.contains_key("zenith_zoom");
+    let icon = changes.contains_key("zenith_app_icon");
     crate::db::with(|c| apply(c, changes))?;
-    if theme {
+    if background {
         crate::windows::apply_background(webview.app_handle());
+    }
+    if zoom {
+        crate::windows::apply_zoom(webview.app_handle());
+    }
+    if icon {
+        crate::app_icon::apply(webview.app_handle());
     }
     if language {
         crate::i18n::changed(webview.app_handle());

@@ -31,7 +31,16 @@ import { rememberFlags } from '../../plugins/rememberSession';
 import { setFixedVolume } from '../../plugins/rememberVolume';
 import { REMOTE_DEFAULT_PORT, setRemotePairMode, setRemotePort } from '../../plugins/remoteControl';
 import { betaUpdates, setAutoInstall } from '../../utils/appUpdate';
-import { setColor, setSource, setTheme } from '../../utils/appearance';
+import {
+  onWindows,
+  setAppIcon,
+  setColor,
+  setFont,
+  setGlass,
+  setSource,
+  setTheme,
+} from '../../utils/appearance';
+import { setZoom } from '../../utils/zoom';
 import { setCustomCssOn } from '../../utils/customCss';
 import type { HiddenShelf } from '../../utils/feed';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
@@ -333,6 +342,26 @@ export const SETTINGS: SettingEntry[] = [
       setColor('secondary', null);
     },
   },
+  {
+    id: 'window-glass',
+    cat: 'look',
+    text: ['glass', 'glassDesc'],
+    reset: () => void setGlass('off'),
+  },
+  { id: 'font', cat: 'look', text: ['font', 'fontDesc'], reset: () => setFont('') },
+  {
+    id: 'zoom',
+    cat: 'look',
+    text: ['zoom', 'zoomDesc'],
+    options: ['zoomIn', 'zoomOut'],
+    reset: () => setZoom(1),
+  },
+  {
+    id: 'app-icon',
+    cat: 'look',
+    text: ['appIcon', 'appIconDesc'],
+    reset: () => setAppIcon(null),
+  },
   { id: 'discover', cat: 'look' },
   { id: 'ambient-glow', cat: 'look' },
   { id: 'music-video', cat: 'look' },
@@ -560,6 +589,10 @@ export function settingUnavailable(e: SettingEntry, t: Strings): string {
     const systems = (p.platforms ?? []).map((os) => OS_NAMES[os]).join(', ');
     return t.settingOnlyOn.replace('{systems}', () => systems);
   }
+  if (e.id === 'window-glass' && !onWindows())
+    return t.settingOnlyOn.replace('{systems}', () => 'Windows 11');
+  if (e.id === 'app-icon' && navigator.userAgent.includes('Mac OS'))
+    return t.settingOnlyOn.replace('{systems}', () => 'Windows, Linux');
   if (e.id === 'release-notify' && !canNotify())
     return t.settingOnlyOn.replace('{systems}', () => 'Windows, Linux');
   if (e.engine && !isNativeAudio()) return t.settingNeedsEngine;
