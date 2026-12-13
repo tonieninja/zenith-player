@@ -46,6 +46,8 @@ export interface LyricsLine {
   right?: boolean;
   /** Chórki śpiewane w tle tej linii. */
   bg?: string;
+  /** Czasy słów: [sekunda od początku linii, ile znaków już zaśpiewano]. */
+  words?: [number, number][];
 }
 
 export interface LyricsFailure {

@@ -7,7 +7,7 @@ import { useLyricsExtras, type LineExtras } from '../lyrics/extras';
 import { PlainLyrics } from '../components/PlainLyrics';
 import { headlessLyrics, listenHeadless } from '../utils/headlessFeed';
 import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
-import type { LyricsResult } from '../api/youtube';
+import type { LyricsLine, LyricsResult } from '../api/youtube';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { lyricsLang } from '../lyrics/lang';
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
@@ -67,7 +67,7 @@ function OverlayLines({
   extras,
   playing,
 }: {
-  synced: { time: number; text: string }[];
+  synced: LyricsLine[];
   idx: number;
   getProgress: () => number;
   extras?: LineExtras;
@@ -92,6 +92,7 @@ function OverlayLines({
             <LyricKaraokeText
               text={cur.text}
               ruby={extras?.ruby}
+              words={cur.words}
               active
               start={cur.time}
               end={end}
@@ -102,6 +103,8 @@ function OverlayLines({
               <span className="ov-sub ov-sub--roman" lang={`${songLang}-Latn`}>
                 <LyricKaraokeText
                   text={extras.roman}
+                  words={cur.words}
+                  wordsOf={cur.text.length}
                   active
                   start={cur.time}
                   end={end}

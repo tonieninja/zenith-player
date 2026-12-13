@@ -1046,7 +1046,7 @@
   "audioExclusiveError": "Bit-perfect wyłączony: nie udało się otworzyć urządzenia na wyłączność.",
   "audioExclusiveResampled": "To nie jest bit-perfect: urządzenie nie przyjmuje {from}, więc gra w {to}.",
   "lyricsSources": "Źródła tekstów",
-  "lyricsSourcesDesc": "Auto pyta je w tej kolejności. Źródło z gwiazdką wygrywa, gdy zgadza się z innymi; wyłączonych nie pyta wcale.",
+  "lyricsSourcesDesc": "Auto pyta je w tej kolejności. Pierwszeństwo ma źródło z czasem każdego słowa, potem to z gwiazdką, o ile zgadza się z innymi; wyłączonych nie pyta wcale.",
   "lyricsSourcesReset": "Przywróć",
   "lyricsSourcesManage": "Ustawienia tekstów",
   "lyricsSourceMakeTop": "Ustaw {name} jako główne źródło",

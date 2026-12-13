@@ -1,7 +1,4 @@
-export interface OverlayLyricsLine {
-  time: number;
-  text: string;
-}
+import type { LyricsLine } from '../api/ytm/types';
 
 export interface OverlayPayload {
   title: string;
@@ -12,7 +9,7 @@ export interface OverlayPayload {
   rate?: number;
   activeLyricIndex?: number;
   isPlaying: boolean;
-  synced?: OverlayLyricsLine[];
+  synced?: LyricsLine[];
   text?: string | null;
   fontSize: 'sm' | 'md' | 'lg' | 'xl' | 'auto';
   align: 'bottom' | 'top' | 'center';

@@ -31,7 +31,8 @@ import { useLyricsExtras } from '../lyrics/extras';
 import { lyricsLang } from '../lyrics/lang';
 import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';
 import type { LyricsResult } from '../api/youtube';
-import type { OverlayLyricsLine, OverlayPayload } from '../overlay/types';
+import type { LyricsLine } from '../api/ytm/types';
+import type { OverlayPayload } from '../overlay/types';
 import { getLyricsSyncOffset } from '../plugins/lyricsOverlay';
 import {
   miniCard,
@@ -90,7 +91,7 @@ const clockNow = (c: Clock) =>
   c.playing ? c.progress + (Math.max(0, performance.now() - c.at) / 1000) * c.rate : c.progress;
 type MiniLyricsState = {
   trackId?: string;
-  synced?: OverlayLyricsLine[];
+  synced?: LyricsLine[];
   text?: string | null;
   syncOffsetMs?: number;
   pending?: boolean;
@@ -378,6 +379,7 @@ function MiniLyrics({
           {cur?.text ? (
             <LyricKaraokeText
               text={cur.text}
+              words={cur.words}
               active
               start={cur.time}
               end={end}
@@ -392,6 +394,8 @@ function MiniLyrics({
           <div className="mini-lyric is-sub is-roman" lang={`${songLang}-Latn`}>
             <LyricKaraokeText
               text={roman}
+              words={cur.words}
+              wordsOf={cur.text.length}
               active
               start={cur.time}
               end={end}

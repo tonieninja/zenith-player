@@ -122,6 +122,8 @@ export const SyncedLyricsRail = memo(function SyncedLyricsRail({
             const karaoke = (t: string, r?: typeof ruby) => (
               <LyricKaraokeText
                 text={t}
+                words={line.words}
+                wordsOf={line.text.length}
                 ruby={r}
                 active={i === idx}
                 start={line.time}

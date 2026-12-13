@@ -395,9 +395,11 @@ pub(crate) fn pick_best_synced(hits: &[LyricsResult], rank: impl Fn(&str) -> i32
         pool.retain(|&i| hits[i].match_score.is_none_or(|s| s > best - 4));
     }
     let lines = |i: usize| lines_of(&hits[i]).len().min(90);
+    let no_words = |i: usize| lines_of(&hits[i]).iter().all(|l| l.words.is_none());
     pool.sort_by(|&a, &b| {
-        rank(&hits[a].provider)
-            .cmp(&rank(&hits[b].provider))
+        no_words(a)
+            .cmp(&no_words(b))
+            .then(rank(&hits[a].provider).cmp(&rank(&hits[b].provider)))
             .then(lines(b).cmp(&lines(a)))
     });
     pool.first().copied()
@@ -705,6 +707,21 @@ mod tests {
             pick_best_synced(&hits, |p| -rank_of(&["Musixmatch", "LRCLib"])(p)),
             Some(0)
         );
+    }
+
+    #[test]
+    fn word_times_beat_the_order_but_not_a_better_match() {
+        let rank = rank_of(&["LRCLib", "LyricsPlus"]);
+        let mut timed_words = timed(0.1, &WORDS);
+        timed_words[0].words = Some(vec![(0.0, 0), (1.0, 5), (1.0, 5), (2.0, 10)]);
+        let lrclib = hit("LRCLib", Some(15), timed(0.0, &WORDS));
+        let hits = [
+            lrclib.clone(),
+            hit("LyricsPlus", Some(13), timed_words.clone()),
+        ];
+        assert_eq!(pick_best_synced(&hits, &rank), Some(1));
+        let hits = [lrclib, hit("LyricsPlus", Some(11), timed_words)];
+        assert_eq!(pick_best_synced(&hits, &rank), Some(0));
     }
 
     #[test]

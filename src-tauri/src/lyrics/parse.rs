@@ -42,6 +42,7 @@ pub(crate) fn normalize_synced(mut lines: Vec<Line>) -> Vec<Line> {
             if prev.time == l.time {
                 prev.text = format!("{} / {}", prev.text, text);
                 prev.bg = prev.bg.take().or(l.bg);
+                prev.words = None;
                 continue;
             }
         }
@@ -69,6 +70,50 @@ pub(crate) fn as_lrc(lines: &[Line]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Składa linię z kawałków; odstępy między słowami przychodzą osobno i nie mają czasu.
+#[derive(Default)]
+pub(crate) struct Sung {
+    pub text: String,
+    marks: Vec<(f64, usize)>,
+}
+
+impl Sung {
+    pub fn push(&mut self, text: &str, time: Option<(f64, f64)>) {
+        let from = js_len(&squash(&self.text));
+        self.text.push_str(text);
+        let Some((start, end)) = time.filter(|(s, e)| s.is_finite() && e.is_finite()) else {
+            return;
+        };
+        if text.trim().is_empty() {
+            return;
+        }
+        // słowa potrafią zachodzić na siebie, a wypełnienie ma tylko jedną krawędź
+        let before = self
+            .marks
+            .len()
+            .checked_sub(2)
+            .map_or(0.0, |i| self.marks[i].0);
+        let start = start.max(before);
+        if let Some(last) = self.marks.last_mut() {
+            last.0 = last.0.min(start);
+        }
+        self.marks.push((start, from));
+        self.marks
+            .push((end.max(start), js_len(&squash(&self.text))));
+    }
+
+    /// Jedno „słowo” to po prostu czas całej linii, więc nic nie wnosi.
+    pub fn words(self, begin: f64) -> Option<Vec<(f64, usize)>> {
+        let from_line = |t: f64| ((t - begin).max(0.0) * 1000.0).round() / 1000.0;
+        (self.marks.len() > 2).then(|| {
+            self.marks
+                .into_iter()
+                .map(|(t, n)| (from_line(t), n))
+                .collect()
+        })
+    }
 }
 
 /// Kolejne głosy stają na zmianę po lewej i prawej, a chór (grupa) zawsze po lewej.
@@ -99,6 +144,12 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         .unwrap_or(0.0)
         / 1000.0;
     let words = |s: &str| squash(&re!(r"<[^>]+>").replace_all(s, ""));
+    let clock = |m: &regex::Captures| {
+        let frac = m.get(3).map_or(0.0, |f| {
+            js_num_str(f.as_str()) / 10f64.powi(f.as_str().len() as i32)
+        });
+        js_num_str(&m[1]) * 60.0 + js_num_str(&m[2]) + frac
+    };
     let mut voices = Voices::default();
     let mut lines: Vec<Line> = Vec::new();
     for row in text.split('\n') {
@@ -115,16 +166,29 @@ pub(crate) fn parse_lrc(text: &str) -> Vec<Line> {
         if stamps.is_empty() {
             continue;
         }
-        let lyric = words(&re!(r"\[[^\]]+\]").replace_all(row, ""));
+        let raw = re!(r"\[[^\]]+\]").replace_all(row, "");
+        let lyric = words(&raw);
         let voice = re!(r"^(v[0-9]+):\s*").captures(&lyric);
         let right = voice.as_ref().is_some_and(|v| voices.right(&v[1]));
         let lyric = &lyric[voice.map_or(0, |v| v[0].len())..];
+        let mut sung = Sung::default();
+        // linia powtarzana pod kilkoma czasami ma słowa tylko z pierwszego wykonania
+        if stamps.len() == 1 {
+            let tags: Vec<_> = re!(r"<([0-9]+):([0-9]+)(?:[.:]([0-9]+))?>")
+                .captures_iter(&raw)
+                .map(|m| (clock(&m), m.get(0).map_or(0..0, |g| g.range())))
+                .collect();
+            for (i, (start, at)) in tags.iter().enumerate() {
+                let next = tags.get(i + 1);
+                let part = &raw[at.end..next.map_or(raw.len(), |n| n.1.start)];
+                sung.push(part, Some((*start, next.map_or(start + 0.6, |n| n.0))));
+            }
+        }
+        let mut sung = (squash(&sung.text) == lyric).then_some(sung);
         for m in stamps {
-            let frac = m.get(3).map_or(0.0, |f| {
-                js_num_str(f.as_str()) / 10f64.powi(f.as_str().len() as i32)
-            });
-            let t = js_num_str(&m[1]) * 60.0 + js_num_str(&m[2]) + frac;
+            let t = clock(&m);
             lines.push(Line {
+                words: sung.take().and_then(|s| s.words(t)),
                 right,
                 ..line((t - offset).max(0.0), lyric)
             });
@@ -148,19 +212,29 @@ pub(crate) fn parse_richsync(text: &str) -> Vec<Line> {
             Some(v) => js_num(Some(v)),
             None => js_num(time_v),
         };
-        let text = match row.get("l") {
-            Some(Value::Array(words)) => words
-                .iter()
-                .map(|w| js_text(first_set(&[w.get("c"), w.get("text")])))
-                .collect(),
-            _ => js_text(first_set(&[row.get("x"), row.get("text")])),
+        // pole te to koniec śpiewanej linii, po nim może zacząć się przerwa instrumentalna
+        let end = js_num(row.get("te"));
+        let mut sung = Sung::default();
+        match row.get("l") {
+            Some(Value::Array(words)) => {
+                for (i, w) in words.iter().enumerate() {
+                    let start = t + js_num(w.get("o"));
+                    let stop = words.get(i + 1).map_or(end, |n| t + js_num(n.get("o")));
+                    let text = js_text(first_set(&[w.get("c"), w.get("text")]));
+                    sung.push(&text, Some((start, stop)));
+                }
+            }
+            _ => sung.text = js_text(first_set(&[row.get("x"), row.get("text")])),
         };
         if !t.is_finite() {
             continue;
         }
-        lines.push(line(t, &text));
-        // pole te to koniec śpiewanej linii, po nim może zacząć się przerwa instrumentalna
-        let end = js_num(row.get("te"));
+        lines.push(Line {
+            time: t,
+            text: sung.text.clone(),
+            words: sung.words(t),
+            ..Line::default()
+        });
         if end.is_finite() && end > t {
             lines.push(line(end, ""));
         }
@@ -283,28 +357,35 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
             continue;
         };
         // chórki (x-bg) osobno, bo w jednej linii zlewałyby się z głównym wokalem
-        let (mut lead, mut backing) = (String::new(), String::new());
+        let (mut lead, mut backing) = (Sung::default(), String::new());
         let mut bg_depth = 0u32;
+        let mut spans: Vec<Option<(f64, f64)>> = Vec::new();
         for tok in re!(r"</?span(?-u:\b)[^>]*>|<br\s*/?>|[^<]+|<[^>]*>").find_iter(&m[2]) {
             let t = tok.as_str();
-            let text = if bg_depth > 0 {
-                &mut backing
-            } else {
-                &mut lead
-            };
             if t.starts_with("<span") {
                 if bg_depth > 0 || t.contains("x-bg") {
                     bg_depth += 1;
                 }
+                spans.push(ttml_time(attr(t, "begin")).zip(ttml_time(attr(t, "end"))));
+                continue;
             } else if t.starts_with("</span") {
                 bg_depth = bg_depth.saturating_sub(1);
-            } else if t.starts_with("<br") {
-                text.push(' ');
-            } else if !t.starts_with('<') {
-                text.push_str(t);
+                spans.pop();
+                continue;
+            }
+            let text = match t.starts_with('<') {
+                true if t.starts_with("<br") => " ".to_string(),
+                true => continue,
+                false => decode_entities(t),
+            };
+            if bg_depth > 0 {
+                backing.push_str(&text);
+            } else {
+                lead.push(&text, spans.iter().rev().copied().flatten().next());
             }
         }
-        let [lead, backing] = [lead, backing].map(|t| squash(&decode_entities(&t)));
+        let backing = squash(&backing);
+        let (lead, words) = (squash(&lead.text), lead.words(begin));
         // linia z samymi chórkami staje się zwykłą, żeby nie zostało po niej puste miejsce
         let (text, bg) = match lead.is_empty() {
             true => (backing, None),
@@ -318,6 +399,7 @@ pub(crate) fn parse_ttml(xml: &str) -> Vec<Line> {
             text,
             right: attr(&m[1], "ttm:agent").is_some_and(|a| voices.right(a)),
             bg,
+            words,
         });
         // pusty wpis na końcu linii pozwala normalize_synced wykryć przerwę instrumentalną
         if let Some(end) = ttml_time(attr(&m[1], "end")) {
@@ -723,6 +805,7 @@ mod tests {
             vec![
                 Line {
                     bg: Some("(ooh)".into()),
+                    words: Some(vec![(0.0, 0), (0.5, 3), (0.5, 3), (1.1, 7)]),
                     ..l(1.0, "one two")
                 },
                 Line {
@@ -808,5 +891,74 @@ mod tests {
         assert_eq!(merged[4].text, "word word word word");
         let slow: Vec<Line> = (0..12).map(|i| l(f64::from(i) * 3.0, "word")).collect();
         assert_eq!(merge_caption_phrases(slow.clone()), slow);
+    }
+
+    #[test]
+    fn words_keep_their_times_in_every_format() {
+        let rich = r#"[{"ts":10.0,"te":12.0,"l":[{"c":"made","o":0},{"c":" ","o":0.5},{"c":"up","o":0.6}]}]"#;
+        assert_eq!(
+            parse_richsync(rich)[0].words,
+            Some(vec![(0.0, 0), (0.5, 4), (0.6, 4), (2.0, 7)])
+        );
+        let ttml = r#"<tt><body><p begin="5.0" end="8.0"><span begin="5.0" end="5.4">Wa</span><span begin="5.4" end="6.0">ter</span> <span begin="6.5" end="7.0">&amp; air</span><span ttm:role="x-bg"><span begin="7.0" end="7.5">(echo)</span></span></p></body></tt>"#;
+        let got = &parse_ttml(ttml)[0];
+        assert_eq!(
+            (got.text.as_str(), got.bg.as_deref()),
+            ("Water & air", Some("(echo)"))
+        );
+        assert_eq!(
+            got.words,
+            Some(vec![
+                (0.0, 0),
+                (0.4, 2),
+                (0.4, 2),
+                (1.0, 5),
+                (1.5, 5),
+                (2.0, 11)
+            ])
+        );
+        let lrc = "[offset:500]\n[00:10.00]v1: <00:10.00>made <00:10.50>up <00:11.00>words<00:11.40>\n[00:20.00]plain";
+        let got = parse_lrc(lrc);
+        assert_eq!((got[0].time, got[0].text.as_str()), (9.5, "made up words"));
+        assert_eq!(
+            got[0].words.as_deref().map(|w| (w.len(), w[5])),
+            Some((6, (1.4, 13)))
+        );
+        assert_eq!(got[1].words, None);
+    }
+
+    #[test]
+    fn overlapping_words_never_run_backwards() {
+        let mut s = Sung::default();
+        s.push("one ", Some((1.0, 3.0)));
+        s.push("two ", Some((2.0, 2.5)));
+        s.push("three", Some((1.5, 4.0)));
+        assert_eq!(
+            s.words(1.0),
+            Some(vec![
+                (0.0, 0),
+                (1.0, 3),
+                (1.0, 3),
+                (1.0, 7),
+                (1.0, 7),
+                (3.0, 13)
+            ])
+        );
+        let mut one = Sung::default();
+        one.push("whole line", Some((1.0, 3.0)));
+        assert_eq!(one.words(1.0), None);
+    }
+
+    #[test]
+    fn two_voices_at_once_lose_word_times() {
+        let words = Some(vec![(0.0, 0), (1.0, 3), (1.0, 3), (2.0, 7)]);
+        let l = |text: &str| Line {
+            words: words.clone(),
+            ..line(1.0, text)
+        };
+        assert_eq!(
+            normalize_synced(vec![l("one two"), l("six ten")])[0].words,
+            None
+        );
     }
 }

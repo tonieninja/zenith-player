@@ -1046,7 +1046,7 @@
   "audioExclusiveError": "Bit-perfect disattivato: impossibile aprire il dispositivo in esclusiva.",
   "audioExclusiveResampled": "Non è bit-perfect: il dispositivo non supporta {from}, quindi suona a {to}.",
   "lyricsSources": "Fonti dei testi",
-  "lyricsSourcesDesc": "In automatico vengono interrogate in quest'ordine. Quella con la stella vince quando concorda con le altre; le fonti disattivate non vengono mai interrogate.",
+  "lyricsSourcesDesc": "In automatico vengono interrogate in quest'ordine. Ha la precedenza quella che dà il tempo di ogni parola, poi quella con la stella, se concorda con le altre; le fonti disattivate non vengono mai interrogate.",
   "lyricsSourcesReset": "Ripristina",
   "lyricsSourcesManage": "Impostazioni dei testi",
   "lyricsSourceMakeTop": "Rendi {name} la fonte principale",

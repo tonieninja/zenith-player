@@ -8,7 +8,10 @@ const WIPE_FRAME_MS = 1000 / 30;
 const wipeEasing = (ms: number) =>
   `steps(${Math.max(1, Math.round(ms / WIPE_FRAME_MS))}, jump-end)`;
 
-type Row = { x: number; w: number; y0: number; y1: number; t0: number; t1: number };
+// `at` to miejsce wiersza na wspólnej osi: piksele tekstu we wszystkich wierszach ekranu przed nim
+type Row = { x: number; w: number; y0: number; y1: number; at: number };
+/** [sekunda od początku linii, ile już wypełnione]. */
+export type Mark = [number, number];
 
 function measureRows(fill: HTMLElement): Row[] {
   const W = fill.offsetWidth;
@@ -44,25 +47,73 @@ function measureRows(fill: HTMLElement): Row[] {
     const row = raw.find((r) => r.y1 > (q.bottom - box.top) / sy);
     if (row) row.y0 = Math.min(row.y0, (q.top - box.top) / sy);
   }
-  const total = raw.reduce((acc, r) => acc + (r.x1 - r.x0), 0) || 1;
   const pad = Math.max(8, Math.round(parseFloat(getComputedStyle(fill).fontSize || '16') * 0.6));
-  let t = 0;
+  let at = 0;
   return raw.map((r, i) => {
     const prev = raw[i - 1];
     const next = raw[i + 1];
     const y0 = prev ? (prev.y1 + r.y0) / 2 : Math.min(0, r.y0) - pad;
     const y1 = next ? (r.y1 + next.y0) / 2 : Math.max(H, r.y1) + pad;
-    const t0 = t;
-    t += (r.x1 - r.x0) / total;
-    return {
+    const row = {
       x: Math.floor(r.x0),
       w: Math.ceil(r.x1 - r.x0),
       y0: Math.floor(y0),
       y1: Math.ceil(y1),
-      t0,
-      t1: i === raw.length - 1 ? 1 : t,
+      at,
     };
+    at += row.w;
+    return row;
   });
+}
+
+const rowsEnd = (rows: Row[]) => rows[rows.length - 1]!.at + rows[rows.length - 1]!.w;
+
+/** Zamienia liczby znaków na piksele osi wierszy, po prawej krawędzi ostatniego zaśpiewanego znaku. */
+function wordMarks(fill: HTMLElement, rows: Row[], words: Mark[], span: number): Mark[] {
+  const box = fill.getBoundingClientRect();
+  const sx = box.width / fill.offsetWidth || 1;
+  const sy = box.height / fill.offsetHeight || 1;
+  const texts: Text[] = [];
+  const walker = document.createTreeWalker(fill, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!node.parentElement?.closest('rt')) texts.push(node);
+  }
+  const range = document.createRange();
+  const pixels = (chars: number): number => {
+    let left = chars;
+    for (const node of texts) {
+      if (left > node.length) {
+        left -= node.length;
+        continue;
+      }
+      if (left < 1) return 0;
+      range.setStart(node, left - 1);
+      range.setEnd(node, left);
+      const r = range.getBoundingClientRect();
+      const y = ((r.top + r.bottom) / 2 - box.top) / sy;
+      const row = rows.find((q) => y <= q.y1) ?? rows[rows.length - 1]!;
+      return row.at + Math.min(row.w, Math.max(0, (r.right - box.left) / sx - row.x));
+    }
+    return rowsEnd(rows);
+  };
+  return words.map(([t, chars]): Mark => [Math.min(span, t), pixels(chars)]);
+}
+
+/** Klatki jednego wiersza ekranu: kiedy (0–1 całej linii) i jaka jego część jest wypełniona. */
+export function rowFrames(marks: Mark[], span: number, at: number, width: number): Mark[] {
+  const out: Mark[] = [];
+  const add = (t: number, px: number) =>
+    out.push([Math.min(1, Math.max(0, t / span)), Math.min(1, Math.max(0, (px - at) / width))]);
+  let [t0, p0]: Mark = [0, 0];
+  for (const [t, p] of marks) {
+    // wejście w wiersz i wyjście z niego wypadają w środku słowa tylko wtedy, gdy to słowo się łamie
+    for (const edge of [at, at + width])
+      if (p0 < edge && edge < p) add(t0 + ((edge - p0) / (p - p0)) * (t - t0), edge);
+    add(t, p);
+    [t0, p0] = [t, p];
+  }
+  return out;
 }
 
 function watchLayout(fill: HTMLElement, rebuild: () => void): () => void {
@@ -184,7 +235,8 @@ function runTransformWipe(
   fill: HTMLElement,
   span: number,
   pos: () => number,
-  live: boolean
+  live: boolean,
+  words: Mark[] | undefined
 ): () => void {
   const durMs = span * 1000;
   let layers: HTMLElement[] = [];
@@ -204,6 +256,11 @@ function runTransformWipe(
       8,
       Math.round(parseFloat(getComputedStyle(fill).fontSize || '16') * 0.9)
     );
+    const marks: Mark[] = [
+      [0, 0],
+      ...(words ? wordMarks(fill, rows, words, span) : []),
+      [span, rowsEnd(rows)],
+    ];
     for (const row of rows) {
       const lead = Math.min(row.x, 24);
       const left = row.x - lead;
@@ -219,21 +276,18 @@ function runTransformWipe(
       clipper.appendChild(copy);
       wrap.appendChild(clipper);
       const timing: KeyframeAnimationOptions = {
-        delay: row.t0 * durMs,
-        duration: Math.max(1, (row.t1 - row.t0) * durMs),
-        easing: wipeEasing((row.t1 - row.t0) * durMs),
+        duration: durMs,
+        easing: wipeEasing(durMs),
         fill: 'both',
       };
-      anims.push(
-        clipper.animate(
-          [{ transform: `translate3d(${-full}px, 0, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
-          timing
-        ),
-        copy.animate(
-          [{ transform: `translate3d(${full}px, 0, 0)` }, { transform: 'translate3d(0, 0, 0)' }],
-          timing
-        )
-      );
+      const frames = rowFrames(marks, span, row.at, row.w);
+      // miękka krawędź wyprzedza tekst tym bardziej, im bliżej końca wiersza, więc ostatnia litera jest pełna
+      const slide = (way: number) =>
+        frames.map(([offset, part]) => ({
+          offset,
+          transform: `translate3d(${(way * (full - lead) * (1 - part)).toFixed(2)}px, 0, 0)`,
+        }));
+      anims.push(clipper.animate(slide(-1), timing), copy.animate(slide(1), timing));
       layers.push(clipper);
     }
     fill.style.visibility = 'hidden';
@@ -266,6 +320,10 @@ const RTL_FIRST = /^\P{L}*[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p
 type Props = {
   text: string;
   ruby?: Ruby | null;
+  /** Czasy słów, gdy źródło je podaje; inaczej linia wypełnia się równo. */
+  words?: Mark[];
+  /** Długość tekstu, którego znaki liczy `words`; zapis łaciński jest dłuższy od kanji, a czas ma ten sam. */
+  wordsOf?: number;
   active: boolean;
   start: number;
   end: number;
@@ -277,6 +335,8 @@ type Props = {
 export const LyricKaraokeText = memo(function LyricKaraokeText({
   text,
   ruby,
+  words,
+  wordsOf,
   active: activeProp,
   start,
   end,
@@ -307,12 +367,14 @@ export const LyricKaraokeText = memo(function LyricKaraokeText({
     if (!animate) return;
     const el = wrapRef.current;
     if (!el) return;
-    const span = Math.max(0.32, end - start);
+    const span = Math.max(0.32, end - start, words?.[words.length - 1]?.[0] ?? 0);
     const pos = () => (getProgress?.() ?? start) - start;
 
     const fill = el.querySelector<HTMLElement>('.lyric-karaoke-fill');
     if (fill && typeof fill.animate === 'function') {
-      return runTransformWipe(el, fill, span, pos, playing);
+      const scale = wordsOf ? text.length / wordsOf : 1;
+      const marks = words?.map(([t, chars]): Mark => [t, Math.round(chars * scale)]);
+      return runTransformWipe(el, fill, span, pos, playing, marks);
     }
 
     let raf = 0;
@@ -323,7 +385,7 @@ export const LyricKaraokeText = memo(function LyricKaraokeText({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [animate, start, end, getProgress, playing, ruby]);
+  }, [animate, start, end, getProgress, playing, ruby, words, wordsOf, text]);
 
   // poświata rysuje drugi raz sam tekst; z kaną nad kanji układ byłby inny, więc jej tam nie ma
   const shadow = ruby ? undefined : text;

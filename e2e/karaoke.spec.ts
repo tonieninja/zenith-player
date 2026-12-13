@@ -93,6 +93,26 @@ test('wrapped line fills row by row', async ({ browser }) => {
   await ctx.close();
 });
 
+test('a long word fills slowly when the source has word times', async ({ browser }) => {
+  const page = await browser.newPage({ viewport: { width: 420, height: 260 } });
+  const lit = async (url: string) => {
+    await page.goto(`${base}/karaoke.html${url}`);
+    await page.waitForSelector('.lyric-karaoke');
+    const full = await litPerRow(page, 11);
+    const now = await litPerRow(page, 8);
+    return now.map((x, i) => x / (full[i] || 1));
+  };
+  const even = await lit('');
+  const words = await lit('?words');
+  expect(even[0]).toBeGreaterThan(0.95);
+  expect(even[1]).toBeGreaterThan(0.15);
+  // w ósmej sekundzie trwa jeszcze drugie słowo, więc dalszego ciągu nie widać
+  expect(words[0]).toBeGreaterThan(0.4);
+  expect(words[0]).toBeLessThan(0.85);
+  expect(words[1]).toBeLessThan(0.05);
+  await page.close();
+});
+
 test('karaoke stops polling while the window is hidden', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 420, height: 260 } });
   const page = await ctx.newPage();

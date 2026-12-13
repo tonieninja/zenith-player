@@ -32,6 +32,9 @@ pub struct Line {
     /// Chórki śpiewane w tle tej linii.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bg: Option<String>,
+    /// Czasy słów: (sekunda od początku linii, ile znaków już zaśpiewano), znaki liczone jak w JS.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<(f64, usize)>>,
 }
 
 pub(crate) fn line(time: f64, text: &str) -> Line {

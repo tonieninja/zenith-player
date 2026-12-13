@@ -11,10 +11,10 @@ use super::matching::{
 };
 use super::parse::{
     base64_utf8, decode_html_entities, normalize_synced, parse_lrc, parse_ttml, strip_credits,
-    ttml_time,
+    ttml_time, Sung,
 };
 use super::{
-    enc, js_len, js_num, js_or_str, js_string, js_text, round_str, str_of, truthy, Line,
+    enc, js_len, js_num, js_or_str, js_string, js_text, round_str, squash, str_of, truthy, Line,
     LyricsResult,
 };
 
@@ -236,10 +236,29 @@ fn lyrics_plus_hit(data: &Value, q: &Query) -> Option<Hit> {
     }
     let raw: Vec<Line> = lyrics
         .iter()
-        .map(|l| Line {
-            time: js_num(l.get("time")) / 1000.0,
-            text: js_text(l.get("text")),
-            ..Line::default()
+        .map(|l| {
+            let time = js_num(l.get("time")) / 1000.0;
+            let text = js_text(l.get("text"));
+            let mut sung = Sung::default();
+            for w in l
+                .get("syllabus")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let start = js_num(w.get("time")) / 1000.0;
+                let end = start + js_num(w.get("duration")) / 1000.0;
+                sung.push(&js_text(w.get("text")), Some((start, end)));
+            }
+            Line {
+                time,
+                // chórki bywają tylko w sylabach albo tylko w tekście linii i wtedy litery by się rozjechały
+                words: (squash(&sung.text) == squash(&text))
+                    .then(|| sung.words(time))
+                    .flatten(),
+                text,
+                ..Line::default()
+            }
         })
         .filter(|l| l.time.is_finite())
         .collect();
@@ -1030,6 +1049,26 @@ mod tests {
     use super::*;
     use crate::lyrics::http::fake::{json, reply, serve};
     use crate::lyrics::line;
+
+    #[test]
+    fn lyrics_plus_keeps_word_times_only_when_the_letters_match() {
+        let words = |text: &str| {
+            let data = json!({ "type": "Word", "lyrics": [
+                { "time": 1000, "text": text, "syllabus": [
+                    { "time": 1000, "duration": 400, "text": "made " },
+                    { "time": 1500, "duration": 500, "text": "up" }
+                ] },
+                { "time": 5000, "text": "second line" }
+            ] });
+            let hit = lyrics_plus_hit(&data, &q()).expect("lyrics");
+            hit.synced.expect("lines")[0].words.clone()
+        };
+        assert_eq!(
+            words("made up"),
+            Some(vec![(0.0, 0), (0.4, 4), (0.5, 4), (1.0, 7)])
+        );
+        assert_eq!(words("made up (echo)"), None);
+    }
 
     fn q() -> Query {
         Query {
