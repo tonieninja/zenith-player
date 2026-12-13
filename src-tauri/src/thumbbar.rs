@@ -1,15 +1,17 @@
 #[tauri::command]
-pub fn thumbbar_update(
-    window: tauri::WebviewWindow,
-    on: bool,
-    playing: bool,
-    tips: [String; 5],
-    jump: [String; 3],
-) {
+pub fn thumbbar_update(window: tauri::WebviewWindow, on: bool, playing: bool) {
     #[cfg(windows)]
-    imp::update(&window, on, playing, tips, jump);
+    imp::update(&window, on, playing);
     #[cfg(not(windows))]
-    let _ = (window, on, playing, tips, jump);
+    let _ = (window, on, playing);
+}
+
+/// Napisy przycisków i listy zadań po zmianie języka.
+pub fn relabel(app: &tauri::AppHandle) {
+    #[cfg(windows)]
+    imp::relabel(app);
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// Postęp utworu w sekundach na przycisku paska zadań; `total` 0 zdejmuje pasek i plakietkę pauzy.
@@ -195,13 +197,7 @@ mod imp {
         }
     }
 
-    pub fn update(
-        win: &tauri::WebviewWindow,
-        on: bool,
-        playing: bool,
-        tips: [String; 5],
-        jump: [String; 3],
-    ) {
+    pub fn update(win: &tauri::WebviewWindow, on: bool, playing: bool) {
         use tauri::Manager;
         let Ok(h) = win.hwnd() else { return };
         let hwnd = h.0 as isize;
@@ -209,14 +205,8 @@ mod imp {
         let _ = APP.set(app.clone());
         let _ = win.run_on_main_thread(move || {
             ST.with_borrow_mut(|s| {
-                (s.on, s.playing, s.tips, s.app) = (on, playing, tips, Some(app));
-                let want = on.then_some(jump);
-                if s.jump.as_ref() != Some(&want) {
-                    if let Err(e) = jump_list(want.as_ref()) {
-                        crate::diag::warn(format!("[zenith] jump list: {e}"));
-                    }
-                    s.jump = Some(want);
-                }
+                (s.on, s.playing, s.app) = (on, playing, Some(app));
+                label(s);
                 if s.hwnd != hwnd {
                     // okno odbudowane z zasobnika ma nowy przycisk na pasku i trzeba go podpiąć od nowa
                     s.hwnd = hwnd;
@@ -228,6 +218,38 @@ mod imp {
                 let _ = apply(s);
             })
         });
+    }
+
+    pub fn relabel(app: &tauri::AppHandle) {
+        let _ = app.run_on_main_thread(|| {
+            ST.with_borrow_mut(|s| {
+                if s.hwnd != 0 {
+                    label(s);
+                    s.shown_paused = None;
+                    let _ = apply(s);
+                }
+            })
+        });
+    }
+
+    fn label(s: &mut State) {
+        let t = crate::i18n::current();
+        let keys = [
+            "previousTrack",
+            "play",
+            "pause",
+            "nextTrack",
+            "taskbarPaused",
+        ];
+        s.tips = keys.map(|k| t.get(k).into());
+        let tasks = ["trayPlayPause", "trayNext", "trayPrev"];
+        let want = s.on.then(|| tasks.map(|k| t.get(k).to_string()));
+        if s.jump.as_ref() != Some(&want) {
+            if let Err(e) = jump_list(want.as_ref()) {
+                crate::diag::warn(format!("[zenith] jump list: {e}"));
+            }
+            s.jump = Some(want);
+        }
     }
 
     fn apply(s: &mut State) -> windows::core::Result<()> {

@@ -3,7 +3,7 @@ import { fetchBrowse } from './browse';
 import { homeChips, lastMoodGroups, moodGroupsCache } from './cache';
 import { homeFeedKey } from './home';
 import { BROWSE_PARAMS_SEP } from './ids';
-import { invokeWithTimeout } from './labels';
+import { invokeWithTimeout } from './call';
 import type { Section, Track } from './types';
 
 export async function getMoodPlaylist(browseId: string, lang: Language): Promise<Section[]> {

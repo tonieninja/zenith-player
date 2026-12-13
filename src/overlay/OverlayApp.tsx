@@ -11,12 +11,11 @@ import type { LyricsResult } from '../api/youtube';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import {
-  AUX_STRINGS,
   auxEmit,
   closeThisWindow,
   currentWindowLabel,
   startWindowDrag,
-  useAuxLang,
+  useAuxTexts,
 } from '../utils/auxWindow';
 import { attachOverlayWindowFit } from './windowFit';
 import { slideEase } from '../utils/steppedEase';
@@ -150,8 +149,7 @@ function TrackMeta({ data }: { data: OverlayPayload }) {
 }
 
 export default function OverlayApp() {
-  const lang = useAuxLang();
-  const s = AUX_STRINGS[lang];
+  const { lang, t } = useAuxTexts();
   const [data, setData] = useState<OverlayPayload | null>(null);
   const clockRef = useRef({ progress: 0, at: 0, seen: 0, playing: false, rate: 1 });
   const lyricsRef = useRef<Pick<
@@ -351,16 +349,16 @@ export default function OverlayApp() {
       <div
         className={`overlay-root size-md align-bottom${IS_SECOND_SCREEN ? ' second-screen' : ''}`}
         onMouseDown={startWindowDrag}
-        title={s.drag}
+        title={t.auxDrag}
       >
         <div className="overlay-panel overlay-panel--idle" ref={setPanelRef}>
-          <OverlayChrome label={s.close} />
+          <OverlayChrome label={t.winClose} />
           <div className="overlay-idle">
-            {data?.title && !data.lyricsPending ? s.lyricsNone : s.lyricsIdle}
+            {data?.title && !data.lyricsPending ? t.auxLyricsNone : t.auxLyricsIdle}
             <span className="overlay-idle-sub">
               {data?.title && !data.hideTrackMeta
                 ? `${data.title} - ${data.artist}`
-                : s.lyricsIdleHint}
+                : t.auxLyricsIdleHint}
             </span>
           </div>
         </div>
@@ -391,7 +389,7 @@ export default function OverlayApp() {
       }
     >
       <div className="overlay-panel" ref={setPanelRef}>
-        <OverlayChrome label={s.close} />
+        <OverlayChrome label={t.winClose} />
         {!data.hideTrackMeta && <TrackMeta data={data} />}
         {synced.length > 0 ? (
           <div className="overlay-lyrics-stage">

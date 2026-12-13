@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import { currentT } from '../i18n';
 import { ZenithPlugin } from './types';
 
 let on = false;
@@ -7,13 +6,7 @@ let playing = false;
 let sent = '';
 
 function push() {
-  const t = currentT();
-  void invoke('thumbbar_update', {
-    on,
-    playing,
-    tips: [t.previousTrack, t.play, t.pause, t.nextTrack, t.taskbarPaused],
-    jump: [t.trayPlayPause, t.trayNext, t.trayPrev],
-  }).catch(() => undefined);
+  void invoke('thumbbar_update', { on, playing }).catch(() => undefined);
 }
 
 // pasek na ikonie ma sekundową rozdzielczość, więc do Rusta idzie tylko zmiana pełnej sekundy

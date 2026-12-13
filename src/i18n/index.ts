@@ -1,10 +1,7 @@
+import { invoke } from '@tauri-apps/api/core';
 import en from './locales/en.json';
 
 export type Strings = typeof en;
-
-const FILES = import.meta.glob<Partial<Strings>>(['./locales/*.json', '!./locales/en.json'], {
-  import: 'default',
-});
 
 export function streamStuckMessage(
   t: Strings,
@@ -75,10 +72,9 @@ export const translations = Object.fromEntries(LANGUAGES.map((l) => [l.code, en]
 >;
 
 export async function loadLanguage(lang: Language): Promise<void> {
-  if (translations[lang] !== en) return;
-  const part = await FILES[`./locales/${lang}.json`]?.().catch(() => null);
-  // tłumaczenie z Weblate bywa niepełne; brakujący klucz pokazuje angielski tekst zamiast pustego miejsca
-  if (part) translations[lang] = { ...en, ...part };
+  if (lang === 'en' || translations[lang] !== en) return;
+  const texts = await invoke<Strings | null>('ui_texts', { lang }).catch(() => null);
+  if (texts) translations[lang] = texts;
 }
 
 export function isLanguage(v: unknown): v is Language {

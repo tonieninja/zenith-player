@@ -1,5 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import { currentT } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
 import { NowPlayingInfo, ZenithPlugin } from './types';
 import { isYouTubeVideoId } from '../utils/covers';
@@ -65,7 +64,6 @@ function send(info: NowPlayingInfo) {
       trackUrl: isYouTubeVideoId(info.id) ? `https://music.youtube.com/watch?v=${info.id}` : null,
       context: info.context || null,
       album: info.album || null,
-      pausedText: currentT().discordPaused,
     },
   }).catch((e: unknown) => {
     lastSentKey = '';

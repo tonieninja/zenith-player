@@ -1,6 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import './languages';
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) =>
@@ -24,7 +25,6 @@ const { LANGUAGES, translations } = await import('../i18n');
 type Props = Parameters<typeof SettingsPage>[0];
 const { SETTINGS, SETTINGS_CATEGORIES, findSettings, settingText } = registry;
 const t = translations.en;
-await registry.loadSearchTexts();
 
 let root: Root;
 let el: HTMLElement;

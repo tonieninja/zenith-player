@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../../i18n';
 import { pruneOldest } from '../../utils/cache';
 import { SEARCH_CACHE_LIMIT, searchCache, suggestCache } from './cache';
-import { labels, ytm } from './labels';
+import { ytm } from './call';
 import type { Section, Track, TranslationBundle } from './types';
 
 const SONGS_PARAMS = 'EgWKAQIIAWoKEAMQBBAJEAoQBQ==';
@@ -38,7 +38,6 @@ const searchRequest = (
 ) =>
   ytm<SearchResult>('ytm_search', {
     lang,
-    labels: labels(lang),
     query,
     params: params ?? null,
     continuation: continuation ?? null,
@@ -54,7 +53,6 @@ export async function getSearchSuggestions(
   if (hit) return hit;
   const data = await ytm<SearchSuggestions>('ytm_suggestions', {
     lang,
-    labels: labels(lang),
     input: q,
   });
   suggestCache.set(key, data);

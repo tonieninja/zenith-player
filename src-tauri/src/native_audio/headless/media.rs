@@ -150,12 +150,11 @@ pub(super) fn media_meta(playing: bool) {
 }
 
 pub(super) fn discord_presence(playing: bool) {
-    let (cid, track, context, paused_text) = h(|h| {
+    let (cid, track, context) = h(|h| {
         (
             h.plan["discordClientId"].as_str().map(String::from),
             h.plan["queue"][index(&h.plan)].clone(),
             h.plan["playingFrom"].as_str().map(String::from),
-            h.plan["discordPaused"].as_str().map(String::from),
         )
     });
     let Some(client_id) = cid.filter(|_| !plugins::is_private()) else {
@@ -175,7 +174,6 @@ pub(super) fn discord_presence(playing: bool) {
             .map(String::from),
         context,
         album: track["album"].as_str().map(String::from),
-        paused_text,
         track_url: track["id"]
             .as_str()
             .filter(|id| !crate::local_files::is_local_id(id))

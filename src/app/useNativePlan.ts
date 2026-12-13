@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { labels as ytmLabels, type Track } from '../api/youtube';
+import type { Track } from '../api/youtube';
 import { isNativeAudio } from '../audio/engine';
 import type { RadioState } from '../components/queue/RadioChips';
 import { useLatest } from '../hooks/useLatest';
-import { currentLang, type Language, translations } from '../i18n';
+import type { Language } from '../i18n';
 import { guestLyricsConfig } from '../lyrics/prefs';
 import { pluginManager } from '../plugins';
 import { isBlocked, readBlocked } from '../plugins/blockArtists';
@@ -120,12 +120,10 @@ export function useNativePlan({
         playingFrom,
         playingFromId: playingFromIdRef.current,
         discordClientId: pluginManager.isEnabled('discord-rpc') ? getDiscordClientId() : null,
-        discordPaused: translations[currentLang()].discordPaused,
         mediaSession: pluginManager.isEnabled('media-session'),
         // bez okna radio na końcu kolejki dociąga Rust, tym samym strojeniem i z tymi samymi blokadami
         radio: autoplaySimilar.get() && {
           lang: radioLangRef.current,
-          labels: ytmLabels(radioLangRef.current),
           tune: radioRef.current?.tuned
             ? (radioRef.current.chips[radioRef.current.active] ?? null)
             : null,

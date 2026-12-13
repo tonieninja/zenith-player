@@ -19,6 +19,7 @@ mod dualsense;
 mod export_file;
 mod file_open;
 mod fsx;
+mod i18n;
 mod innertube;
 mod jsc;
 mod karaoke;
@@ -285,7 +286,7 @@ async fn close_google_login(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn open_google_login(app: tauri::AppHandle, title: String) -> Result<(), String> {
+async fn open_google_login(app: tauri::AppHandle) -> Result<(), String> {
     use tauri::WebviewWindowBuilder;
 
     if let Some(existing) = app.get_webview_window("google-login") {
@@ -310,7 +311,7 @@ async fn open_google_login(app: tauri::AppHandle, title: String) -> Result<(), S
     let app_page = app.clone();
     let login = proxy::through(WebviewWindowBuilder::new(&app, "google-login", url));
     let win = login
-        .title(&title)
+        .title(i18n::current().get("loginWindowTitle"))
         .inner_size(500.0, 700.0)
         .center()
         .resizable(true)
@@ -405,8 +406,6 @@ struct TrayMenu {
     quit: MenuItem<tauri::Wry>,
     menu: Menu<tauri::Wry>,
     sleep: MenuItem<tauri::Wry>,
-    // „za {n} min”, „po tym utworze”, „po końcu kolejki” w języku okna
-    sleep_labels: Mutex<[String; 3]>,
 }
 
 static TRAY_READY: AtomicBool = AtomicBool::new(false);
@@ -493,20 +492,21 @@ fn xembed_tray_present() -> bool {
 
 /// Menu na górze ekranu macOS; bez skrótów ze strzałkami, bo menu zabrałoby je polom tekstowym.
 fn app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    let item = |id, text, keys| MenuItem::with_id(app, id, text, true, keys);
+    let t = i18n::current();
+    let item = |id, key, keys| MenuItem::with_id(app, id, t.get(key), true, keys);
     let menu = Menu::default(app)?;
     if let Some(MenuItemKind::Submenu(zenith)) = menu.items()?.first() {
-        zenith.insert(&item("app-settings", "Settings…", Some("Cmd+,"))?, 1)?;
+        zenith.insert(&item("app-settings", "settings", Some("Cmd+,"))?, 1)?;
     }
     let playback = Submenu::with_items(
         app,
-        "Playback",
+        t.get("settingsCat_playback"),
         true,
         &[
-            &item("app-play", "Play / Pause", None)?,
-            &item("app-next", "Next Track", None)?,
-            &item("app-prev", "Previous Track", None)?,
-            &item("app-like", "Add to or Remove from Favorites", None)?,
+            &item("app-play", "trayPlayPause", None)?,
+            &item("app-next", "trayNext", None)?,
+            &item("app-prev", "trayPrev", None)?,
+            &item("app-like", "trayLike", None)?,
         ],
     )?;
     menu.insert(&playback, 3)?;
@@ -534,26 +534,16 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     if !tray_host_present() {
         return Err("no StatusNotifier host".into());
     }
-    let play = MenuItem::with_id(app, "tray-play", "Play / Pause", true, None::<&str>)?;
-    let prev = MenuItem::with_id(app, "tray-prev", "Previous track", true, None::<&str>)?;
-    let next = MenuItem::with_id(app, "tray-next", "Next track", true, None::<&str>)?;
-    let like = MenuItem::with_id(
-        app,
-        "tray-like",
-        "Add to or remove from Favorites",
-        true,
-        None::<&str>,
-    )?;
-    let private = CheckMenuItem::with_id(
-        app,
-        "tray-private",
-        "Private session",
-        true,
-        native_audio::is_private(),
-        None::<&str>,
-    )?;
-    let show = MenuItem::with_id(app, "tray-show", "Show Zenith", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "tray-quit", "Quit", true, None::<&str>)?;
+    // napisy wstawia label_menus, gdy menu już stoi
+    let item = |id| MenuItem::with_id(app, id, "", true, None::<&str>);
+    let play = item("tray-play")?;
+    let prev = item("tray-prev")?;
+    let next = item("tray-next")?;
+    let like = item("tray-like")?;
+    let on = native_audio::is_private();
+    let private = CheckMenuItem::with_id(app, "tray-private", "", true, on, None::<&str>)?;
+    let show = item("tray-show")?;
+    let quit = item("tray-quit")?;
     let menu = Menu::with_items(app, &[&play, &prev, &next, &like, &private, &show, &quit])?;
     let title = MenuItem::with_id(app, "tray-title", "", false, None::<&str>)?;
     let sleep = MenuItem::with_id(app, "tray-sleep", "", false, None::<&str>)?;
@@ -611,12 +601,8 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         quit,
         menu,
         sleep,
-        sleep_labels: Mutex::new([
-            "Stops in {n} min".into(),
-            "Stops after this track".into(),
-            "Stops when the queue ends".into(),
-        ]),
     });
+    label_menus(app.handle());
     let handle = app.handle().clone();
     std::thread::spawn(move || tray_status_loop(handle));
     TRAY_READY.store(true, Ordering::SeqCst);
@@ -633,10 +619,7 @@ fn tray_status_loop(app: tauri::AppHandle) {
         };
         let now = [
             clip(&native_audio::headless::now_line(), 60),
-            sleep_line(
-                native_audio::sleep_now(),
-                &m.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()),
-            ),
+            sleep_line(native_audio::sleep_now(), &i18n::current()),
         ];
         if now == shown {
             continue;
@@ -677,11 +660,13 @@ fn clip(s: &str, max: usize) -> String {
         .collect()
 }
 
-fn sleep_line((after, left): (Option<String>, u64), labels: &[String; 3]) -> String {
+fn sleep_line((after, left): (Option<String>, u64), t: &i18n::Texts) -> String {
     match after.as_deref() {
-        Some("track") => labels[1].clone(),
-        Some("queue") => labels[2].clone(),
-        _ if left > 0 => labels[0].replace("{n}", &left.div_ceil(60).to_string()),
+        Some("track") => t.get("sleepStopsAfterTrack").into(),
+        Some("queue") => t.get("sleepStopsAtQueueEnd").into(),
+        _ if left > 0 => t
+            .get("sleepStopsIn")
+            .replace("{n}", &left.div_ceil(60).to_string()),
         _ => String::new(),
     }
 }
@@ -713,33 +698,25 @@ fn private_session() -> bool {
     native_audio::is_private()
 }
 
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-fn set_tray_labels(
-    app: tauri::AppHandle,
-    play: String,
-    prev: String,
-    next: String,
-    like: String,
-    private: String,
-    show: String,
-    quit: String,
-    sleep_mins: String,
-    sleep_track: String,
-    sleep_queue: String,
-) -> Result<(), String> {
-    if let Some(menu) = app.try_state::<TrayMenu>() {
-        menu.play.set_text(play).map_err(|e| e.to_string())?;
-        menu.prev.set_text(prev).map_err(|e| e.to_string())?;
-        menu.next.set_text(next).map_err(|e| e.to_string())?;
-        menu.like.set_text(like).map_err(|e| e.to_string())?;
-        menu.private.set_text(private).map_err(|e| e.to_string())?;
-        menu.show.set_text(show).map_err(|e| e.to_string())?;
-        menu.quit.set_text(quit).map_err(|e| e.to_string())?;
-        *menu.sleep_labels.lock().unwrap_or_else(|e| e.into_inner()) =
-            [sleep_mins, sleep_track, sleep_queue];
+/// Napisy w menu zasobnika i w menu na górze ekranu macOS.
+fn label_menus(app: &tauri::AppHandle) {
+    if let Some(m) = app.try_state::<TrayMenu>() {
+        let t = i18n::current();
+        for (item, key) in [
+            (&m.play, "trayPlayPause"),
+            (&m.prev, "trayPrev"),
+            (&m.next, "trayNext"),
+            (&m.like, "trayLike"),
+            (&m.show, "trayShow"),
+            (&m.quit, "trayQuit"),
+        ] {
+            let _ = item.set_text(t.get(key));
+        }
+        let _ = m.private.set_text(t.get("privateSession"));
     }
-    Ok(())
+    if cfg!(target_os = "macos") {
+        let _ = app_menu(app).and_then(|menu| app.set_menu(menu));
+    }
 }
 
 #[tauri::command]
@@ -863,7 +840,7 @@ pub(crate) fn native_wayland() -> bool {
 }
 
 // komendy mini odtwarzacza i okien tekstu; każda inna jest dla nich zamknięta, więc błąd XSS w nich nie sięgnie sesji
-const AUX_COMMANDS: [&str; 10] = [
+const AUX_COMMANDS: [&str; 11] = [
     "aux_emit",
     "close_window",
     "db_rate",
@@ -873,6 +850,7 @@ const AUX_COMMANDS: [&str; 10] = [
     "lyrics_get",
     "romanize_lyrics",
     "translate_lyrics",
+    "ui_texts",
     "ytm_action",
 ];
 
@@ -1111,9 +1089,7 @@ pub fn run() {
     }
     let mut builder = tauri::Builder::default();
     if cfg!(target_os = "macos") {
-        builder = builder
-            .menu(app_menu)
-            .on_menu_event(|app, e| app_menu_action(app, e.id().as_ref()));
+        builder = builder.on_menu_event(|app, e| app_menu_action(app, e.id().as_ref()));
     }
     builder
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -1213,6 +1189,8 @@ pub fn run() {
             });
             if let Err(e) = setup_tray(app) {
                 diag::debug(format!("[zenith] tray unavailable: {e}"));
+                // menu macOS stoi też bez zasobnika
+                label_menus(app.handle());
             }
             if autostart::launched_minimized(&std::env::args().collect::<Vec<_>>()) {
                 if let Some(main) = app.get_webview_window("main") {
@@ -1434,7 +1412,6 @@ pub fn run() {
             windows::app_saved,
             autostart::autostart_get,
             autostart::autostart_set,
-            set_tray_labels,
             set_close_to_tray,
             set_private_session,
             private_session,
@@ -1548,6 +1525,7 @@ pub fn run() {
             lyrics::lyrics_get,
             lyrics::lyrics_clear_cache,
             romanize::romanize_lyrics,
+            i18n::ui_texts,
             romanize::furigana_lyrics,
             romanize::translate_lyrics,
             ytm_api::ytm_report_play,
@@ -1681,10 +1659,11 @@ mod hotkey_tests {
 
     #[test]
     fn tray_shows_minutes_rounded_up_or_the_stop_mode() {
-        let l = ["in {n} min".to_string(), "track".into(), "queue".into()];
-        assert_eq!(sleep_line((None, 61), &l), "in 2 min");
-        assert_eq!(sleep_line((None, 0), &l), "");
-        assert_eq!(sleep_line((Some("queue".into()), 0), &l), "queue");
+        let t = i18n::texts("en");
+        assert_eq!(sleep_line((None, 61), &t), "Stops in 2 min");
+        assert_eq!(sleep_line((None, 0), &t), "");
+        let queue = sleep_line((Some("queue".into()), 0), &t);
+        assert_eq!(queue, "Stops when the queue ends");
     }
 
     #[test]

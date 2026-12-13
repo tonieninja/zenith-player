@@ -1,4 +1,4 @@
-import { invokeWithTimeout } from './labels';
+import { invokeWithTimeout } from './call';
 import type { Track } from './types';
 
 const inflightStreams = new Map<string, Promise<string | null>>();

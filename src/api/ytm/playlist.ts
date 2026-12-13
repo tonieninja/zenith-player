@@ -8,7 +8,6 @@ import {
   playlistBrowseCandidates,
   toPlainPlaylistId,
 } from './ids';
-import { labels } from './labels';
 import { nextQueue } from './radio';
 import type { Track } from './types';
 
@@ -56,7 +55,6 @@ export type PlaylistPage = {
 const playlistPage = (lang: Language, browseId: string | null, continuation: string | null) =>
   invoke<PlaylistPage>('ytm_playlist_page', {
     lang,
-    labels: labels(lang),
     browseId,
     continuation,
   });
@@ -64,7 +62,6 @@ const playlistPage = (lang: Language, browseId: string | null, continuation: str
 export const playlistSuggestions = (token: string, lang: Language) =>
   invoke<{ tracks: Track[]; next: string | null }>('ytm_playlist_suggestions', {
     lang,
-    labels: labels(lang),
     continuation: token,
   });
 

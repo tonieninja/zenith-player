@@ -1,18 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+
 import { errorText, loadLanguage, translations } from '../i18n';
 import { lastfmErrorText } from '../plugins/lastfm';
 import { listenbrainzErrorText } from '../plugins/listenbrainz';
+import polish from '../i18n/locales/pl.json';
 
-await loadLanguage('pl');
 const en = translations.en as unknown as Record<string, string>;
-const pl = translations.pl as unknown as Record<string, string>;
+const pl = polish as Record<string, string>;
 
 describe('translations', () => {
-  it('are English until the language is loaded', async () => {
-    expect(translations.it).toBe(translations.en);
-    await loadLanguage('it');
-    expect(translations.it.settings).toBe('Impostazioni');
-    expect(Object.keys(translations.it)).toEqual(Object.keys(en));
+  it('are English until the language comes from the backend', async () => {
+    invoke.mockRejectedValueOnce('offline');
+    await loadLanguage('pl');
+    expect(translations.pl).toBe(translations.en);
+    invoke.mockResolvedValue({ settings: 'Ustawienia' });
+    await loadLanguage('pl');
+    expect(invoke).toHaveBeenLastCalledWith('ui_texts', { lang: 'pl' });
+    expect(translations.pl.settings).toBe('Ustawienia');
+    await loadLanguage('pl');
+    await loadLanguage('en');
+    expect(invoke).toHaveBeenCalledTimes(2);
   });
 
   it('every key has a non-empty text in both languages', () => {
@@ -37,7 +47,7 @@ describe('last.fm errors', () => {
 
 describe('backend errors', () => {
   it('translates the Rust backup messages', () => {
-    const t = translations.pl;
+    const t = polish;
     expect(errorText(t, 'not a Zenith backup')).toBe(t.errNotBackup);
     expect(errorText(t, 'backup from a newer Zenith')).toBe(t.errNewerBackup);
     expect(errorText(t, 'backup too big')).toBe(t.errBackupTooBig);

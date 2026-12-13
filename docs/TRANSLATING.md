@@ -16,10 +16,10 @@ underscore in the code (`pt_BR`). A language missing there shows the English tex
 2. Add the language to `LANGUAGES` in `src/i18n/index.ts` with its own name (`Deutsch`, not `German`), the locale
    used for dates and `hl`, and to `Lang::of` in `src-tauri/src/lyrics/mod.rs` with `hl` for YouTube Music (the
    language of shelf titles) and `gl`, the country used when the system doesn't tell one.
-3. Import the file next to the other languages in the same file and add it to `translations`.
-4. Optional: the mini player and the lyrics overlay have 16 short texts in `AUX_STRINGS` in
-   `src/utils/auxWindow.ts`, and plugin names and descriptions are the `pluginName_<id>` and `pluginDesc_<id>` keys
-   in `en.json`. Without them those places stay in English.
+3. Add the code to `FILES` in `src-tauri/src/i18n.rs`. The files are built into the program there; the windows, the
+   tray menu and the taskbar buttons all get their text from it.
+4. Optional: plugin names and descriptions are the `pluginName_<id>` and `pluginDesc_<id>` keys in `en.json`.
+   Without them those places stay in English.
 
 ## Weblate
 

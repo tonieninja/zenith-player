@@ -290,14 +290,21 @@ async fn browse_page(
 pub async fn ytm_browse_page(
     webview: Webview,
     lang: String,
-    labels: Labels,
     browse_id: Option<String>,
     params: Option<String>,
     continuation: Option<String>,
     visitor: Option<String>,
 ) -> Result<BrowsePage, String> {
     let ctx = Ctx::new(&webview, &lang)?;
-    browse_page(&ctx, &labels, browse_id, params, continuation, visitor).await
+    browse_page(
+        &ctx,
+        &Labels::of(&lang),
+        browse_id,
+        params,
+        continuation,
+        visitor,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -414,14 +421,13 @@ pub async fn ytm_resolve_url(
 pub async fn ytm_playlist_page(
     webview: Webview,
     lang: String,
-    labels: Labels,
     browse_id: Option<String>,
     continuation: Option<String>,
 ) -> Result<PlaylistPage, String> {
     let ctx = Ctx::new(&webview, &lang)?;
     playlist_page(
         &ctx,
-        &labels,
+        &Labels::of(&lang),
         browse_id.as_deref().unwrap_or(""),
         continuation,
     )
@@ -445,11 +451,10 @@ async fn suggested_page(ctx: &Ctx, l: &Labels, token: String) -> Result<Suggeste
 pub async fn ytm_playlist_suggestions(
     webview: Webview,
     lang: String,
-    labels: Labels,
     continuation: String,
 ) -> Result<SuggestedPage, String> {
     let ctx = Ctx::new(&webview, &lang)?;
-    suggested_page(&ctx, &labels, continuation).await
+    suggested_page(&ctx, &Labels::of(&lang), continuation).await
 }
 
 #[derive(Serialize)]
@@ -531,9 +536,6 @@ pub(crate) async fn radio_for(
     seed: &str,
     cfg: &Value,
 ) -> Result<Vec<Value>, String> {
-    let Ok(labels) = serde_json::from_value::<Labels>(cfg["labels"].clone()) else {
-        return Ok(Vec::new());
-    };
     let lang = cfg["lang"].as_str().unwrap_or("en");
     let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public(app)) else {
         return Ok(Vec::new());
@@ -543,7 +545,7 @@ pub(crate) async fn radio_for(
         Some(p) => (p.to_string(), tune["params"].as_str().map(str::to_string)),
         None => (format!("RDAMVM{seed}"), Some("wAEB".to_string())),
     };
-    let tracks = next_queue(&ctx, &labels, Some(seed.into()), playlist, params)
+    let tracks = next_queue(&ctx, &Labels::of(lang), Some(seed.into()), playlist, params)
         .await?
         .tracks;
     Ok(tracks
@@ -632,13 +634,12 @@ pub(crate) async fn without_explicit(app: &tauri::AppHandle, mut list: Vec<Value
 pub async fn ytm_next_queue(
     webview: Webview,
     lang: String,
-    labels: Labels,
     video_id: Option<String>,
     playlist_id: String,
     params: Option<String>,
 ) -> Result<NextQueue, String> {
     let ctx = Ctx::new(&webview, &lang)?;
-    next_queue(&ctx, &labels, video_id, playlist_id, params).await
+    next_queue(&ctx, &Labels::of(&lang), video_id, playlist_id, params).await
 }
 
 async fn like_of(ctx: &Ctx, video_id: &str) -> Result<Option<&'static str>, String> {
@@ -687,11 +688,10 @@ async fn related(ctx: &Ctx, l: &Labels, video_id: &str) -> Result<Related, Strin
 pub async fn ytm_related(
     webview: Webview,
     lang: String,
-    labels: Labels,
     video_id: String,
 ) -> Result<Related, String> {
     let ctx = Ctx::new(&webview, &lang)?;
-    related(&ctx, &labels, &video_id).await
+    related(&ctx, &Labels::of(&lang), &video_id).await
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -738,20 +738,18 @@ async fn search(
 pub async fn ytm_search(
     webview: Webview,
     lang: String,
-    labels: Labels,
     query: Option<String>,
     params: Option<String>,
     continuation: Option<String>,
 ) -> Result<SearchPage, String> {
     let ctx = Ctx::new(&webview, &lang)?;
-    search(&ctx, &labels, query, params, continuation).await
+    search(&ctx, &Labels::of(&lang), query, params, continuation).await
 }
 
 #[tauri::command]
 pub async fn ytm_suggestions(
     webview: Webview,
     lang: String,
-    labels: Labels,
     input: String,
 ) -> Result<Suggestions, String> {
     let ctx = Ctx::new(&webview, &lang)?;
@@ -762,7 +760,7 @@ pub async fn ytm_suggestions(
         6,
     )
     .await?;
-    Ok(suggestions(&data, &labels))
+    Ok(suggestions(&data, &Labels::of(&lang)))
 }
 
 #[tauri::command(async)]

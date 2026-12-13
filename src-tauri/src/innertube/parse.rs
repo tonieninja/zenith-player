@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::lyrics::{js_num, squash, truthy};
@@ -16,14 +16,25 @@ macro_rules! re {
     }};
 }
 
-/// Teksty zastępcze w języku interfejsu; tłumaczenia ma tylko frontend.
-#[derive(Deserialize, Clone, Debug, Default)]
-#[serde(rename_all = "camelCase")]
+/// Teksty zastępcze w języku interfejsu.
+#[derive(Clone, Debug, Default)]
 pub struct Labels {
     pub unknown_track: String,
     pub various_artists: String,
     pub section_title: String,
     pub search_results: String,
+}
+
+impl Labels {
+    pub fn of(lang: &str) -> Self {
+        let t = crate::i18n::texts(lang);
+        Self {
+            unknown_track: t.get("unknownTrack").into(),
+            various_artists: t.get("variousArtists").into(),
+            section_title: t.get("defaultSectionTitle").into(),
+            search_results: t.get("searchResults").into(),
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]

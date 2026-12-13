@@ -214,9 +214,13 @@ pub fn prefs_apply(
 ) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
     let theme = changes.contains_key("zenith_theme_light");
+    let language = changes.contains_key("zenith_lang");
     crate::db::with(|c| apply(c, changes))?;
     if theme {
         crate::windows::apply_background(webview.app_handle());
+    }
+    if language {
+        crate::i18n::changed(webview.app_handle());
     }
     Ok(())
 }

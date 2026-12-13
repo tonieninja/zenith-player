@@ -1,16 +1,4 @@
 import { invoke } from '@tauri-apps/api/core';
-import { Language, translations } from '../../i18n';
-
-// tłumaczenia ma tylko frontend, a parser w backendzie potrzebuje kilku tekstów zastępczych
-export const labels = (lang: Language) => {
-  const t = translations[lang];
-  return {
-    unknownTrack: t.unknownTrack,
-    variousArtists: t.variousArtists,
-    sectionTitle: t.defaultSectionTitle,
-    searchResults: t.searchResults,
-  };
-};
 
 export async function invokeWithTimeout<T>(
   cmd: string,

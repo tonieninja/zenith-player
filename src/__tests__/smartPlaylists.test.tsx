@@ -1,7 +1,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { LANGUAGES, loadLanguage, type Language } from '../i18n';
+import { LANGUAGES, type Language } from '../i18n';
+import './languages';
 import {
   DEFAULT_RULE,
   genreLabels,
@@ -70,8 +71,7 @@ afterEach(() => {
   hold = false;
 });
 
-it('names genres and tempos in every language', async () => {
-  await Promise.all(LANGUAGES.map((l) => loadLanguage(l.code)));
+it('names genres and tempos in every language', () => {
   for (const { code } of LANGUAGES) {
     expect(genreLabels(code), code).toHaveLength(GENRES.length);
     expect(tempoWords(code), code).toHaveLength(TEMPOS.length);

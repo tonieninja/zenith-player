@@ -23,6 +23,7 @@ import {
 } from '@tauri-apps/api/window';
 import { Heart, MicVocal } from 'lucide-react';
 import type { Track } from '../api/youtube';
+import type { Strings } from '../i18n';
 import { LyricKaraokeText } from '../components/LyricKaraokeText';
 import { getActiveLyricIndex, lyricLineEnd, secondsUntilLyricChange } from '../lyrics/active';
 import { useLyricsExtras } from '../lyrics/extras';
@@ -42,17 +43,16 @@ import { imgErr, imgLoaded, isYouTubeVideoId } from '../utils/covers';
 import { coverLedColor } from '../utils/coverTheme';
 import { formatTime } from '../utils/playback';
 import {
-  AUX_STRINGS,
   auxEmit,
   closeThisWindow,
+  loadAuxTexts,
   markOpaqueAuxWindow,
   startWindowDrag,
-  useAuxLang,
+  useAuxTexts,
 } from '../utils/auxWindow';
 import './mini.css';
 import '../reducedMotion.css';
 
-type Strings = (typeof AUX_STRINGS)[keyof typeof AUX_STRINGS];
 type Clock = { progress: number; at: number; playing: boolean; rate: number };
 
 const FRAME_MS = 1000 / 60;
@@ -239,14 +239,14 @@ function MiniLyrics({
   clockRef,
   clock,
   playing,
-  s,
+  t,
   lang,
 }: {
   lyr: MiniLyricsState | null;
   clockRef: { current: Clock };
   clock: Clock;
   playing: boolean;
-  s: Strings;
+  t: Strings;
   lang: string;
 }) {
   const lines = lyr?.synced;
@@ -295,7 +295,11 @@ function MiniLyrics({
   }, [lines, offsetMs, playing, now, clockRef, clock]);
 
   if (!lines?.length) {
-    const label = lyr?.pending ? s.lyricsLoading : lyr?.text ? s.lyricsUnsynced : s.lyricsNone;
+    const label = lyr?.pending
+      ? t.auxLyricsLoading
+      : lyr?.text
+        ? t.auxLyricsUnsynced
+        : t.auxLyricsNone;
     return (
       <div className="mini-lyrics is-empty">
         <span>{label}</span>
@@ -354,8 +358,7 @@ function MiniLyrics({
 }
 
 function MiniApp() {
-  const lang = useAuxLang();
-  const s = AUX_STRINGS[lang];
+  const { lang, t } = useAuxTexts();
   const [data, setData] = useState<MiniPlayerPayload | null>(null);
   const [lyr, setLyr] = useState<MiniLyricsState | null>(null);
   const lyrRef = useRef(lyr);
@@ -514,19 +517,19 @@ function MiniApp() {
         className={`mini-chip${showLyrics ? ' on' : ''}`}
         onClick={() => miniLyrics.set(!showLyrics)}
         aria-pressed={showLyrics}
-        aria-label={showLyrics ? s.lyricsHide : s.lyricsShow}
-        title={showLyrics ? s.lyricsHide : s.lyricsShow}
+        aria-label={showLyrics ? t.auxLyricsHide : t.auxLyricsShow}
+        title={showLyrics ? t.auxLyricsHide : t.auxLyricsShow}
       >
         <MicVocal size={10} strokeWidth={2.6} />
       </button>
-      <CloseButton label={s.close} />
+      <CloseButton label={t.winClose} />
     </div>
   );
 
   if (!data?.title) {
     return (
-      <div className="mini-root" onMouseDown={startWindowDrag} title={s.drag}>
-        <span className="mini-idle">{s.miniIdle}</span>
+      <div className="mini-root" onMouseDown={startWindowDrag} title={t.auxDrag}>
+        <span className="mini-idle">{t.nothingPlaying}</span>
         {chips}
       </div>
     );
@@ -574,8 +577,8 @@ function MiniApp() {
                   );
                 }}
                 aria-pressed={Boolean(data.liked)}
-                aria-label={s.like}
-                title={s.like}
+                aria-label={t.favs}
+                title={t.favs}
               >
                 <Heart size={13} strokeWidth={2.4} fill={data.liked ? 'currentColor' : 'none'} />
               </button>
@@ -583,7 +586,7 @@ function MiniApp() {
           </div>
           <div className="mini-artist">{data.artist}</div>
           {!hide.seek && (
-            <SeekBar data={data} clock={clockRef.current} label={s.seek} onSeek={seek} />
+            <SeekBar data={data} clock={clockRef.current} label={t.seekLabel} onSeek={seek} />
           )}
         </div>
         {!(hide.prev && hide.play && hide.next) && (
@@ -592,8 +595,8 @@ function MiniApp() {
               <button
                 className="mini-btn"
                 onClick={() => act('prev')}
-                aria-label={s.prev}
-                title={s.prev}
+                aria-label={t.previousTrack}
+                title={t.previousTrack}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
@@ -604,8 +607,8 @@ function MiniApp() {
               <button
                 className="mini-btn play"
                 onClick={() => act('toggle-play')}
-                aria-label={data.isPlaying ? s.pause : s.play}
-                title={data.isPlaying ? s.pause : s.play}
+                aria-label={data.isPlaying ? t.pause : t.play}
+                title={data.isPlaying ? t.pause : t.play}
               >
                 {data.isPlaying ? (
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -622,8 +625,8 @@ function MiniApp() {
               <button
                 className="mini-btn"
                 onClick={() => act('next')}
-                aria-label={s.next}
-                title={s.next}
+                aria-label={t.nextTrack}
+                title={t.nextTrack}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
                   <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
@@ -639,7 +642,7 @@ function MiniApp() {
           clockRef={clockRef}
           clock={clockRef.current}
           playing={data.isPlaying}
-          s={s}
+          t={t}
           lang={lang}
         />
       )}
@@ -650,10 +653,12 @@ function MiniApp() {
 markOpaqueAuxWindow();
 setupAppearance();
 setupCustomCss();
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <ErrorBoundary>
-      <MiniApp />
-    </ErrorBoundary>
-  </StrictMode>
+void loadAuxTexts().then(() =>
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <ErrorBoundary>
+        <MiniApp />
+      </ErrorBoundary>
+    </StrictMode>
+  )
 );

@@ -16,7 +16,7 @@ import {
   subpageVisitor,
 } from './cache';
 import { splitBrowseId } from './ids';
-import { invokeWithTimeout, labels } from './labels';
+import { invokeWithTimeout } from './call';
 import type { Section } from './types';
 
 /** Strona browse rozłożona przez backend; chips to chipy Głównej, a header nagłówek wykonawcy. */
@@ -42,7 +42,6 @@ export const browsePage = (lang: Language, args: BrowseArgs, ms = 12000) =>
     'ytm_browse_page',
     {
       lang,
-      labels: labels(lang),
       browseId: null,
       params: null,
       continuation: null,

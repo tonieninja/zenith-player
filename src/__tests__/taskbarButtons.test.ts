@@ -16,12 +16,13 @@ describe('taskbar buttons', () => {
     invoke.mockClear();
   });
 
-  it('sends the jump list labels with the buttons', () => {
+  it('shows the buttons and hides them with the plugin', () => {
     p.onEnable?.();
-    const [cmd, args] = invoke.mock.calls[0] as [string, { jump: string[]; tips: string[] }];
-    expect(cmd).toBe('thumbbar_update');
-    expect(args.jump).toEqual(['Play / Pause', 'Next track', 'Previous track']);
-    expect(args.tips).toHaveLength(5);
+    p.onDisable?.();
+    expect(invoke.mock.calls).toEqual([
+      ['thumbbar_update', { on: true, playing: false }],
+      ['thumbbar_update', { on: false, playing: false }],
+    ]);
   });
 
   it('pushes progress once per whole second and clears it when nothing is playing', () => {

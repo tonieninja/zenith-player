@@ -16,7 +16,7 @@ import {
   waitForLogin,
 } from '../api/youtube';
 import { pushToast } from '../components/Toast';
-import { type Language, type Strings, translations } from '../i18n';
+import { type Language, translations } from '../i18n';
 import { pluginManager } from '../plugins';
 import { appWindow, FEED_LOADING_INITIAL } from './shared';
 import type { Dialogs } from './useDialogs';
@@ -34,7 +34,6 @@ interface AccountDeps {
   dialogs: Dialogs;
   library: LibraryState;
   lang: Language;
-  t: Strings;
   persistSessionIfWanted: () => Promise<void>;
   home: HomeFeed;
   libraryActions: LibraryActions;
@@ -46,7 +45,6 @@ export function useAccount({
   dialogs,
   library,
   lang,
-  t,
   persistSessionIfWanted,
   home,
   libraryActions,
@@ -415,7 +413,7 @@ export function useAccount({
       }
     }
     try {
-      await invoke('open_google_login', { title: t.loginWindowTitle });
+      await invoke('open_google_login');
     } catch (e) {
       console.error('[login] failed to open the sign-in window', e);
       setLoginBusy(false);
@@ -454,7 +452,6 @@ export function useAccount({
     finalizeLoginFromPopup,
     loginClosingRef,
     loginFinishingRef,
-    t.loginWindowTitle,
   ]);
 
   const cancelLogin = useCallback(async () => {

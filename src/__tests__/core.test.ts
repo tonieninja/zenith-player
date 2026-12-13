@@ -14,12 +14,12 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
 import {
   LANGUAGES,
-  loadLanguage,
   translations,
   streamStuckMessage,
   streamStuckAsksSignIn,
   isDefiniteStreamFailure,
 } from '../i18n';
+import './languages';
 import { getActiveLyricIndex, lyricLineEnd } from '../lyrics/active';
 import { localizeLyricsReason } from '../lyrics/reasons';
 import { getExploreLayout, pluginText } from '../i18n/plugins';
@@ -60,7 +60,6 @@ const track = (id: string, artist = 'A'): Track => ({
   cover: '',
 });
 
-await Promise.all(LANGUAGES.map((l) => loadLanguage(l.code)));
 beforeEach(() => localStorage.clear());
 
 describe('i18n', () => {

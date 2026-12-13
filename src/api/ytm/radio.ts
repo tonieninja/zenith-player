@@ -2,7 +2,6 @@ import { invoke } from '@tauri-apps/api/core';
 import type { Language } from '../../i18n';
 import { pruneOldest } from '../../utils/cache';
 import { isYouTubeVideoId } from '../../utils/covers';
-import { labels } from './labels';
 import { searchMusic } from './search';
 import type { Section, Track } from './types';
 
@@ -15,7 +14,6 @@ type NextQueue = { tracks: Track[]; chips: RadioChip[] };
 export const nextQueue = (lang: Language, playlistId: string, videoId?: string, params?: string) =>
   invoke<NextQueue>('ytm_next_queue', {
     lang,
-    labels: labels(lang),
     videoId: videoId ?? null,
     playlistId,
     params: params ?? null,
@@ -72,7 +70,7 @@ export interface RelatedResult {
 
 /** Odrzuca przy braku sieci lub odmowie YouTube, żeby panel nie pokazał tego jako „brak powiązanych”. */
 export async function getWatchRelated(videoId: string, lang: Language): Promise<RelatedResult> {
-  return invoke<RelatedResult>('ytm_related', { lang, labels: labels(lang), videoId });
+  return invoke<RelatedResult>('ytm_related', { lang, videoId });
 }
 
 export async function getRelatedTracks(

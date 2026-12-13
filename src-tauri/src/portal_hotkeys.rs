@@ -142,12 +142,14 @@ fn run(app: &tauri::AppHandle, bindings: &[(String, String)]) -> Res<()> {
         _ => return Err("no session handle".into()),
     };
     let path = ObjectPath::try_from(session.as_str())?;
+    let texts = crate::i18n::current();
     // puste pola KDE pokazuje w oknie zgody jako „(Brak)”, więc portal dostaje tylko ustawione kombinacje
     let shortcuts: Vec<(&str, HashMap<&str, Value>)> = bindings
         .iter()
         .filter(|(_, acc)| !acc.trim().is_empty())
         .map(|(id, acc)| {
-            let mut o = HashMap::from([("description", Value::from(label(id)))]);
+            let name = texts.get(&format!("hkAction_{}", id.replace('-', "_")));
+            let mut o = HashMap::from([("description", Value::from(name))]);
             if let Some(t) = crate::parse_accelerator(acc).and_then(|s| xdg_trigger(&s)) {
                 o.insert("preferred_trigger", Value::from(t));
             }
@@ -189,17 +191,6 @@ fn run(app: &tauri::AppHandle, bindings: &[(String, String)]) -> Res<()> {
         }
     }
     Ok(())
-}
-
-fn label(id: &str) -> &'static str {
-    match id {
-        "toggle-play" => "Play / Pause",
-        "next" => "Next track",
-        "prev" => "Previous track",
-        "volume-up" => "Volume up",
-        "volume-down" => "Volume down",
-        _ => "Like current track",
-    }
 }
 
 // format specyfikacji XDG shortcuts: CTRL/ALT/SHIFT/LOGO i nazwa keysym xkb; nieznany klawisz wybiera użytkownik

@@ -7,7 +7,6 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...
 const { discordPresencePlugin, getDiscordClientId, refreshDiscord, DEFAULT_CLIENT_ID } =
   await import('../plugins/discordPresence');
 const { discordStatusText } = await import('../components/plugins/DiscordStatus');
-await (await import('../i18n')).loadLanguage('pl');
 
 const info = {
   id: 'StZcUAPRRac',
@@ -80,12 +79,10 @@ describe('discord presence', () => {
     expect(updates()).toHaveLength(1);
   });
 
-  it('sends the album and the pause label in the app language', () => {
-    localStorage.setItem('zenith_lang', 'pl');
+  it('sends the album', () => {
     invoke.mockResolvedValue(undefined);
     discordPresencePlugin.onNowPlaying?.({ ...info, isPlaying: false, album: 'Mutter' });
-    localStorage.removeItem('zenith_lang');
-    expect(updates()[0][1].payload).toMatchObject({ album: 'Mutter', pausedText: 'Wstrzymano' });
+    expect(updates()[0][1].payload).toMatchObject({ album: 'Mutter', isPlaying: false });
   });
 
   it('ignores a half-typed or junk app ID', () => {
