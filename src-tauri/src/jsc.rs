@@ -14,23 +14,24 @@ globalThis.require = (name) => lib.lib[name];
 globalThis.structuredClone = (v) => JSON.parse(JSON.stringify(v));
 "#;
 
-const GLUE: &str = r#"
-globalThis.__zs = {};
+const PREP: &str = r#"
 globalThis.__zprep = (player) =>
   jsc.default({ type: 'player', player, requests: [], output_preprocessed: true }).preprocessed_player;
-globalThis.__zload = (id, pp) => {
+"#;
+
+const RUN: &str = r#"
+globalThis.__zload = (pp) => {
   const s = { n: null, sig: null };
   Function('_result', pp)(s);
-  globalThis.__zs = {};
-  globalThis.__zs[id] = s;
+  globalThis.__zs = s;
 };
-globalThis.__zsolve = (id, raw) => {
-  const s = globalThis.__zs[id];
+globalThis.__zsolve = (raw) => {
+  const s = globalThis.__zs;
   const req = JSON.parse(raw);
   const out = { n: {}, sig: {}, err: [] };
   for (const kind of ['n', 'sig']) {
     for (const c of req[kind] || []) {
-      if (!s || !s[kind]) { out.err.push(kind + ' function missing'); continue; }
+      if (!s[kind]) { out.err.push(kind + ' function missing'); continue; }
       try { out[kind][c] = s[kind](c); } catch (e) { out.err.push(kind + ': ' + String(e)); }
     }
   }
@@ -38,7 +39,8 @@ globalThis.__zsolve = (id, raw) => {
 };
 "#;
 
-const IDLE: Duration = Duration::from_secs(90);
+// następny utwór i tak przychodzi po minutach, a gotowy skrypt wczytuje się w ułamku sekundy
+const IDLE: Duration = Duration::from_secs(10);
 const MEM_LIMIT: usize = 768 * 1024 * 1024;
 const STACK: usize = 64 * 1024 * 1024;
 
@@ -161,10 +163,10 @@ pub async fn solve_async(
 
 struct Solver {
     js: Engine,
-    loaded: Option<String>,
+    player_id: String,
 }
 
-fn new_solver() -> Result<Solver, String> {
+fn engine(code: &[&str]) -> Result<Engine, String> {
     let mut js = Engine::start(Limits {
         memory: MEM_LIMIT,
         stack: STACK,
@@ -172,42 +174,54 @@ fn new_solver() -> Result<Solver, String> {
         // na nim stoi zapasowy klient YouTube, więc system bez piaskownicy nie może zatrzymać muzyki
         must_lock: false,
     })?;
-    for code in [LIB, HOST, CORE, GLUE] {
+    for code in code {
         js.eval(code, JOB_BUDGET_MS, &no_native)?;
     }
-    Ok(Solver { js, loaded: None })
+    Ok(js)
 }
 
-fn handle(solver: &mut Solver, job: &mut Job) -> Result<Solved, String> {
+// parser zostawia po sobie kilkadziesiąt MB, więc ma własny proces na czas przygotowania skryptu
+fn parser() -> Result<Engine, String> {
+    engine(&[LIB, HOST, CORE, PREP])
+}
+
+fn handle(solver: &mut Option<Solver>, job: &mut Job) -> Result<Solved, String> {
     let until = Instant::now() + Duration::from_millis(JOB_BUDGET_MS);
-    let js = &mut solver.js;
-    let mut ask = |name: &str, args: &[&str]| {
+    let ask = |js: &mut Engine, name: &str, args: &[&str]| {
         let left = until.saturating_duration_since(Instant::now());
         js.call(name, args, left.as_millis() as u64, &no_native)
             .map(Option::unwrap_or_default)
     };
-    if solver.loaded.as_deref() != Some(job.player_id.as_str()) {
-        let cached = pp_path(&job.player_id).and_then(|p| std::fs::read_to_string(p).ok());
-        let pp = match cached {
-            Some(pp) if !pp.is_empty() => pp,
-            _ => {
-                let player = job.player_js.take().ok_or("need player")?;
-                let pp = ask("__zprep", &[&player])?;
-                if let Some(p) = pp_path(&job.player_id) {
-                    let tmp = p.with_extension("part");
-                    if std::fs::write(&tmp, &pp).is_ok() {
-                        let _ = std::fs::rename(&tmp, &p);
+    let mut s = match solver.take() {
+        Some(s) if s.player_id == job.player_id => s,
+        _ => {
+            let cached = pp_path(&job.player_id).and_then(|p| std::fs::read_to_string(p).ok());
+            let pp = match cached {
+                Some(pp) if !pp.is_empty() => pp,
+                _ => {
+                    let player = job.player_js.take().ok_or("need player")?;
+                    let pp = ask(&mut parser()?, "__zprep", &[&player])?;
+                    if let Some(p) = pp_path(&job.player_id) {
+                        let tmp = p.with_extension("part");
+                        if std::fs::write(&tmp, &pp).is_ok() {
+                            let _ = std::fs::rename(&tmp, &p);
+                        }
+                        prune_old(&job.player_id);
                     }
-                    prune_old(&job.player_id);
+                    pp
                 }
-                pp
-            }
-        };
-        ask("__zload", &[&job.player_id, &pp])?;
-        solver.loaded = Some(job.player_id.clone());
-    }
+            };
+            let mut js = engine(&[RUN])?;
+            ask(&mut js, "__zload", &[&pp])?;
+            let player_id = job.player_id.clone();
+            Solver { js, player_id }
+        }
+    };
     let req = serde_json::json!({ "n": job.n, "sig": job.sig }).to_string();
-    parse_out(&ask("__zsolve", &[&job.player_id, &req])?)
+    let solved = parse_out(&ask(&mut s.js, "__zsolve", &[&req])?)?;
+    // po błędzie silnik nie wraca na miejsce, więc następne zadanie zaczyna od czystego
+    *solver = Some(s);
+    Ok(solved)
 }
 
 fn parse_out(raw: &str) -> Result<Solved, String> {
@@ -242,21 +256,8 @@ fn worker(rx: Receiver<Job>) {
     loop {
         match rx.recv_timeout(IDLE) {
             Ok(mut job) => {
-                if solver.is_none() {
-                    match new_solver() {
-                        Ok(s) => solver = Some(s),
-                        Err(e) => {
-                            let _ = job.reply.send(Err(e));
-                            continue;
-                        }
-                    }
-                }
-                let Some(s) = solver.as_mut() else { continue };
-                let res = handle(s, &mut job);
-                if res.is_err() {
-                    solver = None;
-                }
-                let _ = job.reply.send(res);
+                let answer = handle(&mut solver, &mut job);
+                let _ = job.reply.send(answer);
             }
             Err(RecvTimeoutError::Timeout) => solver = None,
             Err(RecvTimeoutError::Disconnected) => return,
@@ -270,15 +271,15 @@ mod tests {
 
     #[test]
     fn a_runaway_script_is_interrupted() {
-        let mut s = new_solver().expect("engine");
-        assert!(s.js.eval("for(;;){}", 200, &no_native).is_err());
+        let mut js = engine(&[RUN]).expect("engine");
+        assert!(js.eval("for(;;){}", 200, &no_native).is_err());
     }
 
     #[test]
     fn bundled_solver_loads() {
-        let mut s = new_solver().expect("engine");
+        let mut js = parser().expect("engine");
         let types = "typeof jsc.default + typeof lib.lib.meriyah.parse";
-        let types = s.js.eval(types, 1000, &no_native).unwrap();
+        let types = js.eval(types, 1000, &no_native).unwrap();
         assert_eq!(types.as_deref(), Some("functionfunction"));
     }
 
@@ -293,7 +294,7 @@ Xy.prototype.zz=function(){var n=this.u.get('n');if(n)this.u.set('n',n.split('')
 g.mk=function(a,b,c){a=new Xy(a);if(c)a.set(b,c);return a};
 g.foo=function(a,b,c){a.set("alr","yes");return g.mk(a,b,c)};
 })(_yt_player);"#;
-        let mut solver = new_solver().unwrap();
+        let mut solver = None;
         let mut job = Job {
             player_id: "testonly".into(),
             player_js: Some(player.into()),

@@ -658,10 +658,11 @@ pub fn byline_from_runs(runs: &[Value]) -> String {
     tidy_byline(&parts.join(" • "))
 }
 
-// „65 Mio. Aufrufe”, „51 M de visualizaciones”, „2,5 Md lectures”, „Tocou 989 mi vezes” i ich odpowiedniki
+// „65 Mio. Aufrufe”, „51 M de visualizaciones”, „2,5 Md lectures”, „Tocou 989 mi vezes” i ich odpowiedniki;
+// \p{L} zamiast [^\s0-9] kosztowałoby 0,7 MB pamięci
 fn is_play_count(text: &str) -> bool {
     re!(
-        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze\p{L}*|wyświetle\p{L}*|wiedergaben|aufrufe|reprodu\p{L}+|riprodu\p{L}+|visuali\p{L}+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?)$"
+        r"(?i)^(?:[0-9][0-9.,\s]*\s*(?:[KMB]|tys\.|mln|mld|mio\.|mrd\.|tsd\.|md|mil|mi|bi)?\s*(?:d[ei]\s+)?(?:plays?|views?|odtworze[^\s0-9]*|wyświetle[^\s0-9]*|wiedergaben|aufrufe|reprodu[^\s0-9]+|riprodu[^\s0-9]+|visuali[^\s0-9]+|lectures?|vues?)|tocou\s+[0-9][0-9.,\s]*\s*(?:mil|mi|bi)?\s*vez(?:es)?)$"
     )
     .is_match(text)
 }
