@@ -500,12 +500,11 @@ pub fn start() -> bool {
         return true;
     }
     let fake = std::env::var("ZENITH_AUDIO_SINK").as_deref() == Ok("fake");
-    let sr = if fake {
+    let sr = if fake || cfg!(windows) {
         48000
     } else {
         match probe_device() {
             Some(sr) => sr,
-            None if cfg!(windows) => 48000,
             None => return false,
         }
     };
@@ -519,6 +518,11 @@ pub fn start() -> bool {
     std::thread::Builder::new()
         .name("zaudio-out".into())
         .spawn(move || {
+            if cfg!(windows) && !fake {
+                if let (Some(sr), Some(o)) = (probe_device(), OUT.get()) {
+                    o.sr.store(sr, Ordering::Relaxed);
+                }
+            }
             let mut dev: Option<Opened> = None;
             let mut idle_since: Option<Instant> = None;
             let mut gone: Option<String> = None;
