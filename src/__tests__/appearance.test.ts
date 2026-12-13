@@ -10,6 +10,7 @@ const {
   setColor,
   setFont,
   setGlass,
+  setSkin,
   setSource,
   setSystemAccent,
   setTheme,
@@ -108,8 +109,27 @@ it('ignores a broken color from an imported backup', () => {
   expect(root.style.cssText).not.toContain('--user-primary');
 });
 
+it('marks the window with the chosen style and drops an unknown one', () => {
+  setSkin('retro');
+  expect(root.dataset.skin).toBe('retro');
+  setSkin('zenith');
+  expect(root.dataset.skin).toBeUndefined();
+  expect(localStorage.getItem('zenith_skin')).toBeNull();
+  localStorage.setItem('zenith_skin', 'winamp');
+  applyAppearance();
+  expect(root.dataset.skin).toBeUndefined();
+});
+
 it('shows the default button color of the current theme', () => {
   expect(defaultColor('primary')).toBe('#ffffff');
   setTheme('light');
   expect(defaultColor('primary')).toBe('#161a29');
+  const css = document.createElement('style');
+  css.textContent =
+    ":root[data-skin='contrast'] { --skin-primary: #000; --skin-accent-2: #fa2d48 }";
+  document.head.append(css);
+  setSkin('contrast');
+  expect(defaultColor('primary')).toBe('#000000');
+  expect(defaultColor('secondary')).toBe('#fa2d48');
+  css.remove();
 });

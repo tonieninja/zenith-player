@@ -1,4 +1,5 @@
 @import '../theme.css';
+@import '../skins/index.css';
 @import '../components/lyricsTypography.css';
 
 html.opaque-window,
@@ -41,9 +42,9 @@ html.opaque-window .mini-root {
     ),
     rgb(var(--bg) / 0.975);
   border: 1px solid rgb(var(--ink) / 0.11);
-  border-radius: 16px;
+  border-radius: calc(16px * var(--round));
   font-family:
-    var(--user-font, -apple-system),
+    var(--user-font, var(--skin-font, -apple-system)),
     -apple-system,
     BlinkMacSystemFont,
     'Segoe UI',
@@ -133,7 +134,7 @@ html.opaque-window .mini-root {
 .mini-cover {
   width: 56px;
   height: 56px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   object-fit: cover;
   flex-shrink: 0;
   box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.45 * var(--shade)));
@@ -157,7 +158,7 @@ html.opaque-window .mini-root {
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   color: var(--text-strong);
   white-space: nowrap;
   overflow: hidden;
@@ -197,7 +198,7 @@ html.opaque-window .mini-root {
 
 .mini-artist {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   color: rgb(var(--ink) / calc(0.6 + var(--text-boost)));
   white-space: nowrap;
   overflow: hidden;
@@ -271,12 +272,12 @@ html.opaque-window .mini-root {
   position: absolute;
   bottom: calc(100% - 2px);
   padding: 1px 6px;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   background: rgb(var(--bg) / 0.94);
   border: 1px solid rgb(var(--ink) / 0.14);
   color: var(--text-strong);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-variant-numeric: tabular-nums;
   line-height: 1.5;
   white-space: nowrap;
@@ -348,7 +349,7 @@ html.opaque-window .mini-root {
   place-items: center;
   padding: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   background: none;
   color: rgb(var(--ink) / calc(0.7 + var(--text-boost)));
   cursor: pointer;
@@ -365,7 +366,7 @@ html.opaque-window .mini-root {
   min-width: 0;
   height: 16px;
   margin: 0;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   background: none;
   cursor: pointer;
 }
@@ -403,7 +404,7 @@ html.opaque-window .mini-root {
   margin: auto;
   color: rgb(var(--ink) / calc(0.6 + var(--text-boost)));
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 1.5px;
   text-transform: uppercase;
   text-align: center;
@@ -418,7 +419,8 @@ html.opaque-window .mini-root {
   margin-top: 8px;
   padding: 6px 2px 0;
   border-top: 1px solid rgb(var(--ink) / 0.06);
-  font-family: var(--user-font, Outfit), 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
+  font-family:
+    var(--user-font, var(--skin-font, Outfit)), 'Segoe UI Variable Display', 'Segoe UI', sans-serif;
   font-optical-sizing: auto;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
@@ -454,7 +456,7 @@ html.opaque-window .mini-root {
   align-items: center;
   color: rgb(var(--ink) / calc(0.5 + var(--text-boost)));
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   letter-spacing: 1.2px;
   text-transform: uppercase;
 }
@@ -464,7 +466,7 @@ html.opaque-window .mini-root {
   max-height: 2.5em;
   overflow: hidden;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   line-height: 1.25;
   letter-spacing: -0.01em;
   color: var(--text-strong);
@@ -499,7 +501,7 @@ html.opaque-window .mini-root {
 
 .mini-lyric.is-next {
   font-size: 12px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   line-height: 1.3;
   color: rgb(var(--ink) / calc(0.45 + var(--text-boost)));
   white-space: nowrap;

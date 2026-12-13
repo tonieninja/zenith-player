@@ -53,6 +53,8 @@
       // przed pierwszą klatką: moduły ruszają później i jasny motyw zaczynałby się ciemnym błyskiem
       if (localStorage.getItem('zenith_theme_light') === '1')
         document.documentElement.dataset.theme = 'light';
+      const skin = localStorage.getItem('zenith_skin');
+      if (skin) document.documentElement.dataset.skin = skin;
       if (localStorage.getItem('zenith_glass') && /Windows/.test(navigator.userAgent))
         document.documentElement.dataset.glass = '';
     </script>
@@ -64,6 +66,15 @@
       html[data-theme='light'] {
         --start-bg: #f6f7fb;
         color: #141827;
+      }
+      html[data-skin='contrast'] {
+        --start-bg: #000;
+      }
+      html[data-skin='contrast'][data-theme='light'] {
+        --start-bg: #fff;
+      }
+      html[data-skin='retro'][data-theme='light'] {
+        --start-bg: #c0c0c0;
       }
       html,
       body {

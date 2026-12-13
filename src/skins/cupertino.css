@@ -1,0 +1,285 @@
+/* styl Apple Music: płaskie tło, czerwone ikony, cienkie kreski zamiast ramek i cieni */
+:root[data-skin='cupertino'] {
+  --skin-font: -apple-system, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI';
+  --round: 0.75;
+  --card-radius: 12px;
+  --fw-medium: 400;
+  --fw-semi: 400;
+  --fw-bold: 600;
+  --fw-heavy: 700;
+  --fw-black: 700;
+  --bg: 30 30 30;
+  --bg-low: 30 30 30;
+  --bar: 40 40 42;
+  --raised: 46 46 48;
+  --raised-2: 56 56 58;
+  --rich-black-2: rgb(46 46 48);
+  --text-primary: rgb(255 255 255 / 0.92);
+  --text-secondary: rgb(255 255 255 / 0.64);
+  --text-muted: rgb(255 255 255 / 0.56);
+  --fill: rgb(120 120 128 / 0.3);
+  --line: rgb(255 255 255 / 0.1);
+}
+
+/* ciemny blok w jasnym motywie bierze akcent z ciemnej wersji */
+:root[data-skin='cupertino'],
+:root[data-skin='cupertino'] .on-dark {
+  --skin-primary: #fff;
+  --skin-accent: #ff4e6b;
+  --skin-accent-2: #fa2d48;
+}
+
+:root[data-skin='cupertino'][data-theme='light'] {
+  --skin-primary: #1d1d1f;
+  --skin-accent: #d70026;
+  --bg: 255 255 255;
+  --bg-low: 255 255 255;
+  --bar: 246 246 248;
+  --raised: 255 255 255;
+  --raised-2: 255 255 255;
+  --rich-black-2: #fff;
+  --text-primary: rgb(0 0 0 / 0.88);
+  --text-secondary: rgb(0 0 0 / 0.6);
+  --text-muted: rgb(0 0 0 / 0.58);
+  --fill: rgb(120 120 128 / 0.14);
+  --line: rgb(0 0 0 / 0.1);
+}
+
+:root[data-skin='cupertino'] .glass-static-backdrop:not(.has-track),
+:root[data-skin='cupertino'] .glass-overlay-dark {
+  background: rgb(var(--bg));
+}
+
+:root[data-skin='cupertino'] .titlebar {
+  border-bottom: none;
+  background: linear-gradient(90deg, rgb(var(--bar)) var(--sidebar-w), rgb(var(--bg)) 0);
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .titlebar::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 calc(var(--sidebar-w) - 1px);
+  width: 1px;
+  background: var(--line);
+}
+
+:root[data-skin='cupertino'] .sidebar {
+  padding-top: 8px;
+  border-right-color: var(--line);
+  background: rgb(var(--bar));
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .player-bar {
+  border-top-color: var(--line);
+  background: rgb(var(--bar));
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .brand {
+  background: none;
+  color: var(--text-primary);
+  font-size: 17px;
+  letter-spacing: 0;
+  text-shadow: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+:root[data-skin='cupertino'] .section-title {
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:root[data-skin='cupertino'] .nav-menu {
+  gap: 2px;
+}
+
+:root[data-skin='cupertino'] .nav-item,
+:root[data-skin='cupertino'] .settings-nav-item {
+  padding: 7px 12px;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+:root[data-skin='cupertino'] .nav-item svg,
+:root[data-skin='cupertino'] .settings-nav-item svg {
+  color: var(--accent-1);
+  opacity: 1;
+}
+
+:root[data-skin='cupertino'] .nav-item:hover svg {
+  transform: none;
+}
+
+:root[data-skin='cupertino'] .nav-item.active,
+:root[data-skin='cupertino'] .settings-nav-item.active {
+  background: var(--fill);
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .nav-item.active::before {
+  content: none;
+}
+
+:root[data-skin='cupertino'] .titlebar-search,
+:root[data-skin='cupertino'] .settings-search,
+:root[data-skin='cupertino'] .settings-text-input,
+:root[data-skin='cupertino'] .pm-search,
+:root[data-skin='cupertino'] .lib-input {
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fill);
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .titlebar-search {
+  min-height: 30px;
+  padding: 4px 12px;
+}
+
+:root[data-skin='cupertino'] :is(.titlebar-search, .settings-search):focus-within,
+:root[data-skin='cupertino'] :is(.settings-text-input, .lib-input):focus {
+  border-color: var(--accent-1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-1) 30%, transparent);
+}
+
+:root[data-skin='cupertino']
+  :is(
+    .titlebar-pill-btn,
+    .mood-chip,
+    .yt-section-more,
+    .yt-arrow,
+    .explore-nav-btn,
+    .settings-action-btn,
+    .settings-select,
+    .lang-option-btn,
+    .library-chip,
+    .library-refresh-btn,
+    .lib-chip,
+    .pm-btn,
+    .pm-chip,
+    .np-cancel-btn,
+    .np-privacy-pill,
+    .key-chip,
+    .key-add,
+    .artist-action-btn,
+    .primary-action-btn,
+    .onboarding-btn.secondary,
+    .onboarding-btn.ghost
+  ) {
+  border-color: transparent;
+  background: var(--fill);
+  box-shadow: none;
+  color: var(--text-primary);
+}
+
+:root[data-skin='cupertino']
+  :is(.yt-section-more, .settings-action-btn, .primary-action-btn, .artist-action-btn) {
+  color: var(--accent-1);
+  font-weight: 600;
+}
+
+:root[data-skin='cupertino']
+  :is(
+    .mood-chip.active,
+    .library-chip.active,
+    .lib-chip.active,
+    .pm-chip.on,
+    .pm-btn-accent,
+    .np-privacy-pill.active,
+    .np-create-btn,
+    .lang-option-btn.active,
+    .onboarding-btn.primary,
+    .library-signin-btn,
+    .library-newpl-btn,
+    .feed-hero-play
+  ) {
+  border-color: transparent;
+  background: var(--accent-fill);
+  box-shadow: none;
+  color: #fff;
+}
+
+:root[data-skin='cupertino'] .feed-hero {
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .feed-hero-play {
+  border-radius: 8px;
+}
+
+:root[data-skin='cupertino'] .yt-card-thumb,
+:root[data-skin='cupertino'] .player-mini-cover,
+:root[data-skin='cupertino'] .collection-cover {
+  border: none;
+  border-radius: 8px;
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+
+:root[data-skin='cupertino'] .player-mini-cover {
+  border-radius: 5px;
+}
+
+/* w Apple Music przycisk odtwarzania to sam duży znak, bez koła */
+:root[data-skin='cupertino'] .main-play-pause-circle {
+  background: none;
+  box-shadow: none;
+  color: var(--text-primary);
+}
+
+:root[data-skin='cupertino'] .main-play-pause-circle svg {
+  width: 30px;
+  height: 30px;
+}
+
+:root[data-skin='cupertino'] :is(.progress-bar-fill, .volume-bar-fill),
+:root[data-skin='cupertino'] .progress-bar-wrapper:hover .progress-bar-fill,
+:root[data-skin='cupertino'] .volume-bar-track:hover .volume-bar-fill {
+  background: var(--text-secondary);
+}
+
+:root[data-skin='cupertino'] .progress-bar-handle {
+  background: var(--text-primary);
+}
+
+:root[data-skin='cupertino'] .settings-list {
+  border: none;
+  border-radius: 10px;
+  background: rgb(120 120 128 / 0.12);
+}
+
+:root[data-skin='cupertino'] .plugin-toggle {
+  border: none;
+  background: rgb(120 120 128 / 0.36);
+}
+
+:root[data-skin='cupertino'] .plugin-toggle-knob {
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+}
+
+:root[data-skin='cupertino'] .plugin-toggle.on {
+  background: var(--accent-fill);
+}
+
+:root[data-skin='cupertino'] .plugin-toggle.on .plugin-toggle-knob {
+  background: #fff;
+}
+
+:root[data-skin='cupertino']
+  :is(.ctx-menu, .zen-select-list, .search-suggest, .command-palette, .glass-modal-container) {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgb(var(--raised));
+  box-shadow: 0 12px 36px rgb(0 0 0 / calc(0.4 * var(--shade) + 0.08));
+}

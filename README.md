@@ -90,6 +90,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Headphone correction from the AutoEq index or an Equalizer APO file, and bit-perfect output on Windows
   (WASAPI exclusive, at the song's own sample rate and bit depth)
 - A waveform in the seek bar, drawn from the loudness of the whole song
+- Five styles for the whole window: Zenith, ones modeled on Apple Music, Windows 11 and Windows 98, and black and white
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
   your wallpaper
 - Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11
@@ -229,7 +230,6 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 Planned for the next releases, roughly in this order:
 
 - VST3 effects in the audio chain
-- ready-made themes, including ones that look like Apple Music, Windows 11 and Windows 98
 - animated covers in Now Playing
 - Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
 - a plugin store, where every plugin is checked before it's listed

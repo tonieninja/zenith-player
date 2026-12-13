@@ -38,6 +38,7 @@ import {
   setFont,
   setGlass,
   setSource,
+  setSkin,
   setTheme,
 } from '../../utils/appearance';
 import { setZoom } from '../../utils/zoom';
@@ -321,6 +322,13 @@ export const SETTINGS: SettingEntry[] = [
     reset: () => saveStartPage('auto'),
   },
   { id: 'theme', cat: 'look', text: ['theme', 'themeDesc'], reset: () => setTheme('dark') },
+  {
+    id: 'skin',
+    cat: 'look',
+    text: ['skin', 'skinDesc'],
+    options: ['skinContrast'],
+    reset: () => setSkin('zenith'),
+  },
   {
     id: 'colors',
     cat: 'look',

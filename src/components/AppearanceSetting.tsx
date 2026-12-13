@@ -8,15 +8,18 @@ import {
   readColor,
   readFont,
   readGlass,
+  readSkin,
   readSource,
   readTheme,
   setAppIcon,
   setColor,
   setFont,
   setGlass,
+  setSkin,
   setSource,
   setTheme,
   type ColorKind,
+  type Skin,
   type Theme,
 } from '../utils/appearance';
 import { setZoom, useZoom, ZOOMS } from '../utils/zoom';
@@ -43,10 +46,31 @@ export function ThemeSelect({ t }: { t: Strings }) {
   );
 }
 
-// domyślny kolor zależy od motywu, a motyw może zmienić sam system przy otwartych ustawieniach
+export function SkinSelect({ t }: { t: Strings }) {
+  const [skin, setLocal] = useState(readSkin);
+  return (
+    <Select<Skin>
+      value={skin}
+      options={[
+        { value: 'zenith', label: 'Zenith' },
+        { value: 'cupertino', label: 'Apple Music' },
+        { value: 'fluent', label: 'Windows 11' },
+        { value: 'retro', label: 'Windows 98' },
+        { value: 'contrast', label: t.skinContrast },
+      ]}
+      ariaLabel={t.skin}
+      onChange={(next) => {
+        setLocal(next);
+        setSkin(next);
+      }}
+    />
+  );
+}
+
+// domyślny kolor zależy od stylu i motywu, a motyw może zmienić sam system przy otwartych ustawieniach
 const themeChanges = (notify: () => void) => {
   const seen = new MutationObserver(notify);
-  seen.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+  seen.observe(document.documentElement, { attributeFilter: ['data-theme', 'data-skin'] });
   return () => seen.disconnect();
 };
 

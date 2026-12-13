@@ -15,6 +15,7 @@ const SOURCE = 'zenith_color_source';
 // ostatni kolor systemu: okna pomocnicze nie mogą o niego pytać, a przy starcie ma być od pierwszej klatki
 const SYSTEM_ACCENT = 'zenith_system_accent';
 const GLASS = 'zenith_glass';
+const SKIN = 'zenith_skin';
 const FONT = 'zenith_font';
 const APP_ICON = 'zenith_app_icon';
 export const DEFAULT_SECONDARY = '#4d8cff';
@@ -33,6 +34,11 @@ const storedHex = (key: string) => {
 };
 
 export const readColor = (kind: ColorKind) => storedHex(COLOR[kind]);
+
+// klucze trafiają do data-skin, a reguły leżą w src/skins
+export const SKINS = ['cupertino', 'fluent', 'retro', 'contrast'] as const;
+export type Skin = 'zenith' | (typeof SKINS)[number];
+export const readSkin = (): Skin => SKINS.find((s) => s === localStorage.getItem(SKIN)) ?? 'zenith';
 
 export type Glass = 'off' | 'mica' | 'acrylic';
 export const onWindows = () => /\bWindows\b/.test(navigator.userAgent);
@@ -66,9 +72,15 @@ const isLight = () => {
   return theme === 'light' || (theme === 'system' && !!system()?.matches);
 };
 
-/** Domyślny kolor przycisków zależy od motywu: biały na ciemnym, prawie czarny na jasnym. */
-export const defaultColor = (kind: ColorKind) =>
-  kind === 'secondary' ? DEFAULT_SECONDARY : isLight() ? '#161a29' : '#ffffff';
+/** Domyślny kolor zależy od stylu i motywu: w zwykłym przyciski są białe na ciemnym, prawie czarne na jasnym. */
+export function defaultColor(kind: ColorKind) {
+  const name = kind === 'primary' ? '--skin-primary' : '--skin-accent-2';
+  const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // pole wyboru koloru przyjmuje tylko sześć cyfr, a arkusz po zbudowaniu ma skróty
+  if (/^#[0-9a-f]{3}$/i.test(hex)) return hex.replace(/[0-9a-f]/gi, '$&$&');
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  return kind === 'secondary' ? DEFAULT_SECONDARY : isLight() ? '#161a29' : '#ffffff';
+}
 
 function setVar(name: string, value: string | null) {
   const { style } = document.documentElement;
@@ -133,6 +145,9 @@ export function applyAppearance() {
   const light = isLight();
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
+  const skin = readSkin();
+  if (skin === 'zenith') delete document.documentElement.dataset.skin;
+  else document.documentElement.dataset.skin = skin;
   const secondary =
     (readSource() === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary');
   const glass = readGlass();
@@ -149,6 +164,12 @@ export function applyAppearance() {
 
 export function setTheme(theme: Theme) {
   localStorage.setItem(THEME, theme);
+  applyAppearance();
+}
+
+export function setSkin(skin: Skin) {
+  if (skin === 'zenith') localStorage.removeItem(SKIN);
+  else localStorage.setItem(SKIN, skin);
   applyAppearance();
 }
 
@@ -205,7 +226,7 @@ export function setSystemAccent(hex: string | null) {
 export function setupAppearance() {
   applyAppearance();
   system()?.addEventListener('change', applyAppearance);
-  const keys = [THEME, SOURCE, SYSTEM_ACCENT, FONT, ...Object.values(COLOR)];
+  const keys = [THEME, SKIN, SOURCE, SYSTEM_ACCENT, FONT, ...Object.values(COLOR)];
   window.addEventListener('storage', (e) => {
     if (e.key && keys.includes(e.key)) applyAppearance();
   });

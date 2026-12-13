@@ -1,0 +1,129 @@
+/* czerń i biel: bez gradientów i szarości, na ekranach OLED czarne piksele są wyłączone */
+:root[data-skin='contrast'] {
+  --text-boost: 0.8;
+  --bg: 0 0 0;
+  --bg-low: 0 0 0;
+  --bar: 0 0 0;
+  --raised: 12 12 12;
+  --raised-2: 22 22 22;
+  --rich-black-2: #0c0c0c;
+  --text-primary: #fff;
+  --text-secondary: rgb(255 255 255 / 0.88);
+  --text-muted: rgb(255 255 255 / 0.74);
+  --line: rgb(255 255 255 / 0.3);
+}
+
+/* ciemny blok w jasnym motywie bierze akcent z ciemnej wersji */
+:root[data-skin='contrast'],
+:root[data-skin='contrast'] .on-dark {
+  --skin-primary: #fff;
+  --skin-accent: #fff;
+  --skin-accent-2: #fff;
+}
+
+:root[data-skin='contrast'][data-theme='light'] {
+  --skin-primary: #000;
+  --skin-accent: #000;
+  --skin-accent-2: #000;
+  --bg: 255 255 255;
+  --bg-low: 255 255 255;
+  --bar: 255 255 255;
+  --raised: 255 255 255;
+  --raised-2: 255 255 255;
+  --rich-black-2: #fff;
+  --text-primary: #000;
+  --text-secondary: rgb(0 0 0 / 0.88);
+  --text-muted: rgb(0 0 0 / 0.74);
+  --line: rgb(0 0 0 / 0.36);
+}
+
+:root[data-skin='contrast'] .glass-static-backdrop,
+:root[data-skin='contrast'] .glass-overlay-dark {
+  background: rgb(var(--bg));
+}
+
+:root[data-skin='contrast'] :is(.titlebar, .sidebar, .player-bar) {
+  border-color: var(--line);
+  background: rgb(var(--bar));
+  box-shadow: none;
+}
+
+:root[data-skin='contrast'] .brand {
+  background: none;
+  color: var(--text-primary);
+  text-shadow: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+:root[data-skin='contrast']
+  :is(
+    .titlebar-search,
+    .titlebar-pill-btn,
+    .mood-chip,
+    .yt-section-more,
+    .yt-arrow,
+    .explore-nav-btn,
+    .settings-list,
+    .settings-search,
+    .settings-text-input,
+    .settings-action-btn,
+    .settings-select,
+    .lang-option-btn,
+    .library-chip,
+    .library-refresh-btn,
+    .lib-chip,
+    .lib-input,
+    .pm-btn,
+    .pm-chip,
+    .pm-search,
+    .np-cancel-btn,
+    .np-privacy-pill,
+    .key-chip,
+    .key-add,
+    .artist-action-btn,
+    .primary-action-btn,
+    .ctx-menu,
+    .zen-select-list,
+    .search-suggest,
+    .command-palette,
+    .glass-modal-container
+  ) {
+  border: 1px solid var(--line);
+  background: rgb(var(--bg));
+  box-shadow: none;
+}
+
+:root[data-skin='contrast'] :is(.nav-item.active, .settings-nav-item.active) {
+  border-color: var(--text-primary);
+  background: none;
+  box-shadow: none;
+}
+
+:root[data-skin='contrast']
+  :is(
+    .mood-chip.active,
+    .library-chip.active,
+    .lib-chip.active,
+    .pm-chip.on,
+    .pm-btn-accent,
+    .np-privacy-pill.active,
+    .np-create-btn,
+    .lang-option-btn.active,
+    .library-newpl-btn,
+    .feed-hero-play,
+    .main-play-pause-circle
+  ) {
+  background: var(--primary);
+  box-shadow: none;
+  color: var(--on-primary);
+}
+
+:root[data-skin='contrast'] :is(.progress-bar-fill, .volume-bar-fill),
+:root[data-skin='contrast'] .progress-bar-wrapper:hover .progress-bar-fill,
+:root[data-skin='contrast'] .volume-bar-track:hover .volume-bar-fill {
+  background: var(--primary);
+}
+
+:root[data-skin='contrast'] :is(.yt-card-thumb, .player-mini-cover, .collection-cover, .feed-hero) {
+  box-shadow: none;
+}
