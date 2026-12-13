@@ -24,7 +24,7 @@ vi.mock('../api/playlistManager', async (orig) => ({
   })),
 }));
 
-import { PlaylistManager } from '../components/PlaylistManager';
+import { PlaylistManager } from '../components/playlists/PlaylistManager';
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 const escape = () =>

@@ -31,7 +31,7 @@ import { modalOpen } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 
 const PlaylistImport = lazy(() =>
-  import('./PlaylistManager').then((m) => ({ default: m.PlaylistImport }))
+  import('./playlists/PlaylistImport').then((m) => ({ default: m.PlaylistImport }))
 );
 
 // przełączniki, o których warto zdecydować od razu: co widać na Discordzie, co robi zamknięcie okna

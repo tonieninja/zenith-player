@@ -24,7 +24,7 @@ vi.mock('../api/playlistManager', async (orig) => ({
   }),
 }));
 
-import { PlaylistManager } from '../components/PlaylistManager';
+import { PlaylistManager } from '../components/playlists/PlaylistManager';
 
 it('asks who owns a saved playlist once, and again only after a failure', async () => {
   const host = document.createElement('div');

@@ -23,7 +23,7 @@ import { TrackMenu } from '../TrackMenu';
 import { UpdateDialog } from '../UpdateDialog';
 
 const PlaylistManager = lazy(() =>
-  import('../PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
+  import('../playlists/PlaylistManager').then((m) => ({ default: m.PlaylistManager }))
 );
 const LocalLibrary = lazy(() =>
   import('../LocalLibrary').then((m) => ({ default: m.LocalLibrary }))
