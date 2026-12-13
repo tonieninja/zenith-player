@@ -220,6 +220,7 @@ import {
   PREFETCH_PAUSE_AFTER_FAIL_MS,
   UI_PROGRESS_MS,
 } from './constants/playback';
+import { useAutoDownloads } from './hooks/useAutoDownloads';
 import { useScrubBar } from './hooks/useScrubBar';
 import { contextMenuCoords, menuKeyIndex, PopoverMenu } from './components/ui/PopoverMenu';
 import { ModalOverlay, escapeTopModal, modalOpen } from './components/ui/ModalOverlay';
@@ -261,6 +262,7 @@ import { isPrivate, setPrivate, subscribePrivate } from './plugins/privateSessio
 import { linuxHotkeysOptOut, pushHotkeyBindings, syncGlobalHotkeys } from './plugins/globalHotkeys';
 import { getAbLoop, registerAbLoopSink, subscribeAbLoop } from './plugins/abLoop';
 import { sponsorBlockJump } from './plugins/sponsorBlock';
+import { dropLiked } from './plugins/downloadMarks';
 import { downloadTrack, getBulk, subscribeBulk } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
 import { isMac } from './utils/auxWindow';
@@ -3899,6 +3901,7 @@ export default function App() {
       )
         skipIfDisliked(track.id);
       if (next !== 'LIKE') {
+        dropLiked(track.id);
         setAccountLikes((prev) =>
           prev.some((x) => x.id === track.id) ? prev.filter((x) => x.id !== track.id) : prev
         );
@@ -7120,6 +7123,15 @@ export default function App() {
     [blockOn, explicitOff]
   );
   const keepTrack = useMemo(() => trackFilter(filters, filterOn), [filters, filterOn]);
+  useAutoDownloads({
+    lang,
+    saved: savedTracks,
+    account: accountLikes,
+    setAccount: setAccountLikes,
+    signedIn: libAuthed,
+    playing: currentTrack?.id ?? null,
+    keep: keepTrack,
+  });
   const shownSections = useMemo(() => filterSections(sections, keepTrack), [sections, keepTrack]);
   const shownHome = useMemo(
     () => filterSections(homeSections, keepTrack),

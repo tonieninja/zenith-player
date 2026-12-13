@@ -129,7 +129,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
   end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
 - Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
-  with title, artist and cover
+  with title, artist and cover. Your favorites and a daily mix of songs like the ones you play can download by
+  themselves, off metered networks
 - For you starts with shelves worked out from what you play, and a listening recap shows your minutes, top
   artists and songs, streaks and the hours you listen, per year, month or all time. Both work without an account
 - Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON. A public link

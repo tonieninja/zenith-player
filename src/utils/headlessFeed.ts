@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { LyricsResult, Track } from '../api/youtube';
 import type { Language } from '../i18n';
 import { getLyrics, lyricsUnreachable } from '../lyrics/fetch';
+import { dropLiked } from '../plugins/downloadMarks';
 import { FAVORITES_MAX, persistFavorites, readSavedTracks } from './favorites';
 
 /** Utwór i zegar od Rusta, gdy okno główne jest zwolnione w zasobniku. */
@@ -101,6 +102,7 @@ export async function headlessToggleLike(track: Track, want?: boolean): Promise<
     else localStorage.setItem(FAVS, before);
     throw e;
   });
+  if (!liked) dropLiked(track.id);
   // z tabeli ocen czytają gust, inteligentna kolejka i odkrywanie, a nie z listy ulubionych
   void invoke('db_rate', {
     videoId: track.id,

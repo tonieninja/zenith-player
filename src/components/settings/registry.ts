@@ -21,6 +21,7 @@ import {
   setDownloadLimitGb,
   setExportFormat,
 } from '../../plugins/offlineDownloads';
+import { autoLiked, setMixSize } from '../../plugins/autoDownloads';
 import { skipSilence, trimTails } from '../../plugins/playbackSpeed';
 import { setPreloadDepth } from '../../plugins/preloadNext';
 import { setQueueStart } from '../../plugins/queuePersist';
@@ -357,10 +358,22 @@ export const SETTINGS: SettingEntry[] = [
     id: 'downloads',
     cat: 'library',
     text: ['settingDownloads', 'settingDownloadsDesc'],
-    options: ['dlTags', 'dlTagsDesc', 'dlLyrics', 'dlLimit', 'dlExportFormat', 'dlOpenFolder'],
+    options: [
+      'dlTags',
+      'dlTagsDesc',
+      'dlLyrics',
+      'dlLiked',
+      'dlMix',
+      'dlMixDesc',
+      'dlLimit',
+      'dlExportFormat',
+      'dlOpenFolder',
+    ],
     reset: () => {
       downloadTags.reset();
       downloadLyrics.reset();
+      autoLiked.reset();
+      setMixSize(0);
       setDownloadLimitGb(0);
       setExportFormat('mp3');
     },

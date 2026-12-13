@@ -2,6 +2,15 @@ import { useEffect, useState } from 'react';
 import type { Track } from '../../api/youtube';
 import { errorText, type translations } from '../../i18n';
 import { formatTime } from '../../utils/playback';
+import { pluginManager } from '../../plugins';
+import {
+  autoLiked,
+  getMixSize,
+  MIX_SIZES,
+  setMixSize,
+  useMixSize,
+} from '../../plugins/autoDownloads';
+import { changeMarks, inOfflineMix, refuseDownload } from '../../plugins/downloadMarks';
 import {
   clearDownloads,
   deleteDownload,
@@ -26,6 +35,7 @@ import {
   openDownloadsFolder,
 } from '../../plugins/offlineDownloads';
 import { FlagRow } from '../ui/FlagRow';
+import { OptionRow } from '../ui/OptionRow';
 import { Select } from '../ui/Select';
 
 type T = (typeof translations)['en'];
@@ -48,6 +58,7 @@ export function DownloadsSettings({
   const [exporting, setExporting] = useState<{ done: number; total: number } | null>(null);
   const [exported, setExported] = useState('');
   const tagsOn = downloadTags.useValue();
+  const mixSize = useMixSize();
 
   useEffect(() => {
     void listDownloads().then(setItems);
@@ -70,6 +81,10 @@ export function DownloadsSettings({
   const cur = currentTrack && currentTrack.type === 'track' ? currentTrack : null;
   const curBusy = cur ? busy[cur.id] : undefined;
   const total = items.reduce((a, i) => a + i.size, 0);
+  const inMix = new Set(inOfflineMix(items.map((i) => i.id)));
+  const mix = items.filter((i) => inMix.has(i.id)).map(entryToTrack);
+  // wyłączona wtyczka nie wczytałaby plików, które właśnie mają się pobierać
+  const turnOn = () => pluginManager.setEnabled('offline-downloads', true);
 
   const start = async () => {
     if (!cur) return;
@@ -126,6 +141,26 @@ export function DownloadsSettings({
       <p className="plugin-desc">{t.dlHint}</p>
       <FlagRow flag={downloadTags} label={t.dlTags} desc={t.dlTagsDesc} />
       {tagsOn && <FlagRow flag={downloadLyrics} label={t.dlLyrics} desc={t.dlLyricsDesc} />}
+      <FlagRow flag={autoLiked} label={t.dlLiked} desc={t.dlLikedDesc} onChanged={turnOn} />
+      <OptionRow label={t.dlMix} desc={t.dlMixDesc}>
+        {mix.length > 0 && onPlayTrack && (
+          <button type="button" className="np-cancel-btn" onClick={() => onPlayTrack(mix[0], mix)}>
+            {t.dlPlay}
+          </button>
+        )}
+        <Select
+          value={mixSize}
+          ariaLabel={t.dlMix}
+          options={MIX_SIZES.map((n) => ({
+            value: n,
+            label: n ? t.dlMixSongs.replace('{n}', String(n)) : t.reverbOff,
+          }))}
+          onChange={(n) => {
+            setMixSize(n);
+            if (n) turnOn();
+          }}
+        />
+      </OptionRow>
       <div>
         <button
           type="button"
@@ -246,6 +281,7 @@ export function DownloadsSettings({
                     await deleteDownload(d.id).catch((e) =>
                       setErr(t.dlFailed.replace('{err}', () => errorText(t, e)))
                     );
+                    if (autoLiked.get() || getMixSize()) refuseDownload(d.id);
                     setItems(await listDownloads());
                   }}
                 >
@@ -264,6 +300,10 @@ export function DownloadsSettings({
                   return;
                 }
                 setConfirmClear(false);
+                // inaczej skasowane pliki zaczęłyby się pobierać od nowa
+                autoLiked.set(false);
+                setMixSize(0);
+                changeMarks((m) => Object.keys(m).forEach((id) => delete m[id]));
                 await clearDownloads().catch((e) =>
                   setErr(t.dlFailed.replace('{err}', () => errorText(t, e)))
                 );

@@ -61,6 +61,13 @@ async function fresh(list: Track[], limit: number): Promise<Track[]> {
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
+/** Miks do słuchania bez sieci: najczęściej grane utwory i ich radia, po kolei z każdego. */
+export async function getOfflineMix(lang: Language, limit: number): Promise<Track[]> {
+  const { seeds } = await getTasteProfile();
+  const radios = seeds.map((id) => getRadioTracks(id, lang, true).catch(() => []));
+  return interleave(await Promise.all(radios), limit);
+}
+
 /** Półki liczone na urządzeniu z historii odsłuchań; działają też bez konta YouTube Music. */
 export async function getLocalRecs(lang: Language): Promise<Section[]> {
   const p = await getTasteProfile();

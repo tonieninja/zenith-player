@@ -5,6 +5,8 @@ import { currentLang } from '../i18n';
 import { storedFlag } from '../lyrics/flag';
 import { guestLyricsConfig } from '../lyrics/prefs';
 import { isYouTubeVideoId } from '../utils/covers';
+import { keepDownloads } from './downloadMarks';
+
 export const downloadTags = storedFlag('zenith_download_tags');
 // tekst siedzi w tagach, więc działa tylko razem z downloadTags
 export const downloadLyrics = storedFlag('zenith_download_lyrics', () => true);
@@ -48,7 +50,9 @@ export function listDownloads(): Promise<DownloadEntry[]> {
   return invoke<DownloadEntry[]>('downloads_list').catch(() => []);
 }
 
-export function downloadTrack(t: Track, duration = 0): Promise<DownloadEntry> {
+/** `auto`: pobiera się samo, więc samo też zniknie, gdy przestanie być potrzebne. */
+export function downloadTrack(t: Track, duration = 0, auto = false): Promise<DownloadEntry> {
+  if (!auto) keepDownloads([t.id]);
   return invoke<DownloadEntry>('downloads_add', {
     meta: {
       id: t.id,
@@ -90,17 +94,25 @@ export function stopBulk() {
   if (bulk) setBulk({ ...bulk, total: bulk.done + 1 });
 }
 
+/** Zatrzymuje tylko to, co pobiera się samo; album wybrany ręcznie idzie dalej. */
+export function stopAutoBulk() {
+  if (bulk?.lists.every((l) => l === 'auto')) stopBulk();
+}
+
 // tyle niepowodzeń z rzędu to brak sieci albo blokada YouTube, a nie kilka niedostępnych utworów
 const BULK_GIVE_UP = 5;
 
 /** Wynik dostaje tylko ten, kto zaczął; null to lista dopisana do trwającego pobierania. */
-export async function downloadAll(listId: string, tracks: Track[]) {
+export async function downloadAll(listId: string, tracks: Track[], auto = false) {
+  if (!auto) keepDownloads(tracks.map((t) => t.id));
   const have = new Set((await listDownloads()).map((d) => d.id));
   for (const t of waiting) have.add(t.id);
   const add = tracks.filter(
     (t) => isYouTubeVideoId(t.id) && !have.has(t.id) && have.add(t.id) !== undefined
   );
-  waiting.push(...add);
+  // wybrane ręcznie nie czeka na setki utworów pobieranych w tle
+  if (bulk?.lists[0] === 'auto') waiting.unshift(...add);
+  else waiting.push(...add);
   if (bulk) {
     setBulk({ ...bulk, lists: [...bulk.lists, listId], total: bulk.total + add.length });
     return null;
@@ -111,7 +123,7 @@ export async function downloadAll(listId: string, tracks: Track[]) {
   let inRow = 0;
   for (let t = waiting.shift(); t; t = waiting.shift()) {
     try {
-      await downloadTrack(t, t.durationSec ?? 0);
+      await downloadTrack(t, t.durationSec ?? 0, auto);
       result.saved += 1;
       inRow = 0;
     } catch (e) {
