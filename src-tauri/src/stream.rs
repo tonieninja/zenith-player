@@ -491,7 +491,26 @@ pub fn upstream_on_demand(video_id: String) -> UpstreamFuture {
     })
 }
 
+#[derive(serde::Deserialize)]
+pub struct TrackHint {
+    artist: String,
+    title: String,
+    duration: Option<f64>,
+}
+
 #[command]
+pub async fn track_stream_url(
+    app: AppHandle,
+    video_id: String,
+    track: Option<TrackHint>,
+    fresh: Option<bool>,
+) -> Result<Option<String>, String> {
+    if let Some(t) = track {
+        crate::local_files::bind(&video_id, &t.artist, &t.title, t.duration);
+    }
+    get_stream_url(app, video_id, fresh).await
+}
+
 pub async fn get_stream_url(
     app: AppHandle,
     video_id: String,

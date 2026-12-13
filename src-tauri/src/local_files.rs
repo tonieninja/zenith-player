@@ -664,11 +664,6 @@ pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool 
     }
 }
 
-#[tauri::command(async)]
-pub fn local_bind(id: String, artist: String, title: String, duration: Option<f64>) -> bool {
-    bind(&id, &artist, &title, duration)
-}
-
 pub fn bound(id: &str) -> Option<PathBuf> {
     if is_local_id(id) {
         return local_path(id);
