@@ -1,3 +1,5 @@
+import { addedEnd } from './queue';
+
 export const PREV_RESTART_SECS = 3;
 
 export type LoopMode = 'off' | 'all' | 'one';
@@ -66,12 +68,12 @@ export function popPlayHistory(
   return { history: next, previousId };
 }
 
-export function replaceUpcoming<T extends { id: string }>(
+export function replaceUpcoming<T extends { id: string; added?: boolean }>(
   queue: T[],
   index: number,
   upcoming: T[]
 ): T[] {
-  const kept = queue.slice(0, index + 1);
+  const kept = queue.slice(0, addedEnd(queue, index));
   const have = new Set(kept.map((t) => t.id));
   return [...kept, ...upcoming.filter((t) => !have.has(t.id))];
 }

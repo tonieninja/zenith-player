@@ -15,6 +15,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 const { getRadioChips, getRadioTracks } = await import('../api/youtube');
 const { RadioChips } = await import('../components/queue/RadioChips');
 const { QueueDrawer } = await import('../components/queue/QueueDrawer');
+const { translations } = await import('../i18n');
 const { replaceUpcoming } = await import('../utils/playback');
 
 const chip = (label: string, playlistId: string, selected = false) => ({
@@ -99,7 +100,7 @@ describe('radio chip row', () => {
       open: true,
       queue: [],
       queueIndex: 0,
-      t: { radioTune: 'Tune' },
+      t: translations.en,
       onClose: () => {},
       onSelectTrack: () => {},
       onTuneRadio: () => {},

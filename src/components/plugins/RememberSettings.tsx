@@ -9,7 +9,7 @@ import {
 import { rememberFlags } from '../../plugins/rememberSession';
 import { getFixedVolume, setFixedVolume } from '../../plugins/rememberVolume';
 import { Select } from '../ui/Select';
-import { FlagRow } from './MiniPlayerSettings';
+import { FlagRow } from '../ui/FlagRow';
 
 type T = (typeof translations)['en'];
 
