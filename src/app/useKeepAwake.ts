@@ -10,7 +10,7 @@ interface KeepAwakeDeps {
 }
 
 export function useKeepAwake({ player, cinema }: KeepAwakeDeps) {
-  const { isPlaying } = player;
+  const isPlaying = player.playing.useValue();
   const keepAwake = keepAwakeFlag.useValue();
 
   useEffect(() => {

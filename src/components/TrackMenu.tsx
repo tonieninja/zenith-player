@@ -52,7 +52,7 @@ export function TrackMenu({
   trackActions,
   opened,
 }: TrackMenuProps) {
-  const { currentTrack, duration, progressRef, isPlaying } = player;
+  const { currentTrack, progressRef, durationRef, isPlayingRef } = player;
   const {
     setCardInfo,
     setCtxMenu,
@@ -78,9 +78,9 @@ export function TrackMenu({
       id: currentTrack.id,
       title: currentTrack.title,
       artist: currentTrack.artist,
-      duration,
+      duration: durationRef.current,
       position: progressRef.current,
-      isPlaying,
+      isPlaying: isPlayingRef.current,
       coverUrl: trackCover(currentTrack),
     });
   };

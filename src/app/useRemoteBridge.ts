@@ -72,7 +72,6 @@ export function useRemoteBridge({
     currentTrack,
     queue,
     queueIndex,
-    isPlaying,
     volume,
     setVolume,
     isMuted,
@@ -84,6 +83,7 @@ export function useRemoteBridge({
     queueRef,
     queueIndexRef,
   } = player;
+  const isPlaying = player.playing.useValue();
   const { lyrics } = lyricsState;
   const { castActiveRef, castSetVolume, playbackTime } = castState;
   const { savedTracks } = library;

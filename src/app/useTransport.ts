@@ -1,9 +1,8 @@
-import { useCallback, useEffect } from 'react';
+import { useCallback } from 'react';
 import { castCmd } from '../hooks/useCast';
 import { pluginManager } from '../plugins';
 import { getFadePauseMs } from '../plugins/fadeOnPause';
 import { rampVolumeAsync } from '../plugins/smoothVolume';
-import { setNowPlaying } from '../utils/nowPlaying';
 import { decidePrevious, pickPrevPosition, popPlayHistory } from '../utils/playback';
 import type { AutoplayRadio } from './useAutoplayRadio';
 import type { CastState } from './useCastState';
@@ -23,7 +22,7 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
   const {
     currentTrack,
     setIsPlaying,
-    isPlaying,
+    isPlayingRef,
     progressRef,
     loadGenRef,
     audio,
@@ -43,6 +42,7 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
 
   const togglePlay = useCallback(async () => {
     if (!currentTrack) return;
+    const isPlaying = isPlayingRef.current;
     if (castActiveRef.current) {
       const player = castStatusRef.current?.player;
       setIsPlaying(!isPlaying);
@@ -96,7 +96,7 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
   }, [
     currentTrack,
     castActiveRef,
-    isPlaying,
+    isPlayingRef,
     castStatusRef,
     setIsPlaying,
     loadTrack,
@@ -105,10 +105,6 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
     audio,
     volume,
   ]);
-
-  useEffect(() => {
-    setNowPlaying(currentTrack?.id ?? null, isPlaying, () => void togglePlay());
-  }, [currentTrack?.id, isPlaying, togglePlay]);
 
   const playNext = useCallback(
     (auto?: boolean) => {

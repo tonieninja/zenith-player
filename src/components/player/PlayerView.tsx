@@ -26,6 +26,7 @@ import { useLyricsScale } from '../../lyrics/scale';
 import { saveVocalLevel } from '../../plugins/karaoke';
 import { isYouTubeVideoId } from '../../utils/covers';
 import { lastFirst, lastPlaylist } from '../../utils/lastPlaylist';
+import { Watch } from '../../utils/live';
 import { ctxTrackAttr, isVideoTrackId } from '../../utils/tracks';
 import { coverAttrs } from '../FeedUI';
 import { LyricsSearch } from '../LyricsSearch';
@@ -120,8 +121,7 @@ export function PlayerView({
     chooseAudio,
     chooseVideo,
   } = video;
-  const { isPlaying, volume, audioRef, buffering, playingFrom, playingFromIdRef, duration } =
-    player;
+  const { playing, volume, audioRef, buffering, playingFrom, playingFromIdRef, duration } = player;
   const { coverWheelRef, coverVolHint } = volumeUi;
   const { refsTrackId, currentRefs, openTrackArtist, openTrackAlbum } = pages;
   const { openPlayingFrom, handleItemClick } = playItems;
@@ -137,6 +137,7 @@ export function PlayerView({
   const { openSettings } = nav;
   const { casting, vocalsOff, karaokeJob, toggleVocals, vocalLevel, setVocalLevel } = karaoke;
   const lyricsScale = useLyricsScale();
+  const synced = lyrics?.synced;
   return (
     <div
       className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}
@@ -144,47 +145,55 @@ export function PlayerView({
       {cinema.on && <CinemaClock />}
       <div className="player-view-inner">
         <div className="player-col-cover">
-          <div
-            className={`player-view-art${isPlaying ? '' : ' is-paused'}${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
-          >
-            {/* światło pod okładką to rozmyta ona sama, więc ma jej kolory bez liczenia palety */}
-            <img
-              aria-hidden="true"
-              alt=""
-              className="player-view-cover-glow"
-              decoding="async"
-              {...coverAttrs(currentTrack, 'large')}
-            />
-            <div
-              className={`player-view-cover-wrap${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
-              ref={coverWheelRef}
-              title={`${Math.round(volume * 100)}%`}
-            >
-              <img
-                loading="eager"
-                decoding="async"
-                alt=""
-                className="player-view-cover"
-                fetchPriority="high"
-                {...coverAttrs(currentTrack, 'large')}
-              />
-              {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
-                <CoverVideo
-                  key={currentTrack.id}
-                  audio={audioRef.current}
-                  trackId={currentTrack.id}
-                  buffering={buffering}
-                  full={cinema.on}
-                  wanted={videoWanted === currentTrack.id}
-                  onShown={setCoverVideoShown}
-                  onNone={onNoPicture}
+          <Watch live={playing}>
+            {(on) => (
+              <div
+                className={`player-view-art${on ? '' : ' is-paused'}${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
+              >
+                {/* światło pod okładką to rozmyta ona sama, więc ma jej kolory bez liczenia palety */}
+                <img
+                  aria-hidden="true"
+                  alt=""
+                  className="player-view-cover-glow"
+                  decoding="async"
+                  {...coverAttrs(currentTrack, 'large')}
                 />
-              )}
-              <div className={`cover-vol-badge ${coverVolHint !== null ? 'show' : ''}`}>
-                {coverVolHint !== null ? `${coverVolHint}%` : `${Math.round(volume * 100)}%`}
+                <div
+                  className={`player-view-cover-wrap${coverVideoShown && musicVideoOn ? ' has-video' : ''}`}
+                  ref={coverWheelRef}
+                  title={`${Math.round(volume * 100)}%`}
+                >
+                  <img
+                    loading="eager"
+                    decoding="async"
+                    alt=""
+                    className="player-view-cover"
+                    fetchPriority="high"
+                    {...coverAttrs(currentTrack, 'large')}
+                  />
+                  {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
+                    <Watch live={buffering}>
+                      {(busy) => (
+                        <CoverVideo
+                          key={currentTrack.id}
+                          audio={audioRef.current}
+                          trackId={currentTrack.id}
+                          buffering={busy}
+                          full={cinema.on}
+                          wanted={videoWanted === currentTrack.id}
+                          onShown={setCoverVideoShown}
+                          onNone={onNoPicture}
+                        />
+                      )}
+                    </Watch>
+                  )}
+                  <div className={`cover-vol-badge ${coverVolHint !== null ? 'show' : ''}`}>
+                    {coverVolHint !== null ? `${coverVolHint}%` : `${Math.round(volume * 100)}%`}
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            )}
+          </Watch>
           <div className="player-view-meta">
             <div key={currentTrack.id} className="player-view-heading">
               <h1 className="player-view-title" title={currentTrack.title}>
@@ -323,13 +332,17 @@ export function PlayerView({
               </button>
             </div>
             {panelTab === 'comments' ? (
-              <Comments
-                key={currentTrack.id}
-                id={currentTrack.id}
-                lang={lang}
-                duration={duration}
-                onSeek={seekTo}
-              />
+              <Watch live={duration}>
+                {(length) => (
+                  <Comments
+                    key={currentTrack.id}
+                    id={currentTrack.id}
+                    lang={lang}
+                    duration={length}
+                    onSeek={seekTo}
+                  />
+                )}
+              </Watch>
             ) : panelTab === 'upnext' ? (
               <>
                 <RadioChips radio={radio} label={t.radioTune} onTune={tuneRadio} />
@@ -472,15 +485,19 @@ export function PlayerView({
                         : undefined
                     }
                   />
-                ) : lyrics?.synced && lyrics.synced.length > 0 ? (
-                  <PlayerLyricsRail
-                    synced={lyrics.synced}
-                    resetKey={currentTrack?.id}
-                    onLineClick={onLyricLineClick}
-                    getProgress={getLyricProgress}
-                    playing={isPlaying}
-                    translateTo={lang}
-                  />
+                ) : synced && synced.length > 0 ? (
+                  <Watch live={playing}>
+                    {(on) => (
+                      <PlayerLyricsRail
+                        synced={synced}
+                        resetKey={currentTrack?.id}
+                        onLineClick={onLyricLineClick}
+                        getProgress={getLyricProgress}
+                        playing={on}
+                        translateTo={lang}
+                      />
+                    )}
+                  </Watch>
                 ) : lyrics?.text ? (
                   <PlainLyrics text={lyrics.text} translateTo={lang} className="lyrics-plain" />
                 ) : null}

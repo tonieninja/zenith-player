@@ -5,6 +5,7 @@ import { useLatest } from '../hooks/useLatest';
 import { startupLoopMode, startupMuted } from '../plugins/rememberSession';
 import { startupVolume } from '../plugins/rememberVolume';
 import type { LoopMode } from '../types/views';
+import { live } from '../utils/live';
 
 export function usePlayerState() {
   const [currentTrack, setCurrentTrack] = useState<Track | null>(null);
@@ -12,7 +13,7 @@ export function usePlayerState() {
   const [queueIndex, setQueueIndex] = useState(0);
   const [playingFrom, setPlayingFrom] = useState<string | null>(null);
   const trackSwitchingRef = useRef(false);
-  const [buffering, setBuffering] = useState(false);
+  const [buffering] = useState(() => live<boolean>(false));
 
   const audioRef = useRef<PlayerAudio | null>(null);
   const loadGenRef = useRef(0);
@@ -27,8 +28,12 @@ export function usePlayerState() {
   const prerollForRef = useRef<string | null>(null);
   const streamCacheRef = useRef<Map<string, { url: string; ts: number }>>(new Map());
   const preloadDoneRef = useRef(new Set<string>());
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [duration, setDuration] = useState(0);
+  // trzy wartości zmieniają się w trakcie utworu, więc nie mogą renderować całego App
+  const [playing] = useState(() => live<boolean>(false));
+  const [duration] = useState(() => live<number>(0));
+  // oba ustawia PlaybackEffects
+  const isPlayingRef = useRef(false);
+  const durationRef = useRef(0);
   const [volume, setVolume] = useState(() => startupVolume() ?? 0.8);
   // okno odbudowane z zasobnika bierze wyciszenie z grającego silnika, nie z zapisu
   const [isMuted, setIsMuted] = useState(() => !isRestoredUi() && startupMuted());
@@ -44,8 +49,6 @@ export function usePlayerState() {
   const autoFadePendingRef = useRef(false);
   const lastAutoFadeAtRef = useRef(0);
   const volumeRef = useLatest(volume);
-  const isPlayingRef = useLatest(isPlaying);
-  const durationRef = useLatest(duration);
   const currentTrackIdRef = useLatest<string | null>(currentTrack?.id ?? null);
   const loopModeRef = useLatest<LoopMode>(loopMode);
 
@@ -72,7 +75,7 @@ export function usePlayerState() {
     setPlayingFrom,
     trackSwitchingRef,
     buffering,
-    setBuffering,
+    setBuffering: buffering.set,
     audioRef,
     loadGenRef,
     streamFailStreakRef,
@@ -86,10 +89,10 @@ export function usePlayerState() {
     prerollForRef,
     streamCacheRef,
     preloadDoneRef,
-    isPlaying,
-    setIsPlaying,
+    playing,
+    setIsPlaying: playing.set,
     duration,
-    setDuration,
+    setDuration: duration.set,
     volume,
     setVolume,
     isMuted,

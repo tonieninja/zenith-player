@@ -336,7 +336,7 @@ export function useAudioEvents({
       lastUiAt = now;
       paintProgressUi(t, d);
       pluginManager.notifyProgress(t, d);
-      if (d > 0 && Math.abs(d - duration) > 0.25) {
+      if (d > 0 && Math.abs(d - duration.get()) > 0.25) {
         setDuration(d);
         const idx = queueIndexRef.current;
         const cur = queueRef.current[idx];

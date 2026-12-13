@@ -12,31 +12,13 @@ interface ProgressPaintDeps {
 }
 
 export function useProgressPaint({ player }: ProgressPaintDeps) {
-  const { audioRef, duration, currentTrack, durationRef } = player;
+  const { durationRef } = player;
   const progressFillRef = useRef<HTMLDivElement>(null);
   const progressHandleRef = useRef<HTMLDivElement>(null);
   const progressTimeElRef = useRef<HTMLSpanElement>(null);
   const durationTimeElRef = useRef<HTMLSpanElement>(null);
   const [showRemaining, setShowRemaining] = useState(startupShowRemaining);
   const showRemainingRef = useLatest(showRemaining);
-  const waveSeek = waveSeekFlag.useValue();
-  const [wave, setWave] = useState<string | null>(null);
-  useEffect(() => {
-    setWave(null);
-    // silnik natywny czyta falę ze spoolu decku; w trybie przeglądarki plik pobierałby się drugi raz
-    const src = audioRef.current?.src;
-    if (!waveSeek || !isNativeAudio() || !src || duration < 5) return;
-    let live = true;
-    void invoke<number[] | null>('zaudio_waveform', { url: src, d: duration })
-      .catch(() => null)
-      .then((w) => {
-        if (live && w?.length && audioRef.current?.src === src) setWave(waveMask(w));
-      });
-    return () => {
-      live = false;
-    };
-  }, [waveSeek, currentTrack?.id, duration, audioRef]);
-
   const progressScrubRef = useRef(false);
 
   const paintProgressUi = useCallback(
@@ -78,7 +60,6 @@ export function useProgressPaint({ player }: ProgressPaintDeps) {
     showRemaining,
     setShowRemaining,
     showRemainingRef,
-    wave,
     progressScrubRef,
     paintProgressUi,
     paintProgressUiRef,
@@ -86,3 +67,24 @@ export function useProgressPaint({ player }: ProgressPaintDeps) {
 }
 
 export type ProgressUi = ReturnType<typeof useProgressPaint>;
+
+export function useWave({ currentTrack, audioRef }: PlayerState, duration: number) {
+  const waveSeek = waveSeekFlag.useValue();
+  const [wave, setWave] = useState<string | null>(null);
+  useEffect(() => {
+    setWave(null);
+    // silnik natywny czyta falę ze spoolu decku; w trybie przeglądarki plik pobierałby się drugi raz
+    const src = audioRef.current?.src;
+    if (!waveSeek || !isNativeAudio() || !src || duration < 5) return;
+    let live = true;
+    void invoke<number[] | null>('zaudio_waveform', { url: src, d: duration })
+      .catch(() => null)
+      .then((w) => {
+        if (live && w?.length && audioRef.current?.src === src) setWave(waveMask(w));
+      });
+    return () => {
+      live = false;
+    };
+  }, [waveSeek, currentTrack?.id, duration, audioRef]);
+  return wave;
+}

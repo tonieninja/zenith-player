@@ -91,12 +91,12 @@ export function useSessionSave({
     queue,
     queueIndex,
     playingFrom,
-    isPlaying,
     shuffleOn,
     loopMode,
     isMuted,
     currentTrack,
   } = player;
+  const isPlaying = player.playing.useValue();
   const { showRemaining } = progressUi;
 
   const uiSnapRef = useLatest({

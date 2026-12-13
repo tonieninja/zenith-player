@@ -13,7 +13,9 @@ interface PresenceDeps {
 
 export function usePresence({ plugins, player, castState }: PresenceDeps) {
   const { pluginStates, discordClientId } = plugins;
-  const { currentTrack, audio, duration, isPlaying, playingFrom, progressRef } = player;
+  const { currentTrack, audio, playingFrom, progressRef } = player;
+  const duration = player.duration.useValue();
+  const isPlaying = player.playing.useValue();
   const { playbackTime, castActiveRef } = castState;
 
   const presenceSyncRef = useRef({ sentAt: 0, sentPos: 0 });

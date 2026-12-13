@@ -39,7 +39,8 @@ export function useListeningRoom({
 }: ListeningRoomDeps) {
   const { pluginStates } = plugins;
   const { seekTo } = seek;
-  const { currentTrack, isPlaying, audio, currentTrackIdRef, queueRef, setQueue } = player;
+  const { currentTrack, audio, currentTrackIdRef, queueRef, setQueue } = player;
+  const isPlaying = player.playing.useValue();
   const { playbackTime } = castState;
   const { playByIndex } = playback;
   const [roomSyncTick, setRoomSyncTick] = useState(0);

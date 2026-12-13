@@ -57,13 +57,13 @@ export function useNativePlan({
     trackSwitchingRef,
     playingFromIdRef,
     playingAlbumRef,
-    isPlaying,
     loopMode,
     shuffleOn,
     isPlayingRef,
     queueRef,
     queueIndexRef,
   } = player;
+  const isPlaying = player.playing.useValue();
   // Rust trzyma całą kolejkę i dostaje ją edycjami; wersja odrzuconej edycji wymusza wysłanie całości
   const sentQueueRef = useRef<{ tracks: Track[]; index: number; rev: number } | null>(null);
   const queueChainRef = useRef<Promise<void>>(Promise.resolve());
