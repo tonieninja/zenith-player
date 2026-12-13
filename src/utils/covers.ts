@@ -62,6 +62,11 @@ export function cachedCoverUrl(src: string, px: 120 | 240 | 480 | 544): string {
   return `${coverBase}${px}/${encodeURIComponent(src)}`;
 }
 
+/** Gotowe rozmycie tej samej okładki; pusty, gdy okładka nie idzie przez nasz serwer. */
+export function backdropUrl(src: string): string {
+  return coverBase && src.startsWith(coverBase) ? src.replace(/\/\d+\/([^/]+)$/, '/40/$1') : '';
+}
+
 // okładkę z tagów czyta Rust; plik bez niej odda 404, a obrazek zamieni się wtedy w nutę
 const fileCover = (id: string, px: 120 | 240 | 480 | 544) =>
   coverBase && isLocalTrackId(id) ? `${coverBase}${px}/local%3A${id}` : '';

@@ -1,14 +1,13 @@
-import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { memo, useState, type CSSProperties } from 'react';
 import { BarChart3, Flame, Play, Smile } from 'lucide-react';
 import type { Section, Track } from '../api/youtube';
 import type { Language } from '../i18n';
 import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
-import { coverAttrs } from '../utils/covers';
+import { backdropUrl, coverAttrs } from '../utils/covers';
 import { PAGE_SIZE, PagerArrows } from './feed/FeedCarousel';
 import { ExplicitBadge } from './ui/ExplicitBadge';
 import { getExploreLayout } from '../i18n/plugins';
-import { preBlur, preBlurred } from '../utils/preBlur';
 import { ctxTrackAttr } from '../utils/tracks';
 
 export { coverAttrs };
@@ -23,22 +22,18 @@ export function HeroBackdrop({
   size?: 'thumb' | 'small';
 }) {
   const attrs = coverAttrs(track, size);
-  const orig = (attrs as { 'data-orig'?: string })['data-orig'];
-  const key = attrs.src || orig || '';
-  const [blurred, setBlurred] = useState<string | null | undefined>(() => preBlurred(key));
-  useEffect(() => {
-    let live = true;
-    setBlurred(preBlurred(key));
-    preBlur([attrs.src, orig || ''].filter(Boolean)).then((b) => {
-      if (live) setBlurred(b);
-    });
-    return () => {
-      live = false;
-    };
-  }, [key, attrs.src, orig]);
-  if (blurred === undefined) return null;
-  if (blurred)
-    return <img alt="" className={`${className} pre-blurred`} aria-hidden src={blurred} />;
+  const blurred = backdropUrl(attrs.src);
+  const [failed, setFailed] = useState('');
+  if (blurred && blurred !== failed)
+    return (
+      <img
+        alt=""
+        className={`${className} pre-blurred`}
+        aria-hidden
+        src={blurred}
+        onError={() => setFailed(blurred)}
+      />
+    );
   return (
     <img alt="" className={className} loading="lazy" decoding="async" aria-hidden {...attrs} />
   );

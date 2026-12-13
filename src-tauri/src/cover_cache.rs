@@ -1,3 +1,4 @@
+use image::imageops::FilterType;
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use tauri::{AppHandle, Manager, Runtime};
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const TRIM_TO: u64 = 48 * 1024 * 1024;
 // 480 to karty przy skali 200% (176-240 px CSS); bez pliku w cache idą przekierowaniem, nie czekają jak 544
-const ALLOWED_PX: [u32; 4] = [THUMB_PX, 240, 480, 544];
+const ALLOWED_PX: [u32; 5] = [BACKDROP_PX, THUMB_PX, 240, 480, 544];
+/// Ten rozmiar to rozmyte tło strony, a nie okładka.
+pub const BACKDROP_PX: u32 = 40;
 const THUMB_PX: u32 = 120;
 /// Okładka pliku z dysku: `local:<id>` zamiast adresu.
 pub const LOCAL: &str = "local:";
@@ -157,27 +160,43 @@ fn unletterbox(img: image::DynamicImage) -> image::DynamicImage {
     img.crop_imm(0, bar, w, h - 2 * bar)
 }
 
+/// Rozmyte i mocniej nasycone, żeby okno nie musiało nakładać filtra przy każdym przewijaniu.
+fn backdrop(img: &image::DynamicImage) -> image::DynamicImage {
+    let small = img.resize_exact(BACKDROP_PX, BACKDROP_PX, FilterType::Triangle);
+    let mut px = image::imageops::blur(&small.to_rgb8(), 2.45);
+    for p in px.pixels_mut() {
+        let [r, g, b] = p.0.map(f32::from);
+        let l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        p.0 = [r, g, b].map(|c| (l + (c - l) * 1.35) as u8);
+    }
+    px.into()
+}
+
 pub fn resize_to_jpeg(bytes: &[u8], px: u32) -> Option<Vec<u8>> {
     let img = unletterbox(image::load_from_memory(bytes).ok()?);
-    let img = if px <= THUMB_PX {
+    let img = if px == BACKDROP_PX {
+        backdrop(&img)
+    } else if px <= THUMB_PX {
         let short = img.width().min(img.height());
         if short > px {
             let (w, h) = (
                 (img.width() as u64 * px as u64 / short as u64) as u32,
                 (img.height() as u64 * px as u64 / short as u64) as u32,
             );
-            img.resize_exact(w.max(1), h.max(1), image::imageops::FilterType::Triangle)
+            img.resize_exact(w.max(1), h.max(1), FilterType::Triangle)
         } else {
             img
         }
     } else if img.width() > px || img.height() > px {
-        img.resize(px, px, image::imageops::FilterType::Triangle)
+        img.resize(px, px, FilterType::Triangle)
     } else {
         img
     };
     let rgb = img.to_rgb8();
     let mut out = Vec::new();
-    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 86);
+    // tło jest rozciągane na całą szerokość okna, więc widać by było kratkę kompresji
+    let quality = if px == BACKDROP_PX { 98 } else { 86 };
+    let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality);
     enc.encode_image(&rgb).ok()?;
     Some(out)
 }
@@ -421,6 +440,30 @@ mod tests {
         let out = resize_to_jpeg(&big, 120).unwrap();
         let img = image::load_from_memory(&out).unwrap();
         assert_eq!((img.width(), img.height()), (160, 120));
+    }
+
+    #[test]
+    fn the_backdrop_is_blurred_and_keeps_its_color() {
+        let cover = image::RgbImage::from_fn(240, 240, |x, _| {
+            image::Rgb(if x < 120 {
+                [200, 40, 40]
+            } else {
+                [40, 40, 200]
+            })
+        });
+        let mut bytes = Vec::new();
+        image::DynamicImage::from(cover)
+            .write_to(
+                &mut std::io::Cursor::new(&mut bytes),
+                image::ImageFormat::Png,
+            )
+            .unwrap();
+        let out = resize_to_jpeg(&bytes, BACKDROP_PX).unwrap();
+        let img = image::load_from_memory(&out).unwrap().to_rgb8();
+        assert_eq!(img.dimensions(), (40, 40));
+        let (left, middle) = (img.get_pixel(2, 20).0, img.get_pixel(20, 20).0);
+        assert!(left[0] > 210 && left[2] < 40, "{left:?}");
+        assert!(middle[0] > 80 && middle[2] > 80, "{middle:?}");
     }
 
     #[test]
