@@ -1,7 +1,6 @@
-import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
 import { BarChart3, Flame, Play, Smile } from 'lucide-react';
 import type { Section, Track } from '../api/youtube';
-import { scrollBehavior } from '../utils/motion';
 import type { Language } from '../i18n';
 import { usePager } from '../hooks/usePager';
 import { useResponsivePageSize } from '../hooks/useResponsivePageSize';
@@ -10,6 +9,7 @@ import { PAGE_SIZE, PagerArrows } from './feed/FeedCarousel';
 import { ExplicitBadge } from './ui/ExplicitBadge';
 import { getExploreLayout } from '../i18n/plugins';
 import { preBlur, preBlurred } from '../utils/preBlur';
+import { ctxTrackAttr } from '../utils/tracks';
 
 export { coverAttrs };
 
@@ -96,7 +96,7 @@ export const SkeletonText = ({ className }: { className: string }) => (
 export const FeedSkeleton = memo(function FeedSkeleton({
   variant,
 }: {
-  variant: 'home' | 'explore' | 'search' | 'mood';
+  variant: 'home' | 'explore' | 'search' | 'mood' | 'shelves';
 }) {
   const { ref, pageSize } = useResponsivePageSize<HTMLDivElement>(176, PAGE_SIZE, 2, 210);
   if (variant === 'search')
@@ -180,7 +180,7 @@ const EXPLORE_TRENDING_MIN = 12;
 const EXPLORE_TRENDING_ROWS = 3;
 const EXPLORE_TRENDING_COL_W = 300;
 
-const ExploreTrendingShelf = memo(function ExploreTrendingShelf({
+export const ExploreTrendingShelf = memo(function ExploreTrendingShelf({
   section,
   onItemClick,
 }: {
@@ -211,6 +211,7 @@ const ExploreTrendingShelf = memo(function ExploreTrendingShelf({
             key={track.id}
             type="button"
             className="explore-trending-row"
+            data-ctx-track={ctxTrackAttr(track)}
             style={{ '--card-i': idx } as CSSProperties}
             onClick={() => onItemClick(track, section.title, section.items)}
           >
@@ -244,6 +245,8 @@ const ExploreTrendingShelf = memo(function ExploreTrendingShelf({
 type ExploreProps = {
   sections: Section[];
   onItemClick: (t: Track, st?: string, si?: Track[], play?: boolean) => void;
+  onNavigateNew: () => void;
+  onNavigateCharts: () => void;
   onNavigateMoods: () => void;
   t: Record<string, string>;
   lang: Language;
@@ -253,28 +256,13 @@ type ExploreProps = {
 export const ExploreView = memo(function ExploreView({
   sections,
   onItemClick,
+  onNavigateNew,
+  onNavigateCharts,
   onNavigateMoods,
   t,
   renderSection,
 }: ExploreProps) {
-  const sectionRefs = useRef<(HTMLElement | null)[]>([]);
-  const scrollToSection = useCallback((index: number) => {
-    const el = sectionRefs.current[index];
-    if (!el) return;
-    let scroller: HTMLElement | null = el.parentElement;
-    while (scroller) {
-      const oy = getComputedStyle(scroller).overflowY;
-      if ((oy === 'auto' || oy === 'scroll') && scroller.scrollHeight > scroller.clientHeight)
-        break;
-      scroller = scroller.parentElement;
-    }
-    if (!scroller) return;
-    const top =
-      el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    scroller.scrollTo({ top: Math.max(0, top - 12), behavior: scrollBehavior() });
-  }, []);
   const heroTrack = sections[0]?.items[0];
-  const chartsIdx = sections.findIndex((s) => getExploreLayout(s.title) === 'trending');
 
   return (
     <div className="explore-view-wrapper">
@@ -287,32 +275,21 @@ export const ExploreView = memo(function ExploreView({
         />
       )}
       <div className="explore-top-nav">
-        <button type="button" className="explore-nav-btn" onClick={() => scrollToSection(0)}>
+        <button type="button" className="explore-nav-btn" onClick={onNavigateNew}>
           <Flame size={16} />
           {t.newReleases}
         </button>
-        {chartsIdx >= 0 && (
-          <button
-            type="button"
-            className="explore-nav-btn"
-            onClick={() => scrollToSection(chartsIdx)}
-          >
-            <BarChart3 size={16} />
-            {t.charts}
-          </button>
-        )}
+        <button type="button" className="explore-nav-btn" onClick={onNavigateCharts}>
+          <BarChart3 size={16} />
+          {t.charts}
+        </button>
         <button type="button" className="explore-nav-btn" onClick={onNavigateMoods}>
           <Smile size={16} />
           {t.moodsAndGenres}
         </button>
       </div>
       {sections.map((section, idx) => (
-        <div
-          key={`${section.title}-${idx}`}
-          ref={(el) => {
-            sectionRefs.current[idx] = el;
-          }}
-        >
+        <div key={`${section.title}-${idx}`}>
           {getExploreLayout(section.title) === 'trending' ? (
             <ExploreTrendingShelf section={section} onItemClick={onItemClick} />
           ) : (

@@ -6,6 +6,8 @@ export type ViewTab =
   | 'player'
   | 'mood'
   | 'moods_genres'
+  | 'new_releases'
+  | 'charts'
   | 'recap'
   | 'settings';
 

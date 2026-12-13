@@ -1,6 +1,6 @@
 # Features and plugins
 
-Zenith has 50 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
+Zenith has 51 optional features. Each one has its own switch in Settings (Ctrl+,), in the category listed
 below, and the search there finds them in all seven languages of the app. The set of enabled features is stored
 in the `localStorage` key `zenith_plugins_enabled`, options without an id have keys of their own.
 
@@ -102,12 +102,13 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 
 ### System and updates
 
-| Name               | Id             | On by default | What it does                                                                                                                                                                               |
-| ------------------ | -------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| System tray        | `system-tray`  | yes           | Closing the window keeps Zenith playing in the tray (the first close asks once). The tray menu shows the track, play/pause, previous, next, Favorites, show and quit.                      |
-| Song notifications | `track-notify` | no            | A system notification with the new song and its cover while Zenith is in the tray or minimized. Skipping through several songs shows only the last one. Windows and Linux.                 |
-| Window title       | `window-title` | yes           | Updates the window title to show the current artist and track name.                                                                                                                        |
-| zenith:// links    | `zenith-links` | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith; while something plays, it goes next in the queue. The handler is registered only while it is on. Windows and Linux. |
+| Name                      | Id             | On by default | What it does                                                                                                                                                                                                                                                                                                       |
+| ------------------------- | -------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| System tray               | `system-tray`  | yes           | Closing the window keeps Zenith playing in the tray (the first close asks once). The tray menu shows the track, play/pause, previous, next, Favorites, show and quit.                                                                                                                                              |
+| Song notifications        | `track-notify` | no            | A system notification with the new song and its cover while Zenith is in the tray or minimized. Skipping through several songs shows only the last one. Windows and Linux.                                                                                                                                         |
+| New release notifications | -              | no            | A system notification on the day an artist you follow (a subscription or a pinned artist) releases an album, EP or single. Zenith looks at their public pages twice a day without your account, also from the tray; several releases at once make one notification. Click it to open the album. Windows and Linux. |
+| Window title              | `window-title` | yes           | Updates the window title to show the current artist and track name.                                                                                                                                                                                                                                                |
+| zenith:// links           | `zenith-links` | no            | `zenith://play?v=<id>` from the browser or other apps opens in Zenith; while something plays, it goes next in the queue. The handler is registered only while it is on. Windows and Linux.                                                                                                                         |
 
 ### Advanced
 

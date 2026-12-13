@@ -99,6 +99,8 @@ export interface Track {
   historyToken?: string;
   /** Tylko w kolejce: propozycja wpleciona między utwory listy przy losowaniu. */
   suggested?: boolean;
+  /** Dopisek po wykonawcy na karcie, np. „Singiel • wczoraj”. */
+  note?: string;
 }
 
 export interface Section {
@@ -685,12 +687,36 @@ function orderExploreSectionsData(sections: Section[]): Section[] {
     .map((e) => e.section);
 }
 
+export interface ChartsPage {
+  sections: Section[];
+  countries: string[];
+  /** Kraj, dla którego YouTube dał listy; bez własnych list kraj dostaje światowe. */
+  country: string;
+}
+
+/** Listy przebojów kraju, z pierwszą rozłożoną od razu na utwory. */
+export async function getCharts(lang: Language, country: string): Promise<ChartsPage> {
+  const page = await browsePage(lang, { browseId: 'FEmusic_charts', params: country || null });
+  const lists = page.sections.flatMap((s) => s.items).filter((i) => i.type === 'playlist');
+  const top = lists.find(isTrending20) ?? lists[0];
+  const songs = top ? (await loadPlaylistItems(top.id, lang).catch(() => null))?.items : null;
+  return {
+    sections: [...(songs?.length ? [{ title: top.title, items: songs }] : []), ...page.sections],
+    countries: page.countries,
+    country: page.country ?? '',
+  };
+}
+
+// „Trending 20 Germany”, „20 utworów na czasie – Niemcy”: w każdym języku zgadza się tylko liczba
+const isTrending20 = (i: Track) => /\b20\b/.test(i.title);
+
+export const getNewReleases = (lang: Language) => fetchBrowse('FEmusic_new_releases', lang);
+
 // „Na czasie” w Odkrywaj idzie za krajem łącza, więc wybrany kraj ma swoją listę ze strony przebojów
 async function chosenCountryTop(lang: Language): Promise<Track[]> {
   if (!localStorage.getItem('zenith_region')) return [];
   const charts = await fetchBrowse('FEmusic_charts', lang);
-  // „Trending 20 Germany”, „20 utworów na czasie – Niemcy”: w każdym języku zgadza się tylko liczba
-  const top = charts.flatMap((s) => s.items).find((i) => /\b20\b/.test(i.title));
+  const top = charts.flatMap((s) => s.items).find(isTrending20);
   return top ? (await loadPlaylistItems(top.id, lang)).items : [];
 }
 
@@ -804,6 +830,8 @@ type BrowsePage = {
   visitor: string | null;
   chips: { title: string; params: string }[];
   header: ArtistHeader | null;
+  countries: string[];
+  country: string | null;
 };
 
 type BrowseArgs = {

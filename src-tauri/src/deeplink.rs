@@ -17,9 +17,14 @@ pub fn from_args<S: AsRef<str>>(args: &[S]) -> Option<String> {
 }
 
 pub fn deliver(app: &tauri::AppHandle, id: &str) {
+    send(app, "zenith-deeplink", id);
+}
+
+/// Zdarzenie dla okna; gdy dopiero powstaje, czeka na nasłuch.
+pub fn send(app: &tauri::AppHandle, event: &'static str, payload: &str) {
     use tauri::Emitter;
-    if !crate::windows::defer_ui_event("zenith-deeplink", id) {
-        let _ = app.emit_to("main", "zenith-deeplink", id);
+    if !crate::windows::defer_ui_event(event, payload) {
+        let _ = app.emit_to("main", event, payload);
     }
 }
 

@@ -1,4 +1,4 @@
-//! Powiadomienie systemowe o nowym utworze, gdy okna Zenitha nie widać. Na macOS opcji nie ma.
+//! Powiadomienia systemowe: nowy utwór, gdy okna Zenitha nie widać, i premiery wykonawców. Na macOS ich nie ma.
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -55,10 +55,53 @@ pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, pla
             true => None,
             false => crate::cover_cache::get(COVER_PX, art).await.ok(),
         };
-        let shown =
-            tauri::async_runtime::spawn_blocking(move || imp::show(&app, &title, &artist, cover));
+        let note = Note {
+            title,
+            body: artist,
+            cover,
+            release: None,
+        };
+        let shown = tauri::async_runtime::spawn_blocking(move || imp::show(&app, note));
         if let Ok(Err(e)) = shown.await {
             crate::diag::warn(format!("[zenith] song notification failed: {e}"));
+        }
+    });
+}
+
+struct Note {
+    title: String,
+    body: String,
+    cover: Option<Vec<u8>>,
+    /// Premiera: album do otwarcia po kliknięciu, a pusty tekst to strona nowości.
+    release: Option<String>,
+}
+
+pub async fn release(
+    app: &AppHandle,
+    title: String,
+    body: String,
+    art: &serde_json::Value,
+    open: String,
+) -> Result<(), String> {
+    let art = art.as_str().unwrap_or_default().to_string();
+    let note = Note {
+        title,
+        body,
+        cover: crate::cover_cache::get(COVER_PX, art).await.ok(),
+        release: Some(open),
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || imp::show(&app, note))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn clicked(app: &AppHandle, release: Option<String>) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::show_main_window(&a);
+        if let Some(id) = release {
+            crate::deeplink::send(&a, "zenith-release", &id);
         }
     });
 }
@@ -80,9 +123,6 @@ mod imp {
         NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier,
     };
 
-    // jeden znacznik: nowy utwór zastępuje poprzedni w Centrum powiadomień, zamiast się do niego dokładać
-    const TAG: &str = "song";
-    const KEEP: Duration = Duration::from_secs(300);
     const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 
     /// Wersja portable nie ma skrótu w menu Start, a bez niego albo tego wpisu Windows odrzuca powiadomienia.
@@ -149,42 +189,46 @@ mod imp {
         Ok(doc)
     }
 
-    pub fn show(
-        app: &AppHandle,
-        title: &str,
-        artist: &str,
-        cover: Option<Vec<u8>>,
-    ) -> Result<(), String> {
+    pub fn show(app: &AppHandle, note: Note) -> Result<(), String> {
         let Some(notifier) = notifier(app)? else {
             return Ok(());
         };
+        // jeden znacznik: nowy utwór zastępuje poprzedni w Centrum powiadomień, zamiast się do niego dokładać
+        let (tag, keep) = match note.release {
+            None => ("song", Duration::from_secs(300)),
+            Some(_) => ("release", Duration::from_secs(3 * 86_400)),
+        };
         // Windows czyta plik dopiero przy rysowaniu, więc kolejny utwór nie może nadpisać tego samego
+        let file = match note.release {
+            None => format!("notify-{}.jpg", TURN.load(Ordering::SeqCst) % 2),
+            Some(_) => "notify-release.jpg".into(),
+        };
         let file = app
             .path()
             .app_cache_dir()
             .map_err(|e| e.to_string())?
-            .join(format!("notify-{}.jpg", TURN.load(Ordering::SeqCst) % 2));
-        let src = cover
+            .join(file);
+        let src = note
+            .cover
             .filter(|bytes| std::fs::write(&file, bytes).is_ok())
             .and_then(|_| url::Url::from_file_path(&file).ok());
         let app = app.clone();
         let send = || -> windows::core::Result<()> {
             let toast = ToastNotification::CreateToastNotification(&xml(
-                title,
-                artist,
+                &note.title,
+                &note.body,
                 src.as_ref().map(|u| u.as_str()),
             )?)?;
-            toast.SetTag(&HSTRING::from(TAG))?;
-            let now = std::time::SystemTime::now() + KEEP;
-            let since = now.duration_since(std::time::UNIX_EPOCH).unwrap_or(KEEP);
+            toast.SetTag(&HSTRING::from(tag))?;
+            let now = std::time::SystemTime::now() + keep;
+            let since = now.duration_since(std::time::UNIX_EPOCH).unwrap_or(keep);
             let at = DateTime {
                 UniversalTime: EPOCH_TICKS + (since.as_nanos() / 100) as i64,
             };
             let at: IReference<DateTime> = PropertyValue::CreateDateTime(at)?.cast()?;
             toast.SetExpirationTime(&at)?;
             toast.Activated(&TypedEventHandler::new(move |_, _| {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || crate::show_main_window(&a));
+                clicked(&app, note.release.clone());
                 Ok(())
             }))?;
             notifier.Show(&toast)
@@ -211,6 +255,7 @@ mod imp {
     }
 
     static SHOWN: AtomicU32 = AtomicU32::new(0);
+    static RELEASE: Mutex<(u32, String)> = Mutex::new((0, String::new()));
     static CONN: OnceLock<Connection> = OnceLock::new();
 
     fn proxy() -> zbus::Result<Proxy<'static>> {
@@ -232,9 +277,11 @@ mod imp {
             std::thread::spawn(move || -> zbus::Result<()> {
                 for msg in proxy()?.receive_signal("ActionInvoked")? {
                     let (id, _) = msg.body().deserialize::<(u32, String)>()?;
-                    if id == SHOWN.load(Ordering::SeqCst) {
-                        let a = app.clone();
-                        let _ = app.run_on_main_thread(move || crate::show_main_window(&a));
+                    let release = RELEASE.lock().unwrap_or_else(|p| p.into_inner()).clone();
+                    if id == release.0 {
+                        clicked(&app, Some(release.1));
+                    } else if id == SHOWN.load(Ordering::SeqCst) {
+                        clicked(&app, None);
                     }
                 }
                 Ok(())
@@ -261,32 +308,33 @@ mod imp {
         false
     }
 
-    pub fn show(
-        app: &AppHandle,
-        title: &str,
-        artist: &str,
-        cover: Option<Vec<u8>>,
-    ) -> Result<(), String> {
+    pub fn show(app: &AppHandle, note: Note) -> Result<(), String> {
         watch_clicks(app);
+        let song = note.release.is_none();
         let mut hints: HashMap<&str, Value> = HashMap::from([
-            ("transient", Value::from(true)),
+            // utwór po chwili jest nieaktualny, a premiera ma zostać na liście powiadomień
+            ("transient", Value::from(song)),
             ("suppress-sound", Value::from(true)),
             ("desktop-entry", Value::from(app_name("Zenith"))),
         ]);
-        if let Some(img) = cover.as_deref().and_then(image_data) {
+        if let Some(img) = note.cover.as_deref().and_then(image_data) {
             hints.insert("image-data", img);
         }
         // treść przyjmuje znaczniki HTML, tytuł nie
-        let body = artist.replace('&', "&amp;").replace('<', "&lt;");
+        let body = note.body.replace('&', "&amp;").replace('<', "&lt;");
         let id: u32 = proxy()
             .and_then(|p| {
                 p.call(
                     "Notify",
                     &(
                         "Zenith",
-                        SHOWN.load(Ordering::SeqCst),
+                        if song {
+                            SHOWN.load(Ordering::SeqCst)
+                        } else {
+                            0
+                        },
                         app_name("zenith-player"),
-                        title,
+                        note.title.as_str(),
                         body,
                         ["default", ""].as_slice(),
                         hints,
@@ -295,7 +343,10 @@ mod imp {
                 )
             })
             .map_err(|e| e.to_string())?;
-        SHOWN.store(id, Ordering::SeqCst);
+        match note.release {
+            None => SHOWN.store(id, Ordering::SeqCst),
+            Some(open) => *RELEASE.lock().unwrap_or_else(|p| p.into_inner()) = (id, open),
+        }
         Ok(())
     }
 }
@@ -306,7 +357,7 @@ mod imp {
         false
     }
 
-    pub fn show(_: &tauri::AppHandle, _: &str, _: &str, _: Option<Vec<u8>>) -> Result<(), String> {
+    pub fn show(_: &tauri::AppHandle, _: super::Note) -> Result<(), String> {
         Err("unsupported".into())
     }
 }

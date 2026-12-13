@@ -5176,6 +5176,41 @@ button.modal-close-icon {
   padding: 0 var(--content-gutter);
 }
 
+/* tytuł strony z przełącznikiem albo wyborem kraju po prawej */
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 0 var(--content-gutter);
+}
+
+.page-head .moods-genres-heading {
+  flex: 1;
+  margin: 0;
+  padding: 0;
+}
+
+.explore-nav-btn[aria-pressed='true'] {
+  border-color: var(--accent-1);
+}
+
+.page-note {
+  margin: 4px 0 28px;
+  padding: 0 var(--content-gutter);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.page-note:empty {
+  margin: 0;
+}
+
+.sections-container.is-stale {
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
 .moods-genres-subheading {
   font-size: 20px;
   font-weight: 800;

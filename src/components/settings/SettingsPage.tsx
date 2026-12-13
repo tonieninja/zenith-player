@@ -39,6 +39,7 @@ import {
 } from '../../plugins/lyricsOverlay';
 import { DONATE_URL, GITHUB_RELEASES, GITHUB_REPO } from '../../utils/appUpdate';
 import { QUICK_PICKS_SHELF, type HiddenShelf } from '../../utils/feed';
+import { releaseNotify } from '../../utils/releases';
 import { AudioOutputSettings } from '../AudioOutputSettings';
 import { AutostartSetting } from '../AutostartSetting';
 import { AutoUpdateSetting } from '../AutoUpdateSetting';
@@ -396,6 +397,7 @@ type BodyProps = SettingsPageProps & {
 function SettingBody(p: BodyProps): ReactNode {
   const { entry: e, lang, name, desc, openOptions } = p;
   const t = translations[lang];
+  if (e.id === 'release-notify') return <ReleaseNotifySetting {...p} />;
   if (e.flag) return <FlagSetting {...p} flag={e.flag} />;
   switch (e.id) {
     case 'google-account':
@@ -619,13 +621,21 @@ function PluginSetting(p: BodyProps) {
   );
 }
 
-function NotifySetting(p: BodyProps) {
+function useBlockedNote(on: boolean, lang: Language): string {
   const [blocked, setBlocked] = useState(false);
   useEffect(() => {
-    if (p.on) void invoke<boolean>('song_notify_blocked').then(setBlocked, () => undefined);
-  }, [p.on]);
-  const note = p.on && blocked ? ` ${translations[p.lang].notifyBlocked}` : '';
-  return <PluginSetting {...p} desc={p.desc + note} />;
+    if (on) void invoke<boolean>('song_notify_blocked').then(setBlocked, () => undefined);
+  }, [on]);
+  return on && blocked ? ` ${translations[lang].notifyBlocked}` : '';
+}
+
+function NotifySetting(p: BodyProps) {
+  return <PluginSetting {...p} desc={p.desc + useBlockedNote(p.on, p.lang)} />;
+}
+
+function ReleaseNotifySetting(p: BodyProps) {
+  const note = useBlockedNote(releaseNotify.useValue(), p.lang);
+  return <FlagSetting {...p} flag={releaseNotify} desc={p.desc + note} />;
 }
 
 function FlagSetting({

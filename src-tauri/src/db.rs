@@ -60,6 +60,18 @@ CREATE TABLE IF NOT EXISTS feel(
   genre TEXT,
   at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS followed(
+  artist_id TEXT PRIMARY KEY,
+  checked INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS releases(
+  id TEXT PRIMARY KEY,
+  artist_id TEXT NOT NULL,
+  track TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  released INTEGER NOT NULL,
+  told INTEGER NOT NULL DEFAULT 0
+);
 ";
 
 pub fn init(app: &AppHandle) {

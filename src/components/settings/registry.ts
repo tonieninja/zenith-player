@@ -32,6 +32,7 @@ import { setColor, setTheme } from '../../utils/appearance';
 import { setCustomCssOn } from '../../utils/customCss';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
 import { autoplaySimilar } from '../../utils/queue';
+import { canNotify, releaseNotify } from '../../utils/releases';
 import { queryWords, searchText, textMatches, type SearchText } from '../../utils/settingsSearch';
 import { waveSeek } from '../../utils/waveform';
 import { resetAudioOutput } from '../AudioOutputSettings';
@@ -393,6 +394,12 @@ export const SETTINGS: SettingEntry[] = [
   },
   { id: 'system-tray', cat: 'system' },
   { id: 'track-notify', cat: 'system' },
+  {
+    id: 'release-notify',
+    cat: 'system',
+    text: ['releaseNotify', 'releaseNotifyDesc'],
+    flag: releaseNotify,
+  },
   { id: 'window-title', cat: 'system' },
   { id: 'zenith-links', cat: 'system' },
   { id: 'updates', cat: 'system', text: ['checkUpdates'], options: ['appVersion'] },
@@ -471,6 +478,8 @@ export function settingUnavailable(e: SettingEntry, t: Strings): string {
     const systems = (p.platforms ?? []).map((os) => OS_NAMES[os]).join(', ');
     return t.settingOnlyOn.replace('{systems}', () => systems);
   }
+  if (e.id === 'release-notify' && !canNotify())
+    return t.settingOnlyOn.replace('{systems}', () => 'Windows, Linux');
   if (e.engine && !isNativeAudio()) return t.settingNeedsEngine;
   if (e.id === 'keep-awake' && !keepAwakeSupported()) return t.settingNotHere;
   return '';

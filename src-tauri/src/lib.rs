@@ -1177,6 +1177,7 @@ pub fn run() {
                 windows::fit_first_open(&main);
             }
             tauri::async_runtime::spawn(stream_proxy::start_background());
+            innertube::releases::start(app.handle());
             potoken::init(app.handle());
             stream::init(app.handle());
             let handle = app.handle().clone();
@@ -1517,6 +1518,9 @@ pub fn run() {
             innertube::ytm_account,
             innertube::ytm_action,
             innertube::cover::playlist_cover,
+            innertube::releases::releases_follow,
+            innertube::releases::releases_list,
+            innertube::releases::releases_check,
             link_import::playlist_import_link,
             link_import::spotify_link_meta,
             user_plugins::user_plugins_list,

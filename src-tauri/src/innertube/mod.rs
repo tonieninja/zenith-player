@@ -16,14 +16,15 @@ use crate::scrobble_clean::credited_artist;
 
 pub mod cover;
 mod parse;
+pub mod releases;
 
 use parse::{
-    about_text, account_profile, artist_header, continuation_token, created_playlist_id,
-    extract_all_tracks, find_renderer, home_chips, is_generated_mix_id, like_status, mood_groups,
-    page_library, parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips,
-    related_browse_id, runs_text, says_logged_in, says_logged_out, search_chips, suggested_songs,
-    suggestions, suggestions_token, AccountProfile, ArtistHeader, Chip, Labels, MoodGroup,
-    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, Track,
+    about_text, account_profile, artist_header, chart_countries, continuation_token,
+    created_playlist_id, extract_all_tracks, find_renderer, home_chips, is_generated_mix_id,
+    like_status, mood_groups, page_library, parse_shelves, playlist_entries, playlist_head,
+    playlist_root, radio_chips, related_browse_id, runs_text, says_logged_in, says_logged_out,
+    search_chips, suggested_songs, suggestions, suggestions_token, AccountProfile, ArtistHeader,
+    Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, Track,
 };
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -137,6 +138,17 @@ fn request(ctx: &Ctx, fields: Value) -> Value {
 }
 
 async fn post(ctx: &Ctx, action: &str, body: &Value, secs: u64) -> Result<Reply, String> {
+    post_masked(ctx, action, body, secs, None).await
+}
+
+/// `fields` przycina odpowiedź po stronie YouTube do wymienionych pól.
+async fn post_masked(
+    ctx: &Ctx,
+    action: &str,
+    body: &Value,
+    secs: u64,
+    fields: Option<&str>,
+) -> Result<Reply, String> {
     let url = format!(
         "https://music.youtube.com/youtubei/v1/{action}?prettyPrint=false&key={}",
         ctx.api_key
@@ -151,6 +163,7 @@ async fn post(ctx: &Ctx, action: &str, body: &Value, secs: u64) -> Result<Reply,
         ("Accept", "*/*"),
         ("Accept-Language", accept.as_str()),
     ];
+    headers.extend(fields.map(|f| ("X-Goog-FieldMask", f)));
     // ciasteczka bez podpisu dałyby pół-zalogowaną sesję zamiast gościa
     if !auth.is_empty() {
         headers.extend([
@@ -221,6 +234,9 @@ pub struct BrowsePage {
     visitor: Option<String>,
     chips: Vec<Chip>,
     header: Option<ArtistHeader>,
+    /// Kraje, dla których są listy przebojów; tylko na ich stronie.
+    countries: Vec<String>,
+    country: Option<String>,
 }
 
 async fn browse_page(
@@ -237,18 +253,21 @@ async fn browse_page(
             let id = browse_id.unwrap_or_default();
             let mut f = json!({ "browseId": id });
             // samego `gl` strona przebojów nie słucha i daje kraj łącza
+            let params = params.filter(|p| !p.trim().is_empty());
             if id == "FEmusic_charts" {
-                let country = crate::region::content(ctx.lang.gl);
+                let country = params.unwrap_or_else(|| crate::region::content(ctx.lang.gl).into());
                 f["formData"] = json!({ "selectedValues": [country] });
-            }
-            if let Some(p) = params.filter(|p| !p.trim().is_empty()) {
+            } else if let Some(p) = params {
                 f["params"] = json!(p);
             }
             f
         }
     };
     let data = browse(ctx, fields, visitor.as_deref()).await?;
+    let (countries, country) = chart_countries(&data);
     Ok(BrowsePage {
+        countries,
+        country,
         sections: parse_shelves(&data, l),
         next: continuation_token(&data),
         visitor: data["responseContext"]["visitorData"]

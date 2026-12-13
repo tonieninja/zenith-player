@@ -946,6 +946,65 @@ fn extract_items(contents: &[Value], l: &Labels) -> Vec<Track> {
     items
 }
 
+/// Kraje z listy rozwijanej na stronie przebojów i ten, który YouTube wybrał.
+pub fn chart_countries(data: &Value) -> (Vec<String>, Option<String>) {
+    let picks = arr(&data["frameworkUpdates"]["entityBatchUpdate"]["mutations"])
+        .iter()
+        .map(|m| &m["payload"]["musicFormBooleanChoice"])
+        .filter_map(|c| Some((text(&c["opaqueToken"])?.to_string(), c["selected"] == true)));
+    let (mut all, mut chosen) = (Vec::new(), None);
+    for (code, on) in picks {
+        if on {
+            chosen = Some(code.clone());
+        }
+        all.push(code);
+    }
+    (all, chosen)
+}
+
+pub struct ReleaseRow {
+    pub track: Track,
+    /// „Singiel” albo „EP” w języku aplikacji; półka albumów nie podaje nic.
+    pub kind: String,
+    pub year: i32,
+}
+
+/// Półki z płytami na stronie wykonawcy, każda ułożona od najnowszych.
+pub fn release_shelves(data: &Value, l: &Labels) -> Vec<Vec<ReleaseRow>> {
+    let page = &data["contents"]["singleColumnBrowseResultsRenderer"]["tabs"][0]["tabRenderer"]
+        ["content"]["sectionListRenderer"]["contents"];
+    let row = |item: &Value| {
+        let runs = arr(&item["musicTwoRowItemRenderer"]["subtitle"]["runs"]);
+        let year = runs.last().and_then(|r| text(&r["text"]))?.trim();
+        let kind = runs.first().and_then(|r| text(&r["text"]))?.trim();
+        Some(ReleaseRow {
+            track: extract_items(std::slice::from_ref(item), l)
+                .into_iter()
+                .find(|t| t.id.starts_with("MPRE"))?,
+            kind: if kind == year { "" } else { kind }.into(),
+            year: year.parse().ok()?,
+        })
+    };
+    let shelves = arr(page).iter().map(|s| {
+        let items = arr(&s["musicCarouselShelfRenderer"]["contents"]);
+        items.iter().filter_map(row).collect::<Vec<_>>()
+    });
+    shelves.filter(|rows| !rows.is_empty()).collect()
+}
+
+/// Utwory albumu, które już można odtworzyć, i liczba wszystkich.
+pub fn tracks_out(album: &Value) -> (Vec<&str>, usize) {
+    let shelf = &album["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"]
+        ["sectionListRenderer"]["contents"][0]["musicShelfRenderer"];
+    let rows = arr(&shelf["contents"]);
+    let out = rows
+        .iter()
+        .map(|r| &r["musicResponsiveListItemRenderer"])
+        .filter(|r| !greyed(r))
+        .filter_map(|r| text(&r["playlistItemData"]["videoId"]));
+    (out.collect(), rows.len())
+}
+
 const SHELF_KEYS: [&str; 10] = [
     "musicCarouselShelfRenderer",
     "musicShelfRenderer",

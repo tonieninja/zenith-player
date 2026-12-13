@@ -1962,3 +1962,75 @@ fn restricted_mode_adds_the_safety_flag_next_to_the_client() {
     assert_eq!(safe["client"], client);
     assert_eq!(safe["user"]["enableSafetyMode"], true);
 }
+
+#[test]
+fn release_shelves_keep_albums_with_their_year_and_kind() {
+    let card = |id: &str, title: &str, sub: &[&str]| {
+        let runs: Vec<Value> = sub.iter().map(|t| json!({ "text": t })).collect();
+        json!({ "musicTwoRowItemRenderer": {
+            "title": { "runs": [{ "text": title }] },
+            "subtitle": { "runs": runs },
+            "navigationEndpoint": { "browseEndpoint": { "browseId": id, "browseEndpointContextSupportedConfigs": {
+                "browseEndpointContextMusicConfig": { "pageType": "MUSIC_PAGE_TYPE_ALBUM" }
+            } } }
+        } })
+    };
+    let shelf = |cards: Vec<Value>| json!({ "musicCarouselShelfRenderer": { "contents": cards } });
+    let page = json!({ "contents": { "singleColumnBrowseResultsRenderer": { "tabs": [{ "tabRenderer": {
+        "content": { "sectionListRenderer": { "contents": [
+            {},
+            shelf(vec![card("MPREb_1", "Long Play", &["2026"])]),
+            shelf(vec![
+                card("MPREb_2", "One Song", &["Singiel", " • ", "2025"]),
+                card("MPREb_3", "No Year", &["Singiel"]),
+            ]),
+            shelf(vec![card("VLPL1", "A Playlist", &["Playlista", " • ", "2025"])]),
+        ] } }
+    } }] } } });
+    let got: Vec<Vec<(String, String, i32)>> = parse::release_shelves(&page, &Labels::default())
+        .into_iter()
+        .map(|rows| {
+            rows.into_iter()
+                .map(|r| (r.track.title, r.kind, r.year))
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            vec![("Long Play".to_string(), String::new(), 2026)],
+            vec![("One Song".to_string(), "Singiel".to_string(), 2025)],
+        ]
+    );
+}
+
+#[test]
+fn greyed_songs_of_an_announced_album_are_not_out_yet() {
+    let row = |id: &str, out: bool| {
+        let mut r = json!({ "playlistItemData": { "videoId": id } });
+        if !out {
+            r["musicItemRendererDisplayPolicy"] =
+                json!("MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT");
+        }
+        json!({ "musicResponsiveListItemRenderer": r })
+    };
+    let album = json!({ "contents": { "twoColumnBrowseResultsRenderer": { "secondaryContents": {
+        "sectionListRenderer": { "contents": [{ "musicShelfRenderer": { "contents": [
+            row("a", true), row("b", false), row("c", true), row("d", false)
+        ] } }] }
+    } } } });
+    assert_eq!(parse::tracks_out(&album), (vec!["a", "c"], 4));
+    assert_eq!(parse::tracks_out(&json!({})), (vec![], 0));
+}
+
+#[test]
+fn the_charts_page_lists_countries_and_the_one_it_shows() {
+    let pick = |code: &str, on: bool| json!({ "payload": { "musicFormBooleanChoice": { "opaqueToken": code, "selected": on } } });
+    let page = json!({ "frameworkUpdates": { "entityBatchUpdate": { "mutations": [
+        { "payload": { "musicForm": {} } }, pick("ZZ", false), pick("PL", true)
+    ] } } });
+    let (all, chosen) = parse::chart_countries(&page);
+    assert_eq!(all, ["ZZ", "PL"]);
+    assert_eq!(chosen.as_deref(), Some("PL"));
+    assert_eq!(parse::chart_countries(&json!({})), (vec![], None));
+}
