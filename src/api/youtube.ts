@@ -3,6 +3,7 @@ import { storedFlag } from '../lyrics/flag';
 import { Language, LANGUAGES, translations } from '../i18n';
 import { getExploreLayout, moodLabel } from '../i18n/plugins';
 import { pickForYou } from '../utils/feed';
+import { forgetPlaylist } from '../utils/playlists';
 import { clearLyricsCache } from '../lyrics/fetch';
 import { isYouTubeVideoId } from '../utils/covers';
 
@@ -1827,6 +1828,7 @@ export async function deletePlaylist(id: string, lang: Language): Promise<void> 
   if (!isEditablePlaylist(id)) throw new Error('playlist not editable');
   await ytmAction('playlist/delete', { playlistId: toPlainPlaylistId(id) }, lang);
   rememberPlaylistDeleted(id);
+  forgetPlaylist(id);
   invalidateLibraryCache();
 }
 

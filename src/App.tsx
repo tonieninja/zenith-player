@@ -262,16 +262,14 @@ import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
 import { Select } from './components/ui/Select';
+import { SidebarPlaylists } from './components/SidebarPlaylists';
 import {
   addFolder,
-  groupPlaylists,
-  loadFolders,
+  arrangeLibrary,
   moveToFolder,
-  removeFolder,
+  playlistShelf,
   renameFolder,
-  saveFolders,
-  toggleFolder,
-  type FolderState,
+  type Pin,
   committedPlaylistDescription,
   committedPlaylistTitle,
   isCommitKey,
@@ -477,7 +475,6 @@ import {
   Heart,
   ListPlus,
   Check,
-  MoreHorizontal,
   Settings,
   Puzzle,
   PanelLeftClose,
@@ -494,8 +491,6 @@ import {
   Minimize2,
   LogOut,
   Loader2,
-  Folder,
-  FolderOpen,
   Archive,
   HardDrive,
   LifeBuoy,
@@ -804,7 +799,8 @@ export default function App() {
     added?: string[];
     last?: string | null;
   } | null>(null);
-  const [localLibOpen, setLocalLibOpen] = useState(false);
+  // numer otwiera od razu tę kolekcję, np. z przypiętej pozycji w pasku
+  const [localLibOpen, setLocalLibOpen] = useState<number | 'all' | null>(null);
   const [libCollections, setLibCollections] = useState<Collection[]>([]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
@@ -831,11 +827,7 @@ export default function App() {
   const [plEditTitle, setPlEditTitle] = useState('');
   const [plEditBusy, setPlEditBusy] = useState(false);
   const [plEditError, setPlEditError] = useState(false);
-  const [plFolders, setPlFolders] = useState<FolderState>(() => loadFolders());
-  const updateFolders = useCallback((next: FolderState) => {
-    setPlFolders(next);
-    saveFolders(next);
-  }, []);
+  const plShelf = playlistShelf.useValue();
   const [fdEdit, setFdEdit] = useState<
     { mode: 'move'; plId: string; target: string } | { mode: 'rename'; folderId: string } | null
   >(null);
@@ -843,13 +835,13 @@ export default function App() {
   const submitFolderEdit = () => {
     if (!fdEdit) return;
     if (fdEdit.mode === 'rename') {
-      if (fdName.trim()) updateFolders(renameFolder(plFolders, fdEdit.folderId, fdName));
+      if (fdName.trim()) playlistShelf.set(renameFolder(plShelf, fdEdit.folderId, fdName));
     } else if (fdEdit.target === '__new') {
       if (!fdName.trim()) return;
-      const [withNew, id] = addFolder(plFolders, fdName);
-      updateFolders(moveToFolder(withNew, fdEdit.plId, id));
+      const [withNew, id] = addFolder(plShelf, fdName);
+      playlistShelf.set(moveToFolder(withNew, fdEdit.plId, id));
     } else {
-      updateFolders(moveToFolder(plFolders, fdEdit.plId, fdEdit.target || null));
+      playlistShelf.set(moveToFolder(plShelf, fdEdit.plId, fdEdit.target || null));
     }
     setFdEdit(null);
   };
@@ -7061,6 +7053,25 @@ export default function App() {
     [exploreSections, keepTrack]
   );
   const shownQuickPicks = useMemo(() => quickPicks.filter(keepTrack), [quickPicks, keepTrack]);
+  const sidebarPlaylists = useMemo(
+    () => userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
+    [userPlaylists]
+  );
+  const openPin = useCallback(
+    (item: Pin) => {
+      if (item.id.startsWith('lib:')) setLocalLibOpen(Number(item.id.slice(4)));
+      else if (sidebarClickPlan(item).kind === 'browse-page' && item.type !== 'artist')
+        void openCollectionPage(item);
+      else void handleItemClick(item);
+    },
+    [handleItemClick, openCollectionPage]
+  );
+  const shownLibrary = useMemo(() => {
+    const own = arrangeLibrary(plShelf, libSections, libCategory);
+    return libCategory === 'landing' && plShelf.pins?.length
+      ? [{ id: 'pinned', title: t.pinned, items: plShelf.pins }, ...own]
+      : own;
+  }, [plShelf, libSections, libCategory, t]);
   const collectionPlainId = collectionPage ? toPlainPlaylistId(collectionPage.collection.id) : null;
   // „zapisane” playlisty innych osób też są na liście użytkownika, a usuwać można tylko z własnej
   const ownPlaylist = userPlaylists.some(
@@ -7778,158 +7789,52 @@ export default function App() {
                 </button>
               )}
             </div>
-            <div
-              className={`nav-item playlist-link ${activeTab === 'mood' && activeMood === FAVORITES_ID ? 'active' : ''}`}
-              role="button"
-              tabIndex={0}
-              aria-label={t.favs}
-              title={t.favs}
-              onKeyDown={clickOnKey}
-              onClick={openFavorites}
+            <SidebarPlaylists
+              // „Polubione” z konta to te same utwory co Ulubione wyżej
+              playlists={sidebarPlaylists}
+              activeId={activeTab === 'mood' ? browseIdFromMood(activeMood) : null}
+              onOpen={openPin}
+              onEdit={(mode, pl) => {
+                setPlEditTitle(pl.title);
+                setPlEditError(false);
+                setPlEdit({ mode, pl });
+              }}
+              onMoveToFolder={(id) => {
+                setFdName('');
+                setFdEdit({ mode: 'move', plId: id, target: playlistShelf.get().assign[id] ?? '' });
+              }}
+              onRenameFolder={(f) => {
+                setFdName(f.name);
+                setFdEdit({ mode: 'rename', folderId: f.id });
+              }}
+              t={t}
             >
-              <Heart size={18} />
-              <span>{t.favs}</span>
-            </div>
-            <div
-              className="nav-item playlist-link"
-              role="button"
-              tabIndex={0}
-              aria-label={t.libMine}
-              title={t.libMine}
-              onKeyDown={clickOnKey}
-              onClick={() => setLocalLibOpen(true)}
-              data-testid="local-library-link"
-            >
-              <Archive size={18} />
-              <span>{t.libMine}</span>
-            </div>
-            {(() => {
-              const renderPl = (pl: Track) => (
-                <div
-                  key={pl.id}
-                  className={`nav-item playlist-link user-playlist-link${
-                    activeTab === 'mood' && activeMood === browseMoodId(pl.id) ? ' active' : ''
-                  }`}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={clickOnKey}
-                  onClick={() => {
-                    if (sidebarClickPlan(pl).kind === 'browse-page') {
-                      void openCollectionPage(pl);
-                      return;
-                    }
-                    void handleCollectionClick(pl);
-                  }}
-                  title={pl.title}
-                >
-                  {pl.cover ? (
-                    <img
-                      className="sidebar-pl-cover"
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      {...coverAttrs(pl, 'thumb')}
-                    />
-                  ) : (
-                    <ListMusic size={18} />
-                  )}
-                  <span>{pl.title}</span>
-                  {
-                    <PopoverMenu
-                      ariaLabel={t.playlistActions}
-                      trigger={<MoreHorizontal size={16} />}
-                      items={[
-                        {
-                          key: 'folder',
-                          label: t.moveToFolder,
-                          onSelect: () => {
-                            setFdName('');
-                            setFdEdit({
-                              mode: 'move',
-                              plId: pl.id,
-                              target: plFolders.assign[pl.id] ?? '',
-                            });
-                          },
-                        },
-                        ...(!isEditablePlaylist(pl.id)
-                          ? []
-                          : [
-                              {
-                                key: 'rename',
-                                label: t.renamePlaylist,
-                                onSelect: () => {
-                                  setPlEditTitle(pl.title);
-                                  setPlEditError(false);
-                                  setPlEdit({ mode: 'rename', pl });
-                                },
-                              },
-                              {
-                                key: 'delete',
-                                label: t.deletePlaylist,
-                                danger: true,
-                                onSelect: () => {
-                                  setPlEditError(false);
-                                  setPlEdit({ mode: 'delete', pl });
-                                },
-                              },
-                            ]),
-                      ]}
-                    />
-                  }
-                </div>
-              );
-              // „Liked music” z konta to te same utwory co Ulubione wyżej
-              const g = groupPlaylists(
-                plFolders,
-                userPlaylists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM')
-              );
-              return (
-                <>
-                  {plFolders.folders.map((f) => (
-                    <div key={f.id} className="playlist-folder">
-                      <div
-                        className="nav-item playlist-link user-playlist-link playlist-folder-head"
-                        role="button"
-                        tabIndex={0}
-                        aria-expanded={!f.collapsed}
-                        onKeyDown={clickOnKey}
-                        onClick={() => updateFolders(toggleFolder(plFolders, f.id))}
-                        title={f.name}
-                      >
-                        {f.collapsed ? <Folder size={18} /> : <FolderOpen size={18} />}
-                        <span>{f.name}</span>
-                        <PopoverMenu
-                          ariaLabel={t.playlistActions}
-                          trigger={<MoreHorizontal size={16} />}
-                          items={[
-                            {
-                              key: 'rename',
-                              label: t.renameFolder,
-                              onSelect: () => {
-                                setFdName(f.name);
-                                setFdEdit({ mode: 'rename', folderId: f.id });
-                              },
-                            },
-                            {
-                              key: 'delete',
-                              label: t.deleteFolder,
-                              danger: true,
-                              onSelect: () => updateFolders(removeFolder(plFolders, f.id)),
-                            },
-                          ]}
-                        />
-                      </div>
-                      {!f.collapsed && (
-                        <div className="playlist-folder-items">
-                          {(g.byFolder.get(f.id) ?? []).map(renderPl)}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                  {g.root.map(renderPl)}
-                </>
-              );
-            })()}
+              <div
+                className={`nav-item playlist-link ${activeTab === 'mood' && activeMood === FAVORITES_ID ? 'active' : ''}`}
+                role="button"
+                tabIndex={0}
+                aria-label={t.favs}
+                title={t.favs}
+                onKeyDown={clickOnKey}
+                onClick={openFavorites}
+              >
+                <Heart size={18} />
+                <span>{t.favs}</span>
+              </div>
+              <div
+                className="nav-item playlist-link"
+                role="button"
+                tabIndex={0}
+                aria-label={t.libMine}
+                title={t.libMine}
+                onKeyDown={clickOnKey}
+                onClick={() => setLocalLibOpen('all')}
+                data-testid="local-library-link"
+              >
+                <Archive size={18} />
+                <span>{t.libMine}</span>
+              </div>
+            </SidebarPlaylists>
           </div>
           <div className="sidebar-bottom-actions">
             <button
@@ -8484,7 +8389,7 @@ export default function App() {
                       {libCategory === 'local' && <LocalFilesSetting lang={lang} />}
                       {authBootstrapping || libLoading ? (
                         <LibrarySkeleton />
-                      ) : libSections.length === 0 ? (
+                      ) : shownLibrary.length === 0 ? (
                         <div className="empty-state-message">
                           <h2>{t.noResults}</h2>
                           <p>{t[LIB_EMPTY_KEYS[libCategory]]}</p>
@@ -8498,25 +8403,22 @@ export default function App() {
                           )}
                         </div>
                       ) : (
-                        libSections.map((section, sIdx) => {
+                        shownLibrary.map((section, sIdx) => {
                           const mixed = section.items.some((x) => x.type !== section.items[0].type);
                           return (
                             <section key={`${section.title}-${sIdx}`} className="library-section">
-                              {libSections.length > 1 && (
+                              {shownLibrary.length > 1 && (
                                 <h3 className="library-section-title">{section.title}</h3>
                               )}
                               <ResultList
                                 items={section.items}
                                 // w sekcji samych playlist plakietka „Playlista” przy każdym wierszu nic nie mówi
                                 badge={(item) => (mixed ? typeLabel(item.type) : null)}
-                                onClick={(item, e) =>
-                                  void handleItemClick(
-                                    item,
-                                    section.title,
-                                    section.items,
-                                    hitsPlayIcon(e)
-                                  )
-                                }
+                                onClick={(item, e) => {
+                                  if (item.id.startsWith('lib:')) return openPin(item);
+                                  const play = hitsPlayIcon(e);
+                                  void handleItemClick(item, section.title, section.items, play);
+                                }}
                               />
                             </section>
                           );
@@ -9199,12 +9101,13 @@ export default function App() {
         </ModalOverlay>
       )}
       <Suspense fallback={null}>
-        {localLibOpen && (
+        {localLibOpen !== null && (
           <LocalLibrary
             lang={lang}
-            onClose={() => setLocalLibOpen(false)}
+            start={localLibOpen === 'all' ? undefined : localLibOpen}
+            onClose={() => setLocalLibOpen(null)}
             onPlay={(tracks, index, title) => {
-              setLocalLibOpen(false);
+              setLocalLibOpen(null);
               if (tracks[index]) void handleItemClick(tracks[index], title, tracks);
             }}
           />
@@ -9712,7 +9615,7 @@ export default function App() {
                     ariaLabel={t.folder}
                     options={[
                       { value: '', label: t.noFolder },
-                      ...plFolders.folders.map((f) => ({ value: f.id, label: f.name })),
+                      ...plShelf.folders.map((f) => ({ value: f.id, label: f.name })),
                       { value: '__new', label: t.newFolder },
                     ]}
                     onChange={(v) => setFdEdit({ ...fdEdit, target: String(v) })}

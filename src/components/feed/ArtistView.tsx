@@ -7,6 +7,8 @@ import { ctxTrackAttr } from '../../utils/tracks';
 import { SectionRow } from './FeedCarousel';
 import { SkeletonText } from '../FeedUI';
 import { RowPlayIcon } from '../ui/NowPlayingMark';
+import { isPinned, playlistShelf } from '../../utils/playlists';
+import { PinButton, pinAndTell } from '../SidebarPlaylists';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { CopyLinkButton, LibraryButton, type OnSave } from './CollectionActions';
 
@@ -79,6 +81,7 @@ export const ArtistView = memo(function ArtistView({
     header.subscribers && t.artistSubscribers.replace('{n}', () => header.subscribers),
     header.listeners,
   ].filter(Boolean);
+  const shelf = playlistShelf.useValue();
   const hasAvatar = !!(avatar.cover || avatar.coverLarge || avatar.coverSmall);
   const canPlay = !!header.songsId || !!top?.items.length;
 
@@ -158,6 +161,19 @@ export const ArtistView = memo(function ArtistView({
                 t={t}
               />
             )}
+            <PinButton
+              className="primary-action-btn artist-action-btn is-icon"
+              on={isPinned(shelf, avatar.id)}
+              onClick={() =>
+                pinAndTell(
+                  { ...avatar, type: 'artist', title: header.name || avatar.title },
+                  {
+                    pinsFull: t.pinsFull,
+                  }
+                )
+              }
+              t={{ pin: t.pin, unpin: t.unpin }}
+            />
             <CopyLinkButton url={`https://music.youtube.com/channel/${avatar.id}`} t={t} />
           </div>
         </div>

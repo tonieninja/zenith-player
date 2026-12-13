@@ -1,3 +1,7 @@
+import { useSyncExternalStore } from 'react';
+import type { Track } from '../api/youtube';
+import { reorder } from './reorder';
+
 export interface PlaylistFolder {
   id: string;
   name: string;
@@ -6,7 +10,18 @@ export interface PlaylistFolder {
 export interface FolderState {
   folders: PlaylistFolder[];
   assign: Record<string, string>;
+  pins?: Pin[];
+  hidden?: string[];
+  /** Własna kolejność; listy, której tu nie ma, szukać na górze. */
+  order?: string[];
 }
+
+/** Przypięta playlista, album, wykonawca albo, z id `lib:<numer>`, kolekcja z Mojej biblioteki. */
+export type Pin = Pick<Track, 'id' | 'type' | 'title' | 'artist' | 'cover'>;
+export const MAX_PINS = 6;
+
+// biblioteka podaje id z przedrostkiem VL, a strona playlisty bywa otwarta bez niego
+const bare = (id: string) => (id.startsWith('VL') ? id.slice(2) : id);
 
 const KEY = 'zenith.playlistFolders';
 
@@ -20,8 +35,118 @@ export function loadFolders(): FolderState {
   return { folders: [], assign: {} };
 }
 
-export function saveFolders(s: FolderState) {
-  localStorage.setItem(KEY, JSON.stringify(s));
+let shelf: FolderState | null = null;
+const listeners = new Set<() => void>();
+
+/** Foldery, przypięcia, ukryte i kolejność playlist; tylko na tym komputerze. */
+export const playlistShelf = {
+  get: () => (shelf ??= loadFolders()),
+  set(next: FolderState) {
+    shelf = next;
+    localStorage.setItem(KEY, JSON.stringify(next));
+    listeners.forEach((l) => l());
+  },
+  useValue: () =>
+    useSyncExternalStore((cb) => {
+      listeners.add(cb);
+      return () => void listeners.delete(cb);
+    }, playlistShelf.get),
+};
+
+export const isPinned = (s: FolderState, id: string) =>
+  !!s.pins?.some((p) => bare(p.id) === bare(id));
+
+/** Null, gdy nie ma już miejsca na kolejne przypięcie. */
+export function togglePin(s: FolderState, item: Pin): FolderState | null {
+  const pins = s.pins ?? [];
+  if (isPinned(s, item.id)) return { ...s, pins: pins.filter((p) => bare(p.id) !== bare(item.id)) };
+  if (pins.length >= MAX_PINS) return null;
+  const { id, type, title, artist, cover } = item;
+  return { ...s, pins: [...pins, { id, type, title, artist, cover }] };
+}
+
+export const movePin = (s: FolderState, from: number, to: number): FolderState => ({
+  ...s,
+  pins: reorder(s.pins ?? [], from, to),
+});
+
+export const isHidden = (s: FolderState, id: string) => !!s.hidden?.includes(bare(id));
+
+export function setHidden(s: FolderState, id: string, on: boolean): FolderState {
+  const rest = (s.hidden ?? []).filter((h) => h !== bare(id));
+  return { ...s, hidden: on ? [...rest, bare(id)] : rest };
+}
+
+/** Playlista usunięta z konta; bez tego przypięcie zostałoby i prowadziło do pustej strony. */
+export function forgetPlaylist(id: string) {
+  const s = playlistShelf.get();
+  if (!isPinned(s, id) && !isHidden(s, id)) return;
+  const open = setHidden(s, id, false);
+  playlistShelf.set({ ...open, pins: open.pins?.filter((p) => bare(p.id) !== bare(id)) });
+}
+
+/** Przypięte kolekcje z Mojej biblioteki idą za zmianą nazwy i za usunięciem. */
+export function syncLibraryPins(cols: { id: number; name: string }[]) {
+  const s = playlistShelf.get();
+  const names = new Map(cols.map((c) => [`lib:${c.id}`, c.name]));
+  const pins = s.pins?.flatMap((p) => {
+    if (!p.id.startsWith('lib:')) return [p];
+    const title = names.get(p.id);
+    return title === undefined ? [] : [title === p.title ? p : { ...p, title }];
+  });
+  if (pins?.some((p, i) => p !== s.pins![i]) || pins?.length !== s.pins?.length)
+    playlistShelf.set({ ...s, pins });
+}
+
+/** Własna kolejność; nowej listy w niej nie ma, więc staje na górze, jak w YouTube Music. */
+export function arrangePlaylists<T extends { id: string }>(s: FolderState, items: T[]): T[] {
+  if (!s.order) return items;
+  const pos = new Map(s.order.map((id, i) => [id, i]));
+  const at = (x: T) => pos.get(bare(x.id)) ?? -1;
+  return [...items].sort((a, b) => at(a) - at(b));
+}
+
+/** Przestawia wiersz w widocznej liście (folderze albo reszcie), a kolejność zapisuje dla wszystkich. */
+export function movePlaylist<T extends { id: string }>(
+  s: FolderState,
+  all: T[],
+  shown: T[],
+  from: number,
+  to: number
+): FolderState {
+  const moved = shown[from];
+  if (!moved || !shown[to] || from === to) return s;
+  const list = reorder(shown, from, to);
+  const order = arrangePlaylists(s, all)
+    .map((x) => bare(x.id))
+    .filter((id) => id !== bare(moved.id));
+  const next = list[to + 1];
+  const at = next ? order.indexOf(bare(next.id)) : order.indexOf(bare(list[to - 1].id)) + 1;
+  order.splice(at, 0, bare(moved.id));
+  return { ...s, order };
+}
+
+/** Biblioteka: przypięte na górze, ukryte playlisty znikają, a lista playlist ma własną kolejność. */
+export function arrangeLibrary<S extends { items: Track[] }>(
+  s: FolderState,
+  sections: S[],
+  category: string
+): S[] {
+  if (!s.pins?.length && !s.hidden?.length && !s.order) return sections;
+  if (['songs', 'history', 'local'].includes(category)) return sections;
+  const rank = (x: Track) => {
+    const i = s.pins?.findIndex((p) => bare(p.id) === bare(x.id)) ?? -1;
+    return i < 0 ? MAX_PINS : i;
+  };
+  return sections
+    .map((sec) => {
+      const seen = sec.items.filter((x) => x.type !== 'playlist' || !isHidden(s, x.id));
+      // pierwsza strona pokazuje ostatnio używane, więc jej kolejności własna nie zmienia
+      if (category === 'landing') return { ...sec, items: seen };
+      const own = category === 'playlists' ? arrangePlaylists(s, seen) : seen;
+      return { ...sec, items: [...own].sort((a, b) => rank(a) - rank(b)) };
+    })
+    .filter((sec) => sec.items.length);
 }
 
 export function addFolder(s: FolderState, name: string): [FolderState, string] {
@@ -59,19 +184,26 @@ export function moveToFolder(
   return { ...s, assign };
 }
 
+/** Podział paska bocznego; przypięte stoją osobno na górze, więc tu ich nie ma. */
 export function groupPlaylists<T extends { id: string }>(
   s: FolderState,
   items: T[]
-): { root: T[]; byFolder: Map<string, T[]> } {
+): { root: T[]; byFolder: Map<string, T[]>; hidden: T[] } {
   const byFolder = new Map<string, T[]>(s.folders.map((f) => [f.id, []]));
   const root: T[] = [];
-  for (const it of items) {
+  const hidden: T[] = [];
+  for (const it of arrangePlaylists(s, items)) {
+    if (isPinned(s, it.id)) continue;
+    if (isHidden(s, it.id)) {
+      hidden.push(it);
+      continue;
+    }
     const f = s.assign[it.id];
     const bucket = f ? byFolder.get(f) : undefined;
     if (bucket) bucket.push(it);
     else root.push(it);
   }
-  return { root, byFolder };
+  return { root, byFolder, hidden };
 }
 
 const TITLE_MAX = 150;

@@ -517,6 +517,28 @@ button.nav-item {
   object-fit: cover;
 }
 
+.sidebar-pl-cover.is-round {
+  border-radius: 50%;
+}
+
+.sidebar-pins {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgb(var(--ink) / 0.08);
+}
+
+.sidebar-hidden-toggle {
+  width: 100%;
+  border: none;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+}
+
+.sidebar-hidden {
+  opacity: 0.6;
+}
+
 .settings-toggle-row {
   flex-wrap: wrap;
   gap: 12px;
