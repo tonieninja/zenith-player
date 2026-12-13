@@ -351,6 +351,50 @@ fn an_episode_keeps_its_show_date_and_length_apart() {
 }
 
 #[test]
+fn credits_keep_every_name_under_its_heading() {
+    let part = |title: &str, names: Value| {
+        json!({ "dismissableDialogContentSectionRenderer": {
+            "title": { "runs": [{ "text": title }] }, "subtitle": { "runs": names } } })
+    };
+    let page = json!({ "onResponseReceivedActions": [{ "openPopupAction": { "popup": {
+        "dismissableDialogRenderer": { "title": "Song credits", "sections": [
+            part("Written by", json!([{ "text": "Ann" }, { "text": "\n" }, { "text": "Bob \"B\"" }])),
+            part("Produced by", json!([])),
+        ] } } } }] });
+    assert_eq!(
+        serde_json::to_value(song_credits(&page)).unwrap(),
+        json!([{ "title": "Written by", "names": ["Ann", "Bob \"B\""] }])
+    );
+    assert!(song_credits(&json!({})).is_empty());
+}
+
+#[test]
+fn the_taste_page_lists_artists_with_their_form_values() {
+    let item = |name: &str| {
+        json!({ "tastebuilderItemRenderer": {
+            "title": { "runs": [{ "text": name }] },
+            "thumbnailRenderer": { "musicThumbnailRenderer": { "thumbnail": { "thumbnails": [
+                { "url": "s", "width": 60, "height": 60 }, { "url": "b", "width": 226, "height": 226 }
+            ] } } },
+            "selectionFormValue": format!("s-{name}"), "impressionFormValue": format!("i-{name}"),
+        } })
+    };
+    let list = |items: Value| json!({ "tastebuilderItemListRenderer": { "contents": items } });
+    let page = json!({ "contents": { "tastebuilderRenderer": { "contents": [
+        list(json!([item("A"), {}])), list(json!([item("B")]))
+    ] } } });
+    let got = serde_json::to_value(taste_picks(&page)).unwrap();
+    assert_eq!(
+        got[0],
+        json!({ "name": "A", "cover": "b", "selection": "s-A", "impression": "i-A" })
+    );
+    assert_eq!(
+        (got.as_array().unwrap().len(), &got[1]["name"]),
+        (2, &json!("B"))
+    );
+}
+
+#[test]
 fn an_episode_description_gets_its_full_links_back() {
     let link = json!({ "text": "https://example.com/very-long…", "navigationEndpoint": {
         "urlEndpoint": { "url": "https://example.com/very-long-address" } } });

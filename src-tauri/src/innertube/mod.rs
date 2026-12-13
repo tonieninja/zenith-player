@@ -26,9 +26,9 @@ use parse::{
     continuation_token, created_playlist_id, episode_about, extract_all_tracks, find_renderer,
     home_chips, is_generated_mix_id, is_video_id, like_status, mood_groups, page_library,
     parse_shelves, playlist_entries, playlist_head, playlist_root, radio_chips, related_browse_id,
-    says_logged_in, says_logged_out, search_chips, suggested_songs, suggestions, suggestions_token,
-    AccountProfile, ArtistHeader, Chip, Labels, MoodGroup, PlaylistEntry, PlaylistHead, RadioChip,
-    Section, Suggestions, Track,
+    says_logged_in, says_logged_out, search_chips, song_credits, suggested_songs, suggestions,
+    suggestions_token, taste_picks, AccountProfile, ArtistHeader, Chip, Credits, Labels, MoodGroup,
+    PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track,
 };
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -511,6 +511,44 @@ pub async fn ytm_episode_about(
     let ctx = Ctx::new(&webview, &lang)?;
     let page = json!({ "browseId": format!("MPED{video_id}") });
     Ok(episode_about(&post_json(&ctx, "browse", page, 14).await?))
+}
+
+#[tauri::command]
+pub async fn ytm_credits(
+    webview: Webview,
+    lang: String,
+    video_id: String,
+) -> Result<Vec<Credits>, String> {
+    if !is_video_id(&video_id) {
+        return Err("bad id".into());
+    }
+    let ctx = Ctx::new(&webview, &lang)?;
+    let page = json!({ "browseId": format!("MPTC{video_id}") });
+    Ok(song_credits(&post_json(&ctx, "browse", page, 14).await?))
+}
+
+#[tauri::command]
+pub async fn ytm_taste(webview: Webview, lang: String) -> Result<Vec<TastePick>, String> {
+    let ctx = Ctx::new(&webview, &lang)?;
+    let page = json!({ "browseId": "FEmusic_tastebuilder" });
+    Ok(taste_picks(&post_json(&ctx, "browse", page, 14).await?))
+}
+
+/// Wybór trafia do konta razem z tym, co pokazano, bo tak liczy go strona YouTube Music.
+#[tauri::command]
+pub async fn ytm_taste_save(
+    webview: Webview,
+    lang: String,
+    shown: Vec<String>,
+    picked: Vec<String>,
+) -> Result<(), String> {
+    let ctx = Ctx::new(&webview, &lang)?;
+    if ctx.authorization().is_empty() {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let form = json!({ "impressionValues": shown, "selectedValues": picked });
+    let page = json!({ "browseId": "FEmusic_home", "formData": form });
+    post_json(&ctx, "browse", page, 14).await.map(drop)
 }
 
 #[derive(Serialize, Default, Debug)]

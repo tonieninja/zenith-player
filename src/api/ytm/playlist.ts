@@ -5,6 +5,7 @@ import { dropExpired, libraryEpoch, playlistCache, playlistHeads } from './cache
 import {
   isEditablePlaylist,
   isGeneratedMixId,
+  isOwnMix,
   playlistBrowseCandidates,
   toPlainPlaylistId,
 } from './ids';
@@ -104,6 +105,11 @@ export async function loadPlaylistItems(
   isStale?: () => boolean,
   fresh = false
 ): Promise<PlaylistLoad> {
+  if (isOwnMix(browseId)) {
+    const items = await (await import('../ownMixes')).ownMixTracks(browseId, lang);
+    onPage?.(items);
+    return { items, status: items.length ? 'ok' : 'empty' };
+  }
   const cacheKey = `${browseId}:${lang}`;
   const cacheable = isEditablePlaylist(browseId);
   const hit = cacheable && !fresh ? playlistCache.get(cacheKey) : undefined;

@@ -134,6 +134,7 @@ export type SettingsPageProps = {
   account: { name: string; email?: string; avatarUrl?: string } | null;
   onSignIn: () => void;
   onSignOut: () => void;
+  onTaste: () => void;
   onImportSession: () => Promise<boolean>;
   onRememberLogin: () => Promise<void>;
   discordClientId: string;
@@ -435,6 +436,14 @@ function SettingBody(p: BodyProps): ReactNode {
             onClick={p.account ? p.onSignOut : p.onSignIn}
           >
             {p.account ? t.logout : t.signIn}
+          </button>
+        </SettingRow>
+      );
+    case 'music-taste':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <button type="button" className="np-cancel-btn" onClick={p.onTaste}>
+            {t.tasteChoose}
           </button>
         </SettingRow>
       );

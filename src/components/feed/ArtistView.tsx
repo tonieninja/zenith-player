@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
-import { Play, Radio, Shuffle } from 'lucide-react';
+import { Play, Radio, Shuffle, SlidersHorizontal } from 'lucide-react';
 import type { ArtistHeader, Section, Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
 import { formatTime } from '../../utils/playback';
@@ -62,6 +62,7 @@ export const ArtistView = memo(function ArtistView({
   onItemClick,
   onPlay,
   onShowAll,
+  onRadioMany,
   onMore,
   onSave,
   t,
@@ -72,6 +73,8 @@ export const ArtistView = memo(function ArtistView({
   onItemClick: ItemClick;
   onPlay: (mode: ArtistPlayMode) => void;
   onShowAll: () => void;
+  /** Radio z tego wykonawcy i kilku dobranych. */
+  onRadioMany: () => void;
   onMore?: (section: Section) => void;
   onSave: OnSave;
   t: Record<string, string>;
@@ -151,6 +154,17 @@ export const ArtistView = memo(function ArtistView({
                 onClick={() => onPlay('radio')}
               >
                 <Radio size={18} /> {t.artistRadio}
+              </button>
+            )}
+            {header.radioId && (
+              <button
+                type="button"
+                className="primary-action-btn artist-action-btn is-icon"
+                aria-label={t.radioMany}
+                title={t.radioMany}
+                onClick={onRadioMany}
+              >
+                <SlidersHorizontal size={18} />
               </button>
             )}
             {header.channelId && (

@@ -89,7 +89,7 @@ describe('coverAttrs', () => {
 
   it('never leaves src empty, so the loading shimmer always ends', () => {
     expect(coverAttrs({ id: 'abcdefghijk' }, 'thumb').src).toBe(
-      'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg'
+      'https://i.ytimg.com/vi/abcdefghijk/mqdefault.jpg'
     );
     expect(isPlaceholderCover(coverAttrs({ id: 'MPREb_x1y2z3' }).src)).toBe(true);
   });

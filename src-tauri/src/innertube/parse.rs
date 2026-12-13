@@ -736,6 +736,63 @@ fn with_refs(mut track: Track, refs: Refs) -> Track {
     track
 }
 
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Credits {
+    title: String,
+    names: Vec<String>,
+}
+
+/// Wykonawcy, autorzy, producenci i wytwórnia; pusto przy teledysku i pliku użytkownika.
+pub fn song_credits(page: &Value) -> Vec<Credits> {
+    let dialog = find_renderer(
+        &page["onResponseReceivedActions"],
+        "dismissableDialogRenderer",
+    )
+    .unwrap_or(&NULL);
+    arr(&dialog["sections"])
+        .iter()
+        .map(|s| &s["dismissableDialogContentSectionRenderer"])
+        .map(|s| Credits {
+            title: runs_text(&s["title"]),
+            names: runs_text(&s["subtitle"])
+                .lines()
+                .map(str::trim)
+                .filter(|n| !n.is_empty())
+                .map(String::from)
+                .collect(),
+        })
+        .filter(|c| !c.names.is_empty())
+        .collect()
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct TastePick {
+    name: String,
+    cover: String,
+    selection: String,
+    impression: String,
+}
+
+/// Wykonawcy z pytania YouTube Music „kogo lubisz”; bez konta strona ich nie ma.
+pub fn taste_picks(page: &Value) -> Vec<TastePick> {
+    arr(&page["contents"]["tastebuilderRenderer"]["contents"])
+        .iter()
+        .flat_map(|l| arr(&l["tastebuilderItemListRenderer"]["contents"]))
+        .map(|i| &i["tastebuilderItemRenderer"])
+        .filter_map(|i| {
+            Some(TastePick {
+                name: non_empty(&runs_text(&i["title"]))?,
+                cover: thumbnails(i)
+                    .last()
+                    .map(|t| t.url.into())
+                    .unwrap_or_default(),
+                selection: text(&i["selectionFormValue"])?.into(),
+                impression: text(&i["impressionFormValue"])?.into(),
+            })
+        })
+        .collect()
+}
+
 pub fn episode_about(page: &Value) -> String {
     let shelf = &page["contents"]["twoColumnBrowseResultsRenderer"]["secondaryContents"];
     let about = find_renderer(shelf, "musicDescriptionShelfRenderer").unwrap_or(&NULL);

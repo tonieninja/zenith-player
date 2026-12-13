@@ -93,6 +93,8 @@ it('the setup offers signing in, and the import only to someone signed in', asyn
   await press(t.onbBack);
   await show(true);
   await press(t.onbNext);
+  expect(title()).toBe(t.tasteTitle);
+  await press(t.onbNext);
   expect(title()).toBe(t.onbImportTitle);
   await press(t.onbNext);
   expect(title()).toBe(t.onbChoicesTitle);

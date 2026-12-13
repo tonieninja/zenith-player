@@ -117,7 +117,7 @@ export async function saveAsPlaylist(
   await addToCollection(await saveCollection(null, name), tracks);
 }
 
-interface LibTrack {
+export interface LibTrack {
   id: string;
   title: string;
   artist: string;
@@ -129,7 +129,7 @@ interface LibTrack {
   tags: string[];
 }
 
-const toTrack = (t: LibTrack): Track => ({
+export const toTrack = (t: LibTrack): Track => ({
   id: t.id,
   type: 'track',
   title: t.title,

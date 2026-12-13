@@ -12,6 +12,7 @@ import {
 } from '../api/youtube';
 import { FOR_YOU_ID } from '../app/shared';
 import type { Account } from '../app/useAccount';
+import type { Dialogs } from '../app/useDialogs';
 import type { Browse } from '../app/useBrowse';
 import type { FeedState } from '../app/useFeedState';
 import type { HomeFeed } from '../app/useHome';
@@ -57,6 +58,7 @@ const OWN_LAYOUT = new Set<ViewTab>([
 interface FeedViewProps {
   feeds: FeedState;
   player: PlayerState;
+  dialogs: Dialogs;
   library: LibraryState;
   hasTaste: boolean;
   lang: Language;
@@ -78,6 +80,7 @@ interface FeedViewProps {
 export function FeedView({
   feeds,
   player,
+  dialogs,
   library,
   hasTaste,
   lang,
@@ -378,6 +381,9 @@ export function FeedView({
             onItemClick={handleItemClick}
             onPlay={playArtist}
             onShowAll={showArtistSongs}
+            onRadioMany={() =>
+              dialogs.setRadioSeeds([{ ...artistPage.avatar, title: artistHeader.name }])
+            }
             onMore={openShelfMore}
             onSave={(id, on) =>
               saveToLibrary(id, on, {

@@ -42,7 +42,11 @@ export function toPlainPlaylistId(id: string): string {
   return id.startsWith('VL') ? id.slice(2) : id;
 }
 
+/** Lista układana przez Zenitha: miks z historii albo radio z kilku wykonawców. */
+export const isOwnMix = (id: string) => id.startsWith('mix:');
+
 export function isEditablePlaylist(id: string): boolean {
+  if (isOwnMix(id)) return false;
   const plain = toPlainPlaylistId(id);
   return Boolean(plain) && !['LM', 'WL', 'SE', 'LL'].includes(plain) && !plain.startsWith('RD');
 }

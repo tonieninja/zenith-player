@@ -1,5 +1,6 @@
-import { useCallback, useMemo } from 'react';
-import type { Strings } from '../i18n';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { Section } from '../api/youtube';
+import type { Language, Strings } from '../i18n';
 import { filterSections } from '../plugins/hiddenTracks';
 import { arrangeLibrary, type FolderState } from '../utils/playlists';
 import { FOR_YOU_ID } from './shared';
@@ -13,6 +14,7 @@ interface ShownFeedsDeps {
   feeds: FeedState;
   library: LibraryState;
   plShelf: FolderState;
+  lang: Language;
   t: Strings;
   filter: TrackFilterState;
   nav: Navigation;
@@ -23,6 +25,7 @@ export function useShownFeeds({
   feeds,
   library,
   plShelf,
+  lang,
   t,
   filter,
   nav,
@@ -76,9 +79,25 @@ export function useShownFeeds({
     }
   }, [homeHeroTrack, handleItemClick, t.quickPicks, quickPicks]);
   const shownSections = useMemo(() => filterSections(sections, keepTrack), [sections, keepTrack]);
+  // miksy z historii liczą się przy każdym wejściu na Główną, bo zmieniają się z porą dnia
+  const [mixes, setMixes] = useState<Section[]>([]);
+  useEffect(() => {
+    if (activeTab !== 'home') return;
+    let live = true;
+    void import('../api/ownMixes')
+      .then((m) => m.ownMixShelf(lang))
+      .then(
+        (s) => live && setMixes(s),
+        () => undefined
+      );
+    return () => {
+      live = false;
+    };
+  }, [activeTab, lang]);
   const shownHome = useMemo(
-    () => filterSections(homeSections, keepTrack),
-    [homeSections, keepTrack]
+    () =>
+      filterSections([...homeSections.slice(0, 1), ...mixes, ...homeSections.slice(1)], keepTrack),
+    [homeSections, mixes, keepTrack]
   );
   const shownExplore = useMemo(
     () => filterSections(exploreSections, keepTrack),

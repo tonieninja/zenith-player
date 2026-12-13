@@ -35,12 +35,16 @@ describe('album page tracks', () => {
   it('keeps real artists and covers of playlist tracks', () => {
     const playlist: Track = { ...album, id: 'VLPL1', type: 'playlist', artist: 'Someone' };
     const own = 'https://i.ytimg.com/vi/x/hqdefault.jpg';
-    const [t] = withCollectionMeta(
+    const [t, bare] = withCollectionMeta(
       playlist,
-      [{ id: 'abcdefghijk', type: 'track', title: 'x', artist: 'Real', cover: own }],
+      [
+        { id: 'abcdefghijk', type: 'track', title: 'x', artist: 'Real', cover: own },
+        { id: 'bbbbbbbbbbb', type: 'track', title: 'y', artist: 'Real', cover: '' },
+      ],
       'Various artists'
     );
     expect(t.artist).toBe('Real');
     expect(t.cover).toBe(own);
+    expect([bare.cover, bare.coverLarge]).toEqual(['', undefined]);
   });
 });

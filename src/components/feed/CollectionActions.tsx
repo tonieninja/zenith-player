@@ -190,7 +190,7 @@ export function CollectionActions({
     menu.unshift({ key: 'radio', label: t.artistRadio, onSelect: () => onRadio(collection) });
 
   if (extra) menu.unshift(...extra);
-  if (/^(VL|PL|OLAK5uy|RDCLAK|MPREb|MPSP|lib:)/.test(collection.id))
+  if (/^(VL|PL|OLAK5uy|RDCLAK|MPREb|MPSP|lib:|mix:)/.test(collection.id))
     menu.unshift({
       key: 'pin',
       label: isPinned(shelf, collection.id) ? t.unpin : t.pin,

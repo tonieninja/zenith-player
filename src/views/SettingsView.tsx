@@ -53,7 +53,7 @@ export function SettingsView({
   const { handleItemClick } = playItems;
   const { libAuthed, libAccount } = library;
   const { handleLogin, importBrowserSession } = account;
-  const { setLogoutAsk, setPmOpen, setShowOnboarding } = dialogs;
+  const { setLogoutAsk, setPmOpen, setTasteOpen, setShowOnboarding } = dialogs;
   const { changeLanguage, changeRegion, showShelf } = home;
   const { hiddenShelves } = feeds;
   const {
@@ -79,6 +79,7 @@ export function SettingsView({
         account={libAuthed ? (libAccount ?? { name: t.loggedIn }) : null}
         onSignIn={() => void handleLogin()}
         onSignOut={() => setLogoutAsk(true)}
+        onTaste={() => setTasteOpen(true)}
         onImportSession={importBrowserSession}
         onRememberLogin={persistSessionIfWanted}
         discordClientId={discordClientId}

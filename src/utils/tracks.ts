@@ -183,7 +183,7 @@ export function withCollectionMeta(
     : '';
   // w albumie miniatura wideo to ta sama okładka w kadrze 4:3 z pasami, kwadrat z wyniku wygląda lepiej
   const swap = (url: string | undefined) =>
-    !url || isPlaceholderCover(url) || (album && url.includes('i.ytimg.com/vi/'));
+    album && (!url || isPlaceholderCover(url) || url.includes('i.ytimg.com/vi/'));
   return items.map((i) => ({
     ...i,
     artist: albumArtist && i.artist === variousArtists ? albumArtist : i.artist,

@@ -30,6 +30,7 @@ import { RegionSetting } from './RegionSetting';
 import { modalOpen } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 
+const TastePicker = lazy(() => import('./TastePicker').then((m) => ({ default: m.TastePicker })));
 const PlaylistImport = lazy(() =>
   import('./playlists/PlaylistImport').then((m) => ({ default: m.PlaylistImport }))
 );
@@ -212,8 +213,8 @@ export function Onboarding({
   }
 
   if (phase === 'setup') {
-    // import zapisuje playlisty na koncie, więc bez logowania ten krok nie miałby co zrobić
-    const steps = libAuthed ? ['account', 'import', 'choices'] : ['account', 'choices'];
+    // gust i import zapisują na koncie, więc bez logowania te kroki nie miałyby co zrobić
+    const steps = libAuthed ? ['account', 'taste', 'import', 'choices'] : ['account', 'choices'];
     const current = steps[Math.min(step, steps.length - 1)];
     const last = current === 'choices';
     const next = (label: string, style = 'primary') => (
@@ -277,6 +278,21 @@ export function Onboarding({
               </>
             )
           )}
+        </>
+      );
+    }
+    if (current === 'taste') {
+      return card(
+        null,
+        t.tasteTitle,
+        <>
+          <p className="onboarding-desc short" id="onb-desc">
+            {t.tasteDesc}
+          </p>
+          <Suspense fallback={null}>
+            <TastePicker lang={lang} onSaved={() => setStep((s) => s + 1)} />
+          </Suspense>
+          {nav(next(t.onbNext, 'ghost'))}
         </>
       );
     }

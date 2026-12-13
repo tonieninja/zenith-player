@@ -101,9 +101,9 @@ export function coverAttrs(
   // React pomija pusty src, a obrazek bez niego nie da load ani error, więc mieniłby się bez końca
   if (!src)
     src = isYouTubeVideoId(track.id)
-      ? `${YTIMG}${track.id}/hqdefault.jpg`
+      ? `${YTIMG}${track.id}/${big ? 'hq720' : 'mqdefault'}.jpg`
       : fileCover(track.id, px) || FALLBACK_AVATAR;
-  // hqdefault ma wbudowane czarne pasy widoczne w kwadratowym kadrze, a hq720 to czyste 16:9
+  // hqdefault ma czarne pasy widoczne w kwadratowym kadrze, a hq720 i mqdefault to czyste 16:9
   if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   const cached = cachedCoverUrl(src, px);
   return {

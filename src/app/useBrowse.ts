@@ -276,13 +276,22 @@ export function useBrowse({ feeds, lang, t, nav }: BrowseDeps) {
     setActiveMood(FOR_YOU_ID);
     setSections([]);
     const stale = () => seq !== feedSeqRef.current.mood;
+    let mixes: Section[] = [];
     let local: Section[] = [];
     let yt: Section[] = [];
     const show = () => {
-      if (stale() || !(local.length + yt.length)) return;
-      setSections([...local, ...yt]);
+      const all = [...mixes, ...local, ...yt];
+      if (stale() || !all.length) return;
+      setSections(all);
       setFeedTabLoading('mood', false);
     };
+    const fromMixes = import('../api/ownMixes')
+      .then((m) => m.ownMixShelf(lang))
+      .then((data) => {
+        mixes = data;
+        show();
+      })
+      .catch(() => undefined);
     const fromHistory = getLocalRecs(lang)
       .then((data) => {
         local = data;
@@ -302,7 +311,7 @@ export function useBrowse({ feeds, lang, t, nav }: BrowseDeps) {
         show();
       })
       .catch(() => undefined);
-    void Promise.all([fromHistory, fromYtm]).finally(() => {
+    void Promise.all([fromMixes, fromHistory, fromYtm]).finally(() => {
       if (!stale()) setFeedTabLoading('mood', false);
     });
   }, [
