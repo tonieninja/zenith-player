@@ -17,13 +17,13 @@ import {
   loadPlaylistDetails,
   moveAction,
   parseTrackCount,
-  reorder,
   toCsv,
   type PlaylistEntry,
   type PlaylistSummary,
   markOwned,
   preserveOwned,
 } from '../api/playlistManager';
+import { reorder } from '../utils/reorder';
 import {
   normalizeTitle,
   pickBest,

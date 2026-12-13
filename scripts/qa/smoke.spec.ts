@@ -69,7 +69,7 @@ test('shows the lyrics and follows the song', async ({ app }) => {
 
 test('keeps the queue and skips to the next song', async ({ app: { page } }) => {
   await page.locator('.queue-toggle-btn').click();
-  const rows = page.locator('.queue-drawer [data-queue-index]');
+  const rows = page.locator('.queue-drawer [data-reorder]');
   await expect(rows).toHaveCount(4);
   await page.locator('.queue-drawer-close').click();
   await page.locator('.up-next-item').first().click();

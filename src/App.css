@@ -6230,22 +6230,22 @@ html.sidebar-collapsed .nav-history {
   color: var(--text-primary);
 }
 
-.queue-drawer-list.is-reordering,
-.queue-drawer-list.is-reordering * {
+.is-reordering,
+.is-reordering * {
   cursor: grabbing !important;
   user-select: none;
 }
 
-.queue-drawer-item.is-dragging {
+[data-reorder].is-dragging {
   opacity: 0.45;
   background: rgb(var(--ink) / 0.06);
 }
 
-.queue-drawer-item.drop-before {
+[data-reorder].drop-before {
   box-shadow: inset 0 2px 0 0 var(--accent-1);
 }
 
-.queue-drawer-item.drop-after {
+[data-reorder].drop-after {
   box-shadow: inset 0 -2px 0 0 var(--accent-1);
 }
 

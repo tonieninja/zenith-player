@@ -1,14 +1,5 @@
-import {
-  Fragment,
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useReorder } from '../../hooks/useReorder';
 import { GripVertical, MoreHorizontal, Trash2, X } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
@@ -50,8 +41,6 @@ type QueueDrawerProps = {
   onTuneRadio?: (index: number) => void;
 };
 
-type DragState = { from: number; over: number; pointerId: number; startY: number; moved: boolean };
-
 export const QueueDrawer = memo(function QueueDrawer({
   open,
   queue,
@@ -72,9 +61,6 @@ export const QueueDrawer = memo(function QueueDrawer({
   onTuneRadio,
 }: QueueDrawerProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
-  const [drag, setDrag] = useState<DragState | null>(null);
-  const dragRef = useRef<DragState | null>(null);
-  const scrollRaf = useRef(0);
   const sections = useMemo(() => queueSections(queue, queueIndex), [queue, queueIndex]);
   const win = useWindowedList(open ? queue.length : 0, {
     scrollSelf: true,
@@ -102,24 +88,7 @@ export const QueueDrawer = memo(function QueueDrawer({
     list.scrollTop = Math.max(0, top - SECTION_HEIGHT - 12);
   });
 
-  const indexAtY = useCallback((clientY: number): number => {
-    const list = listRef.current;
-    if (!list) return -1;
-    const rows = Array.from(list.querySelectorAll<HTMLElement>('[data-queue-index]'));
-    if (!rows.length) return -1;
-    for (const row of rows) {
-      const r = row.getBoundingClientRect();
-      if (clientY < r.top + r.height / 2) return Number(row.dataset.queueIndex);
-    }
-    return Number(rows[rows.length - 1].dataset.queueIndex) + 1;
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
-    },
-    []
-  );
+  const { moving, grab, rowClass } = useReorder(listRef, queue.length, onReorder);
 
   // wiersz po przestawieniu montuje się od nowa (klucz z indeksem), więc fokus wraca do niego ręcznie
   const focusAfterMove = useRef<number | null>(null);
@@ -128,71 +97,11 @@ export const QueueDrawer = memo(function QueueDrawer({
     if (to === null) return;
     focusAfterMove.current = null;
     listRef.current
-      ?.querySelector<HTMLElement>(`[data-queue-index="${to}"] .queue-drawer-select`)
+      ?.querySelector<HTMLElement>(`[data-reorder="${to}"] .queue-drawer-select`)
       ?.focus();
   }, [queue]);
 
-  const stopAutoScroll = () => {
-    if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
-    scrollRaf.current = 0;
-  };
-
-  const autoScroll = (clientY: number) => {
-    stopAutoScroll();
-    const list = listRef.current;
-    if (!list) return;
-    const r = list.getBoundingClientRect();
-    const edge = 48;
-    const speed = clientY < r.top + edge ? -10 : clientY > r.bottom - edge ? 10 : 0;
-    if (!speed) return;
-    const step = () => {
-      list.scrollTop += speed;
-      scrollRaf.current = requestAnimationFrame(step);
-    };
-    scrollRaf.current = requestAnimationFrame(step);
-  };
-
-  const onHandleDown = (e: ReactPointerEvent<HTMLElement>, idx: number) => {
-    if (!onReorder || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    e.currentTarget.setPointerCapture(e.pointerId);
-    const next = { from: idx, over: idx, pointerId: e.pointerId, startY: e.clientY, moved: false };
-    dragRef.current = next;
-    setDrag(next);
-  };
-
-  const onHandleMove = (e: ReactPointerEvent<HTMLElement>) => {
-    const cur = dragRef.current;
-    if (!cur || cur.pointerId !== e.pointerId) return;
-    const moved = cur.moved || Math.abs(e.clientY - cur.startY) > 4;
-    const over = indexAtY(e.clientY);
-    autoScroll(e.clientY);
-    if (over === cur.over && moved === cur.moved) return;
-    const next = { ...cur, over: over < 0 ? cur.over : over, moved };
-    dragRef.current = next;
-    setDrag(next);
-  };
-
-  const finishDrag = (e: ReactPointerEvent<HTMLElement>, commit: boolean) => {
-    const cur = dragRef.current;
-    if (!cur || cur.pointerId !== e.pointerId) return;
-    stopAutoScroll();
-    if (e.currentTarget.hasPointerCapture(e.pointerId))
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    dragRef.current = null;
-    setDrag(null);
-    if (!commit || !cur.moved || !onReorder) return;
-    let to = cur.over;
-    if (to > cur.from) to -= 1;
-    to = Math.max(0, Math.min(queue.length - 1, to));
-    if (to !== cur.from) onReorder(cur.from, to);
-  };
-
   if (!open) return null;
-
-  const showSlot = (slot: number) =>
-    drag?.moved && drag.over === slot && slot !== drag.from && slot !== drag.from + 1;
 
   const sectionTitle = (kind: QueueSection['kind']) => {
     if (kind === 'now') return t.nowPlaying;
@@ -285,7 +194,7 @@ export const QueueDrawer = memo(function QueueDrawer({
         {queue.length > 1 && onReorder && <p className="queue-drawer-hint">{t.queueDragHint}</p>}
         <div
           ref={setListRef}
-          className={`queue-drawer-list${drag?.moved ? ' is-reordering' : ''}`}
+          className={`queue-drawer-list${moving ? ' is-reordering' : ''}`}
           role="list"
           onClickCapture={sel.onClickCapture}
         >
@@ -311,14 +220,12 @@ export const QueueDrawer = memo(function QueueDrawer({
                       </div>
                     )}
                     <div
-                      data-queue-index={idx}
+                      data-reorder={idx}
                       role="listitem"
                       className={[
                         'up-next-item queue-drawer-item',
                         idx === queueIndex ? 'active' : '',
-                        drag?.moved && drag.from === idx ? 'is-dragging' : '',
-                        showSlot(idx) ? 'drop-before' : '',
-                        idx === queue.length - 1 && showSlot(queue.length) ? 'drop-after' : '',
+                        rowClass(idx),
                       ]
                         .filter(Boolean)
                         .join(' ')}
@@ -331,7 +238,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                         if (!e.altKey) {
                           listRef.current
                             ?.querySelector<HTMLElement>(
-                              `[data-queue-index="${to}"] .queue-drawer-select`
+                              `[data-reorder="${to}"] .queue-drawer-select`
                             )
                             ?.focus();
                           return;
@@ -346,10 +253,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                           className="queue-drag-handle"
                           title={t.queueDragHandle}
                           aria-label={t.queueDragHandle}
-                          onPointerDown={(e) => onHandleDown(e, idx)}
-                          onPointerMove={onHandleMove}
-                          onPointerUp={(e) => finishDrag(e, true)}
-                          onPointerCancel={(e) => finishDrag(e, false)}
+                          {...grab(idx)}
                         >
                           <GripVertical size={16} />
                         </span>
@@ -359,9 +263,7 @@ export const QueueDrawer = memo(function QueueDrawer({
                         className="queue-drawer-select"
                         data-ctx-track={ctxTrackAttr(track)}
                         {...sel.row(idx)}
-                        onClick={() => {
-                          if (!drag) onSelectTrack(idx, track);
-                        }}
+                        onClick={() => onSelectTrack(idx, track)}
                       >
                         <img
                           loading="lazy"

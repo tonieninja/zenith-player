@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLatest } from '../hooks/useLatest';
+import { useReorder, type ReorderHandlers } from '../hooks/useReorder';
 import { fmtTotal, tracksLabel } from '../utils/playlists';
+import { reorder } from '../utils/reorder';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   ChevronLeft,
@@ -47,7 +49,6 @@ import {
   loadPlaylistDetails,
   moveEntry,
   removeEntries,
-  reorder,
   updatePlaylistDetails,
   type PlaylistDetails,
   type PlaylistEntry,
@@ -104,10 +105,6 @@ const asTracks = (list: PlaylistEntry[]): Track[] =>
   }));
 
 type PmRowActions = {
-  dragStart: (i: number) => void;
-  dragOver: (i: number) => boolean;
-  dragEnd: () => void;
-  drop: (i: number) => void;
   play: (i: number) => void;
   toggle: (key: string) => void;
 };
@@ -117,8 +114,8 @@ const PmTrackRow = memo(function PmTrackRow({
   index: i,
   rowKey,
   selected,
-  dropTarget,
-  dragging,
+  dragClass,
+  grab,
   canDrag,
   actions,
 }: {
@@ -126,31 +123,22 @@ const PmTrackRow = memo(function PmTrackRow({
   index: number;
   rowKey: string;
   selected: boolean;
-  dropTarget: boolean;
-  dragging: boolean;
+  dragClass: string;
+  grab: (i: number) => ReorderHandlers;
   canDrag: boolean;
   actions: PmRowActions;
 }) {
   return (
     <div
-      className={`pm-track ${selected ? 'sel' : ''} ${dropTarget ? 'drop' : ''} ${dragging ? 'dragging' : ''}`}
-      draggable={canDrag}
-      onDragStart={(ev) => {
-        actions.dragStart(i);
-        ev.dataTransfer.effectAllowed = 'move';
-        ev.dataTransfer.setData('text/plain', String(i));
-      }}
-      onDragOver={(ev) => {
-        if (actions.dragOver(i)) ev.preventDefault();
-      }}
-      onDragEnd={actions.dragEnd}
-      onDrop={(ev) => {
-        ev.preventDefault();
-        actions.drop(i);
-      }}
+      className={`pm-track ${selected ? 'sel' : ''} ${dragClass}`}
+      data-reorder={i}
       onDoubleClick={() => actions.play(i)}
     >
-      {canDrag && <GripVertical size={15} className="pm-grip" />}
+      {canDrag && (
+        <span className="pm-grip" aria-hidden {...grab(i)}>
+          <GripVertical size={15} />
+        </span>
+      )}
       <input
         type="checkbox"
         aria-label={e.title}
@@ -256,8 +244,7 @@ export function PlaylistManager({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [dragFrom, setDragFrom] = useState<number | null>(null);
-  const [dragOver, setDragOver] = useState<number | null>(null);
+  const tracksRef = useRef<HTMLDivElement | null>(null);
   const [spotifyOpen, setSpotifyOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(!!importLink);
   const reqRef = useRef(0);
@@ -577,26 +564,13 @@ export function PlaylistManager({
     });
 
   const rowStateRef = useLatest({
-    dragFrom,
     entries,
     active,
     onPlay,
-    onDrop: (to: number) => onDrop(to),
   });
   // stałe akcje: wiersze w memo renderują się tylko, gdy zmienia się ich własny stan, a nie cała lista
   const rowActions = useMemo<PmRowActions>(
     () => ({
-      dragStart: (i) => setDragFrom(i),
-      dragOver: (i) => {
-        if (rowStateRef.current.dragFrom === null) return false;
-        setDragOver(i);
-        return true;
-      },
-      dragEnd: () => {
-        setDragFrom(null);
-        setDragOver(null);
-      },
-      drop: (i) => rowStateRef.current.onDrop(i),
       play: (i) => {
         const r = rowStateRef.current;
         if (r.active) r.onPlay(asTracks(r.entries), i, r.active.title);
@@ -612,12 +586,9 @@ export function PlaylistManager({
     [rowStateRef]
   );
 
-  const onDrop = (to: number) => {
-    const from = dragFrom;
-    setDragFrom(null);
-    setDragOver(null);
+  const moveTrack = (from: number, to: number) => {
     // kolejna doczytana strona nadpisałaby zmianę zrobioną w trakcie ładowania
-    if (from === null || from === to || !active?.editable || !details || partial) return;
+    if (!active?.editable || !details || partial) return;
     const before = entries;
     const id = active.id;
     const req = reqRef.current;
@@ -630,6 +601,8 @@ export function PlaylistManager({
         if (req === reqRef.current) void openPlaylist(id);
       });
   };
+
+  const { moving, grab, rowClass } = useReorder(tracksRef, entries.length, moveTrack);
 
   const saveExport = (ext: PlaylistFile) =>
     run(async () => {
@@ -1007,7 +980,7 @@ export function PlaylistManager({
                   </div>
                 )}
 
-                <div className="pm-tracks">
+                <div ref={tracksRef} className={`pm-tracks${moving ? ' is-reordering' : ''}`}>
                   {detailState === 'loading' && (
                     <div className="pm-skeleton" aria-label={t.pmLoading}>
                       {Array.from({ length: 8 }, (_, i) => (
@@ -1031,8 +1004,8 @@ export function PlaylistManager({
                         index={i}
                         rowKey={k}
                         selected={selected.has(k)}
-                        dropTarget={dragOver === i}
-                        dragging={dragFrom === i}
+                        dragClass={rowClass(i)}
+                        grab={grab}
                         canDrag={active.editable && !partial && Boolean(e.setVideoId)}
                         actions={rowActions}
                       />

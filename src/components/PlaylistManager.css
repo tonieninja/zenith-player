@@ -346,13 +346,9 @@
 .pm-track.sel {
   background: rgba(120, 200, 255, 0.09);
 }
-.pm-track.drop {
-  border-top-color: rgba(120, 200, 255, 0.8);
-}
-.pm-track.dragging {
-  opacity: 0.4;
-}
 .pm-grip {
+  display: grid;
+  touch-action: none;
   color: rgb(var(--ink) / calc(0.35 + var(--text-boost)));
   cursor: grab;
   flex: none;
