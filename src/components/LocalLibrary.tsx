@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Download, FileUp, FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import {
+  Download,
+  FileUp,
+  FolderOpen,
+  ListFilter,
+  Pencil,
+  Plus,
+  Tag,
+  Trash2,
+  X,
+} from 'lucide-react';
 import type { Track } from '../api/youtube';
-import { listCollections, trackIn, type Collection } from '../api/library';
+import { readFeel, type QueueSortBy } from '../api/feel';
+import { allCollections, trackIn, type Collection } from '../api/library';
 import { errorText, translations, type Language } from '../i18n';
+import { SmartPlaylistDialog } from './SmartPlaylistDialog';
 import { ModalOverlay } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 import { SelectionBar } from './ui/SelectionBar';
 import { WindowedList } from './ui/WindowedList';
 import { coverAttrs } from '../utils/covers';
+import { useLatest } from '../hooks/useLatest';
 import { useSelection } from '../hooks/useSelection';
 import { pushToast } from './Toast';
 
@@ -231,7 +244,7 @@ export function LocalLibrary({
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const [rows, setRows] = useState<LibTrack[]>([]);
-  const [dialog, setDialog] = useState<'new' | Collection | null>(null);
+  const [dialog, setDialog] = useState<'new' | 'smart' | Collection | null>(null);
   const [tagging, setTagging] = useState<Track | null>(null);
   const [armedDelete, setArmedDelete] = useState<number | null>(null);
   useEffect(() => {
@@ -241,9 +254,11 @@ export function LocalLibrary({
   }, [armedDelete]);
 
   const refreshSide = useCallback(() => {
-    void listCollections().then(setCols);
+    void allCollections().then(setCols);
     void invoke<{ tag: string; count: number }[]>('lib_tags').then(setTags, () => undefined);
   }, []);
+  const current = view.kind === 'collection' ? cols.find((c) => c.id === view.id) : undefined;
+  const rule = current?.rule;
   const [rowsFailed, setRowsFailed] = useState(false);
   const rowsReq = useRef(0);
   const loadRows = useCallback(
@@ -274,9 +289,62 @@ export function LocalLibrary({
     },
     [view, search, sort]
   );
-  const refreshRows = () => loadRows(false);
+  const refreshRows = useCallback(() => loadRows(false), [loadRows]);
   useEffect(refreshSide, [refreshSide]);
   useEffect(() => loadRows(true), [loadRows]);
+
+  const smartId = rule && (rule.bpm || rule.genre) ? current.id : null;
+  const [pending, setPending] = useState<Track[]>([]);
+  const [checking, setChecking] = useState<{ done: number; total: number } | null>(null);
+  const checkRun = useRef(0);
+  const loadPending = useCallback(
+    (id: number) =>
+      invoke<LibTrack[]>('lib_smart_pending', { id }).then(
+        (l) => l.map(toTrack),
+        () => []
+      ),
+    []
+  );
+  const stopCheck = useCallback(() => {
+    checkRun.current++;
+    setChecking(null);
+  }, []);
+  const refreshRowsRef = useLatest(refreshRows);
+  const check = async (id: number, part: Track[]) => {
+    const run = ++checkRun.current;
+    const stopped = () => run !== checkRun.current;
+    const want: QueueSortBy[] = rule?.bpm ? ['tempo'] : [];
+    if (rule?.genre) want.push('genre');
+    let done = 0;
+    setChecking({ done, total: part.length });
+    const step = () => {
+      if (stopped()) return;
+      setChecking({ done: ++done, total: part.length });
+      if (done % 5 === 0) refreshRowsRef.current();
+    };
+    await readFeel(part, want, step, stopped);
+    if (stopped()) return;
+    setChecking(null);
+    refreshRowsRef.current();
+    setPending(await loadPending(id));
+  };
+  const checkRef = useLatest(check);
+  const savedRule = useRef<number | null>(null);
+  useEffect(() => {
+    setPending([]);
+    if (smartId === null) return;
+    let gone = false;
+    void loadPending(smartId).then((l) => {
+      if (gone) return;
+      setPending(l);
+      if (savedRule.current === smartId && l.length) void checkRef.current(smartId, l);
+      savedRule.current = null;
+    });
+    return () => {
+      gone = true;
+      stopCheck();
+    };
+  }, [smartId, view, loadPending, checkRef, stopCheck]);
 
   const importM3u = () =>
     void invoke<{ id: number | null; name: string; added: number; total: number } | null>(
@@ -315,7 +383,6 @@ export function LocalLibrary({
         (e) => pushToast(errorText(t, e), 'error')
       );
 
-  const current = view.kind === 'collection' ? cols.find((c) => c.id === view.id) : undefined;
   const title =
     view.kind === 'collection'
       ? (current?.name ?? '')
@@ -382,7 +449,11 @@ export function LocalLibrary({
                       onDoubleClick={() => setDialog(c)}
                     >
                       <span>{c.name}</span>
-                      <span className="local-lib-count">{c.count}</span>
+                      {c.rule ? (
+                        <ListFilter size={13} aria-label={t.smartLabel} />
+                      ) : (
+                        <span className="local-lib-count">{c.count}</span>
+                      )}
                     </button>
                   ))}
               </div>
@@ -393,6 +464,13 @@ export function LocalLibrary({
               onClick={() => setDialog('new')}
             >
               <Plus size={14} /> {t.libNewCollection}
+            </button>
+            <button
+              type="button"
+              className="local-lib-nav local-lib-add"
+              onClick={() => setDialog('smart')}
+            >
+              <ListFilter size={14} /> {t.smartNew}
             </button>
             <button type="button" className="local-lib-nav local-lib-add" onClick={importM3u}>
               <FileUp size={14} /> {t.libImportM3u}
@@ -429,7 +507,11 @@ export function LocalLibrary({
                 options={[
                   {
                     value: 'default',
-                    label: view.kind === 'collection' ? t.libSortOrder : t.libSortAdded,
+                    label: rule
+                      ? t.smartOrder
+                      : view.kind === 'collection'
+                        ? t.libSortOrder
+                        : t.libSortAdded,
                   },
                   { value: 'title', label: t.libSortTitle },
                   { value: 'artist', label: t.libSortArtist },
@@ -437,7 +519,7 @@ export function LocalLibrary({
                   { value: 'recent', label: t.libSortRecent },
                 ]}
               />
-              {current && current.count > 0 && (
+              {current && (rule ? rows.length : current.count) > 0 && (
                 <button
                   type="button"
                   className="np-cancel-btn"
@@ -452,8 +534,8 @@ export function LocalLibrary({
                 <button
                   type="button"
                   className="np-cancel-btn"
-                  aria-label={t.libRenameCollection}
-                  title={t.libRenameCollection}
+                  aria-label={rule ? t.smartEdit : t.libRenameCollection}
+                  title={rule ? t.smartEdit : t.libRenameCollection}
                   onClick={() => setDialog(current)}
                 >
                   <Pencil size={16} />
@@ -483,9 +565,33 @@ export function LocalLibrary({
                 </button>
               )}
             </div>
+            {smartId !== null && (pending.length > 0 || checking) && (
+              <div className="smart-pending" role="status">
+                <span>
+                  {checking
+                    ? t.queueSortProgress
+                        .replace('{done}', String(checking.done))
+                        .replace('{total}', String(checking.total))
+                    : t.smartPending.replace('{n}', String(pending.length))}
+                </span>
+                <button
+                  type="button"
+                  className="np-cancel-btn"
+                  title={checking ? undefined : t.smartCheckNote}
+                  onClick={() => {
+                    if (!checking) return void check(smartId, pending);
+                    stopCheck();
+                    refreshRows();
+                    void loadPending(smartId).then(setPending);
+                  }}
+                >
+                  {checking ? t.smartStop : t.smartCheck}
+                </button>
+              </div>
+            )}
             {rows.length === 0 ? (
               <p className="plugin-desc local-lib-empty">
-                {rowsFailed ? t.libraryLoadError : t.libLocalEmpty}
+                {rowsFailed ? t.libraryLoadError : rule ? t.smartEmpty : t.libLocalEmpty}
               </p>
             ) : (
               <WindowedList
@@ -528,7 +634,7 @@ export function LocalLibrary({
                       >
                         <Tag size={15} />
                       </button>
-                      {current && (
+                      {current && !rule && (
                         <button
                           type="button"
                           className="local-lib-icon"
@@ -549,20 +655,37 @@ export function LocalLibrary({
               inline
               onAdded={refreshSide}
               remove={
-                current && {
-                  label: t.libRemoveFromCollection,
-                  run: (picked) =>
-                    removeFrom(
-                      current.id,
-                      picked.map((x) => x.id)
-                    ),
-                }
+                current && !rule
+                  ? {
+                      label: t.libRemoveFromCollection,
+                      run: (picked) =>
+                        removeFrom(
+                          current.id,
+                          picked.map((x) => x.id)
+                        ),
+                    }
+                  : undefined
               }
             />
           </section>
         </div>
       </div>
-      {dialog && (
+      {dialog && (dialog === 'smart' || (dialog !== 'new' && dialog.rule)) && (
+        <SmartPlaylistDialog
+          lang={lang}
+          initial={dialog === 'smart' ? undefined : dialog}
+          onClose={() => setDialog(null)}
+          onDone={(id) => {
+            setDialog(null);
+            savedRule.current = id;
+            void allCollections().then((all) => {
+              setCols(all);
+              setView({ kind: 'collection', id });
+            });
+          }}
+        />
+      )}
+      {dialog && dialog !== 'smart' && (dialog === 'new' || !dialog.rule) && (
         <CollectionDialog
           lang={lang}
           initial={dialog === 'new' ? undefined : dialog}

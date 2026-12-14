@@ -6,15 +6,29 @@ export type TrackFeel = { bpm: number | null; genre: string | null };
 
 export const QUEUE_SORT_MAX = 30;
 
-export function trackFeel(track: Track, by: QueueSortBy): Promise<TrackFeel> {
-  return invoke<TrackFeel>('track_feel', {
-    id: track.id,
-    artist: track.artist ?? '',
-    title: track.title ?? '',
-    duration: track.durationSec ?? 0,
-    tempo: by === 'tempo',
-    genre: by === 'genre',
-  });
+export async function readFeel(
+  tracks: Track[],
+  want: QueueSortBy[],
+  onStep: (track: Track, feel: TrackFeel | null) => void,
+  stopped: () => boolean = () => false
+): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      while (next < tracks.length && !stopped()) {
+        const track = tracks[next++];
+        const feel = await invoke<TrackFeel>('track_feel', {
+          id: track.id,
+          artist: track.artist ?? '',
+          title: track.title ?? '',
+          duration: track.durationSec ?? 0,
+          tempo: want.includes('tempo'),
+          genre: want.includes('genre'),
+        }).catch(() => null);
+        onStep(track, feel);
+      }
+    })
+  );
 }
 
 export function sortUpcoming<T extends { id: string }>(

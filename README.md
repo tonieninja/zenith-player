@@ -106,6 +106,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
   a playlist or remove them together
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
   last played
+- Smart playlists that fill themselves by a rule: the songs you spent the most time on this month, the ones you
+  haven't heard in a while or the newest in your library, also by tempo and genre
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
   from the disk, with the same playlists and covers. The files also get their own category in the Library,
   with covers from their tags or from the album folder, and lyrics from an `.lrc` file next to the song or from
