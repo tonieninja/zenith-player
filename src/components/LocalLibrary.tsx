@@ -23,6 +23,8 @@ import { WindowedList } from './ui/WindowedList';
 import { coverAttrs } from '../utils/covers';
 import { useLatest } from '../hooks/useLatest';
 import { useSelection } from '../hooks/useSelection';
+import { isPinned, playlistShelf, syncLibraryPins } from '../utils/playlists';
+import { PinButton, pinAndTell } from './SidebarPlaylists';
 import { pushToast } from './Toast';
 
 interface LibTrack {
@@ -230,17 +232,22 @@ type View = { kind: 'all' } | { kind: 'collection'; id: number } | { kind: 'tag'
 
 export function LocalLibrary({
   lang,
+  start,
   onClose,
   onPlay,
 }: {
   lang: Language;
+  start?: number;
   onClose: () => void;
   onPlay: (tracks: Track[], index: number, title: string) => void;
 }) {
   const t = translations[lang];
   const [cols, setCols] = useState<Collection[]>([]);
   const [tags, setTags] = useState<{ tag: string; count: number }[]>([]);
-  const [view, setView] = useState<View>({ kind: 'all' });
+  const [view, setView] = useState<View>(() =>
+    start === undefined ? { kind: 'all' } : { kind: 'collection', id: start }
+  );
+  const pinned = playlistShelf.useValue();
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>('default');
   const [rows, setRows] = useState<LibTrack[]>([]);
@@ -254,7 +261,10 @@ export function LocalLibrary({
   }, [armedDelete]);
 
   const refreshSide = useCallback(() => {
-    void allCollections().then(setCols);
+    void allCollections().then((all) => {
+      setCols(all);
+      syncLibraryPins(all);
+    });
     void invoke<{ tag: string; count: number }[]>('lib_tags').then(setTags, () => undefined);
   }, []);
   const current = view.kind === 'collection' ? cols.find((c) => c.id === view.id) : undefined;
@@ -529,6 +539,25 @@ export function LocalLibrary({
                 >
                   <Download size={16} />
                 </button>
+              )}
+              {current && (
+                <PinButton
+                  className="np-cancel-btn"
+                  on={isPinned(pinned, `lib:${current.id}`)}
+                  onClick={() =>
+                    pinAndTell(
+                      {
+                        id: `lib:${current.id}`,
+                        type: 'playlist',
+                        title: current.name,
+                        artist: t.libMine,
+                        cover: '',
+                      },
+                      t
+                    )
+                  }
+                  t={t}
+                />
               )}
               {current && (
                 <button

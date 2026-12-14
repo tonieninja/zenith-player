@@ -23,7 +23,9 @@ import { currentLang, errorText, translations } from '../../i18n';
 import { copyLink } from '../../plugins/copyTrackLink';
 import { downloadAll, getBulk, stopBulk, subscribeBulk } from '../../plugins/offlineDownloads';
 import { pluginManager } from '../../plugins';
+import { isPinned, playlistShelf } from '../../utils/playlists';
 import { withCollectionMeta } from '../../utils/tracks';
+import { pinAndTell } from '../SidebarPlaylists';
 import { pushToast } from '../Toast';
 import { PopoverMenu, type PopoverItem } from '../ui/PopoverMenu';
 
@@ -119,6 +121,7 @@ export function CollectionActions({
 }) {
   const [busy, setBusy] = useState(false);
   const bulk = useSyncExternalStore(subscribeBulk, getBulk);
+  const shelf = playlistShelf.useValue();
   const { playlistId, saved, title } = collection;
   const editable = !!playlistId && isEditablePlaylist(playlistId);
 
@@ -168,6 +171,13 @@ export function CollectionActions({
   }
   if (/^(PL|OLAK5uy|RDCLAK)/.test(playlistId ?? '') && !collection.id.startsWith('MPSP'))
     menu.unshift({ key: 'radio', label: t.artistRadio, onSelect: () => onRadio(collection) });
+
+  if (/^(VL|PL|OLAK5uy|RDCLAK|MPREb|MPSP)/.test(collection.id))
+    menu.unshift({
+      key: 'pin',
+      label: isPinned(shelf, collection.id) ? t.unpin : t.pin,
+      onSelect: () => pinAndTell(collection, t),
+    });
 
   const downloading = bulk?.lists.includes(collection.id) ? bulk : null;
   const dlLabel = downloading ? t.dlAllStop : t.dlAll;
