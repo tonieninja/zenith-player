@@ -52,7 +52,14 @@ export function usePresence({ plugins, player, castState }: PresenceDeps) {
   // włączenie statusu albo nowe ID w trakcie utworu ma zadziałać od razu, nie dopiero przy następnym
   useEffect(() => {
     broadcastOnChange();
-  }, [currentTrack?.id, isPlaying, discordOn, discordClientId]);
+  }, [
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    isPlaying,
+    discordOn,
+    discordClientId,
+  ]);
 
   useEffect(() => {
     pluginManager.notifyPlayState(isPlaying);
