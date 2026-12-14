@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -39,7 +38,6 @@ const shelves = () => [...host.querySelectorAll('.shelf')].map((x) => x.textCont
 const release = { id: 'MPREb_1', type: 'album', title: 'First', artist: 'Band', kind: 'Single' };
 
 beforeEach(() => {
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
   vi.stubGlobal(
     'ResizeObserver',

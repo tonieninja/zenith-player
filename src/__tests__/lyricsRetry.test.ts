@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LyricsResult } from '../api/youtube';
 import { lyricsUnreachable, retryUnreachable } from '../lyrics/fetch';

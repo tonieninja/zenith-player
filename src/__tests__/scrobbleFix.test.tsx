@@ -2,7 +2,6 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const invoke = vi.fn((..._a: unknown[]) =>
   Promise.resolve({ artist: 'Rammstein', track: 'Sonne', album: '' })
 );

@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ asked: [] as string[], broken: true }));
 
@@ -25,10 +25,6 @@ vi.mock('../api/playlistManager', async (orig) => ({
 }));
 
 import { PlaylistManager } from '../components/PlaylistManager';
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 it('asks who owns a saved playlist once, and again only after a failure', async () => {
   const host = document.createElement('div');

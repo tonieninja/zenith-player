@@ -60,5 +60,7 @@ function adoptWebStorage(name: 'localStorage' | 'sessionStorage') {
   }
 }
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 adoptWebStorage('localStorage');
 adoptWebStorage('sessionStorage');

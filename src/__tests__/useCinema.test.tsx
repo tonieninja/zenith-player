@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useCinema } from '../hooks/useCinema';
 
 const win = vi.hoisted(() => ({
@@ -26,9 +26,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   win.full = false;
   win.set.mockClear();
-});
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 });
 afterEach(() => {
   act(() => root.unmount());

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import { readStartPage } from '../components/StartPageSetting';
 import { syncKeepAwake } from '../utils/keepAwake';

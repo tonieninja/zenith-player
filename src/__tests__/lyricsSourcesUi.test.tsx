@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LyricsSearch } from '../components/LyricsSearch';
 import { LyricsSourceBar } from '../components/LyricsSourceBar';
 import { LyricsSourcesSettings } from '../components/LyricsSourcesSettings';
@@ -10,9 +10,6 @@ import { getLyricsPrefs, setLyricsPrefs } from '../lyrics/prefs';
 import { getLyricsScale } from '../lyrics/scale';
 import { getLyricsSyncOffset, setLyricsSyncOffset } from '../plugins/lyricsOverlay';
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   setLyricsPrefs(null);
   localStorage.clear();

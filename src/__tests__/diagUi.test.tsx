@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const at = (h: number, m: number, s: number) => new Date(2026, 0, 1, h, m, s).getTime() / 1000;
 const LOGS = [
@@ -58,9 +58,6 @@ const { NerdStats, nerdRows } = await import('../components/player/NerdStats');
 const { translations } = await import('../i18n');
 type Entry = Parameters<typeof formatLog>[0];
 
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 afterEach(() => {
   vi.useRealTimers();
   invoke.mockClear();

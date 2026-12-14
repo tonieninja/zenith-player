@@ -36,7 +36,6 @@ const { Comments } = await import('../components/player/Comments');
 
 let seen: (() => void) | null = null;
 beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal(
     'IntersectionObserver',
     class {

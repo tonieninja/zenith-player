@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerKeyboardHandler, setupKeyboardShortcuts } from '../plugins/keyboardShortcuts';
 import { isInsideDialog, isTypingEvent, applyWheelVolume, wheelVolumeDelta } from '../utils/dom';

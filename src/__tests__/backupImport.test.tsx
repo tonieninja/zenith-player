@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const invoke = vi.fn(async (_cmd: string, _args?: unknown): Promise<unknown> => ({
   prefs: { zenith_queue_persist: 'from-backup' },
@@ -14,10 +14,6 @@ vi.mock('../components/Toast', () => ({ pushToast: (m: string) => toasts.push(m)
 
 const { BackupSetting } = await import('../components/BackupSetting');
 const { savePersistedQueue, savePersistedProgress } = await import('../plugins/queuePersist');
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 describe('restoring a backup', () => {
   it('keeps the restored queue until the reload and says how many entries were skipped', async () => {

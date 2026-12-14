@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { beforeAll, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { LANGUAGES } from '../i18n';
 
 const invoke = vi.fn(async (_cmd: string, _args?: unknown) => undefined);
@@ -8,10 +8,6 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...a: unknown[]) => invoke(...(a as [string])),
 }));
 const { ErrorBoundary } = await import('../components/ErrorBoundary');
-
-beforeAll(() => {
-  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-});
 
 function Boom(): never {
   throw new Error('boom');
