@@ -50,6 +50,7 @@ warnings` and `cargo test` in `src-tauri`. On Windows also `pnpm qa:build` and `
    after publishing, run it from `main`: `gh workflow run site.yml --ref main`.
 7. If `extension/` changed, raise `version` in `extension/manifest.json` before tagging, then upload
    `open-in-zenith-<version>.zip` from the release to the Chrome Web Store and Firefox Add-ons.
+   Raise `Version` in the `manifest.json` under `streamdeck/` the same way when that plugin changed.
 8. Refresh the two pinned posts in Discussions: Roadmap (drop what shipped, move the next items up to P1)
    and Known issues (remove what this release fixed, add what's still open, with a workaround).
 

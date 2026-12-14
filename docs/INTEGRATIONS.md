@@ -22,6 +22,18 @@ is closed. Add these to the end of the address to change it:
 The address contains a key that can only read what's playing, so it can't control Zenith. "New token" in the settings
 cancels it; copy the address again afterwards.
 
+## Stream Deck
+
+A plugin with ready keys: play or pause, the cover of the current song, previous, next, like, shuffle, repeat, mute and
+volume up or down. On a Stream Deck + one dial changes the volume, plays or pauses when pushed, and skips when touched.
+
+1. Download [zenith.streamDeckPlugin](https://github.com/tonieninja/zenith-player/releases/latest/download/zenith.streamDeckPlugin)
+   and open it. It needs Stream Deck 7.1 or newer.
+2. In Zenith, turn on _Settings → Advanced → Local API and MCP server_ and press "Copy token".
+3. Put any key from the _Zenith_ group on the deck and paste the token into its settings, once for all keys.
+
+A yellow triangle on a key means Zenith is closed or refused the command: like and shuffle need its window open.
+
 ## Home Assistant
 
 ### What's playing, from any computer at home

@@ -1,0 +1,103 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "me.zenithplayer.control",
+  "Name": "Zenith",
+  "Description": "Control the Zenith music player: playback, volume, likes, and the cover of the current song on a key.",
+  "Author": "tonieninja",
+  "Version": "1.0.0.0",
+  "URL": "https://zenithplayer.me",
+  "SDKVersion": 2,
+  "Software": { "MinimumVersion": "7.1" },
+  "OS": [
+    { "Platform": "windows", "MinimumVersion": "10" },
+    { "Platform": "mac", "MinimumVersion": "13" }
+  ],
+  "Nodejs": { "Version": "24" },
+  "CodePath": "plugin.js",
+  "PropertyInspectorPath": "settings.html",
+  "Icon": "icon",
+  "Category": "Zenith",
+  "CategoryIcon": "list/category",
+  "Actions": [
+    {
+      "UUID": "me.zenithplayer.control.play",
+      "Name": "Play or pause",
+      "Icon": "list/play",
+      "DisableAutomaticStates": true,
+      "States": [{ "Image": "key/play" }, { "Image": "key/pause" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.cover",
+      "Name": "Now playing",
+      "Tooltip": "Shows the cover of the current song. Press to play or pause.",
+      "Icon": "list/cover",
+      "States": [{ "Image": "key/cover" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.prev",
+      "Name": "Previous song",
+      "Icon": "list/prev",
+      "States": [{ "Image": "key/prev" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.next",
+      "Name": "Next song",
+      "Icon": "list/next",
+      "States": [{ "Image": "key/next" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.like",
+      "Name": "Like",
+      "Icon": "list/like",
+      "States": [{ "Image": "key/like" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.shuffle",
+      "Name": "Shuffle",
+      "Icon": "list/shuffle",
+      "States": [{ "Image": "key/shuffle" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.loop",
+      "Name": "Repeat",
+      "Icon": "list/loop",
+      "States": [{ "Image": "key/loop" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.mute",
+      "Name": "Mute",
+      "Icon": "list/mute",
+      "DisableAutomaticStates": true,
+      "States": [{ "Image": "key/mute" }, { "Image": "key/muted" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.up",
+      "Name": "Volume up",
+      "Icon": "list/up",
+      "States": [{ "Image": "key/up" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.down",
+      "Name": "Volume down",
+      "Icon": "list/down",
+      "States": [{ "Image": "key/down" }]
+    },
+    {
+      "UUID": "me.zenithplayer.control.dial",
+      "Name": "Volume and playback",
+      "Icon": "list/dial",
+      "Controllers": ["Encoder"],
+      "Encoder": {
+        "layout": "$B1",
+        "Icon": "key/mute",
+        "TriggerDescription": {
+          "Rotate": "Volume",
+          "Push": "Play or pause",
+          "Touch": "Next song",
+          "LongTouch": "Mute"
+        }
+      },
+      "States": [{ "Image": "key/dial" }]
+    }
+  ]
+}
