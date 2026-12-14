@@ -127,7 +127,9 @@ describe('search top result', () => {
     const onPlay = vi.fn();
     const profile = { id: 'UCx', type: 'profile', title: 'Someone', artist: '' } as Track;
     await act(async () => {
-      root.render(<HeroSection track={profile} onOpen={onOpen} onPlay={onPlay} t={t} />);
+      root.render(
+        <HeroSection track={profile} label={t.bestResult} onOpen={onOpen} onPlay={onPlay} t={t} />
+      );
     });
     const buttons = [...host.querySelectorAll('button')];
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([t.openProfile]);

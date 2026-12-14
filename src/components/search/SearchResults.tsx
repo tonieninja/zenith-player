@@ -143,7 +143,14 @@ export const SearchResults = memo(function SearchResults({
         </div>
       )}
       {hero && (
-        <HeroSection track={hero} onOpen={openHero} onPlay={playHero} onHover={onHover} t={t} />
+        <HeroSection
+          track={hero}
+          label={sections[0]?.title === t.searchGuess ? t.searchGuess : t.bestResult}
+          onOpen={openHero}
+          onPlay={playHero}
+          onHover={onHover}
+          t={t}
+        />
       )}
       <div className="search-results-list">
         <ResultList
