@@ -25,7 +25,7 @@ fn hidden(app: &AppHandle) -> bool {
         .is_none_or(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false))
 }
 
-pub fn song(app: &AppHandle, title: &str, artist: &str, art: &str, playing: bool) {
+pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, playing: bool) {
     let last = &mut *LAST.lock().unwrap_or_else(|p| p.into_inner());
     if !playing || !is_new(last, title, artist) {
         return;
@@ -35,7 +35,10 @@ pub fn song(app: &AppHandle, title: &str, artist: &str, art: &str, playing: bool
         app.clone(),
         title.to_string(),
         artist.to_string(),
-        art.to_string(),
+        match crate::local_files::is_local_id(id) {
+            true => format!("{}{id}", crate::cover_cache::LOCAL),
+            false => art.to_string(),
+        },
     );
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(SETTLE).await;
@@ -45,9 +48,9 @@ pub fn song(app: &AppHandle, title: &str, artist: &str, art: &str, playing: bool
         {
             return;
         }
-        let cover = match art.starts_with("http") {
-            true => crate::cover_cache::get(COVER_PX, art).await.ok(),
-            false => None,
+        let cover = match art.is_empty() {
+            true => None,
+            false => crate::cover_cache::get(COVER_PX, art).await.ok(),
         };
         let shown =
             tauri::async_runtime::spawn_blocking(move || imp::show(&app, &title, &artist, cover));

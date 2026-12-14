@@ -76,6 +76,10 @@ mod more {
         Some(smtc)
     }
 
+    pub fn clear_cover(smtc: &Smtc) {
+        let _ = smtc.DisplayUpdater().and_then(|d| d.SetThumbnail(None));
+    }
+
     pub fn show(smtc: &Smtc, rate: f64, loop_mode: Option<&str>) {
         let _ = smtc.SetPlaybackRate(rate);
         let _ = smtc.SetShuffleEnabled(SHUFFLE.load(Ordering::SeqCst));
@@ -244,10 +248,14 @@ fn apply(
         match &meta {
             Some(m) => {
                 if meta_changed {
+                    #[cfg(windows)]
+                    if m.art.is_empty() {
+                        MORE.with(|s| s.borrow().as_ref().map(more::clear_cover));
+                    }
                     let _ = mc.set_metadata(MediaMetadata {
                         title: Some(&m.title),
                         artist: Some(&m.artist),
-                        album: (!m.album.is_empty()).then_some(m.album.as_str()),
+                        album: Some(&m.album),
                         cover_url: (!m.art.is_empty()).then_some(m.art.as_str()),
                         duration: (m.dur_ms > 0).then(|| Duration::from_millis(m.dur_ms)),
                     });
@@ -288,7 +296,7 @@ pub fn mpris_update(
     rate: Option<f64>,
     loop_mode: Option<String>,
     shuffle: Option<bool>,
-    _track_id: Option<String>,
+    track_id: Option<String>,
     album: Option<String>,
     _url: Option<String>,
 ) {
@@ -315,7 +323,8 @@ pub fn mpris_update(
         dur_ms: (duration.max(0.0) * 1000.0) as u64,
     });
     if let Some(m) = &meta {
-        crate::notify::song(&app, &m.title, &m.artist, &m.art, playing);
+        let id = track_id.as_deref().unwrap_or_default();
+        crate::notify::song(&app, id, &m.title, &m.artist, &m.art, playing);
     }
     let changed = {
         let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());

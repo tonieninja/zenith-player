@@ -25,7 +25,7 @@ async function postWebhook(info: NowPlayingInfo) {
       position: info.position,
       duration: info.duration,
       isPlaying: info.isPlaying,
-      coverUrl: info.coverUrl,
+      coverUrl: info.coverUrl?.startsWith('https') ? info.coverUrl : undefined,
       timestamp: Date.now(),
     }),
   });

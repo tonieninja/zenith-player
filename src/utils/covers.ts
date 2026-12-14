@@ -58,6 +58,14 @@ export function cachedCoverUrl(src: string, px: 120 | 240 | 480 | 544): string {
   return `${coverBase}${px}/${encodeURIComponent(src)}`;
 }
 
+const fileCover = (id: string, px: 120 | 240 | 480 | 544) =>
+  coverBase && isLocalTrackId(id) ? `${coverBase}${px}/local%3A${id}` : '';
+
+export function trackCover(track: CoverTrack, small = false): string {
+  const own = small ? track.coverSmall || track.cover : track.coverLarge || track.cover;
+  return own || fileCover(track.id, small ? 120 : 544);
+}
+
 type CoverTrack = {
   id: string;
   cover?: string;
@@ -77,10 +85,12 @@ export function coverAttrs(
         ? track.cover || track.coverLarge || track.coverSmall || ''
         : track.coverSmall || track.cover || track.coverLarge || ''
   );
-  if (!src)
-    src = isYouTubeVideoId(track.id) ? `${YTIMG}${track.id}/hqdefault.jpg` : FALLBACK_AVATAR;
-  if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   const px = size === 'large' ? 544 : size === 'card' ? 480 : size === 'thumb' ? 120 : 240;
+  if (!src)
+    src = isYouTubeVideoId(track.id)
+      ? `${YTIMG}${track.id}/hqdefault.jpg`
+      : fileCover(track.id, px) || FALLBACK_AVATAR;
+  if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   const cached = cachedCoverUrl(src, px);
   return {
     src: cached,

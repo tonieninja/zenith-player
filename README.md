@@ -108,7 +108,8 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
   last played
 - Your own FLAC, MP3 and Opus files: any YouTube Music song that matches a file by artist, title and length plays
   from the disk, with the same playlists and covers. The files also get their own category in the Library,
-  and lyrics from an `.lrc` file next to the song or from its tags come before any lyrics from the internet
+  with covers from their tags or from the album folder, and lyrics from an `.lrc` file next to the song or from
+  its tags come before any lyrics from the internet
 - Open a song or an M3U list straight from Explorer, Finder or your file manager. On Windows, tick the box at the
   end of the installer: Zenith shows up in Open with and Default apps, and your default player stays as it is
 - Downloads for offline play, and copies of them in any folder as MP3 320 kb/s, FLAC, WAV or the original file,
