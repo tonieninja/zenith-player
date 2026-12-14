@@ -86,6 +86,7 @@ export interface Track {
   explicit?: boolean;
   added?: boolean;
   similar?: boolean;
+  suggested?: boolean;
 }
 
 export interface Section {
@@ -1259,7 +1260,7 @@ export type PlaylistLoad = PlaylistInfo & {
 };
 
 export type RadioChip = { label: string; playlistId: string; params: string; selected: boolean };
-type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
+export type RadioTune = Pick<RadioChip, 'playlistId' | 'params'>;
 
 type NextQueue = { tracks: Track[]; chips: RadioChip[] };
 

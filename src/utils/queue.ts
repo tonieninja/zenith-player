@@ -3,7 +3,7 @@ import { storedFlag } from '../lyrics/flag';
 
 export const autoplaySimilar = storedFlag('zenith_autoplay_similar', () => true);
 
-type Item = { id: string; added?: boolean; similar?: boolean };
+type Item = { id: string; added?: boolean; similar?: boolean; suggested?: boolean };
 
 export function addedEnd(queue: Item[], index: number): number {
   let i = index + 1;
@@ -15,13 +15,17 @@ export function insertAdded(queue: Track[], index: number, tracks: Track[], next
   const at = next ? Math.min(index + 1, queue.length) : addedEnd(queue, index);
   return [
     ...queue.slice(0, at),
-    ...tracks.map((t) => ({ ...t, added: true, similar: undefined })),
+    ...tracks.map((t) => ({ ...t, added: true, similar: undefined, suggested: undefined })),
     ...queue.slice(at),
   ];
 }
 
 export const asSource = (tracks: Track[]): Track[] =>
-  tracks.map((t) => (t.added || t.similar ? { ...t, added: undefined, similar: undefined } : t));
+  tracks.map((t) =>
+    t.added || t.similar || t.suggested
+      ? { ...t, added: undefined, similar: undefined, suggested: undefined }
+      : t
+  );
 
 export function dropFromQueue(queue: Track[], index: number, gone: number[]) {
   const out = new Set(gone);
@@ -56,19 +60,43 @@ export function shuffleUpcoming(
   return [...now, ...shuffle([...queue.slice(0, index), ...queue.slice(end)])];
 }
 
-export function unshuffle(queue: Track[], index: number, original: Track[]) {
-  const current = queue[index];
+export const MIX_EVERY = 4;
+
+export const hasMix = (queue: Item[]) => queue.some((t) => t.suggested);
+
+export function wantsMix(queue: Item[], index: number): boolean {
+  const left = queue.slice(addedEnd(queue, index)).filter((t) => !t.similar);
+  return left.length >= MIX_EVERY && !left.some((t) => t.suggested);
+}
+
+export function mixIn(queue: Track[], index: number, picks: Track[]): Track[] {
+  const end = addedEnd(queue, index);
+  const fresh = [...picks];
+  let run = 0;
+  return queue.flatMap((t, i) => {
+    if (i < end || t.similar) return [t];
+    run = t.suggested ? 0 : run + 1;
+    if (run < MIX_EVERY || !fresh.length || queue[i + 1]?.suggested) return [t];
+    run = 0;
+    return [t, { ...fresh.shift()!, suggested: true }];
+  });
+}
+
+export function unshuffle(all: Track[], at0: number, original: Track[]) {
+  const current = all[at0];
+  const queue = all.filter((t, i) => !t.suggested || i === at0);
+  const index = queue.indexOf(current);
   const run = queue.slice(index + 1, addedEnd(queue, index));
   const runIds = new Set(run.map((t) => t.id));
   const now = new Set(queue.map((t) => t.id));
   const kept = original.filter((t) => now.has(t.id) && !runIds.has(t.id));
   const keptIds = new Set(kept.map((t) => t.id));
-  const rest = queue.filter((t) => !keptIds.has(t.id) && !runIds.has(t.id));
+  const rest = queue.filter((t) => !keptIds.has(t.id) && !runIds.has(t.id) && !t.suggested);
   const merged = [...kept, ...rest];
-  const at = Math.max(
-    0,
-    merged.findIndex((t) => t.id === current?.id)
-  );
+  const from = current?.suggested ? queue[index - 1] : current;
+  let at = merged.findIndex((t) => t.id === from?.id);
+  if (current?.suggested) merged.splice((at += 1), 0, current);
+  at = Math.max(0, at);
   return { queue: [...merged.slice(0, at + 1), ...run, ...merged.slice(at + 1)], index: at };
 }
 

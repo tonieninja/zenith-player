@@ -542,6 +542,7 @@ fn duration_sec(r: &Value) -> Option<f64> {
     let byline =
         arr(&r["flexColumns"][1]["musicResponsiveListItemFlexColumnRenderer"]["text"]["runs"]);
     texts.push(byline.last().map_or(&NULL, |run| &run["text"]));
+    texts.push(&flex_runs(r, 2)[0]["text"]);
     if let Some(sec) = texts
         .into_iter()
         .filter_map(Value::as_str)
@@ -1547,13 +1548,14 @@ fn entry_from_row(r: &Value) -> Option<PlaylistEntry> {
     };
     let fixed =
         plain_runs(&r["fixedColumns"][0]["musicResponsiveListItemFixedColumnRenderer"]["text"]);
+    let inline = parse_duration(&col(2)).filter(|_| fixed.is_empty());
     Some(PlaylistEntry {
         video_id: video_id.into(),
         set_video_id: data["playlistSetVideoId"].as_str().map(String::from),
         title: col(0),
         artist: col(1),
-        album: col(2),
-        duration_sec: parse_duration(&fixed),
+        album: col(if inline.is_some() { 3 } else { 2 }),
+        duration_sec: inline.or_else(|| parse_duration(&fixed)),
         cover: last_url(&r["thumbnail"]["musicThumbnailRenderer"]["thumbnail"]["thumbnails"])
             .unwrap_or_default(),
     })

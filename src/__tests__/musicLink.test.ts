@@ -14,6 +14,10 @@ describe('pasted music links', () => {
       { kind: 'playlist', id: 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI' },
     ],
     [
+      'https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI&jct=kM9w_qL-3s&si=x',
+      { kind: 'playlist', id: 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI', join: 'kM9w_qL-3s' },
+    ],
+    [
       'https://music.youtube.com/playlist?list=OLAK5uy_kq4X9aP3ZV0m2FL9q2xPGZ3uX1hDkqk9Y',
       { kind: 'album', id: 'OLAK5uy_kq4X9aP3ZV0m2FL9q2xPGZ3uX1hDkqk9Y' },
     ],
