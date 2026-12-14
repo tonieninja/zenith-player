@@ -1714,7 +1714,17 @@ export function subscribeSaved(cb: () => void): () => void {
   return () => void savedListeners.delete(cb);
 }
 
-export const inLibrary = (id: string, onPage = false) => savedNow.get(id) ?? onPage;
+let savedAsGuest: Record<string, unknown> = {};
+
+export function setSavedAsGuest(items: Record<string, unknown>) {
+  savedAsGuest = items;
+  savedListeners.forEach((cb) => cb());
+}
+
+export const guestArtists = () => Object.values(savedAsGuest) as Track[];
+
+export const inLibrary = (id: string, onPage = false) =>
+  savedNow.get(id) ?? (onPage || id in savedAsGuest);
 
 export async function setSaved(id: string, on: boolean, lang: Language): Promise<void> {
   const was = savedNow.get(id);

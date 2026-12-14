@@ -341,7 +341,7 @@
   "libEmptyHistory": "Du hast noch nichts abgespielt.",
   "libHistory": "Verlauf",
   "libraryEmptyTitle": "Entdecke deine Favoriten",
-  "libraryEmptyDesc": "Melde dich an, um die Titel zu sehen, die du magst und gespeichert hast. Deine Musik erscheint dann hier.",
+  "libraryEmptyDesc": "Hier erscheinen gespeicherte Alben, Playlists und Interpreten, auch ohne Konto. Melde dich an, um auch deine YouTube-Music-Mediathek zu sehen.",
   "libraryNoItems": "Hier ist noch nichts. Markier ein paar Songs auf YouTube Music mit „Mag ich“, dann erscheinen sie hier.",
   "signIn": "Anmelden",
   "checkAgain": "Ich bin angemeldet, aktualisieren",
@@ -370,7 +370,6 @@
   "subscribe": "Abonnieren",
   "subscribed": "Abonniert",
   "unsubscribe": "Abo beenden",
-  "signInToSave": "Melde dich an, um Musik zu speichern und Interpreten zu abonnieren.",
   "listIncomplete": "Die Liste konnte nicht vollständig geladen werden. Versuch es noch einmal.",
   "dlAll": "Alles herunterladen",
   "dlAllStop": "Herunterladen stoppen",
@@ -1344,5 +1343,10 @@
   "dlLikedDesc": "Deine 500 neuesten Favoriten werden von selbst gespeichert, aber nicht über eine getaktete Verbindung. Ein aus den Favoriten entfernter Song wird auch hier gelöscht.",
   "dlMix": "Offline-Mix",
   "dlMixDesc": "Einmal am Tag werden deine meistgehörten und ähnliche Songs zum Hören ohne Internet gespeichert. Die von gestern werden gelöscht.",
-  "dlMixSongs": "{n} Songs"
+  "dlMixSongs": "{n} Songs",
+  "guestLibrary": "Auf diesem Computer gespeichert",
+  "guestLibraryDesc": "Melde dich an, um hier deine YouTube-Music-Mediathek zu sehen.",
+  "guestToAccount": "Vor der Anmeldung auf diesem Computer gespeichert: {n}",
+  "guestMove": "Zum Konto hinzufügen",
+  "guestMoved": "Zur YouTube-Music-Mediathek hinzugefügt"
 }

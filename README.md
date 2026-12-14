@@ -180,9 +180,10 @@ every Zenith and WebView2 process, added up. The tray numbers are from after the
 <summary>Do I need YouTube Premium or a Google account?</summary>
 <br>
 
-No. Without signing in you get everything except your own library, likes and playlists. Zenith plays the
-best free stream YouTube Music serves, Opus at about 160 kbps. Signed in with Premium, it picks the 256 kbps
-stream when YouTube offers it, though nobody has confirmed that on a Premium account yet.
+No. Without signing in, albums, playlists, artists and songs you save stay on your computer; signing in adds
+your YouTube Music library, likes and playlists. Zenith plays the best free stream YouTube Music serves, Opus at
+about 160 kbps. Signed in with Premium, it picks the 256 kbps stream when YouTube offers it, though nobody has
+confirmed that on a Premium account yet.
 
 </details>
 

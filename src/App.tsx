@@ -266,6 +266,7 @@ import { dropLiked } from './plugins/downloadMarks';
 import { downloadTrack, getBulk, subscribeBulk } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
 import { isMac } from './utils/auxWindow';
+import { guestSections, saveAsGuest, useGuestLibrary } from './utils/guestLibrary';
 import { listReleases, useReleaseWatch } from './utils/releases';
 import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
@@ -869,6 +870,7 @@ export default function App() {
     return ids;
   }, [savedTracks, accountLikes]);
   const likedIdSetRef = useLatest(likedIdSet);
+  const savedTracksRef = useLatest(savedTracks);
 
   const [lang, setLang] = useState<Language>(currentLang);
   const langRef = useLatest(lang);
@@ -1343,6 +1345,7 @@ export default function App() {
   }, []);
 
   useReleaseWatch(lang, libAuthed);
+  useGuestLibrary(lang, !authBootstrapping && !libAuthed, libAuthed);
   const openMoodsGenres = useCallback(() => navigateTo('moods_genres'), [navigateTo]);
   const openNewReleases = useCallback(() => navigateTo('new_releases'), [navigateTo]);
   const openCharts = useCallback(() => navigateTo('charts'), [navigateTo]);
@@ -2035,7 +2038,8 @@ export default function App() {
           if (!(await isLoggedIn())) {
             if (reqId !== libReqIdRef.current) return;
             setLibAuthed(false);
-            setLibSections([]);
+            const own = await guestSections(category, savedTracksRef.current, translations[lang]);
+            if (reqId === libReqIdRef.current) setLibSections(own);
             return;
           }
         }
@@ -2073,16 +2077,14 @@ export default function App() {
         }
       }
     },
-    [lang, libCategory, loadUserPlaylists, refreshAccountProfile]
+    [lang, libCategory, loadUserPlaylists, refreshAccountProfile, savedTracksRef]
   );
 
   const loadLibraryOnOpen = useEffectEvent((category: LibraryCategory) => {
     void loadLibrary(category);
   });
   useEffect(() => {
-    if (activeTab === 'library' && (libAuthed || libCategory === 'local') && !authBootstrapping) {
-      loadLibraryOnOpen(libCategory);
-    }
+    if (activeTab === 'library' && !authBootstrapping) loadLibraryOnOpen(libCategory);
   }, [activeTab, libAuthed, authBootstrapping, libCategory]);
   useEffect(() => {
     if (activeTab !== 'library' || libCategory !== 'local') return;
@@ -7118,14 +7120,16 @@ export default function App() {
   );
 
   const saveToLibrary = useCallback(
-    async (id: string, on: boolean) => {
+    async (id: string, on: boolean, item: Track) => {
       const L = translations[lang];
       if (!(await isLoggedIn())) {
-        pushToast(L.signInToSave, 'info', 6000, {
-          label: L.signIn,
-          labelKey: 'signIn',
-          onClick: () => void handleLogin(),
-        });
+        saveAsGuest(id, on ? item : null);
+        if (on)
+          pushToast(L.guestLibrary, 'success', 5000, {
+            label: L.signIn,
+            labelKey: 'signIn',
+            onClick: () => void handleLogin(),
+          });
         return;
       }
       try {
@@ -8231,7 +8235,7 @@ export default function App() {
                     />
                   </Suspense>
                 ) : activeTab === 'library' ? (
-                  libAuthed === false && libCategory !== 'local' ? (
+                  !libAuthed && libCategory === 'landing' && !libLoading && !shownLibrary.length ? (
                     <div className="library-empty-view">
                       <div className="library-empty-icon">
                         <Library size={56} strokeWidth={1.2} />
@@ -8281,6 +8285,22 @@ export default function App() {
                           </div>
                         </div>
                       )}
+                      {!libAuthed && !authBootstrapping && libCategory !== 'local' && (
+                        <div className="library-account-banner">
+                          <div className="library-account-avatar placeholder">
+                            <UserCircle size={28} />
+                          </div>
+                          <div>
+                            <div className="library-account-name">{t.guestLibrary}</div>
+                            <div className="library-account-sub">
+                              {sessionExpired ? t.sessionExpired : t.guestLibraryDesc}
+                            </div>
+                          </div>
+                          <button className="library-refresh-btn" onClick={handleLogin}>
+                            {t.signIn}
+                          </button>
+                        </div>
+                      )}
                       {libError && (
                         <div className="library-error-banner">
                           <span>{libError}</span>
@@ -8295,7 +8315,9 @@ export default function App() {
                         </div>
                       )}
                       <div className="library-chips-row">
-                        {LIBRARY_CATEGORIES.map((cat) => (
+                        {LIBRARY_CATEGORIES.filter(
+                          (cat) => libAuthed || cat.id !== 'subscriptions'
+                        ).map((cat) => (
                           <button
                             key={cat.id}
                             className={`library-chip ${libCategory === cat.id ? 'active' : ''}`}
@@ -8304,16 +8326,18 @@ export default function App() {
                             {t[cat.labelKey]}
                           </button>
                         ))}
-                        <button
-                          className="library-newpl-btn"
-                          onClick={() => {
-                            setNpError(false);
-                            setNpOpen(true);
-                          }}
-                        >
-                          <Plus size={15} />
-                          {t.newPlaylist}
-                        </button>
+                        {libAuthed && (
+                          <button
+                            className="library-newpl-btn"
+                            onClick={() => {
+                              setNpError(false);
+                              setNpOpen(true);
+                            }}
+                          >
+                            <Plus size={15} />
+                            {t.newPlaylist}
+                          </button>
+                        )}
                       </div>
                       {libCategory === 'local' && <LocalFilesSetting lang={lang} />}
                       {authBootstrapping || libLoading ? (
@@ -8322,7 +8346,7 @@ export default function App() {
                         <div className="empty-state-message">
                           <h2>{t.noResults}</h2>
                           <p>{t[LIB_EMPTY_KEYS[libCategory]]}</p>
-                          {libCategory !== 'local' && (
+                          {libAuthed && libCategory !== 'local' && (
                             <div className="library-empty-actions">
                               <button className="library-refresh-btn" onClick={refreshAuth}>
                                 <RefreshCw size={14} />
@@ -8566,7 +8590,14 @@ export default function App() {
                           onPlay={playArtist}
                           onShowAll={showArtistSongs}
                           onMore={openShelfMore}
-                          onSave={saveToLibrary}
+                          onSave={(id, on) =>
+                            saveToLibrary(id, on, {
+                              ...artistPage.avatar,
+                              id,
+                              type: 'artist',
+                              title: artistHeader.name || artistPage.avatar.title,
+                            })
+                          }
                           t={t}
                         />
                       </div>
@@ -8586,7 +8617,7 @@ export default function App() {
                           currentId={currentTrack?.id}
                           onItemClick={handleItemClick}
                           onPlay={playCollectionPage}
-                          onSave={saveToLibrary}
+                          onSave={(id, on) => saveToLibrary(id, on, collectionPage.collection)}
                           onQueue={queueCollection}
                           onRadio={playCollectionRadio}
                           remove={collectionRemoval}
