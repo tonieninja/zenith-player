@@ -1339,5 +1339,10 @@
   "discordListDesc": "To, co znajomi widzą po „Słucha”.",
   "discordOnPause": "Pokazuj podczas pauzy",
   "discordButtons": "Przyciski pod utworem",
-  "discordButtonsDesc": "Link do utworu w YouTube Music i link do Zenitha."
+  "discordButtonsDesc": "Link do utworu w YouTube Music i link do Zenitha.",
+  "dlLiked": "Pobieraj ulubione",
+  "dlLikedDesc": "500 najnowszych ulubionych samo zapisuje się na dysku, ale nie przez łącze taryfowe. Utwór usunięty z ulubionych znika też stąd.",
+  "dlMix": "Miks offline",
+  "dlMixDesc": "Raz dziennie zapisują się utwory, których słuchasz najczęściej, i podobne do nich, do grania bez internetu. Wczorajsze znikają.",
+  "dlMixSongs": "{n} utworów"
 }

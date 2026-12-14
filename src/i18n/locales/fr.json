@@ -1339,5 +1339,10 @@
   "discordListDesc": "Ce que vos amis voient après « Écoute ».",
   "discordOnPause": "Afficher en pause",
   "discordButtons": "Boutons sous le titre",
-  "discordButtonsDesc": "Un lien vers le titre sur YouTube Music et un vers Zenith."
+  "discordButtonsDesc": "Un lien vers le titre sur YouTube Music et un vers Zenith.",
+  "dlLiked": "Télécharger les favoris",
+  "dlLikedDesc": "Vos 500 favoris les plus récents s'enregistrent tout seuls, mais pas sur une connexion limitée. Un titre retiré des favoris est aussi supprimé ici.",
+  "dlMix": "Mix hors ligne",
+  "dlMixDesc": "Une fois par jour, les titres que vous écoutez le plus et d'autres semblables sont enregistrés pour l'écoute sans internet. Ceux de la veille sont supprimés.",
+  "dlMixSongs": "{n} titres"
 }

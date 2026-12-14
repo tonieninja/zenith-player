@@ -1339,5 +1339,10 @@
   "discordListDesc": "Lo que ven tus amigos después de «Escuchando».",
   "discordOnPause": "Mostrar en pausa",
   "discordButtons": "Botones bajo la canción",
-  "discordButtonsDesc": "Un enlace a la canción en YouTube Music y otro a Zenith."
+  "discordButtonsDesc": "Un enlace a la canción en YouTube Music y otro a Zenith.",
+  "dlLiked": "Descargar favoritos",
+  "dlLikedDesc": "Tus 500 favoritos más recientes se guardan solos, pero no con una conexión de uso medido. Una canción quitada de favoritos también se borra de aquí.",
+  "dlMix": "Mix sin conexión",
+  "dlMixDesc": "Una vez al día se guardan las canciones que más escuchas y otras parecidas para oírlas sin internet. Las de ayer se borran.",
+  "dlMixSongs": "{n} canciones"
 }

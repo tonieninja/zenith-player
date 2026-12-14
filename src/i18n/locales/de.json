@@ -1339,5 +1339,10 @@
   "discordListDesc": "Was Freunde nach „Hört“ sehen.",
   "discordOnPause": "Bei Pause anzeigen",
   "discordButtons": "Schaltflächen unter dem Song",
-  "discordButtonsDesc": "Ein Link zum Song auf YouTube Music und einer zu Zenith."
+  "discordButtonsDesc": "Ein Link zum Song auf YouTube Music und einer zu Zenith.",
+  "dlLiked": "Favoriten herunterladen",
+  "dlLikedDesc": "Deine 500 neuesten Favoriten werden von selbst gespeichert, aber nicht über eine getaktete Verbindung. Ein aus den Favoriten entfernter Song wird auch hier gelöscht.",
+  "dlMix": "Offline-Mix",
+  "dlMixDesc": "Einmal am Tag werden deine meistgehörten und ähnliche Songs zum Hören ohne Internet gespeichert. Die von gestern werden gelöscht.",
+  "dlMixSongs": "{n} Songs"
 }

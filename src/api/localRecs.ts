@@ -57,6 +57,12 @@ async function fresh(list: Track[], limit: number): Promise<Track[]> {
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
+export async function getOfflineMix(lang: Language, limit: number): Promise<Track[]> {
+  const { seeds } = await getTasteProfile();
+  const radios = seeds.map((id) => getRadioTracks(id, lang, true).catch(() => []));
+  return interleave(await Promise.all(radios), limit);
+}
+
 export async function getLocalRecs(lang: Language): Promise<Section[]> {
   const p = await getTasteProfile();
   if (p.plays < MIN_TASTE_PLAYS) return [];
