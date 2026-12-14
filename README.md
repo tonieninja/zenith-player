@@ -141,7 +141,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A now playing card and a webhook for Stream Deck or Home Assistant
 - A notification when the song changes, and a card of the song with your own text, as a PNG or a moving GIF
 - Optional Google sign-in for your library, the session stays on your machine; you can also take it from Firefox
-  or a Chromium browser, and switch between several accounts from the title bar
+  or a Chromium browser, and switch between several accounts and their channels from the title bar
 - A local REST API and an MCP server for scripts and automation, off until you turn it on
 - Starting Zenith again with `--toggle`, `--next`, `--prev` or `--like` controls the running app, handy for scripts
   and window manager key bindings

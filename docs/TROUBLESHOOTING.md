@@ -16,6 +16,8 @@
   remote's options (only on a network you trust); some school Wi-Fi also blocks devices from seeing each other.
 - **Age-restricted song:** Zenith plays the same song from YouTube Music instead. A few have no version without
   the age check, those need a signed-in account that Google has age-verified.
+- **The library is empty after signing in:** it may belong to another channel of your account. Open the account menu in
+  the title bar, choose _Switch channel_ and pick the one you use in YouTube Music.
 - **High CPU in lyrics:** turn on _Settings → Lyrics → Light lyrics mode_.
 - **Karaoke doesn't start on Windows:** it needs the Microsoft Visual C++ Redistributable. Install it and restart
   Zenith.

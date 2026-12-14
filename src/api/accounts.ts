@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { Language } from '../i18n';
 import { getRememberLogin, type AccountProfile } from './youtube';
 
 export interface AccountInfo {
@@ -6,6 +7,17 @@ export interface AccountInfo {
   name: string;
   email: string;
   avatar: string;
+  active: boolean;
+}
+
+export interface ChannelInfo {
+  authUser: number;
+  pageId: string;
+  syncId: string;
+  name: string;
+  handle: string | null;
+  email: string | null;
+  avatar: string | null;
   active: boolean;
 }
 
@@ -30,4 +42,13 @@ export function switchAccount(id: string): Promise<void> {
 
 export function forgetAccount(id: string): Promise<void> {
   return invoke<void>('accounts_forget', { id, persist: persist() });
+}
+
+export function listChannels(lang: Language): Promise<ChannelInfo[]> {
+  return invoke<ChannelInfo[]>('account_channels', { lang });
+}
+
+export function pickChannel({ authUser, pageId, syncId }: ChannelInfo): Promise<void> {
+  const channel = { authUser, pageId, syncId };
+  return invoke<void>('accounts_use_channel', { channel, persist: persist() });
 }

@@ -186,7 +186,7 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty())
 }
 
-fn non_empty(s: &str) -> Option<String> {
+pub fn non_empty(s: &str) -> Option<String> {
     (!s.is_empty()).then(|| s.to_string())
 }
 
@@ -1491,7 +1491,7 @@ pub fn created_playlist_id(data: &Value) -> Option<String> {
     walk(data, 0)
 }
 
-fn last_url(thumbs: &Value) -> Option<String> {
+pub fn last_url(thumbs: &Value) -> Option<String> {
     arr(thumbs)
         .last()
         .and_then(|t| t["url"].as_str())
