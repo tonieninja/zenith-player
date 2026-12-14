@@ -1,6 +1,7 @@
 # Packaging
 
-Templates for Flathub, the AUR, a Homebrew tap and Nix, plus the winget update.
+Templates for Flathub, the AUR, a Homebrew tap and Nix, the winget update, the `tar.gz` with `install.sh` and the
+APT and RPM repository.
 
 ## After every release
 
@@ -77,6 +78,40 @@ cd zenith-player-bin && makepkg -si
 
 If the PKGBUILD changes beyond version and hash, regenerate `.SRCINFO` with `makepkg --printsrcinfo > .SRCINFO`.
 
+CI builds the same package from the fresh `.deb` files for every release (`scripts/arch-packages.sh` in an Arch
+container) and attaches it: `sudo pacman -U zenith-player-bin-<version>-1-x86_64.pkg.tar.zst`.
+
+## tar.gz
+
+`scripts/linux-tarball.sh` unpacks a `.deb` next to `tarball/install.sh`. The script copies the files to `~/.local`,
+or to `/usr/local` as root, and prints the libraries to install with apt, dnf or pacman. Only the root install brings
+the udev rule for the DualSense. `--uninstall` takes the files out again.
+
+## APT and RPM repository
+
+With it `apt upgrade` and `dnf upgrade` update Zenith like everything else. The packages stay on GitHub Releases:
+apt reads its index from there too, and the one for dnf is on the website (`/rpm/`), because a release can't have
+folders. The step in `build.yml` runs only when the `LINUX_REPO_KEY` secret is set:
+
+```
+gpg --batch --passphrase '' --quick-generate-key 'Zenith packages' rsa4096 sign never
+gpg --armor --export-secret-keys 'Zenith packages' | gh secret set LINUX_REPO_KEY
+```
+
+Keep a copy of the key outside GitHub: with a new one everybody has to add the repository again. It hasn't run yet,
+so try both commands below after the first release with the key, then put them in the main README.
+
+```
+sudo curl -fsSLo /etc/apt/keyrings/zenith.asc https://github.com/tonieninja/zenith-player/releases/latest/download/zenith-repo.asc
+echo 'deb [signed-by=/etc/apt/keyrings/zenith.asc] https://github.com/tonieninja/zenith-player/releases/latest/download/ /' | sudo tee /etc/apt/sources.list.d/zenith.list
+sudo apt update && sudo apt install zenith
+```
+
+```
+sudo curl -fsSLo /etc/yum.repos.d/zenith.repo https://zenithplayer.me/rpm/zenith.repo
+sudo dnf install zenith
+```
+
 ## Homebrew
 
 homebrew/cask doesn't accept apps that fail Gatekeeper, and Zenith isn't signed or notarized, so the cask
@@ -98,6 +133,6 @@ It hasn't been built on NixOS yet. For nixpkgs it would go to `pkgs/by-name/ze/z
 
 ## In-app updater
 
-The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID`, the AUR package by
-`/usr/lib/Zenith/managed-by-pacman` and Nix by a binary under `/nix/store`, and shows a link to the release
-instead; updates come from `flatpak update`, the AUR helper or Nix.
+The in-app updater stays out of these installs. It spots the Flatpak by `FLATPAK_ID`, the Arch package and the
+`tar.gz` by `managed-by-pacman` or `installed-by-script` in `lib/Zenith` and Nix by a binary under `/nix/store`, and
+shows a link to the release instead; updates come from `flatpak update`, the AUR helper, a new archive or Nix.

@@ -17,6 +17,7 @@ pkgbase = zenith-player-bin
 	provides = zenith-player
 	conflicts = zenith-player
 	options = !debug
+	options = !strip
 	source_x86_64 = zenith-player-bin-4.7.0.deb::https://github.com/tonieninja/zenith-player/releases/download/v4.7.0/Zenith_4.7.0_amd64.deb
 	sha256sums_x86_64 = 0000000000000000000000000000000000000000000000000000000000000000
 	source_aarch64 = zenith-player-bin-4.7.0-aarch64.deb::https://github.com/tonieninja/zenith-player/releases/download/v4.7.0/Zenith_4.7.0_arm64.deb
