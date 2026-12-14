@@ -12,7 +12,9 @@ const files = (installed: string[]) => ({
   ],
 });
 let status: object = files([]);
-const invoke = vi.fn(async (cmd: string): Promise<unknown> => {
+const invoke = vi.fn(async (cmd: string, args?: { model: string }): Promise<unknown> => {
+  if (cmd === 'karaoke_install') status = files([args!.model]);
+  if (cmd === 'karaoke_remove') status = files([]);
   return cmd === 'karaoke_status' ? status : undefined;
 });
 vi.mock('@tauri-apps/api/core', () => ({

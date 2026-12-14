@@ -426,6 +426,19 @@ pub fn karaoke_set(
     Ok(done)
 }
 
+// po kolei, bo remove_dir_all staje na bibliotece, którą Windows trzyma do restartu, i zostawia resztę
+fn wipe(dir: &Path) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            wipe(&p);
+        } else {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+    let _ = std::fs::remove_dir(dir);
+}
+
 #[tauri::command(async)]
 pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
@@ -434,12 +447,8 @@ pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
         w.want.clear();
         w.failed.clear();
     });
-    // załadowanej biblioteki Windows nie usunie, a błąd przerwałby sprzątanie, więc modele idą pierwsze
-    for p in NETS.iter().filter_map(runtime::model_path) {
-        let _ = std::fs::remove_file(p);
-    }
     for d in [cache(), home()].into_iter().flatten() {
-        let _ = std::fs::remove_dir_all(d);
+        wipe(&d);
     }
     Ok(())
 }
@@ -490,6 +499,25 @@ mod tests {
             names,
             ["nowy.mp3", "nowy.voc.mp3", "sredni.mp3", "sredni.voc.mp3"]
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deleting_goes_on_past_a_file_that_is_in_use() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join(format!("zenith-wipe-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("1.32")).unwrap();
+        for f in ["1.32/a.dll", "1.32/b.dll", "model.onnx", "song.mp3"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let mut open = std::fs::File::options();
+        let held = open.read(true).share_mode(0).open(dir.join("1.32/a.dll"));
+        wipe(&dir);
+        let left = |d: &Path| std::fs::read_dir(d).unwrap().count();
+        assert_eq!((left(&dir), left(&dir.join("1.32"))), (1, 1));
+        drop(held);
+        wipe(&dir);
+        assert!(!dir.exists());
     }
 
     #[test]
