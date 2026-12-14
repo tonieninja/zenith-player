@@ -1,7 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
+import { ownPlaysReset } from '../utils/ownPlays';
 import type { ZenithPlugin } from './types';
 
-export const clearPlayHistory = () => invoke<number>('db_clear_plays');
+export const clearPlayHistory = () => invoke<number>('db_clear_plays').finally(ownPlaysReset);
 
 export const playHistoryPlugin: ZenithPlugin = {
   id: 'play-history',

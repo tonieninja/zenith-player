@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { Track } from '../api/youtube';
 import { pluginManager } from '../plugins';
+import { ownPlaysChanged } from './ownPlays';
 
 let cur: { track: Track; at: number; pos: number; wall: number; heard: number } | null = null;
 
@@ -38,5 +39,8 @@ export function playLogSwitch(next: Track | null, duration?: number): Promise<un
       listened: Math.round(prev.heard),
       at: prev.at,
     },
-  }).catch(() => undefined);
+  }).then(
+    () => ownPlaysChanged(prev.track),
+    () => undefined
+  );
 }
