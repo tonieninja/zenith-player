@@ -22,6 +22,8 @@
   <a href="#privacy">privacy</a>
   &nbsp;·&nbsp;
   <a href="docs/BUILDING.md">build it yourself</a>
+  &nbsp;·&nbsp;
+  <a href="https://discord.gg/b5raDnbFQY">discord</a>
 </p>
 
 <a href="https://github.com/tonieninja/zenith-player/releases/latest"><img src="assets/showcase.svg" width="100%" alt="Zenith screens: home, lyrics, explore, queue and plugins"></a>
@@ -191,7 +193,8 @@ Ideas and votes: [Discussions](https://github.com/tonieninja/zenith-player/discu
 
 - Something broken: [Problems](docs/TROUBLESHOOTING.md), then
   [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
-- Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
+- Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions) or
+  [Discord](https://discord.gg/b5raDnbFQY).
 - Phone remote setup: [docs/REMOTE.md](docs/REMOTE.md).
 - Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md).
 - Building it and sending a PR: [docs/BUILDING.md](docs/BUILDING.md) and
