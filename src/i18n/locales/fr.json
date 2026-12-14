@@ -1183,6 +1183,8 @@
   "pluginDesc_system-tray": "Fermer la fenêtre laisse Zenith jouer dans la zone de notification.",
   "autoUpdateTitle": "Installer les mises à jour automatiquement",
   "autoUpdateDesc": "Les nouvelles versions se téléchargent en arrière-plan et s'installent à la fermeture de Zenith : le prochain démarrage utilise déjà la nouvelle.",
+  "betaUpdates": "Versions bêta",
+  "betaUpdatesDesc": "Recevez les nouvelles versions quelques jours avant tout le monde, pendant que les derniers bugs sont corrigés. Une fois l'option désactivée, vous gardez votre version jusqu'à la sortie d'une version finale plus récente.",
   "updateStaged": "Zenith {tag} est téléchargé et s'installera à la fermeture de l'app",
   "updateRestart": "Redémarrer maintenant",
   "updateDialogTitle": "Zenith {tag} est disponible",

@@ -15,7 +15,7 @@ const siteLanguages = import.meta.glob<{ name: string }>('../../site/_src/text/*
 const INSTALLER_MB = 12;
 const FEATURES = SETTINGS.filter((e) => {
   const p = pluginOf(e.id);
-  return e.flag || (p && !p.always);
+  return (e.flag && e.id !== 'beta-updates') || (p && !p.always);
 }).length;
 
 const FILES: Record<string, string> = {

@@ -27,7 +27,7 @@ import { setQueueStart } from '../../plugins/queuePersist';
 import { rememberFlags } from '../../plugins/rememberSession';
 import { setFixedVolume } from '../../plugins/rememberVolume';
 import { REMOTE_DEFAULT_PORT, setRemotePairMode, setRemotePort } from '../../plugins/remoteControl';
-import { setAutoInstall } from '../../utils/appUpdate';
+import { betaUpdates, setAutoInstall } from '../../utils/appUpdate';
 import { setColor, setTheme } from '../../utils/appearance';
 import { setCustomCssOn } from '../../utils/customCss';
 import { keepAwake, keepAwakeSupported } from '../../utils/keepAwake';
@@ -404,6 +404,12 @@ export const SETTINGS: SettingEntry[] = [
     cat: 'system',
     text: ['autoUpdateTitle', 'autoUpdateDesc'],
     reset: () => setAutoInstall(true),
+  },
+  {
+    id: 'beta-updates',
+    cat: 'system',
+    text: ['betaUpdates', 'betaUpdatesDesc'],
+    flag: betaUpdates,
   },
 
   {

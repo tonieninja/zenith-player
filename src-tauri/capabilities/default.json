@@ -44,6 +44,7 @@
         { "url": "https://returnyoutubedislikeapi.com/*" },
         { "url": "https://ailist.flow-tube.org/v1/aimusic/*" },
         { "url": "https://api.github.com/*" },
+        { "url": "https://zenithplayer.me/beta/*" },
         { "url": "https://github.com/*" },
         { "url": "https://accounts.spotify.com/*" },
         { "url": "https://api.spotify.com/*" }

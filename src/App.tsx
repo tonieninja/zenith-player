@@ -402,6 +402,7 @@ import {
   checkGithubUpdate,
   checkSignedUpdate,
   GITHUB_RELEASES,
+  betaUpdates,
   installPendingUpdate,
   stageUpdateSilently,
   isRpmUpdateBlocked,
@@ -885,6 +886,9 @@ export default function App() {
     getVersion().then(setAppVersion);
   }, []);
 
+  const betaChannel = betaUpdates.useValue();
+  useEffect(() => setUpdateStatus(null), [betaChannel]);
+
   const saveAllRef = useRef<() => Promise<unknown>>(() => Promise.resolve());
   const installAppUpdate = useCallback(async () => {
     if (updateInstalling !== false) return;
@@ -904,7 +908,8 @@ export default function App() {
         {
           label: t.openRelease,
           labelKey: 'openRelease',
-          onClick: () => void openUrl(`${GITHUB_RELEASES}/latest`),
+          onClick: () =>
+            void openUrl(betaUpdates.get() ? GITHUB_RELEASES : `${GITHUB_RELEASES}/latest`),
         },
         { key: 'updateInstallFailed' }
       );

@@ -79,6 +79,7 @@ describe('changelogNotes', () => {
       '- first change, see docs/PLUGINS.md\n- second change'
     );
     expect(changelogNotes(md, '9.8.6')).toBe('- old change');
+    expect(changelogNotes(md, '9.8.6-rc.2')).toBe('- old change');
   });
 
   it('caps the list and gives nothing for an unknown version', () => {
