@@ -204,6 +204,7 @@
   "keyringNone": "Este sistema não tem um chaveiro, então seu login é salvo sem criptografia, em um arquivo que só o seu usuário pode ler. O GNOME Keyring ou o KWallet o criptografaria.",
   "noResults": "Nenhum resultado",
   "noResultsDesc": "O Google não retornou nada. Tente pesquisar outra coisa.",
+  "searchGuess": "Talvez você queira",
   "searchResults": "Resultados da pesquisa",
   "unknownTrack": "Desconhecido",
   "unknownArtist": "Artista desconhecido",

@@ -204,6 +204,7 @@
   "keyringNone": "This system has no keyring, so your sign-in is saved without encryption, in a file only your user can read. GNOME Keyring or KWallet would encrypt it.",
   "noResults": "No results",
   "noResultsDesc": "Google didn't return anything. Try searching for something else.",
+  "searchGuess": "Maybe you mean",
   "searchResults": "Search results",
   "unknownTrack": "Unknown",
   "unknownArtist": "Unknown artist",

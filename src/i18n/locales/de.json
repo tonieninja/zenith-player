@@ -204,6 +204,7 @@
   "keyringNone": "Dieses System hat keinen Schlüsselbund, deshalb wird deine Anmeldung unverschlüsselt in einer Datei gespeichert, die nur dein Benutzer lesen kann. GNOME Keyring oder KWallet würde sie verschlüsseln.",
   "noResults": "Keine Ergebnisse",
   "noResultsDesc": "Google hat nichts geliefert. Versuch es mit einer anderen Suche.",
+  "searchGuess": "Meinst du vielleicht",
   "searchResults": "Suchergebnisse",
   "unknownTrack": "Unbekannt",
   "unknownArtist": "Unbekannter Künstler",

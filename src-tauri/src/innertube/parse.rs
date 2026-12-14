@@ -483,6 +483,35 @@ fn best_thumbnail<'a>(thumbs: &[Thumb<'a>]) -> Option<&'a str> {
     best.map(|b| b.url)
 }
 
+/// Utwór z karty „Muzyka” pod filmem; karta bez odnośnika zostaje przy samym filmie.
+pub fn card_track(card: &Value, video: &str) -> Option<Track> {
+    let text = |v: &Value| v.as_str().unwrap_or("").trim().to_string();
+    let title = text(&card["title"]);
+    if title.is_empty() {
+        return None;
+    }
+    let id = card["onTap"]["innertubeCommand"]["watchEndpoint"]["videoId"]
+        .as_str()
+        .filter(|id| crate::downloads::valid_id(id))
+        .unwrap_or(video)
+        .to_string();
+    let image = card["image"]["sources"][0]["url"]
+        .as_str()
+        .map(|u| format!("{u}=w544-h544"));
+    let c = covers_for(&thumb_list(&Value::from(image)), Some(&id), &title);
+    Some(Track {
+        id,
+        kind: "track",
+        artist: text(&card["subtitle"]).replace('|', ", "),
+        album: Some(text(&card["secondarySubtitle"]["content"])).filter(|a| !a.is_empty()),
+        title,
+        cover: c.cover,
+        cover_small: c.small,
+        cover_large: c.large,
+        ..Default::default()
+    })
+}
+
 struct Covers {
     cover: String,
     small: String,

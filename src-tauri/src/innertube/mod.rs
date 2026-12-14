@@ -18,6 +18,7 @@ use crate::scrobble_clean::credited_artist;
 pub mod channels;
 pub mod cover;
 pub mod credits;
+pub mod guess;
 mod parse;
 pub mod releases;
 pub mod uploads;

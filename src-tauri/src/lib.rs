@@ -1532,6 +1532,7 @@ pub fn run() {
             innertube::ytm_related,
             innertube::ytm_search,
             innertube::ytm_suggestions,
+            innertube::guess::ytm_guess,
             innertube::ytm_explicit,
             innertube::set_restricted,
             region::content_regions,

@@ -81,13 +81,14 @@ it('a letter in an open list jumps to the next option that starts with it', asyn
 
 it('drops suggestions that belong to another query', async () => {
   vi.useFakeTimers();
+  const answers: Record<string, string[]> = {
+    abba: ['abba gold', 'abba waterloo'],
+    mettalica: ['metallica'],
+  };
   suggest = async (input) =>
-    input === 'abba'
+    answers[input]
       ? {
-          texts: ['abba gold', 'abba waterloo'].map((query) => ({
-            query,
-            runs: [{ text: query }],
-          })),
+          texts: answers[input].map((query) => ({ query, runs: [{ text: query }] })),
           items: [],
         }
       : new Promise(() => {});
@@ -122,4 +123,7 @@ it('drops suggestions that belong to another query', async () => {
   expect(rows()).toEqual(['abba gold']);
   await type('metallica');
   expect(rows()).toEqual([]);
+  // poprawiona literówka nie zaczyna się od wpisanego tekstu
+  await type('mettalica');
+  expect(rows()).toEqual(['metallica']);
 });

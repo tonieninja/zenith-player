@@ -135,3 +135,36 @@ describe('search history', () => {
     expect(loadSearchHistory()).toEqual([]);
   });
 });
+
+describe('zapytanie, którego nie widać w wynikach', () => {
+  const guessed = (items: Track[] | Error) =>
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd !== 'ytm_guess')
+        return result([{ title: 'Songs', items: [song('Inny utwór', 'X')] }]);
+      if (items instanceof Error) throw items;
+      return items;
+    });
+  const asked = () => invokeMock.mock.calls.filter(([cmd]) => cmd === 'ytm_guess').length;
+
+  it('pokazuje na górze utwory wskazane przez filmy', async () => {
+    guessed([song('Trafiony', 'Y')]);
+    const found = await searchMusic('muzyka z początku tego filmu', 'en');
+    expect(found.map((s) => s.title)).toEqual(['Maybe you mean', 'Songs']);
+    expect(found[0]!.items[0]!.title).toBe('Trafiony');
+  });
+
+  it('bez trafienia albo po błędzie zostają zwykłe wyniki', async () => {
+    guessed([]);
+    expect(await searchMusic('zupełnie coś innego', 'pl')).toHaveLength(1);
+    guessed(new Error('sieć'));
+    expect(await searchMusic('jeszcze coś innego', 'pl')).toHaveLength(1);
+    expect(asked()).toBe(2);
+  });
+
+  it('literówka i odwrócona kolejność nie pytają filmów', async () => {
+    guessed([song('Trafiony', 'Y')]);
+    await searchMusic('x iny utwor', 'pl');
+    await searchMusic('utwor inny', 'pl');
+    expect(asked()).toBe(0);
+  });
+});

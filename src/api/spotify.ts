@@ -1,4 +1,5 @@
 import { fetch } from '@tauri-apps/plugin-http';
+import { similarity } from '../utils/similar';
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { PlaylistEntry } from './playlistManager';
@@ -237,31 +238,6 @@ export function splitArtists(s: string): string[] {
     .split(/\s*(?:,|&|•|\band\b|\bx\b|\bfeat\.?|\bft\.?)\s*/i)
     .map((a) => normalizeTitle(a))
     .filter(Boolean);
-}
-
-function bigrams(s: string): Map<string, number> {
-  const m = new Map<string, number>();
-  const t = ` ${s} `;
-  for (let i = 0; i < t.length - 1; i += 1) {
-    const g = t.slice(i, i + 2);
-    m.set(g, (m.get(g) || 0) + 1);
-  }
-  return m;
-}
-
-export function similarity(a: string, b: string): number {
-  if (!a || !b) return 0;
-  if (a === b) return 1;
-  const A = bigrams(a);
-  const B = bigrams(b);
-  let hit = 0;
-  let total = 0;
-  for (const [g, n] of A) {
-    hit += Math.min(n, B.get(g) || 0);
-    total += n;
-  }
-  for (const n of B.values()) total += n;
-  return (2 * hit) / total;
 }
 
 export interface SpotifyCandidate {

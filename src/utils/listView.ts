@@ -1,13 +1,10 @@
 import { useState } from 'react';
 import type { Track } from '../api/youtube';
+import { fold } from './similar';
 
 export type ListSort = 'order' | 'title' | 'artist' | 'album' | 'time' | 'plays' | 'recent';
 export type ListView = { query: string; by: ListSort; desc: boolean };
 const PLAIN_VIEW: ListView = { query: '', by: 'order', desc: false };
-
-// „ł” nie rozkłada się w NFD na literę i znak, a „lodz” ma znaleźć „Łódź”
-const fold = (s: string) =>
-  s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('ł', 'l');
 
 const FIELDS: Record<
   Exclude<ListSort, 'order'>,
