@@ -15,7 +15,9 @@ const TARGETS = [
 ];
 const ALLOWED = new Set(
   `MIT MIT-0 Apache-2.0 BSD-2-Clause BSD-3-Clause 0BSD ISC Zlib BSL-1.0 Unlicense CC0-1.0 MPL-2.0
-  Unicode-3.0 CDLA-Permissive-2.0 OFL-1.1 LGPL-3.0 LGPL-2.1-or-later AGPL-3.0-only`.split(/\s+/)
+  Unicode-3.0 CDLA-Permissive-2.0 OFL-1.1 LGPL-3.0 LGPL-2.1-or-later GPL-2.0-or-later AGPL-3.0-only`.split(
+    /\s+/
+  )
 );
 
 const run = (cmd) =>
@@ -96,7 +98,19 @@ export function libraries() {
     license: 'MIT',
     url: 'https://github.com/quickjs-ng/quickjs',
   }));
-  return [...crates, ...js, ...engines].sort(
+  // faad2 to kod C skopiowany w całości, więc spis skrzynek o nim nie wie; wersję zna build.rs
+  const faad2 = {
+    ecosystem: 'github',
+    name: 'knik0/faad2',
+    version: readFileSync('src-tauri/build.rs', 'utf8').match(/"\\"([\d.]+)\\""/)[1],
+    license: 'GPL-2.0-or-later',
+    by: 'M. Bakker, Nero AG',
+    url: 'https://github.com/knik0/faad2',
+    dir: 'src-tauri/vendor/faad2',
+    shipped: true,
+    vendored: false,
+  };
+  return [...crates, ...js, ...engines, faad2].sort(
     (a, b) => a.name.localeCompare(b.name, 'en') || a.version.localeCompare(b.version, 'en')
   );
 }
@@ -235,12 +249,12 @@ async function outdated(libs) {
       .reduce((a, r) => (newer(r.vers, a) ? r.vers : a), l.version);
     if (last !== l.version) out.push(`vendor/${n} is ${l.version}, crates.io has ${last}`);
   }
-  const js = libs.find((l) => l.ecosystem === 'github' && l.shipped);
   const headers = process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {};
-  const rel = await get(`https://api.github.com/repos/${js.name}/releases/latest`, { headers });
-  const tag = (await rel.json()).tag_name.replace(/^v/, '');
-  if (newer(tag, js.version))
-    out.push(`QuickJS in rquickjs-sys is ${js.version}, newest is ${tag}`);
+  for (const l of libs.filter((x) => x.ecosystem === 'github' && x.shipped)) {
+    const rel = await get(`https://api.github.com/repos/${l.name}/releases/latest`, { headers });
+    const tag = (await rel.json()).tag_name.replace(/^v/, '');
+    if (newer(tag, l.version)) out.push(`${l.name} is ${l.version}, newest is ${tag}`);
+  }
   return out;
 }
 

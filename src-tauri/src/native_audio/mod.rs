@@ -10,6 +10,7 @@ mod duck;
 #[cfg(test)]
 mod engine_tests;
 mod exclusive;
+mod faad;
 #[cfg(test)]
 mod fade_tests;
 pub mod headless;

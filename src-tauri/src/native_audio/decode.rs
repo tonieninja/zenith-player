@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::{Channels, SampleBuffer};
 use symphonia::core::codecs::{
-    CodecParameters, Decoder, DecoderOptions, CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL,
-    CODEC_TYPE_OPUS, CODEC_TYPE_VORBIS,
+    CodecParameters, Decoder, CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
+    CODEC_TYPE_VORBIS,
 };
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
@@ -351,16 +351,12 @@ fn make_dec(fmt: &dyn FormatReader) -> Result<(Dec, u32, TimeBase, u32, Option<f
             dur,
         ));
     }
-    let d = guard(|| {
-        symphonia::default::get_codecs()
-            .make(p, &DecoderOptions::default())
-            .map_err(|e| format!("codec: {e}"))
-    })?;
+    let d = guard(|| super::faad::open(p).map_err(|e| format!("codec: {e}")))?;
     let sr = decoded_rate(d.as_ref(), p);
     Ok((Dec::Sym(d), t.id, tb, sr, dur))
 }
 
-// plik HE-AAC podaje częstotliwość po SBR, a symphonia oddaje sam rdzeń, czyli połowę próbek na sekundę
+// nagłówek HE-AAC podaje częstotliwość po SBR albo samego rdzenia, a prawdę zna tylko dekoder
 fn decoded_rate(d: &dyn Decoder, p: &CodecParameters) -> u32 {
     let real = d.last_decoded().spec().rate;
     match p.sample_rate {
@@ -1235,7 +1231,12 @@ mod tests {
     // pół sekundy tonu tylko w centrum, potem pół sekundy tylko w lewym tylnym (−20 dBFS szczytu)
     #[test]
     fn surround_files_keep_centre_and_rear_in_stereo() {
-        for name in ["surround51.webm", "surround51.flac", "surround51.ogg"] {
+        for name in [
+            "surround51.webm",
+            "surround51.flac",
+            "surround51.ogg",
+            "surround51.m4a",
+        ] {
             let out = DeckOut::default();
             let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
             assert_eq!(s.describe().ch, 6, "{name}");
@@ -1318,17 +1319,20 @@ mod tests {
     }
 
     #[test]
-    fn he_aac_plays_at_the_rate_of_its_core() {
+    fn he_aac_plays_at_its_full_rate() {
         // AudioSpecificConfig: SBR 44,1 kHz nad rdzeniem AAC-LC 22,05 kHz, stereo
         let asc = [0x2b, 0x92, 0x08, 0x00];
         let mut p = CodecParameters::new();
         p.for_codec(CODEC_TYPE_AAC)
             .with_sample_rate(44_100)
             .with_extra_data(Box::from(asc));
-        let d = symphonia::default::get_codecs()
-            .make(&p, &DecoderOptions::default())
-            .unwrap();
-        assert_eq!(decoded_rate(d.as_ref(), &p), 22_050);
+        let d = super::super::faad::open(&p).unwrap();
+        assert_eq!(decoded_rate(d.as_ref(), &p), 44_100);
+        // bez SBR zostaje symphonia, a czyste AAC-LC ma tę samą częstotliwość co nagłówek
+        p.with_sample_rate(48_000)
+            .with_extra_data(Box::from([0x11, 0x90]));
+        let d = super::super::faad::open(&p).unwrap();
+        assert_eq!(decoded_rate(d.as_ref(), &p), 48_000);
     }
 
     #[test]

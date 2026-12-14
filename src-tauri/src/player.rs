@@ -693,7 +693,7 @@ fn format_score(fmt: &Value) -> i32 {
         (Tier::High, _) => best,
         // dalej na liście, bo utwór bez innych formatów i tak ma zagrać
         (_, 141 | 774) => best - 100,
-        // 139 to HE-AAC: wbudowany silnik gra z niego tylko pasmo do ok. 11 kHz, więc Opus ma pierwszeństwo
+        // przy ok. 50 kb/s Opus brzmi lepiej niż HE-AAC (139)
         (Tier::Low, 139) if crate::native_audio::available() => 122,
         (Tier::Low, 139) => 135,
         (Tier::Low, 249) => 130,
