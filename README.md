@@ -74,6 +74,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A queue with drag and drop, shuffle and loop, and a radio that keeps going after the last track. It skips
   remixes and sped-up copies of the song you just heard, songs you skipped or disliked, and anything played in
   the last two days
+- Sound quality of your choice, a lower one on a metered network and another for downloads.
 - Crossfade, gapless playback, loudness normalization to the level you pick and a choice of the output device. Automix picks the
   crossfade length from the songs' energy and starts it on the beat, and the next songs can be sorted by tempo
   or genre

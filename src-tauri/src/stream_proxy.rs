@@ -756,6 +756,10 @@ pub fn current_upstream(id: &str) -> Option<Upstream> {
     url_map().lock().ok()?.get(id).cloned()
 }
 
+pub fn file_upstream(id: &str) -> Option<Upstream> {
+    current_upstream(id).or_else(|| Some(video_upstream(&video_key(id, 0))?.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
