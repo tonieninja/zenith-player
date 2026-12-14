@@ -1652,19 +1652,18 @@ export class SessionExpiredError extends Error {
   }
 }
 
-export async function ytmAction(
-  endpoint: string,
-  body: Record<string, unknown>,
-  lang: Language
-): Promise<string | null> {
+export async function accountCall<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
   try {
-    return await invoke<string | null>('ytm_action', { lang, endpoint, body });
+    return await invoke<T>(cmd, args);
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     if (message === 'session expired') throw new SessionExpiredError();
     throw new Error(message, { cause: e });
   }
 }
+
+export const ytmAction = (endpoint: string, body: Record<string, unknown>, lang: Language) =>
+  accountCall<string | null>('ytm_action', { lang, endpoint, body });
 
 const savedNow = new Map<string, boolean>();
 const savedListeners = new Set<() => void>();

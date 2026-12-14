@@ -14,6 +14,7 @@ use crate::lyrics::matching::{artist_similarity, title_similarity};
 use crate::lyrics::{truthy, Lang};
 use crate::scrobble_clean::credited_artist;
 
+pub mod cover;
 mod parse;
 
 use parse::{
@@ -746,7 +747,7 @@ pub async fn ytm_account(webview: Webview, lang: String) -> Option<AccountProfil
     account(&Ctx::new(&webview, &lang).ok()?).await
 }
 
-async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<String>, String> {
+async fn change(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Value, String> {
     if !ACTIONS.contains(&endpoint) || !fields.is_object() || fields.get("context").is_some() {
         return Err(format!("{endpoint}: not allowed"));
     }
@@ -772,6 +773,11 @@ async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<Strin
     if let Some(status) = data["status"].as_str().filter(|s| *s != "STATUS_SUCCEEDED") {
         return Err(format!("{endpoint}: {status}"));
     }
+    Ok(data)
+}
+
+async fn action(ctx: &Ctx, endpoint: &str, fields: Value) -> Result<Option<String>, String> {
+    let data = change(ctx, endpoint, fields).await?;
     Ok(created_playlist_id(&data))
 }
 

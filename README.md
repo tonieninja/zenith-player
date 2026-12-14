@@ -98,10 +98,12 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
   phone remote away from home. Both go encrypted through an ntfy relay
 - Block artists you don't want to hear, or skip AI-generated music with a community list
   ([Soul Over AI](https://souloverai.com) and [Spotify AI Blocker](https://github.com/CennoxX/spotify-ai-blocker))
+- YouTube comments next to the queue, with replies; a time in a comment takes you there in the song
 
 ### Your music
 
-- Playlists you can edit, merge and reorder, synced back to YouTube Music, plus local folders for the sidebar
+- Playlists you can edit, merge and reorder, with a cover of your own, synced back to YouTube Music, plus local
+  folders for the sidebar
 - Select songs with Ctrl and Shift in search, the Library, playlists and the queue, then queue them, add them to
   a playlist or remove them together
 - A library on your computer: collections in folders and tags for any song, sorted by title, artist, plays or
@@ -209,7 +211,6 @@ Planned for the next releases, roughly in this order:
 - VST3 effects in the audio chain
 - ready-made themes, including ones that look like Apple Music, Windows 11 and Windows 98
 - a new mini player
-- YouTube comments, and your own covers for playlists
 - animated covers in Now Playing
 - Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
 - a plugin store, where every plugin is checked before it's listed
