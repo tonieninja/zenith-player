@@ -273,7 +273,7 @@
   "settingNeedsEngine": "Braucht die eigene Audio-Engine von Zenith, die hier nicht läuft.",
   "settingAccountDesc": "Playlists, Likes und Empfehlungen kommen aus diesem Konto.",
   "settingKaraoke": "Karaoke",
-  "settingKaraokeDesc": "Entfernt den Hauptgesang, damit du mitsingen kannst. Der Mikrofon-Knopf über dem Songtext schaltet es ein, der Regler daneben holt so viel Stimme zurück, wie du willst.",
+  "settingKaraokeDesc": "Entfernt den Gesang, damit du mitsingen kannst. Der Mikrofon-Knopf über dem Songtext schaltet es ein, der Regler daneben holt so viel Stimme zurück, wie du willst.",
   "settingDownloads": "Downloads",
   "settingDownloadsDesc": "Titel auf deinem Laufwerk, die ohne Internet laufen. Zum Herunterladen Rechtsklick auf ein Cover oder einen Titel, auch bei stundenlangen Mixes.",
   "settingPlaylistsDesc": "Playlists umbenennen, sortieren, zusammenführen, kopieren, importieren und exportieren.",

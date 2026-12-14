@@ -273,7 +273,7 @@
   "settingNeedsEngine": "Richiede il motore audio di Zenith, che qui non è attivo.",
   "settingAccountDesc": "Playlist, Mi piace e consigli arrivano da questo account.",
   "settingKaraoke": "Karaoke",
-  "settingKaraokeDesc": "Toglie la voce principale, così puoi cantare. Si attiva con il pulsante del microfono sopra il testo; il cursore accanto riporta quanta voce vuoi.",
+  "settingKaraokeDesc": "Toglie la voce, così puoi cantare. Si attiva con il pulsante del microfono sopra il testo; il cursore accanto riporta quanta voce vuoi.",
   "settingDownloads": "Download",
   "settingDownloadsDesc": "Brani salvati sul disco che suonano senza internet. Per scaricare, fai clic destro su una copertina o un brano, anche su mix di ore.",
   "settingPlaylistsDesc": "Rinomina, ordina, unisci, copia, importa ed esporta le tue playlist.",
