@@ -67,7 +67,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Webhook                         | the song you're playing, to the address you enter                                                    |
 | Phone remote                    | the player state, to devices on your own network that you pair with the code                         |
 | Cast                            | the stream address, to your Chromecast, Google TV, DLNA receiver or AirPlay TV                       |
-| Karaoke                         | one download of the model from GitHub and ONNX Runtime from NuGet; songs are processed here          |
+| Karaoke                         | one download: a model from GitHub or Hugging Face, ONNX Runtime from NuGet; songs stay here          |
 | Internet remote, Play Anywhere  | encrypted state, commands and songs, via ntfy.sh or your server; it sees your IP, not the content    |
 | Lyrics translation              | the lyric lines, to Google Translate                                                                 |
 | YouTube Music history           | the songs you play, to your YouTube Music history after half of each song (signed in only)           |

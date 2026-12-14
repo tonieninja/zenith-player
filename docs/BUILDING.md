@@ -63,7 +63,7 @@ warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first 
 - `src-tauri/src/i18n.rs`: the interface text in every language, for the windows and for what the system draws.
 - `src-tauri/src/relay.rs`: the phone remote over the internet and Play Anywhere. `src-tauri/src/renderer`: DLNA
   and AirPlay.
-- `src-tauri/src/karaoke.rs`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
+- `src-tauri/src/karaoke.rs` with `karaoke/`, `src-tauri/src/user_plugins.rs` and `src-tauri/src/local_api.rs`: karaoke, your own
   plugins and the local API.
 - `src-tauri/src/js_box`: the locked-down process that runs scripts we didn't write.
 - `src/plugins`: one file per optional feature, listed in [PLUGINS.md](PLUGINS.md).

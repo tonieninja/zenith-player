@@ -315,7 +315,7 @@ export const SETTINGS: SettingEntry[] = [
     id: 'karaoke',
     cat: 'lyrics',
     text: ['settingKaraoke', 'settingKaraokeDesc'],
-    options: ['karaokeHow', 'karaokeRemove'],
+    options: ['karaokeHow', 'karaokeModel', 'karaokeGpu', 'karaokeLimit', 'karaokeRemove'],
     engine: true,
   },
 
