@@ -24,7 +24,12 @@ export function isPrimaryButton(button: number | undefined): boolean {
 
 export function ctxTrackAttr(
   item: Pick<Track, 'id' | 'title' | 'artist' | 'cover'> &
-    Partial<Pick<Track, 'type' | 'artistId' | 'albumId' | 'album' | 'durationSec' | 'explicit'>>
+    Partial<
+      Pick<
+        Track,
+        'type' | 'artistId' | 'albumId' | 'album' | 'durationSec' | 'explicit' | 'historyToken'
+      >
+    >
 ): string | undefined {
   if (!isTrackRow(item)) return undefined;
   return JSON.stringify({
@@ -38,6 +43,7 @@ export function ctxTrackAttr(
     album: item.album,
     durationSec: item.durationSec,
     explicit: item.explicit,
+    historyToken: item.historyToken,
   });
 }
 
@@ -66,6 +72,7 @@ export function parseCtxTrackAttr(raw: string | undefined | null): Track | null 
         album: optString(track.album),
         durationSec: typeof track.durationSec === 'number' ? track.durationSec : undefined,
         explicit: track.explicit === true || undefined,
+        historyToken: optString(track.historyToken),
       };
     }
   } catch {

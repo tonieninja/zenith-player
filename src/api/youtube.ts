@@ -89,6 +89,7 @@ export interface Track {
   added?: boolean;
   similar?: boolean;
   playCount?: string;
+  historyToken?: string;
   suggested?: boolean;
 }
 

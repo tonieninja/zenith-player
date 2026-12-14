@@ -117,6 +117,7 @@ import {
   findSongTwins,
   findVideoTwin,
   getArtistPage,
+  ytmAction,
 } from './api/youtube';
 import {
   createAudio,
@@ -6897,6 +6898,29 @@ export default function App() {
       'success'
     );
   });
+  const historyRemoval = {
+    label: t.historyRemove,
+    run: async (tracks: Track[]) => {
+      const tokens = new Set(tracks.map((x) => x.historyToken));
+      try {
+        await ytmAction('feedback', { feedbackTokens: [...tokens] }, lang);
+      } catch {
+        pushToast(t.pmActionFailed, 'error');
+        return false;
+      }
+      invalidateLibraryCache();
+      setLibSections((prev) =>
+        prev
+          .map((s) => ({ ...s, items: s.items.filter((i) => !tokens.has(i.historyToken)) }))
+          .filter((s) => s.items.length)
+      );
+      pushToast(
+        t.pmRemoved.replace('{count}', () => tracksLabel(tracks.length, t)),
+        'success'
+      );
+    },
+  };
+
   const addSuggestedRef = useLatest(async (track: Track) => {
     const list = collectionPage?.collection;
     const page = feedSeqRef.current.mood;
@@ -8208,6 +8232,7 @@ export default function App() {
                               <ResultList
                                 items={section.items}
                                 badge={(item) => (mixed ? typeLabel(item.type) : null)}
+                                remove={libCategory === 'history' ? historyRemoval : undefined}
                                 onClick={(item, e) => {
                                   if (item.id.startsWith('lib:')) return openPin(item);
                                   const play = hitsPlayIcon(e);
@@ -9088,6 +9113,18 @@ export default function App() {
                   }}
                 >
                   {ctxRating === 'DISLIKE' ? t.removeDislike : t.dislikeTrack}
+                </button>
+              )}
+              {ctxMenu.track.historyToken && (
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const track = ctxMenu.track;
+                    setCtxMenu(null);
+                    void historyRemoval.run([track]);
+                  }}
+                >
+                  {t.historyRemove}
                 </button>
               )}
               {ownPlaylist && collectionPage?.items.some((i) => i.id === ctxMenu.track.id) && (

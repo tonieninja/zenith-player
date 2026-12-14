@@ -510,6 +510,27 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+pub async fn pick_file(
+    window: &tauri::WebviewWindow,
+    label: &'static str,
+    types: &'static [&'static str],
+) -> Result<Option<PathBuf>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let parent = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let _ = tx.send(
+                rfd::AsyncFileDialog::new()
+                    .set_parent(&parent)
+                    .add_filter(label, types)
+                    .pick_file(),
+            );
+        })
+        .map_err(|e| e.to_string())?;
+    let picked = rx.await.map_err(|e| e.to_string())?.await;
+    Ok(picked.map(|f| f.path().to_path_buf()))
+}
+
 #[tauri::command]
 pub async fn local_pick_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
     let (tx, rx) = tokio::sync::oneshot::channel();
