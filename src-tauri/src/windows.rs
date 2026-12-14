@@ -31,10 +31,12 @@ struct SavedPos {
 static POSITIONS: Mutex<Option<HashMap<String, SavedPos>>> = Mutex::new(None);
 
 // --in-process-gpu oszczędza ~100 MB przy oknie na ekranie; muzyka gra w Ruście, więc awaria GPU jej nie przerwie
+// NetworkServiceInProcess2: sieć w procesie przeglądarki, o jeden proces i kilka MB mniej
 // bez IntensiveWakeUpThrottling: zasłonięte okno z muzyką budzi JS 25 razy/min (pozycja co 12 s, obecność co 3 s)
-pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu";
+pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu --enable-features=NetworkServiceInProcess2";
 // sterownik graficzny, który wywraca --in-process-gpu, w osobnym procesie kończy się rysowaniem na CPU
-const SAVING_ARGS: &str = " --renderer-process-limit=1 --in-process-gpu";
+const SAVING_ARGS: &str =
+    " --renderer-process-limit=1 --in-process-gpu --enable-features=NetworkServiceInProcess2";
 
 pub fn merged_webview_args() -> String {
     let mut base = if crate::safe_mode::on() {
@@ -1330,7 +1332,8 @@ mod args_tests {
     #[test]
     fn safe_mode_drops_the_memory_saving_flags() {
         let args = super::WEBVIEW2_ARGS.replace(super::SAVING_ARGS, "");
-        assert!(!args.contains("in-process-gpu") && args.contains("PrivateNetworkAccess"));
+        assert!(!args.contains("in-process-gpu") && !args.contains("NetworkServiceInProcess"));
+        assert!(args.contains("PrivateNetworkAccess"));
     }
 
     #[test]
