@@ -13,8 +13,8 @@ const [RAM_BOTH, RAM_WINDOW, RAM_MINI, TRAY_RAM_MB] = site.ramMb;
 const siteLanguages = import.meta.glob<{ name: string }>('../../site/_src/text/*.json', {
   eager: true,
 });
-// instalator x64 z wydania 4.10.2, 12.2 MB w zapisie GitHuba; strona bierze liczbę z wydania przy wdrożeniu
-const INSTALLER_MB = 12;
+// instalator x64 z grudnia 2026, 13.4 MB w zapisie GitHuba; strona bierze liczbę z wydania przy wdrożeniu
+const INSTALLER_MB = 13;
 // wiersze ustawień z jednym przełącznikiem; funkcje zawsze włączone się nie liczą
 const FEATURES = SETTINGS.filter((e) => {
   const p = pluginOf(e.id);
