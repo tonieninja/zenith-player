@@ -155,7 +155,9 @@ import { SearchResults } from './components/search/SearchResults';
 import { MoodChips } from './components/feed/MoodChips';
 import { RecapBanner } from './components/feed/RecapBanner';
 import { LoadMoreSentinel } from './components/feed/LoadMoreSentinel';
+import { ChartsView } from './components/feed/ChartsView';
 import { MoodsGenresView } from './components/feed/MoodsGenresView';
+import { NewReleasesView } from './components/feed/NewReleasesView';
 import { QuickPicks, SectionRow } from './components/feed/FeedCarousel';
 import { ArtistSkeleton, ArtistView, type ArtistPlayMode } from './components/feed/ArtistView';
 import { CollectionView } from './components/feed/CollectionView';
@@ -259,6 +261,7 @@ import { sponsorBlockJump } from './plugins/sponsorBlock';
 import { downloadTrack, getBulk, subscribeBulk } from './plugins/offlineDownloads';
 import { snapHoverEnd, snapHoverStart } from './utils/snapLayouts';
 import { isMac } from './utils/auxWindow';
+import { listReleases, useReleaseWatch } from './utils/releases';
 import { playLogRepeat, playLogSwitch, playLogTick } from './utils/playLog';
 import { discoverSection, peekDiscoverSection } from './plugins/discover';
 import { registerAutoPauseCallback } from './plugins/autoPauseBlur';
@@ -560,6 +563,13 @@ const artistSongsTrack = (p: ArtistPageState, id: string): Track => ({
 const YTM_HISTORY_ASKED = 'zenith_ytm_history_asked';
 const SIDEBAR_COLLAPSED_KEY = 'zenith_sidebar_collapsed';
 const IS_MAC = isMac();
+const OWN_LAYOUT = new Set<ViewTab>([
+  'explore',
+  'moods_genres',
+  'new_releases',
+  'charts',
+  'search',
+]);
 const MANUAL_FADE_SECS = 0.35;
 const uiLang = currentLang;
 
@@ -1315,7 +1325,10 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', sync);
   }, []);
 
+  useReleaseWatch(lang, libAuthed);
   const openMoodsGenres = useCallback(() => navigateTo('moods_genres'), [navigateTo]);
+  const openNewReleases = useCallback(() => navigateTo('new_releases'), [navigateTo]);
+  const openCharts = useCallback(() => navigateTo('charts'), [navigateTo]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -5722,6 +5735,12 @@ export default function App() {
     return true;
   };
 
+  const openReleaseRef = useLatest(async (id: string) => {
+    const list = id ? await listReleases().catch(() => []) : [];
+    const one = list.find((r) => r.id === id);
+    if (one) await openCollectionPage(one);
+    else openNewReleases();
+  });
   const playLinkRef = useLatest(async (id: string) => {
     if (pluginManager.isEnabled('zenith-links')) await startFromVideoRef.current(id, true);
   });
@@ -5852,6 +5871,7 @@ export default function App() {
       }
     });
     const link = listen<string>('zenith-deeplink', (e) => void playLinkRef.current(e.payload));
+    const release = listen<string>('zenith-release', (e) => void openReleaseRef.current(e.payload));
     const files = listen<string>('zenith-open-files', (e) =>
       openPathsRef.current(JSON.parse(e.payload) as string[])
     );
@@ -5863,8 +5883,9 @@ export default function App() {
     keep(tray);
     keep(mini);
     keep(link);
+    keep(release);
     keep(files);
-    void Promise.all([tray, mini, link, files])
+    void Promise.all([tray, mini, link, release, files])
       .then(() => invoke('ui_ready'))
       .catch(() => undefined);
     return () => {
@@ -5880,6 +5901,7 @@ export default function App() {
     toggleSaveRef,
     seekToRef,
     playLinkRef,
+    openReleaseRef,
     openPathsRef,
     openSettingsRef,
   ]);
@@ -7233,6 +7255,24 @@ export default function App() {
     [openMoodsGenres, openCollectionPage, openBrowsePage]
   );
 
+  const keepShelves = useCallback(
+    (list: Section[]) => filterSections(list, keepTrack),
+    [keepTrack]
+  );
+  const renderShelf = useCallback(
+    (section: Section, idx: number) => (
+      <SectionRow
+        key={`${section.title}-${idx}`}
+        section={section}
+        sectionIndex={idx}
+        onItemClick={handleItemClick}
+        onItemHover={prefetchItem}
+        onMore={openShelfMore}
+      />
+    ),
+    [handleItemClick, prefetchItem, openShelfMore]
+  );
+
   const sectionRows = useMemo(() => {
     const home = activeTab === 'home';
     const shown = home ? shownHome.filter((s) => !isShelfHidden(hiddenShelves, s)) : shownSections;
@@ -8257,7 +8297,7 @@ export default function App() {
                       }
                     />
                   )
-                ) : !tabHasFeedContent && activeTab !== 'moods_genres' ? (
+                ) : !tabHasFeedContent ? (
                   activeTab === 'mood' && activeMood === FOR_YOU_ID ? (
                     <div className="empty-state-message">
                       <h2>{t.forYouEmptyTitle}</h2>
@@ -8414,19 +8454,31 @@ export default function App() {
                       <ExploreView
                         sections={shownExplore}
                         onItemClick={handleItemClick}
+                        onNavigateNew={openNewReleases}
+                        onNavigateCharts={openCharts}
                         onNavigateMoods={openMoodsGenres}
                         t={t}
                         lang={lang}
-                        renderSection={(section, idx) => (
-                          <SectionRow
-                            key={`${section.title}-${idx}`}
-                            section={section}
-                            sectionIndex={idx}
-                            onItemClick={handleItemClick}
-                            onItemHover={prefetchItem}
-                            onMore={openShelfMore}
-                          />
-                        )}
+                        renderSection={renderShelf}
+                      />
+                    )}
+
+                    {activeTab === 'new_releases' && (
+                      <NewReleasesView
+                        t={t}
+                        lang={lang}
+                        filter={keepShelves}
+                        renderSection={renderShelf}
+                      />
+                    )}
+
+                    {activeTab === 'charts' && (
+                      <ChartsView
+                        t={t}
+                        lang={lang}
+                        filter={keepShelves}
+                        onItemClick={handleItemClick}
+                        renderSection={renderShelf}
                       />
                     )}
 
@@ -8473,9 +8525,7 @@ export default function App() {
                         />
                       </div>
                     ) : (
-                      activeTab !== 'explore' &&
-                      activeTab !== 'moods_genres' &&
-                      activeTab !== 'search' && (
+                      !OWN_LAYOUT.has(activeTab) && (
                         <div className="sections-container">
                           {sectionRows}
                           {activeTab === 'home' && homeHasMore && (

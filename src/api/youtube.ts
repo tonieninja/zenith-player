@@ -91,6 +91,7 @@ export interface Track {
   playCount?: string;
   historyToken?: string;
   suggested?: boolean;
+  note?: string;
 }
 
 export interface Section {
@@ -659,10 +660,32 @@ function orderExploreSectionsData(sections: Section[]): Section[] {
     .map((e) => e.section);
 }
 
+export interface ChartsPage {
+  sections: Section[];
+  countries: string[];
+  country: string;
+}
+
+export async function getCharts(lang: Language, country: string): Promise<ChartsPage> {
+  const page = await browsePage(lang, { browseId: 'FEmusic_charts', params: country || null });
+  const lists = page.sections.flatMap((s) => s.items).filter((i) => i.type === 'playlist');
+  const top = lists.find(isTrending20) ?? lists[0];
+  const songs = top ? (await loadPlaylistItems(top.id, lang).catch(() => null))?.items : null;
+  return {
+    sections: [...(songs?.length ? [{ title: top.title, items: songs }] : []), ...page.sections],
+    countries: page.countries,
+    country: page.country ?? '',
+  };
+}
+
+const isTrending20 = (i: Track) => /\b20\b/.test(i.title);
+
+export const getNewReleases = (lang: Language) => fetchBrowse('FEmusic_new_releases', lang);
+
 async function chosenCountryTop(lang: Language): Promise<Track[]> {
   if (!localStorage.getItem('zenith_region')) return [];
   const charts = await fetchBrowse('FEmusic_charts', lang);
-  const top = charts.flatMap((s) => s.items).find((i) => /\b20\b/.test(i.title));
+  const top = charts.flatMap((s) => s.items).find(isTrending20);
   return top ? (await loadPlaylistItems(top.id, lang)).items : [];
 }
 
@@ -772,6 +795,8 @@ type BrowsePage = {
   visitor: string | null;
   chips: { title: string; params: string }[];
   header: ArtistHeader | null;
+  countries: string[];
+  country: string | null;
 };
 
 type BrowseArgs = {

@@ -131,6 +131,7 @@ const AlbumCard = memo(function AlbumCard({
           <span>
             <ExplicitBadge on={track.explicit} />
             {track.artist}
+            {track.note && ` • ${track.note}`}
           </span>
         </div>
       </div>
