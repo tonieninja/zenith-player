@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Peut",
   "userPluginPermNone": "seulement voir le titre et l'état de lecture",
   "userPluginPerm_player": "contrôler la lecture",
-  "userPluginPerm_storage": "enregistrer ses propres réglages"
+  "userPluginPerm_storage": "enregistrer ses propres réglages",
+  "scrobbleMain": "Artiste principal seulement",
+  "scrobbleMainDesc": "Les titres avec invités comptent pour le premier artiste. Un titre se corrige depuis son menu du clic droit.",
+  "lastfmLove": "Envoyer vos « J'aime »",
+  "lastfmLoveDesc": "Un titre ajouté aux favoris est marqué « loved » sur votre profil ; le retirer l'annule.",
+  "scrobbleFix": "Corriger le scrobble…",
+  "scrobbleFixDesc": "Voici ce que Last.fm et ListenBrainz reçoivent pour ce titre. Un champ vide reste automatique. Les écoutes déjà envoyées ne changent pas.",
+  "discordList": "Dans la liste des membres",
+  "discordListDesc": "Ce que vos amis voient après « Écoute ».",
+  "discordOnPause": "Afficher en pause",
+  "discordButtons": "Boutons sous le titre",
+  "discordButtonsDesc": "Un lien vers le titre sur YouTube Music et un vers Zenith."
 }

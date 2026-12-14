@@ -61,7 +61,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Feature                         | What goes where                                                                                      |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | Discord                         | the song you're playing, to the Discord app on your computer                                         |
-| Last.fm, Libre.fm, ListenBrainz | the songs you play, to your account there, or to the ListenBrainz-compatible server you enter        |
+| Last.fm, Libre.fm, ListenBrainz | the songs you play, and your likes if you turn that on, to your account or to the server you enter   |
 | Spotify                         | your playlists, when you export them to your account                                                 |
 | Playlist import                 | a request for the page of the link you paste, to Spotify, Apple Music, Deezer or TIDAL               |
 | Webhook                         | the song you're playing, to the address you enter                                                    |

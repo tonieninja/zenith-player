@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Can",
   "userPluginPermNone": "only see the song and playback state",
   "userPluginPerm_player": "control playback",
-  "userPluginPerm_storage": "save its own settings"
+  "userPluginPerm_storage": "save its own settings",
+  "scrobbleMain": "Main artist only",
+  "scrobbleMainDesc": "Songs with guests count for their first artist. You can correct a single song from its right-click menu.",
+  "lastfmLove": "Send your likes",
+  "lastfmLoveDesc": "Adding a song to favorites marks it as loved on your profile, removing it takes that back.",
+  "scrobbleFix": "Correct the scrobble…",
+  "scrobbleFixDesc": "This is what Last.fm and ListenBrainz get for this song. An empty field stays automatic. Plays already sent don't change.",
+  "discordList": "In the member list",
+  "discordListDesc": "What friends see after “Listening to”.",
+  "discordOnPause": "Show when paused",
+  "discordButtons": "Buttons under the song",
+  "discordButtonsDesc": "A link to the song on YouTube Music and one to Zenith."
 }

@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Pode",
   "userPluginPermNone": "apenas ver a música e o estado da reprodução",
   "userPluginPerm_player": "controlar a reprodução",
-  "userPluginPerm_storage": "salvar as próprias configurações"
+  "userPluginPerm_storage": "salvar as próprias configurações",
+  "scrobbleMain": "Só o artista principal",
+  "scrobbleMainDesc": "Músicas com convidados contam para o primeiro artista. Dá para corrigir uma música pelo menu do botão direito.",
+  "lastfmLove": "Enviar suas curtidas",
+  "lastfmLoveDesc": "Uma música adicionada aos favoritos vira \"loved\" no seu perfil; ao remover, isso é desfeito.",
+  "scrobbleFix": "Corrigir o scrobble…",
+  "scrobbleFixDesc": "É isto que o Last.fm e o ListenBrainz recebem desta música. Um campo vazio continua automático. As reproduções já enviadas não mudam.",
+  "discordList": "Na lista de membros",
+  "discordListDesc": "O que os amigos veem depois de \"Ouvindo\".",
+  "discordOnPause": "Mostrar quando pausado",
+  "discordButtons": "Botões abaixo da música",
+  "discordButtonsDesc": "Um link para a música no YouTube Music e um para o Zenith."
 }

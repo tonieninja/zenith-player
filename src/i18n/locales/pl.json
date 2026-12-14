@@ -1328,5 +1328,16 @@
   "userPluginPerms": "Może",
   "userPluginPermNone": "tylko widzieć utwór i stan odtwarzania",
   "userPluginPerm_player": "sterować odtwarzaniem",
-  "userPluginPerm_storage": "zapisywać własne ustawienia"
+  "userPluginPerm_storage": "zapisywać własne ustawienia",
+  "scrobbleMain": "Tylko główny wykonawca",
+  "scrobbleMainDesc": "Utwory z gośćmi liczą się pierwszemu wykonawcy. Pojedynczy utwór poprawisz z jego menu pod prawym przyciskiem.",
+  "lastfmLove": "Wysyłaj polubienia",
+  "lastfmLoveDesc": "Dodanie do ulubionych oznacza utwór na twoim profilu jako „loved”, a usunięcie to cofa.",
+  "scrobbleFix": "Popraw dane scrobbla…",
+  "scrobbleFixDesc": "To dostają Last.fm i ListenBrainz przy tym utworze. Puste pole zostaje automatyczne. Wysłane już odsłuchy się nie zmienią.",
+  "discordList": "Na liście członków",
+  "discordListDesc": "To, co znajomi widzą po „Słucha”.",
+  "discordOnPause": "Pokazuj podczas pauzy",
+  "discordButtons": "Przyciski pod utworem",
+  "discordButtonsDesc": "Link do utworu w YouTube Music i link do Zenitha."
 }
