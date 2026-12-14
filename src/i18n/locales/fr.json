@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Raccourcis globaux",
   "pluginDesc_global-hotkeys": "Lecture/pause, suivant, précédent, volume et J'aime depuis n'importe quelle application. Vous pouvez modifier chaque combinaison, et celles que le système utilise déjà sont ignorées.",
   "pluginName_keyboard-shortcuts": "Raccourcis clavier",
-  "pluginDesc_keyboard-shortcuts": "Espace lecture/pause, Ctrl+←/→ ou P/N précédent/suivant, Maj+←/→ avancer de ±10 s, Ctrl+↑/↓ volume, M muet, Alt+←/→ page précédente/suivante.",
+  "pluginDesc_keyboard-shortcuts": "Espace lecture/pause, Ctrl+←/→ ou P/N précédent/suivant, Maj+←/→ avancer de ±10 s, Ctrl+Maj+←/→ chapitres, Ctrl+↑/↓ volume, M muet, Alt+←/→ page précédente/suivante.",
   "pluginName_remember-session": "Mémoriser l'état du lecteur",
   "pluginName_play-history": "Historique d'écoute",
   "pluginDesc_remember-session": "Restaure la file d'attente, la lecture aléatoire, la répétition et le volume après un redémarrage.",

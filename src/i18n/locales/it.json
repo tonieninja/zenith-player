@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Scorciatoie globali",
   "pluginDesc_global-hotkeys": "Play/pausa, successivo, precedente, volume e Mi piace da qualsiasi app. Puoi cambiare ogni combinazione, e quelle già usate dal sistema vengono saltate.",
   "pluginName_keyboard-shortcuts": "Scorciatoie da tastiera",
-  "pluginDesc_keyboard-shortcuts": "Spazio play/pausa, Ctrl+←/→ o P/N precedente/successivo, Maiusc+←/→ sposta di ±10 s, Ctrl+↑/↓ volume, M muto, Alt+←/→ indietro/avanti.",
+  "pluginDesc_keyboard-shortcuts": "Spazio play/pausa, Ctrl+←/→ o P/N precedente/successivo, Maiusc+←/→ sposta di ±10 s, Ctrl+Maiusc+←/→ capitoli, Ctrl+↑/↓ volume, M muto, Alt+←/→ indietro/avanti.",
   "pluginName_remember-session": "Ricorda lo stato del player",
   "pluginName_play-history": "Cronologia di ascolto",
   "pluginDesc_remember-session": "Ripristina coda, riproduzione casuale, ripetizione e volume dopo un riavvio.",

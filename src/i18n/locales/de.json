@@ -1052,7 +1052,7 @@
   "pluginName_global-hotkeys": "Globale Tastenkürzel",
   "pluginDesc_global-hotkeys": "Wiedergabe/Pause, weiter, zurück, Lautstärke und Gefällt mir aus jeder App. Du kannst jede Kombination ändern, und solche, die das System schon nutzt, werden übersprungen.",
   "pluginName_keyboard-shortcuts": "Tastenkürzel",
-  "pluginDesc_keyboard-shortcuts": "Leertaste Wiedergabe/Pause, Strg+←/→ oder P/N zurück/weiter, Umschalt+←/→ spulen ±10 s, Strg+↑/↓ Lautstärke, M stumm, Alt+←/→ vorherige/nächste Seite.",
+  "pluginDesc_keyboard-shortcuts": "Leertaste Wiedergabe/Pause, Strg+←/→ oder P/N zurück/weiter, Umschalt+←/→ spulen ±10 s, Strg+Umschalt+←/→ Kapitel, Strg+↑/↓ Lautstärke, M stumm, Alt+←/→ vorherige/nächste Seite.",
   "pluginName_remember-session": "Player-Zustand merken",
   "pluginName_play-history": "Hörverlauf",
   "pluginDesc_remember-session": "Stellt nach einem Neustart Warteschlange, Zufallswiedergabe, Wiederholung und Lautstärke wieder her.",
