@@ -1,3 +1,4 @@
 [toolchain]
-channel = "stable"
+# nowe wydanie Rusta dokłada ostrzeżenia, a u nas każde zatrzymuje CI; numer zmieniać razem z .github/workflows
+channel = "1.100.0"
 components = ["rustfmt", "clippy"]

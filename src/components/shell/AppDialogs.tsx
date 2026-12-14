@@ -328,7 +328,7 @@ export function AppDialogs({
               setPmOpen(false);
             }}
             onPlay={(tracks, index, title) => {
-              if (tracks[index]) handleItemClick(tracks[index], title, tracks);
+              if (tracks[index]) void handleItemClick(tracks[index], title, tracks);
             }}
             onChanged={(change) => {
               void loadUserPlaylists();
@@ -403,7 +403,7 @@ export function AppDialogs({
         onClose={() => setNpOpen(false)}
         onCreated={() => {
           showLibrary('playlists');
-          loadLibrary('playlists');
+          void loadLibrary('playlists');
         }}
         onSessionExpired={() => {
           expireSession();

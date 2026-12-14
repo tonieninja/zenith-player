@@ -38,7 +38,7 @@ export function useLinkEvents({
       void p.then((fn) => (disposed ? fn() : offs.push(fn))).catch(() => undefined);
     const tray = listen<string>('zenith-tray-action', (e) => {
       const a = e.payload;
-      if (a === 'toggle-play') togglePlayRef.current();
+      if (a === 'toggle-play') void togglePlayRef.current();
       else if (a === 'next') playNextRef.current();
       else if (a === 'prev') playPrevRef.current();
       else if (a === 'open-settings') openSettingsRef.current();
@@ -46,7 +46,7 @@ export function useLinkEvents({
     });
     const mini = listen<string>('zenith-mini-action', (e) => {
       const a = e.payload;
-      if (a === 'toggle-play') togglePlayRef.current();
+      if (a === 'toggle-play') void togglePlayRef.current();
       else if (a === 'next') playNextRef.current();
       else if (a === 'prev') playPrevRef.current();
       else if (a === 'like') toggleSaveRef.current();

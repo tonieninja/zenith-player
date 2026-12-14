@@ -436,7 +436,7 @@ test('a screen reader gets a name, a role and enough contrast everywhere', async
       await tab.click();
       await page.waitForTimeout(400);
       const found = await page.evaluate(async () => {
-        const { violations } = await window.axe.run({
+        const { violations } = await (window as unknown as { axe: typeof axe }).axe.run({
           rules: { 'target-size': { enabled: true } },
         });
         return violations

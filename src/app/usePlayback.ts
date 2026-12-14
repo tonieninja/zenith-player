@@ -160,7 +160,7 @@ export function usePlayback({
       const switchingTrack = currentTrackIdRef.current !== track.id;
       if (switchingTrack && startAt <= 0) startAt = episodeStart(track);
       currentTrackIdRef.current = track.id;
-      playLogSwitch(track, durationRef.current);
+      void playLogSwitch(track, durationRef.current);
       setCurrentTrack(track);
       setBuffering(true);
       const stale = () => gen !== loadGenRef.current;

@@ -23,12 +23,12 @@ export interface ZenithPlugin {
   /** Systemy, na których wtyczka w ogóle może działać; gdzie indziej jej nie ma na liście ani w menedżerze. */
   platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;
-  onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
+  onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void | Promise<void>;
   onPlayStateChange?(isPlaying: boolean): void;
   onSeek?(position: number): void;
   /** Co najmniej co pół sekundy w trakcie grania, w sekundach. */
   onProgress?(position: number, duration: number): void;
   onAppFocus?(focused: boolean): void;
-  onEnable?(): void;
-  onDisable?(): void;
+  onEnable?(): void | Promise<void>;
+  onDisable?(): void | Promise<void>;
 }

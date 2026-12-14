@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { allowed, sbom, sortOut } from './dependencies.mjs';
 
@@ -53,4 +54,13 @@ describe('dependencies', () => {
     ]);
     expect(components[2].pedigree.notes).toContain('src-tauri/vendor/wry');
   });
+});
+
+it('CI installs the Rust version the repo is pinned to', () => {
+  const pinned = /channel = "(.+)"/.exec(readFileSync('rust-toolchain.toml', 'utf8'))[1];
+  const dir = '.github/workflows';
+  const used = readdirSync(dir).flatMap((f) =>
+    [...readFileSync(`${dir}/${f}`, 'utf8').matchAll(/toolchain: ([^ ,}]+)/g)].map((m) => m[1])
+  );
+  expect(new Set(used)).toEqual(new Set([pinned]));
 });

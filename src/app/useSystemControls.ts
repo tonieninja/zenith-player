@@ -98,7 +98,7 @@ export function useSystemControls({
       }
     });
     const onHotkey = (action: string) => {
-      if (action === 'toggle-play') togglePlayRef.current();
+      if (action === 'toggle-play') void togglePlayRef.current();
       else if (action === 'next') playNextRef.current();
       else if (action === 'prev') playPrevRef.current();
       else if (action === 'seek-forward')
@@ -182,7 +182,7 @@ export function useSystemControls({
   useEffect(() => {
     registerDualSenseHandler((action) => {
       if (!pluginManager.isEnabled('dualsense-pad')) return;
-      if (action === 'toggle-play') togglePlayRef.current();
+      if (action === 'toggle-play') void togglePlayRef.current();
       else if (action === 'next') playNextRef.current();
       else if (action === 'prev') playPrevRef.current();
     });

@@ -35,7 +35,7 @@ export function useStreams({ player }: StreamsDeps) {
         return;
       }
       prefetchInflightRef.current += 1;
-      getAudioStream(track)
+      void getAudioStream(track)
         .then((url) => {
           if (!url) {
             prefetchPausedUntilRef.current = Date.now() + PREFETCH_PAUSE_AFTER_FAIL_MS;

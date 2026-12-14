@@ -45,6 +45,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ^2.13.0
         version: 2.13.0
+      '@types/node':
+        specifier: ^22.20.8
+        version: 22.20.8
       '@types/react':
         specifier: ^19.3.3
         version: 19.3.3
@@ -53,7 +56,7 @@ importers:
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
         specifier: ^6.3.1
-        version: 6.3.1(vite@8.4.2(esbuild@0.28.2))
+        version: 6.3.1(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2))
       axe-core:
         specifier: ^4.14.1
         version: 4.14.1
@@ -80,10 +83,10 @@ importers:
         version: 8.75.0(eslint@10.17.0)(typescript@6.0.3)
       vite:
         specifier: ^8.4.2
-        version: 8.4.2(esbuild@0.28.2)
+        version: 8.4.2(@types/node@22.20.8)(esbuild@0.28.2)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(jsdom@31.2.0)(vite@8.4.2(esbuild@0.28.2))
+        version: 5.1.2(@types/node@22.20.8)(jsdom@31.2.0)(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2))
 
 packages:
 
@@ -618,6 +621,9 @@ packages:
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
+
+  '@types/node@22.20.8':
+    resolution: {integrity: sha512-HIbu2jGjtyPQptTmB/D/rtGXwdz5ZRxQ9AkMJCT/t7jNNg/+91X+pOBGV9/PC1Qt78QXrnptUfkssoDQyWgsAA==}
 
   '@types/react-dom@19.3.0':
     resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
@@ -1300,6 +1306,9 @@ packages:
     engines: {node: '>=14.17'}
     hasBin: true
 
+  undici-types@6.21.0:
+    resolution: {integrity: sha512-iwDZqg0QAGrg9Rav5H4n0M64c3mkR59cJ6wQp+7C4nI0gsmExaedaYLNO44eT4AtBBwjbTiGPMlt2Md0T9H9JQ==}
+
   undici@8.14.1:
     resolution: {integrity: sha512-mZ8eZekRw1Cv94xAigmXNwZJqvLz8VSt4w61TYkf61twqjTMog818vNzOIbnnuUeyWE5VrKQHG3607WVwRHEGQ==}
     engines: {node: '>=22.19.0'}
@@ -1861,6 +1870,10 @@ snapshots:
 
   '@types/json-schema@7.0.15': {}
 
+  '@types/node@22.20.8':
+    dependencies:
+      undici-types: 6.21.0
+
   '@types/react-dom@19.3.0(@types/react@19.3.3)':
     dependencies:
       '@types/react': 19.3.3
@@ -1964,19 +1977,19 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       eslint-visitor-keys: 5.0.1
 
-  '@vitejs/plugin-react@6.3.1(vite@8.4.2(esbuild@0.28.2))':
+  '@vitejs/plugin-react@6.3.1(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2))':
     dependencies:
       '@rolldown/pluginutils': 1.1.2
-      vite: 8.4.2(esbuild@0.28.2)
+      vite: 8.4.2(@types/node@22.20.8)(esbuild@0.28.2)
 
-  '@vitest/mocker@5.1.2(vite@8.4.2(esbuild@0.28.2))':
+  '@vitest/mocker@5.1.2(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.2(esbuild@0.28.2)
+      vite: 8.4.2(@types/node@22.20.8)(esbuild@0.28.2)
 
   '@vitest/spy@5.1.2': {}
 
@@ -2536,6 +2549,8 @@ snapshots:
 
   typescript@6.0.3: {}
 
+  undici-types@6.21.0: {}
+
   undici@8.14.1: {}
 
   update-browserslist-db@1.3.4(browserslist@4.29.5):
@@ -2548,7 +2563,7 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
-  vite@8.4.2(esbuild@0.28.2):
+  vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -2556,14 +2571,15 @@ snapshots:
       rolldown: 1.4.0
       tinyglobby: 0.2.17
     optionalDependencies:
+      '@types/node': 22.20.8
       esbuild: 0.28.2
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
-  vitest@5.1.2(jsdom@31.2.0)(vite@8.4.2(esbuild@0.28.2)):
+  vitest@5.1.2(@types/node@22.20.8)(jsdom@31.2.0)(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.2(esbuild@0.28.2))
+      '@vitest/mocker': 5.1.2(vite@8.4.2(@types/node@22.20.8)(esbuild@0.28.2))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -2574,9 +2590,10 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
-      vite: 8.4.2(esbuild@0.28.2)
+      vite: 8.4.2(@types/node@22.20.8)(esbuild@0.28.2)
       why-is-node-running: 3.2.1
     optionalDependencies:
+      '@types/node': 22.20.8
       jsdom: 31.2.0
     transitivePeerDependencies:
       - msw

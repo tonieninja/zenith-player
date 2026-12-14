@@ -10,7 +10,7 @@ async function audit(page: Page, where: string) {
   // elementy w trakcie pojawiania się mają chwilowo za słaby kontrast
   await page.waitForTimeout(700);
   const found = await page.evaluate(async () => {
-    const { violations } = await window.axe.run({
+    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run({
       rules: {
         'target-size': { enabled: true },
         // „あa” i „0.0 s” to podpisy przycisków, których nazwa mówi więcej

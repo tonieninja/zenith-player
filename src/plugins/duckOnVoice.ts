@@ -127,7 +127,7 @@ export function startDuckMonitor(getMaster: () => number, setVol: VolumeSetter) 
     return;
   }
   monitor = new DuckMonitor(getMaster, setVol);
-  monitor.start();
+  void monitor.start();
 }
 
 export type DuckMeter = { level: number; ducking: boolean; noMic?: boolean };

@@ -111,8 +111,8 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
       if (auto !== true) ++collectionReqRef.current;
       const idx = queueIndexRef.current;
       const q = queueRef.current;
-      if (idx < q.length - 1) playByIndex(idx + 1);
-      else if (loopMode === 'all' && q.length > 0) playByIndex(0);
+      if (idx < q.length - 1) void playByIndex(idx + 1);
+      else if (loopMode === 'all' && q.length > 0) void playByIndex(0);
       else if (q.length > 0) {
         const at = q.length;
         void extendQueueWithRadio().then((added) => {
@@ -155,7 +155,7 @@ export function useTransport({ player, castState, progressUi, playback, autoplay
     if (decision.kind === 'goto') {
       const popped = popPlayHistory(playHistoryRef.current, currentTrack.id);
       playHistoryRef.current = popped.history;
-      playByIndex(decision.index, undefined, false);
+      void playByIndex(decision.index, undefined, false);
     }
   }, [
     currentTrack,

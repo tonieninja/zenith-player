@@ -34,7 +34,7 @@ export function useAppUpdate({ lang, t, saveAllRef }: AppUpdateDeps) {
   const [updateInstalling, setUpdateInstalling] = useState<number | null | false>(false);
 
   useEffect(() => {
-    getVersion().then(setAppVersion);
+    void getVersion().then(setAppVersion);
   }, []);
 
   // wynik sprawdzenia dotyczył poprzedniego kanału, a jego przycisk zainstalowałby stamtąd wersję

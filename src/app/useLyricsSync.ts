@@ -243,7 +243,7 @@ export function useLyricsSync({
     if (!overlayOn || !currentTrack?.id) return;
     const m = overlayMetaRef.current;
     const lyr = lyricsRef.current;
-    pushLyricsOverlay(
+    void pushLyricsOverlay(
       {
         title: m.title,
         artist: m.artist,
@@ -294,7 +294,7 @@ export function useLyricsSync({
     const overlayOn =
       pluginStates['lyrics-overlay'] || pluginStates['second-screen-lyrics'] || miniLyricsActive;
     if (overlayOn && changed) {
-      pushLyricsOverlay(
+      void pushLyricsOverlay(
         {
           title: currentTrack.title,
           artist: currentTrack.artist,
@@ -394,8 +394,8 @@ export function useLyricsSync({
       if (disposed) fn();
       else unlisteners.push(fn);
     };
-    listen('zenith-overlay-ready', pushOverlayNow).then(keep);
-    listen('zenith-mini-ready', () => {
+    void listen('zenith-overlay-ready', pushOverlayNow).then(keep);
+    void listen('zenith-mini-ready', () => {
       pushMiniRef.current(progressRef.current, isPlayingRef.current);
       pushOverlayNow();
     }).then(keep);

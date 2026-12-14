@@ -20,6 +20,20 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}', 'e2e/**/*.{ts,tsx}', 'scripts/**/*.ts', '*.ts'],
+    // test woła haki wtyczek bez czekania, bo sprawdza to, co dzieje się od razu
+    ignores: ['src/__tests__/**'],
+    languageOptions: { parserOptions: { project: ['tsconfig.json', 'tsconfig.node.json'] } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      // odrzucona obietnica z kliknięcia i tak trafia do logu przez unhandledrejection
+      '@typescript-eslint/no-misused-promises': [
+        'error',
+        { checksVoidReturn: { attributes: false } },
+      ],
+    },
+  },
+  {
     // rozszerzenie to zwykłe skrypty bez kroku budowania, które dzielą zakres globalny
     files: ['extension/**/*.js'],
     languageOptions: {

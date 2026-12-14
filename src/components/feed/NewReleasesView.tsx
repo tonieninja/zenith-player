@@ -45,7 +45,7 @@ export const NewReleasesView = memo(function NewReleasesView({
         () => undefined
       );
     // każdy sprawdzony wykonawca odświeża listę, więc przy setkach obserwowanych premiery przychodzą po kolei
-    const off = listen('zenith-releases', show);
+    const off = listen('zenith-releases', () => void show());
     void (async () => {
       const n = await followArtists(lang);
       await show();

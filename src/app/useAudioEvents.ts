@@ -381,7 +381,7 @@ export function useAudioEvents({
           return;
         }
         if (queueIndex < queue.length - 1) playNext(true);
-        else if (loopMode === 'all' && queue.length > 0) playByIndex(0);
+        else if (loopMode === 'all' && queue.length > 0) void playByIndex(0);
         else if (queue.length > 0) {
           const at = queueRef.current.length;
           const idx = queueIndexRef.current;

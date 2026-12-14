@@ -141,7 +141,7 @@ export function useQueueActions({
         setQueueIndex(next.index);
         if (next.queue.length === 0) {
           ++loadGenRef.current;
-          playLogSwitch(null);
+          void playLogSwitch(null);
           audio.pause();
           audio.src = '';
           setCurrentTrack(null);

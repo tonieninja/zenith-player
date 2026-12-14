@@ -38,8 +38,8 @@ export function playLogTick(id: string, t: number, playing = true, length = 0) {
 export function playLogRepeat() {
   const track = cur?.track;
   if (!track) return;
-  playLogSwitch(null);
-  playLogSwitch(track);
+  void playLogSwitch(null);
+  void playLogSwitch(track);
 }
 
 /** Zapisuje w bazie poprzedni utwór, gdy zaczyna się następny; Rust liczy z tego gust i pomijane. */

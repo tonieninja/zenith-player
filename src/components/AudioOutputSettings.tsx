@@ -47,7 +47,7 @@ export function AudioOutputSettings({ lang }: { lang: Language }) {
 
   useEffect(() => {
     let alive = true;
-    invoke<[string, string][]>('zaudio_output_devices')
+    void invoke<[string, string][]>('zaudio_output_devices')
       .catch(() => [])
       .then((d) => alive && setDevices(d));
     return () => {

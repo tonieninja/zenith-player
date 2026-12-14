@@ -252,7 +252,7 @@ export default function OverlayApp() {
     let unlisten: (() => void) | undefined;
     let dead = false;
     // StrictMode sprząta efekt, zanim listen się rozwiąże; bez flagi pierwszy nasłuch zostałby na zawsze
-    listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
+    void listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
       if (dead) return fn();
       unlisten = fn;
       void auxEmit('zenith-overlay-ready', currentWindowLabel());
@@ -270,7 +270,7 @@ export default function OverlayApp() {
     let last: OverlayPayload | null = null;
     let stopRetry: (() => void) | undefined;
     // bez okna głównego tekst pobieramy tu, a utwór i zegar przychodzą prosto z Rusta
-    listenHeadless((now) => {
+    void listenHeadless((now) => {
       const tr = now.track;
       // powrót do utworu z wcześniejszego okresu bez okna musi pobrać tekst od nowa
       if (last?.trackId !== tr.id) {
