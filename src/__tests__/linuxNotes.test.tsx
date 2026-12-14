@@ -2,7 +2,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-let limits = { noPin: null as string | null, noHotkeys: false, noPad: false };
+const NONE = { noPin: null as string | null, noHotkeys: false, noPad: false, noKeyring: false };
+let limits = NONE;
 const invoke = vi.fn(async (_cmd: string) => limits);
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (cmd: string) => invoke(cmd) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
@@ -21,8 +22,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function text(about: 'noPin' | 'noHotkeys' | 'noPad', set: Partial<typeof limits>) {
-  limits = { noPin: null, noHotkeys: false, noPad: false, ...set };
+async function text(about: keyof typeof NONE, set: Partial<typeof limits>) {
+  limits = { ...NONE, ...set };
   const el = document.createElement('div');
   await act(async () => createRoot(el).render(<LinuxNote t={t} about={about} />));
   return el.textContent;
@@ -43,6 +44,8 @@ describe('notes about what a Linux desktop does not allow', () => {
     expect(await text('noHotkeys', { noHotkeys: true })).toBe(t.hkNoPortal);
     expect(await text('noHotkeys', { noPad: true })).toBe('');
     expect(await text('noPad', { noPad: true })).toContain(t.dualSenseNoAccess);
+    expect(await text('noKeyring', { noKeyring: true })).toBe(t.keyringNone);
+    expect(await text('noKeyring', { noPad: true })).toBe('');
   });
 
   it('asks nothing outside Linux', async () => {

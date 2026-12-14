@@ -496,12 +496,16 @@ fn chromium_key(_root: &Path, b: &Chromium) -> Result<Key, ImportError> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn chromium_key(_root: &Path, b: &Chromium) -> Result<Key, ImportError> {
-    let password = zbus::blocking::Connection::session()
+    let password = match zbus::blocking::Connection::session()
         .and_then(|bus| crate::keyring::lookup(&bus, b.keyring))
-        .unwrap_or_else(|e| {
+    {
+        Ok(crate::keyring::Found::Secret(p)) => Some(p),
+        Ok(_) => None,
+        Err(e) => {
             crate::diag::log(format!("[zenith] browser import: no keyring: {e}"));
             None
-        });
+        }
+    };
     let v11 = password.map(|p| pbkdf2_key(&p, 1));
     Ok(Key::Cbc {
         v10: pbkdf2_key(b"peanuts", 1),

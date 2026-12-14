@@ -30,10 +30,13 @@ and a log of recent events and errors (up to 2 MB) to help when you report a bug
 your user name and stream addresses are removed before anything is logged; the ids of songs you play can be in it,
 except in a private session, which isn't logged to disk. The log leaves your computer only if you paste it somewhere.
 
-When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. On Windows the
-file is encrypted with your Windows account (DPAPI). On Linux and macOS it's readable only by your user. The
+When you sign in, Zenith keeps your Google session cookies so you don't have to sign in again. The file is
+encrypted: on Windows with your Windows account (DPAPI), on macOS and Linux with a key kept in the Keychain, GNOME
+Keyring or KWallet, so a backup of the folder doesn't give the session away. A Linux system without a keyring
+keeps the file unencrypted and readable only by your user; _Settings → Account and services_ says so. The
 cookies are only sent to Google and YouTube. With more than one account, the list of accounts is kept the same
-way, and only when you choose to stay signed in.
+way, and only when you choose to stay signed in. So are the Last.fm, ListenBrainz and Spotify sign-ins, the
+proxy address and the keys of paired phones and computers.
 
 Signing in from a browser profile reads that profile's cookie file on this computer and keeps only the Google
 and YouTube cookies from it.

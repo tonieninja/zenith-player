@@ -118,12 +118,30 @@ fn save(l: &Live) {
     let Some(p) = &l.path else {
         return;
     };
-    let tmp = p.with_extension("tmp");
-    if let Ok(body) = serde_json::to_string(&l.cfg) {
-        if std::fs::write(&tmp, body).is_ok() {
-            let _ = std::fs::rename(&tmp, p);
-        }
+    let Ok(body) = serde_json::to_string(&l.cfg) else {
+        return;
+    };
+    let keys = l.cfg.remote.is_some() || l.cfg.group.is_some();
+    let done = if keys {
+        crate::secret_store::write_session(p, &body)
+    } else {
+        crate::secret_store::write_private(p, &body)
+    };
+    if let Err(e) = done {
+        crate::diag::warn(format!("[relay] settings not saved: {e}"));
     }
+}
+
+fn load(path: &std::path::Path) -> Result<(Cfg, bool), String> {
+    if !path.exists() {
+        return Ok(Default::default());
+    }
+    let read = crate::secret_store::read_private(path);
+    let (body, plain) = match read {
+        Err(e) if crate::secret_store::no_key(&e) => return Err(e),
+        r => r.unwrap_or_default(),
+    };
+    Ok((serde_json::from_str(&body).unwrap_or_default(), plain))
 }
 
 fn seen_path(l: &Live) -> Option<PathBuf> {
@@ -145,13 +163,15 @@ fn clean_name(s: &str) -> String {
 }
 
 pub fn init(app: &AppHandle) {
-    let path = app.path().app_data_dir().ok().map(|d| d.join("relay.json"));
+    let mut path = app.path().app_data_dir().ok().map(|d| d.join("relay.json"));
+    let loaded = path.as_deref().map_or(Ok(Default::default()), load);
+    let (cfg, plain) = loaded.unwrap_or_else(|e| {
+        crate::diag::warn(format!("[relay] settings not read: {e}"));
+        path = None;
+        Default::default()
+    });
     live(|l| {
-        l.cfg = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        l.cfg = cfg;
         l.path = path;
         l.seen = seen_path(l)
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -167,7 +187,7 @@ pub fn init(app: &AppHandle) {
         if l.cfg.name.is_empty() {
             l.cfg.name = host_name();
         }
-        if l.cfg != read {
+        if plain || l.cfg != read {
             save(l);
         }
     });

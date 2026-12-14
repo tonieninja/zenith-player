@@ -73,6 +73,7 @@ mod stream_proxy;
 mod takeout;
 mod thumbbar;
 mod user_plugins;
+mod vault;
 #[cfg(windows)]
 mod webview2_check;
 mod webview_tuning;
@@ -891,6 +892,7 @@ struct LinuxLimits {
     no_pin: Option<String>,
     no_hotkeys: bool,
     no_pad: bool,
+    no_keyring: bool,
 }
 
 fn linux_desktop(env: impl Fn(&str) -> Option<String>) -> String {
@@ -919,6 +921,7 @@ fn linux_limits() -> LinuxLimits {
         no_pin: (wayland && !pins).then(|| linux_desktop(|k| std::env::var(k).ok())),
         no_hotkeys: !hotkeys,
         no_pad: dualsense::DENIED.load(Ordering::SeqCst),
+        no_keyring: vault::missing(),
     }
 }
 
@@ -1129,7 +1132,12 @@ pub fn run() {
             innertube::restore_restricted();
             region::restore();
             user_plugins::init(app.handle());
-            relay::init(app.handle());
+            let relay = app.handle().clone();
+            if cfg!(windows) {
+                relay::init(&relay);
+            } else {
+                std::thread::spawn(move || relay::init(&relay));
+            }
             karaoke::init(app.handle());
             #[cfg(windows)]
             if let Err(e) = install_edit_menu(app.handle()) {
