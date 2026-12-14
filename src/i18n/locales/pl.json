@@ -204,6 +204,7 @@
   "keyringNone": "Ten system nie ma pęku kluczy, więc logowanie zapisuje się bez szyfrowania, w pliku dostępnym tylko dla twojego użytkownika. Zaszyfrowałby je GNOME Keyring albo KWallet.",
   "noResults": "Brak wyników",
   "noResultsDesc": "Google nic nie zwróciło. Spróbuj poszukać czegoś innego.",
+  "searchOwn": "Z Twojej muzyki",
   "searchGuess": "Może chodzi ci o",
   "searchResults": "Wyniki wyszukiwania",
   "unknownTrack": "Nieznany utwór",

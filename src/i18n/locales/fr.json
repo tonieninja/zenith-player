@@ -204,6 +204,7 @@
   "keyringNone": "Ce système n'a pas de trousseau, votre connexion est donc enregistrée sans chiffrement, dans un fichier que seul votre utilisateur peut lire. GNOME Keyring ou KWallet la chiffrerait.",
   "noResults": "Aucun résultat",
   "noResultsDesc": "Google n'a rien renvoyé. Essayez une autre recherche.",
+  "searchOwn": "De votre musique",
   "searchGuess": "Peut-être cherchez-vous",
   "searchResults": "Résultats de recherche",
   "unknownTrack": "Inconnu",

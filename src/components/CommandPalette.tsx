@@ -96,7 +96,7 @@ export function CommandPalette({
   const { collections } = useOwnShelf();
   const { libAuthed, userPlaylists } = library;
   const query = text.trim();
-  const { items } = useSuggestions(query, lang);
+  const { own, items } = useSuggestions(query, lang);
 
   const groups = useMemo<Group[]>(() => {
     const words = queryWords(query);
@@ -174,7 +174,7 @@ export function CommandPalette({
         text: t.paletteMusic.replace('{q}', () => query),
         run: () => onSearch(query),
       },
-      ...items.map((item) => ({
+      ...[...own, ...items].map((item) => ({
         key: `item-${item.id}`,
         icon: (
           <img
@@ -201,6 +201,7 @@ export function CommandPalette({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     query,
+    own,
     items,
     t,
     lang,

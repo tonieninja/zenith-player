@@ -2,11 +2,13 @@ import { act, createRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
+let heard: Record<string, object[]> = {};
 let suggest: (input: string) => Promise<unknown> = async () => null;
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string, args: { input?: string }) =>
-    cmd === 'ytm_suggestions' ? suggest(args.input ?? '') : null
-  ),
+  invoke: vi.fn(async (cmd: string, args: { input?: string; query?: string }) => {
+    if (cmd === 'ytm_suggestions') return suggest(args.input ?? '');
+    return cmd === 'db_known' ? (heard[args.query ?? ''] ?? []) : null;
+  }),
 }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));
 
@@ -126,4 +128,9 @@ it('drops suggestions that belong to another query', async () => {
   // poprawiona literówka nie zaczyna się od wpisanego tekstu
   await type('mettalica');
   expect(rows()).toEqual(['metallica']);
+  // własna muzyka stoi pierwsza i nie czeka na YouTube
+  const song = { id: 'a', type: 'track', title: 'Queen of Hearts', artist: 'Band', cover: '' };
+  heard = { que: [song] };
+  await type('que');
+  expect(rows()).toEqual([`Queen of Hearts${translations.en.searchOwn} • Band`]);
 });

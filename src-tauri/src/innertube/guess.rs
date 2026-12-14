@@ -9,9 +9,11 @@ use crate::lyrics::matching::normalize;
 const VIDEOS: usize = 10;
 const WAIT: Duration = Duration::from_secs(4);
 // słabszy wynik to jeden przypadkowy film, a nie odpowiedź
-const LEAST: f64 = 0.5;
+const LEAST: f64 = 0.35;
 
-const NOUNS: &str = " song songs music track tune soundtrack ost piosenka piosenke piosenki muzyka muzyke utwor kawalek nuta nute lied musik cancion musica chanson musique canzone brano ";
+const NOUNS: &str = " piosenka piosenke piosenki muzyka muzyke utwor kawalek nuta nute lied musik cancion musica chanson musique canzone brano ";
+// „music” i „soundtrack” ściągają muzykę z tła zamiast piosenki, więc w zapytaniu staje samo „song”
+const ENGLISH_NOUNS: &str = " song songs music track tune soundtrack ost ";
 const SCENES: &str = " scene movie film series show game trailer ad commercial scena sceny scenie filmu filmie serial serialu serialie gry grze reklama reklamy reklamie szene serie spiel werbung escena pelicula juego anuncio jeu pub gioco pubblicita cena filme novela jogo ";
 const OPENING: &str =
     " start starts beginning intro opening poczatek poczatku anfang inicio principio debut inizio comeco ";
@@ -32,16 +34,17 @@ fn scene_query(query: &str) -> Option<String> {
         .split_whitespace()
         .map(|w| (w, normalize(w)))
         .collect();
-    let noun = words.iter().find(|(_, n)| one_of(NOUNS, n));
-    if noun.is_none() && !words.iter().any(|(_, n)| one_of(SCENES, n)) {
+    let has = |list| words.iter().find(|(_, n)| one_of(list, n));
+    let noun = has(NOUNS);
+    if noun.or(has(ENGLISH_NOUNS)).or(has(SCENES)).is_none() {
         return None;
     }
     let mut kept: Vec<&str> = Vec::new();
     for (raw, n) in &words {
         let word = match n.as_str() {
-            n if one_of(OPENING, n) => "opening scene",
+            n if one_of(OPENING, n) => "opening",
             n if one_of(ENDING, n) => "ending",
-            n if one_of(NOUNS, n) || one_of(FILLER, n) => continue,
+            n if one_of(NOUNS, n) || one_of(ENGLISH_NOUNS, n) || one_of(FILLER, n) => continue,
             _ => raw,
         };
         if !kept.contains(&word) {
@@ -72,7 +75,7 @@ fn count(query: &str, videos: Vec<Seen>) -> Vec<Track> {
         .map(|(i, v)| {
             let title = normalize(&v.title);
             let hit = asked.iter().filter(|w| title.contains(**w)).count();
-            let fits = 0.4 + hit as f64 / asked.len().max(1) as f64;
+            let fits = 0.3 + hit as f64 / asked.len().max(1) as f64;
             (format!(" {title} "), fits / ((i + 1) as f64).sqrt())
         })
         .collect();
@@ -168,9 +171,14 @@ pub async fn ytm_guess(lang: String, query: String) -> Result<Vec<Track>, String
     let scene = scene_query(&query);
     let first = scene.as_deref().unwrap_or(&query);
     let find = |q| crate::stream::yt_search_in(q, VIDEOS, &lang, scene.is_some());
+    // „łi łil rok ju”: YouTube poprawia taki zapis dopiero z „w”
+    let second = match scene {
+        Some(_) => Some(query.clone()),
+        None => Some(query.replace(['ł', 'Ł'], "w")).filter(|q| *q != query),
+    };
     let (a, b) = futures_util::join!(find(first), async {
-        match scene {
-            Some(_) => find(&query).await.unwrap_or_default(),
+        match &second {
+            Some(q) => find(q).await.unwrap_or_default(),
             None => Vec::new(),
         }
     });
@@ -229,11 +237,11 @@ mod tests {
         let q = |s| scene_query(s).unwrap_or_default();
         assert_eq!(
             q("the one music from deadpool that is playing on start"),
-            "deadpool opening scene music"
+            "deadpool opening song"
         );
         assert_eq!(
             q("piosenka ze Shreka na początku"),
-            "Shreka opening scene piosenka"
+            "Shreka opening piosenka"
         );
         assert_eq!(q("wednesday dance scene"), "wednesday dance scene song");
         assert_eq!(scene_query("wi ar de czempions"), None);

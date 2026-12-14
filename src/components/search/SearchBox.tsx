@@ -46,7 +46,7 @@ export type SearchBoxHandle = {
 type Row =
   | { kind: 'recent'; query: string }
   | { kind: 'text'; query: string; runs: SearchSuggestion['runs'] }
-  | { kind: 'item'; item: Track }
+  | { kind: 'item'; item: Track; own?: boolean }
   | { kind: 'link'; link: MusicLink };
 
 /** Pole wyszukiwania z podpowiedziami; tekst żyje tutaj, więc pisanie nie renderuje całej aplikacji. */
@@ -86,6 +86,7 @@ export const SearchBox = memo(function SearchBox({
     if (!q) return recent.map((query) => ({ kind: 'recent', query }));
     if (link) return [{ kind: 'link', link }];
     return [
+      ...hints.own.map((item): Row => ({ kind: 'item', item, own: true })),
       ...hints.texts.map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
       ...hints.items.map((item): Row => ({ kind: 'item', item })),
     ];
@@ -184,8 +185,6 @@ export const SearchBox = memo(function SearchBox({
     }
   };
 
-  const textItems = rows.filter((r) => r.kind === 'text').length;
-
   return (
     <div className="titlebar-search no-window-drag" data-tour="search">
       <Search size={15} className="search-icon" />
@@ -258,7 +257,9 @@ export const SearchBox = memo(function SearchBox({
         >
           {rows.map((row, i) => (
             <Fragment key={i}>
-              {i > 0 && i === textItems && <div className="search-suggest-sep" aria-hidden />}
+              {i > 0 && (row.kind === 'item') !== (rows[i - 1]!.kind === 'item') && (
+                <div className="search-suggest-sep" aria-hidden />
+              )}
               <div
                 id={`${LIST_ID}-${i}`}
                 role="option"
@@ -290,7 +291,9 @@ export const SearchBox = memo(function SearchBox({
                     <span className="search-suggest-meta">
                       <span className="search-suggest-title">{row.item.title}</span>
                       <span className="search-suggest-sub">
-                        {[trackTypeLabel(row.item, t), row.item.artist].filter(Boolean).join(' • ')}
+                        {[row.own ? t.searchOwn : trackTypeLabel(row.item, t), row.item.artist]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </span>
                     </span>
                   </>

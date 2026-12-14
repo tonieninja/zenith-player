@@ -576,12 +576,12 @@ pub fn db_own_plays(songs: Vec<Cand>) -> Result<Vec<OwnPlays>, String> {
 /// Utwór z własnej historii w kształcie `Track` z okna; okładkę okno bierze z id.
 #[derive(serde::Serialize)]
 pub struct Recent {
-    id: String,
-    r#type: &'static str,
-    title: String,
-    artist: String,
-    album: Option<String>,
-    cover: &'static str,
+    pub id: String,
+    pub r#type: &'static str,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub cover: &'static str,
 }
 
 const RECENT_MAX: u32 = 200;
