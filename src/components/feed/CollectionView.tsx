@@ -19,6 +19,7 @@ import { WindowedList } from '../ui/WindowedList';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { HeroBackdrop } from '../FeedUI';
 import { CollectionActions, type OnSave } from './CollectionActions';
+import { PlaylistSuggestions } from './PlaylistSuggestions';
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
 import { NowPlayingBars } from '../ui/NowPlayingMark';
 import { toggleNowPlaying, useNowPlaying } from '../../utils/nowPlaying';
@@ -67,6 +68,7 @@ export const CollectionView = memo(function CollectionView({
   onQueue,
   onRadio,
   remove,
+  onAdd,
   t,
 }: {
   collection: OpenedCollection;
@@ -82,6 +84,7 @@ export const CollectionView = memo(function CollectionView({
   onQueue: (tracks: Track[], title: string) => void;
   onRadio: (collection: OpenedCollection) => void;
   remove?: RowsRemoval;
+  onAdd?: (track: Track) => Promise<boolean>;
   t: T;
 }) {
   const [view, setView] = useState(() => views.get(collection.id) ?? PLAIN_VIEW);
@@ -253,6 +256,17 @@ export const CollectionView = memo(function CollectionView({
           );
         }}
       />
+      {onAdd && collection.suggest && !collection.partial && !query && (
+        <PlaylistSuggestions
+          key={collection.suggest}
+          token={collection.suggest}
+          items={allItems}
+          keep={keep}
+          currentId={currentId}
+          onItemClick={onItemClick}
+          onAdd={onAdd}
+        />
+      )}
       <SelectionBar sel={sel} remove={remove} />
     </div>
   );
