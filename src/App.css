@@ -7303,6 +7303,24 @@ html.window-occluded *::after {
   justify-content: flex-end;
 }
 
+.proxy-setting-field {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.proxy-setting-status {
+  flex: 1 0 100%;
+}
+.proxy-setting-status:empty {
+  margin-top: -12px;
+}
+.proxy-setting-field .settings-text-input {
+  flex: 1 1 260px;
+  width: auto;
+  max-width: none;
+}
+
 .relay-actions {
   justify-content: flex-start;
   flex-wrap: nowrap;

@@ -114,7 +114,7 @@ import {
   type AccountProfile,
   getRememberLogin,
   ageBypass,
-  findSongTwins,
+  findOtherVersions,
   findVideoTwin,
   getArtistPage,
   ytmAction,
@@ -2877,7 +2877,7 @@ export default function App() {
                 title: track.title,
                 duration: null,
                 ageBypass: ageBypass.get(),
-                candidates: await findSongTwins(track, uiLang()),
+                candidates: await findOtherVersions(track, uiLang()),
               });
             } catch {
               streamUrl = null;
@@ -4525,7 +4525,7 @@ export default function App() {
             title: tr.title,
             duration: dur,
             ageBypass: ageBypass.get(),
-            candidates: await findSongTwins(tr, uiLang()),
+            candidates: await findOtherVersions(tr, uiLang()),
           });
           if (!alt || currentTrackIdRef.current !== id) return false;
           audio.src = alt;

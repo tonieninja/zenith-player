@@ -191,7 +191,7 @@ impl rustls::client::danger::ServerCertVerifier for AnyCert {
 }
 
 #[allow(deprecated)]
-fn provider() -> rustls::crypto::CryptoProvider {
+pub(crate) fn provider() -> rustls::crypto::CryptoProvider {
     rustls::crypto::ring::default_provider()
 }
 

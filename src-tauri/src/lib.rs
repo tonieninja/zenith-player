@@ -48,6 +48,7 @@ mod portal_hotkeys;
 mod potoken;
 mod power;
 mod prefs;
+mod proxy;
 mod quality;
 mod recap;
 mod region;
@@ -313,7 +314,8 @@ async fn open_google_login(app: tauri::AppHandle, title: String) -> Result<(), S
 
     let app_nav = app.clone();
     let app_page = app.clone();
-    let win = WebviewWindowBuilder::new(&app, "google-login", url)
+    let login = proxy::through(WebviewWindowBuilder::new(&app, "google-login", url));
+    let win = login
         .title(&title)
         .inner_size(500.0, 700.0)
         .center()
@@ -1045,12 +1047,13 @@ fn rpm_update_blocked() -> bool {
 pub fn run() {
     mark("app start");
     report::install_panic_hook();
+    let ctx = tauri::generate_context!();
+    proxy::init(&ctx.config().identifier);
     win_proxy::init();
     #[cfg(windows)]
     if !webview2_check::ensure() {
         return;
     }
-    let ctx = tauri::generate_context!();
     safe_mode::begin(&ctx.config().identifier);
     webview_tuning::early_init();
     #[cfg(target_os = "linux")]
@@ -1466,6 +1469,9 @@ pub fn run() {
             innertube::ytm_explicit,
             innertube::set_restricted,
             region::content_regions,
+            proxy::proxy_get,
+            proxy::proxy_set,
+            proxy::app_restart,
             region::set_content_region,
             innertube::ytm_signed_in,
             innertube::ytm_session,

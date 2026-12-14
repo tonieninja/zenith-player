@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) =>
-    ['user_plugins_list', 'content_regions'].includes(cmd) ? [] : null
+    ['user_plugins_list', 'content_regions'].includes(cmd) ? [] : cmd === 'proxy_get' ? '' : null
   ),
 }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn() }));

@@ -248,15 +248,16 @@ fn apply(
         match &meta {
             Some(m) => {
                 if meta_changed {
+                    let art = crate::cover_cache::panel_art(&m.art);
                     #[cfg(windows)]
-                    if m.art.is_empty() {
+                    if art.is_none() {
                         MORE.with(|s| s.borrow().as_ref().map(more::clear_cover));
                     }
                     let _ = mc.set_metadata(MediaMetadata {
                         title: Some(&m.title),
                         artist: Some(&m.artist),
                         album: Some(&m.album),
-                        cover_url: (!m.art.is_empty()).then_some(m.art.as_str()),
+                        cover_url: art.as_deref(),
                         duration: (m.dur_ms > 0).then(|| Duration::from_millis(m.dur_ms)),
                     });
                 }
@@ -332,9 +333,26 @@ pub fn mpris_update(
         last.clone_from(&meta);
         c
     };
+    if let Some(m) = meta.clone().filter(|_| changed) {
+        let a = app.clone();
+        crate::cover_cache::fetch_panel_art(&m.art.clone(), move || show_cover(&a, m));
+    }
     let a = app.clone();
     let _ = app
         .run_on_main_thread(move || apply(&a, meta, changed, playing, position, rate, loop_mode));
+}
+
+fn show_cover(app: &AppHandle, m: Meta) {
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if LAST.lock().unwrap_or_else(|p| p.into_inner()).as_ref() != Some(&m) {
+            return;
+        }
+        let playing = PLAYING.load(Ordering::SeqCst);
+        let rate = f64::from_bits(RATE.load(Ordering::SeqCst));
+        let rate = if rate > 0.0 { rate } else { 1.0 };
+        apply(&a, Some(m), true, playing, position_now(), rate, None);
+    });
 }
 
 #[cfg(test)]

@@ -1107,6 +1107,15 @@ export async function findVideoTwin(song: Track, lang: Language): Promise<Track 
   );
 }
 
+export async function findOtherVersions(track: Track, lang: Language): Promise<string[]> {
+  const [songs, video] = await Promise.all([
+    findSongTwins(track, lang),
+    findVideoTwin(track, lang).catch(() => undefined),
+  ]);
+  const ids = [songs[0], video?.id, ...songs.slice(1)];
+  return [...new Set(ids.filter((id) => id !== undefined))];
+}
+
 const searchInflight = new Map<string, Promise<SearchPage>>();
 
 export async function searchMusic(query: string, lang: Language): Promise<Section[]> {

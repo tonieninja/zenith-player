@@ -82,6 +82,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - Chapters of a mix or a concert on the progress bar, with their names and a shortcut to jump between them, and the
   most played parts of a song when you point at the bar.
 - Sound quality of your choice, a lower one on a metered network and another for downloads.
+- Your own HTTP, HTTPS or SOCKS5 proxy, and another version of a song when the one you picked is blocked in your country
 - Crossfade, gapless playback, loudness normalization to the level you pick and a choice of the output device. Automix picks the
   crossfade length from the songs' energy and starts it on the beat, and the next songs can be sorted by tempo
   or genre
