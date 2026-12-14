@@ -127,7 +127,10 @@ export function KaraokeSettings({ t }: { t: T }) {
             <Select
               value={limit}
               ariaLabel={t.karaokeLimit}
-              options={KARAOKE_LIMITS_MB.map((mb) => ({ value: mb, label: formatBytes(mb * 1e6) }))}
+              options={KARAOKE_LIMITS_MB.map((mb) => ({
+                value: mb,
+                label: mb < 1024 ? `${mb} MB` : `${mb / 1024} GB`,
+              }))}
               onChange={setLimit}
             />
           </div>

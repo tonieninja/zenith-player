@@ -27,7 +27,7 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 const IDLE: Duration = Duration::from_secs(30);
 
 /// Ile miejsca mogą zająć przygotowane utwory, w MB; prawdziwą wartość podaje okno.
-static LIMIT_MB: AtomicU64 = AtomicU64::new(500);
+static LIMIT_MB: AtomicU64 = AtomicU64::new(512);
 /// Wybrany model jako numer w `NETS`.
 static NET: AtomicUsize = AtomicUsize::new(0);
 static USE_GPU: AtomicBool = AtomicBool::new(true);
@@ -262,7 +262,7 @@ fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
 
 /// Kasuje najdawniej słuchane utwory ponad limit i oddaje, ile bajtów zostało.
 fn prune(dir: &Path) -> u64 {
-    let limit = LIMIT_MB.load(Ordering::Relaxed) * 1_000_000;
+    let limit = LIMIT_MB.load(Ordering::Relaxed) << 20;
     let Ok(rd) = std::fs::read_dir(dir) else {
         return 0;
     };

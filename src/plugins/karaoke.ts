@@ -56,10 +56,10 @@ export const karaokeSet = (
 };
 
 const LIMIT_KEY = 'zenith_karaoke_limit_mb';
-export const KARAOKE_LIMITS_MB = [250, 500, 1000, 2000, 5000, 10_000];
+export const KARAOKE_LIMITS_MB = [256, 512, 1024, 2048, 5120, 10_240];
 export const getKaraokeLimit = () => {
   const mb = Number(localStorage.getItem(LIMIT_KEY));
-  return KARAOKE_LIMITS_MB.includes(mb) ? mb : 500;
+  return KARAOKE_LIMITS_MB.includes(mb) ? mb : 512;
 };
 /** Zapisuje limit i od razu zwalnia miejsce; wraca, ile bajtów zajmują przygotowane utwory. */
 export const setKaraokeLimit = (mb: number) => {
