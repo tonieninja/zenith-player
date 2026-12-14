@@ -245,7 +245,7 @@ fn http() -> &'static reqwest::Client {
         // bez gzip i brotli, bo przy Range liczą się surowe bajty pliku
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(60))
+            .read_timeout(Duration::from_secs(20))
             .no_gzip()
             .no_brotli()
             .build()

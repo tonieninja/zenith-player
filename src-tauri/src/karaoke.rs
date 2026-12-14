@@ -239,17 +239,23 @@ fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
     )?;
     let dir = out.parent().ok_or("no cache dir")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let tmp = out.with_extension("part");
-    let write = |pcm: &[f32], to: &Path| {
-        crate::audio_export::mp3_from_pcm(pcm, SR, &tmp)?;
-        std::fs::rename(&tmp, to).map_err(|e| e.to_string())
+    let save = |to: PathBuf, write: &dyn Fn(&Path) -> Result<(), String>| {
+        let tmp = to.with_extension("part");
+        write(&tmp)?;
+        std::fs::rename(&tmp, &to).map_err(|e| e.to_string())
     };
-    write(&backing, &out)?;
-    let mut pcm = backing;
-    for (i, [l, r]) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
-        (*l, *r) = (vocals[0][i], vocals[1][i]);
-    }
-    write(&pcm, &vocals_of(&out))?;
+    // dwa wątki, bo zapis obu plików po kolei trwał dłużej niż samo liczenie na karcie
+    std::thread::scope(|s| {
+        let voice = s.spawn(|| {
+            save(vocals_of(&out), &|tmp| {
+                crate::audio_export::mp3_from_channels(&vocals, SR, tmp)
+            })
+        });
+        save(out.clone(), &|tmp| {
+            crate::audio_export::mp3_from_pcm(&backing, SR, tmp)
+        })?;
+        voice.join().map_err(|_| "crashed".to_string())?
+    })?;
     prune(dir);
     Ok(())
 }

@@ -161,9 +161,27 @@ pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
     out
 }
 
+const MP3_BLOCK: usize = 8192;
+
 /// Gotowe PCM (stereo przeplatane) do MP3 bez tagów, dla wersji bez wokalu.
 pub fn mp3_from_pcm(pcm: &[f32], sr: u32, out: &Path) -> Result<(), String> {
-    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality};
+    let blocks = pcm.chunks(2 * MP3_BLOCK);
+    mp3_blocks(blocks.map(mp3lame_encoder::InterleavedPcm), sr, out)
+}
+
+/// To samo z osobnych kanałów.
+pub fn mp3_from_channels(ch: &[Vec<f32>; 2], sr: u32, out: &Path) -> Result<(), String> {
+    let blocks = ch[0].chunks(MP3_BLOCK).zip(ch[1].chunks(MP3_BLOCK));
+    let blocks = blocks.map(|(left, right)| mp3lame_encoder::DualPcm { left, right });
+    mp3_blocks(blocks, sr, out)
+}
+
+fn mp3_blocks<P: mp3lame_encoder::EncoderInput>(
+    blocks: impl Iterator<Item = P>,
+    sr: u32,
+    out: &Path,
+) -> Result<(), String> {
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, Quality};
     let e = |e: &dyn std::fmt::Debug| format!("mp3: {e:?}");
     let mut enc = Builder::new()
         .ok_or("mp3: no encoder")?
@@ -173,17 +191,16 @@ pub fn mp3_from_pcm(pcm: &[f32], sr: u32, out: &Path) -> Result<(), String> {
         .map_err(|x| e(&x))?
         .with_brate(Bitrate::Kbps256)
         .map_err(|x| e(&x))?
-        .with_quality(Quality::NearBest)
+        .with_quality(Quality::Good)
         .map_err(|x| e(&x))?
         .build()
         .map_err(|x| e(&x))?;
     let mut f = BufWriter::new(File::create(out).map_err(io)?);
     let mut buf = Vec::new();
-    for p in pcm.chunks(2 * 8192) {
+    for block in blocks {
         buf.clear();
-        buf.reserve(mp3lame_encoder::max_required_buffer_size(p.len() / 2));
-        enc.encode_to_vec(InterleavedPcm(p), &mut buf)
-            .map_err(|x| e(&x))?;
+        buf.reserve(mp3lame_encoder::max_required_buffer_size(MP3_BLOCK));
+        enc.encode_to_vec(block, &mut buf).map_err(|x| e(&x))?;
         f.write_all(&buf).map_err(io)?;
     }
     buf.clear();
