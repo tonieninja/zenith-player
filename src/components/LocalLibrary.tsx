@@ -6,7 +6,9 @@ import { listCollections, trackIn, type Collection } from '../api/library';
 import { errorText, translations, type Language } from '../i18n';
 import { ModalOverlay } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
+import { SelectionBar } from './ui/SelectionBar';
 import { WindowedList } from './ui/WindowedList';
+import { useSelection } from '../hooks/useSelection';
 import { pushToast } from './Toast';
 
 interface LibTrack {
@@ -321,11 +323,23 @@ export function LocalLibrary({
         : t.libAllSaved;
   const folders = [...new Set(cols.map((c) => c.folder))];
   const tracks = useMemo(() => rows.map(toTrack), [rows]);
+  const sel = useSelection(tracks);
+  const removeFrom = (id: number, ids: string[]) =>
+    ids
+      .reduce<Promise<unknown>>(
+        (done, videoId) => done.then(() => invoke('lib_collection_remove', { id, videoId })),
+        Promise.resolve()
+      )
+      .catch((e) => pushToast(errorText(t, e), 'error'))
+      .then(() => {
+        refreshRows();
+        refreshSide();
+      });
 
   return (
     <ModalOverlay
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      onEscape={onClose}
+      onEscape={sel.tracks.length ? sel.clear : onClose}
       testId="local-library"
     >
       <div className="glass-modal-container local-lib" onClick={(e) => e.stopPropagation()}>
@@ -479,6 +493,7 @@ export function LocalLibrary({
                 role="list"
                 scrollSelf
                 count={rows.length}
+                onClickCapture={sel.onClickCapture}
                 renderRow={(i) => {
                   const r = rows[i];
                   return (
@@ -486,6 +501,7 @@ export function LocalLibrary({
                       <button
                         type="button"
                         className="local-lib-play"
+                        {...sel.row(i)}
                         onClick={() => onPlay(tracks, i, title)}
                       >
                         {r.cover ? (
@@ -521,18 +537,7 @@ export function LocalLibrary({
                           className="local-lib-icon"
                           aria-label={t.libRemoveFromCollection}
                           title={t.libRemoveFromCollection}
-                          onClick={() =>
-                            void invoke('lib_collection_remove', {
-                              id: current.id,
-                              videoId: r.id,
-                            }).then(
-                              () => {
-                                refreshRows();
-                                refreshSide();
-                              },
-                              (e) => pushToast(errorText(t, e), 'error')
-                            )
-                          }
+                          onClick={() => void removeFrom(current.id, [r.id])}
                         >
                           <X size={15} />
                         </button>
@@ -542,6 +547,21 @@ export function LocalLibrary({
                 }}
               />
             )}
+            <SelectionBar
+              sel={sel}
+              inline
+              onAdded={refreshSide}
+              remove={
+                current && {
+                  label: t.libRemoveFromCollection,
+                  run: (picked) =>
+                    removeFrom(
+                      current.id,
+                      picked.map((x) => x.id)
+                    ),
+                }
+              }
+            />
           </section>
         </div>
       </div>

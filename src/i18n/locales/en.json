@@ -863,6 +863,7 @@
   "tweakSave": "Save",
   "ctxAddedToCollection": "Added to {name}",
   "addedMark": "Added",
+  "ctxSelect": "Select",
   "ctxPlayNext": "Play next",
   "ctxAddToQueue": "Add to queue",
   "ctxQueuedNext": "Plays next: {title}",

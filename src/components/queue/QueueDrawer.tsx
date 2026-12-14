@@ -12,17 +12,21 @@ import type { PointerEvent as ReactPointerEvent } from 'react';
 import { GripVertical, MoreHorizontal, Trash2, X } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
+import { ctxTrackAttr } from '../../utils/tracks';
+import { useSelection } from '../../hooks/useSelection';
 import { useWindowedList } from '../../hooks/useWindowedList';
 import { RadioChips, type RadioState } from './RadioChips';
 import { PopoverMenu, type PopoverItem } from '../ui/PopoverMenu';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { FlagRow } from '../ui/FlagRow';
+import { SelectionBar } from '../ui/SelectionBar';
 import type { QueueSortBy } from '../../api/feel';
 import { autoplaySimilar, queueSections, type QueueSection } from '../../utils/queue';
 import { fmtTotal, tracksLabel } from '../../utils/playlists';
 import type { translations } from '../../i18n';
 
 const SECTION_HEIGHT = 30;
+const NO_TRACKS: Track[] = [];
 
 type QueueDrawerProps = {
   open: boolean;
@@ -32,7 +36,7 @@ type QueueDrawerProps = {
   t: (typeof translations)['en'];
   onClose: () => void;
   onSelectTrack: (index: number, track: Track) => void;
-  onRemoveTrack?: (index: number) => void;
+  onRemoveTrack?: (index: number | number[]) => void;
   onClearQueue?: () => void;
   onRemovePlayed?: () => void;
   onSave?: () => void;
@@ -75,6 +79,7 @@ export const QueueDrawer = memo(function QueueDrawer({
     headers: { at: sections.map((s) => s.at), height: SECTION_HEIGHT },
   });
   const winListRef = win.listRef;
+  const sel = useSelection(open ? queue : NO_TRACKS);
   const setListRef = useCallback(
     (el: HTMLDivElement | null) => {
       listRef.current = el;
@@ -278,6 +283,7 @@ export const QueueDrawer = memo(function QueueDrawer({
           ref={setListRef}
           className={`queue-drawer-list${drag?.moved ? ' is-reordering' : ''}`}
           role="list"
+          onClickCapture={sel.onClickCapture}
         >
           {queue.length === 0 ? (
             <div className="up-next-empty">{t.upNextEmpty}</div>
@@ -346,6 +352,8 @@ export const QueueDrawer = memo(function QueueDrawer({
                       <button
                         type="button"
                         className="queue-drawer-select"
+                        data-ctx-track={ctxTrackAttr(track)}
+                        {...sel.row(idx)}
                         onClick={() => {
                           if (!drag) onSelectTrack(idx, track);
                         }}
@@ -396,6 +404,17 @@ export const QueueDrawer = memo(function QueueDrawer({
             </>
           )}
         </div>
+        <SelectionBar
+          sel={sel}
+          inline
+          inQueue
+          remove={
+            onRemoveTrack && {
+              label: t.removeFromQueue,
+              run: (_, indices) => onRemoveTrack(indices),
+            }
+          }
+        />
         <div className="queue-drawer-foot">
           <FlagRow flag={autoplaySimilar} label={t.queueAutoplay} desc={t.queueAutoplayDesc} />
         </div>

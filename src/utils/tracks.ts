@@ -5,6 +5,9 @@ export function isVideoTrackId(id: string | undefined): boolean {
   return !!id && /^[\w-]{11}$/.test(id);
 }
 
+export const isTrackRow = (item: { id: string; type?: Track['type'] }) =>
+  isVideoTrackId(item.id) && (!item.type || item.type === 'track');
+
 export function playingFromItem(id: string, title: string): Track {
   const plain = id.startsWith('VL') ? id.slice(2) : id;
   const type = id.startsWith('UC')
@@ -23,8 +26,7 @@ export function ctxTrackAttr(
   item: Pick<Track, 'id' | 'title' | 'artist' | 'cover'> &
     Partial<Pick<Track, 'type' | 'artistId' | 'albumId' | 'album' | 'durationSec' | 'explicit'>>
 ): string | undefined {
-  if (!isVideoTrackId(item.id)) return undefined;
-  if (item.type && item.type !== 'track') return undefined;
+  if (!isTrackRow(item)) return undefined;
   return JSON.stringify({
     id: item.id,
     type: 'track',

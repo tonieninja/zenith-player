@@ -863,6 +863,7 @@
   "tweakSave": "Salva",
   "ctxAddedToCollection": "Aggiunto a {name}",
   "addedMark": "Aggiunto",
+  "ctxSelect": "Seleziona",
   "ctxPlayNext": "Riproduci dopo",
   "ctxAddToQueue": "Aggiungi alla coda",
   "ctxQueuedNext": "Suona dopo: {title}",
