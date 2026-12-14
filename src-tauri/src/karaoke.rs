@@ -35,7 +35,8 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 } else {
     600
 };
-const KEEP: usize = 30;
+/// Ile miejsca mogą zająć przygotowane utwory, w MB; prawdziwą wartość podaje okno.
+static LIMIT_MB: AtomicU64 = AtomicU64::new(500);
 
 const MODEL_FILE: &str = "UVR_MDXNET_KARA_2.onnx";
 const MODEL_URL: &str =
@@ -625,9 +626,11 @@ fn separate(id: &str, sess: &mut Option<Session>) -> Result<(), String> {
     Ok(())
 }
 
-fn prune(dir: &Path) {
+/// Kasuje najdawniej słuchane utwory ponad limit i oddaje, ile bajtów zostało.
+fn prune(dir: &Path) -> u64 {
+    let limit = LIMIT_MB.load(Ordering::Relaxed) * 1_000_000;
     let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
+        return 0;
     };
     let mut files: Vec<(SystemTime, PathBuf)> = rd
         .flatten()
@@ -638,10 +641,27 @@ fn prune(dir: &Path) {
         .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
         .collect();
     files.sort_by_key(|f| std::cmp::Reverse(f.0));
-    for (_, p) in files.into_iter().skip(KEEP) {
-        let _ = std::fs::remove_file(vocals_of(&p));
+    let mut kept = 0;
+    for (_, p) in files {
+        let voice = vocals_of(&p);
+        let size = |p: &Path| p.metadata().map_or(0, |m| m.len());
+        let both = size(&p) + size(&voice);
+        if kept + both <= limit {
+            kept += both;
+            continue;
+        }
+        let _ = std::fs::remove_file(voice);
         let _ = std::fs::remove_file(p);
     }
+    kept
+}
+
+/// Nowy limit działa od razu; wraca miejsce zajęte przez przygotowane utwory, w bajtach.
+#[tauri::command(async)]
+pub fn karaoke_limit(webview: tauri::Webview, mb: u64) -> Result<u64, String> {
+    crate::auth_store::main_window_only(&webview)?;
+    LIMIT_MB.store(mb, Ordering::Relaxed);
+    Ok(cache().map_or(0, |d| prune(&d)))
 }
 
 fn worker() {
@@ -714,8 +734,10 @@ pub fn karaoke_set(
     on: bool,
     ids: Vec<String>,
     vocals: f32,
+    limit_mb: u64,
 ) -> Result<Vec<String>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    LIMIT_MB.store(limit_mb, Ordering::Relaxed);
     crate::native_audio::set_vocals(vocals);
     let ids: Vec<String> = ids
         .into_iter()
@@ -758,6 +780,36 @@ mod tests {
         if !cfg!(windows) {
             assert!(ev["vc"].is_null());
         }
+    }
+
+    #[test]
+    fn songs_heard_long_ago_go_first_when_space_runs_out() {
+        let dir = std::env::temp_dir().join(format!("zenith-karaoke-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (age, id) in [(30, "stary"), (20, "sredni"), (10, "nowy")] {
+            let p = dir.join(format!("{id}.mp3"));
+            std::fs::write(vocals_of(&p), vec![0; 400_000]).unwrap();
+            let f = std::fs::File::create(&p).unwrap();
+            f.set_len(400_000).unwrap();
+            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(age))
+                .unwrap();
+        }
+        let before = LIMIT_MB.swap(2, Ordering::Relaxed);
+        let left = prune(&dir);
+        LIMIT_MB.store(before, Ordering::Relaxed);
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(left, 1_600_000);
+        assert_eq!(
+            names,
+            ["nowy.mp3", "nowy.voc.mp3", "sredni.mp3", "sredni.voc.mp3"]
+        );
     }
 
     #[test]

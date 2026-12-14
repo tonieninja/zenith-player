@@ -740,6 +740,8 @@
   "karaokeHow": "Le modèle de séparation de la voix et ONNX Runtime. Les morceaux sont traités ici, environ une minute chacun, et les suivants de la file se préparent pendant l'écoute.",
   "karaokeDownload": "Télécharger ({mb} Mo)",
   "karaokeDownloading": "Téléchargement… {pct} %",
+  "karaokeLimit": "Espace pour les morceaux préparés",
+  "karaokeLimitDesc": "Occupé : {size}. Quand il n'y en a plus, les morceaux chantés il y a le plus longtemps partent en premier.",
   "karaokeRemove": "Supprimer les fichiers karaoké",
   "karaokeCredit": "Modèle : UVR-MDX-NET Karaoke 2 de l'équipe Ultimate Vocal Remover (MIT).",
   "castNotCastable": "Ce morceau ne peut pas être casté",

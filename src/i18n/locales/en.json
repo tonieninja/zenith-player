@@ -740,6 +740,8 @@
   "karaokeHow": "The vocal separation model and ONNX Runtime. Songs are processed here, about a minute each, and the next ones in the queue get ready while you listen.",
   "karaokeDownload": "Download ({mb} MB)",
   "karaokeDownloading": "Downloading… {pct}%",
+  "karaokeLimit": "Space for prepared songs",
+  "karaokeLimitDesc": "Taken now: {size}. When it runs out, the songs you sang longest ago go first.",
   "karaokeRemove": "Delete karaoke files",
   "karaokeCredit": "Model: UVR-MDX-NET Karaoke 2 by the Ultimate Vocal Remover team (MIT).",
   "castNotCastable": "This song can't be cast",

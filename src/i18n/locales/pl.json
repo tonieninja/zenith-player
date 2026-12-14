@@ -740,6 +740,8 @@
   "karaokeHow": "Model rozdzielania wokalu i ONNX Runtime. Utwory liczą się tutaj, około minuty każdy, a kolejne z kolejki przygotowują się, gdy słuchasz.",
   "karaokeDownload": "Pobierz ({mb} MB)",
   "karaokeDownloading": "Pobieranie… {pct}%",
+  "karaokeLimit": "Miejsce na przygotowane utwory",
+  "karaokeLimitDesc": "Zajęte teraz: {size}. Gdy się kończy, najpierw znikają utwory śpiewane najdawniej.",
   "karaokeRemove": "Usuń pliki karaoke",
   "karaokeCredit": "Model: UVR-MDX-NET Karaoke 2 zespołu Ultimate Vocal Remover (MIT).",
   "castNotCastable": "Tego utworu nie da się przesłać",
