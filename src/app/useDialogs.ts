@@ -35,6 +35,7 @@ export function useDialogs() {
   // inteligentne playlisty układa reguła, więc utworu się do nich nie dodaje
   const libCollections = useMemo(() => collections.filter((c) => !c.rule), [collections]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
+  const [fileTagsTrack, setFileTagsTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
   const [scrobbleTrack, setScrobbleTrack] = useState<Track | null>(null);
   const [creditsTrack, setCreditsTrack] = useState<Track | null>(null);
@@ -80,6 +81,8 @@ export function useDialogs() {
     setScrobbleTrack,
     creditsTrack,
     setCreditsTrack,
+    fileTagsTrack,
+    setFileTagsTrack,
     radioSeeds,
     setRadioSeeds,
     tasteOpen,

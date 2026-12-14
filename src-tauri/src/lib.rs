@@ -34,6 +34,7 @@ mod link_import;
 mod listenbrainz;
 mod local_api;
 mod local_files;
+mod local_tags;
 mod login_nav;
 mod lyrics;
 mod m3u;
@@ -1379,6 +1380,8 @@ pub fn run() {
             transfer::transfer_load,
             transfer::transfer_save,
             local_files::local_pick_folder,
+            local_tags::local_tags,
+            local_tags::local_tags_save,
             library::lib_collections,
             library::lib_collection_save,
             smart::lib_smart_pending,

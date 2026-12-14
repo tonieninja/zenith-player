@@ -64,6 +64,7 @@ export function TrackMenu({
     setScrobbleTrack,
     setTagTrack,
     setCreditsTrack,
+    setFileTagsTrack,
     setUploadsAsk,
     libCollections,
     setNewCollectionFor,
@@ -452,6 +453,18 @@ export function TrackMenu({
               {t.libNewCollection}
             </button>
           </>
+        )}
+        {isLocalTrackId(ctxMenu.track.id) && (
+          <button
+            role="menuitem"
+            data-testid="ctx-file-tags"
+            onClick={() => {
+              setFileTagsTrack(ctxMenu.track);
+              setCtxMenu(null);
+            }}
+          >
+            {t.fileTags}
+          </button>
         )}
         <div className="ctx-menu-label">{t.ctxAddToPlaylist}</div>
         {isLocalTrackId(ctxMenu.track.id) ||

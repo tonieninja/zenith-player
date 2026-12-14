@@ -778,6 +778,49 @@ pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
     })
 }
 
+/// Plik po zmianie tagów: poprawia wpis w bibliotece (o ile tam jest) i oddaje utwór z nowymi danymi.
+pub(crate) fn reread(p: &Path) -> Option<LocalTrack> {
+    let key = p.to_string_lossy().to_string();
+    let listed = with(|c| {
+        c.query_row(
+            "SELECT 1 FROM local_files WHERE path=?1",
+            [&key],
+            |_| Ok(()),
+        )
+        .optional()
+    })
+    .ok()
+    .flatten()
+    .is_some();
+    if !listed {
+        return open_file(p);
+    }
+    let t = read_tags(p, p.parent().unwrap_or(Path::new("")));
+    let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
+    let artist = t.artist.unwrap_or_default();
+    let title = t.title.or(stem).unwrap_or_default();
+    with(|c| {
+        c.execute(
+            "UPDATE local_files SET artist=?2,title=?3,album=?4,duration=?5,mtime=?6,artist_key=?7,title_key=?8
+             WHERE path=?1",
+            params![key, artist, title, t.album, t.duration, mtime(p), artist_key(&artist), title_key(&title)],
+        )
+    })
+    .ok()?;
+    files_changed();
+    // inny tytuł może teraz pasować do innego utworu z YouTube Music
+    if let Ok(mut b) = BOUND.lock() {
+        *b = None;
+    }
+    Some(LocalTrack {
+        id: local_id(&key),
+        title,
+        artist,
+        album: t.album,
+        duration: t.duration,
+    })
+}
+
 pub(crate) fn path_of(id: &str) -> Option<PathBuf> {
     local_path(id)
 }

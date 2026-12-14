@@ -29,6 +29,21 @@ export async function openDropped(
   return { tracks: r.tracks.map(toTrack), folders: r.folders };
 }
 
+export interface FileTags {
+  title: string;
+  artist: string;
+  album: string;
+  genre: string;
+  year: number | null;
+  track: number | null;
+}
+
+export const readFileTags = (id: string) => invoke<FileTags>('local_tags', { id });
+
+/** Zapisuje tagi w pliku i oddaje utwór z nowymi danymi. */
+export const saveFileTags = async (id: string, tags: FileTags) =>
+  toTrack(await invoke<LocalFile>('local_tags_save', { id, tags }));
+
 const FIRST = 200;
 const PAGE = 5000;
 

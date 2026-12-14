@@ -64,7 +64,17 @@ export function usePlayerState() {
 
   const collectionReqRef = useRef(0);
 
+  /** Nowe dane utworu (po zmianie tagów w pliku) tam, gdzie już stoi: w kolejce i w odtwarzaczu. */
+  const retag = (to: Track) => {
+    const fresh = (x: Track) =>
+      x.id === to.id ? { ...x, title: to.title, artist: to.artist, album: to.album } : x;
+    setQueue((q) => q.map(fresh));
+    setCurrentTrack((x) => x && fresh(x));
+    originalQueueRef.current = originalQueueRef.current?.map(fresh) ?? null;
+  };
+
   return {
+    retag,
     currentTrack,
     setCurrentTrack,
     queue,
