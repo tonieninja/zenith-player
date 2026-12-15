@@ -31,24 +31,31 @@ it('asks the app for covers of files from the disk', () => {
   expect(trackCover({ id: 'dQw4w9WgXcQ' })).toBe('');
 });
 
+const settled = () => new Promise((r) => setTimeout(r));
+const info = (id: string) => ({
+  id,
+  title: 't',
+  artist: 'a',
+  coverUrl: trackCover({ id }),
+  position: 0,
+  duration: 10,
+  isPlaying: true,
+});
+
+it('tells the system once about a song change that also changes playback', async () => {
+  mediaSessionPlugin.onNowPlaying!(info('dQw4w9WgXcQ'));
+  mediaSessionPlugin.onPlayStateChange!(false);
+  await settled();
+  expect(sent).toMatchObject([{ trackId: 'dQw4w9WgXcQ', playing: false }]);
+});
+
 it('gives the system panel a file instead of the local server address', async () => {
-  const info = (id: string) => ({
-    id,
-    title: 't',
-    artist: 'a',
-    coverUrl: trackCover({ id }),
-    position: 0,
-    duration: 10,
-    isPlaying: true,
-  });
   art = 'file://C:\\covers\\1.jpg';
   mediaSessionPlugin.onNowPlaying!(info(FILE));
-  await Promise.resolve();
-  await Promise.resolve();
+  await settled();
   expect(sent.map((x) => x.art)).toEqual([null, art]);
   art = null;
   mediaSessionPlugin.onNowPlaying!(info('bbbbbbbbbbL'));
-  await Promise.resolve();
-  await Promise.resolve();
+  await settled();
   expect(sent.slice(2).map((x) => x.art)).toEqual([null]);
 });

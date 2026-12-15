@@ -35,14 +35,25 @@ function fileArt(id?: string): string | null {
   return null;
 }
 
-function pushNative(info: NowPlayingInfo | null, playing?: boolean) {
+let queued = false;
+
+function pushNative(info: NowPlayingInfo | null) {
   if (!isNativeAudio()) return;
   last = info;
+  if (queued) return;
+  queued = true;
+  queueMicrotask(() => {
+    queued = false;
+    send(last);
+  });
+}
+
+function send(info: NowPlayingInfo | null) {
   void invoke('mpris_update', {
     title: info?.title ?? null,
     artist: info?.artist ?? null,
     art: info?.coverUrl?.startsWith('https') ? info.coverUrl : fileArt(info?.id),
-    playing: playing ?? info?.isPlaying ?? false,
+    playing: info?.isPlaying ?? false,
     position: info?.position ?? 0,
     duration: info?.duration ?? 0,
     volume: extras?.volume ?? null,
@@ -133,7 +144,7 @@ export const mediaSessionPlugin: ZenithPlugin = {
     if (last) pushNative({ ...last, position });
   },
   onPlayStateChange(isPlaying) {
-    if (last) pushNative({ ...last, isPlaying }, isPlaying);
+    if (last) pushNative({ ...last, isPlaying });
     if (!('mediaSession' in navigator)) return;
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
   },
