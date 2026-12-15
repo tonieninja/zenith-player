@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getTasteProfile, MIN_TASTE_PLAYS } from './api/localRecs';
 import { clearCaches, getRememberLogin, type Track, type TrackLikeStatus } from './api/youtube';
+import { PlaybackEffects } from './app/PlaybackEffects';
 import { useAccount } from './app/useAccount';
 import { useAccountSwitch } from './app/useAccountSwitch';
 import { useAppUpdate } from './app/useAppUpdate';
@@ -21,18 +22,14 @@ import { useFeedState } from './app/useFeedState';
 import { useHistoryNav } from './app/useHistoryNav';
 import { useHome } from './app/useHome';
 import { useKaraoke } from './app/useKaraoke';
-import { useKeepAwake } from './app/useKeepAwake';
 import { useLibrary } from './app/useLibrary';
 import { useLibraryState } from './app/useLibraryState';
 import { useLinkEvents } from './app/useLinkEvents';
-import { useListeningRoom } from './app/useListeningRoom';
 import { useLyricLine } from './app/useLyricLine';
 import { useLyricsLoader } from './app/useLyricsLoader';
 import { useLyricsState } from './app/useLyricsState';
-import { useLyricsSync } from './app/useLyricsSync';
 import { useMusicLinks } from './app/useMusicLinks';
 import { useMusicVideo } from './app/useMusicVideo';
-import { useNativePlan } from './app/useNativePlan';
 import { useNavigation } from './app/useNavigation';
 import { useOpenedCollection } from './app/useOpenedCollection';
 import { usePlayback } from './app/usePlayback';
@@ -41,17 +38,14 @@ import { usePlayItems } from './app/usePlayItems';
 import { usePlaylistTargets } from './app/usePlaylistTargets';
 import { usePluginStates } from './app/usePluginStates';
 import { usePrefetch } from './app/usePrefetch';
-import { usePresence } from './app/usePresence';
 import { useProgressPaint } from './app/useProgressPaint';
 import { useQueueActions } from './app/useQueueActions';
 import { useQueueModes } from './app/useQueueModes';
 import { useRadio } from './app/useRadio';
 import { useRatings } from './app/useRatings';
 import { useRelayCommands } from './app/useRelayCommands';
-import { useRemoteBridge } from './app/useRemoteBridge';
 import { useSearch } from './app/useSearch';
 import { useSeek } from './app/useSeek';
-import { useSessionSave } from './app/useSessionSave';
 import { useShortcuts } from './app/useShortcuts';
 import { useShownFeeds } from './app/useShownFeeds';
 import { useSound } from './app/useSound';
@@ -90,7 +84,7 @@ import { setPrivate } from './plugins/privateSession';
 import { trackCover } from './utils/covers';
 import { applyCoverTheme, resetCoverTheme } from './utils/coverTheme';
 import { useGuestLibrary } from './utils/guestLibrary';
-import { formatTime } from './utils/playback';
+import { Watch } from './utils/live';
 import { type Pin, playlistShelf } from './utils/playlists';
 import { useReleaseWatch } from './utils/releases';
 import { sidebarClickPlan } from './utils/tracks';
@@ -114,10 +108,8 @@ export default function App() {
     playingFrom,
     audioRef,
     playingFromIdRef,
-    progressRef,
     streamCacheRef,
-    isPlaying,
-    duration,
+    playing,
     setVolume,
     isMuted,
     setIsMuted,
@@ -253,8 +245,7 @@ export default function App() {
   });
   const lyricsLoader = useLyricsLoader({ player, castState, lyricsState, lang, pluginStates });
   const progressUi = useProgressPaint({ player });
-  const { progressTimeElRef, durationTimeElRef, showRemaining, progressScrubRef, paintProgressUi } =
-    progressUi;
+  const { progressTimeElRef, progressScrubRef, paintProgressUi } = progressUi;
   const playback = usePlayback({
     player,
     syncDurationFromAudioRef,
@@ -282,7 +273,6 @@ export default function App() {
     loadRadioChips,
   });
   const { handleItemClick } = playItems;
-  useKeepAwake({ player, cinema });
 
   useEffect(() => subscribeFilters(() => window.dispatchEvent(new Event(PLAN_CHANGED_EVENT))), []);
   const autoplay = useAutoplayRadio({ player, lang, playback, radioRef });
@@ -375,17 +365,6 @@ export default function App() {
       window.__zenithCacheCleanup = undefined;
     };
   }, [audio, streamCacheRef]);
-  const nativePlan = useNativePlan({
-    player,
-    langRef,
-    pluginStates,
-    crossfadeEnabled,
-    automixOn,
-    gaplessOn,
-    discordClientId,
-    radioRef,
-    radioLangRef,
-  });
   const { loadTrackRef } = useStartup({
     feeds,
     player,
@@ -402,19 +381,7 @@ export default function App() {
   });
   usePrefetch({ plugins, feeds, player, streams, nav });
   const { showSplash, splashLeaving } = useSplash({ dialogs });
-  usePresence({ plugins, player, castState });
   const sound = useSound({ player, pluginStates });
-  useSessionSave({
-    plugins,
-    nativePlan,
-    feeds,
-    player,
-    lyricsState,
-    library,
-    saveAllRef,
-    nav,
-    progressUi,
-  });
   const { hotkeyActionRef } = useSystemControls({
     plugins,
     pageHistory,
@@ -473,18 +440,6 @@ export default function App() {
   });
   useDbHealth();
   useLinkEvents({ links, player, castState, controls, hotkeyActionRef, openSettingsRef });
-  useRemoteBridge({
-    plugins,
-    playback,
-    modes,
-    controls,
-    trackActions,
-    player,
-    lyricsState,
-    castState,
-    library,
-    langRef,
-  });
   const karaoke = useKaraoke({
     player,
     castState,
@@ -493,29 +448,7 @@ export default function App() {
     loadTrackRef,
   });
   useRelayCommands({ langRef });
-  useListeningRoom({ plugins, seek, player, lastRoomPushRef, castState, langRef, playback });
 
-  useEffect(() => {
-    progressTimeElRef.current?.replaceChildren(
-      document.createTextNode(formatTime(progressRef.current))
-    );
-    const d = duration;
-    const label =
-      showRemaining && d > 0
-        ? `-${formatTime(Math.max(0, d - progressRef.current))}`
-        : formatTime(d);
-    durationTimeElRef.current?.replaceChildren(document.createTextNode(label));
-  }, [duration, progressRef, showRemaining, durationTimeElRef, progressTimeElRef]);
-  useLyricsSync({
-    nav,
-    plugins,
-    player,
-    lyricsState,
-    castState,
-    miniLyricsActive,
-    isSaved,
-    isSavedRef,
-  });
   const isContentTab = activeTab !== 'player';
 
   const ambientGlowOn = pluginStates['ambient-glow'];
@@ -590,6 +523,36 @@ export default function App() {
 
   return (
     <div className={`zenith-app${cinema.on ? ' cinema' : ''}${cinema.idle ? ' idle' : ''}`}>
+      <PlaybackEffects
+        plugins={plugins}
+        player={player}
+        castState={castState}
+        nav={nav}
+        lyricsState={lyricsState}
+        library={library}
+        feeds={feeds}
+        progressUi={progressUi}
+        playback={playback}
+        transport={transport}
+        controls={controls}
+        modes={modes}
+        seek={seek}
+        trackActions={trackActions}
+        cinema={cinema}
+        pluginStates={pluginStates}
+        discordClientId={discordClientId}
+        crossfadeEnabled={crossfadeEnabled}
+        automixOn={automixOn}
+        gaplessOn={gaplessOn}
+        miniLyricsActive={miniLyricsActive}
+        isSaved={isSaved}
+        isSavedRef={isSavedRef}
+        radioRef={radioRef}
+        radioLangRef={radioLangRef}
+        langRef={langRef}
+        lastRoomPushRef={lastRoomPushRef}
+        saveAllRef={saveAllRef}
+      />
       <ToastHost lang={lang} />
       {showOnboarding && (
         <Suspense fallback={null}>
@@ -667,7 +630,9 @@ export default function App() {
         <div className="main-column">
           <main className="content-area">
             {activeTab === 'player' && currentTrack && pluginStates['visualizer'] && (
-              <Visualizer audio={audioRef.current} playing={isPlaying && !cast.status} />
+              <Watch live={playing}>
+                {(on) => <Visualizer audio={audioRef.current} playing={on && !cast.status} />}
+              </Watch>
             )}
             {activeTab === 'player' && currentTrack && (
               <PlayerView

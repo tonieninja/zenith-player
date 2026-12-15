@@ -24,7 +24,7 @@ import type { Navigation } from '../../app/useNavigation';
 import type { PlayerState } from '../../app/usePlayerState';
 import type { PlayItems } from '../../app/usePlayItems';
 import type { PluginStatesBag } from '../../app/usePluginStates';
-import type { ProgressUi } from '../../app/useProgressPaint';
+import { type ProgressUi, useWave } from '../../app/useProgressPaint';
 import type { QueueModes } from '../../app/useQueueModes';
 import type { Ratings } from '../../app/useRatings';
 import type { SeekControls } from '../../app/useSeek';
@@ -35,6 +35,7 @@ import type { CastDevice } from '../../hooks/useCast';
 import type { Strings } from '../../i18n';
 import type { AbLoopState } from '../../plugins/abLoop';
 import { isYouTubeVideoId } from '../../utils/covers';
+import { Watch } from '../../utils/live';
 import { coverAttrs } from '../FeedUI';
 import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { sliderKeyValue } from '../ui/keyboard';
@@ -91,13 +92,14 @@ export function PlayerBar({
     shuffleOn,
     mixOn,
     setMixOn,
-    isPlaying,
+    playing,
     buffering,
     loopMode,
-    duration,
     progressRef,
     audio,
   } = player;
+  const duration = player.duration.useValue();
+  const wave = useWave(player, duration);
   const { openPlayer, activeTab, openSettings } = nav;
   const { refsTrackId, currentRefs, openTrackArtist } = pages;
   const { cast, shownMuted, shownVolume } = castState;
@@ -118,7 +120,6 @@ export function PlayerBar({
   } = seek;
   const {
     progressTimeElRef,
-    wave,
     progressFillRef,
     progressHandleRef,
     showRemaining,
@@ -223,21 +224,29 @@ export function PlayerBar({
           >
             <SkipBack size={22} />
           </button>
-          <button
-            type="button"
-            className="main-play-pause-circle"
-            onClick={togglePlay}
-            aria-label={isPlaying ? t.pause : t.play}
-            title={isPlaying ? t.pause : t.play}
-          >
-            {buffering ? (
-              <Loader2 size={24} className="spin-icon" />
-            ) : isPlaying ? (
-              <Pause size={24} fill="currentColor" strokeWidth={0} />
-            ) : (
-              <Play size={24} fill="currentColor" />
+          <Watch live={playing}>
+            {(on) => (
+              <button
+                type="button"
+                className="main-play-pause-circle"
+                onClick={togglePlay}
+                aria-label={on ? t.pause : t.play}
+                title={on ? t.pause : t.play}
+              >
+                <Watch live={buffering}>
+                  {(busy) =>
+                    busy ? (
+                      <Loader2 size={24} className="spin-icon" />
+                    ) : on ? (
+                      <Pause size={24} fill="currentColor" strokeWidth={0} />
+                    ) : (
+                      <Play size={24} fill="currentColor" />
+                    )
+                  }
+                </Watch>
+              </button>
             )}
-          </button>
+          </Watch>
           <button
             type="button"
             className="control-icon-btn"

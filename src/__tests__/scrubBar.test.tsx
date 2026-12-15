@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 import { useScrubBar } from '../hooks/useScrubBar';
 
+const LENGTH = { current: 100 };
+
 function Bar(props: {
   onSeek: (t: number) => void;
   onScrub: (t: number) => void;
@@ -10,7 +12,7 @@ function Bar(props: {
   onHover?: (t: number | null) => void;
 }) {
   props.renders();
-  const s = useScrubBar(100, props.onSeek, props.onScrub, props.onHover);
+  const s = useScrubBar(LENGTH, props.onSeek, props.onScrub, props.onHover);
   return (
     <div
       data-testid="bar"

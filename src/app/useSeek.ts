@@ -32,15 +32,7 @@ export function useSeek({
   progressScrubRef,
   paintProgressUi,
 }: SeekDeps) {
-  const {
-    currentTrack,
-    progressRef,
-    duration,
-    isPlayingRef,
-    durationRef,
-    currentTrackIdRef,
-    audio,
-  } = player;
+  const { currentTrack, progressRef, isPlayingRef, durationRef, currentTrackIdRef, audio } = player;
   const { castActiveRef, castSeek } = castState;
   const {
     overlayPluginsOnRef,
@@ -138,7 +130,7 @@ export function useSeek({
     onPointerUp: onProgressPointerUp,
     onPointerCancel: onProgressPointerCancel,
     onPointerLeave: onProgressPointerLeave,
-  } = useScrubBar(duration, seekTo, previewScrub, showProgressTip);
+  } = useScrubBar(durationRef, seekTo, previewScrub, showProgressTip);
   const onLyricLineClick = useCallback(
     (t: number) => seekTo(Math.max(0, t - lyricsSyncOffsetRef.current / 1000)),
     [lyricsSyncOffsetRef, seekTo]

@@ -39,15 +39,8 @@ export function useLyricsSync({
 }: LyricsSyncDeps) {
   const { activeTab, activeTabRef } = nav;
   const { pluginStates } = plugins;
-  const {
-    currentTrack,
-    progressRef,
-    isPlaying,
-    isPlayingRef,
-    durationRef,
-    currentTrackIdRef,
-    audio,
-  } = player;
+  const { currentTrack, progressRef, isPlayingRef, durationRef, currentTrackIdRef, audio } = player;
+  const isPlaying = player.playing.useValue();
   const {
     lyrics,
     overlayPluginsOnRef,

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useLatest } from './useLatest';
 
 export function useScrubBar(
-  duration: number,
+  durationRef: RefObject<number>,
   onSeek: (time: number) => void,
   onScrub: (time: number) => void,
   onHover?: (time: number | null) => void
@@ -15,11 +15,12 @@ export function useScrubBar(
   const timeAt = useCallback(
     (clientX: number) => {
       const el = trackRef.current;
+      const duration = durationRef.current;
       if (!el || !duration) return null;
       const rect = el.getBoundingClientRect();
       return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * duration;
     },
-    [duration]
+    [durationRef]
   );
 
   const preview = useCallback(
@@ -49,13 +50,13 @@ export function useScrubBar(
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!duration || e.button !== 0) return;
+      if (!durationRef.current || e.button !== 0) return;
       scrubbingRef.current = true;
       setScrubbing(true);
       e.currentTarget.setPointerCapture(e.pointerId);
       preview(e.clientX);
     },
-    [duration, preview]
+    [durationRef, preview]
   );
 
   const onPointerMove = useCallback(
