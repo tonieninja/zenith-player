@@ -33,7 +33,7 @@ describe('mini player', () => {
 });
 
 describe('light theme', () => {
-  const sheets = import.meta.glob(['../App.css', '../mini/*.css', '../components/**/*.css'], {
+  const sheets = import.meta.glob(['../styles/*.css', '../mini/*.css', '../components/**/*.css'], {
     query: '?raw',
     import: 'default',
     eager: true,
