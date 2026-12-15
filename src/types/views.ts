@@ -12,3 +12,5 @@ export type ViewTab =
   | 'settings';
 
 export type LoopMode = 'off' | 'all' | 'one';
+
+export type FeedLoadTab = 'home' | 'explore' | 'mood' | 'search';
