@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { openUrl } from '@tauri-apps/plugin-opener';
-import { GITHUB_REPO } from './appUpdate';
+
+export const GITHUB_REPO = 'tonieninja/zenith-player';
 
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 export type LogEntry = { seq: number; t: number; level: LogLevel; msg: string };

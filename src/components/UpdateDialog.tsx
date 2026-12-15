@@ -1,6 +1,6 @@
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { translations, type Language } from '../i18n';
-import { GITHUB_REPO } from '../utils/appUpdate';
+import { GITHUB_REPO } from '../utils/report';
 import { ModalOverlay } from './ui/ModalOverlay';
 
 export type UpdateOffer = {
