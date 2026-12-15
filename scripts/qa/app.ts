@@ -7,7 +7,7 @@ const ROOT = resolve(import.meta.dirname, '../..');
 const TARGET = join(ROOT, 'src-tauri/target');
 const PORT = Number(process.env.QA_PORT || 9223);
 const QUIET = process.env.QA_QUIET === '1';
-const ID: string = JSON.parse(
+export const ID: string = JSON.parse(
   readFileSync(join(import.meta.dirname, 'tauri.conf.json'), 'utf8')
 ).identifier;
 
