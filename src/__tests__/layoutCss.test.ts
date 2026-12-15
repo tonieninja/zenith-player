@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import pmCss from '../components/PlaylistManager.css?raw';
+import pmCss from '../components/playlists/PlaylistManager.css?raw';
 import miniCss from '../mini/mini.css?raw';
 
 const rule = (css: string, sel: string) => {
@@ -47,6 +47,8 @@ describe('light theme', () => {
         .filter((d) => /rgba\(\s*255, 255, 255/.test(d))
         .map((d) => `${file} ${d}`)
     );
-    expect(found).toEqual(['../components/PlaylistManager.css color: rgba(255, 255, 255, 0.92);']);
+    expect(found).toEqual([
+      '../components/playlists/PlaylistManager.css color: rgba(255, 255, 255, 0.92);',
+    ]);
   });
 });

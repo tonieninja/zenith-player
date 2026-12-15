@@ -31,7 +31,7 @@ import { modalOpen } from './ui/ModalOverlay';
 import { Select } from './ui/Select';
 
 const PlaylistImport = lazy(() =>
-  import('./PlaylistManager').then((m) => ({ default: m.PlaylistImport }))
+  import('./playlists/PlaylistImport').then((m) => ({ default: m.PlaylistImport }))
 );
 
 const CHOICES = ['system-tray', 'discord-rpc', 'crossfade', 'restricted-mode'];
