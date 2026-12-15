@@ -1,12 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { errorText, translations } from '../i18n';
+import { errorText, loadLanguage, translations } from '../i18n';
 import { lastfmErrorText } from '../plugins/lastfm';
 import { listenbrainzErrorText } from '../plugins/listenbrainz';
 
+await loadLanguage('pl');
 const en = translations.en as unknown as Record<string, string>;
 const pl = translations.pl as unknown as Record<string, string>;
 
 describe('translations', () => {
+  it('are English until the language is loaded', async () => {
+    expect(translations.it).toBe(translations.en);
+    await loadLanguage('it');
+    expect(translations.it.settings).toBe('Impostazioni');
+    expect(Object.keys(translations.it)).toEqual(Object.keys(en));
+  });
+
   it('every key has a non-empty text in both languages', () => {
     for (const k of Object.keys(en)) {
       expect(en[k]?.trim(), `en.${k}`).toBeTruthy();

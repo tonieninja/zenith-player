@@ -24,6 +24,7 @@ const { LANGUAGES, translations } = await import('../i18n');
 type Props = Parameters<typeof SettingsPage>[0];
 const { SETTINGS, SETTINGS_CATEGORIES, findSettings, settingText } = registry;
 const t = translations.en;
+await registry.loadSearchTexts();
 
 let root: Root;
 let el: HTMLElement;

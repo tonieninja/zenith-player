@@ -1,4 +1,4 @@
-import { Language, LANGUAGES, translations } from '../../i18n';
+import { Language, translations } from '../../i18n';
 import { moodLabel } from '../../i18n/plugins';
 import { pickForYou } from '../../utils/feed';
 import { isLoggedIn } from './auth';
@@ -92,25 +92,23 @@ const CHIP_ALIASES: Record<string, string> = {
   'para dormir': 'sleep',
 };
 
-function guestChipCategory(title: string): string | null {
+function guestChipCategory(title: string, lang: Language): string | null {
   const name = title.trim().toLowerCase();
   const alias = CHIP_ALIASES[name];
   const hit = MOODS_AND_MOMENTS.find(
     (c) =>
       c.id === alias ||
       c.title.toLowerCase() === name ||
-      LANGUAGES.some(
-        ({ code }) => moodLabel(code, c.id, c.title, translations[code]).toLowerCase() === name
-      )
+      moodLabel(lang, c.id, c.title, translations[lang]).toLowerCase() === name
   );
   return hit?.browseId ?? null;
 }
 
-function homeChipTargets(key: string): HomeChip[] {
+function homeChipTargets(key: string, lang: Language): HomeChip[] {
   const authed = key.endsWith(':1');
   return (homeChips.get(key) ?? []).map(({ title, params }) => {
     const browseId =
-      (!authed && guestChipCategory(title)) || `FEmusic_home${BROWSE_PARAMS_SEP}${params}`;
+      (!authed && guestChipCategory(title, lang)) || `FEmusic_home${BROWSE_PARAMS_SEP}${params}`;
     return { id: browseId, title, browseId };
   });
 }
@@ -127,7 +125,7 @@ export async function getHomeFeed(lang: Language): Promise<HomeFeed> {
     key,
     sections: dedupeSections([...first.sections, ...(homeMore.get(key) ?? [])]),
     quickPicks: first.quickPicks.length ? first.quickPicks : (homeQuick.get(key) ?? []),
-    chips: homeChipTargets(key),
+    chips: homeChipTargets(key, lang),
     more: Boolean(homeNext.get(key)?.token),
   };
 }

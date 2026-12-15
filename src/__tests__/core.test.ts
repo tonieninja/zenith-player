@@ -14,6 +14,7 @@ vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 
 import {
   LANGUAGES,
+  loadLanguage,
   translations,
   streamStuckMessage,
   streamStuckAsksSignIn,
@@ -59,6 +60,7 @@ const track = (id: string, artist = 'A'): Track => ({
   cover: '',
 });
 
+await Promise.all(LANGUAGES.map((l) => loadLanguage(l.code)));
 beforeEach(() => localStorage.clear());
 
 describe('i18n', () => {
