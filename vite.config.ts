@@ -7,7 +7,6 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig(async ({ command }) => ({
   plugins: [react(), licensePlugin(command === 'build')],
-  worker: { format: 'es' as const },
   build: {
     target: ['chrome111', 'safari14'],
     rollupOptions: {

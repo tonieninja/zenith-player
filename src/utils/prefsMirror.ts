@@ -2,16 +2,13 @@ import { invoke } from '@tauri-apps/api/core';
 
 const MAX_VALUE = 1 << 20;
 const SECRET = /token|secret|session|password|apikey|api_key|cookie|_pin$|webhook_url/i;
-const SKIP = new Set([
-  'zenith_home_cache_v1',
-  'zenith_romanized_v2',
-  'zenith_overlay_last',
-  'zenith_ui_snapshot',
-]);
+const SKIP = new Set(['zenith_home_cache_v1', 'zenith_overlay_last', 'zenith_ui_snapshot']);
 const NO_TRIGGER = new Set(['zenith_queue_pos']);
 const dirty = new Map<string, string | null>();
 let timer: number | undefined;
 let inflight: Promise<unknown> = Promise.resolve();
+
+for (const k of ['zenith_romanized_v2', 'zh_translated_v1']) localStorage.removeItem(k);
 
 const mirrored = (k: string) => k.startsWith('zenith') && !SECRET.test(k) && !SKIP.has(k);
 

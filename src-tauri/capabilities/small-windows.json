@@ -10,10 +10,6 @@
     "core:window:allow-set-position",
     "core:window:allow-set-ignore-cursor-events",
     "core:event:allow-listen",
-    "core:event:allow-unlisten",
-    {
-      "identifier": "http:default",
-      "allow": [{ "url": "https://translate.googleapis.com/*" }]
-    }
+    "core:event:allow-unlisten"
   ]
 }

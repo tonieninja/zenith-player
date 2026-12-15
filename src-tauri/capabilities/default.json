@@ -39,7 +39,6 @@
       "identifier": "http:default",
       "allow": [
         { "url": "https://*.googlevideo.com/*" },
-        { "url": "https://translate.googleapis.com/*" },
         { "url": "https://sponsor.ajay.app/*" },
         { "url": "https://returnyoutubedislikeapi.com/*" },
         { "url": "https://ailist.flow-tube.org/v1/aimusic/*" },
