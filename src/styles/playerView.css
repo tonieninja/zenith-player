@@ -53,7 +53,7 @@
   flex: none;
   padding: 8px 0 13px;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: rgb(var(--ink) / calc(0.55 + var(--text-boost)));
   cursor: pointer;
   transition: color 0.16s;
@@ -71,7 +71,7 @@
 .player-tab:focus-visible {
   outline: 2px solid var(--accent-1);
   outline-offset: -2px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--round));
 }
 
 .player-view-art {
@@ -116,7 +116,7 @@
   touch-action: pan-y;
   width: 100%;
   aspect-ratio: 1;
-  border-radius: clamp(10px, 6%, 22px);
+  border-radius: calc(clamp(10px, 6%, 22px) * var(--round));
   overflow: hidden;
   position: relative;
   box-shadow:
@@ -160,7 +160,7 @@
   align-items: center;
   justify-content: center;
   font-size: min(56px, var(--cover-h) * 0.3);
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   letter-spacing: 0.04em;
   color: #fff;
   background: rgba(0, 0, 0, 0.45);
@@ -216,7 +216,7 @@
   margin: 0 0 -0.14em;
   padding-bottom: 0.14em;
   font-size: clamp(22px, 1.9vw, 36px);
-  font-weight: 800;
+  font-weight: var(--fw-heavy);
   letter-spacing: -0.03em;
   line-height: 1.08;
   color: var(--text-primary);
@@ -246,7 +246,7 @@
 .link-btn:focus-visible {
   outline: 2px solid var(--accent-1);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: calc(4px * var(--round));
 }
 
 .player-view-artist,
@@ -262,14 +262,14 @@
   margin-top: 6px;
   font-size: 16px;
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .player-view-album {
   margin-top: 2px;
   font-size: 14px;
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .player-view-artist.link-btn:hover,
@@ -299,7 +299,7 @@
 
 .player-view-from strong {
   color: var(--text-secondary);
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .player-view-actions {
@@ -317,7 +317,7 @@
 .player-view-actions .primary-action-btn {
   justify-content: center;
   padding: 9px 11px;
-  border-radius: 999px;
+  border-radius: var(--pill);
 }
 
 .video-switch {
@@ -326,16 +326,16 @@
   padding: 3px;
   background: rgb(0 0 0 / calc(0.35 * var(--shade)));
   border: 1px solid rgb(var(--ink) / 0.08);
-  border-radius: 999px;
+  border-radius: var(--pill);
 }
 
 .video-switch button {
   min-width: 62px;
   padding: 6px 10px;
-  border-radius: 999px;
+  border-radius: var(--pill);
   color: var(--text-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   cursor: pointer;
   transition: all 0.2s var(--ease-standard);
 }
@@ -402,12 +402,12 @@
   align-items: center;
   gap: 8px;
   padding: 8px 20px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   background: linear-gradient(135deg, rgb(var(--ink) / 0.1), rgb(var(--ink) / 0.04));
   border: 1px solid rgb(var(--ink) / 0.12);
   color: var(--text-primary);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   cursor: pointer;
   transition: all 0.2s var(--ease-spring);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
@@ -440,7 +440,7 @@
   align-items: center;
   gap: 14px;
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: calc(10px * var(--round));
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -465,7 +465,7 @@
 .up-next-cover {
   width: 44px;
   height: 44px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
 }
 
 .up-next-play {
@@ -475,7 +475,7 @@
   width: 100%;
   height: 100%;
   padding: 13px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   color: #fff;
   background: rgb(0 0 0 / 0.45);
   opacity: 0;
@@ -503,7 +503,7 @@
 
 .up-next-title {
   font-size: 14px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   display: -webkit-box;
   -webkit-line-clamp: 1;
   -webkit-box-orient: vertical;
@@ -677,7 +677,7 @@
 .related-section-title {
   padding: 4px 10px 6px;
   font-size: 15px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--text-primary);
 }
 

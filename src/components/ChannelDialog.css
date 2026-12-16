@@ -12,7 +12,7 @@
   gap: 12px;
   padding: 10px 12px;
   border: 0;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   background: none;
   color: var(--text-primary);
   font: inherit;
@@ -65,7 +65,7 @@
 }
 
 .channel-name {
-  font-weight: 600;
+  font-weight: var(--fw-semi);
 }
 
 .channel-sub {

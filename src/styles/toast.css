@@ -13,12 +13,12 @@
 .toast-item {
   pointer-events: auto;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: calc(12px * var(--round));
   background: rgb(var(--raised) / 0.92);
   border: 1px solid rgb(var(--ink) / 0.1);
   color: var(--text-strong);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   box-shadow: 0 10px 30px rgb(0 0 0 / calc(0.35 * var(--shade)));
   animation: toast-in 0.22s ease-out;
   display: flex;
@@ -47,7 +47,7 @@
   margin: -4px -6px -4px 0;
   padding: 4px;
   border: none;
-  border-radius: 6px;
+  border-radius: calc(6px * var(--round));
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -72,7 +72,7 @@
 .toast-action {
   flex: none;
   padding: 5px 10px;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--round));
   background: rgb(var(--ink) / 0.12);
   color: var(--text-strong);
   font: inherit;

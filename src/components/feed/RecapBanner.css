@@ -4,7 +4,7 @@
   gap: 14px;
   margin: 0 var(--content-gutter) 18px;
   padding: 14px 16px;
-  border-radius: 16px;
+  border-radius: calc(16px * var(--round));
   background: linear-gradient(
     110deg,
     color-mix(in srgb, var(--accent-1) 26%, transparent),
@@ -48,10 +48,10 @@
   flex: none;
   padding: 8px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--pill);
   background: var(--accent-fill);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--fw-semi);
   cursor: pointer;
 }
 
