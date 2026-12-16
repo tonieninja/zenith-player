@@ -178,6 +178,7 @@ export function useStartup({
       Math.abs(r.volume - volumeRef.current) > 0.001
     ) {
       setVolume(r.volume);
+      volumeRef.current = r.volume;
       audio.volume = r.volume;
       saveRememberedVolume(r.volume);
     }
