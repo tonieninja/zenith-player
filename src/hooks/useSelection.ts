@@ -5,7 +5,8 @@ import { useLatest } from './useLatest';
 
 const NONE: ReadonlyMap<number, Track> = new Map();
 
-let active: { clear: () => void; all: () => void } | null = null;
+let active: { clear: () => void; all: () => void; tracks: () => Track[] } | null = null;
+export const activeSelection = () => active;
 
 export function clearSelection(): boolean {
   const had = active;
@@ -29,10 +30,15 @@ export function useSelection(rows: Track[]) {
   const api = useLatest({
     clear: () => setPicked(NONE),
     all: () => setPicked(new Map([...rows.entries()].filter(([, x]) => isTrackRow(x)))),
+    tracks: () => [...now.keys()].sort((a, b) => a - b).map((i) => rows[i]),
   });
   useEffect(() => {
     if (!on) return;
-    const me = { clear: () => api.current.clear(), all: () => api.current.all() };
+    const me = {
+      clear: () => api.current.clear(),
+      all: () => api.current.all(),
+      tracks: () => api.current.tracks(),
+    };
     active?.clear();
     active = me;
     return () => {

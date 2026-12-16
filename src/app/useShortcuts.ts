@@ -61,7 +61,9 @@ export function useShortcuts({
       const typing = isTypingEvent(e);
       if (e.key === 'Escape') {
         if (
-          document.querySelector('.zen-select.open, .zen-popover.open, .hotkey-capture.listening')
+          document.querySelector(
+            '.zen-select.open, .zen-popover.open, .hotkey-capture.listening, .track-drag-ghost'
+          )
         )
           return;
         if (overlayStackRef.current.ctx) {
