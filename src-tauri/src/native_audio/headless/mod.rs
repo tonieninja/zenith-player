@@ -530,14 +530,12 @@ pub fn action(action: &str) {
         "seek-back" => seek_to((snapshot().t - 10.0).max(0.0)),
         "volume-up" | "volume-down" => {
             let step = if action == "volume-up" { 0.05 } else { -0.05 };
-            let v = with(|st| st.master).unwrap_or(0.8);
-            run_cmd(Cmd::Volume {
-                v: (v + step).clamp(0.0, 1.0),
-            });
+            set_volume(with(|st| st.master).unwrap_or(0.8) + step);
         }
         "mute" => {
             let m = with(|st| st.muted).unwrap_or(false);
             run_cmd(Cmd::Muted { m: !m });
+            now_playing(true);
         }
         _ => {
             if let Some(t) = action
@@ -551,10 +549,7 @@ pub fn action(action: &str) {
                 .strip_prefix("volume:")
                 .and_then(|v| v.parse::<f64>().ok())
             {
-                run_cmd(Cmd::Volume {
-                    v: v.clamp(0.0, 1.0),
-                });
-                media_meta(!snapshot().paused);
+                set_volume(v);
             } else if let Some(m) = action.strip_prefix("loop:") {
                 h(|h| {
                     if let Some(o) = h.plan.as_object_mut() {
@@ -567,6 +562,20 @@ pub fn action(action: &str) {
             }
         }
     }
+}
+
+fn set_volume(v: f64) {
+    if !v.is_finite() {
+        return;
+    }
+    run_cmd(Cmd::Volume {
+        v: v.clamp(0.0, 1.0),
+    });
+    if v > 0.0 && snapshot().muted {
+        run_cmd(Cmd::Muted { m: false });
+    }
+    media_meta(!snapshot().paused);
+    now_playing(true);
 }
 
 fn play_at(i: usize) {

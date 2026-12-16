@@ -979,20 +979,6 @@ async fn cover_cache_base() -> Result<String, String> {
     stream_proxy::cover_base().ok_or_else(|| "proxy not ready".to_string())
 }
 
-#[cfg(windows)]
-fn install_edit_menu(app: &tauri::AppHandle) -> Result<(), String> {
-    use tauri::menu::{PredefinedMenuItem, Submenu};
-    let cut = PredefinedMenuItem::cut(app, None).map_err(|e| e.to_string())?;
-    let copy = PredefinedMenuItem::copy(app, None).map_err(|e| e.to_string())?;
-    let paste = PredefinedMenuItem::paste(app, None).map_err(|e| e.to_string())?;
-    let select_all = PredefinedMenuItem::select_all(app, None).map_err(|e| e.to_string())?;
-    let edit = Submenu::with_items(app, "Edit", true, &[&cut, &copy, &paste, &select_all])
-        .map_err(|e| e.to_string())?;
-    let menu = Menu::with_items(app, &[&edit]).map_err(|e| e.to_string())?;
-    app.set_menu(menu).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 pub(crate) fn repackaged_deb() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;
@@ -1119,10 +1105,6 @@ pub fn run() {
                 std::thread::spawn(move || relay::init(&relay));
             }
             karaoke::init(app.handle());
-            #[cfg(windows)]
-            if let Err(e) = install_edit_menu(app.handle()) {
-                diag::warn(format!("[zenith] edit menu unavailable: {e}"));
-            }
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
                 windows::keep_on_screen(&main);
@@ -1171,11 +1153,15 @@ pub fn run() {
             power::init(app.handle());
             {
                 use tauri::Listener;
-                app.listen_any("zenith-mini-action", |ev| {
+                let handle = app.handle().clone();
+                app.listen_any("zenith-mini-action", move |ev| {
                     let Ok(action) = serde_json::from_str::<String>(ev.payload()) else {
                         return;
                     };
-                    if native_audio::is_headless() {
+                    if action == "open-main" {
+                        let app = handle.clone();
+                        std::thread::spawn(move || show_main_window(&app));
+                    } else if native_audio::is_headless() {
                         native_audio::headless::mini_action(&action);
                     } else {
                         windows::defer_ui_event("zenith-mini-action", &action);

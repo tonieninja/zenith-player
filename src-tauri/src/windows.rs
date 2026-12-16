@@ -1121,7 +1121,7 @@ pub async fn open_mini_player(app: AppHandle) -> Result<(), String> {
         return show_without_focus(&existing);
     }
 
-    let (w, h) = (418.0, 96.0);
+    let (w, h) = (418.0, 104.0);
     let (x, y) = saved_position(&app, "mini-player").unwrap_or_else(|| {
         main_monitor_rect(&app)
             .map(|(mx, my, mw, mh)| (mx + mw - w - 24.0, my + mh - h - 140.0))

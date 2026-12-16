@@ -16,6 +16,9 @@ it on every push and leaves out the YouTube song, which YouTube refuses to play 
 `tray.spec.ts` closes the window to the tray, lets the next song start without it, and opens it again twice: while
 it sleeps and after it was dropped.
 
+`mini.spec.ts` opens the mini player, changes its shape, turns the volume in it with the main window asleep and
+dropped, and brings the window back from it.
+
 `offline.spec.ts` plays a YouTube song from the tray through its own proxy, cuts the connection for a minute and
 checks that the song waits and goes on from the same second. It needs YouTube, so CI skips it.
 

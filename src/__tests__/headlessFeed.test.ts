@@ -22,6 +22,7 @@ const now = (id: string, d: number | null = 180): HeadlessNow => ({
   d,
   playing: true,
   rate: 1,
+  volume: 0.8,
 });
 
 beforeEach(() => {

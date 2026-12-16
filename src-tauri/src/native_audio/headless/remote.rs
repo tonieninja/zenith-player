@@ -21,6 +21,18 @@ pub fn remote_state() -> Value {
     v
 }
 
+pub(super) fn shown_volume() -> f64 {
+    let (v, muted) = match crate::cast::live() {
+        Some(c) => (c.volume, c.muted),
+        None => with(|st| (st.master, st.muted)).unwrap_or((0.8, false)),
+    };
+    if muted {
+        0.0
+    } else {
+        v
+    }
+}
+
 pub fn handoff_view(next: usize) -> Option<Value> {
     let (track, rest) = h(|h| {
         let q = h.plan["queue"].as_array()?;
@@ -110,12 +122,7 @@ pub fn api_command(c: &Value) -> bool {
         "mute" => action("mute"),
         "seek" if crate::cast::live().is_some() => action(&format!("seek:{v}")),
         "seek" => seek_to(snapshot().d.map_or(v, |d| v.min(d))),
-        "volume" if crate::cast::live().is_some() => action(&format!("volume:{v}")),
-        "volume" => {
-            run_cmd(Cmd::Volume {
-                v: v.clamp(0.0, 1.0),
-            });
-        }
+        "volume" => action(&format!("volume:{v}")),
         "loop" => {
             let next = match h(|h| h.plan["loopMode"].as_str().map(str::to_string)).as_deref() {
                 Some("all") => "one",

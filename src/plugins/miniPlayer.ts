@@ -5,8 +5,9 @@ import { storedFlag, type StoredFlag } from '../lyrics/flag';
 import { ZenithPlugin } from './types';
 
 export const miniLyrics = storedFlag('zenith_mini_lyrics');
+export const miniCard = storedFlag('zenith_mini_card');
 
-export const MINI_PARTS = ['play', 'seek', 'like', 'prev', 'next'] as const;
+export const MINI_PARTS = ['play', 'seek', 'like', 'prev', 'next', 'volume'] as const;
 export type MiniPart = (typeof MINI_PARTS)[number];
 
 export const miniHidden = Object.fromEntries(
@@ -18,11 +19,13 @@ export interface MiniPlayerPayload {
   artist: string;
   trackId?: string;
   coverUrl?: string;
+  coverLarge?: string;
   progress: number;
   rate?: number;
   duration: number;
   isPlaying: boolean;
   liked?: boolean;
+  volume?: number;
 }
 
 export async function pushMiniPlayerState(payload: MiniPlayerPayload) {
@@ -51,7 +54,7 @@ export const miniPlayerPlugin: ZenithPlugin = {
   id: 'mini-player',
   name: 'Mini player',
   description:
-    'Compact always-on-top player with cover, a seekable timeline, like button and optional synced lyrics.',
+    'Compact always-on-top player with cover, a seekable timeline, volume, like button and optional synced lyrics.',
   defaultEnabled: false,
   async onEnable() {
     await openMini();
@@ -61,11 +64,27 @@ export const miniPlayerPlugin: ZenithPlugin = {
   },
 };
 
-export type MiniLayout = Record<'play' | 'seek' | 'prev' | 'next', boolean> & { lyrics: boolean };
+export type MiniLayout = Record<'play' | 'seek' | 'prev' | 'next' | 'volume', boolean> & {
+  lyrics: boolean;
+  card: boolean;
+};
 
 export function miniSize(show: MiniLayout): { w: number; h: number } {
-  const btns = [show.prev && 34, show.play && 40, show.next && 34].filter(Boolean) as number[];
-  const controls = btns.length ? btns.reduce((a, b) => a + b, 0) + (btns.length - 1) * 6 + 26 : 0;
-  const h = show.lyrics ? 152 : show.seek ? 96 : 82;
-  return { w: 28 + 68 + 176 + controls, h };
+  if (show.card) return { w: 288, h: show.lyrics ? 354 : 288 };
+  const btns = [show.prev && 32, show.play && 36, show.next && 32].filter(Boolean) as number[];
+  const controls = btns.length ? btns.reduce((a, b) => a + b, 0) + (btns.length - 1) * 6 + 12 : 0;
+  const rail = show.seek || show.volume;
+  return { w: 28 + 68 + 198 + controls, h: (rail ? 104 : 82) + (show.lyrics ? 66 : 0) };
+}
+
+type Spot = { x: number; y: number };
+type Box = { width: number; height: number };
+
+export function miniSpot(pos: Spot, old: Box, size: Box, area: Spot & Box): Spot {
+  const right = pos.x + old.width / 2 > area.x + area.width / 2;
+  const x = right ? pos.x + old.width - size.width : pos.x;
+  return {
+    x: Math.max(area.x, Math.min(x, area.x + area.width - size.width)),
+    y: Math.max(area.y, Math.min(pos.y, area.y + area.height - size.height)),
+  };
 }
