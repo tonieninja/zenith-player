@@ -1,5 +1,5 @@
 {
-  "ramMb": [160, 135, 40, 15],
+  "ramMb": [220, 170, 50, 24],
   "speed": { "runs": 20, "ready": 770, "file": 25, "known": 25, "fresh": 170 },
   "features": 52,
   "sources": [

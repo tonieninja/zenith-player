@@ -287,7 +287,7 @@
       "karaoke": ["Removing the vocals", "{yes}, on your computer", "{no}", "{no}"],
       "files": [
         "Your music files",
-        "plays them from your disk",
+        "plays them from your disk, uploads them too",
         "uploads to YouTube Music",
         "uploads to YouTube Music"
       ],
@@ -299,7 +299,7 @@
       ],
       "themes": [
         "Themes",
-        "dark, light or like your system, your own colors and CSS",
+        "five styles, dark or light, your own colors and CSS",
         "your own CSS",
         "30 ready themes, light and dark"
       ],

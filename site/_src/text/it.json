@@ -277,7 +277,7 @@
       "karaoke": ["Togliere la voce", "{yes}, sul tuo computer", "{no}", "{no}"],
       "files": [
         "I tuoi file musicali",
-        "li riproduce dal disco",
+        "li riproduce dal disco e li carica anche",
         "li carica su YouTube Music",
         "li carica su YouTube Music"
       ],
@@ -289,7 +289,7 @@
       ],
       "themes": [
         "Temi",
-        "scuro, chiaro o come il sistema, colori e CSS tuoi",
+        "cinque stili, scuro o chiaro, colori e CSS tuoi",
         "il tuo CSS",
         "30 pronti, chiari e scuri"
       ],
