@@ -337,7 +337,7 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
     if let Some(bytes) = crate::cover_cache::cached(px, &url).await {
         return jpeg(bytes);
     }
-    if px == 544 || local {
+    if px == 544 || px == crate::cover_cache::BACKDROP_PX || local {
         return crate::cover_cache::get(px, url)
             .await
             .map_or_else(status, jpeg);

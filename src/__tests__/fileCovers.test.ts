@@ -15,7 +15,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }));
 vi.mock('../audio/engine', () => ({ isNativeAudio: () => true }));
 
-const { coverAttrs, initCoverCache, trackCover } = await import('../utils/covers');
+const { backdropUrl, coverAttrs, initCoverCache, trackCover } = await import('../utils/covers');
 const { mediaSessionPlugin } = await import('../plugins/mediaSession');
 
 beforeEach(async () => {
@@ -29,6 +29,14 @@ it('asks the app for covers of files from the disk', () => {
   expect(trackCover({ id: FILE })).toBe(`${BASE}544/local%3A${FILE}`);
   expect(trackCover({ id: FILE, cover: 'https://x/y.jpg' })).toBe('https://x/y.jpg');
   expect(trackCover({ id: 'dQw4w9WgXcQ' })).toBe('');
+});
+
+it('takes the blurred backdrop of any cover that goes through the app', () => {
+  const net = 'https://yt3.googleusercontent.com/a/b=w120-h120';
+  const url = (cover: string) => backdropUrl(coverAttrs({ id: 'x', cover }).src);
+  expect(url(net)).toBe(`${BASE}40/${encodeURIComponent(net)}`);
+  expect(backdropUrl(coverAttrs({ id: FILE }).src)).toBe(`${BASE}40/local%3A${FILE}`);
+  expect(url('https://example.com/a.jpg')).toBe('');
 });
 
 const settled = () => new Promise((r) => setTimeout(r));
