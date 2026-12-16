@@ -134,3 +134,32 @@ loop:
 ```sh
 curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:47815/api/v1/events
 ```
+
+## Colors from your wallpaper
+
+Set _Settings → Language and look → Colors → Colors of the window_ to _From the system_. Zenith then takes the first
+of these it finds, and looks again each time you come back to its window:
+
+1. `colors.json` in its own settings folder: `~/.config/com.zenithplayer.desktop` on Linux,
+   `%APPDATA%\com.zenithplayer.desktop` on Windows, `~/Library/Application Support/com.zenithplayer.desktop` on macOS.
+   One field is enough: `{ "accent": "#7aa2f7" }`.
+2. `~/.cache/wal/colors.json`, which pywal writes. The strongest of its colors 1 to 6 becomes the accent.
+3. The accent color of the system. Windows can pick it from the wallpaper: _Settings → Personalization → Colors →
+   Accent color → Automatic_.
+
+For matugen, save `{ "accent": "{{ colors.primary.default.hex }}" }` as `~/.config/matugen/templates/zenith.json` and add
+this to its `config.toml`:
+
+```toml
+[templates.zenith]
+input_path = "~/.config/matugen/templates/zenith.json"
+output_path = "~/.config/com.zenithplayer.desktop/colors.json"
+```
+
+For wallust, save `{ "accent": "{{ color4 }}" }` as `~/.config/wallust/templates/zenith.json` and add this to its
+`wallust.toml`:
+
+```toml
+[templates]
+zenith = { template = "zenith.json", target = "~/.config/com.zenithplayer.desktop/colors.json" }
+```

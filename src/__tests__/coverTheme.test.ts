@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyCoverTheme, resetCoverTheme, vividColor } from '../utils/coverTheme';
+import { applyCoverTheme, mainColor, resetCoverTheme, vividColor } from '../utils/coverTheme';
 
 describe('vividColor', () => {
   it('keeps the hue and pushes it to full brightness', () => {
@@ -18,6 +18,25 @@ describe('vividColor', () => {
   });
 });
 
+describe('mainColor', () => {
+  const cover = (...px: [number, number, number, number][]) =>
+    px.flatMap(([n, r, g, b]) => Array.from({ length: n }, () => [r, g, b, 255]).flat());
+
+  it('takes the strongest color instead of the mean of all of them', () => {
+    expect(mainColor(cover([600, 200, 30, 30], [400, 30, 160, 40]))).toEqual([200, 30, 30]);
+  });
+
+  it('keeps a hue that lies on the edge of two bins together', () => {
+    const [r, g] = mainColor(cover([300, 200, 48, 0], [300, 200, 52, 0], [400, 0, 0, 200]))!;
+    expect(r).toBe(200);
+    expect(g).toBeCloseTo(50, 0);
+  });
+
+  it('finds no color on a grey cover with a few stray pixels', () => {
+    expect(mainColor(cover([1000, 120, 120, 120], [5, 255, 0, 0]))).toBeNull();
+  });
+});
+
 describe('cover glow', () => {
   const root = document.documentElement;
   afterEach(() => {
@@ -27,7 +46,7 @@ describe('cover glow', () => {
     root.removeAttribute('style');
   });
 
-  it('a cover that loads after the glow is turned off changes nothing', () => {
+  it('a cover that loads after the glow is turned off changes nothing', async () => {
     const images: { onload?: () => void }[] = [];
     vi.stubGlobal(
       'Image',
@@ -43,12 +62,20 @@ describe('cover glow', () => {
       drawImage: () => undefined,
       getImageData: () => ({ data: red }),
     } as unknown as CanvasRenderingContext2D);
-    applyCoverTheme('https://example.com/a.jpg');
+    const theme = document.head.appendChild(document.createElement('style'));
+    theme.textContent = ':root { --bg: 10 11 16; }';
+    const bg = () => getComputedStyle(root).getPropertyValue('--bg').trim();
+    const on = { glow: true, tint: true };
+    const first = applyCoverTheme('https://example.com/a.jpg', on);
     images[0].onload?.();
+    await first;
     expect(root.classList.contains('has-cover-theme')).toBe(true);
-    applyCoverTheme('https://example.com/b.jpg');
+    expect(bg()).toBe('29 7 7');
+    const second = applyCoverTheme('https://example.com/b.jpg', on);
     resetCoverTheme();
     images[1].onload?.();
+    await second;
     expect(root.classList.contains('has-cover-theme')).toBe(false);
+    expect(bg()).toBe('10 11 16');
   });
 });
