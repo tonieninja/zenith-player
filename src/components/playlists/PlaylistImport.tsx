@@ -18,9 +18,10 @@ import {
 } from '../../api/spotify';
 import { searchSongsStrict } from '../../api/youtube';
 import { errorText, type Language, translations } from '../../i18n';
+import { ModalOverlay } from '../ui/ModalOverlay';
 import { Select } from '../ui/Select';
 import { fill } from './format';
-import { SpotifyConnect, useSpotifyDialog } from './SpotifyDialogs';
+import { SpotifyConnect } from './SpotifyDialogs';
 import './PlaylistManager.css';
 
 export function PlaylistImport({
@@ -43,7 +44,7 @@ export function PlaylistImport({
   const [link, setLink] = useState(initialLink ?? '');
   const [phase, setPhase] = useState<'idle' | 'reading' | 'matching' | 'done'>('idle');
   const busy = phase === 'reading' || phase === 'matching';
-  const dialogRef = useSpotifyDialog(busy ? undefined : onClose);
+  const close = busy ? undefined : onClose;
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<(ImportResult & { total: number; note?: string }) | null>(
     null
@@ -127,15 +128,8 @@ export function PlaylistImport({
     });
 
   return (
-    <div className="pm-dialog-backdrop" onClick={busy ? undefined : onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="pm-dialog pm-spotify"
-        role="dialog"
-        aria-label={t.pmImportTitle}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <ModalOverlay onClick={close} onEscape={close}>
+      <div className="pm-dialog pm-spotify" onClick={(e) => e.stopPropagation()}>
         <h3>{t.pmImportTitle}</h3>
         {phase === 'done' && result ? (
           <>
@@ -241,6 +235,6 @@ export function PlaylistImport({
         )}
         {error && <p className="pm-error">{error}</p>}
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

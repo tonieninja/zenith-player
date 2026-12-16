@@ -1,0 +1,11 @@
+@media (hover: none) {
+  .yt-section-hide,
+  .yt-card-overlay,
+  .queue-drag-handle {
+    opacity: 1;
+  }
+
+  .yt-card-play-btn {
+    transform: none;
+  }
+}

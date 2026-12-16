@@ -55,7 +55,8 @@
   color: #fff;
 }
 
-.search-result-row:hover .search-result-play-icon {
+.search-result-row:hover .search-result-play-icon,
+.search-result-row:focus-visible .search-result-play-icon {
   opacity: 1;
 }
 
@@ -198,7 +199,8 @@
   color: #fff;
 }
 
-.explore-trending-row:hover .explore-trending-play {
+.explore-trending-row:hover .explore-trending-play,
+.explore-trending-row:focus-visible .explore-trending-play {
   opacity: 1;
 }
 

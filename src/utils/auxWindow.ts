@@ -12,6 +12,7 @@ let texts: AuxTexts;
 
 export async function loadAuxTexts(): Promise<AuxTexts> {
   const lang = localStorage.getItem('zenith_lang') || 'en';
+  document.documentElement.lang = lang;
   const t = await invoke<Strings>('ui_texts', { lang }).catch(() => ({}) as Strings);
   return (texts = { lang, t });
 }

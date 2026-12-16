@@ -82,6 +82,7 @@ const AlbumCard = memo(function AlbumCard({
       className={`yt-card yt-card-${track.type}${wide ? ' yt-card-wide' : ''}`}
       role="button"
       tabIndex={0}
+      aria-current={np ? 'true' : undefined}
       onClick={handleClick}
       onKeyDown={clickOnKey}
       onPointerEnter={
@@ -102,15 +103,12 @@ const AlbumCard = memo(function AlbumCard({
           className="yt-card-img"
           {...coverAttrs(track, devicePixelRatio >= 2 ? 'card' : 'medium')}
         />
-        <div className="yt-card-overlay">
+        <div className="yt-card-overlay" aria-hidden="true">
           {track.type === 'artist' || track.type === 'profile' ? (
             <div className="yt-card-play-btn">{playIcon}</div>
           ) : (
-            <button
-              type="button"
+            <div
               className={'yt-card-play-btn' + (np ? ' is-current' : '')}
-              tabIndex={-1}
-              aria-label={`${np === 'playing' ? currentT().pause : currentT().play}: ${track.title}`}
               onClick={(e) => {
                 e.stopPropagation();
                 window.clearTimeout(hoverTimer.current);
@@ -119,7 +117,7 @@ const AlbumCard = memo(function AlbumCard({
               }}
             >
               {playIcon}
-            </button>
+            </div>
           )}
         </div>
       </div>

@@ -122,6 +122,7 @@ export function Sidebar({
         </div>
         <div
           className={`nav-item ${activeTab === 'home' ? 'active' : ''}`}
+          aria-current={activeTab === 'home' ? 'page' : undefined}
           role="button"
           tabIndex={0}
           aria-label={t.home}
@@ -141,6 +142,7 @@ export function Sidebar({
         </div>
         <div
           className={`nav-item ${activeTab === 'explore' ? 'active' : ''}`}
+          aria-current={activeTab === 'explore' ? 'page' : undefined}
           role="button"
           tabIndex={0}
           aria-label={t.explore}
@@ -154,6 +156,7 @@ export function Sidebar({
         {(libAuthed || hasTaste) && (
           <div
             className={`nav-item ${activeTab === 'mood' && activeMood === FOR_YOU_ID ? 'active' : ''}`}
+            aria-current={activeTab === 'mood' && activeMood === FOR_YOU_ID ? 'page' : undefined}
             role="button"
             tabIndex={0}
             aria-label={t.forYou}
@@ -168,6 +171,7 @@ export function Sidebar({
         {hasTaste && (
           <div
             className={`nav-item ${activeTab === 'recap' ? 'active' : ''}`}
+            aria-current={activeTab === 'recap' ? 'page' : undefined}
             role="button"
             tabIndex={0}
             aria-label={t.recapTitle}
@@ -181,6 +185,7 @@ export function Sidebar({
         )}
         <div
           className={`nav-item ${activeTab === 'library' && !inFavorites ? 'active' : ''}`}
+          aria-current={activeTab === 'library' && !inFavorites ? 'page' : undefined}
           role="button"
           tabIndex={0}
           aria-label={t.library}
@@ -219,6 +224,7 @@ export function Sidebar({
         >
           <div
             className={`nav-item playlist-link ${inFavorites ? 'active' : ''}`}
+            aria-current={inFavorites ? 'page' : undefined}
             role="button"
             tabIndex={0}
             aria-label={t.favs}
@@ -251,6 +257,9 @@ export function Sidebar({
         <button
           type="button"
           className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat === 'plugins' ? 'active' : ''}`}
+          aria-current={
+            activeTab === 'settings' && settingsAt.cat === 'plugins' ? 'page' : undefined
+          }
           data-tour="plugins"
           data-testid="open-plugins"
           aria-label={t.plugins}
@@ -263,6 +272,9 @@ export function Sidebar({
         <button
           type="button"
           className={`nav-item settings-link ${activeTab === 'settings' && settingsAt.cat !== 'plugins' ? 'active' : ''}`}
+          aria-current={
+            activeTab === 'settings' && settingsAt.cat !== 'plugins' ? 'page' : undefined
+          }
           data-testid="open-settings"
           aria-label={t.settings}
           title={t.settings}
