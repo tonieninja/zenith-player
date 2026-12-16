@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { Section, Track } from '../api/youtube';
-import { loadLanguage, translations } from '../i18n';
+import { translations } from '../i18n';
+import './languages';
 import {
   tidyByline,
   upsertSections,
@@ -23,8 +24,6 @@ import {
   playingFromItem,
   sidebarClickPlan,
 } from '../utils/tracks';
-
-await Promise.all([loadLanguage('pl'), loadLanguage('de')]);
 
 describe('optimistic click routing', () => {
   it('sends artist/profile/album clicks to a browse page, not the player', () => {

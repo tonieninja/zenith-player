@@ -23,7 +23,6 @@ export {
   ageBypass,
   type AccountProfile,
 } from './ytm/auth';
-export { labels } from './ytm/labels';
 export {
   MOOD_BROWSE_ID,
   moreBrowseId,

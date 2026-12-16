@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import './languages';
 
 const invokeMock = vi.fn(async (..._a: unknown[]): Promise<unknown> => '');
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
@@ -276,8 +277,7 @@ describe('ownership', () => {
 describe('tracksLabel', () => {
   it('picks the right plural form', async () => {
     const { tracksLabel } = await import('../utils/playlists');
-    const { loadLanguage, translations } = await import('../i18n');
-    await loadLanguage('pl');
+    const { translations } = await import('../i18n');
     expect(tracksLabel(1, translations.en)).toBe('1 track');
     expect(tracksLabel(3, translations.en)).toBe('3 tracks');
     expect(tracksLabel(1, translations.pl)).toBe('1 utwór');

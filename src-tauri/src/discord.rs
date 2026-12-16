@@ -47,8 +47,6 @@ pub struct PresencePayload {
     pub context: Option<String>,
     #[serde(default)]
     pub album: Option<String>,
-    #[serde(default)]
-    pub paused_text: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -56,11 +54,13 @@ struct Look {
     list: u8,
     on_pause: bool,
     buttons: bool,
+    paused: String,
 }
 
 impl Look {
     fn of(value: impl Fn(&str) -> Option<String>) -> Look {
         let on = |key: &str| value(key).as_deref() != Some("0");
+        let texts = crate::i18n::texts(&value("zenith_lang").unwrap_or_default());
         Look {
             list: match value("zenith_discord_list").as_deref() {
                 Some("app") => 0,
@@ -69,6 +69,7 @@ impl Look {
             },
             on_pause: on("zenith_discord_paused"),
             buttons: on("zenith_discord_buttons"),
+            paused: texts.get("discordPaused").into(),
         }
     }
 }
@@ -263,13 +264,9 @@ fn build_activity(p: &PresencePayload, look: &Look, now_ms: i64) -> Value {
         },
     });
     if !p.is_playing {
-        let paused = p
-            .paused_text
-            .as_deref()
-            .filter(|t| !t.trim().is_empty())
-            .unwrap_or("Paused");
+        let paused = &look.paused;
         let state = if artist.is_empty() {
-            paused.to_string()
+            paused.clone()
         } else {
             format!("{paused} · {artist}")
         };
@@ -425,7 +422,6 @@ mod tests {
             track_url: Some("https://music.youtube.com/watch?v=StZcUAPRRac".into()),
             context: Some("Liked songs".into()),
             album: None,
-            paused_text: Some("Wstrzymano".into()),
         }
     }
 
@@ -551,18 +547,18 @@ mod tests {
         assert_eq!(a["type"], 2);
         assert!(a.get("timestamps").is_none());
         assert_eq!(a["details"], "Sonne");
-        assert_eq!(a["state"], "Wstrzymano · Rammstein");
+        assert_eq!(a["state"], "Paused · Rammstein");
         assert_eq!(a["assets"]["small_image"], PAUSED_ICON);
-        assert_eq!(a["assets"]["small_text"], "Wstrzymano");
+        assert_eq!(a["assets"]["small_text"], "Paused");
         assert!(a["assets"]["large_image"]
             .as_str()
             .unwrap()
             .ends_with("=w1024-h1024-l90-rj"));
         assert_eq!(a["buttons"].as_array().unwrap().len(), 2);
         let mut p = payload(false);
-        p.paused_text = None;
         p.artist = String::new();
-        assert_eq!(card(&p, 0)["state"], "Paused");
+        let polish = Look::of(|key| (key == "zenith_lang").then(|| "pl".into()));
+        assert_eq!(build_activity(&p, &polish, 0)["state"], "Wstrzymano");
     }
 
     #[test]

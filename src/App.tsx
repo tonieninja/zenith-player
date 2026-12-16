@@ -58,7 +58,6 @@ import { useTrackFilter } from './app/useTrackFilter';
 import { useTrackMenu } from './app/useTrackMenu';
 import { useTrackPages } from './app/useTrackPages';
 import { useTransport } from './app/useTransport';
-import { useTrayLabels } from './app/useTrayLabels';
 import { useVolume } from './app/useVolume';
 import { useWindowEvents } from './app/useWindowEvents';
 import { isNativeAudio } from './audio/engine';
@@ -206,7 +205,9 @@ export default function App() {
   useReleaseWatch(lang, libAuthed);
   useGuestLibrary(lang, !authBootstrapping && !libAuthed, libAuthed);
   const openNewReleases = useCallback(() => navigateTo('new_releases'), [navigateTo]);
-  useTrayLabels({ lang });
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
   const { handleSearch } = useSearch({ feeds, lang, nav });
   const home = useHome({ feeds, lang, setLang, t, prefetchStream, nav });
   const { changeLanguage, changeRegion } = home;
@@ -229,7 +230,6 @@ export default function App() {
     dialogs,
     library,
     lang,
-    t,
     persistSessionIfWanted,
     home,
     libraryActions,

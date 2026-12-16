@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { classifyRelease } from '../utils/appUpdate';
-import { loadLanguage, translations } from '../i18n';
-
-await loadLanguage('pl');
+import { translations } from '../i18n';
+import './languages';
 
 describe('release comparison', () => {
   it('a local build ahead of the published tag is not "you are on that tag"', () => {

@@ -1,14 +1,14 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
+import './languages';
 
 const fetchMock = vi.fn();
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: (...a: unknown[]) => fetchMock(...a) }));
 
 const { parseVotes, fetchVotes } = await import('../plugins/dislikeCount');
 const { VoteCounts } = await import('../components/player/VoteCounts');
-const { loadLanguage, localeOf } = await import('../i18n');
-await loadLanguage('pl');
+const { localeOf } = await import('../i18n');
 
 const compact = (lang: 'en' | 'pl', n: number) =>
   new Intl.NumberFormat(localeOf(lang), { notation: 'compact' }).format(n);
