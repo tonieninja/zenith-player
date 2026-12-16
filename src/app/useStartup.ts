@@ -89,7 +89,7 @@ export function useStartup({
     setSearchQuery,
     setSearchChips,
   } = feeds;
-  const { setLibCategory } = library;
+  const { showLibrary } = library;
   const { setPanelTab } = lyricsState;
   const {
     volumeRef,
@@ -146,7 +146,7 @@ export function useStartup({
     setBrowseEmptyKind(ui.browseEmptyKind);
     setSearchQuery(ui.searchQuery);
     setSearchChips(ui.searchChips ?? []);
-    setLibCategory(ui.libCategory);
+    showLibrary(ui.libCategory, ui.libView);
     setPanelTab(ui.panelTab);
     lastCollectionRef.current = ui.collection;
     setPrevTab(ui.prevTab);

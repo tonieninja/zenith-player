@@ -13,7 +13,6 @@ export type ListActions = {
   t: (typeof translations)['en'];
   enqueue: (tracks: Track[]) => void;
   targets: ListTarget[];
-  refresh: () => void;
 };
 
 let now: ListActions | null = null;

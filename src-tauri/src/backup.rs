@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+use rusqlite::params;
 use rusqlite::types::Value as Sql;
-use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager};
 
@@ -64,7 +64,7 @@ fn dump(c: &rusqlite::Connection) -> rusqlite::Result<Value> {
     Ok(Value::Object(out))
 }
 
-fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usize)> {
+fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usize, Numbers)> {
     let tx = c.unchecked_transaction()?;
     let (mut n, mut bad) = (0, 0);
     for t in TABLES {
@@ -128,10 +128,11 @@ fn restore(c: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, usi
             }
         }
     }
-    n += merge_collections(&tx, db)?;
+    let (added, ids) = merge_collections(&tx, db)?;
+    n += added;
     n = n.saturating_sub(crate::db::drop_import_dupes(&tx)?);
     tx.commit()?;
-    Ok((n, bad))
+    Ok((n, bad, ids))
 }
 
 fn backup_rows(db: &Value, table: &str, names: &[&str]) -> Vec<Vec<Value>> {
@@ -155,8 +156,10 @@ fn backup_rows(db: &Value, table: &str, names: &[&str]) -> Vec<Vec<Value>> {
         .collect()
 }
 
-fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<usize> {
-    let mut ids: HashMap<i64, i64> = HashMap::new();
+type Numbers = HashMap<i64, i64>;
+
+fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<(usize, Numbers)> {
+    let mut ids = Numbers::new();
     let mut n = 0;
     for r in backup_rows(
         db,
@@ -168,12 +171,13 @@ fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<
         };
         let folder = r[2].as_str().unwrap_or("");
         let found = tx
-            .query_row(
-                "SELECT id FROM lib_collections WHERE name=?1 AND folder=?2",
-                params![name, folder],
-                |x| x.get(0),
-            )
-            .optional()?;
+            .prepare_cached(
+                "SELECT id FROM lib_collections WHERE name=?1 AND folder IN (?2, '') ORDER BY id<>?3",
+            )?
+            .query_map(params![name, folder, old], |x| x.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?
+            .into_iter()
+            .find(|id| !ids.values().any(|v| v == id));
         let id = match found {
             Some(id) => id,
             None => {
@@ -209,7 +213,24 @@ fn merge_collections(tx: &rusqlite::Connection, db: &Value) -> rusqlite::Result<
             params![id, video_id],
         )?;
     }
-    Ok(n)
+    Ok((n, ids))
+}
+
+fn renumber(v: Value, ids: &Numbers) -> Value {
+    let id = |s: String| {
+        let new = s.strip_prefix("lib:").and_then(|n| n.parse().ok());
+        new.and_then(|n: i64| ids.get(&n))
+            .map_or(s, |n| format!("lib:{n}"))
+    };
+    match v {
+        Value::String(s) => Value::String(id(s)),
+        Value::Array(a) => a.into_iter().map(|x| renumber(x, ids)).collect(),
+        Value::Object(o) => o
+            .into_iter()
+            .map(|(k, x)| (id(k), renumber(x, ids)))
+            .collect(),
+        other => other,
+    }
 }
 
 fn merge_favorites(current: &str, backup: &[&Value]) -> Vec<Value> {
@@ -326,10 +347,11 @@ pub fn backup_import(
     if let Some(body) = &favorites {
         crate::prefs::favorites_save(app, body.clone())?;
     }
-    let skipped = if v["db"].is_object() {
-        crate::db::with(|c| restore(c, &v["db"]))?.1
+    let (skipped, ids) = if v["db"].is_object() {
+        let (_, skipped, ids) = crate::db::with(|c| restore(c, &v["db"]))?;
+        (skipped, ids)
     } else {
-        0
+        (0, Numbers::new())
     };
     let mut prefs: HashMap<String, String> = v["prefs"]
         .as_object()
@@ -344,12 +366,22 @@ pub fn backup_import(
     if let Some(body) = favorites {
         prefs.insert("zenith_saved_tracks".into(), body);
     }
+    if let Some(shelf) = prefs.get_mut("zenith.playlistFolders") {
+        if let Ok(v) = serde_json::from_str(shelf) {
+            *shelf = renumber(v, &ids).to_string();
+        }
+    }
     Ok(Restored { prefs, skipped })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn put(c: &rusqlite::Connection, d: &Value) -> (usize, usize) {
+        let (n, bad, _) = restore(c, d).unwrap();
+        (n, bad)
+    }
 
     fn mem() -> rusqlite::Connection {
         let c = rusqlite::Connection::open_in_memory().unwrap();
@@ -366,7 +398,7 @@ mod tests {
                 "rows": [["v1", "T", "A", 1, "a", "t"], ["v2", null, "A", 2, "a", "t"], "junk"]
             }
         });
-        assert_eq!(restore(&mem(), &d).unwrap(), (1, 2));
+        assert_eq!(put(&mem(), &d), (1, 2));
     }
 
     #[test]
@@ -375,8 +407,8 @@ mod tests {
         old.execute_batch(crate::db::FROM_4_8).unwrap();
         let d = dump(&old).unwrap();
         let c = mem();
-        assert_eq!(restore(&c, &d).unwrap(), (9, 0));
-        assert_eq!(restore(&c, &d).unwrap(), (0, 0));
+        assert_eq!(put(&c, &d), (9, 0));
+        assert_eq!(put(&c, &d), (0, 0));
     }
 
     #[test]
@@ -417,8 +449,8 @@ mod tests {
             .unwrap()
             .push(json!("evil); DROP TABLE plays;--"));
         let b = mem();
-        assert_eq!(restore(&b, &d).unwrap(), (2, 0));
-        assert_eq!(restore(&b, &d).unwrap(), (0, 0));
+        assert_eq!(put(&b, &d), (2, 0));
+        assert_eq!(put(&b, &d), (0, 0));
         let n: i64 = b
             .query_row("SELECT COUNT(*) FROM plays", [], |r| r.get(0))
             .unwrap();
@@ -440,7 +472,7 @@ mod tests {
         add("lastfm", 9_000_000);
         let d = dump(&a).unwrap();
         let b = mem();
-        assert_eq!(restore(&b, &d).unwrap(), (2, 0));
+        assert_eq!(put(&b, &d), (2, 0));
         let n: i64 = b
             .query_row(
                 "SELECT COUNT(*) FROM plays WHERE source='lastfm'",
@@ -468,8 +500,8 @@ mod tests {
             )
             .unwrap();
         let d = dump(&other).unwrap();
-        assert_eq!(restore(&local, &d).unwrap(), (4, 0));
-        assert_eq!(restore(&local, &d).unwrap(), (0, 0));
+        assert_eq!(put(&local, &d), (4, 0));
+        assert_eq!(put(&local, &d), (0, 0));
         let items = |name: &str| -> Vec<String> {
             let mut q = local
                 .prepare(
@@ -484,6 +516,29 @@ mod tests {
         };
         assert_eq!(items("Siłownia"), ["localAAAAAA", "backupDDDDD"]);
         assert_eq!(items("Chill"), ["backupBBBBB", "backupCCCCC"]);
+    }
+
+    #[test]
+    fn collections_keep_their_folder_and_pin_under_a_new_number() {
+        let local = mem();
+        local
+            .execute_batch(
+                "INSERT INTO lib_collections(id,name,folder,created_at) VALUES(1,'Chill','',1),(2,'Mix','',1);",
+            )
+            .unwrap();
+        let other = mem();
+        other
+            .execute_batch(
+                "INSERT INTO lib_collections(id,name,folder,created_at) VALUES(1,'Mix','Praca',2),(5,'Mix','',3);",
+            )
+            .unwrap();
+        let (n, _, ids) = restore(&local, &dump(&other).unwrap()).unwrap();
+        assert_eq!((n, ids[&1], ids[&5]), (1, 2, 3));
+        let shelf = json!({"assign": {"lib:1": "f1", "VLPL": "f1"}, "pins": [{"id": "lib:5"}], "hidden": ["lib:9"]});
+        assert_eq!(
+            renumber(shelf, &ids),
+            json!({"assign": {"lib:2": "f1", "VLPL": "f1"}, "pins": [{"id": "lib:3"}], "hidden": ["lib:9"]})
+        );
     }
 
     #[test]

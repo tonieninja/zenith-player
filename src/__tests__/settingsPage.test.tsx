@@ -57,6 +57,7 @@ async function show(target: Props['target'], more: Partial<Props> = {}) {
         togglePlugin={noop}
         currentTrack={null}
         onPlayTrack={noop}
+        onDownloads={noop}
         account={null}
         onSignIn={noop}
         onSignOut={noop}

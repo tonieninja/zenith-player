@@ -50,7 +50,7 @@ export function useHistoryNav({ feeds, searchBoxRef, library, nav, home, browse 
   } = feeds;
   const { loadHome } = home;
   const { loadExplore, openCollectionPage } = browse;
-  const { setLibCategory } = library;
+  const { showLibrary } = library;
 
   const leavePlayer = useCallback(() => {
     const dest = prevTab === 'player' ? 'home' : prevTab;
@@ -96,7 +96,7 @@ export function useHistoryNav({ feeds, searchBoxRef, library, nav, home, browse 
       setBrowseTitle(e.browseTitle);
       setArtistPage(e.artistPage ?? null);
       setBrowseEmptyKind(e.browseEmptyKind);
-      setLibCategory(e.libCategory);
+      showLibrary(e.libCategory, e.libView);
       lastCollectionRef.current = e.collection;
       skipBackPushRef.current = true;
       try {
@@ -121,7 +121,7 @@ export function useHistoryNav({ feeds, searchBoxRef, library, nav, home, browse 
       setBrowseTitle,
       setArtistPage,
       setBrowseEmptyKind,
-      setLibCategory,
+      showLibrary,
       lastCollectionRef,
       skipBackPushRef,
       searchBoxRef,

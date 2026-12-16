@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Track } from '../api/youtube';
 import {
   addFolder,
+  adoptFolders,
   arrangeLibrary,
+  collectionLabel,
   forgetPlaylist,
   groupPlaylists,
   isPinned,
@@ -14,7 +16,7 @@ import {
   removeFolder,
   renameFolder,
   setHidden,
-  syncLibraryPins,
+  syncCollections,
   togglePin,
   type FolderState,
 } from '../utils/playlists';
@@ -32,9 +34,10 @@ describe('playlist folders', () => {
     expect(g.byFolder.get(id)!.map((i) => i.id)).toEqual(['b']);
     s = renameFolder(s, id, 'Night');
     expect(s.folders[0].name).toBe('Night');
-    s = removeFolder(s, id);
+    s = removeFolder({ ...togglePin(s, item('c'))!, hidden: ['a'], order: ['b'] }, id);
+    expect(s).toMatchObject({ folders: [], assign: {}, hidden: ['a'], order: ['b'] });
     g = groupPlaylists(s, items);
-    expect(g.root).toHaveLength(3);
+    expect([ids(g.root), ids(s.pins!)]).toEqual(['b', 'c']);
   });
 });
 
@@ -88,16 +91,37 @@ describe('pinned, hidden and ordered playlists', () => {
     const sections = [{ title: 'x', items: all }];
     expect(arrangeLibrary(s, sections, 'playlists').map((x) => ids(x.items))).toEqual(['VLc VLb']);
     expect(arrangeLibrary(s, sections, 'landing').map((x) => ids(x.items))).toEqual(['VLb VLc']);
-    expect(arrangeLibrary(s, sections, 'history')).toBe(sections);
+    const tracks = [{ title: 'x', items: [item('VLa', 'track')] }];
+    expect(arrangeLibrary(s, tracks, 'history')).toBe(tracks);
     expect(ids(groupPlaylists(setHidden(s, 'VLa', false), all).root)).toBe('VLa VLb');
   });
 
-  it('forgets a deleted playlist and follows collections of My library', () => {
-    let s = togglePin(empty, item('VLPLx'))!;
+  it('forgets a deleted playlist, and all about a collection whose number comes back', () => {
+    const [f, id] = addFolder(empty, 'F');
+    let s = moveToFolder(moveToFolder(f, 'lib:1', id), 'lib:2', id);
+    s = togglePin(s, item('VLPLx'))!;
     s = togglePin(s, item('lib:1'))!;
-    playlistShelf.set(togglePin(s, item('lib:2'))!);
+    s = { ...togglePin(s, item('lib:2'))!, hidden: ['lib:2', 'a'], order: ['lib:2', 'lib:1'] };
+    playlistShelf.set(s);
     forgetPlaylist('PLx');
-    syncLibraryPins([{ id: 1, name: 'Renamed' }]);
-    expect(playlistShelf.get().pins!.map((p) => [p.id, p.title])).toEqual([['lib:1', 'Renamed']]);
+    syncCollections([{ id: 1, name: 'Renamed' }]);
+    const now = playlistShelf.get();
+    expect(now.pins!.map((p) => [p.id, p.title])).toEqual([['lib:1', 'Renamed']]);
+    expect(now).toMatchObject({ assign: { 'lib:1': id }, hidden: ['a'], order: ['lib:1'] });
+    syncCollections([{ id: 1, name: 'Renamed' }]);
+    expect(playlistShelf.get()).toBe(now);
+  });
+
+  it('moves old collection folders next to the playlist ones', () => {
+    const [f, id] = addFolder(empty, 'Work');
+    const s = adoptFolders(f, [
+      { id: 1, folder: 'Work' },
+      { id: 2, folder: ' Night ' },
+      { id: 3, folder: 'Night' },
+    ]);
+    expect(s.folders.map((x) => x.name)).toEqual(['Work', 'Night']);
+    expect(s.assign).toEqual({ 'lib:1': id, 'lib:2': s.folders[1].id, 'lib:3': s.folders[1].id });
+    expect(collectionLabel(s, { id: 2, name: 'Rain' })).toBe('Night / Rain');
+    expect(collectionLabel(s, { id: 9, name: 'Rain' })).toBe('Rain');
   });
 });

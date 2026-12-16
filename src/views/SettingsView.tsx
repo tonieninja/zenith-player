@@ -75,6 +75,7 @@ export function SettingsView({
         togglePlugin={togglePlugin}
         currentTrack={currentTrack}
         onPlayTrack={(track, list) => void handleItemClick(track, t.settingDownloads, list)}
+        onDownloads={nav.openDownloads}
         account={libAuthed ? (libAccount ?? { name: t.loggedIn }) : null}
         onSignIn={() => void handleLogin()}
         onSignOut={() => setLogoutAsk(true)}

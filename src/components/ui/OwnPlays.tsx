@@ -4,7 +4,7 @@ import { pluginManager } from '../../plugins';
 import { ago } from '../../utils/ago';
 import { useOwnPlays, type OwnPlays as Own } from '../../utils/ownPlays';
 
-export function PlaysLabel({ plays, last }: Own) {
+function PlaysLabel({ plays, last }: Own) {
   const lang = currentLang();
   if (!plays) return <span className="own-plays" />;
   const date = last && new Intl.DateTimeFormat(lang, { dateStyle: 'medium' }).format(last);
@@ -23,8 +23,7 @@ function Counted({ track }: { track: Track }) {
   return <PlaysLabel {...(useOwnPlays(track) ?? { plays: 0, last: null })} />;
 }
 
-export function OwnPlays({ track }: { track: Track }) {
-  return track.type === 'track' && pluginManager.isEnabled('play-history') ? (
-    <Counted track={track} />
-  ) : null;
+export function OwnPlays({ track, own }: { track: Track; own?: Own }) {
+  if (track.type !== 'track' || !pluginManager.isEnabled('play-history')) return null;
+  return own ? <PlaysLabel {...own} /> : <Counted track={track} />;
 }

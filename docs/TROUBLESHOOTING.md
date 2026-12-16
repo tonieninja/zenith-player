@@ -92,7 +92,7 @@ Downloaded tracks are plain files on your disk, so you can copy them to a USB st
 - macOS: `~/Library/Application Support/com.zenithplayer.desktop/downloads`
 
 Files are named `Artist - Title [video id].webm` (sometimes `.m4a`), the same audio YouTube Music streams, and
-most players and phones open them as they are. For an MP3 player, _Settings → Library and files → Downloads_ saves copies
+most players and phones open them as they are. For an MP3 player, _Library → Downloads_ saves copies
 into a folder you pick: MP3 320 kb/s, FLAC, WAV or the original file, with title, artist and cover.
 
 ## Reporting a problem

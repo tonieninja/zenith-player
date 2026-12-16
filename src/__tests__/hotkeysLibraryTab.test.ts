@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { acceleratorFromEvent } from '../plugins/globalHotkeys';
-import { nextLibraryViewState } from '../constants/library';
 
 describe('hotkey capture rejects clipboard combos', () => {
   it('blocks Ctrl+V / Ctrl+C', () => {
@@ -36,12 +35,5 @@ describe('hotkey capture rejects clipboard combos', () => {
         metaKey: false,
       })
     ).toBe('Ctrl+Alt+KeyV');
-  });
-});
-
-describe('library tab switch', () => {
-  it('clears the previous tab so Songs do not linger under Albums', () => {
-    expect(nextLibraryViewState('songs', 'albums')).toEqual({ category: 'albums', clear: true });
-    expect(nextLibraryViewState('songs', 'songs')).toEqual({ category: 'songs', clear: false });
   });
 });

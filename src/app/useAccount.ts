@@ -61,7 +61,7 @@ export function useAccount({
     loginDoneRef,
     setLoginBusy,
     loginClosingRef,
-    setLibCategory,
+    showLibrary,
     libReqIdRef,
     setAccountLikes,
     setLibSections,
@@ -229,7 +229,7 @@ export function useAccount({
         });
       }
       loadHome(lang);
-      setLibCategory('landing');
+      showLibrary('landing');
       void loadLibrary('landing');
       void loadUserPlaylists();
       void refreshAccountProfile();
@@ -253,7 +253,7 @@ export function useAccount({
     refreshAccountProfile,
     setChannelPick,
     setLibAuthed,
-    setLibCategory,
+    showLibrary,
     setLoginBusy,
     setSessionExpired,
   ]);
@@ -299,7 +299,7 @@ export function useAccount({
     setLibError(null);
     setLibAuthed(false);
     setSessionExpired(false);
-    setLibCategory('landing');
+    showLibrary('landing');
     setFeedLoading(FEED_LOADING_INITIAL);
     setLibLoading(false);
     pushToast(translations[lang].loggedOut, 'info');
@@ -337,7 +337,7 @@ export function useAccount({
     setHomeSections,
     setLibAccount,
     setLibAuthed,
-    setLibCategory,
+    showLibrary,
     setLibError,
     setLibLoading,
     setLibSections,

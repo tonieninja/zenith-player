@@ -1,3 +1,4 @@
+import type { ShelfView } from '../api/library';
 import type {
   ArtistHeader,
   LibraryCategory,
@@ -27,6 +28,7 @@ export interface UiSnapshot {
   searchQuery: string;
   searchChips?: SearchChip[];
   libCategory: LibraryCategory;
+  libView?: ShelfView | null;
   panelTab: PanelTab;
   collection: OpenedCollection | null;
   artistPage?: ArtistPageState | null;

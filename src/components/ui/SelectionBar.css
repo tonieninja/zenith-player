@@ -72,9 +72,6 @@ body:has(.selection-bar:not(.is-inline)) .toast-host {
   background: color-mix(in srgb, var(--accent-1) 18%, transparent);
 }
 
-.local-lib-row:has([data-row][aria-pressed='true']) {
-  background: color-mix(in srgb, var(--accent-1) 18%, transparent);
-}
 [data-row][aria-pressed] .search-result-play-icon:not(.is-current) {
   display: none;
 }

@@ -72,7 +72,7 @@ export function useSessionSave({
     searchQuery,
     searchChips,
   } = feeds;
-  const { libCategory } = library;
+  const { libCategory, libView } = library;
   const { panelTab } = lyricsState;
   const {
     queueRef,
@@ -108,6 +108,7 @@ export function useSessionSave({
     searchQuery,
     searchChips,
     libCategory,
+    libView,
     panelTab,
   });
 

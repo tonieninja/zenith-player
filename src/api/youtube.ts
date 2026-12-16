@@ -104,7 +104,9 @@ export {
   prefetchLibrary,
   getLibrary,
   getUserPlaylists,
+  isOwnCategory,
   type LibraryCategory,
+  type OwnCategory,
   type YtLibraryCategory,
 } from './ytm/library';
 export {
