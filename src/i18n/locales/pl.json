@@ -1201,6 +1201,8 @@
   "pluginDesc_ambient-glow": "Delikatna poświata w kolorach okładki.",
   "pluginName_visualizer": "Wizualizer",
   "pluginDesc_visualizer": "Słupki poruszające się w rytm muzyki na dole widoku odtwarzacza i na pełnym ekranie.",
+  "pluginName_animated-cover": "Animowane okładki",
+  "pluginDesc_animated-cover": "Zamiast okładki leci krótka, niema pętla z teledysku, wycięta z najczęściej odtwarzanego momentu. Utwory bez teledysku zostają przy okładce. Pobiera kilka megabajtów na utwór.",
   "pluginName_music-video": "Teledysk",
   "pluginDesc_music-video": "Zamiast okładki pokazuje teledysk, na pełnym ekranie do 1440p. Przyciski Audio i Wideo pod okładką przełączają to przy każdym utworze; gdy sam utwór nie ma obrazu, Zenith włącza jego teledysk.",
   "pluginName_smooth-volume": "Płynna głośność",

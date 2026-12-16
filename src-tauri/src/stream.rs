@@ -792,6 +792,7 @@ pub async fn zvideo_stream(
     video_id: String,
     max_height: u32,
     avc: bool,
+    moving: bool,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
     let max_h = max_height.clamp(144, 1440).min(quality::max_video_height());
@@ -803,19 +804,20 @@ pub async fn zvideo_stream(
     let now = now_secs();
     let hit = stream_proxy::video_upstream(&key).filter(|(u, at)| cache_fresh(&u.url, *at, now));
     if hit.is_none() {
+        let miss = format!("{video_id}{}", if moving { "/loop" } else { "" });
         let skip = {
             let mut known = no_video().lock().unwrap_or_else(|e| e.into_inner());
-            no_video_known(&mut known, &video_id, now)
+            no_video_known(&mut known, &miss, now)
         };
         if skip {
             return Ok(None);
         }
-        let Some(got) = player::fetch_video(&video_id, max_h, avc).await else {
+        let Some(got) = player::fetch_video(&video_id, max_h, avc, moving).await else {
             if !player::bot_blocked() {
                 no_video()
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .insert(video_id, now);
+                    .insert(miss, now);
             }
             return Ok(None);
         };
@@ -841,7 +843,7 @@ pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::
         return find_file(video_id, key, quality::file_tier()).await;
     }
     let avc = VIDEO_AVC.load(Ordering::Relaxed);
-    let got = player::fetch_video(video_id, max_h.parse().ok()?, avc).await?;
+    let got = player::fetch_video(video_id, max_h.parse().ok()?, avc, false).await?;
     let up = stream_proxy::Upstream {
         url: got.url,
         user_agent: got.user_agent,

@@ -1201,6 +1201,8 @@
   "pluginDesc_ambient-glow": "Une lueur douce aux couleurs de la pochette.",
   "pluginName_visualizer": "Visualiseur",
   "pluginDesc_visualizer": "Des barres qui bougent avec la musique en bas de la vue du lecteur et en plein écran.",
+  "pluginName_animated-cover": "Pochettes animées",
+  "pluginDesc_animated-cover": "À la place de la pochette, une courte boucle muette du clip, prise au moment le plus revu. Les titres sans clip gardent leur pochette. Télécharge quelques mégaoctets par titre.",
   "pluginName_music-video": "Clip vidéo",
   "pluginDesc_music-video": "Affiche le clip à la place de la pochette, jusqu'à 1440p en plein écran. Les boutons Audio et Vidéo sous la pochette le changent pour chaque titre ; si le titre n'a pas d'image, Zenith lit son clip.",
   "pluginName_smooth-volume": "Volume progressif",

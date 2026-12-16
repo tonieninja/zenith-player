@@ -1,5 +1,6 @@
 import { abLoopPlugin } from './abLoop';
 import { ambientGlowPlugin } from './ambientGlow';
+import { animatedCoverPlugin } from './animatedCover';
 import { musicVideoPlugin } from './musicVideo';
 import { autoPauseBlurPlugin } from './autoPauseBlur';
 import { crossfadePlugin } from './crossfade';
@@ -72,6 +73,7 @@ export const ALL_PLUGINS: ZenithPlugin[] = [
   blockArtistsPlugin,
   skipAiMusicPlugin,
   ambientGlowPlugin,
+  animatedCoverPlugin,
   musicVideoPlugin,
   autoPauseBlurPlugin,
   crossfadePlugin,

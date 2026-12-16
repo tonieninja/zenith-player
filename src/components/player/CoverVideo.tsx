@@ -18,7 +18,7 @@ const TILE_PX = 260;
 const AUDIO_EVENTS = ['timeupdate', 'play', 'pause', 'waiting', 'canplay', 'ended'];
 
 let avcOk: boolean | null = null;
-const canAvc = () =>
+export const canAvc = () =>
   (avcOk ??= document.createElement('video').canPlayType('video/mp4; codecs="avc1.4d401f"') !== '');
 
 export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, onNone }: Props) {
@@ -46,7 +46,12 @@ export function CoverVideo({ audio, trackId, buffering, full, wanted, onShown, o
       if (asked || proxiedId(audio.src) !== trackId) return;
       if (!wanted && !got && (audio.paused || audio.currentTime < 4)) return;
       asked = true;
-      invoke<string | null>('zvideo_stream', { videoId: trackId, maxHeight: height, avc: canAvc() })
+      invoke<string | null>('zvideo_stream', {
+        videoId: trackId,
+        maxHeight: height,
+        avc: canAvc(),
+        moving: false,
+      })
         .then((u) => {
           if (dead) return;
           if (u) setGot({ url: u, height });

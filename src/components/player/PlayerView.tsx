@@ -40,6 +40,7 @@ import { ExplicitBadge } from '../ui/ExplicitBadge';
 import { PopoverMenu } from '../ui/PopoverMenu';
 import { CinemaClock } from './CinemaClock';
 import { Comments } from './Comments';
+import { CoverLoop } from './CoverLoop';
 import { CoverVideo } from './CoverVideo';
 import { PlayerLyricsRail } from './PlayerLyricsRail';
 import { PlayerTabs } from './PlayerTabs';
@@ -177,6 +178,16 @@ export function PlayerView({
                     fetchPriority="high"
                     {...coverAttrs(currentTrack, 'large')}
                   />
+                  {!musicVideoOn &&
+                    pluginStates['animated-cover'] &&
+                    isYouTubeVideoId(currentTrack.id) && (
+                      <CoverLoop
+                        key={currentTrack.id}
+                        audio={audioRef.current}
+                        track={currentTrack}
+                        playing={on}
+                      />
+                    )}
                   {musicVideoOn && isYouTubeVideoId(currentTrack.id) && (
                     <Watch live={buffering}>
                       {(busy) => (

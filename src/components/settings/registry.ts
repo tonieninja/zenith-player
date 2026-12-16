@@ -367,6 +367,7 @@ export const SETTINGS: SettingEntry[] = [
   },
   { id: 'discover', cat: 'look' },
   { id: 'ambient-glow', cat: 'look' },
+  { id: 'animated-cover', cat: 'look' },
   { id: 'music-video', cat: 'look' },
   { id: 'visualizer', cat: 'look' },
   { id: 'dislike-count', cat: 'look' },

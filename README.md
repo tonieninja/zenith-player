@@ -67,7 +67,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 
 ## What it does
 
-<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="51 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
+<img src="assets/card-lyrics-wide.svg" width="100%" alt="Lyrics from 11 sources: LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou, Genius and lyrics.ovh. Synced, with karaoke fill, an overlay and a window for your second screen"><img src="assets/card-eq.svg" width="50%" alt="A 15-band EQ in a small Rust audio engine, with loudness normalization next to it"><img src="assets/card-crossfade.svg" width="50%" alt="Crossfade and gapless: 2 to 12 second crossfades, or songs that run into each other without a gap"><img src="assets/card-remote-wide.svg" width="100%" alt="Your phone is the remote: scan the code on the same Wi-Fi, then skip, like and change the volume from the phone. Queue, live lyrics and search are there too"><img src="assets/card-plugins.svg" width="50%" alt="52 optional features: hotkeys, crossfade, Discord, ListenBrainz, a mini player. Turn on what you want"><img src="assets/card-offline.svg" width="50%" alt="Offline, no ads, no telemetry: save tracks and play them without internet, settings stay on your computer">
 
 ### Listening
 
@@ -94,7 +94,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 - A dark or light theme, or the same one as your system, in your own colors or in those of the playing cover or of
   your wallpaper
 - Your own font, interface size (Ctrl and +/-) and app icon, and a see-through window (Mica or Acrylic) on Windows 11
-- The music video in place of the cover, up to 1440p, and a full screen view (F11) with the lyrics, a clock and
+- The music video in place of the cover, up to 1440p, or just a short silent loop from it, and a full screen view (F11) with the lyrics, a clock and
   bars that move with the music
 - A night mode that evens out loud and quiet parts, mono, a left and right balance, and a start, an end and
   a volume of its own for any song
@@ -230,7 +230,6 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 Planned for the next releases, roughly in this order:
 
 - VST3 effects in the audio chain
-- animated covers in Now Playing
 - Lyrics Studio: fix lyrics and their timing, and share the fixes with other Zenith users
 - a plugin store, where every plugin is checked before it's listed
 - one process in Task Manager instead of several

@@ -1201,6 +1201,8 @@
   "pluginDesc_ambient-glow": "Um brilho suave nas cores da capa.",
   "pluginName_visualizer": "Visualizador",
   "pluginDesc_visualizer": "Barras que se movem com a música na parte de baixo da tela do player e na tela cheia.",
+  "pluginName_animated-cover": "Capas animadas",
+  "pluginDesc_animated-cover": "No lugar da capa passa um trecho curto e sem som do clipe, tirado do momento mais assistido. Músicas sem clipe ficam com a capa. Baixa alguns megabytes por música.",
   "pluginName_music-video": "Clipe",
   "pluginDesc_music-video": "Mostra o clipe no lugar da capa, em até 1440p na tela cheia. Os botões Áudio e Vídeo embaixo da capa trocam isso em qualquer música; se a música não tiver imagem, o Zenith toca o clipe dela.",
   "pluginName_smooth-volume": "Volume suave",

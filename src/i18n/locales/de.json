@@ -1201,6 +1201,8 @@
   "pluginDesc_ambient-glow": "Ein sanftes Leuchten in den Farben des Covers.",
   "pluginName_visualizer": "Visualizer",
   "pluginDesc_visualizer": "Balken, die sich unten in der Wiedergabeansicht und im Vollbild zur Musik bewegen.",
+  "pluginName_animated-cover": "Animierte Cover",
+  "pluginDesc_animated-cover": "Statt des Covers läuft eine kurze stumme Schleife aus dem Musikvideo, und zwar aus der meistgespielten Stelle. Titel ohne Musikvideo behalten ihr Cover. Lädt pro Titel ein paar Megabyte.",
   "pluginName_music-video": "Musikvideo",
   "pluginDesc_music-video": "Zeigt das Musikvideo statt des Covers, im Vollbild mit bis zu 1440p. Die Tasten Audio und Video unter dem Cover schalten das bei jedem Song um; hat der Song selbst kein Bild, spielt Zenith sein Musikvideo.",
   "pluginName_smooth-volume": "Sanfte Lautstärke",

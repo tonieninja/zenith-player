@@ -595,6 +595,16 @@ fn still_image_upload(data: &Value) -> bool {
         || field("/videoDetails/author").ends_with(" - Topic")
 }
 
+fn barely_moves(data: &Value) -> bool {
+    data.pointer("/streamingData/adaptiveFormats")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|f| f.get("itag").and_then(Value::as_i64) == Some(134))
+        .and_then(|f| f.get("averageBitrate")?.as_i64())
+        .is_some_and(|b| b < 110_000)
+}
+
 fn preroll_wait(data: &Value) -> Duration {
     fn ads(v: &Value, ms: &mut f64) {
         match v {
@@ -1210,8 +1220,16 @@ async fn guest_once(
     Err(false)
 }
 
-pub async fn fetch_video(video_id: &str, max_h: u32, avc: bool) -> Option<DirectAudio> {
-    let pick = |d: &Value| (!still_image_upload(d)).then(|| video_candidates(d, max_h, avc));
+pub async fn fetch_video(
+    video_id: &str,
+    max_h: u32,
+    avc: bool,
+    moving: bool,
+) -> Option<DirectAudio> {
+    let pick = |d: &Value| {
+        (!still_image_upload(d) && !(moving && barely_moves(d)))
+            .then(|| video_candidates(d, max_h, avc))
+    };
     guest_fetch(video_id, &format!("{max_h}:{video_id}"), &pick).await
 }
 
@@ -1367,7 +1385,9 @@ mod tests {
                     picked.len(),
                 );
             }
-            let got = super::fetch_video(id, 720, true).await.map(|d| d.url);
+            let got = super::fetch_video(id, 720, true, false)
+                .await
+                .map(|d| d.url);
             println!(
                 "{id} fetch_video: {:?}",
                 got.and_then(|u| super::query_param(&u, "itag"))
@@ -1814,6 +1834,20 @@ mod tests {
         ));
         assert!(!t(json!({"videoDetails": {"author": "Topic Talks"}})));
         assert!(!t(json!({})));
+    }
+
+    #[test]
+    fn a_photo_upload_is_told_from_a_video_by_its_bitrate() {
+        let t = |itag: u32, rate: u32| {
+            super::barely_moves(&json!({"streamingData": {"adaptiveFormats": [
+                { "itag": 137, "averageBitrate": 90_000 },
+                { "itag": itag, "averageBitrate": rate }
+            ]}}))
+        };
+        assert!(t(134, 78_000));
+        assert!(!t(134, 151_000));
+        assert!(!t(243, 20_000), "only the measured format decides");
+        assert!(!super::barely_moves(&json!({})));
     }
 
     #[test]

@@ -8,6 +8,15 @@ export type Marks = { chapters: Chapter[]; heat: [number, number][] };
 const KEEP = 60;
 const known = new Map<string, Marks>();
 
+export async function songMarks(id: string): Promise<Marks> {
+  const had = known.get(id);
+  if (had) return had;
+  const marks = await invoke<Marks>('track_marks', { videoId: id });
+  known.set(id, marks);
+  if (known.size > KEEP) known.delete(known.keys().next().value!);
+  return marks;
+}
+
 export function useSongMarks(id: string | undefined): Marks | null {
   const [marks, setMarks] = useState<Marks | null>(null);
   useEffect(() => {
@@ -21,12 +30,8 @@ export function useSongMarks(id: string | undefined): Marks | null {
       if (document.hidden) return;
       timer = window.setTimeout(() => {
         document.removeEventListener('visibilitychange', ask);
-        void invoke<Marks>('track_marks', { videoId: id }).then(
-          (m) => {
-            known.set(id, m);
-            if (known.size > KEEP) known.delete(known.keys().next().value!);
-            if (live) setMarks(m);
-          },
+        songMarks(id).then(
+          (m) => live && setMarks(m),
           () => undefined
         );
       }, 1500);
