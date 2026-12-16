@@ -30,10 +30,10 @@ pub(crate) fn normalize(input: &str) -> String {
         .collect();
     let s = re!(r"\([^)]*\)").replace_all(&s, "");
     let s = re!(r"\[[^\]]*\]").replace_all(&s, "");
-    re!(r"[^\p{L}\p{N}]+")
-        .replace_all(&s, " ")
-        .trim()
-        .to_string()
+    s.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn token_overlap(a: &str, b: &str) -> f64 {
@@ -81,11 +81,16 @@ fn bare_title(title: &str) -> String {
     re!(r"\s+").replace_all(&s, " ").trim().to_string()
 }
 
+fn has_word(s: &str) -> bool {
+    s.split(|c: char| !c.is_alphabetic())
+        .any(|w| w.chars().nth(2).is_some())
+}
+
 fn title_names(title: &str) -> Vec<String> {
     title_sep()
         .split(&bare_title(title))
         .map(str::trim)
-        .filter(|p| !version_note(p) && re!(r"\p{L}{3}").is_match(&normalize(p)))
+        .filter(|p| !version_note(p) && has_word(&normalize(p)))
         .map(String::from)
         .collect()
 }
