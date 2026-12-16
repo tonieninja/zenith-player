@@ -9,7 +9,7 @@ export function useLyricsState() {
   const [related, setRelated] = useState<RelatedResult | null>(null);
   const [relatedLoading, setRelatedLoading] = useState(false);
   const [relatedFailed, setRelatedFailed] = useState(false);
-  const [panelTab, setPanelTab] = useState<PanelTab>('upnext');
+  const [panelTab, setPanelTab] = useState<PanelTab>('lyrics');
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsProvider, setLyricsProvider] = useState<LyricsProvider>('Auto');

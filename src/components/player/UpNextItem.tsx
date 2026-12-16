@@ -1,6 +1,9 @@
 import { memo } from 'react';
+import { Play } from 'lucide-react';
 import type { Track } from '../../api/youtube';
 import { coverAttrs } from '../../utils/covers';
+import { formatTime } from '../../utils/playback';
+import { ctxTrackAttr } from '../../utils/tracks';
 import { ExplicitBadge, SuggestedBadge } from '../ui/ExplicitBadge';
 
 export const UpNextItem = memo(function UpNextItem({
@@ -12,15 +15,24 @@ export const UpNextItem = memo(function UpNextItem({
   index: number;
   onPlay: (index: number) => void;
 }) {
+  const opens = track.type === 'artist' || track.type === 'profile';
   return (
-    <button type="button" className="up-next-item" onClick={() => onPlay(index)}>
-      <img
-        loading="lazy"
-        decoding="async"
-        alt=""
-        className="up-next-cover"
-        {...coverAttrs(track, 'thumb')}
-      />
+    <button
+      type="button"
+      className={`up-next-item${opens ? ' is-round' : ''}`}
+      data-ctx-track={ctxTrackAttr(track)}
+      onClick={() => onPlay(index)}
+    >
+      <span className="up-next-art">
+        <img
+          loading="lazy"
+          decoding="async"
+          alt=""
+          className="up-next-cover"
+          {...coverAttrs(track, 'thumb')}
+        />
+        {!opens && <Play size={18} fill="currentColor" className="up-next-play" aria-hidden />}
+      </span>
       <div className="up-next-meta">
         <span className="up-next-title" title={track.title}>
           {track.title}
@@ -31,6 +43,7 @@ export const UpNextItem = memo(function UpNextItem({
           {track.artist}
         </span>
       </div>
+      {!!track.durationSec && <span className="up-next-time">{formatTime(track.durationSec)}</span>}
     </button>
   );
 });

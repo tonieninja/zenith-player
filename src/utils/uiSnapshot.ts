@@ -12,7 +12,7 @@ const KEY = 'zenith_ui_snapshot';
 
 export type ArtistPageState = { id: string; avatar: Track; header: ArtistHeader | null };
 
-export type PanelTab = 'upnext' | 'related' | 'comments';
+export type PanelTab = 'lyrics' | 'upnext' | 'related' | 'comments';
 
 export interface UiSnapshot {
   tab: ViewTab;
