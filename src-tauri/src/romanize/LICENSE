@@ -1,4 +1,4 @@
-Parts of this directory are Rust ports of:
+Parts of src-tauri/src/romanize are Rust ports of:
 
 - kuroshiro 1.0.1 (kana.rs), Copyright (c) 2015-2021 Hexen Qi <hexenq@gmail.com>
 - es-hangul 2.4.0 (ko.rs), Copyright (c) 2024 Viva Republica, Inc

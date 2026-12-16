@@ -12,12 +12,13 @@ describe('LicenseDialog', () => {
     await act(async () =>
       createRoot(el).render(<LicenseDialog t={translations.en} onClose={onClose} />)
     );
-    await vi.waitFor(() => expect(document.querySelectorAll('.license-text')).toHaveLength(4));
+    await vi.waitFor(() => expect(document.querySelectorAll('.license-text')).toHaveLength(5));
     const text = document.querySelector('[data-testid="license-dialog"]')!.textContent!;
     expect(text).toContain('Zenith by tonieninja, https://github.com/tonieninja/zenith-player');
     expect(text).toContain('Third-party notices');
     expect(text).toContain('GNU AFFERO GENERAL PUBLIC LICENSE');
     expect(text).toContain('Libraries in Zenith');
+    expect(text).toContain('Rust ports of');
     act(() => document.querySelector<HTMLButtonElement>('.np-cancel-btn')!.click());
     expect(onClose).toHaveBeenCalledOnce();
   });
