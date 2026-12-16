@@ -681,6 +681,7 @@ export default function App() {
                 karaoke={karaoke}
                 video={video}
                 queueView={queueView}
+                transport={transport}
               />
             )}
 

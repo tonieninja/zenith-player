@@ -113,6 +113,7 @@
 }
 
 .player-view-cover-wrap {
+  touch-action: pan-y;
   width: 100%;
   aspect-ratio: 1;
   border-radius: clamp(10px, 6%, 22px);
