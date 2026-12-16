@@ -1,3 +1,5 @@
+import { flushPrefs } from './prefsMirror';
+
 export type Theme = 'dark' | 'light' | 'system';
 export type ColorKind = 'primary' | 'secondary';
 export type ColorSource = 'own' | 'cover' | 'system';
@@ -10,6 +12,9 @@ const COLOR: Record<ColorKind, string> = {
 };
 const SOURCE = 'zenith_color_source';
 const SYSTEM_ACCENT = 'zenith_system_accent';
+const GLASS = 'zenith_glass';
+const FONT = 'zenith_font';
+const APP_ICON = 'zenith_app_icon';
 export const DEFAULT_SECONDARY = '#4d8cff';
 
 const system = () =>
@@ -26,6 +31,25 @@ const storedHex = (key: string) => {
 };
 
 export const readColor = (kind: ColorKind) => storedHex(COLOR[kind]);
+
+export type Glass = 'off' | 'mica' | 'acrylic';
+export const onWindows = () => /\bWindows\b/.test(navigator.userAgent);
+
+export function readGlass(): Glass {
+  const v = localStorage.getItem(GLASS);
+  return onWindows() && (v === 'mica' || v === 'acrylic') ? v : 'off';
+}
+
+export const readFont = () =>
+  (localStorage.getItem(FONT) ?? '')
+    .replace(/[^\p{L}\p{N} .+&_-]/gu, '')
+    .trim()
+    .slice(0, 80);
+
+export function applyFont() {
+  const font = readFont();
+  setVar('--user-font', font ? `"${font}"` : null);
+}
 
 export function readSource(): ColorSource {
   const v = localStorage.getItem(SOURCE);
@@ -101,6 +125,10 @@ export function applyAppearance() {
   else delete document.documentElement.dataset.theme;
   const secondary =
     (readSource() === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary');
+  const glass = readGlass();
+  if (glass === 'off') delete document.documentElement.dataset.glass;
+  else document.documentElement.dataset.glass = glass;
+  applyFont();
   setVar('--user-primary', readColor('primary'));
   setVar('--user-accent', secondary && lighten(secondary));
   setVar('--user-accent-2', secondary);
@@ -118,6 +146,27 @@ export function setColor(kind: ColorKind, hex: string | null) {
   if (hex) localStorage.setItem(COLOR[kind], hex);
   else localStorage.removeItem(COLOR[kind]);
   applyAppearance();
+}
+
+export function setFont(name: string) {
+  if (name.trim()) localStorage.setItem(FONT, name.trim());
+  else localStorage.removeItem(FONT);
+  applyFont();
+}
+
+export const readAppIcon = () => localStorage.getItem(APP_ICON);
+
+export function setAppIcon(png: string | null) {
+  if (png) localStorage.setItem(APP_ICON, png);
+  else localStorage.removeItem(APP_ICON);
+  void flushPrefs();
+}
+
+export function setGlass(glass: Glass) {
+  if (glass === 'off') localStorage.removeItem(GLASS);
+  else localStorage.setItem(GLASS, glass);
+  applyAppearance();
+  return flushPrefs();
 }
 
 const sourceSubs = new Set<() => void>();
@@ -143,7 +192,7 @@ export function setSystemAccent(hex: string | null) {
 export function setupAppearance() {
   applyAppearance();
   system()?.addEventListener('change', applyAppearance);
-  const keys = [THEME, SOURCE, SYSTEM_ACCENT, ...Object.values(COLOR)];
+  const keys = [THEME, SOURCE, SYSTEM_ACCENT, FONT, ...Object.values(COLOR)];
   window.addEventListener('storage', (e) => {
     if (e.key && keys.includes(e.key)) applyAppearance();
   });
