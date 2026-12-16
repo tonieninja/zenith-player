@@ -9,6 +9,8 @@ import type { NowPlayingInfo } from '../plugins/types';
 export function useDialogs() {
   const [queueOpen, setQueueOpen] = useState(false);
   const [nerdOpen, setNerdOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const [pmOpen, setPmOpen] = useState(false);
   const [pmLink, setPmLink] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
@@ -44,6 +46,10 @@ export function useDialogs() {
     setQueueOpen,
     nerdOpen,
     setNerdOpen,
+    paletteOpen,
+    setPaletteOpen,
+    keysOpen,
+    setKeysOpen,
     pmOpen,
     setPmOpen,
     pmLink,

@@ -1,7 +1,6 @@
 import {
   Fragment,
   memo,
-  useEffect,
   useImperativeHandle,
   useMemo,
   useState,
@@ -10,14 +9,10 @@ import {
   type RefObject,
 } from 'react';
 import { ExternalLink, History, Play, Search, X } from 'lucide-react';
-import {
-  getSearchSuggestions,
-  type SearchSuggestion,
-  type SearchSuggestions,
-  type Track,
-} from '../../api/youtube';
+import type { SearchSuggestion, Track } from '../../api/youtube';
 import type { Language } from '../../i18n';
-import { dropExplicit } from '../../plugins/hideExplicit';
+import { prettyKey, useKeyBindings } from '../../plugins/keyboardShortcuts';
+import { useLatest } from '../../hooks/useLatest';
 import { coverAttrs } from '../../utils/covers';
 import {
   addSearchHistory,
@@ -27,6 +22,7 @@ import {
 import { trackTypeLabel } from '../../utils/tracks';
 import { linkService, parseMusicLink, type MusicLink } from '../../utils/musicLink';
 import { pushToast } from '../Toast';
+import { useSuggestions } from './useSuggestions';
 import './Search.css';
 
 export const MAX_SEARCH_LENGTH = 200;
@@ -35,12 +31,12 @@ const linkPlays = (l: MusicLink) =>
   l.kind === 'track' || (l.kind === 'spotify' && /[/:]track[/:]/.test(l.url));
 const linkLabel = (l: MusicLink, t: Record<'linkPlay' | 'linkJoin' | 'linkOpen', string>) =>
   linkPlays(l) ? t.linkPlay : l.kind === 'playlist' && l.join ? t.linkJoin : t.linkOpen;
-const SUGGEST_DELAY_MS = 120;
 const LIST_ID = 'search-suggest-list';
 
 export type SearchBoxHandle = {
   setText: (text: string) => void;
   showLink: (text: string) => void;
+  submit: (text: string) => void;
 };
 
 type Row =
@@ -57,6 +53,7 @@ export const SearchBox = memo(function SearchBox({
   onSearch,
   onPick,
   onLink,
+  onPalette,
 }: {
   lang: Language;
   t: Record<string, string>;
@@ -65,60 +62,24 @@ export const SearchBox = memo(function SearchBox({
   onSearch: (query: string) => void;
   onPick: (item: Track) => void;
   onLink: (link: MusicLink) => void;
+  onPalette: () => void;
 }) {
+  const paletteKey = useKeyBindings().palette[0];
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [recent, setRecent] = useState(loadSearchHistory);
-  const [hints, setHints] = useState<{ q: string; data: SearchSuggestions } | null>(null);
   const q = text.trim();
   const link = useMemo(() => parseMusicLink(q), [q]);
 
-  useImperativeHandle(
-    handleRef,
-    () => ({
-      setText: (value: string) => {
-        setText(value);
-        setOpen(false);
-        setActive(-1);
-      },
-      showLink: (value: string) => {
-        setText(value.slice(0, MAX_SEARCH_LENGTH));
-        setOpen(true);
-        setActive(0);
-        inputRef.current?.focus();
-      },
-    }),
-    [inputRef]
-  );
-
-  useEffect(() => {
-    if (!q || link) return;
-    let live = true;
-    const timer = window.setTimeout(() => {
-      getSearchSuggestions(q, lang).then(
-        (data) => {
-          if (live) setHints({ q, data });
-        },
-        () => undefined
-      );
-    }, SUGGEST_DELAY_MS);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-  }, [q, lang, link]);
+  const hints = useSuggestions(link ? '' : q, lang);
 
   const rows = useMemo<Row[]>(() => {
     if (!q) return recent.map((query) => ({ kind: 'recent', query }));
     if (link) return [{ kind: 'link', link }];
-    const lower = q.toLowerCase();
-    if (!hints || !lower.startsWith(hints.q.toLowerCase())) return [];
     return [
-      ...hints.data.texts
-        .filter((s) => s.query.toLowerCase().startsWith(lower))
-        .map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
-      ...dropExplicit(hints.data.items).map((item): Row => ({ kind: 'item', item })),
+      ...hints.texts.map((s): Row => ({ kind: 'text', query: s.query, runs: s.runs })),
+      ...hints.items.map((item): Row => ({ kind: 'item', item })),
     ];
   }, [q, recent, hints, link]);
   const shown = open && rows.length > 0;
@@ -137,6 +98,30 @@ export const SearchBox = memo(function SearchBox({
     setRecent(addSearchHistory(query));
     onSearch(query);
   };
+
+  const submitRef = useLatest((value: string) => {
+    const pasted = parseMusicLink(value.trim());
+    if (pasted) onLink(pasted);
+    else submit(value);
+  });
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      setText: (value: string) => {
+        setText(value);
+        setOpen(false);
+        setActive(-1);
+      },
+      showLink: (value: string) => {
+        setText(value.slice(0, MAX_SEARCH_LENGTH));
+        setOpen(true);
+        setActive(0);
+        inputRef.current?.focus();
+      },
+      submit: (value: string) => submitRef.current(value),
+    }),
+    [inputRef, submitRef]
+  );
 
   const choose = (row: Row) => {
     if (row.kind === 'link') {
@@ -228,6 +213,17 @@ export const SearchBox = memo(function SearchBox({
         onBlur={close}
         onKeyDown={onKeyDown}
       />
+      {paletteKey && !text && (
+        <button
+          type="button"
+          className="search-palette-btn"
+          aria-label={t.paletteTitle}
+          title={t.paletteTitle}
+          onClick={onPalette}
+        >
+          {prettyKey(paletteKey)}
+        </button>
+      )}
       {shown && (
         <div
           id={LIST_ID}

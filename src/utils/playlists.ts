@@ -105,6 +105,20 @@ export const adoptFolders = (
     return moveToFolder(next, `lib:${c.id}`, folder);
   }, shelf);
 
+export const sidebarLists = (
+  playlists: Track[],
+  collections: { id: number; name: string }[]
+): Track[] => [
+  ...playlists.filter((p) => p.id !== 'VLLM' && p.id !== 'LM'),
+  ...collections.map((c) => ({
+    id: `lib:${c.id}`,
+    type: 'playlist' as const,
+    title: c.name,
+    artist: '',
+    cover: '',
+  })),
+];
+
 export function collectionLabel(s: FolderState, c: { id: number; name: string }): string {
   const folder = s.folders.find((f) => f.id === s.assign[`lib:${c.id}`]);
   return folder ? `${folder.name} / ${c.name}` : c.name;

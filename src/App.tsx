@@ -92,6 +92,9 @@ import { LibraryView } from './views/LibraryView';
 import { SettingsView } from './views/SettingsView';
 import './App.css';
 
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
 const Onboarding = lazy(() =>
   import('./components/Onboarding').then((m) => ({ default: m.Onboarding }))
 );
@@ -298,7 +301,7 @@ export default function App() {
     lang,
     t,
   });
-  const { applyTrackRating, toggleSave } = ratings;
+  const { applyTrackRating, toggleSave, toggleDislike } = ratings;
   const targets = usePlaylistTargets({
     feeds,
     player,
@@ -335,7 +338,14 @@ export default function App() {
     volumeRef,
     audio,
   });
-  const controls = useControls({ playItems, transport, modes, toggleSave, seekTo });
+  const controls = useControls({
+    playItems,
+    transport,
+    modes,
+    toggleSave,
+    toggleDislike,
+    seekTo,
+  });
   useAudioEvents({
     seek,
     player,
@@ -384,7 +394,6 @@ export default function App() {
   const { showSplash, splashLeaving } = useSplash({ dialogs });
   const sound = useSound({ player, pluginStates });
   const { hotkeyActionRef } = useSystemControls({
-    plugins,
     pageHistory,
     seek,
     player,
@@ -394,13 +403,16 @@ export default function App() {
     sound,
     setVolumeTo: volumeUi.setVolumeTo,
   });
-  const { openSettingsRef } = useShortcuts({
+  const { openSettingsRef, runAction } = useShortcuts({
     pageHistory,
     searchInputRef,
     dialogs,
     nav,
     cinema,
     toggleCinema,
+    player,
+    plugins,
+    hotkeyActionRef,
   });
   const menu = useTrackMenu({ player, dialogs, library, trackRating, streams });
   useDuckOnVoice({ player, plugins });
@@ -801,6 +813,25 @@ export default function App() {
         trackActions={trackActions}
         opened={opened}
       />
+      {dialogs.paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            lang={lang}
+            t={t}
+            nav={nav}
+            home={home}
+            browse={browse}
+            feeds={feeds}
+            library={library}
+            hasTaste={hasTaste}
+            runAction={runAction}
+            openPin={openPin}
+            onSearch={(query) => searchBoxRef.current?.submit(query)}
+            onPick={pickSuggestion}
+            onClose={() => dialogs.setPaletteOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

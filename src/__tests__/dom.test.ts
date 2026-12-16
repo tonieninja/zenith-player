@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerKeyboardHandler, setupKeyboardShortcuts } from '../plugins/keyboardShortcuts';
+import { afterEach, describe, expect, it } from 'vitest';
+import { keyAction } from '../plugins/keyboardShortcuts';
 import { isInsideDialog, isTypingEvent, applyWheelVolume, wheelVolumeDelta } from '../utils/dom';
 
 const key = (code: string, k = code) =>
@@ -36,9 +36,9 @@ describe('keyboard shortcuts stay out of typing', () => {
   });
 
   it('keeps N / Space / arrows away from the player while typing or inside a dialog', () => {
-    const handler = vi.fn();
-    registerKeyboardHandler(handler);
-    const stop = setupKeyboardShortcuts(true);
+    const seen: (string | null)[] = [];
+    const onKey = (e: KeyboardEvent) => void seen.push(keyAction(e));
+    window.addEventListener('keydown', onKey);
     try {
       const overlay = document.createElement('div');
       overlay.className = 'global-modal-overlay';
@@ -57,14 +57,13 @@ describe('keyboard shortcuts stay out of typing', () => {
       toggle.dispatchEvent(space);
       expect(isInsideDialog(space)).toBe(true);
       expect(space.defaultPrevented).toBe(false);
-      expect(handler).not.toHaveBeenCalled();
 
       toggle.blur();
       overlay.remove();
       window.dispatchEvent(key('KeyN', 'n'));
-      expect(handler).toHaveBeenCalledWith('next');
+      expect(seen).toEqual([null, null, 'next']);
     } finally {
-      stop();
+      window.removeEventListener('keydown', onKey);
     }
   });
 });
