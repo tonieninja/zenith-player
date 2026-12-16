@@ -249,7 +249,10 @@ fn didl(m: &Media) -> String {
     let art = if m.cover.is_empty() {
         String::new()
     } else {
-        format!("<upnp:albumArtURI>{}</upnp:albumArtURI>", esc(&m.cover))
+        format!(
+            "<upnp:albumArtURI xmlns:dlna=\"urn:schemas-dlna-org:metadata-1-0/\" dlna:profileID=\"JPEG_TN\">{}</upnp:albumArtURI>",
+            esc(&m.cover)
+        )
     };
     format!(
         "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" \

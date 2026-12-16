@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Zenith on TV</title>
+    <meta name="robots" content="noindex" />
+    <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+    <style>
+      @font-face {
+        font-family: Outfit;
+        src: url('outfit-latin-wght.woff2') format('woff2');
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: Outfit;
+        src: url('outfit-latin-ext-wght.woff2') format('woff2');
+        font-weight: 100 900;
+        unicode-range:
+          U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1E9F, U+1EF2-1EFF,
+          U+20A0-20C0;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        overflow: hidden;
+        width: 100vw;
+        height: 100vh;
+        background: #07080c;
+        color: #fff;
+        font-family: Outfit, Roboto, 'Noto Sans', sans-serif;
+      }
+      /* okładka w 24×14 pikselach, rozciągnięta, rozmywa się sama; filter: blur dławi starsze Chromecasty */
+      #back {
+        position: absolute;
+        inset: -4vh -4vw;
+        width: 108vw;
+        height: 108vh;
+        opacity: 0.6;
+      }
+      body::after {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(rgb(7 8 12 / 0.35), rgb(7 8 12 / 0.85));
+        content: '';
+      }
+      /* telewizory ucinają brzegi, stąd 5% zapasu; powolny ruch chroni matrycę OLED przed wypaleniem */
+      main {
+        position: absolute;
+        z-index: 1;
+        inset: 5vh 5vw;
+        display: grid;
+        grid-template: 1fr auto / 31vw minmax(0, 1fr);
+        gap: 5vh 5vw;
+        align-items: center;
+        animation: drift 240s ease-in-out infinite alternate;
+      }
+      @keyframes drift {
+        from {
+          transform: translate(-0.6vw, 0.8vh);
+        }
+        to {
+          transform: translate(0.6vw, -0.8vh);
+        }
+      }
+      #cover {
+        display: block;
+        width: 31vw;
+        height: 31vw;
+        border-radius: 1.6vw;
+        object-fit: cover;
+        background: rgb(255 255 255 / 0.06);
+        box-shadow: 0 2vw 5vw rgb(0 0 0 / 0.5);
+        transition: opacity 0.6s;
+      }
+      .paused #cover {
+        opacity: 0.55;
+      }
+      h1 {
+        display: -webkit-box;
+        overflow: hidden;
+        padding-bottom: 0.1em;
+        font-size: 5vw;
+        font-weight: 700;
+        line-height: 1.08;
+        letter-spacing: -0.02em;
+        text-wrap: balance;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 3;
+      }
+      h1.long {
+        font-size: 3.6vw;
+      }
+      #artist {
+        margin-top: 1.6vh;
+        font-size: 2.5vw;
+        font-weight: 500;
+        opacity: 0.85;
+      }
+      #album {
+        margin-top: 0.8vh;
+        font-size: 1.7vw;
+        opacity: 0.6;
+      }
+      #artist,
+      #album {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      footer {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: 6vw minmax(0, 1fr) 6vw;
+        gap: 1.5vw;
+        align-items: center;
+        font-size: 1.5vw;
+        font-variant-numeric: tabular-nums;
+        opacity: 0.85;
+      }
+      footer span:last-child {
+        text-align: right;
+      }
+      #bar {
+        overflow: hidden;
+        height: 0.7vh;
+        border-radius: 1vh;
+        background: rgb(255 255 255 / 0.2);
+      }
+      #bar i {
+        display: block;
+        height: 100%;
+        border-radius: inherit;
+        background: #fff;
+        transform-origin: left;
+      }
+      #idle {
+        position: absolute;
+        z-index: 1;
+        inset: 0;
+        display: none;
+        flex-direction: column;
+        gap: 4vh;
+        align-items: center;
+        justify-content: center;
+        font-size: 2.6vw;
+        font-weight: 600;
+        letter-spacing: 0.5em;
+        text-indent: 0.5em;
+        animation: drift 120s ease-in-out infinite alternate;
+      }
+      #idle img {
+        width: 11vw;
+      }
+      .idle main,
+      .idle #back {
+        display: none;
+      }
+      .idle #idle {
+        display: flex;
+      }
+    </style>
+  </head>
+  <body class="idle">
+    <canvas id="back" width="24" height="14"></canvas>
+    <main>
+      <img id="cover" alt="" />
+      <div>
+        <h1 id="title"></h1>
+        <p id="artist"></p>
+        <p id="album"></p>
+      </div>
+      <footer>
+        <span id="now"></span>
+        <div id="bar"><i></i></div>
+        <span id="end"></span>
+      </footer>
+    </main>
+    <div id="idle"><img src="../remote/icon-256.png" alt="" />ZENITH</div>
+    <video class="castMediaElement" hidden></video>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const { framework } = cast;
+      const context = framework.CastReceiverContext.getInstance();
+      const data = new framework.ui.PlayerData();
+      const binder = new framework.ui.PlayerDataBinder(data);
+
+      const clock = (t) => {
+        const s = Math.max(0, Math.floor(t || 0));
+        const two = (n) => String(n).padStart(2, '0');
+        const h = Math.floor(s / 3600);
+        return (
+          (h ? h + ':' + two(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + two(s % 60)
+        );
+      };
+      const cover = $('cover');
+      cover.onload = () => {
+        const back = $('back').getContext('2d');
+        // środkowy pas okładki w proporcji ekranu
+        const { naturalWidth: w, naturalHeight: h } = cover;
+        const strip = Math.min(h, (w * 14) / 24);
+        back.drawImage(cover, 0, (h - strip) / 2, w, strip, 0, 0, 24, 14);
+        $('back').animate([{ opacity: 0 }, { opacity: 0.6 }], 1200);
+      };
+      cover.onerror = () => {
+        $('back').getContext('2d').clearRect(0, 0, 24, 14);
+        if (!cover.src.endsWith('icon-256.png')) cover.src = '../remote/icon-256.png';
+      };
+      let shown = '';
+      function paint() {
+        const { state, metadata, currentTime, duration } = data;
+        document.body.className =
+          state === 'idle' || state === 'launching' || !metadata ? 'idle' : state;
+        if (!metadata) return;
+        const image = metadata.images?.[0]?.url || '../remote/icon-256.png';
+        if (image !== shown) cover.src = shown = image;
+        const title = metadata.title || '';
+        $('title').textContent = title;
+        $('title').className = title.length > 38 ? 'long' : '';
+        $('artist').textContent = metadata.artist || '';
+        $('album').textContent = metadata.albumName || '';
+        $('now').textContent = clock(currentTime);
+        $('end').textContent = duration > 0 ? clock(duration) : '';
+        const part = duration > 0 ? Math.min(1, currentTime / duration) : 0;
+        document.querySelector('#bar i').style.transform = 'scaleX(' + part + ')';
+      }
+      binder.addEventListener(framework.ui.PlayerDataEventType.ANY_CHANGE, paint);
+      context.start();
+    </script>
+  </body>
+</html>
