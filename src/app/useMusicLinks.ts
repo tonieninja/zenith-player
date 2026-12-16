@@ -1,4 +1,4 @@
-import { type RefObject, useCallback, useEffect } from 'react';
+import { type RefObject, useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { openDropped } from '../api/localLibrary';
 import { joinPlaylist } from '../api/playlistManager';
@@ -15,6 +15,13 @@ import { type MusicLink, parseMusicLink } from '../utils/musicLink';
 import { listReleases } from '../utils/releases';
 import type { Dialogs } from './useDialogs';
 import type { LibraryState } from './useLibraryState';
+
+export interface Recognition {
+  on: boolean;
+  found?: { title: string; artist: string };
+  error?:
+    'recSilence' | 'recNone' | 'recBusy' | 'recBlocked' | 'recOwn' | 'recNoParec' | 'errNetwork';
+}
 
 interface MusicLinksDeps {
   library: LibraryState;
@@ -61,6 +68,20 @@ export function useMusicLinks({
   });
   const playLinkRef = useLatest(async (id: string) => {
     if (pluginManager.isEnabled('zenith-links')) await startFromVideoRef.current(id, true);
+  });
+
+  const [hearing, setHearing] = useState(false);
+  const recognizedRef = useLatest(({ on, found, error }: Recognition) => {
+    setHearing(on);
+    const tt = translations[currentLang()];
+    if (error) pushToast(tt[error], 'error');
+    if (!found) return;
+    const name = [found.artist, found.title].filter(Boolean).join(' – ');
+    pushToast(
+      tt.recFound.replace('{name}', () => name),
+      'success'
+    );
+    searchBoxRef.current?.submit(`${found.title} ${found.artist}`.trim());
   });
 
   const openPathsRef = useLatest((paths: string[]) => {
@@ -161,7 +182,7 @@ export function useMusicLinks({
     return () => document.removeEventListener('paste', onPaste);
   }, [searchBoxRef]);
 
-  return { openReleaseRef, playLinkRef, openPathsRef, openMusicLink };
+  return { openReleaseRef, playLinkRef, openPathsRef, openMusicLink, recognizedRef, hearing };
 }
 
 export type MusicLinks = ReturnType<typeof useMusicLinks>;

@@ -10,7 +10,7 @@ import {
   prettyAccelerator,
   saveHotkeyBindings,
 } from '../../plugins/globalHotkeys';
-import { isLinuxDesktop } from '../../utils/auxWindow';
+import { CAN_RECOGNIZE, isLinuxDesktop } from '../../utils/auxWindow';
 import { LinuxNote } from './LinuxNotes';
 
 type T = (typeof translations)['en'];
@@ -32,7 +32,7 @@ export function HotkeySettings({ t }: { t: T }) {
       {isLinuxDesktop() && <p className="plugin-desc">{t.hkLinuxMpris}</p>}
       <LinuxNote t={t} about="noHotkeys" />
       <p className="plugin-desc">{t.hkHint}</p>
-      {HOTKEY_ACTIONS.map((a) => (
+      {HOTKEY_ACTIONS.filter((a) => a !== 'recognize' || CAN_RECOGNIZE).map((a) => (
         <div className="plugin-setting-row hotkey-row" key={a}>
           <div className="plugin-setting-label">
             <span>{name(a)}</span>

@@ -5,7 +5,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { SettingsCategory } from '../components/settings/registry';
 import type { CastState } from './useCastState';
 import type { Controls } from './useControls';
-import type { MusicLinks } from './useMusicLinks';
+import type { MusicLinks, Recognition } from './useMusicLinks';
 import type { PlayerState } from './usePlayerState';
 
 interface LinkEventsDeps {
@@ -25,7 +25,7 @@ export function useLinkEvents({
   hotkeyActionRef,
   openSettingsRef,
 }: LinkEventsDeps) {
-  const { openReleaseRef, playLinkRef, openPathsRef } = links;
+  const { openReleaseRef, playLinkRef, openPathsRef, recognizedRef } = links;
   const { togglePlayRef, playNextRef, playPrevRef, toggleSaveRef, seekToRef } = controls;
   const { castActiveRef } = castState;
   const { audio } = player;
@@ -59,6 +59,9 @@ export function useLinkEvents({
     const files = listen<string>('zenith-open-files', (e) =>
       openPathsRef.current(JSON.parse(e.payload) as string[])
     );
+    const recognized = listen<string>('zenith-recognize', (e) =>
+      recognizedRef.current(JSON.parse(e.payload) as Recognition)
+    );
     keep(
       listen('zenith-suspend', () => {
         if (!castActiveRef.current) audio.pause();
@@ -69,7 +72,8 @@ export function useLinkEvents({
     keep(link);
     keep(release);
     keep(files);
-    void Promise.all([tray, mini, link, release, files])
+    keep(recognized);
+    void Promise.all([tray, mini, link, release, files, recognized])
       .then(() => invoke('ui_ready'))
       .catch(() => undefined);
     return () => {
@@ -87,6 +91,7 @@ export function useLinkEvents({
     playLinkRef,
     openReleaseRef,
     openPathsRef,
+    recognizedRef,
     openSettingsRef,
     hotkeyActionRef,
   ]);

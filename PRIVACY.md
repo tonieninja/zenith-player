@@ -82,6 +82,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Thumbs down count               | the id of each song you open in Now playing, to Return YouTube Dislike                               |
 | Skip AI music                   | downloads a signed list from ailist.flow-tube.org, at most once a day; nothing is sent               |
 | Japanese romanization           | downloads its dictionary from jsDelivr once; nothing is sent                                         |
+| Recognize a song                | an audio fingerprint of what other apps play, to Shazam, when you press it; the recording stays here |
 | Voice ducking                   | uses the microphone on your computer to lower the music while you talk; nothing is recorded or sent  |
 
 Each of these services has its own privacy policy, which applies to what you send them.

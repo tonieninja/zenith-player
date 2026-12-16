@@ -55,6 +55,7 @@ mod prefs;
 mod proxy;
 mod quality;
 mod recap;
+mod recognize;
 mod region;
 mod relay;
 mod remote;
@@ -450,7 +451,9 @@ fn cli_action(args: &[String]) -> Option<&'static str> {
 }
 
 pub(crate) fn tray_action(app: &tauri::AppHandle, action: &str) {
-    if native_audio::is_headless() {
+    if action == "recognize" {
+        recognize::toggle(app);
+    } else if native_audio::is_headless() {
         native_audio::headless::action(action);
     } else if !windows::defer_ui_event("zenith-tray-action", action) {
         let _ = app.emit("zenith-tray-action", action);
@@ -725,7 +728,7 @@ fn tray_available() -> bool {
     TRAY_READY.load(Ordering::SeqCst)
 }
 
-pub(crate) const HOTKEY_ACTIONS: [&str; 7] = [
+pub(crate) const HOTKEY_ACTIONS: [&str; 8] = [
     "toggle-play",
     "next",
     "prev",
@@ -733,6 +736,7 @@ pub(crate) const HOTKEY_ACTIONS: [&str; 7] = [
     "volume-down",
     "like",
     "dislike",
+    "recognize",
 ];
 
 static HOTKEY_BINDINGS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
@@ -755,6 +759,7 @@ pub(crate) fn default_hotkey_bindings() -> Vec<(String, String)> {
         ("volume-down".into(), String::new()),
         ("like".into(), String::new()),
         ("dislike".into(), String::new()),
+        ("recognize".into(), String::new()),
     ]
 }
 
@@ -1276,6 +1281,7 @@ pub fn run() {
             rpm_update_blocked,
             perf::perf_marks,
             native_audio::zaudio_available,
+            recognize::recognize_toggle,
             native_audio::zaudio_duck,
             native_audio::zaudio_duck_meter,
             native_audio::vis::zaudio_spectrum,

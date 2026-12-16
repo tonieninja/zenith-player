@@ -65,6 +65,21 @@ pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, pla
     });
 }
 
+pub fn recognized(app: &AppHandle, title: String, body: String) {
+    let note = Note {
+        title,
+        body,
+        cover: None,
+        release: None,
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = imp::show(&app, note) {
+            crate::diag::warn(format!("[zenith] notification failed: {e}"));
+        }
+    });
+}
+
 struct Note {
     title: String,
     body: String,
