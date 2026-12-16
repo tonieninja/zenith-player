@@ -30,6 +30,8 @@ pub struct Line {
     pub right: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub words: Option<Vec<(f64, usize)>>,
 }
 
 pub(crate) fn line(time: f64, text: &str) -> Line {

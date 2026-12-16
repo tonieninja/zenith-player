@@ -1046,7 +1046,7 @@
   "audioExclusiveError": "Bit-perfect aus: Das Gerät ließ sich nicht exklusiv öffnen.",
   "audioExclusiveResampled": "Nicht bit-perfect: Das Gerät unterstützt {from} nicht und spielt mit {to}.",
   "lyricsSources": "Songtext-Quellen",
-  "lyricsSourcesDesc": "Automatisch fragt sie in dieser Reihenfolge. Die mit Stern gewinnt, wenn sie mit den anderen übereinstimmt; ausgeschaltete Quellen werden nie gefragt.",
+  "lyricsSourcesDesc": "Automatisch fragt sie in dieser Reihenfolge. Vorrang hat eine Quelle mit der Zeit jedes Wortes, danach die mit Stern, solange sie mit den anderen übereinstimmt; ausgeschaltete Quellen werden nie gefragt.",
   "lyricsSourcesReset": "Zurücksetzen",
   "lyricsSourcesManage": "Songtext-Einstellungen",
   "lyricsSourceMakeTop": "{name} zur Hauptquelle machen",

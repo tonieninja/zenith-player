@@ -36,6 +36,7 @@ export interface LyricsLine {
   text: string;
   right?: boolean;
   bg?: string;
+  words?: [number, number][];
 }
 
 export interface LyricsFailure {

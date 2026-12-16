@@ -1046,7 +1046,7 @@
   "audioExclusiveError": "Bit-perfect désactivé : impossible d'ouvrir l'appareil en mode exclusif.",
   "audioExclusiveResampled": "Pas bit-perfect : l'appareil ne prend pas en charge {from}, la lecture se fait à {to}.",
   "lyricsSources": "Sources de paroles",
-  "lyricsSourcesDesc": "En automatique, elles sont interrogées dans cet ordre. Celle avec l'étoile l'emporte quand elle est d'accord avec les autres ; les sources désactivées ne sont jamais interrogées.",
+  "lyricsSourcesDesc": "En automatique, elles sont interrogées dans cet ordre. Celle qui donne le temps de chaque mot passe en premier, puis celle avec l'étoile, si elle est d'accord avec les autres ; les sources désactivées ne sont jamais interrogées.",
   "lyricsSourcesReset": "Réinitialiser",
   "lyricsSourcesManage": "Paramètres des paroles",
   "lyricsSourceMakeTop": "Faire de {name} la source principale",
