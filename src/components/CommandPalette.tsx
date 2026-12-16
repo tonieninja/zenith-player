@@ -64,6 +64,7 @@ interface CommandPaletteProps {
   openPin: (item: Pin) => void;
   onSearch: (query: string) => void;
   onPick: (item: Track) => void;
+  onRadioMany: () => void;
   onClose: () => void;
 }
 
@@ -80,6 +81,7 @@ export function CommandPalette({
   openPin,
   onSearch,
   onPick,
+  onRadioMany,
   onClose,
 }: CommandPaletteProps) {
   const [text, setText] = useState('');
@@ -110,6 +112,7 @@ export function CommandPalette({
       page('home', t.home, () => void home.loadHome()),
       page('explore', t.explore, () => void browse.loadExplore()),
       ...(libAuthed || hasTaste ? [page('for-you', t.forYou, () => void browse.openForYou())] : []),
+      page('radio-many', t.radioMany, onRadioMany),
       ...(hasTaste ? [page('recap', t.recapTitle, () => nav.navigateTo('recap'))] : []),
       ...LIBRARY_CATEGORIES.filter((c) => libAuthed || !c.account).map((c) =>
         page(`library-${c.id}`, t[c.labelKey], () => nav.openLibrary(c.id), t.library)

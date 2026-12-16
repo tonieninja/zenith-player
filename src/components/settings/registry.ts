@@ -88,6 +88,12 @@ export type SettingEntry = {
 
 export const SETTINGS: SettingEntry[] = [
   { id: 'google-account', cat: 'account', text: ['accounts'], options: ['login', 'logout'] },
+  {
+    id: 'music-taste',
+    cat: 'account',
+    text: ['tasteTitle', 'tasteDesc'],
+    options: ['tasteChoose'],
+  },
   { id: 'remember-login', cat: 'account', text: ['rememberLogin', 'rememberLoginDesc'] },
   { id: 'browser-session', cat: 'account', text: ['biTitle', 'biDesc'] },
   { id: 'ytm-history', cat: 'account' },
@@ -579,7 +585,7 @@ export const settingHidden = (
   hiddenShelves: Record<string, HiddenShelf>
 ): boolean =>
   (e.id === 'browser-session' && signedIn) ||
-  (e.id === 'playlist-manager' && !signedIn) ||
+  ((e.id === 'playlist-manager' || e.id === 'music-taste') && !signedIn) ||
   (e.id === 'hidden-tracks' && !filtersSnapshot().hidden.length) ||
   (e.id === 'hidden-shelves' && !Object.keys(hiddenShelves).length);
 

@@ -65,6 +65,7 @@ async function show(target: Props['target'], more: Partial<Props> = {}) {
         account={null}
         onSignIn={noop}
         onSignOut={noop}
+        onTaste={noop}
         onImportSession={async () => false}
         onRememberLogin={async () => {}}
         discordClientId=""

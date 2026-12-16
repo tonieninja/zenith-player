@@ -500,7 +500,7 @@ export default function App() {
     },
     [handleItemClick, openCollectionPage, openLibrary]
   );
-  const shown = useShownFeeds({ feeds, library, plShelf, t, filter, nav, playItems });
+  const shown = useShownFeeds({ feeds, library, plShelf, lang, t, filter, nav, playItems });
 
   const currentId = currentTrack?.id;
   useEffect(() => {
@@ -734,6 +734,7 @@ export default function App() {
                   <FeedView
                     feeds={feeds}
                     player={player}
+                    dialogs={dialogs}
                     library={library}
                     hasTaste={hasTaste}
                     lang={lang}
@@ -835,6 +836,7 @@ export default function App() {
             openPin={openPin}
             onSearch={(query) => searchBoxRef.current?.submit(query)}
             onPick={pickSuggestion}
+            onRadioMany={() => dialogs.setRadioSeeds([])}
             onClose={() => dialogs.setPaletteOpen(false)}
           />
         </Suspense>

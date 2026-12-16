@@ -82,6 +82,71 @@ button.modal-close-icon {
   gap: 8px;
 }
 
+.credits {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+}
+
+.credits dt {
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.credits dd {
+  margin: 0;
+  font-weight: var(--fw-medium);
+  user-select: text;
+}
+
+.radio-seeds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.taste-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 12px;
+  max-height: min(48vh, 420px);
+  padding: 4px;
+  overflow-y: auto;
+}
+
+.taste-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--text-secondary);
+  background: none;
+  border: 2px solid transparent;
+  border-radius: calc(12px * var(--round));
+  cursor: pointer;
+}
+
+.taste-pick img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  background-color: rgb(var(--ink) / 0.06);
+  border-radius: 50%;
+}
+
+.taste-pick:hover {
+  background: rgb(var(--ink) / 0.06);
+}
+
+.taste-pick[aria-pressed='true'] {
+  color: var(--text-primary);
+  border-color: var(--accent-1);
+}
+
 .song-tweak-time {
   display: flex;
   gap: 8px;

@@ -63,6 +63,7 @@ export function TrackMenu({
     setTweakTrack,
     setScrobbleTrack,
     setTagTrack,
+    setCreditsTrack,
     libCollections,
     setNewCollectionFor,
     setPmOpen,
@@ -387,6 +388,17 @@ export function TrackMenu({
         )}
         {isVideoTrackId(ctxMenu.track.id) && (
           <>
+            {!episode && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  setCreditsTrack(ctxMenu.track);
+                  setCtxMenu(null);
+                }}
+              >
+                {t.ctxCredits}
+              </button>
+            )}
             <button
               role="menuitem"
               onClick={() => {

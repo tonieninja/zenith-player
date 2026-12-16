@@ -37,6 +37,13 @@ const ScrobbleFixDialog = lazy(() =>
 const SongTweakDialog = lazy(() =>
   import('../SongTweakDialog').then((m) => ({ default: m.SongTweakDialog }))
 );
+const CreditsDialog = lazy(() =>
+  import('../CreditsDialog').then((m) => ({ default: m.CreditsDialog }))
+);
+const ArtistRadioDialog = lazy(() =>
+  import('../ArtistRadioDialog').then((m) => ({ default: m.ArtistRadioDialog }))
+);
+const TastePicker = lazy(() => import('../TastePicker').then((m) => ({ default: m.TastePicker })));
 const TagsDialog = lazy(() =>
   import('../library/TagsDialog').then((m) => ({ default: m.TagsDialog }))
 );
@@ -130,6 +137,12 @@ export function AppDialogs({
     setScrobbleTrack,
     tagTrack,
     setTagTrack,
+    creditsTrack,
+    setCreditsTrack,
+    radioSeeds,
+    setRadioSeeds,
+    tasteOpen,
+    setTasteOpen,
     newCollectionFor,
     setNewCollectionFor,
     pmOpen,
@@ -150,7 +163,7 @@ export function AppDialogs({
   } = dialogs;
   const { handleLogout } = account;
   const { switchToChannel } = accountSwitch;
-  const { handleItemClick } = playItems;
+  const { handleItemClick, handleCollectionClick } = playItems;
   const { currentTrack, progressRef } = player;
   const { addTracksToCollection, leaveDeletedPlaylist, renameOwnPlaylist, deleteOwnPlaylist } =
     targets;
@@ -230,6 +243,26 @@ export function AppDialogs({
           />
         )}
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
+        {creditsTrack && (
+          <CreditsDialog lang={lang} track={creditsTrack} onClose={() => setCreditsTrack(null)} />
+        )}
+        {radioSeeds && (
+          <ArtistRadioDialog
+            lang={lang}
+            first={radioSeeds}
+            onStart={(radio) => {
+              setRadioSeeds(null);
+              void handleCollectionClick(radio);
+            }}
+            onClose={() => setRadioSeeds(null)}
+          />
+        )}
+        {tasteOpen && (
+          <TitledDialog title={t.tasteTitle} onClose={() => setTasteOpen(false)} t={t}>
+            <p className="plugin-desc">{t.tasteDesc}</p>
+            <TastePicker lang={lang} onSaved={() => setTasteOpen(false)} />
+          </TitledDialog>
+        )}
         {newCollectionFor && (
           <CollectionDialog
             t={t}

@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, ToSql};
 use serde::{Deserialize, Serialize};
 
 use crate::library::LibTrack;
@@ -52,7 +52,11 @@ fn heard(
     since: i64,
     take: &mut dyn FnMut(LibTrack) -> rusqlite::Result<bool>,
 ) -> rusqlite::Result<()> {
-    let sql = match rule.pick {
+    songs_of(c, &heard_sql(rule), &[&since], take)
+}
+
+fn heard_sql(rule: &Rule) -> String {
+    match rule.pick {
         Pick::Forgotten => format!(
             "SELECT artist_key, title_key, SUM({SECS}) secs, SUM(skipped=0) n, MAX(at) last
              FROM plays GROUP BY artist_key, title_key HAVING last<?1 AND n>0 ORDER BY secs DESC, last DESC"
@@ -61,7 +65,15 @@ fn heard(
             "SELECT artist_key, title_key, SUM({SECS}) secs, COUNT(*) n, MAX(at) last
              FROM plays WHERE skipped=0 AND at>=?1 GROUP BY artist_key, title_key ORDER BY secs DESC, last DESC"
         ),
-    };
+    }
+}
+
+fn songs_of(
+    c: &Connection,
+    sql: &str,
+    args: &[&dyn ToSql],
+    take: &mut dyn FnMut(LibTrack) -> rusqlite::Result<bool>,
+) -> rusqlite::Result<()> {
     let mut song = c.prepare(
         "SELECT p.video_id, p.title, p.artist, COALESCE(p.album, t.album), COALESCE(p.duration, t.duration),
                 t.cover, COALESCE(t.added_at, 0)
@@ -70,8 +82,8 @@ fn heard(
            AND NOT EXISTS (SELECT 1 FROM ratings r WHERE r.video_id=p.video_id AND r.rating<0)
          ORDER BY p.at DESC LIMIT 1",
     )?;
-    let mut groups = c.prepare(&sql)?;
-    let mut rows = groups.query([since])?;
+    let mut groups = c.prepare(sql)?;
+    let mut rows = groups.query(args)?;
     while let Some(g) = rows.next()? {
         let (artist, title): (String, String) = (g.get(0)?, g.get(1)?);
         let (plays, last) = (g.get(3)?, g.get(4)?);
@@ -179,6 +191,77 @@ pub fn lib_smart_pending(id: i64) -> Result<Vec<LibTrack>, String> {
     })
 }
 
+const MIX_SONGS: usize = 50;
+const MIX_MIN: usize = 8;
+const PART: &str = "(strftime('%H', at/1000, 'unixepoch', 'localtime') + 19) % 24 / 6";
+const WEEKEND: &str = "strftime('%w', at/1000, 'unixepoch', 'localtime') IN ('0','6')";
+
+#[derive(Serialize, Debug)]
+pub struct OwnMixes {
+    part: u8,
+    day: Vec<LibTrack>,
+    repeat: Vec<LibTrack>,
+    forgotten: Vec<LibTrack>,
+    year: Vec<LibTrack>,
+}
+
+fn mixes(c: &Connection, now: i64) -> rusqlite::Result<OwnMixes> {
+    let mix = |sql: &str, args: &[&dyn ToSql]| {
+        let mut rows = Vec::new();
+        songs_of(c, sql, args, &mut |t| {
+            rows.push(t);
+            Ok(rows.len() < MIX_SONGS)
+        })?;
+        if rows.len() < MIX_MIN {
+            rows.clear();
+        }
+        Ok::<_, rusqlite::Error>(rows)
+    };
+    let part = c.query_row(&format!("SELECT {PART} FROM (SELECT ?1 at)"), [now], |r| {
+        r.get(0)
+    })?;
+    let span = |days: i64| now - days * DAY_MS;
+    let group = format!(
+        "SELECT artist_key, title_key, SUM({SECS}) secs, SUM(skipped=0) n, MAX(at) last FROM plays"
+    );
+    Ok(OwnMixes {
+        part,
+        day: mix(
+            &format!(
+                "{group} WHERE skipped=0 AND at>=?1 AND {PART}=?2 GROUP BY artist_key, title_key
+                 ORDER BY SUM(1 + ({WEEKEND} = (SELECT {WEEKEND} FROM (SELECT ?3 at)))) DESC, secs DESC"
+            ),
+            &[&span(90), &part, &now],
+        )?,
+        repeat: mix(
+            &format!(
+                "{group} WHERE skipped=0 AND at>=?1 GROUP BY artist_key, title_key
+                 HAVING n>1 ORDER BY n DESC, secs DESC"
+            ),
+            &[&span(30)],
+        )?,
+        forgotten: mix(
+            &format!(
+                "{group} GROUP BY artist_key, title_key
+                 HAVING last<?1 AND n>2 ORDER BY n DESC, secs DESC"
+            ),
+            &[&span(90)],
+        )?,
+        year: mix(
+            &format!(
+                "{group} WHERE skipped=0 AND at BETWEEN ?1 AND ?2 GROUP BY artist_key, title_key
+                 ORDER BY n DESC, secs DESC"
+            ),
+            &[&span(380), &span(350)],
+        )?,
+    })
+}
+
+#[tauri::command(async)]
+pub fn own_mixes() -> Result<OwnMixes, String> {
+    crate::db::with_read(|c| mixes(c, crate::db::now_ms()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +359,44 @@ mod tests {
             [("liked", "The Band"), ("both", "Band"), ("lib", "Band")]
         );
         assert_eq!(rows[2].tags, ["gym"]);
+    }
+
+    #[test]
+    fn own_mixes_come_from_the_time_and_the_count_of_plays() {
+        let c = db();
+        let hour = |h: i64| h as f64 / 24.0;
+        let at = |id: &str, days: f64| {
+            c.execute(
+                "INSERT INTO plays(video_id,title,artist,duration,listened,at,artist_key,title_key)
+                 VALUES(?1,?1,'Band',200,100,?2,'band',?1)",
+                params![id, NOW - (days * DAY_MS as f64) as i64],
+            )
+            .unwrap();
+        };
+        for i in 0..8 {
+            at(&format!("now{i}"), 7.0);
+            at(&format!("other{i}"), 7.0 + hour(12));
+            for d in [100.0, 101.0, 102.0] {
+                at(&format!("gone{i}"), d);
+            }
+            at(&format!("then{i}"), 365.0);
+        }
+        at("now5", 14.0);
+        let ids = |v: &[LibTrack]| v.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        let m = mixes(&c, NOW).unwrap();
+        assert!(ids(&m.day).iter().all(|id| id.starts_with("now")));
+        assert_eq!((m.day.len(), m.day[0].id.as_str()), (8, "now5"));
+        assert!(
+            m.repeat.is_empty(),
+            "jeden utwór zagrany dwa razy to za mało"
+        );
+        assert!(ids(&m.forgotten).iter().all(|id| id.starts_with("gone")));
+        assert!(ids(&m.year).iter().all(|id| id.starts_with("then")));
+        assert_eq!((m.forgotten.len(), m.year.len()), (8, 8));
+        for i in 0..8 {
+            at(&format!("other{i}"), 1.0);
+        }
+        assert_eq!(mixes(&c, NOW).unwrap().repeat.len(), 9);
     }
 
     #[test]

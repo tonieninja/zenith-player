@@ -92,7 +92,7 @@ export function coverAttrs(
   const px = size === 'large' ? 544 : size === 'card' ? 480 : size === 'thumb' ? 120 : 240;
   if (!src)
     src = isYouTubeVideoId(track.id)
-      ? `${YTIMG}${track.id}/hqdefault.jpg`
+      ? `${YTIMG}${track.id}/${big ? 'hq720' : 'mqdefault'}.jpg`
       : fileCover(track.id, px) || FALLBACK_AVATAR;
   if (big && src.startsWith(YTIMG)) src = src.replace(/\/hqdefault\.jpg$/, '/hq720.jpg');
   const cached = cachedCoverUrl(src, px);

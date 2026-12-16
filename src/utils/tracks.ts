@@ -177,7 +177,7 @@ export function withCollectionMeta(
         .find((x) => x && !/^\d{4}$/.test(x) && !/^(album|single|singiel|ep)$/i.test(x)) ?? '')
     : '';
   const swap = (url: string | undefined) =>
-    !url || isPlaceholderCover(url) || (album && url.includes('i.ytimg.com/vi/'));
+    album && (!url || isPlaceholderCover(url) || url.includes('i.ytimg.com/vi/'));
   return items.map((i) => ({
     ...i,
     artist: albumArtist && i.artist === variousArtists ? albumArtist : i.artist,

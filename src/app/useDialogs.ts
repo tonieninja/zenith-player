@@ -28,6 +28,9 @@ export function useDialogs() {
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
   const [tweakTrack, setTweakTrack] = useState<Track | null>(null);
   const [scrobbleTrack, setScrobbleTrack] = useState<Track | null>(null);
+  const [creditsTrack, setCreditsTrack] = useState<Track | null>(null);
+  const [radioSeeds, setRadioSeeds] = useState<Track[] | null>(null);
+  const [tasteOpen, setTasteOpen] = useState(false);
   const [newCollectionFor, setNewCollectionFor] = useState<Track[] | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
 
@@ -63,6 +66,12 @@ export function useDialogs() {
     setTweakTrack,
     scrobbleTrack,
     setScrobbleTrack,
+    creditsTrack,
+    setCreditsTrack,
+    radioSeeds,
+    setRadioSeeds,
+    tasteOpen,
+    setTasteOpen,
     newCollectionFor,
     setNewCollectionFor,
     showOnboarding,
