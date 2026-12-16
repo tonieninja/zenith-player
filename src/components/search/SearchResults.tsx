@@ -114,7 +114,7 @@ export const SearchResults = memo(function SearchResults({
     [filter, items, keep, sections, hero]
   );
   const mixed = !filter || items.some((i) => i.type !== items[0]?.type);
-  const badge = (i: Track) => (mixed ? trackTypeLabel(i.type, t) : null);
+  const badge = (i: Track) => (mixed ? trackTypeLabel(i, t) : null);
 
   return (
     <>

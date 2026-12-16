@@ -177,7 +177,7 @@ export function useAudioEvents({
       const d = barDurationForTrack(durationRef.current, audio.duration, trusted);
       progressRef.current = t;
       if (d > 0) durationRef.current = d;
-      playLogTick(currentTrackIdRef.current ?? '', t, !audio.paused);
+      playLogTick(currentTrackIdRef.current ?? '', t, !audio.paused, trusted ? d : 0);
       syncLyricsAt(t);
 
       const nearId = currentTrackIdRef.current;

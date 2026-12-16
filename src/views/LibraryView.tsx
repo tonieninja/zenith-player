@@ -98,7 +98,7 @@ function LibrarySections({
             )}
             <ResultList
               items={section.items}
-              badge={(item) => (mixed ? trackTypeLabel(item.type, t) : null)}
+              badge={(item) => (mixed ? trackTypeLabel(item, t) : null)}
               remove={remove}
               onClick={(item, e) => {
                 if (collectionOf(item.id) !== null) return openPin(item);

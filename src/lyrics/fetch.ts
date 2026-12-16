@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { LyricsProvider, LyricsResult, Track } from '../api/youtube';
 import { lyricsFix } from './fixes';
+import { isEpisode } from '../utils/episodes';
 import { getLyricsPrefs, lyricsUpgrade } from './prefs';
 
 for (const key of [
@@ -14,7 +15,7 @@ for (const key of [
   localStorage.removeItem(key);
 }
 
-export type LyricsTrack = Pick<Track, 'id' | 'title' | 'artist' | 'durationSec'>;
+export type LyricsTrack = Pick<Track, 'id' | 'title' | 'artist' | 'durationSec' | 'show'>;
 
 export function getLyrics(
   track: LyricsTrack,
@@ -22,6 +23,7 @@ export function getLyrics(
   preferred?: LyricsProvider,
   onUpdate?: (res: LyricsResult) => void
 ): Promise<LyricsResult | null> {
+  if (isEpisode(track)) return Promise.resolve({ provider: 'Auto', text: null });
   const channel = new Channel<LyricsResult>();
   if (onUpdate) channel.onmessage = onUpdate;
   const fix = lyricsFix(track.id);

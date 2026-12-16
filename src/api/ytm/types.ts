@@ -19,6 +19,7 @@ export interface Track {
   historyToken?: string;
   suggested?: boolean;
   note?: string;
+  show?: string;
   own?: { plays: number; last: number | null };
 }
 

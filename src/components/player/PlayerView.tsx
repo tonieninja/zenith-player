@@ -27,6 +27,7 @@ import { useLyricsScale } from '../../lyrics/scale';
 import { saveVocalLevel } from '../../plugins/karaoke';
 import { withKey } from '../../plugins/keyboardShortcuts';
 import { isYouTubeVideoId } from '../../utils/covers';
+import { isEpisode } from '../../utils/episodes';
 import { lastFirst, lastPlaylist } from '../../utils/lastPlaylist';
 import { Watch } from '../../utils/live';
 import { isVideoTrackId } from '../../utils/tracks';
@@ -42,6 +43,7 @@ import { CinemaClock } from './CinemaClock';
 import { Comments } from './Comments';
 import { CoverLoop } from './CoverLoop';
 import { CoverVideo } from './CoverVideo';
+import { EpisodeAbout } from './EpisodeAbout';
 import { PlayerLyricsRail } from './PlayerLyricsRail';
 import { PlayerTabs } from './PlayerTabs';
 import { RelatedPanel } from './RelatedPanel';
@@ -145,9 +147,10 @@ export function PlayerView({
   const synced = lyrics?.synced;
   const wide = useMediaQuery('(min-width: 1600px)');
   const tab = wide && panelTab === 'lyrics' ? 'upnext' : panelTab;
+  const episode = isEpisode(currentTrack);
   return (
     <div
-      className={`content-scrollable player-view${lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}
+      className={`content-scrollable player-view${episode || lyricsLoading || lyrics?.synced?.length || lyrics?.text ? '' : ' no-lyrics'}${cinema.on && coverVideoShown && musicVideoOn ? ' with-video on-dark' : ''}`}
     >
       {cinema.on && <CinemaClock />}
       <div className="player-view-inner">
@@ -332,6 +335,7 @@ export function PlayerView({
             }
             active={tab}
             t={t}
+            episode={episode}
             onPick={setPanelTab}
           />
         )}
@@ -381,7 +385,23 @@ export function PlayerView({
           </div>
         )}
 
-        {(wide || cinema.on || tab === 'lyrics') && (
+        {episode && currentTrack && (wide || cinema.on || tab === 'lyrics') && (
+          <div className="player-col-lyrics">
+            <Watch live={duration}>
+              {(length) => (
+                <EpisodeAbout
+                  key={currentTrack.id}
+                  id={currentTrack.id}
+                  lang={lang}
+                  duration={length}
+                  onSeek={seekTo}
+                />
+              )}
+            </Watch>
+          </div>
+        )}
+
+        {!episode && (wide || cinema.on || tab === 'lyrics') && (
           <div className="player-col-lyrics">
             <div
               className="lyrics-panel-full"

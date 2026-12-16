@@ -27,7 +27,14 @@ export function ctxTrackAttr(
     Partial<
       Pick<
         Track,
-        'type' | 'artistId' | 'albumId' | 'album' | 'durationSec' | 'explicit' | 'historyToken'
+        | 'type'
+        | 'artistId'
+        | 'albumId'
+        | 'album'
+        | 'durationSec'
+        | 'explicit'
+        | 'historyToken'
+        | 'show'
       >
     >
 ): string | undefined {
@@ -44,6 +51,7 @@ export function ctxTrackAttr(
     durationSec: item.durationSec,
     explicit: item.explicit,
     historyToken: item.historyToken,
+    show: item.show,
   });
 }
 
@@ -73,6 +81,7 @@ export function parseCtxTrackAttr(raw: string | undefined | null): Track | null 
         durationSec: typeof track.durationSec === 'number' ? track.durationSec : undefined,
         explicit: track.explicit === true || undefined,
         historyToken: optString(track.historyToken),
+        show: typeof track.show === 'string' ? track.show : undefined,
       };
     }
   } catch {
@@ -96,8 +105,11 @@ const TYPE_LABEL_KEYS: Record<Track['type'], string> = {
   podcast: 'typePodcast',
 };
 
-export function trackTypeLabel(type: Track['type'], t: Record<string, string>): string {
-  return t[TYPE_LABEL_KEYS[type]] ?? type;
+export function trackTypeLabel(
+  { type, show }: Pick<Track, 'type' | 'show'>,
+  t: Record<string, string>
+): string {
+  return t[show === undefined ? TYPE_LABEL_KEYS[type] : 'typeEpisode'] ?? type;
 }
 
 export const BROWSE_MOOD_PREFIX = 'browse:';
@@ -137,7 +149,7 @@ export function sidebarClickPlan(track: Pick<Track, 'id' | 'type'>): { kind: Ite
 
 export function hasCollectionPage(id: string): boolean {
   const plain = toPlainPlaylistId(id);
-  return !plain.startsWith('RD') || /^RD(CLAK|TMAK)/.test(plain);
+  return !plain.startsWith('RD') || /^RD(CLAK|TMAK|PN$)/.test(plain);
 }
 
 export function itemClickPlan(

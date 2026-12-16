@@ -1101,6 +1101,7 @@
   "typeArtist": "Interpret",
   "typeProfile": "Profil",
   "typePodcast": "Podcast",
+  "typeEpisode": "Folge",
   "winMinimize": "Minimieren",
   "winMaximize": "Maximieren",
   "winRestore": "Wiederherstellen",
@@ -1401,5 +1402,17 @@
   "guestLibraryDesc": "Melde dich an, um hier deine YouTube-Music-Mediathek zu sehen.",
   "guestToAccount": "Vor der Anmeldung auf diesem Computer gespeichert: {n}",
   "guestMove": "Zum Konto hinzufügen",
-  "guestMoved": "Zur YouTube-Music-Mediathek hinzugefügt"
+  "guestMoved": "Zur YouTube-Music-Mediathek hinzugefügt",
+  "episodeLeft": "noch {n} Min.",
+  "episodeHeard": "Angehört",
+  "episodeAboutLoading": "Beschreibung wird geladen…",
+  "episodeAboutEmpty": "Diese Folge hat keine Beschreibung",
+  "episodeAboutFailed": "Beschreibung konnte nicht geladen werden",
+  "seekBack15": "15 Sekunden zurück",
+  "seekForward30": "30 Sekunden vor",
+  "ctxGoToPodcast": "Zum Podcast",
+  "ctxSaveForLater": "Für später speichern",
+  "episodesLater": "Folgen für später",
+  "episodeSaved": "In „Folgen für später“ gespeichert",
+  "newEpisodes": "Neue Folgen"
 }

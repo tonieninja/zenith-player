@@ -12,13 +12,13 @@ vi.mock('../components/Toast', () => ({
 
 import { guestArtists, inLibrary, type Track } from '../api/youtube';
 import { translations } from '../i18n';
+import { rememberEpisode } from '../utils/episodes';
 import { guestSections, saveAsGuest, useGuestLibrary } from '../utils/guestLibrary';
 
-const t = translations.en;
 const item = (id: string, type: Track['type']) =>
   ({ id, type, title: id, artist: 'A', cover: '', coverLarge: 'x' }) as Track;
 const shown = async (c: Parameters<typeof guestSections>[0], favs: Track[] = []) =>
-  (await guestSections(c, favs, t)).map((s) => `${s.title}:${s.items.map((x) => x.id).join()}`);
+  (await guestSections(c, favs, 'en')).map((s) => `${s.title}:${s.items.map((x) => x.id).join()}`);
 
 function Guest({ on }: { on: boolean }) {
   useGuestLibrary('en', on, !on);
@@ -58,6 +58,21 @@ it('keeps albums, playlists and artists without an account, newest first', async
   expect(inLibrary('OLAK5uy_a')).toBe(false);
 });
 
+it('saved podcasts come with their newest episodes, without the ones already played', async () => {
+  invoke.mockImplementation(async (_: string, args: { browseId: string }) => ({
+    tracks: [1, 2, 3, 4].map((n) => item(`${args.browseId}-${n}`, 'track')),
+    albumArtist: `Show ${args.browseId}`,
+  }));
+  for (const id of ['MPSPa', 'MPSPb']) saveAsGuest(id, item(id, 'podcast'));
+  rememberEpisode({ id: 'MPSPb-1', show: 'MPSPb' }, 600, 600);
+  const [fresh, shows] = await guestSections('podcasts', [], 'en');
+  expect(fresh.title).toBe('New episodes');
+  expect(fresh.items.map((x) => x.id).join()).toBe('MPSPa-1,MPSPb-2,MPSPa-2,MPSPb-3,MPSPa-3');
+  expect(fresh.items[0]).toMatchObject({ artist: 'Show MPSPa', show: 'MPSPa' });
+  expect([shows.title, ...shows.items.map((x) => x.id)]).toEqual(['Podcasts', 'MPSPb', 'MPSPa']);
+  for (const id of ['MPSPa', 'MPSPb']) saveAsGuest(id, null);
+});
+
 it('history comes from this computer', async () => {
   invoke.mockResolvedValue([item('v', 'track')]);
   expect(await shown('history')).toEqual(['History:v']);
@@ -76,7 +91,7 @@ it('after signing in the account counts, and moving there is a click away', asyn
     'ytm_action',
     expect.objectContaining({ endpoint: 'subscription/subscribe' })
   );
-  expect(toasts.at(-1)?.text).toBe(t.guestMoved);
+  expect(toasts.at(-1)?.text).toBe(translations.en.guestMoved);
   expect(await shown('artists')).toEqual([]);
 });
 

@@ -224,6 +224,12 @@ export async function addTracks(
   }
 }
 
+export async function saveEpisode(videoId: string, lang: Language) {
+  const actions = [{ action: 'ACTION_ADD_VIDEO', addedVideoId: videoId }];
+  await ytmAction('browse/edit_playlist', { playlistId: 'SE', actions }, lang);
+  invalidateLibraryCache();
+}
+
 export async function addMissingTracks(id: string, videoIds: string[], lang: Language) {
   const have = new Set((await loadPlaylistDetails(id, lang)).entries.map((e) => e.videoId));
   const missing = [...new Set(videoIds)].filter((v) => !have.has(v));

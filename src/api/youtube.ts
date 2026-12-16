@@ -80,6 +80,7 @@ export {
 } from './ytm/twins';
 export { getAudioStream } from './ytm/stream';
 export {
+  newestEpisodes,
   playlistSuggestions,
   prefetchPlaylist,
   loadPlaylistItems,
