@@ -4,24 +4,23 @@ import { storedFlag } from '../lyrics/flag';
 export const scrobbleMainArtist = storedFlag('zenith_scrobble_main');
 export const lastfmLove = storedFlag('zenith_lastfm_love');
 const KEY = 'zenith_scrobble_fixes';
+const APPS = 'zenith_scrobble_apps';
 
 export type ScrobbleFix = { artist?: string; track?: string; album?: string };
 
-function all(): Record<string, ScrobbleFix> {
+function read<T>(key: string): Record<string, T> {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(KEY) || '{}');
-    return v && typeof v === 'object' && !Array.isArray(v)
-      ? (v as Record<string, ScrobbleFix>)
-      : {};
+    const v: unknown = JSON.parse(localStorage.getItem(key) || '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, T>) : {};
   } catch {
     return {};
   }
 }
 
-export const getScrobbleFix = (id: string): ScrobbleFix => all()[id] ?? {};
+export const getScrobbleFix = (id: string): ScrobbleFix => read<ScrobbleFix>(KEY)[id] ?? {};
 
 export function saveScrobbleFix(id: string, fix: ScrobbleFix) {
-  const songs = all();
+  const songs = read<ScrobbleFix>(KEY);
   const kept = Object.entries(fix).flatMap(([k, v]) => (v?.trim() ? [[k, v.trim()]] : []));
   if (kept.length) songs[id] = Object.fromEntries(kept) as ScrobbleFix;
   else delete songs[id];
@@ -32,3 +31,19 @@ export const scrobblePreview = (t: { id: string; title: string; artist: string; 
   invoke<Required<ScrobbleFix>>('scrobble_preview', {
     t: { video_id: t.id, track: t.title, artist: t.artist, album: t.album },
   });
+
+export interface OtherPlayer {
+  app: string;
+  name: string;
+  title: string;
+  artist: string;
+}
+export const otherPlayers = () => invoke<OtherPlayer[]>('other_players');
+
+export const scrobbledApps = () => read<string>(APPS);
+export function scrobbleApp(app: string, name: string, on: boolean) {
+  const next = { ...scrobbledApps(), [app]: name };
+  if (!on) delete next[app];
+  localStorage.setItem(APPS, JSON.stringify(next));
+  return next;
+}

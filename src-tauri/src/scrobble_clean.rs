@@ -205,7 +205,7 @@ fn split_title(artist: &str, title: &str, channel: bool) -> Option<(String, Stri
     (channel || with_guests).then(|| (head.to_string(), tail.to_string()))
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Clone, Deserialize, Default)]
 pub struct Listen {
     pub artist: String,
     pub track: String,
@@ -213,6 +213,8 @@ pub struct Listen {
     pub duration: Option<u32>,
     pub timestamp: Option<u64>,
     pub video_id: Option<String>,
+    #[serde(skip)]
+    pub player: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]

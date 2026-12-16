@@ -43,6 +43,7 @@ mod mpris;
 mod native_audio;
 mod notify;
 mod opus_tags;
+mod other_players;
 mod perf;
 mod player;
 mod player_js;
@@ -1119,6 +1120,7 @@ pub fn run() {
             innertube::restore_restricted();
             region::restore();
             user_plugins::init(app.handle());
+            other_players::watch(app.handle());
             let relay = app.handle().clone();
             if cfg!(windows) {
                 relay::init(&relay);
@@ -1282,6 +1284,7 @@ pub fn run() {
             perf::perf_marks,
             native_audio::zaudio_available,
             recognize::recognize_toggle,
+            other_players::other_players,
             native_audio::zaudio_duck,
             native_audio::zaudio_duck_meter,
             native_audio::vis::zaudio_spectrum,
