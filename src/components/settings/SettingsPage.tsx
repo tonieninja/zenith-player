@@ -60,6 +60,7 @@ import {
   ColorOptions,
   FontSetting,
   GlassSelect,
+  SkinSelect,
   ThemeSelect,
   ZoomSelect,
 } from '../AppearanceSetting';
@@ -514,6 +515,12 @@ function SettingBody(p: BodyProps): ReactNode {
       return (
         <SettingRow t={t} name={name} desc={desc}>
           <ThemeSelect t={t} />
+        </SettingRow>
+      );
+    case 'skin':
+      return (
+        <SettingRow t={t} name={name} desc={desc}>
+          <SkinSelect t={t} />
         </SettingRow>
       );
     case 'colors':

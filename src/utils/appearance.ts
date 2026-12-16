@@ -13,6 +13,7 @@ const COLOR: Record<ColorKind, string> = {
 const SOURCE = 'zenith_color_source';
 const SYSTEM_ACCENT = 'zenith_system_accent';
 const GLASS = 'zenith_glass';
+const SKIN = 'zenith_skin';
 const FONT = 'zenith_font';
 const APP_ICON = 'zenith_app_icon';
 export const DEFAULT_SECONDARY = '#4d8cff';
@@ -31,6 +32,10 @@ const storedHex = (key: string) => {
 };
 
 export const readColor = (kind: ColorKind) => storedHex(COLOR[kind]);
+
+export const SKINS = ['cupertino', 'fluent', 'retro', 'contrast'] as const;
+export type Skin = 'zenith' | (typeof SKINS)[number];
+export const readSkin = (): Skin => SKINS.find((s) => s === localStorage.getItem(SKIN)) ?? 'zenith';
 
 export type Glass = 'off' | 'mica' | 'acrylic';
 export const onWindows = () => /\bWindows\b/.test(navigator.userAgent);
@@ -61,8 +66,13 @@ const isLight = () => {
   return theme === 'light' || (theme === 'system' && !!system()?.matches);
 };
 
-export const defaultColor = (kind: ColorKind) =>
-  kind === 'secondary' ? DEFAULT_SECONDARY : isLight() ? '#161a29' : '#ffffff';
+export function defaultColor(kind: ColorKind) {
+  const name = kind === 'primary' ? '--skin-primary' : '--skin-accent-2';
+  const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  if (/^#[0-9a-f]{3}$/i.test(hex)) return hex.replace(/[0-9a-f]/gi, '$&$&');
+  if (/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  return kind === 'secondary' ? DEFAULT_SECONDARY : isLight() ? '#161a29' : '#ffffff';
+}
 
 function setVar(name: string, value: string | null) {
   const { style } = document.documentElement;
@@ -123,6 +133,9 @@ export function applyAppearance() {
   const light = isLight();
   if (light) document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
+  const skin = readSkin();
+  if (skin === 'zenith') delete document.documentElement.dataset.skin;
+  else document.documentElement.dataset.skin = skin;
   const secondary =
     (readSource() === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary');
   const glass = readGlass();
@@ -139,6 +152,12 @@ export function applyAppearance() {
 
 export function setTheme(theme: Theme) {
   localStorage.setItem(THEME, theme);
+  applyAppearance();
+}
+
+export function setSkin(skin: Skin) {
+  if (skin === 'zenith') localStorage.removeItem(SKIN);
+  else localStorage.setItem(SKIN, skin);
   applyAppearance();
 }
 
@@ -192,7 +211,7 @@ export function setSystemAccent(hex: string | null) {
 export function setupAppearance() {
   applyAppearance();
   system()?.addEventListener('change', applyAppearance);
-  const keys = [THEME, SOURCE, SYSTEM_ACCENT, FONT, ...Object.values(COLOR)];
+  const keys = [THEME, SKIN, SOURCE, SYSTEM_ACCENT, FONT, ...Object.values(COLOR)];
   window.addEventListener('storage', (e) => {
     if (e.key && keys.includes(e.key)) applyAppearance();
   });
