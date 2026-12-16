@@ -1,8 +1,6 @@
 import { ChevronLeft, ListMusic, Music2, X } from 'lucide-react';
-import { pushToast } from '../Toast';
 import { ModalOverlay } from '../ui/ModalOverlay';
 import { fill } from './format';
-import { PlaylistImport } from './PlaylistImport';
 import { PmActions } from './PmActions';
 import { PmHead } from './PmHead';
 import { PmSelbar } from './PmSelbar';
@@ -13,7 +11,7 @@ import { type PlaylistManagerProps, usePlaylistManager } from './usePlaylistMana
 import './PlaylistManager.css';
 
 export function PlaylistManager(props: PlaylistManagerProps) {
-  const { lang, importLink, onClose, onChanged } = props;
+  const { lang, onClose } = props;
   const pm = usePlaylistManager(props);
   const {
     t,
@@ -28,9 +26,6 @@ export function PlaylistManager(props: PlaylistManagerProps) {
     tracksRef,
     spotifyOpen,
     setSpotifyOpen,
-    importOpen,
-    setImportOpen,
-    refreshLists,
     active,
     dirty,
     entries,
@@ -140,18 +135,6 @@ export function PlaylistManager(props: PlaylistManagerProps) {
             description={details?.description ?? ''}
             entries={entries}
             onClose={() => setSpotifyOpen(false)}
-          />
-        )}
-        {importOpen && (
-          <PlaylistImport
-            lang={lang}
-            initialLink={importLink}
-            onClose={() => setImportOpen(false)}
-            onImported={(name) => {
-              pushToast(fill(t.pmSpotifyImported, { name }), 'success');
-              void refreshLists();
-              onChanged?.();
-            }}
           />
         )}
       </div>

@@ -112,6 +112,11 @@
       "Minutos, artistas y canciones más escuchados, rachas y horas a las que escuchas, calculado en tu ordenador."
     ],
     [
+      "Cámbiate desde Spotify",
+      "me gusta · listas",
+      "Las canciones que te gustan llegan en el mismo orden, con todas tus listas. Las coincidencias dudosas esperan tu decisión. <a>Cómo funciona</a>"
+    ],
+    [
       "Funciones opcionales",
       "{features}",
       "Last.fm, ListenBrainz, Discord, fundido, ecualizador, minirreproductor. La mayoría están apagadas hasta que las actives, y puedes añadir complementos que escribas tú."
@@ -326,5 +331,35 @@
     "heading": "Aquí no suena nada",
     "text": "Esta página no existe o ha cambiado de sitio.",
     "home": "Ir al inicio"
+  },
+  "moving": {
+    "title": "Pásate de Spotify a YouTube Music con Zenith Player",
+    "description": "Lleva gratis tus canciones favoritas y listas de Spotify a YouTube Music: mismo orden, tú revisas las coincidencias dudosas y, si se interrumpe, sigue donde se quedó.",
+    "heading": "Cámbiate desde Spotify <em>y conserva tu música</em>",
+    "intro": "En Zenith abre Ajustes, Biblioteca y archivos, Trae tu música. Es gratis, no hay límite de canciones y todo se hace en tu ordenador.",
+    "waysTitle": "Tres caminos",
+    "ways": [
+      [
+        "Tu archivo de datos",
+        "Pide los «datos de la cuenta» en la <a>página de privacidad de Spotify</a>. El ZIP llega por correo en unos días y contiene las canciones que te gustan y todas tus listas. Elígelo en Zenith. También sirven los CSV de Exportify o TuneMyMusic."
+      ],
+      [
+        "Un enlace",
+        "Las listas y álbumes públicos funcionan al momento: pega el enlace. Sin una cuenta conectada, Spotify solo muestra las primeras 100 canciones de una lista."
+      ],
+      [
+        "Tu cuenta",
+        "Conecta Spotify con el client ID de una app gratuita que creas en developer.spotify.com. Así Zenith lee directamente tus canciones y listas."
+      ]
+    ],
+    "nextTitle": "Qué pasa después",
+    "next": [
+      "Zenith busca cada canción en YouTube Music. Si está en cinco listas, la busca una sola vez.",
+      "Si ningún resultado es claro, ves los más parecidos y eliges el correcto o la dejas fuera. Nada desaparece en silencio: al final hay una lista de las canciones que YouTube Music no tiene.",
+      "Cierra la ventana o toda la aplicación cuando quieras. Seguirá desde la misma canción.",
+      "Con la sesión iniciada, las canciones van a tus me gusta y listas de YouTube Music. Sin cuenta se quedan en Zenith, en tu ordenador."
+    ],
+    "othersTitle": "No solo Spotify",
+    "others": "La misma ventana acepta enlaces de Apple Music, Deezer y TIDAL, una lista de canciones pegada, tu historial de YouTube Music de Google Takeout y carpetas con tus archivos."
   }
 }

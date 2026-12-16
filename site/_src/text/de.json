@@ -112,6 +112,11 @@
       "Minuten, meistgehörte Künstler und Songs, Serien und Uhrzeiten, berechnet auf deinem Computer."
     ],
     [
+      "Von Spotify wechseln",
+      "Lieblingssongs · Playlists",
+      "Deine Lieblingssongs kommen in derselben Reihenfolge mit, dazu alle Playlists. Bei unsicheren Treffern entscheidest du. <a>So geht's</a>"
+    ],
+    [
       "Optionale Funktionen",
       "{features}",
       "Last.fm, ListenBrainz, Discord, Überblenden, Equalizer, Mini-Player. Das meiste bleibt aus, bis du es einschaltest, und du kannst selbst geschriebene Plugins hinzufügen."
@@ -331,5 +336,35 @@
     "heading": "Hier spielt nichts",
     "text": "Diese Seite gibt es nicht oder sie ist umgezogen.",
     "home": "Zur Startseite"
+  },
+  "moving": {
+    "title": "Mit Zenith Player von Spotify zu YouTube Music wechseln",
+    "description": "Lieblingssongs und Playlists kostenlos von Spotify zu YouTube Music umziehen: gleiche Reihenfolge, unsichere Treffer prüfst du selbst, und nach einer Pause geht es an derselben Stelle weiter.",
+    "heading": "Von Spotify wechseln <em>und die Musik behalten</em>",
+    "intro": "Öffne in Zenith Einstellungen, Bibliothek und Dateien, Musik umziehen. Das ist kostenlos, ohne Songlimit, und alles läuft auf deinem Computer.",
+    "waysTitle": "Drei Wege",
+    "ways": [
+      [
+        "Deine Datendatei",
+        "Fordere auf der <a>Datenschutzseite von Spotify</a> deine „Kontodaten“ an. Die ZIP-Datei kommt innerhalb weniger Tage per E-Mail und enthält Lieblingssongs und alle Playlists. Wähle sie in Zenith aus. CSV-Dateien von Exportify oder TuneMyMusic gehen auch."
+      ],
+      [
+        "Ein Link",
+        "Öffentliche Playlists und Alben gehen sofort: Link einfügen. Ohne verbundenes Konto zeigt Spotify nur die ersten 100 Songs einer Liste."
+      ],
+      [
+        "Dein Konto",
+        "Verbinde Spotify mit der Client-ID einer kostenlosen App, die du auf developer.spotify.com anlegst. Dann liest Zenith Lieblingssongs und Playlists direkt."
+      ]
+    ],
+    "nextTitle": "Wie es weitergeht",
+    "next": [
+      "Zenith sucht jeden Song auf YouTube Music. Steht ein Song in fünf Playlists, wird er einmal gesucht.",
+      "Ist kein Treffer eindeutig, siehst du die ähnlichsten und wählst den richtigen oder lässt ihn weg. Nichts verschwindet still: Am Ende steht eine Liste der Songs, die YouTube Music nicht hat.",
+      "Du kannst das Fenster oder die ganze App jederzeit schließen. Es geht beim selben Song weiter.",
+      "Mit Anmeldung landen die Songs in deinen Likes und Playlists auf YouTube Music. Ohne Konto bleiben sie in Zenith auf deinem Computer."
+    ],
+    "othersTitle": "Nicht nur Spotify",
+    "others": "Dasselbe Fenster nimmt Links von Apple Music, Deezer und TIDAL, eine eingefügte Songliste, deinen YouTube-Music-Verlauf aus Google Takeout und Ordner mit eigenen Dateien."
   }
 }

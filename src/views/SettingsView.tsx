@@ -53,7 +53,7 @@ export function SettingsView({
   const { handleItemClick } = playItems;
   const { libAuthed, libAccount } = library;
   const { handleLogin, importBrowserSession } = account;
-  const { setLogoutAsk, setPmOpen, setTasteOpen, setShowOnboarding } = dialogs;
+  const { setLogoutAsk, setPmOpen, setTasteOpen, setMoveLink, setShowOnboarding } = dialogs;
   const { changeLanguage, changeRegion, showShelf } = home;
   const { hiddenShelves } = feeds;
   const {
@@ -80,6 +80,7 @@ export function SettingsView({
         onSignIn={() => void handleLogin()}
         onSignOut={() => setLogoutAsk(true)}
         onTaste={() => setTasteOpen(true)}
+        onMoveMusic={() => setMoveLink('')}
         onImportSession={importBrowserSession}
         onRememberLogin={persistSessionIfWanted}
         discordClientId={discordClientId}

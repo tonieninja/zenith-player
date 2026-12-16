@@ -112,6 +112,11 @@
       "Minuti, artisti e brani più ascoltati, serie e orari di ascolto, calcolati sul tuo computer."
     ],
     [
+      "Passa da Spotify",
+      "brani preferiti · playlist",
+      "I brani che ti piacciono arrivano nello stesso ordine, con tutte le playlist. Le corrispondenze incerte aspettano la tua scelta. <a>Come funziona</a>"
+    ],
+    [
       "Funzioni opzionali",
       "{features}",
       "Last.fm, ListenBrainz, Discord, dissolvenza, equalizzatore, mini player. Quasi tutte restano spente finché non le accendi, e puoi aggiungere plugin scritti da te."
@@ -326,5 +331,35 @@
     "heading": "Qui non suona niente",
     "text": "Questa pagina non esiste o è stata spostata.",
     "home": "Vai alla pagina iniziale"
+  },
+  "moving": {
+    "title": "Passa da Spotify a YouTube Music con Zenith Player",
+    "description": "Trasferisci gratis brani preferiti e playlist da Spotify a YouTube Music: stesso ordine, le corrispondenze incerte le controlli tu e, se si interrompe, riprende da dove era rimasto.",
+    "heading": "Passa da Spotify <em>e tieni la tua musica</em>",
+    "intro": "In Zenith apri Impostazioni, Libreria e file, Trasferisci la tua musica. È gratis, senza limiti di brani, e tutto avviene sul tuo computer.",
+    "waysTitle": "Tre strade",
+    "ways": [
+      [
+        "Il tuo file di dati",
+        "Chiedi i «dati dell'account» nella <a>pagina sulla privacy di Spotify</a>. Lo ZIP arriva per email entro pochi giorni e contiene i brani che ti piacciono e tutte le playlist. Sceglilo in Zenith. Vanno bene anche i CSV di Exportify o TuneMyMusic."
+      ],
+      [
+        "Un link",
+        "Playlist e album pubblici funzionano subito: incolla il link. Senza un account collegato Spotify mostra solo i primi 100 brani di una lista."
+      ],
+      [
+        "Il tuo account",
+        "Collega Spotify con il client ID di un'app gratuita creata su developer.spotify.com. Zenith leggerà direttamente brani preferiti e playlist."
+      ]
+    ],
+    "nextTitle": "Cosa succede dopo",
+    "next": [
+      "Zenith cerca ogni brano su YouTube Music. Un brano presente in cinque playlist viene cercato una volta sola.",
+      "Se nessun risultato è sicuro, vedi i più simili e scegli quello giusto o lo lasci fuori. Niente sparisce in silenzio: alla fine c'è l'elenco dei brani che YouTube Music non ha.",
+      "Chiudi la finestra o tutta l'app quando vuoi. Il trasferimento riprende dallo stesso brano.",
+      "Con l'accesso fatto, i brani finiscono nei Mi piace e nelle playlist di YouTube Music. Senza account restano in Zenith sul tuo computer."
+    ],
+    "othersTitle": "Non solo Spotify",
+    "others": "La stessa finestra accetta link di Apple Music, Deezer e TIDAL, un elenco di brani incollato, la cronologia di YouTube Music da Google Takeout e cartelle con i tuoi file."
   }
 }

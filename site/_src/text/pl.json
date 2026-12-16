@@ -112,6 +112,11 @@
       "Minuty, najczęstsi wykonawcy i utwory, serie i godziny, w których słuchasz, liczone na twoim komputerze."
     ],
     [
+      "Przejdź ze Spotify",
+      "polubione · playlisty",
+      "Polubione utwory przechodzą w tej samej kolejności, razem ze wszystkimi playlistami. Niepewne dopasowania czekają na twój wybór. <a>Jak to działa</a>"
+    ],
+    [
       "Funkcje do wyboru",
       "{features}",
       "Last.fm, ListenBrainz, Discord, płynne przejścia, korektor, miniodtwarzacz. Większość jest wyłączona, dopóki ich nie włączysz, a do tego możesz dodać własne wtyczki."
@@ -326,5 +331,35 @@
     "heading": "Tu nic nie gra",
     "text": "Ta strona nie istnieje albo została przeniesiona.",
     "home": "Na stronę główną"
+  },
+  "moving": {
+    "title": "Przejdź ze Spotify na YouTube Music z Zenith Player",
+    "description": "Przenieś za darmo polubione utwory i playlisty ze Spotify do YouTube Music: ta sama kolejność, niepewne dopasowania sprawdzasz sam, a przerwany transfer rusza od tego samego miejsca.",
+    "heading": "Przejdź ze Spotify <em>i zachowaj swoją muzykę</em>",
+    "intro": "W Zenith otwórz Ustawienia, Biblioteka i pliki, Przenieś swoją muzykę. To nic nie kosztuje, nie ma limitu utworów, a całość robi się na twoim komputerze.",
+    "waysTitle": "Trzy drogi",
+    "ways": [
+      [
+        "Plik z twoimi danymi",
+        "Poproś o „Dane konta” na <a>stronie prywatności Spotify</a>. ZIP przychodzi mailem w ciągu kilku dni i ma polubione utwory oraz każdą playlistę. Wybierz go w Zenith. Działają też pliki CSV z Exportify i TuneMyMusic."
+      ],
+      [
+        "Link",
+        "Publiczne playlisty i albumy działają od razu: wklej link. Bez połączonego konta Spotify pokazuje tylko pierwsze 100 utworów listy."
+      ],
+      [
+        "Twoje konto",
+        "Połącz Spotify przez client ID darmowej aplikacji, którą zakładasz na developer.spotify.com. Zenith odczyta wtedy polubione i playlisty bezpośrednio."
+      ]
+    ],
+    "nextTitle": "Co dzieje się dalej",
+    "next": [
+      "Zenith szuka każdego utworu w YouTube Music. Utwór, który jest na pięciu playlistach, szuka raz.",
+      "Gdy żaden wynik nie jest pewny, widzisz najbliższe i wybierasz właściwy albo go pomijasz. Nic nie znika po cichu: na końcu jest lista utworów, których YouTube Music nie ma.",
+      "Okno albo cały program możesz zamknąć w dowolnej chwili. Przenoszenie ruszy od tego samego utworu.",
+      "Po zalogowaniu utwory trafiają do polubionych i playlist w YouTube Music. Bez konta zostają w Zenith na twoim komputerze."
+    ],
+    "othersTitle": "Nie tylko Spotify",
+    "others": "To samo okno przyjmuje linki z Apple Music, Deezera i TIDAL-a, wklejoną listę utworów, historię YouTube Music z Google Takeout i foldery z własnymi plikami."
   }
 }

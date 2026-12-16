@@ -155,7 +155,7 @@ export function home({ t, lang, release, checked }) {
       <ol class="tracks">
         ${t.tracks.map(
           ([name, len, text]) =>
-            `<li><h3>${name}</h3><span class="len">${len}</span><p>${text}</p></li>`
+            `<li><h3>${name}</h3><span class="len">${len}</span><p>${text.replace('<a>', '<a href="spotify/">')}</p></li>`
         )}
       </ol>
     </section>

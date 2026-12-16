@@ -112,6 +112,11 @@
       "Minutes, top artists and songs, streaks and the hours you listen, worked out on your computer."
     ],
     [
+      "Switch from Spotify",
+      "likes · playlists",
+      "Your liked songs come over in the same order, with all your playlists. Songs Zenith isn't sure about wait for your choice. <a>How it works</a>"
+    ],
+    [
       "Optional features",
       "{features}",
       "Last.fm, ListenBrainz, Discord, crossfade, an equalizer, a mini player. Most stay off until you turn them on, and you can add plugins you write yourself."
@@ -336,5 +341,35 @@
     "heading": "Nothing plays here",
     "text": "This page doesn't exist, or it moved.",
     "home": "Go to the start page"
+  },
+  "moving": {
+    "title": "Switch from Spotify to YouTube Music with Zenith Player",
+    "description": "Move liked songs and playlists from Spotify to YouTube Music for free: same order, unsure matches checked by you, and it goes on where it stopped.",
+    "heading": "Switch from Spotify <em>and keep your music</em>",
+    "intro": "In Zenith open Settings, Library and files, Move your music. It's free, there's no song limit, and the whole job runs on your computer.",
+    "waysTitle": "Three ways in",
+    "ways": [
+      [
+        "Your data file",
+        "Ask for “Account data” on <a>Spotify's privacy page</a>. The ZIP comes by email within a few days and holds your liked songs and every playlist. Pick it in Zenith. CSV files from Exportify or TuneMyMusic work too."
+      ],
+      [
+        "A link",
+        "Public playlists and albums work right away: paste the link. Without a connected account Spotify shows only the first 100 songs of a list."
+      ],
+      [
+        "Your account",
+        "Connect Spotify with the client ID of a free app you make on developer.spotify.com. Zenith then reads liked songs and playlists directly."
+      ]
+    ],
+    "nextTitle": "What happens next",
+    "next": [
+      "Zenith looks up every song on YouTube Music. The same song in five playlists is looked up once.",
+      "If no result is a clear match, you see the closest ones and pick the right one or leave it out. Nothing disappears quietly: at the end there's a list of songs YouTube Music doesn't have.",
+      "Close the window or the whole app whenever you like. The job goes on from the same song.",
+      "Signed in, the songs land in your YouTube Music likes and playlists. Without an account they stay in Zenith on your computer."
+    ],
+    "othersTitle": "Not only Spotify",
+    "others": "The same window takes links from Apple Music, Deezer and TIDAL, a pasted list of songs, your YouTube Music history from Google Takeout and folders with your own files."
   }
 }

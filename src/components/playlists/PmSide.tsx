@@ -17,7 +17,7 @@ export function PmSide({ pm }: { pm: PlaylistManagerState }) {
     setKind,
     activeId,
     busy,
-    setImportOpen,
+    onImport,
     shown,
     openPlaylist,
     createNew,
@@ -50,10 +50,10 @@ export function PmSide({ pm }: { pm: PlaylistManagerState }) {
         </button>
         <button
           className="pm-btn"
-          onClick={() => setImportOpen(true)}
+          onClick={onImport}
           disabled={busy}
-          title={t.pmImportTitle}
-          aria-label={t.pmImportTitle}
+          title={t.moveTitle}
+          aria-label={t.moveTitle}
         >
           <Import size={15} />
         </button>

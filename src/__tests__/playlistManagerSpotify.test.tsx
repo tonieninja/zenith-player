@@ -6,13 +6,9 @@ const load = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({
   invoke: vi.fn(async (cmd: string) => (cmd === 'spotify_token_load' ? load() : null)),
 }));
-vi.mock('../api/playlistManager', async (orig) => ({
-  ...(await orig<typeof import('../api/playlistManager')>()),
-  listAllPlaylists: vi.fn(async () => []),
-}));
 
 import { initSpotifyToken } from '../api/spotify';
-import { PlaylistManager } from '../components/playlists/PlaylistManager';
+import { MoveMusic } from '../components/playlists/MoveMusic';
 
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
 
@@ -20,12 +16,9 @@ async function importDialogText() {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const root = createRoot(host);
-  await act(async () =>
-    root.render(<PlaylistManager lang="en" ownerName={null} onClose={() => {}} onPlay={() => {}} />)
-  );
+  await act(async () => root.render(<MoveMusic lang="en" onClose={() => {}} />));
   await flush();
-  const open = document.querySelector<HTMLButtonElement>('button[aria-label="Import a playlist"]')!;
-  await act(async () => open.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('.move-source')!.click());
   await flush();
   const text = document.querySelector('.pm-import-account')?.textContent ?? '';
   act(() => root.unmount());

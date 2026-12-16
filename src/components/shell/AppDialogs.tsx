@@ -43,6 +43,9 @@ const CreditsDialog = lazy(() =>
 const ArtistRadioDialog = lazy(() =>
   import('../ArtistRadioDialog').then((m) => ({ default: m.ArtistRadioDialog }))
 );
+const MoveMusic = lazy(() =>
+  import('../playlists/MoveMusic').then((m) => ({ default: m.MoveMusic }))
+);
 const TastePicker = lazy(() => import('../TastePicker').then((m) => ({ default: m.TastePicker })));
 const TagsDialog = lazy(() =>
   import('../library/TagsDialog').then((m) => ({ default: m.TagsDialog }))
@@ -146,9 +149,9 @@ export function AppDialogs({
     newCollectionFor,
     setNewCollectionFor,
     pmOpen,
-    pmLink,
+    moveLink,
+    setMoveLink,
     setPmOpen,
-    setPmLink,
     nerdOpen,
     setNerdOpen,
     keysOpen,
@@ -279,15 +282,11 @@ export function AppDialogs({
           <PlaylistManager
             lang={lang}
             ownerName={libAccount?.name ?? null}
-            importLink={pmLink ?? undefined}
-            onClose={() => {
-              setPmOpen(false);
-              setPmLink(null);
-            }}
+            onImport={() => setMoveLink('')}
+            onClose={() => setPmOpen(false)}
             onSessionExpired={() => {
               expireSession();
               setPmOpen(false);
-              setPmLink(null);
             }}
             onPlay={(tracks, index, title) => {
               if (tracks[index]) handleItemClick(tracks[index], title, tracks);
@@ -297,6 +296,11 @@ export function AppDialogs({
               if (change?.deletedId) leaveDeletedPlaylist(change.deletedId);
             }}
           />
+        </Suspense>
+      )}
+      {moveLink !== null && (
+        <Suspense fallback={null}>
+          <MoveMusic lang={lang} link={moveLink} onClose={() => setMoveLink(null)} />
         </Suspense>
       )}
       {nerdOpen && (

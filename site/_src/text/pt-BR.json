@@ -112,6 +112,11 @@
       "Minutos, artistas e músicas mais ouvidos, sequências e horários em que você escuta, calculados no seu computador."
     ],
     [
+      "Venha do Spotify",
+      "curtidas · playlists",
+      "Suas músicas curtidas chegam na mesma ordem, com todas as playlists. As dúvidas esperam a sua escolha. <a>Como funciona</a>"
+    ],
+    [
       "Recursos opcionais",
       "{features}",
       "Last.fm, ListenBrainz, Discord, crossfade, equalizador, miniplayer. A maioria fica desligada até você ligar, e dá para adicionar plugins escritos por você."
@@ -331,5 +336,35 @@
     "heading": "Nada toca aqui",
     "text": "Esta página não existe ou mudou de lugar.",
     "home": "Ir para o início"
+  },
+  "moving": {
+    "title": "Troque o Spotify pelo YouTube Music com o Zenith Player",
+    "description": "Leve de graça suas músicas curtidas e playlists do Spotify para o YouTube Music: mesma ordem, as dúvidas você confere e, se parar, continua de onde estava.",
+    "heading": "Saia do Spotify <em>e leve sua música</em>",
+    "intro": "No Zenith, abra Configurações, Biblioteca e arquivos, Traga sua música. É grátis, sem limite de músicas, e tudo acontece no seu computador.",
+    "waysTitle": "Três caminhos",
+    "ways": [
+      [
+        "Seu arquivo de dados",
+        "Peça os “dados da conta” na <a>página de privacidade do Spotify</a>. O ZIP chega por e-mail em alguns dias e traz as músicas curtidas e todas as playlists. Escolha o arquivo no Zenith. CSVs do Exportify ou do TuneMyMusic também servem."
+      ],
+      [
+        "Um link",
+        "Playlists e álbuns públicos funcionam na hora: cole o link. Sem uma conta conectada, o Spotify mostra só as primeiras 100 músicas de uma lista."
+      ],
+      [
+        "Sua conta",
+        "Conecte o Spotify com o client ID de um app gratuito criado em developer.spotify.com. Aí o Zenith lê as curtidas e as playlists direto."
+      ]
+    ],
+    "nextTitle": "O que acontece depois",
+    "next": [
+      "O Zenith procura cada música no YouTube Music. Se ela está em cinco playlists, procura uma vez só.",
+      "Se nenhum resultado é certo, você vê os mais parecidos e escolhe o correto ou deixa de fora. Nada some em silêncio: no fim há uma lista das músicas que o YouTube Music não tem.",
+      "Feche a janela ou o app inteiro quando quiser. A transferência continua da mesma música.",
+      "Com login, as músicas vão para suas curtidas e playlists do YouTube Music. Sem conta, ficam no Zenith, no seu computador."
+    ],
+    "othersTitle": "Não só o Spotify",
+    "others": "A mesma janela aceita links do Apple Music, Deezer e TIDAL, uma lista de músicas colada, seu histórico do YouTube Music do Google Takeout e pastas com seus arquivos."
   }
 }

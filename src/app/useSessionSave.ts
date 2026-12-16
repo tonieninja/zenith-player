@@ -8,6 +8,7 @@ import { useLatest } from '../hooks/useLatest';
 import { pluginManager } from '../plugins';
 import { padNeedsWindow } from '../plugins/dualSense';
 import { getRoomCode, isRoomHost } from '../plugins/listeningRoom';
+import { getTransfer, subscribeTransfer } from '../api/transfer';
 import { getBulk, subscribeBulk } from '../plugins/offlineDownloads';
 import { savePersistedProgress, savePersistedQueue } from '../plugins/queuePersist';
 import { remembers, saveLoopMode, saveMuted, saveShowRemaining } from '../plugins/rememberSession';
@@ -30,7 +31,8 @@ function tellKeepUi() {
     (pluginManager.isEnabled('dualsense-pad') && padNeedsWindow()) ||
     (pluginManager.isEnabled('duck-on-voice') && !isNativeAudio()) ||
     (pluginManager.isEnabled('listening-room') && !!getRoomCode() && !isRoomHost()) ||
-    !!getBulk();
+    !!getBulk() ||
+    getTransfer().running;
   void invoke('ui_keep', { keep }).catch(() => undefined);
 }
 
@@ -186,12 +188,16 @@ export function useSessionSave({
     const unlistenBulk = subscribeBulk(() => {
       if (!getBulk()) tellKeepUi();
     });
+    const unlistenTransfer = subscribeTransfer(() => {
+      if (!getTransfer().running) tellKeepUi();
+    });
     window.addEventListener('beforeunload', persistQueueNow);
     return () => {
       unlisten?.();
       unlistenQuit?.();
       unlistenHidden?.();
       unlistenBulk();
+      unlistenTransfer();
       window.removeEventListener('beforeunload', persistQueueNow);
     };
   }, [

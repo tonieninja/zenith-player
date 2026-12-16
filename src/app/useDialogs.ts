@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ChannelInfo } from '../api/accounts';
 import { refreshShelf, useOwnShelf } from '../api/library';
+import { TRANSFER_OPEN } from '../api/transfer';
 import type { Track } from '../api/youtube';
 import type { FolderEdit } from '../components/dialogs/FolderDialog';
 import type { PlaylistEdit } from '../components/dialogs/PlaylistEditDialog';
@@ -12,7 +13,7 @@ export function useDialogs() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [keysOpen, setKeysOpen] = useState(false);
   const [pmOpen, setPmOpen] = useState(false);
-  const [pmLink, setPmLink] = useState<string | null>(null);
+  const [moveLink, setMoveLink] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
@@ -23,6 +24,11 @@ export function useDialogs() {
     last?: string | null;
   } | null>(null);
   useEffect(() => void refreshShelf(), []);
+  useEffect(() => {
+    const open = () => setMoveLink((link) => link ?? '');
+    window.addEventListener(TRANSFER_OPEN, open);
+    return () => window.removeEventListener(TRANSFER_OPEN, open);
+  }, []);
   const { collections } = useOwnShelf();
   const libCollections = useMemo(() => collections.filter((c) => !c.rule), [collections]);
   const [tagTrack, setTagTrack] = useState<Track | null>(null);
@@ -55,8 +61,8 @@ export function useDialogs() {
     setKeysOpen,
     pmOpen,
     setPmOpen,
-    pmLink,
-    setPmLink,
+    moveLink,
+    setMoveLink,
     ctxMenu,
     setCtxMenu,
     libCollections,

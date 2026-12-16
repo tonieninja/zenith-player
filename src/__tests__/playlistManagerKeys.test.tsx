@@ -43,7 +43,13 @@ describe('playlist manager Escape', () => {
     const onClose = vi.fn();
     await act(async () =>
       root.render(
-        <PlaylistManager lang="en" ownerName={null} onClose={onClose} onPlay={() => undefined} />
+        <PlaylistManager
+          lang="en"
+          onImport={() => {}}
+          ownerName={null}
+          onClose={onClose}
+          onPlay={() => undefined}
+        />
       )
     );
     await flush();

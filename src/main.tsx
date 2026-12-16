@@ -9,6 +9,7 @@ import { initCoverCache } from './utils/covers';
 import { initFavoritesStore } from './utils/favorites';
 import { initPrefsMirror } from './utils/prefsMirror';
 import { initSpotifyToken } from './api/spotify';
+import { remindTransfer } from './api/transfer';
 import { pluginManager } from './plugins';
 import { rescanLocalFolders } from './components/LocalFilesSetting';
 import { applyPanelGap } from './components/PanelGapSetting';
@@ -23,6 +24,7 @@ setupAppearance();
 applyPanelGap();
 rescanLocalFolders();
 startLocalApiIfEnabled();
+window.setTimeout(() => void remindTransfer(), 5000);
 
 void initCoverCache();
 void loadLanguage(currentLang());

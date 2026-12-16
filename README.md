@@ -137,8 +137,9 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
   themselves, off metered networks
 - For you starts with shelves worked out from what you play, and a listening recap shows your minutes, top
   artists and songs, streaks and the hours you listen, per year, month or all time. Both work without an account
-- Playlists go to Spotify and come back from it, matched track by track, or out to CSV and JSON. A public link
-  from Spotify, Apple Music, Deezer or TIDAL, or a pasted list of songs, becomes a YouTube Music playlist
+- Liked songs and playlists move over from Spotify in the same order, from its data file, a link or your account;
+  you decide about unsure matches. Playlists also go to Spotify, or out to CSV and JSON. A public link from
+  Spotify, Apple Music, Deezer or TIDAL, or a pasted list of songs, becomes a playlist
 
 ### Around the player
 

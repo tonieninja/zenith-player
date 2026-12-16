@@ -587,7 +587,7 @@ export default function App() {
             onImportSession={importBrowserSession}
             onLanguage={changeLanguage}
             onRegion={changeRegion}
-            onPlaylists={() => void loadUserPlaylists()}
+            onMoveMusic={() => dialogs.setMoveLink('')}
             pluginStates={pluginChoices}
             togglePlugin={togglePlugin}
             libAuthed={libAuthed}
@@ -837,6 +837,7 @@ export default function App() {
             onSearch={(query) => searchBoxRef.current?.submit(query)}
             onPick={pickSuggestion}
             onRadioMany={() => dialogs.setRadioSeeds([])}
+            onMoveMusic={() => dialogs.setMoveLink('')}
             onClose={() => dialogs.setPaletteOpen(false)}
           />
         </Suspense>
