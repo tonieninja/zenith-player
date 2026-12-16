@@ -1,4 +1,4 @@
-import { toPlainPlaylistId, type Track } from '../api/youtube';
+import { isAlbumId, toPlainPlaylistId, type Track } from '../api/youtube';
 import { isPlaceholderCover } from './covers';
 
 export function isVideoTrackId(id: string | undefined): boolean {
@@ -9,12 +9,7 @@ export const isTrackRow = (item: { id: string; type?: Track['type'] }) =>
   isVideoTrackId(item.id) && (!item.type || item.type === 'track');
 
 export function playingFromItem(id: string, title: string): Track {
-  const plain = id.startsWith('VL') ? id.slice(2) : id;
-  const type = id.startsWith('UC')
-    ? 'artist'
-    : plain.startsWith('MPREb') || plain.startsWith('OLAK5uy')
-      ? 'album'
-      : 'playlist';
+  const type = id.startsWith('UC') ? 'artist' : isAlbumId(id) ? 'album' : 'playlist';
   return { id, type, title, artist: '', cover: '' };
 }
 
@@ -35,6 +30,7 @@ export function ctxTrackAttr(
         | 'explicit'
         | 'historyToken'
         | 'show'
+        | 'upload'
       >
     >
 ): string | undefined {
@@ -52,6 +48,7 @@ export function ctxTrackAttr(
     explicit: item.explicit,
     historyToken: item.historyToken,
     show: item.show,
+    upload: item.upload,
   });
 }
 
@@ -82,6 +79,7 @@ export function parseCtxTrackAttr(raw: string | undefined | null): Track | null 
         explicit: track.explicit === true || undefined,
         historyToken: optString(track.historyToken),
         show: typeof track.show === 'string' ? track.show : undefined,
+        upload: typeof track.upload === 'string' ? track.upload : undefined,
       };
     }
   } catch {

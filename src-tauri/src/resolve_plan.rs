@@ -3,6 +3,7 @@ use crate::player::Client::{self, *};
 pub const GUEST_JS: &[Client] = &[WebEmbedded, TvSamsung];
 pub const SIGNED_IN: &[Client] = &[TvSamsung, WebEmbedded, WebCreator];
 pub const WITH_POT: &[Client] = &[Mweb, WebMusic];
+pub const UPLOADED: &[Client] = &[TvSamsung, WebCreator, WebMusic];
 
 pub const RECOVERY: &[&[Client]] = &[&[Visionos], &[WebEmbedded, TvSamsung], SIGNED_IN];
 

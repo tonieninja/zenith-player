@@ -64,6 +64,7 @@ export function TrackMenu({
     setScrobbleTrack,
     setTagTrack,
     setCreditsTrack,
+    setUploadsAsk,
     libCollections,
     setNewCollectionFor,
     setPmOpen,
@@ -77,6 +78,8 @@ export function TrackMenu({
   const { pluginStates } = plugins;
   const { ctxPick, addTracksToCollection, addCurrentToPlaylist, saveForLater } = targets;
   const episode = isEpisode(ctxMenu.track);
+  const uploaded = ctxMenu.track.upload !== undefined;
+  const skipped = [t.ctxRemoveFav, t.upDelete];
   const { userPlaylists, libAuthed } = library;
   const openShareCard = () => {
     if (!currentTrack) return;
@@ -177,7 +180,7 @@ export function TrackMenu({
             {t.ctxSaveForLater}
           </button>
         )}
-        {isYouTubeVideoId(ctxMenu.track.id) && !episode && (
+        {isYouTubeVideoId(ctxMenu.track.id) && !episode && !uploaded && (
           <button
             role="menuitem"
             onClick={() => {
@@ -223,7 +226,7 @@ export function TrackMenu({
             {t.historyRemove}
           </button>
         )}
-        {inPage && collectionRemoval && collectionRemoval.label !== t.ctxRemoveFav && (
+        {inPage && collectionRemoval && !skipped.includes(collectionRemoval.label) && (
           <button
             role="menuitem"
             onClick={() => {
@@ -233,6 +236,17 @@ export function TrackMenu({
             }}
           >
             {collectionRemoval.label}
+          </button>
+        )}
+        {ctxMenu.track.upload && (
+          <button
+            role="menuitem"
+            onClick={() => {
+              setUploadsAsk([ctxMenu.track]);
+              setCtxMenu(null);
+            }}
+          >
+            {t.upDelete}
           </button>
         )}
         {inPage && collectionPage && collectionPage.collection.id !== DOWNLOADS_ID && (
@@ -309,6 +323,7 @@ export function TrackMenu({
           </button>
         )}
         {isYouTubeVideoId(ctxMenu.track.id) &&
+          !uploaded &&
           (ctxMenu.at === undefined ? [undefined] : [undefined, ctxMenu.at]).map((sec) => (
             <button
               key={sec === undefined ? 'link' : 'link-at'}
@@ -388,7 +403,7 @@ export function TrackMenu({
         )}
         {isVideoTrackId(ctxMenu.track.id) && (
           <>
-            {!episode && (
+            {!episode && !uploaded && (
               <button
                 role="menuitem"
                 onClick={() => {

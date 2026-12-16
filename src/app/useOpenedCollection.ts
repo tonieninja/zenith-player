@@ -36,6 +36,7 @@ const TRACK_LISTS: Partial<Record<LibraryCategory, { id: string; title: keyof St
   songs: { id: '__songs', title: 'libSongs' },
   downloads: { id: DOWNLOADS_ID, title: 'settingDownloads' },
   local: { id: '__local', title: 'libLocal' },
+  uploads: { id: '__uploads', title: 'libUploads' },
 };
 
 interface OpenedCollectionDeps {
@@ -55,6 +56,7 @@ interface OpenedCollectionDeps {
   addCurrentToPlaylist: (pl: Track, allowDuplicate?: boolean, picked?: Track) => Promise<boolean>;
   trackActions: TrackActions;
   loadLibrary: LibraryActions['loadLibrary'];
+  askUploads: (tracks: Track[]) => void;
 }
 
 async function dropDownloads(tracks: Track[]) {
@@ -77,6 +79,7 @@ export function useOpenedCollection({
   addCurrentToPlaylist,
   trackActions,
   loadLibrary,
+  askUploads,
 }: OpenedCollectionDeps) {
   const { activeTab, lastCollectionRef } = nav;
   const { artistPage, activeMood, sections, browseTitle, feedSeqRef, setSections } = feeds;
@@ -152,6 +155,10 @@ export function useOpenedCollection({
   const removeOpenedRef = useLatest(async (tracks: Track[]) => {
     if (!collectionPage) return false;
     if (ownPlaylist) return removeFromOpenPlaylist(tracks, collectionPage.collection);
+    if (libCategory === 'uploads') {
+      askUploads(tracks);
+      return false;
+    }
     const batch = { tail: Promise.resolve<unknown>(null) };
     try {
       if (ownCollection) await removeFromCollection(ownCollection.id, tracks);
@@ -212,9 +219,11 @@ export function useOpenedCollection({
         ? t.ctxRemoveFav
         : libCategory === 'downloads'
           ? t.dlDelete
-          : ownCollection && !ownCollection.rule
-            ? t.libRemoveFromCollection
-            : undefined;
+          : libCategory === 'uploads'
+            ? t.upDelete
+            : ownCollection && !ownCollection.rule
+              ? t.libRemoveFromCollection
+              : undefined;
   const collectionRemoval = useMemo(
     () =>
       removeLabel

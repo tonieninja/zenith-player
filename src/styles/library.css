@@ -43,6 +43,21 @@
   transform: translateY(-2px);
 }
 
+.uploads-bar {
+  display: flex;
+  margin-left: auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+.uploads-bar progress {
+  width: 160px;
+  height: 6px;
+  accent-color: var(--accent-1);
+}
 .library-empty-actions {
   display: flex;
   flex-wrap: wrap;

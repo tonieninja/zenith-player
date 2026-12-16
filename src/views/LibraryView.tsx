@@ -21,6 +21,7 @@ import { DownloadsBar } from '../components/library/DownloadsBar';
 import { OwnShelves } from '../components/library/OwnShelves';
 import { SmartPending } from '../components/library/SmartPending';
 import { SmartPlaylistDialog } from '../components/library/SmartPlaylistDialog';
+import { UploadsBar } from '../components/library/UploadsBar';
 import { LocalFilesSetting } from '../components/LocalFilesSetting';
 import { ListTools } from '../components/ui/ListTools';
 import type { PopoverItem } from '../components/ui/PopoverMenu';
@@ -139,7 +140,7 @@ export function LibraryView({
   } = library;
   const { shownLibrary } = shown;
   const { handleLogin, refreshAuth, importBrowserSession } = account;
-  const { loadLibrary } = libraryActions;
+  const { loadLibrary, uploads } = libraryActions;
   const { setNpOpen, setPmOpen, setPlEdit, setFdEdit } = dialogs;
   const { collectionPage, shownCollectionItems, keepInCollection, historyRemoval } = opened;
   const { handleItemClick } = playItems;
@@ -200,6 +201,9 @@ export function LibraryView({
     </>
   );
 
+  const uploaded = libCategory === 'uploads' || libCategory === 'uploadAlbums';
+  const tools = uploaded ? <UploadsBar now={uploads} lang={lang} t={t} /> : playlistTools;
+
   const list = () => {
     if (libLoading || (authBootstrapping && !own)) return <LibrarySkeleton />;
     if (libCategory === 'collections' && !collectionPage)
@@ -241,7 +245,7 @@ export function LibraryView({
                   t={t}
                 />
               ) : (
-                downloadsBar
+                downloadsBar || (uploaded && tools)
               ),
             empty: (
               <p className="library-empty-list">
@@ -259,7 +263,7 @@ export function LibraryView({
           {libCategory === 'downloads' && <h2>{t.dlEmpty}</h2>}
           <p>{t[LIB_EMPTY_KEYS[libCategory]]}</p>
           <div className="library-empty-actions">
-            {downloadsBar || playlistTools}
+            {downloadsBar || tools}
             {libAuthed && !own && (
               <button type="button" className="library-refresh-btn" onClick={refreshAuth}>
                 <RefreshCw size={14} />
@@ -275,7 +279,7 @@ export function LibraryView({
         category={libCategory}
         sections={shownLibrary}
         remove={libCategory === 'history' && libAuthed ? historyRemoval : undefined}
-        tools={playlistTools}
+        tools={tools}
         onItemClick={handleItemClick}
         openPin={openPin}
         lang={lang}
@@ -303,7 +307,9 @@ export function LibraryView({
           chip(
             c.id,
             t[c.labelKey],
-            libCategory === c.id || (c.id === 'history' && libCategory === 'heard')
+            libCategory === c.id ||
+              (c.id === 'history' && libCategory === 'heard') ||
+              (c.id === 'uploads' && uploaded)
           )
         )}
       </div>
@@ -333,6 +339,12 @@ export function LibraryView({
         <div className="library-chips-row is-sub" role="group" aria-label={t.libHistory}>
           {chip('history', 'YouTube Music')}
           {chip('heard', t.libThisComputer)}
+        </div>
+      )}
+      {libAuthed && uploaded && (
+        <div className="library-chips-row is-sub" role="group" aria-label={t.libUploads}>
+          {chip('uploads', t.libSongs)}
+          {chip('uploadAlbums', t.libAlbums)}
         </div>
       )}
       {libCategory === 'local' && <LocalFilesSetting lang={lang} />}

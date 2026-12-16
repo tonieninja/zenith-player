@@ -20,6 +20,7 @@ export interface Track {
   suggested?: boolean;
   note?: string;
   show?: string;
+  upload?: string;
   own?: { plays: number; last: number | null };
 }
 

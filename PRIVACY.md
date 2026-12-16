@@ -47,11 +47,11 @@ To delete everything: sign out in the app, then remove the folders above.
 
 **Always, while you use the app:**
 
-| Where                                          | What                                                                                                                                                                   | Why                                                                     |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| YouTube Music and Google                       | your requests, and your Google cookies if you signed in                                                                                                                | music, search, your library, likes and playlists                        |
-| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                                                                                                                               | finding the lyrics                                                      |
-| GitHub                                         | a request for the latest release, on start and every 6 hours, and the new version when there is one; with beta versions on, also one to zenithplayer.me (GitHub Pages) | update check, and the download in the background unless you turn it off |
+| Where                                          | What                                                                                                                                                                   | Why                                                                          |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| YouTube Music and Google                       | your requests, and your Google cookies if you signed in                                                                                                                | music, search, your library, likes, playlists and files you choose to upload |
+| Lyrics sources you leave on (Settings, Lyrics) | the title, artist and length of the song                                                                                                                               | finding the lyrics                                                           |
+| GitHub                                         | a request for the latest release, on start and every 6 hours, and the new version when there is one; with beta versions on, also one to zenithplayer.me (GitHub Pages) | update check, and the download in the background unless you turn it off      |
 
 The lyrics sources are LRCLib, Musixmatch, YouTube Music, LyricsPlus, Boidu, Unison, NetEase, QQ Music, Kugou,
 Genius and lyrics.ovh, and each of them can be turned off.

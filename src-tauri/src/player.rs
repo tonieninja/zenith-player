@@ -1,6 +1,6 @@
 use crate::quality::Tier;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 
 pub static PREFER_V4: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -826,6 +826,18 @@ async fn embed_tokens(video_id: &str, user_agent: &str) -> Option<Embed> {
     })
 }
 
+static UPLOADS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub fn note_upload(video_id: &str) {
+    let mut all = UPLOADS.lock().unwrap_or_else(|p| p.into_inner());
+    all.insert(video_id.to_string());
+}
+
+pub fn is_upload(video_id: &str) -> bool {
+    let all = UPLOADS.lock().unwrap_or_else(|p| p.into_inner());
+    all.contains(video_id)
+}
+
 async fn player_request(
     video_id: &str,
     spec: &ClientSpec,
@@ -847,6 +859,9 @@ async fn player_request(
         .and_then(|e| e.version.as_deref())
         .unwrap_or(spec.version);
     let mut body = request_body(video_id, spec, visitor, sts);
+    if auth.is_some() && is_upload(video_id) {
+        body["playlistId"] = json!("MLPT");
+    }
     if let Some(e) = &embed {
         body["context"]["client"]["clientVersion"] = json!(version);
         body["context"]["thirdParty"]["embeddedPlayerContext"] = json!({
@@ -1025,6 +1040,11 @@ pub async fn client_once(
         Err(true) => return None,
         Err(false) => return refund_call(video_id),
     };
+    let kind = data.pointer("/videoDetails/musicVideoType");
+    if kind.is_some_and(|k| k == crate::innertube::UPLOADED_TYPE) && !is_upload(video_id) {
+        note_upload(video_id);
+        return Box::pin(client_once(video_id, client, visitor, auth)).await;
+    }
     let ready_at = tokio::time::Instant::now() + preroll_wait(&data);
     let status = data
         .pointer("/playabilityStatus/status")

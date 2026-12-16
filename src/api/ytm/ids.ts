@@ -42,6 +42,9 @@ export function toPlainPlaylistId(id: string): string {
   return id.startsWith('VL') ? id.slice(2) : id;
 }
 
+export const isAlbumId = (id: string) =>
+  /^(MPREb|OLAK5uy|FEmusic_library_privately_owned_release)/.test(toPlainPlaylistId(id));
+
 export const isOwnMix = (id: string) => id.startsWith('mix:');
 
 export function isEditablePlaylist(id: string): boolean {
