@@ -6,6 +6,9 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 ## Listening
 
 - Home, Explore with charts, moods and genres, Search, and a Library with podcasts and history
+- Search that puts up with typos, missing accents and words written as you hear them. Describe a song ("the one from
+  the start of that film") and Zenith checks which music YouTube lists under matching videos. Songs you already know
+  come first while you type
 - Recognize a song playing in another app, from the search bar or a global hotkey (Windows and Linux)
 - Your own files on your YouTube Music account: upload them from the Library, play them and delete them
 - New releases with a shelf for the artists you follow and an optional notification on release day, and charts for

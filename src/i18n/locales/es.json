@@ -204,6 +204,7 @@
   "keyringNone": "Este sistema no tiene llavero, así que tu inicio de sesión se guarda sin cifrar, en un archivo que solo tu usuario puede leer. GNOME Keyring o KWallet lo cifrarían.",
   "noResults": "Sin resultados",
   "noResultsDesc": "Google no devolvió nada. Prueba a buscar otra cosa.",
+  "searchOwn": "De tu música",
   "searchGuess": "Quizá buscas",
   "searchResults": "Resultados de búsqueda",
   "unknownTrack": "Desconocido",

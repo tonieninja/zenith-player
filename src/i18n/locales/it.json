@@ -204,6 +204,7 @@
   "keyringNone": "Questo sistema non ha un portachiavi, quindi il tuo accesso viene salvato senza cifratura, in un file che solo il tuo utente può leggere. GNOME Keyring o KWallet lo cifrerebbe.",
   "noResults": "Nessun risultato",
   "noResultsDesc": "Google non ha restituito nulla. Prova a cercare qualcos'altro.",
+  "searchOwn": "Dalla tua musica",
   "searchGuess": "Forse cerchi",
   "searchResults": "Risultati della ricerca",
   "unknownTrack": "Sconosciuto",
