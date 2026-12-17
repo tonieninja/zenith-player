@@ -371,6 +371,7 @@
   "dlAllSaved": "Titres enregistrés hors connexion : {n}.",
   "dlAllFailed": "Échecs : {n} ({err}).",
   "dlAllNothing": "Tout est déjà téléchargé ici.",
+  "artistConcerts": "Concerts",
   "artistRadio": "Radio",
   "artistSubscribers": "{n} abonnés",
   "artistShowAll": "Tout afficher",
