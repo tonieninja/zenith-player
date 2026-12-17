@@ -47,8 +47,8 @@
   "released": "Released on {date}. <a>What changed</a>",
   "checked": "Songs played fine in the automatic check on {date}.",
   "also": "<a>All files</a>: portable, ARM64 and 32-bit builds, Linux and macOS.",
-  "videoLabel": "Zenith playing On &amp; On: the camera moves in on the lyrics, the source switches to LRCLib and back, then pause, play and a click on an earlier line that jumps back to it",
-  "videoCaption": "The lyrics view in Zenith. Song: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], music provided by NoCopyrightSounds (<a>ncs.io/onandon</a>).",
+  "videoLabel": "Zenith playing On &amp; On while the window changes its look: Zenith's own style, Coral, Fjord, Pixel, then black and white",
+  "videoCaption": "The five styles of the window. Song: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], music provided by NoCopyrightSounds (<a>ncs.io/onandon</a>).",
   "tracksTitle": "What's on it",
   "tracks": [
     [
@@ -299,7 +299,7 @@
       ],
       "themes": [
         "Themes",
-        "five styles, dark or light, your own colors and CSS",
+        "five styles and 22 color themes, dark or light, your own colors and CSS",
         "your own CSS",
         "30 ready themes, light and dark"
       ],

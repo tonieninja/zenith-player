@@ -47,8 +47,8 @@
   "released": "Lançado em {date}. <a>O que mudou</a>",
   "checked": "No teste automático de {date}, as músicas tocaram sem problemas.",
   "also": "<a>Todos os arquivos</a>: portátil, ARM64, 32 bits, Linux e macOS.",
-  "videoLabel": "Zenith tocando On &amp; On: a câmera se aproxima da letra, a fonte muda para LRCLib e volta, depois pausa, reprodução e um clique em uma linha anterior que leva a música de volta até ela",
-  "videoCaption": "A tela de letras no Zenith. Música: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], música fornecida por NoCopyrightSounds (<a>ncs.io/onandon</a>).",
+  "videoLabel": "Zenith tocando On &amp; On enquanto a janela muda de aparência: o estilo do próprio Zenith, Coral, Fjord, Pixel e, por fim, preto e branco",
+  "videoCaption": "Os cinco estilos da janela. Música: Cartoon, Jéja - On &amp; On (feat. Daniel Levi) [NCS Release], música fornecida por NoCopyrightSounds (<a>ncs.io/onandon</a>).",
   "tracksTitle": "O que tem",
   "tracks": [
     [
@@ -294,7 +294,7 @@
       ],
       "themes": [
         "Temas",
-        "cinco estilos, escuro ou claro, suas cores e CSS",
+        "cinco estilos e 22 temas de cor, escuros ou claros, suas cores e CSS",
         "o seu CSS",
         "30 prontos, claros e escuros"
       ],
