@@ -239,7 +239,7 @@ fn http() -> &'static reqwest::Client {
         crate::win_proxy::wait();
         reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(15))
-            .read_timeout(Duration::from_secs(60))
+            .read_timeout(Duration::from_secs(20))
             .no_gzip()
             .no_brotli()
             .build()
