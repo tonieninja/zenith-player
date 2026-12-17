@@ -53,11 +53,7 @@ export function KaraokeSettings({ t }: { t: T }) {
     balanced: t.karaokeBalancedDesc,
     best: t.karaokeBestDesc,
   };
-  const mark = (id: KaraokeModel | null) =>
-    setSt({
-      ...st,
-      models: st.models.map((m) => ({ ...m, installed: id ? m.installed || m.id === id : false })),
-    });
+  const refresh = () => karaokeStatus().then(setSt);
   const pick = (id: KaraokeModel) => {
     setPicked(id);
     if (st.models.some((m) => m.id === id && m.installed)) setKaraokeModel(id);
@@ -67,8 +63,8 @@ export function KaraokeSettings({ t }: { t: T }) {
     setPct(0);
     void karaokeInstall(picked)
       .then(() => {
-        mark(picked);
         setKaraokeModel(picked);
+        return refresh();
       })
       .catch((e) => setErr(errorText(t, e)))
       .finally(() => setPct(null));
@@ -76,8 +72,8 @@ export function KaraokeSettings({ t }: { t: T }) {
   const remove = () =>
     void karaokeRemove()
       .then(() => {
-        mark(null);
         setUsed(0);
+        return refresh();
       })
       .catch((e) => setErr(errorText(t, e)));
   const any = st.models.some((m) => m.installed);
