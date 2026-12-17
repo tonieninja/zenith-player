@@ -38,6 +38,9 @@ const ScrobbleFixDialog = lazy(() =>
 const SongTweakDialog = lazy(() =>
   import('../SongTweakDialog').then((m) => ({ default: m.SongTweakDialog }))
 );
+const FileTagsDialog = lazy(() =>
+  import('../library/FileTagsDialog').then((m) => ({ default: m.FileTagsDialog }))
+);
 const CreditsDialog = lazy(() =>
   import('../CreditsDialog').then((m) => ({ default: m.CreditsDialog }))
 );
@@ -145,6 +148,8 @@ export function AppDialogs({
     setTagTrack,
     creditsTrack,
     setCreditsTrack,
+    fileTagsTrack,
+    setFileTagsTrack,
     radioSeeds,
     setRadioSeeds,
     tasteOpen,
@@ -274,6 +279,14 @@ export function AppDialogs({
         {tagTrack && <TagsDialog lang={lang} track={tagTrack} onClose={() => setTagTrack(null)} />}
         {creditsTrack && (
           <CreditsDialog lang={lang} track={creditsTrack} onClose={() => setCreditsTrack(null)} />
+        )}
+        {fileTagsTrack && (
+          <FileTagsDialog
+            track={fileTagsTrack}
+            onSaved={player.retag}
+            onClose={() => setFileTagsTrack(null)}
+            t={t}
+          />
         )}
         {radioSeeds && (
           <ArtistRadioDialog

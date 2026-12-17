@@ -60,7 +60,16 @@ export function usePlayerState() {
 
   const collectionReqRef = useRef(0);
 
+  const retag = (to: Track) => {
+    const fresh = (x: Track) =>
+      x.id === to.id ? { ...x, title: to.title, artist: to.artist, album: to.album } : x;
+    setQueue((q) => q.map(fresh));
+    setCurrentTrack((x) => x && fresh(x));
+    originalQueueRef.current = originalQueueRef.current?.map(fresh) ?? null;
+  };
+
   return {
+    retag,
     currentTrack,
     setCurrentTrack,
     queue,
