@@ -205,10 +205,11 @@
   "faqMore": "Qualcosa non va? <a>La pagina di aiuto</a> (in inglese) raccoglie i problemi noti e le soluzioni.",
   "privacyTitle": "Note in piccolo <em>sulla privacy</em>",
   "privacy": [
-    "<strong>Nessuna telemetria e nessun account da creare.</strong> Impostazioni, cronologia e i tuoi cookie di Google restano sul computer.",
+    "<strong>Niente pubblicità, niente analisi e nessun account da creare.</strong> Impostazioni, cronologia e i tuoi cookie di Google restano sul computer.",
     "Musica, ricerca e libreria vengono da YouTube Music. I cookie di Google vanno solo a Google.",
     "Per i testi, titolo, artista e durata del brano vanno alle fonti che lasci attive.",
     "All'avvio e ogni 6 ore Zenith chiede a GitHub se c'è una versione più recente.",
+    "Se Zenith va in crash o si blocca, all'avvio successivo manda un rapporto a crash.zenithplayer.me: versione, sistema, scheda grafica, plugin attivi e le ultime righe del log senza percorsi, link e id dei brani. I rapporti restano 30 giorni, senza il tuo indirizzo IP. Puoi disattivarlo nella prima schermata o nelle Impostazioni.",
     "Solo dopo che li attivi: Discord, Last.fm, ListenBrainz, Spotify, il webhook, il telecomando dal telefono e Cast nella tua rete, il telecomando via internet e Play Anywhere (cifrati, tramite ntfy.sh o un tuo server), la traduzione dei testi con Google Traduttore, Deezer per Artisti simili, ordinamento per genere e link alle playlist, il karaoke (un solo download del modello da GitHub e di ONNX Runtime da NuGet) e la correzione delle cuffie dall'indice AutoEq su GitHub.",
     "SponsorBlock riceve i primi 4 caratteri di un hash dell'id del video, mentre il Contatore dei non mi piace manda a Return YouTube Dislike l'id di ogni brano che apri nella vista di riproduzione. Salta la musica IA scarica la sua lista firmata da ailist.flow-tube.org al massimo una volta al giorno, e la romanizzazione del giapponese e i furigana scaricano un dizionario da jsDelivr una volta sola. Il microfono lo usa solo Abbassa con la voce mentre è attivo, e non si registra nulla."
   ],

@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 11 December 2026
+Last updated: 18 December 2026
 
 Zenith is a free, open source desktop player for YouTube Music, made by one person
 ([tonieninja](https://github.com/tonieninja)). This page says what data the app and its website touch, where that
@@ -8,8 +8,9 @@ data goes, and how to get rid of it. The source code is public, so every line be
 
 ## The short version
 
-- There is no Zenith account, no Zenith server, no telemetry, no analytics and no ads.
-- Everything Zenith saves stays on your computer.
+- There is no Zenith account, no analytics and no ads.
+- Everything Zenith saves stays on your computer. The one exception is a crash report after Zenith crashes or
+  freezes, which you can turn off (see [Crash reports](#crash-reports)).
 - Zenith talks to YouTube Music, the lyrics sources you leave on, and GitHub for updates. Everything else only
   happens after you turn it on.
 
@@ -87,6 +88,26 @@ Genius and lyrics.ovh, and each of them can be turned off.
 
 Each of these services has its own privacy policy, which applies to what you send them.
 
+## Crash reports
+
+When Zenith crashes, freezes for more than 10 seconds or its window fails, it notes this in the log, and the next
+start sends a report to `crash.zenithplayer.me`, a small server run by tonieninja. This is on until you turn it off,
+on the first screen or in Settings; a private session never sends one.
+
+A report holds the Zenith version, the system name and version, the processor type, the names of the graphics
+cards, where in the code it failed, the plugins you have on, and the 80 log lines before the crash with paths,
+links, e-mail addresses, cookies and song, playlist and file ids taken out. For a crash in native code or a
+freeze it also holds a minidump of the one thread that failed (up to 512 KB): its stack and registers, which can
+include fragments of what that thread was working on.
+
+The server doesn't log IP addresses, and reports carry no account, name or device id. Each report is deleted after
+30 days. A summary (version, system, graphics card, place in the code and how often it happened) goes to a private
+Discord channel that only tonieninja can read. Reports are used only to find and fix bugs, and are never sold or
+shared.
+
+The legal basis is legitimate interest in keeping the app working (GDPR Art. 6(1)(f)). Because nothing in a report
+points to you, a single report can't be found or deleted on request; turning reports off stops them for good.
+
 ## The website
 
 The website, zenithplayer.me, is a static page hosted on GitHub Pages. It sets no cookies and runs no analytics,
@@ -104,7 +125,8 @@ nothing and sends nothing over the network: the video id goes only to Zenith on 
 
 ## Children
 
-Zenith doesn't collect personal data from anyone, including children.
+Zenith doesn't knowingly collect personal data from anyone, including children; crash reports are built so they
+don't point to a person.
 
 ## Changes
 
@@ -112,7 +134,9 @@ Changes to this policy go into this file, and [its history](https://github.com/t
 
 ## Contact
 
-Questions go to [GitHub issues](https://github.com/tonieninja/zenith-player/issues), and security problems to
-the private report form described in [SECURITY.md](.github/SECURITY.md).
+Zenith and the crash report server are run by tonieninja. Privacy questions go to privacy@zenithplayer.me, other
+questions to [GitHub issues](https://github.com/tonieninja/zenith-player/issues), and security problems to the
+private report form described in [SECURITY.md](.github/SECURITY.md). If you live in the EU, you can also complain to
+your data protection authority.
 
 Zenith is an independent project, not affiliated with, endorsed by or sponsored by Google or YouTube.

@@ -205,10 +205,11 @@
   "faqMore": "Coś nie działa? <a>Strona pomocy</a> (po angielsku) zbiera znane problemy i rozwiązania.",
   "privacyTitle": "Drobny druk <em>o prywatności</em>",
   "privacy": [
-    "<strong>Bez telemetrii i bez zakładania konta.</strong> Ustawienia, historia i twoje ciasteczka Google zostają na komputerze.",
+    "<strong>Bez reklam, bez analityki i bez zakładania konta.</strong> Ustawienia, historia i twoje ciasteczka Google zostają na komputerze.",
     "Muzyka, wyszukiwanie i biblioteka pochodzą z YouTube Music. Ciasteczka Google trafiają tylko do Google.",
     "Przy szukaniu tekstu tytuł, wykonawca i długość utworu idą do źródeł tekstów, które masz włączone.",
     "Po starcie i co 6 godzin Zenith pyta GitHuba, czy jest nowsze wydanie.",
+    "Gdy Zenith się wysypie albo zawiesi, przy następnym starcie wysyła raport na crash.zenithplayer.me: wersję, system, kartę graficzną, włączone wtyczki i ostatnie linie logu bez ścieżek, linków i identyfikatorów utworów. Raporty leżą tam 30 dni, bez twojego adresu IP. Wysyłanie wyłączysz na pierwszym ekranie albo w Ustawieniach.",
     "Dopiero gdy je włączysz: Discord, Last.fm, ListenBrainz, Spotify, webhook, pilot w telefonie i Cast w twojej sieci, pilot przez internet i Play Anywhere (szyfrowane, przez ntfy.sh albo twój serwer), tłumaczenie tekstów przez Tłumacza Google, Deezer dla funkcji Podobni wykonawcy, sortowania po gatunku i linków do playlist, karaoke (jednorazowo model z GitHuba i ONNX Runtime z NuGet) oraz korekcja słuchawek z indeksu AutoEq na GitHubie.",
     "SponsorBlock dostaje pierwsze 4 znaki skrótu identyfikatora filmu, a Licznik łapek w dół wysyła do Return YouTube Dislike identyfikator każdego utworu otwartego w widoku Teraz gra. Pomijanie muzyki AI pobiera podpisaną listę z ailist.flow-tube.org najwyżej raz dziennie, a latynizacja japońskiego i furigana raz pobierają słownik z jsDelivr. Mikrofonu używa tylko Ściszanie przy mówieniu, gdy jest włączone, i nic nie jest nagrywane."
   ],

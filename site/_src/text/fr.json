@@ -200,10 +200,11 @@
   "faqMore": "Quelque chose ne marche pas ? <a>La page d'aide</a> (en anglais) réunit les problèmes connus et leurs solutions.",
   "privacyTitle": "Petits caractères <em>sur la vie privée</em>",
   "privacy": [
-    "<strong>Pas de télémétrie ni de compte à créer.</strong> Les réglages, l'historique et vos cookies Google restent sur votre ordinateur.",
+    "<strong>Pas de publicité, pas de mesure d'audience ni de compte à créer.</strong> Les réglages, l'historique et vos cookies Google restent sur votre ordinateur.",
     "La musique, la recherche et votre bibliothèque viennent de YouTube Music. Les cookies Google ne vont qu'à Google.",
     "Pour les paroles, le titre, l'artiste et la durée du morceau vont aux sources que vous laissez activées.",
     "Au démarrage et toutes les 6 heures, Zenith demande à GitHub s'il existe une version plus récente.",
+    "Quand Zenith plante ou se fige, le démarrage suivant envoie un rapport à crash.zenithplayer.me : la version, le système, la carte graphique, les plugins activés et les dernières lignes du journal, sans chemins, liens ni identifiants de morceaux. Les rapports sont gardés 30 jours, sans votre adresse IP. Vous pouvez désactiver cet envoi sur le premier écran ou dans les Réglages.",
     "Seulement après activation : Discord, Last.fm, ListenBrainz, Spotify, le webhook, la télécommande mobile et Cast sur votre réseau, la télécommande par internet et Play Anywhere (chiffrés, via ntfy.sh ou votre propre serveur), la traduction des paroles par Google Traduction, Deezer pour Artistes similaires, le tri par genre et les liens de playlists, le karaoké (un téléchargement du modèle depuis GitHub et d'ONNX Runtime depuis NuGet) et la correction du casque depuis l'index AutoEq sur GitHub.",
     "SponsorBlock reçoit les 4 premiers caractères d'un hachage de l'identifiant de la vidéo, et le Compteur de pouces vers le bas envoie à Return YouTube Dislike l'identifiant de chaque morceau ouvert dans la vue de lecture. Passer la musique IA télécharge sa liste signée sur ailist.flow-tube.org au plus une fois par jour, et la romanisation du japonais et les furigana téléchargent une fois un dictionnaire sur jsDelivr. Seule l'Atténuation à la voix utilise le micro, quand elle est activée, et rien n'est enregistré."
   ],

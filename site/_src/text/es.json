@@ -205,10 +205,11 @@
   "faqMore": "¿Algo no funciona? <a>La página de ayuda</a> (en inglés) reúne los problemas conocidos y sus soluciones.",
   "privacyTitle": "Letra pequeña <em>sobre privacidad</em>",
   "privacy": [
-    "<strong>Sin telemetría y sin cuenta que crear.</strong> Los ajustes, el historial y tus cookies de Google se quedan en tu ordenador.",
+    "<strong>Sin anuncios, sin analítica y sin cuenta que crear.</strong> Los ajustes, el historial y tus cookies de Google se quedan en tu ordenador.",
     "La música, la búsqueda y tu biblioteca vienen de YouTube Music. Las cookies de Google solo van a Google.",
     "Para las letras, el título, el artista y la duración de la canción van a las fuentes que dejes activadas.",
     "Al arrancar y cada 6 horas, Zenith pregunta a GitHub si hay una versión nueva.",
+    "Si Zenith se cierra de golpe o se cuelga, el siguiente arranque envía un informe a crash.zenithplayer.me: la versión, el sistema, la tarjeta gráfica, los plugins activados y las últimas líneas del registro sin rutas, enlaces ni ids de canciones. Los informes se guardan 30 días, sin tu dirección IP. Puedes desactivarlo en la primera pantalla o en Ajustes.",
     "Solo cuando los activas: Discord, Last.fm, ListenBrainz, Spotify, el webhook, el mando desde el móvil y Cast en tu red, el mando por internet y Play Anywhere (cifrados, a través de ntfy.sh o de tu propio servidor), la traducción de letras con el Traductor de Google, Deezer para Artistas similares, ordenar por género y enlaces de listas, el karaoke (una descarga del modelo desde GitHub y de ONNX Runtime desde NuGet) y la corrección de auriculares del índice AutoEq en GitHub.",
     "SponsorBlock recibe los 4 primeros caracteres de un hash del id del vídeo, y el Contador de no me gusta envía a Return YouTube Dislike el id de cada canción que abres en la vista de reproducción. Saltar música hecha con IA descarga su lista firmada de ailist.flow-tube.org como mucho una vez al día, y la romanización del japonés y el furigana descargan un diccionario de jsDelivr una sola vez. El micrófono solo lo usa Bajar con la voz mientras está activado, y no se graba nada."
   ],
