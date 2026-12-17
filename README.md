@@ -7,7 +7,7 @@
 <p align="center">
   <b>A YouTube Music player for Windows, Linux and macOS, with no ads.</b><br>
   It has its own interface, its own audio engine in Rust and lyrics that follow every word. No Electron:<br>
-  a 12 MB installer on Windows and about 18 MB of RAM when it plays from the tray.
+  a 13 MB installer on Windows and about 18 MB of RAM when it plays from the tray.
 </p>
 
 <p align="center">
@@ -47,7 +47,7 @@
 | ---------------------------------- | ----------- | -------------------------- | ----------------------- |
 | RAM, window open, lyrics on screen | **170 MB**  | 410 MB                     | not measured            |
 | RAM, playing from the tray         | **18 MB**   | the tab has to stay open   | not measured            |
-| Windows download                   | **12 MB**   | a browser                  | about 127 MB            |
+| Windows download                   | **13 MB**   | a browser                  | about 127 MB            |
 | What it is                         | its own app | a website                  | the website in Electron |
 
 <details>

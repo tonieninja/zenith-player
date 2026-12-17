@@ -12,7 +12,7 @@ const [RAM_BOTH, RAM_WINDOW, RAM_MINI, TRAY_RAM_MB] = site.ramMb;
 const siteLanguages = import.meta.glob<{ name: string }>('../../site/_src/text/*.json', {
   eager: true,
 });
-const INSTALLER_MB = 12;
+const INSTALLER_MB = 13;
 const FEATURES = SETTINGS.filter((e) => {
   const p = pluginOf(e.id);
   return (e.flag && e.id !== 'beta-updates') || (p && !p.always);
