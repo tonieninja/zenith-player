@@ -32,6 +32,24 @@ impl Entry {
     pub fn msg(&self) -> &str {
         &self.msg
     }
+
+    pub fn t(&self) -> u64 {
+        self.t
+    }
+
+    pub fn level(&self) -> Level {
+        self.level
+    }
+
+    #[cfg(test)]
+    pub fn at(t: u64, level: Level, msg: &str) -> Self {
+        Self {
+            seq: 0,
+            t,
+            level,
+            msg: msg.into(),
+        }
+    }
 }
 
 static LOG: Mutex<VecDeque<Entry>> = Mutex::new(VecDeque::new());

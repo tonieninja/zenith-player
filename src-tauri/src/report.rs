@@ -14,8 +14,8 @@ const MAX_CRASHES: usize = 5;
 const MAX_CRASH_CHARS: usize = 4000;
 const CLOSED: &str = "[zenith] closed";
 const CLOSING: &str = "[zenith] closing";
-const PANIC: &str = "[panic]";
-const UI_CRASH: &str = "[ui crash]";
+pub(crate) const PANIC: &str = "[panic]";
+pub(crate) const UI_CRASH: &str = "[ui crash]";
 
 struct Disk {
     dir: PathBuf,
@@ -52,7 +52,7 @@ impl Disk {
     }
 }
 
-fn read(dir: &Path) -> Vec<Entry> {
+pub(crate) fn read(dir: &Path) -> Vec<Entry> {
     [OLD, FILE]
         .iter()
         .filter_map(|f| std::fs::read(dir.join(f)).ok())
@@ -231,14 +231,14 @@ fn form_install(flatpak: bool) -> &'static str {
 }
 
 #[cfg(windows)]
-fn os_name() -> String {
+pub(crate) fn os_name() -> String {
     let build = win_build();
     let name = if build >= 22000 { 11 } else { 10 };
     format!("Windows {name} (build {build})")
 }
 
 #[cfg(target_os = "macos")]
-fn os_name() -> String {
+pub(crate) fn os_name() -> String {
     let v = std::process::Command::new("sw_vers")
         .arg("-productVersion")
         .output()
@@ -248,7 +248,7 @@ fn os_name() -> String {
 }
 
 #[cfg(target_os = "linux")]
-fn os_name() -> String {
+pub(crate) fn os_name() -> String {
     ["/run/host/os-release", "/etc/os-release"]
         .iter()
         .filter_map(|p| std::fs::read_to_string(p).ok())
