@@ -1,10 +1,15 @@
 import { listen } from '@tauri-apps/api/event';
 import { useEffect, useState } from 'react';
 import { errorText, type translations } from '../../i18n';
+import { formatBytes } from '../../plugins/offlineDownloads';
+import { Select } from '../ui/Select';
 import {
+  getKaraokeLimit,
   karaokeInstall,
   karaokeRemove,
   karaokeStatus,
+  KARAOKE_LIMITS_MB,
+  setKaraokeLimit,
   type KaraokeEvent,
   type KaraokeStatus,
 } from '../../plugins/karaoke';
@@ -15,6 +20,11 @@ export function KaraokeSettings({ t }: { t: T }) {
   const [st, setSt] = useState<KaraokeStatus | null>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [err, setErr] = useState('');
+  const [limit, setLimit] = useState(getKaraokeLimit);
+  const [used, setUsed] = useState<number | null>(null);
+  useEffect(() => {
+    void setKaraokeLimit(limit).then(setUsed, () => undefined);
+  }, [limit]);
   useEffect(() => {
     let alive = true;
     void karaokeStatus()
@@ -66,6 +76,22 @@ export function KaraokeSettings({ t }: { t: T }) {
           </button>
         )}
       </div>
+      {st.installed && (
+        <div className="plugin-setting-row">
+          <div className="plugin-setting-label">
+            <span>{t.karaokeLimit}</span>
+            <span className="plugin-desc">
+              {t.karaokeLimitDesc.replace('{size}', () => formatBytes(used ?? 0))}
+            </span>
+          </div>
+          <Select
+            value={limit}
+            ariaLabel={t.karaokeLimit}
+            options={KARAOKE_LIMITS_MB.map((mb) => ({ value: mb, label: formatBytes(mb * 1e6) }))}
+            onChange={setLimit}
+          />
+        </div>
+      )}
       {err && <p className="plugin-desc">{err}</p>}
       <p className="plugin-desc">{t.karaokeCredit}</p>
     </>

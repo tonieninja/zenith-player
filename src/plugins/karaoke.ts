@@ -18,4 +18,15 @@ export const karaokeStatus = () => invoke<KaraokeStatus>('karaoke_status');
 export const karaokeInstall = () => invoke<void>('karaoke_install');
 export const karaokeRemove = () => invoke<void>('karaoke_remove');
 export const karaokeSet = (on: boolean, ids: string[], level: number) =>
-  invoke<string[]>('karaoke_set', { on, ids, vocals: level / 100 });
+  invoke<string[]>('karaoke_set', { on, ids, vocals: level / 100, limitMb: getKaraokeLimit() });
+
+const LIMIT_KEY = 'zenith_karaoke_limit_mb';
+export const KARAOKE_LIMITS_MB = [250, 500, 1000, 2000, 5000, 10_000];
+export const getKaraokeLimit = () => {
+  const mb = Number(localStorage.getItem(LIMIT_KEY));
+  return KARAOKE_LIMITS_MB.includes(mb) ? mb : 500;
+};
+export const setKaraokeLimit = (mb: number) => {
+  localStorage.setItem(LIMIT_KEY, String(mb));
+  return invoke<number>('karaoke_limit', { mb });
+};

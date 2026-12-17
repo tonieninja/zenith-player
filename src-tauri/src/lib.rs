@@ -1540,6 +1540,7 @@ pub fn run() {
             karaoke::karaoke_status,
             karaoke::karaoke_install,
             karaoke::karaoke_set,
+            karaoke::karaoke_limit,
             karaoke::karaoke_remove
         ]))
         .build(ctx)
