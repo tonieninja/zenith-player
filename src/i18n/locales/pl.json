@@ -273,7 +273,7 @@
   "settingNeedsEngine": "Wymaga własnego silnika dźwięku Zenith, który tu nie działa.",
   "settingAccountDesc": "Z tego konta pochodzą playlisty, polubienia i rekomendacje.",
   "settingKaraoke": "Karaoke",
-  "settingKaraokeDesc": "Wycina główny wokal, żeby można było śpiewać. Włącza je przycisk z mikrofonem nad tekstem, a suwak obok przywraca tyle głosu, ile chcesz.",
+  "settingKaraokeDesc": "Wycina wokal, żeby można było śpiewać. Włącza je przycisk z mikrofonem nad tekstem, a suwak obok przywraca tyle głosu, ile chcesz.",
   "settingDownloads": "Pobrane",
   "settingDownloadsDesc": "Utwory zapisane na dysku, które grają bez internetu. Pobierasz prawym przyciskiem na okładce albo utworze, nawet wielogodzinne miksy.",
   "settingPlaylistsDesc": "Zmiana nazw, kolejności, łączenie, kopiowanie, import i eksport playlist.",

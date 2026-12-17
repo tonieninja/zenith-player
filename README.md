@@ -119,7 +119,7 @@ repository and nobody changed it since. `zenith-sbom.json` lists every library i
 | **Your files**    | FLAC, MP3 and Opus from your disk, and uploads to your YouTube Music account                                                                                         |
 | **Sound**         | 15-band EQ, AutoEq and Equalizer APO profiles, crossfade on the beat, gapless, loudness normalization, night mode, speed and key, bit-perfect output on Windows      |
 | **Lyrics**        | 11 sources, word by word, translation, romanization and furigana, an overlay on the desktop, a second screen, `.lrc` files                                           |
-| **Karaoke**       | Lead vocals removed on your computer, with a slider to bring them back                                                                                               |
+| **Karaoke**       | Vocals removed on your computer, three models to pick from, with a slider to bring them back                                                                         |
 | **Offline**       | Downloads, automatic ones for your favorites, and copies as MP3 320 kb/s, FLAC or WAV                                                                                |
 | **Picture**       | Music videos up to 1440p, a full screen view with a visualizer, short video loops on the cover, a mini player                                                        |
 | **Other screens** | Chromecast, DLNA and AirPlay TVs, the phone remote (also away from home), Play Anywhere between your computers                                                       |

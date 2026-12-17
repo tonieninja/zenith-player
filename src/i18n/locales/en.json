@@ -273,7 +273,7 @@
   "settingNeedsEngine": "Needs Zenith's own sound engine, which is not running here.",
   "settingAccountDesc": "Your playlists, likes and recommendations come from this account.",
   "settingKaraoke": "Karaoke",
-  "settingKaraokeDesc": "Removes the lead vocals so you can sing along. The microphone button above the lyrics turns it on, and the slider next to it brings back as much of the voice as you want.",
+  "settingKaraokeDesc": "Removes the vocals so you can sing along. The microphone button above the lyrics turns it on, and the slider next to it brings back as much of the voice as you want.",
   "settingDownloads": "Downloads",
   "settingDownloadsDesc": "Songs saved on your drive, playable without internet. To download, right-click a cover or a song, even an hours-long mix.",
   "settingPlaylistsDesc": "Rename, sort, merge, copy, import and export your playlists.",
