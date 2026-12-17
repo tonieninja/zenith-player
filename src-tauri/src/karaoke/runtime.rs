@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use super::net::Net;
@@ -220,6 +220,10 @@ pub fn runtime_ready() -> bool {
     SUPPORTED && missing().next().is_none()
 }
 
+pub fn lib() -> Option<PathBuf> {
+    Some(dir()?.join(parts().first()?.file))
+}
+
 pub fn model_path(net: &Net) -> Option<PathBuf> {
     Some(super::home()?.join(net.file))
 }
@@ -370,20 +374,13 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn open(net: &'static Net, gpu: bool) -> Result<Engine, String> {
-        static ENV: Mutex<Option<Environment>> = Mutex::new(None);
-        let env = {
-            let mut env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-            match &*env {
-                Some(ready) => ready.clone(),
-                None => {
-                    let lib = dir().ok_or("no runtime")?.join(parts()[0].file);
-                    env.insert(start(&lib)?).clone()
-                }
-            }
-        };
-        let model = model_path(net).ok_or("no model")?;
-        Engine::with(&env, &model, net, gpu)
+    pub fn open_at(
+        lib: &Path,
+        model: &Path,
+        net: &'static Net,
+        gpu: bool,
+    ) -> Result<Engine, String> {
+        Engine::with(&start(lib)?, model, net, gpu)
     }
 
     fn with(

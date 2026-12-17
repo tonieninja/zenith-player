@@ -1,8 +1,10 @@
+mod job;
 mod net;
 mod runtime;
 
-use net::{split, Net, Split, NETS, SR};
-use runtime::Engine;
+pub use job::run_child;
+use job::Worker;
+use net::{Net, NETS, SR};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -182,7 +184,7 @@ fn on_gpu() -> bool {
     runtime::GPU && USE_GPU.load(Ordering::Relaxed) && !GPU_FAILED.load(Ordering::Relaxed)
 }
 
-fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
+fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     let app = APP.get().ok_or("no app")?.clone();
     let url =
         tauri::async_runtime::block_on(crate::stream::get_stream_url(app, id.to_string(), None))?
@@ -193,16 +195,16 @@ fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
     let pcm = crate::native_audio::pcm(&url, SR, MAX_SECS, &stop)?;
     let gpu = on_gpu();
     let out = song_by(net, id).ok_or("no cache dir")?;
-    let fits = |e: &Engine| std::ptr::eq(e.net, net) && e.gpu == gpu;
+    let fits = |w: &Worker| std::ptr::eq(w.net, net) && w.gpu == gpu;
     if !engine.as_ref().is_some_and(fits) {
         *engine = None;
         if !runtime::runtime_ready() {
             tauri::async_runtime::block_on(install(None))?;
         }
-        let opened = match Engine::open(net, gpu) {
-            Err(e) if gpu && !e.starts_with("runtime") => {
+        let opened = match Worker::start(net, gpu, &stop) {
+            Err(e) if gpu && !e.starts_with("runtime") && e != "cancelled" => {
                 crate::diag::warn(format!("[Zenith] karaoke leaves the graphics card: {e}"));
-                Engine::open(net, false)?
+                Worker::start(net, false, &stop)?
             }
             other => other?,
         };
@@ -211,32 +213,21 @@ fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
         }
         *engine = Some(opened);
     }
-    let e = engine.as_mut().ok_or("no session")?;
-    let Split { backing, vocals } = split(
-        net,
-        pcm,
-        &mut |x| e.infer(x).map_err(|e| format!("model: {e}")),
-        &|v| emit(json!({ "kind": "progress", "id": id, "value": v })),
-        &stop,
-    )?;
+    let w = engine.as_mut().ok_or("no session")?;
     let dir = out.parent().ok_or("no cache dir")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let save = |to: PathBuf, write: &dyn Fn(&Path) -> Result<(), String>| {
-        let tmp = to.with_extension("part");
-        write(&tmp)?;
-        std::fs::rename(&tmp, &to).map_err(|e| e.to_string())
-    };
-    std::thread::scope(|s| {
-        let voice = s.spawn(|| {
-            save(vocals_of(&out), &|tmp| {
-                crate::audio_export::mp3_from_channels(&vocals, SR, tmp)
-            })
-        });
-        save(out.clone(), &|tmp| {
-            crate::audio_export::mp3_from_pcm(&backing, SR, tmp)
-        })?;
-        voice.join().map_err(|_| "crashed".to_string())?
-    })?;
+    let (voc, back_tmp) = (vocals_of(&out), out.with_extension("part"));
+    let voc_tmp = voc.with_extension("part");
+    let progress = |v| emit(json!({ "kind": "progress", "id": id, "value": v }));
+    if let Err(e) = w.run(pcm, &back_tmp, &voc_tmp, &progress, &stop) {
+        if e == "cancelled" {
+            *engine = None;
+        }
+        return Err(e);
+    }
+    for (tmp, to) in [(&voc_tmp, &voc), (&back_tmp, &out)] {
+        std::fs::rename(tmp, to).map_err(|e| e.to_string())?;
+    }
     prune(dir);
     Ok(())
 }
@@ -285,7 +276,7 @@ fn worker() {
             }
         }
     }
-    let mut engine: Option<Engine> = None;
+    let mut engine: Option<Worker> = None;
     loop {
         let id = {
             let (m, cv) = work();
