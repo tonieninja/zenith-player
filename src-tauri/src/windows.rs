@@ -29,8 +29,9 @@ struct SavedPos {
 
 static POSITIONS: Mutex<Option<HashMap<String, SavedPos>>> = Mutex::new(None);
 
-pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu";
-const SAVING_ARGS: &str = " --renderer-process-limit=1 --in-process-gpu";
+pub const WEBVIEW2_ARGS: &str = "--disable-features=BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults,IntensiveWakeUpThrottling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,SpareRendererForSitePerProcess,BackForwardCache,Translate,OptimizationHints,MediaRouter,AutofillServerCommunication --disable-background-networking --disable-component-update --disable-domain-reliability --disable-sync --no-pings --renderer-process-limit=1 --in-process-gpu --enable-features=NetworkServiceInProcess2";
+const SAVING_ARGS: &str =
+    " --renderer-process-limit=1 --in-process-gpu --enable-features=NetworkServiceInProcess2";
 
 pub fn merged_webview_args() -> String {
     let mut base = if crate::safe_mode::on() {
@@ -1268,7 +1269,8 @@ mod args_tests {
     #[test]
     fn safe_mode_drops_the_memory_saving_flags() {
         let args = super::WEBVIEW2_ARGS.replace(super::SAVING_ARGS, "");
-        assert!(!args.contains("in-process-gpu") && args.contains("PrivateNetworkAccess"));
+        assert!(!args.contains("in-process-gpu") && !args.contains("NetworkServiceInProcess"));
+        assert!(args.contains("PrivateNetworkAccess"));
     }
 
     #[test]
