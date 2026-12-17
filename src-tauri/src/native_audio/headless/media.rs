@@ -9,6 +9,18 @@ pub(super) fn unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
+pub fn playing_now() -> Option<(String, String)> {
+    let s = snapshot();
+    if !s.has_source || s.paused {
+        return None;
+    }
+    let t = h(|h| h.plan["queue"][index(&h.plan)].clone());
+    Some((
+        t["title"].as_str()?.to_string(),
+        t["artist"].as_str()?.to_string(),
+    ))
+}
+
 pub fn now_playing(force: bool) {
     if !is_headless() {
         return;
