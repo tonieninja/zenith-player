@@ -875,6 +875,10 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         crate::diag::error(format!("[zaudio] output play failed: {e}"));
         return None;
     }
+    crate::diag::log(format!(
+        "[zaudio] output {name}: {sr} Hz, {ch} ch, {:?}",
+        sup.sample_format()
+    ));
     exclusive::set_out(OutFmt {
         exclusive: false,
         rate: sr,

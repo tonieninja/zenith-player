@@ -311,6 +311,13 @@ pub(super) fn watch_decks(e: &Engine) {
                 .seek_at
                 .is_some_and(|t| t.elapsed() < Duration::from_secs(2));
             d.underruns += u32::from(!no_dev && !seeked);
+            if !no_dev && !seeked && (d.underruns <= 2 || d.underruns % 10 == 0) {
+                crate::diag::warn(format!(
+                    "[zaudio] deck{i} ran dry at {:.1} s ({} this song)",
+                    pos_of(d),
+                    d.underruns
+                ));
+            }
             let loading = d.buf.as_ref().is_some_and(|b| match b.progress() {
                 (have, Some(total)) => have < total,
                 _ => true,
