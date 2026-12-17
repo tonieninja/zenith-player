@@ -291,7 +291,9 @@ fn push(level: Level, line: String) {
     if let Some(t) = crate::stream_proxy::token_if_set() {
         msg = msg.replace(t, MASK);
     }
-    if level != Level::Debug || crate::debug_log_enabled() {
+    if cfg!(any(debug_assertions, not(windows)))
+        && (level != Level::Debug || crate::debug_log_enabled())
+    {
         eprintln!("{msg}");
     }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());
