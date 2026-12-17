@@ -20,7 +20,7 @@ const MAX_SECS: u32 = if cfg!(target_pointer_width = "32") {
 };
 const IDLE: Duration = Duration::from_secs(30);
 
-static LIMIT_MB: AtomicU64 = AtomicU64::new(500);
+static LIMIT_MB: AtomicU64 = AtomicU64::new(512);
 static NET: AtomicUsize = AtomicUsize::new(0);
 static USE_GPU: AtomicBool = AtomicBool::new(true);
 static GPU_FAILED: AtomicBool = AtomicBool::new(false);
@@ -242,7 +242,7 @@ fn separate(id: &str, engine: &mut Option<Engine>) -> Result<(), String> {
 }
 
 fn prune(dir: &Path) -> u64 {
-    let limit = LIMIT_MB.load(Ordering::Relaxed) * 1_000_000;
+    let limit = LIMIT_MB.load(Ordering::Relaxed) << 20;
     let Ok(rd) = std::fs::read_dir(dir) else {
         return 0;
     };
