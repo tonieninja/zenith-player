@@ -7,11 +7,14 @@ import { pushToast } from '../components/Toast';
 import { useLatest } from '../hooks/useLatest';
 import { errorText, type Language, type Strings, translations } from '../i18n';
 import {
+  getKaraokeModel,
   getVocalLevel,
   type KaraokeEvent,
+  karaokeGpu,
   karaokeInstall,
   karaokeSet,
   karaokeStatus,
+  useKaraokeModel,
   VOCALS_OFF_KEY,
 } from '../plugins/karaoke';
 import type { CastState } from './useCastState';
@@ -41,7 +44,9 @@ export function useKaraoke({ player, castState, langRef, t, loadTrackRef }: Kara
   const [karaokeJob, setKaraokeJob] = useState<{ id: string; pct: number } | null>(null);
   const karaokeOn = vocalsOff && isNativeAudio();
   const karaokeOnRef = useLatest(karaokeOn);
-  const karaokeWasOnRef = useRef(karaokeOn);
+  const model = useKaraokeModel();
+  const gpu = karaokeGpu.useValue();
+  const karaokeWasRef = useRef({ on: karaokeOn, model });
   const casting = cast.status !== null;
   const karaokeIds = (
     currentTrack && queue[queueIndex]?.id !== currentTrack.id
@@ -53,16 +58,17 @@ export function useKaraoke({ player, castState, langRef, t, loadTrackRef }: Kara
     void loadTrackRef.current(currentTrack, isPlayingRef.current, undefined, progressRef.current);
   });
   useEffect(() => {
-    if (casting || (!karaokeOn && !karaokeWasOnRef.current)) return;
+    const was = karaokeWasRef.current;
+    if (casting || (!karaokeOn && !was.on)) return;
     const ids = karaokeIds ? karaokeIds.split(',') : [];
-    const toggled = karaokeWasOnRef.current !== karaokeOn;
-    karaokeWasOnRef.current = karaokeOn;
-    void karaokeSet(karaokeOn, ids, vocalLevel)
+    const changed = was.on !== karaokeOn || was.model !== model;
+    karaokeWasRef.current = { on: karaokeOn, model };
+    void karaokeSet(ids, { on: karaokeOn, level: vocalLevel, model, gpu })
       .then((ready) => {
-        if (toggled && ids[0] && ready.includes(ids[0])) reloadForKaraoke.current();
+        if (changed && ids[0] && ready.includes(ids[0])) reloadForKaraoke.current();
       })
       .catch(() => undefined);
-  }, [casting, karaokeOn, karaokeIds, vocalLevel, reloadForKaraoke]);
+  }, [casting, karaokeOn, karaokeIds, vocalLevel, model, gpu, reloadForKaraoke]);
   useEffect(() => {
     const un = listen<KaraokeEvent>('zenith-karaoke', ({ payload: p }) => {
       if (p.kind === 'install') {
@@ -105,10 +111,11 @@ export function useKaraoke({ player, castState, langRef, t, loadTrackRef }: Kara
         pushToast(t.settingNotHere, 'error');
         return;
       }
-      if (!st.installed) {
+      const model = getKaraokeModel();
+      if (!st.models.find((m) => m.id === model)?.installed) {
         try {
           setKaraokeJob({ id: '', pct: 0 });
-          await karaokeInstall();
+          await karaokeInstall(model);
         } catch (e) {
           pushToast(errorText(t, e), 'error');
           return;

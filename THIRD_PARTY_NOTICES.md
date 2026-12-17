@@ -16,10 +16,13 @@ public, so the combined program can be rebuilt with a modified LAME). FLAC copie
 AAC files with more than two channels and HE-AAC: FAAD2 2.11.4 (GPL-2.0-or-later, https://github.com/knik0/faad2),
 unchanged sources in src-tauri/vendor/faad2. Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 Bit-perfect output on Windows: the wasapi crate (MIT, Copyright (c) 2020 Henrik Enquist).
-Karaoke: the UVR-MDX-NET Karaoke 2 model by Anjok07 and aufr33 of Ultimate Vocal Remover
-(https://github.com/Anjok07/ultimatevocalremovergui, MIT, used with credit to UVR and its developers as they ask),
-run by ONNX Runtime 1.22.1 (MIT, Copyright (c) Microsoft Corporation) through the ort crate (MIT or Apache-2.0)
-and realfft (MIT). The model and ONNX Runtime are downloaded at runtime, not shipped.
+Karaoke: the UVR-MDX-NET Karaoke 2 and Voc FT models by Anjok07 and aufr33 of Ultimate Vocal Remover
+(https://github.com/Anjok07/ultimatevocalremovergui, MIT, used with credit to UVR and its developers as they ask) and
+Mel-Band RoFormer by Kimberley Jensen (https://huggingface.co/KimberleyJSN/melbandroformer, MIT) converted to ONNX by
+audiojs (https://huggingface.co/audiojs/mel-roformer, MIT), run by ONNX Runtime 1.32.0, or 1.22.1 on macOS and
+32-bit Windows, and its WebGPU plugin 0.6.0 with the DirectX Shader Compiler (MIT, Copyright (c) Microsoft
+Corporation; the compiler builds on LLVM, University of Illinois/NCSA license) through the ort crate (MIT or
+Apache-2.0) and realfft (MIT). The models and these libraries are downloaded at runtime, not shipped.
 Song recognition: written from the description of the Shazam fingerprint format by SongRec
 (https://github.com/marin-m/SongRec); no code or data of it or of Shazam is included.
 Headphone correction: profiles from the AutoEq project (https://github.com/jaakkopasanen/AutoEq), downloaded at

@@ -232,7 +232,7 @@ computer. What leaves it:
 - Only after you turn them on: Discord, Last.fm, Libre.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
   on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
   translation (the lines go to Google Translate), Deezer for Similar artists, sorting by genre and playlist links,
-  karaoke (one download of the model from GitHub and ONNX Runtime from NuGet) and headphone correction (the
+  karaoke (one download of the model from GitHub or Hugging Face and ONNX Runtime from NuGet) and headphone correction (the
   AutoEq index on GitHub).
 - SponsorBlock only gets the first 4 characters of a hash of the video id, while Thumbs down count sends
   Return YouTube Dislike the id of each song you open in Now playing. Skip AI music downloads its signed

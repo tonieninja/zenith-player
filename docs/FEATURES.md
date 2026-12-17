@@ -41,9 +41,10 @@ The short version is in the [README](../README.md#what-it-does). Features you tu
 - Speed with the pitch kept, or the key moved up or down by semitones, plus an A-B loop, a sleep timer and a
   bass boost, with a limiter so loud presets don't clip
 - Cast to a Chromecast, Google TV, DLNA receiver (most smart TVs, Kodi) or AirPlay TV
-- Karaoke: the lead vocals come out on your own computer, with a model from
-  [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui), and a slider brings back as much
-  of the voice as you want. Nothing is uploaded, and the next songs in the queue are ready before they play
+- Karaoke: the vocals come out on your own computer, on the graphics card or the processor, with one of three models
+  from [Ultimate Vocal Remover](https://github.com/Anjok07/ultimatevocalremovergui) and Kimberley Jensen. A slider
+  brings back as much of the voice as you want. Nothing is uploaded, and the next songs in the queue are ready before
+  they play
 - Play Anywhere: move the song you're playing, at the same second, to Zenith on your other computer, and use the
   phone remote away from home. Both go encrypted through an ntfy relay
 - Block artists you don't want to hear, or skip AI-generated music with a community list

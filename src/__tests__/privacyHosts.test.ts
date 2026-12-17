@@ -48,6 +48,7 @@ const HOSTS: [string, string | null][] = [
   ['ailist.flow-tube.org', 'ailist.flow-tube.org'],
   ['jsdelivr.net', 'jsDelivr'],
   ['nuget.org', 'NuGet'],
+  ['huggingface.co', 'Hugging Face'],
   ['shazam.com', 'Shazam'],
   ['127.0.0.1', null],
   ['localhost', null],
