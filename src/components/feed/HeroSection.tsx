@@ -8,12 +8,14 @@ import type { ArtistPlayMode } from './ArtistView';
 
 export const HeroSection = memo(function HeroSection({
   track,
+  label,
   onOpen,
   onPlay,
   onHover,
   t,
 }: {
   track: Track;
+  label: string;
   onOpen: () => void;
   onPlay: (mode: ArtistPlayMode) => void;
   onHover?: (track: Track) => void;
@@ -36,7 +38,7 @@ export const HeroSection = memo(function HeroSection({
           {...coverAttrs(track, 'large')}
         />
         <div className="hero-text-block">
-          <span className="hero-badge">{t.bestResult}</span>
+          <span className="hero-badge">{label}</span>
           <h1 className="hero-title-massive">
             <span
               className="hero-open hero-title-link"

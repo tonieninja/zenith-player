@@ -33,9 +33,7 @@ fn scene_query(query: &str) -> Option<String> {
         .collect();
     let has = |list| words.iter().find(|(_, n)| one_of(list, n));
     let noun = has(NOUNS);
-    if noun.or(has(ENGLISH_NOUNS)).or(has(SCENES)).is_none() {
-        return None;
-    }
+    noun.or(has(ENGLISH_NOUNS)).or(has(SCENES))?;
     let mut kept: Vec<&str> = Vec::new();
     for (raw, n) in &words {
         let word = match n.as_str() {
@@ -163,17 +161,14 @@ async fn music_in(video: &str, lang: &str) -> Vec<Track> {
 #[tauri::command]
 pub async fn ytm_guess(lang: String, query: String) -> Result<Vec<Track>, String> {
     let scene = scene_query(&query);
-    let first = scene.as_deref().unwrap_or(&query);
-    let find = |q| crate::stream::yt_search_in(q, VIDEOS, &lang, scene.is_some());
-    let second = match scene {
-        Some(_) => Some(query.clone()),
-        None => Some(query.replace(['ł', 'Ł'], "w")).filter(|q| *q != query),
-    };
-    let (a, b) = futures_util::join!(find(first), async {
-        match &second {
-            Some(q) => find(q).await.unwrap_or_default(),
-            None => Vec::new(),
+    let described = scene.is_some();
+    let first = scene.unwrap_or_else(|| query.replace(['ł', 'Ł'], "w"));
+    let find = |q| crate::stream::yt_search_in(q, VIDEOS, &lang, described);
+    let (a, b) = futures_util::join!(find(&first), async {
+        if first == query {
+            return Vec::new();
         }
+        find(&query).await.unwrap_or_default()
     });
     let (a, b) = (a?, b);
     let mut found = Vec::new();
@@ -194,7 +189,7 @@ pub async fn ytm_guess(lang: String, query: String) -> Result<Vec<Track>, String
             music,
         })
         .collect();
-    Ok(count(first, videos))
+    Ok(count(&first, videos))
 }
 
 #[cfg(test)]
