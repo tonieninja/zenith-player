@@ -50,7 +50,14 @@ export function usePresence({ plugins, player, castState }: PresenceDeps) {
   const discordOn = Boolean(pluginStates['discord-rpc']);
   useEffect(() => {
     broadcastOnChange();
-  }, [currentTrack?.id, isPlaying, discordOn, discordClientId]);
+  }, [
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    isPlaying,
+    discordOn,
+    discordClientId,
+  ]);
 
   useEffect(() => {
     pluginManager.notifyPlayState(isPlaying);
