@@ -1,8 +1,9 @@
+import { paletteOf, type PaletteId } from './palettes';
 import { flushPrefs } from './prefsMirror';
 
 export type Theme = 'dark' | 'light' | 'system';
 export type ColorKind = 'primary' | 'secondary';
-export type ColorSource = 'own' | 'cover' | 'system';
+export type ColorSource = 'own' | 'cover' | 'system' | PaletteId;
 
 const THEME = 'zenith_theme';
 const LIGHT = 'zenith_theme_light';
@@ -33,7 +34,7 @@ const storedHex = (key: string) => {
 
 export const readColor = (kind: ColorKind) => storedHex(COLOR[kind]);
 
-export const SKINS = ['cupertino', 'fluent', 'retro', 'contrast'] as const;
+export const SKINS = ['coral', 'fjord', 'pixel', 'contrast'] as const;
 export type Skin = 'zenith' | (typeof SKINS)[number];
 export const readSkin = (): Skin => SKINS.find((s) => s === localStorage.getItem(SKIN)) ?? 'zenith';
 
@@ -58,7 +59,7 @@ export function applyFont() {
 
 export function readSource(): ColorSource {
   const v = localStorage.getItem(SOURCE);
-  return v === 'cover' || v === 'system' ? v : 'own';
+  return v === 'cover' || v === 'system' || (v && paletteOf(v)) ? (v as ColorSource) : 'own';
 }
 
 const isLight = () => {
@@ -103,23 +104,38 @@ const hslParts = (hex: string) => {
   return { h: (h * 60) % 360, s: d / (1 - Math.abs(2 * l - 1)) };
 };
 
+const luminance = (rgb: number[]) =>
+  rgb
+    .map((v) => (v <= 10 ? v / 3295 : ((v / 255 + 0.055) / 1.055) ** 2.4))
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+
+export function tintSurface(surface: string, tint: string, light: boolean) {
+  const { h, s } = hslParts(tint);
+  const rgb = surface.trim().split(/\s+/).map(Number);
+  const at = (l: number) => {
+    const a = Math.min(s, 1) * 0.8 * Math.min(l, 1 - l);
+    return [0, 8, 4].map((n) => {
+      const k = (n + h / 30) % 12;
+      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+    });
+  };
+  let l = (Math.max(...rgb) + Math.min(...rgb)) / 510 + (light ? -0.02 : 0.02);
+  const was = luminance(rgb);
+  if (light) while (l < 1 && luminance(at(l)) < was * 0.96) l += 0.004;
+  else while (l > 0.02 && luminance(at(l)) > Math.max(was, 0.004)) l -= 0.004;
+  return at(l).join(' ');
+}
+
 function paintSurfaces(light: boolean) {
-  const tint = coverTint ?? (readSource() === 'system' ? storedHex(SYSTEM_ACCENT) : null);
+  const source = readSource();
+  const tint =
+    coverTint ??
+    (source === 'system' ? storedHex(SYSTEM_ACCENT) : (paletteOf(source)?.tint ?? null));
   const { style } = document.documentElement;
   for (const name of SURFACES) style.removeProperty(name);
   if (!tint) return;
-  const { h, s } = hslParts(tint);
   const base = getComputedStyle(document.documentElement);
-  const tinted = SURFACES.map((name) => {
-    const rgb = base.getPropertyValue(name).trim().split(/\s+/).map(Number);
-    const l = (Math.max(...rgb) + Math.min(...rgb)) / 510 + (light ? -0.025 : 0.02);
-    const a = Math.min(s, 1) * 0.8 * Math.min(l, 1 - l);
-    const part = (n: number) => {
-      const k = (n + h / 30) % 12;
-      return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
-    };
-    return `${part(0)} ${part(8)} ${part(4)}`;
-  });
+  const tinted = SURFACES.map((name) => tintSurface(base.getPropertyValue(name), tint, light));
   SURFACES.forEach((name, i) => style.setProperty(name, tinted[i]!));
 }
 
@@ -136,13 +152,18 @@ export function applyAppearance() {
   const skin = readSkin();
   if (skin === 'zenith') delete document.documentElement.dataset.skin;
   else document.documentElement.dataset.skin = skin;
+  const source = readSource();
+  const palette = paletteOf(source);
+  if (palette) document.documentElement.dataset.palette = source;
+  else delete document.documentElement.dataset.palette;
   const secondary =
-    (readSource() === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary');
+    palette?.accent ??
+    ((source === 'system' && storedHex(SYSTEM_ACCENT)) || readColor('secondary'));
   const glass = readGlass();
   if (glass === 'off') delete document.documentElement.dataset.glass;
   else document.documentElement.dataset.glass = glass;
   applyFont();
-  setVar('--user-primary', readColor('primary'));
+  setVar('--user-primary', palette?.primary ?? readColor('primary'));
   setVar('--user-accent', secondary && lighten(secondary));
   setVar('--user-accent-2', secondary);
   paintSurfaces(light);
