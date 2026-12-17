@@ -90,9 +90,8 @@ Each of these services has its own privacy policy, which applies to what you sen
 ## The website
 
 The website, zenithplayer.me, is a static page hosted on GitHub Pages. It sets no cookies and runs no analytics,
-and its pages load nothing from other sites, with two exceptions: the internet remote page (zenithplayer.me/remote)
-connects to ntfy.sh or the server you set, and shows covers from YouTube's image servers, and the page a Chromecast
-opens (zenithplayer.me/cast) loads Google's Cast script and the cover of the song. GitHub keeps server logs, including IP addresses, as described in the
+and its pages load nothing from other sites, with one exception: the internet remote page (zenithplayer.me/remote)
+connects to ntfy.sh or the server you set, and shows covers from YouTube's image servers. GitHub keeps server logs, including IP addresses, as described in the
 [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).
 Downloads come from GitHub Releases under the same terms.
 

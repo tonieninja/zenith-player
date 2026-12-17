@@ -14,7 +14,7 @@ const NS_CONN: &str = "urn:x-cast:com.google.cast.tp.connection";
 const NS_BEAT: &str = "urn:x-cast:com.google.cast.tp.heartbeat";
 const NS_RECV: &str = "urn:x-cast:com.google.cast.receiver";
 const NS_MEDIA: &str = "urn:x-cast:com.google.cast.media";
-const RECEIVERS: &[&str] = &["CC1AD845"];
+const APP_ID: &str = "CC1AD845";
 const ME: &str = "sender-0";
 const PLATFORM: &str = "receiver-0";
 const TICK: Duration = Duration::from_millis(50);
@@ -281,7 +281,6 @@ struct Session {
     joined: bool,
     media_id: Option<i64>,
     launching: Option<Instant>,
-    receivers: &'static [&'static str],
     pending: Option<Pending>,
     waiting: Option<(u64, Reply, Instant)>,
     poll_at: Instant,
@@ -336,18 +335,6 @@ impl Session {
         }
     }
 
-    fn after_refusal(&mut self, why: &str) -> Option<Pending> {
-        let p = self.pending.take()?;
-        if let [_, rest @ ..] = self.receivers {
-            if !rest.is_empty() {
-                self.receivers = rest;
-                return Some(p);
-            }
-        }
-        let _ = p.reply.send(Err(why.into()));
-        None
-    }
-
     fn load(&mut self, link: &mut Link, p: Pending) -> Result<(), String> {
         let Some((tid, sid)) = self.app.clone().filter(|_| self.joined) else {
             if self.launching.is_none() {
@@ -356,7 +343,7 @@ impl Session {
                 link.send(
                     PLATFORM,
                     NS_RECV,
-                    &json!({"type": "LAUNCH", "appId": self.receivers[0], "requestId": id}),
+                    &json!({"type": "LAUNCH", "appId": APP_ID, "requestId": id}),
                 )?;
             }
             if let Some(old) = self.pending.replace(p) {
@@ -426,7 +413,7 @@ impl Session {
         }
         let ours = st["applications"]
             .as_array()
-            .and_then(|a| a.iter().find(|x| x["appId"] == self.receivers[0]))
+            .and_then(|a| a.iter().find(|x| x["appId"] == APP_ID))
             .and_then(|x| {
                 Some((
                     x["transportId"].as_str()?.to_string(),
@@ -511,9 +498,9 @@ impl Session {
             (NS_RECV, "RECEIVER_STATUS") => return self.receiver_status(link, &v["status"]),
             (NS_RECV, "LAUNCH_ERROR" | "INVALID_REQUEST") => {
                 self.launching = None;
-                let why = v["reason"].as_str().unwrap_or("launch failed");
-                if let Some(p) = self.after_refusal(why) {
-                    self.load(link, p)?;
+                let why = v["reason"].as_str().unwrap_or("launch failed").to_string();
+                if let Some(p) = self.pending.take() {
+                    let _ = p.reply.send(Err(why));
                 }
             }
             (NS_MEDIA, "MEDIA_STATUS") => self.media_status(&v),
@@ -670,7 +657,6 @@ fn run(dev: Device, session: u64, rx: Receiver<Cmd>, emit: Emit) {
         joined: false,
         media_id: None,
         launching: None,
-        receivers: RECEIVERS,
         pending: None,
         waiting: None,
         poll_at: Instant::now(),
@@ -1072,7 +1058,6 @@ mod tests {
                 joined: false,
                 media_id: None,
                 launching,
-                receivers: &["own", "default"],
                 pending: Some(Pending {
                     media: Value::Null,
                     start: 0.0,
@@ -1095,11 +1080,6 @@ mod tests {
             old.launching.is_none(),
             "kolejne ładowanie musi znów wysłać LAUNCH"
         );
-        let (mut s, mut rx) = session(Some(Instant::now()));
-        s.pending = s.after_refusal("NOT_FOUND");
-        assert!(s.pending.is_some() && s.receivers == ["default"]);
-        assert!(s.after_refusal("NOT_FOUND").is_none());
-        assert!(matches!(rx.try_recv(), Ok(Err(e)) if e == "NOT_FOUND"));
     }
 
     #[test]
