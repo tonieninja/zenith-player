@@ -975,12 +975,22 @@ pub fn parse_search(data: &Value) -> Vec<Found> {
 }
 
 pub async fn yt_search(query: &str, limit: usize) -> Result<Vec<Found>, String> {
+    yt_search_in(query, limit, "en", true).await
+}
+
+pub async fn yt_search_in(
+    query: &str,
+    limit: usize,
+    lang: &str,
+    only_videos: bool,
+) -> Result<Vec<Found>, String> {
+    let lang = crate::lyrics::Lang::of(lang);
     let spec = player::spec(Client::Web);
     let http = player::client(spec.user_agent, 12, true).ok_or("http client")?;
     let body = json!({
-        "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": "en", "gl": "US" })),
+        "context": crate::innertube::context(json!({ "clientName": spec.name, "clientVersion": spec.version, "hl": lang.hl, "gl": lang.gl })),
         "query": query,
-        "params": "EgIQAQ%3D%3D",
+        "params": if only_videos { "EgIQAQ%3D%3D" } else { "" },
     });
     let res = http
         .post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false")

@@ -31,9 +31,9 @@ import {
   pkceChallenge,
   randomVerifier,
   scoreMatch,
-  similarity,
   splitArtists,
 } from '../api/spotify';
+import { similarity } from '../utils/similar';
 
 const entry = (n: number): PlaylistEntry => ({
   videoId: `vid${n}`.padEnd(11, 'x'),

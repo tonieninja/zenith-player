@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { Language, translations } from '../../i18n';
 import { pruneOldest } from '../../utils/cache';
+import { missesQuery } from '../../utils/similar';
 import { SEARCH_CACHE_LIMIT, searchCache, suggestCache } from './cache';
-import { ytm } from './call';
+import { invokeWithTimeout, ytm } from './call';
 import type { Section, Track, TranslationBundle } from './types';
 
 const SONGS_PARAMS = 'EgWKAQIIAWoKEAMQBBAJEAoQBQ==';
@@ -114,7 +115,8 @@ async function runSearch(q: string, lang: Language, cacheKey: string): Promise<S
     );
   const [mixed, songs] = await Promise.all([run(), run(SONGS_PARAMS)]);
   const merged = mergeSearchSections(mixed, songs, t);
-  const sections = merged.length > 0 ? merged : await searchFallback(q, t);
+  const found = merged.length > 0 ? merged : await searchFallback(q, t);
+  const sections = failed < 2 ? await withGuess(q, lang, found) : found;
   if (!sections.length && failed === 2) throw new Error('search failed');
   const data = { sections, chips };
   if (sections.length > 0) {
@@ -122,6 +124,21 @@ async function runSearch(q: string, lang: Language, cacheKey: string): Promise<S
     pruneOldest(searchCache, SEARCH_CACHE_LIMIT);
   }
   return data;
+}
+
+async function withGuess(q: string, lang: Language, found: Section[]): Promise<Section[]> {
+  if (
+    !missesQuery(
+      q,
+      found.flatMap((s) => s.items)
+    )
+  )
+    return found;
+  const items = await invokeWithTimeout<Track[]>('ytm_guess', { lang, query: q }, 8000).catch(
+    () => []
+  );
+  if (!items.length) return found;
+  return [{ title: translations[lang].searchGuess, items }, ...found];
 }
 
 function mergeSearchSections(a: Section[], b: Section[], t: TranslationBundle): Section[] {

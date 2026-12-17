@@ -30,7 +30,9 @@ export function useSuggestions(q: string, lang: Language): SearchSuggestions {
     const lower = q.toLowerCase();
     if (!q || !hints || !lower.startsWith(hints.q.toLowerCase())) return NONE;
     return {
-      texts: hints.data.texts.filter((s) => s.query.toLowerCase().startsWith(lower)),
+      texts: hints.data.texts.filter(
+        (s) => hints.q === q || s.query.toLowerCase().startsWith(lower)
+      ),
       items: dropExplicit(hints.data.items),
     };
   }, [q, hints]);
