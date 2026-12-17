@@ -23,7 +23,7 @@
   &nbsp;·&nbsp;
   <a href="#privacy">Privacy</a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/tonieninja/zenith-player/discussions">Discussions</a>
+  <a href="https://discord.gg/b5raDnbFQY">Discord</a>
 </p>
 
 <p align="center">
@@ -211,10 +211,11 @@ else (COPR, OBS, Snap, a distro), open an issue and it gets a link here.
 
 - Something broken: [Problems](docs/TROUBLESHOOTING.md), then
   [open an issue](https://github.com/tonieninja/zenith-player/issues/new/choose).
-- Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions).
+- Questions and ideas: [Discussions](https://github.com/tonieninja/zenith-player/discussions) or
+  [Discord](https://discord.gg/b5raDnbFQY).
 - Phone remote setup: [docs/REMOTE.md](docs/REMOTE.md).
 - Local API and MCP: [docs/LOCAL-API.md](docs/LOCAL-API.md). OBS, Stream Deck, Home Assistant and Rainmeter: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
-- Building it and sending a PR: [docs/BUILDING.md](docs/BUILDING.md) and
+- Building it yourself: [docs/BUILDING.md](docs/BUILDING.md). What helps and why I don't merge pull requests:
   [CONTRIBUTING](.github/CONTRIBUTING.md).
 
 ## Privacy

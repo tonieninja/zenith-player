@@ -546,6 +546,7 @@ export const SETTINGS: SettingEntry[] = [
     text: ['licenseTitle', 'licenseDesc'],
     options: ['licenseView', 'licenseRead'],
   },
+  { id: 'community', cat: 'about', text: ['communityTitle', 'communityDesc'] },
   { id: 'support', cat: 'about', text: ['supportApp', 'supportAppDesc'] },
 
   {

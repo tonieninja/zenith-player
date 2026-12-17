@@ -57,6 +57,7 @@ const HOSTS: [string, string | null][] = [
   ['schemas.xmlsoap.org', null],
   ['www.apple.com', null],
   ['discord.com', null],
+  ['discord.gg', null],
   ['souloverai.com', null],
   ['buymeacoffee.com', null],
   ['microsoft.com', null],
