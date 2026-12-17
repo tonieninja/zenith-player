@@ -34,7 +34,7 @@ export function useAppUpdate({ lang, t, saveAllRef }: AppUpdateDeps) {
   const [updateInstalling, setUpdateInstalling] = useState<number | null | false>(false);
 
   useEffect(() => {
-    getVersion().then(setAppVersion);
+    void getVersion().then(setAppVersion);
   }, []);
 
   const betaChannel = betaUpdates.useValue();

@@ -1,6 +1,6 @@
 # Building Zenith
 
-Node 20.19+ or 22.12+ (what Vite 8 needs), pnpm 10, Rust stable.
+Node 20.19+ or 22.12+ (what Vite 8 needs), pnpm 10, Rust (rustup picks the version from `rust-toolchain.toml`).
 
 ```bash
 pnpm install
@@ -38,7 +38,8 @@ because the official Arch image is x86_64 only.
 
 ## CI
 
-`.github/workflows/build.yml` runs the tests, lint, clippy and Playwright, then builds Windows x64, x86 and ARM64
+`.github/workflows/build.yml` runs the tests and lint on Linux and Windows, and drives the built app in WebView2, on
+every push to `main` and every pull request. For a tag it also builds Windows x64, x86 and ARM64
 (setup, msi and portable), Linux deb, rpm and AppImage for x86_64 and ARM64 (on GitHub's `-arm` runners), and
 the mac dmg.
 
@@ -67,5 +68,5 @@ warns when there's a newer wry, tauri-plugin-http or QuickJS, because the first 
   plugins and the local API.
 - `src-tauri/src/js_box`: the locked-down process that runs scripts we didn't write.
 - `src/plugins`: one file per optional feature, listed in [PLUGINS.md](PLUGINS.md).
-- `src/App.tsx`: most of the UI state. Yes, it's about 8800 lines. It gets split up as more of it moves to Rust
-  and when the UI moves to a native toolkit.
+- `src/App.tsx`: puts the main window together. The state and logic sit in the hooks in `src/app`, the pages in
+  `src/views`.

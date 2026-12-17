@@ -8,7 +8,7 @@ import { expect, muteVolume, passOnboarding, silentTrack, stubLyrics, test } fro
 async function audit(page: Page, where: string) {
   await page.waitForTimeout(700);
   const found = await page.evaluate(async () => {
-    const { violations } = await window.axe.run({
+    const { violations } = await (window as unknown as { axe: typeof axe }).axe.run({
       rules: {
         'target-size': { enabled: true },
         'label-content-name-mismatch': { enabled: false },

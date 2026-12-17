@@ -20,11 +20,11 @@ export interface ZenithPlugin {
   extra?: 'sound' | 'control' | 'integrations';
   platforms?: ('windows' | 'macos' | 'linux')[];
   onNowPlaying?(info: NowPlayingInfo | null): void;
-  onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void;
+  onTrackChange?(info: NowPlayingInfo | null, previousId: string | null): void | Promise<void>;
   onPlayStateChange?(isPlaying: boolean): void;
   onSeek?(position: number): void;
   onProgress?(position: number, duration: number): void;
   onAppFocus?(focused: boolean): void;
-  onEnable?(): void;
-  onDisable?(): void;
+  onEnable?(): void | Promise<void>;
+  onDisable?(): void | Promise<void>;
 }

@@ -199,7 +199,7 @@ export function useStartup({
       playingFromIdRef.current = plan.playingFromId ?? null;
       playingAlbumRef.current = isAlbumCollectionId(playingFromIdRef.current);
       currentTrackIdRef.current = track.id;
-      playLogSwitch(track);
+      void playLogSwitch(track);
       setCurrentTrack(track);
       hydratePanelsRef.current(track);
       if (snap.muted) setIsMuted(true);

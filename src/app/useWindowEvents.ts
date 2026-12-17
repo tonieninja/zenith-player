@@ -34,7 +34,7 @@ export function useWindowEvents({ dialogs }: WindowEventsDeps) {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    listen<string>('zenith-aux-window-closed', (e) => {
+    void listen<string>('zenith-aux-window-closed', (e) => {
       pluginManager.markWindowClosed(e.payload);
     }).then((fn) => {
       unlisten = fn;
@@ -52,7 +52,7 @@ export function useWindowEvents({ dialogs }: WindowEventsDeps) {
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
-    appWindow
+    void appWindow
       .onFocusChanged(({ payload: focused }) => {
         pluginManager.notifyAppFocus(focused);
       })

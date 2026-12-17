@@ -139,7 +139,7 @@ export function useSessionSave({
       }
     };
     let unlistenQuit: (() => void) | undefined;
-    getCurrentWindow()
+    void getCurrentWindow()
       .onCloseRequested((event) => {
         event.preventDefault();
         persistQueueNow();
@@ -152,13 +152,13 @@ export function useSessionSave({
       persistQueueNow();
       return Promise.all([played, favoritesSaved(), flushPrefs()]);
     };
-    listen('zenith-app-quitting', () => {
+    void listen('zenith-app-quitting', () => {
       void saveAllRef.current().finally(() => invoke('app_saved'));
     }).then((fn) => {
       unlistenQuit = fn;
     });
     let unlistenHidden: (() => void) | undefined;
-    listen('zenith-hidden-to-tray', () => {
+    void listen('zenith-hidden-to-tray', () => {
       persistQueueNow();
       localStorage.setItem('zenith_ui_tab', activeTabRef.current);
       const { artistPage: page } = uiSnapRef.current;

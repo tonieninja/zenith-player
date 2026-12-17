@@ -248,7 +248,7 @@ export default function OverlayApp() {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let dead = false;
-    listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
+    void listen<OverlayPayload>('zenith-lyrics-overlay', (e) => ingest(e.payload)).then((fn) => {
       if (dead) return fn();
       unlisten = fn;
       void auxEmit('zenith-overlay-ready', currentWindowLabel());
@@ -265,7 +265,7 @@ export default function OverlayApp() {
     let asked = '';
     let last: OverlayPayload | null = null;
     let stopRetry: (() => void) | undefined;
-    listenHeadless((now) => {
+    void listenHeadless((now) => {
       const tr = now.track;
       if (last?.trackId !== tr.id) {
         asked = '';

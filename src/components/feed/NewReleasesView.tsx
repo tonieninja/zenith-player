@@ -43,7 +43,7 @@ export const NewReleasesView = memo(function NewReleasesView({
         (list) => alive && setOwn(list),
         () => undefined
       );
-    const off = listen('zenith-releases', show);
+    const off = listen('zenith-releases', () => void show());
     void (async () => {
       const n = await followArtists(lang);
       await show();

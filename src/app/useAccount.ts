@@ -92,7 +92,7 @@ export function useAccount({
   useEffect(() => {
     if (authBootRanRef.current) return;
     authBootRanRef.current = true;
-    (async () => {
+    void (async () => {
       try {
         let restored = false;
         const lateLogin = () =>
@@ -381,8 +381,8 @@ export function useAccount({
           .catch(() => undefined);
       }, 1200);
 
-      WebviewWindow.getByLabel('google-login').then((loginWindow) => {
-        loginWindow?.once('tauri://destroyed', () => {
+      void WebviewWindow.getByLabel('google-login').then((loginWindow) => {
+        void loginWindow?.once('tauri://destroyed', () => {
           if (loginClosingRef.current || loginFinishingRef.current || loginDoneRef.current) {
             return;
           }
@@ -519,7 +519,7 @@ export function useAccount({
     const onCookiesSynced = () => {
       finalizeLoginFromPopup().catch(() => undefined);
     };
-    listen('ytm-login-cookies-synced', () => {
+    void listen('ytm-login-cookies-synced', () => {
       onCookiesSynced();
     }).then((fn) => {
       if (disposed) fn();

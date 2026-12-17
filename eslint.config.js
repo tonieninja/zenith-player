@@ -20,6 +20,18 @@ export default defineConfig(
     },
   },
   {
+    files: ['src/**/*.{ts,tsx}', 'e2e/**/*.{ts,tsx}', 'scripts/**/*.ts', '*.ts'],
+    ignores: ['src/__tests__/**'],
+    languageOptions: { parserOptions: { project: ['tsconfig.json', 'tsconfig.node.json'] } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': [
+        'error',
+        { checksVoidReturn: { attributes: false } },
+      ],
+    },
+  },
+  {
     files: ['extension/**/*.js'],
     languageOptions: {
       sourceType: 'script',
