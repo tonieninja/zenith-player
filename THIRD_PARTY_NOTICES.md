@@ -13,6 +13,8 @@ src/assets/fonts: Outfit (SIL Open Font License 1.1, Copyright 2021 The Outfit P
 src/assets/fonts/OFL.txt.
 MP3 copies: LAME, built from source by the mp3lame-sys crate (LGPL; the complete source of Zenith and LAME is
 public, so the combined program can be rebuilt with a modified LAME). FLAC copies: flacenc (Apache-2.0).
+AAC files with more than two channels and HE-AAC: FAAD2 2.11.4 (GPL-2.0-or-later, https://github.com/knik0/faad2),
+unchanged sources in src-tauri/vendor/faad2. Code from FAAD2 is copyright (c) Nero AG, www.nero.com
 Bit-perfect output on Windows: the wasapi crate (MIT, Copyright (c) 2020 Henrik Enquist).
 Karaoke: the UVR-MDX-NET Karaoke 2 model by Anjok07 and aufr33 of Ultimate Vocal Remover
 (https://github.com/Anjok07/ultimatevocalremovergui, MIT, used with credit to UVR and its developers as they ask),
