@@ -614,6 +614,11 @@ fn on_open(i: usize, j: usize, play: bool) {
     let Some((t, list, title)) = picked else {
         return;
     };
+    let _ = play;
+    pick(&t, &list, &title);
+}
+
+pub fn pick(t: &Value, list: &[Value], title: &str) {
     let kind = t["type"].as_str().unwrap_or("");
     let id = t["id"].as_str().unwrap_or("");
     let is_track = kind == "track"
@@ -627,10 +632,9 @@ fn on_open(i: usize, j: usize, play: bool) {
             "artist" | "profile" | "album" | "playlist" | "podcast"
         )
     {
-        let _ = play;
         return;
     }
-    play_from(&t, &list, Some(&title));
+    play_from(t, list, Some(title));
 }
 
 fn play_from(t: &Value, list: &[Value], from: Option<&str>) {
