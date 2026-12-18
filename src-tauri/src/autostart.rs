@@ -109,6 +109,7 @@ mod imp {
     fn read(key: &str, flags: u32) -> Option<Vec<u8>> {
         let (key, name) = (wide(key), wide(NAME));
         let mut len = 0u32;
+        // SAFETY: key i name kończą się zerem, buf jest pusty albo ma *len bajtów
         let get = |buf: *mut u8, len: &mut u32| unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
@@ -131,6 +132,7 @@ mod imp {
     }
 
     fn delete(key: &str) {
+        // SAFETY: obie nazwy kończą się zerem, a tymczasowe Vec żyją do końca instrukcji
         unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, wide(key).as_ptr(), wide(NAME).as_ptr()) };
     }
 
@@ -158,6 +160,7 @@ mod imp {
     pub fn enable(cmd: &[String]) -> Result<(), String> {
         let line = super::windows_line(cmd);
         let data = wide(&line);
+        // SAFETY: nazwy kończą się zerem, a długość to dokładnie bajty data z zerem
         let r = unsafe {
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,

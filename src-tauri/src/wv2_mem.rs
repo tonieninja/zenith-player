@@ -1,3 +1,5 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 #[cfg(windows)]
 pub fn set_low(win: &tauri::WebviewWindow, low: bool) {
     if !low && occlusion::OCCLUDED.load(std::sync::atomic::Ordering::SeqCst) {

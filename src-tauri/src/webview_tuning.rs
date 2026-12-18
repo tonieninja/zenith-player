@@ -1,3 +1,5 @@
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 #[cfg(target_os = "linux")]
 pub fn tune(win: &tauri::WebviewWindow) {
     use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};

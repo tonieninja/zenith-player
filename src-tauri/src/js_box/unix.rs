@@ -45,6 +45,7 @@ pub fn can_run_memory() -> bool {
         PROT_READ | PROT_WRITE | PROT_EXEC,
         MAP_PRIVATE | MAP_ANONYMOUS,
     );
+    // SAFETY: anonimowe mapowanie pod adresem wybranym przez jądro nie dotyka istniejącej pamięci
     unsafe { mmap(std::ptr::null_mut(), 4096, prot, flags, -1, 0) != MAP_FAILED }
 }
 
@@ -118,6 +119,7 @@ pub fn lock_down() -> bool {
         len: code.len() as u16,
         filter: code.as_mut_ptr(),
     };
+    // SAFETY: nikt nie woła równolegle setenv, a program wskazuje na żywy code
     unsafe {
         tzset();
         prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0

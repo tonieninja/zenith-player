@@ -214,10 +214,13 @@ mod imp {
 
     fn own_ids() -> Vec<String> {
         use windows::Win32::UI::Shell::GetCurrentProcessExplicitAppUserModelID;
+        // SAFETY: funkcja nie ma warunków wstępnych, a zwrócony łańcuch zwalniamy niżej przez CoTaskMemFree
         let id = unsafe { GetCurrentProcessExplicitAppUserModelID() }
             .ok()
             .and_then(|p| {
+                // SAFETY: p to łańcuch z zerem na końcu od systemu, czytany przed zwolnieniem
                 let id = unsafe { p.to_string() }.ok();
+                // SAFETY: p przydzielił system przez CoTaskMemAlloc i zwalniamy go dokładnie raz
                 unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(p.0.cast())) };
                 id
             });
@@ -255,7 +258,9 @@ mod imp {
 
     fn name(app: &str) -> String {
         let path = HSTRING::from(format!("shell:AppsFolder\\{app}"));
+        // SAFETY: path to żywy HSTRING, a None to dozwolony brak kontekstu wiązania
         let item: Result<IShellItem> = unsafe { SHCreateItemFromParsingName(&path, None) };
+        // SAFETY: i to ważny IShellItem, a text czytamy przed zwolnieniem i zwalniamy raz przez CoTaskMemFree
         let shown = item.and_then(|i| unsafe {
             let text = i.GetDisplayName(SIGDN_NORMALDISPLAY)?;
             let name = text.to_string().unwrap_or_default();

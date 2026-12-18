@@ -38,6 +38,7 @@ mod imp {
         }));
         let mut handle = std::ptr::null_mut();
         let params: *mut DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS = params;
+        // SAFETY: params to wycieknięty Box, więc żyje do końca procesu, a handle to zwykłe miejsce na wynik
         let err = unsafe {
             PowerRegisterSuspendResumeNotification(
                 DEVICE_NOTIFY_CALLBACK,
@@ -133,12 +134,14 @@ mod imp {
         if kind == WILL_SLEEP {
             let _ = std::panic::catch_unwind(super::suspend);
         }
+        // SAFETY: ROOT jest zapisany przed CFRunLoopRun, a notification pochodzi z tego wywołania zwrotnego
         unsafe { IOAllowPowerChange(ROOT.load(Ordering::SeqCst), notification as isize) };
     }
 
     pub fn watch() {
         let _ = std::thread::Builder::new()
             .name("zenith-power".into())
+            // SAFETY: port i notifier przyjmą wynik, a źródło trafia do pętli tego wątku
             .spawn(|| unsafe {
                 let (mut port, mut notifier) = (std::ptr::null_mut(), 0);
                 let root = IORegisterForSystemPower(

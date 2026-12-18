@@ -480,6 +480,7 @@ fn xembed_tray_present() -> bool {
     let Ok(x) = x11_dl::xlib::Xlib::open() else {
         return false;
     };
+    // SAFETY: display sprawdzony na null i zamknięty raz
     unsafe {
         let d = (x.XOpenDisplay)(std::ptr::null());
         if d.is_null() {
@@ -1112,6 +1113,7 @@ pub fn run() {
         )
         .setup(|app| {
             mark("setup start");
+            // SAFETY: bez wskaźników, zmienia tylko kolejność zamykania tego procesu
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);

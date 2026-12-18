@@ -352,6 +352,7 @@ pub mod device {
         use windows_sys::Win32::System::Threading::{
             GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
         };
+        // SAFETY: pseudo-uchwyt bieżącego wątku, którego się nie zamyka
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
         let frame = d.sample.bytes() * 2;
         let mut mix = vec![0f32; d.frames * 2];
@@ -407,6 +408,7 @@ pub mod device {
                     }
                 }
                 if com {
+                    // SAFETY: Dev zginął w run albo nie powstał, więc wątek nie trzyma już obiektów COM
                     unsafe { wasapi::deinitialize() };
                 }
             })

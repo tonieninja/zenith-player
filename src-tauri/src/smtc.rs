@@ -46,6 +46,7 @@ mod more {
 
     pub fn attach(hwnd: *mut std::ffi::c_void, app: &AppHandle) -> Option<Smtc> {
         let interop = windows_core::factory::<Smtc, ISystemMediaTransportControlsInterop>().ok()?;
+        // SAFETY: hwnd to ukryte okno z host_window, a nieważny uchwyt kończy się tylko błędem HRESULT
         let smtc: Smtc = unsafe { interop.GetForWindow(HWND(hwnd)) }.ok()?;
         let a = app.clone();
         let rate =
@@ -152,6 +153,7 @@ fn new_host_window() -> Option<*mut std::ffi::c_void> {
         CreateWindowExW, DefWindowProcW, RegisterClassW, WNDCLASSW,
     };
     let class: Vec<u16> = "ZenithMediaHost\0".encode_utf16().collect();
+    // SAFETY: WNDCLASSW z zer jest poprawny, class kończy się zerem i żyje przez oba wywołania
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
         let mut wc: WNDCLASSW = std::mem::zeroed();
