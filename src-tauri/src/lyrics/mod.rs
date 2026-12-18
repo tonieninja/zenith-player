@@ -18,6 +18,7 @@ pub(crate) mod matching;
 mod musixmatch;
 mod own_file;
 mod parse;
+mod reasons;
 mod sources;
 mod youtube;
 
@@ -558,7 +559,26 @@ pub async fn lyrics_get(
     fetch(track, opts, cookie, notify).await
 }
 
-pub async fn lyrics_native(track: serde_json::Value) -> Result<LyricsResult, String> {
+pub use reasons::reason_text;
+
+pub type OnUpdate = Arc<dyn Fn(LyricsResult) + Send + Sync>;
+
+pub fn fixed_names(id: &str) -> (Option<String>, Option<String>) {
+    let all: Vec<Value> = crate::prefs::value("zenith_lyrics_fixes")
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let fix = all
+        .iter()
+        .find(|e| e[0].as_str() == Some(id))
+        .map(|e| &e[1]);
+    let get = |k: &str| fix.and_then(|f| f[k].as_str()).map(str::to_string);
+    (get("title"), get("artist"))
+}
+
+pub async fn lyrics_native(
+    track: serde_json::Value,
+    on_update: Option<OnUpdate>,
+) -> Result<LyricsResult, String> {
     if !track["show"].is_null() {
         return Ok(LyricsResult {
             provider: "Auto".into(),
@@ -566,11 +586,15 @@ pub async fn lyrics_native(track: serde_json::Value) -> Result<LyricsResult, Str
         });
     }
     let text = |k: &str| track[k].as_str().unwrap_or_default().to_string();
+    let (title, artist) = fixed_names(&text("id"));
     let track_in = TrackIn {
         id: text("id"),
-        title: text("title"),
-        artist: text("artist"),
-        duration_sec: track["durationSec"].as_f64().or(track["duration"].as_f64()),
+        title: title.unwrap_or_else(|| text("title")),
+        artist: artist.unwrap_or_else(|| text("artist")),
+        duration_sec: track["durationSec"]
+            .as_f64()
+            .or(track["duration"].as_f64())
+            .or_else(|| crate::native_audio::snapshot().d.filter(|d| *d > 0.0)),
     };
     let flag = |k: &str, fallback: bool| crate::prefs::value(k).map_or(fallback, |v| v == "1");
     let opts = Opts {
@@ -585,7 +609,7 @@ pub async fn lyrics_native(track: serde_json::Value) -> Result<LyricsResult, Str
     } else {
         String::new()
     };
-    fetch(track_in, opts, cookie, None).await
+    fetch(track_in, opts, cookie, on_update).await
 }
 
 pub(crate) fn embeddable(r: &LyricsResult) -> Option<String> {
