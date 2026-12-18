@@ -297,6 +297,8 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
     }
 }
 
+static TWICE: AtomicBool = AtomicBool::new(false);
+
 pub(super) fn watch_decks(e: &Engine) {
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
     let active = st.active;
@@ -356,6 +358,21 @@ pub(super) fn watch_decks(e: &Engine) {
                 out.push("canplay");
             }
         }
+    }
+    // dwa decki z tym samym nagraniem przesuniętym o kilka ms dają filtr grzebieniowy, czyli dźwięk „z mikrofali” (#96)
+    let (a, b) = (&st.decks[0], &st.decks[1]);
+    let twice = !a.src.is_empty()
+        && a.src == b.src
+        && a.out.playing.load(Ordering::SeqCst)
+        && b.out.playing.load(Ordering::SeqCst);
+    if twice && !TWICE.swap(true, Ordering::Relaxed) {
+        crate::diag::warn(format!(
+            "[zaudio] both decks play the same song: deck0 at {:.1} s, deck1 at {:.1} s",
+            pos_of(a),
+            pos_of(b)
+        ));
+    } else if !twice {
+        TWICE.store(false, Ordering::Relaxed);
     }
     if out.is_empty() {
         return;
