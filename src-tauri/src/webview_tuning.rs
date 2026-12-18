@@ -1,3 +1,6 @@
+// shortcut: bloki unsafe bez SAFETY, bo plik znika z WebView w 5.0.0 (#76); przy przenoszeniu do Slinta opisać
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 #[cfg(target_os = "linux")]
 pub fn tune(win: &tauri::WebviewWindow) {
     use webkit2gtk::{CacheModel, SettingsExt, WebContextExt, WebViewExt};

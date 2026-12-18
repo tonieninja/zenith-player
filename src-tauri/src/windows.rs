@@ -1,3 +1,6 @@
+// shortcut: bloki unsafe bez SAFETY, bo plik znika z WebView w 5.0.0 (#76); przy przenoszeniu do Slinta opisać
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;

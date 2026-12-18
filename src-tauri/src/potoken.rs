@@ -228,6 +228,7 @@ fn skip_heavy(wv: tauri::webview::PlatformWebview) {
     };
     use webview2_com::WebResourceRequestedEventHandler;
     use windows_core::{w, Interface};
+    // SAFETY: with_webview woła to na wątku UI z żywym kontrolerem, a argumenty COM to stałe w!() i zmienne lokalne
     unsafe {
         let Ok(core) = wv.controller().CoreWebView2() else {
             return;

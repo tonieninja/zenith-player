@@ -182,6 +182,7 @@ fn gpu() -> String {
             let (key, name) = (wide(&format!(r"{class}\{i:04}")), wide("DriverDesc"));
             let mut buf = [0u16; 256];
             let mut len = (buf.len() * 2) as u32;
+            // SAFETY: klucz i nazwa kończą się zerem, a len to rozmiar buf w bajtach
             let r = unsafe {
                 RegGetValueW(
                     HKEY_LOCAL_MACHINE,

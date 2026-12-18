@@ -127,6 +127,7 @@ pub(crate) fn data_dir() -> Option<PathBuf> {
 #[cfg(windows)]
 fn shift_held() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
+    // SAFETY: GetAsyncKeyState nie ma warunków wstępnych
     unsafe { GetAsyncKeyState(VK_SHIFT.into()) < 0 }
 }
 
@@ -137,6 +138,7 @@ fn shift_held() -> bool {
         fn CGEventSourceFlagsState(state: i32) -> u64;
     }
     // stan całej sesji użytkownika i bit kCGEventFlagMaskShift
+    // SAFETY: CGEventSourceFlagsState nie ma warunków wstępnych, a 0 to poprawny identyfikator stanu
     unsafe { CGEventSourceFlagsState(0) & 0x20000 != 0 }
 }
 

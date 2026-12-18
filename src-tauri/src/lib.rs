@@ -489,6 +489,7 @@ fn xembed_tray_present() -> bool {
     let Ok(x) = x11_dl::xlib::Xlib::open() else {
         return false;
     };
+    // SAFETY: display sprawdzony na null i zamknięty raz; CString nazwy żyje przez XInternAtom
     unsafe {
         let d = (x.XOpenDisplay)(std::ptr::null());
         if d.is_null() {
@@ -1153,6 +1154,7 @@ pub fn run() {
         .setup(|app| {
             mark("setup start");
             // przy zamykaniu systemu zapis idzie przez okno, więc Zenith ma kończyć się przed procesami WebView2
+            // SAFETY: bez wskaźników, zmienia tylko kolejność zamykania tego procesu
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);

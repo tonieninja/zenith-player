@@ -1,3 +1,6 @@
+// shortcut: bloki unsafe bez SAFETY, bo plik znika z WebView w 5.0.0 (#76); przy przenoszeniu do Slinta opisać
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 use std::os::windows::ffi::OsStrExt;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     MessageBoxW, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,

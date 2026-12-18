@@ -95,6 +95,7 @@ mod imp {
         let _ = APP.set(app.clone());
         ICONIC.store(if on { hwnd } else { 0 }, Ordering::SeqCst);
         let (h, v) = (HWND(hwnd as _), BOOL::from(on));
+        // SAFETY: wątek okna, czego wymaga SetWindowSubclass; atrybut dostaje wskaźnik na BOOL i jego 4 bajty
         unsafe {
             if on {
                 let _ = SetWindowSubclass(h, Some(on_msg), 0x5A, 0);
@@ -131,6 +132,7 @@ mod imp {
             }
             let h = ICONIC.load(Ordering::SeqCst);
             if h != 0 {
+                // SAFETY: bez wskaźników; nieaktualny HWND kończy się błędem DWM
                 let _ = unsafe { DwmInvalidateIconicBitmaps(HWND(h as _)) };
             }
         });
@@ -160,6 +162,7 @@ mod imp {
                 length: size_of::<WINDOWPLACEMENT>() as u32,
                 ..Default::default()
             };
+            // SAFETY: p ma ustawione length i żyje przez całe wywołanie
             let _ = unsafe { GetWindowPlacement(hwnd, &mut p) };
             let r = p.rcNormalPosition;
             (r.right - r.left, r.bottom - r.top)
@@ -183,6 +186,7 @@ mod imp {
             ..Default::default()
         };
         let mut bits = std::ptr::null_mut();
+        // SAFETY: DIB 32 bpp w×h ma tyle bajtów co bgra z cover_bgra; DWM kopiuje bitmapę, więc usuwamy ją raz
         unsafe {
             let Ok(bmp) = CreateDIBSection(None, &bi, DIB_RGB_COLORS, &mut bits, None, 0) else {
                 return;
@@ -211,6 +215,7 @@ mod imp {
                     // okno odbudowane z zasobnika ma nowy przycisk na pasku i trzeba go podpiąć od nowa
                     s.hwnd = hwnd;
                     s.added = false;
+                    // SAFETY: run_on_main_thread daje wątek okna, czego wymaga SetWindowSubclass
                     unsafe {
                         let _ = SetWindowSubclass(HWND(hwnd as _), Some(on_msg), 0x5A, 0);
                     }
@@ -259,8 +264,10 @@ mod imp {
         let list = match &s.list {
             Some(l) => l.clone(),
             None => {
+                // SAFETY: wątek okna z COM od tao; bez COM wywołanie zwraca błąd
                 let l: ITaskbarList3 =
                     unsafe { CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER)? };
+                // SAFETY: HrInit na świeżym obiekcie, przed każdą inną metodą listy
                 unsafe { l.HrInit()? };
                 s.list = Some(l.clone());
                 l
@@ -271,8 +278,10 @@ mod imp {
         let hwnd = HWND(s.hwnd as _);
         // dodanych przycisków nie da się usunąć, więc wyłączenie wtyczki tylko je ukrywa
         if s.added {
+            // SAFETY: hwnd to okno tego procesu, a b ma te same identyfikatory co przy dodaniu
             unsafe { list.ThumbBarUpdateButtons(hwnd, &b)? };
         } else {
+            // SAFETY: hwnd to okno tego procesu, lista po HrInit, b żyje przez całe wywołanie
             unsafe { list.ThumbBarAddButtons(hwnd, &b)? };
             s.added = true;
         }
@@ -301,6 +310,7 @@ mod imp {
                 Some(true) => TBPF_PAUSED,
                 Some(false) => TBPF_NORMAL,
             };
+            // SAFETY: hwnd to okno tego procesu, lista po HrInit
             unsafe { list.SetProgressState(hwnd, state)? };
             let badge = if paused == Some(true) {
                 *s.badge.get_or_insert_with(make_badge)
@@ -312,10 +322,12 @@ mod imp {
             } else {
                 s.tips[4].as_str()
             });
+            // SAFETY: badge to ikona z CreateIcon albo pusta (zdejmuje plakietkę), tip żyje przez wywołanie
             unsafe { list.SetOverlayIcon(hwnd, badge, &tip)? };
             s.shown_paused = paused;
         }
         if paused.is_some() {
+            // SAFETY: hwnd to okno tego procesu, lista po HrInit
             unsafe { list.SetProgressValue(hwnd, done, total)? };
         }
         Ok(())
@@ -323,20 +335,25 @@ mod imp {
 
     /// Zadania pod prawym przyciskiem ikony uruchamiają exe z flagą, a działająca kopia przejmuje ją jako akcję.
     fn jump_list(titles: Option<&[String; 3]>) -> windows::core::Result<()> {
+        // SAFETY: wątek okna z COM od tao; bez COM wywołanie zwraca błąd
         let list: ICustomDestinationList =
             unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)? };
         let Some(titles) = titles else {
+            // SAFETY: pusty AppID oznacza listę bieżącego procesu
             return unsafe { list.DeleteList(PCWSTR::null()) };
         };
         let exe = std::env::current_exe().map_err(|e| {
             windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
         })?;
         let exe = HSTRING::from(exe.as_os_str());
+        // SAFETY: wątek okna z COM od tao; bez COM wywołanie zwraca błąd
         let tasks: IObjectCollection =
             unsafe { CoCreateInstance(&EnumerableObjectCollection, None, CLSCTX_INPROC_SERVER)? };
         for (title, arg) in titles.iter().zip(["--toggle", "--next", "--prev"]) {
+            // SAFETY: wątek okna z COM od tao; bez COM wywołanie zwraca błąd
             let link: IShellLinkW =
                 unsafe { CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)? };
+            // SAFETY: vt zgadza się z pwszVal z SHStrDupW, a PropVariantClear zwalnia go raz po SetValue
             unsafe {
                 link.SetPath(&exe)?;
                 link.SetArguments(&HSTRING::from(arg))?;
@@ -353,6 +370,7 @@ mod imp {
                 tasks.AddObject(&link)?;
             }
         }
+        // SAFETY: kolejność BeginList, AddUserTasks, CommitList, której wymaga ICustomDestinationList
         unsafe {
             let mut slots = 0u32;
             let _removed: IObjectArray = list.BeginList(&mut slots)?;
@@ -408,6 +426,7 @@ mod imp {
         }
         // Eksplorator po restarcie tworzy przycisk od nowa i przyciski trzeba dodać jeszcze raz
         static TASKBAR_CREATED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        // SAFETY: nazwa to literał w!, zakończony zerem
         let created = *TASKBAR_CREATED
             .get_or_init(|| unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) });
         if msg == created {
@@ -420,13 +439,16 @@ mod imp {
         }
         // okno główne ginie przy każdym zwolnieniu UI do zasobnika, a subclass trzeba zdjąć przed zniszczeniem
         if msg == WM_NCDESTROY {
+            // SAFETY: wątek okna, ta sama procedura i id co przy SetWindowSubclass
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(on_msg), 0x5A) };
         }
+        // SAFETY: argumenty przekazane bez zmian z tego samego wywołania procedury okna
         unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
     }
 
     // kolor ikon z motywu paska przy pierwszym użyciu; po zmianie motywu nowy dopiero po restarcie
     fn icon_px() -> usize {
+        // SAFETY: sam odczyt metryki systemu, bez wskaźników
         unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as usize
     }
 
@@ -434,6 +456,7 @@ mod imp {
         let px = icon_px();
         let bgra = super::pause_badge(px);
         let mask = vec![0u8; px * px.div_ceil(16) * 2];
+        // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra px×px×4 bajtów pasują do px i 32 bpp
         unsafe {
             CreateIcon(
                 None,
@@ -455,6 +478,7 @@ mod imp {
             let alpha = super::raster(&super::glyph(g), px);
             let bgra: Vec<u8> = alpha.iter().flat_map(|&a| [ink, ink, ink, a]).collect();
             let mask = vec![0u8; px * px.div_ceil(16) * 2];
+            // SAFETY: maska 1 bpp z wierszami do pełnego WORD i bgra px×px×4 bajtów pasują do px i 32 bpp
             unsafe {
                 CreateIcon(
                     None,

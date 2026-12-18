@@ -1,3 +1,6 @@
+// shortcut: bloki unsafe bez SAFETY, bo plik znika z WebView w 5.0.0 (#76); przy przenoszeniu do Slinta opisać
+#![allow(clippy::undocumented_unsafe_blocks)]
+
 #[cfg(windows)]
 pub fn set_low(win: &tauri::WebviewWindow, low: bool) {
     // ukryty WebView2 oddaje fokus oknu i Focused(true) od razu by je odsłonił; zasłonięte odsłania occlusion::watch

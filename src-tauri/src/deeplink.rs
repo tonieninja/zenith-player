@@ -56,6 +56,8 @@ mod imp {
         let mut key: HKEY = std::ptr::null_mut();
         let data = wide(value);
         let name = wide(name);
+        // SAFETY: napisy kończą się zerem i żyją przez wywołania, długość to bajty data, a klucz z udanego
+        // RegCreateKeyW zamykamy raz
         unsafe {
             if RegCreateKeyW(HKEY_CURRENT_USER, wide(path).as_ptr(), &mut key) != 0 {
                 return Err(format!("registry {path}"));
@@ -78,6 +80,7 @@ mod imp {
 
     pub fn register(on: bool, exe: &std::path::Path) -> Result<(), String> {
         if !on {
+            // SAFETY: ścieżka kończy się zerem, a tymczasowy Vec żyje do końca instrukcji
             unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, wide(KEY).as_ptr()) };
             return Ok(());
         }

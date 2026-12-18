@@ -1015,6 +1015,7 @@ mod tests {
         let _ = HEAP_OPS.try_with(|c| c.set(c.get() + 1));
     }
 
+    // SAFETY: każde wywołanie idzie do System z tym samym Layout, a licznik w Cell nie alokuje i nie panikuje
     unsafe impl GlobalAlloc for Counting {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
             heap_op();

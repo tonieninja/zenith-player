@@ -227,6 +227,7 @@ mod imp {
         // okno bez konsoli nie ma stderr, więc nic tu nie ginie, a przed abort Rust pisze właśnie tam
         if !cfg!(debug_assertions) {
             if let Ok(err) = open(STDERR) {
+                // SAFETY: uchwyt pliku celowo wycieka (forget niżej), więc zostaje otwarty do końca procesu
                 unsafe { SetStdHandle(STD_ERROR_HANDLE, err.as_raw_handle() as HANDLE) };
                 std::mem::forget(err);
             }
@@ -250,12 +251,14 @@ mod imp {
         FILES
             .set(files)
             .map_err(|_| "installed twice".to_string())?;
+        // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
         MAIN.store(unsafe { GetCurrentThreadId() }, SeqCst);
         // zrzut pisze osobny wątek z własnym stosem: wątek, który padł, może mieć przepełniony stos
         std::thread::Builder::new()
             .name("zenith-crash".into())
             .spawn(writer)
             .map_err(|e| e.to_string())?;
+        // SAFETY: filter ma sygnaturę LPTOP_LEVEL_EXCEPTION_FILTER, a FILES i wątek zrzutu są już gotowe
         unsafe { SetUnhandledExceptionFilter(Some(filter)) };
         Ok(())
     }
@@ -275,6 +278,7 @@ mod imp {
 
     fn writer() {
         let Some(f) = FILES.get() else { return };
+        // SAFETY: zdarzenie z install, nigdy niezamykane
         unsafe { WaitForSingleObject(f.go as HANDLE, INFINITE) };
         let info = POINTERS.load(SeqCst);
         let tid = CRASHED.load(SeqCst);
@@ -289,6 +293,7 @@ mod imp {
             ClientPointers: 0,
         };
         write_dump(&f.dump, tid, &ex);
+        // SAFETY: zdarzenie z install, nigdy niezamykane
         unsafe { SetEvent(f.done as HANDLE) };
     }
 
@@ -412,17 +417,20 @@ mod imp {
     #[cfg(test)]
     pub fn describe_for_test(code: i32, addr: usize, params: &[usize]) -> String {
         use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, EXCEPTION_RECORD};
+        // SAFETY: struktura C z liczb i wskaźników, dla której same zera są poprawną wartością
         let mut rec: EXCEPTION_RECORD = unsafe { std::mem::zeroed() };
         rec.ExceptionCode = code;
         rec.ExceptionAddress = addr as *mut c_void;
         rec.NumberParameters = params.len() as u32;
         rec.ExceptionInformation[..params.len()].copy_from_slice(params);
+        // SAFETY: struktura C z liczb, dla której same zera są poprawną wartością
         let mut ctx: CONTEXT = unsafe { std::mem::zeroed() };
         let info = EXCEPTION_POINTERS {
             ExceptionRecord: &mut rec,
             ContextRecord: &mut ctx,
         };
         let mut b = Buf::new();
+        // SAFETY: info wskazuje na rec i ctx z tej ramki, żywe do końca wywołania
         unsafe { describe(&mut b, &info, 7) };
         String::from_utf8_lossy(b.bytes()).into_owned()
     }
@@ -644,6 +652,7 @@ mod tests {
     fn a_dump_of_one_thread_is_a_minidump() {
         let dir = tmp("dump");
         let path = dir.join("t.dmp");
+        // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
         let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
         // własny wątek nie może zrzucać samego siebie w trakcie, więc robi to drugi
         let p = path.clone();
@@ -660,12 +669,14 @@ mod tests {
     #[test]
     fn a_real_crash_leaves_a_summary_and_on_windows_a_dump() {
         if let Some(dir) = std::env::var_os("ZENITH_CRASH_CHILD") {
+            // SAFETY: SetErrorMode zmienia tylko flagę procesu potomnego testu
             #[cfg(windows)]
             unsafe {
                 // bez okna „program przestał działać” na pulpicie
                 windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(0x0002);
             }
             imp::install(Path::new(&dir)).unwrap();
+            // SAFETY: celowo żaden: zapis pod 0x10 ma wywołać prawdziwą awarię procesu potomnego testu
             unsafe { std::ptr::without_provenance_mut::<u8>(0x10).write_volatile(1) };
             unreachable!();
         }

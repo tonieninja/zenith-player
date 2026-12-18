@@ -23,6 +23,8 @@ fn installed() -> Vec<String> {
         _: u32,
         out: LPARAM,
     ) -> i32 {
+        // SAFETY: GDI daje ważny LOGFONTW na czas wywołania, a out to &raw mut names z installed, nieużywane
+        // nigdzie indziej, dopóki trwa synchroniczne EnumFontFamiliesExW
         let (font, out) = unsafe { (&*font, &mut *(out as *mut Vec<String>)) };
         let name = &font.lfFaceName;
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
@@ -30,6 +32,7 @@ fn installed() -> Vec<String> {
         1
     }
     let mut names = Vec::new();
+    // SAFETY: LOGFONTW z zer jest poprawny, names żyje przez całe wyliczanie, a DC ekranu zwalniamy raz
     unsafe {
         let dc = GetDC(std::ptr::null_mut());
         let mut all: LOGFONTW = std::mem::zeroed();

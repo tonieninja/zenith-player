@@ -2,6 +2,7 @@
 
 use std::ffi::{c_void, OsStr};
 use std::fs::File;
+use std::marker::PhantomData;
 use std::mem::{size_of, size_of_val, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
@@ -26,6 +27,7 @@ pub struct Process(OwnedHandle);
 
 impl Drop for Process {
     fn drop(&mut self) {
+        // SAFETY: self.0 posiada ważny uchwyt procesu, zamykany dopiero po tym wywołaniu
         unsafe { TerminateProcess(self.0.as_raw_handle(), 0) };
     }
 }
@@ -44,6 +46,7 @@ impl Profile {
         let name = wide(format!("Zenith.Script.{}.{n}", std::process::id()));
         let mut sid: PSID = null_mut();
         let p = name.as_ptr();
+        // SAFETY: nazwa w name kończy się zerem i żyje przez wywołanie; sid zwalnia Drop tylko, gdy profil powstał
         let hr = unsafe { CreateAppContainerProfile(p, p, p, null(), 0, &mut sid) };
         if hr < 0 {
             return Err(format!("no app container: {hr:#010x}"));
@@ -54,6 +57,7 @@ impl Profile {
 
 impl Drop for Profile {
     fn drop(&mut self) {
+        // SAFETY: profil i sid dał udany CreateAppContainerProfile, a Drop biegnie raz, więc zwalniamy je raz
         unsafe {
             DeleteAppContainerProfile(self.name.as_ptr());
             FreeSid(self.sid);
@@ -61,33 +65,40 @@ impl Drop for Profile {
     }
 }
 
-/// Lista atrybutów trzyma wskaźniki, więc wartości muszą żyć do `CreateProcessW`.
-struct Attributes(Vec<u8>);
+/// Lista atrybutów trzyma wskaźniki, więc `'a` wiąże ją z wartościami, które muszą żyć do `CreateProcessW`.
+struct Attributes<'a>(Vec<u8>, PhantomData<&'a ()>);
 
-impl Attributes {
-    fn new(count: u32) -> Result<Attributes, String> {
+impl<'a> Attributes<'a> {
+    fn new(count: u32) -> Result<Attributes<'a>, String> {
         let mut size = 0;
+        // SAFETY: pusty wskaźnik listy to udokumentowane pytanie o rozmiar, a size to zwykłe miejsce na wynik
         unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &mut size) };
-        let mut list = Attributes(vec![0; size]);
-        let ok = unsafe { InitializeProcThreadAttributeList(list.ptr(), count, 0, &mut size) };
-        check(ok).map(|_| list)
+        let mut buf = vec![0u8; size];
+        // SAFETY: bufor ma rozmiar podany wyżej dla tego samego count, a HeapAlloc pod Vec wyrównuje go do 16 B
+        let ok = unsafe {
+            InitializeProcThreadAttributeList(buf.as_mut_ptr().cast(), count, 0, &mut size)
+        };
+        // Drop woła DeleteProcThreadAttributeList, więc w Attributes trafia tylko zainicjowana lista
+        check(ok).map(|_| Attributes(buf, PhantomData))
     }
 
     fn ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         self.0.as_mut_ptr().cast::<c_void>()
     }
 
-    fn set<T: ?Sized>(&mut self, what: u32, value: &T) -> Result<(), String> {
+    fn set<T: ?Sized>(&mut self, what: u32, value: &'a T) -> Result<(), String> {
         let (at, size) = ((value as *const T).cast::<c_void>(), size_of_val(value));
         let list = self.ptr();
+        // SAFETY: lista jest zainicjowana, value ma size bajtów i przez 'a żyje dłużej niż lista
         check(unsafe {
             UpdateProcThreadAttribute(list, 0, what as usize, at, size, null_mut(), null())
         })
     }
 }
 
-impl Drop for Attributes {
+impl Drop for Attributes<'_> {
     fn drop(&mut self) {
+        // SAFETY: bufor żyje, a Attributes powstaje tylko z listy, którą new() zainicjował
         unsafe { DeleteProcThreadAttributeList(self.ptr()) };
     }
 }
@@ -105,7 +116,9 @@ fn check(ok: i32) -> Result<(), String> {
 
 fn pipe() -> Result<(OwnedHandle, OwnedHandle), String> {
     let (mut read, mut write): (HANDLE, HANDLE) = (null_mut(), null_mut());
+    // SAFETY: read i write to zwykłe miejsca na wynik, a brak SECURITY_ATTRIBUTES daje uchwyty bez dziedziczenia
     check(unsafe { CreatePipe(&mut read, &mut write, null(), 0) })?;
+    // SAFETY: CreatePipe się udało, więc oba uchwyty są ważne i należą tylko do nas
     unsafe {
         Ok((
             OwnedHandle::from_raw_handle(read),
@@ -134,6 +147,7 @@ pub(super) fn spawn(
     let (from, child_out) = pipe()?;
     let handles = [child_in.as_raw_handle(), child_out.as_raw_handle()];
     for h in handles {
+        // SAFETY: h pochodzi z child_in i child_out, które żyją do końca spawn
         check(unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) })?;
     }
 
@@ -153,6 +167,7 @@ pub(super) fn spawn(
         attributes.set(PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY, &MITIGATIONS)?;
     }
 
+    // SAFETY: STARTUPINFOEXW to struktura C z liczb i wskaźników, dla której same zera są poprawne
     let mut info: STARTUPINFOEXW = unsafe { zeroed() };
     info.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     info.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
@@ -168,9 +183,12 @@ pub(super) fn spawn(
     let mut env = wide(keep("LOCALAPPDATA"));
     env.extend(wide(keep("SystemRoot")));
     env.push(0);
+    // SAFETY: PROCESS_INFORMATION to struktura C z uchwytów i liczb, dla której same zera są poprawne
     let mut started: PROCESS_INFORMATION = unsafe { zeroed() };
     // DETACHED: zakaz nowych procesów blokuje conhost, bez którego program konsolowy nie wstanie
     let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT | DETACHED_PROCESS;
+    // SAFETY: napisy kończą się zerem (env dwoma) i żyją przez wywołanie, a lista atrybutów i wpisane do niej
+    // handles, capabilities i profil żyją do końca spawn
     check(unsafe {
         CreateProcessW(
             wide(exe).as_ptr(),
@@ -185,6 +203,7 @@ pub(super) fn spawn(
             &mut started,
         )
     })?;
+    // SAFETY: CreateProcessW się udało, więc oba uchwyty są ważne i nikt poza nami ich nie zamknie
     let process = unsafe {
         drop(OwnedHandle::from_raw_handle(started.hThread));
         Process(OwnedHandle::from_raw_handle(started.hProcess))
@@ -196,6 +215,7 @@ pub(super) fn spawn(
 pub fn can_run_memory() -> bool {
     use windows_sys::Win32::System::Memory::*;
     let how = (MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    // SAFETY: nowa rezerwacja pod adresem wybranym przez system nie dotyka istniejącej pamięci
     !unsafe { VirtualAlloc(null(), 4096, how.0, how.1) }.is_null()
 }
 

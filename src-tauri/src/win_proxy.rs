@@ -9,6 +9,7 @@ pub fn init() {
     if has_env("HTTPS_PROXY") || has_env("HTTP_PROXY") || has_env("ALL_PROXY") {
         return;
     }
+    // SAFETY: ie_config nie stawia warunków wołającemu i sam zwalnia łańcuchy od WinHTTP
     let (auto_detect, pac_url, static_proxy) = unsafe { ie_config() };
     if let Some(p) = static_proxy.as_deref().and_then(pick_proxy) {
         apply(p);
@@ -18,6 +19,7 @@ pub fn init() {
     }
     *DETECTING.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
     std::thread::spawn(move || {
+        // SAFETY: detect nie stawia warunków wołającemu, a bufory i sesję WinHTTP trzyma i zwalnia sam
         let found = unsafe { detect("https://music.youtube.com/", auto_detect, pac_url) };
         if let Some(p) = found {
             apply(p);

@@ -117,6 +117,10 @@ lto = true
 opt-level = 3
 strip = true
 
+[lints.clippy]
+# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76); CI zamienia ostrzeżenie w błąd
+undocumented_unsafe_blocks = "warn"
+
 [patch.crates-io]
 wry = { path = "vendor/wry" }
 tauri-plugin-http = { path = "vendor/tauri-plugin-http" }

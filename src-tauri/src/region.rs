@@ -25,6 +25,7 @@ fn chosen() -> std::sync::MutexGuard<'static, Option<&'static str>> {
 fn system_code() -> Option<String> {
     use windows_sys::Win32::Globalization::{GetGeoInfoW, GetUserGeoID, GEOCLASS_NATION, GEO_ISO2};
     let mut buf = [0u16; 8];
+    // SAFETY: przekazana długość to dokładnie pojemność buf w jednostkach UTF-16
     let n = unsafe {
         let id = GetUserGeoID(GEOCLASS_NATION);
         GetGeoInfoW(id, GEO_ISO2, buf.as_mut_ptr(), buf.len() as i32, 0)

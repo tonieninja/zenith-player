@@ -10,7 +10,7 @@ pub fn listen(heard: &Mutex<Vec<i16>>, on: &AtomicBool) -> Result<(), &'static s
         "recBlocked"
     });
     if com {
-        // wszystkie obiekty COM tego wątku są już zwolnione
+        // SAFETY: initialize_mta udało się na tym wątku, a wszystkie obiekty COM z capture są już zwolnione
         unsafe { wasapi::deinitialize() };
     }
     result

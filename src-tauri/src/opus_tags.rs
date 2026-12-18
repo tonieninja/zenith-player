@@ -76,6 +76,7 @@ fn write_ogg<W: Write>(
     for p in packets {
         let p = p?;
         let len = i32::try_from(p.len()).map_err(|_| "packet too large")?;
+        // SAFETY: wskaźnik i len opisują cały pakiet p, który żyje przez wywołanie
         let n = unsafe { opusic_sys::opus_packet_get_nb_samples(p.as_ptr(), len, 48000) };
         if n < 0 {
             return Err(format!("bad opus packet {n}"));

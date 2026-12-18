@@ -23,6 +23,7 @@ fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
         cbData: 0,
         pbData: std::ptr::null_mut(),
     };
+    // SAFETY: input opisuje żywy plain o cbData bajtach, którego DPAPI nie zapisuje, a output przyjmie bufor systemu
     let ok = unsafe {
         CryptProtectData(
             &input,
@@ -37,8 +38,10 @@ fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
     if ok == 0 {
         return Err("CryptProtectData failed".into());
     }
+    // SAFETY: po sukcesie pbData wskazuje niezerowy bufor systemu o cbData bajtach, bo szyfrogram nigdy nie jest pusty
     let blob =
         unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    // SAFETY: bufor przydzielił DPAPI przez LocalAlloc, kopia już powstała, a zwalniamy go raz
     unsafe {
         let _ = LocalFree(output.pbData as _);
     }
@@ -60,6 +63,7 @@ pub(crate) fn unprotect(blob: &[u8]) -> Result<Vec<u8>, String> {
         cbData: 0,
         pbData: std::ptr::null_mut(),
     };
+    // SAFETY: input opisuje żywy blob o cbData bajtach, którego DPAPI nie zapisuje, a output przyjmie bufor systemu
     let ok = unsafe {
         CryptUnprotectData(
             &input,
@@ -74,8 +78,14 @@ pub(crate) fn unprotect(blob: &[u8]) -> Result<Vec<u8>, String> {
     if ok == 0 {
         return Err("CryptUnprotectData failed".into());
     }
-    let plain =
-        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec();
+    // pusta treść może wrócić z pustym wskaźnikiem, a slice z null to UB
+    let plain = if output.pbData.is_null() || output.cbData == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: po sukcesie niepusty pbData wskazuje bufor systemu o cbData bajtach
+        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
+    };
+    // SAFETY: bufor przydzielił DPAPI przez LocalAlloc, kopia już powstała, a zwalniamy go raz
     unsafe {
         let _ = LocalFree(output.pbData as _);
     }

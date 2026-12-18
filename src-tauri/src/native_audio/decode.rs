@@ -68,6 +68,7 @@ enum Opus {
     Many(*mut opusic_sys::OpusMSDecoder),
 }
 
+// SAFETY: stan dekodera Opus nie jest związany z wątkiem i należy tylko do tej wartości
 unsafe impl Send for Opus {}
 
 impl Opus {
@@ -75,7 +76,9 @@ impl Opus {
         let mut err = 0;
         let ch = h.ch as i32;
         let d = match &h.streams {
+            // SAFETY: err to zmienna lokalna; null sprawdzany niżej
             None => Opus::One(unsafe { opusic_sys::opus_decoder_create(48000, ch, &mut err) }),
+            // SAFETY: map ma ch wpisów, czego wymaga opus_multistream_decoder_create; null sprawdzany niżej
             Some((streams, coupled, map)) => Opus::Many(unsafe {
                 opusic_sys::opus_multistream_decoder_create(
                     48000,
@@ -104,6 +107,7 @@ impl Opus {
             pcm.as_mut_ptr(),
             (pcm.len() / ch) as i32,
         );
+        // SAFETY: ch to liczba kanałów dekodera, więc frames×ch próbek mieści się w pcm
         let n = unsafe {
             match self {
                 Opus::One(p) => opusic_sys::opus_decode_float(*p, data, len, out, frames, 0),
@@ -122,7 +126,9 @@ impl Opus {
 impl Drop for Opus {
     fn drop(&mut self) {
         match self {
+            // SAFETY: wskaźnik z opus_decoder_create niszczony raz; null po nieudanym create opus pomija
             Opus::One(p) => unsafe { opusic_sys::opus_decoder_destroy(*p) },
+            // SAFETY: wskaźnik z opus_multistream_decoder_create niszczony raz; null opus pomija
             Opus::Many(p) => unsafe { opusic_sys::opus_multistream_decoder_destroy(*p) },
         }
     }

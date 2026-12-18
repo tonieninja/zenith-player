@@ -373,6 +373,7 @@ pub mod device {
             GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
         };
         // okres ~10 ms bez wyższego priorytetu gubi próbki przy obciążonym systemie; cpal robi to samo
+        // SAFETY: pseudo-uchwyt bieżącego wątku, którego się nie zamyka
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
         let frame = d.sample.bytes() * 2;
         let mut mix = vec![0f32; d.frames * 2];
@@ -431,7 +432,7 @@ pub mod device {
                     }
                 }
                 if com {
-                    // wszystkie obiekty COM tego wątku są już zwolnione
+                    // SAFETY: Dev zginął w run albo nie powstał, więc wątek nie trzyma już obiektów COM
                     unsafe { wasapi::deinitialize() };
                 }
             })

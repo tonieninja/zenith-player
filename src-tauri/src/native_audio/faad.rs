@@ -86,12 +86,14 @@ extern "C" {
 
 struct Handle(NonNull<c_void>);
 
-// uchwyt ma jednego właściciela, a biblioteka nie trzyma nic globalnego
+// SAFETY: uchwyt ma jednego właściciela, a faad2 nie trzyma zmiennego stanu globalnego
 unsafe impl Send for Handle {}
+// SAFETY: Handle nie ma metod na &self; dekoder woła faad2 tylko przez &mut self
 unsafe impl Sync for Handle {}
 
 impl Drop for Handle {
     fn drop(&mut self) {
+        // SAFETY: uchwyt z NeAACDecOpen, zamykany tylko tu, raz
         unsafe { NeAACDecClose(self.0.as_ptr()) }
     }
 }
@@ -132,6 +134,7 @@ fn has_sbr(p: &CodecParameters) -> bool {
         return false;
     };
     let mut out = Asc::default();
+    // SAFETY: wskaźnik i długość z jednego Vec, a Asc ma układ mp4AudioSpecificConfig z neaacdec.h
     let code =
         unsafe { NeAACDecAudioSpecificConfig(asc.as_mut_ptr(), asc.len() as c_ulong, &mut out) };
     code == 0 && out.sbr == 1
@@ -170,10 +173,12 @@ impl Decoder for Faad {
         let Some(mut asc) = config_of(params) else {
             return unsupported_error("aac: no stream description");
         };
+        // SAFETY: bez argumentów; null odrzuca NonNull
         let Some(h) = NonNull::new(unsafe { NeAACDecOpen() }).map(Handle) else {
             return decode_error("aac: out of memory");
         };
         let (mut rate, mut ch) = (0, 0);
+        // SAFETY: konfiguracja należy do niepustego uchwytu, a asc i jego długość pochodzą z jednego Vec
         let ok = unsafe {
             let c = NeAACDecGetCurrentConfiguration(h.0.as_ptr());
             (*c).output_format = FMT_FLOAT;
@@ -191,6 +196,7 @@ impl Decoder for Faad {
             return unsupported_error("aac: stream not supported");
         }
         // bez tego pierwsza ramka jest połykana i dźwięk wyprzedza obraz oraz tekst o jej długość
+        // SAFETY: uchwyt po udanym NeAACDecInit2
         unsafe { NeAACDecPostSeekReset(h.0.as_ptr(), 1) };
         let spec = SignalSpec::new(hz(rate), Channels::FRONT_LEFT);
         let mut params = params.clone();
@@ -217,6 +223,7 @@ impl Decoder for Faad {
     }
 
     fn reset(&mut self) {
+        // SAFETY: uchwyt żyje tak długo jak self
         unsafe { NeAACDecPostSeekReset(self.h.0.as_ptr(), 1) }
     }
 
@@ -227,6 +234,7 @@ impl Decoder for Faad {
     fn decode(&mut self, packet: &Packet) -> Result<AudioBufferRef<'_>> {
         let mut data = packet.data.to_vec();
         let mut info = std::mem::MaybeUninit::<FrameInfo>::zeroed();
+        // SAFETY: data i długość z jednego Vec; FrameInfo to same liczby, więc zera są poprawne i bez zapisu
         let (out, info) = unsafe {
             let out = NeAACDecDecode(
                 self.h.0.as_ptr(),
@@ -244,6 +252,7 @@ impl Decoder for Faad {
         if out.is_null() || ch == 0 || ch > info.position.len() || total == 0 {
             return Ok(self.buf.as_audio_buffer_ref());
         }
+        // SAFETY: przy FMT_FLOAT out to `samples` liczb f32 w buforze uchwytu, ważnym do następnego wywołania
         let pcm = unsafe { std::slice::from_raw_parts(out, total) };
         let places = layout(&info.position[..ch]);
         let channels = places.iter().fold(Channels::empty(), |a, c| a | *c);
