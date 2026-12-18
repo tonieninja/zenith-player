@@ -27,3 +27,27 @@ export component LyricTile inherits Window {
         line-height-factor: 1.38 / 1.26;
     }
 }
+
+// napis do obróbki w Ruście (gradient, cień): biały na przezroczystym, rozmiar z tekstu
+export component TextTile inherits Window {
+    in property <string> text;
+    in property <string> family;
+    in property <length> font-size: 20px;
+    in property <int> weight: 800;
+    in property <length> spacing;
+    out property <length> text-w: label.preferred-width;
+    out property <length> text-h: label.preferred-height;
+    background: transparent;
+    width: label.preferred-width;
+    height: label.preferred-height;
+    label := Text {
+        x: 0;
+        y: 0;
+        text: root.text;
+        font-family: root.family;
+        font-size: root.font-size;
+        font-weight: root.weight;
+        letter-spacing: root.spacing;
+        color: white;
+    }
+}

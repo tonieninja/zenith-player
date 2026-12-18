@@ -1,10 +1,12 @@
 // Powłoka okna 1:1 z src/styles/base.css, titlebar.css, sidebar.css i playerBar.css.
 import { Theme } from "theme.slint";
 export { Theme }
-export { LyricTile } from "tiles.slint";
+export { LyricTile, TextTile } from "tiles.slint";
 export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
-export { Now }
+import { Sidebar, Brand } from "sidebar.slint";
+import { Tr, Nav } from "shell.slint";
+export { Now, Brand, Tr, Nav }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -171,28 +173,6 @@ component TitleBar inherits Rectangle {
     }
 }
 
-component Sidebar inherits Rectangle {
-    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
-    drop-shadow-offset-x: 4px;
-    drop-shadow-blur: 24px;
-    drop-shadow-color: #000000.with-alpha(0.3 * Theme.shade);
-    Text {
-        x: 16px + 12px;
-        y: 28px;
-        height: 24px;
-        text: "ZENITH";
-        letter-spacing: 6px;
-        font-size: 20px;
-        font-weight: Theme.fw-heavy;
-        color: Theme.primary;
-    }
-    Rectangle {
-        x: parent.width - 1px;
-        width: 1px;
-        background: Theme.ink-a(0.07);
-    }
-}
-
 export component AppWindow inherits Window {
     title: "Zenith";
     no-frame: true;
@@ -217,7 +197,11 @@ export component AppWindow inherits Window {
     changed max-x => { root.chrome-moved(); }
     default-font-family: Theme.font;
     background: Theme.bg-low;
-    in property <length> sidebar-w: clamp(self.width * 18%, 180px, 280px);
+    property <bool> icons: Nav.collapsed || self.width <= 768px;
+    init => { Nav.icons = self.icons; }
+    changed icons => { Nav.icons = self.icons; Brand.needed(); }
+    changed sidebar-w => { Brand.needed(); }
+    in property <length> sidebar-w: icons ? 80px : clamp(self.width * 18%, 180px, 280px);
     in property <length> player-h: clamp(self.height * 9%, 80px, 108px);
 
     Rectangle {

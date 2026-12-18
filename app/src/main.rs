@@ -207,9 +207,13 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
-    apply(&window, &Tokens::dark(None));
+    let tokens = Tokens::dark(None);
+    apply(&window, &tokens);
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
+    // ustawienia leżą w bazie, którą otwiera dopiero start silnika
+    zenith::shell::install(&window);
+    zenith::brand::install(&window, &tokens);
     start_queue();
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);

@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06", "system-tray"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06", "system-tray", "unstable-fontique-012"] }
 raw-window-handle = "0.6"
 # ta sama wersja, którą Slint rysuje SVG, więc nic nowego się nie kompiluje
 resvg = { version = "=0.49.0", default-features = false }
@@ -31,6 +31,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Di
 [patch.crates-io]
 # pasy zamiast bufora wielkości okna, vendor/PATCHES.md
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+# krzywa pokrycia glifów jak w Chromium, vendor/PATCHES.md
+i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 # te same łatki co src-tauri, bo [patch] działa tylko w korzeniu przestrzeni roboczej
 wry = { path = "../src-tauri/vendor/wry" }
 tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }

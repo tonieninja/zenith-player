@@ -1,0 +1,22 @@
+// Wspólne dla widoków powłoki: teksty z i18n silnika i nawigacja.
+
+// Teksty z src/i18n/locales przez Rust; rev rośnie przy zmianie języka, więc wiązania liczą się od nowa.
+export global Tr {
+    in property <int> rev;
+    pure callback get(string, int) -> string;
+}
+
+// Aktywny widok jak activeTab w JS; zmienia go Rust po akcji nawigacji.
+export global Nav {
+    in property <string> tab: "home";
+    in property <bool> can-back;
+    in property <int> forward-depth;
+    in property <bool> collapsed;
+    // tryb ikon: zwinięty pasek albo okno węższe niż 769 px; ustawia AppWindow
+    in-out property <bool> icons;
+    in property <bool> has-taste;
+    in property <bool> authed;
+    in property <string> settings-cat;
+    in property <bool> in-favorites;
+    callback go(string);
+}

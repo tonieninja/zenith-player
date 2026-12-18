@@ -130,7 +130,7 @@ fn glow(svg: &[u8], size: f32, scale: f32) -> Option<Image> {
     Some(Image::from_rgba8(buf))
 }
 
-fn set_glows(w: &AppWindow) {
+pub fn set_glows(w: &AppWindow) {
     let scale = w.window().scale_factor();
     let now = w.global::<Now>();
     let icon = |svg: &[u8]| glow(svg, 18.0, scale).unwrap_or_default();

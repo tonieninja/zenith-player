@@ -1,0 +1,120 @@
+// Teksty i nawigacja powłoki: activeTab z historią Wstecz/Dalej jak useHistoryNav.
+use crate::ui::{AppWindow, Nav, Tr};
+use slint::ComponentHandle;
+use std::cell::RefCell;
+use zenith_player_lib::{self as zp, prefs};
+
+const COLLAPSED_KEY: &str = "zenith_sidebar_collapsed";
+
+/// Historia widoków: wstecz zdejmuje ostatni, dalej wraca do zdjętego, nowy widok czyści drogę naprzód.
+#[derive(Default, Debug, PartialEq)]
+pub struct History {
+    pub now: String,
+    back: Vec<String>,
+    forward: Vec<String>,
+}
+
+impl History {
+    pub fn new(start: &str) -> Self {
+        Self {
+            now: start.into(),
+            ..Self::default()
+        }
+    }
+
+    pub fn open(&mut self, tab: &str) {
+        if self.now != tab {
+            self.back.push(std::mem::replace(&mut self.now, tab.into()));
+            self.forward.clear();
+        }
+    }
+
+    pub fn back(&mut self) {
+        if let Some(prev) = self.back.pop() {
+            self.forward.push(std::mem::replace(&mut self.now, prev));
+        }
+    }
+
+    pub fn forward(&mut self) {
+        if let Some(next) = self.forward.pop() {
+            self.back.push(std::mem::replace(&mut self.now, next));
+        }
+    }
+
+    pub fn can_back(&self) -> bool {
+        !self.back.is_empty()
+    }
+
+    pub fn forward_depth(&self) -> usize {
+        self.forward.len()
+    }
+}
+
+thread_local! {
+    static HISTORY: RefCell<History> = RefCell::new(History::new("home"));
+}
+
+fn show(nav: &Nav) {
+    HISTORY.with(|h| {
+        let h = h.borrow();
+        let (tab, cat) = match h.now.as_str() {
+            "plugins" => ("settings", "plugins"),
+            "favorites" => ("library", ""),
+            t => (t, ""),
+        };
+        nav.set_tab(tab.into());
+        nav.set_settings_cat(cat.into());
+        nav.set_in_favorites(h.now == "favorites");
+        nav.set_can_back(h.can_back());
+        nav.set_forward_depth(h.forward_depth() as i32);
+    });
+}
+
+pub fn install(w: &AppWindow) {
+    w.global::<Tr>()
+        .on_get(|key, _rev| zp::i18n::current().get(&key).into());
+    let nav = w.global::<Nav>();
+    nav.set_collapsed(prefs::value(COLLAPSED_KEY).as_deref() == Some("1"));
+    let weak = w.as_weak();
+    nav.on_go(move |what| {
+        let Some(w) = weak.upgrade() else { return };
+        let nav = w.global::<Nav>();
+        match what.as_str() {
+            "toggle-sidebar" => {
+                let on = !nav.get_collapsed();
+                nav.set_collapsed(on);
+                let v = if on { "1" } else { "0" };
+                zp::rt::spawn_blocking(move || prefs::put(COLLAPSED_KEY, v));
+                return;
+            }
+            "back" => HISTORY.with(|h| h.borrow_mut().back()),
+            "forward" => HISTORY.with(|h| h.borrow_mut().forward()),
+            tab => HISTORY.with(|h| h.borrow_mut().open(tab)),
+        }
+        show(&nav);
+    });
+    show(&nav);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn back_and_forward_walk_the_visited_views() {
+        let mut h = History::new("home");
+        h.open("explore");
+        h.open("library");
+        h.back();
+        assert_eq!(h.now, "explore");
+        assert_eq!(h.forward_depth(), 1);
+        h.forward();
+        assert_eq!(h.now, "library");
+        h.back();
+        h.open("settings");
+        // nowy widok po cofnięciu kasuje drogę naprzód
+        assert_eq!(h.forward_depth(), 0);
+        h.open("settings");
+        assert_eq!(h.back.len(), 2);
+    }
+}

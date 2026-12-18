@@ -1,0 +1,266 @@
+// Pasek boczny 1:1 z src/components/shell/Sidebar.tsx i src/styles/sidebar.css.
+import { Theme } from "theme.slint";
+import { Tr, Nav } from "shell.slint";
+
+// Napis ZENITH z gradientem i cieniem: renderer programowy nie ma background-clip ani text-shadow,
+// więc obraz składa Rust (src/brand.rs); dx/dy to margines na cień wokół liter.
+export global Brand {
+    in property <image> img;
+    in property <length> dx;
+    in property <length> dy;
+    in property <length> w;
+    in property <length> img-h;
+    // wysokość linii .brand (font-size 20 px, line-height normal) bez marginesu na cień
+    in property <length> h: 27px;
+    // zmiana szerokości paska albo trybu ikon: gradient liczy się od pudełka .brand, więc obraz trzeba złożyć od nowa
+    callback needed();
+}
+
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> active;
+    // div.nav-item ma ramkę 1 px, button.nav-item nie (border: none)
+    in property <bool> framed: true;
+    in property <bool> muted;
+    in property <length> icon-size: 22px;
+    in property <length> font-size: 14px;
+    in property <length> pad-left: 20px;
+    in property <length> pad-right: 16px;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    property <length> b: framed ? 1px : 0;
+    height: max(icon-size, font-size * 1.33) + 20px + 2 * b;
+    min-width: Nav.icons ? icon-size + 24px + 2 * b : 0;
+    border-radius: 12px * Theme.round;
+    border-width: b;
+    border-color: active ? Theme.ink-a(0.1) : transparent;
+    background: active
+        ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
+        : hover ? Theme.ink-a(0.06) : transparent;
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    drop-shadow-offset-y: active ? 2px : 0;
+    drop-shadow-blur: active ? 12px : 0;
+    drop-shadow-color: #000000.with-alpha(active ? 0.3 * Theme.shade : 0);
+    // inset 0 0 0 1px ink/.06 aktywnego
+    if active: Rectangle {
+        x: b;
+        y: b;
+        width: parent.width - 2 * b;
+        height: parent.height - 2 * b;
+        border-radius: parent.border-radius - b;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.06);
+    }
+    // ::before: pasek 3 px na 60% wysokości, 10 px od lewej krawędzi wnętrza
+    if active && !Nav.icons: Rectangle {
+        x: b + 10px;
+        width: 3px;
+        height: (parent.height - 2 * b) * 60%;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: @linear-gradient(180deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.4) 100%);
+        drop-shadow-blur: 12px;
+        drop-shadow-color: Theme.ink-a(0.3);
+    }
+    property <color> ink: active || hover ? Theme.text-primary : muted ? Theme.text-muted : Theme.text-secondary;
+    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : b + pad-left;
+    Image {
+        source: root.icon;
+        // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona
+        property <length> s: hover ? icon-size * 1.15 : icon-size;
+        animate s { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+        width: s;
+        height: s;
+        x: icon-x + (icon-size - s) / 2;
+        y: (parent.height - s) / 2;
+        colorize: ink;
+        animate colorize { duration: 200ms; }
+    }
+    if !Nav.icons: Text {
+        x: icon-x + icon-size + 12px;
+        width: max(0, parent.width - self.x - b - pad-right);
+        text: root.label;
+        font-size: root.font-size;
+        font-weight: Theme.fw-semi;
+        color: ink;
+        animate color { duration: 200ms; }
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
+    drop-shadow-offset-x: 4px;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #000000.with-alpha(0.3 * Theme.shade);
+    property <length> pad-x: 16px;
+    property <length> inner: self.width - 2 * pad-x;
+
+    Image {
+        source: Brand.img;
+        // zwinięty pasek: napis wyśrodkowany, obraz ma margines na cień po obu stronach
+        x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px - Brand.dx;
+        y: 28px - Brand.dy;
+        width: Brand.w;
+        height: Brand.img-h;
+    }
+
+    VerticalLayout {
+        x: pad-x;
+        y: 28px + Brand.h + 14px;
+        width: inner;
+        height: self.preferred-height;
+        spacing: 6px;
+        // .nav-history: Wstecz i Dalej obok siebie, w zwiniętym pasku jedno pod drugim
+        if Nav.icons: VerticalLayout {
+            spacing: 4px;
+            padding-bottom: 4px;
+            NavItem {
+                opacity: Nav.can-back ? 1 : 0;
+                icon: @image-url("icons/chevron-left.svg");
+                label: Tr.get("back", Tr.rev);
+                muted: true;
+                clicked => { if Nav.can-back { Nav.go("back"); } }
+            }
+            if Nav.forward-depth > 0: NavItem {
+                icon: @image-url("icons/chevron-right.svg");
+                label: "";
+                muted: true;
+                pad-left: 12px;
+                clicked => { Nav.go("forward"); }
+            }
+        }
+        if !Nav.icons: HorizontalLayout {
+            spacing: 4px;
+            padding-bottom: 4px;
+            NavItem {
+                horizontal-stretch: 1;
+                // is-placeholder: visibility hidden, miejsce zostaje
+                opacity: Nav.can-back ? 1 : 0;
+                icon: @image-url("icons/chevron-left.svg");
+                label: Tr.get("back", Tr.rev);
+                muted: true;
+                clicked => { if Nav.can-back { Nav.go("back"); } }
+            }
+            if Nav.forward-depth > 0: NavItem {
+                horizontal-stretch: 0;
+                width: 22px + 24px + 2px;
+                icon: @image-url("icons/chevron-right.svg");
+                label: "";
+                muted: true;
+                pad-left: 12px;
+                clicked => { Nav.go("forward"); }
+            }
+        }
+        NavItem {
+            icon: @image-url("icons/house.svg");
+            label: Tr.get("home", Tr.rev);
+            active: Nav.tab == "home";
+            clicked => { Nav.go("home"); }
+        }
+        NavItem {
+            icon: @image-url("icons/compass.svg");
+            label: Tr.get("explore", Tr.rev);
+            active: Nav.tab == "explore";
+            clicked => { Nav.go("explore"); }
+        }
+        if Nav.authed || Nav.has-taste: NavItem {
+            icon: @image-url("icons/sparkles.svg");
+            label: Tr.get("forYou", Tr.rev);
+            active: Nav.tab == "for-you";
+            clicked => { Nav.go("for-you"); }
+        }
+        if Nav.has-taste: NavItem {
+            icon: @image-url("icons/chart-column.svg");
+            label: Tr.get("recapTitle", Tr.rev);
+            active: Nav.tab == "recap";
+            clicked => { Nav.go("recap"); }
+        }
+        NavItem {
+            icon: @image-url("icons/library.svg");
+            label: Tr.get("library", Tr.rev);
+            active: Nav.tab == "library" && !Nav.in-favorites;
+            clicked => { Nav.go("library"); }
+        }
+        // .nav-menu margin-bottom 24 i .section-title-row margin-top 14
+        Rectangle { height: Nav.icons ? 24px - 3 * 6px : 24px + 14px - 2 * 6px; }
+        if !Nav.icons: HorizontalLayout {
+          padding-left: 14px;
+          Text {
+            height: 15px;
+            text: Tr.get("playlistsTitle", Tr.rev).to-uppercase();
+            font-size: 11px;
+            font-weight: Theme.fw-heavy;
+            letter-spacing: 1.5px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+          }
+        }
+        // margines 12 pod tytułem i odstęp 4 px w sekcji playlist zamiast 6 px menu
+        Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * 6px; }
+        NavItem {
+            icon: @image-url("icons/heart.svg");
+            label: Tr.get("favs", Tr.rev);
+            icon-size: 18px;
+            font-size: 13px;
+            active: Nav.in-favorites;
+            clicked => { Nav.go("favorites"); }
+        }
+    }
+
+    // .sidebar-bottom-actions: margin-top auto, ramka glass-border nad przyciskami
+    VerticalLayout {
+        x: pad-x;
+        width: inner;
+        y: parent.height - 16px - self.height;
+        height: self.preferred-height;
+        padding-top: 14px;
+        padding-bottom: 4px;
+        Rectangle {
+            height: 0;
+            Rectangle {
+                y: -14px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+        }
+        NavItem {
+            framed: false;
+            icon: Nav.icons ? @image-url("icons/panel-left-open.svg") : @image-url("icons/panel-left-close.svg");
+            label: Nav.icons ? Tr.get("sidebarExpand", Tr.rev) : Tr.get("sidebarCollapse", Tr.rev);
+            clicked => { Nav.go("toggle-sidebar"); }
+        }
+        NavItem {
+            framed: false;
+            icon: @image-url("icons/puzzle.svg");
+            label: Tr.get("plugins", Tr.rev);
+            active: Nav.tab == "settings" && Nav.settings-cat == "plugins";
+            clicked => { Nav.go("plugins"); }
+        }
+        NavItem {
+            framed: false;
+            icon: @image-url("icons/settings.svg");
+            label: Tr.get("settings", Tr.rev);
+            active: Nav.tab == "settings" && Nav.settings-cat != "plugins";
+            clicked => { Nav.go("settings"); }
+        }
+    }
+
+    // border-right 1 px ink/.07 i inset -1px 0 0 ink/.03
+    Rectangle {
+        x: parent.width - 2px;
+        width: 1px;
+        background: Theme.ink-a(0.03);
+    }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.ink-a(0.07);
+    }
+}
