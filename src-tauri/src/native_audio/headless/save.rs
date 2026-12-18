@@ -34,7 +34,8 @@ pub fn save_state() {
     let bytes = h(|h| {
         serde_json::to_vec(&Saved {
             plan: &h.plan,
-            progress: s.t,
+            // przed pierwszym play okna natywnego silnik stoi na zerze, a pozycja czeka w resume
+            progress: h.resume.filter(|_| !s.has_source).unwrap_or(s.t),
             was_playing: !s.paused,
             moved: h.moved,
             ext,
@@ -64,6 +65,28 @@ pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>
         let _ = crate::fsx::write_atomic(p, disk.to_string());
     }
     (disk, ext)
+}
+
+/// Okno natywne: kolejka, pozycja i liczniki wtyczek z ostatniego zapisu, bez grania (jak start okna WebView).
+pub fn resume_saved() {
+    let Some(p) = state_path() else { return };
+    let (disk, ext) = {
+        let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
+        read_saved(&p)
+    };
+    let mut plan = disk["plan"].clone();
+    if !plan.is_object() {
+        return;
+    }
+    plan["playing"] = Value::Bool(false);
+    set_plan(plan);
+    if let Some(ext) = ext {
+        plugins::restore(&ext);
+    }
+    let t = disk["progress"]
+        .as_f64()
+        .filter(|t| t.is_finite() && *t > 0.0);
+    h(|h| h.resume = t);
 }
 
 pub fn take_restore(s: Snapshot) -> Value {

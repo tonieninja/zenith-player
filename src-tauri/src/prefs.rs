@@ -181,9 +181,14 @@ pub fn value(key: &str) -> Option<String> {
 }
 
 pub fn plugin_on(id: &str) -> bool {
+    plugin_flag(id) == Some(true)
+}
+
+/// Przełącznik wtyczki z ustawień; None, gdy użytkownik go nie ruszał i obowiązuje domyślny.
+pub fn plugin_flag(id: &str) -> Option<bool> {
     value("zenith_plugins_enabled")
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .is_some_and(|v| v[id] == true)
+        .and_then(|v| v[id].as_bool())
 }
 
 #[tauri::command(async)]

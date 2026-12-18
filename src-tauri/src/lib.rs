@@ -14,7 +14,7 @@ mod crash_send;
 mod db;
 mod deeplink;
 mod deps;
-mod diag;
+pub mod diag;
 mod discord;
 mod discover;
 mod downloads;
@@ -24,7 +24,7 @@ mod file_open;
 mod fonts;
 mod fsx;
 pub mod host;
-mod i18n;
+pub mod i18n;
 mod innertube;
 mod js_box;
 mod jsc;
@@ -57,7 +57,7 @@ mod portable;
 mod portal_hotkeys;
 mod potoken;
 mod power;
-mod prefs;
+pub mod prefs;
 mod proxy;
 mod quality;
 mod recap;
@@ -76,6 +76,7 @@ mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
 mod share_card;
+pub mod single;
 mod sleep_inhibit;
 mod smart;
 #[cfg(not(target_os = "linux"))]
@@ -461,7 +462,36 @@ fn cli_action(args: &[String]) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn tray_action(action: &str) {
+/// Argumenty pierwszego uruchomienia: link zenith:// i pliki z menedżera plików.
+pub fn first_launch(args: &[String]) {
+    if let Some(id) = deeplink::from_args(args) {
+        deeplink::deliver(&id);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        file_open::deliver(file_open::from_args(args, &cwd));
+    }
+}
+
+/// Start z autostartu ma zostać w zasobniku.
+pub fn launched_minimized(args: &[String]) -> bool {
+    autostart::launched_minimized(args)
+}
+
+/// Argumenty kolejnego uruchomienia; true, gdy trzeba pokazać okno (wszystko poza --toggle, --next itd.).
+pub fn second_launch(args: &[String], cwd: &str) -> bool {
+    if let Some(action) = cli_action(args) {
+        tray_action(action);
+        return false;
+    }
+    // link zenith:// z przeglądarki uruchamia drugą instancję, która oddaje go tutaj
+    if let Some(id) = deeplink::from_args(args) {
+        deeplink::deliver(&id);
+    }
+    file_open::deliver(file_open::from_args(args, std::path::Path::new(cwd)));
+    true
+}
+
+pub fn tray_action(action: &str) {
     if action == "recognize" {
         recognize::toggle();
     } else if native_audio::is_headless() {
@@ -473,7 +503,7 @@ pub(crate) fn tray_action(action: &str) {
 
 // zwykły GNOME nie ma zasobnika: appindicator wpada wtedy w niewidoczną GtkStatusIcon, a zamknięcie chowa okno w nicość
 #[cfg(target_os = "linux")]
-fn tray_host_present() -> bool {
+pub fn tray_host_present() -> bool {
     let has = || -> zbus::Result<bool> {
         let conn = zbus::blocking::Connection::session()?;
         let dbus = zbus::blocking::fdo::DBusProxy::new(&conn)?;
@@ -637,10 +667,7 @@ fn tray_status_loop(app: tauri::AppHandle) {
         let Some(m) = app.try_state::<TrayMenu>() else {
             return;
         };
-        let now = [
-            clip(&native_audio::headless::now_line(), 60),
-            sleep_line(native_audio::sleep_now(), &i18n::current()),
-        ];
+        let now = tray_status();
         if now == shown {
             continue;
         }
@@ -660,14 +687,26 @@ fn tray_status_loop(app: tauri::AppHandle) {
             }
         }
         if let Some(t) = app.tray_by_id("zenith-tray") {
-            let lines: Vec<&str> = std::iter::once("Zenith Player")
-                .chain(now.iter().map(String::as_str).filter(|l| !l.is_empty()))
-                .collect();
-            // NOTIFYICONDATA mieści 128 znaków razem z zerem na końcu
-            let _ = t.set_tooltip(Some(clip(&lines.join("\n"), 120)));
+            let _ = t.set_tooltip(Some(tray_tooltip(&now)));
         }
         shown = now;
     }
+}
+
+/// Utwór i odliczanie wyłącznika na górze menu zasobnika; puste, gdy nic nie gra albo wyłącznik stoi.
+pub fn tray_status() -> [String; 2] {
+    [
+        clip(&native_audio::headless::now_line(), 60),
+        sleep_line(native_audio::sleep_now(), &i18n::current()),
+    ]
+}
+
+pub fn tray_tooltip(status: &[String; 2]) -> String {
+    let lines: Vec<&str> = std::iter::once("Zenith Player")
+        .chain(status.iter().map(String::as_str).filter(|l| !l.is_empty()))
+        .collect();
+    // NOTIFYICONDATA mieści 128 znaków razem z zerem na końcu
+    clip(&lines.join("\n"), 120)
 }
 
 fn clip(s: &str, max: usize) -> String {
@@ -693,18 +732,23 @@ fn sleep_line((after, left): (Option<String>, u64), t: &i18n::Texts) -> String {
 
 /// Prywatna sesja z okna albo z zasobnika; Rust trzyma stan, bo bez okna zapisuje i wysyła odsłuchy sam.
 fn apply_private(app: &tauri::AppHandle, on: bool) {
-    native_audio::set_private(on);
+    set_private_engine(on);
     if let Some(m) = app.try_state::<TrayMenu>() {
         let _ = m.private.set_checked(on);
-    }
-    if on {
-        crate::rt::spawn(async {
-            let _ = discord::discord_clear_presence().await;
-        });
     }
     let flag = if on { "1" } else { "0" };
     if windows::main_alive(app) && !windows::defer_ui_event("zenith-private-session", flag) {
         let _ = app.emit_to("main", "zenith-private-session", flag);
+    }
+}
+
+/// Silnik przestaje zapisywać i wysyłać odsłuchy, a status w Discordzie gaśnie od razu.
+pub fn set_private_engine(on: bool) {
+    native_audio::set_private(on);
+    if on {
+        crate::rt::spawn(async {
+            let _ = discord::discord_clear_presence().await;
+        });
     }
 }
 
@@ -1130,6 +1174,13 @@ impl host::Ui for TauriUi {
 }
 
 /// Wszystko poza oknem; woła to każda warstwa UI zaraz po `host::install`.
+/// Koniec procesu bez Tauri: pozycja i liczniki do pliku stanu, potem dziennik zamknięcia.
+pub fn stop_engine() {
+    report::closing();
+    native_audio::headless::save_on_quit();
+    report::close();
+}
+
 pub fn start_engine() {
     if let Ok(dir) = host::log_dir() {
         report::init(&dir);
@@ -1219,17 +1270,10 @@ pub fn run() {
     }
     builder
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            if let Some(action) = cli_action(&args) {
-                tray_action(action);
-                return;
-            }
-            // link zenith:// z przeglądarki uruchamia drugą instancję, która oddaje go tutaj
-            if let Some(id) = deeplink::from_args(&args) {
-                deeplink::deliver(&id);
-            }
-            file_open::deliver(file_open::from_args(&args, std::path::Path::new(&cwd)));
             // okno schowane w zasobniku ma uśpiony WebView2 (set_low), a samo show() go nie budzi
-            show_main_window(app);
+            if second_launch(&args, &cwd) {
+                show_main_window(app);
+            }
         }))
         .plugin(safe_mode::counter())
         .plugin(tauri_plugin_http::init())
@@ -1318,13 +1362,7 @@ pub fn run() {
                     }
                 });
             }
-            let args: Vec<String> = std::env::args().collect();
-            if let Some(id) = deeplink::from_args(&args) {
-                deeplink::deliver(&id);
-            }
-            if let Ok(cwd) = std::env::current_dir() {
-                file_open::deliver(file_open::from_args(&args, &cwd));
-            }
+            first_launch(&std::env::args().collect::<Vec<_>>());
             wv2_mem::start_watch(app.handle());
             mark("setup end");
             Ok(())

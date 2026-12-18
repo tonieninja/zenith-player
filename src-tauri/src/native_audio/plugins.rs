@@ -550,6 +550,22 @@ pub fn take() -> Option<Value> {
     Some(v)
 }
 
+/// Okno natywne po starcie: liczniki z pliku stanu wracają do silnika, bo nie ma JS, który by je przejął.
+pub fn restore(ext: &Value) {
+    st(|s| restore_into(s, ext));
+}
+
+fn restore_into(s: &mut St, ext: &Value) {
+    s.cfg["handoff"] = ext["handoff"].clone();
+    if s.cfg["sleep"].is_null() {
+        set_sleep(s, &ext["sleep"]);
+        s.cfg["sleep"] = ext["sleep"].clone();
+    }
+    if let Some(f) = ext["failed"].as_array() {
+        s.failed.extend(f.iter().cloned());
+    }
+}
+
 /// To samo do pliku stanu, gdy aplikacja kończy się bez okna; nic nie zeruje.
 pub fn persist() -> Value {
     st(|s| state_json(s))
@@ -583,6 +599,28 @@ mod tests {
             assert!(silenced(k, true) && !silenced(k, false), "{k}");
         }
         assert!(!silenced("sponsorblock", true));
+    }
+
+    #[test]
+    fn saved_counters_come_back_in_the_shape_they_were_saved() {
+        let s = St {
+            cur: Some(Listen {
+                id: "a".into(),
+                listened: 42.0,
+                start_ms: 5,
+                duration: 200.0,
+                ..Default::default()
+            }),
+            failed: vec![json!({ "id": "x" })],
+            stop_after: Some("track".into()),
+            ..Default::default()
+        };
+        let ext = state_json(&s);
+        let mut back = St::default();
+        restore_into(&mut back, &ext);
+        assert_eq!(back.cfg["handoff"], ext["handoff"]);
+        assert_eq!(back.failed, s.failed);
+        assert!(holds(&back, false));
     }
 
     #[test]
