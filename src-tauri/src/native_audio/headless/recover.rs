@@ -22,7 +22,7 @@ pub fn on_error() {
 }
 
 pub(super) async fn reachable() -> bool {
-    tauri::async_runtime::spawn_blocking(super::source::youtube_reachable)
+    crate::rt::spawn_blocking(super::source::youtube_reachable)
         .await
         .unwrap_or(false)
 }
@@ -94,7 +94,7 @@ pub(super) fn resume_when_online(i: usize, at: Option<f64>) {
     }
     save_state();
     announce(false);
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         for _ in 0..120 {
             tokio::time::sleep(Duration::from_secs(5)).await;
             let waiting = || {

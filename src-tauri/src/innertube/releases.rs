@@ -347,7 +347,7 @@ async fn tell(app: &AppHandle) -> Result<(), String> {
 
 pub fn start(app: &AppHandle) {
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(FIRST_LOOK).await;
         loop {
             if crate::prefs::value("zenith_release_notify").as_deref() == Some("1") {
@@ -392,12 +392,8 @@ mod tests {
     ) -> (Vec<(String, i64)>, Vec<String>) {
         let known = known.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         let asked = RefCell::new(Vec::new());
-        let found = tauri::async_runtime::block_on(fresh(
-            vec![rows],
-            &known,
-            seen_before,
-            NOW,
-            |id: String| {
+        let found =
+            crate::rt::block_on(fresh(vec![rows], &known, seen_before, NOW, |id: String| {
                 let at = dates
                     .iter()
                     .find(|(k, _)| *k == id)
@@ -405,9 +401,8 @@ mod tests {
                     .1;
                 asked.borrow_mut().push(id);
                 std::future::ready(Ok(at))
-            },
-        ))
-        .unwrap();
+            }))
+            .unwrap();
         let found = found.into_iter().map(|(r, at)| (r.track.id, at)).collect();
         (found, asked.into_inner())
     }

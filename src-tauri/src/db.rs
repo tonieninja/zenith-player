@@ -462,7 +462,7 @@ pub fn db_rate(
             video_id: Some(video_id),
             ..Default::default()
         };
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             if let Err(e) = crate::lastfm::love(&app, &t, rating > 0).await {
                 crate::diag::warn(format!("[zenith] last.fm love: {e}"));
             }

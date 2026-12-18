@@ -193,11 +193,11 @@ fn maybe_scrobble(s: &mut St) {
         return;
     };
     if let Some(id) = ytm {
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             let _ = crate::ytm_api::report_play(&id).await;
         });
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let mut failed = Vec::new();
         if lastfm {
             let t = serde_json::from_value(body.clone());
@@ -265,7 +265,7 @@ fn announce_track(cfg: &Value, c: &Listen) {
         "timestamp": now_ms(),
     })
     .to_string();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         if lastfm {
             if let Ok(t) = serde_json::from_value(np.clone()) {
                 let _ = crate::lastfm::lastfm_now_playing(app.clone(), t).await;
@@ -450,7 +450,7 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
             }
             s.segs.insert(id.clone(), None);
             s.seg_retry.insert(id.clone(), Instant::now());
-            tauri::async_runtime::spawn(load_segments(id));
+            crate::rt::spawn(load_segments(id));
             None
         }
     }
