@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use std::future::Future;
 
 use rusqlite::params;
-use tauri::AppHandle;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
@@ -131,8 +130,8 @@ pub fn releases_list() -> Result<Vec<Value>, String> {
 
 /// Sprawdza wykonawców, których pora minęła.
 #[tauri::command]
-pub async fn releases_check(app: AppHandle) -> Result<(), String> {
-    check(&app).await
+pub async fn releases_check() -> Result<(), String> {
+    check().await
 }
 
 pub(super) async fn masked(
@@ -268,7 +267,7 @@ async fn look_at(ctx: &Ctx, artist: &Followed, checked: i64) -> Result<(), Strin
     crate::db::with(|c| save(c, artist, &found, now))
 }
 
-async fn check(app: &AppHandle) -> Result<(), String> {
+async fn check() -> Result<(), String> {
     let _one = CHECKING.lock().await;
     let Some(w) = watch() else {
         return Ok(());
@@ -298,7 +297,7 @@ async fn check(app: &AppHandle) -> Result<(), String> {
         match r {
             Ok(()) => {
                 misses = 0;
-                let _ = tauri::Emitter::emit_to(app, "main", "zenith-releases", ());
+                crate::host::emit_to("main", "zenith-releases", ());
             }
             Err(e) => {
                 misses += 1;
@@ -361,13 +360,12 @@ async fn tell() -> Result<(), String> {
 }
 
 /// Powiadomienia działają też z zasobnika, więc pilnuje ich Rust, a nie okno.
-pub fn start(app: &AppHandle) {
-    let app = app.clone();
+pub fn start() {
     crate::rt::spawn(async move {
         tokio::time::sleep(FIRST_LOOK).await;
         loop {
             if crate::prefs::value("zenith_release_notify").as_deref() == Some("1") {
-                let done = match check(&app).await {
+                let done = match check().await {
                     Ok(()) => tell().await,
                     e => e,
                 };

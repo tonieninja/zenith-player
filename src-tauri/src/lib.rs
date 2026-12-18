@@ -1129,6 +1129,54 @@ impl host::Ui for TauriUi {
     }
 }
 
+/// Wszystko poza oknem; woła to każda warstwa UI zaraz po `host::install`.
+pub fn start_engine() {
+    if let Ok(dir) = host::log_dir() {
+        report::init(&dir);
+        crash::init(&dir);
+        crash_send::start(&dir);
+    }
+    crash::watch_main(host::on_main);
+    portable::cleanup_old_exe();
+    cover_cache::init();
+    if let Ok(dir) = host::cache_dir() {
+        native_audio::set_spool_dir(dir.join("audio"));
+    }
+    downloads::init();
+    db::init();
+    innertube::restore_restricted();
+    region::restore();
+    user_plugins::init();
+    other_players::watch();
+    // pęk kluczy Linuksa może zapytać o hasło, a okno nie może na to czekać
+    if cfg!(windows) {
+        relay::init();
+    } else {
+        std::thread::spawn(relay::init);
+    }
+    karaoke::init();
+    rt::spawn(stream_proxy::start_background());
+    innertube::releases::start();
+    stream::init();
+    std::thread::spawn(move || {
+        stream::wipe_netscape_cookie_file();
+        browser_cookies::sweep_copies(&std::env::temp_dir());
+        autostart::repair();
+    });
+    std::thread::spawn(move || {
+        deps::hydrate();
+        let report = deps::refresh_all();
+        diag::log(format!(
+            "[Zenith] deps player={} innertube={} updated_it={}",
+            report.player_version.as_deref().unwrap_or("-"),
+            report.innertube_version.as_deref().unwrap_or("-"),
+            report.innertube_updated
+        ));
+    });
+    native_audio::init();
+    power::init();
+}
+
 pub fn run() {
     if js_box::run_child() || karaoke::run_child() {
         return;
@@ -1210,37 +1258,13 @@ pub fn run() {
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);
             }
-            if let Ok(dir) = crate::host::log_dir() {
-                report::init(&dir);
-                crash::init(&dir);
-                crash_send::start(&dir);
-            }
-            let main = app.handle().clone();
-            crash::watch_main(move |f| main.run_on_main_thread(f).is_ok());
-            portable::cleanup_old_exe();
-            cover_cache::init(app.handle());
-            if let Ok(dir) = crate::host::cache_dir() {
-                native_audio::set_spool_dir(dir.join("audio"));
-            }
-            downloads::init();
-            db::init();
+            start_engine();
             if windows::light_theme() || windows::glass().is_some() {
                 windows::apply_background(app.handle());
             }
             if prefs::value("zenith_zoom").is_some() {
                 windows::apply_zoom(app.handle());
             }
-            innertube::restore_restricted();
-            region::restore();
-            user_plugins::init();
-            other_players::watch();
-            // pęk kluczy Linuksa może zapytać o hasło, a okno nie może na to czekać
-            if cfg!(windows) {
-                relay::init();
-            } else {
-                std::thread::spawn(relay::init);
-            }
-            karaoke::init();
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
                 #[cfg(target_os = "linux")]
@@ -1249,25 +1273,7 @@ pub fn run() {
                 windows::keep_on_screen(&main);
                 windows::fit_first_open(&main);
             }
-            crate::rt::spawn(stream_proxy::start_background());
-            innertube::releases::start(app.handle());
             potoken::init(app.handle());
-            stream::init();
-            std::thread::spawn(move || {
-                stream::wipe_netscape_cookie_file();
-                browser_cookies::sweep_copies(&std::env::temp_dir());
-                autostart::repair();
-            });
-            std::thread::spawn(move || {
-                crate::deps::hydrate();
-                let report = crate::deps::refresh_all();
-                diag::log(format!(
-                    "[Zenith] deps player={} innertube={} updated_it={}",
-                    report.player_version.as_deref().unwrap_or("-"),
-                    report.innertube_version.as_deref().unwrap_or("-"),
-                    report.innertube_updated
-                ));
-            });
             if let Err(e) = setup_tray(app) {
                 diag::debug(format!("[zenith] tray unavailable: {e}"));
                 // menu macOS stoi też bez zasobnika
@@ -1288,8 +1294,6 @@ pub fn run() {
             if native_wayland() {
                 windows::kwin_pin_aux_windows();
             }
-            native_audio::init();
-            power::init();
             {
                 use tauri::Listener;
                 let handle = app.handle().clone();

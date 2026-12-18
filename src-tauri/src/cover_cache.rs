@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
-use tauri::{AppHandle, Runtime};
 
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const TRIM_TO: u64 = 48 * 1024 * 1024;
@@ -65,7 +64,7 @@ fn touch(f: &Path) {
     }
 }
 
-fn cache_dir<R: Runtime>(_app: &AppHandle<R>) -> Option<&'static PathBuf> {
+fn cache_dir() -> Option<&'static PathBuf> {
     if let Some(d) = DIR.get() {
         return Some(d);
     }
@@ -245,8 +244,8 @@ fn http() -> Option<&'static reqwest::Client> {
     })
 }
 
-pub fn init<R: Runtime>(app: &AppHandle<R>) {
-    let _ = cache_dir(app);
+pub fn init() {
+    let _ = cache_dir();
 }
 
 pub async fn cached(px: u32, url: &str) -> Option<Vec<u8>> {

@@ -200,9 +200,8 @@ pub fn zaudio_manual() {
 
 // poza wątkiem okna: take_restore czeka na zapis stanu i robi fsync kilku MB
 #[tauri::command(async)]
-pub fn zaudio_attach(app: AppHandle) -> Value {
+pub fn zaudio_attach() -> Value {
     HEADLESS.store(false, Ordering::SeqCst);
-    let _ = app;
     headless::take_restore(snapshot())
 }
 
