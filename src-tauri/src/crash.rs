@@ -14,6 +14,26 @@ const KEEP: usize = 5;
 const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
 
 static DIR: OnceLock<PathBuf> = OnceLock::new();
+static AUDIO_BEATS: AtomicU64 = AtomicU64::new(0);
+
+pub fn audio_beat() {
+    AUDIO_BEATS.fetch_add(1, Ordering::Relaxed);
+    imp::note_audio();
+}
+
+pub fn audio_beats() -> u64 {
+    AUDIO_BEATS.load(Ordering::Relaxed)
+}
+
+pub fn audio_hang(stale: Duration) {
+    diag::error(format!(
+        "{HANG} audio output has not asked for samples for {} s",
+        stale.as_secs()
+    ));
+    if let Some(dir) = DIR.get() {
+        imp::dump_audio(&dir.join(format!("hang-{}.dmp", crate::now_secs())));
+    }
+}
 
 struct Buf {
     b: [u8; 512],
@@ -211,6 +231,15 @@ mod imp {
     static POINTERS: AtomicPtr<EXCEPTION_POINTERS> = AtomicPtr::new(std::ptr::null_mut());
     static CRASHED: AtomicU32 = AtomicU32::new(0);
     static MAIN: AtomicU32 = AtomicU32::new(0);
+    static AUDIO: AtomicU32 = AtomicU32::new(0);
+
+    pub fn note_audio() {
+        // SAFETY: GetCurrentThreadId nie ma warunków wstępnych
+        AUDIO.store(
+            unsafe { GetCurrentThreadId() },
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
 
     pub fn install(dir: &Path) -> Result<(), String> {
         let open = |name: &str| File::create(dir.join(name)).map_err(|e| format!("{name}: {e}"));
@@ -383,7 +412,14 @@ mod imp {
     }
 
     pub fn dump_main(path: &Path) {
-        let tid = MAIN.load(SeqCst);
+        dump_tid(path, MAIN.load(SeqCst));
+    }
+
+    pub fn dump_audio(path: &Path) {
+        dump_tid(path, AUDIO.load(SeqCst));
+    }
+
+    fn dump_tid(path: &Path, tid: u32) {
         if tid == 0 {
             return;
         }
@@ -514,6 +550,8 @@ mod imp {
     }
 
     pub fn dump_main(_path: &Path) {}
+    pub fn dump_audio(_path: &Path) {}
+    pub fn note_audio() {}
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -522,6 +560,8 @@ mod imp {
         Ok(())
     }
     pub fn dump_main(_path: &std::path::Path) {}
+    pub fn dump_audio(_path: &std::path::Path) {}
+    pub fn note_audio() {}
 }
 
 #[cfg(test)]
