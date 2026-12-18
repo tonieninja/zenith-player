@@ -25,6 +25,9 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
   swash daje pokrycie liniowe, a WebView2 miesza krawędzie liter prawie w świetle liniowym, więc ten sam napis
   był o ~29% cieńszy niż we wzorcu (wycinki „Explore” i „Library” w pasku bocznym). Ciemny tekst bez zmian, do
   kalibracji przy jasnym motywie. Szukać „Zenith:”.
+- `draw_functions.rs`, `draw_texture_line`: obraz RGB/RGBA rysowany w innej skali niż 1 jest próbkowany dwuliniowo
+  (środki pikseli, premultiplied alfa), jak w przeglądarce. Najbliższy sąsiad szarpał powiększenie okładki karty
+  przy hover i cofanie okładki przy pauzie. Obrazy w skali 1 idą starą, szybką ścieżką. Test `bilinear_*`.
 
 ## i-slint-core 1.19.1
 
