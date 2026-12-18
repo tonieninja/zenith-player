@@ -45,7 +45,7 @@ mod m3u;
 mod marks;
 #[cfg(target_os = "linux")]
 mod mpris;
-mod native_audio;
+pub mod native_audio;
 mod notify;
 mod opus_tags;
 mod other_players;
@@ -81,7 +81,7 @@ mod smart;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
 mod spotify_auth;
-mod stream;
+pub mod stream;
 mod stream_head;
 mod stream_proxy;
 mod system_color;
@@ -1177,8 +1177,13 @@ pub fn start_engine() {
     power::init();
 }
 
+/// Proces potomny (piaskownica JS, separacja karaoke) uruchamia ten sam exe; true = to on i już skończył.
+pub fn run_child() -> bool {
+    js_box::run_child() || karaoke::run_child()
+}
+
 pub fn run() {
-    if js_box::run_child() || karaoke::run_child() {
+    if run_child() {
         return;
     }
     mark("app start");

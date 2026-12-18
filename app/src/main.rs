@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use slint::ComponentHandle;
+use zenith::engine;
 use zenith::theme::Tokens;
 use zenith::ui::{AppWindow, Theme};
 
@@ -62,9 +63,53 @@ fn shot_on_start(window: &AppWindow) {
     });
 }
 
+thread_local! {
+    static WINDOW: std::cell::RefCell<slint::Weak<AppWindow>> = Default::default();
+}
+
+fn on_event(event: &str, _payload: &serde_json::Value) {
+    if event == engine::SHOW {
+        WINDOW.with(|w| w.borrow().upgrade().map(|w| w.show()));
+    }
+}
+
+/// ZENITH_PLAY=id: gra utwór z YouTube przy głośności 0, do pomiaru pamięci i procesora silnika.
+fn play_on_start() {
+    let Ok(id) = std::env::var("ZENITH_PLAY") else {
+        return;
+    };
+    use zenith_player_lib::native_audio::{zaudio_cmd, zaudio_play, Cmd};
+    zenith_player_lib::rt::spawn(async move {
+        let url = match zenith_player_lib::stream::get_stream_url(id, None).await {
+            Ok(Some(u)) => u,
+            other => return eprintln!("strumień: {other:?}"),
+        };
+        zaudio_cmd(Cmd::Volume { v: 0.0 });
+        zaudio_cmd(Cmd::SetSrc { url });
+        if let Err(e) = zaudio_play().await {
+            eprintln!("odtwarzanie: {e}");
+        }
+        // ZENITH_PLAY_LOG=plik: pozycja co sekundę, bo okno z windows_subsystem nie ma konsoli
+        let Ok(log) = std::env::var("ZENITH_PLAY_LOG") else {
+            return;
+        };
+        loop {
+            let t = zenith_player_lib::native_audio::zaudio_snapshot().t;
+            let _ = std::fs::write(&log, format!("{t:.1}"));
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        }
+    });
+}
+
 fn main() -> Result<(), slint::PlatformError> {
+    if zenith_player_lib::run_child() {
+        return Ok(());
+    }
     let window = AppWindow::new()?;
+    WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     apply(&window, &Tokens::dark(None));
+    engine::start(on_event);
+    play_on_start();
     shot_on_start(&window);
     window.run()
 }

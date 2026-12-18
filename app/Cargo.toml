@@ -11,6 +11,10 @@ publish = false
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06"] }
 raw-window-handle = "0.6"
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+# silnik (strumienie, audio, baza) z dotychczasowej aplikacji; Tauri odpada w etapie 6
+zenith-player = { path = "../src-tauri", default-features = false }
 
 [build-dependencies]
 slint-build = "=1.19.1"
@@ -21,6 +25,9 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Di
 [patch.crates-io]
 # pasy zamiast bufora wielkości okna, vendor/PATCHES.md
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+# te same łatki co src-tauri, bo [patch] działa tylko w korzeniu przestrzeni roboczej
+wry = { path = "../src-tauri/vendor/wry" }
+tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }
 
 [lints.clippy]
 # każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76)
@@ -29,6 +36,9 @@ undocumented_unsafe_blocks = "warn"
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.dev.package.rquickjs-sys]
+opt-level = 3
 
 # osobno od src-tauri do czasu usunięcia Tauri (etap 6 w PLAN-SLINT.md)
 [workspace]
