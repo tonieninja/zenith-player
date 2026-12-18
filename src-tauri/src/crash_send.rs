@@ -1,4 +1,4 @@
-//! Raporty o awariach z poprzednich uruchomień idą na serwer Zenitha, chyba że użytkownik je wyłączył.
+//! Raporty o awariach z poprzednich uruchomień i licznik instalacji idą na serwer Zenitha, chyba że użytkownik je wyłączył.
 
 use crate::diag::{Entry, Level};
 use serde_json::json;
@@ -8,6 +8,8 @@ use std::time::Duration;
 const URL: &str = "https://crash.zenithplayer.me/v1/crash";
 /// Czas ostatniego wysłanego wpisu, żeby ta sama awaria nie szła dwa razy.
 const SENT: &str = "sent";
+/// Wersja, którą licznik instalacji już policzył.
+const HELLO: &str = "hello";
 const MAX_PER_START: usize = 3;
 const LOG_TAIL: usize = 80;
 const MAX_DUMP: u64 = 512 << 10;
@@ -27,6 +29,7 @@ pub fn start(log_dir: &Path) {
                 return;
             }
             let url = std::env::var("ZENITH_CRASH_URL").unwrap_or_else(|_| URL.into());
+            hello(&dir, &url.replace("/v1/crash", "/v1/hello"));
             send(&dir, &url);
         });
 }
@@ -79,6 +82,31 @@ fn send(dir: &Path, url: &str) {
     }
     if let Some(&last) = todo.last() {
         let _ = std::fs::write(&sent_file, all[last].t().to_string());
+    }
+}
+
+/// Licznik instalacji (DECYZJE pkt 87): raz na wersję tylko wersja, system i architektura, bez identyfikatora.
+fn hello(dir: &Path, url: &str) {
+    let mark = dir.join("crash").join(HELLO);
+    let was = std::fs::read_to_string(&mark).ok();
+    let v = env!("CARGO_PKG_VERSION");
+    if was.as_deref().map(str::trim) == Some(v) {
+        return;
+    }
+    let body = json!({
+        "app": v,
+        "os": chars(&crate::report::os_name(), 80).replace('|', " "),
+        "arch": std::env::consts::ARCH,
+        "first": was.is_none(),
+    });
+    let ok = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .ok()
+        .and_then(|c| c.post(url).json(&body).send().ok())
+        .is_some_and(|r| r.status().is_success() || r.status().is_client_error());
+    if ok {
+        let _ = std::fs::write(mark, v);
     }
 }
 
@@ -271,22 +299,11 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    #[test]
-    fn a_crash_is_sent_once_with_only_the_fields_the_server_takes() {
+    /// Serwer na jedno żądanie: zwraca adres i treść, którą dostał.
+    fn one_post(path: &str) -> (String, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
-        let dir = std::env::temp_dir().join(format!("zenith-crash-once-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join("crash")).unwrap();
-        let line = |t: u64, level: &str, msg: &str| {
-            json!({"seq": 0, "t": t, "level": level, "msg": msg}).to_string()
-        };
-        let log = [
-            line(5, "info", "[zenith] start"),
-            line(6, "error", "[panic] main: index out of bounds"),
-        ];
-        std::fs::write(dir.join("zenith.log"), log.join("\n") + "\n").unwrap();
         let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1/crash", srv.local_addr().unwrap());
+        let url = format!("http://{}{path}", srv.local_addr().unwrap());
         let got = std::thread::spawn(move || {
             let (mut c, _) = srv.accept().unwrap();
             let mut buf = vec![0; 64 << 10];
@@ -301,6 +318,45 @@ mod tests {
             let text = String::from_utf8_lossy(&buf[..n]).into_owned();
             text[text.find("\r\n\r\n").unwrap() + 4..].to_string()
         });
+        (url, got)
+    }
+
+    #[test]
+    fn an_install_is_counted_once_per_version_without_an_id() {
+        let dir = std::env::temp_dir().join(format!("zenith-hello-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crash")).unwrap();
+        let (url, got) = one_post("/v1/hello");
+        hello(&dir, &url);
+        let body: serde_json::Value = serde_json::from_str(&got.join().unwrap()).unwrap();
+        let mut keys: Vec<_> = body.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(keys, ["app", "arch", "first", "os"]);
+        assert_eq!(body["first"], true);
+        // ta sama wersja drugi raz nie łączy się wcale
+        hello(&dir, "http://127.0.0.1:9/v1/hello");
+        std::fs::write(dir.join("crash").join(HELLO), "0.0.1").unwrap();
+        let (url, got) = one_post("/v1/hello");
+        hello(&dir, &url);
+        let body: serde_json::Value = serde_json::from_str(&got.join().unwrap()).unwrap();
+        assert_eq!(body["first"], false, "an update is not a new install");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_crash_is_sent_once_with_only_the_fields_the_server_takes() {
+        let dir = std::env::temp_dir().join(format!("zenith-crash-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crash")).unwrap();
+        let line = |t: u64, level: &str, msg: &str| {
+            json!({"seq": 0, "t": t, "level": level, "msg": msg}).to_string()
+        };
+        let log = [
+            line(5, "info", "[zenith] start"),
+            line(6, "error", "[panic] main: index out of bounds"),
+        ];
+        std::fs::write(dir.join("zenith.log"), log.join("\n") + "\n").unwrap();
+        let (url, got) = one_post("/v1/crash");
         send(&dir, &url);
         let body: serde_json::Value = serde_json::from_str(&got.join().unwrap()).unwrap();
         // serwer odrzuca każde inne pole

@@ -105,8 +105,13 @@ The server doesn't log IP addresses, and reports carry no account, name or devic
 Discord channel that only tonieninja can read. Reports are used only to find and fix bugs, and are never sold or
 shared.
 
+Once per version, the same switch also sends a count: the Zenith version, the system name and version, the
+processor type and whether this is a new install or an update. The server only adds it to a daily total; there is
+no id, so it can't tell two computers apart or follow one over time.
+
 The legal basis is legitimate interest in keeping the app working (GDPR Art. 6(1)(f)). Because nothing in a report
-points to you, a single report can't be found or deleted on request; turning reports off stops them for good.
+or count points to you, a single one can't be found or deleted on request; turning the switch off stops both for
+good.
 
 ## The website
 

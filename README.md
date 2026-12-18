@@ -231,7 +231,8 @@ your computer. What leaves it:
 - On start and every 6 hours Zenith asks GitHub if there's a newer release.
 - After a crash or a freeze, the next start sends a report to crash.zenithplayer.me: version, system, graphics card,
   plugins and the last log lines with paths, links and song ids taken out. Kept for 30 days, without your IP address.
-  You can turn it off on the first screen or in Settings.
+  Once per version it also counts the install (version, system, processor type, no id). You can turn both off on the
+  first screen or in Settings.
 - Only after you turn them on: Discord, Last.fm, Libre.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
   on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
   translation (the lines go to Google Translate), Deezer for Similar artists, sorting by genre and playlist links,
