@@ -31,16 +31,27 @@ impl Dirs {
 pub trait Ui: Send + Sync {
     fn emit(&self, to: Option<&str>, event: &str, payload: serde_json::Value);
     fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool;
+    fn deliver(&self, event: &'static str, payload: &str, wake: bool);
+    fn show_main(&self);
+    fn main_visible(&self) -> bool;
+    fn main_focused(&self) -> bool;
+    fn remote_idle(&self) {}
 }
 
+static ID: OnceLock<String> = OnceLock::new();
 static DIRS: OnceLock<Dirs> = OnceLock::new();
 static UI: OnceLock<Box<dyn Ui>> = OnceLock::new();
 
-pub fn install(dirs: Option<Dirs>, ui: Box<dyn Ui>) {
-    if let Some(d) = dirs {
+pub fn install(id: &str, ui: Box<dyn Ui>) {
+    let _ = ID.set(id.to_string());
+    if let Some(d) = Dirs::for_id(id) {
         let _ = DIRS.set(d);
     }
     let _ = UI.set(ui);
+}
+
+pub fn id() -> &'static str {
+    ID.get().map_or("", String::as_str)
 }
 
 pub fn dirs() -> Option<&'static Dirs> {
@@ -100,6 +111,32 @@ fn send(to: Option<&str>, event: &str, payload: impl Serialize) {
 
 pub fn on_main(f: impl FnOnce() + Send + 'static) -> bool {
     UI.get().is_some_and(|ui| ui.on_main(Box::new(f)))
+}
+
+pub fn deliver(event: &'static str, payload: &str, wake: bool) {
+    if let Some(ui) = UI.get() {
+        ui.deliver(event, payload, wake);
+    }
+}
+
+pub fn show_main() {
+    if let Some(ui) = UI.get() {
+        ui.show_main();
+    }
+}
+
+pub fn main_visible() -> bool {
+    UI.get().is_some_and(|ui| ui.main_visible())
+}
+
+pub fn main_focused() -> bool {
+    UI.get().is_some_and(|ui| ui.main_focused())
+}
+
+pub fn remote_idle() {
+    if let Some(ui) = UI.get() {
+        ui.remote_idle();
+    }
 }
 
 #[cfg(test)]

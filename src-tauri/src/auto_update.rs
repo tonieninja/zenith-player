@@ -175,9 +175,7 @@ pub async fn auto_update_prepare(app: AppHandle, beta: bool) -> Result<Prepared,
             },
         });
     }
-    let file = app
-        .path()
-        .app_cache_dir()
+    let file = crate::host::cache_dir()
         .map_err(|e| e.to_string())?
         .join("pending-update.bin");
     let bytes = update

@@ -55,8 +55,8 @@ pub async fn feel(
 ) -> Result<Feel, String> {
     let mut known = crate::db::with(|c| crate::db::feel_get(c, id))?;
     if tempo && !known.analyzed {
-        let app = engine().and_then(|e| e.app.clone()).ok_or("no engine")?;
-        let url = crate::stream::get_stream_url(app, id.to_string(), None)
+        engine().filter(|e| e.live).ok_or("no engine")?;
+        let url = crate::stream::get_stream_url(id.to_string(), None)
             .await?
             .ok_or("no stream")?;
         let from = if duration > 100.0 { 30.0 } else { 0.0 };

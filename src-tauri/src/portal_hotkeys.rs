@@ -48,13 +48,12 @@ pub fn close() {
     STARTED.store(false, Ordering::SeqCst);
 }
 
-pub fn sync(app: &tauri::AppHandle, bindings: Vec<(String, String)>) {
+pub fn sync(bindings: Vec<(String, String)>) {
     if !STARTED.swap(true, Ordering::SeqCst) {
         *BOUND.lock().unwrap_or_else(|e| e.into_inner()) = bindings.clone();
-        let app = app.clone();
         let gen = GEN.load(Ordering::SeqCst);
         std::thread::spawn(move || {
-            if let Err(e) = run(&app, &bindings) {
+            if let Err(e) = run(&bindings) {
                 crate::diag::warn(format!("[zenith] global shortcuts portal unavailable: {e}"));
                 FAILED.store(true, Ordering::SeqCst);
                 let no_session = SESSION.lock().unwrap_or_else(|e| e.into_inner()).is_none();
@@ -109,7 +108,7 @@ fn request(
     Ok(res)
 }
 
-fn run(app: &tauri::AppHandle, bindings: &[(String, String)]) -> Res<()> {
+fn run(bindings: &[(String, String)]) -> Res<()> {
     let gen = GEN.load(Ordering::SeqCst);
     let conn = Connection::session()?;
     let _ = conn.call_method(
@@ -175,7 +174,7 @@ fn run(app: &tauri::AppHandle, bindings: &[(String, String)]) -> Res<()> {
             .as_ref()
             .is_some_and(|(_, s)| s == from.as_str());
         if current && crate::GLOBAL_HOTKEYS_ON.load(Ordering::SeqCst) {
-            crate::tray_action(app, &id);
+            crate::tray_action(&id);
         }
     }
     Ok(())

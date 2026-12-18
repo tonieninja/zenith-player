@@ -318,7 +318,6 @@ pub fn downloads_clear() -> Result<usize, String> {
 
 #[tauri::command]
 pub async fn downloads_add(
-    app: AppHandle,
     meta: DownloadMeta,
     tags: Option<bool>,
     lyrics: Option<serde_json::Value>,
@@ -352,7 +351,7 @@ pub async fn downloads_add(
     }
     let id = meta.id.clone();
     let lyrics = lyrics.unwrap_or_default();
-    let r = fetch_to_disk(&app, &dir, meta, tags.unwrap_or(false), &lyrics).await;
+    let r = fetch_to_disk(&dir, meta, tags.unwrap_or(false), &lyrics).await;
     if let Ok(mut a) = active().lock() {
         a.remove(&id);
     }
@@ -488,13 +487,12 @@ pub(crate) async fn fetch_part_with(
 }
 
 async fn fetch_to_disk(
-    app: &AppHandle,
     dir: &std::path::Path,
     mut meta: DownloadMeta,
     tags: bool,
     lyrics: &serde_json::Value,
 ) -> Result<DownloadMeta, String> {
-    let url = crate::stream::file_url(app.clone(), meta.id.clone())
+    let url = crate::stream::file_url(meta.id.clone())
         .await?
         .ok_or("no stream for this track")?;
     if url.contains("/offline/") {
@@ -531,7 +529,7 @@ async fn fetch_to_disk(
     let mut ext = ext_for(&head[..n]);
     let mut done = done;
     if tags && (ext == "webm" || ext == "m4a") {
-        if let Some(size) = tag_file(app, &part, &meta, ext, lyrics).await {
+        if let Some(size) = tag_file(&part, &meta, ext, lyrics).await {
             ext = if ext == "webm" { "opus" } else { ext };
             done = size;
         }
@@ -560,7 +558,6 @@ async fn fetch_to_disk(
 }
 
 async fn tag_file(
-    app: &AppHandle,
     part: &std::path::Path,
     meta: &DownloadMeta,
     ext: &str,
@@ -580,7 +577,7 @@ async fn tag_file(
     };
     let lyrics = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        crate::lyrics::as_guest(app, track, lyrics_cfg),
+        crate::lyrics::as_guest(track, lyrics_cfg),
     );
     let (cover, lyrics) = tokio::join!(cover, lyrics);
     let lyrics = lyrics

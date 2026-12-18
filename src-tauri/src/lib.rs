@@ -307,9 +307,7 @@ async fn open_google_login(app: tauri::AppHandle) -> Result<(), String> {
     }
     reset_login_sync_state();
 
-    let data_dir = app
-        .path()
-        .app_data_dir()
+    let data_dir = crate::host::data_dir()
         .map_err(|e| e.to_string())?
         .join("webview-google-login");
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
@@ -383,9 +381,7 @@ async fn clear_login_webview_data(app: tauri::AppHandle) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())??;
-    let data_dir = app
-        .path()
-        .app_data_dir()
+    let data_dir = crate::host::data_dir()
         .map_err(|e| e.to_string())?
         .join("webview-google-login");
     for attempt in 0..5 {
@@ -458,13 +454,13 @@ fn cli_action(args: &[String]) -> Option<&'static str> {
     })
 }
 
-pub(crate) fn tray_action(app: &tauri::AppHandle, action: &str) {
+pub(crate) fn tray_action(action: &str) {
     if action == "recognize" {
-        recognize::toggle(app);
+        recognize::toggle();
     } else if native_audio::is_headless() {
         native_audio::headless::action(action);
-    } else if !windows::defer_ui_event("zenith-tray-action", action) {
-        let _ = app.emit("zenith-tray-action", action);
+    } else {
+        host::deliver("zenith-tray-action", action, false);
     }
 }
 
@@ -522,10 +518,10 @@ fn app_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn app_menu_action(app: &tauri::AppHandle, id: &str) {
     match id {
-        "app-play" => tray_action(app, "toggle-play"),
-        "app-next" => tray_action(app, "next"),
-        "app-prev" => tray_action(app, "prev"),
-        "app-like" => tray_action(app, "like"),
+        "app-play" => tray_action("toggle-play"),
+        "app-next" => tray_action("next"),
+        "app-prev" => tray_action("prev"),
+        "app-like" => tray_action("like"),
         "app-settings" => {
             show_main_window(app);
             if !windows::defer_ui_event("zenith-tray-action", "open-settings") {
@@ -578,10 +574,10 @@ fn setup_tray(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .menu(&menu)
         .tooltip("Zenith Player")
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "tray-play" => tray_action(app, "toggle-play"),
-            "tray-prev" => tray_action(app, "prev"),
-            "tray-next" => tray_action(app, "next"),
-            "tray-like" => tray_action(app, "like"),
+            "tray-play" => tray_action("toggle-play"),
+            "tray-prev" => tray_action("prev"),
+            "tray-next" => tray_action("next"),
+            "tray-like" => tray_action("like"),
             "tray-private" => apply_private(app, !native_audio::is_private()),
             "tray-show" => show_main_window(app),
             "tray-quit" => {
@@ -950,7 +946,7 @@ fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
                 .unwrap_or_else(|e| e.into_inner())
                 .clone();
             if enabled && !bindings.is_empty() {
-                portal_hotkeys::sync(app, bindings);
+                portal_hotkeys::sync(bindings);
             } else if !enabled {
                 portal_hotkeys::close();
             }
@@ -1063,6 +1059,36 @@ impl host::Ui for TauriUi {
     fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool {
         self.0.run_on_main_thread(f).is_ok()
     }
+
+    fn deliver(&self, event: &'static str, payload: &str, wake: bool) {
+        if wake {
+            windows::wake_for(&self.0, event, payload);
+        } else if !windows::defer_ui_event(event, payload) {
+            let _ = self.0.emit(event, payload);
+        }
+    }
+
+    fn show_main(&self) {
+        show_main_window(&self.0);
+    }
+
+    fn main_visible(&self) -> bool {
+        self.0
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false))
+    }
+
+    fn main_focused(&self) -> bool {
+        self.0
+            .get_webview_window("main")
+            .is_some_and(|w| w.is_focused().unwrap_or(false))
+    }
+
+    fn remote_idle(&self) {
+        if self.0.get_webview_window("main").is_some() && !self.main_visible() {
+            windows::main_hidden(&self.0);
+        }
+    }
 }
 
 pub fn run() {
@@ -1101,7 +1127,7 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             if let Some(action) = cli_action(&args) {
-                tray_action(app, action);
+                tray_action(action);
                 return;
             }
             if let Some(id) = deeplink::from_args(&args) {
@@ -1118,7 +1144,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
+                .with_handler(|_, shortcut, event| {
                     use tauri_plugin_global_shortcut::ShortcutState;
                     if event.state() != ShortcutState::Pressed {
                         return;
@@ -1126,14 +1152,14 @@ pub fn run() {
                     let Some(action) = hotkey_action_for(shortcut) else {
                         return;
                     };
-                    tray_action(app, &action);
+                    tray_action(&action);
                 })
                 .build(),
         )
         .setup(|app| {
             mark("setup start");
             host::install(
-                host::Dirs::for_id(&app.config().identifier),
+                &app.config().identifier,
                 Box::new(TauriUi(app.handle().clone())),
             );
             // SAFETY: bez wskaźników, zmienia tylko kolejność zamykania tego procesu
@@ -1163,15 +1189,14 @@ pub fn run() {
             }
             innertube::restore_restricted();
             region::restore();
-            user_plugins::init(app.handle());
-            other_players::watch(app.handle());
-            let relay = app.handle().clone();
+            user_plugins::init();
+            other_players::watch();
             if cfg!(windows) {
-                relay::init(&relay);
+                relay::init();
             } else {
-                std::thread::spawn(move || relay::init(&relay));
+                std::thread::spawn(relay::init);
             }
-            karaoke::init(app.handle());
+            karaoke::init();
             if let Some(main) = app.get_webview_window("main") {
                 webview_tuning::tune(&main);
                 #[cfg(target_os = "linux")]
@@ -1182,16 +1207,15 @@ pub fn run() {
             crate::rt::spawn(stream_proxy::start_background());
             innertube::releases::start(app.handle());
             potoken::init(app.handle());
-            stream::init(app.handle());
+            stream::init();
             std::thread::spawn(move || {
                 stream::wipe_netscape_cookie_file();
                 browser_cookies::sweep_copies(&std::env::temp_dir());
                 autostart::repair();
             });
-            let handle = app.handle().clone();
             std::thread::spawn(move || {
-                crate::deps::hydrate(&handle);
-                let report = crate::deps::refresh_all(&handle);
+                crate::deps::hydrate();
+                let report = crate::deps::refresh_all();
                 diag::log(format!(
                     "[Zenith] deps player={} innertube={} updated_it={}",
                     report.player_version.as_deref().unwrap_or("-"),
@@ -1217,8 +1241,8 @@ pub fn run() {
             if native_wayland() {
                 windows::kwin_pin_aux_windows();
             }
-            native_audio::init(app.handle());
-            power::init(app.handle());
+            native_audio::init();
+            power::init();
             {
                 use tauri::Listener;
                 let handle = app.handle().clone();

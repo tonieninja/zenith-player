@@ -10,7 +10,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::AppHandle;
 
 pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 const PAGE: &str = "https://zenithplayer.me/remote/";
@@ -98,7 +97,7 @@ struct Live {
 }
 
 static LIVE: OnceLock<Mutex<Live>> = OnceLock::new();
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static GEN: OnceLock<tokio::sync::watch::Sender<u64>> = OnceLock::new();
 
 fn live<R>(f: impl FnOnce(&mut Live) -> R) -> R {
@@ -162,7 +161,7 @@ fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(64).collect()
 }
 
-pub fn init(app: &AppHandle) {
+pub fn init() {
     let mut path = crate::host::data_dir().ok().map(|d| d.join("relay.json"));
     let loaded = path.as_deref().map_or(Ok(Default::default()), load);
     let (cfg, plain) = loaded.unwrap_or_else(|e| {
@@ -191,7 +190,7 @@ pub fn init(app: &AppHandle) {
             save(l);
         }
     });
-    if APP.set(app.clone()).is_ok() && !crate::safe_mode::on() {
+    if !STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) && !crate::safe_mode::on() {
         crate::rt::spawn(listen(remote_topic));
         crate::rt::spawn(listen(group_topic));
         crate::rt::spawn(pump());
@@ -719,13 +718,13 @@ fn add_peer(id: &str, name: &str) {
 }
 
 fn command(v: Value) {
-    let Some(app) = APP.get() else {
+    if !STARTED.load(std::sync::atomic::Ordering::SeqCst) {
         return;
-    };
+    }
     if crate::native_audio::is_headless() && crate::native_audio::headless::api_command(&v) {
         return;
     }
-    crate::windows::wake_for(app, "zenith-api-cmd", &v.to_string());
+    crate::host::deliver("zenith-api-cmd", &v.to_string(), true);
 }
 
 fn on_peer(me: &str, v: Value) {

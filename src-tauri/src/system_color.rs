@@ -1,15 +1,12 @@
 use serde_json::Value;
 use std::path::PathBuf;
-use tauri::{AppHandle, Manager};
 
 #[tauri::command(async)]
-pub fn system_accent(app: AppHandle) -> Option<String> {
-    let own = app
-        .path()
-        .app_config_dir()
+pub fn system_accent() -> Option<String> {
+    let own = crate::host::config_dir()
         .ok()
         .map(|d| d.join("colors.json"));
-    let wal = app.path().home_dir().ok().map(|h| {
+    let wal = ::dirs::home_dir().map(|h| {
         std::env::var_os("XDG_CACHE_HOME")
             .map_or_else(|| h.join(".cache"), PathBuf::from)
             .join("wal")

@@ -279,13 +279,13 @@ fn named(t: &Listen, known: &Credits, main_only: bool, fix: &Fix) -> Named {
     }
 }
 
-async fn credits_of(app: &tauri::AppHandle, t: &Listen) -> Credits {
+async fn credits_of(t: &Listen) -> Credits {
     let id = t
         .video_id
         .as_deref()
         .filter(|id| crate::downloads::valid_id(id) && !crate::local_files::is_local_id(id));
     match id {
-        Some(id) => credits::of(app, id).await.unwrap_or_default(),
+        Some(id) => credits::of(id).await.unwrap_or_default(),
         None => Credits::default(),
     }
 }
@@ -294,8 +294,8 @@ fn main_only() -> bool {
     crate::prefs::value("zenith_scrobble_main").as_deref() == Some("1")
 }
 
-pub async fn name(app: &tauri::AppHandle, t: &Listen) -> Named {
-    let known = credits_of(app, t).await;
+pub async fn name(t: &Listen) -> Named {
+    let known = credits_of(t).await;
     let fix = crate::prefs::value("zenith_scrobble_fixes")
         .and_then(|s| serde_json::from_str::<HashMap<String, Fix>>(&s).ok())
         .and_then(|mut all| all.remove(t.video_id.as_deref()?))
@@ -304,8 +304,8 @@ pub async fn name(app: &tauri::AppHandle, t: &Listen) -> Named {
 }
 
 #[tauri::command]
-pub async fn scrobble_preview(app: tauri::AppHandle, t: Listen) -> Named {
-    let known = credits_of(&app, &t).await;
+pub async fn scrobble_preview(t: Listen) -> Named {
+    let known = credits_of(&t).await;
     named(&t, &known, main_only(), &Fix::default())
 }
 
