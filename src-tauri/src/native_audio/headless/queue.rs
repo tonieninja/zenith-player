@@ -122,6 +122,11 @@ pub fn other_album(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// Bieżący utwór bez kopiowania całej kolejki.
+pub fn current_track() -> Value {
+    h(|h| h.plan["queue"][index(&h.plan)].clone())
+}
+
 pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }

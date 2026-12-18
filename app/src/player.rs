@@ -1,0 +1,406 @@
+// Pasek odtwarzacza okna natywnego: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
+use crate::ui::{AppWindow, Now};
+use serde_json::Value;
+use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
+use std::cell::RefCell;
+use std::time::Duration;
+use zenith_player_lib::native_audio::{self as na, headless};
+use zenith_player_lib::{self as zp, cover_cache, prefs};
+
+#[derive(Default)]
+struct Shown {
+    id: String,
+    cover_url: String,
+}
+
+thread_local! {
+    static TICK: Timer = Timer::default();
+    static SHOWN: RefCell<Shown> = RefCell::new(Shown::default());
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
+}
+
+/// formatTime z utils/playback.ts.
+pub fn clock(t: f64) -> String {
+    if !t.is_finite() || t < 0.0 {
+        return "0:00".into();
+    }
+    let s = t as u64;
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s % 3600 / 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
+}
+
+/// applyWheelVolume z utils/dom.ts; Slint daje 60 px na ząbek kółka, dodatnie w górę.
+pub fn wheel_volume(current: f64, delta_px: f64, fine: bool) -> f64 {
+    let notches = delta_px / 60.0;
+    if notches == 0.0 {
+        return current;
+    }
+    let n = if notches.abs() >= 0.4 {
+        notches.signum() * notches.abs().round().max(1.0)
+    } else {
+        notches
+    };
+    let step = if fine { 0.01 } else { 0.02 };
+    ((current + n * step).clamp(0.0, 1.0) * 1000.0).round() / 1000.0
+}
+
+/// Do następnej zmiany na ekranie: pełnej sekundy w zegarze albo piksela wypełnienia.
+pub fn next_tick(t: f64, d: f64, track_px: f64, playing: bool) -> Duration {
+    if !playing {
+        return Duration::from_millis(500);
+    }
+    let to_second = 1.0 - t.fract();
+    let per_px = if d > 0.0 && track_px >= 1.0 {
+        d / track_px
+    } else {
+        1.0
+    };
+    Duration::from_secs_f64(to_second.min(per_px).clamp(0.016, 1.0))
+}
+
+fn saved(key: &str) -> Option<String> {
+    prefs::value(key)
+}
+
+/// storedFlag z lyrics/flag.ts: „1” albo „0”, bez zapisu obowiązuje domyślna wartość.
+fn flag(key: &str, fallback: bool) -> bool {
+    saved(key).map_or(fallback, |v| v == "1")
+}
+
+fn unit(key: &str) -> Option<f64> {
+    saved(key)?
+        .parse()
+        .ok()
+        .filter(|v: &f64| v.is_finite() && (0.0..=1.0).contains(v))
+}
+
+/// startupVolume z plugins/rememberVolume.ts; None zostawia głośność silnika.
+fn startup_volume() -> Option<f64> {
+    // suwak przeszedł z liniowego na v³; pierwiastek z zapisanej wartości daje tę samą głośność
+    if saved("zenith_volume_curve").is_none() {
+        for key in ["zenith_volume", "zenith_volume_fixed"] {
+            if let Some(v) = unit(key).filter(|v| *v > 0.0) {
+                prefs::put(key, &v.cbrt().to_string());
+            }
+        }
+        prefs::put("zenith_volume_curve", "1");
+    }
+    let fixed_on = saved("zenith_volume_fixed_on").as_deref() == Some("1");
+    if flag("zenith_remember_volume", !fixed_on) {
+        unit("zenith_volume").filter(|v| *v > 0.0)
+    } else {
+        Some(unit("zenith_volume_fixed").unwrap_or(0.5))
+    }
+}
+
+// zapis do bazy poza wątkiem okna, bo SQLite potrafi czekać na blokadę
+fn save(key: &'static str, value: String) {
+    zp::rt::spawn_blocking(move || prefs::put(key, &value));
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+/// Rozmyta ikona pod poświatę trybu (drop-shadow 0 0 8px, czyli sigma 4 px); biała, kolor nadaje Slint.
+fn glow(svg: &[u8], size: f32, scale: f32) -> Option<Image> {
+    use resvg::{tiny_skia, usvg};
+    let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
+    // obraz ma dwa razy większy bok niż ikona, tak jak w player.slint
+    let px = (size * 2.0 * scale).round() as u32;
+    let mut map = tiny_skia::Pixmap::new(px, px)?;
+    let k = size * scale / tree.size().width();
+    let off = size * scale / 2.0;
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_row(k, 0.0, 0.0, k, off, off),
+        &mut map.as_mut(),
+    );
+    let alpha: Vec<f32> = map.pixels().iter().map(|p| p.alpha() as f32).collect();
+    let blurred = crate::blur::gauss(&alpha, px as usize, px as usize, 4.0 * scale);
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(px, px);
+    for (o, a) in buf.make_mut_slice().iter_mut().zip(blurred) {
+        *o = Rgba8Pixel::new(255, 255, 255, a.round().clamp(0.0, 255.0) as u8);
+    }
+    Some(Image::from_rgba8(buf))
+}
+
+fn set_glows(w: &AppWindow) {
+    let scale = w.window().scale_factor();
+    let now = w.global::<Now>();
+    let icon = |svg: &[u8]| glow(svg, 18.0, scale).unwrap_or_default();
+    now.set_glow_shuffle(icon(include_bytes!("../ui/icons/shuffle.svg")));
+    now.set_glow_repeat(icon(include_bytes!("../ui/icons/repeat.svg")));
+    now.set_glow_repeat_one(icon(include_bytes!("../ui/icons/repeat-1.svg")));
+}
+
+fn cover_url(track: &Value) -> String {
+    let own = ["coverSmall", "cover", "coverLarge"]
+        .iter()
+        .find_map(|k| track[k].as_str().filter(|s| !s.is_empty()));
+    match (own, track["id"].as_str()) {
+        (Some(u), _) => u.to_string(),
+        // plik z dysku: id z „L” na końcu, okładkę czyta Rust z tagów
+        (None, Some(id)) if id.len() == 11 && id.ends_with('L') => {
+            format!("{}{id}", cover_cache::LOCAL)
+        }
+        (None, Some(id)) if id.len() == 11 => format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"),
+        _ => String::new(),
+    }
+}
+
+fn load_cover(url: String, px: u32) {
+    zp::rt::spawn(async move {
+        let img = cover_cache::get(px, url.clone()).await.ok().and_then(|b| {
+            let rgba = image::load_from_memory(&b).ok()?.into_rgba8();
+            Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+            ))
+        });
+        let _ = slint::invoke_from_event_loop(move || {
+            // inny utwór zdążył zacząć grać, zanim okładka doszła
+            if SHOWN.with(|s| s.borrow().cover_url != url) {
+                return;
+            }
+            with_window(|w| {
+                let now = w.global::<Now>();
+                now.set_has_cover(img.is_some());
+                if let Some(buf) = img {
+                    now.set_cover(Image::from_rgba8(buf));
+                }
+            });
+        });
+    });
+}
+
+fn refresh(w: &AppWindow) -> Duration {
+    let snap = na::zaudio_snapshot();
+    let now = w.global::<Now>();
+    let track = headless::current_track();
+    let id = track["id"].as_str().unwrap_or("").to_string();
+    let changed = SHOWN.with(|s| s.borrow().id != id);
+    if changed {
+        now.set_has_track(track.is_object());
+        now.set_title(track["title"].as_str().unwrap_or("").into());
+        now.set_artist(track["artist"].as_str().unwrap_or("").into());
+        let from = headless::plan_value("playingFrom");
+        now.set_from(from.as_str().unwrap_or("").into());
+        let url = cover_url(&track);
+        let px = if w.window().scale_factor() * 56.0 > 120.0 {
+            240
+        } else {
+            120
+        };
+        now.set_has_cover(false);
+        if !url.is_empty() {
+            load_cover(url.clone(), px);
+        }
+        SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });
+    }
+    let t = headless::shown_position(&snap);
+    let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
+    let playing = !snap.paused && snap.has_source;
+    set_if(now.get_playing() != playing, || now.set_playing(playing));
+    set_if(now.get_buffering() != snap.buffering, || {
+        now.set_buffering(snap.buffering)
+    });
+    let progress = if d > 0.0 {
+        (t / d).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    // ułamek piksela nie zmienia obrazu, a każde ustawienie to przerysowanie paska
+    let px = now.get_track_w().max(1.0);
+    if (now.get_progress() * px).round() != (progress * px).round() {
+        now.set_progress(progress);
+    }
+    set_if(now.get_duration() != d as f32, || {
+        now.set_duration(d as f32)
+    });
+    let time = clock(t);
+    set_if(now.get_time_text() != time.as_str(), || {
+        now.set_time_text(time.into())
+    });
+    let end = match (now.get_remaining(), d > 0.0) {
+        (true, true) => format!("-{}", clock((d - t).max(0.0))),
+        (_, true) => clock(d),
+        _ => "0:00".into(),
+    };
+    set_if(now.get_end_text() != end.as_str(), || {
+        now.set_end_text(end.into())
+    });
+    let volume = na::master_volume() as f32;
+    set_if(now.get_volume() != volume, || now.set_volume(volume));
+    set_if(now.get_muted() != snap.muted, || now.set_muted(snap.muted));
+    let shuffle = headless::plan_value("shuffle").as_bool().unwrap_or(false);
+    set_if(now.get_shuffle() != shuffle, || now.set_shuffle(shuffle));
+    let mode = headless::plan_value("loopMode");
+    let mode = mode
+        .as_str()
+        .filter(|m| ["all", "one"].contains(m))
+        .unwrap_or("off");
+    set_if(now.get_loop_mode() != mode, || {
+        now.set_loop_mode(mode.into())
+    });
+    next_tick(t, d, px as f64, playing)
+}
+
+fn set_if(changed: bool, set: impl FnOnce()) {
+    if changed {
+        set();
+    }
+}
+
+fn tick() {
+    let mut wait = Duration::from_millis(500);
+    with_window(|w| wait = refresh(w));
+    // schowane okno nie rysuje, więc wystarczy rzadko sprawdzić, czy wróciło
+    if !crate::engine::visible() {
+        wait = Duration::from_secs(1);
+    }
+    TICK.with(|t| t.start(TimerMode::SingleShot, wait, tick));
+}
+
+/// Odświeża pasek od razu po własnym kliknięciu, bez czekania na zegar.
+fn poke() {
+    TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
+}
+
+fn on_action(a: &str) {
+    match a {
+        "toggle-play" | "next" | "prev" | "mute" => {
+            zp::tray_action(a);
+            if a == "mute" {
+                save(
+                    "zenith_muted",
+                    if na::zaudio_snapshot().muted {
+                        "1"
+                    } else {
+                        "0"
+                    }
+                    .into(),
+                );
+            }
+        }
+        "cycle-loop" => {
+            let next = match headless::plan_value("loopMode").as_str() {
+                Some("all") => "one",
+                Some("one") => "off",
+                _ => "all",
+            };
+            headless::action(&format!("loop:{next}"));
+            save("zenith_loop_mode", next.into());
+        }
+        "toggle-remaining" => with_window(|w| {
+            let now = w.global::<Now>();
+            let on = !now.get_remaining();
+            now.set_remaining(on);
+            save("zenith_show_remaining", if on { "1" } else { "0" }.into());
+        }),
+        // shortcut: tasowanie, widok odtwarzacza, kolejka, efekty, minutnik, przesyłanie i mini okno
+        // przychodzą z portem tych widoków i logiki kolejki (etapy 1–2 w PLAN-SLINT.md)
+        _ => {}
+    }
+    poke();
+}
+
+fn set_volume(v: f64, commit: bool) {
+    let v = v.clamp(0.0, 1.0);
+    if commit {
+        headless::action(&format!("volume:{v}"));
+        save("zenith_volume", v.to_string());
+    } else {
+        // przeciąganie: sama głośność, bez panelu multimediów i zapisu przy każdym ruchu
+        na::zaudio_cmd(na::Cmd::Volume { v });
+        if v > 0.0 && na::zaudio_snapshot().muted {
+            na::zaudio_cmd(na::Cmd::Muted { m: false });
+        }
+    }
+    with_window(|w| w.global::<Now>().set_volume(v as f32));
+    poke();
+}
+
+pub fn install(w: &AppWindow, measuring: bool) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let now = w.global::<Now>();
+    if !measuring {
+        if let Some(v) = startup_volume() {
+            na::zaudio_cmd(na::Cmd::Volume { v });
+        }
+        if flag("zenith_remember_muted", false) && saved("zenith_muted").as_deref() == Some("1") {
+            na::zaudio_cmd(na::Cmd::Muted { m: true });
+        }
+    }
+    now.set_remaining(
+        flag("zenith_remember_remaining", true)
+            && saved("zenith_show_remaining").as_deref() == Some("1"),
+    );
+    set_glows(w);
+    now.on_action(|a| on_action(&a));
+    now.on_seek(|f| {
+        let d = na::zaudio_snapshot().d.unwrap_or(0.0);
+        headless::api_command(&serde_json::json!({ "cmd": "seek", "value": f as f64 * d }));
+        poke();
+    });
+    now.on_set_volume(|v, commit| set_volume(v as f64, commit));
+    now.on_wheel_volume(|delta, fine| {
+        let cur = if na::zaudio_snapshot().muted {
+            0.0
+        } else {
+            na::master_volume()
+        };
+        let next = wheel_volume(cur, delta as f64, fine);
+        if next != cur {
+            set_volume(next, true);
+        }
+    });
+    poke();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clock_matches_the_web_player() {
+        assert_eq!(clock(0.0), "0:00");
+        assert_eq!(clock(59.9), "0:59");
+        assert_eq!(clock(125.0), "2:05");
+        assert_eq!(clock(3600.0 + 61.0), "1:01:01");
+        assert_eq!(clock(f64::NAN), "0:00");
+    }
+
+    #[test]
+    fn one_wheel_notch_is_two_percent_and_shift_is_one() {
+        assert_eq!(wheel_volume(0.5, 60.0, false), 0.52);
+        assert_eq!(wheel_volume(0.5, -60.0, true), 0.49);
+        assert_eq!(wheel_volume(0.99, 180.0, false), 1.0);
+        // touchpad: drobne przesunięcia zmieniają głośność proporcjonalnie
+        assert_eq!(wheel_volume(0.5, 6.0, false), 0.502);
+    }
+
+    #[test]
+    fn the_bar_wakes_once_per_pixel_or_second() {
+        // 2 min na 480 px: piksel co 250 ms
+        assert_eq!(
+            next_tick(10.0, 120.0, 480.0, true),
+            Duration::from_millis(250)
+        );
+        // długi utwór na wąskim torze: zegar sekundowy wygrywa
+        assert_eq!(
+            next_tick(10.5, 3600.0, 200.0, true),
+            Duration::from_millis(500)
+        );
+        assert_eq!(
+            next_tick(0.0, 0.0, 480.0, false),
+            Duration::from_millis(500)
+        );
+    }
+}

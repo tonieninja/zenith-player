@@ -3,6 +3,8 @@ import { Theme } from "theme.slint";
 export { Theme }
 export { LyricTile } from "tiles.slint";
 export { Tray } from "tray.slint";
+import { PlayerBar, Now } from "player.slint";
+export { Now }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -191,10 +193,6 @@ component Sidebar inherits Rectangle {
     }
 }
 
-component PlayerBar inherits Rectangle {
-    background: Theme.bar.with-alpha(0.96);
-}
-
 export component AppWindow inherits Window {
     title: "Zenith";
     no-frame: true;
@@ -219,8 +217,8 @@ export component AppWindow inherits Window {
     changed max-x => { root.chrome-moved(); }
     default-font-family: Theme.font;
     background: Theme.bg-low;
-    in property <length> sidebar-w: clamp(180px, self.width * 18%, 280px);
-    in property <length> player-h: clamp(80px, self.height * 9%, 108px);
+    in property <length> sidebar-w: clamp(self.width * 18%, 180px, 280px);
+    in property <length> player-h: clamp(self.height * 9%, 80px, 108px);
 
     Rectangle {
         background: @linear-gradient(180deg, Theme.bg.with-alpha(0.94) 0%, Theme.bg-low.with-alpha(0.98) 100%);
@@ -239,6 +237,7 @@ export component AppWindow inherits Window {
         y: root.height - root.player-h;
         width: root.width - root.sidebar-w;
         height: root.player-h;
+        vw: root.width;
     }
     bar := TitleBar {
         x: 0;

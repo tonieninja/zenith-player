@@ -6,6 +6,7 @@ pub mod hotkeys;
 pub mod layers;
 #[cfg(windows)]
 pub mod lyrics;
+pub mod player;
 pub mod shot;
 pub mod theme;
 pub mod tray;

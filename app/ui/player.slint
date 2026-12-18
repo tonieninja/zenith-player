@@ -1,0 +1,553 @@
+// Pasek odtwarzacza 1:1 z src/components/player/PlayerBar.tsx i src/styles/playerBar.css.
+import { Theme } from "theme.slint";
+
+// Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
+export global Now {
+    in property <bool> has-track;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> from;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> playing;
+    in property <bool> buffering;
+    in property <float> progress;
+    in property <float> duration;
+    in property <string> time-text: "0:00";
+    in property <string> end-text: "0:00";
+    in property <bool> shuffle;
+    in property <string> loop-mode: "off";
+    // wartość suwaka 0–1, krzywą v³ nakłada silnik
+    in property <float> volume: 0.8;
+    in property <bool> muted;
+    in property <bool> remaining;
+    in property <bool> player-open;
+    in property <bool> queue-open;
+    in property <bool> mini-on;
+    // szerokość toru postępu w px: Rust przesuwa wypełnienie co jeden piksel, nie częściej
+    in-out property <length> track-w;
+    // drop-shadow aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
+    in property <image> glow-shuffle;
+    in property <image> glow-repeat;
+    in property <image> glow-repeat-one;
+    callback action(string);
+    callback seek(float);
+    callback set-volume(float, bool);
+    callback wheel-volume(length, bool);
+}
+
+// cubic-bezier(0.25, 1, 0.4, 1.2) z --ease-spring
+global Ease {
+    out property <easing> spring: cubic-bezier(0.25, 1, 0.4, 1.2);
+}
+
+// box: bok kwadratowego rodzica, w którym ikona jest wyśrodkowana
+component Icon inherits Image {
+    in property <length> size;
+    in property <length> box;
+    in property <length> box-h: box;
+    width: size;
+    height: size;
+    x: (box - size) / 2;
+    y: (box-h - size) / 2;
+    image-fit: contain;
+}
+
+// .control-icon-btn: margines −3 px oddaje padding, więc w układzie liczy się sama ikona
+component ControlButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 22px;
+    in property <bool> mode;
+    in property <bool> active;
+    in property <image> glow;
+    callback clicked();
+    // wysokość rzędu z przyciskiem odtwarzania: układ Slinta nie centruje w poprzek elementów stałej wysokości
+    width: size;
+    height: 40px;
+    opacity: mode && !active ? 0.75 : 1;
+    // drop-shadow(0 0 8px ink/.65) aktywnego trybu: gotowa rozmyta ikona z Rusta
+    if active: Image {
+        source: glow;
+        width: size * 2;
+        height: size * 2;
+        x: -size / 2;
+        y: (root.height - self.height) / 2;
+        colorize: Theme.ink-a(0.65);
+    }
+    Icon {
+        source: icon;
+        box: root.size;
+        box-h: root.height;
+        // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona (SVG zostaje ostre)
+        size: ta.has-hover ? root.size * 1.15 : root.size;
+        animate size { duration: 200ms; easing: Ease.spring; }
+        colorize: active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate colorize { duration: 200ms; }
+    }
+    ta := TouchArea {
+        x: -3px;
+        y: (parent.height - root.size) / 2 - 3px;
+        width: parent.width + 6px;
+        height: root.size + 6px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .extra-icon-btn: padding 4 px, zmienia się tylko kolor
+component ExtraButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size: 20px;
+    in property <length> pad: 4px;
+    in property <bool> active;
+    out property <bool> hover: ta.has-hover;
+    in property <color> tint: active ? Theme.accent-1 : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    callback clicked();
+    width: size + 2 * pad;
+    height: size + 2 * pad;
+    border-radius: 8px * Theme.round;
+    Icon {
+        source: icon;
+        box: root.width;
+        size: root.size;
+        colorize: root.tint;
+        animate colorize { duration: 200ms; }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PlayButton inherits Rectangle {
+    callback clicked();
+    property <length> side: ta.has-hover ? 40px * 1.12 : 40px;
+    animate side { duration: 200ms; easing: Ease.spring; }
+    width: 40px;
+    height: 40px;
+    Rectangle {
+        width: root.side;
+        height: root.side;
+        border-radius: self.width / 2;
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.accent-1 100%);
+        drop-shadow-offset-y: ta.has-hover ? 12px : 8px;
+        drop-shadow-blur: ta.has-hover ? 30px : 24px;
+        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.15);
+        Icon {
+            source: Now.buffering ? @image-url("icons/loader-circle.svg") : Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+            box: root.side;
+            size: 24px * root.side / 40px;
+            colorize: Theme.on-primary;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TimeText inherits Text {
+    font-size: 11px;
+    font-weight: Theme.fw-semi;
+    color: Theme.text-muted;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+// Tor z wypełnieniem i uchwytem; hover pogrubia tor z 4 do 6 px (scaleY w CSS).
+component Seek inherits Rectangle {
+    in property <bool> hover;
+    in-out property <bool> scrubbing;
+    in-out property <float> scrub;
+    property <float> shown: scrubbing ? scrub : Now.progress;
+    property <bool> lit: hover || scrubbing;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: lit ? 6px : 4px;
+        animate height { duration: 200ms; }
+        border-radius: 2px;
+        background: Theme.ink-a(lit ? 0.18 : 0.12);
+        Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            border-radius: 2px;
+            background: lit
+                ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+                : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        }
+    }
+    Rectangle {
+        property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
+        animate k { duration: 200ms; easing: Ease.spring; }
+        width: 12px * k;
+        height: self.width;
+        x: parent.width * root.shown - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        opacity: lit ? 1 : 0;
+        animate opacity { duration: 200ms; }
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        drop-shadow-offset-y: scrubbing ? 0 : 2px;
+        drop-shadow-blur: scrubbing ? 16px : 8px;
+        drop-shadow-color: scrubbing ? Theme.ink-a(0.55) : #000000.with-alpha(0.5 * Theme.shade);
+    }
+}
+
+component Tip inherits Rectangle {
+    in property <string> text;
+    width: label.preferred-width + 18px;
+    height: label.preferred-height + 10px;
+    border-radius: 8px * Theme.round;
+    background: Theme.raised.with-alpha(0.94);
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 14px;
+    drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
+    label := Text {
+        text: root.text;
+        font-size: 12px;
+        font-weight: Theme.fw-bold;
+        color: Theme.text-primary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    // szerokość okna: media queries z playerBar.css liczą od niej, nie od paska
+    in property <length> vw;
+    in property <string> label-shuffle;
+    property <bool> narrow: vw <= 960px;
+    property <bool> mid: vw <= 1100px;
+    property <length> pad: clamp(vw * 2.5%, 16px, 32px);
+    property <length> gap: 12px;
+    property <length> content: self.width - 2 * pad;
+    property <length> btn-gap: narrow ? 14px : 28px;
+    property <length> c-min: 18px + 22px + 40px + 22px + 18px + 4 * btn-gap;
+    property <length> r: vw > 768px ? max(right.preferred-width, content * 30%) : 0;
+    // klikalny blok utworu ma padding 10 px i margines −10 px, więc we flexie liczy się o 20 px węższy
+    property <length> base-l: content * 28% - (Now.has-track ? 20px : 0);
+    property <length> base-c: max(content * 40%, c-min);
+    property <length> free: content - base-l - base-c - r - 2 * gap;
+    // flex-shrink proporcjonalny do flex-basis, środek nie schodzi poniżej min-content
+    property <length> c-shrunk: free >= 0 ? base-c : base-c + free * base-c / (base-l + base-c);
+    property <length> c-w: max(c-min, c-shrunk);
+    property <length> l-w: free >= 0 ? base-l : max(0, content - r - 2 * gap - c-w);
+    property <length> c-x: pad + l-w + gap + (free >= 0 ? free / 2 : 0);
+
+    background: @linear-gradient(180deg, Theme.bg-low.with-alpha(0.97) 0%, Theme.bg-low.with-alpha(0.95) 100%);
+    drop-shadow-offset-y: -8px;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+
+    // border-top 1 px ink/.05 i inset 0 1px 0 rgba(255,255,255,.04)
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.ink-a(0.05);
+    }
+    Rectangle {
+        y: 1px;
+        height: 1px;
+        background: #ffffff0a;
+    }
+
+    // .player-now-playing-block.clickable: padding 6/10 i ujemny margines, tło na hover
+    if Now.has-track: Rectangle {
+        x: pad - 10px;
+        width: l-w + 20px;
+        y: (parent.height - self.height) / 2;
+        height: cover.height + 12px;
+        border-radius: 12px * Theme.round;
+        background: now-ta.has-hover ? Theme.ink-a(0.07) : transparent;
+        animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        now-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Now.action("open-player"); }
+        }
+        cover := Rectangle {
+            x: 10px;
+            width: narrow ? 44px : 56px;
+            height: self.width;
+            y: 6px;
+            border-radius: 10px * Theme.round;
+            background: Theme.raised;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+            clip: true;
+            if Now.has-cover: Image {
+                source: Now.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
+            }
+            if !Now.has-cover: Icon {
+                source: @image-url("icons/eighth-note.svg");
+                box: parent.width;
+                size: parent.width * 0.36;
+                colorize: Theme.text-muted;
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: Theme.ink-a(0.08);
+            }
+        }
+        VerticalLayout {
+            x: cover.x + cover.width + 14px;
+            width: max(0, parent.width - self.x - 10px);
+            alignment: center;
+            spacing: 0;
+            Text {
+                text: Now.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Rectangle { height: 4px; }
+            Text {
+                text: Now.artist;
+                font-size: 12px;
+                font-weight: Theme.fw-medium;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            if Now.from != "": HorizontalLayout {
+                padding-top: 3px;
+                spacing: 5px;
+                Image {
+                    source: @image-url("icons/list-music.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: Theme.text-muted;
+                }
+                Text {
+                    text: Now.from;
+                    font-size: 11px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+
+    // .player-core-controls: przyciski nad paskiem postępu, odstęp 10 px
+    VerticalLayout {
+        x: c-x;
+        width: c-w;
+        alignment: center;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            spacing: btn-gap;
+            ControlButton {
+                icon: @image-url("icons/shuffle.svg");
+                glow: Now.glow-shuffle;
+                size: 18px;
+                mode: true;
+                active: Now.shuffle;
+                clicked => { Now.action("shuffle"); }
+            }
+            ControlButton {
+                icon: @image-url("icons/skip-back.svg");
+                clicked => { Now.action("prev"); }
+            }
+            PlayButton {
+                clicked => { Now.action("toggle-play"); }
+            }
+            ControlButton {
+                icon: @image-url("icons/skip-forward.svg");
+                clicked => { Now.action("next"); }
+            }
+            ControlButton {
+                icon: Now.loop-mode == "one" ? @image-url("icons/repeat-1.svg") : @image-url("icons/repeat.svg");
+                glow: Now.loop-mode == "one" ? Now.glow-repeat-one : Now.glow-repeat;
+                size: 18px;
+                mode: true;
+                active: Now.loop-mode != "off";
+                clicked => { Now.action("cycle-loop"); }
+            }
+        }
+        if vw > 768px: Rectangle {
+            property <length> w: min(parent.width, 580px);
+            height: 16px;
+            HorizontalLayout {
+                x: (parent.width - self.width) / 2;
+                width: w;
+                spacing: 12px;
+                TimeText {
+                    min-width: 35px;
+                    text: seek.scrubbing ? root.clock(seek.scrub * Now.duration) : Now.time-text;
+                }
+                seek := Seek {
+                    hover: wrap-ta.has-hover;
+                    init => { Now.track-w = self.width; }
+                    changed width => { Now.track-w = self.width; }
+                }
+                Rectangle {
+                    min-width: max(42px, end.preferred-width);
+                    end := TimeText {
+                        text: Now.end-text;
+                        color: end-ta.has-hover ? Theme.text-secondary : Theme.text-muted;
+                    }
+                    end-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Now.action("toggle-remaining"); }
+                    }
+                }
+            }
+            // .progress-bar-wrapper:hover obejmuje też czasy, a przeciągać da się tylko po torze
+            wrap-ta := TouchArea {
+                x: (parent.width - w) / 2 + seek.x;
+                width: seek.width;
+                // tor ma 4–6 px, więc chwytać da się też kilka pikseli nad nim i pod nim
+                y: -4px;
+                height: parent.height + 8px;
+                mouse-cursor: pointer;
+                property <float> at: clamp(self.mouse-x / self.width, 0, 1);
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        seek.scrubbing = true;
+                        seek.scrub = self.at;
+                    } else if e.kind == PointerEventKind.up && seek.scrubbing {
+                        seek.scrubbing = false;
+                        Now.seek(self.at);
+                    } else if e.kind == PointerEventKind.cancel {
+                        seek.scrubbing = false;
+                    }
+                }
+                moved => {
+                    if seek.scrubbing {
+                        seek.scrub = self.at;
+                    }
+                }
+            }
+            if (wrap-ta.has-hover || seek.scrubbing) && Now.duration > 0: Tip {
+                property <float> at: seek.scrubbing ? seek.scrub : wrap-ta.at;
+                text: root.clock(at * Now.duration);
+                x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
+                y: (parent.height - 6px) / 2 - 10px - self.height;
+            }
+        }
+    }
+
+    // .player-extra-controls-group: do prawej, odstępy 20/12/8 px zależnie od szerokości okna
+    right := HorizontalLayout {
+        visible: vw > 768px;
+        y: (root.height - 28px) / 2;
+        height: 28px;
+        x: root.width - pad - self.width;
+        width: max(self.preferred-width, root.content * 30%);
+        alignment: end;
+        spacing: narrow ? 8px : mid ? 12px : 20px;
+        ExtraButton {
+            icon: @image-url("icons/disc-3.svg");
+            pad: 0;
+            active: Now.player-open;
+            clicked => { Now.action("toggle-player"); }
+        }
+        ExtraButton {
+            icon: @image-url("icons/sliders-horizontal.svg");
+            clicked => { Now.action("effects"); }
+        }
+        ExtraButton {
+            icon: @image-url("icons/moon.svg");
+            clicked => { Now.action("sleep"); }
+        }
+        ExtraButton {
+            icon: @image-url("icons/cast.svg");
+            clicked => { Now.action("cast"); }
+        }
+        // .volume-control-block: kółko myszy działa nad całym blokiem
+        Rectangle {
+            property <bool> silent: Now.muted || Now.volume <= 0;
+            width: vol.preferred-width;
+            vol-ta := TouchArea {
+                scroll-event(e) => {
+                    Now.wheel-volume(e.delta-y != 0 ? e.delta-y : e.delta-x, e.modifiers.shift);
+                    accept
+                }
+            }
+            vol := HorizontalLayout {
+                spacing: 10px;
+                ExtraButton {
+                    icon: silent ? @image-url("icons/volume-x.svg") : Now.volume < 0.5 ? @image-url("icons/volume-1.svg") : @image-url("icons/volume-2.svg");
+                    tint: silent ? Theme.danger : self.hover ? Theme.text-primary : Theme.text-secondary;
+                    clicked => { Now.action("mute"); }
+                }
+                if !narrow: Rectangle {
+                    width: mid ? 60px : 90px;
+                    property <bool> lit: vt.has-hover || vt.pressed;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: lit ? 6px : 4px;
+                        animate height { duration: 200ms; }
+                        border-radius: 2px;
+                        background: Theme.ink-a(0.12);
+                        Rectangle {
+                            x: 0;
+                            width: parent.width * (Now.muted ? 0 : Now.volume);
+                            border-radius: 2px;
+                            background: lit
+                                ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+                                : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+                        }
+                    }
+                    // pas 12 px nad i pod torem łapie klik, jak ::before w CSS
+                    vt := TouchArea {
+                        y: (parent.height - 28px) / 2;
+                        height: 28px;
+                        mouse-cursor: pointer;
+                        property <float> at: clamp(self.mouse-x / self.width, 0, 1);
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                                Now.set-volume(self.at, false);
+                            } else if e.kind == PointerEventKind.up {
+                                Now.set-volume(self.at, true);
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                Now.set-volume(self.at, false);
+                            }
+                        }
+                    }
+                }
+                if !mid: Text {
+                    min-width: 36px;
+                    text: round((Now.muted ? 0 : Now.volume) * 100) + "%";
+                    font-size: 11px;
+                    font-weight: Theme.fw-bold;
+                    letter-spacing: 0.22px;
+                    color: Theme.ink-a(0.55 + Theme.text-boost);
+                    vertical-alignment: center;
+                }
+            }
+        }
+        ExtraButton {
+            icon: @image-url("icons/list-music.svg");
+            active: Now.queue-open;
+            clicked => { Now.action("queue"); }
+        }
+        ExtraButton {
+            icon: @image-url("icons/picture-in-picture-2.svg");
+            active: Now.mini-on;
+            clicked => { Now.action("mini"); }
+        }
+    }
+
+    // formatTime z utils/playback.ts
+    pure function clock(t: float) -> string {
+        if t >= 3600 {
+            let m = mod(floor(t / 60), 60);
+            return floor(t / 3600) + ":" + (m < 10 ? "0" : "") + m + ":" + root.two(mod(floor(t), 60));
+        }
+        return floor(t / 60) + ":" + root.two(mod(floor(t), 60));
+    }
+    pure function two(s: int) -> string {
+        return (s < 10 ? "0" : "") + s;
+    }
+}

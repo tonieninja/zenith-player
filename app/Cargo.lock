@@ -10202,6 +10202,7 @@ dependencies = [
  "i-slint-backend-winit",
  "image",
  "raw-window-handle",
+ "resvg",
  "serde_json",
  "slint",
  "slint-build",
