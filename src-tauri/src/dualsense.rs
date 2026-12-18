@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
 
 const VID: u16 = 0x054C;
 const PIDS: [u16; 2] = [0x0CE6, 0x0DF2];
@@ -214,11 +213,11 @@ fn open_pad(api: &mut HidApi) -> Option<(HidDevice, bool)> {
     Some((dev, matches!(info.bus_type(), BusType::Bluetooth)))
 }
 
-fn emit_action(app: &AppHandle, action: &str) {
+fn emit_action(action: &str) {
     if crate::native_audio::is_headless() {
         crate::native_audio::headless::action(action);
     } else {
-        let _ = app.emit("zenith-dualsense-action", action);
+        crate::host::emit("zenith-dualsense-action", action);
     }
 }
 
@@ -286,7 +285,7 @@ mod arrival {
     }
 }
 
-fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
+fn run_pad(device: &HidDevice, mut bt: bool) -> bool {
     let mut feature = [0u8; 128];
     feature[0] = 0x05;
     if let Err(e) = device.get_feature_report(&mut feature) {
@@ -347,7 +346,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
             } else {
                 "connected"
             };
-            let _ = app.emit("zenith-dualsense-status", status);
+            crate::host::emit("zenith-dualsense-status", status);
         }
         if !bt && is_bt_basic_report(&buf[..n]) {
             bt = true;
@@ -372,7 +371,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
         if let Some(a) = action {
             if last_action.elapsed() >= Duration::from_millis(300) {
                 last_action = Instant::now();
-                emit_action(app, a);
+                emit_action(a);
             }
         }
     }
@@ -382,7 +381,7 @@ fn run_pad(app: &AppHandle, device: &HidDevice, mut bt: bool) -> bool {
     alive
 }
 
-fn poll_loop(app: AppHandle) {
+fn poll_loop() {
     let Ok(mut api) = HidApi::new() else {
         RUNNING.store(false, Ordering::SeqCst);
         return;
@@ -403,35 +402,35 @@ fn poll_loop(app: AppHandle) {
         let Some((device, bt)) = open_pad(&mut api) else {
             if !told_missing {
                 told_missing = true;
-                let _ = app.emit("zenith-dualsense-status", "not-found");
+                crate::host::emit("zenith-dualsense-status", "not-found");
             }
             nap(idle);
             continue;
         };
         told_missing = false;
-        let was_alive = run_pad(&app, &device, bt);
+        let was_alive = run_pad(&device, bt);
         if RUNNING.load(Ordering::SeqCst) {
             if was_alive {
-                let _ = app.emit("zenith-dualsense-status", "disconnected");
+                crate::host::emit("zenith-dualsense-status", "disconnected");
             }
             nap(Duration::from_secs(1));
         }
     }
-    let _ = app.emit("zenith-dualsense-status", "stopped");
+    crate::host::emit("zenith-dualsense-status", "stopped");
 }
 
 #[tauri::command(async)]
-pub fn dualsense_start(app: AppHandle) -> Result<(), String> {
+pub fn dualsense_start() -> Result<(), String> {
     let mut guard = POLL_THREAD.lock().unwrap_or_else(|p| p.into_inner());
     if RUNNING.load(Ordering::SeqCst) {
-        let _ = app.emit("zenith-dualsense-status", "already-running");
+        crate::host::emit("zenith-dualsense-status", "already-running");
         return Ok(());
     }
     if let Some(handle) = guard.take() {
         let _ = handle.join();
     }
     RUNNING.store(true, Ordering::SeqCst);
-    *guard = Some(thread::spawn(move || poll_loop(app)));
+    *guard = Some(thread::spawn(poll_loop));
     Ok(())
 }
 

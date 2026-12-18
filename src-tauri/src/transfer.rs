@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 const MAX_FILE: u64 = 256 << 20;
 
@@ -187,8 +187,8 @@ pub async fn spotify_file_lists(
     work.await.map_err(|e| e.to_string())?
 }
 
-fn progress_file(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+fn progress_file(_app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("transfer.json"))
 }
 

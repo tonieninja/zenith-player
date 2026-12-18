@@ -118,14 +118,14 @@ fn mark_started(i: usize, listened: f64) {
                 h.plan["offset"].as_u64().unwrap_or(0),
             )
         });
-        if let Some(app) = engine().and_then(|e| e.app.clone()) {
+        if engine().is_some() {
             let s = snapshot();
             let rate = with(|st| st.rate).unwrap_or(1.0);
-            let _ = app.emit(
+            crate::host::emit(
                 "zenith-headless-now",
                 serde_json::json!({ "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate }),
             );
-            let _ = app.emit(
+            crate::host::emit(
                 "zaudio-advanced",
                 serde_json::json!({ "index": offset + i as u64, "track": track }),
             );
@@ -172,8 +172,8 @@ async fn start_index(i: usize, fade: f64, again: Option<String>) {
     }
     if url.is_none() && !is_headless() {
         let offset = h(|h| h.plan["offset"].as_u64().unwrap_or(0));
-        if let Some(app) = engine().and_then(|e| e.app.clone()) {
-            let _ = app.emit(
+        if engine().is_some() {
+            crate::host::emit(
                 "zaudio-advance-failed",
                 serde_json::json!({ "index": offset + i as u64, "id": id }),
             );

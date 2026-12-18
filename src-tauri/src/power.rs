@@ -1,5 +1,5 @@
 use std::sync::OnceLock;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -11,9 +11,7 @@ pub fn init(app: &AppHandle) {
 
 fn suspend() {
     crate::native_audio::headless::pause_local();
-    if let Some(app) = APP.get() {
-        let _ = app.emit("zenith-suspend", ());
-    }
+    crate::host::emit("zenith-suspend", ());
 }
 
 #[cfg(windows)]

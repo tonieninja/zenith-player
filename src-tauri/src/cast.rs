@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::renderer;
 
@@ -935,7 +935,7 @@ pub async fn cast_discover() -> Vec<Device> {
 }
 
 #[tauri::command]
-pub fn cast_connect(webview: tauri::Webview, app: AppHandle, id: String) -> Result<u64, String> {
+pub fn cast_connect(webview: tauri::Webview, id: String) -> Result<u64, String> {
     crate::auth_store::main_window_only(&webview)?;
     let dev = DEVICES
         .lock()
@@ -950,7 +950,7 @@ pub fn cast_connect(webview: tauri::Webview, app: AppHandle, id: String) -> Resu
             if s.session == CURRENT.load(Ordering::SeqCst) {
                 remember(s);
                 crate::native_audio::headless::on_cast(s);
-                let _ = app.emit("cast", s);
+                crate::host::emit("cast", s);
             }
         }),
     ))

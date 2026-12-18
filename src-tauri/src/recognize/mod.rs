@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 
 const EVENT: &str = "zenith-recognize";
 const PART: Duration = Duration::from_secs(4);
@@ -33,13 +33,13 @@ pub fn toggle(app: &AppHandle) {
     let mut now = NOW.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(on) = now.take() {
         on.store(false, Ordering::SeqCst);
-        let _ = app.emit_to("main", EVENT, json!({ "on": false }).to_string());
+        crate::host::emit_to("main", EVENT, json!({ "on": false }).to_string());
         return;
     }
     let on = Arc::new(AtomicBool::new(true));
     *now = Some(on.clone());
     drop(now);
-    let _ = app.emit_to("main", EVENT, json!({ "on": true }).to_string());
+    crate::host::emit_to("main", EVENT, json!({ "on": true }).to_string());
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let result = hear(&on).await;
@@ -70,7 +70,7 @@ fn finish(app: &AppHandle, result: Result<Found, &'static str>) {
             json!({ "on": false, "error": key }),
         ),
     };
-    crate::deeplink::send(app, EVENT, &state.to_string());
+    crate::deeplink::send(EVENT, &state.to_string());
     if !seen {
         crate::notify::recognized(app, title, body);
     }

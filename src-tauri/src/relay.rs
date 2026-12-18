@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 const PAGE: &str = "https://zenithplayer.me/remote/";
@@ -163,7 +163,7 @@ fn clean_name(s: &str) -> String {
 }
 
 pub fn init(app: &AppHandle) {
-    let mut path = app.path().app_data_dir().ok().map(|d| d.join("relay.json"));
+    let mut path = crate::host::data_dir().ok().map(|d| d.join("relay.json"));
     let loaded = path.as_deref().map_or(Ok(Default::default()), load);
     let (cfg, plain) = loaded.unwrap_or_else(|e| {
         crate::diag::warn(format!("[relay] settings not read: {e}"));
@@ -287,11 +287,11 @@ fn check_own_clock(v: &Value) {
         }
         due
     });
-    if let Some(app) = APP.get().filter(|_| due) {
+    if due {
         crate::diag::log(format!(
             "relay: this computer's clock is {min} min off the relay server"
         ));
-        let _ = app.emit(
+        crate::host::emit(
             "zenith-relay",
             json!({ "kind": "clock", "device": "", "minutes": min }),
         );
@@ -694,9 +694,7 @@ async fn send_group(v: Value) -> bool {
 }
 
 fn event(kind: &str, device: &str) {
-    if let Some(app) = APP.get() {
-        let _ = app.emit("zenith-relay", json!({ "kind": kind, "device": device }));
-    }
+    crate::host::emit("zenith-relay", json!({ "kind": kind, "device": device }));
 }
 
 fn add_peer(id: &str, name: &str) {

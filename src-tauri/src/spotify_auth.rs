@@ -150,9 +150,8 @@ mod tests {
     }
 }
 
-fn token_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    use tauri::Manager;
-    let dir = app.path().app_data_dir().ok()?;
+fn token_path(_app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    let dir = crate::host::data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("spotify.bin"))
 }

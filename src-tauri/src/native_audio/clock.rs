@@ -53,12 +53,8 @@ pub(super) fn tick_loop() {
             SLOW_TICK_MS
         }));
         watch_decks(e);
-        if let (Some(note), false, Some(app)) = (
-            exclusive::take_note(),
-            HEADLESS.load(Ordering::SeqCst),
-            &e.app,
-        ) {
-            let _ = app.emit("zaudio-output", note);
+        if let (Some(note), false) = (exclusive::take_note(), HEADLESS.load(Ordering::SeqCst)) {
+            crate::host::emit("zaudio-output", note);
         }
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         let rate = st.rate;
@@ -92,7 +88,7 @@ pub(super) fn tick_loop() {
         if let Some(to) = looped {
             snap.t = to;
         }
-        emit(e, "timeupdate", snap.clone());
+        emit("timeupdate", snap.clone());
         if headless::driving() {
             headless::on_tick(&snap);
         }
