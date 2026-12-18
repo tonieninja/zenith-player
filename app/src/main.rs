@@ -219,6 +219,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::shell::install(&window);
     zenith::home::install(&window);
     zenith::playerview::install(&window);
+    zenith::lyricsview::install(&window);
     if let Ok(view) = std::env::var("ZENITH_VIEW") {
         window.global::<zenith::ui::Nav>().invoke_go(view.into());
     }

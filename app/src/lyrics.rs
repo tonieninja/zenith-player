@@ -9,6 +9,7 @@ use windows::core::Result;
 use windows::Win32::Foundation::HWND;
 
 const SLIDE_SECS: f64 = 0.6;
+const WHEEL_SECS: f64 = 0.15;
 const GLOW_SHRINK: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -85,6 +86,7 @@ struct Anim {
     from: f32,
     to: f32,
     start: Instant,
+    secs: f64,
 }
 
 impl Anim {
@@ -93,15 +95,20 @@ impl Anim {
             from: v,
             to: v,
             start: Instant::now(),
+            secs: SLIDE_SECS,
         }
     }
 
     fn now(&self) -> f32 {
-        let x = (self.start.elapsed().as_secs_f64() / SLIDE_SECS).min(1.0);
+        let x = (self.start.elapsed().as_secs_f64() / self.secs).min(1.0);
         self.from + (self.to - self.from) * css_bezier(0.22, 1.0, 0.36, 1.0, x) as f32
     }
 
     fn go(&mut self, to: f32) -> Option<Step> {
+        self.go_in(to, SLIDE_SECS)
+    }
+
+    fn go_in(&mut self, to: f32, secs: f64) -> Option<Step> {
         if to == self.to {
             return None;
         }
@@ -110,10 +117,11 @@ impl Anim {
             from,
             to,
             start: Instant::now(),
+            secs,
         };
         Some(Step {
             at: 0.0,
-            secs: SLIDE_SECS,
+            secs,
             from,
             to,
             ease: SLIDE,
@@ -159,6 +167,7 @@ pub struct Rail {
     scroll: Anim,
     rows: Vec<Row>,
     idx: Option<usize>,
+    hover: Option<usize>,
 }
 
 impl Rail {
@@ -194,6 +203,7 @@ impl Rail {
             scroll: Anim::still(0.0),
             rows: Vec::new(),
             idx: None,
+            hover: None,
         })
     }
 
@@ -313,6 +323,7 @@ impl Rail {
             self.rows[i].h = self.measure(&self.rows[i].text, State::Upcoming);
         }
         self.idx = None;
+        self.hover = None;
         self.scroll = Anim::still(0.0);
         self.track.place(0.0, 0.0)?;
         self.layout();
@@ -328,6 +339,15 @@ impl Rail {
         }
     }
 
+    pub fn extent(&self) -> (f32, f32) {
+        (self.rows.last().map_or(0.0, |l| l.y + l.h), -self.scroll.to)
+    }
+
+    pub fn row_at(&self, y: f32) -> Option<usize> {
+        let y = y - self.scroll.to;
+        self.rows.iter().position(|r| y >= r.y && y < r.y + r.h)
+    }
+
     fn target(&self) -> f32 {
         let Some(r) = self.idx.and_then(|i| self.rows.get(i)) else {
             return 0.0;
@@ -335,6 +355,43 @@ impl Rail {
         let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
         let max = (total - self.h).max(0.0);
         (r.y - (self.h - r.h) / 2.0).clamp(0.0, max)
+    }
+
+    fn opacity(&self, i: usize, state: State) -> f32 {
+        match (self.hover == Some(i), state) {
+            (true, State::Past) => 0.2964,
+            (true, State::Upcoming) => 0.312,
+            (true, State::Next) => 0.5,
+            _ => state.look(self.style.boost).opacity,
+        }
+    }
+
+    pub fn hover(&mut self, y: Option<f32>) -> Result<()> {
+        let row = y.and_then(|y| self.row_at(y));
+        if row == self.hover {
+            return Ok(());
+        }
+        let old = std::mem::replace(&mut self.hover, row);
+        for i in [old, row].into_iter().flatten() {
+            let to = self.opacity(i, self.rows[i].state);
+            let comp = Rc::clone(&self.comp);
+            if let Some(sh) = self.rows[i].shown.as_mut() {
+                if let Some(step) = sh.opacity.go(to) {
+                    sh.group.fade(&comp.motion(&[step])?)?;
+                }
+            }
+        }
+        self.comp.commit()
+    }
+
+    pub fn scroll_by(&mut self, dy: f32) -> Result<()> {
+        let total = self.rows.last().map_or(0.0, |l| l.y + l.h);
+        let to = (-self.scroll.to + dy).clamp(0.0, (total - self.h).max(0.0));
+        if let Some(step) = self.scroll.go_in(-to, WHEEL_SECS) {
+            self.track.move_y(&self.comp.motion(&[step])?)?;
+        }
+        self.sync()?;
+        self.comp.commit()
     }
 
     pub fn set_active(&mut self, idx: Option<usize>) -> Result<()> {
@@ -384,13 +441,14 @@ impl Rail {
                 .comp
                 .layer(self.owner, Some(&group), &tile.px, tile.w, tile.h)?;
             text.place(4.0 * s, 11.0 * s)?;
-            group.set_opacity(look.opacity)?;
+            let opacity = self.opacity(i, state);
+            group.set_opacity(opacity)?;
             let mut shown = Shown {
                 group,
                 text,
                 soft: None,
                 full: None,
-                opacity: Anim::still(look.opacity),
+                opacity: Anim::still(opacity),
                 dy: Anim::still(look.dy * s),
                 scale: Anim::still(look.scale),
                 drawn: state,
@@ -443,6 +501,7 @@ impl Rail {
             _ => None,
         };
         let comp = Rc::clone(&self.comp);
+        let opacity = self.opacity(i, state);
         let sh = self.rows[i].shown.as_mut().expect("pokazany");
         if let Some(t) = tile.as_ref().filter(|_| new_face) {
             sh.text.update(&t.px, t.w, t.h)?;
@@ -453,7 +512,7 @@ impl Rail {
         if let Some(n) = full_new {
             sh.full = Some((n, Anim::still(0.0)));
         }
-        if let Some(step) = sh.opacity.go(look.opacity) {
+        if let Some(step) = sh.opacity.go(opacity) {
             sh.group.fade(&comp.motion(&[step])?)?;
         }
         if let Some(step) = sh.dy.go(look.dy * s) {
