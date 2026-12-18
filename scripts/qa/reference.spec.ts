@@ -1,0 +1,117 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, muteVolume, passOnboarding, silentTrack, stubLyrics, test } from './app';
+
+// wzorzec wyglądu dla wersji natywnej: każdy widok w dwóch rozmiarach okna; uruchamiany ręcznie z REF_DIR
+const OUT = process.env.REF_DIR ?? '';
+const SIZES = [
+  [1280, 800],
+  [1920, 1080],
+] as const;
+const SETTINGS = [
+  'account',
+  'playback',
+  'sound',
+  'filters',
+  'lyrics',
+  'look',
+  'library',
+  'shortcuts',
+  'devices',
+  'system',
+  'advanced',
+  'about',
+  'plugins',
+];
+
+test.describe.configure({ mode: 'serial' });
+test.skip(!OUT, 'REF_DIR nie ustawione');
+
+let dir = '';
+test.beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'zenith-ref-'));
+  mkdirSync(OUT, { recursive: true });
+});
+test.afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+async function shot(page: Page, name: string) {
+  for (const [width, height] of SIZES) {
+    await page.setViewportSize({ width, height });
+    // przejścia CSS trwają do 400 ms, a obrazki dochodzą z opóźnieniem
+    await page.waitForTimeout(900);
+    await page.screenshot({
+      path: join(OUT, `${name}-${width}x${height}.png`),
+      animations: 'disabled',
+    });
+  }
+}
+
+test('views', async ({ app }) => {
+  test.setTimeout(600_000);
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await shot(page, 'onboarding');
+  await passOnboarding(page);
+  await muteVolume(page);
+  await page.waitForTimeout(4000);
+  await shot(page, 'home');
+
+  for (const [tour, name] of [
+    ['library', 'library'],
+    ['plugins', 'plugins'],
+  ] as const) {
+    await page.locator(`[data-tour=${tour}]`).first().click();
+    await shot(page, name);
+  }
+  await page.locator('.nav-item[aria-label]').nth(1).click();
+  await page.waitForTimeout(3000);
+  await shot(page, 'explore');
+
+  await page.locator('[data-tour=search] input').fill('bach cello suite');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(() => page.locator('.search-results-list .search-result-row').count(), {
+      timeout: 30_000,
+    })
+    .toBeGreaterThan(5);
+  await shot(page, 'search');
+
+  await stubLyrics(
+    page,
+    Array.from({ length: 40 }, (_, i) => ({ time: i * 2, text: `Wiersz próbny numer ${i + 1}` }))
+  );
+  await app.open(['First', 'Second', 'Third', 'Fourth'].map((t) => silentTrack(dir, t, 120)));
+  await expect(page.locator('.player-bar')).toContainText('First');
+  await page.locator('.player-now-playing-block').click();
+  await expect(page.locator('.player-view')).toBeVisible();
+  await shot(page, 'player');
+  await page
+    .locator('.player-tab[data-tab=upnext]')
+    .click({ timeout: 3000 })
+    .catch(() => undefined);
+  await shot(page, 'player-upnext');
+
+  await page.locator('.queue-toggle-btn').click();
+  await shot(page, 'queue');
+  await page.locator('.queue-drawer-close').click();
+
+  await page.locator('.up-next-item').first().click({ button: 'right' });
+  await shot(page, 'menu-track');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+k');
+  await page.locator('.command-palette input').fill('zenith');
+  await shot(page, 'palette');
+  await page.keyboard.press('Escape');
+
+  for (const cat of SETTINGS) {
+    if (cat === 'account') await page.locator('.settings-link').last().click();
+    await page.locator(`[data-testid=settings-cat-${cat}]`).click();
+    await shot(page, `settings-${cat}`);
+  }
+
+  await page.locator('.settings-link').first().click();
+  await shot(page, 'sidebar-collapsed');
+});
