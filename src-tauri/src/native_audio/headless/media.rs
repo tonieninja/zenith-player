@@ -126,9 +126,9 @@ pub(super) fn media_meta(playing: bool) {
             h.plan["shuffle"].as_bool(),
         )
     });
-    let Some(app) = engine().and_then(|e| e.app.clone()) else {
+    if !engine().is_some_and(|e| e.live) {
         return;
-    };
+    }
     if !on {
         return;
     }
@@ -140,7 +140,6 @@ pub(super) fn media_meta(playing: bool) {
         .map(String::from)
         .or_else(|| crate::cover_cache::local_art(track["id"].as_str()?.to_string()));
     crate::mpris_update(
-        app,
         track["title"].as_str().map(String::from),
         track["artist"]
             .as_str()

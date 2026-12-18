@@ -147,7 +147,8 @@ struct State {
 
 pub struct Engine {
     st: Mutex<State>,
-    app: Option<AppHandle>,
+    /// false w testach: bez scrobbli, radia i wysyłania na zewnątrz.
+    live: bool,
 }
 
 static ENGINE: OnceLock<Option<Engine>> = OnceLock::new();
@@ -163,14 +164,14 @@ pub fn available() -> bool {
     engine().is_some()
 }
 
-pub fn init(app: &AppHandle) {
-    if start(Some(app.clone())).is_none() {
+pub fn init() {
+    if start(true).is_none() {
         crate::diag::warn("[zaudio] no audio output device, using webview audio".into());
         let _ = ENGINE.set(None);
     }
 }
 
-fn start(app: Option<AppHandle>) -> Option<&'static Engine> {
+fn start(live: bool) -> Option<&'static Engine> {
     if let Some(e) = ENGINE.get() {
         return e.as_ref();
     }
@@ -198,7 +199,7 @@ fn start(app: Option<AppHandle>) -> Option<&'static Engine> {
     };
     let _ = ENGINE.set(Some(Engine {
         st: Mutex::new(st),
-        app,
+        live,
     }));
     if let Ok(h) = std::thread::Builder::new()
         .name("zaudio-tick".into())

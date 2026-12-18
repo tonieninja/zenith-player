@@ -2,7 +2,6 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use tauri::AppHandle;
 
 use crate::scrobble_clean::{name, Listen, Named};
 
@@ -261,12 +260,12 @@ fn track_params(n: &Named, duration: Option<u32>) -> BTreeMap<String, String> {
 }
 
 #[tauri::command]
-pub async fn lastfm_now_playing(app: AppHandle, t: Listen) -> Result<(), String> {
+pub async fn lastfm_now_playing(t: Listen) -> Result<(), String> {
     let c = load()?;
     if c.session.is_empty() {
         return Ok(());
     }
-    let mut p = track_params(&name(&app, &t).await, t.duration);
+    let mut p = track_params(&name(&t).await, t.duration);
     p.insert("sk".into(), c.session.clone());
     call(&c, "track.updateNowPlaying", p, true)
         .await
@@ -274,7 +273,7 @@ pub async fn lastfm_now_playing(app: AppHandle, t: Listen) -> Result<(), String>
 }
 
 /// Serduszko w Zenith to „loved” na Last.fm, gdy użytkownik o to poprosił; każde inne przejście nic nie wysyła.
-pub async fn love(app: &AppHandle, t: &Listen, on: bool) -> Result<(), String> {
+pub async fn love(t: &Listen, on: bool) -> Result<(), String> {
     // setki polubień naraz Last.fm by odrzucił, więc idą po kolei
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let wanted = crate::prefs::value("zenith_lastfm_love").as_deref() == Some("1")
@@ -288,7 +287,7 @@ pub async fn love(app: &AppHandle, t: &Listen, on: bool) -> Result<(), String> {
     if c.session.is_empty() {
         return Ok(());
     }
-    let mut p = track_params(&name(app, t).await, None);
+    let mut p = track_params(&name(t).await, None);
     p.retain(|k, _| k == "artist" || k == "track");
     p.insert("sk".into(), c.session.clone());
     let method = if on { "track.love" } else { "track.unlove" };
@@ -321,12 +320,12 @@ fn ignored(v: &serde_json::Value) -> Option<(u64, String)> {
 const IGNORED_DAILY_LIMIT: u64 = 5;
 
 #[tauri::command]
-pub async fn lastfm_scrobble(app: AppHandle, t: Listen) -> Result<(), String> {
+pub async fn lastfm_scrobble(t: Listen) -> Result<(), String> {
     let c = load()?;
     if c.session.is_empty() {
         return Err("not connected".into());
     }
-    let mut p = track_params(&name(&app, &t).await, t.duration);
+    let mut p = track_params(&name(&t).await, t.duration);
     // bez znacznika czasu Last.fm dostałby 0, czyli rok 1970, i odrzucił odsłuch jako za stary
     let ts = t.timestamp.filter(|&s| s > 0).unwrap_or_else(|| {
         std::time::SystemTime::now()

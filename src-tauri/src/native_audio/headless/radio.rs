@@ -6,9 +6,9 @@ pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 /// Bez okna nikt inny nie dociągnie radia: 2 utwory przed końcem Rust dokleja do 25 nowych z radia bieżącego.
 // shortcut: bez zapasowego szukania podobnych, gdy radio jest puste; dodać, jeśli kolejka bez okna będzie stawać
 pub(super) fn extend_radio() {
-    let Some(app) = engine().and_then(|e| e.app.clone()) else {
+    if !engine().is_some_and(|e| e.live) {
         return;
-    };
+    }
     let (cfg, seed, wanted) = h(|h| {
         let i = index(&h.plan);
         let left = queue_len(&h.plan).saturating_sub(i + 1);
@@ -23,7 +23,7 @@ pub(super) fn extend_radio() {
         return;
     }
     crate::rt::spawn(async move {
-        let found = match crate::innertube::radio_for(&app, &id, &cfg).await {
+        let found = match crate::innertube::radio_for(&id, &cfg).await {
             Ok(found) => {
                 RADIO_RETRY.store(0, Ordering::SeqCst);
                 found
@@ -44,7 +44,7 @@ pub(super) fn extend_radio() {
         };
         let mut picked = smart_pick(&seed, found, &cfg);
         if cfg["hideExplicit"] == true {
-            picked = crate::innertube::without_explicit(&app, picked).await;
+            picked = crate::innertube::without_explicit(picked).await;
         }
         RADIO_BUSY.store(false, Ordering::SeqCst);
         let added = h(|h| {

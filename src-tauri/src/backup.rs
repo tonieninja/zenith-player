@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::params;
 use rusqlite::types::Value as Sql;
 use serde_json::{json, Map, Value};
-use tauri::{AppHandle, Manager};
 
 const FORMAT: &str = "zenith-backup";
 // podnosić, gdy starszy Zenith źle odczytałby nową kopię; nowe kolumny i tabele tego nie wymagają
@@ -284,7 +283,6 @@ fn stamp() -> String {
 
 #[tauri::command(async)]
 pub fn backup_export(
-    app: AppHandle,
     webview: tauri::Webview,
     prefs: HashMap<String, String>,
 ) -> Result<String, String> {
@@ -303,13 +301,7 @@ pub fn backup_export(
         "favorites": favorites,
         "db": db,
     });
-    let dir = app
-        .path()
-        .download_dir()
-        .or_else(|_| app.path().document_dir())
-        // i3 albo sway bez xdg-user-dirs nie mają ani Pobranych, ani Dokumentów
-        .or_else(|_| app.path().home_dir())
-        .map_err(|e| e.to_string())?;
+    let dir = crate::export_file::downloads()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let base = format!("zenith-backup-{}", stamp());
     let mut path = dir.join(format!("{base}.json"));

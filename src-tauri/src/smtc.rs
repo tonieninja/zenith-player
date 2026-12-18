@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 
 thread_local! {
     static MC: RefCell<Option<MediaControls>> = const { RefCell::new(None) };
@@ -20,7 +19,7 @@ static RATE: AtomicU64 = AtomicU64::new(0);
 // souvlaki zna tylko odtwarzanie i pozycję, więc tempo, losowanie i powtarzanie ustawiamy na tym samym obiekcie SMTC
 #[cfg(windows)]
 mod more {
-    use super::{AppHandle, Ordering, SHUFFLE};
+    use super::{Ordering, SHUFFLE};
     use windows::Foundation::TypedEventHandler;
     pub use windows::Media::SystemMediaTransportControls as Smtc;
     use windows::Media::{
@@ -46,30 +45,27 @@ mod more {
         }
     }
 
-    pub fn attach(hwnd: *mut std::ffi::c_void, app: &AppHandle) -> Option<Smtc> {
+    pub fn attach(hwnd: *mut std::ffi::c_void) -> Option<Smtc> {
         let interop = windows_core::factory::<Smtc, ISystemMediaTransportControlsInterop>().ok()?;
         // SAFETY: hwnd to ukryte okno z host_window, a nieważny uchwyt kończy się tylko błędem HRESULT
         let smtc: Smtc = unsafe { interop.GetForWindow(HWND(hwnd)) }.ok()?;
-        let a = app.clone();
         let rate =
             TypedEventHandler::<Smtc, PlaybackRateChangeRequestedEventArgs>::new(move |_, args| {
                 let r = args.ok()?.RequestedPlaybackRate()?;
-                crate::tray_action(&a, &format!("rate:{r}"));
+                crate::tray_action(&format!("rate:{r}"));
                 Ok(())
             });
-        let a = app.clone();
         let shuffle = TypedEventHandler::<Smtc, ShuffleEnabledChangeRequestedEventArgs>::new(
             move |_, args| {
                 if args.ok()?.RequestedShuffleEnabled()? != SHUFFLE.load(Ordering::SeqCst) {
-                    crate::tray_action(&a, "toggle-shuffle");
+                    crate::tray_action("toggle-shuffle");
                 }
                 Ok(())
             },
         );
-        let a = app.clone();
         let repeat = TypedEventHandler::<Smtc, AutoRepeatModeChangeRequestedEventArgs>::new(
             move |_, args| {
-                crate::tray_action(&a, repeat_action(args.ok()?.RequestedAutoRepeatMode()?));
+                crate::tray_action(repeat_action(args.ok()?.RequestedAutoRepeatMode()?));
                 Ok(())
             },
         );
@@ -129,8 +125,7 @@ struct Meta {
 }
 static LAST: Mutex<Option<Meta>> = Mutex::new(None);
 
-fn hwnd(app: &AppHandle) -> Option<*mut std::ffi::c_void> {
-    let _ = app;
+fn hwnd() -> Option<*mut std::ffi::c_void> {
     #[cfg(windows)]
     {
         host_window()
@@ -186,8 +181,8 @@ fn new_host_window() -> Option<*mut std::ffi::c_void> {
     }
 }
 
-fn create(app: &AppHandle) -> Option<MediaControls> {
-    let h = hwnd(app)?;
+fn create() -> Option<MediaControls> {
+    let h = hwnd()?;
     let cfg = PlatformConfig {
         display_name: "Zenith",
         dbus_name: "zenith",
@@ -196,7 +191,6 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
     let mut mc = MediaControls::new(cfg)
         .map_err(|e| crate::diag::warn(format!("[Zenith] media controls unavailable: {e:?}")))
         .ok()?;
-    let a = app.clone();
     mc.attach(move |ev| {
         let playing = PLAYING.load(Ordering::SeqCst);
         let has_track = LAST.lock().unwrap_or_else(|p| p.into_inner()).is_some();
@@ -215,13 +209,13 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
             MediaControlEvent::SeekBy(dir, step) if has_track => Some(seek_by(dir, step)),
             MediaControlEvent::Seek(dir) if has_track => Some(seek_by(dir, SEEK_STEP)),
             MediaControlEvent::Raise => {
-                crate::show_main_window(&a);
+                crate::host::show_main();
                 None
             }
             _ => None,
         };
         if let Some(act) = act {
-            crate::tray_action(&a, &act);
+            crate::tray_action(&act);
         }
     })
     .map_err(|e| crate::diag::warn(format!("[Zenith] media controls attach failed: {e:?}")))
@@ -230,7 +224,6 @@ fn create(app: &AppHandle) -> Option<MediaControls> {
 }
 
 fn apply(
-    app: &AppHandle,
     meta: Option<Meta>,
     meta_changed: bool,
     playing: bool,
@@ -247,10 +240,10 @@ fn apply(
             }
             *tried = Some(Instant::now());
             drop(tried);
-            *slot = create(app);
+            *slot = create();
             #[cfg(windows)]
             if slot.is_some() {
-                let more = hwnd(app).and_then(|h| more::attach(h, app));
+                let more = hwnd().and_then(more::attach);
                 MORE.with(|m| *m.borrow_mut() = more);
             }
         }
@@ -297,7 +290,6 @@ fn apply(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn mpris_update(
-    app: AppHandle,
     title: Option<String>,
     artist: Option<String>,
     art: Option<String>,
@@ -337,7 +329,7 @@ pub fn mpris_update(
     });
     if let Some(m) = &meta {
         let id = track_id.as_deref().unwrap_or_default();
-        crate::notify::song(&app, id, &m.title, &m.artist, &m.art, playing);
+        crate::notify::song(id, &m.title, &m.artist, &m.art, playing);
     }
     let changed = {
         let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
@@ -346,25 +338,21 @@ pub fn mpris_update(
         c
     };
     if let Some(m) = meta.clone().filter(|_| changed) {
-        let a = app.clone();
-        crate::cover_cache::fetch_panel_art(&m.art.clone(), move || show_cover(&a, m));
+        crate::cover_cache::fetch_panel_art(&m.art.clone(), move || show_cover(m));
     }
-    let a = app.clone();
-    let _ = app
-        .run_on_main_thread(move || apply(&a, meta, changed, playing, position, rate, loop_mode));
+    crate::host::on_main(move || apply(meta, changed, playing, position, rate, loop_mode));
 }
 
 // okładka doszła po danych utworu; gdy w międzyczasie ruszył inny, zostaje jego
-fn show_cover(app: &AppHandle, m: Meta) {
-    let a = app.clone();
-    let _ = app.run_on_main_thread(move || {
+fn show_cover(m: Meta) {
+    crate::host::on_main(move || {
         if LAST.lock().unwrap_or_else(|p| p.into_inner()).as_ref() != Some(&m) {
             return;
         }
         let playing = PLAYING.load(Ordering::SeqCst);
         let rate = f64::from_bits(RATE.load(Ordering::SeqCst));
         let rate = if rate > 0.0 { rate } else { 1.0 };
-        apply(&a, Some(m), true, playing, position_now(), rate, None);
+        apply(Some(m), true, playing, position_now(), rate, None);
     });
 }
 

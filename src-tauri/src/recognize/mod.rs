@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager};
 
 const EVENT: &str = "zenith-recognize";
 /// Pytanie pada po każdym takim kawałku, o wszystko, co dotąd słychać; trzy razy, potem koniec.
@@ -29,12 +28,12 @@ struct Found {
 static NOW: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
 #[tauri::command]
-pub fn recognize_toggle(app: AppHandle) {
-    toggle(&app);
+pub fn recognize_toggle() {
+    toggle();
 }
 
 /// Zaczyna słuchać, a w trakcie przerywa; wynik dostaje okno, a gdy nie jest na wierzchu, też powiadomienie.
-pub fn toggle(app: &AppHandle) {
+pub fn toggle() {
     let mut now = NOW.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(on) = now.take() {
         on.store(false, Ordering::SeqCst);
@@ -45,7 +44,6 @@ pub fn toggle(app: &AppHandle) {
     *now = Some(on.clone());
     drop(now);
     crate::host::emit_to("main", EVENT, json!({ "on": true }).to_string());
-    let app = app.clone();
     crate::rt::spawn(async move {
         let result = hear(&on).await;
         on.store(false, Ordering::SeqCst);
@@ -56,14 +54,12 @@ pub fn toggle(app: &AppHandle) {
             }
             *now = None;
         }
-        finish(&app, result);
+        finish(result);
     });
 }
 
-fn finish(app: &AppHandle, result: Result<Found, &'static str>) {
-    let seen = app
-        .get_webview_window("main")
-        .is_some_and(|w| w.is_focused().unwrap_or(false));
+fn finish(result: Result<Found, &'static str>) {
+    let seen = crate::host::main_focused();
     let (title, body, state) = match result {
         Ok(f) => {
             let state = json!({ "on": false, "found": f });
@@ -77,7 +73,7 @@ fn finish(app: &AppHandle, result: Result<Found, &'static str>) {
     };
     crate::deeplink::send(EVENT, &state.to_string());
     if !seen {
-        crate::notify::recognized(app, title, body);
+        crate::notify::recognized(title, body);
     }
 }
 

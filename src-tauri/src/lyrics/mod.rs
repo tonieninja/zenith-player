@@ -502,7 +502,6 @@ static MXM: OnceLock<Arc<musixmatch::Mxm>> = OnceLock::new();
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn lyrics_get(
-    app: tauri::AppHandle,
     webview: tauri::Webview,
     track: TrackIn,
     lang: String,
@@ -530,7 +529,7 @@ pub async fn lyrics_get(
         smart,
         upgrade,
     };
-    fetch(&app, track, opts, cookie, notify).await
+    fetch(track, opts, cookie, notify).await
 }
 
 /// Tekst do tagu pliku: LRC, gdy są czasy, inaczej zwykły tekst.
@@ -551,11 +550,7 @@ pub(crate) struct Opts {
 }
 
 /// Tekst pobierany przez Rust jako gość (pilot bez okna, plik do pobrania) ze źródłami, które podało okno.
-pub(crate) async fn as_guest(
-    app: &tauri::AppHandle,
-    track: TrackIn,
-    cfg: &serde_json::Value,
-) -> Option<LyricsResult> {
+pub(crate) async fn as_guest(track: TrackIn, cfg: &serde_json::Value) -> Option<LyricsResult> {
     // brak ustawień: starsze okno, wyłączony pilot albo tekst w pobranych plikach jest wyłączony
     if !cfg.is_object() {
         return None;
@@ -567,11 +562,10 @@ pub(crate) async fn as_guest(
         smart: cfg["smart"].as_bool().unwrap_or(true),
         upgrade: false,
     };
-    fetch(app, track, opts, String::new(), None).await.ok()
+    fetch(track, opts, String::new(), None).await.ok()
 }
 
 async fn fetch(
-    app: &tauri::AppHandle,
     track: TrackIn,
     o: Opts,
     cookie: String,
@@ -623,7 +617,7 @@ async fn fetch(
         return Ok(pick(hit));
     }
     let http = http::Http::net().ok_or("HTTP client unavailable")?;
-    crate::ytm_api::hydrate_innertube(app);
+    crate::ytm_api::hydrate_innertube();
     let cfg = crate::ytm_api::current_innertube();
     let mxm = MXM
         .get_or_init(|| {

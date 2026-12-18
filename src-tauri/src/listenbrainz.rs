@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use tauri::AppHandle;
 
 use crate::scrobble_clean::{name, Listen, Named};
 
@@ -203,7 +202,7 @@ fn listen_body(t: &Listen, n: &Named, playing_now: bool) -> Value {
     })
 }
 
-async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), String> {
+async fn submit(t: &Listen, playing_now: bool) -> Result<(), String> {
     let c = load()?;
     if c.token.is_empty() {
         return if playing_now {
@@ -216,7 +215,7 @@ async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), St
         client()?
             .post(format!("{}/submit-listens", c.root()))
             .header("Authorization", format!("Token {}", c.token))
-            .json(&listen_body(t, &name(app, t).await, playing_now))
+            .json(&listen_body(t, &name(t).await, playing_now))
             .send()
             .await
             .map_err(|e| e.to_string())?,
@@ -226,13 +225,13 @@ async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), St
 }
 
 #[tauri::command]
-pub async fn listenbrainz_now_playing(app: AppHandle, t: Listen) -> Result<(), String> {
-    submit(&app, &t, true).await
+pub async fn listenbrainz_now_playing(t: Listen) -> Result<(), String> {
+    submit(&t, true).await
 }
 
 #[tauri::command]
-pub async fn listenbrainz_submit(app: AppHandle, t: Listen) -> Result<(), String> {
-    submit(&app, &t, false).await
+pub async fn listenbrainz_submit(t: Listen) -> Result<(), String> {
+    submit(&t, false).await
 }
 
 #[cfg(test)]

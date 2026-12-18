@@ -7,7 +7,7 @@ use futures_util::StreamExt;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{Manager, Webview};
+use tauri::Webview;
 
 use crate::auth_store::Identity;
 use crate::lyrics::http::{Http, Reply};
@@ -77,11 +77,11 @@ fn session_cookie(webview: &Webview) -> String {
 
 impl Ctx {
     fn new(webview: &Webview, lang: &str) -> Result<Ctx, String> {
-        Ctx::with_cookie(webview.app_handle(), lang, session_cookie(webview))
+        Ctx::with_cookie(lang, session_cookie(webview))
     }
 
-    fn with_cookie(app: &tauri::AppHandle, lang: &str, cookie: String) -> Result<Ctx, String> {
-        crate::ytm_api::hydrate_innertube(app);
+    fn with_cookie(lang: &str, cookie: String) -> Result<Ctx, String> {
+        crate::ytm_api::hydrate_innertube();
         let cfg = crate::ytm_api::current_innertube();
         Ok(Ctx {
             http: Http::api().ok_or("HTTP client unavailable")?,
@@ -600,13 +600,9 @@ async fn next_queue(
 
 /// Radio dla silnika bez okna: to samo żądanie, strojenie i parser co w oknie, z sesją jak okno główne.
 /// Err to odmowa YouTube albo brak sieci, po których warto spróbować później.
-pub(crate) async fn radio_for(
-    app: &tauri::AppHandle,
-    seed: &str,
-    cfg: &Value,
-) -> Result<Vec<Value>, String> {
+pub(crate) async fn radio_for(seed: &str, cfg: &Value) -> Result<Vec<Value>, String> {
     let lang = cfg["lang"].as_str().unwrap_or("en");
-    let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public()) else {
+    let Ok(ctx) = Ctx::with_cookie(lang, crate::ytm_api::resolve_cookies_public()) else {
         return Ok(Vec::new());
     };
     let tune = &cfg["tune"];
@@ -686,14 +682,14 @@ async fn explicit_among(ctx: &Ctx, songs: Vec<Song>) -> Vec<String> {
 
 /// Radio nie oznacza utworów z „E”, wie o nich wyszukiwarka; pytana bez konta nie śmieci w jego historii.
 #[tauri::command]
-pub async fn ytm_explicit(app: tauri::AppHandle, songs: Vec<Song>) -> Result<Vec<String>, String> {
-    let ctx = Ctx::with_cookie(&app, "en", String::new())?;
+pub async fn ytm_explicit(songs: Vec<Song>) -> Result<Vec<String>, String> {
+    let ctx = Ctx::with_cookie("en", String::new())?;
     Ok(explicit_among(&ctx, songs).await)
 }
 
-pub(crate) async fn without_explicit(app: &tauri::AppHandle, mut list: Vec<Value>) -> Vec<Value> {
+pub(crate) async fn without_explicit(mut list: Vec<Value>) -> Vec<Value> {
     let songs = serde_json::from_value(json!(list)).unwrap_or_default();
-    let ids = ytm_explicit(app.clone(), songs).await.unwrap_or_default();
+    let ids = ytm_explicit(songs).await.unwrap_or_default();
     list.retain(|t| !ids.iter().any(|id| t["id"] == id.as_str()));
     list
 }

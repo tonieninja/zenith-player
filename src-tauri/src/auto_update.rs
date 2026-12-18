@@ -185,9 +185,7 @@ pub async fn auto_update_prepare(app: AppHandle, beta: bool) -> Result<Prepared,
         });
     }
     // katalog cache, nie temp: /tmp bywa w tmpfs, czyli znowu w RAM
-    let file = app
-        .path()
-        .app_cache_dir()
+    let file = crate::host::cache_dir()
         .map_err(|e| e.to_string())?
         .join("pending-update.bin");
     // download sprawdza podpis z latest.json, więc na dysk trafia tylko zweryfikowana paczka

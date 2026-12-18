@@ -61,13 +61,10 @@ pub(super) async fn recover(i: usize, t: f64, fresh: bool) {
 }
 
 pub(super) async fn resume_at(i: usize, t: f64, manual: u64) -> bool {
-    let (Some(id), Some(app)) = (
-        h(|h| track_id(&h.plan, i)),
-        engine().and_then(|e| e.app.clone()),
-    ) else {
+    let Some(id) = h(|h| track_id(&h.plan, i)).filter(|_| engine().is_some_and(|e| e.live)) else {
         return false;
     };
-    let url = crate::stream::get_stream_url(app, id, Some(true))
+    let url = crate::stream::get_stream_url(id, Some(true))
         .await
         .ok()
         .flatten();

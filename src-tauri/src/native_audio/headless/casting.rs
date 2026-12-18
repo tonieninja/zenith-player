@@ -26,13 +26,13 @@ pub fn on_cast(s: &crate::cast::Status) {
 }
 
 pub(super) fn cast_at(i: usize) {
-    let Some(app) = engine().and_then(|e| e.app.clone()) else {
+    if !engine().is_some_and(|e| e.live) {
         return;
-    };
+    }
     let track = h(|h| h.plan["queue"][i].clone());
     let listened = crate::cast::live().map_or(0.0, |c| c.time);
     crate::rt::spawn(async move {
-        let Err(e) = crate::cast::load_track(app, &track).await else {
+        let Err(e) = crate::cast::load_track(&track).await else {
             ERR_STREAK.store(0, Ordering::SeqCst);
             return mark_started(i, listened);
         };

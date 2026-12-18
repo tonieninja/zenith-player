@@ -5,7 +5,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::AppHandle;
 
 use crate::scrobble_clean::Listen;
 
@@ -96,7 +95,7 @@ pub fn other_players() -> Vec<Player> {
 }
 
 /// Pilnuje wybranych programów; wołane przy starcie i po zmianie wyboru, bez wyboru kończy pracę.
-pub fn watch(app: &AppHandle) {
+pub fn watch() {
     static ON: AtomicBool = AtomicBool::new(false);
     static CHOSEN: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
     let list = chosen();
@@ -105,7 +104,6 @@ pub fn watch(app: &AppHandle) {
     if idle || ON.swap(true, Ordering::SeqCst) {
         return;
     }
-    let app = app.clone();
     std::thread::spawn(move || {
         let mut heard: HashMap<String, Heard> = HashMap::new();
         let mut last = Instant::now();
@@ -129,7 +127,7 @@ pub fn watch(app: &AppHandle) {
             for p in now.iter().filter(|p| want.contains_key(&p.app)) {
                 let h = heard.entry(p.app.clone()).or_default();
                 if let Some(act) = h.step(p, passed, crate::now_secs()) {
-                    send(&app, p, act);
+                    send(p, act);
                 }
             }
             std::thread::sleep(EVERY);
@@ -137,7 +135,7 @@ pub fn watch(app: &AppHandle) {
     });
 }
 
-fn send(app: &AppHandle, p: &Player, act: Act) {
+fn send(p: &Player, act: Act) {
     if crate::native_audio::is_private() {
         return;
     }
@@ -153,26 +151,25 @@ fn send(app: &AppHandle, p: &Player, act: Act) {
         video_id: None,
         player: Some(p.name.clone()),
     };
-    let app = app.clone();
     crate::rt::spawn(async move {
         match act {
-            Act::NowPlaying => now_playing(&app, listen).await,
-            Act::Scrobble { .. } => scrobble(&app, listen).await,
+            Act::NowPlaying => now_playing(listen).await,
+            Act::Scrobble { .. } => scrobble(listen).await,
         }
     });
 }
 
-async fn now_playing(app: &AppHandle, t: Listen) {
+async fn now_playing(t: Listen) {
     if crate::prefs::plugin_on("lastfm-scrobbler") {
-        let _ = crate::lastfm::lastfm_now_playing(app.clone(), t.clone()).await;
+        let _ = crate::lastfm::lastfm_now_playing(t.clone()).await;
     }
     if crate::prefs::plugin_on("listenbrainz-scrobbler") {
-        let _ = crate::listenbrainz::listenbrainz_now_playing(app.clone(), t).await;
+        let _ = crate::listenbrainz::listenbrainz_now_playing(t).await;
     }
 }
 
 /// Odsłuchy z czasu bez sieci idą razem z następnym; przechowuje je tylko działający program.
-async fn scrobble(app: &AppHandle, t: Listen) {
+async fn scrobble(t: Listen) {
     static FAILED: tokio::sync::Mutex<Vec<(&str, Listen)>> =
         tokio::sync::Mutex::const_new(Vec::new());
     let mut failed = FAILED.lock().await;
@@ -183,8 +180,8 @@ async fn scrobble(app: &AppHandle, t: Listen) {
             continue;
         }
         let sent = match service {
-            "lastfm-scrobbler" => crate::lastfm::lastfm_scrobble(app.clone(), t.clone()).await,
-            _ => crate::listenbrainz::listenbrainz_submit(app.clone(), t.clone()).await,
+            "lastfm-scrobbler" => crate::lastfm::lastfm_scrobble(t.clone()).await,
+            _ => crate::listenbrainz::listenbrainz_submit(t.clone()).await,
         };
         match sent {
             Err(e) if e != "not connected" => {

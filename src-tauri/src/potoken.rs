@@ -117,13 +117,7 @@ pub fn init(app: &AppHandle) {
 }
 
 fn want_file() -> Option<std::path::PathBuf> {
-    Some(
-        APP.get()?
-            .path()
-            .app_local_data_dir()
-            .ok()?
-            .join("pot-wanted.txt"),
-    )
+    Some(crate::host::local_data_dir().ok()?.join("pot-wanted.txt"))
 }
 
 pub fn want() {

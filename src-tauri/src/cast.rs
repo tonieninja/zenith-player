@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 
 use crate::renderer;
 
@@ -786,7 +785,7 @@ pub fn live() -> Option<Status> {
 }
 
 /// Utwór z kolejki silnika na telewizor, tą samą drogą co z okna.
-pub async fn load_track(app: AppHandle, t: &Value) -> Result<Status, String> {
+pub async fn load_track(t: &Value) -> Result<Status, String> {
     let text = |k: &str| t[k].as_str().unwrap_or("").to_string();
     let cover = t["coverLarge"]
         .as_str()
@@ -794,7 +793,6 @@ pub async fn load_track(app: AppHandle, t: &Value) -> Result<Status, String> {
         .map(str::to_string);
     let album = t["album"].as_str().map(str::to_string);
     cast_load(
-        app,
         text("id"),
         text("title"),
         text("artist"),
@@ -867,8 +865,8 @@ fn query_param(url: &str, key: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
-async fn direct_url(app: AppHandle, id: &str) -> Result<String, String> {
-    crate::stream::get_stream_url(app, id.to_string(), None).await?;
+async fn direct_url(id: &str) -> Result<String, String> {
+    crate::stream::get_stream_url(id.to_string(), None).await?;
     if let Some(up) = crate::stream_proxy::current_upstream(id).filter(|u| !bound_to_v6(&u.url)) {
         return Ok(up.url);
     }
@@ -899,11 +897,11 @@ where
     None
 }
 
-async fn aac_url(app: AppHandle, id: &str) -> Result<String, String> {
+async fn aac_url(id: &str) -> Result<String, String> {
     match crate::player::fetch_aac(id).await {
         Some(d) => Ok(d.url),
         // odbiornik, który zna Opus (np. Kodi), zagra wtedy zwykły strumień
-        None => direct_url(app, id).await,
+        None => direct_url(id).await,
     }
 }
 
@@ -982,7 +980,6 @@ pub fn cast_connect(webview: tauri::Webview, id: String) -> Result<u64, String> 
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn cast_load(
-    app: AppHandle,
     id: String,
     title: String,
     artist: String,
@@ -994,9 +991,9 @@ pub async fn cast_load(
     crate::stream::validate_video_id(&id).map_err(|_| "not castable".to_string())?;
     let aac = AAC.load(Ordering::SeqCst);
     let mut url = if aac {
-        aac_url(app.clone(), &id).await?
+        aac_url(&id).await?
     } else {
-        direct_url(app.clone(), &id).await?
+        direct_url(&id).await?
     };
     let (album, cover) = (album.unwrap_or_default(), cover.unwrap_or_default());
     for retry in [false, true] {
@@ -1011,7 +1008,7 @@ pub async fn cast_load(
             // link z pamięci mógł wygasnąć albo telewizor dostał 403; jedna próba ze świeżym
             Err(e) if !retry && e.starts_with("LOAD_FAILED") => {
                 url = if aac {
-                    aac_url(app.clone(), &id).await?
+                    aac_url(&id).await?
                 } else {
                     castable_url(url.clone(), |n, failed| {
                         let id = id.clone();

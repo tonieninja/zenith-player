@@ -35,16 +35,31 @@ pub trait Ui: Send + Sync {
     fn emit(&self, to: Option<&str>, event: &str, payload: serde_json::Value);
     /// Zwraca false, gdy pętla UI już nie działa.
     fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool;
+    /// Polecenie dla okna głównego, które nie może przepaść, gdy okno jeszcze wstaje; `wake` budzi uśpione.
+    fn deliver(&self, event: &'static str, payload: &str, wake: bool);
+    fn show_main(&self);
+    /// Widoczne = nie schowane do zasobnika i nie zminimalizowane.
+    fn main_visible(&self) -> bool;
+    fn main_focused(&self) -> bool;
+    /// Ostatni pilot się rozłączył; okno może zwolnić to, co trzymało dla niego.
+    fn remote_idle(&self) {}
 }
 
+static ID: OnceLock<String> = OnceLock::new();
 static DIRS: OnceLock<Dirs> = OnceLock::new();
 static UI: OnceLock<Box<dyn Ui>> = OnceLock::new();
 
-pub fn install(dirs: Option<Dirs>, ui: Box<dyn Ui>) {
-    if let Some(d) = dirs {
+pub fn install(id: &str, ui: Box<dyn Ui>) {
+    let _ = ID.set(id.to_string());
+    if let Some(d) = Dirs::for_id(id) {
         let _ = DIRS.set(d);
     }
     let _ = UI.set(ui);
+}
+
+/// Identyfikator aplikacji (com.zenithplayer.desktop), pusty przed `install`.
+pub fn id() -> &'static str {
+    ID.get().map_or("", String::as_str)
 }
 
 /// None przed startem okna i w testach; wołający traktuje to jak brak katalogu.
@@ -106,6 +121,32 @@ fn send(to: Option<&str>, event: &str, payload: impl Serialize) {
 
 pub fn on_main(f: impl FnOnce() + Send + 'static) -> bool {
     UI.get().is_some_and(|ui| ui.on_main(Box::new(f)))
+}
+
+pub fn deliver(event: &'static str, payload: &str, wake: bool) {
+    if let Some(ui) = UI.get() {
+        ui.deliver(event, payload, wake);
+    }
+}
+
+pub fn show_main() {
+    if let Some(ui) = UI.get() {
+        ui.show_main();
+    }
+}
+
+pub fn main_visible() -> bool {
+    UI.get().is_some_and(|ui| ui.main_visible())
+}
+
+pub fn main_focused() -> bool {
+    UI.get().is_some_and(|ui| ui.main_focused())
+}
+
+pub fn remote_idle() {
+    if let Some(ui) = UI.get() {
+        ui.remote_idle();
+    }
 }
 
 #[cfg(test)]

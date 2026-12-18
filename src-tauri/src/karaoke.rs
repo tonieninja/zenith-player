@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
-use tauri::AppHandle;
 
 // 10 minut to ~420 MB próbek w szczycie; dłuższe są mixami, a nie piosenkami do śpiewania
 // na 32 bitach połowa, bo tyle ciągłych bloków po ~200 MB rzadko mieści się w przestrzeni adresowej
@@ -36,7 +35,7 @@ static USE_GPU: AtomicBool = AtomicBool::new(true);
 /// Karta zawiodła w tej sesji, więc reszta utworów liczy się na procesorze.
 static GPU_FAILED: AtomicBool = AtomicBool::new(false);
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ON: AtomicBool = AtomicBool::new(false);
 static INSTALLING: AtomicBool = AtomicBool::new(false);
 
@@ -132,8 +131,8 @@ pub(crate) fn swap(url: &str) -> Option<(String, Option<String>)> {
     Some((address(&p), vocals.as_deref().map(address)))
 }
 
-pub fn init(app: &AppHandle) {
-    if APP.set(app.clone()).is_err() {
+pub fn init() {
+    if STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         return;
     }
     let _ = std::thread::Builder::new()
@@ -199,8 +198,11 @@ fn on_gpu() -> bool {
 }
 
 fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
-    let app = APP.get().ok_or("no app")?.clone();
-    let url = crate::rt::block_on(crate::stream::get_stream_url(app, id.to_string(), None))?
+    STARTED
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .then_some(())
+        .ok_or("no app")?;
+    let url = crate::rt::block_on(crate::stream::get_stream_url(id.to_string(), None))?
         .ok_or("no stream")?;
     let net = chosen();
     let stop = || !wanted(id) || !std::ptr::eq(net, chosen());

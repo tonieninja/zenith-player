@@ -1,5 +1,3 @@
-use tauri::{AppHandle, Manager};
-
 pub fn safe_name(name: &str) -> String {
     let cleaned: String = name
         .chars()
@@ -28,33 +26,25 @@ pub fn safe_name(name: &str) -> String {
 }
 
 #[tauri::command(async)]
-pub fn save_playlist_export(
-    app: AppHandle,
-    name: String,
-    ext: String,
-    contents: String,
-) -> Result<String, String> {
+pub fn save_playlist_export(name: String, ext: String, contents: String) -> Result<String, String> {
     let ext = match ext.as_str() {
         "csv" | "json" | "m3u8" => ext,
         _ => return Err("bad extension".into()),
     };
-    save(&app, &name, &ext, contents.as_bytes())
+    save(&name, &ext, contents.as_bytes())
+}
+
+pub(crate) fn downloads() -> Result<std::path::PathBuf, String> {
+    ::dirs::download_dir()
+        .or_else(::dirs::document_dir)
+        // i3 albo sway bez xdg-user-dirs nie mają ani Pobranych, ani Dokumentów
+        .or_else(::dirs::home_dir)
+        .ok_or_else(|| "no downloads folder".to_string())
 }
 
 /// Nowy plik w Pobranych; zajęta nazwa dostaje numer, nic nie jest nadpisywane.
-pub(crate) fn save(
-    app: &AppHandle,
-    name: &str,
-    ext: &str,
-    contents: &[u8],
-) -> Result<String, String> {
-    let dir = app
-        .path()
-        .download_dir()
-        .or_else(|_| app.path().document_dir())
-        // i3 albo sway bez xdg-user-dirs nie mają ani Pobranych, ani Dokumentów
-        .or_else(|_| app.path().home_dir())
-        .map_err(|e| e.to_string())?;
+pub(crate) fn save(name: &str, ext: &str, contents: &[u8]) -> Result<String, String> {
+    let dir = downloads()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let base = safe_name(name);
     let mut path = dir.join(format!("{base}.{ext}"));

@@ -15,7 +15,6 @@ use sha2::{Digest, Sha256};
 use std::convert::Infallible;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
 
 pub const PORT: u16 = 47815;
 const PROTOCOLS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -26,7 +25,7 @@ struct Server {
 }
 
 static SERVER: Mutex<Option<Server>> = Mutex::new(None);
-static APP: Mutex<Option<AppHandle>> = Mutex::new(None);
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn lock<T>(m: &'static Mutex<T>) -> std::sync::MutexGuard<'static, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -99,12 +98,15 @@ fn dispatch(c: &Value) -> Result<(), &'static str> {
     if clean["cmd"] == "search" {
         return Err("use the search endpoint");
     }
-    let app = lock(&APP).clone().ok_or("not ready")?;
-    run(&app, &clean)
+    STARTED
+        .load(std::sync::atomic::Ordering::SeqCst)
+        .then_some(())
+        .ok_or("not ready")?;
+    run(&clean)
 }
 
 /// Sprawdzona komenda trafia do okna, a bez okna prosto do silnika; tej samej drogi używają wtyczki użytkownika.
-pub(crate) fn run(app: &AppHandle, clean: &Value) -> Result<(), &'static str> {
+pub(crate) fn run(clean: &Value) -> Result<(), &'static str> {
     if crate::native_audio::is_headless() {
         return if crate::native_audio::headless::api_command(clean) {
             Ok(())
@@ -112,8 +114,8 @@ pub(crate) fn run(app: &AppHandle, clean: &Value) -> Result<(), &'static str> {
             Err("open the Zenith window for this command")
         };
     }
-    app.emit_to("main", "zenith-api-cmd", clean)
-        .map_err(|_| "window unavailable")
+    crate::host::emit_to("main", "zenith-api-cmd", clean);
+    Ok(())
 }
 
 async fn search(q: &str, limit: u64) -> Result<Value, String> {
@@ -390,16 +392,14 @@ async fn mcp_route(h: HeaderMap, body: Bytes) -> Response {
     }
 }
 
-fn token_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
-    Ok(app
-        .path()
-        .app_data_dir()
+fn token_path() -> Result<std::path::PathBuf, String> {
+    Ok(crate::host::data_dir()
         .map_err(|e| e.to_string())?
         .join("local_api_token"))
 }
 
-fn load_or_new_token(app: &AppHandle, fresh: bool) -> Result<String, String> {
-    let path = token_path(app)?;
+fn load_or_new_token(fresh: bool) -> Result<String, String> {
+    let path = token_path()?;
     if !fresh {
         if let Ok((t, _)) = crate::secret_store::read_session(&path) {
             if t.len() == 64 {
@@ -425,16 +425,16 @@ fn router() -> Router {
 
 /// Zwraca token, którym klienci (np. serwer MCP w edytorze) się przedstawiają.
 #[tauri::command]
-pub async fn local_api_start(app: AppHandle) -> Result<String, String> {
+pub async fn local_api_start() -> Result<String, String> {
     if let Some(s) = lock(&SERVER).as_ref() {
         return Ok(s.token.clone());
     }
-    let token = load_or_new_token(&app, false)?;
+    let token = load_or_new_token(false)?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", PORT))
         .await
         .map_err(|e| format!("port {PORT}: {e}"))?;
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    *lock(&APP) = Some(app);
+    STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
     {
         let mut g = lock(&SERVER);
         if let Some(s) = g.as_ref() {
@@ -464,8 +464,8 @@ pub fn local_api_stop() {
 
 /// Nowy token od razu unieważnia stary, także w działającym serwerze.
 #[tauri::command(async)]
-pub fn local_api_new_token(app: AppHandle) -> Result<String, String> {
-    let t = load_or_new_token(&app, true)?;
+pub fn local_api_new_token() -> Result<String, String> {
+    let t = load_or_new_token(true)?;
     if let Some(s) = lock(&SERVER).as_mut() {
         s.token = t.clone();
     }

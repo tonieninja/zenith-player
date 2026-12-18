@@ -15,7 +15,6 @@ use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::AppHandle;
 
 const PAGE: &str = include_str!("../remote/index.html");
 // AGPL: link do źródła prowadzi do tagu wersji, która działa, a nie do bieżącego main
@@ -49,7 +48,6 @@ lazy_static::lazy_static! {
     static ref LAST_STATE: Mutex<String> = Mutex::new(String::from("{}"));
     static ref STATE_AT: Mutex<Instant> = Mutex::new(Instant::now());
     static ref TX: tokio::sync::broadcast::Sender<String> = tokio::sync::broadcast::channel(32).0;
-    static ref APP: Mutex<Option<AppHandle>> = Mutex::new(None);
     // licznik na adres: jeden host z błędnym PIN-em nie blokuje pilota wszystkim pozostałym
     static ref FAILS: Mutex<Fails> = Mutex::new(Fails::new());
     // adresów IPv6 w sieci lokalnej jest dowolnie dużo, więc licznik per IP sam nie zatrzyma zgadywania
@@ -584,16 +582,16 @@ pub(crate) fn forward(v: &Value) -> bool {
             let _ = writeln!(f, "{clean}");
         }
     }
-    let Some(app) = APP.lock().ok().and_then(|g| g.clone()) else {
+    if !STARTED.load(std::sync::atomic::Ordering::SeqCst) {
         return true;
-    };
+    }
     if !crate::native_audio::is_headless() {
         crate::host::emit("zenith-remote-cmd", clean);
     } else if clean["cmd"] == "search" {
         crate::rt::spawn(search_headless(clean));
     } else if !crate::native_audio::headless::api_command(&clean) {
         // polubienie potrzebuje konta, a tasowanie i „graj teraz” żyją w oknie, więc ono wstaje na tę jedną komendę
-        crate::windows::wake_for(&app, "zenith-api-cmd", &clean.to_string());
+        crate::host::deliver("zenith-api-cmd", &clean.to_string(), true);
     }
     true
 }
@@ -625,6 +623,7 @@ pub fn publish_headless() {
 }
 
 static LYRICS_FOR: Mutex<String> = Mutex::new(String::new());
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn lyrics_headless(id: String, track: &Value) {
     {
@@ -634,9 +633,9 @@ fn lyrics_headless(id: String, track: &Value) {
         }
         *g = id.clone();
     }
-    let Some(app) = APP.lock().ok().and_then(|g| g.clone()) else {
+    if !STARTED.load(std::sync::atomic::Ordering::SeqCst) {
         return;
-    };
+    }
     let t = crate::lyrics::TrackIn {
         id: id.clone(),
         title: track["title"].as_str().unwrap_or("").into(),
@@ -645,7 +644,7 @@ fn lyrics_headless(id: String, track: &Value) {
     };
     let cfg = crate::native_audio::headless::plan_value("lyrics");
     crate::rt::spawn(async move {
-        let r = crate::lyrics::as_guest(&app, t, &cfg).await;
+        let r = crate::lyrics::as_guest(t, &cfg).await;
         if crate::native_audio::headless::api_state()["track"]["id"] == id.as_str() {
             remote_push(lyrics_payload(&id, r.as_ref()));
         }
@@ -802,17 +801,8 @@ async fn client(socket: WebSocket, who: Who, n: String) {
             *c
         })
         .unwrap_or(0);
-    // ostatni telefon odszedł: schowane okno może znowu zwolnić WebView
-    if left == 0 {
-        if let Some(app) = APP.lock().ok().and_then(|g| g.clone()) {
-            use tauri::Manager;
-            let hidden = app.get_webview_window("main").is_some_and(|w| {
-                !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false)
-            });
-            if hidden {
-                crate::windows::main_hidden(&app);
-            }
-        }
+    if left == 0 && STARTED.load(std::sync::atomic::Ordering::SeqCst) {
+        crate::host::remote_idle();
     }
 }
 
@@ -874,7 +864,6 @@ fn info() -> RemoteInfo {
 
 #[tauri::command]
 pub async fn remote_start(
-    app: AppHandle,
     webview: tauri::Webview,
     port: u16,
     pin: String,
@@ -885,7 +874,7 @@ pub async fn remote_start(
         let _ = std::fs::create_dir_all(&dir);
         load_keys(dir.join("remote_devices.json"));
     }
-    *APP.lock().map_err(|e| e.to_string())? = Some(app);
+    STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
     let r = start_server(port, pin, pair.unwrap_or(false)).await;
     crate::relay::changed();
     r

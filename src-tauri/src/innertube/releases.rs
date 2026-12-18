@@ -279,7 +279,7 @@ async fn check(app: &AppHandle) -> Result<(), String> {
         rows.collect()
     })?;
     // jako gość: strona wykonawcy jest publiczna, a konto nie musi wiedzieć, że ktoś do niej zagląda
-    let ctx = Ctx::with_cookie(app, &w.lang, String::new())?;
+    let ctx = Ctx::with_cookie(&w.lang, String::new())?;
     let due: Vec<(Followed, i64)> = w
         .artists
         .into_iter()
@@ -338,7 +338,7 @@ fn message(list: &[Value], words: &Words) -> Option<(String, String)> {
     }
 }
 
-async fn tell(app: &AppHandle) -> Result<(), String> {
+async fn tell() -> Result<(), String> {
     let Some(w) = watch() else {
         return Ok(());
     };
@@ -357,7 +357,7 @@ async fn tell(app: &AppHandle) -> Result<(), String> {
         [one] => one["id"].as_str().unwrap_or_default(),
         _ => "",
     };
-    crate::notify::release(app, title, body, &new[0]["cover"], open.into()).await
+    crate::notify::release(title, body, &new[0]["cover"], open.into()).await
 }
 
 /// Powiadomienia działają też z zasobnika, więc pilnuje ich Rust, a nie okno.
@@ -368,7 +368,7 @@ pub fn start(app: &AppHandle) {
         loop {
             if crate::prefs::value("zenith_release_notify").as_deref() == Some("1") {
                 let done = match check(&app).await {
-                    Ok(()) => tell(&app).await,
+                    Ok(()) => tell().await,
                     e => e,
                 };
                 if let Err(e) = done {

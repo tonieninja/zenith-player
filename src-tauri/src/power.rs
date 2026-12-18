@@ -1,11 +1,9 @@
 // Uśpienie w trakcie grania to decyzja użytkownika (klapa, menu), więc po wybudzeniu muzyka nie może ruszyć sama
-use std::sync::OnceLock;
-use tauri::AppHandle;
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn init(app: &AppHandle) {
-    if APP.set(app.clone()).is_ok() {
+pub fn init() {
+    if !STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
         imp::watch();
     }
 }

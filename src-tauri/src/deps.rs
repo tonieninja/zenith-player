@@ -2,7 +2,6 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::AppHandle;
 
 use crate::ytm_api;
 
@@ -28,13 +27,13 @@ fn snapshot() -> DepReport {
     }
 }
 
-pub fn hydrate(app: &AppHandle) {
-    ytm_api::hydrate_innertube(app);
+pub fn hydrate() {
+    ytm_api::hydrate_innertube();
 }
 
-pub fn refresh_all(app: &AppHandle) -> DepReport {
+pub fn refresh_all() -> DepReport {
     let _busy = REFRESHING.lock().unwrap_or_else(|e| e.into_inner());
-    hydrate(app);
+    hydrate();
     if let Ok(g) = LAST_FULL.lock() {
         if let Some(at) = *g {
             if at.elapsed() < Duration::from_secs(45) {
@@ -43,7 +42,7 @@ pub fn refresh_all(app: &AppHandle) -> DepReport {
         }
     }
 
-    let inn = ytm_api::refresh_innertube(app);
+    let inn = ytm_api::refresh_innertube();
     let player = crate::rt::block_on(crate::player_js::version());
     if let Ok(mut g) = LAST_FULL.lock() {
         *g = Some(Instant::now());
@@ -57,9 +56,8 @@ pub fn refresh_all(app: &AppHandle) -> DepReport {
 }
 
 #[tauri::command]
-pub async fn refresh_playback_deps(app: AppHandle) -> Result<DepReport, String> {
-    let app2 = app.clone();
-    tokio::task::spawn_blocking(move || refresh_all(&app2))
+pub async fn refresh_playback_deps() -> Result<DepReport, String> {
+    tokio::task::spawn_blocking(refresh_all)
         .await
         .map_err(|e| e.to_string())
 }

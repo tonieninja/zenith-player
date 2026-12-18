@@ -231,7 +231,7 @@ pub fn prefs_apply(
         crate::app_icon::apply(webview.app_handle());
     }
     if others {
-        crate::other_players::watch(webview.app_handle());
+        crate::other_players::watch();
     }
     if language {
         crate::i18n::changed(webview.app_handle());

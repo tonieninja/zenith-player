@@ -82,7 +82,7 @@ fn only_the_untouched_original_is_shared_with_the_waveform_and_replays() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn plays_seeks_loops_and_crossfades_end_to_end() {
     std::env::set_var("ZENITH_AUDIO_SINK", "fake");
-    assert!(start(None).is_some());
+    assert!(start(false).is_some());
 
     run_cmd(Cmd::SetSrc {
         url: url("tone.webm"),

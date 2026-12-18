@@ -1,7 +1,6 @@
 use crate::library::TrackIn;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use tauri::AppHandle;
 
 #[derive(Debug, PartialEq)]
 enum Loc {
@@ -154,9 +153,9 @@ fn write(name: &str, tracks: &[TrackIn]) -> String {
 
 /// Lista do Pobranych jako M3U8: pliki lokalne ze ścieżką, reszta jako link do YouTube Music.
 #[tauri::command(async)]
-pub fn m3u_export(app: AppHandle, name: String, tracks: Vec<TrackIn>) -> Result<String, String> {
+pub fn m3u_export(name: String, tracks: Vec<TrackIn>) -> Result<String, String> {
     let contents = write(&name, &tracks);
-    crate::export_file::save_playlist_export(app, name, "m3u8".into(), contents)
+    crate::export_file::save_playlist_export(name, "m3u8".into(), contents)
 }
 
 #[derive(Serialize)]

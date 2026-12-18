@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{json, Value};
-use tauri::{command, AppHandle, Manager};
+use tauri::command;
 
 use crate::now_secs;
 use crate::player::{self, Auth, Client, DirectAudio};
@@ -20,13 +20,7 @@ type StreamCache = Mutex<CacheMap>;
 static STREAM_CACHE: OnceLock<StreamCache> = OnceLock::new();
 
 fn cache_file() -> Option<std::path::PathBuf> {
-    Some(
-        APP.get()?
-            .path()
-            .app_local_data_dir()
-            .ok()?
-            .join("stream-urls.json"),
-    )
+    Some(crate::host::local_data_dir().ok()?.join("stream-urls.json"))
 }
 
 // adresy żyją kilka godzin, więc po restarcie aplikacji pierwszy utwór gra bez ponownego rozwiązywania
@@ -87,15 +81,16 @@ pub(crate) fn validate_video_id(video_id: &str) -> Result<(), String> {
     }
 }
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+// silnik strumieni rusza dopiero po init, bo wcześniej nie zna katalogów ani ciasteczek
+static READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub const RECOVERY_ATTEMPTS: usize = resolve_plan::RECOVERY.len();
 
 static PREFERRED: Mutex<Option<Client>> = Mutex::new(None);
 static PREFERRED_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn init(app: &AppHandle) {
-    let _ = APP.set(app.clone());
+pub fn init() {
+    READY.store(true, Ordering::SeqCst);
     if let Ok(dir) = crate::host::local_data_dir() {
         crate::player_js::init(dir.join("player-js"));
         for old in ["yt-dlp-cache", "bin"] {
@@ -111,9 +106,7 @@ pub fn init(app: &AppHandle) {
 
 fn pref_file() -> Option<std::path::PathBuf> {
     Some(
-        APP.get()?
-            .path()
-            .app_local_data_dir()
+        crate::host::local_data_dir()
             .ok()?
             .join("stream-client.txt"),
     )
@@ -334,7 +327,7 @@ pub async fn recover_upstream(
     attempt: usize,
     failed_url: &str,
 ) -> Option<stream_proxy::Upstream> {
-    APP.get()?;
+    READY.load(Ordering::SeqCst).then_some(())?;
     let clients = *resolve_plan::RECOVERY.get(attempt)?;
     let lock = resolve_lock(video_id);
     let _held = lock.lock().await;
@@ -509,8 +502,8 @@ type UpstreamFuture =
 
 pub fn upstream_on_demand(video_id: String) -> UpstreamFuture {
     Box::pin(async move {
-        let app = APP.get()?.clone();
-        get_stream_url(app, video_id.clone(), None).await.ok()??;
+        READY.load(Ordering::SeqCst).then_some(())?;
+        get_stream_url(video_id.clone(), None).await.ok()??;
         stream_proxy::current_upstream(&video_id)
     })
 }
@@ -527,7 +520,6 @@ pub struct TrackHint {
 /// Adres dla okna; plik z lokalnej biblioteki wygrywa ze streamem, więc dopasowanie idzie przed szukaniem adresu.
 #[command]
 pub async fn track_stream_url(
-    app: AppHandle,
     video_id: String,
     track: Option<TrackHint>,
     fresh: Option<bool>,
@@ -538,17 +530,17 @@ pub async fn track_stream_url(
             player::note_upload(&video_id);
         }
     }
-    get_stream_url(app, video_id, fresh).await
+    get_stream_url(video_id, fresh).await
 }
 
 /// Adres do zapisania na dysku; w innej jakości niż grana idzie osobno, żeby nie podmienić grającego utworu.
-pub async fn file_url(app: AppHandle, video_id: String) -> Result<Option<String>, String> {
+pub async fn file_url(video_id: String) -> Result<Option<String>, String> {
     let tier = quality::file_tier();
     if tier == quality::tier() || crate::downloads::has_file(&video_id) {
-        return get_stream_url(app, video_id, None).await;
+        return get_stream_url(video_id, None).await;
     }
     validate_video_id(&video_id)?;
-    let _ = APP.set(app);
+    READY.store(true, Ordering::SeqCst);
     stream_proxy::ensure_ready().await?;
     let key = stream_proxy::video_key(&video_id, 0);
     if find_file(&video_id, &key, tier).await.is_none() {
@@ -569,16 +561,14 @@ async fn find_file(video_id: &str, key: &str, tier: Tier) -> Option<stream_proxy
 }
 
 pub async fn get_stream_url(
-    app: AppHandle,
     video_id: String,
     fresh: Option<bool>,
 ) -> Result<Option<String>, String> {
-    resolve(app, video_id, fresh, false).await
+    resolve(video_id, fresh, false).await
 }
 
 // light: wersja zastępcza bez 45 s eskalacji, bo każda z kilku kandydatek powtarzałaby cały łańcuch zapytań
 async fn resolve(
-    app: AppHandle,
     video_id: String,
     fresh: Option<bool>,
     light: bool,
@@ -596,7 +586,7 @@ async fn resolve(
         player::note_kind(&video_id, "gone");
         return Ok(None);
     }
-    let _ = APP.set(app.clone());
+    READY.store(true, Ordering::SeqCst);
     quality::refresh_metered();
     crate::mark(format!("get_stream_url start {video_id}"));
     let lock = resolve_lock(&video_id);
@@ -604,7 +594,7 @@ async fn resolve(
     let _held = lock.lock().await;
     let waited = started.elapsed() > Duration::from_millis(200);
     let vid = video_id.clone();
-    let r = get_stream_url_locked(app, video_id, fresh.filter(|f| *f && !waited), light).await;
+    let r = get_stream_url_locked(video_id, fresh.filter(|f| *f && !waited), light).await;
     crate::mark(format!(
         "get_stream_url end {vid} ok={}",
         matches!(r, Ok(Some(_)))
@@ -613,7 +603,6 @@ async fn resolve(
 }
 
 async fn get_stream_url_locked(
-    app: AppHandle,
     video_id: String,
     fresh: Option<bool>,
     light: bool,
@@ -644,7 +633,6 @@ async fn get_stream_url_locked(
             }
         }
     }
-    let _ = app;
     match find_audio(&video_id, light, now).await {
         Some(got) => remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some),
         None => Ok(None),
@@ -1048,12 +1036,8 @@ pub async fn yt_search_in(
 }
 
 #[command]
-pub async fn search_videos(
-    app: AppHandle,
-    query: String,
-    limit: u32,
-) -> Result<Vec<SearchHit>, String> {
-    let _ = APP.set(app);
+pub async fn search_videos(query: String, limit: u32) -> Result<Vec<SearchHit>, String> {
+    READY.store(true, Ordering::SeqCst);
     let limit = limit.min(30) as usize;
     let found = yt_search(&query, limit).await?;
     Ok(found
@@ -1079,7 +1063,6 @@ pub async fn search_videos(
 
 #[command]
 pub async fn resolve_alternate_stream(
-    app: AppHandle,
     video_id: String,
     query: String,
     title: Option<String>,
@@ -1092,7 +1075,7 @@ pub async fn resolve_alternate_stream(
     if crate::local_files::is_local_id(&video_id) {
         return Ok(None);
     }
-    let _ = APP.set(app.clone());
+    READY.store(true, Ordering::SeqCst);
     if player::failure_of(&video_id) == Some("age") && age_bypass == Some(false) {
         return Ok(None);
     }
@@ -1109,7 +1092,7 @@ pub async fn resolve_alternate_stream(
         .into_iter()
         .filter(|c| c != &video_id && validate_video_id(c).is_ok());
     for alt in twins.take(2) {
-        if let Some(url) = play_alternate(&app, &video_id, alt).await {
+        if let Some(url) = play_alternate(&video_id, alt).await {
             return Ok(Some(url));
         }
     }
@@ -1133,15 +1116,15 @@ pub async fn resolve_alternate_stream(
         .collect();
     let picks = pick_alternates(&video_id, duration, found);
     for alt in picks.into_iter().take(1) {
-        if let Some(url) = play_alternate(&app, &video_id, alt).await {
+        if let Some(url) = play_alternate(&video_id, alt).await {
             return Ok(Some(url));
         }
     }
     Ok(None)
 }
 
-async fn play_alternate(app: &AppHandle, video_id: &str, alt: String) -> Option<String> {
-    resolve(app.clone(), alt.clone(), None, true).await.ok()??;
+async fn play_alternate(video_id: &str, alt: String) -> Option<String> {
+    resolve(alt.clone(), None, true).await.ok()??;
     // adres pod id zastępczego nagrania: po wygaśnięciu linku proxy odświeża ten film, nie oryginał
     stream_proxy::current_upstream(&alt)?;
     crate::diag::log(format!(

@@ -3,7 +3,6 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use tauri::{AppHandle, Manager};
 
 use crate::now_secs;
 
@@ -108,9 +107,8 @@ fn extract_quoted_field(html: &str, key: &str) -> Option<String> {
     }
 }
 
-fn innertube_path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_local_data_dir()
+fn innertube_path() -> Option<std::path::PathBuf> {
+    crate::host::local_data_dir()
         .ok()
         .map(|d| d.join("innertube.json"))
 }
@@ -137,8 +135,8 @@ pub fn current_innertube() -> InnertubeConfig {
     cfg
 }
 
-fn persist_innertube(app: &AppHandle, cfg: &InnertubeConfig) {
-    let Some(path) = innertube_path(app) else {
+fn persist_innertube(cfg: &InnertubeConfig) {
+    let Some(path) = innertube_path() else {
         return;
     };
     if let Some(dir) = path.parent() {
@@ -152,12 +150,12 @@ fn persist_innertube(app: &AppHandle, cfg: &InnertubeConfig) {
 // plik czytamy raz na start: później konfigurację zmienia tylko store_innertube w pamięci
 static HYDRATED: std::sync::Once = std::sync::Once::new();
 
-pub fn hydrate_innertube(app: &AppHandle) {
-    HYDRATED.call_once(|| hydrate_innertube_from_disk(app));
+pub fn hydrate_innertube() {
+    HYDRATED.call_once(hydrate_innertube_from_disk);
 }
 
-fn hydrate_innertube_from_disk(app: &AppHandle) {
-    let Some(path) = innertube_path(app) else {
+fn hydrate_innertube_from_disk() {
+    let Some(path) = innertube_path() else {
         return;
     };
     let Ok(raw) = fs::read_to_string(path) else {
@@ -211,8 +209,8 @@ async fn fetch_home(http: &crate::player::Http, mut url: reqwest::Url) -> Option
     None
 }
 
-pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
-    hydrate_innertube(app);
+pub fn refresh_innertube() -> InnertubeRefresh {
+    hydrate_innertube();
     let before = current_innertube();
     let fetched = (|| -> Option<InnertubeConfig> {
         // klient InnerTube, więc pierwszy browse dostaje gotowe połączenie TLS zamiast otwierać własne
@@ -245,7 +243,7 @@ pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
             next.api_key = YTM_KEY_FALLBACK.to_string();
         }
         store_innertube(next.clone());
-        persist_innertube(app, &next);
+        persist_innertube(&next);
         if updated {
             crate::diag::log(format!(
                 "[Zenith] innertube client {} key ok",

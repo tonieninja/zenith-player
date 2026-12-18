@@ -1,8 +1,6 @@
 //! Podpis grającego utworu dla scrobbli: główny wykonawca, album i to, czy wrzucił go zwykły kanał.
 use std::collections::HashMap;
 
-use tauri::AppHandle;
-
 use super::releases::masked;
 use super::*;
 
@@ -75,13 +73,13 @@ static KNOWN: LazyLock<tokio::sync::Mutex<HashMap<String, Credits>>> =
     LazyLock::new(Default::default);
 
 /// Pytane jako gość i raz na utwór: „teraz gra” i scrobble obu serwisów korzystają z tej samej odpowiedzi.
-pub async fn of(app: &AppHandle, id: &str) -> Option<Credits> {
+pub async fn of(id: &str) -> Option<Credits> {
     let mut known = KNOWN.lock().await;
     if let Some(c) = known.get(id) {
         return Some(c.clone());
     }
     let lang = crate::prefs::value("zenith_lang").unwrap_or_default();
-    let guest = |lang: &str| Ctx::with_cookie(app, lang, String::new()).ok();
+    let guest = |lang: &str| Ctx::with_cookie(lang, String::new()).ok();
     let found = ask(&guest(&lang)?, &guest("en")?, id).await.ok()?;
     if known.len() > 300 {
         known.clear();

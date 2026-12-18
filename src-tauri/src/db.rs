@@ -466,13 +466,7 @@ pub fn db_clear_plays() -> Result<usize, String> {
 
 /// Ocena utworu: 1 lubię, -1 nie lubię, 0 zdejmuje ocenę.
 #[tauri::command(async)]
-pub fn db_rate(
-    app: tauri::AppHandle,
-    video_id: String,
-    rating: i32,
-    title: String,
-    artist: String,
-) -> Result<(), String> {
+pub fn db_rate(video_id: String, rating: i32, title: String, artist: String) -> Result<(), String> {
     let was = rate(&video_id, rating, &title, &artist)?;
     if (was > 0) != (rating > 0) {
         let t = crate::scrobble_clean::Listen {
@@ -482,7 +476,7 @@ pub fn db_rate(
             ..Default::default()
         };
         crate::rt::spawn(async move {
-            if let Err(e) = crate::lastfm::love(&app, &t, rating > 0).await {
+            if let Err(e) = crate::lastfm::love(&t, rating > 0).await {
                 crate::diag::warn(format!("[zenith] last.fm love: {e}"));
             }
         });

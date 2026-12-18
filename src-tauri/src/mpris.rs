@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use tauri::AppHandle;
 use zbus::blocking::connection;
 use zbus::interface;
 use zbus::object_server::SignalEmitter;
@@ -91,14 +90,12 @@ fn seeked(prev: &State, st: &State, now: Instant) -> Option<i64> {
     (same && (st.position_us - prev.position_at(now)).abs() > 1_500_000).then_some(st.position_us)
 }
 
-struct Root {
-    app: AppHandle,
-}
+struct Root;
 
 #[interface(name = "org.mpris.MediaPlayer2")]
 impl Root {
     fn raise(&self) {
-        crate::show_main_window(&self.app);
+        crate::host::show_main();
     }
     fn quit(&self) {}
     #[zbus(property)]
@@ -133,7 +130,6 @@ impl Root {
 }
 
 struct Player {
-    app: AppHandle,
     st: State,
 }
 
@@ -141,7 +137,7 @@ impl Player {
     // bez utworu (także po wyłączeniu Media Session) klawisze mediów nie mogą niczego uruchomić
     fn act(&self, a: &str) {
         if self.st.has_track {
-            crate::tray_action(&self.app, a);
+            crate::tray_action(a);
         }
     }
 }
@@ -262,7 +258,7 @@ impl Player {
     fn set_volume(&mut self, v: f64) {
         if v.is_finite() {
             self.st.volume = v.clamp(0.0, 1.0);
-            crate::tray_action(&self.app, &format!("volume:{}", self.st.volume));
+            crate::tray_action(&format!("volume:{}", self.st.volume));
         }
     }
     #[zbus(property)]
@@ -273,7 +269,7 @@ impl Player {
     fn set_loop_status(&mut self, s: String) {
         if let Some(m) = loop_mode(&s) {
             self.st.loop_mode = m.into();
-            crate::tray_action(&self.app, &format!("loop:{m}"));
+            crate::tray_action(&format!("loop:{m}"));
         }
     }
     #[zbus(property)]
@@ -284,7 +280,7 @@ impl Player {
     #[zbus(property)]
     fn set_shuffle(&mut self, on: bool) {
         if on != self.st.shuffle {
-            crate::tray_action(&self.app, "toggle-shuffle");
+            crate::tray_action("toggle-shuffle");
         }
     }
     #[zbus(property)]
@@ -318,16 +314,15 @@ static LAST: Mutex<Option<State>> = Mutex::new(None);
 static SEQ: AtomicU64 = AtomicU64::new(0);
 static APPLIED: AtomicU64 = AtomicU64::new(0);
 
-fn conn(app: &AppHandle) -> Option<&'static zbus::blocking::Connection> {
+fn conn() -> Option<&'static zbus::blocking::Connection> {
     CONN.get_or_init(|| {
         let r = connection::Builder::session()
             .and_then(|b| b.name("org.mpris.MediaPlayer2.zenith"))
-            .and_then(|b| b.serve_at(PATH, Root { app: app.clone() }))
+            .and_then(|b| b.serve_at(PATH, Root))
             .and_then(|b| {
                 b.serve_at(
                     PATH,
                     Player {
-                        app: app.clone(),
                         st: State::default(),
                     },
                 )
@@ -347,7 +342,6 @@ fn conn(app: &AppHandle) -> Option<&'static zbus::blocking::Connection> {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub fn mpris_update(
-    app: AppHandle,
     title: Option<String>,
     artist: Option<String>,
     art: Option<String>,
@@ -363,7 +357,6 @@ pub fn mpris_update(
     url: Option<String>,
 ) {
     crate::notify::song(
-        &app,
         track_id.as_deref().unwrap_or_default(),
         title.as_deref().unwrap_or_default(),
         artist.as_deref().unwrap_or_default(),
@@ -373,7 +366,7 @@ pub fn mpris_update(
     // każda aktualizacja ma własny wątek; starsza, która skończy później, pokazałaby „pauza”, gdy gra
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
     std::thread::spawn(move || {
-        let Some(c) = conn(&app) else { return };
+        let Some(c) = conn() else { return };
         let Ok(iface) = c.object_server().interface::<_, Player>(PATH) else {
             return;
         };
@@ -421,7 +414,7 @@ pub fn mpris_update(
         *last = Some(st.clone());
         drop(last);
         if meta_changed {
-            crate::cover_cache::fetch_panel_art(&st.art, move || cover_ready(app));
+            crate::cover_cache::fetch_panel_art(&st.art, cover_ready);
         }
         let em = iface.signal_emitter();
         let p = iface.get();
@@ -451,9 +444,9 @@ pub fn mpris_update(
     });
 }
 
-fn cover_ready(app: AppHandle) {
+fn cover_ready() {
     std::thread::spawn(move || {
-        let Some(c) = conn(&app) else { return };
+        let Some(c) = conn() else { return };
         if let Ok(iface) = c.object_server().interface::<_, Player>(PATH) {
             let _ = zbus::block_on(iface.get().metadata_changed(iface.signal_emitter()));
         }

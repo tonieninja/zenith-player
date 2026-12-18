@@ -102,7 +102,7 @@ async fn resolve(id: &str) -> Option<String> {
     if id.starts_with("file://") {
         return Some(id.into());
     }
-    let e = engine()?;
+    engine()?;
     let own = |t: &Value| t["id"] == id && t["upload"].is_string();
     if h(|h| {
         h.plan["queue"]
@@ -111,7 +111,7 @@ async fn resolve(id: &str) -> Option<String> {
     }) {
         crate::player::note_upload(id);
     }
-    crate::stream::get_stream_url(e.app.clone()?, id.to_string(), None)
+    crate::stream::get_stream_url(id.to_string(), None)
         .await
         .ok()
         .flatten()
@@ -612,9 +612,9 @@ pub fn action(action: &str) {
                     }
                 });
                 media_meta(!snapshot().paused);
-            } else if let Some(app) = engine().and_then(|e| e.app.clone()) {
+            } else {
                 // polubienie potrzebuje konta z JS, a tasowanie kolejki żyje we frontendzie
-                crate::windows::wake_for(&app, "zenith-tray-action", action);
+                crate::host::deliver("zenith-tray-action", action, true);
             }
         }
     }

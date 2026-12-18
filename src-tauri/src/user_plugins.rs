@@ -5,9 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
-use std::sync::{Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager};
 
 const MEM_LIMIT: usize = 16 << 20;
 const STACK: usize = 256 << 10;
@@ -23,7 +22,7 @@ const PLAYER_CMDS: [&str; 8] = [
     "toggle", "play", "pause", "next", "prev", "seek", "volume", "mute",
 ];
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static TX: Mutex<Option<Sender<Option<String>>>> = Mutex::new(None);
 static ERRORS: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 // instalacja, przełączenie i usunięcie czytają i zapisują enabled.json; dwa naraz gubiłyby zmianę
@@ -136,11 +135,7 @@ fn read_source(dir: &Path, m: &Manifest) -> Result<String, String> {
 }
 
 fn root() -> Option<PathBuf> {
-    APP.get()?
-        .path()
-        .app_data_dir()
-        .ok()
-        .map(|d| d.join("plugins"))
+    crate::host::data_dir().ok().map(|d| d.join("plugins"))
 }
 
 fn enabled(root: &Path) -> Vec<String> {
@@ -256,8 +251,11 @@ impl Host {
                 let clean = crate::remote::sanitize(&raw)
                     .filter(|c| PLAYER_CMDS.contains(&c["cmd"].as_str().unwrap_or("")))
                     .ok_or("unknown command")?;
-                let app = APP.get().ok_or("not ready")?;
-                crate::local_api::run(app, &clean).map_err(str::to_string)?;
+                STARTED
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    .then_some(())
+                    .ok_or("not ready")?;
+                crate::local_api::run(&clean).map_err(str::to_string)?;
                 Ok(None)
             }
             "get" | "set" => {
@@ -543,8 +541,8 @@ fn swap_in(root: &Path, id: &str, tmp: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn init(app: &AppHandle) {
-    let _ = APP.set(app.clone());
+pub fn init() {
+    STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
     if root().is_some_and(|r| !enabled(&r).is_empty()) {
         reload(None);
     }

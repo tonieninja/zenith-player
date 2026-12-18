@@ -204,9 +204,9 @@ fn maybe_scrobble(s: &mut St) {
     let lastfm = on(&s.cfg, "lastfm");
     let lb = on(&s.cfg, "listenbrainz");
     let ytm = on(&s.cfg, "ytmHistory").then(|| c.id.clone());
-    let Some(app) = super::engine().and_then(|e| e.app.clone()) else {
+    if !super::engine().is_some_and(|e| e.live) {
         return;
-    };
+    }
     // jak w JS bez kolejki: nieudany ping nie wraca później jako odtworzenie o innej porze
     if let Some(id) = ytm {
         crate::rt::spawn(async move {
@@ -218,7 +218,7 @@ fn maybe_scrobble(s: &mut St) {
         if lastfm {
             let t = serde_json::from_value(body.clone());
             let ok = match t {
-                Ok(t) => crate::lastfm::lastfm_scrobble(app.clone(), t).await.is_ok(),
+                Ok(t) => crate::lastfm::lastfm_scrobble(t).await.is_ok(),
                 Err(_) => false,
             };
             if !ok {
@@ -228,9 +228,7 @@ fn maybe_scrobble(s: &mut St) {
         if lb {
             let t = serde_json::from_value(body.clone());
             let ok = match t {
-                Ok(t) => crate::listenbrainz::listenbrainz_submit(app.clone(), t)
-                    .await
-                    .is_ok(),
+                Ok(t) => crate::listenbrainz::listenbrainz_submit(t).await.is_ok(),
                 Err(_) => false,
             };
             if !ok {
@@ -251,9 +249,9 @@ fn maybe_scrobble(s: &mut St) {
 }
 
 fn announce_track(cfg: &Value, c: &Listen) {
-    let Some(app) = super::engine().and_then(|e| e.app.clone()) else {
+    if !super::engine().is_some_and(|e| e.live) {
         return;
-    };
+    }
     let lastfm = on(cfg, "lastfm");
     let lb = on(cfg, "listenbrainz");
     let hook = cfg["webhook"]
@@ -285,12 +283,12 @@ fn announce_track(cfg: &Value, c: &Listen) {
     crate::rt::spawn(async move {
         if lastfm {
             if let Ok(t) = serde_json::from_value(np.clone()) {
-                let _ = crate::lastfm::lastfm_now_playing(app.clone(), t).await;
+                let _ = crate::lastfm::lastfm_now_playing(t).await;
             }
         }
         if lb {
             if let Ok(t) = serde_json::from_value(np) {
-                let _ = crate::listenbrainz::listenbrainz_now_playing(app.clone(), t).await;
+                let _ = crate::listenbrainz::listenbrainz_now_playing(t).await;
             }
         }
         if let Some(url) = hook {

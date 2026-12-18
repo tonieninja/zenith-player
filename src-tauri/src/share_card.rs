@@ -1,7 +1,6 @@
 //! Karta utworu zapisana w Pobranych: gotowy PNG albo GIF złożony z klatek narysowanych w oknie.
 use std::collections::HashMap;
 use tauri::ipc::{InvokeBody, Request};
-use tauri::AppHandle;
 
 const MAX_SIDE: usize = 1080;
 const MAX_FRAMES: usize = 120;
@@ -60,7 +59,7 @@ fn gif(rgba: &[u8], s: &Shape) -> Result<Vec<u8>, String> {
 
 /// Nagłówek `card` niesie nazwę i wymiary, treść żądania surowe bajty.
 #[tauri::command(async)]
-pub fn save_share_card(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+pub fn save_share_card(request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(body) = request.body() else {
         return Err("bad body".into());
     };
@@ -76,12 +75,12 @@ pub fn save_share_card(app: AppHandle, request: Request<'_>) -> Result<String, S
             band: (side("y"), side("band")),
             delay_cs: num("delay"),
         };
-        return crate::export_file::save(&app, name, "gif", &gif(body, &shape)?);
+        return crate::export_file::save(name, "gif", &gif(body, &shape)?);
     }
     if !body.starts_with(b"\x89PNG\r\n\x1a\n") {
         return Err("not a png".into());
     }
-    crate::export_file::save(&app, name, "png", body)
+    crate::export_file::save(name, "png", body)
 }
 
 #[cfg(test)]
