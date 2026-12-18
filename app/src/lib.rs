@@ -11,6 +11,7 @@ pub mod layers;
 #[cfg(windows)]
 pub mod lyrics;
 pub mod lyricsview;
+pub mod menu;
 pub mod player;
 pub mod playerview;
 pub mod shell;

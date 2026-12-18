@@ -2,6 +2,8 @@
 import { Theme } from "theme.slint";
 export { Theme }
 export { LyricTile, TextTile } from "tiles.slint";
+import { Menu, MenuItem, MenuLayer } from "menu.slint";
+export { Menu, MenuItem }
 export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand } from "sidebar.slint";
@@ -259,4 +261,12 @@ export component AppWindow inherits Window {
         toggle-maximize => { root.toggle-maximize(); }
         close-window => { root.close-window(); }
     }
+    menu := MenuLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+    out property <length> menu-w: menu.panel-w;
+    out property <length> menu-h: menu.panel-h;
 }

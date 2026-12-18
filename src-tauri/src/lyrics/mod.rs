@@ -595,8 +595,21 @@ pub fn fixed_names(id: &str) -> (Option<String>, Option<String>) {
     (get("title"), get("artist"))
 }
 
+/// Kolejność źródeł z ustawień (pierwsze to „główne źródło”, też wyłączone) i same włączone (enabledSources).
+pub fn source_order() -> (Vec<String>, Vec<String>) {
+    let p = Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref());
+    let on = p
+        .order
+        .iter()
+        .filter(|x| !p.off.contains(x))
+        .cloned()
+        .collect();
+    (p.order, on)
+}
+
 pub async fn lyrics_native(
     track: serde_json::Value,
+    preferred: Option<String>,
     on_update: Option<OnUpdate>,
 ) -> Result<LyricsResult, String> {
     // po tytule odcinka źródła znalazłyby co najwyżej przypadkową piosenkę
@@ -622,7 +635,7 @@ pub async fn lyrics_native(
     let flag = |k: &str, fallback: bool| crate::prefs::value(k).map_or(fallback, |v| v == "1");
     let opts = Opts {
         lang: crate::innertube::native_lang(),
-        preferred: None,
+        preferred,
         prefs: Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref()),
         smart: crate::prefs::value("zenith_smart_lyrics").as_deref() != Some("0"),
         upgrade: flag("zenith_lyrics_upgrade", true),

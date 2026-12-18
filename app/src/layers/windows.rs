@@ -21,6 +21,27 @@ pub struct Compositor {
     dev: IDCompositionDesktopDevice,
     _target: IDCompositionTarget,
     root: IDCompositionVisual2,
+    /// nakładki (menu, okna modalne) zawsze nad treścią `root`, np. nad szyną tekstu
+    top: IDCompositionVisual2,
+}
+
+thread_local! {
+    static SHARED: std::cell::RefCell<Option<std::rc::Rc<Compositor>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Jeden kompozytor na okno: system pozwala tylko na jeden cel topmost dla okna.
+pub fn shared(window: HWND) -> Result<std::rc::Rc<Compositor>> {
+    if let Some(c) = SHARED.with(|s| s.borrow().clone()) {
+        return Ok(c);
+    }
+    let c = std::rc::Rc::new(Compositor::new(window)?);
+    SHARED.with(|s| *s.borrow_mut() = Some(c.clone()));
+    Ok(c)
+}
+
+/// Kompozytor, jeśli już powstał; commit bez niego nie ma czego wysłać.
+pub fn existing() -> Option<std::rc::Rc<Compositor>> {
+    SHARED.with(|s| s.borrow().clone())
 }
 
 /// Węzeł drzewa: grupa albo warstwa z pikselami; położenie, krycie i skalę animuje kompozytor bez udziału procesu.
@@ -41,14 +62,21 @@ impl Compositor {
         let dev: IDCompositionDesktopDevice = unsafe { DCompositionCreateDevice2(None)? };
         // SAFETY: `window` to żywe okno tego wątku; topmost kładzie warstwy nad rysunkiem okna
         let target = unsafe { dev.CreateTargetForHwnd(window, true)? };
-        // SAFETY: urządzenie żyje, wywołania na wątku, który je utworzył
-        let root = unsafe { dev.CreateVisual()? };
-        // SAFETY: cel i wizual z tego samego urządzenia
-        unsafe { target.SetRoot(&root)? };
+        // SAFETY: urządzenie żyje, wywołania na wątku, który je utworzył; `top` jawnie nad `root`
+        let (root, top) = unsafe {
+            let base = dev.CreateVisual()?;
+            let root = dev.CreateVisual()?;
+            let top = dev.CreateVisual()?;
+            base.AddVisual(&root, false, None)?;
+            base.AddVisual(&top, true, &root)?;
+            target.SetRoot(&base)?;
+            (root, top)
+        };
         Ok(Self {
             dev,
             _target: target,
             root,
+            top,
         })
     }
 
@@ -58,7 +86,7 @@ impl Compositor {
         visual: &IDCompositionVisual2,
     ) -> Result<IDCompositionVisual2> {
         let parent = parent.map_or(&self.root, |p| &p.visual);
-        // SAFETY: oba wizuale z tego urządzenia; nowy idzie na wierzch rodzeństwa
+        // SAFETY: oba wizuale z tego urządzenia; insertAbove bez referencji kładzie nowy pod całe rodzeństwo
         unsafe { parent.AddVisual(visual, true, None)? };
         Ok(parent.clone())
     }
@@ -67,6 +95,22 @@ impl Compositor {
     fn attach_over(&self, parent: &Node, visual: &IDCompositionVisual2, over: &Node) -> Result<()> {
         // SAFETY: wizuale z tego urządzenia, `over` jest dzieckiem `parent`
         unsafe { parent.visual.AddVisual(visual, true, &over.visual) }
+    }
+
+    /// Grupa nakładek nad całą treścią kompozytora.
+    pub fn overlay(&self) -> Result<Node> {
+        // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem
+        unsafe {
+            let visual = self.dev.CreateVisual()?;
+            self.top.AddVisual(&visual, true, None)?;
+            Ok(Node {
+                visual,
+                scale: None,
+                hwnd: None,
+                parent: self.top.clone(),
+                surface: None,
+            })
+        }
     }
 
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {

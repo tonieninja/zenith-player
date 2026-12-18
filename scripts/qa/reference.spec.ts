@@ -148,3 +148,41 @@ test('no lyrics', async ({ app }) => {
   );
   writeFileSync(join(OUT, 'player-nolyrics-1280x800.json'), JSON.stringify(boxes, null, 1));
 });
+
+test('lyrics menu', async ({ app }) => {
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await passOnboarding(page);
+  await muteVolume(page);
+  await stubLyrics(
+    page,
+    Array.from({ length: 40 }, (_, i) => ({ time: i * 2, text: `Wiersz próbny numer ${i + 1}` }))
+  );
+  await app.open([silentTrack(dir, 'Lonely', 120)]);
+  await expect(page.locator('.player-bar')).toContainText('Lonely');
+  await page.locator('.player-now-playing-block').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.lyrics-provider-trigger').click();
+  await expect(page.locator('.zen-popover-menu-list')).toBeVisible();
+  await page.waitForTimeout(900);
+  await page.screenshot({
+    path: join(OUT, 'player-lyricsmenu-1280x800.png'),
+    animations: 'disabled',
+  });
+  const boxes = await page.evaluate(() =>
+    [
+      '.lyrics-provider-trigger',
+      '.zen-popover-menu-list',
+      '.zen-popover-section',
+      '.zen-select-option',
+      '.zen-select-option small',
+    ].flatMap((sel) =>
+      [...document.querySelectorAll(sel)].map((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return [sel, r.x, r.y, r.width, r.height, cs.lineHeight, cs.fontFamily.slice(0, 30)];
+      })
+    )
+  );
+  writeFileSync(join(OUT, 'player-lyricsmenu-1280x800.json'), JSON.stringify(boxes, null, 1));
+});

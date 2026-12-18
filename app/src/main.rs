@@ -117,8 +117,8 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             shade: t.shade,
             karaoke: false,
         };
-        let comp = match zenith::layers::windows::Compositor::new(h) {
-            Ok(c) => std::rc::Rc::new(c),
+        let comp = match zenith::layers::windows::shared(h) {
+            Ok(c) => c,
             Err(e) => return eprintln!("kompozytor: {e}"),
         };
         let mut rail = match zenith::lyrics::Rail::new(comp, h, rect, scale, style) {
@@ -230,6 +230,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::home::install(&window);
     zenith::playerview::install(&window);
     zenith::lyricsview::install(&window);
+    zenith::menu::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
     if let Ok(view) = std::env::var("ZENITH_VIEW") {
         window.global::<zenith::ui::Nav>().invoke_go(view.into());

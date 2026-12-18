@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
+import { Menu } from "menu.slint";
 
 export struct UpRow {
     title: string,
@@ -38,6 +39,12 @@ export global Lyrics {
     // 0 pobieranie, 1 zsynchronizowany, 2 zwykły tekst, 3 brak
     in property <int> state;
     in property <string> provider;
+    // gwiazdka przy źródle głównym, podpis lyricsSwitchedFrom i wejście tytułu (lyrics-title-in 0,35 s)
+    in property <bool> star;
+    in property <string> caption;
+    in property <bool> title-in: true;
+    // menu źródeł pod przyciskiem: jego prostokąt w px logicznych okna
+    callback sources(length, length, length, length);
     in property <[string]> plain;
     in property <string> offset-text: "0.0 s";
     in property <bool> offset-min;
@@ -380,18 +387,56 @@ component LyricsBar inherits Rectangle {
         spacing: 2px;
         trigger := Rectangle {
             width: tl.preferred-width + 20px;
-            border-radius: 10px * Theme.round;
-            background: tta.has-hover ? Theme.ink-a(0.1) : transparent;
+            // .lyrics-provider-trigger ma 29 px (padding 6 + wiersz 17) wyśrodkowane w 32 px paska
+            Rectangle {
+                y: 1.5px;
+                height: 29px;
+                border-radius: 10px * Theme.round;
+                background: tta.has-hover || (Menu.open && Menu.owner == "lyrics") ? Theme.ink-a(0.1) : transparent;
+            }
             tl := HorizontalLayout {
                 x: 10px;
                 width: self.preferred-width;
                 spacing: 8px;
-                Text {
-                    text: Lyrics.provider;
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: Theme.ink-a(0.75 + Theme.text-boost);
-                    vertical-alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        opacity: 0;
+                        // lyrics-title-in: tytuł wchodzi z 3 px niżej
+                        property <length> lift: 3px;
+                        states [
+                            in when Lyrics.title-in: {
+                                opacity: 1;
+                                lift: 0;
+                                in {
+                                    animate opacity, lift { duration: 350ms; easing: ease; }
+                                }
+                            }
+                        ]
+                        if Lyrics.star: Icon {
+                            size: 12px;
+                            y: (parent.height - 12px) / 2 + parent.lift;
+                            source: @image-url("icons/star-fill.svg");
+                            colorize: Theme.warn;
+                        }
+                        Text {
+                            y: parent.lift;
+                            text: Lyrics.provider;
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: Theme.ink-a(0.75 + Theme.text-boost);
+                            vertical-alignment: center;
+                        }
+                    }
+                    if Lyrics.caption != "": Text {
+                        text: Lyrics.caption;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        letter-spacing: 0.4px;
+                        color: Theme.ink-a(0.5 + Theme.text-boost);
+                    }
                 }
                 Icon {
                     size: 16px;
@@ -402,7 +447,9 @@ component LyricsBar inherits Rectangle {
             }
             tta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { Lyrics.tool("sources"); }
+                clicked => {
+                    Lyrics.sources(trigger.absolute-position.x, trigger.absolute-position.y + 1.5px, trigger.width, 29px);
+                }
             }
         }
         Tool {

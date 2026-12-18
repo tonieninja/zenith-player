@@ -1,0 +1,244 @@
+// PopoverMenu.tsx z .zen-select-list i .zen-select-option (menus.css); jedno menu naraz, położenie liczy Rust
+import { Theme } from "theme.slint";
+
+export struct MenuItem {
+    key: string,
+    // nagłówek grupy nad pierwszą pozycją z nową wartością, już wielkimi literami (text-transform)
+    section: string,
+    label: string,
+    hint: string,
+    mark: bool,
+}
+
+export global Menu {
+    in property <bool> open;
+    // kto otworzył menu: jego przycisk zostaje podświetlony (.zen-popover.open)
+    in property <string> owner;
+    in property <[MenuItem]> items;
+    in property <length> x;
+    // górna krawędź listy albo dolna, gdy lista otwiera się w górę
+    in property <length> y;
+    in property <bool> drop-up;
+    in property <length> min-w: 200px;
+    // pasek przewijania zabiera 8 px szerokości; Rust zna wysokość wierszy bez zawijania podpowiedzi
+    in property <bool> scrolls;
+    // nad szyną tekstu menu pokazuje kopia w kompozytorze z własnym cieniem i wejściem
+    in property <bool> layered;
+    // fokus jak w PopoverMenu: na pierwszej pozycji, widoczny dopiero po klawiszu
+    in-out property <int> cur;
+    in-out property <bool> keys;
+    callback select(string);
+    callback close();
+}
+
+// wysokość z jawnej szerokości: zawijana podpowiedź w zagnieżdżonym układzie liczyła się ze starej szerokości wiersza
+component MenuRow inherits Rectangle {
+    in property <MenuItem> item;
+    in property <bool> head;
+    in property <bool> first;
+    in property <bool> lit;
+    // szerokość listy bez paddingu; od niej zależy zawijanie podpowiedzi
+    in property <length> avail;
+    callback clicked();
+    callback reveal(length, length);
+    property <length> head-h: root.head ? (root.first ? 6px : 10px) + Theme.lh(11px) + 4px : 0;
+    property <length> mark-w: root.item.mark ? 14px + 12px : 0;
+    property <length> text-w: root.avail - 20px - root.mark-w;
+    property <length> hint-h: root.item.hint != "" ? 2px + hint.preferred-height : 0;
+    property <length> body-h: 8px + Theme.lh(13px) + root.hint-h + 8px;
+    height: root.head-h + root.body-h;
+    // max-content jak w .zen-select-list (shrink-to-fit): najdłuższa etykieta, podpowiedź albo nagłówek
+    preferred-width: max(
+        20px + max(label.preferred-width, root.item.hint != "" ? hint.preferred-width : 0) + root.mark-w,
+        root.head ? sec.preferred-width + 24px : 0);
+    changed lit => {
+        if self.lit {
+            root.reveal(self.y + root.head-h, root.body-h);
+        }
+    }
+    sec := Text {
+        visible: root.head;
+        x: 12px;
+        y: root.first ? 6px : 10px;
+        width: root.width - 24px;
+        text: root.item.section;
+        font-size: 11px;
+        font-weight: Theme.fw-bold;
+        letter-spacing: 0.06 * 11px;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+    Rectangle {
+        y: root.head-h;
+        height: root.body-h;
+        border-radius: 8px * Theme.round;
+        background: root.lit ? Theme.ink-a(0.1) : transparent;
+        label := Text {
+            x: 10px;
+            y: 8px;
+            width: root.text-w;
+            height: Theme.lh(13px);
+            text: root.item.label;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-strong;
+            overflow: elide;
+        }
+        hint := Text {
+            visible: root.item.hint != "";
+            x: 10px;
+            y: 8px + Theme.lh(13px) + 2px;
+            width: root.text-w;
+            text: root.item.hint;
+            font-size: 11px;
+            font-weight: Theme.fw-medium;
+            color: Theme.fade(Theme.text-strong, 0.6);
+            wrap: word-wrap;
+        }
+        if root.item.mark: Image {
+            x: parent.width - 10px - 14px;
+            y: (parent.height - 14px) / 2;
+            width: 14px;
+            height: 14px;
+            source: @image-url("icons/check.svg");
+            colorize: Theme.text-strong;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+export component MenuLayer inherits Rectangle {
+    out property <length> panel-w: clamp(list.preferred-width + 14px + (Menu.scrolls ? 8px : 0), Menu.min-w, 320px);
+    out property <length> panel-h: min(list.preferred-height + 14px, 260px);
+    property <bool> open: Menu.open;
+    property <int> count: Menu.items.length;
+    changed open => {
+        if self.open {
+            fl.viewport-y = 0;
+            fs.focus();
+        }
+    }
+    function move(next: int) {
+        Menu.cur = next;
+        Menu.keys = true;
+    }
+    panel := Rectangle {
+        visible: Menu.open;
+        x: Menu.x;
+        y: Menu.drop-up ? Menu.y - root.panel-h : Menu.y;
+        width: root.panel-w;
+        height: root.panel-h;
+        border-radius: 12px * Theme.round;
+        background: Theme.raised-2;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        drop-shadow-offset-y: Menu.layered ? 0 : 18px;
+        drop-shadow-blur: Menu.layered ? 0 : 40px;
+        drop-shadow-color: Menu.layered ? transparent : #000000.with-alpha(0.55 * Theme.shade);
+        opacity: 0;
+        states [
+            // fadeIn 0,12 s; warstwę w kompozytorze przenika sam kompozytor
+            shown when Menu.open && !Menu.layered: {
+                opacity: 1;
+                in {
+                    animate opacity { duration: 120ms; easing: ease; }
+                }
+            }
+            still when Menu.open: {
+                opacity: 1;
+            }
+        ]
+        fs := FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape || e.text == Key.Tab {
+                    Menu.close();
+                    return accept;
+                }
+                // menuKeyIndex: strzałki zawijają się na końcach listy
+                if e.text == Key.DownArrow {
+                    root.move(Math.mod(Menu.cur + 1, root.count));
+                    return accept;
+                }
+                if e.text == Key.UpArrow {
+                    root.move(Menu.cur < 0 ? root.count - 1 : Math.mod(Menu.cur - 1 + root.count, root.count));
+                    return accept;
+                }
+                if e.text == Key.Home {
+                    root.move(0);
+                    return accept;
+                }
+                if e.text == Key.End {
+                    root.move(root.count - 1);
+                    return accept;
+                }
+                if (e.text == Key.Return || e.text == " ") && Menu.cur >= 0 && Menu.cur < root.count {
+                    Menu.select(Menu.items[Menu.cur].key);
+                    return accept;
+                }
+                reject
+            }
+        }
+        fl := Flickable {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            viewport-height: list.preferred-height + 12px;
+            list := VerticalLayout {
+                x: 6px;
+                y: 6px;
+                width: fl.width - 12px - (Menu.scrolls ? 8px : 0);
+                for item[i] in Menu.items: MenuRow {
+                    item: item;
+                    head: item.section != "" && (i == 0 || Menu.items[i - 1].section != item.section);
+                    first: i == 0;
+                    lit: Menu.keys && Menu.cur == i;
+                    avail: list.width;
+                    clicked => { Menu.select(item.key); }
+                    reveal(top, h) => {
+                        if top + 6px + fl.viewport-y < 0 {
+                            fl.viewport-y = -(top + 6px);
+                        } else if top + 6px + h + fl.viewport-y > fl.height {
+                            fl.viewport-y = fl.height - top - 6px - h;
+                        }
+                    }
+                }
+            }
+        }
+        // ::-webkit-scrollbar 8 px, kciuk ink .14 (.28 pod myszą) z 2 px przezroczystej ramki
+        if Menu.scrolls: Rectangle {
+            property <length> track: parent.height - 2px;
+            property <length> len: max(self.track * fl.height / fl.viewport-height, 20px);
+            property <length> pos: (self.track - self.len) * (-fl.viewport-y) / max(1px, fl.viewport-height - fl.height);
+            x: parent.width - 1px - 8px;
+            y: 1px;
+            width: 8px;
+            height: self.track;
+            Rectangle {
+                x: 2px;
+                y: parent.pos + 2px;
+                width: 4px;
+                height: parent.len - 4px;
+                border-radius: 2px;
+                background: Theme.ink-a(sa.has-hover || sa.pressed ? 0.28 : 0.14);
+            }
+            sa := TouchArea {
+                property <length> grab;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down {
+                        self.grab = self.mouse-y - parent.pos;
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        fl.viewport-y = -clamp((self.mouse-y - self.grab) / max(1px, parent.track - parent.len), 0, 1)
+                            * (fl.viewport-height - fl.height);
+                    }
+                }
+            }
+        }
+    }
+}

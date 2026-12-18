@@ -74,6 +74,10 @@ struct St {
     timing: Vec<crate::karaoke::Timing>,
     idx: Option<usize>,
     track: Value,
+    // źródło wybrane w menu („Auto” albo nazwa); nowy utwór wraca do „Auto” jak w usePlayback
+    provider: String,
+    // ostatni wynik do menu źródeł: źródło, powody porażek, własny plik, podmiana
+    last: Option<zenith_player_lib::lyrics::LyricsResult>,
     // LyricsSearch otwarty na żądanie nad istniejącym tekstem
     asking: bool,
     // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
@@ -83,8 +87,6 @@ struct St {
     hover_y: Option<f32>,
     #[cfg(windows)]
     rail: Option<crate::lyrics::Rail>,
-    #[cfg(windows)]
-    comp: Option<std::rc::Rc<crate::layers::windows::Compositor>>,
 }
 
 thread_local! {
@@ -172,6 +174,7 @@ pub fn install(w: &AppWindow) {
         with_window(rebuild);
     });
     l.on_tool(|name| with_window(|w| tool(w, &name)));
+    l.on_sources(|x, y, width, height| with_window(|w| sources(w, [x, y, width, height])));
     l.on_search(|title, artist| with_window(|w| search(w, &title, &artist)));
     l.on_blank(|s| s.trim().is_empty());
     l.on_cancel_search(|| {
@@ -228,7 +231,7 @@ fn tool(w: &AppWindow, name: &str) {
             show_scale(&w.global::<Lyrics>());
             rebuild(w);
         }
-        // shortcut: wybór źródła, tłumaczenie, latynizacja, karaoke, nakładka i drugi ekran przyjdą
+        // shortcut: „Zarządzaj źródłami”, tłumaczenie, latynizacja, karaoke, nakładka i drugi ekran przyjdą
         // z ustawieniami tekstu i wtyczkami (etapy 3–4 w PLAN-SLINT.md)
         _ => {}
     }
@@ -256,6 +259,7 @@ fn pick(_: &AppWindow, _: f32) {}
 pub fn on_tick(w: &AppWindow, track: &Value) {
     let id = track["id"].as_str().unwrap_or("").to_string();
     if ST.with(|s| s.borrow().id != id) {
+        ST.with(|s| s.borrow_mut().provider = "Auto".into());
         load(w, track, id);
     }
     sync(w);
@@ -264,6 +268,9 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
 /// Widok się zmienił: poza „Co gra” szyna znika od razu, bez czekania na odświeżenie paska.
 pub fn view_changed(w: &AppWindow) {
     if w.global::<Nav>().get_tab() != "player" {
+        if crate::menu::is_open("lyrics") {
+            crate::menu::close(w);
+        }
         ST.with(|s| s.borrow_mut().area = [0.0; 4]);
         rebuild(w);
     }
@@ -280,6 +287,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
         s.lines.clear();
         s.timing.clear();
         s.idx = None;
+        s.last = None;
         s.asking = false;
         s.offset_ms = song_offset(&id);
         s.gen
@@ -297,21 +305,149 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     l.set_search_title(pick(title, "title").into());
     l.set_search_artist(pick(artist, "artist").into());
     l.set_hint("".into());
+    show_title(w);
     rebuild(w);
     if !id.is_empty() {
         fetch(track.clone(), gen, 0);
     }
 }
 
+/// Tytuł przycisku źródeł jak LyricsSourceBar: pokazane źródło, w trakcie pobierania „Tekst” albo wybrane.
+fn show_title(w: &AppWindow) {
+    let t = zp::i18n::current();
+    let (selected, shown, from) = ST.with(|s| {
+        let s = s.borrow();
+        let shown = s
+            .last
+            .as_ref()
+            .filter(|_| s.state != 0)
+            .map(|r| r.provider.clone())
+            .filter(|p| !p.is_empty() && p != "Auto");
+        let from = s.last.as_ref().and_then(|r| r.upgraded_from.clone());
+        (s.provider.clone(), shown, from)
+    });
+    let name = |p: &str| match p {
+        "File" => t.get("lyricsFromFile").to_string(),
+        _ => p.to_string(),
+    };
+    let title = match &shown {
+        Some(p) => name(p),
+        None if selected == "Auto" || selected.is_empty() => t.get("lyrics").to_string(),
+        None => name(&selected),
+    };
+    let top = zenith_player_lib::lyrics::source_order()
+        .0
+        .into_iter()
+        .next();
+    let l = w.global::<Lyrics>();
+    l.set_star(shown.is_some() && shown == top);
+    let caption = shown
+        .and(from)
+        .map(|f| t.get("lyricsSwitchedFrom").replace("{from}", &f))
+        .unwrap_or_default();
+    l.set_caption(caption.into());
+    crate::menu::update(w, "lyrics", source_items());
+    if l.get_provider() != title.as_str() {
+        l.set_provider(title.into());
+        // key={title}: nowy tytuł wchodzi od nowa, więc najpierw chowamy go bez animacji
+        l.set_title_in(false);
+        Timer::single_shot(Duration::ZERO, || {
+            with_window(|w| w.global::<Lyrics>().set_title_in(true))
+        });
+    }
+}
+
+/// Pozycje menu źródeł: Auto, plik, włączone źródła z podpowiedziami, potem „Zły tekst?”.
+fn source_items() -> Vec<crate::ui::MenuItem> {
+    let t = zp::i18n::current();
+    let (order, enabled) = zenith_player_lib::lyrics::source_order();
+    let top = order.first().cloned();
+    let (selected, state, last) = ST.with(|s| {
+        let s = s.borrow();
+        (s.provider.clone(), s.state, s.last.clone())
+    });
+    let shown = last
+        .as_ref()
+        .filter(|_| state != 0)
+        .map(|r| r.provider.clone())
+        .filter(|p| !p.is_empty() && p != "Auto");
+    let own = last.as_ref().is_some_and(|r| r.own_file);
+    let failures = last.and_then(|r| r.failures).unwrap_or_default();
+    let mut providers = vec!["Auto".to_string()];
+    if own {
+        providers.push("File".into());
+    }
+    providers.extend(enabled);
+    let section = t.get("lyricsSources").to_uppercase();
+    let mut items: Vec<crate::ui::MenuItem> = providers
+        .iter()
+        .map(|p| {
+            let reason = failures.iter().find(|f| &f.provider == p);
+            let hint: Vec<String> = [
+                (Some(p) == top.as_ref()).then(|| t.get("lyricsSourceTop").to_string()),
+                (selected == "Auto" && Some(p) == shown.as_ref())
+                    .then(|| t.get("lyricsInUse").to_string()),
+                reason.map(|f| zenith_player_lib::lyrics::reason_text(&f.reason)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            crate::ui::MenuItem {
+                key: p.into(),
+                section: section.clone().into(),
+                label: if p == "File" {
+                    t.get("lyricsFromFile")
+                } else {
+                    p
+                }
+                .into(),
+                hint: hint.join(" • ").into(),
+                mark: &selected == p,
+            }
+        })
+        .collect();
+    items.push(crate::ui::MenuItem {
+        key: "search".into(),
+        section: t.get("lyricsWrong").to_uppercase().into(),
+        label: t.get("lyricsSearch").into(),
+        hint: "".into(),
+        mark: false,
+    });
+    items
+}
+
+/// Klik w przycisk źródeł przełącza menu, jak przycisk PopoverMenu.
+fn sources(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("lyrics") {
+        return crate::menu::close(w);
+    }
+    crate::menu::open(w, "lyrics", anchor, source_items(), |w, key| {
+        if key == "search" {
+            ST.with(|s| s.borrow_mut().asking = true);
+            w.global::<Lyrics>().set_asking(true);
+            rebuild(w);
+            return;
+        }
+        let (track, id) = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.provider = key.to_string();
+            (s.track.clone(), s.id.clone())
+        });
+        load(w, &track, id);
+    });
+}
+
 /// Pierwsze pytanie pokazuje też wczesne i lepsze wyniki; kolejne (retryUnreachable) czekają co 15 s na sieć.
 fn fetch(track: Value, gen: u64, tries: u32) {
+    let provider = ST.with(|s| s.borrow().provider.clone());
+    let provider = Some(provider).filter(|p| !p.is_empty());
     zp::rt::spawn(async move {
         let notify = (tries == 0).then(|| -> zenith_player_lib::lyrics::OnUpdate {
             std::sync::Arc::new(move |r| {
                 let _ = slint::invoke_from_event_loop(move || apply(gen, Ok(r)));
             })
         });
-        let res = zenith_player_lib::lyrics::lyrics_native(track.clone(), notify).await;
+        let res = zenith_player_lib::lyrics::lyrics_native(track.clone(), provider, notify).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|s| s.borrow().gen) != gen {
                 return;
@@ -337,7 +473,7 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
     if ST.with(|s| s.borrow().gen) != gen {
         return;
     }
-    let (state, provider, hint) = match &res {
+    let (state, hint) = match &res {
         Ok(r) => {
             let synced: Vec<crate::karaoke::Line> = r
                 .synced
@@ -363,6 +499,7 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
             ST.with(|s| {
                 let mut s = s.borrow_mut();
                 s.state = state;
+                s.last = Some(r.clone());
                 (s.times, s.lines) = synced.into_iter().map(|(t, l, _)| (t, l)).unzip();
                 s.timing = timing;
             });
@@ -375,16 +512,17 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
                 Some(f) => zenith_player_lib::lyrics::reason_text(&f.reason),
                 None => String::new(),
             };
-            (state, r.provider.clone(), hint)
+            (state, hint)
         }
         Err(e) => {
             zp::diag::warn(format!("[native] lyrics: {e}"));
-            (3, String::new(), String::new())
+            ST.with(|s| s.borrow_mut().state = 3);
+            (3, String::new())
         }
     };
     with_window(|w| {
         let l = w.global::<Lyrics>();
-        l.set_provider(provider.into());
+        show_title(w);
         l.set_state(state);
         l.set_hint(hint.into());
         rebuild(w);
@@ -514,7 +652,7 @@ fn build(w: &AppWindow) {
     if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking {
         if old.is_some() {
             drop(old);
-            ST.with(|s| s.borrow().comp.as_ref().map(|c| c.commit()));
+            crate::layers::windows::existing().map(|c| c.commit());
         }
         return;
     }
@@ -522,17 +660,9 @@ fn build(w: &AppWindow) {
     let Some(h) = crate::chrome::hwnd_of(w) else {
         return;
     };
-    let comp = ST.with(|s| s.borrow().comp.clone());
-    let comp = match comp {
-        Some(c) => c,
-        None => match crate::layers::windows::Compositor::new(h) {
-            Ok(c) => {
-                let c = std::rc::Rc::new(c);
-                ST.with(|s| s.borrow_mut().comp = Some(c.clone()));
-                c
-            }
-            Err(e) => return zp::diag::warn(format!("[native] kompozytor: {e}")),
-        },
+    let comp = match crate::layers::windows::shared(h) {
+        Ok(c) => c,
+        Err(e) => return zp::diag::warn(format!("[native] kompozytor: {e}")),
     };
     let k = w.window().scale_factor();
     let vw = w.window().size().to_logical(k).width;
@@ -578,7 +708,7 @@ fn build(w: &AppWindow) {
     match rail {
         Ok(r) => ST.with(|s| s.borrow_mut().rail = Some(r)),
         Err(e) => {
-            ST.with(|s| s.borrow().comp.as_ref().map(|c| c.commit()));
+            crate::layers::windows::existing().map(|c| c.commit());
             zp::diag::warn(format!("[native] szyna tekstu: {e}"));
         }
     }
