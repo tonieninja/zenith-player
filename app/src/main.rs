@@ -185,7 +185,11 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     play_on_start();
     shot_on_start(&window);
+    window.show()?;
     #[cfg(windows)]
-    lyrics_demo(&window, &Tokens::dark(None));
-    window.run()
+    {
+        zenith::chrome::install(&window);
+        lyrics_demo(&window, &Tokens::dark(None));
+    }
+    slint::run_event_loop()
 }

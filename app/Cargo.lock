@@ -10151,6 +10151,7 @@ dependencies = [
  "slint-build",
  "tokio",
  "windows 0.62.2",
+ "winit",
  "zenith-player",
 ]
 

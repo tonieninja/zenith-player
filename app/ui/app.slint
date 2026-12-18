@@ -3,16 +3,102 @@ import { Theme } from "theme.slint";
 export { Theme }
 export { LyricTile } from "tiles.slint";
 
+// .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
+component Pill inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <string> tip;
+    in property <length> pad-x: 14px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    border-radius: Theme.pill;
+    border-width: 1px;
+    height: 7px * 2 + 17px + 2px;
+    background: touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : Theme.ink-a(0.04);
+    border-color: touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : Theme.ink-a(0.08);
+    animate background, border-color { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    width: inner.preferred-width;
+    inner := HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        y: touch.has-hover ? -1px : 0;
+        animate y { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+        padding-left: root.pad-x + 1px;
+        padding-right: root.pad-x + 1px;
+        spacing: 7px;
+        alignment: center;
+        Image {
+            source: root.icon;
+            width: 17px;
+            height: 17px;
+            y: (parent.height - self.height) / 2;
+            colorize: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        }
+        if root.label != "": Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: Theme.fw-bold;
+            vertical-alignment: center;
+            color: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+        }
+    }
+}
+
+// .win-ctrl-btn; maksymalizacja dostaje mysz od Windows (HTMAXBUTTON), więc stan najechania podaje Rust
+component WinButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size;
+    in property <string> tip;
+    in property <bool> danger;
+    in property <bool> hover-in;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.tip;
+    accessible-action-default => { root.clicked(); }
+    property <bool> hot: touch.has-hover || root.hover-in;
+    width: 46px;
+    background: !root.hot ? transparent : root.danger ? #e81123 : Theme.ink-a(0.08);
+    animate background { duration: 150ms; easing: ease; }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+    }
+    Image {
+        source: root.icon;
+        width: root.size;
+        height: root.size;
+        colorize: !root.hot ? Theme.ink-a(0.75 + Theme.text-boost) : root.danger ? #ffffff : Theme.text-strong;
+        animate colorize { duration: 150ms; easing: ease; }
+    }
+}
+
 component TitleBar inherits Rectangle {
+    in property <bool> is-max;
+    in property <bool> max-hover;
+    out property <length> search-x: search.x;
+    out property <length> search-w: search.width;
+    out property <length> actions-x: actions.x + actions.padding-left;
+    out property <length> max-x: maxbtn.x + controls.x + actions.x;
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
     height: Theme.titlebar-h;
     background: @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
     drop-shadow-offset-y: 8px;
     drop-shadow-blur: 32px;
     drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
     // grid: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr)
+    property <length> actions-w: actions.preferred-width;
+    property <length> rest: root.width - max(root.actions-w, root.width / 4);
+    property <length> col1: max(80px, root.rest / 3);
+    property <length> col2: max(240px, root.rest - root.col1);
     search := Rectangle {
-        x: max(80px, (parent.width - self.width) / 2);
-        width: min(520px, max(240px, parent.width / 2 - 24px));
+        width: min(520px, root.col2 - 24px);
+        x: root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
         y: (parent.height - self.height) / 2;
         height: 36px;
         border-radius: Theme.pill;
@@ -30,6 +116,49 @@ component TitleBar inherits Rectangle {
             font-size: 15px;
             font-weight: Theme.fw-medium;
             vertical-alignment: center;
+        }
+    }
+    actions := HorizontalLayout {
+        x: root.width - self.width;
+        width: max(root.actions-w, root.width / 4);
+        height: root.height;
+        alignment: end;
+        padding-left: 8px;
+        spacing: 8px;
+        Pill {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/venetian-mask.svg");
+            pad-x: 9px;
+            tip: "Private session";
+        }
+        Pill {
+            y: (parent.height - self.height) / 2;
+            icon: @image-url("icons/circle-user.svg");
+            label: "Sign in";
+            tip: "Sign in";
+        }
+        controls := HorizontalLayout {
+            padding-left: 4px;
+            WinButton {
+                icon: @image-url("icons/minus@2.25.svg");
+                size: 14px;
+                tip: "Minimize";
+                clicked => { root.minimize(); }
+            }
+            maxbtn := WinButton {
+                icon: root.is-max ? @image-url("icons/maximize-2@2.25.svg") : @image-url("icons/square@2.25.svg");
+                size: root.is-max ? 13px : 12px;
+                tip: root.is-max ? "Restore" : "Maximize";
+                hover-in: root.max-hover;
+                clicked => { root.toggle-maximize(); }
+            }
+            WinButton {
+                icon: @image-url("icons/x@2.25.svg");
+                size: 15px;
+                danger: true;
+                tip: "Close";
+                clicked => { root.close-window(); }
+            }
         }
     }
     Rectangle {
@@ -67,10 +196,26 @@ component PlayerBar inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "Zenith";
+    no-frame: true;
     preferred-width: 1280px;
     preferred-height: 800px;
-    min-width: 360px;
-    min-height: 400px;
+    min-width: 720px;
+    min-height: 460px;
+    in property <bool> is-max;
+    in property <bool> max-hover;
+    // obszary paska tytułu dla trafień myszy po stronie Windows (przeciąganie, Snap Layouts)
+    out property <length> search-x: bar.search-x;
+    out property <length> search-w: bar.search-w;
+    out property <length> actions-x: bar.actions-x;
+    out property <length> max-x: bar.max-x;
+    callback chrome-moved();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    changed search-x => { root.chrome-moved(); }
+    changed search-w => { root.chrome-moved(); }
+    changed actions-x => { root.chrome-moved(); }
+    changed max-x => { root.chrome-moved(); }
     default-font-family: Theme.font;
     background: Theme.bg-low;
     in property <length> sidebar-w: clamp(180px, self.width * 18%, 280px);
@@ -94,9 +239,14 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-w;
         height: root.player-h;
     }
-    TitleBar {
+    bar := TitleBar {
         x: 0;
         y: 0;
         width: root.width;
+        is-max: root.is-max;
+        max-hover: root.max-hover;
+        minimize => { root.minimize(); }
+        toggle-maximize => { root.toggle-maximize(); }
+        close-window => { root.close-window(); }
     }
 }

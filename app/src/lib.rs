@@ -1,4 +1,6 @@
 pub mod blur;
+#[cfg(windows)]
+pub mod chrome;
 pub mod engine;
 pub mod layers;
 #[cfg(windows)]
