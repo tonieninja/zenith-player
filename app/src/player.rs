@@ -177,6 +177,7 @@ fn refresh(w: &AppWindow) -> Duration {
         }
         SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });
     }
+    crate::playerview::on_tick(w, &track);
     let t = headless::shown_position(&snap);
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
     let playing = !snap.paused && snap.has_source;
@@ -274,6 +275,8 @@ fn on_action(a: &str) {
             now.set_remaining(on);
             save("zenith_show_remaining", if on { "1" } else { "0" }.into());
         }),
+        "open-player" => with_window(crate::playerview::open),
+        "toggle-player" => with_window(crate::playerview::toggle),
         _ => {}
     }
     poke();

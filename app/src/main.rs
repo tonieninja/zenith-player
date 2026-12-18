@@ -218,6 +218,10 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     zenith::shell::install(&window);
     zenith::home::install(&window);
+    zenith::playerview::install(&window);
+    if let Ok(view) = std::env::var("ZENITH_VIEW") {
+        window.global::<zenith::ui::Nav>().invoke_go(view.into());
+    }
     zenith::brand::install(&window, &tokens);
     start_queue();
     zenith_player_lib::first_launch(&args);

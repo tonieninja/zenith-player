@@ -124,6 +124,21 @@ pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }
 
+pub fn upcoming(n: usize) -> (usize, Vec<Value>) {
+    h(|h| {
+        let i = index(&h.plan);
+        let next = h.plan["queue"]
+            .as_array()
+            .map(|q| q.iter().skip(i + 1).take(n).cloned().collect())
+            .unwrap_or_default();
+        (i, next)
+    })
+}
+
+pub fn queue_rev() -> u64 {
+    h(|h| h.queue_rev)
+}
+
 pub fn jump_target(q: &[Value], at: Option<usize>, id: Option<&str>) -> Option<usize> {
     match (at, id) {
         (Some(i), Some(id)) if q.get(i).and_then(|t| t["id"].as_str()) == Some(id) => Some(i),
