@@ -126,6 +126,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         ATTACHED.set(true);
     }
     w.set_is_max(w.window().is_maximized());
+    crate::rescale(&w);
     // SAFETY: h to żywe okno tego wątku
     unsafe {
         crate::engine::set_visible(IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool());
@@ -267,6 +268,11 @@ unsafe extern "system" fn proc(
                 later(move |w| w.set_is_max(max));
             }
             crate::engine::set_visible(!min);
+            // SAFETY: jak wyżej
+            unsafe { DefSubclassProc(h, msg, wp, lp) }
+        }
+        WM_DPICHANGED => {
+            later(crate::rescale);
             // SAFETY: jak wyżej
             unsafe { DefSubclassProc(h, msg, wp, lp) }
         }

@@ -18,3 +18,10 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 `offscreen(|| Komponent::new())` tworzy komponent z `MinimalSoftwareWindow` zamiast okna winit. Piksele daje
 `Window::take_snapshot()`, tym samym rendererem co reszta UI; z tego są kafelki warstw kompozytora (tekst piosenki).
 
+
+## i-slint-renderer-software 1.19.1
+
+- `draw_functions.rs`, `text_coverage`: pokrycie glifów jasnego tekstu przez krzywą ^(1/2,4) przy mieszaniu.
+  swash daje pokrycie liniowe, a WebView2 miesza krawędzie liter prawie w świetle liniowym, więc ten sam napis
+  był o ~29% cieńszy niż we wzorcu (wycinki „Explore” i „Library” w pasku bocznym). Ciemny tekst bez zmian, do
+  kalibracji przy jasnym motywie. Szukać „Zenith:”.

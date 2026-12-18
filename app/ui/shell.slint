@@ -1,0 +1,17 @@
+export global Tr {
+    in property <int> rev;
+    pure callback get(string, int) -> string;
+}
+
+export global Nav {
+    in property <string> tab: "home";
+    in property <bool> can-back;
+    in property <int> forward-depth;
+    in property <bool> collapsed;
+    in-out property <bool> icons;
+    in property <bool> has-taste;
+    in property <bool> authed;
+    in property <string> settings-cat;
+    in property <bool> in-favorites;
+    callback go(string);
+}
