@@ -1,0 +1,526 @@
+// Widok „Co gra” jak PlayerView.tsx i playerView.css: okładka z poświatą, opis, przyciski, zakładki i lista Następne.
+import { Theme } from "theme.slint";
+import { Now } from "player.slint";
+import { Tr } from "shell.slint";
+
+export struct UpRow {
+    title: string,
+    artist: string,
+    time: string,
+    explicit: bool,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+}
+
+export global Playing {
+    // okładka w pikselach ekranu i poświata w ćwierci rozdzielczości, obie liczone w Ruście (src/playerview.rs)
+    in property <image> art;
+    in property <bool> has-art;
+    in property <image> glow;
+    in property <bool> has-glow;
+    // margines rozmycia wokół pudełka poświaty, w pikselach logicznych
+    in property <length> glow-pad;
+    in property <[string]> title-lines;
+    in property <bool> explicit;
+    in property <bool> saved;
+    in property <bool> video-id;
+    in-out property <string> tab: "lyrics";
+    in property <[UpRow]> upnext;
+    callback play-up(int);
+    callback action(string);
+    // bok okładki, szerokość opisu i rozmiar tytułu: Rust dopasowuje do nich obrazy i łamie tytuł
+    callback layout(length, length, length);
+}
+
+global Ease {
+    out property <easing> standard: cubic-bezier(0.25, 1, 0.5, 1);
+    out property <easing> spring: cubic-bezier(0.25, 1, 0.4, 1.2);
+}
+
+component Icon inherits Image {
+    in property <length> size;
+    width: size;
+    height: size;
+    image-fit: contain;
+}
+
+// .explicit-badge: 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
+component Badge inherits Rectangle {
+    in property <length> em;
+    in property <color> tint;
+    width: 1.6 * em;
+    height: 0.75 * em * 1.35 + 2px;
+    border-radius: 3px * Theme.round;
+    border-width: 1px;
+    border-color: tint;
+    Text {
+        text: "E";
+        font-size: 0.75 * root.em;
+        font-weight: Theme.fw-bold;
+        color: root.tint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// .primary-action-btn.is-icon: padding 9/11 wokół ikony 17 px, ramka 1 px, pigułka; hover unosi o 2 px
+component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> on;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    width: 41px;
+    height: 37px;
+    face := Rectangle {
+        property <length> lift: root.hover ? -2px : 0;
+        animate lift { duration: 200ms; easing: Ease.spring; }
+        y: lift;
+        border-radius: Theme.pill;
+        border-width: 1px;
+        border-color: root.on ? Theme.accent-1.with-alpha(0.5) : Theme.ink-a(0.12);
+        background: root.on ? Theme.accent-1.with-alpha(0.2)
+            : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        drop-shadow-offset-y: root.hover ? 8px : 0;
+        drop-shadow-blur: root.hover ? 20px : 0;
+        drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
+        // inset 0 1px 0 rgba(255,255,255,.1)
+        Rectangle {
+            x: parent.border-radius > parent.height / 2 ? parent.height / 2 : parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * self.x;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        Icon {
+            size: 17px;
+            source: root.icon;
+            colorize: root.on ? Theme.accent-1 : Theme.text-primary;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .video-switch: dwa przyciski w pigułce, wciśnięty ma gradient i wewnętrzną ramkę
+component VideoSwitch inherits Rectangle {
+    in property <bool> video;
+    callback pick(bool);
+    width: lay.preferred-width + 2px;
+    height: lay.preferred-height + 2px;
+    border-radius: Theme.pill;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.08);
+    background: #000000.with-alpha(0.35 * Theme.shade);
+    lay := HorizontalLayout {
+        x: 1px;
+        y: 1px;
+        padding: 3px;
+        spacing: 2px;
+        for v in [false, true]: Rectangle {
+            property <bool> pressed: v == root.video;
+            min-width: 62px;
+            preferred-width: max(62px, t.preferred-width + 20px);
+            height: Theme.lh(12px) + 12px;
+            border-radius: Theme.pill;
+            background: pressed ? @linear-gradient(135deg, Theme.ink-a(0.16) 0%, Theme.ink-a(0.07) 100%)
+                : vta.has-hover ? Theme.ink-a(0.06) : transparent;
+            border-width: pressed ? 1px : 0;
+            border-color: Theme.ink-a(0.1);
+            t := Text {
+                text: Tr.get(v ? "modeVideo" : "modeAudio", Tr.rev);
+                font-size: 12px;
+                font-weight: Theme.fw-bold;
+                color: parent.pressed || vta.has-hover ? Theme.text-primary : Theme.text-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            vta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.pick(v); }
+            }
+        }
+    }
+}
+
+// .player-tab: 15 px pogrubione, padding 8/0/13, wybrany ma kreskę 2 px w kolorze akcentu
+component Tab inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    width: t.preferred-width;
+    height: Theme.lh(15px) + 21px;
+    t := Text {
+        y: 8px;
+        height: Theme.lh(15px);
+        text: root.label;
+        font-size: 15px;
+        font-weight: Theme.fw-bold;
+        color: root.active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.ink-a(0.55 + Theme.text-boost);
+        animate color { duration: 160ms; }
+    }
+    if root.active: Rectangle {
+        y: parent.height - 2px;
+        height: 2px;
+        background: Theme.accent-1;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .up-next-item: okładka 44 px, tytuł i wykonawca, czas po prawej; hover podświetla wiersz i pokazuje „graj”
+component UpItem inherits Rectangle {
+    in property <UpRow> item;
+    callback clicked();
+    height: 58px;
+    border-radius: 10px * Theme.round;
+    background: ta.has-hover ? Theme.ink-a(0.07) : transparent;
+    animate background { duration: 160ms; }
+    art := Rectangle {
+        x: 10px;
+        y: 7px;
+        width: 44px;
+        height: 44px;
+        border-radius: root.item.round ? 22px : 8px * Theme.round;
+        background: Theme.ink-a(0.03);
+        clip: true;
+        if root.item.has-cover: Image {
+            source: root.item.cover;
+            width: parent.width;
+            height: parent.height;
+        }
+        if !root.item.round: Rectangle {
+            background: #00000073;
+            opacity: ta.has-hover ? 1 : 0;
+            animate opacity { duration: 160ms; }
+            Icon {
+                size: 18px;
+                source: @image-url("icons/play-fill.svg");
+                colorize: #ffffff;
+            }
+        }
+    }
+    meta := VerticalLayout {
+        x: art.x + art.width + 14px;
+        width: max(0, time.x - self.x - (root.item.time == "" ? 0 : 14px));
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.item.title;
+            font-size: 14px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            if root.item.explicit: Badge {
+                em: 12px;
+                tint: Theme.text-secondary;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: root.item.artist;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+    time := Text {
+        x: root.width - 10px - self.width;
+        width: self.preferred-width;
+        y: (root.height - self.height) / 2;
+        text: root.item.time;
+        font-size: 12.5px;
+        color: Theme.text-muted;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// player-heading-in: przy zmianie utworu opis wjeżdża 6 px z dołu i rozjaśnia się z 0,35
+component Heading inherits Rectangle {
+    in property <string> key;
+    in property <length> w;
+    in property <length> fs;
+    property <duration> t0;
+    property <bool> running;
+    property <float> p: running ? clamp((animation-tick() - t0) / 500ms, 0, 1) : 1;
+    // cubic-bezier(0.25, 1, 0.5, 1) przybliżony krzywą 1-(1-p)^4, bo animation-tick daje czas, nie krzywą
+    property <float> e: 1 - (1 - p) * (1 - p) * (1 - p) * (1 - p);
+    changed key => {
+        t0 = animation-tick();
+        running = true;
+    }
+    Timer {
+        interval: 520ms;
+        running: root.running;
+        triggered => { root.running = false; }
+    }
+    width: w;
+    height: col.preferred-height;
+    opacity: 0.35 + 0.65 * e;
+    col := VerticalLayout {
+        y: 6px * (1 - root.e);
+        width: root.w;
+        for line in Playing.title-lines: Text {
+            height: root.fs * 1.08;
+            text: line;
+            font-size: root.fs;
+            font-weight: Theme.fw-heavy;
+            letter-spacing: -0.03 * root.fs;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // padding 2px 0, margin 4px 0 -2px: wiersz wykonawcy zaczyna się 6 px pod tytułem
+        Rectangle { height: 6px; }
+        HorizontalLayout {
+            height: Theme.lh(16px);
+            spacing: 6px;
+            alignment: start;
+            if Playing.explicit: Badge {
+                em: 16px;
+                tint: Theme.text-secondary;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: Now.artist;
+                font-size: 16px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+                overflow: elide;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component PlayerView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    in property <length> player-h;
+    property <length> gutter: clamp(vw * 3%, 16px, 48px);
+    property <bool> wide: vw >= 1600px;
+    property <bool> narrow: vw <= 1024px;
+    // .content-scrollable rezerwuje 8 px na pasek przewijania
+    property <length> inner-w: max(0, root.width - 2 * gutter - 8px);
+    property <length> inner-h: max(400px, root.height - 44px);
+    property <length> gap: wide ? clamp(vw * 2.8%, 36px, 72px) : clamp(vw * 4.5%, 36px, 88px);
+    property <length> cover-h: max(120px, vh - Theme.titlebar-h - player-h - 264px);
+    // grid-template-columns: 0.8fr 1fr, szeroko 1fr 1.35fr minmax(300px, 0.85fr)
+    property <length> fr: wide ? max(0, inner-w - 2 * gap - max(300px, (inner-w - 2 * gap) * 0.85 / 3.2)) / 2.35 : (inner-w - gap) / 1.8;
+    property <length> col1: narrow ? inner-w : wide ? fr : fr * 0.8;
+    property <length> col2: narrow ? inner-w : wide ? fr * 1.35 : fr;
+    property <length> col3: wide ? inner-w - col1 - col2 - 2 * gap : col2;
+    property <length> x1: gutter;
+    property <length> x2: narrow ? gutter : x1 + col1 + gap;
+    property <length> x3: wide ? x2 + col2 + gap : x2;
+    property <length> cover-w: narrow ? inner-w : min(col1, max(290px, min(cover-h, 640px)));
+    property <length> art-w: narrow ? 132px : min(cover-w, cover-h);
+    property <length> meta-w: narrow ? max(0, inner-w - art-w - 20px) : cover-w;
+    property <length> title-fs: clamp(vw * 1.9%, 22px, 36px);
+    property <string> layout-key: art-w / 1px + "," + meta-w / 1px + "," + title-fs / 1px;
+    init => { Playing.layout(art-w, meta-w, title-fs); }
+    changed layout-key => { Playing.layout(art-w, meta-w, title-fs); }
+    property <bool> episode: false;
+    property <[string]> tabs: wide ? ["upnext", "related", "comments"] : ["lyrics", "upnext", "related", "comments"];
+    property <string> tab: wide && Playing.tab == "lyrics" ? "upnext" : Playing.tab;
+
+    // kolumna okładki stoi na środku obu wierszy siatki; wąsko okładka 132 px i opis obok
+    cover-col := Rectangle {
+        property <length> meta-h: heading.height + (Now.from != "" && !narrow ? 8px + Theme.lh(13px) : 0) + (narrow ? 12px : 18px) + 37px;
+        x: root.x1 + (root.narrow ? 0 : (root.col1 - root.cover-w) / 2);
+        width: root.cover-w;
+        height: root.narrow ? max(root.art-w, meta-h) + 16px : root.art-w + 26px + meta-h;
+        y: 24px + (root.narrow ? 0 : max(0, (root.inner-h - self.height) / 2));
+
+        // .player-view-art: przy pauzie cofa się do 0,93, poświata przygasa i podjeżdża pod okładkę
+        art := Rectangle {
+            // g: 1 gra, 0 pauza; jedna krzywa dla skali okładki i poświaty, bo obie mają 0,7 s i ease-standard
+            property <float> g: Now.playing ? 1 : 0;
+            animate g { duration: 700ms; easing: Ease.standard; }
+            property <float> s: 0.93 + 0.07 * g;
+            property <length> a: root.art-w;
+            width: a;
+            height: a;
+            x: 0;
+            y: root.narrow ? (parent.height - 16px - a) / 2 : 0;
+            // left/top 8%, 84%×86%, translateY(8%); pauza translateY(2%) scale(.92); potem skala całej okładki
+            if Playing.has-glow: Image {
+                property <float> k: parent.s * (0.92 + 0.08 * parent.g);
+                property <length> cy: parent.a * 0.5 + parent.s * (parent.a * 0.01 + (0.02 + 0.06 * parent.g) * parent.a * 0.86);
+                source: Playing.glow;
+                width: (parent.a * 0.84 + 2 * Playing.glow-pad) * k;
+                height: (parent.a * 0.86 + 2 * Playing.glow-pad) * k;
+                x: (parent.a - self.width) / 2;
+                y: cy - self.height / 2;
+                opacity: 0.35 + 0.4 * parent.g;
+            }
+            // 0 22px 44px -18px: cień rzuca prostokąt mniejszy o spread, schowany pod okładką
+            Rectangle {
+                property <length> side: parent.a * parent.s - 36px * parent.s;
+                x: (parent.a - side) / 2;
+                y: (parent.a - side) / 2;
+                width: side;
+                height: side;
+                border-radius: wrap.border-radius;
+                background: #000000;
+                drop-shadow-offset-y: 22px * parent.s;
+                drop-shadow-blur: 44px * parent.s;
+                drop-shadow-color: #000000.with-alpha(0.75 * Theme.shade);
+            }
+            wrap := Rectangle {
+                property <length> side: parent.a * parent.s;
+                x: (parent.a - side) / 2;
+                y: (parent.a - side) / 2;
+                width: side;
+                height: side;
+                border-radius: clamp(parent.a * 6%, 10px, 22px) * Theme.round * parent.s;
+                background: #161821;
+                drop-shadow-offset-y: 1px;
+                drop-shadow-blur: 2px;
+                drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+                clip: true;
+                property <float> h: cover-ta.has-hover ? 1.03 : 1;
+                animate h { duration: 600ms; easing: Ease.spring; }
+                if Playing.has-art: Image {
+                    source: Playing.art;
+                    width: parent.width * parent.h;
+                    height: parent.height * parent.h;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                }
+                // włoskowa krawędź nad obrazkiem, bo ciemna okładka zlewała się z tłem
+                Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                }
+                cover-ta := TouchArea {
+                    scroll-event(e) => {
+                        Now.wheel-volume(e.delta-y, e.modifiers.shift);
+                        accept
+                    }
+                }
+            }
+        }
+
+        meta := VerticalLayout {
+            x: root.narrow ? root.art-w + 20px : 0;
+            y: root.narrow ? (parent.height - 16px - self.height) / 2 : root.art-w + 26px;
+            width: root.meta-w;
+            height: parent.meta-h;
+            alignment: start;
+            heading := Heading {
+                key: Now.title;
+                w: root.meta-w;
+                fs: clamp(root.vw * 1.9%, 22px, 36px);
+            }
+            if Now.from != "" && !root.narrow: HorizontalLayout {
+                padding-top: 8px;
+                height: 8px + Theme.lh(13px);
+                alignment: start;
+                Icon {
+                    size: 14px;
+                    y: (parent.height + 8px - 14px) / 2 + 2px;
+                    source: @image-url("icons/list-music.svg");
+                    colorize: Theme.text-muted.with-alpha(Theme.text-muted.alpha * 0.8 / 255);
+                }
+                Rectangle { width: 6px; }
+                Text {
+                    text: Tr.get("playingFrom", Tr.rev) + " ";
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+                Text {
+                    text: Now.from;
+                    font-size: 13px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            HorizontalLayout {
+                padding-top: root.narrow ? 12px : 18px;
+                spacing: 10px;
+                alignment: start;
+                ActionButton {
+                    icon: Playing.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+                    on: Playing.saved;
+                    clicked => { Playing.action("save"); }
+                }
+                if Playing.video-id: ActionButton {
+                    icon: @image-url("icons/list-plus.svg");
+                    clicked => { Playing.action("add-to-playlist"); }
+                }
+                if Playing.video-id: VideoSwitch {
+                    y: (37px - self.height) / 2;
+                    video: false;
+                    pick(v) => { Playing.action(v ? "video" : "audio"); }
+                }
+                ActionButton {
+                    icon: @image-url("icons/maximize-2.svg");
+                    clicked => { Playing.action("cinema"); }
+                }
+            }
+        }
+    }
+
+    // zakładki: grid-area 1/2 (szeroko 1/3), pod nimi linia 1 px
+    tabs-row := Rectangle {
+        x: root.wide ? root.x3 : root.x2;
+        y: root.narrow ? cover-col.y + cover-col.height : 24px;
+        width: root.wide ? root.col3 : root.col2;
+        height: Theme.lh(15px) + 21px;
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.ink-a(0.08);
+        }
+        HorizontalLayout {
+            spacing: 26px;
+            alignment: start;
+            for t in root.tabs: Tab {
+                label: Tr.get(t == "lyrics" ? (root.episode ? "npDesc" : "lyrics") : t == "upnext" ? "upNext" : t == "related" ? "relatedTab" : "commentsTab", Tr.rev);
+                active: root.tab == t;
+                clicked => { Playing.tab = t; }
+            }
+        }
+    }
+
+    // .player-col-upnext: padding-top 12, lista z marginesem -10 px, żeby podświetlenie wystawało poza kolumnę
+    if root.tab == "upnext": Rectangle {
+        x: tabs-row.x - 10px;
+        y: tabs-row.y + tabs-row.height + 12px;
+        width: tabs-row.width + 20px;
+        height: max(0, root.height - 20px - self.y);
+        if Playing.upnext.length == 0: Text {
+            x: 10px;
+            y: 0;
+            text: Tr.get("upNextEmpty", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+        Flickable {
+            mouse-drag-pan-enabled: false;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                for r[i] in Playing.upnext: UpItem {
+                    item: r;
+                    clicked => { Playing.play-up(i); }
+                }
+            }
+        }
+    }
+}

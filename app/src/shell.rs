@@ -1,5 +1,5 @@
 // Teksty i nawigacja powłoki: activeTab z historią Wstecz/Dalej jak useHistoryNav.
-use crate::ui::{AppWindow, Find, Nav, Tr};
+use crate::ui::{AppWindow, Find, Nav, Now, Tr};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
@@ -54,7 +54,8 @@ thread_local! {
     static HISTORY: RefCell<History> = RefCell::new(History::new("home"));
 }
 
-fn show(nav: &Nav) {
+fn show(w: &AppWindow) {
+    let nav = w.global::<Nav>();
     HISTORY.with(|h| {
         let h = h.borrow();
         let (tab, cat) = match h.now.as_str() {
@@ -67,6 +68,7 @@ fn show(nav: &Nav) {
         nav.set_in_favorites(h.now == "favorites");
         nav.set_can_back(h.can_back());
         nav.set_forward_depth(h.forward_depth() as i32);
+        w.global::<Now>().set_player_open(tab == "player");
     });
 }
 
@@ -91,9 +93,9 @@ pub fn install(w: &AppWindow) {
             "forward" => HISTORY.with(|h| h.borrow_mut().forward()),
             tab => HISTORY.with(|h| h.borrow_mut().open(tab)),
         }
-        show(&nav);
+        show(&w);
     });
-    show(&nav);
+    show(w);
     let find = w.global::<Find>();
     find.set_can_recognize(!cfg!(target_os = "macos"));
     let weak = w.as_weak();

@@ -131,6 +131,23 @@ pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }
 
+/// Numer bieżącego utworu i najwyżej `n` następnych, bez kopiowania całej kolejki.
+pub fn upcoming(n: usize) -> (usize, Vec<Value>) {
+    h(|h| {
+        let i = index(&h.plan);
+        let next = h.plan["queue"]
+            .as_array()
+            .map(|q| q.iter().skip(i + 1).take(n).cloned().collect())
+            .unwrap_or_default();
+        (i, next)
+    })
+}
+
+/// Rośnie przy każdej zmianie kolejki, więc okno porównuje liczbę zamiast list.
+pub fn queue_rev() -> u64 {
+    h(|h| h.queue_rev)
+}
+
 // id chroni przed skokiem w zły utwór, gdy kolejka zmieniła się, zanim telefon dostał stan
 pub fn jump_target(q: &[Value], at: Option<usize>, id: Option<&str>) -> Option<usize> {
     match (at, id) {

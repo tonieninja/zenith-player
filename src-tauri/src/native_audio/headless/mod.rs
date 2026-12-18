@@ -660,6 +660,12 @@ pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
     play_at(i);
 }
 
+/// Okno natywne przeskakuje do utworu `i` obecnej kolejki (lista „Następne”).
+pub fn jump(i: usize) {
+    manual();
+    play_at(i);
+}
+
 fn play_at(i: usize) {
     if crate::cast::live().is_some() {
         cast_at(i);

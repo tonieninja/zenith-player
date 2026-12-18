@@ -226,6 +226,11 @@ fn main() -> Result<(), slint::PlatformError> {
     // ustawienia leżą w bazie, którą otwiera dopiero start silnika
     zenith::shell::install(&window);
     zenith::home::install(&window);
+    zenith::playerview::install(&window);
+    // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
+    if let Ok(view) = std::env::var("ZENITH_VIEW") {
+        window.global::<zenith::ui::Nav>().invoke_go(view.into());
+    }
     zenith::brand::install(&window, &tokens);
     start_queue();
     zenith_player_lib::first_launch(&args);

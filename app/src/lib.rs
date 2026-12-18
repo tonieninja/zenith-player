@@ -10,6 +10,7 @@ pub mod layers;
 #[cfg(windows)]
 pub mod lyrics;
 pub mod player;
+pub mod playerview;
 pub mod shell;
 pub mod shot;
 pub mod theme;

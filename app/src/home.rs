@@ -671,6 +671,8 @@ fn play_from(t: &Value, list: &[Value], from: Option<&str>) {
     };
     headless::play_queue(queue, at, from);
     crate::player::poke();
+    // handleItemClick: wybrany utwór otwiera widok odtwarzacza
+    with_window(crate::playerview::open);
 }
 
 fn play_hero() {

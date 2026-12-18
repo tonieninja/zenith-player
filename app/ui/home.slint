@@ -615,7 +615,7 @@ export component HomeView inherits Rectangle {
     property <length> inner: root.width - pad - 8px;
     // LoadMoreSentinel: jak IntersectionObserver sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
     function near-end() {
-        if Home.more == 1 && -fl.viewport-y + 2 * fl.height > fl.content-height {
+        if Home.more == 1 && -fl.content-y + 2 * fl.height > fl.content-height {
             Home.load-more();
         }
     }
@@ -715,16 +715,16 @@ export component HomeView inherits Rectangle {
                 }
             }
         }
-        changed viewport-y => { root.near-end(); }
+        changed content-y => { root.near-end(); }
         changed content-height => { root.near-end(); }
     }
     // ::-webkit-scrollbar: 8 px, kciuk 4 px w środku, ink 14% (28% na hover)
-    if fl.viewport-height > fl.height: Rectangle {
-        property <float> part: fl.height / fl.viewport-height;
+    if fl.content-height > fl.height: Rectangle {
+        property <float> part: fl.height / fl.content-height;
         x: root.width - 8px + 2px;
         width: 4px;
         height: max(24px, (fl.height - 4px) * part);
-        y: 2px + (fl.height - 4px - self.height) * (-fl.viewport-y / (fl.viewport-height - fl.height));
+        y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
         border-radius: 2px;
         background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
         bar-ta := TouchArea {
@@ -738,7 +738,7 @@ export component HomeView inherits Rectangle {
             }
             moved => {
                 if self.pressed {
-                    fl.viewport-y = max(fl.height - fl.viewport-height, min(0, fl.viewport-y - (self.mouse-y - self.grab) / parent.part));
+                    fl.content-y = max(fl.height - fl.content-height, min(0, fl.content-y - (self.mouse-y - self.grab) / parent.part));
                 }
             }
         }

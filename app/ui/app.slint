@@ -8,7 +8,8 @@ import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf }
+import { PlayerView, Playing, UpRow } from "playerview.slint";
+export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -225,6 +226,15 @@ export component AppWindow inherits Window {
         height: root.height - Theme.titlebar-h - root.player-h;
         vw: root.width;
         vh: root.height;
+    }
+    if Nav.tab == "player": PlayerView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+        player-h: root.player-h;
     }
     Sidebar {
         x: 0;
