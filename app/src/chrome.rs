@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 
 const BUTTON_W: f32 = 46.0;
 const BAR_H: f32 = 52.0;
-const SEARCH_Y: (f32, f32) = ((BAR_H - 36.0) / 2.0, (BAR_H + 36.0) / 2.0);
+const SEARCH_Y: (f32, f32) = ((BAR_H - 39.0) / 2.0, (BAR_H + 39.0) / 2.0);
 
 #[derive(Clone, Copy, Default)]
 struct Areas {
