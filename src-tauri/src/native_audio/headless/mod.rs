@@ -87,6 +87,10 @@ pub fn began() {
 }
 
 async fn resolve(id: &str) -> Option<String> {
+    #[cfg(test)]
+    if id.starts_with("file://") {
+        return Some(id.into());
+    }
     let e = engine()?;
     let own = |t: &Value| t["id"] == id && t["upload"].is_string();
     if h(|h| {
