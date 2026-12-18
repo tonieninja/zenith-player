@@ -30,6 +30,7 @@ struct H {
     queue_rev: u64,
     beats: Option<(String, Option<super::tempo::Tempo>)>,
     next_bpm: Option<(String, Option<f64>)>,
+    resume: Option<f64>,
 }
 
 static H_: Mutex<Option<H>> = Mutex::new(None);
@@ -501,9 +502,16 @@ pub fn action(action: &str) {
         "toggle-play" => {
             if snapshot().paused {
                 if !snapshot().has_source {
-                    let i = h(|h| index(&h.plan));
+                    let (i, at) = h(|h| (index(&h.plan), h.resume.take()));
+                    let manual = MANUAL.load(Ordering::SeqCst);
                     spawn_once(async move {
-                        start_index(i, 0.0, None).await;
+                        let resumed = match at {
+                            Some(t) => resume_at(i, t, manual).await,
+                            None => false,
+                        };
+                        if !resumed {
+                            start_index(i, 0.0, None).await;
+                        }
                         save_state();
                         announce(!snapshot().paused);
                     });
