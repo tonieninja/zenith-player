@@ -798,6 +798,10 @@ impl Device {
             let stop = Arc::new(AtomicBool::new(false));
             let s = stop.clone();
             let mut mixer = Mixer::new(decks.clone(), 48000);
+            // testy bez głośników: surowe f32 stereo 48 kHz po całym łańcuchu efektów
+            let mut tap = std::env::var_os("ZENITH_AUDIO_TAP")
+                .and_then(|p| std::fs::File::create(p).ok())
+                .map(std::io::BufWriter::new);
             std::thread::Builder::new()
                 .name("zaudio-null".into())
                 .spawn(move || {
@@ -806,6 +810,11 @@ impl Device {
                     let mut done = 0u64;
                     while !s.load(Ordering::SeqCst) {
                         mixer.render(&mut buf);
+                        if let Some(t) = tap.as_mut() {
+                            use std::io::Write;
+                            let bytes: Vec<u8> = buf.iter().flat_map(|v| v.to_le_bytes()).collect();
+                            let _ = t.write_all(&bytes);
+                        }
                         done += 480;
                         let due = start + Duration::from_micros(done * 1_000_000 / 48000);
                         if let Some(w) = due.checked_duration_since(Instant::now()) {
