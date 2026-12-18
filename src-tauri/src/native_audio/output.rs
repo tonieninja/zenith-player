@@ -285,6 +285,7 @@ impl Mixer {
     }
 
     pub fn render(&mut self, out: &mut [f32]) -> bool {
+        crate::crash::audio_beat();
         out.fill(0.0);
         self.sync_eq();
         self.sync_peq();
@@ -656,6 +657,7 @@ pub fn start() -> bool {
             let mut dev: Option<Opened> = None;
             let mut idle_since: Option<Instant> = None;
             let mut gone: Option<String> = None;
+            let (mut stall, mut tick) = (Stall::default(), Instant::now());
             loop {
                 let playing = any_playing(&decks);
                 if playing {
@@ -703,6 +705,18 @@ pub fn start() -> bool {
                         }
                     }
                 }
+                // po uśpieniu komputera pętla budzi się po długiej przerwie, która nie jest zawieszeniem
+                let watching = playing && dev.is_some() && tick.elapsed() < Duration::from_secs(3);
+                tick = Instant::now();
+                match stall.check(crate::crash::audio_beats(), tick, watching) {
+                    Some((true, d)) => crate::crash::audio_hang(d),
+                    Some((false, d)) => crate::diag::warn(format!(
+                        "{} audio output is back after {:.1} s",
+                        crate::crash::HANG,
+                        d.as_secs_f64()
+                    )),
+                    None => {}
+                }
                 // blokada uśpienia żyje tyle co otwarte urządzenie, czyli do 4 s po pauzie, jak na Windows
                 crate::sleep_inhibit::hold(dev.is_some() && !fake);
                 let wait = if dev.is_some() || playing {
@@ -718,6 +732,35 @@ pub fn start() -> bool {
         })
         .ok();
     true
+}
+
+/// Wywołanie zwrotne wyjścia stoi, gdy licznik buforów nie rośnie mimo grania: sterownik albo zakleszczenie w mikserze.
+#[derive(Default)]
+struct Stall {
+    n: u64,
+    since: Option<Instant>,
+    told: bool,
+}
+
+impl Stall {
+    const LIMIT: Duration = Duration::from_secs(10);
+
+    /// `Some((true, ile))` to nowe zawieszenie, `Some((false, ile))` powrót po zgłoszonym.
+    fn check(&mut self, n: u64, now: Instant, watching: bool) -> Option<(bool, Duration)> {
+        if !watching || n != self.n {
+            let since = self.since.unwrap_or(now);
+            let back = std::mem::take(&mut self.told).then(|| (false, now - since));
+            // zegar rusza od pierwszego sprawdzenia, w którym coś gra, a nie od pauzy
+            (self.n, self.since) = (n, watching.then_some(now));
+            return back;
+        }
+        let since = *self.since.get_or_insert(now);
+        if !self.told && now - since > Self::LIMIT {
+            self.told = true;
+            return Some((true, now - since));
+        }
+        None
+    }
 }
 
 fn probe_device() -> Option<u32> {
@@ -1169,6 +1212,28 @@ mod tests {
         // ten sam sprzęt po zmianie formatu albo chwilowym błędzie
         assert!(!lost(Some("Buds"), Some("Buds"), &list(&[])));
         assert!(!lost(None, speakers, &list(&["Speakers"])));
+    }
+
+    #[test]
+    fn a_stalled_output_is_told_once_and_its_return_too() {
+        let t0 = Instant::now();
+        let at = |s: u64| t0 + Duration::from_secs(s);
+        let mut s = Stall::default();
+        assert_eq!(s.check(1, at(0), true), None);
+        assert_eq!(s.check(1, at(9), true), None);
+        assert_eq!(
+            s.check(1, at(11), true),
+            Some((true, Duration::from_secs(11)))
+        );
+        assert_eq!(s.check(1, at(20), true), None, "one report per stall");
+        assert_eq!(
+            s.check(2, at(21), true),
+            Some((false, Duration::from_secs(21)))
+        );
+        // pauza i przerwa po uśpieniu zerują zegar zamiast liczyć je jako zawieszenie
+        assert_eq!(s.check(2, at(40), false), None);
+        assert_eq!(s.check(2, at(45), true), None);
+        assert_eq!(s.check(2, at(52), true), None);
     }
 
     #[test]
