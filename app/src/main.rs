@@ -25,6 +25,13 @@ fn apply(window: &AppWindow, t: &Tokens) {
     g.set_warn(t.warn.to_slint());
     g.set_primary(t.primary.to_slint());
     g.set_on_primary(t.on_primary.to_slint());
+    let edge = zenith::theme::rgb(if t.dark { 0 } else { 0xffffff });
+    let back: Vec<slint::Color> = zenith::theme::backdrop(t)
+        .iter()
+        .map(|c| c.to_slint())
+        .collect();
+    g.set_back(slint::ModelRc::new(slint::VecModel::from(back)));
+    g.set_primary_2(zenith::theme::mix(t.primary, 0.87, edge).to_slint());
     g.set_accent_1(t.accent_1.to_slint());
     g.set_accent_2(t.accent_2.to_slint());
     g.set_accent_fill(t.accent_fill.to_slint());
@@ -218,6 +225,7 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     // ustawienia leżą w bazie, którą otwiera dopiero start silnika
     zenith::shell::install(&window);
+    zenith::home::install(&window);
     zenith::brand::install(&window, &tokens);
     start_queue();
     zenith_player_lib::first_launch(&args);

@@ -313,6 +313,33 @@ pub async fn ytm_browse_page(
     .await
 }
 
+/// Język zapytań okna natywnego: ten sam, w którym pokazuje teksty.
+pub fn native_lang() -> String {
+    crate::prefs::value("zenith_lang")
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| "en".into())
+}
+
+/// Czy okno natywne pyta z sesją konta; ten sam test co ytm_signed_in dla okna głównego.
+pub fn native_signed_in() -> bool {
+    let cookie = crate::ytm_api::resolve_cookies_public();
+    !crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0).is_empty()
+}
+
+/// Strona browse dla okna natywnego, z sesją jak okno główne; kształt taki sam, jaki dostaje JS.
+pub async fn browse_native(
+    browse_id: Option<String>,
+    params: Option<String>,
+    continuation: Option<String>,
+    visitor: Option<String>,
+) -> Result<Value, String> {
+    let lang = native_lang();
+    let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
+    let labels = Labels::of(&lang);
+    let page = browse_page(&ctx, &labels, browse_id, params, continuation, visitor).await?;
+    serde_json::to_value(page).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn ytm_mood_groups(webview: Webview, lang: String) -> Result<Vec<MoodGroup>, String> {
     let ctx = Ctx::new(&webview, &lang)?;

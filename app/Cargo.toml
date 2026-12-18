@@ -33,6 +33,8 @@ windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Di
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 # krzywa pokrycia glifów jak w Chromium, vendor/PATCHES.md
 i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
+# oś opsz z rozmiaru czcionki jak font-optical-sizing w Chromium, vendor/PATCHES.md
+i-slint-core = { path = "vendor/i-slint-core" }
 # te same łatki co src-tauri, bo [patch] działa tylko w korzeniu przestrzeni roboczej
 wry = { path = "../src-tauri/vendor/wry" }
 tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }

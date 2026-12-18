@@ -1,6 +1,5 @@
 // Pasek odtwarzacza okna natywnego: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
 use crate::ui::{AppWindow, Now};
-use serde_json::Value;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::cell::RefCell;
 use std::time::Duration;
@@ -139,21 +138,6 @@ pub fn set_glows(w: &AppWindow) {
     now.set_glow_repeat_one(icon(include_bytes!("../ui/icons/repeat-1.svg")));
 }
 
-fn cover_url(track: &Value) -> String {
-    let own = ["coverSmall", "cover", "coverLarge"]
-        .iter()
-        .find_map(|k| track[k].as_str().filter(|s| !s.is_empty()));
-    match (own, track["id"].as_str()) {
-        (Some(u), _) => u.to_string(),
-        // plik z dysku: id z „L” na końcu, okładkę czyta Rust z tagów
-        (None, Some(id)) if id.len() == 11 && id.ends_with('L') => {
-            format!("{}{id}", cover_cache::LOCAL)
-        }
-        (None, Some(id)) if id.len() == 11 => format!("https://i.ytimg.com/vi/{id}/mqdefault.jpg"),
-        _ => String::new(),
-    }
-}
-
 fn load_cover(url: String, px: u32) {
     zp::rt::spawn(async move {
         let img = cover_cache::get(px, url.clone()).await.ok().and_then(|b| {
@@ -192,7 +176,7 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_artist(track["artist"].as_str().unwrap_or("").into());
         let from = headless::plan_value("playingFrom");
         now.set_from(from.as_str().unwrap_or("").into());
-        let url = cover_url(&track);
+        let url = crate::covers::url(&track, crate::covers::Size::Small);
         let px = if w.window().scale_factor() * 56.0 > 120.0 {
             240
         } else {
@@ -269,7 +253,7 @@ fn tick() {
 }
 
 /// Odświeża pasek od razu po własnym kliknięciu, bez czekania na zegar.
-fn poke() {
+pub fn poke() {
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
 }
 

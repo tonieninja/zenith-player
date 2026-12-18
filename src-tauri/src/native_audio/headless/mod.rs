@@ -644,6 +644,22 @@ fn set_volume(v: f64) {
     now_playing(true);
 }
 
+/// Okno natywne gra nową kolejkę od utworu `i`; `from` to nazwa półki, z której ją puszczono.
+pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
+    manual();
+    h(|h| {
+        h.plan["queue"] = Value::from(queue);
+        h.plan["index"] = Value::from(i as u64);
+        h.plan["offset"] = Value::from(0);
+        h.plan["shuffle"] = Value::from(false);
+        h.plan["playingFrom"] = from.map_or(Value::Null, Value::from);
+        h.queue_rev += 1;
+        h.fade_started_for = None;
+        h.prefetched_for = None;
+    });
+    play_at(i);
+}
+
 fn play_at(i: usize) {
     if crate::cast::live().is_some() {
         cast_at(i);

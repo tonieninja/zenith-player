@@ -21,6 +21,10 @@ export global Theme {
     in property <color> warn: #f5c96a;
     in property <color> primary: #ffffff;
     in property <color> on-primary: #07070b;
+    // color-mix(primary 87%, #000) w ciemnym motywie, z białym w jasnym
+    in property <color> primary-2: #dedede;
+    // tło okna policzone w theme.rs::backdrop, od góry do dołu
+    in property <[color]> back: [#0a0b10, #090a0e, #08090d, #07080c, #06070b];
     in property <color> accent-1: #7eb4ff;
     in property <color> accent-2: #4d8cff;
     in property <color> accent-fill: #4d8cff;
@@ -31,6 +35,10 @@ export global Theme {
     // rgb(var(--ink) / a)
     public pure function ink-a(a: float) -> color {
         return ink.with-alpha(a);
+    }
+    // line-height: normal w Chromium: ascent i descent Segoe UI Variable (2210 i 514 na 2048) zaokrąglone osobno
+    public pure function lh(size: length) -> length {
+        return (Math.round(size / 1px * 2210 / 2048) + Math.round(size / 1px * 514 / 2048)) * 1px;
     }
     // color-mix(in srgb, c p%, transparent)
     public pure function fade(c: color, p: float) -> color {

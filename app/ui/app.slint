@@ -7,7 +7,8 @@ import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find } from "search.slint";
-export { Now, Brand, Tr, Nav, Find }
+import { HomeView, Home, Card, Shelf } from "home.slint";
+export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -187,12 +188,43 @@ export component AppWindow inherits Window {
     changed sidebar-w => { Brand.needed(); }
     in property <length> sidebar-w: icons ? 80px : clamp(self.width * 18%, 180px, 280px);
     in property <length> player-h: clamp(self.height * 9%, 80px, 108px);
+    // pomiar napisu dla łamania wierszy w Ruście (tytuł karty Głównej ma line-height 1,05)
+    in property <string> probe-text;
+    in property <length> probe-size: 16px;
+    in property <int> probe-weight: 400;
+    in property <length> probe-spacing;
+    out property <length> probe-w: probe.preferred-width;
+    probe := Text {
+        visible: false;
+        text: root.probe-text;
+        font-size: root.probe-size;
+        font-weight: root.probe-weight;
+        letter-spacing: root.probe-spacing;
+    }
 
     Rectangle {
-        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.94) 0%, Theme.bg-low.with-alpha(0.98) 100%);
+        background: @linear-gradient(180deg, Theme.back[0] 0%, Theme.back[1] 25%, Theme.back[2] 50%, Theme.back[3] 75%, Theme.back[4] 100%);
+    }
+    // radialne rozjaśnienia .glass-static-backdrop: promień to procent odległości do najdalszego rogu
+    property <length> corner: sqrt(pow(self.width / 1px / 2, 2) + pow(self.height / 1px * 0.82, 2)) * 1px;
+    property <length> glow-r1: root.corner * 0.30;
+    property <length> glow-r2: root.corner * 0.26;
+    property <length> mid-x: root.width / 2;
+    property <length> glow-y1: root.height * 0.18;
+    property <length> glow-y2: root.height * 0.82;
+    Rectangle {
+        background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
     }
     Rectangle {
-        background: @linear-gradient(180deg, Theme.bg-low.with-alpha(0.4) 0%, Theme.bg-low.with-alpha(0.85) 100%);
+        background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
+    }
+    if Nav.tab == "home": HomeView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
     }
     Sidebar {
         x: 0;
