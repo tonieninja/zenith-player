@@ -111,10 +111,29 @@ async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
             .await
             .map_err(|_| "recBlocked")?;
         if let Some(found) = ask(&uri, ms).await? {
+            // wykluczenie własnego procesu nie działa, gdy dźwięk Zenitha wraca przez mikser (VoiceMeeter)
+            let own = crate::native_audio::headless::playing_now();
+            if own.is_some_and(|(title, artist)| same_song(&found, &title, &artist)) {
+                return Err("recOwn");
+            }
             return Ok(found);
         }
     }
     Err(if loud { "recNone" } else { "recSilence" })
+}
+
+fn same_song(f: &Found, title: &str, artist: &str) -> bool {
+    let key = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let first = |s: &str| key(s.split([',', '&', '•']).next().unwrap_or(s));
+    let near =
+        |a: String, b: String| a.len() >= 2 && b.len() >= 2 && (a.contains(&b) || b.contains(&a));
+    // YouTube dopisuje „(Official Video)”, a Shazam „feat. …”, więc wystarczy, że jeden tytuł zawiera drugi
+    near(key(&f.title), key(title)) && near(first(&f.artist), first(artist))
 }
 
 /// Idzie sam odcisk: bez nagrania, położenia, strefy czasowej i konta.
@@ -183,6 +202,27 @@ fn found(answer: &Value) -> Option<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_song_zenith_plays_is_told_apart_from_another() {
+        let f = |title: &str, artist: &str| Found {
+            title: title.into(),
+            artist: artist.into(),
+        };
+        let on = f("On & On (feat. Daniel Levi)", "Cartoon, Jéja");
+        assert!(same_song(&on, "On & On", "Cartoon • Jéja"));
+        assert!(same_song(
+            &f("Blue", "Eiffel 65"),
+            "Blue (Da Ba Dee) [Official Video]",
+            "Eiffel 65"
+        ));
+        assert!(!same_song(&on, "Mortals", "Warriyo"));
+        assert!(!same_song(
+            &f("On & On", "Someone Else"),
+            "On & On",
+            "Cartoon"
+        ));
+    }
 
     #[test]
     fn answer_without_a_track_is_no_match() {

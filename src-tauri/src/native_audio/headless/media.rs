@@ -9,6 +9,19 @@ pub(super) fn unix_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Tytuł i wykonawca tego, co właśnie gra; okno wysyła tu kolejkę przy każdej zmianie.
+pub fn playing_now() -> Option<(String, String)> {
+    let s = snapshot();
+    if !s.has_source || s.paused {
+        return None;
+    }
+    let t = h(|h| h.plan["queue"][index(&h.plan)].clone());
+    Some((
+        t["title"].as_str()?.to_string(),
+        t["artist"].as_str()?.to_string(),
+    ))
+}
+
 /// Bez okna głównego mini odtwarzacz i nakładki biorą utwór i zegar stąd; między zmianami wystarczy co 5 s.
 pub fn now_playing(force: bool) {
     // spóźniony wpis z Rusta przełączyłby mini w tryb bez okna, choć okno już wróciło
