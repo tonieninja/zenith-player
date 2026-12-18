@@ -8,9 +8,19 @@ repository = "https://github.com/tonieninja/zenith-player"
 publish = false
 
 [dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06"] }
+raw-window-handle = "0.6"
+
+[build-dependencies]
+slint-build = "=1.19.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+
+[patch.crates-io]
+# pasy zamiast bufora wielkości okna, vendor/PATCHES.md
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 
 [lints.clippy]
 # każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76)
@@ -22,3 +32,4 @@ strip = true
 
 # osobno od src-tauri do czasu usunięcia Tauri (etap 6 w PLAN-SLINT.md)
 [workspace]
+exclude = ["vendor"]

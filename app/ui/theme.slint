@@ -1,0 +1,46 @@
+// Tokeny z src/theme.css i src/styles/base.css; kolory ustawia Rust (src/theme.rs), tu są wartości ciemnego motywu.
+export global Theme {
+    in property <bool> dark: true;
+    in property <color> ink: #ffffff;
+    in property <float> shade: 1;
+    in property <float> lift: 1;
+    in property <float> round: 1;
+    in property <color> bg: #0a0b10;
+    in property <color> bg-low: #06070b;
+    in property <color> bar: #101219;
+    in property <color> raised: #1b1d26;
+    in property <color> raised-2: #23252f;
+    in property <color> text-strong: #ffffff;
+    in property <color> text-primary: #f4f6ff;
+    in property <color> text-secondary: #f4f6ffd1;
+    in property <color> text-muted: #f4f6ff8c;
+    in property <color> danger: #ff8f8a;
+    in property <color> ok: #7ce8a0;
+    in property <color> warn: #f5c96a;
+    in property <color> primary: #ffffff;
+    in property <color> on-primary: #07070b;
+    in property <color> accent-1: #7eb4ff;
+    in property <color> accent-2: #4d8cff;
+    in property <color> accent-fill: #4d8cff;
+    in property <color> on-accent: #0a0c12;
+    in property <string> font: "Segoe UI Variable Display";
+    in property <string> lyrics-font: "Outfit";
+
+    // rgb(var(--ink) / a)
+    public pure function ink-a(a: float) -> color {
+        return ink.with-alpha(a);
+    }
+    // color-mix(in srgb, c p%, transparent)
+    public pure function fade(c: color, p: float) -> color {
+        return c.with-alpha(c.to-hsv().alpha * p);
+    }
+
+    out property <length> titlebar-h: 52px;
+    out property <length> pill: 999px;
+    out property <length> card-radius: 20px;
+    out property <int> fw-medium: 500;
+    out property <int> fw-semi: 600;
+    out property <int> fw-bold: 700;
+    out property <int> fw-heavy: 800;
+    out property <int> fw-black: 900;
+}

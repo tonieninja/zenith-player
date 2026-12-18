@@ -1,0 +1,101 @@
+// Powłoka okna 1:1 z src/styles/base.css, titlebar.css, sidebar.css i playerBar.css.
+import { Theme } from "theme.slint";
+export { Theme }
+
+component TitleBar inherits Rectangle {
+    height: Theme.titlebar-h;
+    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
+    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: 32px;
+    drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
+    // grid: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr)
+    search := Rectangle {
+        x: max(80px, (parent.width - self.width) / 2);
+        width: min(520px, max(240px, parent.width / 2 - 24px));
+        y: (parent.height - self.height) / 2;
+        height: 36px;
+        border-radius: Theme.pill;
+        background: Theme.ink-a(0.044);
+        border-width: 1px;
+        border-color: Theme.fade(Theme.accent-2, 0.14);
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        Text {
+            x: 48px;
+            height: parent.height;
+            text: "Search Zenith…";
+            color: Theme.text-muted;
+            font-size: 15px;
+            font-weight: Theme.fw-medium;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.fade(Theme.accent-2, 0.12);
+    }
+}
+
+component Sidebar inherits Rectangle {
+    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
+    drop-shadow-offset-x: 4px;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #000000.with-alpha(0.3 * Theme.shade);
+    Text {
+        x: 16px + 12px;
+        y: 28px;
+        height: 24px;
+        text: "ZENITH";
+        letter-spacing: 6px;
+        font-size: 20px;
+        font-weight: Theme.fw-heavy;
+        color: Theme.primary;
+    }
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.ink-a(0.07);
+    }
+}
+
+component PlayerBar inherits Rectangle {
+    background: Theme.bar.with-alpha(0.96);
+}
+
+export component AppWindow inherits Window {
+    title: "Zenith";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 360px;
+    min-height: 400px;
+    default-font-family: Theme.font;
+    background: Theme.bg-low;
+    in property <length> sidebar-w: clamp(180px, self.width * 18%, 280px);
+    in property <length> player-h: clamp(80px, self.height * 9%, 108px);
+
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg.with-alpha(0.94) 0%, Theme.bg-low.with-alpha(0.98) 100%);
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, Theme.bg-low.with-alpha(0.4) 0%, Theme.bg-low.with-alpha(0.85) 100%);
+    }
+    Sidebar {
+        x: 0;
+        y: Theme.titlebar-h;
+        width: root.sidebar-w;
+        height: root.height - Theme.titlebar-h;
+    }
+    PlayerBar {
+        x: root.sidebar-w;
+        y: root.height - root.player-h;
+        width: root.width - root.sidebar-w;
+        height: root.player-h;
+    }
+    TitleBar {
+        x: 0;
+        y: 0;
+        width: root.width;
+    }
+}

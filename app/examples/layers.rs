@@ -124,53 +124,9 @@ fn main() -> windows::core::Result<()> {
 }
 
 fn shot(hwnd: HWND, id: usize) {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::Storage::Xps::{PrintWindow, PRINT_WINDOW_FLAGS};
-    let Ok(dir) = std::env::var("SHOT") else {
-        return;
-    };
-    // SAFETY: DIB w·h 32-bit, czytamy dokładnie tyle bajtów; obiekty GDI zwalniane przed wyjściem
-    unsafe {
-        let _ = KillTimer(Some(hwnd), id);
-        let mut r = RECT::default();
-        let _ = GetClientRect(hwnd, &mut r);
-        let (w, h) = (r.right, r.bottom);
-        let bmi = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: 40,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let dc = CreateCompatibleDC(None);
-        let mut bits = std::ptr::null_mut();
-        let Ok(bmp) = CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) else {
-            return;
-        };
-        let old = SelectObject(dc, bmp.into());
-        // 1 = tylko obszar klienta, 2 = z treścią DirectComposition
-        let _ = PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(3));
-        let px = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize);
-        let mut f = Vec::with_capacity(54 + px.len());
-        f.extend_from_slice(b"BM");
-        f.extend_from_slice(&((54 + px.len()) as u32).to_le_bytes());
-        f.extend_from_slice(&[0; 4]);
-        f.extend_from_slice(&54u32.to_le_bytes());
-        f.extend_from_slice(&40u32.to_le_bytes());
-        f.extend_from_slice(&w.to_le_bytes());
-        f.extend_from_slice(&(-h).to_le_bytes());
-        f.extend_from_slice(&1u16.to_le_bytes());
-        f.extend_from_slice(&32u16.to_le_bytes());
-        f.extend_from_slice(&[0; 24]);
-        f.extend_from_slice(px);
-        let _ = std::fs::write(format!("{dir}/shot-{id}.bmp"), f);
-        SelectObject(dc, old);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(dc);
+    if let Ok(dir) = std::env::var("SHOT") {
+        // SAFETY: zegar należy do tego okna
+        let _ = unsafe { KillTimer(Some(hwnd), id) };
+        let _ = zenith::shot::window(hwnd, &format!("{dir}/shot-{id}.png"));
     }
 }
