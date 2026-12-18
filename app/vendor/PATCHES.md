@@ -32,3 +32,8 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
   logicznych, tak jak `font-optical-sizing: auto` w Chromium. Bez tego Segoe UI Variable zostaje na domyślnym 10,5
   i duże napisy mają inne odstępy: tytuł karty Głównej (44 px) był w jednej linii o 6,5 px szerszy, w drugiej o 4 px
   węższy niż we wzorcu. Szukać „Zenith:”.
+
+## Kółko myszy (winitwindowadapter.rs)
+
+Na Windows ząbek kółka przewija o 100/3 px na linię razy `SPI_GETWHEELSCROLLLINES`, jak Chromium (domyślnie
+100 px). Slint brał stałe 60 px i ignorował ustawienie systemu. Inne systemy bez zmian. Szukać „Zenith:”.

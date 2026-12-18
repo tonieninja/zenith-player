@@ -613,9 +613,19 @@ export component HomeView inherits Rectangle {
     property <length> pad: clamp(vw * 1.5%, 8px, 24px);
     property <length> gutter: clamp(vw * 3%, 16px, 48px);
     property <length> inner: root.width - pad - 8px;
+    // LoadMoreSentinel: jak IntersectionObserver sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
+    function near-end() {
+        if Home.more == 1 && -fl.viewport-y + 2 * fl.height > fl.content-height {
+            Home.load-more();
+        }
+    }
+    property <int> more: Home.more;
+    changed more => { root.near-end(); }
     fl := Flickable {
         width: root.width;
         height: root.height;
+        // w przeglądarce przeciąganie myszą nie przewija, a wciśnięcie trafia od razu w kartę
+        mouse-drag-pan-enabled: false;
         content-width: root.width;
         content-height: col.preferred-height;
         col := VerticalLayout {
@@ -705,12 +715,8 @@ export component HomeView inherits Rectangle {
                 }
             }
         }
-        // LoadMoreSentinel: dociąga kolejną stronę, gdy koniec listy jest bliżej niż ekran
-        changed viewport-y => {
-            if Home.more == 1 && -self.viewport-y + 2 * self.height > self.viewport-height {
-                Home.load-more();
-            }
-        }
+        changed viewport-y => { root.near-end(); }
+        changed content-height => { root.near-end(); }
     }
     // ::-webkit-scrollbar: 8 px, kciuk 4 px w środku, ink 14% (28% na hover)
     if fl.viewport-height > fl.height: Rectangle {
