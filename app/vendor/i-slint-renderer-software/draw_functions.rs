@@ -112,8 +112,38 @@ pub(super) fn draw_texture_line(
         let contiguous = delta == Fixed::from_integer(1)
             && alpha == 0xff
             && has_contiguous_path(format, colorize);
+        // Zenith: skalowany obraz próbkowany dwuliniowo jak w przeglądarce, najbliższy sąsiad szarpał animacje skali
+        let smooth = (delta.0.abs() != 256 || dy.0 != 256)
+            && colorize.alpha() == 0
+            && matches!(
+                format,
+                TexturePixelFormat::Rgb
+                    | TexturePixelFormat::Rgba
+                    | TexturePixelFormat::RgbaPremultiplied
+            );
+        let (y0, y1, fy) = {
+            let (h, d) = (source_size.height, dy.0);
+            let y = ((row.0 % (h << 8)) + d / 2 - 128).clamp(0, (h - 1) << 8);
+            ((y >> 8) as usize, ((y >> 8) + 1).min(h - 1) as usize, (y & 255) as u32)
+        };
         while begin < len {
-            if contiguous {
+            if smooth {
+                let w = source_size.width;
+                for pix in &mut line_buffer[begin..end] {
+                    let x = (pos.0 + delta.0 / 2 - 128).clamp(0, (w - 1) << 8);
+                    let (x0, x1) = ((x >> 8) as usize, ((x >> 8) + 1).min(w - 1) as usize);
+                    let at = |xx: usize, yy: usize| {
+                        premultiplied_at(format, data, (yy * pixel_stride as usize + xx) * bpp)
+                    };
+                    let c = bilinear(
+                        [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)],
+                        (x & 255) as u32,
+                        fy,
+                    );
+                    blend_scaled(pix, c, alpha);
+                    pos += delta;
+                }
+            } else if contiguous {
                 draw_contiguous_pixels(
                     &mut line_buffer[begin..end],
                     format,
@@ -732,6 +762,42 @@ pub(super) fn draw_rounded_rectangle_line(
 }
 
 // a is between 0 and 255. When 0, we get color1, when 255 we get color2
+/// Zenith: piksel obrazu jako premultiplied RGBA, żeby przezroczyste brzegi nie ciemniały przy mieszaniu.
+#[inline(always)]
+fn premultiplied_at(format: TexturePixelFormat, data: &[u8], i: usize) -> [u32; 4] {
+    match format {
+        TexturePixelFormat::Rgb => [data[i] as u32, data[i + 1] as u32, data[i + 2] as u32, 255],
+        TexturePixelFormat::Rgba => {
+            let a = data[i + 3] as u32;
+            [data[i] as u32 * a / 255, data[i + 1] as u32 * a / 255, data[i + 2] as u32 * a / 255, a]
+        }
+        _ => [data[i] as u32, data[i + 1] as u32, data[i + 2] as u32, data[i + 3] as u32],
+    }
+}
+
+/// Zenith: średnia czterech sąsiadów z wagami 0..256 w poziomie i pionie.
+#[inline(always)]
+fn bilinear(p: [[u32; 4]; 4], fx: u32, fy: u32) -> [u32; 4] {
+    let mut out = [0u32; 4];
+    for (c, o) in out.iter_mut().enumerate() {
+        let top = p[0][c] * (256 - fx) + p[1][c] * fx;
+        let bottom = p[2][c] * (256 - fx) + p[3][c] * fx;
+        *o = (top * (256 - fy) + bottom * fy + (1 << 15)) >> 16;
+    }
+    out
+}
+
+#[inline(always)]
+fn blend_scaled(pix: &mut impl TargetPixel, c: [u32; 4], alpha: u8) {
+    let k = alpha as u32;
+    let [r, g, b, a] = c.map(|v| (v * k / 255) as u8);
+    match a {
+        0 => {}
+        0xff => *pix = TargetPixel::from_rgb(r, g, b),
+        _ => pix.blend(PremultipliedRgbaColor { alpha: a, red: r, green: g, blue: b }),
+    }
+}
+
 pub(super) fn interpolate_color(
     a: u32,
     color1: PremultipliedRgbaColor,
@@ -2266,4 +2332,15 @@ fn clipped_line_does_not_depend_on_split() {
             }
         }
     }
+}
+
+#[test]
+fn bilinear_halfway_is_the_mean() {
+    let black = [0, 0, 0, 255];
+    let white = [255, 255, 255, 255];
+    assert_eq!(bilinear([black, white, black, white], 128, 0), [128, 128, 128, 255]);
+    assert_eq!(bilinear([black, white, black, white], 0, 200), black);
+    // przezroczysty sąsiad nie przyciemnia koloru po odjęciu alfy
+    let clear = premultiplied_at(TexturePixelFormat::Rgba, &[255, 0, 0, 0], 0);
+    assert_eq!(bilinear([white, clear, white, clear], 128, 0), [128, 128, 128, 128]);
 }
