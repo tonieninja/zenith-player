@@ -174,6 +174,13 @@ pub fn value(key: &str) -> Option<String> {
     .ok()
 }
 
+pub fn put(key: &str, value: &str) {
+    let changes = HashMap::from([(key.to_string(), Some(value.to_string()))]);
+    if let Err(e) = crate::db::with(|c| apply(c, changes)) {
+        crate::diag::warn(format!("[Zenith] pref {key} not saved: {e}"));
+    }
+}
+
 pub fn plugin_on(id: &str) -> bool {
     plugin_flag(id) == Some(true)
 }

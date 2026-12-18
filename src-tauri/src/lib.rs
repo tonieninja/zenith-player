@@ -8,7 +8,7 @@ mod backup;
 mod browser_cookies;
 mod cast;
 mod comments;
-mod cover_cache;
+pub mod cover_cache;
 mod crash;
 mod crash_send;
 mod db;

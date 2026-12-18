@@ -61,6 +61,10 @@ pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>
     (disk, ext)
 }
 
+pub fn shown_position(s: &crate::native_audio::Snapshot) -> f64 {
+    h(|h| h.resume).filter(|_| !s.has_source).unwrap_or(s.t)
+}
+
 pub fn resume_saved() {
     let Some(p) = state_path() else { return };
     let (disk, ext) = {

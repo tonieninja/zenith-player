@@ -45,6 +45,10 @@ impl host::Ui for SlintUi {
     }
 }
 
+pub fn visible() -> bool {
+    VISIBLE.load(Ordering::Relaxed)
+}
+
 pub fn set_visible(v: bool) {
     VISIBLE.store(v, Ordering::Relaxed);
 }

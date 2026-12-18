@@ -259,6 +259,10 @@ pub fn snapshot() -> Snapshot {
         .unwrap_or_default()
 }
 
+pub fn master_volume() -> f64 {
+    with(|st| st.master).unwrap_or(0.8)
+}
+
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let e = engine()?;
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
