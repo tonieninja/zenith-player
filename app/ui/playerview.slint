@@ -57,6 +57,170 @@ export global Lyrics {
     callback wheel(length);
     // prostokąt szyny w px logicznych okna; szerokość 0 chowa szynę
     callback area(length, length, length, length);
+    // LyricsSearch: pola startowe, podpowiedź złamana w Ruście, otwarty nad tekstem na żądanie (z „Anuluj”)
+    in property <string> search-title;
+    in property <string> search-artist;
+    in property <[string]> hint-lines;
+    in property <bool> asking;
+    callback search(string, string);
+    callback cancel-search();
+    callback form-width(length);
+    pure callback blank(string) -> bool;
+}
+
+// .lyrics-search label z .settings-text-input: etykieta 13 px × 1,45, odstęp 5 px, pole 36 px
+component SearchField inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text;
+    callback accepted();
+    height: 18.85px + 5px + 36px;
+    Text {
+        y: 0;
+        width: parent.width;
+        height: 18.85px;
+        text: root.label;
+        vertical-alignment: center;
+        font-family: Theme.lyrics-font;
+        font-size: 13px;
+        font-weight: 560;
+        color: Theme.text-secondary;
+    }
+    Rectangle {
+        y: 18.85px + 5px;
+        height: 36px;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
+        background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+        animate border-color, background { duration: 200ms; easing: ease; }
+        TouchArea {
+            mouse-cursor: MouseCursor.text;
+            clicked => { input.focus(); }
+        }
+        // ramka 1 px i padding 9 px 12 px; wnętrze ma line-height normal Outfit 13 px, czyli 16 px
+        input := TextInput {
+            x: 13px;
+            y: 10px;
+            width: parent.width - 26px;
+            height: 16px;
+            text <=> root.text;
+            single-line: true;
+            font-family: Theme.lyrics-font;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+            vertical-alignment: center;
+            accessible-label: root.label;
+            accepted => { root.accepted(); }
+        }
+    }
+}
+
+// .lyrics-search-btn: pigułka 9 px 16 px, ikona 15 px i 8 px odstępu
+component FormButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <image> icon;
+    callback clicked();
+    height: 34px;
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: root.primary ? Theme.ink-a(0.92) : Theme.ink-a(0.1);
+    opacity: root.enabled ? 1 : 0.45;
+    row := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 8px;
+        if root.primary: Image {
+            source: root.icon;
+            width: 15px;
+            image-fit: contain;
+            colorize: Theme.on-primary;
+        }
+        Text {
+            text: root.label;
+            vertical-alignment: center;
+            font-family: Theme.lyrics-font;
+            font-size: 13px;
+            font-weight: Theme.fw-bold;
+            color: root.primary ? Theme.on-primary : Theme.text-primary;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// LyricsSearch.tsx: szukanie tekstu pod poprawionym tytułem i wykonawcą, wyśrodkowane jak margin: auto we flex
+component LyricsSearchForm inherits Rectangle {
+    in property <bool> can-cancel;
+    property <length> fw: min(420px, self.width);
+    property <string> title-text: Lyrics.search-title;
+    property <string> artist-text: Lyrics.search-artist;
+    function submit() {
+        if !Lyrics.blank(root.title-text) {
+            Lyrics.search(root.title-text, root.artist-text);
+        }
+    }
+    init => { Lyrics.form-width(root.fw); }
+    changed fw => { Lyrics.form-width(root.fw); }
+    form := VerticalLayout {
+        x: (parent.width - root.fw) / 2;
+        y: max(0px, (parent.height - self.preferred-height) / 2);
+        width: root.fw;
+        height: self.preferred-height;
+        spacing: 12px;
+        // line-height 1,45 dziedziczone z .lyrics-text-content
+        Text {
+            height: 18px * 1.45;
+            text: root.can-cancel ? Tr.get("lyricsSearch", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
+            vertical-alignment: center;
+            font-family: Theme.lyrics-font;
+            font-size: 18px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.text-primary;
+        }
+        VerticalLayout {
+            for line in Lyrics.hint-lines: Text {
+                height: 13px * 1.45;
+                text: line;
+                vertical-alignment: center;
+                font-family: Theme.lyrics-font;
+                font-size: 13px;
+                font-weight: 560;
+                color: Theme.text-secondary;
+            }
+        }
+        SearchField {
+            label: Tr.get("libSortTitle", Tr.rev);
+            text <=> root.title-text;
+            accepted => { root.submit(); }
+        }
+        SearchField {
+            label: Tr.get("libSortArtist", Tr.rev);
+            text <=> root.artist-text;
+            accepted => { root.submit(); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            FormButton {
+                primary: true;
+                icon: @image-url("icons/search.svg");
+                label: Tr.get("tourSearchTitle", Tr.rev);
+                enabled: !Lyrics.blank(root.title-text);
+                clicked => { root.submit(); }
+            }
+            if root.can-cancel: FormButton {
+                label: Tr.get("pmCancel", Tr.rev);
+                clicked => { Lyrics.cancel-search(); }
+            }
+        }
+    }
 }
 
 global Ease {
@@ -684,12 +848,18 @@ export component PlayerView inherits Rectangle {
         }
         property <length> top: bar.height + 10px;
         property <length> fs: clamp(root.vw * 2%, 17px, 24px) * Lyrics.scale / 100;
-        if Lyrics.state == 0 || Lyrics.state == 3: Text {
+        if Lyrics.state == 3 || (Lyrics.asking && Lyrics.state != 0): LyricsSearchForm {
             x: 0;
             y: parent.top;
             width: parent.width;
-            // shortcut: brak tekstu pokazuje sam napis; formularz LyricsSearch przyjdzie z polami tekstowymi (etap 1)
-            text: Lyrics.state == 0 ? Tr.get("loadingLyrics", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
+            height: parent.height - parent.top;
+            can-cancel: Lyrics.state != 3;
+        }
+        if Lyrics.state == 0: Text {
+            x: 0;
+            y: parent.top;
+            width: parent.width;
+            text: Tr.get("loadingLyrics", Tr.rev);
             // .lyrics-text-content: line-height 1.45 i odstęp liter −0,016 em
             height: max(self.preferred-height, parent.fs * 1.45);
             vertical-alignment: center;
@@ -700,7 +870,7 @@ export component PlayerView inherits Rectangle {
             color: Theme.text-primary;
             wrap: word-wrap;
         }
-        if Lyrics.state == 2: Flickable {
+        if Lyrics.state == 2 && !Lyrics.asking: Flickable {
             x: 0;
             y: parent.top;
             width: parent.width;
@@ -722,7 +892,7 @@ export component PlayerView inherits Rectangle {
                 }
             }
         }
-        if Lyrics.state == 1: TouchArea {
+        if Lyrics.state == 1 && !Lyrics.asking: TouchArea {
             x: 0;
             y: parent.top;
             width: parent.width;
@@ -742,7 +912,7 @@ export component PlayerView inherits Rectangle {
                 Lyrics.hover(self.has-hover ? self.mouse-y : -1px);
             }
         }
-        if Lyrics.state == 1 && Lyrics.thumb-h > 0: Rectangle {
+        if Lyrics.state == 1 && !Lyrics.asking && Lyrics.thumb-h > 0: Rectangle {
             x: parent.width - 6px;
             y: parent.top + Lyrics.thumb-y;
             width: 6px;

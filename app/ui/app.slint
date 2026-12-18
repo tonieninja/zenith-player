@@ -194,10 +194,13 @@ export component AppWindow inherits Window {
     in property <length> probe-size: 16px;
     in property <int> probe-weight: 400;
     in property <length> probe-spacing;
+    // pusta: czcionka domyślna okna
+    in property <string> probe-family;
     out property <length> probe-w: probe.preferred-width;
     probe := Text {
         visible: false;
         text: root.probe-text;
+        font-family: root.probe-family;
         font-size: root.probe-size;
         font-weight: root.probe-weight;
         letter-spacing: root.probe-spacing;

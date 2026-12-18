@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -114,4 +114,37 @@ test('views', async ({ app }) => {
 
   await page.locator('.settings-link').first().click();
   await shot(page, 'sidebar-collapsed');
+});
+
+test('no lyrics', async ({ app }) => {
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await passOnboarding(page);
+  await muteVolume(page);
+  await stubLyrics(page, []);
+  await app.open([silentTrack(dir, 'Lonely', 120)]);
+  await expect(page.locator('.player-bar')).toContainText('Lonely');
+  await page.locator('.player-now-playing-block').click();
+  await expect(page.locator('.lyrics-search')).toBeVisible();
+  await shot(page, 'player-nolyrics');
+  // prostokąty formularza do porównania z oknem natywnym przy 1280×800 (ostatni rozmiar ze `shot` to 1920)
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.waitForTimeout(900);
+  const boxes = await page.evaluate(() =>
+    [
+      '.lyrics-text-content',
+      '.lyrics-search',
+      '.lyrics-search-title',
+      '.lyrics-search-hint',
+      '.lyrics-search label',
+      '.lyrics-search input',
+      '.lyrics-search-btn',
+    ].flatMap((sel) =>
+      [...document.querySelectorAll(sel)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [sel, Math.round(r.x * 10) / 10, Math.round(r.y * 10) / 10, r.width, r.height];
+      })
+    )
+  );
+  writeFileSync(join(OUT, 'player-nolyrics-1280x800.json'), JSON.stringify(boxes, null, 1));
 });

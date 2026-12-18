@@ -21,6 +21,9 @@ const SCALE_KEY: &str = "zenith_lyrics_scale";
 const FIXES_KEY: &str = "zenith_lyrics_fixes";
 /// Wspólne przesunięcie z ustawień nakładki, ±3 s (LYRICS_SYNC_OFFSET_*).
 const OFFSET_KEY: &str = "zenith_lyrics_sync_offset_ms";
+/// retryUnreachable: co 15 s przez 10 minut.
+const RETRY_EVERY: std::time::Duration = std::time::Duration::from_secs(15);
+const RETRY_TRIES: u32 = 40;
 
 /// getActiveLyricIndex: ostatni wiersz, którego czas minął; przy równych czasach pierwszy z nich.
 pub fn active_index(times: &[f64], t: f64) -> Option<usize> {
@@ -70,6 +73,12 @@ struct St {
     lines: Vec<String>,
     timing: Vec<crate::karaoke::Timing>,
     idx: Option<usize>,
+    track: Value,
+    // LyricsSearch otwarty na żądanie nad istniejącym tekstem
+    asking: bool,
+    // powód braku tekstu bez sieci (pusty: zwykła podpowiedź) i szerokość formularza w px logicznych
+    hint: String,
+    form_w: f32,
     // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
     area: [f32; 4],
     offset_ms: i64,
@@ -123,6 +132,11 @@ fn song_offset(id: &str) -> i64 {
 
 /// saveLyricsFix: najnowsza poprawka z przodu, najwyżej 300, pusta znika.
 fn save_song_offset(id: &str, ms: i64) {
+    save_fix(id, "offsetMs", (ms != 0).then(|| json!(ms)));
+}
+
+/// saveLyricsFix: None usuwa pole; wpis bez żadnej wartości znika, najnowszy idzie na początek.
+fn save_fix(id: &str, key: &str, value: Option<Value>) {
     let mut all = fixes();
     let mut fix = all
         .iter()
@@ -130,10 +144,11 @@ fn save_song_offset(id: &str, ms: i64) {
         .map(|e| e[1].clone())
         .unwrap_or_else(|| json!({}));
     all.retain(|e| e[0].as_str() != Some(id));
-    if ms == 0 {
-        fix.as_object_mut().map(|o| o.remove("offsetMs"));
-    } else {
-        fix["offsetMs"] = json!(ms);
+    match value {
+        Some(v) => fix[key] = v,
+        None => {
+            fix.as_object_mut().map(|o| o.remove(key));
+        }
     }
     let keep = fix
         .as_object()
@@ -160,6 +175,19 @@ pub fn install(w: &AppWindow) {
         with_window(rebuild);
     });
     l.on_tool(|name| with_window(|w| tool(w, &name)));
+    l.on_search(|title, artist| with_window(|w| search(w, &title, &artist)));
+    l.on_blank(|s| s.trim().is_empty());
+    l.on_cancel_search(|| {
+        ST.with(|s| s.borrow_mut().asking = false);
+        with_window(|w| {
+            w.global::<Lyrics>().set_asking(false);
+            rebuild(w);
+        });
+    });
+    l.on_form_width(|width| {
+        ST.with(|s| s.borrow_mut().form_w = width);
+        with_window(hint_lines);
+    });
     l.on_pick(|y| with_window(|w| pick(w, y)));
     #[cfg(windows)]
     {
@@ -252,78 +280,170 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     let gen = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.id = id.clone();
+        s.track = track.clone();
         s.gen += 1;
         s.state = 0;
         s.times.clear();
         s.lines.clear();
         s.timing.clear();
         s.idx = None;
+        s.asking = false;
+        s.hint.clear();
         s.offset_ms = song_offset(&id);
         s.gen
     });
     show_offset(w, ST.with(|s| s.borrow().offset_ms));
     let l = w.global::<Lyrics>();
     l.set_state(if id.is_empty() { 3 } else { 0 });
+    l.set_asking(false);
+    // pola LyricsSearch startują z tego, czego szukano ostatnio
+    let (title, artist) = zenith_player_lib::lyrics::fixed_names(&id);
+    let pick = |fix: Option<String>, k: &str| {
+        fix.filter(|v| !v.is_empty())
+            .unwrap_or_else(|| track[k].as_str().unwrap_or("").to_string())
+    };
+    l.set_search_title(pick(title, "title").into());
+    l.set_search_artist(pick(artist, "artist").into());
+    hint_lines(w);
     rebuild(w);
-    if id.is_empty() {
-        return;
+    if !id.is_empty() {
+        fetch(track.clone(), gen, 0);
     }
-    let track = track.clone();
+}
+
+/// Pierwsze pytanie pokazuje też wczesne i lepsze wyniki; kolejne (retryUnreachable) czekają co 15 s na sieć.
+fn fetch(track: Value, gen: u64, tries: u32) {
     zp::rt::spawn(async move {
-        let res = zenith_player_lib::lyrics::lyrics_native(track).await;
+        let notify = (tries == 0).then(|| -> zenith_player_lib::lyrics::OnUpdate {
+            std::sync::Arc::new(move |r| {
+                let _ = slint::invoke_from_event_loop(move || apply(gen, Ok(r)));
+            })
+        });
+        let res = zenith_player_lib::lyrics::lyrics_native(track.clone(), notify).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|s| s.borrow().gen) != gen {
                 return;
             }
-            let (state, provider) = match &res {
-                Ok(r) => {
-                    let synced: Vec<crate::karaoke::Line> = r
-                        .synced
-                        .iter()
-                        .flatten()
-                        .map(|l| (l.time, l.text.clone(), l.words.clone().unwrap_or_default()))
-                        .collect();
-                    let timing = crate::karaoke::timings(&synced);
-                    let plain: Vec<SharedString> = r
-                        .text
-                        .as_deref()
-                        .unwrap_or("")
-                        .lines()
-                        .map(Into::into)
-                        .collect();
-                    let state = if !synced.is_empty() {
-                        1
-                    } else if plain.iter().any(|l| !l.trim().is_empty()) {
-                        2
-                    } else {
-                        3
-                    };
-                    ST.with(|s| {
-                        let mut s = s.borrow_mut();
-                        s.state = state;
-                        (s.times, s.lines) = synced.into_iter().map(|(t, l, _)| (t, l)).unzip();
-                        s.timing = timing;
-                    });
-                    with_window(|w| {
-                        w.global::<Lyrics>()
-                            .set_plain(ModelRc::new(VecModel::from(plain)))
-                    });
-                    (state, r.provider.clone())
-                }
-                Err(e) => {
-                    zp::diag::warn(format!("[native] lyrics: {e}"));
-                    (3, String::new())
-                }
-            };
-            with_window(|w| {
-                let l = w.global::<Lyrics>();
-                l.set_provider(provider.into());
-                l.set_state(state);
-                rebuild(w);
-                sync(w);
-            });
+            let lost = res.as_ref().map_or(true, |r| r.unreachable);
+            // ponowienie podmienia tekst dopiero, gdy któreś źródło odpowie
+            if tries == 0 || !lost {
+                apply(gen, res);
+            }
+            if lost && tries < RETRY_TRIES {
+                slint::Timer::single_shot(RETRY_EVERY, move || {
+                    if ST.with(|s| s.borrow().gen) == gen {
+                        fetch(track, gen, tries + 1);
+                    }
+                });
+            }
         });
     });
+}
+
+/// Wynik na ekran, jeśli dalej dotyczy tego samego utworu.
+fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>) {
+    if ST.with(|s| s.borrow().gen) != gen {
+        return;
+    }
+    let (state, provider, hint) = match &res {
+        Ok(r) => {
+            let synced: Vec<crate::karaoke::Line> = r
+                .synced
+                .iter()
+                .flatten()
+                .map(|l| (l.time, l.text.clone(), l.words.clone().unwrap_or_default()))
+                .collect();
+            let timing = crate::karaoke::timings(&synced);
+            let plain: Vec<SharedString> = r
+                .text
+                .as_deref()
+                .unwrap_or("")
+                .lines()
+                .map(Into::into)
+                .collect();
+            let state = if !synced.is_empty() {
+                1
+            } else if plain.iter().any(|l| !l.trim().is_empty()) {
+                2
+            } else {
+                3
+            };
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.state = state;
+                (s.times, s.lines) = synced.into_iter().map(|(t, l, _)| (t, l)).unzip();
+                s.timing = timing;
+            });
+            with_window(|w| {
+                w.global::<Lyrics>()
+                    .set_plain(ModelRc::new(VecModel::from(plain)))
+            });
+            let offline = r.failures.as_ref().and_then(|f| f.first());
+            let hint = match offline.filter(|_| r.unreachable) {
+                Some(f) => zenith_player_lib::lyrics::reason_text(&f.reason),
+                None => String::new(),
+            };
+            (state, r.provider.clone(), hint)
+        }
+        Err(e) => {
+            zp::diag::warn(format!("[native] lyrics: {e}"));
+            (3, String::new(), String::new())
+        }
+    };
+    ST.with(|s| s.borrow_mut().hint = hint);
+    with_window(|w| {
+        let l = w.global::<Lyrics>();
+        l.set_provider(provider.into());
+        l.set_state(state);
+        hint_lines(w);
+        rebuild(w);
+        sync(w);
+    });
+}
+
+/// Podpowiedź formularza złamana w Ruście, bo Text w Slincie nie ma line-height (tu 1,45).
+fn hint_lines(w: &AppWindow) {
+    let (width, hint) = ST.with(|s| (s.borrow().form_w, s.borrow().hint.clone()));
+    if width <= 0.0 {
+        return;
+    }
+    let hint = if hint.is_empty() {
+        zp::i18n::current().get("lyricsSearchHint").to_string()
+    } else {
+        hint
+    };
+    w.set_probe_family("Outfit".into());
+    w.set_probe_size(13.0);
+    w.set_probe_weight(560);
+    w.set_probe_spacing(0.0);
+    let lines = crate::home::wrap(&hint, width, |t| {
+        w.set_probe_text(t.into());
+        w.get_probe_w()
+    });
+    w.set_probe_family("".into());
+    let lines: Vec<SharedString> = lines.into_iter().map(Into::into).collect();
+    w.global::<Lyrics>()
+        .set_hint_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+/// LyricsSearch: poprawka zostaje przy utworze, a pamięć podręczna liczy się po id, więc idzie do kosza.
+fn search(w: &AppWindow, title: &str, artist: &str) {
+    // maxLength 200 z pól formularza
+    let cut = |v: &str| v.trim().chars().take(200).collect::<String>();
+    let (title, artist) = (cut(title), cut(artist));
+    let (title, artist) = (title.as_str(), artist.as_str());
+    if title.is_empty() {
+        return;
+    }
+    let (id, track) = ST.with(|s| (s.borrow().id.clone(), s.borrow().track.clone()));
+    if id.is_empty() {
+        return;
+    }
+    let differs = |v: &str, k: &str| (track[k].as_str() != Some(v)).then(|| json!(v));
+    save_fix(&id, "title", differs(title, "title"));
+    save_fix(&id, "artist", differs(artist, "artist"));
+    zenith_player_lib::lyrics::lyrics_clear_cache();
+    load(w, &track, id);
 }
 
 /// Pozycja tekstu (odtwarzanie plus przesunięcie, getLyricProgress) i tempo, 0 w pauzie.
@@ -418,11 +538,14 @@ fn with_rail(
 /// Szyna powstaje od nowa przy zmianie prostokąta, rozmiaru tekstu albo wierszy; bez tekstu z czasami jej nie ma.
 #[cfg(windows)]
 fn build(w: &AppWindow) {
-    let (area, state) = ST.with(|s| (s.borrow().area, s.borrow().state));
+    let (area, state, asking) = ST.with(|s| {
+        let s = s.borrow();
+        (s.area, s.state, s.asking)
+    });
     // odpięcie starej szyny wchodzi razem z nową w jej pierwszym commit, bez pustej klatki pomiędzy
     let old = ST.with(|s| s.borrow_mut().rail.take());
     w.global::<Lyrics>().set_thumb_h(0.0);
-    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 {
+    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking {
         if old.is_some() {
             drop(old);
             ST.with(|s| s.borrow().comp.as_ref().map(|c| c.commit()));
