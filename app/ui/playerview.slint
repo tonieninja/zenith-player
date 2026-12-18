@@ -14,6 +14,13 @@ export struct UpRow {
     round: bool,
 }
 
+// wiersz RelatedPanel: tytuł sekcji stoi nad jej pierwszą pozycją
+export struct RelRow {
+    head: string,
+    first: bool,
+    item: UpRow,
+}
+
 export global Playing {
     // okładka w pikselach ekranu i poświata w ćwierci rozdzielczości, obie liczone w Ruście (src/playerview.rs)
     in property <image> art;
@@ -29,6 +36,12 @@ export global Playing {
     in-out property <string> tab: "lyrics";
     in property <[UpRow]> upnext;
     callback play-up(int);
+    // Powiązane: 0 pobieranie, 1 błąd, 2 gotowe (puste, gdy brak wierszy i opisu)
+    in property <int> rel-state;
+    in property <[RelRow]> related;
+    in property <string> about;
+    callback related-open();
+    callback play-related(int);
     callback action(string);
     // bok okładki, szerokość opisu i rozmiar tytułu: Rust dopasowuje do nich obrazy i łamie tytuł
     callback layout(length, length, length);
@@ -259,6 +272,45 @@ component Badge inherits Rectangle {
 }
 
 // .primary-action-btn.is-icon: padding 9/11 wokół ikony 17 px, ramka 1 px, pigułka; hover unosi o 2 px
+// .primary-action-btn: padding 8/20, 13 px pogrubione, przy najechaniu unosi się o 2 px z cieniem
+component PrimaryAction inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    width: txt.preferred-width + 40px + 2px;
+    height: Theme.lh(13px) + 16px + 2px;
+    face := Rectangle {
+        property <length> lift: root.hover ? -2px : 0;
+        animate lift { duration: 200ms; easing: Ease.spring; }
+        y: lift;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.12);
+        background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        drop-shadow-offset-y: root.hover ? 8px : 0;
+        drop-shadow-blur: root.hover ? 20px : 0;
+        drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
+        Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * self.x;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        txt := Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component ActionButton inherits Rectangle {
     in property <image> icon;
     in property <bool> on;
@@ -873,7 +925,12 @@ export component PlayerView inherits Rectangle {
             for t in root.tabs: Tab {
                 label: Tr.get(t == "lyrics" ? (root.episode ? "npDesc" : "lyrics") : t == "upnext" ? "upNext" : t == "related" ? "relatedTab" : "commentsTab", Tr.rev);
                 active: root.tab == t;
-                clicked => { Playing.tab = t; }
+                clicked => {
+                    Playing.tab = t;
+                    if t == "related" {
+                        Playing.related-open();
+                    }
+                }
             }
         }
     }
@@ -995,6 +1052,83 @@ export component PlayerView inherits Rectangle {
                 for r[i] in Playing.upnext: UpItem {
                     item: r;
                     clicked => { Playing.play-up(i); }
+                }
+            }
+        }
+    }
+
+    // RelatedPanel w tej samej kolumnie: sekcje co 22 px, tytuł 15/700 z paddingiem 4/10/6, pozycje co 2 px
+    if root.tab == "related": Rectangle {
+        x: tabs-row.x - 10px;
+        y: tabs-row.y + tabs-row.height + 12px;
+        width: tabs-row.width + 20px;
+        height: max(0, root.height - 20px - self.y);
+        property <bool> empty: Playing.related.length == 0 && Playing.about == "";
+        if Playing.rel-state != 2 || empty: VerticalLayout {
+            x: 10px;
+            y: 0;
+            height: self.preferred-height;
+            alignment: start;
+            Text {
+                text: Tr.get(Playing.rel-state == 0 ? "loadingRelated" : Playing.rel-state == 1 ? "loadFailed" : "relatedEmpty", Tr.rev);
+                font-size: 13px;
+                color: Theme.text-muted;
+            }
+            if Playing.rel-state == 1: HorizontalLayout {
+                alignment: start;
+                PrimaryAction {
+                    label: Tr.get("retry", Tr.rev);
+                    clicked => { Playing.related-open(); }
+                }
+            }
+        }
+        if !empty: Flickable {
+            mouse-drag-pan-enabled: false;
+            content-height: rel.preferred-height;
+            rel := VerticalLayout {
+                alignment: start;
+                for r[i] in Playing.related: Rectangle {
+                    property <length> gap: r.first ? 0 : 22px;
+                    property <length> head-h: r.head == "" ? 0 : self.gap + 4px + Theme.lh(15px) + 6px;
+                    height: self.head-h + 2px + 58px;
+                    if r.head != "": Text {
+                        x: 10px;
+                        y: parent.gap + 4px;
+                        width: parent.width - 20px;
+                        text: r.head;
+                        font-size: 15px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-primary;
+                        overflow: elide;
+                    }
+                    UpItem {
+                        y: parent.head-h + 2px;
+                        item: r.item;
+                        clicked => { Playing.play-related(i); }
+                    }
+                }
+                if Playing.about != "": Rectangle {
+                    property <length> gap: Playing.related.length == 0 ? 0 : 22px;
+                    property <length> head: self.gap + 4px + Theme.lh(15px) + 6px + 2px;
+                    height: self.head + about.preferred-height;
+                    Text {
+                        x: 10px;
+                        y: parent.gap + 4px;
+                        text: Tr.get("aboutArtist", Tr.rev);
+                        font-size: 15px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-primary;
+                    }
+                    about := Text {
+                        x: 10px;
+                        y: parent.head;
+                        width: parent.width - 20px;
+                        text: Playing.about;
+                        font-size: 13px;
+                        line-height-factor: 1.7 / 1.26;
+                        wrap: word-wrap;
+                        color: Theme.text-secondary;
+                    }
                 }
             }
         }

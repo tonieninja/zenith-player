@@ -635,6 +635,12 @@ fn on_open(i: usize, j: usize, play: bool) {
     let Some((t, list, title)) = picked else {
         return;
     };
+    let _ = play;
+    pick(&t, &list, &title);
+}
+
+/// handleItemClick: utwór gra z kolejką z reszty listy, inne pozycje otwierają swoją stronę.
+pub fn pick(t: &Value, list: &[Value], title: &str) {
     let kind = t["type"].as_str().unwrap_or("");
     let id = t["id"].as_str().unwrap_or("");
     let is_track = kind == "track"
@@ -649,10 +655,9 @@ fn on_open(i: usize, j: usize, play: bool) {
         )
     {
         // shortcut: strony albumu, playlisty i wykonawcy jeszcze nie ma w oknie natywnym; dojdą w etapie 1
-        let _ = play;
         return;
     }
-    play_from(&t, &list, Some(&title));
+    play_from(t, list, Some(title));
 }
 
 // handleItemClick dla utworu: kolejka z utworów półki, start od klikniętego

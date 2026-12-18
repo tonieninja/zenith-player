@@ -186,3 +186,57 @@ test('lyrics menu', async ({ app }) => {
   );
   writeFileSync(join(OUT, 'player-lyricsmenu-1280x800.json'), JSON.stringify(boxes, null, 1));
 });
+
+test('related', async ({ app }) => {
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await passOnboarding(page);
+  await muteVolume(page);
+  const item = (i: number, type = 'track') => ({
+    id: `rel${i}`.padEnd(11, 'x'),
+    title: `Pozycja próbna ${i}`,
+    artist: 'Wykonawca',
+    type,
+    thumbnail: '',
+  });
+  const related = {
+    sections: [
+      { title: 'Sekcja pierwsza', items: [1, 2, 3].map((i) => item(i)) },
+      { title: 'Sekcja druga', items: [4, 5].map((i) => item(i, 'artist')) },
+    ],
+    about:
+      'Opis wykonawcy w dwóch zdaniach. Drugie zdanie jest dłuższe, żeby tekst zawinął się w kolumnie.',
+  };
+  await page.route(/^https?:\/\/ipc\.localhost\/ytm_related/, (r) => {
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-expose-headers': '*',
+      'tauri-response': 'ok',
+    };
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    return r.fulfill({
+      headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify(related),
+    });
+  });
+  await stubLyrics(page, []);
+  await app.open([silentTrack(dir, 'Lonely', 120)]);
+  await expect(page.locator('.player-bar')).toContainText('Lonely');
+  await page.locator('.player-now-playing-block').click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.player-tab', { hasText: /related|powiązane/i }).click();
+  await expect(page.locator('.related-section-title').first()).toBeVisible();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: join(OUT, 'player-related-1280x800.png'), animations: 'disabled' });
+  const boxes = await page.evaluate(() =>
+    ['.player-tab', '.related-section-title', '.up-next-item', '.related-about-text'].flatMap(
+      (sel) =>
+        [...document.querySelectorAll(sel)].map((el) => {
+          const r = el.getBoundingClientRect();
+          return [sel, r.x, r.y, r.width, r.height];
+        })
+    )
+  );
+  writeFileSync(join(OUT, 'player-related-1280x800.json'), JSON.stringify(boxes, null, 1));
+});

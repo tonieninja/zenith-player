@@ -776,6 +776,14 @@ async fn related(ctx: &Ctx, l: &Labels, video_id: &str) -> Result<Related, Strin
     })
 }
 
+/// Zakładka „Powiązane” w oknie natywnym, z sesją jak okno główne; kształt taki sam, jaki dostaje JS.
+pub async fn related_native(video_id: String) -> Result<Value, String> {
+    let lang = native_lang();
+    let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
+    let rel = related(&ctx, &Labels::of(&lang), &video_id).await?;
+    serde_json::to_value(rel).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn ytm_related(
     webview: Webview,

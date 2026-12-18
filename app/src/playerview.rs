@@ -1,6 +1,6 @@
 // Widok „Co gra” (PlayerView.tsx): okładka i poświata liczone w Ruście, opis, lista Następne z kolejki silnika.
 use crate::covers::{self, Size};
-use crate::ui::{AppWindow, Nav, Playing, UpRow};
+use crate::ui::{AppWindow, Nav, Playing, RelRow, UpRow};
 use image::RgbImage;
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedPixelBuffer, VecModel};
@@ -12,6 +12,11 @@ use zenith_player_lib::{cover_cache, native_audio::headless};
 
 /// UpNextItem pokazuje najwyżej 50 następnych utworów (queue.slice(i + 1, i + 51)).
 const UP_NEXT: usize = 50;
+/// RelatedPanel: section.items.slice(0, 8).
+const REL_PER_SECTION: usize = 8;
+const REL_LOADING: i32 = 0;
+const REL_FAILED: i32 = 1;
+const REL_READY: i32 = 2;
 /// filter: blur(28px) na .player-view-cover-glow; obraz rozmycia jest w ćwierci rozdzielczości, Slint go powiększa.
 const GLOW_BLUR: f32 = 28.0;
 const GLOW_RES: f32 = 0.25;
@@ -30,12 +35,27 @@ struct St {
     up_urls: Vec<String>,
     thumbs: HashMap<String, Image>,
     gen: u64,
+    // Powiązane: dla którego utworu, sekcje (tytuł, wszystkie pozycje) i wiersz → (sekcja, pozycja)
+    rel_id: String,
+    rel_gen: u64,
+    rel: Vec<(String, Vec<Value>)>,
+    rel_at: Vec<(usize, usize)>,
+    rel_urls: Vec<String>,
+}
+
+impl St {
+    fn prune_thumbs(&mut self) {
+        let (up, rel) = (&self.up_urls, &self.rel_urls);
+        self.thumbs
+            .retain(|url, _| up.contains(url) || rel.contains(url));
+    }
 }
 
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static UP: Rc<VecModel<UpRow>> = Rc::new(VecModel::default());
+    static REL: Rc<VecModel<RelRow>> = Rc::new(VecModel::default());
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -83,6 +103,19 @@ pub fn install(w: &AppWindow) {
     WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
     let p = w.global::<Playing>();
     p.set_upnext(ModelRc::from(UP.with(Rc::clone)));
+    p.set_related(ModelRc::from(REL.with(Rc::clone)));
+    p.on_related_open(|| with_window(related));
+    p.on_play_related(|i| {
+        let picked = ST.with(|s| {
+            let s = s.borrow();
+            let &(si, j) = s.rel_at.get(i.max(0) as usize)?;
+            let (title, items) = s.rel.get(si)?;
+            Some((items.get(j)?.clone(), items.clone(), title.clone()))
+        });
+        if let Some((t, items, title)) = picked {
+            crate::home::pick(&t, &items, &title);
+        }
+    });
     p.on_layout(|art, meta, fs| {
         let changed = ST.with(|s| {
             let mut s = s.borrow_mut();
@@ -119,6 +152,7 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
     });
     if track_changed {
         on_track(w, track, id);
+        related(w);
     }
     if track_changed || queue_changed {
         ST.with(|s| s.borrow_mut().rev = rev);
@@ -236,36 +270,120 @@ fn up_next(w: &AppWindow) {
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.index = index;
-        s.thumbs.retain(|url, _| urls.contains(url));
         s.up_urls = urls;
+        s.prune_thumbs();
     });
-    let px = (44.0 * scale(w)).round() as u32;
-    let rows: Vec<UpRow> = tracks
+    let rows: Vec<UpRow> = tracks.iter().map(|t| up_row(w, t)).collect();
+    UP.with(|m| m.set_vec(rows));
+}
+
+/// Wiersz UpNextItem; brakującą miniaturę dociąga w tle.
+fn up_row(w: &AppWindow, t: &Value) -> UpRow {
+    let url = covers::url(t, Size::Small);
+    let cover = ST.with(|s| s.borrow().thumbs.get(&url).cloned());
+    if cover.is_none() && !url.is_empty() {
+        fetch_thumb(url, (44.0 * scale(w)).round() as u32);
+    }
+    UpRow {
+        title: t["title"].as_str().unwrap_or("").into(),
+        artist: t["artist"].as_str().unwrap_or("").into(),
+        time: time(
+            t["durationSec"]
+                .as_f64()
+                .or(t["duration"].as_f64())
+                .unwrap_or(0.0),
+        )
+        .into(),
+        explicit: t["explicit"].as_bool().unwrap_or(false),
+        has_cover: cover.is_some(),
+        cover: cover.unwrap_or_default(),
+        round: matches!(t["type"].as_str(), Some("artist" | "profile")),
+    }
+}
+
+/// fetchRelatedForTrack: pobiera przy otwartej zakładce; gotowy wynik dla tego samego utworu zostaje.
+fn related(w: &AppWindow) {
+    let p = w.global::<Playing>();
+    let id = ST.with(|s| s.borrow().id.clone());
+    if p.get_tab() != "related" || id.is_empty() {
+        return;
+    }
+    let same = ST.with(|s| s.borrow().rel_id == id);
+    if same && p.get_rel_state() != REL_FAILED {
+        return;
+    }
+    let gen = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.rel_id = id.clone();
+        s.rel_gen += 1;
+        s.rel.clear();
+        s.rel_at.clear();
+        s.rel_urls.clear();
+        s.rel_gen
+    });
+    REL.with(|m| m.set_vec(Vec::new()));
+    p.set_about("".into());
+    // plik z dysku nie ma powiązanych w YouTube Music
+    if !video_id(&id) {
+        p.set_rel_state(REL_READY);
+        return;
+    }
+    p.set_rel_state(REL_LOADING);
+    zp::rt::spawn(async move {
+        let res = zp::innertube::related_native(id).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|s| s.borrow().rel_gen) == gen {
+                with_window(|w| show_related(w, res.ok()));
+            }
+        });
+    });
+}
+
+fn show_related(w: &AppWindow, data: Option<Value>) {
+    let p = w.global::<Playing>();
+    let Some(data) = data else {
+        p.set_rel_state(REL_FAILED);
+        return;
+    };
+    let rel: Vec<(String, Vec<Value>)> = data["sections"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let items = s["items"].as_array().cloned().unwrap_or_default();
+            (s["title"].as_str().unwrap_or("").to_string(), items)
+        })
+        .filter(|(_, items)| !items.is_empty())
+        .collect();
+    let at: Vec<(usize, usize)> = rel
         .iter()
-        .map(|t| {
-            let url = covers::url(t, Size::Small);
-            let cover = ST.with(|s| s.borrow().thumbs.get(&url).cloned());
-            if cover.is_none() && !url.is_empty() {
-                fetch_thumb(url, px);
-            }
-            UpRow {
-                title: t["title"].as_str().unwrap_or("").into(),
-                artist: t["artist"].as_str().unwrap_or("").into(),
-                time: time(
-                    t["durationSec"]
-                        .as_f64()
-                        .or(t["duration"].as_f64())
-                        .unwrap_or(0.0),
-                )
-                .into(),
-                explicit: t["explicit"].as_bool().unwrap_or(false),
-                has_cover: cover.is_some(),
-                cover: cover.unwrap_or_default(),
-                round: matches!(t["type"].as_str(), Some("artist" | "profile")),
-            }
+        .enumerate()
+        .flat_map(|(si, (_, items))| (0..items.len().min(REL_PER_SECTION)).map(move |j| (si, j)))
+        .collect();
+    let rows: Vec<RelRow> = at
+        .iter()
+        .map(|&(si, j)| RelRow {
+            head: if j == 0 {
+                rel[si].0.as_str().into()
+            } else {
+                "".into()
+            },
+            first: si == 0,
+            item: up_row(w, &rel[si].1[j]),
         })
         .collect();
-    UP.with(|m| m.set_vec(rows));
+    let urls = at
+        .iter()
+        .map(|&(si, j)| covers::url(&rel[si].1[j], Size::Small))
+        .collect();
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        (s.rel, s.rel_at, s.rel_urls) = (rel, at, urls);
+        s.prune_thumbs();
+    });
+    REL.with(|m| m.set_vec(rows));
+    p.set_about(data["about"].as_str().unwrap_or("").into());
+    p.set_rel_state(REL_READY);
 }
 
 fn fetch_thumb(url: String, px: u32) {
@@ -284,17 +402,25 @@ fn fetch_thumb(url: String, px: u32) {
         let _ = slint::invoke_from_event_loop(move || {
             let img = Image::from_rgb8(buf);
             ST.with(|s| s.borrow_mut().thumbs.insert(url.clone(), img.clone()));
-            let rows: Vec<usize> = ST.with(|s| {
+            let (up, rel) = ST.with(|s| {
                 let s = s.borrow();
-                (0..s.up_urls.len())
-                    .filter(|&i| s.up_urls[i] == url)
-                    .collect()
+                let at = |urls: &[String]| -> Vec<usize> {
+                    (0..urls.len()).filter(|&i| urls[i] == url).collect()
+                };
+                (at(&s.up_urls), at(&s.rel_urls))
             });
             UP.with(|m| {
-                for i in rows {
+                for i in up {
                     if let Some(mut r) = m.row_data(i) {
-                        r.cover = img.clone();
-                        r.has_cover = true;
+                        (r.cover, r.has_cover) = (img.clone(), true);
+                        m.set_row_data(i, r);
+                    }
+                }
+            });
+            REL.with(|m| {
+                for i in rel {
+                    if let Some(mut r) = m.row_data(i) {
+                        (r.item.cover, r.item.has_cover) = (img.clone(), true);
                         m.set_row_data(i, r);
                     }
                 }
