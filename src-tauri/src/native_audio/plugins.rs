@@ -209,9 +209,8 @@ fn maybe_scrobble(s: &mut St) {
     };
     // jak w JS bez kolejki: nieudany ping nie wraca później jako odtworzenie o innej porze
     if let Some(id) = ytm {
-        let app = app.clone();
         tauri::async_runtime::spawn(async move {
-            let _ = crate::ytm_api::report_play(&app, &id).await;
+            let _ = crate::ytm_api::report_play(&id).await;
         });
     }
     tauri::async_runtime::spawn(async move {

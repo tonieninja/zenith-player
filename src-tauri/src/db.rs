@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde::Deserialize;
-use tauri::AppHandle;
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 static READ: OnceLock<Mutex<Connection>> = OnceLock::new();
@@ -77,7 +76,7 @@ CREATE TABLE IF NOT EXISTS releases(
 );
 ";
 
-pub fn init(_app: &AppHandle) {
+pub fn init() {
     let Ok(dir) = crate::host::data_dir() else {
         return;
     };

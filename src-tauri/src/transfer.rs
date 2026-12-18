@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::AppHandle;
 
 // biblioteka z dziesiątkami tysięcy utworów to kilkanaście megabajtów
 const MAX_FILE: u64 = 256 << 20;
@@ -199,15 +198,15 @@ pub async fn spotify_file_lists(
     work.await.map_err(|e| e.to_string())?
 }
 
-fn progress_file(_app: &AppHandle) -> Result<PathBuf, String> {
+fn progress_file() -> Result<PathBuf, String> {
     let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("transfer.json"))
 }
 
 /// Niedokończone przenoszenie; None, gdy nic nie czeka.
 #[tauri::command(async)]
-pub fn transfer_load(app: AppHandle) -> Result<Option<String>, String> {
-    match std::fs::read_to_string(progress_file(&app)?) {
+pub fn transfer_load() -> Result<Option<String>, String> {
+    match std::fs::read_to_string(progress_file()?) {
         Ok(s) => Ok(Some(s)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -216,8 +215,8 @@ pub fn transfer_load(app: AppHandle) -> Result<Option<String>, String> {
 
 /// Zapis postępu; pusta wartość kasuje plik.
 #[tauri::command(async)]
-pub fn transfer_save(app: AppHandle, body: Option<String>) -> Result<(), String> {
-    let path = progress_file(&app)?;
+pub fn transfer_save(body: Option<String>) -> Result<(), String> {
+    let path = progress_file()?;
     let done = match body {
         Some(b) => crate::fsx::write_atomic(&path, b.as_bytes()),
         None => std::fs::remove_file(&path).or_else(|e| match e.kind() {

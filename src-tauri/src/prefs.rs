@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rusqlite::{params, Connection};
-use tauri::{AppHandle, Manager};
+use tauri::Manager;
 
 static LOCK: Mutex<()> = Mutex::new(());
 static FAVORITES_PENDING: Mutex<Option<(PathBuf, String)>> = Mutex::new(None);
@@ -40,11 +40,11 @@ const MAX_VALUE: usize = 1 << 20;
 const FAVORITES_MAX_BYTES: usize = 4_000_000;
 pub const FAVORITES_MAX_TRACKS: usize = 2000;
 
-fn file(_app: &AppHandle) -> Option<PathBuf> {
+fn file() -> Option<PathBuf> {
     Some(crate::host::local_data_dir().ok()?.join("prefs.json"))
 }
 
-fn favorites_file(_app: &AppHandle) -> Option<PathBuf> {
+fn favorites_file() -> Option<PathBuf> {
     Some(crate::host::local_data_dir().ok()?.join("favorites.json"))
 }
 
@@ -67,9 +67,9 @@ pub fn normalize_favorites(body: &str) -> Result<String, String> {
 }
 
 #[tauri::command(async)]
-pub fn favorites_load(app: AppHandle) -> String {
+pub fn favorites_load() -> String {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(path) = favorites_file(&app) else {
+    let Some(path) = favorites_file() else {
         return "[]".into();
     };
     let Ok(raw) = std::fs::read_to_string(path) else {
@@ -79,9 +79,9 @@ pub fn favorites_load(app: AppHandle) -> String {
 }
 
 #[tauri::command(async)]
-pub fn favorites_save(app: AppHandle, body: String) -> Result<(), String> {
+pub fn favorites_save(body: String) -> Result<(), String> {
     let body = normalize_favorites(&body)?;
-    let path = favorites_file(&app).ok_or("no data dir")?;
+    let path = favorites_file().ok_or("no data dir")?;
     write_latest(&FAVORITES_PENDING, &FAVORITES_RESULT, path, body)
 }
 
@@ -187,8 +187,8 @@ pub fn plugin_on(id: &str) -> bool {
 }
 
 #[tauri::command(async)]
-pub fn prefs_load(app: AppHandle) -> HashMap<String, String> {
-    let legacy = file(&app);
+pub fn prefs_load() -> HashMap<String, String> {
+    let legacy = file();
     let from_db = crate::db::with(|c| {
         if let Some(p) = legacy.as_deref() {
             migrate_file(c, p)?;

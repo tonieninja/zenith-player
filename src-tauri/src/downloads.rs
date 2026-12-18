@@ -58,7 +58,7 @@ fn dropped() -> &'static Mutex<std::collections::HashSet<String>> {
     DROPPED.get_or_init(|| Mutex::new(Default::default()))
 }
 
-pub fn init(_app: &AppHandle) {
+pub fn init() {
     let Ok(local) = crate::host::local_data_dir() else {
         return;
     };

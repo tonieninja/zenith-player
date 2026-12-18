@@ -514,7 +514,7 @@ pub async fn lyrics_get(
     on_update: tauri::ipc::Channel<LyricsResult>,
 ) -> Result<LyricsResult, String> {
     let cookie = if crate::innertube::signs_for(webview.label()) {
-        crate::ytm_api::resolve_cookies_public(&app)
+        crate::ytm_api::resolve_cookies_public()
     } else {
         String::new()
     };

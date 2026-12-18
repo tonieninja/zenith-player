@@ -69,7 +69,7 @@ pub(crate) fn signs_for(label: &str) -> bool {
 
 fn session_cookie(webview: &Webview) -> String {
     if signs_for(webview.label()) {
-        crate::ytm_api::resolve_cookies_public(webview.app_handle())
+        crate::ytm_api::resolve_cookies_public()
     } else {
         String::new()
     }
@@ -606,7 +606,7 @@ pub(crate) async fn radio_for(
     cfg: &Value,
 ) -> Result<Vec<Value>, String> {
     let lang = cfg["lang"].as_str().unwrap_or("en");
-    let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public(app)) else {
+    let Ok(ctx) = Ctx::with_cookie(app, lang, crate::ytm_api::resolve_cookies_public()) else {
         return Ok(Vec::new());
     };
     let tune = &cfg["tune"];

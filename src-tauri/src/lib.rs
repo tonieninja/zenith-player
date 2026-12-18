@@ -1193,8 +1193,8 @@ pub fn run() {
             if let Ok(dir) = crate::host::cache_dir() {
                 native_audio::set_spool_dir(dir.join("audio"));
             }
-            downloads::init(app.handle());
-            db::init(app.handle());
+            downloads::init();
+            db::init();
             if windows::light_theme() || windows::glass().is_some() {
                 windows::apply_background(app.handle());
             }
@@ -1225,9 +1225,8 @@ pub fn run() {
             innertube::releases::start(app.handle());
             potoken::init(app.handle());
             stream::init(app.handle());
-            let handle = app.handle().clone();
             std::thread::spawn(move || {
-                stream::wipe_netscape_cookie_file(&handle);
+                stream::wipe_netscape_cookie_file();
                 browser_cookies::sweep_copies(&std::env::temp_dir());
                 autostart::repair();
             });

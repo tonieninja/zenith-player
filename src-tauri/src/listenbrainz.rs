@@ -51,18 +51,18 @@ fn normalize_api(raw: &str) -> Result<String, String> {
 
 static CACHE: Mutex<Option<Creds>> = Mutex::new(None);
 
-fn path(_app: &AppHandle) -> Option<std::path::PathBuf> {
+fn path() -> Option<std::path::PathBuf> {
     let dir = crate::host::data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("listenbrainz.bin"))
 }
 
 // nieudany odczyt nie trafia do pamięci: następne wywołanie spróbuje znowu, a zapis nie nadpisze danych pustymi
-fn load(app: &AppHandle) -> Result<Creds, String> {
+fn load() -> Result<Creds, String> {
     if let Some(c) = CACHE.lock().ok().and_then(|g| g.clone()) {
         return Ok(c);
     }
-    let p = path(app).ok_or("no app data dir")?;
+    let p = path().ok_or("no app data dir")?;
     let c: Creds = crate::secret_store::load_json(&p)?.unwrap_or_default();
     if let Ok(mut g) = CACHE.lock() {
         *g = Some(c.clone());
@@ -70,8 +70,8 @@ fn load(app: &AppHandle) -> Result<Creds, String> {
     Ok(c)
 }
 
-fn save(app: &AppHandle, c: &Creds) -> Result<(), String> {
-    let p = path(app).ok_or("no app data dir")?;
+fn save(c: &Creds) -> Result<(), String> {
+    let p = path().ok_or("no app data dir")?;
     crate::secret_store::write_session(&p, &serde_json::to_string(c).map_err(|e| e.to_string())?)?;
     if let Ok(mut g) = CACHE.lock() {
         *g = Some(c.clone());
@@ -108,13 +108,12 @@ fn status_of(c: &Creds) -> ListenbrainzStatus {
 }
 
 #[tauri::command(async)]
-pub fn listenbrainz_status(app: AppHandle) -> ListenbrainzStatus {
-    status_of(&load(&app).unwrap_or_default())
+pub fn listenbrainz_status() -> ListenbrainzStatus {
+    status_of(&load().unwrap_or_default())
 }
 
 #[tauri::command]
 pub async fn listenbrainz_set_token(
-    app: AppHandle,
     token: String,
     api: Option<String>,
 ) -> Result<ListenbrainzStatus, String> {
@@ -152,14 +151,14 @@ pub async fn listenbrainz_set_token(
         Err(e) if !c.api.is_empty() && e.starts_with("listenbrainz 404") => {}
         Err(e) => return Err(e),
     }
-    save(&app, &c)?;
+    save(&c)?;
     Ok(status_of(&c))
 }
 
 #[tauri::command(async)]
-pub fn listenbrainz_logout(app: AppHandle) -> Result<ListenbrainzStatus, String> {
+pub fn listenbrainz_logout() -> Result<ListenbrainzStatus, String> {
     let c = Creds::default();
-    save(&app, &c)?;
+    save(&c)?;
     Ok(status_of(&c))
 }
 
@@ -205,7 +204,7 @@ fn listen_body(t: &Listen, n: &Named, playing_now: bool) -> Value {
 }
 
 async fn submit(app: &AppHandle, t: &Listen, playing_now: bool) -> Result<(), String> {
-    let c = load(app)?;
+    let c = load()?;
     if c.token.is_empty() {
         return if playing_now {
             Ok(())
