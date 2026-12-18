@@ -18,6 +18,7 @@ coverage
 
 # Rust / Tauri
 src-tauri/target/
+app/target/
 src-tauri/gen/
 src-tauri/WixTools/
 src-tauri/nsis/*
