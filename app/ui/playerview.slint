@@ -57,14 +57,14 @@ export global Lyrics {
     callback wheel(length);
     // prostokąt szyny w px logicznych okna; szerokość 0 chowa szynę
     callback area(length, length, length, length);
-    // LyricsSearch: pola startowe, podpowiedź złamana w Ruście, otwarty nad tekstem na żądanie (z „Anuluj”)
+    // LyricsSearch: pola startowe, otwarty nad tekstem na żądanie (z „Anuluj”)
     in property <string> search-title;
     in property <string> search-artist;
-    in property <[string]> hint-lines;
+    // powód braku tekstu bez sieci; pusty: zwykła podpowiedź
+    in property <string> hint;
     in property <bool> asking;
     callback search(string, string);
     callback cancel-search();
-    callback form-width(length);
     pure callback blank(string) -> bool;
 }
 
@@ -166,8 +166,6 @@ component LyricsSearchForm inherits Rectangle {
             Lyrics.search(root.title-text, root.artist-text);
         }
     }
-    init => { Lyrics.form-width(root.fw); }
-    changed fw => { Lyrics.form-width(root.fw); }
     form := VerticalLayout {
         x: (parent.width - root.fw) / 2;
         y: max(0px, (parent.height - self.preferred-height) / 2);
@@ -184,16 +182,15 @@ component LyricsSearchForm inherits Rectangle {
             font-weight: Theme.fw-heavy;
             color: Theme.text-primary;
         }
-        VerticalLayout {
-            for line in Lyrics.hint-lines: Text {
-                height: 13px * 1.45;
-                text: line;
-                vertical-alignment: center;
-                font-family: Theme.lyrics-font;
-                font-size: 13px;
-                font-weight: 560;
-                color: Theme.text-secondary;
-            }
+        // line-height 1,45 względem naturalnej wysokości Outfit (1000 + 260 na 1000)
+        Text {
+            text: Lyrics.hint != "" ? Lyrics.hint : Tr.get("lyricsSearchHint", Tr.rev);
+            wrap: word-wrap;
+            line-height-factor: 1.45 / 1.26;
+            font-family: Theme.lyrics-font;
+            font-size: 13px;
+            font-weight: 560;
+            color: Theme.text-secondary;
         }
         SearchField {
             label: Tr.get("libSortTitle", Tr.rev);
@@ -878,11 +875,11 @@ export component PlayerView inherits Rectangle {
             mouse-drag-pan-enabled: false;
             content-height: plain.preferred-height;
             plain := VerticalLayout {
-                // shortcut: zawinięty wiersz ma odstęp „normal” zamiast 1,45, bo Text w Slincie nie ma line-height
                 for line in Lyrics.plain: Text {
                     text: line;
                     min-height: lcol.fs * 1.45;
                     vertical-alignment: center;
+                    line-height-factor: 1.45 / 1.26;
                     font-family: Theme.lyrics-font;
                     font-size: lcol.fs;
                     font-weight: 560;

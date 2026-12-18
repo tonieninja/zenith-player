@@ -76,9 +76,6 @@ struct St {
     track: Value,
     // LyricsSearch otwarty na żądanie nad istniejącym tekstem
     asking: bool,
-    // powód braku tekstu bez sieci (pusty: zwykła podpowiedź) i szerokość formularza w px logicznych
-    hint: String,
-    form_w: f32,
     // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
     area: [f32; 4],
     offset_ms: i64,
@@ -184,10 +181,6 @@ pub fn install(w: &AppWindow) {
             rebuild(w);
         });
     });
-    l.on_form_width(|width| {
-        ST.with(|s| s.borrow_mut().form_w = width);
-        with_window(hint_lines);
-    });
     l.on_pick(|y| with_window(|w| pick(w, y)));
     #[cfg(windows)]
     {
@@ -288,7 +281,6 @@ fn load(w: &AppWindow, track: &Value, id: String) {
         s.timing.clear();
         s.idx = None;
         s.asking = false;
-        s.hint.clear();
         s.offset_ms = song_offset(&id);
         s.gen
     });
@@ -304,7 +296,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     };
     l.set_search_title(pick(title, "title").into());
     l.set_search_artist(pick(artist, "artist").into());
-    hint_lines(w);
+    l.set_hint("".into());
     rebuild(w);
     if !id.is_empty() {
         fetch(track.clone(), gen, 0);
@@ -390,40 +382,14 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
             (3, String::new(), String::new())
         }
     };
-    ST.with(|s| s.borrow_mut().hint = hint);
     with_window(|w| {
         let l = w.global::<Lyrics>();
         l.set_provider(provider.into());
         l.set_state(state);
-        hint_lines(w);
+        l.set_hint(hint.into());
         rebuild(w);
         sync(w);
     });
-}
-
-/// Podpowiedź formularza złamana w Ruście, bo Text w Slincie nie ma line-height (tu 1,45).
-fn hint_lines(w: &AppWindow) {
-    let (width, hint) = ST.with(|s| (s.borrow().form_w, s.borrow().hint.clone()));
-    if width <= 0.0 {
-        return;
-    }
-    let hint = if hint.is_empty() {
-        zp::i18n::current().get("lyricsSearchHint").to_string()
-    } else {
-        hint
-    };
-    w.set_probe_family("Outfit".into());
-    w.set_probe_size(13.0);
-    w.set_probe_weight(560);
-    w.set_probe_spacing(0.0);
-    let lines = crate::home::wrap(&hint, width, |t| {
-        w.set_probe_text(t.into());
-        w.get_probe_w()
-    });
-    w.set_probe_family("".into());
-    let lines: Vec<SharedString> = lines.into_iter().map(Into::into).collect();
-    w.global::<Lyrics>()
-        .set_hint_lines(ModelRc::new(VecModel::from(lines)));
 }
 
 /// LyricsSearch: poprawka zostaje przy utworze, a pamięć podręczna liczy się po id, więc idzie do kosza.
