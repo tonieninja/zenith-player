@@ -1,5 +1,5 @@
 // Teksty i nawigacja powłoki: activeTab z historią Wstecz/Dalej jak useHistoryNav.
-use crate::ui::{AppWindow, Nav, Tr};
+use crate::ui::{AppWindow, Find, Nav, Tr};
 use slint::ComponentHandle;
 use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
@@ -94,6 +94,36 @@ pub fn install(w: &AppWindow) {
         show(&nav);
     });
     show(&nav);
+    let find = w.global::<Find>();
+    find.set_can_recognize(!cfg!(target_os = "macos"));
+    let weak = w.as_weak();
+    find.on_submit(move |q| {
+        // shortcut: widok wyników wyszukiwania i podpowiedzi przychodzą w etapie 1 (search)
+        if q.trim().is_empty() {
+            return;
+        }
+        if let Some(w) = weak.upgrade() {
+            w.global::<Nav>().invoke_go("search".into());
+        }
+    });
+    find.on_recognize(|| zp::tray_action("recognize"));
+}
+
+/// Zdarzenia silnika dla powłoki; zwraca true, gdy zdarzenie było jej.
+pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool {
+    match event {
+        // ładunek to tekst JSON {"on": bool, "found"?, "error"?} jak dla okna JS
+        "zenith-recognize" => {
+            let state: serde_json::Value = payload
+                .as_str()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default();
+            w.global::<Find>()
+                .set_hearing(state["on"].as_bool().unwrap_or(false));
+            true
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

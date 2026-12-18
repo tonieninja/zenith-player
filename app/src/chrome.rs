@@ -20,7 +20,7 @@ const BUTTON_W: f32 = 46.0;
 /// --titlebar-h
 const BAR_H: f32 = 52.0;
 /// Wyszukiwarka ma 36 px wysokości na środku paska; nad nią i pod nią da się przeciągać jak w CSS.
-const SEARCH_Y: (f32, f32) = ((BAR_H - 36.0) / 2.0, (BAR_H + 36.0) / 2.0);
+const SEARCH_Y: (f32, f32) = ((BAR_H - 39.0) / 2.0, (BAR_H + 39.0) / 2.0);
 
 #[derive(Clone, Copy, Default)]
 struct Areas {

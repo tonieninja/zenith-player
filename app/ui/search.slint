@@ -1,0 +1,151 @@
+// Pole wyszukiwania z paska tytułu: SearchBox.tsx, titlebar.css i Search.css.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+export global Find {
+    in-out property <string> text;
+    in property <bool> hearing;
+    // prettyKey skrótu palety; pusty, gdy skrót jest wyłączony
+    in property <string> palette-key: "Ctrl + K";
+    in property <bool> can-recognize: true;
+    callback submit(string);
+    callback recognize();
+    callback palette();
+}
+
+export component SearchBox inherits Rectangle {
+    property <bool> lit: area.has-hover || input.has-focus;
+    // min-height 36 px przegrywa z paddingiem 8+8, ramką i polem tekstowym (21 px przy 14 px tekstu)
+    height: 39px;
+    border-radius: Theme.pill;
+    background: lit ? Theme.fade(Theme.accent-2, 0.08) : Theme.ink-a(0.044);
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    border-width: 1px;
+    border-color: lit ? Theme.fade(Theme.accent-2, 0.35) : Theme.fade(Theme.accent-2, 0.14);
+    animate border-color { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    drop-shadow-offset-y: lit ? 16px : 10px;
+    drop-shadow-blur: lit ? 36px : 28px;
+    drop-shadow-color: #000000.with-alpha((lit ? 0.45 : 0.4) * Theme.shade);
+    // inset 0 1px 0 rgba(255,255,255,.05/.08): jasna linia pod górną krawędzią
+    Rectangle {
+        x: parent.height / 2;
+        y: 1px;
+        width: parent.width - parent.height;
+        height: 1px;
+        background: #ffffff.with-alpha(lit ? 0.08 : 0.05);
+    }
+    // 0 0 0 1px accent-2/12% na hover i przy fokusie
+    if lit: Rectangle {
+        x: -1px;
+        y: -1px;
+        width: parent.width + 2px;
+        height: parent.height + 2px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: Theme.fade(Theme.accent-2, 0.12);
+    }
+    area := TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    HorizontalLayout {
+        // padding 18 px liczy się w CSS od wnętrza ramki 1 px; przycisk rozpoznawania wchodzi w niego o 6 px
+        padding-left: 19px;
+        padding-right: Find.can-recognize ? 13px : 19px;
+        spacing: 0;
+        Image {
+            source: @image-url("icons/search.svg");
+            width: 15px;
+            colorize: Theme.text-secondary;
+            image-fit: contain;
+        }
+        Rectangle { width: 12px; }
+        Rectangle {
+            horizontal-stretch: 1;
+            // linia tekstu w polu przeglądarki leży 1 px wyżej niż środek pola (pomiar względem wzorca)
+            input := TextInput {
+                y: -1px;
+                width: parent.width;
+                height: parent.height;
+                text <=> Find.text;
+                single-line: true;
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                letter-spacing: 0.2px;
+                color: Theme.text-primary;
+                selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+                vertical-alignment: center;
+                accessible-label: Tr.get("searchPlaceholder", Tr.rev);
+                accepted => { Find.submit(self.text); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        self.clear-focus();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            if Find.text == "": Text {
+                y: -1px;
+                width: parent.width;
+                height: parent.height;
+                text: Tr.get("searchPlaceholder", Tr.rev);
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                letter-spacing: 0.2px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        // układ Slinta nie centruje w poprzek elementów stałej wysokości, więc chip leży w pasie całej wysokości
+        if Find.palette-key != "" && Find.text == "": Rectangle {
+            width: chip.width;
+            chip := Rectangle {
+                width: key.preferred-width + 14px + 2px;
+                height: key.preferred-height + 4px + 2px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px * Theme.round;
+                border-width: 1px;
+                border-color: Theme.ink-a(0.14);
+                key := Text {
+                    text: Find.palette-key;
+                    font-size: 11px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Find.palette(); }
+                }
+            }
+        }
+        // margines −4px −6px −4px 4px: przycisk 28 px wchodzi w padding pola
+        if Find.can-recognize: HorizontalLayout {
+            padding-left: 4px;
+            Rectangle {
+                width: 28px;
+                Rectangle {
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 8px * Theme.round;
+                    background: rec.has-hover ? Theme.ink-a(0.1) : transparent;
+                    // recognize-pulse: krycie do 0,35 i z powrotem co 1,2 s, tylko w trakcie słuchania
+                    opacity: Find.hearing ? (0.35 + 0.65 * (0.5 + 0.5 * cos(animation-tick() / 1200ms * 180deg))) : 1;
+                    Image {
+                        source: @image-url("icons/audio-lines.svg");
+                        width: 15px;
+                        height: 15px;
+                        colorize: Find.hearing ? Theme.accent-1 : rec.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    }
+                    rec := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Find.recognize(); }
+                    }
+                }
+            }
+        }
+    }
+}

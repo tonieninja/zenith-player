@@ -30,7 +30,8 @@ component NavItem inherits Rectangle {
     callback clicked();
     property <bool> hover: ta.has-hover;
     property <length> b: framed ? 1px : 0;
-    height: max(icon-size, font-size * 1.33) + 20px + 2 * b;
+    // tryb ikon: padding 12 px dookoła i bez napisu
+    height: (Nav.icons ? icon-size + 24px : max(icon-size, font-size * 1.33) + 20px) + 2 * b;
     min-width: Nav.icons ? icon-size + 24px + 2 * b : 0;
     border-radius: 12px * Theme.round;
     border-width: b;

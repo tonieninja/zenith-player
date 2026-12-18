@@ -6,7 +6,8 @@ export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
-export { Now, Brand, Tr, Nav }
+import { SearchBox, Find } from "search.slint";
+export { Now, Brand, Tr, Nav, Find }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -101,27 +102,10 @@ component TitleBar inherits Rectangle {
     property <length> rest: root.width - max(root.actions-w, root.width / 4);
     property <length> col1: max(80px, root.rest / 3);
     property <length> col2: max(240px, root.rest - root.col1);
-    search := Rectangle {
+    search := SearchBox {
         width: min(520px, root.col2 - 24px);
         x: root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        height: 36px;
-        border-radius: Theme.pill;
-        background: Theme.ink-a(0.044);
-        border-width: 1px;
-        border-color: Theme.fade(Theme.accent-2, 0.14);
-        drop-shadow-offset-y: 10px;
-        drop-shadow-blur: 28px;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-        Text {
-            x: 48px;
-            height: parent.height;
-            text: "Search Zenith…";
-            color: Theme.text-muted;
-            font-size: 15px;
-            font-weight: Theme.fw-medium;
-            vertical-alignment: center;
-        }
     }
     actions := HorizontalLayout {
         x: root.width - self.width;

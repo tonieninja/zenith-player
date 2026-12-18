@@ -141,9 +141,14 @@ thread_local! {
     static WINDOW: std::cell::RefCell<slint::Weak<AppWindow>> = Default::default();
 }
 
-fn on_event(event: &str, _payload: &serde_json::Value) {
+fn on_event(event: &str, payload: &serde_json::Value) {
+    let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) else {
+        return;
+    };
     if event == engine::SHOW {
-        WINDOW.with(|w| w.borrow().upgrade().map(|w| zenith::tray::bring_up(&w)));
+        zenith::tray::bring_up(&w);
+    } else {
+        zenith::shell::on_event(&w, event, payload);
     }
 }
 
