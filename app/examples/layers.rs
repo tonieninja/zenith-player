@@ -8,7 +8,8 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use zenith::layers::windows::{Compositor, Step};
+use zenith::layers::motion::{Ease, Step};
+use zenith::layers::windows::Compositor;
 
 const LINE: i32 = 80;
 const LINES: i32 = 60;
@@ -79,7 +80,9 @@ fn main() -> windows::core::Result<()> {
         )?;
         let comp = Compositor::new(hwnd)?;
         let (vw, vh) = (w - 460, h - 120);
-        let view = comp.viewport(420.0, 40.0, vw as f32, vh as f32)?;
+        let view = comp.group(None)?;
+        view.place(420.0, 40.0)?;
+        comp.clip(&view, 0.0, 0.0, vw as f32, vh as f32)?;
         // wiersz = pasek z półprzezroczystą bielą (premultiplied), co drugi jaśniejszy
         let mut px = vec![0u32; (vw * LINE * LINES) as usize];
         for y in 0..LINE * LINES {
@@ -93,7 +96,7 @@ fn main() -> windows::core::Result<()> {
                 px[(y * vw + x) as usize] = a << 24 | a << 16 | a << 8 | a;
             }
         }
-        let layer = comp.layer(hwnd, &view, &px, vw, LINE * LINES)?;
+        let layer = comp.layer(hwnd, Some(&view), &px, vw, LINE * LINES)?;
         drop(px);
         let steps: Vec<Step> = (1..LINES)
             .map(|i| Step {
@@ -101,10 +104,10 @@ fn main() -> windows::core::Result<()> {
                 secs: 0.3,
                 from: -(LINE * (i - 1)) as f32,
                 to: -(LINE * i) as f32,
-                ease: true,
+                ease: Ease::Css(0.0, 0.0, 0.58, 1.0),
             })
             .collect();
-        layer.scroll(&comp.motion(&steps)?)?;
+        layer.move_y(&comp.motion(&steps)?)?;
         comp.commit()?;
         SetTimer(Some(hwnd), 1, secs * 1000, None);
         for (i, at) in std::env::var("SHOTS")

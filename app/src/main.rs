@@ -31,35 +31,109 @@ fn apply(window: &AppWindow, t: &Tokens) {
     g.set_on_accent(t.on_accent.to_slint());
 }
 
-/// ZENITH_SHOT=plik.png [ZENITH_SIZE=1280x800]: zrzut okna po pierwszych klatkach i wyjście, do porównań ze wzorcem.
+#[cfg(windows)]
+fn hwnd(w: &slint::Window) -> Option<windows::Win32::Foundation::HWND> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match w.window_handle().window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(windows::Win32::Foundation::HWND(
+            h.hwnd.get() as *mut core::ffi::c_void
+        )),
+        _ => None,
+    }
+}
+
+/// ZENITH_SHOT=plik.png [ZENITH_SIZE=1280x800] [ZENITH_SHOT_AT=s]: zrzut okna z warstwami i wyjście, do porównań.
 fn shot_on_start(window: &AppWindow) {
-    let Ok(path) = std::env::var("ZENITH_SHOT") else {
-        return;
-    };
     if let Some((w, h)) = std::env::var("ZENITH_SIZE").ok().and_then(|s| {
         let (a, b) = s.split_once('x')?;
         Some((a.parse().ok()?, b.parse().ok()?))
     }) {
         window.window().set_size(slint::PhysicalSize::new(w, h));
+        // na ekranie wielkości okna inaczej dół wystaje poza pulpit i nikt go nie maluje
+        window
+            .window()
+            .set_position(slint::PhysicalPosition::new(0, 0));
     }
+    let Ok(path) = std::env::var("ZENITH_SHOT") else {
+        return;
+    };
+    let at: f64 = std::env::var("ZENITH_SHOT_AT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1.5);
     let weak = window.as_weak();
-    slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {
+    slint::Timer::single_shot(std::time::Duration::from_secs_f64(at), move || {
         let Some(w) = weak.upgrade() else { return };
         #[cfg(windows)]
-        {
-            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-            if let Ok(h) = w.window().window_handle().window_handle() {
-                if let RawWindowHandle::Win32(h) = h.as_raw() {
-                    let hwnd =
-                        windows::Win32::Foundation::HWND(h.hwnd.get() as *mut core::ffi::c_void);
-                    if let Err(e) = zenith::shot::window(hwnd, &path) {
-                        eprintln!("zrzut: {e}");
-                    }
-                }
+        if let Some(h) = hwnd(w.window()) {
+            if let Err(e) = zenith::shot::window(h, &path) {
+                eprintln!("zrzut: {e}");
             }
         }
         let _ = w.hide();
         let _ = slint::quit_event_loop();
+    });
+}
+
+/// ZENITH_LYRICS_DEMO=1: szyna tekstu na warstwach z wierszami próbnymi, następny wiersz co 2 s.
+#[cfg(windows)]
+fn lyrics_demo(window: &AppWindow, t: &Tokens) {
+    if std::env::var("ZENITH_LYRICS_DEMO").is_err() {
+        return;
+    }
+    let weak = window.as_weak();
+    let t = t.clone();
+    slint::Timer::single_shot(std::time::Duration::from_millis(50), move || {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(h) = hwnd(w.window()) else { return };
+        let scale = w.window().scale_factor();
+        let size = w.window().size();
+        let (lw, lh) = (size.width as f32 / scale, size.height as f32 / scale);
+        let side = (lw * 0.18).clamp(180.0, 280.0);
+        let bar = (lh * 0.09).clamp(80.0, 108.0);
+        let content = lw - side;
+        let rect = [
+            (side + content * 0.42) * scale,
+            (52.0 + 64.0) * scale,
+            content * 0.4 * scale,
+            (lh - 52.0 - bar - 90.0) * scale,
+        ];
+        let style = zenith::lyrics::Style {
+            font: (lw * 0.0215).clamp(18.0, 26.0),
+            boost: 0.0,
+            text: {
+                let c = t.text_strong.to_slint();
+                [c.red(), c.green(), c.blue()]
+            },
+            ink: [t.ink.r, t.ink.g, t.ink.b],
+            glow: [t.accent_2.r, t.accent_2.g, t.accent_2.b, 0.28],
+        };
+        let comp = match zenith::layers::windows::Compositor::new(h) {
+            Ok(c) => std::rc::Rc::new(c),
+            Err(e) => return eprintln!("kompozytor: {e}"),
+        };
+        let mut rail = match zenith::lyrics::Rail::new(comp, h, rect, scale, style) {
+            Ok(r) => r,
+            Err(e) => return eprintln!("szyna: {e}"),
+        };
+        let lines = (1..=30)
+            .map(|n| format!("Wiersz próbny numer {n}"))
+            .collect();
+        if let Err(e) = rail.set_lines(lines).and_then(|_| rail.set_active(Some(1))) {
+            return eprintln!("wiersze: {e}");
+        }
+        let rail = std::rc::Rc::new(std::cell::RefCell::new(rail));
+        let idx = std::cell::Cell::new(1);
+        let timer = slint::Timer::default();
+        timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(2),
+            move || {
+                idx.set((idx.get() + 1) % 30);
+                let _ = rail.borrow_mut().set_active(Some(idx.get()));
+            },
+        );
+        std::mem::forget(timer);
     });
 }
 
@@ -111,5 +185,7 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     play_on_start();
     shot_on_start(&window);
+    #[cfg(windows)]
+    lyrics_demo(&window, &Tokens::dark(None));
     window.run()
 }

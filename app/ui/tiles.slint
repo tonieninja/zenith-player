@@ -1,0 +1,29 @@
+// Kafelki warstw kompozytora: rysowane raz poza ekranem, potem DirectComposition tylko je przesuwa i przenika.
+import "fonts/Outfit-wght.ttf";
+
+// wiersz tekstu piosenki jak .synced-lyrics-rail .lyric-row (SyncedLyricsRail.css)
+export component LyricTile inherits Window {
+    in property <string> text;
+    in property <length> font-size: 26px;
+    in property <color> ink: white;
+    in property <length> wrap-width: 600px;
+    in property <int> weight: 720;
+    out property <length> text-height: label.preferred-height;
+    background: transparent;
+    width: root.wrap-width;
+    height: label.preferred-height;
+    label := Text {
+        x: 0;
+        y: 0;
+        width: root.wrap-width;
+        text: root.text;
+        font-family: "Outfit";
+        font-size: root.font-size;
+        font-weight: root.weight;
+        letter-spacing: -0.018 * root.font-size;
+        color: root.ink;
+        wrap: word-wrap;
+        // CSS line-height 1.38 liczy od rozmiaru czcionki, Slint od naturalnej wysokości Outfit (typo 1000+260 = 1.26 em)
+        line-height-factor: 1.38 / 1.26;
+    }
+}

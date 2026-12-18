@@ -1,9 +1,11 @@
 // Warstwy DirectComposition bez urządzenia D3D: piksele trzyma DWM (okno warstwowe), animacje liczy kompozytor.
-use windows::core::{w, Result};
+use super::motion::{cubics, Step};
+use windows::core::{w, Interface, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, IDCompositionAnimation, IDCompositionDesktopDevice,
-    IDCompositionRectangleClip, IDCompositionTarget, IDCompositionVisual2,
+    IDCompositionRectangleClip, IDCompositionScaleTransform, IDCompositionTarget,
+    IDCompositionVisual2, IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
 use windows::Win32::Graphics::Gdi::{
@@ -21,30 +23,19 @@ pub struct Compositor {
     root: IDCompositionVisual2,
 }
 
-/// Prostokąt okna przycinający treść; to treść w środku się przesuwa, okienko stoi.
-pub struct Viewport {
+/// Węzeł drzewa: grupa albo warstwa z pikselami; położenie, krycie i skalę animuje kompozytor bez udziału procesu.
+pub struct Node {
     visual: IDCompositionVisual2,
-}
-
-pub struct Layer {
-    hwnd: HWND,
-    pub visual: IDCompositionVisual2,
-}
-
-/// Odcinek ruchu: od `at` sekund przez `secs` z `from` do `to`, wygaszany (ease-out) albo liniowy.
-pub struct Step {
-    pub at: f64,
-    pub secs: f64,
-    pub from: f32,
-    pub to: f32,
-    pub ease: bool,
+    scale: Option<IDCompositionScaleTransform>,
+    /// okno warstwowe z pikselami; None dla grupy
+    hwnd: Option<HWND>,
 }
 
 impl Compositor {
     pub fn new(window: HWND) -> Result<Self> {
         // SAFETY: brak urządzenia renderującego jest dozwolony; treść przychodzi z okien warstwowych
         let dev: IDCompositionDesktopDevice = unsafe { DCompositionCreateDevice2(None)? };
-        // SAFETY: `window` to żywe okno tego wątku; topmost kładzie warstwy nad rysunkiem GDI
+        // SAFETY: `window` to żywe okno tego wątku; topmost kładzie warstwy nad rysunkiem okna
         let target = unsafe { dev.CreateTargetForHwnd(window, true)? };
         // SAFETY: urządzenie żyje, wywołania na wątku, który je utworzył
         let root = unsafe { dev.CreateVisual()? };
@@ -57,27 +48,47 @@ impl Compositor {
         })
     }
 
-    pub fn viewport(&self, x: f32, y: f32, w: f32, h: f32) -> Result<Viewport> {
+    fn attach(&self, parent: Option<&Node>, visual: &IDCompositionVisual2) -> Result<()> {
+        let parent = parent.map_or(&self.root, |p| &p.visual);
+        // SAFETY: oba wizuale z tego urządzenia; nowy idzie na wierzch rodzeństwa
+        unsafe { parent.AddVisual(visual, true, None) }
+    }
+
+    pub fn group(&self, parent: Option<&Node>) -> Result<Node> {
         // SAFETY: obiekty urządzenia używane tylko na jego wątku
+        let visual = unsafe { self.dev.CreateVisual()? };
+        self.attach(parent, &visual)?;
+        Ok(Node {
+            visual,
+            scale: None,
+            hwnd: None,
+        })
+    }
+
+    /// Przycina węzeł do prostokąta w jego własnych współrzędnych.
+    pub fn clip(&self, node: &Node, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
+        // SAFETY: jak w `group`
         unsafe {
-            let visual = self.dev.CreateVisual()?;
             let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
-            clip.SetLeft2(0.0)?;
-            clip.SetTop2(0.0)?;
-            clip.SetRight2(w)?;
-            clip.SetBottom2(h)?;
-            visual.SetClip(&clip)?;
-            visual.SetOffsetX2(x)?;
-            visual.SetOffsetY2(y)?;
-            self.root.AddVisual(&visual, false, None)?;
-            Ok(Viewport { visual })
+            clip.SetLeft2(x)?;
+            clip.SetTop2(y)?;
+            clip.SetRight2(x + w)?;
+            clip.SetBottom2(y + h)?;
+            node.visual.SetClip(&clip)
         }
     }
 
     /// Warstwa z pikselami premultiplied BGRA, wiersze od góry.
-    pub fn layer(&self, owner: HWND, at: &Viewport, px: &[u32], w: i32, h: i32) -> Result<Layer> {
+    pub fn layer(
+        &self,
+        owner: HWND,
+        parent: Option<&Node>,
+        px: &[u32],
+        w: i32,
+        h: i32,
+    ) -> Result<Node> {
         assert_eq!(px.len(), (w * h) as usize);
-        // SAFETY: okno pomocnicze należy do tego wątku i żyje do Drop warstwy
+        // SAFETY: okno pomocnicze należy do tego wątku i żyje do Drop węzła
         unsafe {
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
@@ -100,8 +111,13 @@ impl Compositor {
             let surface = self.dev.CreateSurfaceFromHwnd(hwnd)?;
             let visual = self.dev.CreateVisual()?;
             visual.SetContent(&surface)?;
-            at.visual.AddVisual(&visual, true, None)?;
-            Ok(Layer { hwnd, visual })
+            let node = Node {
+                visual,
+                scale: None,
+                hwnd: Some(hwnd),
+            };
+            self.attach(parent, &node.visual)?;
+            Ok(node)
         }
     }
 
@@ -109,23 +125,49 @@ impl Compositor {
         // SAFETY: animacja należy do urządzenia z tego wątku
         unsafe {
             let a = self.dev.CreateAnimation()?;
-            let mut last = 0.0;
-            for s in steps {
-                let d = s.to - s.from;
-                let t = s.secs as f32;
-                // v(t) = from + d·(3u − 3u² + u³), u = t/secs: łagodne hamowanie bez przeskoku na końcu
-                let (l, q, c) = if s.ease {
-                    (3.0 * d / t, -3.0 * d / (t * t), d / (t * t * t))
-                } else {
-                    (d / t, 0.0, 0.0)
-                };
-                a.AddCubic(s.at, s.from, l, q, c)?;
-                a.AddCubic(s.at + s.secs, s.to, 0.0, 0.0, 0.0)?;
-                last = s.to;
+            for c in cubics(steps) {
+                a.AddCubic(c.at, c.a, c.b, c.c, c.d)?;
             }
-            a.End(steps.last().map_or(0.0, |s| s.at + s.secs) + 1.0, last)?;
+            let end = steps.iter().map(|s| s.at + s.secs).fold(0.0, f64::max);
+            a.End(end + 1.0, steps.last().map_or(0.0, |s| s.to))?;
             Ok(a)
         }
+    }
+
+    /// Skala węzła wokół punktu (cx, cy) w jego współrzędnych; tworzona przy pierwszym użyciu.
+    pub fn scale(
+        &self,
+        node: &mut Node,
+        cx: f32,
+        cy: f32,
+        a: &IDCompositionAnimation,
+    ) -> Result<()> {
+        // SAFETY: transformacja, węzeł i animacja z tego urządzenia
+        unsafe {
+            if node.scale.is_none() {
+                let t = self.dev.CreateScaleTransform()?;
+                node.visual.SetTransform(&t)?;
+                node.scale = Some(t);
+            }
+            let t = node.scale.as_ref().expect("ustawiona wyżej");
+            t.SetCenterX2(cx)?;
+            t.SetCenterY2(cy)?;
+            t.SetScaleX(a)?;
+            t.SetScaleY(a)
+        }
+    }
+
+    /// Stała skala, np. warstwa narysowana w mniejszej rozdzielczości i powiększana przez kompozytor.
+    pub fn scale_fixed(&self, node: &mut Node, s: f32) -> Result<()> {
+        // SAFETY: jak w `scale`
+        unsafe {
+            let t = self.dev.CreateScaleTransform()?;
+            t.SetScaleX2(s)?;
+            t.SetScaleY2(s)?;
+            node.visual.SetTransform(&t)?;
+            node.scale = Some(t);
+        }
+        Ok(())
     }
 
     pub fn commit(&self) -> Result<()> {
@@ -134,17 +176,54 @@ impl Compositor {
     }
 }
 
-impl Layer {
-    pub fn scroll(&self, a: &IDCompositionAnimation) -> Result<()> {
+impl Node {
+    pub fn place(&self, x: f32, y: f32) -> Result<()> {
+        // SAFETY: wizual z urządzenia tego wątku
+        unsafe {
+            self.visual.SetOffsetX2(x)?;
+            self.visual.SetOffsetY2(y)
+        }
+    }
+
+    pub fn move_y(&self, a: &IDCompositionAnimation) -> Result<()> {
         // SAFETY: wizual i animacja z tego samego urządzenia
         unsafe { self.visual.SetOffsetY(a) }
     }
+
+    pub fn move_x(&self, a: &IDCompositionAnimation) -> Result<()> {
+        // SAFETY: jak wyżej
+        unsafe { self.visual.SetOffsetX(a) }
+    }
+
+    /// Krycie wymaga IDCompositionVisual3 (Windows 10); na starszym węzeł zostaje w pełni kryjący.
+    pub fn fade(&self, a: &IDCompositionAnimation) -> Result<()> {
+        let v: IDCompositionVisual3 = self.visual.cast()?;
+        // SAFETY: jak wyżej
+        unsafe { v.SetOpacity(a) }
+    }
+
+    pub fn set_opacity(&self, o: f32) -> Result<()> {
+        let v: IDCompositionVisual3 = self.visual.cast()?;
+        // SAFETY: jak wyżej
+        unsafe { v.SetOpacity2(o) }
+    }
+
+    /// Nowe piksele tej samej warstwy; rozmiar może się zmienić.
+    pub fn update(&self, px: &[u32], w: i32, h: i32) -> Result<()> {
+        assert_eq!(px.len(), (w * h) as usize);
+        match self.hwnd {
+            Some(hwnd) => upload(hwnd, px, w, h),
+            None => Ok(()),
+        }
+    }
 }
 
-impl Drop for Layer {
+impl Drop for Node {
     fn drop(&mut self) {
-        // SAFETY: okno utworzone w `layer` na tym wątku
-        let _ = unsafe { DestroyWindow(self.hwnd) };
+        if let Some(hwnd) = self.hwnd {
+            // SAFETY: okno utworzone w `layer` na tym wątku
+            let _ = unsafe { DestroyWindow(hwnd) };
+        }
     }
 }
 

@@ -47,6 +47,26 @@ mod windows_settings;
 /// Re-export of the winit crate.
 pub use winit;
 
+// Zenith: komponenty poza ekranem dla kafelków warstw kompozytora (vendor/PATCHES.md)
+#[cfg(feature = "renderer-software")]
+thread_local! {
+    static OFFSCREEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Komponenty utworzone w `f` rysuje okno programowe bez okna systemowego; piksele daje `Window::take_snapshot`.
+#[cfg(feature = "renderer-software")]
+pub fn offscreen<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OFFSCREEN.with(|o| o.set(false));
+        }
+    }
+    OFFSCREEN.with(|o| o.set(true));
+    let _reset = Reset;
+    f()
+}
+
 /// Internal type used by the winit backend for thread communication and window system updates.
 ///
 /// See also [`EventLoopBuilder`]
@@ -935,6 +955,12 @@ impl i_slint_core::platform::Platform for Backend {
     }
 
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        #[cfg(feature = "renderer-software")]
+        if OFFSCREEN.with(Cell::get) {
+            return Ok(i_slint_renderer_software::MinimalSoftwareWindow::new(
+                i_slint_renderer_software::RepaintBufferType::NewBuffer,
+            ));
+        }
         let mut attrs = WinitWindowAdapter::window_attributes()?;
 
         if let Some(hook) = &self.window_attributes_hook {
