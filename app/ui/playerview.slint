@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
+import { Menu } from "menu.slint";
 
 export struct UpRow {
     title: string,
@@ -32,6 +33,10 @@ export global Playing {
 export global Lyrics {
     in property <int> state;
     in property <string> provider;
+    in property <bool> star;
+    in property <string> caption;
+    in property <bool> title-in: true;
+    callback sources(length, length, length, length);
     in property <[string]> plain;
     in property <string> offset-text: "0.0 s";
     in property <bool> offset-min;
@@ -355,18 +360,54 @@ component LyricsBar inherits Rectangle {
         spacing: 2px;
         trigger := Rectangle {
             width: tl.preferred-width + 20px;
-            border-radius: 10px * Theme.round;
-            background: tta.has-hover ? Theme.ink-a(0.1) : transparent;
+            Rectangle {
+                y: 1.5px;
+                height: 29px;
+                border-radius: 10px * Theme.round;
+                background: tta.has-hover || (Menu.open && Menu.owner == "lyrics") ? Theme.ink-a(0.1) : transparent;
+            }
             tl := HorizontalLayout {
                 x: 10px;
                 width: self.preferred-width;
                 spacing: 8px;
-                Text {
-                    text: Lyrics.provider;
-                    font-size: 13px;
-                    font-weight: 700;
-                    color: Theme.ink-a(0.75 + Theme.text-boost);
-                    vertical-alignment: center;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 3px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        opacity: 0;
+                        property <length> lift: 3px;
+                        states [
+                            in when Lyrics.title-in: {
+                                opacity: 1;
+                                lift: 0;
+                                in {
+                                    animate opacity, lift { duration: 350ms; easing: ease; }
+                                }
+                            }
+                        ]
+                        if Lyrics.star: Icon {
+                            size: 12px;
+                            y: (parent.height - 12px) / 2 + parent.lift;
+                            source: @image-url("icons/star-fill.svg");
+                            colorize: Theme.warn;
+                        }
+                        Text {
+                            y: parent.lift;
+                            text: Lyrics.provider;
+                            font-size: 13px;
+                            font-weight: 700;
+                            color: Theme.ink-a(0.75 + Theme.text-boost);
+                            vertical-alignment: center;
+                        }
+                    }
+                    if Lyrics.caption != "": Text {
+                        text: Lyrics.caption;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        letter-spacing: 0.4px;
+                        color: Theme.ink-a(0.5 + Theme.text-boost);
+                    }
                 }
                 Icon {
                     size: 16px;
@@ -377,7 +418,9 @@ component LyricsBar inherits Rectangle {
             }
             tta := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { Lyrics.tool("sources"); }
+                clicked => {
+                    Lyrics.sources(trigger.absolute-position.x, trigger.absolute-position.y + 1.5px, trigger.width, 29px);
+                }
             }
         }
         Tool {

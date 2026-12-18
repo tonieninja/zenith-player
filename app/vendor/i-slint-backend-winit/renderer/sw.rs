@@ -257,7 +257,8 @@ impl WinitSoftwareRenderer {
         // SAFETY: hwnd to żywe okno tego wątku, prostokąt wyjściowy pominięty
         let exposed = unsafe { windows::Win32::Graphics::Gdi::GetUpdateRect(hwnd, None, false) }.as_bool();
         // powierzchnia okna trzyma poprzednią klatkę, dopóki rozmiar się nie zmieni
-        self.renderer.set_repaint_buffer_type(if self.drawn.get() == Some(size) && !exposed {
+        let fresh_mirror = super::bands::REPAINT.with(|f| f.replace(false));
+        self.renderer.set_repaint_buffer_type(if self.drawn.get() == Some(size) && !exposed && !fresh_mirror {
             RepaintBufferType::ReusedBuffer
         } else {
             RepaintBufferType::NewBuffer

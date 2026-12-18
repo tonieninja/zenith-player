@@ -13,6 +13,13 @@
 Pasy nie trzymają kopii okna, więc gdy Windows zgłasza nieaktualny obszar (`GetUpdateRect`, np. okno wróciło zza
 krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 
+## Lustra prostokątów okna (renderer/bands.rs, renderer/sw.rs, lib.rs)
+
+`mirror(id, hwnd, Some(rect))` każe pasom kopiować piksele prostokąta okna przy każdym jego przerysowaniu;
+`mirror_take` oddaje kopię, gdy się zmieniła, a `on_mirror` woła się po takiej klatce. Menu i okna nad szyną tekstu
+(app/src/menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro wymusza raz pełne
+przerysowanie, żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
+
 ## Komponenty poza ekranem (lib.rs)
 
 `offscreen(|| Komponent::new())` tworzy komponent z `MinimalSoftwareWindow` zamiast okna winit. Piksele daje

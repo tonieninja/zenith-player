@@ -20,6 +20,24 @@ pub struct Compositor {
     dev: IDCompositionDesktopDevice,
     _target: IDCompositionTarget,
     root: IDCompositionVisual2,
+    top: IDCompositionVisual2,
+}
+
+thread_local! {
+    static SHARED: std::cell::RefCell<Option<std::rc::Rc<Compositor>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub fn shared(window: HWND) -> Result<std::rc::Rc<Compositor>> {
+    if let Some(c) = SHARED.with(|s| s.borrow().clone()) {
+        return Ok(c);
+    }
+    let c = std::rc::Rc::new(Compositor::new(window)?);
+    SHARED.with(|s| *s.borrow_mut() = Some(c.clone()));
+    Ok(c)
+}
+
+pub fn existing() -> Option<std::rc::Rc<Compositor>> {
+    SHARED.with(|s| s.borrow().clone())
 }
 
 pub struct Node {
@@ -37,13 +55,20 @@ impl Compositor {
         // SAFETY: `window` to żywe okno tego wątku
         let target = unsafe { dev.CreateTargetForHwnd(window, true)? };
         // SAFETY: urządzenie żyje, wywołania na wątku, który je utworzył
-        let root = unsafe { dev.CreateVisual()? };
-        // SAFETY: cel i wizual z tego samego urządzenia
-        unsafe { target.SetRoot(&root)? };
+        let (root, top) = unsafe {
+            let base = dev.CreateVisual()?;
+            let root = dev.CreateVisual()?;
+            let top = dev.CreateVisual()?;
+            base.AddVisual(&root, false, None)?;
+            base.AddVisual(&top, true, &root)?;
+            target.SetRoot(&base)?;
+            (root, top)
+        };
         Ok(Self {
             dev,
             _target: target,
             root,
+            top,
         })
     }
 
@@ -61,6 +86,21 @@ impl Compositor {
     fn attach_over(&self, parent: &Node, visual: &IDCompositionVisual2, over: &Node) -> Result<()> {
         // SAFETY: wizuale z tego urządzenia, `over` jest dzieckiem `parent`
         unsafe { parent.visual.AddVisual(visual, true, &over.visual) }
+    }
+
+    pub fn overlay(&self) -> Result<Node> {
+        // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem
+        unsafe {
+            let visual = self.dev.CreateVisual()?;
+            self.top.AddVisual(&visual, true, None)?;
+            Ok(Node {
+                visual,
+                scale: None,
+                hwnd: None,
+                parent: self.top.clone(),
+                surface: None,
+            })
+        }
     }
 
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {
