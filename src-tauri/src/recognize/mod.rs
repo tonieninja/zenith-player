@@ -46,7 +46,7 @@ pub fn toggle(app: &AppHandle) {
     drop(now);
     crate::host::emit_to("main", EVENT, json!({ "on": true }).to_string());
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let result = hear(&on).await;
         on.store(false, Ordering::SeqCst);
         {
@@ -85,7 +85,7 @@ fn finish(app: &AppHandle, result: Result<Found, &'static str>) {
 async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
     let heard = Arc::new(Mutex::new(Vec::<i16>::new()));
     let (sink, alive) = (heard.clone(), on.clone());
-    let mut job = tauri::async_runtime::spawn_blocking(move || ear::listen(&sink, &alive));
+    let mut job = crate::rt::spawn_blocking(move || ear::listen(&sink, &alive));
     let mut loud = false;
     for _ in 0..PARTS {
         tokio::select! {
@@ -107,7 +107,7 @@ async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
         }
         loud = true;
         let ms = pcm.len() as u64 * 1000 / u64::from(print::RATE);
-        let uri = tauri::async_runtime::spawn_blocking(move || print::uri(&pcm))
+        let uri = crate::rt::spawn_blocking(move || print::uri(&pcm))
             .await
             .map_err(|_| "recBlocked")?;
         if let Some(found) = ask(&uri, ms).await? {

@@ -154,7 +154,7 @@ fn send(app: &AppHandle, p: &Player, act: Act) {
         player: Some(p.name.clone()),
     };
     let app = app.clone();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         match act {
             Act::NowPlaying => now_playing(&app, listen).await,
             Act::Scrobble { .. } => scrobble(&app, listen).await,

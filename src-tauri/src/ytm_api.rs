@@ -218,7 +218,7 @@ pub fn refresh_innertube(app: &AppHandle) -> InnertubeRefresh {
         // klient InnerTube, więc pierwszy browse dostaje gotowe połączenie TLS zamiast otwierać własne
         let http = crate::player::client(WEB_UA, 18, false)?;
         let home = reqwest::Url::parse(YTM_HOME).ok()?;
-        let html = tauri::async_runtime::block_on(fetch_home(&http, home))?;
+        let html = crate::rt::block_on(fetch_home(&http, home))?;
         let scraped = scrape_innertube_html(&html);
         if scraped.client_version.is_empty() && scraped.api_key.is_empty() {
             None

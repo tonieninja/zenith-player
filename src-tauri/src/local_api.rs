@@ -445,7 +445,7 @@ pub async fn local_api_start(app: AppHandle) -> Result<String, String> {
             stop,
         });
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let _ = axum::serve(listener, router())
             .with_graceful_shutdown(async {
                 let _ = stopped.await;

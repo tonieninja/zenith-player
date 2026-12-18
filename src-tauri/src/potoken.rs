@@ -341,7 +341,7 @@ fn close() {
 
 fn close_soon() {
     let gen = MINT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(CLOSE_AFTER_MINT).await;
         let idle = pending().lock().map(|g| g.is_empty()).unwrap_or(true);
         if idle && MINT_GEN.load(Ordering::SeqCst) == gen {

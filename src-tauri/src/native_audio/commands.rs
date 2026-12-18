@@ -89,7 +89,7 @@ pub async fn zaudio_waveform(url: String, d: f64) -> Option<Vec<u8>> {
     }
     let shared = shared_buf(&url);
     let key = url.clone();
-    let w = tauri::async_runtime::spawn_blocking(move || {
+    let w = crate::rt::spawn_blocking(move || {
         let own = shared.is_none();
         let buf = shared.unwrap_or_else(|| source::open(&url));
         let r = decode::waveform(buf.clone(), d, 240);

@@ -124,7 +124,7 @@ mod imp {
             return;
         }
         let url = url.to_string();
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             let jpeg = crate::cover_cache::get(544, url.clone()).await.ok();
             match COVER.lock() {
                 Ok(mut c) if c.0 == url => c.1 = jpeg,

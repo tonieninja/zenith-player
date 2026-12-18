@@ -637,14 +637,14 @@ pub fn read_profile(path: &str) -> Result<Vec<RawCookie>, ImportError> {
 
 #[tauri::command]
 pub async fn browser_profiles() -> Vec<BrowserProfile> {
-    tauri::async_runtime::spawn_blocking(list_profiles)
+    crate::rt::spawn_blocking(list_profiles)
         .await
         .unwrap_or_default()
 }
 
 #[tauri::command]
 pub async fn browser_import_session(path: String) -> Result<bool, String> {
-    let cookies = tauri::async_runtime::spawn_blocking(move || read_profile(&path))
+    let cookies = crate::rt::spawn_blocking(move || read_profile(&path))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.code())?;

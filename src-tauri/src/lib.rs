@@ -71,6 +71,7 @@ mod report;
 mod resolve_plan;
 mod romanize;
 mod room;
+pub mod rt;
 mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
@@ -362,7 +363,7 @@ async fn open_google_login(app: tauri::AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 async fn clear_ytm_auth(app: tauri::AppHandle) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         auth_store::with_webview_on_main(&app, |handle| {
             auth_store::wipe_webview_auth_cookies(handle);
             Ok(())
@@ -377,7 +378,7 @@ async fn clear_ytm_auth(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 async fn clear_login_webview_data(app: tauri::AppHandle) -> Result<(), String> {
     let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         auth_store::with_webview_on_main(&app2, |handle| {
             if let Some(win) = handle.get_webview_window("google-login") {
                 let _ = win.destroy();
@@ -701,7 +702,7 @@ fn apply_private(app: &tauri::AppHandle, on: bool) {
         let _ = m.private.set_checked(on);
     }
     if on {
-        tauri::async_runtime::spawn(async {
+        crate::rt::spawn(async {
             let _ = discord::discord_clear_presence().await;
         });
     }
@@ -1107,6 +1108,7 @@ pub fn run() {
     }
     mark("app start");
     report::install_panic_hook();
+    tauri::async_runtime::set(rt::runtime().handle().clone());
     let ctx = tauri::generate_context!();
     proxy::init(&ctx.config().identifier);
     win_proxy::init();
@@ -1221,7 +1223,7 @@ pub fn run() {
                 windows::keep_on_screen(&main);
                 windows::fit_first_open(&main);
             }
-            tauri::async_runtime::spawn(stream_proxy::start_background());
+            crate::rt::spawn(stream_proxy::start_background());
             innertube::releases::start(app.handle());
             potoken::init(app.handle());
             stream::init(app.handle());

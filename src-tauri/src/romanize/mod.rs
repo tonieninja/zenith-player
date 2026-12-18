@@ -51,7 +51,7 @@ async fn download(dir: &Path) -> Result<(), String> {
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::rt::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -79,7 +79,7 @@ async fn dictionary() -> Result<Arc<ja::Dict>, String> {
         }
     };
     let turn = USES.fetch_add(1, Ordering::SeqCst) + 1;
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(KEEP).await;
         let mut held = DICT.lock().await;
         if USES.load(Ordering::SeqCst) == turn {

@@ -321,7 +321,7 @@ pub fn sync_auth_from_login_popup(app: &AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn capture_ytm_login_session(app: AppHandle) -> Result<bool, String> {
     let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         with_webview_on_main(&app2, |app| {
             if app.get_webview_window("google-login").is_none() {
                 return Ok(false);
@@ -337,7 +337,7 @@ pub async fn capture_ytm_login_session(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn sync_ytm_auth_to_main(app: AppHandle) -> Result<bool, String> {
     let app2 = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         with_webview_on_main(&app2, |app| {
             if app.get_webview_window("google-login").is_some() {
                 return sync_auth_from_login_popup(app);
@@ -371,7 +371,7 @@ pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     }
     if JAR_KEPT.swap(false, Ordering::SeqCst) {
         let app2 = app.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
+        let _ = crate::rt::spawn_blocking(move || {
             with_webview_on_main(&app2, |app| {
                 wipe_webview_auth_cookies(app);
                 Ok(())
@@ -390,7 +390,7 @@ async fn take_session_from_webview(
 ) -> Result<Vec<StoredCookie>, String> {
     let app2 = app.clone();
     let save_to = save_to.map(|p| p.to_path_buf());
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         with_webview_on_main(&app2, move |app| {
             let live: Vec<StoredCookie> = collect_all_cookies(app)
                 .into_iter()

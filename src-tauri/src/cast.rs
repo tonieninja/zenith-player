@@ -934,7 +934,7 @@ static DEVICES: Mutex<Vec<Device>> = Mutex::new(Vec::new());
 #[tauri::command]
 pub async fn cast_discover() -> Vec<Device> {
     let wait = Duration::from_millis(2500);
-    let found = tauri::async_runtime::spawn_blocking(move || {
+    let found = crate::rt::spawn_blocking(move || {
         std::thread::scope(|s| {
             let dlna = s.spawn(|| renderer::dlna::discover(wait));
             let airplay = s.spawn(|| renderer::airplay::discover(wait));
@@ -1115,7 +1115,7 @@ mod tests {
         let v6 = "https://rr.googlevideo.com/videoplayback?ip=2a01%3A1%3A%3A1&mime=audio%2Fwebm";
         let v4 = "https://rr.googlevideo.com/videoplayback?ip=1.2.3.4&mime=audio%2Fmp4";
         let tried = Mutex::new(Vec::new());
-        let got = tauri::async_runtime::block_on(castable_url("old".into(), |n, failed| {
+        let got = crate::rt::block_on(castable_url("old".into(), |n, failed| {
             tried.lock().unwrap().push((n, failed));
             let r = match n {
                 0 => None,

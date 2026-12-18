@@ -354,7 +354,7 @@ fn set_activity(conn: &mut Option<Conn>, activity: Value) -> Result<(), String> 
 async fn off_runtime(
     f: impl FnOnce() -> Result<(), String> + Send + 'static,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(f)
+    crate::rt::spawn_blocking(f)
         .await
         .map_err(|e| e.to_string())?
 }
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     #[ignore]
     fn live() {
-        use tauri::async_runtime::block_on;
+        use crate::rt::block_on;
         let mut p = payload(true);
         p.client_id = "1514342633374486709".into();
         let r = block_on(cmd::discord_update_presence(p));

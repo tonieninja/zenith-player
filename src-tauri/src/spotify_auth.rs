@@ -103,11 +103,9 @@ pub async fn spotify_wait_for_code(
     state: String,
     timeout_secs: u64,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        wait(port, state, Duration::from_secs(timeout_secs.min(900)))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    crate::rt::spawn_blocking(move || wait(port, state, Duration::from_secs(timeout_secs.min(900))))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

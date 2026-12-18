@@ -200,9 +200,8 @@ fn on_gpu() -> bool {
 
 fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
     let app = APP.get().ok_or("no app")?.clone();
-    let url =
-        tauri::async_runtime::block_on(crate::stream::get_stream_url(app, id.to_string(), None))?
-            .ok_or("no stream")?;
+    let url = crate::rt::block_on(crate::stream::get_stream_url(app, id.to_string(), None))?
+        .ok_or("no stream")?;
     let net = chosen();
     let stop = || !wanted(id) || !std::ptr::eq(net, chosen());
     emit(json!({ "kind": "progress", "id": id, "value": 0.0 }));
@@ -214,7 +213,7 @@ fn separate(id: &str, engine: &mut Option<Worker>) -> Result<(), String> {
         // stary model najpierw znika, bo dwa naraz nie zmieściłyby się w pamięci słabszej karty
         *engine = None;
         if !runtime::runtime_ready() {
-            tauri::async_runtime::block_on(install(None))?;
+            crate::rt::block_on(install(None))?;
         }
         let opened = match Worker::start(net, gpu, &stop) {
             Err(e) if gpu && !e.starts_with("runtime") && e != "cancelled" => {

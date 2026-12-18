@@ -43,7 +43,7 @@ pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, pla
             false => art.to_string(),
         },
     );
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(SETTLE).await;
         if TURN.load(Ordering::SeqCst) != turn
             || !crate::prefs::plugin_on("track-notify")
@@ -61,7 +61,7 @@ pub fn song(app: &AppHandle, id: &str, title: &str, artist: &str, art: &str, pla
             cover,
             release: None,
         };
-        let shown = tauri::async_runtime::spawn_blocking(move || imp::show(&app, note));
+        let shown = crate::rt::spawn_blocking(move || imp::show(&app, note));
         if let Ok(Err(e)) = shown.await {
             crate::diag::warn(format!("[zenith] song notification failed: {e}"));
         }
@@ -77,7 +77,7 @@ pub fn recognized(app: &AppHandle, title: String, body: String) {
         release: None,
     };
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         if let Err(e) = imp::show(&app, note) {
             crate::diag::warn(format!("[zenith] notification failed: {e}"));
         }
@@ -107,7 +107,7 @@ pub async fn release(
         release: Some(open),
     };
     let app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || imp::show(&app, note))
+    crate::rt::spawn_blocking(move || imp::show(&app, note))
         .await
         .map_err(|e| e.to_string())?
 }

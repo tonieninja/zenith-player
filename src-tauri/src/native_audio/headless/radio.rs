@@ -22,7 +22,7 @@ pub(super) fn extend_radio() {
     if !wanted || plugins::sleep_holds(true) || RADIO_BUSY.swap(true, Ordering::SeqCst) {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let found = match crate::innertube::radio_for(&app, &id, &cfg).await {
             Ok(found) => {
                 RADIO_RETRY.store(0, Ordering::SeqCst);

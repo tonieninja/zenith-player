@@ -590,7 +590,7 @@ pub(crate) fn forward(v: &Value) -> bool {
     if !crate::native_audio::is_headless() {
         crate::host::emit("zenith-remote-cmd", clean);
     } else if clean["cmd"] == "search" {
-        tauri::async_runtime::spawn(search_headless(clean));
+        crate::rt::spawn(search_headless(clean));
     } else if !crate::native_audio::headless::api_command(&clean) {
         // polubienie potrzebuje konta, a tasowanie i „graj teraz” żyją w oknie, więc ono wstaje na tę jedną komendę
         crate::windows::wake_for(&app, "zenith-api-cmd", &clean.to_string());
@@ -644,7 +644,7 @@ fn lyrics_headless(id: String, track: &Value) {
         duration_sec: None,
     };
     let cfg = crate::native_audio::headless::plan_value("lyrics");
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let r = crate::lyrics::as_guest(&app, t, &cfg).await;
         if crate::native_audio::headless::api_state()["track"]["id"] == id.as_str() {
             remote_push(lyrics_payload(&id, r.as_ref()));

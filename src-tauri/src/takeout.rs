@@ -218,7 +218,7 @@ pub async fn takeout_import(window: tauri::WebviewWindow) -> Result<Option<Impor
     else {
         return Ok(None);
     };
-    let work = tauri::async_runtime::spawn_blocking(move || {
+    let work = crate::rt::spawn_blocking(move || {
         let plays = plays_of(read(&path)?);
         Ok(Some(Imported {
             found: plays.len(),

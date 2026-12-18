@@ -194,7 +194,7 @@ pub async fn spotify_file_lists(
     let Some(path) = crate::local_files::pick_file(&window, "Spotify", types).await? else {
         return Ok(None);
     };
-    let work = tauri::async_runtime::spawn_blocking(move || read(&path).map(Some));
+    let work = crate::rt::spawn_blocking(move || read(&path).map(Some));
     work.await.map_err(|e| e.to_string())?
 }
 

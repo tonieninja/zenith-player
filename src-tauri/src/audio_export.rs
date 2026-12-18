@@ -354,7 +354,7 @@ pub async fn downloads_export(id: String, format: Format, dir: String) -> Result
         "" => None,
         url => crate::cover_cache::get(544, url.to_string()).await.ok(),
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         let who = if meta.artist.is_empty() {
             meta.title.clone()
         } else {

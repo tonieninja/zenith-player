@@ -44,7 +44,7 @@ pub fn refresh_all(app: &AppHandle) -> DepReport {
     }
 
     let inn = ytm_api::refresh_innertube(app);
-    let player = tauri::async_runtime::block_on(crate::player_js::version());
+    let player = crate::rt::block_on(crate::player_js::version());
     if let Ok(mut g) = LAST_FULL.lock() {
         *g = Some(Instant::now());
     }

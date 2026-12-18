@@ -344,7 +344,7 @@ pub fn fetch_panel_art(url: &str, ready: impl FnOnce() + Send + 'static) {
         return;
     }
     let url = url.to_string();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         if get(PANEL_PX, url.clone()).await.is_ok() && panel_art(&url).is_some() {
             ready();
         }

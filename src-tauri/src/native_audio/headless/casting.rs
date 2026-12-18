@@ -31,7 +31,7 @@ pub(super) fn cast_at(i: usize) {
     };
     let track = h(|h| h.plan["queue"][i].clone());
     let listened = crate::cast::live().map_or(0.0, |c| c.time);
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let Err(e) = crate::cast::load_track(app, &track).await else {
             ERR_STREAK.store(0, Ordering::SeqCst);
             return mark_started(i, listened);

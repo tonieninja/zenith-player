@@ -253,7 +253,7 @@ fn spawn_once(f: impl std::future::Future<Output = ()> + Send + 'static) {
     if h(|h| std::mem::replace(&mut h.busy, true)) {
         return;
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         f.await;
         h(|h| h.busy = false);
     });
@@ -343,7 +343,7 @@ pub fn on_tick(s: &Snapshot) {
     if (fading || trim) && d - s.t < cf + 25.0 && tail.map(|t| t.0) != Some(key) {
         h(|h| h.tail = Some((key, None)));
         let src = s.src.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             let end = tail_end(src, d, fading, trim).await;
             h(|h| {
                 if h.tail.is_some_and(|t| t.0 == key) {
@@ -361,7 +361,7 @@ pub fn on_tick(s: &Snapshot) {
         if let Some(u) = &again {
             preroll_or_retry(u, fading, next);
         } else if let Some(id) = h(|h| track_id(&h.plan, next)) {
-            tauri::async_runtime::spawn(async move {
+            crate::rt::spawn(async move {
                 // przejście bez wczytanego decku startuje z opóźnieniem i ucina koniec poprzedniego
                 if let Some(u) = resolve(&id).await {
                     preroll_or_retry(&u, fading, next);
@@ -421,7 +421,7 @@ fn automix_cap(cap: f64, rate: f64, end: f64, d: f64, src: &str, next: usize) ->
     if beats.as_ref().map(|b| b.0.as_str()) != Some(src) {
         let src = src.to_string();
         h(|h| h.beats = Some((src.clone(), None)));
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             let from = (d - 30.0).max(0.0);
             let t = with_buf(src.clone(), move |buf| {
                 decode::tempo(buf, from, 30.0).ok().flatten()
@@ -440,7 +440,7 @@ fn automix_cap(cap: f64, rate: f64, end: f64, d: f64, src: &str, next: usize) ->
         h(|h| h.next_bpm = Some((id.clone(), None)));
         let dur = entry["durationSec"].as_f64().unwrap_or(0.0);
         let id = id.clone();
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             let bpm = super::feel(&id, dur, true, None)
                 .await
                 .ok()
@@ -517,7 +517,7 @@ pub fn on_ended() {
     }
     if loop_one {
         run_cmd(Cmd::Seek { t: 0.0 });
-        tauri::async_runtime::spawn(async {
+        crate::rt::spawn(async {
             let _ = play().await;
             now_playing(true);
         });
@@ -548,7 +548,7 @@ pub fn action(action: &str) {
                         announce(!snapshot().paused);
                     });
                 } else {
-                    tauri::async_runtime::spawn(async {
+                    crate::rt::spawn(async {
                         // zerwany strumień nie ruszy z tego samego adresu: świeży i ta sama sekunda
                         if play().await.is_err() {
                             let (i, t) = h(|h| (index(&h.plan), h.cur_t));

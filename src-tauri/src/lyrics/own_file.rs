@@ -13,7 +13,7 @@ pub(crate) struct Own {
 
 pub(crate) async fn find(id: String) -> Option<Own> {
     // symphonia panikuje na uszkodzonym pliku; w osobnym zadaniu kończy się to brakiem tekstu
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         if let Some(lyrics) = crate::local_files::bound(&id).and_then(|p| beside(&p)) {
             return Some(Own { lyrics, mine: true });
         }

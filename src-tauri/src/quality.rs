@@ -114,7 +114,7 @@ pub fn refresh_metered() {
     if now.saturating_sub(ASKED_AT.swap(now, Ordering::Relaxed)) < ASK_EVERY {
         return;
     }
-    tauri::async_runtime::spawn_blocking(read_metered);
+    crate::rt::spawn_blocking(read_metered);
 }
 
 fn read_metered() -> Option<bool> {

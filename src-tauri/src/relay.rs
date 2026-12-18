@@ -203,9 +203,9 @@ pub fn init(app: &AppHandle) {
         }
     });
     if APP.set(app.clone()).is_ok() && !crate::safe_mode::on() {
-        tauri::async_runtime::spawn(listen(remote_topic));
-        tauri::async_runtime::spawn(listen(group_topic));
-        tauri::async_runtime::spawn(pump());
+        crate::rt::spawn(listen(remote_topic));
+        crate::rt::spawn(listen(group_topic));
+        crate::rt::spawn(pump());
     }
 }
 
@@ -769,12 +769,12 @@ fn on_peer(me: &str, v: Value) {
     match v["type"].as_str() {
         Some("hi") => {
             add_peer(&from, &name);
-            tauri::async_runtime::spawn(send_group(json!({ "type": "here", "to": from })));
+            crate::rt::spawn(send_group(json!({ "type": "here", "to": from })));
         }
         Some("here") if to_me => add_peer(&from, &name),
         Some("pull") if to_me => {
             add_peer(&from, &name);
-            tauri::async_runtime::spawn(async move {
+            crate::rt::spawn(async move {
                 let _ = hand_to(&from).await;
             });
         }
@@ -804,7 +804,7 @@ fn on_peer(me: &str, v: Value) {
                 "next": next,
                 "position": pos.clamp(0.0, 86_400.0),
             }));
-            tauri::async_runtime::spawn(send_group(json!({ "type": "took", "to": from })));
+            crate::rt::spawn(send_group(json!({ "type": "took", "to": from })));
         }
         Some("took") if to_me => {
             let ours = live(|l| {
@@ -854,7 +854,7 @@ async fn hand_to(to: &str) -> Result<(), String> {
         return Err("relay unavailable".into());
     }
     let to = to.to_string();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(ANSWER_WAIT).await;
         let missed = live(|l| {
             let missed = l.sent_to.as_ref().is_some_and(|(t, _)| *t == to);
@@ -1078,7 +1078,7 @@ pub async fn relay_handoff_pull(webview: tauri::Webview, from: String) -> Result
     if !send_group(json!({ "type": "pull", "to": from })).await {
         return Err("relay unavailable".into());
     }
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         tokio::time::sleep(ANSWER_WAIT).await;
         let missed = live(|l| {
             let missed = l.asked.as_ref().is_some_and(|(f, _)| *f == from);

@@ -51,7 +51,7 @@ fn save_cache(map: &CacheMap) {
     };
     let n = SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     // wolny dysk albo antywirus nie może trzymać blokady, na którą czeka każde rozwiązywanie adresu
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         let Ok(mut last) = WRITTEN.lock() else { return };
         if n > *last {
             *last = n;
@@ -214,7 +214,7 @@ fn check_premium_later(video_id: &str, a: Auth) {
         return;
     }
     let vid = video_id.to_string();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         if let Some(p) = player::has_premium_audio(&vid, &a).await {
             set_premium(key, p);
         }

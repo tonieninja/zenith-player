@@ -29,7 +29,7 @@ pub(super) async fn with_buf<R: Send + 'static>(
     f: impl FnOnce(Arc<source::Buf>) -> Option<R> + Send + 'static,
 ) -> Option<R> {
     let shared = shared_buf(&url);
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::rt::spawn_blocking(move || {
         let own = shared.is_none();
         let buf = shared.unwrap_or_else(|| source::open(&url));
         let r = f(buf.clone());

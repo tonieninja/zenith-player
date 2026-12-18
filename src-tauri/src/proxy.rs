@@ -306,14 +306,14 @@ fn listen() -> io::Result<u16> {
     let l = std::net::TcpListener::bind(("127.0.0.1", 0))?;
     l.set_nonblocking(true)?;
     let port = l.local_addr()?.port();
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let Ok(l) = TcpListener::from_std(l) else {
             return;
         };
         loop {
             match l.accept().await {
                 Ok((c, _)) => {
-                    tauri::async_runtime::spawn(serve(c));
+                    crate::rt::spawn(serve(c));
                 }
                 // wyczerpane uchwyty: bez przerwy pętla zajęłaby cały rdzeń
                 Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
@@ -432,11 +432,10 @@ pub struct Applied {
 pub async fn proxy_set(webview: tauri::Webview, address: String) -> Result<Applied, String> {
     crate::auth_store::main_window_only(&webview)?;
     let file = FILE.get().ok_or("no data dir")?;
-    let address = tauri::async_runtime::spawn_blocking(move || {
-        unmasked(&address, saved().ok().flatten().as_deref())
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let address =
+        crate::rt::spawn_blocking(move || unmasked(&address, saved().ok().flatten().as_deref()))
+            .await
+            .map_err(|e| e.to_string())?;
     if address.is_empty() {
         match std::fs::remove_file(file) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),

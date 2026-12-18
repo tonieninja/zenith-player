@@ -178,7 +178,7 @@ pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(
         return Ok(());
     }
     STOP.store(false, Ordering::SeqCst);
-    tauri::async_runtime::spawn(async move {
+    crate::rt::spawn(async move {
         let tell = move |p: Progress| crate::host::emit_to("main", "uploads", p);
         let url = format!("{UPLOAD}?authuser={}", ctx.who.auth_user);
         let report = run(&ctx, &url, &paths, tell).await;

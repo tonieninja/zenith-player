@@ -105,7 +105,7 @@ async fn current_id() -> Option<String> {
         *g = Some((id.clone(), Instant::now()));
     }
     if crate::jsc::outdated(&id) {
-        tauri::async_runtime::spawn(prepare_ahead(id.clone()));
+        crate::rt::spawn(prepare_ahead(id.clone()));
     }
     Some(id)
 }
@@ -136,7 +136,7 @@ pub async fn download(id: &str, keep: bool) -> Option<String> {
             *g = Some((id.to_string(), js.clone(), at));
         }
         // 2,5 MB skryptu czeka tylko na rozwiązanie wyzwania; gdy ono nie przyjdzie, nie trzymamy go do końca sesji
-        tauri::async_runtime::spawn(async move {
+        crate::rt::spawn(async move {
             tokio::time::sleep(Duration::from_secs(120)).await;
             if let Ok(mut g) = LAST_JS.lock() {
                 if g.as_ref().is_some_and(|x| x.2 == at) {

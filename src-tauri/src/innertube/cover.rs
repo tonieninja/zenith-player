@@ -136,7 +136,7 @@ async fn pick(window: &tauri::WebviewWindow) -> Result<Option<Vec<u8>>, String> 
     let Some(path) = crate::local_files::pick_file(window, "JPEG, PNG, WebP", types).await? else {
         return Ok(None);
     };
-    let read = tauri::async_runtime::spawn_blocking(move || {
+    let read = crate::rt::spawn_blocking(move || {
         let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE);
         small.then(|| square(&std::fs::read(&path).ok()?)).flatten()
     });
