@@ -592,6 +592,11 @@ async fn resolve(
             return Ok(Some(u));
         }
     }
+    // plik upuszczony w poprzedniej sesji albo usunięty z dysku; na YouTube zagrałoby obce nagranie o tym tytule
+    if crate::local_files::is_local_id(&video_id) {
+        player::note_kind(&video_id, "gone");
+        return Ok(None);
+    }
     let _ = APP.set(app.clone());
     quality::refresh_metered();
     crate::mark(format!("get_stream_url start {video_id}"));
@@ -1084,6 +1089,10 @@ pub async fn resolve_alternate_stream(
     candidates: Option<Vec<String>>,
 ) -> Result<Option<String>, String> {
     validate_video_id(&video_id)?;
+    // zepsuty albo zniknięty plik z dysku nie ma zastępstwa; wyszukiwanie po nazwie pliku zagrałoby obcy utwór
+    if crate::local_files::is_local_id(&video_id) {
+        return Ok(None);
+    }
     let _ = APP.set(app.clone());
     if player::failure_of(&video_id) == Some("age") && age_bypass == Some(false) {
         return Ok(None);
