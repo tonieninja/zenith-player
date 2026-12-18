@@ -43,6 +43,13 @@ fn tags_of(f: &TaggedFile) -> Tags {
     }
 }
 
+/// Wykonawca, tytuł i album tak, jak pokazuje je okno edycji tagów.
+pub(crate) fn names(path: &Path) -> Option<[Option<String>; 3]> {
+    let t = tags_of(&open(path).ok()?);
+    let some = |s: String| Some(s).filter(|s| !s.is_empty());
+    Some([some(t.artist), some(t.title), some(t.album)])
+}
+
 fn set(t: &mut Tag, to: &Tags) {
     let text = |s: &str| Some(s.trim().to_string()).filter(|s| !s.is_empty());
     match text(&to.title) {
@@ -107,6 +114,18 @@ fn write(path: &Path, to: &Tags) -> Result<(), String> {
         f.insert_tag(start);
     }
     set(f.primary_tag_mut().ok_or("tags not supported")?, to);
+    // WAV ma też RIFF INFO, a MP3 bywa z ID3v1; stary tytuł w drugim tagu wracałby po ponownym skanie
+    let others: Vec<_> = f
+        .tags()
+        .iter()
+        .map(Tag::tag_type)
+        .filter(|k| *k != kind)
+        .collect();
+    for k in others {
+        if let Some(t) = f.tag_mut(k) {
+            set(t, to);
+        }
+    }
     f.save_to_path(&copy.0, WriteOptions::default())
         .map_err(|e| e.to_string())?;
     let after = open(&copy.0)?;
@@ -224,6 +243,24 @@ mod tests {
         }
         // po kopiach nic nie zostaje
         assert_eq!(dir.count(), files.len());
+    }
+
+    #[test]
+    fn a_wav_with_riff_info_gets_the_new_title_in_both_tags() {
+        use lofty::tag::TagType;
+        let dir = Dir::new("tags-riff");
+        let path = dir.fixture("tone.wav");
+        let mut f = open(&path).unwrap();
+        let mut info = Tag::new(TagType::RiffInfo);
+        info.set_title("Stary".into());
+        f.insert_tag(info);
+        f.save_to_path(&path, WriteOptions::default()).unwrap();
+        write(&path, &tags()).unwrap();
+        let f = open(&path).unwrap();
+        let info = f.tag(TagType::RiffInfo).unwrap();
+        assert_eq!(info.title().as_deref(), Some(tags().title.as_str()));
+        let seen = crate::local_files::read_tags(&path, &dir.0);
+        assert_eq!(seen.title.as_deref(), Some(tags().title.as_str()));
     }
 
     #[test]

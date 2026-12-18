@@ -237,7 +237,13 @@ fn symphonia_tags(path: &Path) -> Tags {
     };
     let mut take = |rev: &symphonia::core::meta::MetadataRevision| {
         for tag in rev.tags() {
-            let v = Some(tag.value.to_string()).filter(|v| !v.trim().is_empty());
+            // RIFF INFO z WAV kończy tekst znakiem NUL, a on psułby klucze dopasowania do YouTube
+            let v = tag.value.to_string();
+            let v = Some(
+                v.trim_matches(|c: char| c == '\0' || c.is_whitespace())
+                    .to_string(),
+            )
+            .filter(|v| !v.is_empty());
             match tag.std_key {
                 Some(StandardTagKey::Artist) if t.artist.is_none() => t.artist = v,
                 Some(StandardTagKey::TrackTitle) if t.title.is_none() => t.title = v,
@@ -372,7 +378,7 @@ pub fn from_name(path: &Path, root: &Path) -> Tags {
     }
 }
 
-fn read_tags(path: &Path, root: &Path) -> Tags {
+pub(crate) fn read_tags(path: &Path, root: &Path) -> Tags {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -385,6 +391,16 @@ fn read_tags(path: &Path, root: &Path) -> Tags {
         t.artist = t.artist.or(v.artist);
         t.title = t.title.or(v.title);
         t.album = t.album.or(v.album);
+    }
+    // symphonia widzi w WAV tylko INFO przed danymi, a edycja tagów zostawia ID3 i INFO za nimi
+    if ext == "wav" {
+        if let Ok(Some([artist, title, album])) =
+            std::panic::catch_unwind(|| crate::local_tags::names(path))
+        {
+            t.artist = artist.or(t.artist);
+            t.title = title.or(t.title);
+            t.album = album.or(t.album);
+        }
     }
     // składanki bywają otagowane „Various Artists” zamiast wykonawcy utworu
     t.artist = t.artist.filter(|a| !generic(a));
@@ -760,6 +776,8 @@ pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
 
 /// Plik audio spoza biblioteki: gra do końca sesji pod tym samym id, jakie dostałby ze skanu.
 pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
+    // „/” z listy M3U albo innego programu dawałby temu samemu plikowi drugie id; skaner zapisuje ścieżki systemowe
+    let p: &Path = &p.components().collect::<PathBuf>();
     if !p.is_file() || !is_audio(p) {
         return None;
     }
@@ -907,6 +925,9 @@ mod tests {
         assert_eq!(got.folders, vec![dir.to_string_lossy().to_string()]);
         assert_eq!(got.tracks.len(), 1);
         assert_eq!(local_path(&got.tracks[0].id), Some(song.clone()));
+        let slashes = song.to_string_lossy().replace('\\', "/");
+        let again = local_open_dropped(vec![slashes]);
+        assert_eq!(again.tracks[0].id, got.tracks[0].id);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(local_path(&got.tracks[0].id), None);
     }
