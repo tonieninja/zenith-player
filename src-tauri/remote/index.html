@@ -214,10 +214,22 @@ function sha256(m){const n=m.length,d=new DataView(new ArrayBuffer((n+72>>6)<<6)
  const out=new DataView(new ArrayBuffer(32));h.forEach((x,i)=>out.setInt32(i*4,x));return new Uint8Array(out.buffer)}
 function mac(k,s){const e=new TextEncoder();let b=e.encode(k);if(b.length>64)b=sha256(b);const pad=x=>Uint8Array.from({length:64},(_,i)=>(b[i]||0)^x);
  return[...sha256([...pad(92),...sha256([...pad(54),...e.encode(s)])])].map(x=>x.toString(16).padStart(2,'0')).join('')}
+// SEAL: to samo co src-tauri/src/remote_seal.rs; podsłuch w sieci lokalnej nie widzi stanu ani poleceń
+const hm=(k,m)=>{if(k.length>64)k=sha256(k);const pad=x=>Uint8Array.from({length:64},(_,i)=>(k[i]||0)^x);return sha256([...pad(92),...sha256([...pad(54),...m])])};
+const be=(v,n)=>{const b=new Uint8Array(n);for(let i=n-1;i>=0;i--){b[i]=v%256;v=Math.floor(v/256)}return b};
+function Seal(secret,n){const t=new TextEncoder(),s=hm(t.encode(secret),t.encode('ws:'+n)),enc=hm(s,t.encode('enc')),mk=hm(s,t.encode('mac'));let down=0,up=0;
+ const xor=(d,c,b)=>{for(let j=0;j*32<b.length;j++){const k=hm(enc,[d,...be(c,8),...be(j,4)]);for(let i=0;i<32&&j*32+i<b.length;i++)b[j*32+i]^=k[i]}};
+ const tag=(d,c,ct)=>hm(mk,[d,...be(c,8),...ct]).slice(0,16);
+ return{close(text){const c=up++,b=t.encode(text);xor(117,c,b);let o='';[...be(c,8),...b,...tag(117,c,b)].forEach(x=>{o+=String.fromCharCode(x)});return btoa(o)},
+  open(msg){let r;try{r=Uint8Array.from(atob(msg),x=>x.charCodeAt(0))}catch{return null}if(r.length<24)return null;
+   const c=r.slice(0,8).reduce((a,x)=>a*256+x,0),ct=r.slice(8,-16),want=tag(100,c,ct),got=r.slice(-16);
+   if(c!==down||want.some((x,i)=>x!==got[i]))return null;down++;xor(100,c,ct);return new TextDecoder().decode(ct)}}}
+// /SEAL
 const askPin=()=>{$('pin').classList.add('show');$('pinin').focus()};
 const nonce=async()=>{const r=await fetch('/api/nonce',H);if(!r.ok)throw 0;return r.json()};
 // null: nie ma się czym przedstawić; PIN i klucz nie wychodzą z telefonu, idzie tylko podpis liczby od serwera
-async function auth(){const{n,pair}=await nonce();if(pair?!key:!pin)return null;
+let authed=null;
+async function auth(){const{n,pair}=await nonce();if(pair?!key:!pin)return null;authed={n,secret:pair?key:pin};
  return pair?`id=${mac(key,'id').slice(0,16)}&n=${n}&h=${mac(key,'key:'+n)}`:`n=${n}&h=${mac(pin,'pin:'+n)}`}
 let ws=null,st={},seeking=false,volDrag=false,raf=0,req=0,retry=0,rt=0,lastQueueKey='';
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -225,7 +237,7 @@ const esc=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const safeImg=u=>/^https:\/\//.test(u||'')?u:'';
 const img=u=>{u=safeImg(u);return u?`<img loading="lazy" src="${esc(u)}" alt="">`:'<span class="ph"></span>'};
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1600)}
-function send(o){if(relay)relaySend(o);else if(ws&&ws.readyState===1)ws.send(JSON.stringify(o))}
+function send(o){if(relay)relaySend(o);else if(ws&&ws.readyState===1&&ws.seal)ws.send(ws.seal.close(JSON.stringify(o)))}
 const b64={enc:b=>{let s='';new Uint8Array(b).forEach(x=>{s+=String.fromCharCode(x)});return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')},dec:s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))};
 const relayKey=async()=>cryptoKey||(cryptoKey=await crypto.subtle.importKey('raw',b64.dec(relay.k),'AES-GCM',false,['encrypt','decrypt']));
 async function seal(o){const iv=crypto.getRandomValues(new Uint8Array(12));const body=JSON.stringify({...o,ts:Date.now(),n:String(Math.floor(Math.random()*2**52))});
@@ -297,9 +309,9 @@ async function connect(){
  const me=++turn,later=ms=>{rt=setTimeout(connect,ms)},again=()=>later(Math.min(10000,500*2**retry++));
  let q;try{q=await auth()}catch{if(me===turn){setConn(false);again()}return}
  if(me!==turn)return;if(!q){askPin();return}
- const s=new WebSocket(`ws://${location.host}/ws?${q}`);ws=s;
+ const s=new WebSocket(`ws://${location.host}/ws?${q}`);ws=s;s.seal=Seal(authed.secret,authed.n);
  s.onopen=()=>{retry=0;setConn(true);$('pin').classList.remove('show')};
- s.onmessage=e=>{let m;try{m=JSON.parse(e.data)}catch{return}onMsg(m)};
+ s.onmessage=e=>{let m;try{m=JSON.parse(s.seal.open(e.data))}catch{return}if(m)onMsg(m)};
  s.onclose=()=>{if(ws!==s)return;setConn(false);ws=null;
   auth().then(q=>q?fetch('/api/state?'+q,H):{status:401}).then(r=>{if(me!==turn)return;if(r.status===401)askPin();else if(r.status===429){toast(T('tooMany'));later(60000)}else again()}).catch(()=>{if(me===turn)again()})};
 }

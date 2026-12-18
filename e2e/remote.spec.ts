@@ -164,14 +164,66 @@ test('synced lyrics highlight the current line', async ({ page }) => {
 });
 
 // wiadomości od Zenitha wstrzyknięte w prawdziwe połączenie z serwerem testowym
-async function tap(page: Page) {
-  let ws: WebSocketRoute | null = null;
-  await page.routeWebSocket(/\/ws/, (route) => {
-    route.connectToServer();
-    ws = route;
-  });
-  return (m: object) => ws!.send(JSON.stringify(m));
+// Zenith w teście, niezależnie od kodu strony: ten sam szyfr co remote_seal.rs w kierunku do telefonu
+function zenithSeal(secret: string, n: string) {
+  const hm = (k: Buffer | string, m: Buffer | string) => createHmac('sha256', k).update(m).digest();
+  const s = hm(secret, 'ws:' + n);
+  const [enc, mac] = [hm(s, 'enc'), hm(s, 'mac')];
+  const head = (c: number, j?: number) => {
+    const b = Buffer.alloc(j === undefined ? 9 : 13, 100);
+    b.writeBigUInt64BE(BigInt(c), 1);
+    if (j !== undefined) b.writeUInt32BE(j, 9);
+    return b;
+  };
+  const xor = (c: number, b: Buffer) => {
+    for (let j = 0; j * 32 < b.length; j++) {
+      const k = hm(enc, head(c, j));
+      for (let i = 0; i < 32 && j * 32 + i < b.length; i++) b[j * 32 + i] ^= k[i];
+    }
+  };
+  let down = 0;
+  return {
+    close(text: string) {
+      const c = down++;
+      const b = Buffer.from(text);
+      xor(c, b);
+      const tag = hm(mac, Buffer.concat([head(c), b])).subarray(0, 16);
+      return Buffer.concat([head(c).subarray(1), b, tag]).toString('base64');
+    },
+    read(msg: string) {
+      const r = Buffer.from(msg, 'base64');
+      const ct = Buffer.from(r.subarray(8, -16));
+      xor(Number(r.readBigUInt64BE(0)), ct);
+      return ct.toString();
+    },
+  };
 }
+
+async function tap(page: Page) {
+  let send: ((text: string) => void) | null = null;
+  await page.routeWebSocket(/\/ws/, (route: WebSocketRoute) => {
+    const z = zenithSeal('4321', new URL(route.url()).searchParams.get('n')!);
+    const server = route.connectToServer();
+    // strona przyjmuje tylko kolejne liczniki, więc ramki serwera i wstrzyknięte idą jednym ciągiem
+    server.onMessage((m) => route.send(z.close(z.read(String(m)))));
+    send = (t) => route.send(z.close(t));
+  });
+  return (m: object) => send!(JSON.stringify(m));
+}
+
+test('a frame without the session key is ignored', async ({ page }) => {
+  let route: WebSocketRoute | null = null;
+  await page.routeWebSocket(/\/ws/, (r) => {
+    r.connectToServer();
+    route = r;
+  });
+  await unlock(page);
+  route!.send(
+    JSON.stringify({ type: 'state', isPlaying: true, track: { id: 'x', title: 'Forged' } })
+  );
+  await page.waitForTimeout(300);
+  await expect(page.locator('#title')).toHaveText('E2E Song');
+});
 
 test('lyrics of the previous song do not follow the next one', async ({ page }) => {
   const push = await tap(page);

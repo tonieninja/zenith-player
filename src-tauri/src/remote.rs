@@ -707,8 +707,9 @@ async fn page() -> Response {
 }
 
 async fn api_state(ConnectInfo(addr): ConnectInfo<SocketAddr>, Query(q): Query<Proof>) -> Response {
+    // strona pyta tylko o kod odpowiedzi, a jawny stan widziałby każdy w sieci
     match auth(&q, addr.ip()) {
-        Ok(_) => json_response(aged_state()),
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
         Err(code) => code.into_response(),
     }
 }
@@ -718,22 +719,31 @@ async fn ws_upgrade(
     ws: WebSocketUpgrade,
     Query(q): Query<Proof>,
 ) -> Response {
+    let n = q.n.clone().unwrap_or_default();
     match auth(&q, addr.ip()) {
         Ok(who) => ws
             .max_message_size(16 * 1024)
-            .on_upgrade(move |s| client(s, who))
+            .on_upgrade(move |s| client(s, who, n))
             .into_response(),
         Err(code) => code.into_response(),
     }
 }
 
-async fn client(socket: WebSocket, who: Who) {
+async fn client(socket: WebSocket, who: Who, n: String) {
     let (mut sink, mut stream) = socket.split();
+    // klucz telefonu jest losowy; PIN da się zgadnąć z podsłuchanego podpisu, więc chroni tylko przed przypadkowym okiem
+    let mut seal = crate::remote_seal::Seal::new(
+        match &who {
+            Who::Key(k) => k,
+            Who::Pin(p) => p,
+        },
+        &n,
+    );
     let mut rx = TX.subscribe();
     let mut gen = GEN.subscribe();
     // uprawnienia mogły się zmienić między sprawdzeniem PIN-u a zapisaniem się na zmiany
     if !still_ok(&who) {
-        let _ = sink.send(Message::Text(BYE.into())).await;
+        let _ = sink.send(Message::Text(seal.close(BYE).into())).await;
         let _ = sink.send(Message::Close(None)).await;
         return;
     }
@@ -743,16 +753,22 @@ async fn client(socket: WebSocket, who: Who) {
     publish_headless();
     let first = aged_state();
     let lyrics = LAST_LYRICS.lock().map(|g| g.clone()).unwrap_or_default();
-    let mut ok = sink.send(Message::Text(first.into())).await.is_ok();
+    let mut ok = sink
+        .send(Message::Text(seal.close(&first).into()))
+        .await
+        .is_ok();
     if ok && !lyrics.is_empty() {
-        ok = sink.send(Message::Text(lyrics.into())).await.is_ok();
+        ok = sink
+            .send(Message::Text(seal.close(&lyrics).into()))
+            .await
+            .is_ok();
     }
     if ok {
         loop {
             tokio::select! {
                 Ok(()) = gen.changed() => {
                     if !still_ok(&who) {
-                        let _ = sink.send(Message::Text(BYE.into())).await;
+                        let _ = sink.send(Message::Text(seal.close(BYE).into())).await;
                         let _ = sink.send(Message::Close(None)).await;
                         break;
                     }
@@ -760,7 +776,7 @@ async fn client(socket: WebSocket, who: Who) {
                 msg = rx.recv() => match msg {
                     Ok(s) => {
                         let bye = s == BYE;
-                        if sink.send(Message::Text(s.into())).await.is_err() || bye {
+                        if sink.send(Message::Text(seal.close(&s).into())).await.is_err() || bye {
                             let _ = sink.send(Message::Close(None)).await;
                             break;
                         }
@@ -770,7 +786,7 @@ async fn client(socket: WebSocket, who: Who) {
                 },
                 inc = stream.next() => match inc {
                     Some(Ok(Message::Text(t))) => {
-                        if let Ok(v) = serde_json::from_str::<Value>(t.as_str()) { forward(&v); }
+                        if let Some(v) = seal.open(t.as_str()).and_then(|t| serde_json::from_str::<Value>(&t).ok()) { forward(&v); }
                     }
                     Some(Ok(Message::Ping(p))) => { let _ = sink.send(Message::Pong(p)).await; }
                     Some(Ok(_)) => {}
@@ -1487,6 +1503,34 @@ mod tests {
         r[i..i + 32].to_string()
     }
 
+    /// Teksty z ramek serwera po nagłówku 101, odszyfrowane jak na telefonie; niepełna ostatnia ramka czeka.
+    fn ws_texts(all: &[u8], seal: &crate::remote_seal::Seal) -> String {
+        let Some(mut i) = all.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4) else {
+            return String::new();
+        };
+        let mut out = String::new();
+        while i + 2 <= all.len() {
+            let (len, at) = match all[i + 1] & 0x7f {
+                126 if i + 4 <= all.len() => {
+                    (u16::from_be_bytes([all[i + 2], all[i + 3]]) as usize, i + 4)
+                }
+                127 if i + 10 <= all.len() => (
+                    u64::from_be_bytes(all[i + 2..i + 10].try_into().unwrap()) as usize,
+                    i + 10,
+                ),
+                126 | 127 => break,
+                n => (n as usize, i + 2),
+            };
+            let Some(body) = all.get(at..at + len) else {
+                break;
+            };
+            out += &crate::remote_seal::read_down(seal, &String::from_utf8_lossy(body))
+                .unwrap_or_default();
+            i = at + len;
+        }
+        out
+    }
+
     fn pin_proof(port: u16, pin: &str) -> String {
         let n = nonce(port);
         format!("n={n}&h={}", mac(pin, &format!("pin:{n}")))
@@ -1529,7 +1573,7 @@ mod tests {
         );
         assert!(r.1.starts_with("HTTP/1.1 401"), "{}", r.1);
         assert!(
-            r.2.starts_with("HTTP/1.1 200") && r.2.contains("isPlaying"),
+            r.2.starts_with("HTTP/1.1 204") && !r.2.contains("isPlaying"),
             "{}",
             r.2
         );
@@ -1549,7 +1593,9 @@ mod tests {
             let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
             s.set_read_timeout(Some(Duration::from_millis(800)))
                 .unwrap();
-            let proof = pin_proof(port, "1234");
+            let n = nonce(port);
+            let seal = crate::remote_seal::Seal::new("1234", &n);
+            let proof = format!("n={n}&h={}", mac("1234", &format!("pin:{n}")));
             let req = format!(
                 "GET /ws?{proof} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
             );
@@ -1557,8 +1603,7 @@ mod tests {
             let mut all = Vec::new();
             let mut buf = vec![0u8; 65536];
             let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && !String::from_utf8_lossy(&all).contains("isPlaying")
-            {
+            while Instant::now() < deadline && !ws_texts(&all, &seal).contains("isPlaying") {
                 match s.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => all.extend_from_slice(&buf[..n]),
@@ -1566,29 +1611,27 @@ mod tests {
                 }
             }
             let head = String::from_utf8_lossy(&all).into_owned();
-            assert!(
-                head.starts_with("HTTP/1.1 101") && head.contains("isPlaying"),
-                "{head}"
-            );
-            s
+            assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+            assert!(!head.contains("isPlaying"), "state goes out sealed: {head}");
+            assert!(ws_texts(&all, &seal).contains("isPlaying"));
+            (s, all, seal)
         })
         .await
         .unwrap();
         start_server(port, "9999".into(), false).await.unwrap();
         let got = tokio::task::spawn_blocking(move || {
             use std::io::Read;
-            let mut s = ws;
-            let mut all = Vec::new();
+            let (mut s, mut all, seal) = ws;
             let mut buf = vec![0u8; 65536];
             let deadline = Instant::now() + Duration::from_secs(3);
-            while Instant::now() < deadline && !String::from_utf8_lossy(&all).contains(BYE) {
+            while Instant::now() < deadline && !ws_texts(&all, &seal).contains(BYE) {
                 match s.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => all.extend_from_slice(&buf[..n]),
                     Err(_) => {}
                 }
             }
-            String::from_utf8_lossy(&all).into_owned()
+            ws_texts(&all, &seal)
         })
         .await
         .unwrap();
@@ -1643,7 +1686,7 @@ mod tests {
             "token must be single-use: {}",
             r.2
         );
-        assert!(r.3.starts_with("HTTP/1.1 200"), "{}", r.3);
+        assert!(r.3.starts_with("HTTP/1.1 204"), "{}", r.3);
         assert!(r.4.contains("Zenith Remote"), "{}", r.4);
         start_server(port, "1234".into(), true).await.unwrap();
         let r = tokio::task::spawn_blocking(move || {
