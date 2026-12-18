@@ -7,3 +7,14 @@
   Bez tego softbuffer trzyma w procesie bufor wielkości okna (4K = 33 MB). Pomiar 18.12: okno 1080p 21,7 → 14,2 MB,
   4K 63,2 → 32,7 MB, CPU bez zmian. Skutek uboczny: tryb wierszy pomija elementy `Path`, więc ikony są obrazkami.
 - Przy aktualizacji Slinta: skopiować nową wersję, przenieść te trzy zmiany (szukać „Zenith:”), zmierzyć ponownie.
+
+## Odsłonięty obszar (renderer/sw.rs)
+
+Pasy nie trzymają kopii okna, więc gdy Windows zgłasza nieaktualny obszar (`GetUpdateRect`, np. okno wróciło zza
+krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
+
+## Komponenty poza ekranem (lib.rs)
+
+`offscreen(|| Komponent::new())` tworzy komponent z `MinimalSoftwareWindow` zamiast okna winit. Piksele daje
+`Window::take_snapshot()`, tym samym rendererem co reszta UI; z tego są kafelki warstw kompozytora (tekst piosenki).
+

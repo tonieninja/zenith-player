@@ -104,6 +104,7 @@ pub fn dim_for_white(c: Rgba) -> Rgba {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct Tokens {
     pub dark: bool,
     pub ink: Rgba,

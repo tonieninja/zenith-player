@@ -10143,6 +10143,7 @@ dependencies = [
 name = "zenith"
 version = "5.0.0"
 dependencies = [
+ "i-slint-backend-winit",
  "image",
  "raw-window-handle",
  "serde_json",
