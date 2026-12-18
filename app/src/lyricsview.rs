@@ -1,0 +1,516 @@
+// Tekst w widoku „Co gra”: pobranie przez silnik, aktywny wiersz z pozycji odtwarzania i szyna na warstwach (Windows).
+#[cfg(windows)]
+use crate::ui::Theme;
+use crate::ui::{AppWindow, Lyrics, Nav};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use std::cell::RefCell;
+use std::time::Duration;
+use zenith_player_lib as zp;
+use zenith_player_lib::native_audio::{self as na, headless};
+use zenith_player_lib::prefs;
+
+/// Wiersz wchodzi ~120 ms przed znacznikiem LRC (LEAD_S z lyrics/active.ts).
+const LEAD_S: f64 = 0.12;
+/// Przesunięcie jednego utworu jak w LyricsTools.tsx: krok 0,5 s, najwyżej ±30 s.
+const STEP_MS: i64 = 500;
+const LIMIT_MS: i64 = 30_000;
+const SCALE_MIN: i32 = 80;
+const SCALE_MAX: i32 = 180;
+const SCALE_KEY: &str = "zenith_lyrics_scale";
+const FIXES_KEY: &str = "zenith_lyrics_fixes";
+/// Wspólne przesunięcie z ustawień nakładki, ±3 s (LYRICS_SYNC_OFFSET_*).
+const OFFSET_KEY: &str = "zenith_lyrics_sync_offset_ms";
+
+/// getActiveLyricIndex: ostatni wiersz, którego czas minął; przy równych czasach pierwszy z nich.
+pub fn active_index(times: &[f64], t: f64) -> Option<usize> {
+    let t = t + LEAD_S;
+    let mut idx = times.iter().rposition(|&x| t >= x)?;
+    while idx > 0 && times[idx - 1] == times[idx] {
+        idx -= 1;
+    }
+    Some(idx)
+}
+
+/// secondsUntilLyricChange: ile sekund do wejścia kolejnego wiersza.
+pub fn until_change(times: &[f64], t: f64, idx: Option<usize>) -> Option<f64> {
+    let t = t + LEAD_S;
+    let mut j = idx.map_or(0, |i| i + 1);
+    while j < times.len() && times[j] <= t {
+        j += 1;
+    }
+    times.get(j).map(|x| (x - t).max(0.0))
+}
+
+/// Liczba jak Intl.NumberFormat z signDisplay: 'exceptZero' i jednym miejscem po przecinku.
+pub fn offset_text(ms: i64, lang: &str) -> String {
+    let v = format!("{:.1}", ms.abs() as f64 / 1000.0);
+    let v = if ["en", "ja", "ko", "zh", "th", "he", "hi"]
+        .iter()
+        .any(|l| lang.starts_with(l))
+    {
+        v
+    } else {
+        v.replace('.', ",")
+    };
+    let sign = match ms.signum() {
+        1 => "+",
+        -1 => "-",
+        _ => "",
+    };
+    format!("{sign}{v} s")
+}
+
+#[derive(Default)]
+struct St {
+    id: String,
+    gen: u64,
+    state: i32,
+    times: Vec<f64>,
+    lines: Vec<String>,
+    idx: Option<usize>,
+    // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
+    area: [f32; 4],
+    offset_ms: i64,
+    // mysz nad szyną w px logicznych od jej górnej krawędzi; po przewinięciu pod nią jest inny wiersz
+    hover_y: Option<f32>,
+    #[cfg(windows)]
+    rail: Option<crate::lyrics::Rail>,
+    #[cfg(windows)]
+    comp: Option<std::rc::Rc<crate::layers::windows::Compositor>>,
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::new(St::default());
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
+    static NEXT: Timer = Timer::default();
+    #[cfg(windows)]
+    static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    #[cfg(windows)]
+    static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn scale_pct() -> i32 {
+    prefs::value(SCALE_KEY)
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| *v != 0.0)
+        .map_or(100, |v| (v as i32).clamp(SCALE_MIN, SCALE_MAX))
+}
+
+fn fixes() -> Vec<Value> {
+    prefs::value(FIXES_KEY)
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|e| e.is_array() && !e[1].is_null())
+        .collect()
+}
+
+fn song_offset(id: &str) -> i64 {
+    fixes()
+        .iter()
+        .find(|e| e[0].as_str() == Some(id))
+        .and_then(|e| e[1]["offsetMs"].as_f64())
+        .map_or(0, |v| v as i64)
+}
+
+/// saveLyricsFix: najnowsza poprawka z przodu, najwyżej 300, pusta znika.
+fn save_song_offset(id: &str, ms: i64) {
+    let mut all = fixes();
+    let mut fix = all
+        .iter()
+        .find(|e| e[0].as_str() == Some(id))
+        .map(|e| e[1].clone())
+        .unwrap_or_else(|| json!({}));
+    all.retain(|e| e[0].as_str() != Some(id));
+    if ms == 0 {
+        fix.as_object_mut().map(|o| o.remove("offsetMs"));
+    } else {
+        fix["offsetMs"] = json!(ms);
+    }
+    let keep = fix
+        .as_object()
+        .is_some_and(|o| o.values().any(|v| !v.is_null() && v != "" && v != 0));
+    if keep {
+        all.insert(0, json!([id, fix]));
+    }
+    all.truncate(300);
+    prefs::put(FIXES_KEY, &Value::from(all).to_string());
+}
+
+fn global_offset() -> i64 {
+    prefs::value(OFFSET_KEY)
+        .and_then(|v| v.parse::<f64>().ok())
+        .map_or(0, |v| (v as i64).clamp(-3000, 3000))
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
+    let l = w.global::<Lyrics>();
+    show_scale(&l);
+    l.on_area(|x, y, width, height| {
+        ST.with(|s| s.borrow_mut().area = [x, y, width, height]);
+        with_window(rebuild);
+    });
+    l.on_tool(|name| with_window(|w| tool(w, &name)));
+    l.on_pick(|y| with_window(|w| pick(w, y)));
+    #[cfg(windows)]
+    {
+        l.on_hover(|y| {
+            ST.with(|s| s.borrow_mut().hover_y = (y >= 0.0).then_some(y));
+            with_window(|w| with_rail(w, |_, _| Ok(())));
+        });
+        l.on_wheel(|dy| with_window(|w| with_rail(w, |r, k| r.scroll_by(-dy * k))));
+    }
+}
+
+fn show_scale(l: &Lyrics) {
+    let pct = scale_pct();
+    l.set_scale(pct);
+    l.set_scale_min(pct <= SCALE_MIN);
+    l.set_scale_max(pct >= SCALE_MAX);
+}
+
+fn show_offset(w: &AppWindow, ms: i64) {
+    let l = w.global::<Lyrics>();
+    l.set_offset_text(offset_text(ms, &zenith_player_lib::innertube::native_lang()).into());
+    l.set_offset_min(ms <= -LIMIT_MS);
+    l.set_offset_max(ms >= LIMIT_MS);
+}
+
+fn tool(w: &AppWindow, name: &str) {
+    match name {
+        "later" | "earlier" | "offset-reset" => {
+            let (id, cur) = ST.with(|s| (s.borrow().id.clone(), s.borrow().offset_ms));
+            let next = match name {
+                "later" => cur - STEP_MS,
+                "earlier" => cur + STEP_MS,
+                _ => 0,
+            }
+            .clamp(-LIMIT_MS, LIMIT_MS);
+            ST.with(|s| s.borrow_mut().offset_ms = next);
+            save_song_offset(&id, next);
+            show_offset(w, next);
+            sync(w);
+        }
+        "smaller" | "larger" => {
+            let step = if name == "smaller" { -10 } else { 10 };
+            let pct = (scale_pct() + step).clamp(SCALE_MIN, SCALE_MAX);
+            prefs::put(SCALE_KEY, &pct.to_string());
+            show_scale(&w.global::<Lyrics>());
+            rebuild(w);
+        }
+        // shortcut: wybór źródła, tłumaczenie, latynizacja, karaoke, nakładka i drugi ekran przyjdą
+        // z ustawieniami tekstu i wtyczkami (etapy 3–4 w PLAN-SLINT.md)
+        _ => {}
+    }
+}
+
+/// Klik w wiersz przewija utwór na jego początek (onLyricLineClick: czas minus przesunięcie).
+#[cfg(windows)]
+fn pick(w: &AppWindow, y: f32) {
+    let k = w.window().scale_factor();
+    let hit = ST.with(|s| {
+        let s = s.borrow();
+        let i = s.rail.as_ref()?.row_at(y * k)?;
+        Some(s.times[i] - (s.offset_ms + global_offset()) as f64 / 1000.0)
+    });
+    if let Some(t) = hit {
+        headless::api_command(&json!({ "cmd": "seek", "value": t.max(0.0) }));
+        crate::player::poke();
+    }
+}
+
+#[cfg(not(windows))]
+fn pick(_: &AppWindow, _: f32) {}
+
+/// Wołane z każdego odświeżenia paska: nowy utwór pobiera tekst, pozycja wybiera wiersz.
+pub fn on_tick(w: &AppWindow, track: &Value) {
+    let id = track["id"].as_str().unwrap_or("").to_string();
+    if ST.with(|s| s.borrow().id != id) {
+        load(w, track, id);
+    }
+    sync(w);
+}
+
+/// Widok się zmienił: poza „Co gra” szyna znika od razu, bez czekania na odświeżenie paska.
+pub fn view_changed(w: &AppWindow) {
+    if w.global::<Nav>().get_tab() != "player" {
+        ST.with(|s| s.borrow_mut().area = [0.0; 4]);
+        rebuild(w);
+    }
+}
+
+fn load(w: &AppWindow, track: &Value, id: String) {
+    let gen = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.id = id.clone();
+        s.gen += 1;
+        s.state = 0;
+        s.times.clear();
+        s.lines.clear();
+        s.idx = None;
+        s.offset_ms = song_offset(&id);
+        s.gen
+    });
+    show_offset(w, ST.with(|s| s.borrow().offset_ms));
+    let l = w.global::<Lyrics>();
+    l.set_state(if id.is_empty() { 3 } else { 0 });
+    rebuild(w);
+    if id.is_empty() {
+        return;
+    }
+    let track = track.clone();
+    zp::rt::spawn(async move {
+        let res = zenith_player_lib::lyrics::lyrics_native(track).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|s| s.borrow().gen) != gen {
+                return;
+            }
+            let (state, provider) = match &res {
+                Ok(r) => {
+                    let synced: Vec<(f64, String)> = r
+                        .synced
+                        .iter()
+                        .flatten()
+                        .map(|l| (l.time, l.text.clone()))
+                        .collect();
+                    let plain: Vec<SharedString> = r
+                        .text
+                        .as_deref()
+                        .unwrap_or("")
+                        .lines()
+                        .map(Into::into)
+                        .collect();
+                    let state = if !synced.is_empty() {
+                        1
+                    } else if plain.iter().any(|l| !l.trim().is_empty()) {
+                        2
+                    } else {
+                        3
+                    };
+                    ST.with(|s| {
+                        let mut s = s.borrow_mut();
+                        s.state = state;
+                        (s.times, s.lines) = synced.into_iter().unzip();
+                    });
+                    with_window(|w| {
+                        w.global::<Lyrics>()
+                            .set_plain(ModelRc::new(VecModel::from(plain)))
+                    });
+                    (state, r.provider.clone())
+                }
+                Err(e) => {
+                    zp::diag::warn(format!("[native] lyrics: {e}"));
+                    (3, String::new())
+                }
+            };
+            with_window(|w| {
+                let l = w.global::<Lyrics>();
+                l.set_provider(provider.into());
+                l.set_state(state);
+                rebuild(w);
+                sync(w);
+            });
+        });
+    });
+}
+
+/// Aktywny wiersz z pozycji; zegar budzi okno dokładnie na wejście następnego.
+fn sync(w: &AppWindow) {
+    let snap = na::zaudio_snapshot();
+    let offset = ST.with(|s| s.borrow().offset_ms) + global_offset();
+    let t = headless::shown_position(&snap) + offset as f64 / 1000.0;
+    let (idx, changed, next) = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let idx = active_index(&s.times, t);
+        let changed = idx != s.idx;
+        s.idx = idx;
+        (idx, changed, until_change(&s.times, t, idx))
+    });
+    #[cfg(windows)]
+    if changed {
+        with_rail(w, |r, _| r.set_active(idx));
+    }
+    #[cfg(not(windows))]
+    let _ = (changed, idx);
+    let playing = !snap.paused && snap.has_source;
+    let weak = w.as_weak();
+    NEXT.with(|timer| match next.filter(|_| playing) {
+        Some(secs) => timer.start(
+            TimerMode::SingleShot,
+            Duration::from_secs_f64(secs + 0.005),
+            move || {
+                if let Some(w) = weak.upgrade() {
+                    sync(&w);
+                }
+            },
+        ),
+        None => timer.stop(),
+    });
+}
+
+/// Rail::new i rysowanie wierszy obracają pętlą zdarzeń (okno Slinta poza ekranem), więc wywołane w tym czasie
+/// zmiany szyny nie wchodzą w środek, tylko budują ją od nowa po zakończeniu bieżącej.
+#[cfg(windows)]
+fn guarded(w: &AppWindow, f: impl FnOnce()) {
+    if BUSY.with(|b| b.replace(true)) {
+        AGAIN.with(|a| a.set(true));
+        return;
+    }
+    f();
+    while AGAIN.with(|a| a.replace(false)) {
+        build(w);
+    }
+    BUSY.with(|b| b.set(false));
+}
+
+#[cfg(windows)]
+fn rebuild(w: &AppWindow) {
+    guarded(w, || build(w));
+}
+
+/// Zmiana żywej szyny poza pożyczką ST; potem wiersz pod myszą i pasek przewijania nadążają za treścią.
+#[cfg(windows)]
+fn with_rail(
+    w: &AppWindow,
+    f: impl FnOnce(&mut crate::lyrics::Rail, f32) -> windows::core::Result<()>,
+) {
+    let k = w.window().scale_factor();
+    guarded(w, || {
+        let Some(mut r) = ST.with(|s| s.borrow_mut().rail.take()) else {
+            return;
+        };
+        let hover = ST.with(|s| s.borrow().hover_y).map(|y| y * k);
+        if let Err(e) = f(&mut r, k).and_then(|_| r.hover(hover)) {
+            zp::diag::warn(format!("[native] szyna tekstu: {e}"));
+        }
+        ST.with(|s| s.borrow_mut().rail = Some(r));
+    });
+    thumb(w);
+}
+
+/// Szyna powstaje od nowa przy zmianie prostokąta, rozmiaru tekstu albo wierszy; bez tekstu z czasami jej nie ma.
+#[cfg(windows)]
+fn build(w: &AppWindow) {
+    let (area, state) = ST.with(|s| (s.borrow().area, s.borrow().state));
+    // odpięcie starej szyny wchodzi razem z nową w jej pierwszym commit, bez pustej klatki pomiędzy
+    let old = ST.with(|s| s.borrow_mut().rail.take());
+    w.global::<Lyrics>().set_thumb_h(0.0);
+    if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 {
+        if old.is_some() {
+            drop(old);
+            ST.with(|s| s.borrow().comp.as_ref().map(|c| c.commit()));
+        }
+        return;
+    }
+    drop(old);
+    let Some(h) = crate::chrome::hwnd_of(w) else {
+        return;
+    };
+    let comp = ST.with(|s| s.borrow().comp.clone());
+    let comp = match comp {
+        Some(c) => c,
+        None => match crate::layers::windows::Compositor::new(h) {
+            Ok(c) => {
+                let c = std::rc::Rc::new(c);
+                ST.with(|s| s.borrow_mut().comp = Some(c.clone()));
+                c
+            }
+            Err(e) => return zp::diag::warn(format!("[native] kompozytor: {e}")),
+        },
+    };
+    let k = w.window().scale_factor();
+    let vw = w.window().size().to_logical(k).width;
+    let theme = w.global::<Theme>();
+    let rgb = |c: slint::Color| [c.red(), c.green(), c.blue()];
+    let unit = |c: slint::Color| {
+        [
+            c.red() as f32 / 255.0,
+            c.green() as f32 / 255.0,
+            c.blue() as f32 / 255.0,
+        ]
+    };
+    let accent = unit(theme.get_accent_2());
+    let style = crate::lyrics::Style {
+        // --font-size z SyncedLyricsRail.css razy --lyrics-scale
+        font: (vw * 0.0215).clamp(18.0, 26.0) * scale_pct() as f32 / 100.0,
+        boost: theme.get_text_boost(),
+        text: rgb(theme.get_text_strong()),
+        ink: unit(theme.get_ink()),
+        glow: [accent[0], accent[1], accent[2], 0.28],
+    };
+    // 6 px z prawej zajmuje pasek przewijania listy
+    let rect = [
+        area[0] * k,
+        area[1] * k,
+        (area[2] - 6.0).max(1.0) * k,
+        area[3] * k,
+    ];
+    let (lines, idx) = ST.with(|s| (s.borrow().lines.clone(), s.borrow().idx));
+    let rail = crate::lyrics::Rail::new(comp, h, rect, k, style).and_then(|mut r| {
+        r.set_lines(lines)?;
+        r.set_active(idx)?;
+        Ok(r)
+    });
+    match rail {
+        Ok(r) => ST.with(|s| s.borrow_mut().rail = Some(r)),
+        Err(e) => {
+            ST.with(|s| s.borrow().comp.as_ref().map(|c| c.commit()));
+            zp::diag::warn(format!("[native] szyna tekstu: {e}"));
+        }
+    }
+    thumb(w);
+}
+
+/// Pasek przewijania listy (6 px, ink .18): scrollTop skacze od razu na cel, treść dojeżdża w kompozytorze.
+#[cfg(windows)]
+fn thumb(w: &AppWindow) {
+    let k = w.window().scale_factor();
+    let (total, top, h) = ST.with(|s| {
+        let s = s.borrow();
+        let (total, top) = s.rail.as_ref().map_or((0.0, 0.0), |r| r.extent());
+        (total / k, top / k, s.area[3])
+    });
+    let l = w.global::<Lyrics>();
+    if total <= h + 0.5 || h <= 0.0 {
+        l.set_thumb_h(0.0);
+        return;
+    }
+    l.set_thumb_h(h * h / total);
+    l.set_thumb_y(top * h / total);
+}
+
+// shortcut: poza Windows szyny na warstwach jeszcze nie ma, wiersze pokaże wersja w Slincie (etap 1, macOS i Linux)
+#[cfg(not(windows))]
+fn rebuild(_: &AppWindow) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_line_follows_lrc_times_like_the_web() {
+        let t = [1.0, 2.0, 2.0, 5.0];
+        assert_eq!(active_index(&t, 0.5), None);
+        assert_eq!(active_index(&t, 0.9), Some(0), "120 ms wcześniej");
+        assert_eq!(
+            active_index(&t, 2.5),
+            Some(1),
+            "równe czasy: pierwszy z nich"
+        );
+        assert_eq!(active_index(&t, 9.0), Some(3));
+        let next = until_change(&t, 2.5, Some(1)).unwrap();
+        assert!((next - 2.38).abs() < 1e-9);
+        assert_eq!(until_change(&t, 9.0, Some(3)), None);
+        assert_eq!(offset_text(0, "en"), "0.0 s");
+        assert_eq!(offset_text(-500, "pl"), "-0,5 s");
+        assert_eq!(offset_text(1500, "en"), "+1.5 s");
+    }
+}

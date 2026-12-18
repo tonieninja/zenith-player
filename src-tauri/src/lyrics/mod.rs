@@ -445,6 +445,49 @@ pub struct Prefs {
     off: Vec<String>,
 }
 
+/// DEFAULT_SOURCE_ORDER z lyrics/prefs.ts.
+const DEFAULT_ORDER: [&str; 11] = [
+    "Musixmatch",
+    "LRCLib",
+    "LyricsPlus",
+    "Boidu",
+    "YouTube Music",
+    "Unison",
+    "Netease",
+    "QQ Music",
+    "Kugou",
+    "LyricsGenius",
+    "Lyrics.ovh",
+];
+
+impl Prefs {
+    /// normalizeLyricsPrefs: znane źródła bez powtórzeń, brakujące wchodzą na swoje domyślne miejsce.
+    pub fn normalized(raw: Option<&str>) -> Prefs {
+        let data: Prefs = raw
+            .and_then(|r| serde_json::from_str(r).ok())
+            .unwrap_or_default();
+        let known = |v: Vec<String>| {
+            let mut out: Vec<String> = Vec::new();
+            for x in v {
+                if DEFAULT_ORDER.contains(&x.as_str()) && !out.contains(&x) {
+                    out.push(x);
+                }
+            }
+            out
+        };
+        let mut order = known(data.order);
+        for (i, id) in DEFAULT_ORDER.iter().enumerate() {
+            if !order.iter().any(|o| o == id) {
+                order.insert(i.min(order.len()), id.to_string());
+            }
+        }
+        Prefs {
+            order,
+            off: known(data.off),
+        }
+    }
+}
+
 fn providers(names: &[String]) -> Vec<Provider> {
     let mut out = Vec::new();
     for p in names.iter().filter_map(|n| Provider::parse(n)) {
@@ -530,6 +573,39 @@ pub async fn lyrics_get(
         upgrade,
     };
     fetch(track, opts, cookie, notify).await
+}
+
+/// Tekst dla okna natywnego z tymi samymi źródłami i ustawieniami co okno główne (getLyrics z lyrics/fetch.ts).
+pub async fn lyrics_native(track: serde_json::Value) -> Result<LyricsResult, String> {
+    // po tytule odcinka źródła znalazłyby co najwyżej przypadkową piosenkę
+    if !track["show"].is_null() {
+        return Ok(LyricsResult {
+            provider: "Auto".into(),
+            ..Default::default()
+        });
+    }
+    let text = |k: &str| track[k].as_str().unwrap_or_default().to_string();
+    let track_in = TrackIn {
+        id: text("id"),
+        title: text("title"),
+        artist: text("artist"),
+        duration_sec: track["durationSec"].as_f64().or(track["duration"].as_f64()),
+    };
+    // storedFlag: brak wpisu to wartość domyślna, inaczej „1” znaczy włączone
+    let flag = |k: &str, fallback: bool| crate::prefs::value(k).map_or(fallback, |v| v == "1");
+    let opts = Opts {
+        lang: crate::innertube::native_lang(),
+        preferred: None,
+        prefs: Prefs::normalized(crate::prefs::value("zenith_lyrics_sources").as_deref()),
+        smart: crate::prefs::value("zenith_smart_lyrics").as_deref() != Some("0"),
+        upgrade: flag("zenith_lyrics_upgrade", true),
+    };
+    let cookie = if crate::innertube::native_signed_in() {
+        crate::ytm_api::resolve_cookies_public()
+    } else {
+        String::new()
+    };
+    fetch(track_in, opts, cookie, None).await
 }
 
 /// Tekst do tagu pliku: LRC, gdy są czasy, inaczej zwykły tekst.
@@ -664,6 +740,17 @@ pub fn lyrics_clear_cache() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_prefs_get_the_default_order_like_the_web() {
+        assert_eq!(Prefs::normalized(None).order, DEFAULT_ORDER);
+        let p = Prefs::normalized(Some(
+            r#"{"order":["Kugou","LRCLib","Kugou","Nope"],"off":["Boidu","x"]}"#,
+        ));
+        assert_eq!(&p.order[..3], ["Musixmatch", "Kugou", "LyricsPlus"]);
+        assert_eq!(p.order.len(), DEFAULT_ORDER.len());
+        assert_eq!(p.off, ["Boidu"]);
+    }
 
     #[test]
     fn cache_keeps_the_newest_twenty_and_drops_unknown_sources() {

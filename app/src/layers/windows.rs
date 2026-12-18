@@ -29,6 +29,8 @@ pub struct Node {
     scale: Option<IDCompositionScaleTransform>,
     /// okno warstwowe z pikselami; None dla grupy
     hwnd: Option<HWND>,
+    // bez odpięcia od rodzica porzucony węzeł zostaje w drzewie i dalej się wyświetla
+    parent: IDCompositionVisual2,
 }
 
 impl Compositor {
@@ -48,20 +50,26 @@ impl Compositor {
         })
     }
 
-    fn attach(&self, parent: Option<&Node>, visual: &IDCompositionVisual2) -> Result<()> {
+    fn attach(
+        &self,
+        parent: Option<&Node>,
+        visual: &IDCompositionVisual2,
+    ) -> Result<IDCompositionVisual2> {
         let parent = parent.map_or(&self.root, |p| &p.visual);
         // SAFETY: oba wizuale z tego urządzenia; nowy idzie na wierzch rodzeństwa
-        unsafe { parent.AddVisual(visual, true, None) }
+        unsafe { parent.AddVisual(visual, true, None)? };
+        Ok(parent.clone())
     }
 
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {
         // SAFETY: obiekty urządzenia używane tylko na jego wątku
         let visual = unsafe { self.dev.CreateVisual()? };
-        self.attach(parent, &visual)?;
+        let parent = self.attach(parent, &visual)?;
         Ok(Node {
             visual,
             scale: None,
             hwnd: None,
+            parent,
         })
     }
 
@@ -111,12 +119,19 @@ impl Compositor {
             let surface = self.dev.CreateSurfaceFromHwnd(hwnd)?;
             let visual = self.dev.CreateVisual()?;
             visual.SetContent(&surface)?;
+            let parent = match self.attach(parent, &visual) {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = DestroyWindow(hwnd);
+                    return Err(e);
+                }
+            };
             let node = Node {
                 visual,
                 scale: None,
                 hwnd: Some(hwnd),
+                parent,
             };
-            self.attach(parent, &node.visual)?;
             Ok(node)
         }
     }
@@ -220,6 +235,8 @@ impl Node {
 
 impl Drop for Node {
     fn drop(&mut self) {
+        // SAFETY: wizual i rodzic z urządzenia tego wątku; zmiana wchodzi przy następnym commit
+        let _ = unsafe { self.parent.RemoveVisual(&self.visual) };
         if let Some(hwnd) = self.hwnd {
             // SAFETY: okno utworzone w `layer` na tym wątku
             let _ = unsafe { DestroyWindow(hwnd) };

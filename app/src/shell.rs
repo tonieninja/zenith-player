@@ -69,6 +69,7 @@ fn show(w: &AppWindow) {
         nav.set_can_back(h.can_back());
         nav.set_forward_depth(h.forward_depth() as i32);
         w.global::<Now>().set_player_open(tab == "player");
+        crate::lyricsview::view_changed(w);
     });
 }
 

@@ -40,7 +40,7 @@ mod local_api;
 mod local_files;
 mod local_tags;
 mod login_nav;
-mod lyrics;
+pub mod lyrics;
 mod m3u;
 mod marks;
 #[cfg(target_os = "linux")]

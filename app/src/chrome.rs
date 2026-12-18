@@ -38,7 +38,7 @@ thread_local! {
     static WINDOW: Cell<Option<slint::Weak<AppWindow>>> = const { Cell::new(None) };
 }
 
-fn hwnd(w: &AppWindow) -> Option<HWND> {
+pub fn hwnd_of(w: &AppWindow) -> Option<HWND> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match w.window().window_handle().window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut core::ffi::c_void)),
@@ -101,7 +101,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
     if ATTACHED.get() {
         return;
     }
-    let Some(h) = hwnd(&w).filter(|h| !h.is_invalid()) else {
+    let Some(h) = hwnd_of(&w).filter(|h| !h.is_invalid()) else {
         if tries < 100 {
             slint::Timer::single_shot(std::time::Duration::from_millis(10), move || {
                 attach(weak, tries + 1)

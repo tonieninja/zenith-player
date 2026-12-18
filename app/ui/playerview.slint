@@ -1,7 +1,7 @@
 // Widok „Co gra” jak PlayerView.tsx i playerView.css: okładka z poświatą, opis, przyciski, zakładki i lista Następne.
 import { Theme } from "theme.slint";
 import { Now } from "player.slint";
-import { Tr } from "shell.slint";
+import { Tr, Nav } from "shell.slint";
 
 export struct UpRow {
     title: string,
@@ -31,6 +31,32 @@ export global Playing {
     callback action(string);
     // bok okładki, szerokość opisu i rozmiar tytułu: Rust dopasowuje do nich obrazy i łamie tytuł
     callback layout(length, length, length);
+}
+
+// Panel tekstu: stan pobrania, źródło i narzędzia; same wiersze rysuje szyna na warstwach (src/lyricsview.rs)
+export global Lyrics {
+    // 0 pobieranie, 1 zsynchronizowany, 2 zwykły tekst, 3 brak
+    in property <int> state;
+    in property <string> provider;
+    in property <[string]> plain;
+    in property <string> offset-text: "0.0 s";
+    in property <bool> offset-min;
+    in property <bool> offset-max;
+    in property <bool> scale-min;
+    in property <bool> scale-max;
+    // --lyrics-scale w procentach
+    in property <int> scale: 100;
+    callback tool(string);
+    // suwak paska przewijania szyny, wysokość 0 to brak paska
+    in property <length> thumb-y;
+    in property <length> thumb-h;
+    // klik w szynę: y od jej górnej krawędzi
+    callback pick(length);
+    // mysz nad szyną (y od górnej krawędzi, ujemne poza nią) i kółko (delta-y ze zdarzenia)
+    callback hover(length);
+    callback wheel(length);
+    // prostokąt szyny w px logicznych okna; szerokość 0 chowa szynę
+    callback area(length, length, length, length);
 }
 
 global Ease {
@@ -141,6 +167,151 @@ component VideoSwitch inherits Rectangle {
             vta := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { root.pick(v); }
+            }
+        }
+    }
+}
+
+// .lyrics-tool: 32×32, padding 0 7, kolor ink .65; hover rozjaśnia tło, wyłączony ma krycie .45
+component Tool inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 16px;
+    in property <string> label;
+    in property <length> min-w: 32px;
+    in property <bool> off;
+    callback clicked();
+    width: max(min-w, (label != "" ? t.preferred-width : icon-size) + 14px);
+    height: 32px;
+    border-radius: 9px * Theme.round;
+    background: ta.has-hover && !off ? Theme.ink-a(0.1) : transparent;
+    opacity: off ? 0.45 : 1;
+    property <color> fg: ta.has-hover && !off ? Theme.text-strong : Theme.ink-a(0.65 + Theme.text-boost);
+    if root.label == "": Icon {
+        size: root.icon-size;
+        source: root.icon;
+        colorize: root.fg;
+    }
+    t := Text {
+        visible: root.label != "";
+        text: root.label;
+        font-size: 12.5px;
+        font-weight: Theme.fw-bold;
+        color: root.fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: !root.off;
+        mouse-cursor: root.off ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .lyrics-bar: źródło z lewej, narzędzia z prawej; gdy się nie mieszczą, narzędzia schodzą do drugiego rzędu
+component LyricsBar inherits Rectangle {
+    property <bool> wraps: head.width - 10px + 12px + tools.width - 14px > root.width;
+    height: wraps ? 32px + 2px + 32px : 32px;
+    head := HorizontalLayout {
+        x: -10px;
+        y: 0;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 2px;
+        trigger := Rectangle {
+            width: tl.preferred-width + 20px;
+            border-radius: 10px * Theme.round;
+            background: tta.has-hover ? Theme.ink-a(0.1) : transparent;
+            tl := HorizontalLayout {
+                x: 10px;
+                width: self.preferred-width;
+                spacing: 8px;
+                Text {
+                    text: Lyrics.provider;
+                    font-size: 13px;
+                    font-weight: 700;
+                    color: Theme.ink-a(0.75 + Theme.text-boost);
+                    vertical-alignment: center;
+                }
+                Icon {
+                    size: 16px;
+                    y: (parent.height - 16px) / 2;
+                    source: @image-url("icons/chevron-down.svg");
+                    colorize: Theme.ink-a(0.85 + Theme.text-boost);
+                }
+            }
+            tta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Lyrics.tool("sources"); }
+            }
+        }
+        Tool {
+            icon: @image-url("icons/settings-2.svg");
+            clicked => { Lyrics.tool("manage"); }
+        }
+    }
+    tools := HorizontalLayout {
+        x: root.wraps ? -7px : root.width + 7px - self.width;
+        y: root.wraps ? 34px : 0;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 4px;
+            Tool {
+                icon: @image-url("icons/languages.svg");
+                clicked => { Lyrics.tool("translate"); }
+            }
+            Tool {
+                label: "あa";
+                clicked => { Lyrics.tool("romanize"); }
+            }
+            Tool {
+                icon: @image-url("icons/mic-vocal.svg");
+                clicked => { Lyrics.tool("karaoke"); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Tool {
+                icon: @image-url("icons/minus.svg");
+                icon-size: 14px;
+                off: Lyrics.offset-min;
+                clicked => { Lyrics.tool("later"); }
+            }
+            Tool {
+                label: Lyrics.offset-text;
+                min-w: 52px;
+                clicked => { Lyrics.tool("offset-reset"); }
+            }
+            Tool {
+                icon: @image-url("icons/plus.svg");
+                icon-size: 14px;
+                off: Lyrics.offset-max;
+                clicked => { Lyrics.tool("earlier"); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Tool {
+                icon: @image-url("icons/a-arrow-down.svg");
+                off: Lyrics.scale-min;
+                clicked => { Lyrics.tool("smaller"); }
+            }
+            Tool {
+                icon: @image-url("icons/a-arrow-up.svg");
+                off: Lyrics.scale-max;
+                clicked => { Lyrics.tool("larger"); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Tool {
+                icon: @image-url("icons/picture-in-picture-2.svg");
+                clicked => { Lyrics.tool("overlay"); }
+            }
+            Tool {
+                icon: @image-url("icons/monitor-up.svg");
+                clicked => { Lyrics.tool("second-screen"); }
             }
         }
     }
@@ -496,6 +667,97 @@ export component PlayerView inherits Rectangle {
                 active: root.tab == t;
                 clicked => { Playing.tab = t; }
             }
+        }
+    }
+
+    // .player-col-lyrics: obok zakładek (szeroko na całą wysokość drugiej kolumny), pod paskiem 10 px odstępu
+    property <bool> lyrics-on: Nav.tab == "player" && (root.wide || root.tab == "lyrics") && !root.episode;
+    if root.lyrics-on: lcol := Rectangle {
+        x: root.x2;
+        y: root.wide ? 24px : tabs-row.y + tabs-row.height + 12px;
+        width: root.col2;
+        height: max(0, root.height - 20px - self.y);
+        bar := LyricsBar {
+            x: 0;
+            y: 0;
+            width: parent.width;
+        }
+        property <length> top: bar.height + 10px;
+        property <length> fs: clamp(root.vw * 2%, 17px, 24px) * Lyrics.scale / 100;
+        if Lyrics.state == 0 || Lyrics.state == 3: Text {
+            x: 0;
+            y: parent.top;
+            width: parent.width;
+            // shortcut: brak tekstu pokazuje sam napis; formularz LyricsSearch przyjdzie z polami tekstowymi (etap 1)
+            text: Lyrics.state == 0 ? Tr.get("loadingLyrics", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
+            // .lyrics-text-content: line-height 1.45 i odstęp liter −0,016 em
+            height: max(self.preferred-height, parent.fs * 1.45);
+            vertical-alignment: center;
+            font-family: Theme.lyrics-font;
+            font-size: parent.fs;
+            font-weight: 560;
+            letter-spacing: -0.016 * parent.fs;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+        if Lyrics.state == 2: Flickable {
+            x: 0;
+            y: parent.top;
+            width: parent.width;
+            height: parent.height - parent.top;
+            mouse-drag-pan-enabled: false;
+            content-height: plain.preferred-height;
+            plain := VerticalLayout {
+                // shortcut: zawinięty wiersz ma odstęp „normal” zamiast 1,45, bo Text w Slincie nie ma line-height
+                for line in Lyrics.plain: Text {
+                    text: line;
+                    min-height: lcol.fs * 1.45;
+                    vertical-alignment: center;
+                    font-family: Theme.lyrics-font;
+                    font-size: lcol.fs;
+                    font-weight: 560;
+                    letter-spacing: -0.016 * lcol.fs;
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if Lyrics.state == 1: TouchArea {
+            x: 0;
+            y: parent.top;
+            width: parent.width;
+            height: parent.height - parent.top;
+            mouse-cursor: pointer;
+            clicked => { Lyrics.pick(self.mouse-y); }
+            scroll-event(e) => {
+                Lyrics.wheel(e.delta-y);
+                accept
+            }
+            changed mouse-y => {
+                if self.has-hover {
+                    Lyrics.hover(self.mouse-y);
+                }
+            }
+            changed has-hover => {
+                Lyrics.hover(self.has-hover ? self.mouse-y : -1px);
+            }
+        }
+        if Lyrics.state == 1 && Lyrics.thumb-h > 0: Rectangle {
+            x: parent.width - 6px;
+            y: parent.top + Lyrics.thumb-y;
+            width: 6px;
+            height: Lyrics.thumb-h;
+            border-radius: 3px;
+            background: Theme.ink-a(0.18);
+        }
+        // szynę rysuje kompozytor nad oknem; Rust dostaje jej prostokąt przy każdej zmianie układu
+        property <string> key: (root.x + self.x) / 1px + "," + (root.y + self.y + self.top) / 1px + "," + self.width / 1px + "," + (self.height - self.top) / 1px;
+        init => { Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top); }
+        changed key => { Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top); }
+    }
+    changed lyrics-on => {
+        if !lyrics-on {
+            Lyrics.area(0, 0, 0, 0);
         }
     }
 

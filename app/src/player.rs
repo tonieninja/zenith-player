@@ -189,6 +189,7 @@ fn refresh(w: &AppWindow) -> Duration {
         SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });
     }
     crate::playerview::on_tick(w, &track);
+    crate::lyricsview::on_tick(w, &track);
     let t = headless::shown_position(&snap);
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
     let playing = !snap.paused && snap.has_source;
