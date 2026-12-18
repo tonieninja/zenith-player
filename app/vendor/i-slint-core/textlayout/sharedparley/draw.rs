@@ -702,6 +702,63 @@ impl TextParagraph {
     }
 }
 
+/// Zenith: geometria tekstu z najbliższego rysowania, w px fizycznych pola tekstu (wymazywanie karaoke).
+#[derive(Default, Clone, Debug)]
+pub struct ZenithProbe {
+    /// [x0, x1, y0, y1] każdego wiersza, bez wiszącej spacji na końcu.
+    pub lines: Vec<[f32; 4]>,
+    /// Dla każdego zamówionego bajtu: (wiersz, x) kursora tuż za znakiem przed nim.
+    pub carets: Vec<(usize, f32)>,
+}
+
+std::thread_local! {
+    static ZENITH_PROBE: RefCell<Option<(Vec<usize>, Option<ZenithProbe>)>> = const { RefCell::new(None) };
+}
+
+/// Zenith: następne rysowanie tekstu na tym wątku zapisze geometrię wierszy i kursorów dla `byte_offsets`.
+pub fn zenith_probe_arm(byte_offsets: Vec<usize>) {
+    ZENITH_PROBE.with(|p| *p.borrow_mut() = Some((byte_offsets, None)));
+}
+
+/// Zenith: geometria zapisana od `zenith_probe_arm`; sonda się rozbraja.
+pub fn zenith_probe_take() -> Option<ZenithProbe> {
+    ZENITH_PROBE.with(|p| p.borrow_mut().take().and_then(|(_, out)| out))
+}
+
+impl Layout {
+    fn zenith_probe(&self, offsets: &[usize]) -> ZenithProbe {
+        let mut out = ZenithProbe::default();
+        for para in &self.paragraphs {
+            let y = (self.y_offset + para.y).get();
+            for line in para.layout.lines() {
+                let m = line.metrics();
+                out.lines.push([
+                    m.offset,
+                    m.offset + m.advance - m.hanging_advance,
+                    y + m.block_min_coord,
+                    y + m.block_max_coord,
+                ]);
+            }
+        }
+        for &b in offsets {
+            let para = self.paragraphs.iter().find(|p| b >= p.range.start && b <= p.range.end);
+            let caret = para.map_or((0, 0.0), |para| {
+                let cursor = parley::editing::Cursor::from_byte_index(
+                    &para.layout,
+                    b - para.range.start,
+                    parley::Affinity::Upstream,
+                );
+                let g = cursor.geometry(&para.layout, 0.0);
+                let y = (self.y_offset + para.y).get() + ((g.y0 + g.y1) / 2.0) as f32;
+                let last = out.lines.len().saturating_sub(1);
+                (out.lines.iter().position(|l| y <= l[3]).unwrap_or(last), g.x0 as f32)
+            });
+            out.carets.push(caret);
+        }
+        out
+    }
+}
+
 impl Layout {
     pub(super) fn draw<R: GlyphRenderer>(
         &self,
@@ -711,6 +768,11 @@ impl Layout {
         default_text_color: Color,
         selection: Option<&SelectionRendering<'_, R>>,
     ) {
+        ZENITH_PROBE.with(|p| {
+            if let Some((offsets, out)) = p.borrow_mut().as_mut() {
+                *out = Some(self.zenith_probe(offsets));
+            }
+        });
         // Compute the cut once: explicit `\n` breaks produce one paragraph each, but they must
         // elide as a single block (drop lines below the box, ellipsis on the last visible one).
         let visible_extent = self.visible_extent();

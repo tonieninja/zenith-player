@@ -1,5 +1,5 @@
-use super::motion::{cubics, Step};
-use windows::core::{w, Interface, Result};
+use super::motion::{cubics, Cubic, Step};
+use windows::core::{w, IUnknown, Interface, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, IDCompositionAnimation, IDCompositionDesktopDevice,
@@ -27,6 +27,7 @@ pub struct Node {
     scale: Option<IDCompositionScaleTransform>,
     hwnd: Option<HWND>,
     parent: IDCompositionVisual2,
+    surface: Option<IUnknown>,
 }
 
 impl Compositor {
@@ -57,6 +58,11 @@ impl Compositor {
         Ok(parent.clone())
     }
 
+    fn attach_over(&self, parent: &Node, visual: &IDCompositionVisual2, over: &Node) -> Result<()> {
+        // SAFETY: wizuale z tego urządzenia, `over` jest dzieckiem `parent`
+        unsafe { parent.visual.AddVisual(visual, true, &over.visual) }
+    }
+
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {
         // SAFETY: obiekty urządzenia używane tylko na jego wątku
         let visual = unsafe { self.dev.CreateVisual()? };
@@ -66,7 +72,55 @@ impl Compositor {
             scale: None,
             hwnd: None,
             parent,
+            surface: None,
         })
+    }
+
+    pub fn group_over(&self, parent: &Node, over: &Node) -> Result<Node> {
+        // SAFETY: jak w `group`
+        let visual = unsafe { self.dev.CreateVisual()? };
+        self.attach_over(parent, &visual, over)?;
+        Ok(Node {
+            visual,
+            scale: None,
+            hwnd: None,
+            parent: parent.visual.clone(),
+            surface: None,
+        })
+    }
+
+    pub fn alias(&self, parent: &Node, of: &Node, over: Option<&Node>) -> Result<Node> {
+        // SAFETY: jak w `group`
+        let visual = unsafe { self.dev.CreateVisual()? };
+        if let Some(surface) = &of.surface {
+            // SAFETY: powierzchnia i wizual z tego urządzenia
+            unsafe { visual.SetContent(surface)? };
+        }
+        match over {
+            Some(o) => self.attach_over(parent, &visual, o)?,
+            None => {
+                self.attach(Some(parent), &visual)?;
+            }
+        }
+        Ok(Node {
+            visual,
+            scale: None,
+            hwnd: None,
+            parent: parent.visual.clone(),
+            surface: of.surface.clone(),
+        })
+    }
+
+    pub fn curve(&self, parts: &[Cubic], end_at: f64, end: f32) -> Result<IDCompositionAnimation> {
+        // SAFETY: jak w `motion`
+        unsafe {
+            let a = self.dev.CreateAnimation()?;
+            for c in parts {
+                a.AddCubic(c.at, c.a, c.b, c.c, c.d)?;
+            }
+            a.End(end_at, end)?;
+            Ok(a)
+        }
     }
 
     pub fn clip(&self, node: &Node, x: f32, y: f32, w: f32, h: f32) -> Result<()> {
@@ -124,6 +178,7 @@ impl Compositor {
                 scale: None,
                 hwnd: Some(hwnd),
                 parent,
+                surface: Some(surface),
             };
             Ok(node)
         }
