@@ -64,6 +64,7 @@ mod recognize;
 mod region;
 mod relay;
 mod remote;
+mod remote_seal;
 mod renderer;
 mod report;
 mod resolve_plan;
