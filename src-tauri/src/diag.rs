@@ -302,7 +302,10 @@ fn push(level: Level, line: String) {
         msg = msg.replace(t, MASK);
     }
     // stderr aplikacji z menu na Linuksie ląduje w journald, czytelnym dla innych programów użytkownika
-    if level != Level::Debug || crate::debug_log_enabled() {
+    // okno Windows bez konsoli ma stderr w pliku awarii (crash.rs), który ma łapać tylko ostatnie słowa przed abort
+    if cfg!(any(debug_assertions, not(windows)))
+        && (level != Level::Debug || crate::debug_log_enabled())
+    {
         eprintln!("{msg}");
     }
     let mut g = LOG.lock().unwrap_or_else(|p| p.into_inner());

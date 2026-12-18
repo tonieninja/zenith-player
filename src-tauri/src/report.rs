@@ -138,7 +138,11 @@ pub fn diag_ui_crash(text: String) {
 fn crashes(all: Vec<Entry>) -> Vec<Entry> {
     let mut hits: Vec<Entry> = all
         .into_iter()
-        .filter(|e| e.msg().starts_with(PANIC) || e.msg().starts_with(UI_CRASH))
+        .filter(|e| {
+            [PANIC, UI_CRASH, crate::crash::CRASH, crate::crash::HANG]
+                .iter()
+                .any(|p| e.msg().starts_with(p))
+        })
         .collect();
     hits.split_off(hits.len().saturating_sub(MAX_CRASHES))
 }

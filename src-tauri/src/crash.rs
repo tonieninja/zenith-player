@@ -1,0 +1,697 @@
+//! Awarie kodu natywnego i zawieszenia głównego wątku; panika Rusta idzie przez `report::install_panic_hook`.
+
+use crate::diag;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+
+pub const CRASH: &str = "[crash]";
+pub const HANG: &str = "[hang]";
+const SUMMARY: &str = "last.txt";
+const DUMP: &str = "last.dmp";
+const STDERR: &str = "stderr.txt";
+const HUNG: &str = "hung";
+// tyle zrzutów czeka na wysyłkę; starsze niż 30 dni i tak nie są potrzebne
+const KEEP: usize = 5;
+const MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+
+static DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tekst składany bez alokacji: w chwili awarii sterta może być uszkodzona albo zablokowana.
+struct Buf {
+    b: [u8; 512],
+    n: usize,
+}
+
+impl Buf {
+    fn new() -> Self {
+        Self { b: [0; 512], n: 0 }
+    }
+    fn bytes(&self) -> &[u8] {
+        &self.b[..self.n]
+    }
+}
+
+impl std::fmt::Write for Buf {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        let take = s.len().min(self.b.len() - self.n);
+        self.b[self.n..self.n + take].copy_from_slice(&s.as_bytes()[..take]);
+        self.n += take;
+        Ok(())
+    }
+}
+
+/// Wołane w `setup`, czyli na głównym wątku, zaraz po otwarciu dziennika.
+pub fn init(log_dir: &Path) {
+    let dir = log_dir.join("crash");
+    if std::fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    collect(&dir);
+    if let Err(e) = imp::install(&dir) {
+        diag::warn(format!("[zenith] crash handler off: {e}"));
+    }
+    let _ = DIR.set(dir);
+}
+
+fn collect(dir: &Path) {
+    let stamp = crate::now_secs();
+    let summary = std::fs::read_to_string(dir.join(SUMMARY)).unwrap_or_default();
+    if !summary.trim().is_empty() {
+        diag::error(format!("{CRASH} {}", summary.trim()));
+        let _ = std::fs::rename(dir.join(SUMMARY), dir.join(format!("{stamp}.txt")));
+        if std::fs::metadata(dir.join(DUMP)).is_ok_and(|m| m.len() > 0) {
+            let _ = std::fs::rename(dir.join(DUMP), dir.join(format!("{stamp}.dmp")));
+        }
+    }
+    // Rust zapisuje tu „memory allocation … failed” i przepełnienie stosu tuż przed abort, którego nie da się złapać
+    let err = std::fs::read_to_string(dir.join(STDERR)).unwrap_or_default();
+    let err = err.trim();
+    if !err.is_empty() {
+        let tail: String = err
+            .chars()
+            .rev()
+            .take(1500)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        diag::error(format!("{CRASH} stderr of the previous run: {tail}"));
+    }
+    if std::fs::remove_file(dir.join(HUNG)).is_ok() {
+        diag::error(format!(
+            "{HANG} the previous run ended while the window was not responding"
+        ));
+    }
+    prune(dir);
+}
+
+fn prune(dir: &Path) {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut old: Vec<(std::time::SystemTime, PathBuf)> = read
+        .flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .is_some_and(|x| x == "dmp" || x == "txt")
+        })
+        .filter(|e| ![SUMMARY, DUMP, STDERR].contains(&e.file_name().to_string_lossy().as_ref()))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path())))
+        .collect();
+    old.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let now = std::time::SystemTime::now();
+    for (i, (t, p)) in old.iter().enumerate() {
+        let stale = now.duration_since(*t).is_ok_and(|age| age > MAX_AGE);
+        // .txt i .dmp jednej awarii liczą się razem
+        if i >= KEEP * 2 || stale {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+/// Pilnuje głównego wątku: `post` ma wykonać zamknięcie na nim i zwrócić false, gdy aplikacja się kończy.
+pub fn watch_main(post: impl Fn(Box<dyn FnOnce() + Send>) -> bool + Send + 'static) {
+    let tick = Duration::from_secs(2);
+    let limit = Duration::from_secs(10);
+    let _ = std::thread::Builder::new()
+        .name("zenith-watchdog".into())
+        .spawn(move || watch(post, tick, limit, on_hang, on_back));
+}
+
+fn on_hang(stale: Duration) {
+    diag::error(format!(
+        "{HANG} main thread has not responded for {} s",
+        stale.as_secs()
+    ));
+    if let Some(dir) = DIR.get() {
+        let _ = std::fs::write(dir.join(HUNG), b"");
+        imp::dump_main(&dir.join(format!("hang-{}.dmp", crate::now_secs())));
+    }
+}
+
+fn on_back(stale: Duration) {
+    diag::warn(format!(
+        "{HANG} main thread is back after {:.1} s",
+        stale.as_secs_f64()
+    ));
+    if let Some(dir) = DIR.get() {
+        let _ = std::fs::remove_file(dir.join(HUNG));
+    }
+}
+
+fn watch(
+    post: impl Fn(Box<dyn FnOnce() + Send>) -> bool,
+    tick: Duration,
+    limit: Duration,
+    hang: impl Fn(Duration),
+    back: impl Fn(Duration),
+) {
+    let start = Instant::now();
+    let ms = move || start.elapsed().as_millis() as u64;
+    let beat = Arc::new(AtomicU64::new(ms()));
+    let mut hung: Option<u64> = None;
+    loop {
+        let sent = Instant::now();
+        let b = beat.clone();
+        if !post(Box::new(move || b.store(ms(), Ordering::Relaxed))) {
+            return;
+        }
+        std::thread::sleep(tick);
+        // uśpiony komputer albo zagłodzony watchdog: ta runda nic nie mówi o głównym wątku
+        if sent.elapsed() > tick * 3 {
+            beat.store(ms(), Ordering::Relaxed);
+            continue;
+        }
+        let last = beat.load(Ordering::Relaxed);
+        let stale = Duration::from_millis(ms().saturating_sub(last));
+        match hung {
+            None if stale >= limit => {
+                hung = Some(last);
+                hang(stale);
+            }
+            Some(before) if stale < limit => {
+                hung = None;
+                back(Duration::from_millis(last.saturating_sub(before)));
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use super::{Buf, DUMP, STDERR, SUMMARY};
+    use std::ffi::c_void;
+    use std::fmt::Write as _;
+    use std::fs::File;
+    use std::io::Write as _;
+    use std::os::windows::io::AsRawHandle;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering::SeqCst};
+    use std::sync::OnceLock;
+    use windows_sys::Win32::Foundation::{BOOL, EXCEPTION_ACCESS_VIOLATION, HANDLE, HMODULE};
+    use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        IncludeThreadCallback, MiniDumpNormal, SetUnhandledExceptionFilter, EXCEPTION_POINTERS,
+        MINIDUMP_CALLBACK_INFORMATION, MINIDUMP_CALLBACK_INPUT, MINIDUMP_CALLBACK_OUTPUT,
+        MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE, MINIDUMP_USER_STREAM_INFORMATION,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, GetProcAddress, LoadLibraryW,
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CreateEventW, GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, SetEvent,
+        WaitForSingleObject, INFINITE,
+    };
+
+    struct Files {
+        summary: File,
+        dump: File,
+        go: usize,
+        done: usize,
+    }
+
+    static FILES: OnceLock<Files> = OnceLock::new();
+    static FIRED: AtomicBool = AtomicBool::new(false);
+    static POINTERS: AtomicPtr<EXCEPTION_POINTERS> = AtomicPtr::new(std::ptr::null_mut());
+    static CRASHED: AtomicU32 = AtomicU32::new(0);
+    static MAIN: AtomicU32 = AtomicU32::new(0);
+
+    pub fn install(dir: &Path) -> Result<(), String> {
+        let open = |name: &str| File::create(dir.join(name)).map_err(|e| format!("{name}: {e}"));
+        let (summary, dump) = (open(SUMMARY)?, open(DUMP)?);
+        // okno bez konsoli nie ma stderr, więc nic tu nie ginie, a przed abort Rust pisze właśnie tam
+        if !cfg!(debug_assertions) {
+            if let Ok(err) = open(STDERR) {
+                unsafe { SetStdHandle(STD_ERROR_HANDLE, err.as_raw_handle() as HANDLE) };
+                std::mem::forget(err);
+            }
+        }
+        // SAFETY: zdarzenia bez nazwy i atrybutów; uchwyty żyją do końca procesu
+        let (go, done) = unsafe {
+            (
+                CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()),
+                CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()),
+            )
+        };
+        if go.is_null() || done.is_null() {
+            return Err("CreateEventW".into());
+        }
+        let files = Files {
+            summary,
+            dump,
+            go: go as usize,
+            done: done as usize,
+        };
+        FILES
+            .set(files)
+            .map_err(|_| "installed twice".to_string())?;
+        MAIN.store(unsafe { GetCurrentThreadId() }, SeqCst);
+        // zrzut pisze osobny wątek z własnym stosem: wątek, który padł, może mieć przepełniony stos
+        std::thread::Builder::new()
+            .name("zenith-crash".into())
+            .spawn(writer)
+            .map_err(|e| e.to_string())?;
+        unsafe { SetUnhandledExceptionFilter(Some(filter)) };
+        Ok(())
+    }
+
+    unsafe extern "system" fn filter(info: *const EXCEPTION_POINTERS) -> i32 {
+        let Some(f) = FILES.get() else { return 0 };
+        if FIRED.swap(true, SeqCst) {
+            return 0;
+        }
+        POINTERS.store(info as *mut _, SeqCst);
+        CRASHED.store(GetCurrentThreadId(), SeqCst);
+        SetEvent(f.go as HANDLE);
+        WaitForSingleObject(f.done as HANDLE, 15_000);
+        // dalej system: raport WER i koniec procesu jak bez nas
+        0
+    }
+
+    fn writer() {
+        let Some(f) = FILES.get() else { return };
+        unsafe { WaitForSingleObject(f.go as HANDLE, INFINITE) };
+        let info = POINTERS.load(SeqCst);
+        let tid = CRASHED.load(SeqCst);
+        let mut b = Buf::new();
+        // SAFETY: wskaźnik od systemu, ważny, dopóki filtr czeka na `done`
+        unsafe { describe(&mut b, info, tid) };
+        let _ = (&f.summary).write_all(b.bytes());
+        let _ = (&f.summary).flush();
+        let ex = MINIDUMP_EXCEPTION_INFORMATION {
+            ThreadId: tid,
+            ExceptionPointers: info as *mut _,
+            ClientPointers: 0,
+        };
+        write_dump(&f.dump, tid, &ex);
+        unsafe { SetEvent(f.done as HANDLE) };
+    }
+
+    unsafe fn describe(b: &mut Buf, info: *const EXCEPTION_POINTERS, tid: u32) {
+        let rec = &*(*info).ExceptionRecord;
+        let _ = write!(b, "native exception 0x{:08X} at ", rec.ExceptionCode as u32);
+        module(b, rec.ExceptionAddress as usize);
+        if rec.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec.NumberParameters >= 2 {
+            let kind = match rec.ExceptionInformation[0] {
+                0 => "reading",
+                1 => "writing",
+                8 => "executing",
+                _ => "touching",
+            };
+            let _ = write!(b, ", {kind} 0x{:X}", rec.ExceptionInformation[1]);
+        }
+        let main = if tid == MAIN.load(SeqCst) {
+            " (main)"
+        } else {
+            ""
+        };
+        let _ = write!(b, ", thread {tid}{main}, {}", env!("CARGO_PKG_VERSION"));
+    }
+
+    /// `nazwa.dll+0x1234`, bez katalogu, bo ścieżka niesie nazwę użytkownika.
+    fn module(b: &mut Buf, addr: usize) {
+        let mut h: HMODULE = std::ptr::null_mut();
+        let flags =
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+        let mut name = [0u16; 260];
+        // SAFETY: bufor na stosie z podaną długością, uchwyt bez zmiany licznika
+        let len = unsafe {
+            if GetModuleHandleExW(flags, addr as *const u16, &mut h) == 0 {
+                0
+            } else {
+                GetModuleFileNameW(h, name.as_mut_ptr(), name.len() as u32) as usize
+            }
+        };
+        if len == 0 {
+            let _ = write!(b, "0x{addr:X}");
+            return;
+        }
+        let name = &name[..len];
+        let file = name
+            .rsplit(|&c| c == u16::from(b'\\') || c == u16::from(b'/'))
+            .next()
+            .unwrap_or(name);
+        for c in char::decode_utf16(file.iter().copied()) {
+            let _ = b.write_char(c.unwrap_or('?'));
+        }
+        let _ = write!(b, "+0x{:X}", addr - h as usize);
+    }
+
+    type DumpFn = unsafe extern "system" fn(
+        HANDLE,
+        u32,
+        HANDLE,
+        MINIDUMP_TYPE,
+        *const MINIDUMP_EXCEPTION_INFORMATION,
+        *const MINIDUMP_USER_STREAM_INFORMATION,
+        *const MINIDUMP_CALLBACK_INFORMATION,
+    ) -> BOOL;
+
+    unsafe extern "system" fn only_thread(
+        param: *mut c_void,
+        input: *const MINIDUMP_CALLBACK_INPUT,
+        _out: *mut MINIDUMP_CALLBACK_OUTPUT,
+    ) -> BOOL {
+        if (*input).CallbackType as i32 == IncludeThreadCallback {
+            return BOOL::from((*input).Anonymous.IncludeThread.ThreadId == param as usize as u32);
+        }
+        1
+    }
+
+    /// Zrzut samego wątku `tid` z listą modułów; dbghelp ładowany dopiero teraz, żeby nie zajmował pamięci.
+    fn write_dump(file: &File, tid: u32, ex: *const MINIDUMP_EXCEPTION_INFORMATION) -> bool {
+        // SAFETY: nazwy z literałów zakończonych zerem; sygnatura zgodna z dokumentacją MiniDumpWriteDump
+        unsafe {
+            let lib = LoadLibraryW(windows_sys::w!("dbghelp.dll"));
+            if lib.is_null() {
+                return false;
+            }
+            let Some(p) = GetProcAddress(lib, windows_sys::s!("MiniDumpWriteDump")) else {
+                return false;
+            };
+            let dump: DumpFn = std::mem::transmute(p);
+            let cb = MINIDUMP_CALLBACK_INFORMATION {
+                CallbackRoutine: Some(only_thread),
+                CallbackParam: tid as usize as *mut c_void,
+            };
+            dump(
+                GetCurrentProcess(),
+                GetCurrentProcessId(),
+                file.as_raw_handle() as HANDLE,
+                MiniDumpNormal,
+                ex,
+                std::ptr::null(),
+                &cb,
+            ) != 0
+        }
+    }
+
+    pub fn dump_main(path: &Path) {
+        let tid = MAIN.load(SeqCst);
+        if tid == 0 {
+            return;
+        }
+        if let Ok(f) = File::create(path) {
+            if !write_dump(&f, tid, std::ptr::null()) {
+                drop(f);
+                let _ = std::fs::remove_file(path);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn dump_thread(path: &Path, tid: u32) -> bool {
+        File::create(path).is_ok_and(|f| write_dump(&f, tid, std::ptr::null()))
+    }
+
+    #[cfg(test)]
+    pub fn describe_for_test(code: i32, addr: usize, params: &[usize]) -> String {
+        use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, EXCEPTION_RECORD};
+        let mut rec: EXCEPTION_RECORD = unsafe { std::mem::zeroed() };
+        rec.ExceptionCode = code;
+        rec.ExceptionAddress = addr as *mut c_void;
+        rec.NumberParameters = params.len() as u32;
+        rec.ExceptionInformation[..params.len()].copy_from_slice(params);
+        let mut ctx: CONTEXT = unsafe { std::mem::zeroed() };
+        let info = EXCEPTION_POINTERS {
+            ExceptionRecord: &mut rec,
+            ContextRecord: &mut ctx,
+        };
+        let mut b = Buf::new();
+        unsafe { describe(&mut b, &info, 7) };
+        String::from_utf8_lossy(b.bytes()).into_owned()
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod imp {
+    use super::{Buf, SUMMARY};
+    use std::ffi::{c_int, c_void, CStr};
+    use std::fmt::Write as _;
+    use std::os::fd::IntoRawFd;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
+    use std::sync::OnceLock;
+
+    const SIGNALS: [c_int; 5] = [
+        libc::SIGSEGV,
+        libc::SIGBUS,
+        libc::SIGILL,
+        libc::SIGFPE,
+        libc::SIGABRT,
+    ];
+    static FD: AtomicI32 = AtomicI32::new(-1);
+    static OLD: OnceLock<[libc::sigaction; 5]> = OnceLock::new();
+
+    pub fn install(dir: &Path) -> Result<(), String> {
+        let f = std::fs::File::create(dir.join(SUMMARY)).map_err(|e| e.to_string())?;
+        FD.store(f.into_raw_fd(), SeqCst);
+        // SAFETY: zerowa struktura to poprawny sigaction; poprzednie akcje zapisane przed podmianą
+        unsafe {
+            let mut old: [libc::sigaction; 5] = std::mem::zeroed();
+            let mut act: libc::sigaction = std::mem::zeroed();
+            act.sa_sigaction = on_signal as *const () as usize;
+            // SA_ONSTACK: Rust daje każdemu swojemu wątkowi zapasowy stos, więc przepełnienie też trafia tutaj
+            act.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            for (i, &s) in SIGNALS.iter().enumerate() {
+                libc::sigaction(s, std::ptr::null(), &mut old[i]);
+            }
+            let _ = OLD.set(old);
+            for &s in &SIGNALS {
+                libc::sigaction(s, &act, std::ptr::null_mut());
+            }
+        }
+        Ok(())
+    }
+
+    extern "C" fn on_signal(sig: c_int, info: *mut libc::siginfo_t, ctx: *mut c_void) {
+        let mut b = Buf::new();
+        // SAFETY: jądro podaje poprawne info i kontekst dla SA_SIGINFO
+        unsafe {
+            let _ = write!(b, "signal {sig} at ");
+            module(&mut b, pc(ctx));
+            let _ = write!(
+                b,
+                ", address 0x{:X}, {}",
+                (*info).si_addr() as usize,
+                env!("CARGO_PKG_VERSION")
+            );
+            libc::write(FD.load(SeqCst), b.bytes().as_ptr().cast(), b.n);
+            // poprzednia akcja dostaje ten sam sygnał przy powtórzeniu instrukcji albo w abort()
+            if let (Some(old), Some(i)) = (OLD.get(), SIGNALS.iter().position(|&s| s == sig)) {
+                libc::sigaction(sig, &old[i], std::ptr::null_mut());
+            }
+        }
+    }
+
+    unsafe fn pc(ctx: *mut c_void) -> usize {
+        let uc = ctx as *const libc::ucontext_t;
+        #[cfg(target_arch = "x86_64")]
+        return (*uc).uc_mcontext.gregs[libc::REG_RIP as usize] as usize;
+        #[cfg(target_arch = "aarch64")]
+        return (*uc).uc_mcontext.pc as usize;
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        {
+            let _ = uc;
+            0
+        }
+    }
+
+    unsafe fn module(b: &mut Buf, addr: usize) {
+        let mut info: libc::Dl_info = std::mem::zeroed();
+        if addr == 0
+            || libc::dladdr(addr as *const c_void, &mut info) == 0
+            || info.dli_fname.is_null()
+        {
+            let _ = write!(b, "0x{addr:X}");
+            return;
+        }
+        let path = CStr::from_ptr(info.dli_fname).to_bytes();
+        let file = path.rsplit(|&c| c == b'/').next().unwrap_or(path);
+        let _ = write!(
+            b,
+            "{}+0x{:X}",
+            String::from_utf8_lossy(file),
+            addr - info.dli_fbase as usize
+        );
+    }
+
+    pub fn dump_main(_path: &Path) {}
+}
+
+// shortcut: macOS łapie tylko panikę i zawieszenia; handler sygnałów jak na Linuksie, gdy będzie Mac do prób
+#[cfg(not(any(windows, target_os = "linux")))]
+mod imp {
+    pub fn install(_dir: &std::path::Path) -> Result<(), String> {
+        Ok(())
+    }
+    pub fn dump_main(_path: &std::path::Path) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt::Write as _;
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::Mutex;
+
+    fn tmp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("zenith-crash-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_text_buffer_cuts_instead_of_allocating() {
+        let mut b = Buf::new();
+        let _ = write!(b, "{}", "x".repeat(600));
+        assert_eq!(b.bytes().len(), 512);
+    }
+
+    #[test]
+    fn a_stuck_main_thread_is_reported_once_and_its_return_too() {
+        let ran = Arc::new(Mutex::new(Vec::<String>::new()));
+        let posts = Arc::new(AtomicUsize::new(0));
+        let (r1, r2, p) = (ran.clone(), ran.clone(), posts.clone());
+        // pierwsze 6 rund główny wątek stoi, potem odpowiada, po 10 rundach aplikacja się kończy
+        let post = move |f: Box<dyn FnOnce() + Send>| {
+            let n = p.fetch_add(1, Ordering::SeqCst);
+            if n >= 6 {
+                f();
+            }
+            n < 10
+        };
+        watch(
+            post,
+            Duration::from_millis(40),
+            Duration::from_millis(130),
+            move |_| r1.lock().unwrap().push("hang".into()),
+            move |_| r2.lock().unwrap().push("back".into()),
+        );
+        assert_eq!(*ran.lock().unwrap(), ["hang", "back"]);
+    }
+
+    #[test]
+    fn the_previous_crash_lands_in_the_log_and_waits_for_sending() {
+        let dir = tmp("collect");
+        std::fs::write(
+            dir.join(SUMMARY),
+            "native exception 0xC0000005 at x.dll+0x10",
+        )
+        .unwrap();
+        std::fs::write(dir.join(DUMP), b"MDMP").unwrap();
+        std::fs::write(dir.join(STDERR), "memory allocation of 99 bytes failed\n").unwrap();
+        std::fs::write(dir.join(HUNG), b"").unwrap();
+        collect(&dir);
+        let log: Vec<String> = diag::diag_logs(None)
+            .iter()
+            .map(|e| e.msg().to_string())
+            .collect();
+        assert!(log
+            .iter()
+            .any(|m| m == "[crash] native exception 0xC0000005 at x.dll+0x10"));
+        assert!(log
+            .iter()
+            .any(|m| m.contains("memory allocation of 99 bytes failed")));
+        assert!(log.iter().any(|m| m.starts_with("[hang] the previous run")));
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().any(|n| n.ends_with(".dmp") && n != DUMP),
+            "{names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n == HUNG || n == SUMMARY),
+            "{names:?}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_the_newest_dumps_are_kept() {
+        let dir = tmp("prune");
+        for i in 0..8 {
+            std::fs::write(dir.join(format!("{i}.dmp")), b"x").unwrap();
+            std::fs::write(dir.join(format!("{i}.txt")), b"x").unwrap();
+        }
+        prune(&dir);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), KEEP * 2);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_access_violation_names_the_module_and_the_address() {
+        let here = an_access_violation_names_the_module_and_the_address as *const () as usize;
+        let s = imp::describe_for_test(0xC000_0005_u32 as i32, here, &[1, 0x10]);
+        assert!(s.starts_with("native exception 0xC0000005 at "), "{s}");
+        assert!(s.contains(".exe+0x"), "{s}");
+        assert!(s.contains(", writing 0x10, thread 7"), "{s}");
+        assert!(!s.contains('\\'), "{s}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_dump_of_one_thread_is_a_minidump() {
+        let dir = tmp("dump");
+        let path = dir.join("t.dmp");
+        let tid = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+        // własny wątek nie może zrzucać samego siebie w trakcie, więc robi to drugi
+        let p = path.clone();
+        assert!(std::thread::spawn(move || imp::dump_thread(&p, tid))
+            .join()
+            .unwrap());
+        let head = std::fs::read(&path).unwrap();
+        assert_eq!(&head[..4], b"MDMP");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Prawdziwa awaria w procesie potomnym: filtr ma zostawić opis i zrzut, zanim system zamknie proces.
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn a_real_crash_leaves_a_summary_and_on_windows_a_dump() {
+        if let Some(dir) = std::env::var_os("ZENITH_CRASH_CHILD") {
+            #[cfg(windows)]
+            unsafe {
+                // bez okna „program przestał działać” na pulpicie
+                windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode(0x0002);
+            }
+            imp::install(Path::new(&dir)).unwrap();
+            unsafe { std::ptr::without_provenance_mut::<u8>(0x10).write_volatile(1) };
+            unreachable!();
+        }
+        let dir = tmp("child");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "crash::tests::a_real_crash_leaves_a_summary_and_on_windows_a_dump",
+            ])
+            .env("ZENITH_CRASH_CHILD", &dir)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let summary = std::fs::read_to_string(dir.join(SUMMARY)).unwrap();
+        if cfg!(windows) {
+            assert!(
+                summary.starts_with("native exception 0xC0000005 at "),
+                "{summary}"
+            );
+            assert!(summary.contains("writing 0x10"), "{summary}");
+            let dump = std::fs::read(dir.join(DUMP)).unwrap();
+            assert_eq!(&dump[..4], b"MDMP");
+        } else {
+            assert!(summary.starts_with("signal 11 at "), "{summary}");
+            assert!(summary.contains("address 0x10"), "{summary}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

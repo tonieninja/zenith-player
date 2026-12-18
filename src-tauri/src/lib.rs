@@ -9,6 +9,7 @@ mod browser_cookies;
 mod cast;
 mod comments;
 mod cover_cache;
+mod crash;
 mod db;
 mod deeplink;
 mod deps;
@@ -1144,7 +1145,10 @@ pub fn run() {
             }
             if let Ok(dir) = app.path().app_log_dir() {
                 report::init(&dir);
+                crash::init(&dir);
             }
+            let main = app.handle().clone();
+            crash::watch_main(move |f| main.run_on_main_thread(f).is_ok());
             portable::cleanup_old_exe();
             cover_cache::init(app.handle());
             if let Ok(dir) = app.path().app_cache_dir() {
