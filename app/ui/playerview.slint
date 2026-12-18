@@ -48,11 +48,10 @@ export global Lyrics {
     callback area(length, length, length, length);
     in property <string> search-title;
     in property <string> search-artist;
-    in property <[string]> hint-lines;
+    in property <string> hint;
     in property <bool> asking;
     callback search(string, string);
     callback cancel-search();
-    callback form-width(length);
     pure callback blank(string) -> bool;
 }
 
@@ -150,8 +149,6 @@ component LyricsSearchForm inherits Rectangle {
             Lyrics.search(root.title-text, root.artist-text);
         }
     }
-    init => { Lyrics.form-width(root.fw); }
-    changed fw => { Lyrics.form-width(root.fw); }
     form := VerticalLayout {
         x: (parent.width - root.fw) / 2;
         y: max(0px, (parent.height - self.preferred-height) / 2);
@@ -167,16 +164,14 @@ component LyricsSearchForm inherits Rectangle {
             font-weight: Theme.fw-heavy;
             color: Theme.text-primary;
         }
-        VerticalLayout {
-            for line in Lyrics.hint-lines: Text {
-                height: 13px * 1.45;
-                text: line;
-                vertical-alignment: center;
-                font-family: Theme.lyrics-font;
-                font-size: 13px;
-                font-weight: 560;
-                color: Theme.text-secondary;
-            }
+        Text {
+            text: Lyrics.hint != "" ? Lyrics.hint : Tr.get("lyricsSearchHint", Tr.rev);
+            wrap: word-wrap;
+            line-height-factor: 1.45 / 1.26;
+            font-family: Theme.lyrics-font;
+            font-size: 13px;
+            font-weight: 560;
+            color: Theme.text-secondary;
         }
         SearchField {
             label: Tr.get("libSortTitle", Tr.rev);
@@ -843,6 +838,7 @@ export component PlayerView inherits Rectangle {
                     text: line;
                     min-height: lcol.fs * 1.45;
                     vertical-alignment: center;
+                    line-height-factor: 1.45 / 1.26;
                     font-family: Theme.lyrics-font;
                     font-size: lcol.fs;
                     font-weight: 560;
