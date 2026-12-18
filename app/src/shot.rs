@@ -39,7 +39,9 @@ pub fn window(hwnd: windows::Win32::Foundation::HWND, path: &str) -> Result<(), 
         px
     };
     let rgb: Vec<u8> = bgra
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .flat_map(|p| [p[2], p[1], p[0]])
         .collect();
     image::save_buffer(
