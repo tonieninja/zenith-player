@@ -257,4 +257,43 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     run_cmd(Cmd::AbortAll);
     let s = snapshot();
     assert!(!s.has_source && s.paused);
+
+    // tryb w tle: kolejka idzie sama, a następny, poprzedni i koniec kolejki działają jak w oknie
+    let track = |n: &str| serde_json::json!({ "id": url(n) });
+    headless::set_plan(serde_json::json!({
+        "queue": [track("tone.webm"), track("tone.m4a"), track("tone.opus")],
+        "index": 0,
+    }));
+    set_headless(true);
+    let on = |name: &'static str| move |s: &Snapshot| s.src.ends_with(name) && !s.paused;
+    headless::action("toggle-play");
+    let s = until(5.0, on("tone.webm")).await;
+    assert!(on("tone.webm")(&s), "play from the tray: {}", s.src);
+    headless::action("next");
+    let s = until(5.0, on("tone.m4a")).await;
+    assert!(on("tone.m4a")(&s), "next: {}", s.src);
+    run_cmd(Cmd::Seek { t: 2.6 });
+    let s = until(5.0, on("tone.opus")).await;
+    assert!(
+        on("tone.opus")(&s),
+        "the end of a song starts the next: {}",
+        s.src
+    );
+    // indeks zapisuje się zaraz po starcie dźwięku
+    until(1.0, |_| headless::plan_value("index") == 2).await;
+    assert_eq!(headless::plan_value("index"), 2);
+    headless::action("prev");
+    let s = until(5.0, on("tone.m4a")).await;
+    assert!(on("tone.m4a")(&s), "prev: {}", s.src);
+    headless::action("next");
+    until(5.0, on("tone.opus")).await;
+    run_cmd(Cmd::Seek { t: 2.6 });
+    let s = until(5.0, |s| s.ended).await;
+    assert!(
+        s.ended && s.paused && s.src.ends_with("tone.opus"),
+        "queue end stops"
+    );
+    assert_eq!(headless::plan_value("index"), 2);
+    set_headless(false);
+    run_cmd(Cmd::AbortAll);
 }
