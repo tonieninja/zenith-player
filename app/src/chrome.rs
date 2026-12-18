@@ -135,6 +135,14 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         ATTACHED.set(true);
     }
     w.set_is_max(w.window().is_maximized());
+    // okno pokazane przed założeniem podklasy nie dostanie już WM_SHOWWINDOW
+    // SAFETY: h to żywe okno tego wątku
+    unsafe {
+        crate::engine::set_visible(IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool());
+        crate::engine::set_focused(
+            windows::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() == h,
+        );
+    }
 }
 
 fn later(f: impl FnOnce(&AppWindow) + Send + 'static) {
@@ -267,9 +275,22 @@ unsafe extern "system" fn proc(
         }
         WM_SIZE => {
             let max = wp.0 == SIZE_MAXIMIZED as usize;
-            if wp.0 != SIZE_MINIMIZED as usize {
+            let min = wp.0 == SIZE_MINIMIZED as usize;
+            if !min {
                 later(move |w| w.set_is_max(max));
             }
+            // silnik pyta o to przed powiadomieniem i przy pilocie; zminimalizowane okno jest niewidoczne
+            crate::engine::set_visible(!min);
+            // SAFETY: jak wyżej
+            unsafe { DefSubclassProc(h, msg, wp, lp) }
+        }
+        WM_SHOWWINDOW => {
+            crate::engine::set_visible(wp.0 != 0);
+            // SAFETY: jak wyżej
+            unsafe { DefSubclassProc(h, msg, wp, lp) }
+        }
+        WM_ACTIVATE => {
+            crate::engine::set_focused((wp.0 & 0xffff) as u32 != WA_INACTIVE);
             // SAFETY: jak wyżej
             unsafe { DefSubclassProc(h, msg, wp, lp) }
         }

@@ -12,6 +12,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06", "system-tray"] }
 raw-window-handle = "0.6"
 # łatka offscreen() w vendor/i-slint-backend-winit, wersja jak w slint
+global-hotkey = "=0.8.0"
 winit = { version = "=0.30.13", default-features = false }
 i-slint-backend-winit = { version = "=1.19.1", default-features = false, features = ["renderer-software"] }
 serde_json = "1"

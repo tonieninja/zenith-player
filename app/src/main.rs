@@ -214,6 +214,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, quit);
+    zenith::hotkeys::install(engine::ID);
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;
