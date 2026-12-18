@@ -40,6 +40,10 @@ export global Theme {
     public pure function lh(size: length) -> length {
         return (Math.round(size / 1px * 2210 / 2048) + Math.round(size / 1px * 514 / 2048)) * 1px;
     }
+    // line-height z CSS jako line-height-factor Slinta dla Theme.font: Slint mnoży naturalne (2210 + 514) / 2048
+    public pure function lhf(css: float) -> float {
+        return css * 2048 / (2210 + 514);
+    }
     // color-mix(in srgb, c p%, transparent)
     public pure function fade(c: color, p: float) -> color {
         return c.with-alpha(c.to-hsv().alpha * p);

@@ -240,3 +240,98 @@ test('related', async ({ app }) => {
   );
   writeFileSync(join(OUT, 'player-related-1280x800.json'), JSON.stringify(boxes, null, 1));
 });
+
+test('comments', async ({ app }) => {
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await passOnboarding(page);
+  await muteVolume(page);
+  const c = (i: number, extra: Record<string, unknown> = {}) => ({
+    id: `c${i}`,
+    author: `@autor${i}`,
+    avatar: '',
+    text: `Komentarz próbny ${i}, czas 0:42 przewija utwór.`,
+    when: '2 dni temu',
+    likes: String(i * 7),
+    replies: '',
+    thread: null,
+    pinned: false,
+    byCreator: false,
+    ...extra,
+  });
+  const long = 'Długi komentarz, który przekracza limit znaków i zaczyna zwinięty. '.repeat(6);
+  const pages: Record<string, unknown> = {
+    first: {
+      count: '1 234 komentarze',
+      sorts: ['top', 'new'],
+      comments: [
+        c(1, { pinned: true, byCreator: true }),
+        c(2, { text: long, likes: '0' }),
+        c(3, { replies: '2', thread: 'r1' }),
+        c(4, { text: 'Bez polubień\ni z drugą linią.', likes: '' }),
+      ],
+      next: null,
+      note: null,
+    },
+    r1: {
+      count: null,
+      sorts: [],
+      comments: [c(5, { text: 'Odpowiedź pierwsza' }), c(6, { text: 'Odpowiedź druga' })],
+      next: 'r2',
+      note: null,
+    },
+  };
+  await page.route(/^https?:\/\/ipc\.localhost\/track_comments/, async (r) => {
+    const cors = {
+      'access-control-allow-origin': '*',
+      'access-control-allow-headers': '*',
+      'access-control-expose-headers': '*',
+      'tauri-response': 'ok',
+    };
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    const token = (JSON.parse(r.request().postData() ?? '{}') as { token?: string }).token;
+    return r.fulfill({
+      headers: { ...cors, 'content-type': 'application/json' },
+      body: JSON.stringify(pages[token ?? 'first'] ?? pages.first),
+    });
+  });
+  await stubLyrics(page, []);
+  // komentarze są tylko pod filmem z YouTube, więc gra utwór z karty na Głównej
+  await page.getByRole('button', { name: 'Play', exact: true }).first().click({ timeout: 20_000 });
+  // środek bloku to link wykonawcy, więc widok odtwarzacza otwiera okładka
+  await page.locator('.player-mini-cover').click({ timeout: 20_000 });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.player-tab').last().click();
+  await expect(page.locator('.comment').first()).toBeVisible();
+  await page.locator('.comment-foot .link-btn').last().click();
+  await expect(page.locator('.comment .comment').first()).toBeVisible();
+  await page.waitForTimeout(900);
+  await page.screenshot({
+    path: join(OUT, 'player-comments-1280x800.png'),
+    animations: 'disabled',
+  });
+  const boxes = await page.evaluate(() =>
+    [
+      '.comments-top',
+      '.comments-top span',
+      '.comments-top .link-btn',
+      '.comment',
+      '.comment-avatar',
+      '.comment-head',
+      '.comment-head strong',
+      '.comment-head svg',
+      '.comment-text',
+      '.comment-time',
+      '.comment-foot',
+      '.comment-foot span',
+      '.comment-foot .link-btn',
+      '.comment-more',
+    ].flatMap((sel) =>
+      [...document.querySelectorAll(sel)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [sel, r.x, r.y, r.width, r.height];
+      })
+    )
+  );
+  writeFileSync(join(OUT, 'player-comments-1280x800.json'), JSON.stringify(boxes, null, 1));
+});

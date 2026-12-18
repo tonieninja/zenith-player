@@ -7,7 +7,7 @@ mod autostart;
 mod backup;
 mod browser_cookies;
 mod cast;
-mod comments;
+pub mod comments;
 pub mod cover_cache;
 mod crash;
 mod crash_send;

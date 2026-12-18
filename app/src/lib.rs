@@ -2,6 +2,7 @@ pub mod blur;
 pub mod brand;
 #[cfg(windows)]
 pub mod chrome;
+pub mod comments;
 pub mod covers;
 pub mod engine;
 pub mod home;

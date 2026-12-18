@@ -229,6 +229,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::shell::install(&window);
     zenith::home::install(&window);
     zenith::playerview::install(&window);
+    zenith::comments::install(&window);
     zenith::lyricsview::install(&window);
     zenith::menu::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych

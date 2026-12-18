@@ -81,7 +81,7 @@ fn time(sec: f64) -> String {
 }
 
 /// isVideoTrackId: 11 znaków id YouTube, bez plików z dysku (id z „L”).
-fn video_id(id: &str) -> bool {
+pub(crate) fn video_id(id: &str) -> bool {
     id.len() == 11
         && !id.ends_with('L')
         && id
@@ -151,6 +151,7 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
         (s.id != id, s.rev != rev)
     });
     if track_changed {
+        crate::comments::on_track(w, &id);
         on_track(w, track, id);
         related(w);
     }

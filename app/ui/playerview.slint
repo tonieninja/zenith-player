@@ -47,6 +47,47 @@ export global Playing {
     callback layout(length, length, length);
 }
 
+// wiersz panelu komentarzy: komentarz (kind 0) albo „Więcej odpowiedzi” pod odpowiedziami wątku (kind 1)
+export struct ComRow {
+    kind: int,
+    thread: int,
+    // indeks odpowiedzi w wątku; -1 dla samego komentarza
+    reply: int,
+    // odstęp nad wierszem: 14 między wątkami, 4 + 8 nad odpowiedzią, 4 nad „Więcej odpowiedzi”
+    gap: length,
+    author: string,
+    creator: bool,
+    when: string,
+    pinned: bool,
+    text: styled-text,
+    likes: string,
+    more: string,
+    replies: string,
+    busy: bool,
+    avatar: image,
+    has-avatar: bool,
+}
+
+// Komentarze spod filmu (Comments.tsx); stan i strony trzyma Rust (src/comments.rs)
+export global Comments {
+    // 0 pobieranie, 1 błąd, 2 gotowe
+    in property <int> state;
+    // zdanie pustego panelu: od YouTube albo „Brak komentarzy”
+    in property <string> note;
+    in property <string> count;
+    in property <bool> sortable;
+    in property <int> sort;
+    in property <[ComRow]> rows;
+    callback open();
+    callback pick-sort(int);
+    callback more();
+    callback retry();
+    callback toggle(int, int);
+    callback replies(int);
+    callback more-replies(int);
+    callback seek(string);
+}
+
 // Panel tekstu: stan pobrania, źródło i narzędzia; same wiersze rysuje szyna na warstwach (src/lyricsview.rs)
 export global Lyrics {
     // 0 pobieranie, 1 zsynchronizowany, 2 zwykły tekst, 3 brak
@@ -272,6 +313,142 @@ component Badge inherits Rectangle {
 }
 
 // .primary-action-btn.is-icon: padding 9/11 wokół ikony 17 px, ramka 1 px, pigułka; hover unosi o 2 px
+// .link-btn w komentarzach: kolor odziedziczony, przy najechaniu text-primary i podkreślenie 3 px pod linią bazową
+component LinkBtn inherits Rectangle {
+    in property <string> label;
+    // aria-pressed: text-strong i podkreślenie 4 px pod linią bazową
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: t.preferred-width;
+    height: Theme.lh(12px);
+    t := Text {
+        text: root.label;
+        font-size: 12px;
+        color: root.on ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-muted;
+    }
+    Rectangle {
+        y: root.on ? 17px : 16px;
+        height: 1px;
+        background: t.color;
+        visible: root.on || ta.has-hover;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .comment: awatar 28 px, obok kolumna z odstępem 4 px: nagłówek, treść 13 px / 1,45, stopka
+component ComItem inherits Rectangle {
+    in property <ComRow> c;
+    property <length> indent: root.c.reply >= 0 ? 38px : 0;
+    property <length> body-x: root.indent + 38px;
+    property <length> line: Theme.lh(12px);
+    property <bool> foot: root.c.likes != "" || root.c.more != "" || root.c.replies != "";
+    height: root.c.kind == 1 ? root.c.gap + root.line
+        : root.c.gap + root.line + 4px + txt.height + 4px + (root.foot ? root.line : 0);
+    if root.c.kind == 1: LinkBtn {
+        x: 38px;
+        y: root.c.gap;
+        label: root.c.replies;
+        enabled: !root.c.busy;
+        clicked => { Comments.more-replies(root.c.thread); }
+    }
+    Rectangle {
+        visible: root.c.kind == 0;
+        x: root.indent;
+        y: root.c.gap;
+        width: 28px;
+        height: 28px;
+        border-radius: 14px;
+        clip: true;
+        background: Theme.ink-a(0.08);
+        if root.c.has-avatar: Image {
+            source: root.c.avatar;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    HorizontalLayout {
+        visible: root.c.kind == 0;
+        x: root.body-x;
+        y: root.c.gap;
+        width: root.width - root.body-x;
+        height: root.line;
+        spacing: 12px;
+        alignment: start;
+        Text {
+            text: root.c.author;
+            font-size: 12px;
+            font-weight: 700;
+            color: root.c.creator ? Theme.accent-1 : Theme.text-secondary;
+            overflow: elide;
+        }
+        Text {
+            text: root.c.when;
+            font-size: 12px;
+            color: Theme.text-muted;
+        }
+        if root.c.pinned: Rectangle {
+            width: 12px;
+            Icon {
+                y: (parent.height - self.height) / 2;
+                size: 12px;
+                source: @image-url("icons/pin.svg");
+                colorize: Theme.text-muted;
+            }
+        }
+    }
+    txt := StyledText {
+        visible: root.c.kind == 0;
+        x: root.body-x;
+        y: root.c.gap + root.line + 4px;
+        width: root.width - root.body-x;
+        height: root.c.kind == 0 ? self.preferred-height : 0;
+        text: root.c.text;
+        default-font-size: 13px;
+        default-color: Theme.text-primary;
+        link-color: Theme.accent-1;
+        line-height-factor: Theme.lhf(1.45);
+        link-clicked(link) => { Comments.seek(link); }
+    }
+    if root.c.kind == 0 && root.foot: HorizontalLayout {
+        x: root.body-x;
+        y: txt.y + txt.height + 4px;
+        height: root.line;
+        spacing: 12px;
+        alignment: start;
+        if root.c.likes != "": HorizontalLayout {
+            spacing: 4px;
+            Rectangle {
+                width: 12px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    size: 12px;
+                    source: @image-url("icons/thumbs-up.svg");
+                    colorize: Theme.text-muted;
+                }
+            }
+            Text {
+                text: root.c.likes;
+                font-size: 12px;
+                color: Theme.text-muted;
+            }
+        }
+        if root.c.more != "": LinkBtn {
+            label: root.c.more;
+            clicked => { Comments.toggle(root.c.thread, root.c.reply); }
+        }
+        if root.c.replies != "": LinkBtn {
+            label: root.c.replies;
+            enabled: !root.c.busy;
+            clicked => { Comments.replies(root.c.thread); }
+        }
+    }
+}
+
 // .primary-action-btn: padding 8/20, 13 px pogrubione, przy najechaniu unosi się o 2 px z cieniem
 component PrimaryAction inherits Rectangle {
     in property <string> label;
@@ -930,6 +1107,9 @@ export component PlayerView inherits Rectangle {
                     if t == "related" {
                         Playing.related-open();
                     }
+                    if t == "comments" {
+                        Comments.open();
+                    }
                 }
             }
         }
@@ -1057,6 +1237,78 @@ export component PlayerView inherits Rectangle {
         }
     }
 
+    // Comments: bez ujemnego marginesu listy; nagłówek z liczbą i kolejnością, wątki co 14 px, doładowanie 800 px przed końcem
+    if root.tab == "comments": Rectangle {
+        x: tabs-row.x;
+        y: tabs-row.y + tabs-row.height + 12px;
+        width: tabs-row.width;
+        height: max(0, root.height - 20px - self.y);
+        if Comments.note != "" || (Comments.state == 0 && Comments.rows.length == 0): Text {
+            x: 0;
+            y: 0;
+            text: Comments.note != "" ? Comments.note : Tr.get("pmLoading", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+        fl := Flickable {
+            mouse-drag-pan-enabled: false;
+            viewport-height: com-list.preferred-height;
+            function near-end() {
+                if self.height - self.viewport-y + 800px >= self.viewport-height {
+                    Comments.more();
+                }
+            }
+            changed viewport-y => { self.near-end(); }
+            changed viewport-height => { self.near-end(); }
+            com-list := VerticalLayout {
+                alignment: start;
+                if Comments.sortable: Rectangle {
+                    height: Theme.lh(12px) + 14px;
+                    HorizontalLayout {
+                        y: 0;
+                        height: Theme.lh(12px);
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Comments.count;
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                        }
+                        LinkBtn {
+                            label: Tr.get("commentsTop", Tr.rev);
+                            on: Comments.sort == 0;
+                            clicked => { Comments.pick-sort(0); }
+                        }
+                        LinkBtn {
+                            label: Tr.get("commentsNew", Tr.rev);
+                            on: Comments.sort == 1;
+                            clicked => { Comments.pick-sort(1); }
+                        }
+                    }
+                }
+                for r in Comments.rows: ComItem {
+                    c: r;
+                }
+                if Comments.state == 1: VerticalLayout {
+                    alignment: start;
+                    padding-top: Comments.rows.length > 0 ? 14px : 0;
+                    Text {
+                        text: Tr.get("loadFailed", Tr.rev);
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        PrimaryAction {
+                            label: Tr.get("retry", Tr.rev);
+                            clicked => { Comments.retry(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // RelatedPanel w tej samej kolumnie: sekcje co 22 px, tytuł 15/700 z paddingiem 4/10/6, pozycje co 2 px
     if root.tab == "related": Rectangle {
         x: tabs-row.x - 10px;
@@ -1125,7 +1377,7 @@ export component PlayerView inherits Rectangle {
                         width: parent.width - 20px;
                         text: Playing.about;
                         font-size: 13px;
-                        line-height-factor: 1.7 / 1.26;
+                        line-height-factor: Theme.lhf(1.7);
                         wrap: word-wrap;
                         color: Theme.text-secondary;
                     }
