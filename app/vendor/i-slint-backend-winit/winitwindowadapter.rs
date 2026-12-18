@@ -1712,7 +1712,10 @@ impl WinitWindowAdapter {
             }
             WinitWindowEvent::MouseWheel { delta, phase, .. } => {
                 let (delta_x, delta_y) = match delta {
-                    winit::event::MouseScrollDelta::LineDelta(lx, ly) => (lx * 60., ly * 60.),
+                    winit::event::MouseScrollDelta::LineDelta(lx, ly) => {
+                        let px = wheel_line_px();
+                        (lx * px, ly * px)
+                    }
                     winit::event::MouseScrollDelta::PixelDelta(d) => {
                         let d = d.to_logical(runtime_window.scale_factor() as f64);
                         (d.x, d.y)
@@ -2695,4 +2698,30 @@ fn canvas_has_explicit_size_set(canvas: &web_sys::HtmlCanvasElement) -> bool {
 
     computed_style.get_property_value("width").ok().as_deref() != Some("auto")
         || computed_style.get_property_value("height").ok().as_deref() != Some("auto")
+}
+
+// Zenith: ząbek kółka jak w Chromium, 100/3 px na linię z ustawienia systemu (domyślnie 3 linie = 100 px)
+#[cfg(target_os = "windows")]
+fn wheel_line_px() -> f32 {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut lines = 3u32;
+    // SAFETY: SPI_GETWHEELSCROLLLINES zapisuje jedno u32 pod podany wskaźnik
+    let ok = unsafe {
+        SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some(&mut lines as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    // WHEEL_PAGESCROLL (u32::MAX) przewija stronę; Flickable nie zna strony, więc 3 linie
+    let lines = if ok.is_err() || lines == u32::MAX { 3 } else { lines.min(100) };
+    lines as f32 * 100. / 3.
+}
+
+#[cfg(not(target_os = "windows"))]
+fn wheel_line_px() -> f32 {
+    60.
 }
