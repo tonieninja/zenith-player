@@ -51,6 +51,7 @@ const svg = (node, width) =>
   '</svg>\n';
 
 mkdirSync(out, { recursive: true });
+writeFileSync(join(out, 'LICENSE'), readFileSync(join(root, 'node_modules/lucide-react/LICENSE')));
 let n = 0;
 for (const name of [...used].sort()) {
   const file = fileOf.get(name);
