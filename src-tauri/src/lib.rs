@@ -1082,7 +1082,7 @@ fn rpm_update_blocked() -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if js_box::run_child() {
+    if js_box::run_child() || karaoke::run_child() {
         return;
     }
     mark("app start");
