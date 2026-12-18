@@ -241,7 +241,8 @@ export component PlayerBar inherits Rectangle {
     drop-shadow-blur: 32px;
     drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
 
-    // border-top 1 px ink/.05 i inset 0 1px 0 rgba(255,255,255,.04)
+    // border-top 1 px ink/.05 i inset 0 1px 0 rgba(255,255,255,.04); ramka leży w pudełku (border-box),
+    // więc treść paska jest wyśrodkowana w wysokości bez niej, od y = 1 px
     Rectangle {
         y: 0;
         height: 1px;
@@ -257,7 +258,7 @@ export component PlayerBar inherits Rectangle {
     if Now.has-track: Rectangle {
         x: pad - 10px;
         width: l-w + 20px;
-        y: (parent.height - self.height) / 2;
+        y: 1px + (parent.height - 1px - self.height) / 2;
         height: cover.height + 12px;
         border-radius: 12px * Theme.round;
         background: now-ta.has-hover ? Theme.ink-a(0.07) : transparent;
@@ -337,7 +338,9 @@ export component PlayerBar inherits Rectangle {
     // .player-core-controls: przyciski nad paskiem postępu, odstęp 10 px
     VerticalLayout {
         x: c-x;
+        y: 1px;
         width: c-w;
+        height: root.height - 1px;
         alignment: center;
         spacing: 10px;
         HorizontalLayout {
@@ -437,7 +440,7 @@ export component PlayerBar inherits Rectangle {
     // .player-extra-controls-group: do prawej, odstępy 20/12/8 px zależnie od szerokości okna
     right := HorizontalLayout {
         visible: vw > 768px;
-        y: (root.height - 28px) / 2;
+        y: 1px + (root.height - 1px - 28px) / 2;
         height: 28px;
         x: root.width - pad - self.width;
         width: max(self.preferred-width, root.content * 30%);
