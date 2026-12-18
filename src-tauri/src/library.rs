@@ -34,11 +34,23 @@ CREATE TABLE IF NOT EXISTS lib_collection_items(
   pos INTEGER NOT NULL,
   PRIMARY KEY(collection_id, video_id)
 );
+CREATE INDEX IF NOT EXISTS lib_items_video ON lib_collection_items(video_id);
 ";
 
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
     let _ = c.execute_batch("ALTER TABLE lib_collections ADD COLUMN rule TEXT");
+    let _ = forget_unsaved(c);
+}
+
+// „Wszystkie zapisane” to utwory z kolekcji albo z tagami; inaczej usunięty z kolekcji zostawał tam na zawsze
+fn forget_unsaved(c: &Connection) -> rusqlite::Result<usize> {
+    c.execute(
+        "DELETE FROM lib_tracks WHERE
+           NOT EXISTS (SELECT 1 FROM lib_collection_items i WHERE i.video_id=lib_tracks.video_id)
+           AND NOT EXISTS (SELECT 1 FROM lib_tags g WHERE g.video_id=lib_tracks.video_id)",
+        [],
+    )
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -150,6 +162,7 @@ pub fn lib_collection_delete(id: i64) -> Result<(), String> {
             params![id],
         )?;
         c.execute("DELETE FROM lib_collections WHERE id=?1", params![id])?;
+        forget_unsaved(c)?;
         Ok(())
     })
 }
@@ -178,6 +191,7 @@ pub fn lib_collection_remove(id: i64, video_id: String) -> Result<(), String> {
             "DELETE FROM lib_collection_items WHERE collection_id=?1 AND video_id=?2",
             params![id, video_id],
         )?;
+        forget_unsaved(c)?;
         Ok(())
     })
 }
@@ -230,6 +244,7 @@ pub fn lib_set_tags(track: TrackIn, tags: Vec<String>) -> Result<(), String> {
                 params![track.id, t],
             )?;
         }
+        forget_unsaved(&tx)?;
         tx.commit()
     })
 }
@@ -346,6 +361,27 @@ mod tests {
             duration_sec: Some(200.0),
             cover: None,
         }
+    }
+
+    #[test]
+    fn a_track_leaves_all_saved_with_its_last_collection_and_tag() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(crate::db::SCHEMA).unwrap();
+        migrate(&c);
+        for id in ["kept", "tagged", "gone"] {
+            save_track(&c, &t(id, "Song", "Band")).unwrap();
+        }
+        c.execute_batch(
+            "INSERT INTO lib_collection_items VALUES(1,'kept',0),(1,'gone',1);
+             INSERT INTO lib_tags VALUES('tagged','gym');
+             DELETE FROM lib_collection_items WHERE video_id='gone';",
+        )
+        .unwrap();
+        assert_eq!(forget_unsaved(&c).unwrap(), 1);
+        let all = query(&c, &Query::default()).unwrap();
+        let mut ids: Vec<_> = all.iter().map(|t| t.id.as_str()).collect();
+        ids.sort();
+        assert_eq!(ids, ["kept", "tagged"]);
     }
 
     #[test]
