@@ -1,0 +1,323 @@
+//! Raporty o awariach z poprzednich uruchomień idą na serwer Zenitha, chyba że użytkownik je wyłączył.
+
+use crate::diag::{Entry, Level};
+use serde_json::json;
+use std::path::Path;
+use std::time::Duration;
+
+const URL: &str = "https://crash.zenithplayer.me/v1/crash";
+/// Czas ostatniego wysłanego wpisu, żeby ta sama awaria nie szła dwa razy.
+const SENT: &str = "sent";
+const MAX_PER_START: usize = 3;
+const LOG_TAIL: usize = 80;
+const MAX_DUMP: u64 = 512 << 10;
+/// Wartość „false” pod tym kluczem wyłącza wysyłkę (przełącznik na ekranie startowym i w ustawieniach).
+pub const PREF: &str = "zenith_crash_reports";
+
+pub fn start(log_dir: &Path) {
+    let dir = log_dir.to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("zenith-crash-send".into())
+        .spawn(move || {
+            // start aplikacji ma pierwszeństwo przed siecią
+            std::thread::sleep(Duration::from_secs(20));
+            if crate::prefs::value(PREF).as_deref() == Some("false")
+                || crate::native_audio::is_private()
+            {
+                return;
+            }
+            let url = std::env::var("ZENITH_CRASH_URL").unwrap_or_else(|_| URL.into());
+            send(&dir, &url);
+        });
+}
+
+fn kind(e: &Entry) -> Option<&'static str> {
+    if e.level() != Level::Error {
+        return None;
+    }
+    let m = e.msg();
+    [
+        (crate::report::PANIC, "panic"),
+        (crate::report::UI_CRASH, "ui"),
+        (crate::crash::CRASH, "native"),
+        (crate::crash::HANG, "hang"),
+    ]
+    .into_iter()
+    .find_map(|(p, k)| m.starts_with(p).then_some(k))
+}
+
+fn send(dir: &Path, url: &str) {
+    let all = crate::report::read(dir);
+    let sent_file = dir.join("crash").join(SENT);
+    let sent: u64 = std::fs::read_to_string(&sent_file)
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(0);
+    let client = match reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let todo: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i].t() > sent && kind(&all[i]).is_some())
+        .collect();
+    // po serii awarii najnowsze mówią najwięcej
+    for &i in todo.iter().rev().take(MAX_PER_START).rev() {
+        let body = report(&all, i, &dir.join("crash"));
+        // 4xx to raport, którego serwer nigdy nie przyjmie; ponawianie nic nie da
+        let ok = client
+            .post(url)
+            .json(&body)
+            .send()
+            .is_ok_and(|r| r.status().is_success() || r.status().is_client_error());
+        if !ok {
+            return;
+        }
+        let _ = std::fs::write(&sent_file, all[i].t().to_string());
+    }
+    if let Some(&last) = todo.last() {
+        let _ = std::fs::write(&sent_file, all[last].t().to_string());
+    }
+}
+
+fn report(all: &[Entry], i: usize, crash_dir: &Path) -> serde_json::Value {
+    let e = &all[i];
+    let k = kind(e).unwrap_or("native");
+    let msg = e.msg().split_once(' ').map_or("", |x| x.1);
+    let place = msg
+        .split_whitespace()
+        .find(|w| w.contains("+0x"))
+        .unwrap_or_default();
+    let log: Vec<String> = all[i.saturating_sub(LOG_TAIL)..i]
+        .iter()
+        .map(|e| chars(&no_ids(&crate::diag::anonymize(e.msg())), 600))
+        .collect();
+    let plugins: Vec<String> = crate::prefs::value("zenith_plugins_enabled")
+        .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok())
+        .map(|m| {
+            m.into_iter()
+                .filter(|(_, v)| v == true)
+                .map(|(k, _)| chars(&k, 60))
+                .take(100)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut body = json!({
+        "app": env!("CARGO_PKG_VERSION"),
+        "os": chars(&crate::report::os_name(), 80),
+        "arch": std::env::consts::ARCH,
+        "gpu": chars(&gpu(), 120),
+        "kind": k,
+        "place": chars(place, 200),
+        "summary": chars(&no_ids(&crate::diag::anonymize(msg)), 600),
+        "plugins": plugins,
+        "log": log,
+    });
+    if let Some(d) = dump(crash_dir, e.t(), k) {
+        use base64::Engine as _;
+        body["dump"] = base64::engine::general_purpose::STANDARD.encode(d).into();
+    }
+    body
+}
+
+/// Zrzut nazwany czasem zebrania (native) albo zawieszenia (hang), najbliższy wpisowi w logu.
+fn dump(crash_dir: &Path, t: u64, kind: &str) -> Option<Vec<u8>> {
+    let prefix = if kind == "hang" { "hang-" } else { "" };
+    if !matches!(kind, "native" | "hang") {
+        return None;
+    }
+    let best = std::fs::read_dir(crash_dir)
+        .ok()?
+        .flatten()
+        .filter_map(|f| {
+            let name = f.file_name().to_string_lossy().into_owned();
+            let stamp: u64 = name
+                .strip_prefix(prefix)?
+                .strip_suffix(".dmp")?
+                .parse()
+                .ok()?;
+            (stamp.abs_diff(t) <= 5).then_some(f.path())
+        })
+        .next()?;
+    (std::fs::metadata(&best).ok()?.len() <= MAX_DUMP).then(|| std::fs::read(best).ok())?
+}
+
+fn chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// ID utworów, list i plików (11+ znaków z cyfrą, „_” lub „-”) zamienia na `<id>`; zwykłe słowa zostają.
+fn no_ids(s: &str) -> String {
+    let id_char = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let mut out = String::with_capacity(s.len());
+    let mut word = String::new();
+    let flush = |w: &mut String, out: &mut String| {
+        let looks = w.len() >= 11
+            && w.chars()
+                .any(|c| c.is_ascii_digit() || c == '_' || c == '-');
+        out.push_str(if looks { "<id>" } else { w });
+        w.clear();
+    };
+    for c in s.chars() {
+        if id_char(c) {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
+#[cfg(windows)]
+fn gpu() -> String {
+    use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    let names: Vec<String> = (0..4)
+        .filter_map(|i| {
+            let (key, name) = (wide(&format!(r"{class}\{i:04}")), wide("DriverDesc"));
+            let mut buf = [0u16; 256];
+            let mut len = (buf.len() * 2) as u32;
+            let r = unsafe {
+                RegGetValueW(
+                    HKEY_LOCAL_MACHINE,
+                    key.as_ptr(),
+                    name.as_ptr(),
+                    RRF_RT_REG_SZ,
+                    std::ptr::null_mut(),
+                    buf.as_mut_ptr().cast(),
+                    &mut len,
+                )
+            };
+            let n = (len as usize / 2).saturating_sub(1);
+            (r == 0 && n > 0).then(|| String::from_utf16_lossy(&buf[..n]))
+        })
+        // karty, które Windows dokłada do zdalnego pulpitu i wirtualnych ekranów, nic nie mówią
+        .filter(|n| !n.contains("Basic Display") && !n.contains("Remote Display"))
+        .collect();
+    names.join(", ")
+}
+
+#[cfg(target_os = "linux")]
+fn gpu() -> String {
+    let vendor = |v: &str| match v.trim() {
+        "0x10de" => "NVIDIA",
+        "0x1002" => "AMD",
+        "0x8086" => "Intel",
+        _ => "other",
+    };
+    (0..4)
+        .filter_map(|i| {
+            let dev = format!("/sys/class/drm/card{i}/device");
+            let v = std::fs::read_to_string(format!("{dev}/vendor")).ok()?;
+            let d = std::fs::read_to_string(format!("{dev}/device")).unwrap_or_default();
+            Some(format!("{} {}", vendor(&v), d.trim()))
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn gpu() -> String {
+    String::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_leave_the_log_but_words_stay() {
+        let s = "[zaudio] open heG0IUtDMQL at PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf, PlaybackEnd 0xC0000005";
+        assert_eq!(
+            no_ids(s),
+            "[zaudio] open <id> at <id>, PlaybackEnd 0xC0000005"
+        );
+        assert_eq!(no_ids("onnxruntime.dll+0xab033"), "onnxruntime.dll+0xab033");
+    }
+
+    #[test]
+    fn a_crash_report_has_its_place_dump_and_scrubbed_log() {
+        let dir = std::env::temp_dir().join(format!("zenith-crash-send-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("1000.dmp"), b"MDMP").unwrap();
+        let all = vec![
+            Entry::at(990, Level::Info, "[zaudio] play heG0IUtDMQL"),
+            Entry::at(
+                1000,
+                Level::Error,
+                "[crash] native exception 0xC0000005 at onnxruntime.dll+0xab033",
+            ),
+        ];
+        let r = report(&all, 1, &dir);
+        assert_eq!(r["kind"], "native");
+        assert_eq!(r["place"], "onnxruntime.dll+0xab033");
+        assert_eq!(r["log"], json!(["[zaudio] play <id>"]));
+        assert_eq!(r["dump"], "TURNUA==");
+        assert_eq!(
+            kind(&Entry::at(
+                1,
+                Level::Warn,
+                "[hang] main thread is back after 12 s"
+            )),
+            None
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_crash_is_sent_once_with_only_the_fields_the_server_takes() {
+        use std::io::{Read, Write};
+        let dir = std::env::temp_dir().join(format!("zenith-crash-once-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("crash")).unwrap();
+        let line = |t: u64, level: &str, msg: &str| {
+            json!({"seq": 0, "t": t, "level": level, "msg": msg}).to_string()
+        };
+        let log = [
+            line(5, "info", "[zenith] start"),
+            line(6, "error", "[panic] main: index out of bounds"),
+        ];
+        std::fs::write(dir.join("zenith.log"), log.join("\n") + "\n").unwrap();
+        let srv = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/v1/crash", srv.local_addr().unwrap());
+        let got = std::thread::spawn(move || {
+            let (mut c, _) = srv.accept().unwrap();
+            let mut buf = vec![0; 64 << 10];
+            let mut n = 0;
+            while !String::from_utf8_lossy(&buf[..n]).contains("\r\n\r\n{")
+                || !buf[..n].ends_with(b"}")
+            {
+                n += c.read(&mut buf[n..]).unwrap();
+            }
+            c.write_all(b"HTTP/1.1 201 Created\r\ncontent-length: 2\r\n\r\n{}")
+                .unwrap();
+            let text = String::from_utf8_lossy(&buf[..n]).into_owned();
+            text[text.find("\r\n\r\n").unwrap() + 4..].to_string()
+        });
+        send(&dir, &url);
+        let body: serde_json::Value = serde_json::from_str(&got.join().unwrap()).unwrap();
+        // serwer odrzuca każde inne pole
+        let known = [
+            "app", "os", "arch", "gpu", "kind", "place", "summary", "plugins", "log", "dump",
+        ];
+        assert!(body
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|k| known.contains(&k.as_str())));
+        assert_eq!(body["kind"], "panic");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("crash").join(SENT)).unwrap(),
+            "6"
+        );
+        // drugi start nie ma już czego wysłać, więc nie łączy się wcale
+        send(&dir, "http://127.0.0.1:9/v1/crash");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
