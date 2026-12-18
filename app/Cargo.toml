@@ -1,0 +1,24 @@
+[package]
+name = "zenith"
+version = "5.0.0"
+authors = ["tonieninja"]
+edition = "2021"
+license = "AGPL-3.0-only"
+repository = "https://github.com/tonieninja/zenith-player"
+publish = false
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
+
+[lints.clippy]
+# każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76)
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# osobno od src-tauri do czasu usunięcia Tauri (etap 6 w PLAN-SLINT.md)
+[workspace]
