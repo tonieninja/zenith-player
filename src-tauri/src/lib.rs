@@ -786,7 +786,7 @@ static HOTKEY_BINDINGS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 static HOTKEY_LIVE: Mutex<Vec<(tauri_plugin_global_shortcut::Shortcut, String)>> =
     Mutex::new(Vec::new());
 
-pub(crate) fn default_hotkey_bindings() -> Vec<(String, String)> {
+pub fn default_hotkey_bindings() -> Vec<(String, String)> {
     vec![
         (
             "toggle-play".into(),
@@ -804,6 +804,29 @@ pub(crate) fn default_hotkey_bindings() -> Vec<(String, String)> {
         ("dislike".into(), String::new()),
         ("recognize".into(), String::new()),
     ]
+}
+
+pub fn saved_hotkey_bindings() -> Vec<(String, String)> {
+    let saved = prefs::value("zenith_global_hotkeys")
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .unwrap_or_default();
+    default_hotkey_bindings()
+        .into_iter()
+        .map(|(a, acc)| {
+            let acc = saved[&a].as_str().map_or(acc, String::from);
+            (a, acc)
+        })
+        .collect()
+}
+
+pub fn hotkeys_enabled(identifier: &str) -> bool {
+    prefs::plugin_flag("global-hotkeys").unwrap_or(!cfg!(target_os = "linux"))
+        && hotkeys_for(identifier)
+}
+
+#[cfg(target_os = "linux")]
+pub fn portal_hotkeys(bindings: Vec<(String, String)>) {
+    portal_hotkeys::sync(bindings);
 }
 
 fn is_reserved_accelerator(acc: &str) -> bool {
@@ -835,7 +858,7 @@ fn is_reserved_accelerator(acc: &str) -> bool {
     )
 }
 
-pub(crate) fn parse_accelerator(acc: &str) -> Option<tauri_plugin_global_shortcut::Shortcut> {
+pub fn parse_accelerator(acc: &str) -> Option<tauri_plugin_global_shortcut::Shortcut> {
     let acc = acc.trim();
     if acc.is_empty() || is_reserved_accelerator(acc) {
         return None;
@@ -873,7 +896,7 @@ pub(crate) fn hotkey_action_for(
         .map(|(_, a)| a.clone())
 }
 
-pub(crate) fn native_wayland() -> bool {
+pub fn native_wayland() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("WAYLAND_DISPLAY").is_some()
         && !std::env::var("GDK_BACKEND").is_ok_and(|b| b.starts_with("x11"))
@@ -955,7 +978,7 @@ fn linux_limits() -> LinuxLimits {
     }
 }
 
-fn hotkeys_for(identifier: &str) -> bool {
+pub fn hotkeys_for(identifier: &str) -> bool {
     identifier == "com.zenithplayer.desktop" || std::env::var_os("ZENITH_HOTKEYS").is_some()
 }
 
