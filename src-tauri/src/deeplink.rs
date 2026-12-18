@@ -16,15 +16,14 @@ pub fn from_args<S: AsRef<str>>(args: &[S]) -> Option<String> {
     args.iter().find_map(|a| video_id(a.as_ref()))
 }
 
-pub fn deliver(app: &tauri::AppHandle, id: &str) {
-    send(app, "zenith-deeplink", id);
+pub fn deliver(id: &str) {
+    send("zenith-deeplink", id);
 }
 
 /// Zdarzenie dla okna; gdy dopiero powstaje, czeka na nasłuch.
-pub fn send(app: &tauri::AppHandle, event: &'static str, payload: &str) {
-    use tauri::Emitter;
+pub fn send(event: &'static str, payload: &str) {
     if !crate::windows::defer_ui_event(event, payload) {
-        let _ = app.emit_to("main", event, payload);
+        crate::host::emit_to("main", event, payload);
     }
 }
 

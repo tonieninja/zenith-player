@@ -1,6 +1,6 @@
 // Uśpienie w trakcie grania to decyzja użytkownika (klapa, menu), więc po wybudzeniu muzyka nie może ruszyć sama
 use std::sync::OnceLock;
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -13,9 +13,7 @@ pub fn init(app: &AppHandle) {
 // silnik natywny pauzuje tu, bez czekania na okno, które może spać albo nie istnieć; WebView pauzuje okno
 fn suspend() {
     crate::native_audio::headless::pause_local();
-    if let Some(app) = APP.get() {
-        let _ = app.emit("zenith-suspend", ());
-    }
+    crate::host::emit("zenith-suspend", ());
 }
 
 #[cfg(windows)]

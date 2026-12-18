@@ -2,7 +2,7 @@ use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::scrobble_clean::{name, Listen, Named};
 
@@ -51,8 +51,8 @@ lazy_static::lazy_static! {
     static ref CACHE: Mutex<Option<Creds>> = Mutex::new(None);
 }
 
-fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    let dir = app.path().app_data_dir().ok()?;
+fn path(_app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = crate::host::data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("lastfm.bin"))
 }

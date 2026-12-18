@@ -379,8 +379,8 @@ fn auth_cookie_score(header: &str) -> u32 {
     .count() as u32
 }
 
-fn cookies_from_session_file(app: &AppHandle) -> String {
-    let Ok(dir) = app.path().app_data_dir() else {
+fn cookies_from_session_file(_app: &AppHandle) -> String {
+    let Ok(dir) = crate::host::data_dir() else {
         return String::new();
     };
     let path = dir.join("ytm_session.json");

@@ -15,7 +15,7 @@ use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 const PAGE: &str = include_str!("../remote/index.html");
 // AGPL: link do źródła prowadzi do tagu wersji, która działa, a nie do bieżącego main
@@ -588,7 +588,7 @@ pub(crate) fn forward(v: &Value) -> bool {
         return true;
     };
     if !crate::native_audio::is_headless() {
-        let _ = app.emit("zenith-remote-cmd", clean);
+        crate::host::emit("zenith-remote-cmd", clean);
     } else if clean["cmd"] == "search" {
         tauri::async_runtime::spawn(search_headless(clean));
     } else if !crate::native_audio::headless::api_command(&clean) {
@@ -880,9 +880,8 @@ pub async fn remote_start(
     pin: String,
     pair: Option<bool>,
 ) -> Result<RemoteInfo, String> {
-    use tauri::Manager;
     crate::auth_store::main_window_only(&webview)?;
-    if let Ok(dir) = app.path().app_data_dir() {
+    if let Ok(dir) = crate::host::data_dir() {
         let _ = std::fs::create_dir_all(&dir);
         load_keys(dir.join("remote_devices.json"));
     }

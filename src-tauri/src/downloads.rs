@@ -5,7 +5,7 @@ use std::sync::{Mutex, OnceLock};
 
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -58,13 +58,13 @@ fn dropped() -> &'static Mutex<std::collections::HashSet<String>> {
     DROPPED.get_or_init(|| Mutex::new(Default::default()))
 }
 
-pub fn init(app: &AppHandle) {
-    let Ok(local) = app.path().app_local_data_dir() else {
+pub fn init(_app: &AppHandle) {
+    let Ok(local) = crate::host::local_data_dir() else {
         return;
     };
     let dir = local.join("downloads");
     // gigabajty audio w profilu Roaming spowalniają logowanie w firmach; stary katalog przenosimy raz
-    if let Ok(old) = app.path().app_data_dir().map(|b| b.join("downloads")) {
+    if let Ok(old) = crate::host::data_dir().map(|b| b.join("downloads")) {
         if old != dir && old.is_dir() && !dir.exists() {
             let _ = std::fs::create_dir_all(&local);
             if std::fs::rename(&old, &dir).is_err() {
@@ -371,7 +371,7 @@ pub async fn downloads_add(
     }
     if r.is_err() {
         // bez końcowego zdarzenia panel pobrań zostaje na ostatnim procencie z zablokowanym przyciskiem
-        let _ = app.emit(
+        crate::host::emit(
             "download-progress",
             serde_json::json!({ "id": id, "done": 0, "total": 0, "finished": true }),
         );
@@ -531,7 +531,7 @@ async fn fetch_to_disk(
     let fetched = fetch_part(&url, &part, |done, total| {
         if done.saturating_sub(last_emit) >= PROGRESS_STEP || done < last_emit {
             last_emit = done;
-            let _ = app.emit(
+            crate::host::emit(
                 "download-progress",
                 serde_json::json!({ "id": meta.id, "done": done, "total": total }),
             );
@@ -573,7 +573,7 @@ async fn fetch_to_disk(
         m.insert(meta.id.clone(), meta.clone());
     }
     let _ = tokio::task::spawn_blocking(save_index).await;
-    let _ = app.emit(
+    crate::host::emit(
         "download-progress",
         serde_json::json!({ "id": meta.id, "done": done, "total": done, "finished": true }),
     );

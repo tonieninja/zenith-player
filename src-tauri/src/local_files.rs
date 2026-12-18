@@ -10,7 +10,6 @@ use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, StandardTagKey, StandardVisualKey, Visual};
 use symphonia::core::probe::Hint;
-use tauri::{AppHandle, Emitter};
 
 use crate::db::{artist_key, title_key, with};
 
@@ -461,7 +460,7 @@ fn expand(folders: &[String]) -> Vec<PathBuf> {
 
 /// Skanuje foldery w tle; niezmienione pliki (ta sama data) nie są czytane drugi raz.
 #[tauri::command(async)]
-pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
+pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
     if SCANNING.swap(true, Ordering::SeqCst) {
         return Err("scan already running".into());
     }
@@ -510,7 +509,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
             added += usize::from(ok.is_ok());
             files_changed();
             if i % 50 == 0 {
-                let _ = app.emit(
+                crate::host::emit(
                     "local-scan",
                     serde_json::json!({ "done": false, "seen": i, "total": total }),
                 );
@@ -544,7 +543,7 @@ pub fn local_scan(app: AppHandle, folders: Vec<String>) -> Result<(), String> {
         })
         .unwrap_or(0);
         SKIPPED.store(skipped, Ordering::SeqCst);
-        let _ = app.emit(
+        crate::host::emit(
             "local-scan",
             serde_json::json!({ "done": true, "seen": total, "total": total, "added": added, "skipped": skipped, "count": count }),
         );

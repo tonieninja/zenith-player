@@ -32,9 +32,9 @@ pub fn now_playing(force: bool) {
     if !force && now.saturating_sub(LAST_NOW_MS.load(Ordering::SeqCst)) < 5000 {
         return;
     }
-    let Some(app) = engine().and_then(|e| e.app.clone()) else {
+    if engine().is_none() {
         return;
-    };
+    }
     let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
     if !track.is_object() {
         return;
@@ -57,7 +57,7 @@ pub fn now_playing(force: bool) {
         crate::thumbbar::headless_cover(&art);
     }
     let rate = with(|st| st.rate).unwrap_or(1.0);
-    let _ = app.emit(
+    crate::host::emit(
         "zenith-headless-now",
         serde_json::json!({
             "track": track, "t": s.t, "d": s.d, "playing": !s.paused, "rate": rate,

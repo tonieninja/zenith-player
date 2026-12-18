@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
-use tauri::{Emitter, Manager};
 use tokio::io::AsyncReadExt;
 
 use super::cover::send;
@@ -179,11 +178,10 @@ pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(
         return Ok(());
     }
     STOP.store(false, Ordering::SeqCst);
-    let app = window.app_handle().clone();
     tauri::async_runtime::spawn(async move {
-        let tell = move |p: Progress| drop(app.emit_to("main", "uploads", p));
+        let tell = move |p: Progress| crate::host::emit_to("main", "uploads", p);
         let url = format!("{UPLOAD}?authuser={}", ctx.who.auth_user);
-        let report = run(&ctx, &url, &paths, tell.clone()).await;
+        let report = run(&ctx, &url, &paths, tell).await;
         BUSY.store(false, Ordering::SeqCst);
         tell(Progress {
             done: paths.len(),

@@ -117,7 +117,7 @@ fn clicked(app: &AppHandle, release: Option<String>) {
     let _ = app.run_on_main_thread(move || {
         crate::show_main_window(&a);
         if let Some(id) = release {
-            crate::deeplink::send(&a, "zenith-release", &id);
+            crate::deeplink::send("zenith-release", &id);
         }
     });
 }
@@ -142,8 +142,8 @@ mod imp {
     const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 
     /// Wersja portable nie ma skrótu w menu Start, a bez niego albo tego wpisu Windows odrzuca powiadomienia.
-    fn register(app: &AppHandle, id: &str) -> Result<(), String> {
-        let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+    fn register(_app: &AppHandle, id: &str) -> Result<(), String> {
+        let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
         let icon = dir.join("notify-icon.png");
         std::fs::write(&icon, include_bytes!("../icons/128x128.png")).map_err(|e| e.to_string())?;
         let key = format!(r"Software\Classes\AppUserModelId\{id}");

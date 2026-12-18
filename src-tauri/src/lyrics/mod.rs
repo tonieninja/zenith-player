@@ -3,7 +3,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 use futures_util::FutureExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::Manager;
 
 macro_rules! re {
     ($s:expr) => {{
@@ -628,7 +627,7 @@ async fn fetch(
     let cfg = crate::ytm_api::current_innertube();
     let mxm = MXM
         .get_or_init(|| {
-            let dir = app.path().app_data_dir().ok();
+            let dir = crate::host::data_dir().ok();
             if let Some(d) = &dir {
                 let _ = std::fs::create_dir_all(d);
             }

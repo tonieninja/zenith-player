@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Runtime};
 
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 const TRIM_TO: u64 = 48 * 1024 * 1024;
@@ -65,11 +65,11 @@ fn touch(f: &Path) {
     }
 }
 
-fn cache_dir<R: Runtime>(app: &AppHandle<R>) -> Option<&'static PathBuf> {
+fn cache_dir<R: Runtime>(_app: &AppHandle<R>) -> Option<&'static PathBuf> {
     if let Some(d) = DIR.get() {
         return Some(d);
     }
-    let d = app.path().app_cache_dir().ok()?.join("covers");
+    let d = crate::host::cache_dir().ok()?.join("covers");
     std::fs::create_dir_all(&d).ok()?;
     Some(DIR.get_or_init(|| d))
 }

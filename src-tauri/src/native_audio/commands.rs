@@ -26,7 +26,7 @@ pub fn zaudio_song_tweaks(songs: HashMap<String, SongTweak>) {
     }
     let snap = snap_of(&st);
     drop(st);
-    emit(e, "durationchange", snap);
+    emit("durationchange", snap);
 }
 
 #[tauri::command]

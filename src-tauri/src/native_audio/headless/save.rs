@@ -4,8 +4,8 @@ use super::*;
 pub(super) static STATE_SAVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 pub(super) fn state_path() -> Option<std::path::PathBuf> {
-    let e = engine()?;
-    let dir = e.app.as_ref()?.path().app_data_dir().ok()?;
+    let _e = engine()?;
+    let dir = crate::host::data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("headless_state.json"))
 }

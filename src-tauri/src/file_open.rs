@@ -27,7 +27,7 @@ pub fn from_urls(urls: &[tauri::Url]) -> Vec<String> {
         .collect()
 }
 
-pub fn deliver(app: &tauri::AppHandle, paths: Vec<String>) {
+pub fn deliver(paths: Vec<String>) {
     if paths.is_empty() {
         return;
     }
@@ -39,7 +39,6 @@ pub fn deliver(app: &tauri::AppHandle, paths: Vec<String>) {
     }
     *pending = Some((paths, Instant::now()));
     drop(pending);
-    let app = app.clone();
     std::thread::spawn(move || loop {
         std::thread::sleep(QUIET);
         let mut pending = PENDING.lock().unwrap_or_else(|e| e.into_inner());
@@ -52,8 +51,7 @@ pub fn deliver(app: &tauri::AppHandle, paths: Vec<String>) {
         drop(pending);
         let json = serde_json::to_string(&paths).unwrap_or_default();
         if !crate::windows::defer_ui_event("zenith-open-files", &json) {
-            use tauri::Emitter;
-            let _ = app.emit_to("main", "zenith-open-files", json);
+            crate::host::emit_to("main", "zenith-open-files", json);
         }
         return;
     });

@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 // 10 minut to ~420 MB próbek w szczycie; dłuższe są mixami, a nie piosenkami do śpiewania
 // na 32 bitach połowa, bo tyle ciągłych bloków po ~200 MB rzadko mieści się w przestrzeni adresowej
@@ -66,12 +66,12 @@ fn set_want(w: &mut Work, ids: Vec<String>, turned_on: bool) {
 }
 
 fn home() -> Option<PathBuf> {
-    let d = APP.get()?.path().app_local_data_dir().ok()?;
+    let d = crate::host::local_data_dir().ok()?;
     Some(d.join("karaoke"))
 }
 
 fn cache() -> Option<PathBuf> {
-    let d = APP.get()?.path().app_cache_dir().ok()?;
+    let d = crate::host::cache_dir().ok()?;
     Some(d.join("karaoke"))
 }
 
@@ -109,9 +109,7 @@ fn ready(id: &str) -> bool {
 }
 
 fn emit(v: Value) {
-    if let Some(app) = APP.get() {
-        let _ = app.emit("zenith-karaoke", v);
-    }
+    crate::host::emit("zenith-karaoke", v);
 }
 
 /// Silnik pyta o każdy otwierany adres; przy włączonym karaoke wraca gotowy podkład i osobno wokal.

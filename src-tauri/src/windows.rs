@@ -78,14 +78,14 @@ pub fn native_mac_buttons<R: tauri::Runtime>(ctx: &mut tauri::Context<R>) {
     }
 }
 
-fn positions_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    let dir = app.path().app_config_dir().ok()?;
+fn positions_file(_app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = crate::host::config_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("aux_windows.json"))
 }
 
-fn aux_closed_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    let dir = app.path().app_config_dir().ok()?;
+fn aux_closed_file(_app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = crate::host::config_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("aux_closed.txt"))
 }

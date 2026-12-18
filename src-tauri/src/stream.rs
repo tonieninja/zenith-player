@@ -96,7 +96,7 @@ static PREFERRED_LOADED: std::sync::atomic::AtomicBool = std::sync::atomic::Atom
 
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
-    if let Ok(dir) = app.path().app_local_data_dir() {
+    if let Ok(dir) = crate::host::local_data_dir() {
         crate::player_js::init(dir.join("player-js"));
         for old in ["yt-dlp-cache", "bin"] {
             let p = dir.join(old);
@@ -422,8 +422,8 @@ pub fn evict_cached_url(video_id: &str) {
 }
 
 /// Jawny plik z czasów yt-dlp; nic go już nie tworzy ani nie czyta.
-pub fn wipe_netscape_cookie_file(app: &AppHandle) {
-    if let Ok(dir) = app.path().app_local_data_dir() {
+pub fn wipe_netscape_cookie_file(_app: &AppHandle) {
+    if let Ok(dir) = crate::host::local_data_dir() {
         let path = dir.join("bin").join("youtube-cookies.txt");
         let _ = std::fs::remove_file(path);
     }

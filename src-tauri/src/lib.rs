@@ -23,6 +23,7 @@ mod export_file;
 mod file_open;
 mod fonts;
 mod fsx;
+pub mod host;
 mod i18n;
 mod innertube;
 mod js_box;
@@ -1084,6 +1085,22 @@ fn rpm_update_blocked() -> bool {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Zdarzenia i wątek UI rdzenia (host.rs) w starej aplikacji na WebView, do czasu usunięcia Tauri.
+struct TauriUi(tauri::AppHandle);
+
+impl host::Ui for TauriUi {
+    fn emit(&self, to: Option<&str>, event: &str, payload: serde_json::Value) {
+        let _ = match to {
+            Some(label) => self.0.emit_to(label, event, payload),
+            None => self.0.emit(event, payload),
+        };
+    }
+
+    fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool {
+        self.0.run_on_main_thread(f).is_ok()
+    }
+}
+
 pub fn run() {
     if js_box::run_child() || karaoke::run_child() {
         return;
@@ -1126,9 +1143,9 @@ pub fn run() {
             }
             // link zenith:// z przeglądarki uruchamia drugą instancję, która oddaje go tutaj
             if let Some(id) = deeplink::from_args(&args) {
-                deeplink::deliver(app, &id);
+                deeplink::deliver(&id);
             }
-            file_open::deliver(app, file_open::from_args(&args, std::path::Path::new(&cwd)));
+            file_open::deliver(file_open::from_args(&args, std::path::Path::new(&cwd)));
             // okno schowane w zasobniku ma uśpiony WebView2 (set_low), a samo show() go nie budzi
             show_main_window(app);
         }))
@@ -1154,13 +1171,17 @@ pub fn run() {
         )
         .setup(|app| {
             mark("setup start");
+            host::install(
+                host::Dirs::for_id(&app.config().identifier),
+                Box::new(TauriUi(app.handle().clone())),
+            );
             // przy zamykaniu systemu zapis idzie przez okno, więc Zenith ma kończyć się przed procesami WebView2
             // SAFETY: bez wskaźników, zmienia tylko kolejność zamykania tego procesu
             #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::System::Threading::SetProcessShutdownParameters(0x3FF, 0);
             }
-            if let Ok(dir) = app.path().app_log_dir() {
+            if let Ok(dir) = crate::host::log_dir() {
                 report::init(&dir);
                 crash::init(&dir);
                 crash_send::start(&dir);
@@ -1169,7 +1190,7 @@ pub fn run() {
             crash::watch_main(move |f| main.run_on_main_thread(f).is_ok());
             portable::cleanup_old_exe();
             cover_cache::init(app.handle());
-            if let Ok(dir) = app.path().app_cache_dir() {
+            if let Ok(dir) = crate::host::cache_dir() {
                 native_audio::set_spool_dir(dir.join("audio"));
             }
             downloads::init(app.handle());
@@ -1264,10 +1285,10 @@ pub fn run() {
             }
             let args: Vec<String> = std::env::args().collect();
             if let Some(id) = deeplink::from_args(&args) {
-                deeplink::deliver(app.handle(), &id);
+                deeplink::deliver(&id);
             }
             if let Ok(cwd) = std::env::current_dir() {
-                file_open::deliver(app.handle(), file_open::from_args(&args, &cwd));
+                file_open::deliver(file_open::from_args(&args, &cwd));
             }
             wv2_mem::start_watch(app.handle());
             mark("setup end");
@@ -1637,7 +1658,7 @@ pub fn run() {
             }
             #[cfg(target_os = "macos")]
             if let RunEvent::Opened { urls } = &event {
-                file_open::deliver(app_handle, file_open::from_urls(urls));
+                file_open::deliver(file_open::from_urls(urls));
             }
             if let RunEvent::ExitRequested {
                 code: None, api, ..

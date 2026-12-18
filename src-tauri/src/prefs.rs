@@ -40,12 +40,12 @@ const MAX_VALUE: usize = 1 << 20;
 const FAVORITES_MAX_BYTES: usize = 4_000_000;
 pub const FAVORITES_MAX_TRACKS: usize = 2000;
 
-fn file(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("prefs.json"))
+fn file(_app: &AppHandle) -> Option<PathBuf> {
+    Some(crate::host::local_data_dir().ok()?.join("prefs.json"))
 }
 
-fn favorites_file(app: &AppHandle) -> Option<PathBuf> {
-    Some(app.path().app_local_data_dir().ok()?.join("favorites.json"))
+fn favorites_file(_app: &AppHandle) -> Option<PathBuf> {
+    Some(crate::host::local_data_dir().ok()?.join("favorites.json"))
 }
 
 pub fn normalize_favorites(body: &str) -> Result<String, String> {

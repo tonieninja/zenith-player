@@ -1,0 +1,145 @@
+// Rdzeń bez Tauri: katalogi aplikacji, zdarzenia do okien i wątek UI instaluje ten, kto rysuje (Tauri albo Slint).
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dirs {
+    pub data: PathBuf,
+    pub local_data: PathBuf,
+    pub cache: PathBuf,
+    pub config: PathBuf,
+    pub log: PathBuf,
+}
+
+impl Dirs {
+    /// Te same katalogi co `app.path()` w Tauri 2 (tauri/src/path/desktop.rs), żeby 5.0 czytało dotychczasowe dane.
+    pub fn for_id(id: &str) -> Option<Self> {
+        let log = if cfg!(target_os = "macos") {
+            ::dirs::home_dir()?.join("Library/Logs").join(id)
+        } else {
+            ::dirs::data_local_dir()?.join(id).join("logs")
+        };
+        Some(Self {
+            data: ::dirs::data_dir()?.join(id),
+            local_data: ::dirs::data_local_dir()?.join(id),
+            cache: ::dirs::cache_dir()?.join(id),
+            config: ::dirs::config_dir()?.join(id),
+            log,
+        })
+    }
+}
+
+pub trait Ui: Send + Sync {
+    /// `to`: etykieta okna (np. "main", "mini") albo None, gdy zdarzenie idzie do wszystkich.
+    fn emit(&self, to: Option<&str>, event: &str, payload: serde_json::Value);
+    /// Zwraca false, gdy pętla UI już nie działa.
+    fn on_main(&self, f: Box<dyn FnOnce() + Send>) -> bool;
+}
+
+static DIRS: OnceLock<Dirs> = OnceLock::new();
+static UI: OnceLock<Box<dyn Ui>> = OnceLock::new();
+
+pub fn install(dirs: Option<Dirs>, ui: Box<dyn Ui>) {
+    if let Some(d) = dirs {
+        let _ = DIRS.set(d);
+    }
+    let _ = UI.set(ui);
+}
+
+/// None przed startem okna i w testach; wołający traktuje to jak brak katalogu.
+pub fn dirs() -> Option<&'static Dirs> {
+    DIRS.get()
+}
+
+/// Błąd jak `tauri::Error` dla `app.path()`: katalogi nie są jeszcze znane (przed startem okna albo w teście).
+#[derive(Debug)]
+pub struct NoDirs;
+
+impl std::fmt::Display for NoDirs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("app directories are not known yet")
+    }
+}
+
+impl std::error::Error for NoDirs {}
+
+fn dir(pick: fn(&Dirs) -> &PathBuf) -> Result<PathBuf, NoDirs> {
+    DIRS.get().map(|d| pick(d).clone()).ok_or(NoDirs)
+}
+
+pub fn data_dir() -> Result<PathBuf, NoDirs> {
+    dir(|d| &d.data)
+}
+
+pub fn local_data_dir() -> Result<PathBuf, NoDirs> {
+    dir(|d| &d.local_data)
+}
+
+pub fn cache_dir() -> Result<PathBuf, NoDirs> {
+    dir(|d| &d.cache)
+}
+
+pub fn config_dir() -> Result<PathBuf, NoDirs> {
+    dir(|d| &d.config)
+}
+
+pub fn log_dir() -> Result<PathBuf, NoDirs> {
+    dir(|d| &d.log)
+}
+
+pub fn emit(event: &str, payload: impl Serialize) {
+    send(None, event, payload);
+}
+
+pub fn emit_to(window: &str, event: &str, payload: impl Serialize) {
+    send(Some(window), event, payload);
+}
+
+fn send(to: Option<&str>, event: &str, payload: impl Serialize) {
+    let Some(ui) = UI.get() else { return };
+    match serde_json::to_value(payload) {
+        Ok(v) => ui.emit(to, event, v),
+        Err(e) => crate::diag::debug(format!("[host] {event}: {e}")),
+    }
+}
+
+pub fn on_main(f: impl FnOnce() + Send + 'static) -> bool {
+    UI.get().is_some_and(|ui| ui.on_main(Box::new(f)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dirs_match_tauri_layout() {
+        let d = Dirs::for_id("com.zenithplayer.desktop").unwrap();
+        assert!(d.data.ends_with("com.zenithplayer.desktop"));
+        assert_eq!(
+            d.data,
+            ::dirs::data_dir().unwrap().join("com.zenithplayer.desktop")
+        );
+        assert_eq!(
+            d.local_data,
+            ::dirs::data_local_dir()
+                .unwrap()
+                .join("com.zenithplayer.desktop")
+        );
+        assert_eq!(
+            d.cache,
+            ::dirs::cache_dir()
+                .unwrap()
+                .join("com.zenithplayer.desktop")
+        );
+        if cfg!(windows) {
+            assert_eq!(d.log, d.local_data.join("logs"));
+        }
+    }
+
+    #[test]
+    fn events_before_install_are_dropped_quietly() {
+        emit("nobody-listens", 1);
+        assert!(!on_main(|| {}) || UI.get().is_some());
+    }
+}

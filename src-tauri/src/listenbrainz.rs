@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 
 use crate::scrobble_clean::{name, Listen, Named};
 
@@ -51,8 +51,8 @@ fn normalize_api(raw: &str) -> Result<String, String> {
 
 static CACHE: Mutex<Option<Creds>> = Mutex::new(None);
 
-fn path(app: &AppHandle) -> Option<std::path::PathBuf> {
-    let dir = app.path().app_data_dir().ok()?;
+fn path(_app: &AppHandle) -> Option<std::path::PathBuf> {
+    let dir = crate::host::data_dir().ok()?;
     let _ = std::fs::create_dir_all(&dir);
     Some(dir.join("listenbrainz.bin"))
 }

@@ -96,8 +96,8 @@ struct StoredCookie {
     http_only: bool,
 }
 
-fn session_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+fn session_path(_app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::host::data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("ytm_session.json"))
 }
@@ -618,8 +618,8 @@ pub struct AccountInfo {
     active: bool,
 }
 
-fn accounts_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+fn accounts_path(_app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::host::data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("ytm_accounts.json"))
 }
 

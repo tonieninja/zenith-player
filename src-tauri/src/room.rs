@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
 
 use axum::{
     extract::{
@@ -276,7 +275,7 @@ pub fn room_peer_count() -> Result<usize, String> {
 }
 
 #[tauri::command]
-pub fn room_broadcast(app: AppHandle, state: RoomState) -> Result<(), String> {
+pub fn room_broadcast(state: RoomState) -> Result<(), String> {
     let json = serde_json::to_string(&state).map_err(|e| e.to_string())?;
     {
         let mut guard = HUB.room.lock().map_err(|e| e.to_string())?;
@@ -287,8 +286,8 @@ pub fn room_broadcast(app: AppHandle, state: RoomState) -> Result<(), String> {
         }
     }
     let _ = HUB.tx.send(json);
-    let _ = app.emit("zenith-room-sync", &state);
-    let _ = app.emit("zenith-room-peers", room_peer_count().unwrap_or(0));
+    crate::host::emit("zenith-room-sync", &state);
+    crate::host::emit("zenith-room-peers", room_peer_count().unwrap_or(0));
     Ok(())
 }
 

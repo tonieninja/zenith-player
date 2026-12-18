@@ -289,7 +289,7 @@ pub(super) fn on_deck_event(i: usize, gen: u64, ev: DeckEv) {
     let snap = snap_of(&st);
     drop(st);
     for k in out {
-        emit(e, k, snap.clone());
+        emit(k, snap.clone());
     }
     // bez okna nikt nie słucha zdarzenia error, więc to Rust musi przejść dalej
     if errored && HEADLESS.load(Ordering::SeqCst) {
@@ -380,7 +380,7 @@ pub(super) fn watch_decks(e: &Engine) {
     let snap = snap_of(&st);
     drop(st);
     for k in out {
-        emit(e, k, snap.clone());
+        emit(k, snap.clone());
     }
     if ended && headless::driving() {
         std::thread::spawn(headless::on_ended);

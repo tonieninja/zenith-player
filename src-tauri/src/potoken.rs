@@ -101,7 +101,7 @@ const INIT_JS: &str = r#"(() => {
 
 pub fn init(app: &AppHandle) {
     let _ = APP.set(app.clone());
-    if let Ok(dir) = app.path().app_local_data_dir() {
+    if let Ok(dir) = crate::host::local_data_dir() {
         std::thread::spawn(move || {
             let _ = std::fs::remove_dir_all(dir.join("webview-pot"));
         });

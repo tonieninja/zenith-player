@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tokio::sync::{Mutex, OnceCell};
 
 type Lines = Vec<Option<String>>;
@@ -67,12 +67,12 @@ fn load(dir: PathBuf) -> Result<Arc<ja::Dict>, String> {
         })
 }
 
-async fn dictionary(app: &AppHandle) -> Result<Arc<ja::Dict>, String> {
+async fn dictionary(_app: &AppHandle) -> Result<Arc<ja::Dict>, String> {
     let mut held = DICT.lock().await;
     let dict = match &*held {
         Some(d) => d.clone(),
         None => {
-            let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?;
+            let cache = crate::host::cache_dir().map_err(|e| e.to_string())?;
             let dir = cache.join("ja-dict");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             download(&dir).await?;

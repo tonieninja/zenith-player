@@ -247,7 +247,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
     }
     let snap = snapshot();
     for k in events {
-        emit(e, k, snap.clone());
+        emit(k, snap.clone());
     }
     snap
 }
@@ -282,7 +282,7 @@ pub async fn play() -> Result<Snapshot, String> {
         let g = d.gen;
         drop(st);
         if !was {
-            emit(e, "play", snapshot());
+            emit("play", snapshot());
         }
         g
     };
@@ -432,7 +432,7 @@ pub async fn crossfade(url: String, seconds: f64) -> Result<Snapshot, String> {
         (fade_len(seconds, audible.then_some(left)), audible, g0)
     };
     kick();
-    emit(e, "durationchange", snapshot());
+    emit("durationchange", snapshot());
     if gapless {
         return Ok(snapshot());
     }

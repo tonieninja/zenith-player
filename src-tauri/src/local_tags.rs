@@ -7,7 +7,6 @@ use lofty::probe::Probe;
 use lofty::tag::items::Timestamp;
 use lofty::tag::{Accessor, Tag};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
 
 use crate::local_files::{self, LocalTrack};
 
@@ -149,11 +148,11 @@ pub fn local_tags(id: String) -> Result<Tags, String> {
 }
 
 #[tauri::command(async)]
-pub fn local_tags_save(app: AppHandle, id: String, tags: Tags) -> Result<LocalTrack, String> {
+pub fn local_tags_save(id: String, tags: Tags) -> Result<LocalTrack, String> {
     let path = local_files::path_of(&id).ok_or("file not found")?;
     write(&path, &tags)?;
     let track = local_files::reread(&path).ok_or("file not found")?;
-    let _ = app.emit("local-scan", serde_json::json!({ "done": true }));
+    crate::host::emit("local-scan", serde_json::json!({ "done": true }));
     Ok(track)
 }
 

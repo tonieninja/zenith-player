@@ -40,7 +40,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 pub use transport::*;
 
 #[derive(Clone, Serialize, Default)]
@@ -251,13 +251,11 @@ fn snap_of(st: &State) -> Snapshot {
     }
 }
 
-fn emit(e: &Engine, kind: &'static str, snap: Snapshot) {
+fn emit(kind: &'static str, snap: Snapshot) {
     if HEADLESS.load(Ordering::SeqCst) {
         return;
     }
-    if let Some(app) = &e.app {
-        let _ = app.emit("zaudio", Ev { kind, snap });
-    }
+    crate::host::emit("zaudio", Ev { kind, snap });
 }
 
 pub fn snapshot() -> Snapshot {
