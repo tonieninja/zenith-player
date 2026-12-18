@@ -7,6 +7,7 @@ pub mod layers;
 pub mod lyrics;
 pub mod shot;
 pub mod theme;
+pub mod tray;
 
 pub mod ui {
     slint::include_modules!();
