@@ -943,9 +943,22 @@ fn linux_limits() -> LinuxLimits {
     }
 }
 
+// kopia testowa trzymała skróty systemowe i zainstalowany Zenith dostawał przy starcie „already registered”
+fn hotkeys_for(identifier: &str) -> bool {
+    identifier == "com.zenithplayer.desktop" || std::env::var_os("ZENITH_HOTKEYS").is_some()
+}
+
 fn apply_global_shortcuts(app: &tauri::AppHandle, enabled: bool) -> usize {
     use tauri_plugin_global_shortcut::GlobalShortcutExt;
     let _guard = HOTKEY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let enabled = enabled && hotkeys_for(&app.config().identifier);
+    if enabled && !native_wayland() {
+        let live = HOTKEY_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+        // okno woła to przy każdym starcie interfejsu po 2–3 razy; te same skróty zostają zarejestrowane
+        if !live.is_empty() && *live == zenith_shortcuts() {
+            return live.len();
+        }
+    }
     let gs = app.global_shortcut();
     // HOTKEY_LIVE czyta handler skrótu na wątku X11; trzymany podczas register() mógł zakleszczyć oba wątki
     let old = std::mem::take(&mut *HOTKEY_LIVE.lock().unwrap_or_else(|e| e.into_inner()));
@@ -1650,6 +1663,15 @@ pub fn run() {
 #[cfg(test)]
 mod hotkey_tests {
     use super::*;
+
+    #[test]
+    fn only_the_installed_app_takes_system_shortcuts() {
+        assert!(hotkeys_for("com.zenithplayer.desktop"));
+        if std::env::var_os("ZENITH_HOTKEYS").is_none() {
+            assert!(!hotkeys_for("com.zenithplayer.qa"));
+            assert!(!hotkeys_for("com.zenithplayer.q3"));
+        }
+    }
 
     #[test]
     fn compositors_are_known_even_without_the_desktop_variable() {
