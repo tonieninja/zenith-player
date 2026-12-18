@@ -37,6 +37,8 @@ i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 # oś opsz z rozmiaru czcionki jak font-optical-sizing w Chromium, vendor/PATCHES.md
 i-slint-core = { path = "vendor/i-slint-core" }
+# line-height-factor w StyledText, vendor/PATCHES.md
+i-slint-compiler = { path = "vendor/i-slint-compiler" }
 # te same łatki co src-tauri, bo [patch] działa tylko w korzeniu przestrzeni roboczej
 wry = { path = "../src-tauri/vendor/wry" }
 tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }

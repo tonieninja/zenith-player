@@ -227,8 +227,8 @@ impl LayoutWithoutLineBreaksBuilder {
                     Style::Underline => {
                         builder.push(parley::StyleProperty::Underline(true), span.range);
                     }
+                    // Zenith: link bez podkreślenia, jak .comment-time (czas w komentarzu) w wersji webowej
                     Style::Link => {
-                        builder.push(parley::StyleProperty::Underline(true), span.range.clone());
                         builder.push(
                             parley::StyleProperty::Brush(Brush {
                                 override_fill_color: None,
