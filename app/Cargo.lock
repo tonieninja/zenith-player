@@ -10196,6 +10196,7 @@ version = "5.0.0"
 dependencies = [
  "global-hotkey",
  "i-slint-backend-winit",
+ "i-slint-core",
  "image",
  "raw-window-handle",
  "resvg",

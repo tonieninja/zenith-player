@@ -1,6 +1,6 @@
 // Warstwy DirectComposition bez urządzenia D3D: piksele trzyma DWM (okno warstwowe), animacje liczy kompozytor.
-use super::motion::{cubics, Step};
-use windows::core::{w, Interface, Result};
+use super::motion::{cubics, Cubic, Step};
+use windows::core::{w, IUnknown, Interface, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, IDCompositionAnimation, IDCompositionDesktopDevice,
@@ -31,6 +31,8 @@ pub struct Node {
     hwnd: Option<HWND>,
     // bez odpięcia od rodzica porzucony węzeł zostaje w drzewie i dalej się wyświetla
     parent: IDCompositionVisual2,
+    /// powierzchnia okna warstwowego, którą `alias` pokazuje w kolejnych miejscach
+    surface: Option<IUnknown>,
 }
 
 impl Compositor {
@@ -61,6 +63,12 @@ impl Compositor {
         Ok(parent.clone())
     }
 
+    /// Jak `attach`, ale zaraz nad `over` (rysowany tuż po nim), niezależnie od reszty rodzeństwa.
+    fn attach_over(&self, parent: &Node, visual: &IDCompositionVisual2, over: &Node) -> Result<()> {
+        // SAFETY: wizuale z tego urządzenia, `over` jest dzieckiem `parent`
+        unsafe { parent.visual.AddVisual(visual, true, &over.visual) }
+    }
+
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {
         // SAFETY: obiekty urządzenia używane tylko na jego wątku
         let visual = unsafe { self.dev.CreateVisual()? };
@@ -70,7 +78,58 @@ impl Compositor {
             scale: None,
             hwnd: None,
             parent,
+            surface: None,
         })
+    }
+
+    /// Grupa zaraz nad `over` (dzieckiem `parent`).
+    pub fn group_over(&self, parent: &Node, over: &Node) -> Result<Node> {
+        // SAFETY: jak w `group`
+        let visual = unsafe { self.dev.CreateVisual()? };
+        self.attach_over(parent, &visual, over)?;
+        Ok(Node {
+            visual,
+            scale: None,
+            hwnd: None,
+            parent: parent.visual.clone(),
+            surface: None,
+        })
+    }
+
+    /// Te same piksele co warstwa `of` w innym miejscu drzewa, bez drugiej kopii; z `over` leży zaraz nad nim.
+    pub fn alias(&self, parent: &Node, of: &Node, over: Option<&Node>) -> Result<Node> {
+        // SAFETY: jak w `group`; powierzchnia z tego urządzenia
+        let visual = unsafe { self.dev.CreateVisual()? };
+        if let Some(surface) = &of.surface {
+            // SAFETY: powierzchnia i wizual z tego urządzenia
+            unsafe { visual.SetContent(surface)? };
+        }
+        match over {
+            Some(o) => self.attach_over(parent, &visual, o)?,
+            None => {
+                self.attach(Some(parent), &visual)?;
+            }
+        }
+        Ok(Node {
+            visual,
+            scale: None,
+            hwnd: None,
+            parent: parent.visual.clone(),
+            surface: of.surface.clone(),
+        })
+    }
+
+    /// Animacja z gotowych odcinków; po `end_at` sekundach wartość stoi na `end`.
+    pub fn curve(&self, parts: &[Cubic], end_at: f64, end: f32) -> Result<IDCompositionAnimation> {
+        // SAFETY: jak w `motion`
+        unsafe {
+            let a = self.dev.CreateAnimation()?;
+            for c in parts {
+                a.AddCubic(c.at, c.a, c.b, c.c, c.d)?;
+            }
+            a.End(end_at, end)?;
+            Ok(a)
+        }
     }
 
     /// Przycina węzeł do prostokąta w jego własnych współrzędnych.
@@ -131,6 +190,7 @@ impl Compositor {
                 scale: None,
                 hwnd: Some(hwnd),
                 parent,
+                surface: Some(surface),
             };
             Ok(node)
         }

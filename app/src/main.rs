@@ -114,6 +114,8 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             },
             ink: [t.ink.r, t.ink.g, t.ink.b],
             glow: [t.accent_2.r, t.accent_2.g, t.accent_2.b, 0.28],
+            shade: t.shade,
+            karaoke: false,
         };
         let comp = match zenith::layers::windows::Compositor::new(h) {
             Ok(c) => std::rc::Rc::new(c),

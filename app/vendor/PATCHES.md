@@ -18,7 +18,6 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 `offscreen(|| Komponent::new())` tworzy komponent z `MinimalSoftwareWindow` zamiast okna winit. Piksele daje
 `Window::take_snapshot()`, tym samym rendererem co reszta UI; z tego są kafelki warstw kompozytora (tekst piosenki).
 
-
 ## i-slint-renderer-software 1.19.1
 
 - `draw_functions.rs`, `text_coverage`: pokrycie glifów jasnego tekstu przez krzywą ^(1/2,4) przy mieszaniu.
@@ -35,6 +34,10 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
   logicznych, tak jak `font-optical-sizing: auto` w Chromium. Bez tego Segoe UI Variable zostaje na domyślnym 10,5
   i duże napisy mają inne odstępy: tytuł karty Głównej (44 px) był w jednej linii o 6,5 px szerszy, w drugiej o 4 px
   węższy niż we wzorcu. Szukać „Zenith:”.
+- `textlayout/sharedparley/draw.rs` i `sharedparley.rs`: `zenith_probe_arm`/`zenith_probe_take`. Po uzbrojeniu
+  najbliższe rysowanie tekstu zapisuje prostokąty wierszy i pozycje kursora parley dla podanych bajtów. Wymazywanie
+  karaoke (app/src/karaoke.rs) potrzebuje ich tak jak `measureRows` i `wordMarks` w LyricKaraokeText.tsx, a Slint
+  nie udostępnia geometrii tekstu. Bez uzbrojenia nic się nie liczy.
 
 ## Kółko myszy (winitwindowadapter.rs)
 

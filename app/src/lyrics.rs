@@ -1,9 +1,11 @@
 // Tekst zsynchronizowany na warstwach DirectComposition: kafelek wiersza rysuje Slint przy zmianie stanu, a ruch
 // (przewijanie, krycie, skalę) liczy DWM, więc między wierszami proces śpi. Wartości z SyncedLyricsRail.css.
 use crate::blur;
+use crate::karaoke::{self, Timing};
 use crate::layers::motion::{css_bezier, Step, SLIDE};
 use crate::layers::windows::{Compositor, Node};
 use crate::ui::LyricTile;
+use i_slint_core::textlayout::sharedparley::{zenith_probe_arm, zenith_probe_take, ZenithProbe};
 use slint::ComponentHandle;
 use std::rc::Rc;
 use std::time::Instant;
@@ -16,6 +18,10 @@ const SLIDE_SECS: f64 = 0.6;
 const WHEEL_SECS: f64 = 0.15;
 /// Poświata jest miękka, więc wystarcza jej ćwiartka rozdzielczości powiększana przez kompozytor.
 const GLOW_SHRINK: usize = 4;
+/// Miękka krawędź wypełnienia (maska 0,9 em w .lyric-karaoke-clip) z pasków o malejącym kryciu: przy 26 px po ~3 px.
+const FEATHER_SLICES: usize = 8;
+/// Rozjazd zegara piosenki i animacji, od którego wypełnienie rusza od nowa (driveWipe: 60 ms).
+const DRIFT_SECS: f64 = 0.06;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
@@ -91,6 +97,43 @@ pub struct Style {
     pub ink: [f32; 3],
     /// --accent-glow: kolor i krycie zewnętrznej poświaty aktywnego wiersza
     pub glow: [f32; 4],
+    /// --shade: siła ciemnych cieni pod tekstem
+    pub shade: f32,
+    /// wypełnianie aktywnego wiersza (wyłączone w lekkim trybie tekstu)
+    pub karaoke: bool,
+}
+
+/// Pozycja piosenki (z przesunięciem tekstu) w chwili `at` i tempo, 0 w pauzie.
+#[derive(Clone, Copy)]
+struct Clock {
+    pos: f64,
+    at: Instant,
+    rate: f64,
+}
+
+impl Clock {
+    fn now(&self) -> f64 {
+        self.pos + self.at.elapsed().as_secs_f64() * self.rate
+    }
+}
+
+/// Wypełnienie jednego wiersza ekranu: suwak jedzie z krawędzią, a treść pasków cofa się o tyle samo, więc stoi.
+struct WipeRow {
+    slider: Node,
+    /// (pasek z przycięciem i kryciem, treść przesuwana wstecz, poświata, litery)
+    slices: Vec<(Node, Node, Node, Node)>,
+    frames: Vec<(f64, f32)>,
+    x: f32,
+    w: f32,
+    feather: f32,
+}
+
+/// Wypełnienie aktywnego wiersza; źródła są niewidoczne, a ich piksele pokazują aliasy w paskach.
+struct Wipe {
+    rows: Vec<WipeRow>,
+    _sources: [Node; 2],
+    start: f64,
+    span: f64,
 }
 
 /// Wartość animowana przez kompozytor; proces pamięta tylko, skąd i dokąd jedzie, żeby przerwać ją w locie.
@@ -158,6 +201,7 @@ struct Shown {
     dy: Anim,
     scale: Anim,
     drawn: State,
+    wipe: Option<Wipe>,
 }
 
 struct Row {
@@ -167,6 +211,7 @@ struct Row {
     h: f32,
     y: f32,
     shown: Option<Shown>,
+    timing: Option<Timing>,
 }
 
 pub struct Rail {
@@ -183,6 +228,7 @@ pub struct Rail {
     rows: Vec<Row>,
     idx: Option<usize>,
     hover: Option<usize>,
+    clock: Clock,
 }
 
 impl Rail {
@@ -220,6 +266,11 @@ impl Rail {
             rows: Vec::new(),
             idx: None,
             hover: None,
+            clock: Clock {
+                pos: 0.0,
+                at: Instant::now(),
+                rate: 0.0,
+            },
         })
     }
 
@@ -246,8 +297,16 @@ impl Rail {
     }
 
     fn render(&self, text: &str, state: State) -> Tile {
+        self.render_as(text, state, None)
+    }
+
+    /// Kafelek w kolorze `ink` (RGBA 0–1) zamiast --text-strong, np. nieśpiewana część aktywnego wiersza.
+    fn render_as(&self, text: &str, state: State, ink: Option<[f32; 4]>) -> Tile {
         let look = state.look(self.style.boost);
         self.setup_tile(text, &look);
+        if let Some([r, g, b, a]) = ink {
+            self.tile.set_ink(slint::Color::from_argb_f32(a, r, g, b));
+        }
         let lh = self.tile.get_text_height();
         self.tile
             .window()
@@ -336,6 +395,7 @@ impl Rail {
                 state: State::Upcoming,
                 text,
                 shown: None,
+                timing: None,
             })
             .collect();
         for i in 0..self.rows.len() {
@@ -457,16 +517,207 @@ impl Rail {
         Ok(())
     }
 
+    /// Czasy wypełniania wierszy w kolejności `set_lines`; bez nich aktywny wiersz świeci od razu cały.
+    pub fn set_timing(&mut self, timing: Vec<Timing>) {
+        for (row, t) in self.rows.iter_mut().zip(timing) {
+            row.timing = Some(t);
+        }
+    }
+
+    /// Zegar piosenki z przesunięciem tekstu; wypełnienie rusza od nowa po rozjeździe, pauzie albo zmianie tempa.
+    pub fn set_clock(&mut self, pos: f64, rate: f64) -> Result<()> {
+        if self.clock.rate == rate && (self.clock.now() - pos).abs() <= DRIFT_SECS {
+            return Ok(());
+        }
+        self.clock = Clock {
+            pos,
+            at: Instant::now(),
+            rate,
+        };
+        let active = self.idx.and_then(|i| self.rows.get(i));
+        let Some(wipe) = active.and_then(|r| r.shown.as_ref()?.wipe.as_ref()) else {
+            return Ok(());
+        };
+        self.issue(wipe)?;
+        self.comp.commit()
+    }
+
+    /// Wiersz wypełnia się, gdy są czasy, tryb tekstu nie jest lekki i pismo idzie od lewej (LyricKaraokeText).
+    fn wipes(&self, i: usize) -> bool {
+        let row = &self.rows[i];
+        self.style.karaoke && row.timing.is_some() && !karaoke::rtl_first(&row.text)
+    }
+
+    /// Nieśpiewana część aktywnego wiersza (.lyric-karaoke-base: ink z kryciem 0,62) i geometria do wypełnienia.
+    fn base(&self, i: usize) -> (Tile, Option<ZenithProbe>, Vec<Option<usize>>) {
+        let row = &self.rows[i];
+        let words = row.timing.as_ref().map_or(&[][..], |t| &t.words[..]);
+        let (offsets, refs) = karaoke::probe_offsets(&row.text, words);
+        let [r, g, b] = self.style.ink;
+        zenith_probe_arm(offsets);
+        let ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
+        let tile = self.render_as(&row.text, State::Active, Some(ink));
+        (tile, zenith_probe_take(), refs)
+    }
+
+    /// Litery wypełnienia z cieniem 0 1px 2px rgb(0 0 0 / 0.7·shade) liczonym w pełnej rozdzielczości.
+    fn shadowed(&self, t: &Tile) -> Tile {
+        let (w, h) = (t.w as usize, t.h as usize);
+        let alpha: Vec<f32> = t.px.iter().map(|p| (p >> 24) as f32 / 255.0).collect();
+        let blurred = blur::gauss(&alpha, w, h, self.scale);
+        let dy = self.scale.round() as usize;
+        let strength = 0.7 * self.style.shade;
+        let px =
+            t.px.iter()
+                .enumerate()
+                .map(|(k, &p)| {
+                    let (x, y) = (k % w, k / w);
+                    let m = if y >= dy {
+                        blurred[(y - dy) * w + x]
+                    } else {
+                        0.0
+                    };
+                    let ta = (p >> 24) as f32 / 255.0;
+                    let a = ta + (m * strength).min(1.0) * (1.0 - ta);
+                    // kolory są przemnożone przez alfę, a czarny cień nic do nich nie dodaje
+                    ((a.clamp(0.0, 1.0) * 255.0 + 0.5) as u32) << 24 | (p & 0x00ff_ffff)
+                })
+                .collect();
+        Tile { px, w: t.w, h: t.h }
+    }
+
+    /// Warstwy wypełnienia nad `over` (literami bazowymi) w grupie wiersza; `strong` to litery w kolorze --text-strong.
+    fn make_wipe(
+        &self,
+        i: usize,
+        group: &Node,
+        over: &Node,
+        strong: &Tile,
+        probe: Option<ZenithProbe>,
+        refs: &[Option<usize>],
+    ) -> Result<Option<Wipe>> {
+        let row = &self.rows[i];
+        let Some(timing) = row.timing.as_ref() else {
+            return Ok(None);
+        };
+        let s = self.scale;
+        let probe = probe.unwrap_or_default();
+        // pad 0,6 em i krawędź 0,9 em jak w measureRows i runTransformWipe, najmniej po 8 px
+        let pad = (self.style.font * 0.6).round().max(8.0) * s;
+        let feather = (self.style.font * 0.9).round().max(8.0) * s;
+        let rows = karaoke::rows(&probe.lines, strong.w as f32, strong.h as f32, pad);
+        let span = karaoke::span(timing.start, timing.end, &timing.words);
+        let end = karaoke::rows_end(&rows);
+        let mut marks = vec![(0.0, 0.0)];
+        for (&(t, chars), r) in timing.words.iter().zip(refs) {
+            let px = match r.and_then(|k| probe.carets.get(k)) {
+                _ if chars < 1 => 0.0,
+                Some(&(line, x)) => karaoke::axis_px(&rows, line, x),
+                None => end,
+            };
+            marks.push((t.min(span), px));
+        }
+        marks.push((span, end));
+        let fill = self.shadowed(strong);
+        let [ir, ig, ib] = self.style.ink;
+        let (glow, gpad) = self.glow(strong, &[(11.0, [ir, ig, ib, 0.28])]);
+        let src_text = self
+            .comp
+            .layer(self.owner, Some(group), &fill.px, fill.w, fill.h)?;
+        src_text.set_opacity(0.0)?;
+        let src_glow = self
+            .comp
+            .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
+        src_glow.set_opacity(0.0)?;
+        let n = FEATHER_SLICES as f32;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            let lead = r.x.min(24.0 * s);
+            let full = r.w + lead + feather;
+            let slider = self.comp.group_over(group, over)?;
+            slider.place(4.0 * s + r.x, 11.0 * s)?;
+            let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
+            for k in 0..=FEATHER_SLICES {
+                // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
+                let (x0, x1, o) = match k {
+                    0 => (-full, -feather, 1.0),
+                    _ => {
+                        let j = (k - 1) as f32;
+                        let at = |q: f32| -feather + feather * q / n;
+                        (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
+                    }
+                };
+                let slice = self.comp.group(Some(&slider))?;
+                self.comp.clip(&slice, x0, r.y0, x1 - x0, r.y1 - r.y0)?;
+                if o < 1.0 {
+                    slice.set_opacity(o)?;
+                }
+                let content = self.comp.group(Some(&slice))?;
+                let mut g = self.comp.alias(&content, &src_glow, None)?;
+                self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
+                g.place(-gpad, -gpad)?;
+                let t = self.comp.alias(&content, &src_text, Some(&g))?;
+                slices.push((slice, content, g, t));
+            }
+            out.push(WipeRow {
+                slider,
+                slices,
+                frames: karaoke::row_frames(&marks, span, r.at, r.w),
+                x: r.x,
+                w: r.w,
+                feather,
+            });
+        }
+        let wipe = Wipe {
+            rows: out,
+            _sources: [src_text, src_glow],
+            start: timing.start,
+            span,
+        };
+        self.issue(&wipe)?;
+        Ok(Some(wipe))
+    }
+
+    /// Krawędź wypełnienia R = x + (w + krawędź)·część; suwak jedzie z nią, treść pasków o tyle samo wstecz.
+    fn issue(&self, wipe: &Wipe) -> Result<()> {
+        let pos = self.clock.now() - wipe.start;
+        let rate = self.clock.rate;
+        let s = self.scale;
+        for r in &wipe.rows {
+            let reach = |p: f32| r.x + (r.w + r.feather) * p;
+            let (a_now, a) =
+                karaoke::curve(&r.frames, wipe.span, pos, rate, |p| 4.0 * s + reach(p));
+            let (b_now, b) = karaoke::curve(&r.frames, wipe.span, pos, rate, |p| -reach(p));
+            match a {
+                Some((parts, at, end)) => r.slider.move_x(&self.comp.curve(&parts, at, end)?)?,
+                None => r.slider.place(a_now, 11.0 * s)?,
+            }
+            let b = match b {
+                Some((parts, at, end)) => Some(self.comp.curve(&parts, at, end)?),
+                None => None,
+            };
+            for (_, content, _, _) in &r.slices {
+                match &b {
+                    Some(anim) => content.move_x(anim)?,
+                    None => content.place(b_now, 0.0)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn show(&mut self, i: usize) -> Result<()> {
         let (state, y, h) = (self.rows[i].state, self.rows[i].y, self.rows[i].h);
         let look = state.look(self.style.boost);
         let s = self.scale;
         if self.rows[i].shown.is_none() {
             let tile = self.render(&self.rows[i].text, state);
+            let base = (state == State::Active && self.wipes(i)).then(|| self.base(i));
+            let face = base.as_ref().map_or(&tile, |b| &b.0);
             let group = self.comp.group(Some(&self.track))?;
             let text = self
                 .comp
-                .layer(self.owner, Some(&group), &tile.px, tile.w, tile.h)?;
+                .layer(self.owner, Some(&group), &face.px, face.w, face.h)?;
             text.place(4.0 * s, 11.0 * s)?;
             let opacity = self.opacity(i, state);
             group.set_opacity(opacity)?;
@@ -479,6 +730,7 @@ impl Rail {
                 dy: Anim::still(look.dy * s),
                 scale: Anim::still(look.scale),
                 drawn: state,
+                wipe: None,
             };
             shown.group.place(0.0, y + look.dy * s)?;
             let one = Step {
@@ -501,6 +753,9 @@ impl Rail {
                     shown.full = Some(slot);
                 }
             }
+            if let Some((_, probe, refs)) = base {
+                shown.wipe = self.make_wipe(i, &shown.group, &shown.text, &tile, probe, &refs)?;
+            }
             self.rows[i].shown = Some(shown);
             return Ok(());
         }
@@ -511,10 +766,29 @@ impl Rail {
             sh.group.place(0.0, y + sh.dy.to)?;
             return Ok(());
         }
+        let had_wipe = self.rows[i]
+            .shown
+            .as_ref()
+            .is_some_and(|sh| sh.wipe.is_some());
+        let karaoke = state == State::Active && self.wipes(i);
+        // nieśpiewana część aktywnego wiersza ma inny kolor niż reszta, więc wejście i wyjście z niej rysuje kafelek od nowa
         let new_face = state_look_weight(drawn.expect("pokazany"), self.style.boost)
-            != (look.weight, look.size);
+            != (look.weight, look.size)
+            || had_wipe
+            || karaoke;
         let glows = state == State::Next || state == State::Active;
         let tile = (new_face || glows).then(|| self.render(&self.rows[i].text, state));
+        let (base, probe, refs) = match karaoke.then(|| self.base(i)) {
+            Some((t, p, r)) => (Some(t), p, r),
+            None => (None, None, Vec::new()),
+        };
+        let wipe = match (&base, &tile) {
+            (Some(_), Some(t)) => {
+                let sh = self.rows[i].shown.as_ref().expect("pokazany");
+                self.make_wipe(i, &sh.group, &sh.text, t, probe, &refs)?
+            }
+            _ => None,
+        };
         let group = &self.rows[i].shown.as_ref().expect("pokazany").group;
         let has_soft = self.rows[i]
             .shown
@@ -532,9 +806,10 @@ impl Rail {
         let comp = Rc::clone(&self.comp);
         let opacity = self.opacity(i, state);
         let sh = self.rows[i].shown.as_mut().expect("pokazany");
-        if let Some(t) = tile.as_ref().filter(|_| new_face) {
+        if let Some(t) = base.as_ref().or(tile.as_ref()).filter(|_| new_face) {
             sh.text.update(&t.px, t.w, t.h)?;
         }
+        sh.wipe = wipe;
         if let Some(n) = soft_new {
             sh.soft = Some((n, Anim::still(0.0)));
         }

@@ -6,6 +6,7 @@ pub mod covers;
 pub mod engine;
 pub mod home;
 pub mod hotkeys;
+pub mod karaoke;
 pub mod layers;
 #[cfg(windows)]
 pub mod lyrics;

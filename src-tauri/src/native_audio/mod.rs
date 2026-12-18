@@ -270,6 +270,11 @@ pub fn master_volume() -> f64 {
     with(|st| st.master).unwrap_or(0.8)
 }
 
+/// Tempo odtwarzania (1 to normalne); okno natywne tym tempem prowadzi wypełnianie karaoke.
+pub fn playback_rate() -> f64 {
+    with(|st| st.rate).unwrap_or(1.0)
+}
+
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let e = engine()?;
     let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());

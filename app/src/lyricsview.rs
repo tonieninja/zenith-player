@@ -68,6 +68,7 @@ struct St {
     state: i32,
     times: Vec<f64>,
     lines: Vec<String>,
+    timing: Vec<crate::karaoke::Timing>,
     idx: Option<usize>,
     // prostokąt szyny w px logicznych okna; szerokość 0 to brak szyny
     area: [f32; 4],
@@ -255,6 +256,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
         s.state = 0;
         s.times.clear();
         s.lines.clear();
+        s.timing.clear();
         s.idx = None;
         s.offset_ms = song_offset(&id);
         s.gen
@@ -275,12 +277,13 @@ fn load(w: &AppWindow, track: &Value, id: String) {
             }
             let (state, provider) = match &res {
                 Ok(r) => {
-                    let synced: Vec<(f64, String)> = r
+                    let synced: Vec<crate::karaoke::Line> = r
                         .synced
                         .iter()
                         .flatten()
-                        .map(|l| (l.time, l.text.clone()))
+                        .map(|l| (l.time, l.text.clone(), l.words.clone().unwrap_or_default()))
                         .collect();
+                    let timing = crate::karaoke::timings(&synced);
                     let plain: Vec<SharedString> = r
                         .text
                         .as_deref()
@@ -298,7 +301,8 @@ fn load(w: &AppWindow, track: &Value, id: String) {
                     ST.with(|s| {
                         let mut s = s.borrow_mut();
                         s.state = state;
-                        (s.times, s.lines) = synced.into_iter().unzip();
+                        (s.times, s.lines) = synced.into_iter().map(|(t, l, _)| (t, l)).unzip();
+                        s.timing = timing;
                     });
                     with_window(|w| {
                         w.global::<Lyrics>()
@@ -322,11 +326,22 @@ fn load(w: &AppWindow, track: &Value, id: String) {
     });
 }
 
+/// Pozycja tekstu (odtwarzanie plus przesunięcie, getLyricProgress) i tempo, 0 w pauzie.
+fn clock(snap: &na::Snapshot) -> (f64, f64) {
+    let offset = ST.with(|s| s.borrow().offset_ms) + global_offset();
+    let t = headless::shown_position(snap) + offset as f64 / 1000.0;
+    let rate = if !snap.paused && snap.has_source {
+        na::playback_rate()
+    } else {
+        0.0
+    };
+    (t, rate)
+}
+
 /// Aktywny wiersz z pozycji; zegar budzi okno dokładnie na wejście następnego.
 fn sync(w: &AppWindow) {
     let snap = na::zaudio_snapshot();
-    let offset = ST.with(|s| s.borrow().offset_ms) + global_offset();
-    let t = headless::shown_position(&snap) + offset as f64 / 1000.0;
+    let (t, rate) = clock(&snap);
     let (idx, changed, next) = ST.with(|s| {
         let mut s = s.borrow_mut();
         let idx = active_index(&s.times, t);
@@ -335,11 +350,15 @@ fn sync(w: &AppWindow) {
         (idx, changed, until_change(&s.times, t, idx))
     });
     #[cfg(windows)]
-    if changed {
-        with_rail(w, |r, _| r.set_active(idx));
-    }
+    with_rail(w, |r, _| {
+        r.set_clock(t, rate)?;
+        if changed {
+            r.set_active(idx)?;
+        }
+        Ok(())
+    });
     #[cfg(not(windows))]
-    let _ = (changed, idx);
+    let _ = (changed, idx, rate);
     let playing = !snap.paused && snap.has_source;
     let weak = w.as_weak();
     NEXT.with(|timer| match next.filter(|_| playing) {
@@ -445,6 +464,8 @@ fn build(w: &AppWindow) {
         text: rgb(theme.get_text_strong()),
         ink: unit(theme.get_ink()),
         glow: [accent[0], accent[1], accent[2], 0.28],
+        shade: theme.get_shade(),
+        karaoke: prefs::value("zenith_light_lyrics").as_deref() != Some("1"),
     };
     // 6 px z prawej zajmuje pasek przewijania listy
     let rect = [
@@ -453,9 +474,15 @@ fn build(w: &AppWindow) {
         (area[2] - 6.0).max(1.0) * k,
         area[3] * k,
     ];
-    let (lines, idx) = ST.with(|s| (s.borrow().lines.clone(), s.borrow().idx));
+    let (lines, timing, idx) = ST.with(|s| {
+        let s = s.borrow();
+        (s.lines.clone(), s.timing.clone(), s.idx)
+    });
+    let (t, rate) = clock(&na::zaudio_snapshot());
     let rail = crate::lyrics::Rail::new(comp, h, rect, k, style).and_then(|mut r| {
         r.set_lines(lines)?;
+        r.set_timing(timing);
+        r.set_clock(t, rate)?;
         r.set_active(idx)?;
         Ok(r)
     });

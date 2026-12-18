@@ -147,6 +147,8 @@ mod tests;
 
 pub use cache::TextLayoutCache;
 pub use draw::{GlyphRenderer, RectangleBorder};
+// Zenith: sonda geometrii tekstu dla karaoke, vendor/PATCHES.md
+pub use draw::{ZenithProbe, zenith_probe_arm, zenith_probe_take};
 
 use cache::cached_paragraphs;
 use layout::{Layout, LayoutOptions, layout};
