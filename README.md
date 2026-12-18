@@ -223,12 +223,15 @@ else (COPR, OBS, Snap, a distro), open an issue and it gets a link here.
 
 ## Privacy
 
-No telemetry and no account of mine to sign up for. Settings, history and your Google cookies stay on your
-computer. What leaves it:
+No ads, no analytics and no account of mine to sign up for. Settings, history and your Google cookies stay on
+your computer. What leaves it:
 
 - Music, search and your library come from YouTube Music, and the Google cookies only go to Google.
 - Lyrics: the title, artist and length of the song go to the lyrics sources you leave on (Settings → Lyrics).
 - On start and every 6 hours Zenith asks GitHub if there's a newer release.
+- After a crash or a freeze, the next start sends a report to crash.zenithplayer.me: version, system, graphics card,
+  plugins and the last log lines with paths, links and song ids taken out. Kept for 30 days, without your IP address.
+  You can turn it off on the first screen or in Settings.
 - Only after you turn them on: Discord, Last.fm, Libre.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
   on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
   translation (the lines go to Google Translate), Deezer for Similar artists, sorting by genre and playlist links,
