@@ -46,6 +46,25 @@ pub fn mix(a: Rgba, p: f32, b: Rgba) -> Rgba {
     }
 }
 
+pub fn backdrop(t: &Tokens) -> [Rgba; 5] {
+    let window = if t.dark { rgb(0x171a22) } else { rgb(0xf6f7fb) };
+    [0.0, 0.25, 0.5, 0.75, 1.0].map(|y: f32| {
+        let a = 0.94 + (0.98 - 0.94) * y;
+        let pre = |top: f32, bottom: f32| top * 0.94 * (1.0 - y) + bottom * 0.98 * y;
+        let glass = |top: f32, bottom: f32, under: f32| pre(top, bottom) + under * (1.0 - a);
+        let o = 0.4 + (0.85 - 0.4) * y;
+        let ch = |top: f32, bottom: f32, under: f32, low: f32| {
+            glass(top, bottom, under) * (1.0 - o) + low * o
+        };
+        Rgba {
+            r: ch(t.bg.r, t.bg_low.r, window.r, t.bg_low.r),
+            g: ch(t.bg.g, t.bg_low.g, window.g, t.bg_low.g),
+            b: ch(t.bg.b, t.bg_low.b, window.b, t.bg_low.b),
+            a: 1.0,
+        }
+    })
+}
+
 fn lin(v: f32) -> f32 {
     if v <= 0.04045 {
         v / 12.92
@@ -192,6 +211,14 @@ impl Tokens {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn backdrop_composes_like_css() {
+        let t = Tokens::dark(None);
+        let [top, _, _, _, bottom] = backdrop(&t);
+        assert!((top.r * 255.0 - 8.87).abs() < 0.05);
+        assert!((bottom.r * 255.0 - 6.05).abs() < 0.05);
+    }
+
     use super::*;
 
     fn hex(c: Rgba) -> u32 {

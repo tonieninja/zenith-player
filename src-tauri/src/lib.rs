@@ -25,7 +25,7 @@ mod fonts;
 mod fsx;
 pub mod host;
 pub mod i18n;
-mod innertube;
+pub mod innertube;
 mod js_box;
 mod jsc;
 mod karaoke;

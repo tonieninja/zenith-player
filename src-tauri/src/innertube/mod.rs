@@ -300,6 +300,30 @@ pub async fn ytm_browse_page(
     .await
 }
 
+pub fn native_lang() -> String {
+    crate::prefs::value("zenith_lang")
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| "en".into())
+}
+
+pub fn native_signed_in() -> bool {
+    let cookie = crate::ytm_api::resolve_cookies_public();
+    !crate::ytm_api::sapisid_authorization(&cookie, ORIGIN, 0).is_empty()
+}
+
+pub async fn browse_native(
+    browse_id: Option<String>,
+    params: Option<String>,
+    continuation: Option<String>,
+    visitor: Option<String>,
+) -> Result<Value, String> {
+    let lang = native_lang();
+    let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
+    let labels = Labels::of(&lang);
+    let page = browse_page(&ctx, &labels, browse_id, params, continuation, visitor).await?;
+    serde_json::to_value(page).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn ytm_mood_groups(webview: Webview, lang: String) -> Result<Vec<MoodGroup>, String> {
     let ctx = Ctx::new(&webview, &lang)?;
