@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::AppHandle;
 use tokio::sync::{Mutex, OnceCell};
 
 type Lines = Vec<Option<String>>;
@@ -62,7 +61,7 @@ fn load(dir: PathBuf) -> Result<Arc<ja::Dict>, String> {
         })
 }
 
-async fn dictionary(_app: &AppHandle) -> Result<Arc<ja::Dict>, String> {
+async fn dictionary() -> Result<Arc<ja::Dict>, String> {
     let mut held = DICT.lock().await;
     let dict = match &*held {
         Some(d) => d.clone(),
@@ -146,20 +145,17 @@ fn romanize(lines: &[String], ja: Option<&ja::Dict>) -> Lines {
 }
 
 #[tauri::command]
-pub async fn romanize_lyrics(app: AppHandle, lines: Vec<String>) -> Result<Lines, String> {
+pub async fn romanize_lyrics(lines: Vec<String>) -> Result<Lines, String> {
     let ja = match is_japanese(&lines) {
-        true => Some(dictionary(&app).await?),
+        true => Some(dictionary().await?),
         false => None,
     };
     blocking(move || Ok(romanize(&lines, ja.as_deref()))).await
 }
 
 #[tauri::command]
-pub async fn furigana_lyrics(
-    app: AppHandle,
-    lines: Vec<String>,
-) -> Result<Vec<Option<Vec<kana::Piece>>>, String> {
-    let ja = dictionary(&app).await?;
+pub async fn furigana_lyrics(lines: Vec<String>) -> Result<Vec<Option<Vec<kana::Piece>>>, String> {
+    let ja = dictionary().await?;
     let read = move |l: &String| {
         let pieces = || kana::furigana(&kana::patch(ja.tokens(l)));
         l.contains(is_han).then(pieces).flatten()

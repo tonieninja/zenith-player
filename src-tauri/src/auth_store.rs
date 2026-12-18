@@ -89,7 +89,7 @@ struct StoredCookie {
     http_only: bool,
 }
 
-fn session_path(_app: &AppHandle) -> Result<PathBuf, String> {
+fn session_path() -> Result<PathBuf, String> {
     let dir = crate::host::data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.join("ytm_session.json"))
@@ -348,7 +348,7 @@ pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
     if !has_auth_marker(&cookies) {
         return Err("no auth cookies to save".into());
     }
-    let path = session_path(&app)?;
+    let path = session_path()?;
     let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
     if let Err(e) = crate::secret_store::write_session(&path, &json) {
         let same = crate::secret_store::read_session(&path).is_ok_and(|(raw, _)| raw == json);
@@ -413,10 +413,10 @@ async fn take_session_from_webview(
 #[tauri::command]
 pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Result<bool, String> {
     main_window_only(&webview)?;
-    let path = session_path(&app)?;
+    let path = session_path()?;
     let live = take_session_from_webview(&app, Some(&path)).await?;
     if has_auth_marker(&live) {
-        let who = saved_identity(&app, &live);
+        let who = saved_identity(&live);
         adopt(live, who);
         return Ok(true);
     }
@@ -456,7 +456,7 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
             Err(e) => crate::diag::warn(format!("[zenith] moving the saved sign-in failed: {e}")),
         }
     }
-    let who = saved_identity(&app, &cookies);
+    let who = saved_identity(&cookies);
     adopt(cookies, who);
     Ok(true)
 }
@@ -464,7 +464,7 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
 #[tauri::command]
 pub async fn clear_ytm_session_store(app: AppHandle) -> Result<(), String> {
     take_session_from_webview(&app, None).await?;
-    let path = session_path(&app)?;
+    let path = session_path()?;
     if path.exists() {
         fs::remove_file(path).map_err(|e| e.to_string())?;
     }
@@ -479,8 +479,8 @@ pub fn forget_session() {
 }
 
 #[tauri::command(async)]
-pub fn forget_ytm_session_file(app: AppHandle) -> Result<(), String> {
-    let path = session_path(&app)?;
+pub fn forget_ytm_session_file() -> Result<(), String> {
+    let path = session_path()?;
     if path.exists() {
         fs::remove_file(path).map_err(|e| e.to_string())?;
     }
@@ -602,22 +602,22 @@ pub struct AccountInfo {
     active: bool,
 }
 
-fn accounts_path(_app: &AppHandle) -> Result<PathBuf, String> {
+fn accounts_path() -> Result<PathBuf, String> {
     let dir = crate::host::data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("ytm_accounts.json"))
 }
 
-fn with_accounts<R>(app: &AppHandle, f: impl FnOnce(&mut Accounts) -> R) -> Result<R, String> {
+fn with_accounts<R>(f: impl FnOnce(&mut Accounts) -> R) -> Result<R, String> {
     let mut g = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
     if g.is_none() {
-        *g = Some(crate::secret_store::load_json(&accounts_path(app)?)?.unwrap_or_default());
+        *g = Some(crate::secret_store::load_json(&accounts_path()?)?.unwrap_or_default());
     }
     let acc = g.as_mut().ok_or("accounts not loaded")?;
     Ok(f(acc))
 }
 
-fn save_accounts(app: &AppHandle, acc: &Accounts, persist: bool) -> Result<(), String> {
-    let path = accounts_path(app)?;
+fn save_accounts(acc: &Accounts, persist: bool) -> Result<(), String> {
+    let path = accounts_path()?;
     if !persist || acc.list.is_empty() {
         if path.exists() {
             fs::remove_file(path).map_err(|e| e.to_string())?;
@@ -648,8 +648,8 @@ fn same_account(
         .or_else(|| find(&|a| email.is_empty() && a.email.is_empty() && a.name == name))
 }
 
-fn saved_identity(app: &AppHandle, cookies: &[StoredCookie]) -> Identity {
-    with_accounts(app, |acc| identity_in(acc, cookies)).unwrap_or_default()
+fn saved_identity(cookies: &[StoredCookie]) -> Identity {
+    with_accounts(|acc| identity_in(acc, cookies)).unwrap_or_default()
 }
 
 fn identity_in(acc: &Accounts, cookies: &[StoredCookie]) -> Identity {
@@ -710,14 +710,13 @@ fn infos(acc: &Accounts) -> Vec<AccountInfo> {
 }
 
 #[tauri::command(async)]
-pub fn accounts_list(app: AppHandle, webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
+pub fn accounts_list(webview: tauri::Webview) -> Result<Vec<AccountInfo>, String> {
     main_window_only(&webview)?;
-    with_accounts(&app, |acc| infos(acc))
+    with_accounts(|acc| infos(acc))
 }
 
 #[tauri::command(async)]
 pub fn accounts_remember(
-    app: AppHandle,
     webview: tauri::Webview,
     name: String,
     email: String,
@@ -729,10 +728,10 @@ pub fn accounts_remember(
     if !has_auth_marker(&cookies) || name.trim().is_empty() {
         return Err("not signed in".into());
     }
-    with_accounts(&app, |acc| {
+    with_accounts(|acc| {
         let who = identity();
         let id = remember_in(acc, name.trim(), email.trim(), avatar.trim(), cookies, who);
-        save_accounts(&app, acc, persist).map(|()| id)
+        save_accounts(acc, persist).map(|()| id)
     })?
 }
 
@@ -744,7 +743,7 @@ pub fn accounts_switch(
     persist: bool,
 ) -> Result<(), String> {
     main_window_only(&webview)?;
-    let (cookies, who) = with_accounts(&app, |acc| {
+    let (cookies, who) = with_accounts(|acc| {
         let a = acc.list.iter().find(|a| a.id == id)?;
         let found = (a.cookies.clone(), a.who.clone());
         acc.active = Some(id.clone());
@@ -755,7 +754,7 @@ pub fn accounts_switch(
         return Err("no auth cookies".into());
     }
     adopt(cookies.clone(), who);
-    let path = session_path(&app)?;
+    let path = session_path()?;
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
         crate::secret_store::write_session(&path, &json)?;
@@ -767,12 +766,11 @@ pub fn accounts_switch(
             JAR_KEPT.store(true, Ordering::SeqCst);
         }
     }
-    with_accounts(&app, |acc| save_accounts(&app, acc, persist))?
+    with_accounts(|acc| save_accounts(acc, persist))?
 }
 
 #[tauri::command(async)]
 pub fn accounts_use_channel(
-    app: AppHandle,
     webview: tauri::Webview,
     channel: Identity,
     persist: bool,
@@ -782,29 +780,24 @@ pub fn accounts_use_channel(
         return Err("bad channel".into());
     }
     act_as(channel.clone());
-    with_accounts(&app, |acc| {
+    with_accounts(|acc| {
         let active = acc.active.clone();
         if let Some(a) = acc.list.iter_mut().find(|a| Some(&a.id) == active.as_ref()) {
             a.who = channel;
         }
-        save_accounts(&app, acc, persist)
+        save_accounts(acc, persist)
     })?
 }
 
 #[tauri::command(async)]
-pub fn accounts_forget(
-    app: AppHandle,
-    webview: tauri::Webview,
-    id: String,
-    persist: bool,
-) -> Result<(), String> {
+pub fn accounts_forget(webview: tauri::Webview, id: String, persist: bool) -> Result<(), String> {
     main_window_only(&webview)?;
-    with_accounts(&app, |acc| {
+    with_accounts(|acc| {
         acc.list.retain(|a| a.id != id);
         if acc.active.as_deref() == Some(id.as_str()) {
             acc.active = None;
         }
-        save_accounts(&app, acc, persist)
+        save_accounts(acc, persist)
     })?
 }
 

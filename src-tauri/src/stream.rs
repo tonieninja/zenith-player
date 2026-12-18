@@ -147,8 +147,7 @@ fn set_preferred(c: Client) {
 }
 
 fn auth() -> Option<Auth> {
-    let app = APP.get()?;
-    let mut a = Auth::from_cookie_header(&ytm_api::resolve_cookies_public(app))?;
+    let mut a = Auth::from_cookie_header(&ytm_api::resolve_cookies_public())?;
     a.data_sync_id = a.data_sync_id.or_else(|| data_sync_id(&a.cookie));
     Some(a)
 }
@@ -406,7 +405,7 @@ pub fn evict_cached_url(video_id: &str) {
     stream_proxy::remove_direct_url(video_id);
 }
 
-pub fn wipe_netscape_cookie_file(_app: &AppHandle) {
+pub fn wipe_netscape_cookie_file() {
     if let Ok(dir) = crate::host::local_data_dir() {
         let path = dir.join("bin").join("youtube-cookies.txt");
         let _ = std::fs::remove_file(path);

@@ -278,7 +278,7 @@ pub fn backup_export(
     crate::auth_store::main_window_only(&webview)?;
     let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
     let favorites: Value =
-        serde_json::from_str(&crate::prefs::favorites_load(app.clone())).unwrap_or(json!([]));
+        serde_json::from_str(&crate::prefs::favorites_load()).unwrap_or(json!([]));
     let db = crate::db::with_read(dump)?;
     let body = json!({
         "format": FORMAT,
@@ -328,11 +328,7 @@ pub struct Restored {
 }
 
 #[tauri::command(async)]
-pub fn backup_import(
-    app: AppHandle,
-    webview: tauri::Webview,
-    body: String,
-) -> Result<Restored, String> {
+pub fn backup_import(webview: tauri::Webview, body: String) -> Result<Restored, String> {
     crate::auth_store::main_window_only(&webview)?;
     let v = parse(&body)?;
     let in_prefs: Value = v["prefs"]["zenith_saved_tracks"]
@@ -340,12 +336,12 @@ pub fn backup_import(
         .and_then(|s| serde_json::from_str(s).ok())
         .unwrap_or_default();
     let favorites = merge_favorites(
-        &crate::prefs::favorites_load(app.clone()),
+        &crate::prefs::favorites_load(),
         &[&v["favorites"], &in_prefs],
     );
     let favorites = (!favorites.is_empty()).then(|| Value::from(favorites).to_string());
     if let Some(body) = &favorites {
-        crate::prefs::favorites_save(app, body.clone())?;
+        crate::prefs::favorites_save(body.clone())?;
     }
     let (skipped, ids) = if v["db"].is_object() {
         let (_, skipped, ids) = crate::db::with(|c| restore(c, &v["db"]))?;

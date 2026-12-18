@@ -374,7 +374,7 @@ fn auth_cookie_score(header: &str) -> u32 {
     .count() as u32
 }
 
-fn cookies_from_session_file(_app: &AppHandle) -> String {
+fn cookies_from_session_file() -> String {
     let Ok(dir) = crate::host::data_dir() else {
         return String::new();
     };
@@ -429,7 +429,7 @@ fn merge_cookie_headers(a: &str, b: &str) -> String {
         .join("; ")
 }
 
-fn resolve_cookies(app: &AppHandle) -> String {
+fn resolve_cookies() -> String {
     let cached = COOKIE_CACHE
         .lock()
         .ok()
@@ -438,7 +438,7 @@ fn resolve_cookies(app: &AppHandle) -> String {
     if auth_cookie_score(&cached) > 0 {
         return cached;
     }
-    let from_file = cookies_from_session_file(app);
+    let from_file = cookies_from_session_file();
     if auth_cookie_score(&from_file) > 0 {
         warm_cookie_cache(from_file.clone());
         return from_file;
@@ -467,8 +467,8 @@ pub fn replace_cookie_cache(cookie_header: String) {
     warm_cookie_cache(cookie_header);
 }
 
-pub fn resolve_cookies_public(app: &AppHandle) -> String {
-    resolve_cookies(app)
+pub fn resolve_cookies_public() -> String {
+    resolve_cookies()
 }
 
 pub fn clear_cookie_cache() {
@@ -512,9 +512,9 @@ fn play_report_auth(id: &str, cookie: &str, local: bool) -> Option<crate::player
     crate::player::Auth::from_cookie_header(cookie)
 }
 
-pub async fn report_play(app: &AppHandle, id: &str) -> Result<bool, String> {
+pub async fn report_play(id: &str) -> Result<bool, String> {
     let local = crate::local_files::bound(id).is_some();
-    let Some(auth) = play_report_auth(id, &resolve_cookies(app), local) else {
+    let Some(auth) = play_report_auth(id, &resolve_cookies(), local) else {
         return Ok(false);
     };
     let base = crate::player::playback_stats_url(id, &auth)
@@ -543,13 +543,9 @@ pub async fn report_play(app: &AppHandle, id: &str) -> Result<bool, String> {
 }
 
 #[tauri::command]
-pub async fn ytm_report_play(
-    app: AppHandle,
-    webview: tauri::Webview,
-    id: String,
-) -> Result<bool, String> {
+pub async fn ytm_report_play(webview: tauri::Webview, id: String) -> Result<bool, String> {
     crate::auth_store::main_window_only(&webview)?;
-    report_play(&app, &id).await
+    report_play(&id).await
 }
 
 #[cfg(test)]

@@ -135,7 +135,7 @@ mod imp {
 
     const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 
-    fn register(_app: &AppHandle, id: &str) -> Result<(), String> {
+    fn register(id: &str) -> Result<(), String> {
         let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
         let icon = dir.join("notify-icon.png");
         std::fs::write(&icon, include_bytes!("../icons/128x128.png")).map_err(|e| e.to_string())?;
@@ -155,7 +155,7 @@ mod imp {
             Ok(Some(n)) => Ok(Some(n)),
             _ => {
                 if !REGISTERED.swap(true, Ordering::SeqCst) {
-                    register(app, id)?;
+                    register(id)?;
                 }
                 get().map_err(|e| e.to_string())
             }
