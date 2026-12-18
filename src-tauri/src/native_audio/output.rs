@@ -920,6 +920,11 @@ fn open_cpal(decks: &[Arc<DeckOut>; 2]) -> Option<Opened> {
         crate::diag::error(format!("[zaudio] output play failed: {e}"));
         return None;
     }
+    // wyjście otwiera się od nowa po każdej pauzie, a mikser (VoiceMeeter) potrafi w tym czasie zmienić częstotliwość
+    crate::diag::log(format!(
+        "[zaudio] output {name}: {sr} Hz, {ch} ch, {:?}",
+        sup.sample_format()
+    ));
     exclusive::set_out(OutFmt {
         exclusive: false,
         rate: sr,
