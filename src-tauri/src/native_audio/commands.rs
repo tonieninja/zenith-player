@@ -192,9 +192,8 @@ pub fn zaudio_manual() {
 }
 
 #[tauri::command(async)]
-pub fn zaudio_attach(app: AppHandle) -> Value {
+pub fn zaudio_attach() -> Value {
     HEADLESS.store(false, Ordering::SeqCst);
-    let _ = app;
     headless::take_restore(snapshot())
 }
 
