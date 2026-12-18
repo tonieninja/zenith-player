@@ -27,7 +27,7 @@ mod imp {
     use super::*;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
+        CloseHandle, GetLastError, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, OPEN_EXISTING,
@@ -50,7 +50,7 @@ mod imp {
             .collect()
     }
 
-    fn pipe_name(id: &str) -> Vec<u16> {
+    pub(super) fn pipe_name(id: &str) -> Vec<u16> {
         let mut session = 0u32;
         // SAFETY: wskaźnik na lokalną zmienną, identyfikator bieżącego procesu
         unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) };
@@ -58,7 +58,7 @@ mod imp {
         wide(&format!(r"\\.\pipe\{id}.{user}.{session}"))
     }
 
-    struct Handle(isize);
+    pub(super) struct Handle(isize);
     impl Drop for Handle {
         fn drop(&mut self) {
             // SAFETY: uchwyt z CreateNamedPipeW/CreateFileW, zamykany raz
@@ -85,7 +85,7 @@ mod imp {
         }
     }
 
-    fn server(name: &[u16], first: bool) -> Option<Handle> {
+    pub(super) fn server(name: &[u16], first: bool) -> Option<Handle> {
         let flags = PIPE_ACCESS_INBOUND
             | if first {
                 FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -109,7 +109,7 @@ mod imp {
         (h != INVALID_HANDLE_VALUE).then_some(Handle(h as isize))
     }
 
-    fn send(name: &[u16]) -> bool {
+    pub(super) fn send(name: &[u16]) -> bool {
         let msg = encode();
         for _ in 0..50 {
             // SAFETY: nazwa zakończona zerem
@@ -147,6 +147,19 @@ mod imp {
         false
     }
 
+    pub(super) fn receive(h: &Handle) -> Option<(Vec<String>, String)> {
+        // SAFETY: uchwyt serwera potoku od wywołującego
+        let ok = unsafe { ConnectNamedPipe(h.0 as _, std::ptr::null_mut()) } != 0 || {
+            // SAFETY: bez warunków wstępnych
+            let e = unsafe { GetLastError() };
+            e == ERROR_PIPE_CONNECTED || e == ERROR_NO_DATA
+        };
+        let got = if ok { decode(PipeIo(h)) } else { None };
+        // SAFETY: jak wyżej
+        unsafe { DisconnectNamedPipe(h.0 as _) };
+        got
+    }
+
     pub fn claim(id: &str, on_second: Handler) -> bool {
         let name = pipe_name(id);
         let Some(first) = server(&name, true) else {
@@ -160,19 +173,29 @@ mod imp {
                     let Some(h) = pipe.take().or_else(|| server(&name, false)) else {
                         return;
                     };
-                    // SAFETY: uchwyt serwera potoku z tej pętli
-                    let ok = unsafe { ConnectNamedPipe(h.0 as _, std::ptr::null_mut()) } != 0
-                        || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-                    if ok {
-                        if let Some((args, cwd)) = decode(PipeIo(&h)) {
-                            on_second(args, cwd);
-                        }
+                    if let Some((args, cwd)) = receive(&h) {
+                        on_second(args, cwd);
                     }
-                    // SAFETY: jak wyżej
-                    unsafe { DisconnectNamedPipe(h.0 as _) };
                 }
             })
             .is_ok()
+    }
+}
+
+#[cfg(all(test, windows))]
+mod pipe_tests {
+    use super::imp::*;
+
+    #[test]
+    fn a_launch_that_wrote_and_left_before_the_listener_woke_still_arrives() {
+        let name = pipe_name(&format!(
+            "com.zenithplayer.test-early-{}",
+            std::process::id()
+        ));
+        let h = server(&name, true).expect("potok");
+        assert!(send(&name));
+        let (args, _) = receive(&h).expect("argumenty");
+        assert_eq!(args, std::env::args().collect::<Vec<_>>());
     }
 }
 
