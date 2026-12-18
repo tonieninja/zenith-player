@@ -143,36 +143,49 @@ thread_local! {
 
 fn on_event(event: &str, _payload: &serde_json::Value) {
     if event == engine::SHOW {
-        WINDOW.with(|w| w.borrow().upgrade().map(|w| w.show()));
+        WINDOW.with(|w| w.borrow().upgrade().map(|w| zenith::tray::bring_up(&w)));
     }
 }
 
-/// ZENITH_PLAY=id: gra utwór z YouTube przy głośności 0, do pomiaru pamięci i procesora silnika.
-fn play_on_start() {
-    let Ok(id) = std::env::var("ZENITH_PLAY") else {
-        return;
-    };
-    use zenith_player_lib::native_audio::{zaudio_cmd, zaudio_play, Cmd};
-    zenith_player_lib::rt::spawn(async move {
-        let url = match zenith_player_lib::stream::get_stream_url(id, None).await {
-            Ok(Some(u)) => u,
-            other => return eprintln!("strumień: {other:?}"),
-        };
-        zaudio_cmd(Cmd::Volume { v: 0.0 });
-        zaudio_cmd(Cmd::SetSrc { url });
-        if let Err(e) = zaudio_play().await {
-            eprintln!("odtwarzanie: {e}");
+/// Kolejka z ostatniego zapisu silnika; ZENITH_PLAY=id[,id…] gra podane utwory przy głośności 0 (pomiary).
+fn start_queue() {
+    use zenith_player_lib::native_audio::{self as na, headless};
+    match std::env::var("ZENITH_PLAY") {
+        Ok(ids) => {
+            na::zaudio_cmd(na::Cmd::Volume { v: 0.0 });
+            let queue: Vec<_> = ids
+                .split(',')
+                .map(|id| serde_json::json!({ "id": id }))
+                .collect();
+            headless::set_plan(serde_json::json!({ "queue": queue, "index": 0, "playing": true }));
         }
-        // ZENITH_PLAY_LOG=plik: pozycja co sekundę, bo okno z windows_subsystem nie ma konsoli
-        let Ok(log) = std::env::var("ZENITH_PLAY_LOG") else {
-            return;
-        };
-        loop {
-            let t = zenith_player_lib::native_audio::zaudio_snapshot().t;
+        Err(_) => headless::resume_saved(),
+    }
+    // okno natywne nie ma JS: przejścia, wtyczki i zapis stanu prowadzi silnik
+    na::set_headless(true);
+    // ZENITH_PLAY_LOG=plik: pozycja co sekundę, bo okno z windows_subsystem nie ma konsoli
+    if let Ok(log) = std::env::var("ZENITH_PLAY_LOG") {
+        std::thread::spawn(move || loop {
+            let t = na::zaudio_snapshot().t;
             let _ = std::fs::write(&log, format!("{t:.1}"));
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-    });
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        });
+    }
+}
+
+fn quit() {
+    zenith_player_lib::stop_engine();
+    let _ = slint::quit_event_loop();
+}
+
+/// Zamknięcie chowa okno do zasobnika, gdy wtyczka „system-tray” jest włączona (domyślnie tak), jak w Tauri.
+fn close(window: &AppWindow, tray: bool) {
+    if tray && zenith_player_lib::prefs::plugin_flag("system-tray").unwrap_or(true) {
+        let _ = window.hide();
+        engine::set_visible(false);
+    } else {
+        quit();
+    }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -180,16 +193,48 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     let window = AppWindow::new()?;
+    let first = zenith_player_lib::single::claim(
+        engine::ID,
+        Box::new(|args, cwd| {
+            let _ = slint::invoke_from_event_loop(move || {
+                if zenith_player_lib::second_launch(&args, &cwd) {
+                    on_event(engine::SHOW, &serde_json::Value::Null);
+                }
+            });
+        }),
+    );
+    if !first {
+        return Ok(());
+    }
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     apply(&window, &Tokens::dark(None));
+    let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
-    play_on_start();
+    start_queue();
+    zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
-    window.show()?;
+    let tray = zenith::tray::install(&window, quit);
+    // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
+    if !(tray && zenith_player_lib::launched_minimized(&args)) {
+        window.show()?;
+    }
+    let weak = window.as_weak();
+    window.on_close_window(move || {
+        if let Some(w) = weak.upgrade() {
+            close(&w, tray);
+        }
+    });
+    let weak = window.as_weak();
+    window.window().on_close_requested(move || {
+        if let Some(w) = weak.upgrade() {
+            close(&w, tray);
+        }
+        slint::CloseRequestResponse::KeepWindowShown
+    });
     #[cfg(windows)]
     {
         zenith::chrome::install(&window);
         lyrics_demo(&window, &Tokens::dark(None));
     }
-    slint::run_event_loop()
+    slint::run_event_loop_until_quit()
 }

@@ -1,0 +1,61 @@
+// Zasobnik jak w src-tauri/src/lib.rs (setup_tray): stan na górze, sterowanie, sesja prywatna, okno, wyjście.
+export component Tray inherits SystemTrayIcon {
+    in property <string> now-line;
+    in property <string> sleep-line;
+    in property <string> tip: "Zenith Player";
+    in property <string> play-label;
+    in property <string> prev-label;
+    in property <string> next-label;
+    in property <string> like-label;
+    in property <string> private-label;
+    in property <string> show-label;
+    in property <string> quit-label;
+    in-out property <bool> private-on;
+    callback action(string);
+    icon: @image-url("../../src-tauri/icons/32x32.png");
+    tooltip: root.tip;
+    title: "Zenith Player";
+    clicked => {
+        root.action("show");
+    }
+    Menu {
+        if root.now-line != "": MenuItem {
+            title: root.now-line;
+            enabled: false;
+        }
+        if root.sleep-line != "": MenuItem {
+            title: root.sleep-line;
+            enabled: false;
+        }
+        MenuItem {
+            title: root.play-label;
+            activated => { root.action("toggle-play"); }
+        }
+        MenuItem {
+            title: root.prev-label;
+            activated => { root.action("prev"); }
+        }
+        MenuItem {
+            title: root.next-label;
+            activated => { root.action("next"); }
+        }
+        MenuItem {
+            title: root.like-label;
+            activated => { root.action("like"); }
+        }
+        MenuItem {
+            title: root.private-label;
+            checkable: true;
+            checked <=> root.private-on;
+            activated => { root.action("private"); }
+        }
+        MenuItem {
+            title: root.show-label;
+            activated => { root.action("show"); }
+        }
+        MenuItem {
+            title: root.quit-label;
+            activated => { root.action("quit"); }
+        }
+    }
+}

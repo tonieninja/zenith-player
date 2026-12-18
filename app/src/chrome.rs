@@ -34,6 +34,7 @@ thread_local! {
     static AREAS: Cell<Areas> = Cell::default();
     static HOVER: Cell<bool> = const { Cell::new(false) };
     static PRESSED: Cell<bool> = const { Cell::new(false) };
+    static ATTACHED: Cell<bool> = const { Cell::new(false) };
     static WINDOW: Cell<Option<slint::Weak<AppWindow>>> = const { Cell::new(None) };
 }
 
@@ -82,17 +83,24 @@ pub fn install(w: &AppWindow) {
             }
         }
     });
-    w.on_close_window(|| {
-        let _ = slint::quit_event_loop();
-    });
     read_areas(w);
     WINDOW.set(Some(weak.clone()));
     attach(weak, 0);
 }
 
+/// Po każdym pokazaniu okna: start schowany w zasobniku nie ma jeszcze okna winit.
+pub fn ensure(w: &AppWindow) {
+    if !ATTACHED.get() {
+        attach(w.as_weak(), 0);
+    }
+}
+
 /// Okno winit powstaje dopiero w pętli zdarzeń, więc podklasę zakładamy, gdy ma już uchwyt.
 fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
     let Some(w) = weak.upgrade() else { return };
+    if ATTACHED.get() {
+        return;
+    }
     let Some(h) = hwnd(&w).filter(|h| !h.is_invalid()) else {
         if tries < 100 {
             slint::Timer::single_shot(std::time::Duration::from_millis(10), move || {
@@ -124,6 +132,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
             4,
         );
         let _ = SetWindowSubclass(h, Some(proc), 1, 0);
+        ATTACHED.set(true);
     }
     w.set_is_max(w.window().is_maximized());
 }
@@ -249,6 +258,11 @@ unsafe extern "system" fn proc(
             if PRESSED.replace(false) {
                 later(|w| w.invoke_toggle_maximize());
             }
+            LRESULT(0)
+        }
+        // wylogowanie albo wyłączenie systemu: proces zginie bez zamknięcia okna, więc pozycja idzie na dysk teraz
+        WM_ENDSESSION if wp.0 != 0 => {
+            zenith_player_lib::stop_engine();
             LRESULT(0)
         }
         WM_SIZE => {
