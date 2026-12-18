@@ -1644,6 +1644,7 @@ pub fn run() {
                 }
             }
             if let RunEvent::Exit = event {
+                report::closing();
                 use tauri_plugin_global_shortcut::GlobalShortcutExt;
                 let _ = app_handle.global_shortcut().unregister_all();
                 windows::save_at_exit(app_handle);

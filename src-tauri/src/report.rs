@@ -14,6 +14,7 @@ const RESTORED: usize = 300;
 const MAX_CRASHES: usize = 5;
 const MAX_CRASH_CHARS: usize = 4000;
 const CLOSED: &str = "[zenith] closed";
+const CLOSING: &str = "[zenith] closing";
 const PANIC: &str = "[panic]";
 const UI_CRASH: &str = "[ui crash]";
 
@@ -82,7 +83,7 @@ pub fn write(e: &Entry) {
 
 pub fn init(dir: &Path) {
     let mut before = read(dir);
-    let torn = before.last().is_some_and(|e| e.msg() != CLOSED);
+    let last = before.last().map(|e| e.msg().to_string());
     let early = diag::restore(before.split_off(before.len().saturating_sub(RESTORED)));
     match Disk::open(dir) {
         Ok(mut d) => {
@@ -93,8 +94,15 @@ pub fn init(dir: &Path) {
         Err(e) => diag::warn(format!("[zenith] no log file: {e}")),
     }
     early.iter().for_each(write);
-    if torn {
-        diag::warn("[zenith] the previous run ended without closing (crash, kill, update)".into());
+    match last.as_deref() {
+        Some(CLOSED) | None => {}
+        Some(CLOSING) => diag::warn(
+            "[zenith] the previous run was stopped while closing (system shutdown or a slow exit)"
+                .into(),
+        ),
+        Some(_) => diag::warn(
+            "[zenith] the previous run ended without closing (crash, kill, update)".into(),
+        ),
     }
     let safe = if crate::safe_mode::on() {
         " in safe mode"
@@ -105,6 +113,13 @@ pub fn init(dir: &Path) {
         "[zenith] started {}{safe}",
         env!("CARGO_PKG_VERSION")
     ));
+}
+
+/// Odróżnia proces ubity w trakcie zamykania, np. przez wyłączany system, od awarii w trakcie pracy.
+pub fn closing() {
+    if let Some(d) = disk().as_mut() {
+        let _ = d.write(&Entry::info(CLOSING));
+    }
 }
 
 pub fn close() {
@@ -294,6 +309,22 @@ mod tests {
         let msgs: Vec<_> = back.iter().map(Entry::msg).collect();
         assert_eq!(msgs, ["one\ntwo", CLOSED]);
         drop(d);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_run_killed_while_closing_is_not_called_a_crash() {
+        let dir = tmp("closing");
+        let mut d = Disk::open(&dir).unwrap();
+        d.write(&Entry::info(CLOSING)).unwrap();
+        drop(d);
+        init(&dir);
+        *disk() = None;
+        let msgs: Vec<String> = diag::diag_logs(None)
+            .iter()
+            .map(|e| e.msg().to_string())
+            .collect();
+        assert!(msgs.iter().any(|m| m.contains("stopped while closing")));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
