@@ -81,13 +81,12 @@ pub(crate) fn video_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-pub fn clamp_lines(lines: Vec<String>, max: usize) -> Vec<String> {
-    if lines.len() <= max {
-        return lines;
+pub fn clamp_lines(mut lines: Vec<String>, max: usize) -> Vec<String> {
+    if lines.len() > max {
+        lines.truncate(max);
+        lines[max - 1].push('…');
     }
-    let mut out: Vec<String> = lines[..max - 1].to_vec();
-    out.push(lines[max - 1..].join(" "));
-    out
+    lines
 }
 
 pub fn install(w: &AppWindow) {
@@ -446,10 +445,7 @@ mod tests {
     #[test]
     fn title_keeps_two_lines_and_times_read_like_the_web() {
         let l = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(
-            clamp_lines(l(&["a b", "c", "d e"]), 2),
-            l(&["a b", "c d e"])
-        );
+        assert_eq!(clamp_lines(l(&["a b", "c", "d e"]), 2), l(&["a b", "c…"]));
         assert_eq!(clamp_lines(l(&["a"]), 2), l(&["a"]));
         assert_eq!(time(125.9), "2:05");
         assert_eq!(time(3725.0), "1:02:05");

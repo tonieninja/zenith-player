@@ -18,6 +18,7 @@ pub mod paint;
 pub mod player;
 pub mod playerview;
 pub mod queue;
+pub mod results;
 pub mod shell;
 pub mod shot;
 pub mod theme;

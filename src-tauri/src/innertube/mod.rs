@@ -18,6 +18,7 @@ use crate::scrobble_clean::credited_artist;
 pub mod channels;
 pub mod cover;
 pub mod credits;
+mod find;
 pub mod guess;
 mod parse;
 pub mod releases;
@@ -33,6 +34,7 @@ use parse::{
     PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
 };
 
+pub use find::{search_filter_native, search_page_native, suggestions_native};
 pub use parse::UPLOADED_TYPE;
 
 const ORIGIN: &str = "https://music.youtube.com";
