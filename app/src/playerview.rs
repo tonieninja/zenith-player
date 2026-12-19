@@ -129,7 +129,11 @@ pub fn install(w: &AppWindow) {
         headless::jump(index + 1 + i.max(0) as usize);
         crate::player::poke();
     });
-    p.on_action(|_| {});
+    p.on_action(|a| {
+        if a == "save" {
+            crate::favorites::toggle();
+        }
+    });
 }
 
 pub fn on_tick(w: &AppWindow, track: &Value) {
@@ -141,6 +145,7 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
     });
     if track_changed {
         crate::comments::on_track(w, &id);
+        crate::favorites::on_track(w, track);
         on_track(w, track, id);
         related(w);
     }

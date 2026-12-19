@@ -5,6 +5,7 @@ pub mod chrome;
 pub mod comments;
 pub mod covers;
 pub mod engine;
+pub mod favorites;
 pub mod home;
 pub mod hotkeys;
 pub mod karaoke;
