@@ -134,6 +134,16 @@ pub fn today_local() -> Result<(i32, u32, u32), String> {
     })
 }
 
+pub fn local_offset() -> Result<i64, String> {
+    with_read(|c| {
+        c.query_row(
+            "SELECT CAST(strftime('%s','now','localtime') AS INTEGER) - CAST(strftime('%s','now') AS INTEGER)",
+            [],
+            |r| r.get(0),
+        )
+    })
+}
+
 #[tauri::command(async)]
 pub fn lib_collection_save(
     id: Option<i64>,
