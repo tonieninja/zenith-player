@@ -844,6 +844,7 @@ fn pick_country(w: &AppWindow, anchor: [f32; 4]) {
             section: "".into(),
             label: label.into(),
             hint: "".into(),
+            danger: false,
         })
         .collect();
     let wide = anchor[2].max(200.0);
@@ -905,8 +906,7 @@ fn own_arrived(gen: u64, own: Vec<Value>, state: Option<&'static str>) {
 fn release_card(r: &Value, now_ms: i64) -> Value {
     let mut t = r.clone();
     let released = r["released"].as_i64().unwrap_or(0);
-    let (days, mins) = crate::icu::since(released, now_ms, 0);
-    let when = crate::icu::ago(days, mins, &lang());
+    let when = crate::ago::ago_at(released, &lang(), now_ms, crate::ago::local_offset());
     let kind = r["kind"].as_str().unwrap_or("");
     let note: Vec<&str> = [kind, when.as_str()]
         .into_iter()

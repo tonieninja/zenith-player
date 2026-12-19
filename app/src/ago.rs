@@ -120,14 +120,18 @@ thread_local! {
     static OFFSET: Cell<Option<i64>> = const { Cell::new(None) };
 }
 
-pub fn ago(at_ms: i64) -> String {
-    let offset = OFFSET.with(|o| {
+pub fn local_offset() -> i64 {
+    OFFSET.with(|o| {
         o.get().unwrap_or_else(|| {
             let v = zp::local_offset().unwrap_or(0);
             o.set(Some(v));
             v
         })
-    });
+    })
+}
+
+pub fn ago(at_ms: i64) -> String {
+    let offset = local_offset();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
