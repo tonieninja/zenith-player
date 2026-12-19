@@ -119,6 +119,12 @@ pub fn render(w: &AppWindow) {
     b.set_h(text_h);
 }
 
+/// Nowe kolory motywu: logo ma gradient z tokenów, więc rysuje się od nowa.
+pub fn retheme(w: &AppWindow, t: &Tokens) {
+    TOKENS.with(|c| *c.borrow_mut() = Some(t.clone()));
+    render(w);
+}
+
 pub fn install(w: &AppWindow, t: &Tokens) {
     TOKENS.with(|c| *c.borrow_mut() = Some(t.clone()));
     let weak = w.as_weak();

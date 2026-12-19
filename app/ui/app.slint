@@ -222,11 +222,47 @@ export component AppWindow inherits Window {
     property <length> mid-x: root.width / 2;
     property <length> glow-y1: root.height * 0.18;
     property <length> glow-y2: root.height * 0.82;
-    Rectangle {
+    if !Theme.palette && !Theme.cover-theme: Rectangle {
         background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
     }
-    Rectangle {
+    if !Theme.palette && !Theme.cover-theme: Rectangle {
         background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
+    }
+    // :root[data-palette]: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
+    property <float> fw: root.width / 1px;
+    property <float> fh: root.height / 1px;
+    property <length> pal-r1: sqrt(pow(root.fw * 0.88, 2) + pow(root.fh * 0.94, 2)) * 0.44 * 1px;
+    property <length> pal-x1: root.width * 0.12;
+    property <length> pal-y1: root.height * 0.06;
+    property <length> pal-r2: sqrt(pow(root.fw * 0.9, 2) + pow(root.fh * 0.88, 2)) * 0.42 * 1px;
+    property <length> pal-x2: root.width * 0.9;
+    property <length> pal-y2: root.height * 0.88;
+    property <length> mesh-r1: sqrt(pow(root.fw * 0.82, 2) + pow(root.fh * 0.78, 2)) * 0.42 * 1px;
+    property <length> mesh-x1: root.width * 0.18;
+    property <length> mesh-y1: root.height * 0.22;
+    property <length> mesh-r2: sqrt(pow(root.fw * 0.82, 2) + pow(root.fh * 0.78, 2)) * 0.38 * 1px;
+    property <length> mesh-x2: root.width * 0.82;
+    property <length> mesh-y2: root.height * 0.78;
+    if Theme.palette: Rectangle {
+        background: @radial-gradient(circle root.pal-r1 at root.pal-x1 root.pal-y1, Theme.primary.with-alpha(0.2) 0%, Theme.primary.with-alpha(0) 100%);
+    }
+    if Theme.palette: Rectangle {
+        background: @radial-gradient(circle root.pal-r2 at root.pal-x2 root.pal-y2, Theme.accent-2.with-alpha(0.18) 0%, Theme.accent-2.with-alpha(0) 100%);
+    }
+    // has-cover-theme: elipsa poświaty u góry i dwie plamy --theme-mesh
+    if Theme.cover-theme: Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        source: Theme.ambient;
+        image-fit: fill;
+    }
+    if Theme.cover-theme: Rectangle {
+        background: @radial-gradient(circle root.mesh-r1 at root.mesh-x1 root.mesh-y1, Theme.mesh-1 0%, Theme.mesh-1.with-alpha(0) 100%);
+    }
+    if Theme.cover-theme: Rectangle {
+        background: @radial-gradient(circle root.mesh-r2 at root.mesh-x2 root.mesh-y2, Theme.mesh-2 0%, Theme.mesh-2.with-alpha(0) 100%);
     }
     if Nav.tab == "home": HomeView {
         x: root.sidebar-w;

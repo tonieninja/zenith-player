@@ -1,0 +1,491 @@
+// Wygląd z ustawień: appearance.ts (motyw, kolory, palety, akcent systemu) i coverTheme.ts (kolory z okładki).
+use crate::theme::{self, clamp_l, rgb, Rgba, Tokens};
+use crate::ui::{AppWindow, Theme};
+use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
+use std::cell::{Cell, RefCell};
+use zenith_player_lib::{self as zp, prefs};
+
+// palettes.ts: kolor przycisków, akcent i barwa paneli
+const PALETTES: [(&str, u32, u32, u32); 22] = [
+    ("miku", 0x39c5bb, 0xe12885, 0x1fa39a),
+    ("teto", 0xe8455f, 0xff9aa8, 0xa32a44),
+    ("rinlen", 0xffcc11, 0xff8a3d, 0xb8860b),
+    ("luka", 0xffa9c6, 0xe8b04b, 0xb04a78),
+    ("kaito", 0x4d8dff, 0x39d0e6, 0x1c4fb8),
+    ("meiko", 0xf0524a, 0xe0a06a, 0x8c2a20),
+    ("gumi", 0x9bd24a, 0xff9a3c, 0x4f8f22),
+    ("aurora", 0x5ef2b0, 0x8f8bff, 0x0f7a6a),
+    ("nocturne", 0x9aa5ff, 0xc98bff, 0x3236a0),
+    ("sakura", 0xffb3d1, 0xff6f9f, 0xc2608f),
+    ("neon", 0xff4fd8, 0x3df0ff, 0x6a1fb8),
+    ("laguna", 0x5cc8ff, 0x2dd4bf, 0x0b6390),
+    ("magma", 0xff8a4c, 0xff4d4d, 0x9c3010),
+    ("matcha", 0xb9d48f, 0x7fb069, 0x5f7f3a),
+    ("espresso", 0xe2b98a, 0xc98b5a, 0x7d4d28),
+    ("lavanda", 0xcdbcff, 0xa78bfa, 0x6d5bb0),
+    ("cola", 0xff5d73, 0xd9896a, 0x641826),
+    ("terminal", 0x5dff7a, 0xb6ff5d, 0x127a2e),
+    ("mango", 0xffc04d, 0xff7a59, 0xa0660f),
+    ("kobalt", 0x7fa6ff, 0x4df0d0, 0x1f3fb0),
+    ("candy", 0x9be7ff, 0xffa6e6, 0xa85fd0),
+    ("titan", 0xc7d2df, 0x86a8cc, 0x5d6f86),
+];
+
+thread_local! {
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+    // kolor okładki po mainColor/vividColor albo średniej; None to brak okładki lub sama czerń i biel
+    static COVER: Cell<Option<[u8; 3]>> = const { Cell::new(None) };
+    // motyw systemu z winit; None, zanim okno go poda
+    static SYSTEM_LIGHT: Cell<Option<bool>> = const { Cell::new(None) };
+    static SYSTEM_ACCENT: RefCell<Option<Option<Rgba>>> = const { RefCell::new(None) };
+}
+
+fn hex(s: &str) -> Option<Rgba> {
+    let d = s.trim().strip_prefix('#')?;
+    (d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| rgb(u32::from_str_radix(d, 16).unwrap_or(0)))
+}
+
+fn stored(key: &str) -> Option<Rgba> {
+    prefs::value(key).as_deref().and_then(hex)
+}
+
+pub fn is_light() -> bool {
+    match prefs::value("zenith_theme").as_deref() {
+        Some("light") => true,
+        // zenith_theme_light to ostatni wynik z okna webowego, zanim winit poda motyw systemu
+        Some("system") => SYSTEM_LIGHT
+            .get()
+            .unwrap_or_else(|| prefs::value("zenith_theme_light").as_deref() == Some("1")),
+        _ => false,
+    }
+}
+
+fn palette(source: &str) -> Option<(Rgba, Rgba, Rgba)> {
+    PALETTES
+        .iter()
+        .find(|p| p.0 == source)
+        .map(|p| (rgb(p.1), rgb(p.2), rgb(p.3)))
+}
+
+fn source() -> String {
+    let v = prefs::value("zenith_color_source").unwrap_or_default();
+    match v.as_str() {
+        "cover" | "system" => v,
+        s if palette(s).is_some() => v,
+        _ => "own".into(),
+    }
+}
+
+fn system_accent() -> Option<Rgba> {
+    SYSTEM_ACCENT.with(|c| {
+        *c.borrow_mut().get_or_insert_with(|| {
+            zp::system_accent()
+                .as_deref()
+                .and_then(hex)
+                .or_else(|| stored("zenith_system_accent"))
+        })
+    })
+}
+
+/// Kolory z okładki: gdy źródłem jest okładka albo działa poświata, a gotowa paleta ich nie zastępuje.
+pub fn cover_applies() -> bool {
+    let src = source();
+    src == "cover" || (prefs::plugin_on("ambient-glow") && palette(&src).is_none())
+}
+
+fn glow_on() -> bool {
+    prefs::plugin_on("ambient-glow")
+}
+
+fn mixc(c: [u8; 3], to: f32, k: [f32; 3]) -> Rgba {
+    let m = |v: u8, k: f32| (f32::from(v) + (to - f32::from(v)) * k).round() / 255.0;
+    Rgba {
+        r: m(c[0], k[0]),
+        g: m(c[1], k[1]),
+        b: m(c[2], k[2]),
+        a: 1.0,
+    }
+}
+
+fn to_rgba(c: [u8; 3]) -> Rgba {
+    mixc(c, 0.0, [0.0; 3])
+}
+
+/// lighten: 72% koloru i 28% bieli, jak --user-accent z drugiego koloru.
+fn lighten(c: Rgba) -> Rgba {
+    let m = |v: f32| ((v * 255.0 * 0.72 + 255.0 * 0.28).round()) / 255.0;
+    Rgba {
+        r: m(c.r),
+        g: m(c.g),
+        b: m(c.b),
+        a: 1.0,
+    }
+}
+
+fn hsl_parts(c: Rgba) -> (f64, f64) {
+    let (r, g, b) = (f64::from(c.r), f64::from(c.g), f64::from(c.b));
+    let max = r.max(g).max(b);
+    let d = max - r.min(g).min(b);
+    let l = max - d / 2.0;
+    if d == 0.0 {
+        return (0.0, 0.0);
+    }
+    let h = if max == r {
+        (g - b) / d + 6.0
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
+    ((h * 60.0) % 360.0, d / (1.0 - (2.0 * l - 1.0).abs()))
+}
+
+fn luminance(rgb: [f64; 3]) -> f64 {
+    let lin = |v: f64| {
+        if v <= 10.0 {
+            v / 3295.0
+        } else {
+            ((v / 255.0 + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    lin(rgb[0]) * 0.2126 + lin(rgb[1]) * 0.7152 + lin(rgb[2]) * 0.0722
+}
+
+/// tintSurface: barwa dla jednej powierzchni; jasność zostaje prawie taka sama, więc tekst zostaje czytelny.
+pub fn tint_surface(surface: Rgba, tint: Rgba, light: bool) -> Rgba {
+    let (h, s) = hsl_parts(tint);
+    let rgb = [surface.r, surface.g, surface.b].map(|v| (f64::from(v) * 255.0).round());
+    let at = |l: f64| {
+        let a = s.min(1.0) * 0.8 * l.min(1.0 - l);
+        [0.0, 8.0, 4.0].map(|n: f64| {
+            let k = (n + h / 30.0) % 12.0;
+            (255.0 * (l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0))).round()
+        })
+    };
+    let max = rgb[0].max(rgb[1]).max(rgb[2]);
+    let min = rgb[0].min(rgb[1]).min(rgb[2]);
+    let mut l = (max + min) / 510.0 + if light { -0.02 } else { 0.02 };
+    let was = luminance(rgb);
+    if light {
+        while l < 1.0 && luminance(at(l)) < was * 0.96 {
+            l += 0.004;
+        }
+    } else {
+        while l > 0.02 && luminance(at(l)) > was.max(0.004) {
+            l -= 0.004;
+        }
+    }
+    let [r, g, b] = at(l).map(|v| (v.clamp(0.0, 255.0) / 255.0) as f32);
+    Rgba {
+        r,
+        g,
+        b,
+        a: surface.a,
+    }
+}
+
+/// Tokeny motywu z ustawień i okładki; skórki (coral, fjord, pixel, contrast) jeszcze nie.
+pub fn tokens() -> Tokens {
+    let light = is_light();
+    let src = source();
+    let pal = palette(&src);
+    let sys = if src == "system" {
+        system_accent()
+    } else {
+        None
+    };
+    let secondary = pal
+        .map(|p| p.1)
+        .or(sys)
+        .or_else(|| stored("zenith_color_secondary"));
+    let primary = pal.map(|p| p.0).or_else(|| stored("zenith_color_primary"));
+    let cover = COVER.get().filter(|_| cover_applies());
+    // --cover-accent wygrywa z --user-accent: lekko rozjaśniona okładka i jej przyciemniona wersja
+    let accent = cover
+        .map(|c| (mixc(c, 255.0, [0.15, 0.12, 0.1]), mixc(c, 0.0, [0.25; 3])))
+        .or_else(|| secondary.map(|s| (lighten(s), s)));
+    let mut t = if light {
+        Tokens::light(accent)
+    } else {
+        Tokens::dark(accent)
+    };
+    if let Some(p) = primary {
+        t.primary = if light {
+            clamp_l(p, 0.0, 0.5)
+        } else {
+            clamp_l(p, 0.66, 1.0)
+        };
+    }
+    let tint = match src.as_str() {
+        "cover" => cover.map(to_rgba),
+        "system" => sys,
+        _ => pal.map(|p| p.2),
+    };
+    if let Some(tint) = tint {
+        for s in [
+            &mut t.bg,
+            &mut t.bg_low,
+            &mut t.bar,
+            &mut t.raised,
+            &mut t.raised_2,
+        ] {
+            *s = tint_surface(*s, tint, light);
+        }
+    }
+    t
+}
+
+/// Poświata z okładki (has-cover-theme): elipsa 85% × 60% u góry okna, 45% koloru do 72% promienia.
+fn ambient_image(c: [u8; 3]) -> Image {
+    // gradient jest gładki, więc wystarczy mały obraz rozciągnięty na okno
+    let (w, h) = (128u32, 80u32);
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
+    for (i, px) in buf.make_mut_slice().iter_mut().enumerate() {
+        let x = (i as u32 % w) as f32 + 0.5;
+        let y = (i as u32 / w) as f32 + 0.5;
+        let dx = (x / w as f32 - 0.5) / 0.85;
+        let dy = (y / h as f32) / 0.6;
+        let t = (dx * dx + dy * dy).sqrt() / 0.72;
+        let a = (0.45 * (1.0 - t).max(0.0) * 255.0).round() as u8;
+        *px = Rgba8Pixel {
+            r: c[0],
+            g: c[1],
+            b: c[2],
+            a,
+        };
+    }
+    Image::from_rgba8(buf)
+}
+
+/// Nakłada tokeny i tła na okno.
+pub fn paint(window: &AppWindow, t: &Tokens) {
+    let g = window.global::<Theme>();
+    g.set_dark(t.dark);
+    g.set_ink(t.ink.to_slint());
+    g.set_shade(t.shade);
+    g.set_lift(t.lift);
+    g.set_bg(t.bg.to_slint());
+    g.set_bg_low(t.bg_low.to_slint());
+    g.set_bar(t.bar.to_slint());
+    g.set_raised(t.raised.to_slint());
+    g.set_raised_2(t.raised_2.to_slint());
+    g.set_text_strong(t.text_strong.to_slint());
+    g.set_text_primary(t.text_primary.to_slint());
+    g.set_text_secondary(t.text_secondary.to_slint());
+    g.set_text_muted(t.text_muted.to_slint());
+    g.set_danger(t.danger.to_slint());
+    g.set_ok(t.ok.to_slint());
+    g.set_warn(t.warn.to_slint());
+    g.set_primary(t.primary.to_slint());
+    g.set_on_primary(t.on_primary.to_slint());
+    let edge = rgb(if t.dark { 0 } else { 0xffffff });
+    g.set_primary_2(theme::mix(t.primary, 0.87, edge).to_slint());
+    g.set_accent_1(t.accent_1.to_slint());
+    g.set_accent_2(t.accent_2.to_slint());
+    g.set_accent_fill(t.accent_fill.to_slint());
+    g.set_on_accent(t.on_accent.to_slint());
+    let cover = COVER.get().filter(|_| cover_applies());
+    let pal = palette(&source()).is_some();
+    // tło .glass-static-backdrop z nakładką .glass-overlay-dark; paleta i okładka mają własne warianty
+    let (glass, over) = match (cover.is_some(), pal) {
+        (true, _) => ([0.94, 0.98], [0.12, 0.75]),
+        (_, true) => ([1.0, 1.0], [0.4, 0.85]),
+        _ => ([0.94, 0.98], [0.4, 0.85]),
+    };
+    let back: Vec<slint::Color> = theme::backdrop(t, glass, over)
+        .iter()
+        .map(|c| c.to_slint())
+        .collect();
+    g.set_back(slint::ModelRc::new(slint::VecModel::from(back)));
+    g.set_palette(pal && cover.is_none());
+    g.set_cover_theme(cover.is_some());
+    let glow = cover.filter(|_| glow_on());
+    g.set_ambient(glow.map(ambient_image).unwrap_or_default());
+    g.set_mesh_1(
+        glow.map_or(Rgba::default(), |c| to_rgba(c).alpha(0.24))
+            .to_slint(),
+    );
+    g.set_mesh_2(
+        glow.map_or(Rgba::default(), |c| mixc(c, 255.0, [0.3; 3]).alpha(0.12))
+            .to_slint(),
+    );
+    let font = prefs::value("zenith_font").unwrap_or_default();
+    let font: String = font
+        .chars()
+        .filter(|c| c.is_alphanumeric() || " .+&_-".contains(*c))
+        .take(80)
+        .collect();
+    g.set_font(if font.trim().is_empty() {
+        "Segoe UI Variable Display".into()
+    } else {
+        font.trim().into()
+    });
+}
+
+fn repaint() {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        let t = tokens();
+        paint(&w, &t);
+        crate::brand::retheme(&w, &t);
+    }
+}
+
+/// Motyw systemu z winit (start i ThemeChanged); liczy się tylko przy ustawieniu „jak w systemie”.
+pub fn system_theme(light: bool) {
+    if SYSTEM_LIGHT.replace(Some(light)) != Some(light)
+        && prefs::value("zenith_theme").as_deref() == Some("system")
+    {
+        repaint();
+    }
+}
+
+/// mainColor: najmocniejsza barwa w 12 przedziałach z sąsiadami; szare okładki nie mają akcentu.
+pub fn main_color(px: &[u8]) -> Option<[f64; 3]> {
+    const HUES: usize = 12;
+    let mut bins = [[0.0f64; 4]; HUES];
+    for p in px.as_chunks::<4>().0 {
+        let [r, g, b, a] = [p[0], p[1], p[2], p[3]].map(f64::from);
+        let max = r.max(g).max(b);
+        let d = max - r.min(g).min(b);
+        if a < 40.0 || max < 40.0 || d == 0.0 {
+            continue;
+        }
+        let h = hue(r, g, b, max, d);
+        let w = (d / max).powi(2);
+        let bin = &mut bins[(h / 6.0 * HUES as f64).round() as usize % HUES];
+        for (k, v) in [r, g, b, 1.0].into_iter().enumerate() {
+            bin[k] += v * w;
+        }
+    }
+    let wide: Vec<[f64; 4]> = (0..HUES)
+        .map(|i| {
+            let (a, b, c) = (bins[i], bins[(i + 1) % HUES], bins[(i + HUES - 1) % HUES]);
+            [0, 1, 2, 3].map(|k| a[k] + b[k] + c[k])
+        })
+        .collect();
+    let best = wide
+        .iter()
+        .fold(wide[0], |a, b| if b[3] > a[3] { *b } else { a });
+    if best[3] < (px.len() / 4) as f64 / 100.0 {
+        return None;
+    }
+    Some([0, 1, 2].map(|k| (best[k] / best[3]).round()))
+}
+
+fn hue(r: f64, g: f64, b: f64, max: f64, d: f64) -> f64 {
+    if max == r {
+        ((g - b) / d + 6.0) % 6.0
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    }
+}
+
+/// vividColor: ten sam odcień z nasyceniem co najmniej 0,8 i pełną jasnością.
+pub fn vivid_color(c: [f64; 3]) -> Option<[f64; 3]> {
+    let [r, g, b] = c;
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    if max == 0.0 || (max - min) / max < 0.08 {
+        return None;
+    }
+    let d = max - min;
+    let h = hue(r, g, b, max, d);
+    let s = ((max - min) / max).max(0.8);
+    let x = 1.0 - ((h % 2.0) - 1.0).abs();
+    let pick = [
+        [1.0, x, 0.0],
+        [x, 1.0, 0.0],
+        [0.0, 1.0, x],
+        [0.0, x, 1.0],
+        [x, 0.0, 1.0],
+        [1.0, 0.0, x],
+    ];
+    let [cr, cg, cb] = pick[h.floor() as usize % 6];
+    Some([cr, cg, cb].map(|v| (255.0 * (1.0 - s + s * v)).round()))
+}
+
+/// averageOf: średnia bez prawie czarnych i białych pikseli, rozjaśniona do połowy, żeby szary nie wyglądał na wyłączony.
+fn average_of(px: &[u8]) -> Option<[f64; 3]> {
+    let (mut sum, mut n) = ([0.0f64; 3], 0.0);
+    for p in px.as_chunks::<4>().0 {
+        let [r, g, b, a] = [p[0], p[1], p[2], p[3]].map(f64::from);
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        if a < 40.0 || !(24.0..=230.0).contains(&lum) {
+            continue;
+        }
+        sum = [sum[0] + r, sum[1] + g, sum[2] + b];
+        n += 1.0;
+    }
+    (n > 0.0).then(|| sum.map(|v| (v / n + (255.0 - v / n) * 0.5).round()))
+}
+
+/// Kolor okładki z pikseli RGBA 32 × 32, jak applyCoverTheme.
+pub fn cover_color(px: &[u8]) -> Option<[u8; 3]> {
+    let main = main_color(px);
+    let color = match (main, main.and_then(vivid_color)) {
+        // sam kolor z ciemnej okładki jest na akcencie brudny, więc idzie do połowy w stronę czystej barwy
+        (Some(m), Some(v)) => Some([0, 1, 2].map(|i| (m[i] + (v[i] - m[i]) * 0.5).round())),
+        _ => average_of(px),
+    };
+    color.map(|c| c.map(|v| v.clamp(0.0, 255.0) as u8))
+}
+
+/// Nowa okładka grającego utworu (None: brak albo bez koloru); przelicza motyw tylko przy zmianie.
+pub fn set_cover(c: Option<[u8; 3]>) {
+    if COVER.replace(c) != c && cover_applies() {
+        repaint();
+    }
+}
+
+/// Pierwsze nałożenie po starcie silnika (ustawienia są w bazie); tokeny bierze też logo.
+pub fn install(w: &AppWindow) -> Tokens {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let t = tokens();
+    paint(w, &t);
+    t
+}
+
+/// Motyw systemu znany dopiero po pokazaniu okna.
+pub fn after_show(w: &AppWindow) {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    if let Some(t) = w.window().with_winit_window(|ww| ww.theme()).flatten() {
+        system_theme(t == winit::window::Theme::Light);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tint_keeps_surface_brightness() {
+        let bg = rgb(0x0a0b10);
+        let t = tint_surface(bg, rgb(0x1fa39a), false);
+        let y = |c: Rgba| luminance([c.r, c.g, c.b].map(|v| f64::from(v) * 255.0));
+        assert!(y(t) <= y(bg).max(0.004) + 1e-9);
+        assert!(t.g > t.r, "barwa Miku idzie w zieleń");
+        let light = tint_surface(rgb(0xf6f7fb), rgb(0x1fa39a), true);
+        assert!(y(light) >= y(rgb(0xf6f7fb)) * 0.96);
+    }
+
+    #[test]
+    fn cover_color_picks_the_strong_hue() {
+        // pół okładki czerwone, pół szare: akcent czerwony, nie brązowa średnia
+        let mut px = Vec::new();
+        for i in 0..1024 {
+            px.extend_from_slice(if i % 2 == 0 {
+                &[200, 30, 30, 255]
+            } else {
+                &[90, 90, 90, 255]
+            });
+        }
+        let c = cover_color(&px).unwrap();
+        assert!(c[0] > 200 && c[1] < 40, "{c:?}");
+        // sama szarość: rozjaśniona średnia
+        let grey: Vec<u8> = (0..1024).flat_map(|_| [100, 100, 100, 255]).collect();
+        assert_eq!(cover_color(&grey), Some([178, 178, 178]));
+    }
+}

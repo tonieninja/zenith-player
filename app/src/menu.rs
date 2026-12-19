@@ -72,6 +72,9 @@ pub fn install(w: &AppWindow) {
             }
             // shortcut: zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
             WindowEvent::Resized(_) => close(&w),
+            WindowEvent::ThemeChanged(t) => {
+                crate::appearance::system_theme(*t == winit::window::Theme::Light)
+            }
             _ => {}
         }
         EventResult::Propagate

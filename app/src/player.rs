@@ -147,19 +147,21 @@ fn load_cover(url: String, px: u32) {
             true => None,
             false => cover_cache::get(px, url.clone()).await.ok(),
         };
-        let img = bytes.and_then(|b| {
-            let rgba = image::load_from_memory(&b).ok()?.into_rgba8();
-            Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-            ))
+        let rgba = bytes.and_then(|b| Some(image::load_from_memory(&b).ok()?.into_rgba8()));
+        // coverPixels: okładka zmniejszona do 32 × 32 daje kolor motywu
+        let color = rgba.as_ref().and_then(|r| {
+            let small = image::imageops::resize(r, 32, 32, image::imageops::FilterType::Triangle);
+            crate::appearance::cover_color(small.as_raw())
+        });
+        let img = rgba.map(|r| {
+            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(r.as_raw(), r.width(), r.height())
         });
         let _ = slint::invoke_from_event_loop(move || {
             // inny utwór zdążył zacząć grać, zanim okładka doszła
             if SHOWN.with(|s| s.borrow().cover_url != url) {
                 return;
             }
+            crate::appearance::set_cover(color);
             with_window(|w| {
                 let now = w.global::<Now>();
                 now.set_has_cover(true);

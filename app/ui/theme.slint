@@ -29,6 +29,13 @@ export global Theme {
     in property <color> accent-2: #4d8cff;
     in property <color> accent-fill: #4d8cff;
     in property <color> on-accent: #0a0c12;
+    // :root[data-palette] i has-cover-theme: własne warianty tła okna
+    in property <bool> palette;
+    in property <bool> cover-theme;
+    // poświata z okładki (elipsa u góry) jako mały obraz i dwie plamy --theme-mesh
+    in property <image> ambient;
+    in property <color> mesh-1;
+    in property <color> mesh-2;
     in property <string> font: "Segoe UI Variable Display";
     in property <string> lyrics-font: "Outfit";
 

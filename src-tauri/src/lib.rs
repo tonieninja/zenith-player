@@ -90,6 +90,7 @@ pub mod stream;
 mod stream_head;
 mod stream_proxy;
 mod system_color;
+pub use system_color::system_accent;
 mod takeout;
 mod thumbbar;
 mod transfer;

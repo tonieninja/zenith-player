@@ -3,40 +3,7 @@
 use slint::ComponentHandle;
 use zenith::engine;
 use zenith::theme::Tokens;
-use zenith::ui::{AppWindow, Theme};
-
-fn apply(window: &AppWindow, t: &Tokens) {
-    let g = window.global::<Theme>();
-    g.set_dark(t.dark);
-    g.set_ink(t.ink.to_slint());
-    g.set_shade(t.shade);
-    g.set_lift(t.lift);
-    g.set_bg(t.bg.to_slint());
-    g.set_bg_low(t.bg_low.to_slint());
-    g.set_bar(t.bar.to_slint());
-    g.set_raised(t.raised.to_slint());
-    g.set_raised_2(t.raised_2.to_slint());
-    g.set_text_strong(t.text_strong.to_slint());
-    g.set_text_primary(t.text_primary.to_slint());
-    g.set_text_secondary(t.text_secondary.to_slint());
-    g.set_text_muted(t.text_muted.to_slint());
-    g.set_danger(t.danger.to_slint());
-    g.set_ok(t.ok.to_slint());
-    g.set_warn(t.warn.to_slint());
-    g.set_primary(t.primary.to_slint());
-    g.set_on_primary(t.on_primary.to_slint());
-    let edge = zenith::theme::rgb(if t.dark { 0 } else { 0xffffff });
-    let back: Vec<slint::Color> = zenith::theme::backdrop(t)
-        .iter()
-        .map(|c| c.to_slint())
-        .collect();
-    g.set_back(slint::ModelRc::new(slint::VecModel::from(back)));
-    g.set_primary_2(zenith::theme::mix(t.primary, 0.87, edge).to_slint());
-    g.set_accent_1(t.accent_1.to_slint());
-    g.set_accent_2(t.accent_2.to_slint());
-    g.set_accent_fill(t.accent_fill.to_slint());
-    g.set_on_accent(t.on_accent.to_slint());
-}
+use zenith::ui::AppWindow;
 
 #[cfg(windows)]
 fn hwnd(w: &slint::Window) -> Option<windows::Win32::Foundation::HWND> {
@@ -228,11 +195,10 @@ fn main() -> Result<(), slint::PlatformError> {
         return Ok(());
     }
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
-    let tokens = Tokens::dark(None);
-    apply(&window, &tokens);
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
     // ustawienia leżą w bazie, którą otwiera dopiero start silnika
+    let tokens = zenith::appearance::install(&window);
     zenith::shell::install(&window);
     zenith::home::install(&window);
     zenith::playerview::install(&window);
@@ -261,6 +227,7 @@ fn main() -> Result<(), slint::PlatformError> {
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;
+        zenith::appearance::after_show(&window);
     }
     let weak = window.as_weak();
     window.on_close_window(move || {

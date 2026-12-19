@@ -1,4 +1,5 @@
 pub mod ago;
+pub mod appearance;
 pub mod blur;
 pub mod brand;
 #[cfg(windows)]

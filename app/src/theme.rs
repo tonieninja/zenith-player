@@ -1,6 +1,6 @@
 // Kolory motywu liczone tak jak w src/theme.css: oklch(from …) i color-mix(in srgb …) przeglądarki.
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rgba {
     pub r: f32,
     pub g: f32,
@@ -51,14 +51,14 @@ pub fn mix(a: Rgba, p: f32, b: Rgba) -> Rgba {
 
 /// Tło okna z .glass-static-backdrop i .glass-overlay-dark (base.css) na kolorze okna Tauri, w pięciu
 /// punktach od góry; jeden nieprzezroczysty gradient nie gubi poziomów na zaokrągleniach dwóch warstw alfa.
-pub fn backdrop(t: &Tokens) -> [Rgba; 5] {
+pub fn backdrop(t: &Tokens, glass: [f32; 2], over: [f32; 2]) -> [Rgba; 5] {
     let window = if t.dark { rgb(0x171a22) } else { rgb(0xf6f7fb) };
     [0.0, 0.25, 0.5, 0.75, 1.0].map(|y: f32| {
         // gradient CSS interpoluje na wartościach premultiplied
-        let a = 0.94 + (0.98 - 0.94) * y;
-        let pre = |top: f32, bottom: f32| top * 0.94 * (1.0 - y) + bottom * 0.98 * y;
+        let a = glass[0] + (glass[1] - glass[0]) * y;
+        let pre = |top: f32, bottom: f32| top * glass[0] * (1.0 - y) + bottom * glass[1] * y;
         let glass = |top: f32, bottom: f32, under: f32| pre(top, bottom) + under * (1.0 - a);
-        let o = 0.4 + (0.85 - 0.4) * y;
+        let o = over[0] + (over[1] - over[0]) * y;
         let ch = |top: f32, bottom: f32, under: f32, low: f32| {
             glass(top, bottom, under) * (1.0 - o) + low * o
         };
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn backdrop_composes_like_css() {
         let t = Tokens::dark(None);
-        let [top, _, _, _, bottom] = backdrop(&t);
+        let [top, _, _, _, bottom] = backdrop(&t, [0.94, 0.98], [0.4, 0.85]);
         // góra: 10·0,94 + 23·0,06 na oknie, potem 40% bg-low; dół: 6·0,98 + 23·0,02, potem 85%
         assert!((top.r * 255.0 - 8.87).abs() < 0.05);
         assert!((bottom.r * 255.0 - 6.05).abs() < 0.05);
