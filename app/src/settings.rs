@@ -213,6 +213,25 @@ const SETTINGS: &[Entry] = &[
 
 /// Klucze, które „Przywróć domyślne” usuwa przy własnych wierszach (reset z registry.ts).
 const RESET: &[(&str, &[&str])] = &[
+    (
+        "audio-output",
+        &[
+            crate::sound::OUTPUT,
+            crate::sound::EXCLUSIVE,
+            crate::sound::PAUSE_ON_LOSS,
+        ],
+    ),
+    (
+        "audio-quality",
+        &[
+            "zenith_quality",
+            "zenith_quality_metered",
+            "zenith_quality_file",
+        ],
+    ),
+    ("region", &["zenith_region"]),
+    ("start-page", &["zenith_start_page"]),
+    ("auto-update", &["zenith_auto_update_install"]),
     ("theme", &["zenith_theme"]),
     ("skin", &["zenith_skin"]),
     (
@@ -635,6 +654,7 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             names.insert(0, (String::new(), tr("regionAuto")));
             (names, prefs::value("zenith_region").unwrap_or_default())
         }
+        "audio-output" => output_options(),
         "start-page" => (
             list(&START_PAGES),
             prefs::value("zenith_start_page")
@@ -649,6 +669,9 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             saved_zoom().to_string(),
         ),
         _ => {
+            if let Some(found) = crate::plugin_opts::select_of(id) {
+                return Some(found);
+            }
             let key = quality_key(id)?;
             (
                 list(&QUALITIES),
@@ -750,6 +773,9 @@ fn own_row(e: &Entry, r: &mut SetRow) {
 /// Wpis z kilkoma wierszami (QualitySettings: sieć taryfowa tylko wtedy, gdy system ją rozpoznaje).
 fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
     let mut all = vec![row(e, open_options, target)];
+    if all[0].open && !all[0].unavailable {
+        all.extend(crate::plugin_opts::rows(e.id));
+    }
     if e.id == "audio-quality" && !all[0].unavailable {
         let sub = |id: &str, name: &str, desc: String| {
             let (opts, cur) = select_of(id).unwrap_or_default();
@@ -785,7 +811,56 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
             tr("audioQualityFileDesc"),
         ));
     }
+    if e.id == "audio-output" {
+        let toggle = |id: &str, name: &str, key: &str| SetRow {
+            id: id.into(),
+            name: tr(name).into(),
+            desc: tr(&format!("{name}Desc")).into(),
+            kind: 1,
+            on: crate::sound::flag(key, false),
+            ..SetRow::default()
+        };
+        all.push(toggle(
+            "audio-output:loss",
+            "audioPauseOnLoss",
+            crate::sound::PAUSE_ON_LOSS,
+        ));
+        // shortcut: bit-perfect tylko przez WASAPI, jak exclusiveAvailable w webie
+        if cfg!(windows) {
+            all.push(toggle(
+                "audio-output:exclusive",
+                "audioExclusive",
+                crate::sound::EXCLUSIVE,
+            ));
+        }
+    }
     all
+}
+
+thread_local! {
+    // wyliczenie urządzeń trwa, więc lista żyje do następnego otwarcia ustawień
+    static DEVICES: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
+}
+
+/// Odłączone urządzenie zostaje na liście z dopiskiem, żeby zapisany wybór nie znikał po cichu.
+fn output_options() -> (Vec<(String, String)>, String) {
+    let list = DEVICES.with(|d| {
+        d.borrow_mut()
+            .get_or_insert_with(zp::native_audio::zaudio_output_devices)
+            .clone()
+    });
+    let cur = prefs::value(crate::sound::OUTPUT).unwrap_or_default();
+    let missing = !cur.is_empty() && !list.iter().any(|(id, _)| *id == cur);
+    let mut opts = vec![(String::new(), tr("audioOutputSystem"))];
+    opts.extend(list);
+    if missing {
+        let name = cur.strip_prefix("sink:").unwrap_or(&cur);
+        opts.push((
+            cur.clone(),
+            format!("{name} ({})", tr("audioOutputMissing")),
+        ));
+    }
+    (opts, cur)
 }
 
 fn row(e: &'static Entry, open_options: bool, target: &str) -> SetRow {
@@ -826,8 +901,9 @@ fn row(e: &'static Entry, open_options: bool, target: &str) -> SetRow {
         }
         Kind::Own => own_row(e, &mut r),
     }
-    // shortcut: panele opcji (PluginOptions, kolory, karaoke i inne) dochodzą po kolei; bez panelu nie ma strzałki
-    let _ = open_options;
+    // shortcut: panele kolorów, karaoke, korektora i kont dochodzą po kolei; wpis bez panelu nie ma strzałki
+    r.options = crate::plugin_opts::has(e.id);
+    r.open = r.options && open_options;
     r
 }
 
@@ -839,15 +915,17 @@ fn rows_model(rows: Vec<SetRow>) -> ModelRc<SetRow> {
 fn render(w: &AppWindow) {
     let s = w.global::<Settings>();
     let signed_in = zp::innertube::signed_in_native();
-    let (cat, query, filter, target) = ST.with(|st| {
+    let (cat, query, filter, target, open) = ST.with(|st| {
         let st = st.borrow();
         (
             st.cat,
             st.query.trim().to_string(),
             st.filter,
             st.target.clone(),
+            st.open.clone(),
         )
     });
+    let opened = |e: &Entry| e.id == target || open.contains(e.id);
     s.set_cats(ModelRc::new(VecModel::from(
         CATS.iter()
             .map(|c| SharedString::from(cat_name(c)))
@@ -865,7 +943,7 @@ fn render(w: &AppWindow) {
                 let rows: Vec<SetRow> = SETTINGS
                     .iter()
                     .filter(|e| e.cat == *cat && e.id != "user-plugins" && !hidden(e, signed_in))
-                    .filter_map(|e| hits.get(e.id).map(|o| rows(e, *o, "")))
+                    .filter_map(|e| hits.get(e.id).map(|o| rows(e, *o || opened(e), "")))
                     .flatten()
                     .collect();
                 (!rows.is_empty()).then(|| SetGroup {
@@ -913,7 +991,7 @@ fn render(w: &AppWindow) {
                     1 => plugin_on(e.id),
                     _ => plugin(e.id).is_some_and(|p| p.extra == want),
                 })
-                .map(|e| row(e, e.id == target, &target))
+                .flat_map(|e| rows(e, opened(e), &target))
                 .collect();
             let mut groups = Vec::new();
             if !extras.is_empty() {
@@ -939,7 +1017,7 @@ fn render(w: &AppWindow) {
             let rows: Vec<SetRow> = SETTINGS
                 .iter()
                 .filter(|e| e.cat == name && !hidden(e, signed_in))
-                .flat_map(|e| rows(e, e.id == target, &target))
+                .flat_map(|e| rows(e, opened(e), &target))
                 .collect();
             vec![SetGroup {
                 cat: name.into(),
@@ -958,6 +1036,7 @@ fn rerender() {
 /// Otwiera dział: „settings” bierze ostatni zwykły dział, „plugins” Wtyczki, „settings:cat:id” prowadzi do wiersza.
 pub fn open(w: &AppWindow, tab: &str, arg: &str) {
     let (cat, id) = arg.split_once(':').unwrap_or((arg, ""));
+    DEVICES.with(|d| d.borrow_mut().take());
     ST.with(|st| {
         let mut st = st.borrow_mut();
         if tab == "plugins" {
@@ -1001,6 +1080,7 @@ fn pick(i: usize) {
 /// Zmiana, po której silnik albo wygląd muszą się dowiedzieć o nowej wartości.
 fn applied(id: &str) {
     match id {
+        "audio-output" => crate::sound::output(),
         "theme" | "skin" | "window-glass" | "font" | "colors" | "ambient-glow" => {
             crate::appearance::repaint()
         }
@@ -1009,19 +1089,54 @@ fn applied(id: &str) {
         | "balance"
         | "skip-silence"
         | "trim-tails"
-        | "loudness-normalization" => crate::sound::apply(),
+        | "loudness-normalization"
+        | "crossfade"
+        | "gapless"
+        | "lastfm-scrobbler"
+        | "listenbrainz-scrobbler"
+        | "ytm-history"
+        | "webhook"
+        | "play-history"
+        | "sponsorblock" => crate::sound::apply(),
+        "autoplay" => {
+            crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
+        }
         _ => {}
     }
 }
 
 fn toggle(id: &str) {
+    let key = match id {
+        "audio-output:loss" => Some(crate::sound::PAUSE_ON_LOSS),
+        "audio-output:exclusive" => Some(crate::sound::EXCLUSIVE),
+        _ => None,
+    };
+    if let Some(key) = key {
+        if crate::sound::flag(key, false) {
+            prefs::clear(key);
+        } else {
+            prefs::put(key, "1");
+        }
+        crate::sound::output();
+        return rerender();
+    }
+    if let Some(entry) = crate::plugin_opts::toggle(id) {
+        applied(entry);
+        return rerender();
+    }
     let Some(e) = entry(id) else { return };
     match e.kind {
         Kind::Flag(key, on) => {
             let now = crate::sound::flag(key, on);
             prefs::put(key, if now { "0" } else { "1" });
         }
-        Kind::Plugin => set_plugin(id, !plugin_on(id)),
+        Kind::Plugin => {
+            let on = !plugin_on(id);
+            set_plugin(id, on);
+            if on && crate::plugin_opts::NEEDS_SETUP.contains(&e.id) {
+                ST.with(|st| st.borrow_mut().open.insert(e.id));
+            }
+        }
         Kind::Own => match id {
             "autostart" => {
                 let on = !zp::autostart_get().enabled;
@@ -1056,6 +1171,8 @@ fn choose(id: &str, value: &str) {
         "skin" => prefs::put("zenith_skin", value),
         "window-glass" => prefs::put("zenith_glass", value),
         "region" => zp::set_region(value),
+        "audio-output" if value.is_empty() => prefs::clear(crate::sound::OUTPUT),
+        "audio-output" => prefs::put(crate::sound::OUTPUT, value),
         "start-page" if value == "auto" => prefs::clear("zenith_start_page"),
         "start-page" => prefs::put("zenith_start_page", value),
         "zoom" => {
@@ -1063,6 +1180,10 @@ fn choose(id: &str, value: &str) {
             with_window(|w| set_zoom(w, z));
         }
         _ => {
+            if let Some(entry) = crate::plugin_opts::choose(id, value) {
+                applied(entry);
+                return rerender();
+            }
             let Some(key) = quality_key(id) else { return };
             if value == "auto" {
                 prefs::clear(key);
@@ -1103,7 +1224,13 @@ fn range(id: &str, i: i32) {
             "zenith_lyrics_sync_offset_ms",
             &(OFFSET_MIN + i * OFFSET_STEP).to_string(),
         ),
-        _ => return,
+        _ => {
+            if let Some(entry) = crate::plugin_opts::range(id, i) {
+                applied(entry);
+                rerender();
+            }
+            return;
+        }
     }
     applied(id);
     rerender();
@@ -1111,6 +1238,9 @@ fn range(id: &str, i: i32) {
 
 fn text(id: &str, value: &str) {
     if id != "font" {
+        if let Some(entry) = crate::plugin_opts::text(id, value) {
+            applied(entry);
+        }
         return;
     }
     let f = clean_font(value);
@@ -1183,9 +1313,25 @@ fn restore(w: &AppWindow) {
             }
             Kind::Own => {}
         }
+        crate::plugin_opts::keys(e.id).for_each(prefs::clear);
         for (_, keys) in RESET.iter().filter(|r| r.0 == e.id) {
             keys.iter().for_each(|k| prefs::clear(k));
         }
+    }
+    // ustawienia, które poza bazą żyją też w silniku albo systemie
+    match cat {
+        "sound" => crate::sound::output(),
+        "playback" => zp::quality_restore(),
+        "look" => {
+            zp::set_region("");
+            set_zoom(w, 1.0);
+        }
+        "system" => {
+            if let Err(e) = zp::autostart_set(false, false) {
+                zp::diag::warn(format!("[native] autostart: {e}"));
+            }
+        }
+        _ => {}
     }
     crate::appearance::repaint();
     crate::sound::apply();

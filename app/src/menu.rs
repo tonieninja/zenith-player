@@ -103,6 +103,19 @@ fn panel(w: &AppWindow) -> [f32; 4] {
 }
 
 /// Wysokość listy bez zawijania podpowiedzi: wiersz 33 px, z podpowiedzią 50, nagłówek sekcji 25 (pierwszy) albo 29.
+/// panel-w z menu.slint, policzone sondą tekstu, bo wiersze listy powstają dopiero przy rozmieszczeniu.
+fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
+    let m = w.global::<Menu>();
+    w.set_probe_size(13.0);
+    w.set_probe_weight(w.global::<crate::ui::Theme>().get_fw_semi());
+    w.set_probe_spacing(0.0);
+    let rows = m.get_items().iter().fold(0.0f32, |acc, it| {
+        w.set_probe_text(it.label.clone());
+        acc.max(20.0 + w.get_probe_w() + if it.mark { 26.0 } else { 0.0 })
+    });
+    (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W)
+}
+
 fn natural_height(items: &[MenuItem]) -> f32 {
     let mut h = 14.0;
     for (i, it) in items.iter().enumerate() {
@@ -165,7 +178,8 @@ fn place(
     let est = (n.max(1) as f32 * 36.0 + 16.0).min(MAX_H);
     let bottom = anchor[1] + anchor[3];
     let drop_up = view.height - bottom < est + 8.0;
-    let left = anchor[0].min(view.width - min_w - 8.0).max(8.0);
+    // długie pozycje (np. nazwy urządzeń) poszerzają menu ponad min_w, więc liczy się jego prawdziwa szerokość
+    let left = anchor[0].min(view.width - panel_w(w, min_w) - 8.0).max(8.0);
     let edge = if drop_up {
         anchor[1] - 6.0
     } else {

@@ -1,6 +1,20 @@
 // Ustawienia słuchania z bazy do silnika jak useSound.ts: przy starcie i po każdej zmianie w ustawieniach.
-use zenith_player_lib::native_audio::{self as na, Cmd, NormLevel};
+use serde_json::Value;
+use zenith_player_lib::native_audio::{self as na, headless, Cmd, NormLevel};
 use zenith_player_lib::prefs;
+
+pub const OUTPUT: &str = "zenith_audio_output";
+pub const EXCLUSIVE: &str = "zenith_audio_exclusive";
+pub const PAUSE_ON_LOSS: &str = "zenith_audio_pause_on_loss";
+
+/// Wyjście dźwięku osobno od apply(): tryb wyłączny budzi urządzenie, więc tylko przy starcie i po zmianie.
+pub fn output() {
+    na::zaudio_set_output_device(prefs::value(OUTPUT).filter(|n| !n.is_empty()));
+    na::zaudio_set_pause_on_loss(flag(PAUSE_ON_LOSS, false));
+    if cfg!(windows) {
+        na::zaudio_set_exclusive(flag(EXCLUSIVE, false));
+    }
+}
 
 pub fn flag(key: &str, default: bool) -> bool {
     prefs::value(key).map_or(default, |v| v == "1")
@@ -35,4 +49,37 @@ pub fn apply() {
         on: crate::settings::plugin_on("loudness-normalization"),
         level,
     });
+    plan();
+}
+
+/// Pola planu, które w webie wysyła useNativePlan; tu z ustawień, bo okno natywne nie ma JS.
+// shortcut: blokady wykonawców, AI i ukryte (plugins.skip), sleep i handoff zostają z zapisanego planu
+fn plan() {
+    let on = crate::settings::plugin_on;
+    let crossfade = if on("crossfade") {
+        crate::plugin_opts::crossfade_secs()
+    } else {
+        0.0
+    };
+    headless::set_plan_value("crossfade", Value::from(crossfade));
+    headless::set_plan_value("automix", Value::from(flag("zenith_automix", false)));
+    // album sprawdza silnik (other_album), więc wystarczy sama zgoda na przejścia bez przerwy
+    headless::set_plan_value("gapless", Value::from(flag("zenith_gapless_albums", true)));
+    let mut plugins = headless::plan_value("plugins");
+    if !plugins.is_object() {
+        plugins = Value::Object(Default::default());
+    }
+    let webhook =
+        prefs::value("zenith_webhook_url").filter(|u| on("webhook") && !u.trim().is_empty());
+    for (k, v) in [
+        ("lastfm", Value::from(on("lastfm-scrobbler"))),
+        ("listenbrainz", Value::from(on("listenbrainz-scrobbler"))),
+        ("ytmHistory", Value::from(on("ytm-history"))),
+        ("webhook", webhook.map_or(Value::Null, Value::from)),
+        ("history", Value::from(on("play-history"))),
+        ("sponsorblock", Value::from(on("sponsorblock"))),
+    ] {
+        plugins[k] = v;
+    }
+    headless::set_plan_value("plugins", plugins);
 }

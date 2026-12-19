@@ -271,6 +271,12 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+/// Przełącznik z ustawień: ten sam stan co w panelu kolejki.
+pub fn set_autoplay(on: bool) {
+    with_window(|w| w.global::<Queue>().set_autoplay(on));
+    radio(on);
+}
+
 /// Bez okna radio na końcu kolejki dociąga silnik; plan webowy wyłącza je tak samo, flagą autoodtwarzania.
 fn radio(on: bool) {
     let cur = headless::plan_value("radio");

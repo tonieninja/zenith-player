@@ -239,6 +239,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     // tryb pomiaru gra bez dodatków, jak przy efektach
     if std::env::var_os("ZENITH_PLAY").is_none() {
+        zenith::sound::output();
         zenith::sound::apply();
     }
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje

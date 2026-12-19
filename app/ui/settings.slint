@@ -31,6 +31,10 @@ export struct SetRow {
     target: bool,
     steps: int,
     step: int,
+    // 1: wiersz panelu opcji (.setting-options) pod rozwiniętym wierszem; first/last domykają tło panelu
+    sub: int,
+    first: bool,
+    last: bool,
 }
 
 export struct SetGroup {
@@ -298,14 +302,34 @@ component RowInput inherits Rectangle {
 // .setting-row: min. 64 px, 13 px 18 px; za wąski wiersz zawija kontrolkę pod tekst
 component RowView inherits Rectangle {
     in property <SetRow> item;
+    // wiersz panelu: .setting-options (margines 18, wnętrze 16, odstęp 14 dzielony na pół między sąsiadów)
+    property <bool> sub: item.sub > 0;
+    property <length> left: root.sub ? 34px : 18px;
+    property <length> top: !root.sub ? 13px : item.first ? 14px : 7px;
+    property <length> bottom: !root.sub ? 13px : item.last ? 30px : 7px;
+    property <length> gap-x: root.sub ? 16px : 20px;
+    property <length> name-h: item.name != "" ? name.preferred-height : 0;
     property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
-    property <bool> stacked: ctl.width > 0 && root.width - 36px - root.ctl-w - 20px < 240px;
-    property <length> text-w: root.stacked || root.ctl-w == 0 ? root.width - 36px : root.width - 36px - root.ctl-w - 20px;
-    property <length> text-h: name.preferred-height + (desc.visible ? 3px + desc.preferred-height : 0);
+    property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < 240px;
+    property <length> text-w: root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x;
+    property <length> text-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
     property <length> body-h: root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0);
+    // .plugin-setting-row: align-items center, więc krótki podpis stoi na wysokości kontrolki
+    property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.text-h) / 2 : root.top;
     property <bool> found;
     init => { found = true; }
-    height: max(64px, 26px + body-h);
+    // tło panelu składa się z kilku wierszy: ułamkowa wysokość zostawiałaby między nimi jaśniejszą szczelinę
+    height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(64px, 26px + body-h);
+    if root.sub: Rectangle {
+        x: 18px;
+        width: root.width - 36px;
+        height: root.height - (item.last ? 16px : 0);
+        border-top-left-radius: item.first ? 12px * Theme.round : 0;
+        border-top-right-radius: item.first ? 12px * Theme.round : 0;
+        border-bottom-left-radius: item.last ? 12px * Theme.round : 0;
+        border-bottom-right-radius: item.last ? 12px * Theme.round : 0;
+        background: #000000.with-alpha(0.22 * Theme.shade);
+    }
     opacity: item.unavailable ? 0.55 : 1;
     // setting-found: tło w kolorze akcentu przez 40% z 2,4 s, potem gaśnie
     if item.target: Rectangle {
@@ -315,8 +339,8 @@ component RowView inherits Rectangle {
         animate opacity { delay: 960ms; duration: 1440ms; easing: ease-out; }
     }
     open-area := TouchArea {
-        x: 18px;
-        y: 13px;
+        x: root.left;
+        y: root.text-y;
         width: root.text-w;
         height: root.text-h;
         enabled: item.options;
@@ -324,19 +348,21 @@ component RowView inherits Rectangle {
         clicked => { Settings.expand(item.id); }
     }
     name := Text {
-        x: 18px;
-        y: 13px;
+        visible: item.name != "";
+        x: root.left;
+        y: root.text-y;
         width: root.text-w;
         text: item.name;
-        font-size: 14.5px;
-        font-weight: 650;
-        line-height-factor: Theme.lhf(1.35);
+        // .plugin-setting-label > span: 13 px pogrubione, interlinia zwykła
+        font-size: root.sub ? 13px : 14.5px;
+        font-weight: root.sub ? Theme.fw-bold : 650;
+        line-height-factor: root.sub ? 1 : Theme.lhf(1.35);
         color: Theme.text-primary;
         wrap: word-wrap;
     }
     if item.tag != "": Rectangle {
-        x: 18px + min(name.preferred-width, root.text-w) + 8px;
-        y: 13px + (Theme.lh(14.5px) - self.height) / 2 + 1px;
+        x: root.left + min(name.preferred-width, root.text-w) + 8px;
+        y: root.text-y + (Theme.lh(14.5px) - self.height) / 2 + 1px;
         width: tag.preferred-width + 16px;
         height: Theme.lh(11px) + 2px;
         border-radius: Theme.pill;
@@ -352,8 +378,8 @@ component RowView inherits Rectangle {
     }
     desc := Text {
         visible: item.desc != "";
-        x: 18px;
-        y: 13px + name.preferred-height + 3px;
+        x: root.left;
+        y: root.text-y + root.name-h + (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0);
         width: root.text-w;
         text: item.desc;
         font-size: 12.5px;
@@ -363,9 +389,10 @@ component RowView inherits Rectangle {
         // shortcut: bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
         wrap: word-wrap;
     }
-    property <length> ctl-y: root.stacked ? 13px + root.text-h + 10px : (root.height - ctl.height) / 2;
+    property <length> ctl-y: root.stacked ? root.top + root.text-h + 10px
+        : root.sub ? root.top + (root.body-h - ctl.height) / 2 : (root.height - ctl.height) / 2;
     if item.options: Rectangle {
-        x: root.width - 18px - root.ctl-w;
+        x: root.width - root.left - root.ctl-w;
         y: root.stacked ? root.ctl-y + (ctl.height - self.height) / 2 : (root.height - self.height) / 2;
         width: 32px;
         height: 32px;
@@ -383,7 +410,7 @@ component RowView inherits Rectangle {
         }
     }
     ctl := Rectangle {
-        x: root.width - 18px - self.width;
+        x: root.width - root.left - self.width;
         y: root.ctl-y;
         width: item.unavailable ? 0
             : item.kind == 1 ? 44px
@@ -472,7 +499,7 @@ component RowsCard inherits Rectangle {
     VerticalLayout {
         padding: 1px;
         for r[i] in root.rows: VerticalLayout {
-            if i > 0: Rectangle {
+            if i > 0 && r.sub == 0: Rectangle {
                 height: 1px;
                 background: Theme.ink-a(0.06);
             }
