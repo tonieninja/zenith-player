@@ -303,7 +303,8 @@ fn on_action(a: &str) {
         "open-player" => with_window(crate::playerview::open),
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
-        // shortcut: tasowanie, efekty, minutnik, przesyłanie i mini okno
+        "shuffle" => crate::play::toggle_shuffle(),
+        // shortcut: efekty, minutnik, przesyłanie i mini okno
         // przychodzą z portem tych widoków i logiki kolejki (etapy 1–2 w PLAN-SLINT.md)
         _ => {}
     }

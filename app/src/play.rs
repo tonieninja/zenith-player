@@ -4,7 +4,7 @@ use crate::ui::{AppWindow, Nav};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,6 +18,8 @@ static SEQ: AtomicU64 = AtomicU64::new(0);
 thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static CARDS: RefCell<HashMap<String, Value>> = RefCell::default();
+    // originalQueueRef: kolejność sprzed tasowania, do której wraca wyłączenie
+    static ORIGINAL: RefCell<Option<Vec<Value>>> = RefCell::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -96,14 +98,15 @@ pub fn tracks(t: &Value, list: &[Value], from: Option<&str>) {
         Some(at) => (queue, at, from),
         None => (vec![t.clone()], 0, None),
     };
-    start(queue, at, from.map(str::to_string), false);
+    start(queue, at, from.map(str::to_string), None);
 }
 
-fn start(queue: Vec<Value>, at: usize, from: Option<String>, shuffled: bool) {
+fn start(queue: Vec<Value>, at: usize, from: Option<String>, original: Option<Vec<Value>>) {
     headless::play_queue(queue, at, from.as_deref());
-    if shuffled {
+    if original.is_some() {
         headless::set_plan_value("shuffle", Value::from(true));
     }
+    ORIGINAL.with(|o| *o.borrow_mut() = original);
     crate::player::poke();
     with_window(crate::playerview::open);
 }
@@ -131,6 +134,94 @@ pub fn smart_shuffle(mut items: Vec<Value>) -> Vec<Value> {
         }
     }
     items
+}
+
+fn added_end(q: &[Value], i: usize) -> usize {
+    let mut e = i + 1;
+    while e < q.len() && q[e]["added"] == true {
+        e += 1;
+    }
+    e.min(q.len())
+}
+
+/// shuffleUpcoming: bieżący i dołożone ręcznie zostają na górze, cała reszta (też zagrane) idzie losowo.
+fn shuffle_upcoming(q: &[Value], i: usize) -> Vec<Value> {
+    let end = added_end(q, i);
+    let rest = q[..i].iter().chain(&q[end..]).cloned().collect();
+    q[i..end]
+        .iter()
+        .cloned()
+        .chain(smart_shuffle(rest))
+        .collect()
+}
+
+/// unshuffle: pierwotna kolejność z tym, co gra, i dołożonymi za nim; propozycje miksu wypadają.
+fn unshuffle(all: &[Value], at0: usize, original: &[Value]) -> (Vec<Value>, usize) {
+    let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
+    let keep: Vec<usize> = (0..all.len())
+        .filter(|&i| all[i]["suggested"] != true || i == at0)
+        .collect();
+    let queue: Vec<Value> = keep.iter().map(|&i| all[i].clone()).collect();
+    let index = keep.iter().position(|&i| i == at0).unwrap_or(0);
+    let run: Vec<Value> = queue[(index + 1).min(queue.len())..added_end(&queue, index)].to_vec();
+    let run_ids: HashSet<String> = run.iter().map(id).collect();
+    let now: HashSet<String> = queue.iter().map(id).collect();
+    let kept: Vec<Value> = original
+        .iter()
+        .filter(|t| now.contains(&id(t)) && !run_ids.contains(&id(t)))
+        .cloned()
+        .collect();
+    let kept_ids: HashSet<String> = kept.iter().map(id).collect();
+    let rest = queue
+        .iter()
+        .filter(|t| {
+            !kept_ids.contains(&id(t)) && !run_ids.contains(&id(t)) && t["suggested"] != true
+        })
+        .cloned();
+    let mut merged: Vec<Value> = kept.into_iter().chain(rest).collect();
+    let current = queue.get(index);
+    let suggested = current.is_some_and(|t| t["suggested"] == true);
+    // grająca propozycja nie ma miejsca na liście, więc zostaje za utworem, po którym weszła
+    let from = if suggested {
+        index.checked_sub(1).and_then(|p| queue.get(p))
+    } else {
+        current
+    };
+    let mut at = from
+        .and_then(|f| merged.iter().position(|t| id(t) == id(f)))
+        .map_or(-1, |p| p as isize);
+    if let Some(cur) = current.filter(|_| suggested) {
+        at += 1;
+        merged.insert(at as usize, cur.clone());
+    }
+    let at = at.max(0) as usize;
+    let tail = merged.split_off((at + 1).min(merged.len()));
+    merged.extend(run);
+    merged.extend(tail);
+    (merged, at)
+}
+
+/// toggleShuffle: bieżący utwór gra dalej, zmienia się tylko kolejność reszty kolejki.
+pub fn toggle_shuffle() {
+    let on = headless::plan_value("shuffle").as_bool().unwrap_or(false);
+    let original = ORIGINAL.with(|o| o.borrow_mut().take());
+    let next = headless::with_queue(|q, i| match (q.is_empty(), on) {
+        (true, _) => None,
+        (_, true) => Some((
+            original
+                .filter(|o| !o.is_empty())
+                .map(|o| unshuffle(q, i, &o)),
+            None,
+        )),
+        (_, false) => Some((Some((shuffle_upcoming(q, i), 0)), Some(q.to_vec()))),
+    });
+    let Some((order, keep)) = next else { return };
+    ORIGINAL.with(|o| *o.borrow_mut() = keep);
+    if let Some((queue, at)) = order {
+        headless::reorder_queue(queue, at);
+    }
+    headless::set_plan_value("shuffle", Value::from(!on));
+    crate::player::poke();
 }
 
 /// handleCollectionClick: bez losowania gra już od pierwszej strony, reszta dochodzi na koniec kolejki.
@@ -165,7 +256,7 @@ pub fn collection(card: Value, shuffle: bool) {
         }
         *f = Some(items.len());
         let from = from.clone();
-        let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), false));
+        let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), None));
     };
     zp::rt::spawn(async move {
         let res = innertube::collection_native(card.clone(), on_page).await;
@@ -190,8 +281,8 @@ pub fn collection(card: Value, shuffle: bool) {
                         Some(card),
                     );
                 }
-                None if shuffle => start(smart_shuffle(all), 0, Some(title), true),
-                None => start(all, 0, Some(title), false),
+                None if shuffle => start(smart_shuffle(all.clone()), 0, Some(title), Some(all)),
+                None => start(all, 0, Some(title), None),
             }
         });
     });
@@ -223,17 +314,19 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
         .find(|s| s["title"] == header["songsTitle"])
         .and_then(|s| s["items"].as_array().cloned())
         .unwrap_or_default();
-    let list = if mode == "shuffle" {
-        smart_shuffle(top)
+    let shuffle = mode == "shuffle";
+    let list = if shuffle {
+        smart_shuffle(top.clone())
     } else {
-        top
+        top.clone()
     };
     let Some(first) = list.first().cloned() else {
         return;
     };
     tracks(&first, &list, Some(&name));
-    if mode == "shuffle" {
+    if shuffle {
         headless::set_plan_value("shuffle", Value::from(true));
+        ORIGINAL.with(|o| *o.borrow_mut() = Some(top));
     }
 }
 
@@ -292,6 +385,21 @@ mod tests {
         assert!(has_page("VLRDCLAK5uy_x"));
         assert!(has_page("OLAK5uy_x"));
         assert!(has_page("RDPN"));
+    }
+
+    #[test]
+    fn unshuffle_restores_order_around_the_playing_track() {
+        let t = |id: &str| json!({ "id": id });
+        let original: Vec<Value> = ["a", "b", "c", "d"].map(t).to_vec();
+        let mut added = t("x");
+        added["added"] = json!(true);
+        // tasowanie przy „b”: b, dołożone x, potem reszta losowo
+        let shuffled = vec![t("b"), added.clone(), t("d"), t("a"), t("c")];
+        let up = shuffle_upcoming(&shuffled, 0);
+        assert_eq!(up[..2], shuffled[..2]);
+        let (back, at) = unshuffle(&shuffled, 0, &original);
+        let ids: Vec<&str> = back.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!((ids, at), (vec!["a", "b", "x", "c", "d"], 1));
     }
 
     #[test]
