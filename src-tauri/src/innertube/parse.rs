@@ -339,7 +339,7 @@ pub fn is_video_id(id: &str) -> bool {
 }
 
 const YTIMG_BASE: &str = "https://i.ytimg.com/vi/";
-const LETTER_COVER: &str = "data:image/svg+xml;charset=utf-8,";
+pub(super) const LETTER_COVER: &str = "data:image/svg+xml;charset=utf-8,";
 
 pub(super) fn encode_uri_component(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 2);

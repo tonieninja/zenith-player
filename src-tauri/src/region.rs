@@ -76,6 +76,11 @@ pub(crate) fn content(by_language: &'static str) -> &'static str {
     chosen().or_else(system).unwrap_or(by_language)
 }
 
+/// Kraj wybrany w ustawieniach; systemowy i ten od języka się nie liczą.
+pub(crate) fn picked() -> bool {
+    chosen().is_some()
+}
+
 pub(crate) fn restore() {
     *chosen() = crate::prefs::value("zenith_region").and_then(|c| known(&c));
 }

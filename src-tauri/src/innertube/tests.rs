@@ -13,6 +13,9 @@ const SONG_RADIO: &str = include_str!("fixtures/next_song_radio.json");
 const TUNED_RADIO: &str = include_str!("fixtures/next_radio_tuned.json");
 const SEARCH: &str = include_str!("fixtures/search_languages.json");
 
+#[path = "native_tests.rs"]
+mod native_pages;
+
 pub const SIGNED: &str =
     "SAPISID=x; __Secure-1PSID=y1; __Secure-3PSID=y; __Secure-1PAPISID=one; __Secure-3PAPISID=three";
 

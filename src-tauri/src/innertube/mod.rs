@@ -20,6 +20,7 @@ pub mod cover;
 pub mod credits;
 mod find;
 pub mod guess;
+mod native;
 mod parse;
 pub mod releases;
 pub mod uploads;
@@ -35,6 +36,7 @@ use parse::{
 };
 
 pub use find::{search_filter_native, search_page_native, suggestions_native};
+pub use native::*;
 pub use parse::UPLOADED_TYPE;
 
 const ORIGIN: &str = "https://music.youtube.com";
