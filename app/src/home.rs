@@ -6,7 +6,6 @@ use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 // YTM zmienia nazwę tej półki; samo „składanki” złapałoby też „Składanki dla Ciebie”
@@ -636,49 +635,7 @@ fn on_open(i: usize, j: usize, play: bool) {
     let Some((t, list, title)) = picked else {
         return;
     };
-    let _ = play;
-    pick(&t, &list, &title);
-}
-
-/// handleItemClick: utwór gra z kolejką z reszty listy, inne pozycje otwierają swoją stronę.
-pub fn pick(t: &Value, list: &[Value], title: &str) {
-    let kind = t["type"].as_str().unwrap_or("");
-    let id = t["id"].as_str().unwrap_or("");
-    let is_track = kind == "track"
-        || (id.len() == 11
-            && id
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
-    if !is_track
-        || matches!(
-            kind,
-            "artist" | "profile" | "album" | "playlist" | "podcast"
-        )
-    {
-        // shortcut: strony albumu, playlisty i wykonawcy jeszcze nie ma w oknie natywnym; dojdą w etapie 1
-        return;
-    }
-    play_from(t, list, Some(title));
-}
-
-// handleItemClick dla utworu: kolejka z utworów półki, start od klikniętego
-fn play_from(t: &Value, list: &[Value], from: Option<&str>) {
-    let tracks: Vec<Value> = list
-        .iter()
-        .filter(|i| {
-            let id = i["id"].as_str().unwrap_or("");
-            i["type"] == "track" || id.len() == 11
-        })
-        .cloned()
-        .collect();
-    let (queue, at, from) = match tracks.iter().position(|i| i["id"] == t["id"]) {
-        Some(at) => (tracks, at, from),
-        None => (vec![t.clone()], 0, None),
-    };
-    headless::play_queue(queue, at, from);
-    crate::player::poke();
-    // handleItemClick: wybrany utwór otwiera widok odtwarzacza
-    with_window(crate::playerview::open);
+    crate::play::item(&t, &list, &title, play);
 }
 
 fn play_hero() {
@@ -695,8 +652,8 @@ fn play_hero() {
     if let Some((hero, quick)) = picked {
         let title = tr("quickPicks");
         match quick {
-            Some(q) => play_from(&hero, &q, Some(&title)),
-            None => play_from(&hero, &[], None),
+            Some(q) => crate::play::tracks(&hero, &q, Some(&title)),
+            None => crate::play::tracks(&hero, &[], None),
         }
     }
 }

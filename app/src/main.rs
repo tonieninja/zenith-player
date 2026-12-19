@@ -234,6 +234,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::playerview::install(&window);
     zenith::favorites::install(&window);
     zenith::results::install(&window);
+    zenith::play::install(&window);
     zenith::comments::install(&window);
     zenith::lyricsview::install(&window);
     zenith::menu::install(&window);

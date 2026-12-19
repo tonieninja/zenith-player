@@ -112,7 +112,7 @@ pub fn install(w: &AppWindow) {
             Some((items.get(j)?.clone(), items.clone(), title.clone()))
         });
         if let Some((t, items, title)) = picked {
-            crate::home::pick(&t, &items, &title);
+            crate::play::item(&t, &items, &title, false);
         }
     });
     p.on_layout(|art, meta, fs| {
