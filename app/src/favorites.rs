@@ -1,0 +1,202 @@
+// Ulubione okna natywnego jak useRatings i useFavoritesSave: lista w favorites.json, serce utworu i polubienie na koncie.
+use crate::toast::{self, Tone};
+use crate::ui::{AppWindow, Playing};
+use serde_json::Value;
+use slint::ComponentHandle;
+use std::cell::RefCell;
+use zenith_player_lib as zp;
+
+const MAX: usize = zp::prefs::FAVORITES_MAX_TRACKS;
+
+#[derive(Default)]
+struct St {
+    list: Vec<Value>,
+    // przed odczytem z dysku zapis skasowałby ulubione, więc serce czeka
+    loaded: bool,
+    track: Value,
+    // bieżący utwór polubiony na koncie, a nie na liście z dysku
+    account: bool,
+    gen: u64,
+}
+
+impl St {
+    fn has(&self, id: &str) -> bool {
+        self.list.iter().any(|t| t["id"].as_str() == Some(id))
+    }
+
+    fn id(&self) -> &str {
+        self.track["id"].as_str().unwrap_or("")
+    }
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::default();
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn show(w: &AppWindow) {
+    let on = ST.with(|s| {
+        let s = s.borrow();
+        !s.id().is_empty() && (s.account || s.has(s.id()))
+    });
+    w.global::<Playing>().set_saved(on);
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
+    zp::rt::spawn(async {
+        let raw = zp::rt::spawn_blocking(zp::prefs::favorites_load)
+            .await
+            .unwrap_or_default();
+        let list: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.list = list;
+                s.loaded = true;
+            });
+            with_window(show);
+        });
+    });
+}
+
+/// Nowy utwór: serce z listy od razu, z konta po odpowiedzi YouTube.
+pub fn on_track(w: &AppWindow, track: &Value) {
+    let (id, gen) = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.track = track.clone();
+        s.account = false;
+        s.gen += 1;
+        (s.id().to_string(), s.gen)
+    });
+    show(w);
+    zp::rt::spawn(async move {
+        if zp::innertube::like_status_native(id).await != Some("LIKE") {
+            return;
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            let fresh = ST.with(|s| {
+                let mut s = s.borrow_mut();
+                s.account |= s.gen == gen;
+                s.gen == gen
+            });
+            if fresh {
+                with_window(show);
+            }
+        });
+    });
+}
+
+/// Track z applyTrackRating: tylko pola, które lista ulubionych pokazuje.
+fn entry(t: &Value) -> Value {
+    let mut o = serde_json::Map::new();
+    o.insert("type".into(), "track".into());
+    let keys = [
+        "id",
+        "title",
+        "artist",
+        "cover",
+        "coverSmall",
+        "coverLarge",
+        "artistId",
+        "albumId",
+        "album",
+        "explicit",
+    ];
+    for k in keys {
+        if let Some(v) = t.get(k).filter(|v| !v.is_null()) {
+            o.insert(k.into(), v.clone());
+        }
+    }
+    Value::Object(o)
+}
+
+/// toggleSave: serce w odtwarzaczu, zasobnik, skrót globalny, `--like` i pilot.
+pub fn toggle() {
+    let picked = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let id = s.id().to_string();
+        if id.is_empty() || !s.loaded {
+            return None;
+        }
+        let was = s.has(&id);
+        let like = !(s.account || was);
+        s.account = false;
+        let note = if like {
+            let full = s.list.len() >= MAX;
+            let e = entry(&s.track);
+            s.list.insert(0, e);
+            Some(if full { "favsFull" } else { "addedToFavs" })
+        } else if was {
+            s.list.retain(|t| t["id"].as_str() != Some(&id));
+            Some("removedFromFavs")
+        } else {
+            None
+        };
+        let body = note
+            .map(|_| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
+        let text = |k: &str| s.track[k].as_str().unwrap_or("").to_string();
+        Some((id, like, text("title"), text("artist"), note, body))
+    });
+    let Some((id, like, title, artist, note, body)) = picked else {
+        return;
+    };
+    with_window(show);
+    if let Some(k) = note {
+        toast::push_for(&tr(k), Tone::Success, 1800);
+    }
+    let rating = i32::from(like);
+    let (rid, title, artist) = (id.clone(), title, artist);
+    zp::rt::spawn_blocking(move || {
+        if let Err(e) = zp::db_rate(rid, rating, title, artist) {
+            zp::diag::warn(format!("[native] ocena: {e}"));
+        }
+    });
+    if let Some(body) = body {
+        zp::rt::spawn(async move {
+            let saved = zp::rt::spawn_blocking(move || zp::prefs::favorites_save(body)).await;
+            if !matches!(saved, Ok(Ok(()))) {
+                let _ = slint::invoke_from_event_loop(|| {
+                    toast::push(&tr("pmSaveFailed"), Tone::Error);
+                });
+            }
+        });
+    }
+    let sync = zp::innertube::rate_native(id, like);
+    zp::rt::spawn(async move {
+        let Err(e) = sync.await else {
+            return;
+        };
+        zp::diag::warn(format!("[native] polubienie na koncie: {e}"));
+        let key = if e.contains("session expired") {
+            "sessionExpired"
+        } else {
+            "likeSyncFailed"
+        };
+        let _ = slint::invoke_from_event_loop(move || toast::push(&tr(key), Tone::Error));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entry_keeps_only_list_fields() {
+        let t = serde_json::json!({ "id": "a", "title": "T", "album": null, "durationSec": 3, "explicit": true });
+        let e = entry(&t);
+        assert_eq!(e["type"], "track");
+        assert_eq!(e["explicit"], true);
+        assert!(e.get("album").is_none() && e.get("durationSec").is_none());
+    }
+}

@@ -125,6 +125,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
                 .set_hearing(state["on"].as_bool().unwrap_or(false));
             true
         }
+        "zenith-tray-action" if payload.as_str() == Some("like") => {
+            crate::favorites::toggle();
+            true
+        }
         _ => false,
     }
 }

@@ -1034,5 +1034,53 @@ pub async fn save_queue_native(name: String, tracks: Vec<Value>) -> Result<(), S
     .map_err(|e| e.to_string())?
 }
 
+/// Stan polubienia na koncie dla okna natywnego; bez konta albo przy błędzie None.
+pub async fn like_status_native(video_id: String) -> Option<&'static str> {
+    if !is_video_id(&video_id) || !native_signed_in() {
+        return None;
+    }
+    let ctx = Ctx::with_cookie(&native_lang(), crate::ytm_api::resolve_cookies_public()).ok()?;
+    like_of(&ctx, &video_id).await.ok().flatten()
+}
+
+static RATE_WANT: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+static RATE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Serce z okna natywnego na koncie (like/like, like/removelike). Chęć zapisana od razu, a wysyłka po jednej,
+/// więc przy szybkim przełączaniu serwer kończy na ostatnim stanie jak w useRatings.
+pub fn rate_native(
+    video_id: String,
+    like: bool,
+) -> impl std::future::Future<Output = Result<(), String>> {
+    let real = is_video_id(&video_id) && native_signed_in();
+    let wants =
+        move |id: &str| RATE_WANT.lock().unwrap_or_else(|e| e.into_inner()).get(id) == Some(&like);
+    if real {
+        RATE_WANT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(video_id.clone(), like);
+    }
+    async move {
+        if !real {
+            return Ok(());
+        }
+        let _turn = RATE_TURN.lock().await;
+        if !wants(&video_id) {
+            return Ok(());
+        }
+        let ctx = Ctx::with_cookie(&native_lang(), crate::ytm_api::resolve_cookies_public())?;
+        let endpoint = if like { "like/like" } else { "like/removelike" };
+        let res = change(&ctx, endpoint, json!({ "target": { "videoId": video_id } })).await;
+        if wants(&video_id) {
+            RATE_WANT
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&video_id);
+        }
+        res.map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests;

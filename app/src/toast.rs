@@ -71,6 +71,10 @@ pub fn push(text: &str, tone: Tone) {
     push_with(text, tone, 3200, None);
 }
 
+pub fn push_for(text: &str, tone: Tone, ms: u64) {
+    push_with(text, tone, ms, None);
+}
+
 /// Toast z przyciskiem `label`; klik zamyka toast i woła `act`.
 pub fn push_action(
     text: &str,

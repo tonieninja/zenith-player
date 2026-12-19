@@ -138,8 +138,12 @@ pub fn install(w: &AppWindow) {
         headless::jump(index + 1 + i.max(0) as usize);
         crate::player::poke();
     });
-    // shortcut: ulubione, playlisty, teledysk i tryb kinowy przyjdą z biblioteką (etap 2) i wideo (etap 4)
-    p.on_action(|_| {});
+    // shortcut: playlisty, teledysk i tryb kinowy przyjdą z biblioteką (etap 2) i wideo (etap 4)
+    p.on_action(|a| {
+        if a == "save" {
+            crate::favorites::toggle();
+        }
+    });
 }
 
 /// Wołane z każdego odświeżenia paska: nowy utwór albo zmiana kolejki przebudowują widok.
@@ -152,6 +156,7 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
     });
     if track_changed {
         crate::comments::on_track(w, &id);
+        crate::favorites::on_track(w, track);
         on_track(w, track, id);
         related(w);
     }
