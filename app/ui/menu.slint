@@ -6,6 +6,7 @@ export struct MenuItem {
     label: string,
     hint: string,
     mark: bool,
+    danger: bool,
 }
 
 export global Menu {
@@ -71,7 +72,7 @@ component MenuRow inherits Rectangle {
             text: root.item.label;
             font-size: 13px;
             font-weight: Theme.fw-semi;
-            color: Theme.text-strong;
+            color: root.item.danger ? Theme.danger : Theme.text-strong;
             overflow: elide;
         }
         hint := Text {

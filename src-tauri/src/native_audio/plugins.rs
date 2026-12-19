@@ -131,6 +131,13 @@ pub fn stop_here(at_queue_end: bool) -> bool {
     })
 }
 
+pub fn set_sleep_native(v: Value) {
+    st(|s| {
+        set_sleep(s, &v);
+        s.cfg["sleep"] = v;
+    });
+}
+
 pub fn sleep_now() -> (Option<String>, u64) {
     let (after, ends) = st(|s| (s.stop_after.clone(), s.sleep_ends));
     (after, ends.saturating_sub(now_ms()).div_ceil(1000))

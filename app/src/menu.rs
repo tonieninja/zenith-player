@@ -386,6 +386,7 @@ mod tests {
             label: "l".into(),
             hint: hint.into(),
             mark: false,
+            danger: false,
         };
         let items = [it("A", ""), it("A", "h"), it("B", "")];
         assert_eq!(
