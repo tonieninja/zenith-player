@@ -24,6 +24,7 @@ export global Playing {
     in property <bool> has-art;
     in property <image> glow;
     in property <bool> has-glow;
+    in property <image> soft;
     in property <length> glow-pad;
     in property <[string]> title-lines;
     in property <bool> explicit;
@@ -975,6 +976,39 @@ export component PlayerView inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                 }
+                badge := Rectangle {
+                    property <bool> show;
+                    opacity: self.show ? 1 : 0;
+                    animate opacity { duration: 180ms; easing: ease; }
+                    visible: self.opacity > 0;
+                    if Playing.has-art: Image {
+                        source: Playing.soft;
+                        width: wrap.width * wrap.h;
+                        height: wrap.height * wrap.h;
+                        x: (wrap.width - self.width) / 2;
+                        y: (wrap.height - self.height) / 2;
+                    }
+                    Rectangle {
+                        background: #00000073;
+                    }
+                    Text {
+                        text: round(Now.volume * 100) + "%";
+                        font-size: min(56px, art.a * 0.3);
+                        font-weight: Theme.fw-heavy;
+                        letter-spacing: 0.04 * self.font-size;
+                        color: #ffffff;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                hide := Timer {
+                    interval: 900ms;
+                    running: false;
+                    triggered => {
+                        badge.show = false;
+                        self.running = false;
+                    }
+                }
                 Rectangle {
                     border-radius: parent.border-radius;
                     border-width: 1px;
@@ -982,7 +1016,13 @@ export component PlayerView inherits Rectangle {
                 }
                 cover-ta := TouchArea {
                     scroll-event(e) => {
+                        let before = Now.volume;
                         Now.wheel-volume(e.delta-y, e.modifiers.shift);
+                        if Now.volume != before {
+                            badge.show = true;
+                            hide.running = true;
+                            hide.restart();
+                        }
                         accept
                     }
                 }

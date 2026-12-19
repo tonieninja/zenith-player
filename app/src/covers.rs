@@ -95,6 +95,29 @@ pub fn placeholder(px: u32) -> RgbImage {
     })
 }
 
+pub fn soft(img: &RgbImage, q: u32, sigma: f32) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
+    let body = fit_img(img, q, q, 1.0)?;
+    let n = q as usize;
+    let planes: Vec<Vec<f32>> = (0..3)
+        .map(|c| {
+            let ch: Vec<f32> = body
+                .as_raw()
+                .iter()
+                .skip(c)
+                .step_by(3)
+                .map(|&v| f32::from(v))
+                .collect();
+            crate::blur::gauss(&ch, n, n, sigma)
+        })
+        .collect();
+    let mut buf = SharedPixelBuffer::<Rgb8Pixel>::new(q, q);
+    for (i, p) in buf.make_mut_slice().iter_mut().enumerate() {
+        let v = |c: usize| planes[c][i].round().clamp(0.0, 255.0) as u8;
+        *p = Rgb8Pixel::new(v(0), v(1), v(2));
+    }
+    Some(buf)
+}
+
 pub fn glow(
     img: &RgbImage,
     w: u32,
