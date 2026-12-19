@@ -95,6 +95,12 @@ pub fn placeholder(px: u32) -> RgbImage {
     })
 }
 
+pub fn stub(w: u32, h: u32) -> SharedPixelBuffer<Rgb8Pixel> {
+    let img = placeholder(w.max(h));
+    let img = fit_img(&img, w, h, 1.0).unwrap_or(img);
+    SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height())
+}
+
 pub fn soft(img: &RgbImage, q: u32, sigma: f32) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
     let body = fit_img(img, q, q, 1.0)?;
     let n = q as usize;
