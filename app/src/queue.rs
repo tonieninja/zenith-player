@@ -418,7 +418,7 @@ fn window(w: &AppWindow) {
             .map(|i| {
                 let r = &s.rows[i];
                 let cover = s.thumbs.get(&r.url).cloned();
-                if cover.is_none() && !r.url.is_empty() && !s.asked.contains(&r.url) {
+                if cover.is_none() && !s.asked.contains(&r.url) {
                     want.push(r.url.clone());
                 }
                 QRow {
@@ -461,14 +461,17 @@ fn sync(m: &VecModel<QRow>, rows: Vec<QRow>) {
 
 fn fetch(url: String, px: u32) {
     zp::rt::spawn(async move {
-        let Ok(bytes) = cover_cache::get(covers::cache_px(px), url.clone()).await else {
-            return;
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url.clone())
+                .await
+                .ok(),
         };
-        let Some(buf) = zp::rt::spawn_blocking(move || covers::fit(&bytes, px, px, 1.0))
-            .await
-            .ok()
-            .flatten()
-        else {
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {

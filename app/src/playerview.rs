@@ -292,7 +292,7 @@ fn up_next(w: &AppWindow) {
 fn up_row(w: &AppWindow, t: &Value) -> UpRow {
     let url = covers::url(t, Size::Small);
     let cover = ST.with(|s| s.borrow().thumbs.get(&url).cloned());
-    if cover.is_none() && !url.is_empty() {
+    if cover.is_none() {
         fetch_thumb(url, (44.0 * scale(w)).round() as u32);
     }
     UpRow {
@@ -399,17 +399,19 @@ fn show_related(w: &AppWindow, data: Option<Value>) {
 
 fn fetch_thumb(url: String, px: u32) {
     zp::rt::spawn(async move {
-        let bytes = cover_cache::get(covers::cache_px(px), url.clone())
-            .await
-            .ok();
-        let buf = match bytes {
-            Some(b) => zp::rt::spawn_blocking(move || covers::fit(&b, px, px, 1.0))
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url.clone())
                 .await
-                .ok()
-                .flatten(),
-            None => None,
+                .ok(),
         };
-        let Some(buf) = buf else { return };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            return;
+        };
         let _ = slint::invoke_from_event_loop(move || {
             let img = Image::from_rgb8(buf);
             ST.with(|s| s.borrow_mut().thumbs.insert(url.clone(), img.clone()));

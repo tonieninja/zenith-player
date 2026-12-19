@@ -461,7 +461,7 @@ fn refresh_page(w: &AppWindow, i: usize) {
                 let url = covers::url(t, if big { Size::Big } else { Size::Medium });
                 let key = (url, cw, ch, (zoom * 100.0) as u32);
                 let img = covers.get(&key).cloned();
-                if img.is_none() && !key.0.is_empty() {
+                if img.is_none() {
                     wanted.push(key);
                 }
                 card_of(t, img, s.video)
@@ -505,14 +505,15 @@ fn fetch_cover(key: CoverKey) {
     let (url, cw, ch, zoom) = key.clone();
     zp::rt::spawn(async move {
         let px = covers::cache_px((cw.max(ch) as f32 * zoom as f32 / 100.0) as u32);
-        let bytes = cover_cache::get(px, url).await.ok();
-        let buf = match bytes {
-            Some(b) => zp::rt::spawn_blocking(move || covers::fit(&b, cw, ch, zoom as f32 / 100.0))
-                .await
-                .ok()
-                .flatten(),
-            None => None,
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(px, url).await.ok(),
         };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
+            fit.unwrap_or_else(|| covers::stub(cw, ch))
+        };
+        let buf = zp::rt::spawn_blocking(fitted).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
             STATE.with(|st| st.borrow_mut().pending.remove(&key));
             let Some(buf) = buf else {

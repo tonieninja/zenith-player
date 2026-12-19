@@ -143,7 +143,11 @@ pub fn set_glows(w: &AppWindow) {
 
 fn load_cover(url: String, px: u32) {
     zp::rt::spawn(async move {
-        let img = cover_cache::get(px, url.clone()).await.ok().and_then(|b| {
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(px, url.clone()).await.ok(),
+        };
+        let img = bytes.and_then(|b| {
             let rgba = image::load_from_memory(&b).ok()?.into_rgba8();
             Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
                 rgba.as_raw(),
@@ -158,10 +162,11 @@ fn load_cover(url: String, px: u32) {
             }
             with_window(|w| {
                 let now = w.global::<Now>();
-                now.set_has_cover(img.is_some());
-                if let Some(buf) = img {
-                    now.set_cover(Image::from_rgba8(buf));
-                }
+                now.set_has_cover(true);
+                now.set_cover(match img {
+                    Some(buf) => Image::from_rgba8(buf),
+                    None => Image::from_rgb8(crate::covers::stub(px, px)),
+                });
             });
         });
     });
@@ -186,7 +191,7 @@ fn refresh(w: &AppWindow) -> Duration {
             120
         };
         now.set_has_cover(false);
-        if !url.is_empty() {
+        if track.is_object() {
             load_cover(url.clone(), px);
         }
         SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });

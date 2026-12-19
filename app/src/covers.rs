@@ -102,9 +102,13 @@ pub fn placeholder(px: u32) -> RgbImage {
     })
 }
 
-/// filter: blur(sigma) saturate(1.8) brightness(1.15) z .player-view-cover-glow na zaokrąglonym kadrze w×h,
-/// z marginesem `pad` na rozmycie.
-/// Promień narożnika to `radius` szerokości i wysokości jak border-radius w procentach.
+/// FALLBACK_AVATAR w kadrze w×h: okładki nie ma albo nie dała się pobrać (imgErr kończy na niej).
+pub fn stub(w: u32, h: u32) -> SharedPixelBuffer<Rgb8Pixel> {
+    let img = placeholder(w.max(h));
+    let img = fit_img(&img, w, h, 1.0).unwrap_or(img);
+    SharedPixelBuffer::clone_from_slice(img.as_raw(), img.width(), img.height())
+}
+
 /// Okładka q×q rozmyta gaussem `sigma` (px w tej skali) jako tło plakietki głośności.
 pub fn soft(img: &RgbImage, q: u32, sigma: f32) -> Option<SharedPixelBuffer<Rgb8Pixel>> {
     let body = fit_img(img, q, q, 1.0)?;
@@ -129,6 +133,9 @@ pub fn soft(img: &RgbImage, q: u32, sigma: f32) -> Option<SharedPixelBuffer<Rgb8
     Some(buf)
 }
 
+/// filter: blur(sigma) saturate(1.8) brightness(1.15) z .player-view-cover-glow na zaokrąglonym kadrze w×h,
+/// z marginesem `pad` na rozmycie.
+/// Promień narożnika to `radius` szerokości i wysokości jak border-radius w procentach.
 pub fn glow(
     img: &RgbImage,
     w: u32,
