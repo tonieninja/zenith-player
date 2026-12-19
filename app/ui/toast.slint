@@ -1,0 +1,156 @@
+// Toast.tsx i toast.css: stos powiadomień w prawym dolnym rogu, nad paskiem odtwarzacza
+import { Theme } from "theme.slint";
+
+export struct ToastRow {
+    id: int,
+    text: string,
+    // 0 info, 1 error, 2 success
+    tone: int,
+    action: string,
+}
+
+export global Toasts {
+    in property <[ToastRow]> items;
+    // nad szyną tekstu toasty pokazuje kopia w kompozytorze: Slint bez cienia i bez przesunięcia przy wejściu
+    in property <bool> layered;
+    callback dismiss(int);
+    callback act(int);
+    callback hold(int, bool);
+    // prostokąty dla kopii: stos (x, y, szerokość) i każdy toast (y w stosie, wysokość)
+    callback host(length, length, length);
+    callback item(int, length, length);
+}
+
+// .toast-close: X 14 px w polu 22 px z ujemnym marginesem −4 −6 −4 0
+component CloseButton inherits Rectangle {
+    callback clicked();
+    width: 22px;
+    height: 22px;
+    border-radius: 6px * Theme.round;
+    background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    Image {
+        source: @image-url("icons/x.svg");
+        width: 14px;
+        height: 14px;
+        colorize: ta.has-hover ? Theme.text-strong : Theme.text-muted;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component ToastItem inherits Rectangle {
+    in property <ToastRow> t;
+    property <bool> err: root.t.tone == 1;
+    property <length> left-b: root.err ? 4px : 1px;
+    property <bool> has-act: root.t.action != "";
+    property <length> act-w: root.has-act ? act-measure.preferred-width + 20px : 0;
+    property <length> act-h: Theme.lh(12px) + 10px;
+    // prawa krawędź treści: ramka 1 px i padding 14
+    property <length> inner-r: root.width - 15px;
+    property <length> text-x: root.left-b + 14px;
+    property <length> text-r: (root.has-act ? root.inner-r - 28px - root.act-w : root.inner-r - 16px) - 12px;
+    property <float> shown;
+    // szerokość bez zawijania; stos bierze najszerszy toast, najwyżej 360 px
+    preferred-width: root.left-b + 1px + 28px + measure.preferred-width + (root.has-act ? 12px + root.act-w : 0) + 12px + 16px;
+    height: 26px + max(txt.height, root.has-act ? root.act-h : 0, 14px);
+    init => {
+        root.shown = 1;
+        Toasts.item(root.t.id, root.y, root.height);
+    }
+    changed y => { Toasts.item(root.t.id, root.y, root.height); }
+    changed height => { Toasts.item(root.t.id, root.y, root.height); }
+    measure := Text {
+        visible: false;
+        text: root.t.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+    }
+    act-measure := Text {
+        visible: false;
+        text: root.t.action;
+        font-size: 12px;
+        font-weight: Theme.fw-semi;
+    }
+    // toast-in 0,22 s ease-out: z 8 px niżej i przezroczystego
+    card := Rectangle {
+        y: Toasts.layered ? 0 : (1 - root.shown) * 8px;
+        width: root.width;
+        height: root.height;
+        opacity: root.shown;
+        animate y, opacity { duration: 220ms; easing: ease-out; }
+        border-radius: 12px * Theme.round;
+        background: root.err ? Theme.raised.mix(#ff4d42, 0.86) : Theme.raised.with-alpha(0.92);
+        border-width: 1px;
+        border-color: root.err ? #ff64648c : root.t.tone == 2 ? #64dc9659 : Theme.ink-a(0.1);
+        drop-shadow-offset-y: Toasts.layered ? 0 : 10px;
+        drop-shadow-blur: Toasts.layered ? 0 : 30px;
+        drop-shadow-color: Toasts.layered ? transparent : #000000.with-alpha(0.35 * Theme.shade);
+        clip: true;
+        if root.err: Rectangle {
+            x: 0;
+            width: 4px;
+            height: parent.height;
+            background: #ff6b6b;
+        }
+        // najechanie zatrzymuje odliczanie, żeby dało się doczytać i kliknąć akcję
+        hover := TouchArea {
+            changed has-hover => { Toasts.hold(root.t.id, self.has-hover); }
+            txt := Text {
+                x: root.text-x;
+                y: (root.height - self.height) / 2;
+                width: root.text-r - root.text-x;
+                height: self.preferred-height;
+                text: root.t.text;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-strong;
+                wrap: word-wrap;
+            }
+            if root.has-act: Rectangle {
+                x: root.inner-r - 28px - root.act-w;
+                y: (root.height - root.act-h) / 2;
+                width: root.act-w;
+                height: root.act-h;
+                border-radius: 8px * Theme.round;
+                background: act-ta.has-hover ? Theme.ink-a(0.2) : Theme.ink-a(0.12);
+                Text {
+                    text: root.t.action;
+                    font-size: 12px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-strong;
+                }
+                act-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Toasts.act(root.t.id); }
+                }
+            }
+            CloseButton {
+                x: root.inner-r - 16px;
+                y: (root.height - self.height) / 2;
+                clicked => { Toasts.dismiss(root.t.id); }
+            }
+        }
+    }
+}
+
+// .toast-host: right 18, bottom = pasek odtwarzacza + 18, odstęp 8
+export component ToastHost inherits Rectangle {
+    // dolna krawędź stosu w y rodzica
+    in property <length> bottom;
+    col := VerticalLayout {
+        width: min(360px, root.width - 32px, self.preferred-width);
+        height: self.preferred-height;
+        x: root.width - 18px - self.width;
+        y: root.bottom - self.height;
+        spacing: 8px;
+        init => { Toasts.host(self.x, self.y, self.width); }
+        changed x => { Toasts.host(self.x, self.y, self.width); }
+        changed y => { Toasts.host(self.x, self.y, self.width); }
+        changed width => { Toasts.host(self.x, self.y, self.width); }
+        for t in Toasts.items: ToastItem {
+            t: t;
+        }
+    }
+}

@@ -12,7 +12,8 @@ import { SearchBox, Find } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow, RelRow, Lyrics, Comments, ComRow, Queue, QRow }
+import { Toasts, ToastRow, ToastHost } from "toast.slint";
+export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow, RelRow, Lyrics, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -278,6 +279,14 @@ export component AppWindow inherits Window {
         y: 0;
         width: root.width;
         height: root.height;
+    }
+    // z-index 20000: nad menu i szufladami
+    ToastHost {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        bottom: root.height - root.player-h - 18px;
     }
     out property <length> menu-w: menu.panel-w;
     out property <length> menu-h: menu.panel-h;

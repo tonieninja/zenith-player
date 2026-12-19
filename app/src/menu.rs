@@ -75,7 +75,10 @@ pub fn install(w: &AppWindow) {
         EventResult::Propagate
     });
     #[cfg(windows)]
-    i_slint_backend_winit::on_mirror(mirror::frame);
+    i_slint_backend_winit::on_mirror(|| {
+        mirror::frame();
+        crate::toast::frame();
+    });
 }
 
 pub fn is_open(id: &str) -> bool {
@@ -194,7 +197,7 @@ pub fn close(w: &AppWindow) {
 }
 
 /// Piksele poza zaokrąglonym rogiem (promień `r` w px) gasną, krawędź łuku dostaje częściowe krycie.
-fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
+pub(crate) fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
     let n = (r.ceil() as usize).min(w / 2).min(h / 2);
     for y in 0..n {
         for x in 0..n {
@@ -218,9 +221,29 @@ fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
     }
 }
 
+/// Czarny cień zaokrąglonego prostokąta w px (premultiplied) z marginesem `pad` wokół; `sigma` w px.
+pub(crate) fn shadow_px(w: usize, h: usize, r: f32, sigma: f32, alpha: f32) -> (Vec<u32>, usize) {
+    let pad = (sigma * 3.0).ceil() as usize;
+    let (ow, oh) = (w + 2 * pad, h + 2 * pad);
+    let mut shape = vec![0xff00_0000u32; w * h];
+    round_corners(&mut shape, w, h, r);
+    let mut mask = vec![0.0f32; ow * oh];
+    for y in 0..h {
+        for x in 0..w {
+            mask[(y + pad) * ow + x + pad] = (shape[y * w + x] >> 24) as f32 / 255.0;
+        }
+    }
+    let a = alpha.clamp(0.0, 1.0);
+    let px = crate::blur::gauss(&mask, ow, oh, sigma)
+        .iter()
+        .map(|v| ((v * a * 255.0).round().clamp(0.0, 255.0) as u32) << 24)
+        .collect();
+    (px, pad)
+}
+
 #[cfg(windows)]
 mod mirror {
-    use super::{panel, round_corners, MAX_H, MAX_W, OPEN, WINDOW};
+    use super::{panel, round_corners, shadow_px, MAX_H, MAX_W, OPEN, WINDOW};
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, shared, Node};
     use crate::ui::{AppWindow, Theme};
@@ -278,26 +301,6 @@ mod mirror {
         })
     }
 
-    /// Cień w kolorze czarnym, premultiplied, z marginesem `pad` px wokół listy.
-    fn shadow_px(w: usize, h: usize, r: f32, k: f32, shade: f32) -> (Vec<u32>, usize) {
-        let pad = (SIGMA * 3.0 * k).ceil() as usize;
-        let (ow, oh) = (w + 2 * pad, h + 2 * pad);
-        let mut shape = vec![0xff00_0000u32; w * h];
-        round_corners(&mut shape, w, h, r);
-        let mut mask = vec![0.0f32; ow * oh];
-        for y in 0..h {
-            for x in 0..w {
-                mask[(y + pad) * ow + x + pad] = (shape[y * w + x] >> 24) as f32 / 255.0;
-            }
-        }
-        let a = 0.55 * shade.clamp(0.0, 1.0);
-        let px = crate::blur::gauss(&mask, ow, oh, SIGMA * k)
-            .iter()
-            .map(|v| ((v * a * 255.0).round().clamp(0.0, 255.0) as u32) << 24)
-            .collect();
-        (px, pad)
-    }
-
     /// Po klatce, która zmieniła piksele pod menu: kopia samej listy w kompozytorze, za pierwszym razem z fadeIn.
     pub fn frame() {
         let Some((px, rw, rh)) = i_slint_backend_winit::mirror_take(ID) else {
@@ -340,7 +343,7 @@ mod mirror {
                 // każda nowa warstwa grupy ląduje pod poprzednimi, więc cień powstaje po liście
                 let b = comp.layer(l.owner, Some(&l.group), &body, bw, bh)?;
                 b.place(x, y)?;
-                let (spx, pad) = shadow_px(pw, ph, radius, k, shade);
+                let (spx, pad) = shadow_px(pw, ph, radius, SIGMA * k, 0.55 * shade);
                 let side = (pw + 2 * pad) as i32;
                 let s = comp.layer(l.owner, Some(&l.group), &spx, side, (ph + 2 * pad) as i32)?;
                 s.place(x - pad as f32, y - pad as f32 + SHADOW_Y * k)?;

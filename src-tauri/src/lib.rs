@@ -34,6 +34,7 @@ mod keyring;
 mod known;
 mod lastfm;
 mod library;
+pub use library::today_local;
 mod link_import;
 mod listenbrainz;
 mod local_api;

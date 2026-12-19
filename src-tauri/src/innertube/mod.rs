@@ -983,5 +983,56 @@ pub async fn ytm_action(
     action(&ctx, &endpoint, body).await
 }
 
+/// saveAsPlaylist dla okna natywnego: z kontem utwory z YouTube idą na nową prywatną playlistę, bez konta do lokalnej.
+pub async fn save_queue_native(name: String, tracks: Vec<Value>) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
+    let online: Vec<&str> = tracks
+        .iter()
+        .filter_map(|t| t["id"].as_str())
+        .filter(|id| is_video_id(id) && seen.insert(*id))
+        .collect();
+    if native_signed_in() && !online.is_empty() {
+        let ctx = Ctx::with_cookie(&native_lang(), crate::ytm_api::resolve_cookies_public())?;
+        let title: String = name.trim().chars().take(150).collect();
+        let body =
+            serde_json::json!({ "title": title, "description": "", "privacyStatus": "PRIVATE" });
+        let id = action(&ctx, "playlist/create", body)
+            .await?
+            .ok_or("no playlist id")?;
+        let plain = id.strip_prefix("VL").unwrap_or(&id);
+        for batch in online.chunks(100) {
+            let actions: Vec<Value> = batch
+                .iter()
+                .map(|v| serde_json::json!({ "action": "ACTION_ADD_VIDEO", "addedVideoId": v }))
+                .collect();
+            let body = serde_json::json!({ "playlistId": plain, "actions": actions });
+            action(&ctx, "browse/edit_playlist", body).await?;
+        }
+        return Ok(());
+    }
+    // trackIn z api/library.ts
+    let rows: Vec<crate::library::TrackIn> = tracks
+        .iter()
+        .filter_map(|t| {
+            let cover = t["coverSmall"]
+                .as_str()
+                .filter(|c| !c.is_empty())
+                .or(t["cover"].as_str());
+            serde_json::from_value(serde_json::json!({
+                "id": t["id"], "title": t["title"], "artist": t["artist"], "album": t["album"],
+                "durationSec": t["durationSec"], "cover": cover,
+            }))
+            .ok()
+        })
+        .collect();
+    crate::rt::spawn_blocking(move || {
+        let id = crate::library::lib_collection_save(None, name, None)?;
+        rows.into_iter()
+            .try_for_each(|t| crate::library::lib_collection_add(id, t))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests;

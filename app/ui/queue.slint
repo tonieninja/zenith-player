@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
+import { Menu } from "menu.slint";
 
 // wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
 export struct QRow {
@@ -291,6 +292,13 @@ export component QueueLayer inherits Rectangle {
         root.shown = 1;
         root.dim = 1;
         keys.focus();
+    }
+    // zamknięte menu „Więcej” oddaje fokus szufladzie, jak PopoverMenu przyciskowi, więc Escape i strzałki dalej działają
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !self.menu-open {
+            keys.focus();
+        }
     }
     Rectangle {
         y: root.top;
