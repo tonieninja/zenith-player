@@ -35,7 +35,7 @@ mod known;
 mod lastfm;
 mod library;
 pub use library::today_local;
-pub use romanize::{romanize_lyrics, translate_lyrics};
+pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 mod link_import;
 mod listenbrainz;
 mod local_api;

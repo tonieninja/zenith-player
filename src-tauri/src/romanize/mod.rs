@@ -20,7 +20,7 @@ type Lines = Vec<Option<String>>;
 
 // słownik ma 17 MB, więc idzie z CDN przy pierwszej japońskiej piosence zamiast do instalatora
 const DICT_URL: &str = "https://cdn.jsdelivr.net/npm/@sglkc/kuromoji@1.1.0/dict";
-// rozpakowany zajmuje 65 MB, a trzy okna i oba zapisy pytają o tę samą piosenkę zaraz po sobie
+// trzy okna i oba zapisy pytają o tę samą piosenkę zaraz po sobie, a otwarcie mapuje 65 MB plików
 const KEEP: Duration = Duration::from_secs(20);
 
 static DICT: Mutex<Option<Arc<ja::Dict>>> = Mutex::const_new(None);
@@ -32,7 +32,7 @@ async fn download(dir: &Path) -> Result<(), String> {
         .iter()
         .map(|(name, sha)| (dir.join(name), name, sha));
     let jobs = missing
-        .filter(|(path, ..)| !path.is_file())
+        .filter(|(path, ..)| !path.is_file() && !path.with_extension("raw").is_file())
         .map(|(path, name, sha)| {
             let request = http.get(format!("{DICT_URL}/{name}.dat.gz"));
             async move {
@@ -56,8 +56,27 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| e.to_string())?
 }
 
+/// Plik słownika rozpakowany strumieniem obok pobranego i zmapowany z dysku: 65 MB nie trafia na stertę,
+/// a strony pliku nie liczą się do pamięci prywatnej procesu.
+fn mapped(dir: &Path, name: &str) -> std::io::Result<ja::Blob> {
+    let raw = dir.join(name).with_extension("raw");
+    if !raw.is_file() {
+        let gz = dir.join(name);
+        let part = gz.with_extension("part");
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&part)?);
+        ja::unpack(std::io::BufReader::new(std::fs::File::open(&gz)?), &mut out)?;
+        out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+        std::fs::rename(&part, &raw)?;
+        let _ = std::fs::remove_file(&gz);
+    }
+    let file = std::fs::File::open(&raw)?;
+    // SAFETY: plik leży w katalogu podręcznym programu i nic go nie zmienia, póki słownik żyje
+    let map = unsafe { memmap2::Mmap::map(&file)? };
+    Ok(Box::new(map))
+}
+
 fn load(dir: PathBuf) -> Result<Arc<ja::Dict>, String> {
-    ja::Dict::load(|name| std::fs::read(dir.join(name)))
+    ja::Dict::load(|name| mapped(&dir, name))
         .map(Arc::new)
         .map_err(|e| {
             // uszkodzony plik pobierze się od nowa przy następnej próbie

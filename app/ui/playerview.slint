@@ -93,6 +93,9 @@ export struct PlainLine {
     text: string,
     roman: string,
     trans: string,
+    // wiersz z kaną nad kanji narysowany w Ruście (Slint nie ma ruby); zapas nad nim wychodzi na wiersz wyżej
+    ruby: image,
+    ruby-pad: length,
 }
 
 // Panel tekstu: stan pobrania, źródło i narzędzia; same wiersze rysuje szyna na warstwach (src/lyricsview.rs)
@@ -111,6 +114,9 @@ export global Lyrics {
     in property <bool> plain-subs;
     in property <bool> translate-on;
     in property <bool> romanize-on;
+    // japoński tekst z kanji: tylko wtedy jest nad czym pisać kanę
+    in property <bool> kanji;
+    in property <bool> furigana-on;
     in property <string> offset-text: "0.0 s";
     in property <bool> offset-min;
     in property <bool> offset-max;
@@ -717,6 +723,11 @@ component LyricsBar inherits Rectangle {
                 on: Lyrics.romanize-on;
                 clicked => { Lyrics.tool("romanize"); }
             }
+            if Lyrics.kanji: Tool {
+                label: "ふり";
+                on: Lyrics.furigana-on;
+                clicked => { Lyrics.tool("furigana"); }
+            }
             Tool {
                 icon: @image-url("icons/mic-vocal.svg");
                 clicked => { Lyrics.tool("karaoke"); }
@@ -1176,7 +1187,17 @@ export component PlayerView inherits Rectangle {
             plain := VerticalLayout {
                 for line in Lyrics.plain: VerticalLayout {
                     padding-bottom: Lyrics.plain-subs ? lcol.fs * 0.35 : 0;
-                    Text {
+                    if line.ruby.width > 0: Rectangle {
+                        height: line.ruby.height * 1phx - line.ruby-pad;
+                        Image {
+                            x: 0;
+                            y: -line.ruby-pad;
+                            width: line.ruby.width * 1phx;
+                            height: line.ruby.height * 1phx;
+                            source: line.ruby;
+                        }
+                    }
+                    if line.ruby.width == 0: Text {
                         text: line.text;
                         min-height: lcol.fs * 1.45;
                         vertical-alignment: center;

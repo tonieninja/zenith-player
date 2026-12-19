@@ -53,6 +53,22 @@ pub const FILES: [(&str, &str); 11] = [
 // największy plik, tid_pos, ma po rozpakowaniu 42 MB
 const MAX_FILE: u64 = 64 << 20;
 
+/// Rozpakowany plik słownika: w programie zmapowany z dysku, więc jego strony nie liczą się do pamięci procesu.
+pub type Blob = Box<dyn AsRef<[u8]> + Send + Sync>;
+
+/// Rozpakowanie pliku z sieci do `out`, najwyżej MAX_FILE bajtów.
+pub fn unpack(gz: impl std::io::Read, out: &mut impl std::io::Write) -> std::io::Result<u64> {
+    std::io::copy(&mut flate2::read::GzDecoder::new(gz).take(MAX_FILE), out)
+}
+
+fn le<const N: usize>(b: &[u8], i: usize) -> Option<[u8; N]> {
+    b.get(i * N..i * N + N)?.try_into().ok()
+}
+
+fn int(b: &Blob, i: usize) -> Option<i32> {
+    le::<4>((**b).as_ref(), i).map(i32::from_le_bytes)
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Token {
     pub surface: String,
@@ -64,10 +80,10 @@ pub struct Token {
 
 /// Wpisy słownika: po 10 bajtów (lewy i prawy kontekst, koszt, adres opisu), opisy osobno.
 struct Entries {
-    table: Vec<u8>,
-    notes: Vec<u8>,
+    table: Blob,
+    notes: Blob,
     // kolejne grupy: numer słowa, liczba wpisów, wpisy; `groups` pamięta, gdzie się zaczynają
-    map: Vec<u32>,
+    map: Blob,
     groups: Vec<u32>,
 }
 
@@ -78,12 +94,12 @@ struct Class {
 }
 
 pub struct Dict {
-    base: Vec<i32>,
-    check: Vec<i32>,
+    base: Blob,
+    check: Blob,
     known: Entries,
     unknown: Entries,
-    costs: Vec<i16>,
-    class_of: Vec<u8>,
+    costs: Blob,
+    class_of: Blob,
     classes: Vec<Class>,
 }
 
@@ -97,24 +113,14 @@ struct Node {
     prev: usize,
 }
 
-fn u32s(b: &[u8]) -> impl Iterator<Item = u32> + '_ {
-    b.as_chunks().0.iter().map(|c| u32::from_le_bytes(*c))
-}
-
 impl Entries {
-    // pliki są dopełnione zerami do pełnych megabajtów
-    fn new(mut table: Vec<u8>, mut notes: Vec<u8>, map: &[u8]) -> Self {
-        for b in [&mut table, &mut notes] {
-            let used = b.iter().rposition(|x| *x != 0).map_or(0, |i| i + 1);
-            b.resize(used + 10, 0);
-            b.shrink_to_fit();
-        }
-        let map: Vec<u32> = u32s(map).collect();
+    fn new(table: Blob, notes: Blob, map: Blob) -> Self {
+        let word = |i: usize| int(&map, i).map(|n| n as u32 as usize);
+        let words = (*map).as_ref().len() / 4;
         let mut groups = Vec::new();
         let mut at = 1;
-        while let Some([key, count]) = map.get(at..at + 2) {
-            let (key, count) = (*key as usize, *count as usize);
-            if count > 0 && key < map.len() {
+        while let (Some(key), Some(count)) = (word(at), word(at + 1)) {
+            if count > 0 && key < words {
                 groups.resize(groups.len().max(key + 1), 0);
                 groups[key] = at as u32 + 1;
             }
@@ -128,18 +134,19 @@ impl Entries {
         }
     }
 
-    fn of(&self, key: u32) -> &[u32] {
+    /// Wpisy słowa `key`: adresy w `table`.
+    fn of(&self, key: u32) -> impl Iterator<Item = u32> + '_ {
         let at = self.groups.get(key as usize).map_or(0, |g| *g as usize);
-        let count = self.map.get(at).map_or(0, |c| *c as usize);
         // pierwsza liczba w pliku to rozmiar, więc grupa nigdy nie leży pod zerem
-        match at {
-            0 => &[],
-            _ => self.map.get(at + 1..at + 1 + count).unwrap_or(&[]),
-        }
+        let count = match at {
+            0 => 0,
+            _ => int(&self.map, at).map_or(0, |c| c as u32 as usize),
+        };
+        (at + 1..at + 1 + count).map_while(|i| int(&self.map, i).map(|n| n as u32))
     }
 
     fn short(&self, at: usize) -> i16 {
-        match self.table.get(at..at + 2) {
+        match (*self.table).as_ref().get(at..at + 2) {
             Some(b) => i16::from_le_bytes([b[0], b[1]]),
             None => 0,
         }
@@ -148,8 +155,8 @@ impl Entries {
     // opis to „słowo,część mowy,…,czytanie,wymowa”; słowo znamy z tekstu i samo może być przecinkiem
     fn note(&self, entry: u32, surface: &str) -> Option<Vec<&str>> {
         let at = entry as usize + 6;
-        let at = u32s(self.table.get(at..at + 4)?).next()? as usize;
-        let rest = self.notes.get(at..)?;
+        let at = u32::from_le_bytes((*self.table).as_ref().get(at..at + 4)?.try_into().ok()?);
+        let rest = (*self.notes).as_ref().get(at as usize..)?;
         let end = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
         let note = std::str::from_utf8(&rest[..end]).ok()?;
         let note = note.strip_prefix(surface).unwrap_or(note);
@@ -158,18 +165,11 @@ impl Entries {
 }
 
 impl Dict {
-    /// `read` oddaje spakowaną zawartość pliku o podanej nazwie.
-    pub fn load(read: impl Fn(&str) -> std::io::Result<Vec<u8>>) -> std::io::Result<Self> {
-        let open = |name: &str| {
-            let mut out = Vec::new();
-            flate2::read::GzDecoder::new(&read(name)?[..])
-                .take(MAX_FILE)
-                .read_to_end(&mut out)?;
-            Ok::<_, std::io::Error>(out)
-        };
-        let signed = |b: Vec<u8>| u32s(&b).map(|n| n as i32).collect::<Vec<i32>>();
+    /// `open` oddaje rozpakowaną zawartość pliku o podanej nazwie.
+    pub fn load(open: impl Fn(&str) -> std::io::Result<Blob>) -> std::io::Result<Self> {
         let mut classes = Vec::new();
         let kinds = open("unk_invoke")?;
+        let kinds = (*kinds).as_ref();
         let mut at = 0;
         // zapis rodzaju: zawsze, grupuj, długość (4 bajty), nazwa zakończona zerem
         while let Some([always, grouped, _, _, _, _, name @ ..]) = kinds.get(at..) {
@@ -182,26 +182,20 @@ impl Dict {
             });
             at += 7 + name.iter().position(|b| *b == 0).unwrap_or(name.len());
         }
-        let cc = open("cc")?;
         Ok(Self {
-            base: signed(open("base")?),
-            check: signed(open("check")?),
-            known: Entries::new(open("tid")?, open("tid_pos")?, &open("tid_map")?),
-            unknown: Entries::new(open("unk")?, open("unk_pos")?, &open("unk_map")?),
-            costs: cc
-                .as_chunks()
-                .0
-                .iter()
-                .map(|c| i16::from_le_bytes(*c))
-                .collect(),
+            base: open("base")?,
+            check: open("check")?,
+            known: Entries::new(open("tid")?, open("tid_pos")?, open("tid_map")?),
+            unknown: Entries::new(open("unk")?, open("unk_pos")?, open("unk_map")?),
+            costs: open("cc")?,
             class_of: open("unk_char")?,
             classes,
         })
     }
 
     fn step(&self, parent: usize, code: u8) -> Option<usize> {
-        let child = usize::try_from(*self.base.get(parent)? as i64 + code as i64).ok()?;
-        (self.check.get(child).copied() == i32::try_from(parent).ok()).then_some(child)
+        let child = usize::try_from(int(&self.base, parent)? as i64 + code as i64).ok()?;
+        (int(&self.check, child) == i32::try_from(parent).ok()).then_some(child)
     }
 
     // słowa ze słownika, od których zaczyna się tekst: długość w bajtach i numer
@@ -212,23 +206,24 @@ impl Dict {
             let end = self.step(node?, 0)?;
             Some((
                 i + 1,
-                u32::try_from(-(*self.base.get(end)? as i64) - 1).ok()?,
+                u32::try_from(-(int(&self.base, end)? as i64) - 1).ok()?,
             ))
         })
     }
 
     fn class(&self, c: char) -> usize {
-        self.class_of
+        (*self.class_of)
+            .as_ref()
             .get(c as usize)
             .map_or(0, |c| *c as usize)
             .min(self.classes.len().saturating_sub(1))
     }
 
     fn cost(&self, right: i16, left: i16) -> i64 {
-        let width = self.costs.get(1).map_or(0, |w| *w as i64);
-        let at = right as i64 * width + left as i64 + 2;
-        let cost = usize::try_from(at).ok().and_then(|i| self.costs.get(i));
-        cost.map_or(0, |c| *c as i64)
+        let costs = (*self.costs).as_ref();
+        let short = |i: usize| le::<2>(costs, i).map_or(0, |c| i16::from_le_bytes(c) as i64);
+        let at = right as i64 * short(1) + left as i64 + 2;
+        usize::try_from(at).map_or(0, short)
     }
 
     /// Najtańszy podział zdania (algorytm Viterbiego).
@@ -256,13 +251,13 @@ impl Dict {
             let before = std::mem::take(&mut ending[at]);
             let mut add = |entries: &Entries, known: bool, key: u32, len: usize| {
                 for entry in entries.of(key) {
-                    let i = *entry as usize;
+                    let i = entry as usize;
                     let Some((total, prev)) = cheapest(&nodes, &before, entries.short(i)) else {
                         continue;
                     };
                     ending[at + len].push(nodes.len());
                     nodes.push(Node {
-                        entry: *entry,
+                        entry,
                         known,
                         start: at,
                         end: at + len,
@@ -328,7 +323,6 @@ impl Dict {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
 
     fn bytes(n: &[i32]) -> Vec<u8> {
         n.iter().flat_map(|n| n.to_le_bytes()).collect()
@@ -394,9 +388,7 @@ mod tests {
         ];
         Dict::load(|name| {
             let file = files.iter().find(|f| f.0 == name).expect(name);
-            let mut out = flate2::write::GzEncoder::new(Vec::new(), Default::default());
-            out.write_all(&file.1)?;
-            out.finish()
+            Ok(Box::new(file.1.clone()) as Blob)
         })
         .unwrap()
     }
@@ -422,6 +414,6 @@ mod tests {
 
     #[test]
     fn a_damaged_file_is_an_error() {
-        assert!(Dict::load(|_| Ok(b"not gzip".to_vec())).is_err());
+        assert!(unpack(&b"not gzip"[..], &mut Vec::new()).is_err());
     }
 }

@@ -36,12 +36,31 @@ pub struct Verse {
     pub trans: Option<String>,
     pub bg: Option<String>,
     pub right: bool,
+    /// kawałki tekstu z czytaniem nad kanji; wtedy `text` to ich złączenie
+    pub ruby: Option<Ruby>,
+}
+
+/// RubyText: (tekst, czytanie) — czytanie mają tylko kawałki z kanji.
+pub type Ruby = Vec<(String, Option<String>)>;
+
+/// wantsFurigana: kana nad kanji ma sens tylko w japońskim tekście, a samo kanji bez kany to zwykle chiński.
+fn wants_furigana(lines: &[String]) -> bool {
+    let has = |f: fn(char) -> bool| lines.iter().any(|l| l.chars().any(f));
+    let kana = |c| matches!(c, '\u{3040}'..='\u{30ff}' | '\u{31f0}'..='\u{31ff}' | '\u{ff66}'..='\u{ff9f}');
+    let han = |c| matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{f900}'..='\u{faff}');
+    has(kana) && has(han)
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Extra {
     Roman,
     Trans,
+    Ruby,
+}
+
+enum Got {
+    Lines(Vec<Option<String>>),
+    Ruby(Vec<Option<Ruby>>),
 }
 
 impl Extra {
@@ -49,6 +68,7 @@ impl Extra {
         match self {
             Extra::Roman => "zenith_lyrics_romanize",
             Extra::Trans => "zenith_lyrics_translate",
+            Extra::Ruby => "zenith_lyrics_furigana",
         }
     }
 
@@ -108,6 +128,7 @@ struct St {
     // wyniki silnika na wiersz pokazanego tekstu; tłumaczenie z językiem, na który szło
     roman: Option<Vec<Option<String>>>,
     trans: Option<(String, Vec<Option<String>>)>,
+    ruby: Option<Vec<Option<Ruby>>>,
     timing: Vec<crate::karaoke::Timing>,
     idx: Option<usize>,
     track: Value,
@@ -151,8 +172,14 @@ impl St {
         let lines = match kind {
             Extra::Roman => self.roman.as_ref(),
             Extra::Trans => self.trans.as_ref().map(|t| &t.1),
+            Extra::Ruby => None,
         };
         lines.filter(|_| kind.on())?.get(i)?.clone()
+    }
+
+    fn ruby(&self, i: usize) -> Option<Ruby> {
+        let all = self.ruby.as_ref().filter(|_| Extra::Ruby.on())?;
+        all.get(i)?.clone()
     }
 
     fn verses(&self) -> Vec<Verse> {
@@ -160,6 +187,10 @@ impl St {
         for (i, v) in out.iter_mut().enumerate() {
             v.roman = self.extra(Extra::Roman, i);
             v.trans = self.extra(Extra::Trans, i);
+            if let Some(r) = self.ruby(i) {
+                v.text = r.iter().map(|p| p.0.as_str()).collect();
+                v.ruby = Some(r);
+            }
         }
         out
     }
@@ -237,8 +268,14 @@ pub fn install(w: &AppWindow) {
     show_scale(&l);
     show_extras(&l);
     l.on_area(|x, y, width, height| {
-        ST.with(|s| s.borrow_mut().area = [x, y, width, height]);
-        with_window(rebuild);
+        let plain = ST.with(|s| {
+            let mut s = s.borrow_mut();
+            let wider = s.area[2] != width;
+            s.area = [x, y, width, height];
+            wider && s.state == 2 && s.ruby.is_some()
+        });
+        // kana zwykłego tekstu to obrazy w szerokości kolumny
+        with_window(if plain { show_lines } else { rebuild });
     });
     l.on_tool(|name| with_window(|w| tool(w, &name)));
     l.on_sources(|x, y, width, height| with_window(|w| sources(w, [x, y, width, height])));
@@ -272,6 +309,7 @@ fn show_scale(l: &Lyrics) {
 fn show_extras(l: &Lyrics) {
     l.set_romanize_on(Extra::Roman.on());
     l.set_translate_on(Extra::Trans.on());
+    l.set_furigana_on(Extra::Ruby.on());
 }
 
 /// useLyricsExtras: brakujący wynik dla pokazanego tekstu, jeśli przełącznik jest włączony.
@@ -282,26 +320,35 @@ fn want(kind: Extra, tries: u32) {
         let have = match kind {
             Extra::Roman => s.roman.is_some(),
             Extra::Trans => s.trans.as_ref().is_some_and(|t| t.0 == lang),
+            Extra::Ruby => s.ruby.is_some(),
         };
         (s.gen, (!have && kind.on()).then(|| s.texts()))
     });
-    let Some(lines) = lines.filter(|l| l.iter().any(|t| !t.trim().is_empty())) else {
+    let Some(lines) = lines.filter(|l| match kind {
+        Extra::Ruby => wants_furigana(l),
+        _ => l.iter().any(|t| !t.trim().is_empty()),
+    }) else {
         return;
     };
     zp::rt::spawn(async move {
         let res = match kind {
-            Extra::Roman => zp::romanize_lyrics(lines).await,
-            Extra::Trans => zp::translate_lyrics(lines, lang.clone()).await,
+            Extra::Roman => zp::romanize_lyrics(lines).await.map(Got::Lines),
+            Extra::Trans => zp::translate_lyrics(lines, lang.clone())
+                .await
+                .map(Got::Lines),
+            Extra::Ruby => zp::furigana_lyrics(lines).await.map(Got::Ruby),
         };
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|s| s.borrow().gen) != gen {
                 return;
             }
             match res {
-                Ok(v) => {
-                    ST.with(|s| match kind {
-                        Extra::Roman => s.borrow_mut().roman = Some(v),
-                        Extra::Trans => s.borrow_mut().trans = Some((lang, v)),
+                Ok(got) => {
+                    ST.with(|s| match (kind, got) {
+                        (Extra::Ruby, Got::Ruby(v)) => s.borrow_mut().ruby = Some(v),
+                        (Extra::Trans, Got::Lines(v)) => s.borrow_mut().trans = Some((lang, v)),
+                        (_, Got::Lines(v)) => s.borrow_mut().roman = Some(v),
+                        (_, Got::Ruby(_)) => {}
                     });
                     with_window(show_lines);
                 }
@@ -324,25 +371,76 @@ fn want(kind: Extra, tries: u32) {
 fn show_lines(w: &AppWindow) {
     let (lines, subs) = ST.with(|s| {
         let s = s.borrow();
+        let mut ruby = plain_ruby(w, &s).into_iter();
         let lines: Vec<PlainLine> = s
             .plain
             .iter()
             .enumerate()
-            .map(|(i, t)| PlainLine {
-                text: t.into(),
-                roman: s.extra(Extra::Roman, i).unwrap_or_default().into(),
-                trans: s.extra(Extra::Trans, i).unwrap_or_default().into(),
+            .map(|(i, t)| {
+                let (ruby, pad) = ruby.next().flatten().unzip();
+                PlainLine {
+                    text: t.into(),
+                    roman: s.extra(Extra::Roman, i).unwrap_or_default().into(),
+                    trans: s.extra(Extra::Trans, i).unwrap_or_default().into(),
+                    ruby: ruby.unwrap_or_default(),
+                    ruby_pad: pad.unwrap_or_default(),
+                }
             })
             .collect();
         let subs = lines
             .iter()
-            .any(|l| !l.roman.is_empty() || !l.trans.is_empty());
+            .any(|l| !l.roman.is_empty() || !l.trans.is_empty() || l.ruby.size().width > 0);
         (lines, subs)
     });
     let l = w.global::<Lyrics>();
+    l.set_kanji(ST.with(|s| wants_furigana(&s.borrow().texts())));
     l.set_plain_subs(subs);
     l.set_plain(ModelRc::new(VecModel::from(lines)));
     rebuild(w);
+}
+
+/// Zwykły tekst z kaną (PlainLyrics → RubyText): wiersze z czytaniami jako obrazy z zapasem u góry w px
+/// logicznych, bo Slint nie ma ruby; styl jak lista zwykłego tekstu w playerview.slint.
+fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
+    let width = s.area[2];
+    if s.state != 2 || width <= 0.0 || (0..s.plain.len()).all(|i| s.ruby(i).is_none()) {
+        return Vec::new();
+    }
+    let k = w.window().scale_factor();
+    let p = match crate::paint::Painter::new(k) {
+        Ok(p) => p,
+        Err(e) => {
+            zp::diag::warn(format!("[native] kana: {e}"));
+            return Vec::new();
+        }
+    };
+    let theme = w.global::<Theme>();
+    let vw = w.window().size().to_logical(k).width;
+    let fs = (vw * 0.02).clamp(17.0, 24.0) * scale_pct() as f32 / 100.0;
+    let ink = theme.get_text_primary();
+    let t = &p.tile;
+    t.set_family(theme.get_lyrics_font());
+    (0..s.plain.len())
+        .map(|i| {
+            let ruby = s.ruby(i)?;
+            let text: String = ruby.iter().map(|p| p.0.as_str()).collect();
+            let (tile, _, pad) = p.ruby(&ruby, Vec::new(), fs, ink, 1.45, || {
+                t.set_text(text.into());
+                t.set_font_size(fs);
+                t.set_weight(560);
+                t.set_tracking(-0.016);
+                t.set_italic(false);
+                t.set_right(false);
+                t.set_lhf(1.45 / crate::paint::OUTFIT_LH);
+                t.set_ink(ink);
+                t.set_wrap_width(width);
+                p.snapshot(width, t.get_text_height())
+            });
+            // nad pierwszym wierszem nie ma miejsca: lista przycina wszystko powyżej
+            let pad = if i == 0 { 0.0 } else { pad as f32 / k };
+            Some((crate::paint::image(&tile), pad))
+        })
+        .collect()
 }
 
 fn show_offset(w: &AppWindow, ms: i64) {
@@ -372,11 +470,12 @@ fn tool(w: &AppWindow, name: &str) {
             let pct = (scale_pct() + step).clamp(SCALE_MIN, SCALE_MAX);
             prefs::put(SCALE_KEY, &pct.to_string());
             show_scale(&w.global::<Lyrics>());
-            rebuild(w);
+            show_lines(w);
         }
-        "romanize" | "translate" => {
+        "romanize" | "translate" | "furigana" => {
             let kind = match name {
                 "romanize" => Extra::Roman,
+                "furigana" => Extra::Ruby,
                 _ => Extra::Trans,
             };
             prefs::put(kind.key(), if kind.on() { "0" } else { "1" });
@@ -384,7 +483,7 @@ fn tool(w: &AppWindow, name: &str) {
             want(kind, 0);
             show_lines(w);
         }
-        // shortcut: „Zarządzaj źródłami”, furigana, karaoke, nakładka i drugi ekran przyjdą
+        // shortcut: „Zarządzaj źródłami”, karaoke, nakładka i drugi ekran przyjdą
         // z ustawieniami tekstu i wtyczkami (etapy 3–4 w PLAN-SLINT.md)
         _ => {}
     }
@@ -441,6 +540,7 @@ fn load(w: &AppWindow, track: &Value, id: String) {
         s.plain.clear();
         s.roman = None;
         s.trans = None;
+        s.ruby = None;
         s.timing.clear();
         s.idx = None;
         s.last = None;
@@ -676,10 +776,12 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
                 if s.texts() != before {
                     s.roman = None;
                     s.trans = None;
+                    s.ruby = None;
                 }
             });
             want(Extra::Roman, 0);
             want(Extra::Trans, 0);
+            want(Extra::Ruby, 0);
             let offline = r.failures.as_ref().and_then(|f| f.first());
             let hint = match offline.filter(|_| r.unreachable) {
                 Some(f) => zenith_player_lib::lyrics::reason_text(&f.reason),

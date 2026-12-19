@@ -5,9 +5,8 @@ use crate::karaoke::{self, Timing};
 use crate::layers::motion::{css_bezier, Step, SLIDE};
 use crate::layers::windows::{Compositor, Node};
 use crate::lyricsview::Verse;
-use crate::ui::LyricTile;
+use crate::paint::{compose, Painter, Tile, OUTFIT_LH};
 use i_slint_core::textlayout::sharedparley::{zenith_probe_arm, zenith_probe_take, ZenithProbe};
-use slint::ComponentHandle;
 use std::rc::Rc;
 use std::time::Instant;
 use windows::core::Result;
@@ -226,13 +225,7 @@ impl Anim {
     }
 }
 
-struct Tile {
-    px: Vec<u32>,
-    w: i32,
-    h: i32,
-}
-
-/// Wypełniana część wiersza: litery w --text-strong, jej y w kafelku, geometria z sondy i znaczniki słów.
+/// Wypełniana część wiersza: litery w --text-strong, jej y względem tekstu wiersza, geometria z sondy i bajty słów.
 struct Fill {
     tile: Tile,
     y: f32,
@@ -241,6 +234,8 @@ struct Fill {
 }
 
 struct Drawn {
+    /// zapas nad tekstem na kanę pierwszego wiersza, px fizyczne
+    top: i32,
     face: Tile,
     /// litery tekstu i latynizacji w --text-strong bez tłumaczenia i chórków, źródło poświat; None = face
     lit: Option<Tile>,
@@ -251,20 +246,6 @@ impl Drawn {
     fn lit(&self) -> &Tile {
         self.lit.as_ref().unwrap_or(&self.face)
     }
-}
-
-/// Części jedna pod drugą w kafelku `w`×`h`; pominięte zostają przezroczyste.
-fn compose(parts: &[(&Tile, i32)], w: i32, h: i32) -> Tile {
-    let mut px = vec![0u32; (w * h).max(1) as usize];
-    for (t, y) in parts {
-        let cols = t.w.min(w) as usize;
-        for row in 0..t.h.min(h - y) {
-            let src = (row * t.w) as usize;
-            let at = ((y + row) * w) as usize;
-            px[at..at + cols].copy_from_slice(&t.px[src..src + cols]);
-        }
-    }
-    Tile { px, w, h }
 }
 
 struct Shown {
@@ -293,7 +274,7 @@ struct Row {
 pub struct Rail {
     comp: Rc<Compositor>,
     owner: HWND,
-    tile: LyricTile,
+    paint: Painter,
     scale: f32,
     style: Style,
     w: f32,
@@ -321,17 +302,12 @@ impl Rail {
         view.place(x, y)?;
         comp.clip(&view, 0.0, 0.0, w, h)?;
         let track = comp.group(Some(&view))?;
-        let tile = i_slint_backend_winit::offscreen(LyricTile::new).map_err(|e| {
-            windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string())
-        })?;
-        tile.window()
-            .dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged {
-                scale_factor: scale,
-            });
+        let paint = Painter::new(scale)
+            .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e))?;
         Ok(Rail {
             comp,
             owner,
-            tile,
+            paint,
             scale,
             style,
             w,
@@ -368,19 +344,24 @@ impl Rail {
         (self.style.font * look.size * 0.1 * self.scale).round() as i32
     }
 
-    fn setup_tile(&self, text: &str, look: &Look, part: Part, right: bool) {
+    fn setup_tile(&self, text: &str, look: &Look, part: Part, v: &Verse) {
         let (size, weight, tracking, italic, alpha) = part.look();
-        self.tile.set_text(text.into());
-        self.tile.set_font_size(self.style.font * look.size * size);
-        self.tile
-            .set_weight(if weight == 0 { look.weight } else { weight });
-        self.tile.set_tracking(tracking);
-        self.tile.set_italic(italic);
-        self.tile.set_right(right);
-        self.tile.set_wrap_width(self.text_width());
+        let t = &self.paint.tile;
+        t.set_text(text.into());
+        t.set_font_size(self.style.font * look.size * size);
+        t.set_weight(if weight == 0 { look.weight } else { weight });
+        t.set_tracking(tracking);
+        t.set_italic(italic);
+        t.set_right(v.right);
+        let lh = match part == Part::Main && v.ruby.is_some() {
+            true => 1.7,
+            false => 1.38,
+        };
+        t.set_lhf(lh / OUTFIT_LH);
+        t.set_wrap_width(self.text_width());
         let [r, g, b] = self.style.text;
         let a = (alpha * 255.0).round() as u8;
-        self.tile.set_ink(slint::Color::from_argb_u8(a, r, g, b));
+        t.set_ink(slint::Color::from_argb_u8(a, r, g, b));
     }
 
     /// Wysokość wiersza w px fizycznych: min-height 1.55 em i padding 11 px u góry i u dołu.
@@ -388,52 +369,78 @@ impl Rail {
         let look = state.look(self.style.boost);
         let mut h = 0.0;
         for (k, (part, text)) in parts(v).enumerate() {
-            self.setup_tile(text, &look, part, v.right);
+            self.setup_tile(text, &look, part, v);
             let gap = if k > 0 { self.gap(&look) as f32 } else { 0.0 };
-            h += self.tile.get_text_height() * self.scale + gap;
+            h += self.paint.tile.get_text_height() * self.scale + gap;
         }
         (self.style.font * 1.55 * self.scale).max(h + 22.0 * self.scale)
     }
 
     /// Kafelek części; `ink` (RGBA 0–1) zamiast --text-strong, np. nieśpiewana część aktywnego wiersza.
+    /// Z `probe` zwraca też geometrię tych bajtów, a tekst z kaną ma nad sobą zapas (ostatnia wartość, px).
+    fn render_part(
+        &self,
+        v: &Verse,
+        part: Part,
+        text: &str,
+        state: State,
+        ink: Option<[f32; 4]>,
+        probe: Option<Vec<usize>>,
+    ) -> (Tile, Option<ZenithProbe>, i32) {
+        if part == Part::Main && v.ruby.is_some() {
+            let (tile, geo, pad) =
+                self.render_ruby(v, state, ink, probe.clone().unwrap_or_default());
+            return (tile, probe.map(|_| geo), pad);
+        }
+        let armed = probe.is_some();
+        if let Some(o) = probe {
+            zenith_probe_arm(o);
+        }
+        let tile = self.render_as(text, part, state, v, ink);
+        (
+            tile,
+            armed.then(|| zenith_probe_take().unwrap_or_default()),
+            0,
+        )
+    }
+
     fn render_as(
         &self,
         text: &str,
         part: Part,
         state: State,
-        right: bool,
+        v: &Verse,
         ink: Option<[f32; 4]>,
     ) -> Tile {
         let look = state.look(self.style.boost);
-        self.setup_tile(text, &look, part, right);
+        self.setup_tile(text, &look, part, v);
         if let Some([r, g, b, a]) = ink {
-            self.tile.set_ink(slint::Color::from_argb_f32(a, r, g, b));
+            self.paint
+                .tile
+                .set_ink(slint::Color::from_argb_f32(a, r, g, b));
         }
-        let lh = self.tile.get_text_height();
-        self.tile
-            .window()
-            .set_size(slint::LogicalSize::new(self.text_width(), lh));
-        let Ok(shot) = self.tile.window().take_snapshot() else {
-            return Tile {
-                px: vec![0],
-                w: 1,
-                h: 1,
-            };
+        self.paint
+            .snapshot(self.text_width(), self.paint.tile.get_text_height())
+    }
+
+    /// Tekst wiersza z kaną nad kanji; interlinia 1.7 jak .lyric-row:has(rt).
+    fn render_ruby(
+        &self,
+        v: &Verse,
+        state: State,
+        ink: Option<[f32; 4]>,
+        words: Vec<usize>,
+    ) -> (Tile, ZenithProbe, i32) {
+        let em = self.style.font * state.look(self.style.boost).size;
+        let [r, g, b] = self.style.text;
+        let color = match ink {
+            Some([r, g, b, a]) => slint::Color::from_argb_f32(a, r, g, b),
+            None => slint::Color::from_rgb_u8(r, g, b),
         };
-        let px = shot
-            .as_slice()
-            .iter()
-            .map(|p| {
-                let a = u32::from(p.a);
-                let pm = |c: u8| (u32::from(c) * a + 127) / 255;
-                a << 24 | pm(p.r) << 16 | pm(p.g) << 8 | pm(p.b)
-            })
-            .collect();
-        Tile {
-            px,
-            w: shot.width() as i32,
-            h: shot.height() as i32,
-        }
+        let pieces = v.ruby.as_deref().unwrap_or_default();
+        self.paint.ruby(pieces, words, em, color, 1.7, || {
+            self.render_as(&v.text, Part::Main, state, v, ink)
+        })
     }
 
     /// Cały stos wiersza. Przy wypełnianiu tekst i latynizacja mają kolor nieśpiewanej części
@@ -450,7 +457,7 @@ impl Rail {
         let base_ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
         let mut faces: Vec<(Part, Tile, i32, Option<usize>)> = Vec::new();
         let mut fills = Vec::new();
-        let mut y = 0;
+        let (mut y, mut top) = (0, 0);
         for (part, text) in parts(v) {
             if !faces.is_empty() {
                 y += self.gap(&look);
@@ -464,27 +471,35 @@ impl Rail {
                     .map(|&(t, c)| (t, (c as f64 * ratio).round() as usize))
                     .collect();
                 let (offsets, refs) = karaoke::probe_offsets(text, &marks);
-                zenith_probe_arm(offsets);
-                let face = self.render_as(text, part, state, v.right, Some(base_ink));
+                let (face, _, pad) = self.render_part(v, part, text, state, Some(base_ink), None);
+                let (tile, probe, _) = self.render_part(v, part, text, state, None, Some(offsets));
+                top = top.max(pad);
                 fills.push(Fill {
-                    tile: self.render_as(text, part, state, v.right, None),
+                    tile,
                     y: y as f32,
-                    probe: zenith_probe_take().unwrap_or_default(),
+                    probe: probe.unwrap_or_default(),
                     refs,
                 });
                 face
             } else {
-                self.render_as(text, part, state, v.right, None)
+                let (face, _, pad) = self.render_part(v, part, text, state, None, None);
+                top = top.max(pad);
+                face
             };
             let h = face.h;
             faces.push((part, face, y, filled.then(|| fills.len() - 1)));
             y += h;
         }
+        for f in &mut fills {
+            f.y -= top as f32;
+        }
         let w = faces.iter().map(|f| f.1.w).max().unwrap_or(1);
-        let lit = (faces.len() > 1 || !fills.is_empty()).then(|| {
+        // z kaną RubyText nie daje data-text, więc wiersz nie ma poświaty (latynizacja nadal ma)
+        let glows = |p: Part| p.sings() && !(p == Part::Main && v.ruby.is_some());
+        let lit = (faces.len() > 1 || !fills.is_empty() || v.ruby.is_some()).then(|| {
             let strong: Vec<(&Tile, i32)> = faces
                 .iter()
-                .filter(|f| f.0.sings())
+                .filter(|f| glows(f.0))
                 .map(|(_, t, y, k)| (k.map_or(t, |k| &fills[k].tile), *y))
                 .collect();
             compose(&strong, w, y)
@@ -496,7 +511,12 @@ impl Rail {
                 compose(&all, w, y)
             }
         };
-        Drawn { face, lit, fills }
+        Drawn {
+            face,
+            lit,
+            fills,
+            top,
+        }
     }
 
     /// Poświata z maski liter: warstwy text-shadow od dołu do góry, każda (σ w px logicznych, kolor RGBA).
@@ -536,7 +556,8 @@ impl Rail {
         )
     }
 
-    fn glow_layer(&self, group: &Node, tile: &Tile, soft: bool, x: f32) -> Result<Node> {
+    /// Poświata ::before (miękka) albo ::after kafelka, którego lewy górny róg stoi w (x, y) wiersza.
+    fn glow_layer(&self, group: &Node, tile: &Tile, soft: bool, x: f32, y: f32) -> Result<Node> {
         let [ir, ig, ib] = self.style.ink;
         let layers: Vec<(f32, [f32; 4])> = if soft {
             vec![(9.0, [ir, ig, ib, 0.1])]
@@ -546,7 +567,7 @@ impl Rail {
         let (g, pad) = self.glow(tile, &layers);
         let mut node = self.comp.layer(self.owner, Some(group), &g.px, g.w, g.h)?;
         self.comp.scale_fixed(&mut node, GLOW_SHRINK as f32)?;
-        node.place(x - pad, 11.0 * self.scale - pad)?;
+        node.place(x - pad, y - pad)?;
         node.set_opacity(0.0)?;
         Ok(node)
     }
@@ -877,7 +898,8 @@ impl Rail {
             let text = self
                 .comp
                 .layer(self.owner, Some(&group), &d.face.px, d.face.w, d.face.h)?;
-            text.place(x, 11.0 * s)?;
+            let top = 11.0 * s - d.top as f32;
+            text.place(x, top)?;
             let opacity = self.opacity(i, state);
             group.set_opacity(opacity)?;
             let mut shown = Shown {
@@ -907,7 +929,7 @@ impl Rail {
             )?;
             if state == State::Next || state == State::Active {
                 let soft = state == State::Next;
-                let node = self.glow_layer(&shown.group, d.lit(), soft, x)?;
+                let node = self.glow_layer(&shown.group, d.lit(), soft, x, top)?;
                 node.set_opacity(1.0)?;
                 let slot = (node, Anim::still(1.0));
                 if soft {
@@ -951,15 +973,18 @@ impl Rail {
             .shown
             .as_ref()
             .is_some_and(|sh| sh.soft.is_some());
+        let top = d.as_ref().map_or(11.0 * s, |d| 11.0 * s - d.top as f32);
         let soft_new = match &d {
             Some(d) if state == State::Next && !has_soft => {
-                Some(self.glow_layer(group, d.lit(), true, x)?)
+                Some(self.glow_layer(group, d.lit(), true, x, top)?)
             }
             _ => None,
         };
         // aktywny dostaje świeżą poświatę z kafelka w swoim kroju; poprzednia znika razem z węzłem
         let full_new = match &d {
-            Some(d) if state == State::Active => Some(self.glow_layer(group, d.lit(), false, x)?),
+            Some(d) if state == State::Active => {
+                Some(self.glow_layer(group, d.lit(), false, x, top)?)
+            }
             _ => None,
         };
         let comp = Rc::clone(&self.comp);
@@ -967,6 +992,8 @@ impl Rail {
         let sh = self.rows[i].shown.as_mut().expect("pokazany");
         if let Some(t) = d.as_ref().map(|d| &d.face).filter(|_| new_face) {
             sh.text.update(&t.px, t.w, t.h)?;
+            // zapas na kanę zależy od rozmiaru liter, a ten od stanu
+            sh.text.place(x, top)?;
         }
         sh.wipe = wipe;
         if let Some(n) = soft_new {

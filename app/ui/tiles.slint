@@ -12,7 +12,12 @@ export component LyricTile inherits Window {
     in property <float> tracking: -0.018;
     in property <bool> italic;
     in property <bool> right;
+    in property <string> family: "Outfit";
+    // CSS line-height 1.38 liczy od rozmiaru czcionki, Slint od naturalnej wysokości Outfit (typo 1000+260 = 1.26 em);
+    // wiersz z kaną ma 1.7 (.lyric-row:has(rt)), sama kana naturalną
+    in property <float> lhf: 1.38 / 1.26;
     out property <length> text-height: label.preferred-height;
+    out property <length> text-width: label.preferred-width;
     background: transparent;
     width: root.wrap-width;
     height: label.preferred-height;
@@ -21,7 +26,7 @@ export component LyricTile inherits Window {
         y: 0;
         width: root.wrap-width;
         text: root.text;
-        font-family: "Outfit";
+        font-family: root.family;
         font-size: root.font-size;
         font-weight: root.weight;
         font-italic: root.italic;
@@ -29,8 +34,7 @@ export component LyricTile inherits Window {
         color: root.ink;
         horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
         wrap: word-wrap;
-        // CSS line-height 1.38 liczy od rozmiaru czcionki, Slint od naturalnej wysokości Outfit (typo 1000+260 = 1.26 em)
-        line-height-factor: 1.38 / 1.26;
+        line-height-factor: root.lhf;
     }
 }
 
