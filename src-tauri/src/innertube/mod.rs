@@ -326,16 +326,14 @@ pub async fn browse_native(
     serde_json::to_value(page).map_err(|e| e.to_string())
 }
 
+async fn mood_groups_of(ctx: &Ctx) -> Result<Vec<MoodGroup>, String> {
+    let page = json!({ "browseId": "FEmusic_moods_and_genres" });
+    Ok(mood_groups(&browse(ctx, page, None).await?))
+}
+
 #[tauri::command]
 pub async fn ytm_mood_groups(webview: Webview, lang: String) -> Result<Vec<MoodGroup>, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    let data = browse(
-        &ctx,
-        json!({ "browseId": "FEmusic_moods_and_genres" }),
-        None,
-    )
-    .await?;
-    Ok(mood_groups(&data))
+    mood_groups_of(&Ctx::new(&webview, &lang)?).await
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -429,12 +427,15 @@ pub async fn ytm_resolve_url(
     lang: String,
     path: String,
 ) -> Result<Option<String>, String> {
-    if !resolvable_path(&path) {
+    resolve_url(&Ctx::new(&webview, &lang)?, &path).await
+}
+
+async fn resolve_url(ctx: &Ctx, path: &str) -> Result<Option<String>, String> {
+    if !resolvable_path(path) {
         return Err("bad path".into());
     }
-    let ctx = Ctx::new(&webview, &lang)?;
     let url = format!("https://music.youtube.com{path}");
-    let data = api_json(&ctx, "navigation/resolve_url", json!({ "url": url }), 10).await?;
+    let data = api_json(ctx, "navigation/resolve_url", json!({ "url": url }), 10).await?;
     Ok(resolved_browse_id(&data))
 }
 
@@ -519,12 +520,15 @@ pub async fn ytm_episode_about(
     lang: String,
     video_id: String,
 ) -> Result<String, String> {
-    if !is_video_id(&video_id) {
+    episode_about_of(&Ctx::new(&webview, &lang)?, &video_id).await
+}
+
+async fn episode_about_of(ctx: &Ctx, video_id: &str) -> Result<String, String> {
+    if !is_video_id(video_id) {
         return Err("bad id".into());
     }
-    let ctx = Ctx::new(&webview, &lang)?;
     let page = json!({ "browseId": format!("MPED{video_id}") });
-    Ok(episode_about(&post_json(&ctx, "browse", page, 14).await?))
+    Ok(episode_about(&post_json(ctx, "browse", page, 14).await?))
 }
 
 #[tauri::command]
@@ -533,19 +537,25 @@ pub async fn ytm_credits(
     lang: String,
     video_id: String,
 ) -> Result<Vec<Credits>, String> {
-    if !is_video_id(&video_id) {
+    credits_of(&Ctx::new(&webview, &lang)?, &video_id).await
+}
+
+async fn credits_of(ctx: &Ctx, video_id: &str) -> Result<Vec<Credits>, String> {
+    if !is_video_id(video_id) {
         return Err("bad id".into());
     }
-    let ctx = Ctx::new(&webview, &lang)?;
     let page = json!({ "browseId": format!("MPTC{video_id}") });
-    Ok(song_credits(&post_json(&ctx, "browse", page, 14).await?))
+    Ok(song_credits(&post_json(ctx, "browse", page, 14).await?))
+}
+
+async fn taste(ctx: &Ctx) -> Result<Vec<TastePick>, String> {
+    let page = json!({ "browseId": "FEmusic_tastebuilder" });
+    Ok(taste_picks(&post_json(ctx, "browse", page, 14).await?))
 }
 
 #[tauri::command]
 pub async fn ytm_taste(webview: Webview, lang: String) -> Result<Vec<TastePick>, String> {
-    let ctx = Ctx::new(&webview, &lang)?;
-    let page = json!({ "browseId": "FEmusic_tastebuilder" });
-    Ok(taste_picks(&post_json(&ctx, "browse", page, 14).await?))
+    taste(&Ctx::new(&webview, &lang)?).await
 }
 
 #[tauri::command]
@@ -555,13 +565,16 @@ pub async fn ytm_taste_save(
     shown: Vec<String>,
     picked: Vec<String>,
 ) -> Result<(), String> {
-    let ctx = Ctx::new(&webview, &lang)?;
+    taste_save(&Ctx::new(&webview, &lang)?, shown, picked).await
+}
+
+async fn taste_save(ctx: &Ctx, shown: Vec<String>, picked: Vec<String>) -> Result<(), String> {
     if ctx.authorization().is_empty() {
         return Err(SESSION_EXPIRED.into());
     }
     let form = json!({ "impressionValues": shown, "selectedValues": picked });
     let page = json!({ "browseId": "FEmusic_home", "formData": form });
-    post_json(&ctx, "browse", page, 14).await.map(drop)
+    post_json(ctx, "browse", page, 14).await.map(drop)
 }
 
 #[derive(Serialize, Default, Debug)]
