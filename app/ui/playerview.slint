@@ -27,6 +27,8 @@ export global Playing {
     in property <bool> has-art;
     in property <image> glow;
     in property <bool> has-glow;
+    // rozmyta okładka pod plakietką głośności (backdrop-filter: blur(6px)), ćwierć rozdzielczości
+    in property <image> soft;
     // margines rozmycia wokół pudełka poświaty, w pikselach logicznych
     in property <length> glow-pad;
     in property <[string]> title-lines;
@@ -1033,6 +1035,40 @@ export component PlayerView inherits Rectangle {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                 }
+                // .cover-vol-badge: procent po kółku, znika 900 ms po ostatnim ruchu
+                badge := Rectangle {
+                    property <bool> show;
+                    opacity: self.show ? 1 : 0;
+                    animate opacity { duration: 180ms; easing: ease; }
+                    visible: self.opacity > 0;
+                    if Playing.has-art: Image {
+                        source: Playing.soft;
+                        width: wrap.width * wrap.h;
+                        height: wrap.height * wrap.h;
+                        x: (wrap.width - self.width) / 2;
+                        y: (wrap.height - self.height) / 2;
+                    }
+                    Rectangle {
+                        background: #00000073;
+                    }
+                    Text {
+                        text: round(Now.volume * 100) + "%";
+                        font-size: min(56px, art.a * 0.3);
+                        font-weight: Theme.fw-heavy;
+                        letter-spacing: 0.04 * self.font-size;
+                        color: #ffffff;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                hide := Timer {
+                    interval: 900ms;
+                    running: false;
+                    triggered => {
+                        badge.show = false;
+                        self.running = false;
+                    }
+                }
                 // włoskowa krawędź nad obrazkiem, bo ciemna okładka zlewała się z tłem
                 Rectangle {
                     border-radius: parent.border-radius;
@@ -1041,7 +1077,13 @@ export component PlayerView inherits Rectangle {
                 }
                 cover-ta := TouchArea {
                     scroll-event(e) => {
+                        let before = Now.volume;
                         Now.wheel-volume(e.delta-y, e.modifiers.shift);
+                        if Now.volume != before {
+                            badge.show = true;
+                            hide.running = true;
+                            hide.restart();
+                        }
                         accept
                     }
                 }

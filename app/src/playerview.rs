@@ -230,6 +230,8 @@ fn render_art(w: &AppWindow) {
         let art_img = covers::fit_img(&src, px, px, 1.0)
             .map(|i| SharedPixelBuffer::clone_from_slice(i.as_raw(), px, px));
         let glow = covers::glow(&src, gw, gh, 0.3, pad, sigma);
+        let q = (px / 4).max(1);
+        let soft = covers::soft(&src, q, 6.0 * q as f32 / art);
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|s| s.borrow().gen) != gen {
                 return;
@@ -239,6 +241,9 @@ fn render_art(w: &AppWindow) {
                 p.set_has_art(art_img.is_some());
                 if let Some(b) = art_img {
                     p.set_art(Image::from_rgb8(b));
+                }
+                if let Some(b) = soft {
+                    p.set_soft(Image::from_rgb8(b));
                 }
                 p.set_has_glow(glow.is_some());
                 if let Some(g) = glow {
