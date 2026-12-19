@@ -180,6 +180,12 @@ fn main() -> Result<(), slint::PlatformError> {
     if zenith_player_lib::run_child() {
         return Ok(());
     }
+    if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
+        .ok()
+        .and_then(|p| p.parse().ok())
+    {
+        zenith_player_lib::single::wait_exit(pid);
+    }
     let window = AppWindow::new()?;
     let first = zenith_player_lib::single::claim(
         engine::ID,
@@ -216,6 +222,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::menu::install(&window);
     zenith::toast::install(&window);
     zenith::settings::install(&window);
+    zenith::settings::start_local_api();
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
@@ -265,5 +272,14 @@ fn main() -> Result<(), slint::PlatformError> {
         zenith::chrome::install(&window);
         lyrics_demo(&window, &Tokens::dark(None));
     }
-    slint::run_event_loop_until_quit()
+    let out = slint::run_event_loop_until_quit();
+    if zenith::shell::restarting() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe)
+                .args(std::env::args_os().skip(1))
+                .env("ZENITH_WAIT_PID", std::process::id().to_string())
+                .spawn();
+        }
+    }
+    out
 }

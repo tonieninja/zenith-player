@@ -1,5 +1,5 @@
 // Ustawienia okna natywnego jak SettingsPage.tsx i registry.ts: działy, wiersze, szukanie we wszystkich językach.
-use crate::ui::{AppWindow, MenuItem, SetGroup, SetRow, Settings, Tr};
+use crate::ui::{AppWindow, MenuItem, SetGroup, SetItem, SetRow, Settings, Tr};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -213,6 +213,7 @@ const SETTINGS: &[Entry] = &[
 
 /// Klucze, które „Przywróć domyślne” usuwa przy własnych wierszach (reset z registry.ts).
 const RESET: &[(&str, &[&str])] = &[
+    ("equalizer", &crate::eq::KEYS),
     (
         "audio-output",
         &[
@@ -381,6 +382,460 @@ fn json_has(key: &str) -> bool {
             serde_json::Value::Object(o) => !o.is_empty(),
             _ => false,
         })
+}
+
+const HIDDEN_TRACKS: &str = "zenith_hidden_tracks";
+const LOCAL_API: &str = "zenith_local_api";
+const API_BASE: &str = "http://127.0.0.1:47815";
+
+#[derive(Default)]
+struct ProxyUi {
+    /// Zapisany adres z zakrytym hasłem; None, dopóki nie przeczytany.
+    saved: Option<String>,
+    draft: Option<String>,
+    note: Option<&'static str>,
+    error: String,
+}
+
+thread_local! {
+    static PROXY: RefCell<ProxyUi> = RefCell::default();
+    static API_TOKEN: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn proxy_error(e: &str) -> String {
+    match e {
+        "address" => tr("proxyBadAddress"),
+        "login" => tr("proxyBadLogin"),
+        "connect" => tr("proxyNoConnection"),
+        "unreadable" => tr("proxyUnreadable"),
+        _ => e.to_string(),
+    }
+}
+
+/// Zapis sprawdza proxy w sieci, więc trwa do kilku sekund poza wątkiem okna.
+fn proxy_save() {
+    let address = PROXY.with(|p| {
+        let mut p = p.borrow_mut();
+        let a = p.draft.clone().or(p.saved.clone()).unwrap_or_default();
+        p.error.clear();
+        p.note = (!a.trim().is_empty()).then_some("proxyChecking");
+        a
+    });
+    rerender();
+    zp::rt::spawn(async move {
+        let got = zp::proxy_set(address).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            PROXY.with(|p| {
+                let mut p = p.borrow_mut();
+                match got {
+                    Ok(a) => {
+                        p.note = Some(match (a.restart, a.address.is_empty()) {
+                            (true, _) => "proxyRestart",
+                            (_, false) => "proxyOn",
+                            _ => "proxyOff",
+                        });
+                        p.saved = Some(a.address);
+                        p.draft = None;
+                    }
+                    Err(e) => {
+                        p.note = None;
+                        p.error = proxy_error(&e);
+                    }
+                }
+            });
+            rerender();
+        });
+    });
+}
+
+/// Serwer żyje w silniku, więc rusza przy starcie aplikacji, a nie dopiero po otwarciu ustawień.
+pub fn start_local_api() {
+    if prefs::value(LOCAL_API).as_deref() != Some("1") {
+        return;
+    }
+    zp::rt::spawn(async {
+        let got = zp::local_api_start().await;
+        let _ = slint::invoke_from_event_loop(move || match got {
+            Ok(t) => {
+                API_TOKEN.with(|a| *a.borrow_mut() = Some(t));
+                rerender();
+            }
+            Err(e) => crate::toast::push_for(
+                &format!("{}: {e}", tr("apiError")),
+                crate::toast::Tone::Error,
+                6000,
+            ),
+        });
+    });
+}
+
+fn copy(text: &str, done: &str) -> bool {
+    let ok = arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(text.to_string()))
+        .is_ok();
+    let (msg, tone) = if ok {
+        (tr(done), crate::toast::Tone::Success)
+    } else {
+        (tr("loadFailed"), crate::toast::Tone::Error)
+    };
+    crate::toast::push(&msg, tone);
+    ok
+}
+
+thread_local! {
+    // eksport lub import kopii trwa: przyciski są wtedy wyłączone
+    static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static JOIN_CODE: RefCell<String> = RefCell::default();
+    static RELAY_SERVER: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// Kopia zapasowa poza wątkiem okna; `job` zwraca tekst toastu, a restart wyłącza okno po imporcie.
+fn backup(import: bool) {
+    let path = if import {
+        match zp::pick_file_blocking("Zenith backup", &["json"]) {
+            Some(p) => Some(p),
+            None => return,
+        }
+    } else {
+        None
+    };
+    BUSY.set(true);
+    rerender();
+    zp::rt::spawn_blocking(move || {
+        let done = match &path {
+            Some(p) => zp::backup_import(p).map(|skipped| (true, skipped.to_string())),
+            None => zp::backup_export().map(|path| (false, path)),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            BUSY.set(false);
+            rerender();
+            use crate::toast::{push_for, Tone};
+            match done {
+                Ok((false, path)) => push_for(
+                    &tr("backupSaved").replace("{path}", &path),
+                    Tone::Success,
+                    6000,
+                ),
+                Ok((true, skipped)) => {
+                    let (msg, wait) = if skipped == "0" {
+                        (tr("backupRestored"), 1200)
+                    } else {
+                        (tr("backupSkipped").replace("{n}", &skipped), 4000)
+                    };
+                    push_for(
+                        &msg,
+                        if skipped == "0" {
+                            Tone::Success
+                        } else {
+                            Tone::Error
+                        },
+                        4000,
+                    );
+                    // shortcut: kolejka z kopii przegrywa z bieżącą, bo silnik zapisuje ją przy zamknięciu
+                    slint::Timer::single_shot(
+                        std::time::Duration::from_millis(wait),
+                        crate::shell::restart,
+                    );
+                }
+                Err(e) => push_for(&format!("{}: {e}", tr("backupFailed")), Tone::Error, 6000),
+            }
+        });
+    });
+}
+
+/// „Graj wszędzie”: kod do wklejenia, połączone komputery i serwer pośredniczący, zawsze rozwinięte jak w webie.
+fn handoff_rows() -> Vec<SetRow> {
+    let st = zp::relay::status();
+    let mut out = vec![SetRow {
+        id: "handoff:join".into(),
+        name: tr("handoffJoin").into(),
+        kind: 5,
+        value: JOIN_CODE.with(|c| c.borrow().clone()).into(),
+        button: "ZH1-…".into(),
+        button_2: tr("handoffJoinBtn").into(),
+        sub: 1,
+        first: true,
+        ..Default::default()
+    }];
+    if st.group_on {
+        let mut desc = st
+            .group_server
+            .map(|s| format!("{}: {s}\n", tr("relayServer")))
+            .unwrap_or_default();
+        if st.peers.is_empty() {
+            desc.push_str(&tr("handoffNone"));
+            desc.push('\n');
+        }
+        desc.push_str(&tr("handoffNewCodeDesc"));
+        let peers: Vec<SetItem> = st
+            .peers
+            .iter()
+            .map(|p| SetItem {
+                title: p.name.as_str().into(),
+                ..Default::default()
+            })
+            .collect();
+        out.push(SetRow {
+            id: "handoff:linked".into(),
+            name: tr("handoffLinked").into(),
+            desc: desc.into(),
+            kind: 3,
+            button: tr("handoffNewCode").into(),
+            button_2: tr("handoffLeave").into(),
+            items: ModelRc::new(VecModel::from(peers)),
+            sub: 1,
+            ..Default::default()
+        });
+    }
+    out.push(SetRow {
+        id: "handoff:server".into(),
+        name: tr("relayServer").into(),
+        desc: tr("relayServerDesc").into(),
+        kind: 5,
+        value: RELAY_SERVER
+            .with(|s| s.borrow().clone())
+            .unwrap_or(st.server)
+            .into(),
+        button: "https://ntfy.sh".into(),
+        sub: 1,
+        last: true,
+        ..Default::default()
+    });
+    out
+}
+
+fn copy_code(code: Result<String, String>) {
+    match code {
+        Ok(c) => {
+            copy(&c, "shareCardCopied");
+        }
+        Err(e) => crate::toast::push(&e, crate::toast::Tone::Error),
+    }
+    rerender();
+}
+
+fn handoff_join() {
+    let code = JOIN_CODE.with(|c| c.borrow().trim().to_string());
+    if code.is_empty() {
+        return;
+    }
+    zp::rt::spawn(async move {
+        let ok = zp::relay::group_join(code).await.is_ok();
+        let _ = slint::invoke_from_event_loop(move || {
+            if ok {
+                JOIN_CODE.with(|c| c.borrow_mut().clear());
+            } else {
+                crate::toast::push(&tr("handoffBadCode"), crate::toast::Tone::Error);
+            }
+            rerender();
+        });
+    });
+}
+
+fn relay_server_save() {
+    let Some(s) = RELAY_SERVER.with(|s| s.borrow_mut().take()) else {
+        return;
+    };
+    if zp::relay::set_server(s).is_err() {
+        crate::toast::push(&tr("relayServerBad"), crate::toast::Tone::Error);
+    }
+    rerender();
+}
+
+const LOG_LEVELS: [(&str, &str); 4] = [
+    ("debug", "logsLevelAll"),
+    ("info", "logsLevelInfo"),
+    ("warn", "logsLevelWarn"),
+    ("error", "logsLevelError"),
+];
+// shortcut: lista bez kolorów poziomów i bez czcionki o stałej szerokości, ostatnie 100 wpisów zamiast 1000
+const LOG_LINES: usize = 100;
+
+thread_local! {
+    static LOG_LEVEL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static LOG_TIMER: slint::Timer = slint::Timer::default();
+}
+
+fn log_level() -> zp::LogLevel {
+    use zp::LogLevel::*;
+    [Debug, Info, Warn, Error][LOG_LEVEL.get()]
+}
+
+/// Panel logów: próg poziomu i najnowsze wpisy na górze; otwarty odświeża się co 2 s.
+fn log_rows() -> Vec<SetRow> {
+    LOG_TIMER.with(|t| {
+        if !t.running() {
+            t.start(
+                slint::TimerMode::Repeated,
+                std::time::Duration::from_secs(2),
+                || {
+                    let open = ST.with(|st| st.borrow().open.contains("logs"));
+                    let mut shown = false;
+                    with_window(|w| shown = w.global::<crate::ui::Nav>().get_tab() == "settings");
+                    if open && shown {
+                        rerender();
+                    } else {
+                        LOG_TIMER.with(slint::Timer::stop);
+                    }
+                },
+            );
+        }
+    });
+    let mut lines: Vec<String> = zp::native_logs(log_level(), LOG_LINES)
+        .into_iter()
+        .map(|e| e.1)
+        .collect();
+    lines.reverse();
+    let level = SetRow {
+        id: "logs:level".into(),
+        name: tr("logsLevel").into(),
+        kind: 2,
+        value: tr(LOG_LEVELS[LOG_LEVEL.get()].1).into(),
+        sub: 1,
+        first: true,
+        ..Default::default()
+    };
+    let view = SetRow {
+        id: "logs:view".into(),
+        desc: if lines.is_empty() {
+            tr("logsEmpty")
+        } else {
+            lines.join("\n")
+        }
+        .into(),
+        sub: 1,
+        last: true,
+        ..Default::default()
+    };
+    vec![level, view]
+}
+const LOCAL_FOLDERS: &str = "zenith_local_folders";
+
+thread_local! {
+    // postęp skanu z „local-scan” (przejrzane, wszystkie) i otwarte okno wyboru folderu
+    static SCAN: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
+    static PICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn local_folders() -> Vec<String> {
+    prefs::value(LOCAL_FOLDERS)
+        .and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// Zapis listy i skan; Rust skanuje jeden zestaw naraz, więc zajęty skaner próbuje ponownie co sekundę.
+fn save_folders(list: &[String]) {
+    prefs::put(
+        LOCAL_FOLDERS,
+        &serde_json::Value::from(list.to_vec()).to_string(),
+    );
+    SCAN.set(Some((0, 0)));
+    scan(list.to_vec());
+}
+
+fn scan(list: Vec<String>) {
+    if let Err(e) = zp::local_scan(list.clone()) {
+        if e.contains("already running") {
+            slint::Timer::single_shot(std::time::Duration::from_secs(1), move || scan(list));
+        } else {
+            SCAN.set(None);
+            crate::toast::push(&e, crate::toast::Tone::Error);
+        }
+    }
+}
+
+/// Zdarzenie „local-scan” z silnika: postęp albo koniec skanu.
+pub fn on_scan(payload: &serde_json::Value) {
+    let done = payload["done"].as_bool().unwrap_or(true);
+    let n = |k: &str| payload[k].as_u64().unwrap_or(0);
+    SCAN.set((!done).then(|| (n("seen"), n("total"))));
+    if ST.with(|st| CATS[st.borrow().cat] == "library") {
+        rerender();
+    }
+}
+
+fn pick_folder() {
+    PICKING.set(true);
+    rerender();
+    zp::rt::spawn_blocking(|| {
+        let picked = zp::pick_folder_blocking();
+        let _ = slint::invoke_from_event_loop(move || {
+            PICKING.set(false);
+            match picked
+                .map(|p| p.trim().to_string())
+                .filter(|p| !p.is_empty())
+            {
+                Some(p) if !local_folders().contains(&p) => {
+                    let mut list = local_folders();
+                    list.push(p);
+                    save_folders(&list);
+                }
+                _ => {}
+            }
+            rerender();
+        });
+    });
+}
+
+fn hidden_tracks() -> Vec<serde_json::Value> {
+    prefs::value(HIDDEN_TRACKS)
+        .and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|h| h["id"].is_string() && h["title"].is_string())
+        .collect()
+}
+
+/// Przycisk „Przywróć” przy pozycji listy wiersza.
+fn item(id: &str, i: usize) {
+    match id {
+        "hidden-tracks" => {
+            let mut list = hidden_tracks();
+            if i < list.len() {
+                list.remove(i);
+                prefs::put(HIDDEN_TRACKS, &serde_json::Value::from(list).to_string());
+            }
+        }
+        "local-api" => {
+            let Some(token) = API_TOKEN.with(|t| t.borrow().clone()) else {
+                return;
+            };
+            match i {
+                0 => copy(
+                    &serde_json::json!({ "mcpServers": { "zenith": {
+                    "type": "http",
+                    "url": format!("{API_BASE}/mcp"),
+                    "headers": { "Authorization": format!("Bearer {token}") },
+                } } })
+                    .to_string(),
+                    "shareCardCopied",
+                ),
+                1 => copy(&token, "shareCardCopied"),
+                _ => copy(
+                    &zp::local_api_widget().unwrap_or_default(),
+                    "shareCardCopied",
+                ),
+            };
+            return;
+        }
+        "local-files" => {
+            let mut list = local_folders();
+            if i < list.len() {
+                list.remove(i);
+                save_folders(&list);
+            }
+        }
+        "hidden-shelves" => {
+            if let Some((key, _)) = crate::home::hidden_shelves().get(i) {
+                crate::home::show_shelf(key);
+            }
+        }
+        _ => return,
+    }
+    rerender();
 }
 
 /// settingHidden: wiersz, który teraz niczego by nie pokazał.
@@ -655,6 +1110,14 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             (names, prefs::value("zenith_region").unwrap_or_default())
         }
         "audio-output" => output_options(),
+        "equalizer:preset" => crate::eq::presets(),
+        "logs:level" => (
+            LOG_LEVELS
+                .iter()
+                .map(|(v, l)| (v.to_string(), tr(l)))
+                .collect(),
+            LOG_LEVELS[LOG_LEVEL.get()].0.to_string(),
+        ),
         "start-page" => (
             list(&START_PAGES),
             prefs::value("zenith_start_page")
@@ -746,6 +1209,139 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             r.step = (ms - OFFSET_MIN) / OFFSET_STEP;
             r.value = format!("{}{ms} ms", if ms > 0 { "+" } else { "" }).into();
         }
+        // shortcut: sprawdzanie i instalacja aktualizacji wymagają updatera bez Tauri; na razie sama wersja
+        "updates" => r.desc = format!("{} {}", tr("appVersion"), env!("CARGO_PKG_VERSION")).into(),
+        "hidden-tracks" => {
+            let restore = tr("hiddenShelvesRestore");
+            let items: Vec<SetItem> = hidden_tracks()
+                .iter()
+                .map(|h| {
+                    let (title, artist) = (
+                        h["title"].as_str().unwrap_or(""),
+                        h["artist"].as_str().unwrap_or(""),
+                    );
+                    let place = h["inTitle"].as_str().or(h["in"].as_str());
+                    SetItem {
+                        title: if artist.is_empty() {
+                            title.into()
+                        } else {
+                            format!("{artist} – {title}").into()
+                        },
+                        note: place
+                            .map(|p| tr("hiddenTracksIn").replace("{name}", p))
+                            .unwrap_or_default()
+                            .into(),
+                        button: restore.as_str().into(),
+                    }
+                })
+                .collect();
+            r.items = ModelRc::new(VecModel::from(items));
+        }
+        "local-files" => {
+            let folders = local_folders();
+            // liczby przychodzą po skanie; przy zmienionej liście indeksy wskazywałyby inne foldery
+            let (status, scan) = (zp::local_status(folders.clone()), SCAN.get());
+            let line = match scan {
+                Some((seen, total)) => tr("localScanning")
+                    .replace("{seen}", &seen.to_string())
+                    .replace("{total}", &total.to_string()),
+                None => tr("localCount").replace("{n}", &status.count.to_string()),
+            };
+            let skipped = if scan.is_none() && status.skipped > 0 {
+                format!(
+                    "\n{}",
+                    tr("localSkipped").replace("{n}", &status.skipped.to_string())
+                )
+            } else {
+                String::new()
+            };
+            r.desc = format!("{}\n{line}{skipped}", r.desc).into();
+            let counted = scan.is_none() && status.folders.len() == folders.len();
+            let remove = tr("localRemove");
+            let items: Vec<SetItem> = folders
+                .iter()
+                .enumerate()
+                .map(|(i, f)| SetItem {
+                    title: f.as_str().into(),
+                    note: if counted {
+                        tr("localFolderCount")
+                            .replace("{n}", &status.folders[i].to_string())
+                            .into()
+                    } else {
+                        "".into()
+                    },
+                    button: remove.as_str().into(),
+                })
+                .collect();
+            r.items = ModelRc::new(VecModel::from(items));
+            r.kind = 3;
+            r.button = tr("localAdd").into();
+            r.disabled = PICKING.get();
+        }
+        "proxy" => PROXY.with(|p| {
+            let mut p = p.borrow_mut();
+            if p.saved.is_none() {
+                match zp::proxy_get() {
+                    Ok(a) => p.saved = Some(a),
+                    Err(e) => p.error = proxy_error(&e),
+                }
+            }
+            let saved = p.saved.clone().unwrap_or_default();
+            r.kind = 5;
+            r.value = p.draft.clone().unwrap_or(saved).into();
+            r.button = "socks5://127.0.0.1:1080".into();
+            let restart = p.note == Some("proxyRestart");
+            r.button_2 = tr(if restart {
+                "updateRestart"
+            } else {
+                "proxySave"
+            })
+            .into();
+            r.disabled = p.note == Some("proxyChecking");
+            let mut desc = r.desc.to_string();
+            if cfg!(target_os = "macos") {
+                desc = format!("{desc}\n{}", tr("proxyMac"));
+            }
+            if let Some(n) = p.note {
+                desc = format!("{desc}\n{}", tr(n));
+            }
+            if !p.error.is_empty() {
+                desc = format!("{desc}\n{}", p.error);
+            }
+            r.desc = desc.into();
+        }),
+        "local-api" => {
+            r.kind = 1;
+            r.on = prefs::value(LOCAL_API).as_deref() == Some("1");
+            if let Some(token) = API_TOKEN.with(|t| t.borrow().clone()).filter(|_| r.on) {
+                r.desc = format!("{}\n{API_BASE}\n{}", r.desc, tr("apiHint")).into();
+                let masked = format!("Authorization: Bearer {}…", &token[..token.len().min(6)]);
+                let items = [
+                    (format!("{API_BASE}/mcp"), "apiCopyMcp"),
+                    (masked, "apiCopyToken"),
+                    (format!("{API_BASE}/widget"), "apiCopyWidget"),
+                ]
+                .map(|(title, button)| SetItem {
+                    title: title.into(),
+                    note: "".into(),
+                    button: tr(button).into(),
+                });
+                r.items = ModelRc::new(VecModel::from(items.to_vec()));
+            }
+        }
+        "hidden-shelves" => {
+            let restore = tr("hiddenShelvesRestore");
+            let items: Vec<SetItem> = crate::home::hidden_shelves()
+                .into_iter()
+                .map(|(_, title)| SetItem {
+                    title: title.into(),
+                    note: "".into(),
+                    button: restore.as_str().into(),
+                })
+                .collect();
+            r.desc = "".into();
+            r.items = ModelRc::new(VecModel::from(items));
+        }
         "autostart" => {
             r.kind = 1;
             r.on = zp::autostart_get().enabled;
@@ -761,6 +1357,18 @@ fn own_row(e: &Entry, r: &mut SetRow) {
         "releases" => (r.kind, r.button) = (3, tr("openRelease").into()),
         "community" => (r.kind, r.button) = (3, tr("communityJoin").into()),
         "support" => (r.kind, r.button) = (3, tr("supportAppBtn").into()),
+        "logs" => (r.kind, r.button) = (3, tr("logsCopy").into()),
+        "backup" => {
+            r.kind = 3;
+            r.button_2 = tr("backupExport").into();
+            r.button = tr("backupImport").into();
+            r.disabled = BUSY.get();
+        }
+        "handoff" => {
+            r.kind = 3;
+            r.button = tr("handoffCopy").into();
+        }
+        "report" => (r.kind, r.button) = (3, tr("reportButton").into()),
         "license" => {
             r.kind = 3;
             r.button = tr("licenseRead").into();
@@ -774,7 +1382,13 @@ fn own_row(e: &Entry, r: &mut SetRow) {
 fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
     let mut all = vec![row(e, open_options, target)];
     if all[0].open && !all[0].unavailable {
-        all.extend(crate::plugin_opts::rows(e.id));
+        if e.id == "equalizer" {
+            all.extend(crate::eq::rows());
+        } else if e.id == "logs" {
+            all.extend(log_rows());
+        } else {
+            all.extend(crate::plugin_opts::rows(e.id));
+        }
     }
     if e.id == "audio-quality" && !all[0].unavailable {
         let sub = |id: &str, name: &str, desc: String| {
@@ -810,6 +1424,9 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
             "audioQualityFile",
             tr("audioQualityFileDesc"),
         ));
+    }
+    if e.id == "handoff" {
+        all.extend(handoff_rows());
     }
     if e.id == "audio-output" {
         let toggle = |id: &str, name: &str, key: &str| SetRow {
@@ -902,7 +1519,7 @@ fn row(e: &'static Entry, open_options: bool, target: &str) -> SetRow {
         Kind::Own => own_row(e, &mut r),
     }
     // shortcut: panele kolorów, karaoke, korektora i kont dochodzą po kolei; wpis bez panelu nie ma strzałki
-    r.options = crate::plugin_opts::has(e.id);
+    r.options = crate::plugin_opts::has(e.id) || matches!(e.id, "equalizer" | "logs");
     r.open = r.options && open_options;
     r
 }
@@ -1037,6 +1654,12 @@ fn rerender() {
 pub fn open(w: &AppWindow, tab: &str, arg: &str) {
     let (cat, id) = arg.split_once(':').unwrap_or((arg, ""));
     DEVICES.with(|d| d.borrow_mut().take());
+    PROXY.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.note != Some("proxyChecking") {
+            *p = ProxyUi::default();
+        }
+    });
     ST.with(|st| {
         let mut st = st.borrow_mut();
         if tab == "plugins" {
@@ -1144,6 +1767,16 @@ fn toggle(id: &str) {
                     zp::diag::warn(format!("[native] autostart: {e}"));
                 }
             }
+            "local-api" => {
+                if prefs::value(LOCAL_API).as_deref() == Some("1") {
+                    prefs::put(LOCAL_API, "0");
+                    API_TOKEN.with(|t| *t.borrow_mut() = None);
+                    zp::local_api_stop();
+                } else {
+                    prefs::put(LOCAL_API, "1");
+                    start_local_api();
+                }
+            }
             "auto-update" => {
                 let on = prefs::value("zenith_auto_update_install").as_deref() != Some("0");
                 prefs::put("zenith_auto_update_install", if on { "0" } else { "1" });
@@ -1171,6 +1804,8 @@ fn choose(id: &str, value: &str) {
         "skin" => prefs::put("zenith_skin", value),
         "window-glass" => prefs::put("zenith_glass", value),
         "region" => zp::set_region(value),
+        "equalizer:preset" => crate::eq::choose(value),
+        "logs:level" => LOG_LEVEL.set(LOG_LEVELS.iter().position(|l| l.0 == value).unwrap_or(0)),
         "audio-output" if value.is_empty() => prefs::clear(crate::sound::OUTPUT),
         "audio-output" => prefs::put(crate::sound::OUTPUT, value),
         "start-page" if value == "auto" => prefs::clear("zenith_start_page"),
@@ -1220,6 +1855,7 @@ fn select(w: &AppWindow, id: &str, anchor: [f32; 4]) {
 fn range(id: &str, i: i32) {
     match id {
         "balance" => prefs::put("zenith_balance", &(i * 5 - 100).to_string()),
+        "equalizer:bass" => crate::eq::set_bass(i),
         "lyrics-offset" => prefs::put(
             "zenith_lyrics_sync_offset_ms",
             &(OFFSET_MIN + i * OFFSET_STEP).to_string(),
@@ -1237,6 +1873,15 @@ fn range(id: &str, i: i32) {
 }
 
 fn text(id: &str, value: &str) {
+    // bez przerysowania: pole trzyma kursor; listę zmienia dopiero zapis
+    match id {
+        "proxy" => return PROXY.with(|p| p.borrow_mut().draft = Some(value.to_string())),
+        "handoff:join" => return JOIN_CODE.with(|c| *c.borrow_mut() = value.to_string()),
+        "handoff:server" => {
+            return RELAY_SERVER.with(|s| *s.borrow_mut() = Some(value.to_string()))
+        }
+        _ => {}
+    }
     if id != "font" {
         if let Some(entry) = crate::plugin_opts::text(id, value) {
             applied(entry);
@@ -1261,8 +1906,34 @@ fn open_url(url: &str) {
 
 // shortcut: „Przeczytaj licencję” otwiera tekst AGPL w repozytorium, a nie okno z tekstem (LicenseDialog dojdzie z oknami)
 fn press(id: &str, which: i32) {
+    if let Some(view) = crate::plugin_opts::view(id) {
+        return with_window(|w| w.global::<crate::ui::Nav>().invoke_go(view.into()));
+    }
     let version = env!("CARGO_PKG_VERSION");
     match (id, which) {
+        ("local-files", _) => pick_folder(),
+        ("proxy", 2) if PROXY.with(|p| p.borrow().note == Some("proxyRestart")) => {
+            crate::shell::restart()
+        }
+        ("proxy", _) => proxy_save(),
+        ("backup", 2) => backup(false),
+        ("backup", _) => backup(true),
+        ("handoff", _) => copy_code(zp::relay::relay_code()),
+        ("handoff:join", _) => handoff_join(),
+        ("handoff:linked", 2) => {
+            zp::relay::group_leave();
+            rerender();
+        }
+        ("handoff:linked", _) => copy_code(zp::relay::group_reset()),
+        ("handoff:server", _) => relay_server_save(),
+        ("logs", _) => {
+            copy(&zp::report_text(log_level()), "logsCopied");
+        }
+        ("report", _) => {
+            if copy(&zp::report_text(zp::LogLevel::Debug), "reportCopied") {
+                open_url(&zp::bug_url());
+            }
+        }
         ("releases", _) => open_url(&format!("https://github.com/{GITHUB_REPO}/releases")),
         ("community", _) => open_url(DISCORD_URL),
         ("support", _) => open_url(DONATE_URL),
@@ -1359,6 +2030,11 @@ pub fn install(w: &AppWindow) {
         }
     });
     s.on_range(|id, i| range(&id, i));
+    s.on_item(|id, i| item(&id, i.max(0) as usize));
+    s.on_band(|i, step| {
+        crate::eq::set_band(i.max(0) as usize, crate::eq::MIN_DB + step);
+        rerender();
+    });
     s.on_text(|id, v| text(&id, &v));
     s.on_press(|id, which| press(&id, which));
     s.on_expand(|id| {

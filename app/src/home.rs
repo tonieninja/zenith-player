@@ -201,6 +201,37 @@ fn load_hidden() -> Value {
     Value::Object(out)
 }
 
+/// Ukryte półki do ustawień: klucz i tytuł; Szybki wybór dostaje nazwę w bieżącym języku.
+pub fn hidden_shelves() -> Vec<(String, String)> {
+    load_hidden()
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, h)| {
+            let title = if k == QUICK_PICKS_SHELF {
+                zp::i18n::current().get("quickPicks").to_string()
+            } else {
+                h["title"].as_str().unwrap_or_default().to_string()
+            };
+            (k.clone(), title)
+        })
+        .collect()
+}
+
+/// onShowShelf: półka wraca od razu, więc Główna ładuje się od nowa.
+pub fn show_shelf(key: &str) {
+    let mut hidden = load_hidden();
+    if let Some(m) = hidden.as_object_mut() {
+        m.remove(key);
+        if m.is_empty() {
+            prefs::clear(HIDDEN_KEY);
+        } else {
+            prefs::put(HIDDEN_KEY, &hidden.to_string());
+        }
+        load();
+    }
+}
+
 pub fn is_video(list: &[Value]) -> bool {
     !list.is_empty()
         && list.iter().all(|i| {

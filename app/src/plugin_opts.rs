@@ -34,9 +34,16 @@ enum Opt {
     },
     /// Sam akapit (.plugin-desc w panelu).
     Note,
+    /// Przycisk przechodzący do widoku (np. lista pobranych w Bibliotece).
+    Go {
+        label: &'static str,
+        view: &'static str,
+    },
 }
 
 struct Spec {
+    /// Opcja widoczna tylko przy włączonej fladze (np. tekst w pliku tylko z tagami).
+    when: Option<(&'static str, bool)>,
     entry: &'static str,
     id: &'static str,
     name: &'static str,
@@ -54,39 +61,67 @@ const DISCORD_LISTS: &[(&str, &str)] = &[
     ("artist", "typeArtist"),
     ("app", "Zenith"),
 ];
+// shortcut: „Graj miks” przy liście i ostrzeżenie o zbliżaniu się do limitu czekają na listę pobranych w ustawieniach
+const MIX_SIZES: &[(&str, &str)] = &[
+    ("0", "reverbOff"),
+    ("25", "dlMixSongs"),
+    ("50", "dlMixSongs"),
+    ("100", "dlMixSongs"),
+];
+const LIMITS_GB: &[(&str, &str)] = &[
+    ("0", "dlLimitNone"),
+    ("1", "1 GB"),
+    ("2", "2 GB"),
+    ("5", "5 GB"),
+    ("10", "10 GB"),
+    ("20", "20 GB"),
+    ("50", "50 GB"),
+];
 const DEPTHS: &[(&str, &str)] = &[("1", "1"), ("2", "2"), ("3", "3")];
 
 #[rustfmt::skip]
 const SPECS: &[Spec] = &[
-    Spec { entry: "crossfade", id: "secs", name: "crossfadeDuration", desc: "crossfadeDurationDesc",
+    Spec { when: None, entry: "crossfade", id: "secs", name: "crossfadeDuration", desc: "crossfadeDurationDesc",
         opt: Opt::Range { key: "zenith_crossfade_secs", min: 2.0, max: 12.0, step: 1.0, default: 6.0, unit: Unit::Secs } },
-    Spec { entry: "crossfade", id: "automix", name: "automix", desc: "automixDesc",
+    Spec { when: None, entry: "crossfade", id: "automix", name: "automix", desc: "automixDesc",
         opt: Opt::Flag { key: "zenith_automix", default: false } },
-    Spec { entry: "fade-on-pause", id: "ms", name: "fadePauseMs", desc: "fadePauseDesc",
+    Spec { when: None, entry: "fade-on-pause", id: "ms", name: "fadePauseMs", desc: "fadePauseDesc",
         opt: Opt::Range { key: "zenith_fade_pause_ms", min: 0.0, max: 600.0, step: 20.0, default: 280.0, unit: Unit::Ms } },
-    Spec { entry: "preload-next", id: "depth", name: "preloadDepth", desc: "preloadDepthDesc",
+    Spec { when: None, entry: "preload-next", id: "depth", name: "preloadDepth", desc: "preloadDepthDesc",
         opt: Opt::Select { key: "zenith_preload_depth", values: DEPTHS, default: "2" } },
-    Spec { entry: "loudness-normalization", id: "level", name: "normLevel", desc: "",
+    Spec { when: None, entry: "loudness-normalization", id: "level", name: "normLevel", desc: "",
         opt: Opt::Select { key: "zenith_norm_level", values: NORM_LEVELS, default: "normal" } },
-    Spec { entry: "loudness-normalization", id: "hint", name: "", desc: "loudnessHint", opt: Opt::Note },
-    Spec { entry: "second-screen-lyrics", id: "meta", name: "secondScreenHideMeta", desc: "secondScreenHideMetaDesc",
+    Spec { when: None, entry: "loudness-normalization", id: "hint", name: "", desc: "loudnessHint", opt: Opt::Note },
+    Spec { when: None, entry: "second-screen-lyrics", id: "meta", name: "secondScreenHideMeta", desc: "secondScreenHideMetaDesc",
         opt: Opt::Flag { key: "zenith_second_hide_meta", default: false } },
-    Spec { entry: "webhook", id: "url", name: "webhookUrl", desc: "webhookUrlDesc",
+    Spec { when: None, entry: "webhook", id: "url", name: "webhookUrl", desc: "webhookUrlDesc",
         opt: Opt::Text { key: "zenith_webhook_url", placeholder: "https://discord.com/api/webhooks/..." } },
-    Spec { entry: "duck-on-voice", id: "level", name: "duckLevel", desc: "duckLevelDesc",
+    Spec { when: None, entry: "duck-on-voice", id: "level", name: "duckLevel", desc: "duckLevelDesc",
         opt: Opt::Range { key: "zenith_duck_level", min: 0.05, max: 0.5, step: 0.05, default: 0.2, unit: Unit::Pct } },
-    Spec { entry: "duck-on-voice", id: "sens", name: "duckSensitivity", desc: "duckSensitivityDesc",
+    Spec { when: None, entry: "duck-on-voice", id: "sens", name: "duckSensitivity", desc: "duckSensitivityDesc",
         opt: Opt::Range { key: "zenith_duck_sensitivity", min: 0.01, max: 0.12, step: 0.01, default: 0.04, unit: Unit::Pct } },
-    Spec { entry: "discord-rpc", id: "list", name: "discordList", desc: "discordListDesc",
+    Spec { when: None, entry: "discord-rpc", id: "list", name: "discordList", desc: "discordListDesc",
         opt: Opt::Select { key: "zenith_discord_list", values: DISCORD_LISTS, default: "song" } },
-    Spec { entry: "discord-rpc", id: "paused", name: "discordOnPause", desc: "",
+    Spec { when: None, entry: "discord-rpc", id: "paused", name: "discordOnPause", desc: "",
         opt: Opt::Flag { key: "zenith_discord_paused", default: true } },
-    Spec { entry: "discord-rpc", id: "buttons", name: "discordButtons", desc: "discordButtonsDesc",
+    Spec { when: None, entry: "discord-rpc", id: "buttons", name: "discordButtons", desc: "discordButtonsDesc",
         opt: Opt::Flag { key: "zenith_discord_buttons", default: true } },
-    Spec { entry: "discord-rpc", id: "app", name: "discordAppId", desc: "discordAppIdDesc",
+    Spec { when: None, entry: "discord-rpc", id: "app", name: "discordAppId", desc: "discordAppIdDesc",
         opt: Opt::Text { key: "zenith_discord_client_id", placeholder: "1514342633374486709" } },
-    Spec { entry: "skip-ai-music", id: "note", name: "", desc: "aiListNote", opt: Opt::Note },
-    Spec { entry: "dualsense-pad", id: "hint", name: "", desc: "dualSenseHint", opt: Opt::Note },
+    Spec { when: None, entry: "downloads", id: "hint", name: "", desc: "dlHint", opt: Opt::Note },
+    Spec { when: None, entry: "downloads", id: "tags", name: "dlTags", desc: "dlTagsDesc",
+        opt: Opt::Flag { key: "zenith_download_tags", default: false } },
+    Spec { when: Some(("zenith_download_tags", false)), entry: "downloads", id: "lyrics", name: "dlLyrics", desc: "dlLyricsDesc",
+        opt: Opt::Flag { key: "zenith_download_lyrics", default: true } },
+    Spec { when: None, entry: "downloads", id: "liked", name: "dlLiked", desc: "dlLikedDesc",
+        opt: Opt::Flag { key: "zenith_dl_liked", default: false } },
+    Spec { when: None, entry: "downloads", id: "mix", name: "dlMix", desc: "dlMixDesc",
+        opt: Opt::Select { key: "zenith_dl_mix", values: MIX_SIZES, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "limit", name: "dlLimit", desc: "",
+        opt: Opt::Select { key: "zenith_download_limit_gb", values: LIMITS_GB, default: "0" } },
+    Spec { when: None, entry: "downloads", id: "list", name: "", desc: "", opt: Opt::Go { label: "openDownloads", view: "downloads" } },
+    Spec { when: None, entry: "skip-ai-music", id: "note", name: "", desc: "aiListNote", opt: Opt::Note },
+    Spec { when: None, entry: "dualsense-pad", id: "hint", name: "", desc: "dualSenseHint", opt: Opt::Note },
 ];
 
 /// Bez uzupełnienia tych opcji samo włączenie nic nie daje, więc wiersz rozwija się od razu (NEEDS_SETUP).
@@ -122,14 +157,15 @@ fn chosen(key: &str, values: &[(&str, &str)], default: &'static str) -> String {
         .unwrap_or(default.into())
 }
 
-fn label(l: &str) -> String {
+/// Podpis opcji: dosłowny („1 GB”, „Zenith”) albo z tłumaczeń, z wartością w miejscu {n}.
+fn label(v: &str, l: &str) -> String {
     if l.chars()
         .next()
         .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
     {
         l.to_string()
     } else {
-        tr(l)
+        tr(l).replace("{n}", v)
     }
 }
 
@@ -143,7 +179,10 @@ fn shown(v: f64, unit: Unit) -> String {
 
 /// Wiersze panelu; pierwszy i ostatni domykają tło `.setting-options`.
 pub fn rows(entry: &str) -> Vec<SetRow> {
-    let specs: Vec<&Spec> = SPECS.iter().filter(|s| s.entry == entry).collect();
+    let specs: Vec<&Spec> = SPECS
+        .iter()
+        .filter(|s| s.entry == entry && s.when.is_none_or(|(k, d)| flag(k, d)))
+        .collect();
     let n = specs.len();
     specs
         .into_iter()
@@ -197,7 +236,7 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
                     r.value = values
                         .iter()
                         .find(|o| o.0 == cur)
-                        .map(|o| label(o.1))
+                        .map(|o| label(o.0, o.1))
                         .unwrap_or_default()
                         .into();
                     // normLoudDesc tylko przy „Głośno”, bo tylko ten poziom podbija ciche nagrania
@@ -211,6 +250,10 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
                     r.button = placeholder.into();
                 }
                 Opt::Note => {}
+                Opt::Go { label, .. } => {
+                    r.kind = 3;
+                    r.button = tr(label).into();
+                }
             }
             r
         })
@@ -229,7 +272,7 @@ pub fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
     };
     let opts = values
         .iter()
-        .map(|(v, l)| (v.to_string(), label(l)))
+        .map(|(v, l)| (v.to_string(), label(v, l)))
         .collect();
     Some((opts, chosen(key, values, default)))
 }
@@ -274,6 +317,14 @@ pub fn range(id: &str, i: i32) -> Option<&'static str> {
     Some(s.entry)
 }
 
+/// Widok, do którego prowadzi przycisk opcji.
+pub fn view(id: &str) -> Option<&'static str> {
+    match spec(id)?.opt {
+        Opt::Go { view, .. } => Some(view),
+        _ => None,
+    }
+}
+
 pub fn text(id: &str, value: &str) -> Option<&'static str> {
     let s = spec(id)?;
     let Opt::Text { key, .. } = s.opt else {
@@ -298,7 +349,7 @@ pub fn keys(entry: &str) -> impl Iterator<Item = &'static str> + '_ {
             | Opt::Flag { key, .. }
             | Opt::Select { key, .. }
             | Opt::Text { key, .. } => Some(key),
-            Opt::Note => None,
+            Opt::Note | Opt::Go { .. } => None,
         })
 }
 

@@ -7,6 +7,13 @@ import { Switch } from "queue.slint";
 import { StepSlider } from "effects.slint";
 import { LibChipView } from "library.slint";
 
+// pozycja .local-files-folder pod wierszem: nazwa, dopisek z prawej i przycisk
+export struct SetItem {
+    title: string,
+    note: string,
+    button: string,
+}
+
 export struct SetRow {
     id: string,
     name: string,
@@ -31,6 +38,10 @@ export struct SetRow {
     target: bool,
     steps: int,
     step: int,
+    // korektor (kind 7): 15 pasm w dB
+    levels: [int],
+    // .local-files-row: lista pod opisem (ukryte utwory i półki, foldery)
+    items: [SetItem],
     // 1: wiersz panelu opcji (.setting-options) pod rozwiniętym wierszem; first/last domykają tło panelu
     sub: int,
     first: bool,
@@ -61,6 +72,10 @@ export global Settings {
     in property <string> menu-row;
     callback pick(int);
     callback open-cat(string);
+    // pasmo korektora i nowy krok suwaka (0 = -12 dB)
+    callback band(int, int);
+    // przycisk pozycji z listy wiersza
+    callback item(string, int);
     callback search(string);
     callback restore();
     callback toggle(string);
@@ -265,6 +280,7 @@ component RowInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
     callback edited(string);
+    callback accepted();
     height: Theme.lh(13px) + 18px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
@@ -296,10 +312,63 @@ component RowInput inherits Rectangle {
         vertical-alignment: center;
         accessible-label: root.placeholder;
         edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
     }
 }
 
 // .setting-row: min. 64 px, 13 px 18 px; za wąski wiersz zawija kontrolkę pod tekst
+// .eq-band-slot: suwak przeglądarki obrócony o -90°, więc minimum na dole, a wypełnienie rośnie w górę
+component VStep inherits Rectangle {
+    in property <int> count;
+    in property <int> index;
+    callback changed(int);
+    property <length> travel: root.height - 16px;
+    property <length> knob-y: root.count > 1 ? root.travel * (1 - root.index / (root.count - 1)) : 0;
+    width: 16px;
+    Rectangle {
+        x: 4px;
+        width: 8px;
+        border-radius: 4px;
+        background: Theme.dark ? #3b3b3b : #efefef;
+        border-width: 1px;
+        border-color: Theme.dark ? #858585 : #767676;
+        Rectangle {
+            x: 1px;
+            y: root.knob-y + 8px;
+            width: 6px;
+            height: max(0px, parent.height - 1px - self.y);
+            border-radius: 3px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        y: root.knob-y;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.primary;
+    }
+    function pick(y: length) {
+        let i = clamp(round((1 - (y - 8px) / root.travel) * (root.count - 1)), 0, root.count - 1);
+        if i != root.index {
+            root.changed(i);
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pick(self.mouse-y);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-y);
+            }
+        }
+    }
+}
+
 component RowView inherits Rectangle {
     in property <SetRow> item;
     // wiersz panelu: .setting-options (margines 18, wnętrze 16, odstęp 14 dzielony na pół między sąsiadów)
@@ -313,9 +382,15 @@ component RowView inherits Rectangle {
     property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < 240px;
     property <length> text-w: root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x;
     property <length> text-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
-    property <length> body-h: root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0);
+    // .eq-bands: 10 px nad, 4 px pod; kolumna to dB, 6 px, suwak 128 px, 6 px, Hz
+    property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : 0;
+    // przycisk pozycji: RowButton (12,5 px, 8 px w pionie, obwódka) plus 4 px dookoła
+    property <length> item-h: Theme.lh(12.5px) + 18px + 8px;
+    property <length> list-h: item.items.length > 0 ? 8px + item.items.length * (root.item-h + 8px) - 8px : 0;
+    property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h));
     // .plugin-setting-row: align-items center, więc krótki podpis stoi na wysokości kontrolki
-    property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.text-h) / 2 : root.top;
+    // lista pozycji leży pod opisem, więc tekst i kontrolki środkują się nad nią
+    property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2 : root.top;
     property <bool> found;
     init => { found = true; }
     // tło panelu składa się z kilku wierszy: ułamkowa wysokość zostawiałaby między nimi jaśniejszą szczelinę
@@ -389,11 +464,84 @@ component RowView inherits Rectangle {
         // shortcut: bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
         wrap: word-wrap;
     }
+    for it[n] in item.items: Rectangle {
+        x: root.left;
+        y: root.text-y + root.text-h + 8px + n * (root.item-h + 8px);
+        width: root.width - 2 * root.left;
+        height: root.item-h;
+        border-radius: 8px * Theme.round;
+        background: Theme.ink-a(0.05);
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 4px;
+            spacing: 8px;
+            alignment: stretch;
+            Text {
+                text: it.title;
+                font-size: 13px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            if it.note != "": Text {
+                text: it.note;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if it.button != "": VerticalLayout {
+                alignment: center;
+                RowButton {
+                    text: it.button;
+                    clicked => { Settings.item(item.id, n); }
+                }
+            }
+        }
+    }
+    if item.kind == 7: HorizontalLayout {
+        x: root.left;
+        y: root.top + 10px;
+        width: root.width - 2 * root.left;
+        height: root.grid-h - 14px;
+        spacing: 2px;
+        // repeat(15, minmax(0, 1fr)): równe kolumny niezależnie od szerokości podpisów
+        for db[i] in item.levels: VerticalLayout {
+            width: (root.width - 2 * root.left - 14 * 2px) / 15;
+            spacing: 6px;
+            Text {
+                text: db > 0 ? "+" + db : db;
+                font-size: 10px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                height: 128px;
+                VStep {
+                    x: (parent.width - self.width) / 2;
+                    height: parent.height;
+                    count: 25;
+                    index: db + 12;
+                    changed(step) => { Settings.band(i, step); }
+                }
+            }
+            Text {
+                text: ["25", "40", "63", "100", "160", "250", "400", "630", "1k", "1.6k", "2.5k", "4k", "6.3k", "10k", "16k"][i];
+                font-size: 10px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+            }
+        }
+    }
     property <length> ctl-y: root.stacked ? root.top + root.text-h + 10px
-        : root.sub ? root.top + (root.body-h - ctl.height) / 2 : (root.height - ctl.height) / 2;
+        : root.sub ? root.top + (root.body-h - root.list-h - ctl.height) / 2
+        : (root.height - root.list-h - ctl.height) / 2;
     if item.options: Rectangle {
         x: root.width - root.left - root.ctl-w;
-        y: root.stacked ? root.ctl-y + (ctl.height - self.height) / 2 : (root.height - self.height) / 2;
+        y: root.stacked ? root.ctl-y + (ctl.height - self.height) / 2 : (root.height - root.list-h - self.height) / 2;
         width: 32px;
         height: 32px;
         border-radius: 9px * Theme.round;
@@ -415,9 +563,9 @@ component RowView inherits Rectangle {
         width: item.unavailable ? 0
             : item.kind == 1 ? 44px
             : item.kind == 2 ? sel.width
-            : item.kind == 3 ? btn.width + (item.button-2 != "" ? 10px + btn2.width : 0)
+            : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? min(200px, root.width * 45%) : btn.width)
+                + (item.button-2 != "" ? 10px + btn2.width : 0)
             : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
-            : item.kind == 5 ? min(200px, root.width * 45%)
             : item.kind == 6 ? always.preferred-width : 0;
         height: item.unavailable ? 0
             : item.kind == 1 ? 24px
@@ -438,9 +586,11 @@ component RowView inherits Rectangle {
                 Settings.select(item.id, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
             }
         }
+        // kind 5: przycisk za polem (proxy: Zapisz albo Uruchom ponownie)
         btn2 := RowButton {
-            visible: !item.unavailable && item.kind == 3 && item.button-2 != "";
-            x: 0;
+            visible: !item.unavailable && (item.kind == 3 || item.kind == 5) && item.button-2 != "";
+            x: item.kind == 5 ? parent.width - self.width : 0;
+            disabled: item.kind == 5 && item.disabled;
             text: item.button-2;
             clicked => { Settings.press(item.id, 2); }
         }
@@ -473,10 +623,12 @@ component RowView inherits Rectangle {
             vertical-alignment: center;
         }
         if !item.unavailable && item.kind == 5: RowInput {
-            width: parent.width;
+            x: 0;
+            width: min(200px, root.width * 45%);
             value: item.value;
             placeholder: item.button;
             edited(t) => { Settings.text(item.id, t); }
+            accepted => { Settings.press(item.id, 1); }
         }
         always := Text {
             visible: !item.unavailable && item.kind == 6;

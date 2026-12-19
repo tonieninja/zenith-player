@@ -27,7 +27,6 @@ pub fn balance() -> i32 {
         .map_or(0, |v| v.round().clamp(-100.0, 100.0) as i32)
 }
 
-// shortcut: korektor (pasma, bas, PEQ) dochodzi z jego panelem w ustawieniach; do tego czasu gra płasko
 pub fn apply() {
     na::zaudio_cmd(Cmd::Listening {
         night: flag("zenith_night_mode", false),
@@ -49,6 +48,7 @@ pub fn apply() {
         on: crate::settings::plugin_on("loudness-normalization"),
         level,
     });
+    crate::eq::apply(crate::settings::plugin_on("equalizer"));
     plan();
 }
 

@@ -177,12 +177,21 @@ pub struct SystemInfo {
 
 #[tauri::command(async)]
 pub fn diag_system() -> SystemInfo {
+    system_info(true)
+}
+
+/// Okno natywne pomija wersję WebView, bo jej odczyt wczytuje bibliotekę WebView2.
+fn system_info(webview: bool) -> SystemInfo {
     let flatpak = std::env::var_os("FLATPAK_ID").is_some();
     let dir = disk().as_ref().map(|d| d.dir.clone());
     SystemInfo {
         version: env!("CARGO_PKG_VERSION"),
         system: format!("{} {}", os_name(), std::env::consts::ARCH),
-        webview: tauri::webview_version().unwrap_or_else(|_| "?".into()),
+        webview: if webview {
+            tauri::webview_version().unwrap_or_else(|_| "?".into())
+        } else {
+            String::new()
+        },
         desktop: desktop(),
         form_os: form_os(flatpak),
         form_install: form_install(flatpak),
@@ -287,9 +296,135 @@ fn desktop() -> Option<String> {
     Some(parts.into_iter().flatten().collect::<Vec<_>>().join(", "))
 }
 
+/// GitHub odrzuca treść zgłoszenia powyżej 65536 znaków, a reszta pól też musi się zmieścić.
+const MAX_REPORT: usize = 55_000;
+
+fn rank(l: diag::Level) -> u8 {
+    l as u8
+}
+
+/// Wpis jak `formatLog` w oknie JS: data i godzina lokalna, poziom na 5 znakach, treść.
+fn log_line(e: &Entry, offset: i64) -> String {
+    let at = time::OffsetDateTime::from_unix_timestamp(e.t as i64 + offset)
+        .unwrap_or(time::OffsetDateTime::UNIX_EPOCH);
+    let level = format!("{:?}", e.level).to_uppercase();
+    format!(
+        "{}-{:02}-{:02} {:02}:{:02}:{:02} {level:<5} {}",
+        at.year(),
+        at.month() as u8,
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+        e.msg
+    )
+}
+
+/// Ostatnie wpisy od poziomu `min` w górę (próg, jak filtr listy), sformatowane do pokazania.
+pub fn native_logs(min: diag::Level, limit: usize) -> Vec<(diag::Level, String)> {
+    let offset = crate::library::local_offset().unwrap_or(0);
+    let all = diag::diag_logs(None);
+    let shown: Vec<_> = all.iter().filter(|e| rank(e.level) <= rank(min)).collect();
+    let skip = shown.len().saturating_sub(limit);
+    shown[skip..]
+        .iter()
+        .map(|e| (e.level, log_line(e, offset)))
+        .collect()
+}
+
+/// Raport do schowka dla okna natywnego, jak `reportText` w JS; przy przycinaniu zostają najnowsze wpisy.
+pub fn native_text(min: diag::Level) -> String {
+    let info = system_info(false);
+    let offset = crate::library::local_offset().unwrap_or(0);
+    let plugins = crate::prefs::value("zenith_plugins_enabled")
+        .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok())
+        .map(|m| {
+            let on: Vec<_> = m
+                .iter()
+                .filter(|(_, v)| v.as_bool() == Some(true))
+                .map(|(k, _)| k.as_str())
+                .collect();
+            if on.is_empty() {
+                "none".to_string()
+            } else {
+                on.join(", ")
+            }
+        })
+        .unwrap_or_else(|| "none".into());
+    let desktop = info
+        .desktop
+        .as_ref()
+        .map(|d| format!(" · {d}"))
+        .unwrap_or_default();
+    let crashes = if info.crashes.is_empty() {
+        "none".to_string()
+    } else {
+        info.crashes.len().to_string()
+    };
+    let mut head = vec![
+        format!(
+            "Zenith {} · {} · {} · Slint{desktop}",
+            info.version, info.system, info.form_install
+        ),
+        format!("Plugins: {plugins}"),
+        String::new(),
+        format!("Crashes: {crashes}"),
+    ];
+    head.extend(info.crashes.iter().map(|e| log_line(e, offset)));
+    head.extend([String::new(), "Log:".into()]);
+    let head = head.join("\n");
+    let mut left = MAX_REPORT.saturating_sub(head.len());
+    let mut lines = Vec::new();
+    for e in diag::diag_logs(None)
+        .iter()
+        .rev()
+        .filter(|e| rank(e.level) <= rank(min))
+    {
+        let line = log_line(e, offset);
+        if line.len() + 1 > left {
+            break;
+        }
+        left -= line.len() + 1;
+        lines.push(line);
+    }
+    lines.reverse();
+    std::iter::once(head)
+        .chain(lines)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Formularz błędu na GitHubie z wypełnioną wersją, systemem i rodzajem instalacji.
+pub fn bug_url() -> String {
+    let info = system_info(false);
+    let mut q = vec![
+        ("template", "bug.yml".to_string()),
+        ("version", info.version.to_string()),
+        ("os", info.form_os.to_string()),
+        ("install", info.form_install.to_string()),
+    ];
+    if let Some(d) = &info.desktop {
+        q.push(("desktop", format!("{}, {d}", info.system)));
+    }
+    url::Url::parse_with_params("https://github.com/tonieninja/zenith-player/issues/new", q)
+        .map(String::from)
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_line_pads_the_level_like_the_js_report() {
+        let e = Entry {
+            seq: 1,
+            t: 0,
+            level: diag::Level::Warn,
+            msg: "x".into(),
+        };
+        assert_eq!(log_line(&e, 3600), "1970-01-01 01:00:00 WARN  x");
+    }
 
     fn tmp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("zenith-{name}-{}", std::process::id()));

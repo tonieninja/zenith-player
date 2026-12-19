@@ -883,15 +883,15 @@ fn server_ok(s: &str) -> Option<String> {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RelayStatus {
-    server: String,
-    name: String,
-    remote_on: bool,
-    remote_url: Option<String>,
-    remote_qr: Option<String>,
-    group_on: bool,
+    pub server: String,
+    pub name: String,
+    pub remote_on: bool,
+    pub remote_url: Option<String>,
+    pub remote_qr: Option<String>,
+    pub group_on: bool,
     // tylko gdy inny niż `server`
-    group_server: Option<String>,
-    peers: Vec<Peer>,
+    pub group_server: Option<String>,
+    pub peers: Vec<Peer>,
 }
 
 fn remote_link(server: &str, r: &Room) -> String {
@@ -903,7 +903,7 @@ fn remote_link(server: &str, r: &Room) -> String {
     link
 }
 
-fn status() -> RelayStatus {
+pub fn status() -> RelayStatus {
     live(|l| {
         let c = &l.cfg;
         let url = c
@@ -950,6 +950,10 @@ pub fn relay_status(webview: tauri::Webview) -> Result<RelayStatus, String> {
 #[tauri::command(async)]
 pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    set_server(server)
+}
+
+pub fn set_server(server: String) -> Result<RelayStatus, String> {
     let s = if server.trim().is_empty() {
         DEFAULT_SERVER.to_string()
     } else {
@@ -967,6 +971,10 @@ pub fn relay_set_server(webview: tauri::Webview, server: String) -> Result<Relay
 #[tauri::command(async)]
 pub fn relay_remote_set(webview: tauri::Webview, on: bool) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    Ok(remote_set(on))
+}
+
+pub fn remote_set(on: bool) -> RelayStatus {
     live(|l| {
         if on && l.cfg.remote.as_ref().is_none_or(|r| !r.valid()) {
             l.cfg.remote = Room::new();
@@ -975,23 +983,27 @@ pub fn relay_remote_set(webview: tauri::Webview, on: bool) -> Result<RelayStatus
         save(l);
     });
     changed();
-    Ok(status())
+    status()
 }
 
 /// Nowy temat i klucz: telefony z poprzednim linkiem tracą dostęp.
 #[tauri::command(async)]
 pub fn relay_remote_reset(webview: tauri::Webview) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    Ok(remote_reset())
+}
+
+pub fn remote_reset() -> RelayStatus {
     live(|l| {
         l.cfg.remote = Room::new();
         l.attached = None;
         save(l);
     });
     changed();
-    Ok(status())
+    status()
 }
 
-fn relay_code() -> Result<String, String> {
+pub fn relay_code() -> Result<String, String> {
     let code = live(|l| {
         if l.cfg.group.as_ref().is_none_or(|g| !g.valid()) {
             new_group(l);
@@ -1019,6 +1031,10 @@ fn new_group(l: &mut Live) {
 #[tauri::command(async)]
 pub fn relay_group_reset(webview: tauri::Webview) -> Result<String, String> {
     crate::auth_store::main_window_only(&webview)?;
+    group_reset()
+}
+
+pub fn group_reset() -> Result<String, String> {
     live(new_group);
     relay_code()
 }
@@ -1029,6 +1045,10 @@ pub async fn relay_group_join(
     code: String,
 ) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    group_join(code).await
+}
+
+pub async fn group_join(code: String) -> Result<RelayStatus, String> {
     let (server, room) = parse_code(&code).ok_or("bad code")?;
     live(|l| {
         if l.cfg.group.as_ref() != Some(&room) {
@@ -1048,13 +1068,17 @@ pub async fn relay_group_join(
 #[tauri::command(async)]
 pub fn relay_group_leave(webview: tauri::Webview) -> Result<RelayStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    Ok(group_leave())
+}
+
+pub fn group_leave() -> RelayStatus {
     live(|l| {
         l.cfg.group = None;
         l.cfg.peers.clear();
         save(l);
     });
     changed();
-    Ok(status())
+    status()
 }
 
 /// Wysłanie bieżącego utworu z sekundą; komputer, który go przejmie, każe tu zatrzymać odtwarzanie.

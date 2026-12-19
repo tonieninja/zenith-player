@@ -22,6 +22,35 @@ fn decode(r: impl Read) -> Option<(Vec<String>, String)> {
     serde_json::from_slice(&buf).ok()
 }
 
+/// Restart: nowy proces czeka (najwyżej 10 s), aż stary zwolni potok, inaczej oddałby mu argumenty i wyszedł.
+pub fn wait_exit(pid: u32) {
+    #[cfg(windows)]
+    // SAFETY: uchwyt z OpenProcess sprawdzony na null i zamknięty raz, po czekaniu
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        };
+        let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+        if !h.is_null() {
+            WaitForSingleObject(h, 10_000);
+            CloseHandle(h);
+        }
+    }
+    #[cfg(not(windows))]
+    for _ in 0..50 {
+        let alive = std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if !alive {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 /// true: ta instancja jest pierwsza i od teraz słucha; false: argumenty poszły do pierwszej, trzeba wyjść.
 pub fn claim(id: &str, on_second: Handler) -> bool {
     imp::claim(id, on_second)

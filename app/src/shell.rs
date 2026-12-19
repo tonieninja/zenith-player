@@ -132,6 +132,19 @@ pub fn install(w: &AppWindow) {
 }
 
 /// Zdarzenia silnika dla powłoki; zwraca true, gdy zdarzenie było jej.
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Restart jak `request_restart` w Tauri: zapis stanu, koniec pętli, nowy proces startuje w `main`.
+pub fn restart() {
+    RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+    zp::stop_engine();
+    let _ = slint::quit_event_loop();
+}
+
+pub fn restarting() -> bool {
+    RESTART.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool {
     match event {
         // ładunek to tekst JSON {"on": bool, "found"?, "error"?} jak dla okna JS
@@ -142,6 +155,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
                 .unwrap_or_default();
             w.global::<Find>()
                 .set_hearing(state["on"].as_bool().unwrap_or(false));
+            true
+        }
+        "local-scan" => {
+            crate::settings::on_scan(payload);
             true
         }
         "zenith-tray-action" if payload.as_str() == Some("like") => {

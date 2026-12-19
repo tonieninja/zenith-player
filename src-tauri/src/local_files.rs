@@ -610,9 +610,21 @@ pub async fn local_pick_folder(window: tauri::WebviewWindow) -> Result<Option<St
 
 #[derive(Serialize)]
 pub struct LocalStatus {
-    count: usize,
-    folders: Vec<usize>,
-    skipped: usize,
+    pub count: usize,
+    pub folders: Vec<usize>,
+    pub skipped: usize,
+}
+
+/// Okno natywne: systemowy wybór pliku z rozszerzeniem `ext` (kopia zapasowa, M3U).
+pub fn pick_file_blocking(name: &str, ext: &[&str]) -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new().add_filter(name, ext).pick_file()
+}
+
+/// Okno natywne: systemowy wybór folderu bez rodzica Tauri; woła się poza wątkiem okna, bo czeka na użytkownika.
+pub fn pick_folder_blocking() -> Option<String> {
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Pliki pod każdym folderem po całych członach ścieżki, żeby D:\Music nie liczył D:\Music2.

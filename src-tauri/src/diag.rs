@@ -13,10 +13,10 @@ pub enum Level {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
-    seq: u64,
-    t: u64,
-    level: Level,
-    msg: String,
+    pub(crate) seq: u64,
+    pub(crate) t: u64,
+    pub(crate) level: Level,
+    pub(crate) msg: String,
 }
 
 impl Entry {
