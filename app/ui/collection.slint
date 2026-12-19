@@ -409,6 +409,7 @@ component Suggestions inherits VerticalLayout {
             numbered: false;
             overlay: true;
             album-col: root.vw > 900px && s.album != "";
+            narrow: root.vw <= 1100px;
             pad-y: 7px;
             clicked(toggle) => { Coll.suggest-open(i, toggle); }
         }
@@ -522,6 +523,7 @@ export component CollView inherits Rectangle {
                 cover: !Coll.album;
                 album-col: !Coll.album && root.vw > 900px;
                 own-w: root.vw > 1100px ? 124px : 34px;
+                narrow: root.vw <= 1100px;
                 pad-y: Coll.album ? 11px : 7px;
                 clicked(toggle) => { Coll.open(r.at, toggle); }
             }

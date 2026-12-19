@@ -37,6 +37,11 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
 
+/// Własne odtworzenia doszły z bazy.
+pub fn own_ready() {
+    ROWS.with(|m| crate::own::fill(m));
+}
+
 fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
@@ -105,6 +110,7 @@ fn item_of(t: &Value, badge: String, thumbs: &HashMap<String, Image>) -> ResultI
         explicit: t["explicit"].as_bool().unwrap_or(false),
         has_cover: cover.is_some(),
         cover: cover.cloned().unwrap_or_default(),
+        ..crate::own::result(t)
     }
 }
 
@@ -281,6 +287,7 @@ pub fn open(w: &AppWindow, query: &str) {
 }
 
 fn search(w: &AppWindow, query: String) {
+    crate::own::reset();
     let seq = ST.with(|st| {
         let mut st = st.borrow_mut();
         let thumbs = std::mem::take(&mut st.thumbs);

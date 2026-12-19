@@ -1013,7 +1013,9 @@ export struct Song {
     artist: string,
     album: string,
     count: string,
+    // .own-plays: „12× • 3 dni temu”, a od 1100 px okna w dół samo „12×” (own-n)
     own: string,
+    own-n: string,
     time: string,
     explicit: bool,
     // utwór (nie odcinek, nie film): ma kolumnę własnych odtworzeń
@@ -1037,6 +1039,8 @@ export component SongRow inherits Rectangle {
     in property <bool> album-col;
     // .collection-row .own-plays ma stałą podstawę; poza kolekcją kolumna ma szerokość napisu
     in property <length> own-w: -1px;
+    // okno do 1100 px chowa .own-plays-when
+    in property <bool> narrow;
     in property <length> pad-y: 9px;
     // klik w numer albo nakładkę granego utworu: pauza i wznowienie zamiast odtwarzania od nowa
     callback clicked(bool);
@@ -1180,7 +1184,7 @@ export component SongRow inherits Rectangle {
             visible: root.song.track;
             x: parent.width - 14px - root.time-w - (root.song.time != "" ? root.gap : 0) - root.own-col;
             width: root.own-col;
-            text: root.song.own;
+            text: root.narrow ? root.song.own-n : root.song.own;
             font-size: 12px;
             color: Theme.text-muted;
             horizontal-alignment: right;

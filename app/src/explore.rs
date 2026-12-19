@@ -238,6 +238,7 @@ fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
         explicit: t["explicit"].as_bool().unwrap_or(false),
         has_cover: cover.is_some(),
         cover: cover.unwrap_or_default(),
+        ..ResultItem::default()
     }
 }
 

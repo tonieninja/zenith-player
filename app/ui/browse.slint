@@ -666,6 +666,7 @@ export component BrowseView inherits Rectangle {
                     // shortcut: menu kontekstowe wiersza (prawy przycisk) dojdzie z menu utworu
                     for s[i] in Browse.top: SongRow {
                         song: s;
+                        narrow: root.vw <= 1100px;
                         clicked(toggle) => { Browse.open-top(i, toggle); }
                     }
                 }

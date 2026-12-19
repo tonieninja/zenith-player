@@ -190,8 +190,6 @@ pub fn song(t: &Value, n: usize) -> Song {
         artist: artist.into(),
         album: s(t, "album").into(),
         count: s(t, "playCount").into(),
-        // shortcut: własne odtworzenia (OwnPlays) czekają na db_own_plays dostępne z silnika; kolumna już ma miejsce
-        own: "".into(),
         time: if secs > 0.0 {
             crate::player::clock(secs).into()
         } else {
@@ -200,8 +198,13 @@ pub fn song(t: &Value, n: usize) -> Song {
         explicit: t["explicit"].as_bool().unwrap_or(false),
         track: t["type"] == "track",
         n: n as i32,
-        ..Song::default()
+        ..crate::own::song(t)
     }
+}
+
+/// Własne odtworzenia doszły z bazy.
+pub fn own_ready() {
+    ROWS.with(|m| crate::own::fill(m));
 }
 
 /// Otwiera wpis „collection:id”; ta sama gotowa lista po „Wstecz” zostaje, jak była.
@@ -227,6 +230,7 @@ fn guess_card(id: &str) -> Value {
 }
 
 fn load(w: &AppWindow, id: String) {
+    crate::own::reset();
     let card = crate::play::card(&format!("collection:{id}")).unwrap_or_else(|| guess_card(&id));
     let album = card["type"] == "album" || is_album_id(&id);
     let seq = ST.with(|st| {
@@ -935,6 +939,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         label: tr(label).into(),
         hint: "".into(),
         mark: false,
+        danger: false,
     };
     // shortcut: przypinanie (półka przypiętych) i eksport CSV/JSON/M3U czekają na odpowiedniki w oknie natywnym
     let mut items = Vec::new();
@@ -993,6 +998,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
             label: sort_label(s.0, album).into(),
             hint: "".into(),
             mark: s.0 == by,
+            danger: false,
         })
         .collect();
     crate::menu::open(w, "coll-sort", anchor, items, |w, key| {

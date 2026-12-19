@@ -535,8 +535,8 @@ pub struct Cand {
 
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub struct OwnPlays {
-    plays: i64,
-    last: Option<i64>,
+    pub plays: i64,
+    pub last: Option<i64>,
 }
 
 /// Własne odtworzenia utworów w podanej kolejności; jak w inteligentnych playlistach liczy każde wydanie piosenki.

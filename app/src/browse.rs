@@ -1,7 +1,7 @@
 // Strona browse w oknie natywnym: openBrowsePage z useBrowse.ts, ArtistView i półki strony „Więcej” z FeedView.
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Browse, Card, BrowseRow, Nav, Now, Section, Shelf, Song};
+use crate::ui::{AppWindow, Browse, BrowseRow, Card, Nav, Now, Section, Shelf, Song};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -53,6 +53,11 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
 
+/// Własne odtworzenia doszły z bazy.
+pub fn own_ready() {
+    TOP.with(|m| crate::own::fill(m));
+}
+
 fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
@@ -84,6 +89,7 @@ pub fn open(w: &AppWindow, id: &str) {
 }
 
 fn load(w: &AppWindow, id: String) {
+    crate::own::reset();
     let card = crate::play::card(&format!("browse:{id}")).unwrap_or_default();
     let artist = is_artist(&id);
     let seq = ST.with(|st| {
