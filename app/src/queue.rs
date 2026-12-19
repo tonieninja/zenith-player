@@ -141,7 +141,7 @@ fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, 
     )
 }
 
-fn tracks_label(n: usize) -> String {
+pub fn tracks_label(n: usize) -> String {
     if n == 1 {
         return tr("pmTracksOne");
     }
@@ -150,7 +150,7 @@ fn tracks_label(n: usize) -> String {
     tr(if few { "pmTracksFew" } else { "pmTracks" }).replace("{n}", &n.to_string())
 }
 
-fn total(sec: f64) -> String {
+pub fn total(sec: f64) -> String {
     let all = (sec / 60.0).round() as u64;
     let (h, m) = (all / 60, all % 60);
     if h > 0 {

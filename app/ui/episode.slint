@@ -1,0 +1,73 @@
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Now } from "player.slint";
+
+export global Episode {
+    in property <bool> on;
+    in property <int> state;
+    in property <styled-text> text;
+    callback wanted();
+    callback retry();
+    callback link(string);
+}
+
+component CancelButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 44px + 2px;
+    height: label.preferred-height + 20px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: 200ms; }
+    label := Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EpisodeAbout inherits Rectangle {
+    property <string> id: Now.track-id;
+    changed id => { Episode.wanted(); }
+    init => { Episode.wanted(); }
+    if Episode.state != 1: VerticalLayout {
+        alignment: start;
+        spacing: 13px;
+        Text {
+            text: Episode.state == 0 ? Tr.get("episodeAboutLoading", Tr.rev)
+                : Episode.state == 2 ? Tr.get("episodeAboutEmpty", Tr.rev)
+                : Tr.get("episodeAboutFailed", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        if Episode.state == 3: HorizontalLayout {
+            alignment: start;
+            CancelButton {
+                text: Tr.get("retry", Tr.rev);
+                clicked => { Episode.retry(); }
+            }
+        }
+    }
+    if Episode.state == 1: Flickable {
+        mouse-drag-pan-enabled: false;
+        content-height: txt.preferred-height + 24px;
+        txt := StyledText {
+            width: parent.width;
+            height: self.preferred-height;
+            text: Episode.text;
+            default-font-size: 15px;
+            default-color: Theme.text-primary;
+            link-color: Theme.accent-1;
+            line-height-factor: Theme.lhf(1.6);
+            link-clicked(link) => { Episode.link(link); }
+        }
+    }
+}

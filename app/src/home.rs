@@ -191,7 +191,7 @@ fn load_hidden() -> Value {
     Value::Object(out)
 }
 
-fn is_video(list: &[Value]) -> bool {
+pub fn is_video(list: &[Value]) -> bool {
     !list.is_empty()
         && list.iter().all(|i| {
             i["cover"]
@@ -200,7 +200,7 @@ fn is_video(list: &[Value]) -> bool {
         })
 }
 
-fn sub_of(t: &Value) -> String {
+pub fn sub_of(t: &Value) -> String {
     let artist = t["artist"].as_str().unwrap_or("");
     match t["note"].as_str().filter(|n| !n.is_empty()) {
         Some(n) if t.get("show").is_none() => format!("{artist} • {n}"),

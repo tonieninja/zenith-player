@@ -462,7 +462,7 @@ fn markdown(text: &str, duration: f64) -> String {
         .join("\\\n")
 }
 
-fn line(l: &str, duration: f64) -> String {
+pub(crate) fn line(l: &str, duration: f64) -> String {
     let mut out = String::new();
     let mut run = String::new();
     let flush = |run: &mut String, out: &mut String| {
@@ -500,7 +500,7 @@ fn clock(s: &str) -> Option<u32> {
     })
 }
 
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
         if ch.is_ascii_punctuation() {
