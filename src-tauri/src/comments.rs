@@ -155,6 +155,14 @@ fn parse(data: &Value) -> Page {
     out
 }
 
+pub async fn comments_native(
+    video_id: String,
+    token: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let page = track_comments(video_id, token, crate::innertube::native_lang()).await?;
+    serde_json::to_value(page).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn track_comments(
     video_id: String,

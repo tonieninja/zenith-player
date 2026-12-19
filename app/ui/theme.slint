@@ -34,6 +34,9 @@ export global Theme {
     public pure function lh(size: length) -> length {
         return (Math.round(size / 1px * 2210 / 2048) + Math.round(size / 1px * 514 / 2048)) * 1px;
     }
+    public pure function lhf(css: float) -> float {
+        return css * 2048 / (2210 + 514);
+    }
     public pure function fade(c: color, p: float) -> color {
         return c.with-alpha(c.to-hsv().alpha * p);
     }
