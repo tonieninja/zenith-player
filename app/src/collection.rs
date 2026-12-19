@@ -177,7 +177,6 @@ pub fn song(t: &Value, n: usize) -> Song {
         artist: artist.into(),
         album: s(t, "album").into(),
         count: s(t, "playCount").into(),
-        own: "".into(),
         time: if secs > 0.0 {
             crate::player::clock(secs).into()
         } else {
@@ -186,8 +185,12 @@ pub fn song(t: &Value, n: usize) -> Song {
         explicit: t["explicit"].as_bool().unwrap_or(false),
         track: t["type"] == "track",
         n: n as i32,
-        ..Song::default()
+        ..crate::own::song(t)
     }
+}
+
+pub fn own_ready() {
+    ROWS.with(|m| crate::own::fill(m));
 }
 
 pub fn open(w: &AppWindow, id: &str) {
@@ -212,6 +215,7 @@ fn guess_card(id: &str) -> Value {
 }
 
 fn load(w: &AppWindow, id: String) {
+    crate::own::reset();
     let card = crate::play::card(&format!("collection:{id}")).unwrap_or_else(|| guess_card(&id));
     let album = card["type"] == "album" || is_album_id(&id);
     let seq = ST.with(|st| {
@@ -897,6 +901,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         label: tr(label).into(),
         hint: "".into(),
         mark: false,
+        danger: false,
     };
     let mut items = Vec::new();
     let radio = ["PL", "OLAK5uy", "RDCLAK"]
@@ -952,6 +957,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
             label: sort_label(s.0, album).into(),
             hint: "".into(),
             mark: s.0 == by,
+            danger: false,
         })
         .collect();
     crate::menu::open(w, "coll-sort", anchor, items, |w, key| {

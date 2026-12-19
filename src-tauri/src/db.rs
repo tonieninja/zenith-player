@@ -514,8 +514,8 @@ pub struct Cand {
 
 #[derive(serde::Serialize, Debug, PartialEq)]
 pub struct OwnPlays {
-    plays: i64,
-    last: Option<i64>,
+    pub plays: i64,
+    pub last: Option<i64>,
 }
 
 fn own_plays_in(c: &Connection, songs: &[Cand]) -> rusqlite::Result<Vec<OwnPlays>> {

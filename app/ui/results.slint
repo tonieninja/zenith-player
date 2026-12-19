@@ -9,6 +9,8 @@ export struct ResultItem {
     sub: string,
     kind: string,
     badge: string,
+    own: string,
+    own-n: string,
     explicit: bool,
     cover: image,
     has-cover: bool,
@@ -60,6 +62,7 @@ export component ResultRow inherits Rectangle {
     in property <ResultItem> item;
     in property <length> pad-x: 14px;
     in property <length> pad-y: 9px;
+    in property <bool> narrow;
     callback clicked(bool);
     property <bool> round: item.kind == "artist" || item.kind == "profile";
     property <bool> current: item.id != "" && item.id == Now.track-id;
@@ -103,7 +106,7 @@ export component ResultRow inherits Rectangle {
         }
         VerticalLayout {
             x: art.x + art.width + 14px;
-            width: max(0, (badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.x);
+            width: max(0, (own.visible ? own.x : badge.visible ? badge.x : parent.width - root.pad-x + 14px) - 14px - self.x);
             alignment: center;
             spacing: 3px;
             Text {
@@ -131,6 +134,15 @@ export component ResultRow inherits Rectangle {
                     overflow: elide;
                 }
             }
+        }
+        own := Text {
+            visible: self.text != "";
+            x: (badge.visible ? badge.x - 14px : parent.width - root.pad-x) - self.width;
+            width: self.preferred-width;
+            text: root.narrow ? root.item.own-n : root.item.own;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
         }
         badge := KindBadge {
             visible: root.item.badge != "";
@@ -432,6 +444,7 @@ export component ResultsView inherits Rectangle {
             padding-right: scroll.gutter - 14px;
             for r[i] in Results.rows: ResultRow {
                 item: r;
+                narrow: root.vw <= 1100px;
                 clicked(play) => { Results.open(i, play); }
             }
             if Results.filtered-empty && Results.more == 0: EmptyState {

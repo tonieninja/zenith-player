@@ -22,6 +22,7 @@ pub mod layers;
 pub mod lyrics;
 pub mod lyricsview;
 pub mod menu;
+pub mod own;
 pub mod paint;
 pub mod play;
 pub mod player;

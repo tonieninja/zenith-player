@@ -642,6 +642,7 @@ export component BrowseView inherits Rectangle {
                     padding-right: scroll.gutter - 14px;
                     for s[i] in Browse.top: SongRow {
                         song: s;
+                        narrow: root.vw <= 1100px;
                         clicked(toggle) => { Browse.open-top(i, toggle); }
                     }
                 }
