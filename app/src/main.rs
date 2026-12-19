@@ -205,6 +205,8 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::lyricsview::install(&window);
     zenith::menu::install(&window);
     zenith::toast::install(&window);
+    zenith::library::install(&window);
+    zenith::sidebar::install(&window);
     if let Ok(view) = std::env::var("ZENITH_VIEW") {
         window.global::<zenith::ui::Nav>().invoke_go(view.into());
     }

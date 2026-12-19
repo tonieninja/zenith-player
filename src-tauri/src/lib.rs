@@ -34,10 +34,17 @@ mod keyring;
 mod known;
 mod lastfm;
 mod library;
-pub use db::{db_own_plays, db_rate, Cand, OwnPlays};
+pub use db::{db_own_plays, db_rate, db_recent, Cand, OwnPlays};
+pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
 pub use known::db_known;
-pub use library::{local_offset, today_local};
+pub use library::{
+    lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
+    lib_collections, lib_query, lib_tags, local_offset, today_local, Query as LibQuery,
+    TrackIn as LibTrackIn,
+};
+pub use local_files::local_list;
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
+pub use smart::Rule as SmartRule;
 mod link_import;
 mod listenbrainz;
 mod local_api;

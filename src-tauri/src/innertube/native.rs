@@ -1005,6 +1005,10 @@ pub async fn explicit_native(tracks: Vec<Value>) -> Vec<String> {
     ytm_explicit(songs).await.unwrap_or_default()
 }
 
+pub fn signed_in_native() -> bool {
+    native().is_ok_and(|(ctx, _)| !ctx.authorization().is_empty())
+}
+
 pub async fn session_native() -> &'static str {
     match native() {
         Ok((ctx, _)) => session_state(&ctx).await,

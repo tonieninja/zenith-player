@@ -268,6 +268,11 @@ pub fn downloads_open_folder(app: AppHandle) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+pub fn downloads_open_native() -> Result<(), String> {
+    let dir = DIR.get().ok_or("no downloads folder")?;
+    tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn downloads_list() -> Vec<DownloadMeta> {
     let mut v: Vec<DownloadMeta> = index()
