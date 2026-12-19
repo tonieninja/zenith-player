@@ -1,0 +1,80 @@
+// EpisodeAbout.tsx: opis odcinka podcastu w kolumnie tekstu „Co gra”.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Now } from "player.slint";
+
+export global Episode {
+    // bieżący utwór to odcinek: zakładka „Opis” zamiast tekstu piosenki
+    in property <bool> on;
+    // 0 wczytywanie, 1 opis, 2 bez opisu, 3 błąd
+    in property <int> state;
+    in property <styled-text> text;
+    callback wanted();
+    callback retry();
+    callback link(string);
+}
+
+// .np-cancel-btn: 10 px 22 px, obramowanie 14% i tło 5%, jaśniejsze pod kursorem
+component CancelButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 44px + 2px;
+    height: label.preferred-height + 20px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: 200ms; }
+    label := Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EpisodeAbout inherits Rectangle {
+    // opis pobiera dopiero widoczny panel, jak montowany EpisodeAbout
+    property <string> id: Now.track-id;
+    changed id => { Episode.wanted(); }
+    init => { Episode.wanted(); }
+    // .up-next-empty: 13 px, wyciszony; przy błędzie akapit i „Spróbuj ponownie”
+    if Episode.state != 1: VerticalLayout {
+        alignment: start;
+        spacing: 13px;
+        Text {
+            text: Episode.state == 0 ? Tr.get("episodeAboutLoading", Tr.rev)
+                : Episode.state == 2 ? Tr.get("episodeAboutEmpty", Tr.rev)
+                : Tr.get("episodeAboutFailed", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+        if Episode.state == 3: HorizontalLayout {
+            alignment: start;
+            CancelButton {
+                text: Tr.get("retry", Tr.rev);
+                clicked => { Episode.retry(); }
+            }
+        }
+    }
+    // .episode-about: 15 px, interlinia 1,6, pre-line, 24 px zapasu pod tekstem; czasy i linki w kolorze akcentu
+    if Episode.state == 1: Flickable {
+        mouse-drag-pan-enabled: false;
+        content-height: txt.preferred-height + 24px;
+        txt := StyledText {
+            width: parent.width;
+            height: self.preferred-height;
+            text: Episode.text;
+            default-font-size: 15px;
+            default-color: Theme.text-primary;
+            link-color: Theme.accent-1;
+            line-height-factor: Theme.lhf(1.6);
+            link-clicked(link) => { Episode.link(link); }
+        }
+    }
+}

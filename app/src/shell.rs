@@ -65,8 +65,11 @@ fn show(w: &AppWindow) {
             "favorites" | "downloads" => ("library", ""),
             t => (t, ""),
         };
-        if tab == "search" {
-            crate::results::open(w, arg);
+        match tab {
+            "search" => crate::results::open(w, arg),
+            "browse" => crate::browse::open(w, arg),
+            "collection" => crate::collection::open(w, arg),
+            _ => {}
         }
         if matches!(
             tab,

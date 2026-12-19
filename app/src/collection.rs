@@ -1,0 +1,1271 @@
+// Strona kolekcji w oknie natywnym: openCollectionPage z useBrowse.ts, CollectionView, CollectionActions i ListTools.
+use crate::covers::{self, Size};
+use crate::toast::{self, Tone};
+use crate::ui::{AppWindow, Coll, MenuItem, Nav, Now, Song};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use zenith_player_lib::native_audio::headless;
+use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
+
+// wiersze w Slincie: widok i tyle px nad nim i pod nim, jak overscan useWindowedList
+const OVERSCAN: f32 = 400.0;
+// okładki zostają jeszcze tyle wierszy poza oknem, żeby krótkie przewinięcie ich nie dekodowało od nowa
+const KEEP: usize = 40;
+const GUEST_KEY: &str = "zenith_guest_library";
+
+/// Utwór listy jako zwarty JSON: długa playlista w `Value` zajmowała kilka razy więcej pamięci.
+struct Row {
+    json: Box<str>,
+    title: Box<str>,
+    artist: Box<str>,
+    album: Box<str>,
+    secs: f64,
+}
+
+impl Row {
+    fn of(t: &Value) -> Self {
+        let s = |k: &str| t[k].as_str().unwrap_or("").into();
+        Row {
+            json: t.to_string().into(),
+            title: s("title"),
+            artist: s("artist"),
+            album: s("album"),
+            secs: t["durationSec"].as_f64().unwrap_or(0.0),
+        }
+    }
+
+    fn value(&self) -> Value {
+        serde_json::from_str(&self.json).unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum By {
+    #[default]
+    Order,
+    Title,
+    Artist,
+    Album,
+    Time,
+}
+
+const SORTS: [(By, &str, &str); 5] = [
+    (By::Order, "order", "libSortOrder"),
+    (By::Title, "title", "libSortTitle"),
+    (By::Artist, "artist", "libSortArtist"),
+    (By::Album, "album", "typeAlbum"),
+    (By::Time, "time", "sortTime"),
+];
+
+#[derive(Default)]
+struct St {
+    id: String,
+    seq: u64,
+    // jak Coll.state
+    state: i32,
+    card: Value,
+    album: bool,
+    rows: Vec<Row>,
+    // każdy utwór ma długość, więc nagłówek podaje łączny czas
+    timed: bool,
+    // pozycje `rows` po sortowaniu i filtrze
+    shown: Vec<usize>,
+    query: String,
+    by: By,
+    desc: bool,
+    view: (f32, f32),
+    window: (usize, usize),
+    thumbs: HashMap<String, Image>,
+    asked: HashSet<String>,
+    // okładka nagłówka: z karty albo z pierwszego utworu
+    cover_from: String,
+    hero: (f32, f32),
+    back: Option<image::RgbImage>,
+    suggest: Option<String>,
+    suggested: Vec<Value>,
+    suggest_next: Option<String>,
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::default();
+    static ROWS: Rc<VecModel<Song>> = Rc::new(VecModel::default());
+    static SUGGESTED: Rc<VecModel<Song>> = Rc::new(VecModel::default());
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+    static DONE: RefCell<Pending> = RefCell::default();
+}
+
+type Pending = (u64, HashMap<u64, Box<dyn FnOnce(bool)>>);
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or("").to_string()
+}
+
+fn plain(id: &str) -> &str {
+    id.strip_prefix("VL").unwrap_or(id)
+}
+
+/// isAlbumId: album YouTube Music albo własny album wgranych plików.
+fn is_album_id(id: &str) -> bool {
+    let p = plain(id);
+    [
+        "MPREb",
+        "OLAK5uy",
+        "FEmusic_library_privately_owned_release",
+    ]
+    .iter()
+    .any(|x| p.starts_with(x))
+}
+
+/// trackTypeLabel dla nagłówka kolekcji, wielkimi literami jak text-transform.
+fn kind_label(card: &Value) -> String {
+    let key = match card["type"].as_str().unwrap_or("") {
+        "album" => "typeAlbum",
+        "playlist" => "typePlaylist",
+        "artist" => "typeArtist",
+        "profile" => "typeProfile",
+        "podcast" => "typePodcast",
+        _ => "typeTrack",
+    };
+    tr(key).to_uppercase()
+}
+
+/// COUNT_PART: liczbę utworów podajemy sami, więc ta z podpisu YouTube byłaby w nagłówku drugi raz.
+fn is_count(part: &str) -> bool {
+    let mut chars = part.chars().peekable();
+    if !chars.peek().is_some_and(char::is_ascii_digit) {
+        return false;
+    }
+    let rest: String = chars
+        .skip_while(|c| c.is_ascii_digit() || matches!(c, '.' | ',') || c.is_whitespace())
+        .collect::<String>()
+        .to_lowercase();
+    let word = |w: &str| rest == w || rest == format!("{w}s");
+    word("song")
+        || word("track")
+        || word("episode")
+        || rest.starts_with("utw")
+        || rest.starts_with("odcink")
+}
+
+fn owner(card: &Value) -> String {
+    s(card, "artist")
+        .split(" • ")
+        .map(str::trim)
+        .filter(|x| !x.is_empty() && !is_count(x))
+        .collect::<Vec<_>>()
+        .join(" • ")
+}
+
+/// Wiersz utworu: wykonawca z dopiskiem odcinka (bez długości, którą pokazuje kolumna czasu).
+pub fn song(t: &Value, n: usize) -> Song {
+    let secs = t["durationSec"].as_f64().unwrap_or(0.0);
+    let mut artist = s(t, "artist");
+    // shortcut: bez „zostało N min” z EpisodeNote; postęp odcinków nie ma jeszcze źródła w oknie natywnym
+    if t.get("show").is_some() {
+        let note = s(t, "note");
+        let note = match secs > 0.0 {
+            true => note.split(" • ").next().unwrap_or("").to_string(),
+            false => note,
+        };
+        if !note.is_empty() {
+            artist = format!("{artist} • {note}");
+        }
+    }
+    Song {
+        id: s(t, "id").into(),
+        title: s(t, "title").into(),
+        artist: artist.into(),
+        album: s(t, "album").into(),
+        count: s(t, "playCount").into(),
+        // shortcut: własne odtworzenia (OwnPlays) czekają na db_own_plays dostępne z silnika; kolumna już ma miejsce
+        own: "".into(),
+        time: if secs > 0.0 {
+            crate::player::clock(secs).into()
+        } else {
+            "".into()
+        },
+        explicit: t["explicit"].as_bool().unwrap_or(false),
+        track: t["type"] == "track",
+        n: n as i32,
+        ..Song::default()
+    }
+}
+
+/// Otwiera wpis „collection:id”; ta sama gotowa lista po „Wstecz” zostaje, jak była.
+pub fn open(w: &AppWindow, id: &str) {
+    let same = ST.with(|st| {
+        let st = st.borrow();
+        st.id == id && st.state == 1
+    });
+    if !same {
+        load(w, id.to_string());
+    }
+}
+
+fn guess_card(id: &str) -> Value {
+    let kind = if is_album_id(id) {
+        "album"
+    } else if plain(id).starts_with("MPSP") {
+        "podcast"
+    } else {
+        "playlist"
+    };
+    json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" })
+}
+
+fn load(w: &AppWindow, id: String) {
+    let card = crate::play::card(&format!("collection:{id}")).unwrap_or_else(|| guess_card(&id));
+    let album = card["type"] == "album" || is_album_id(&id);
+    let seq = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        *st = St {
+            id: id.clone(),
+            seq: st.seq + 1,
+            card: card.clone(),
+            album,
+            hero: st.hero,
+            ..St::default()
+        };
+        st.seq
+    });
+    let c = w.global::<Coll>();
+    c.set_state(0);
+    c.set_kind(kind_label(&card).into());
+    c.set_title(s(&card, "title").into());
+    c.set_meta(owner(&card).into());
+    c.set_album(album);
+    c.set_save_btn(false);
+    c.set_saved(false);
+    c.set_busy(false);
+    c.set_total(0);
+    c.set_count(0);
+    c.set_query("".into());
+    c.set_desc(false);
+    c.set_sort_label(sort_label(By::Order, album).into());
+    c.set_has_cover(false);
+    c.set_cover_loaded(false);
+    c.set_has_backdrop(false);
+    c.set_suggest(0);
+    c.set_top_rev(c.get_top_rev() + 1);
+    ROWS.with(|m| m.set_vec(Vec::new()));
+    SUGGESTED.with(|m| m.set_vec(Vec::new()));
+    // okładka z liter nie jest okładką: YouTube Music pokazuje wtedy pierwszy utwór
+    let own = ["coverLarge", "cover"].iter().any(|k| {
+        let u = s(&card, k);
+        !u.is_empty() && !u.starts_with("data:") && !u.contains("ui-avatars")
+    });
+    if own {
+        header_cover(w, &card);
+    }
+    let mut sent = 0usize;
+    let on_page = move |page: Value| {
+        let items = page["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if items.len() <= sent {
+            return;
+        }
+        let fresh: Vec<Row> = items[sent..].iter().map(Row::of).collect();
+        sent = items.len();
+        let info = json!({ "title": page["title"], "playlistId": page["playlistId"],
+            "saved": page["saved"], "suggest": page["suggest"] });
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) == seq {
+                with_window(|w| arrived(w, fresh, &info, true));
+            }
+        });
+    };
+    zp::rt::spawn(async move {
+        let res = innertube::collection_native(card, on_page).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| finished(w, res));
+        });
+    });
+}
+
+fn finished(w: &AppWindow, res: Result<Value, String>) {
+    let episodes = ST.with(|st| plain(&st.borrow().id) == "SE");
+    let empty = if episodes { 3 } else { 2 };
+    let res = match res {
+        Ok(r) => r,
+        Err(e) => {
+            zp::diag::warn(format!("[native] collection: {e}"));
+            toast::push(&tr("playlistOpenFailed"), Tone::Error);
+            set_state(w, empty);
+            return;
+        }
+    };
+    let items = res["items"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let have = ST.with(|st| st.borrow().rows.len());
+    // strona doszła tylko w wyniku końcowym (np. miks z kolejki „next”)
+    let tail: Vec<Row> = items.iter().skip(have).map(Row::of).collect();
+    arrived(w, tail, &res, false);
+    if ST.with(|st| st.borrow().rows.is_empty()) {
+        set_state(w, if res["status"] == "failed" { 4 } else { empty });
+        return;
+    }
+    if res["cut"].as_bool() != Some(true) {
+        suggestions_ready(w);
+    }
+}
+
+fn set_state(w: &AppWindow, state: i32) {
+    ST.with(|st| st.borrow_mut().state = state);
+    w.global::<Coll>().set_state(state);
+}
+
+/// Kolejna porcja utworów i to, co strona mówi o liście (nazwa, playlistId, zapis, propozycje).
+fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
+    let c = w.global::<Coll>();
+    let first = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let first = st.rows.is_empty() && !fresh.is_empty();
+        st.timed = (st.rows.is_empty() || st.timed) && fresh.iter().all(|r| r.secs > 0.0);
+        st.rows.extend(fresh);
+        if let Some(t) = info["title"]
+            .as_str()
+            .filter(|_| s(&st.card, "title").is_empty())
+        {
+            st.card["title"] = json!(t);
+        }
+        for k in ["playlistId", "saved"] {
+            if !info[k].is_null() {
+                st.card[k] = info[k].clone();
+            }
+        }
+        if !partial {
+            st.suggest = info["suggest"].as_str().map(str::to_string);
+        }
+        first
+    });
+    let (card, n, total, timed) = ST.with(|st| {
+        let st = st.borrow();
+        let total: f64 = st.rows.iter().map(|r| r.secs).sum();
+        (st.card.clone(), st.rows.len(), total, st.timed)
+    });
+    if n == 0 {
+        return;
+    }
+    let mut meta = vec![owner(&card), crate::queue::tracks_label(n)];
+    if timed {
+        meta.push(crate::queue::total(total));
+    }
+    meta.retain(|m| !m.is_empty());
+    c.set_title(s(&card, "title").into());
+    c.set_meta(meta.join(" • ").into());
+    let playlist = s(&card, "playlistId");
+    c.set_save_btn(!playlist.is_empty() && card["saved"].is_boolean());
+    c.set_saved(saved(&playlist, card["saved"].as_bool().unwrap_or(false)));
+    c.set_total(n as i32);
+    if first {
+        set_state(w, 1);
+        if ST.with(|st| st.borrow().cover_from.is_empty()) {
+            let t = ST.with(|st| st.borrow().rows[0].value());
+            header_cover(w, &t);
+        }
+    }
+    reshow(w, false);
+}
+
+/// Okładka nagłówka 216 px i rozmyte tło z miniatury tej samej pozycji.
+fn header_cover(w: &AppWindow, t: &Value) {
+    let scale = w.window().scale_factor();
+    let vw = w.window().size().to_logical(scale).width;
+    let px = ((vw * 0.17).clamp(140.0, 216.0) * scale).round() as u32;
+    let big = covers::url(t, Size::Big);
+    let small = covers::url(t, Size::Small);
+    let seq = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.cover_from = big.clone();
+        st.seq
+    });
+    w.global::<Coll>().set_has_cover(true);
+    zp::rt::spawn(async move {
+        let bytes = match big.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), big).await.ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let cover = zp::rt::spawn_blocking(fitted).await.ok();
+        let back = match small.is_empty() {
+            true => None,
+            false => cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok(),
+        };
+        let back = back
+            .and_then(|b| image::load_from_memory(&b).ok())
+            .map(|i| i.into_rgb8());
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| {
+                let c = w.global::<Coll>();
+                if let Some(cover) = cover {
+                    c.set_cover(Image::from_rgb8(cover));
+                    c.set_cover_loaded(true);
+                }
+                ST.with(|st| st.borrow_mut().back = back);
+                backdrop(w);
+            });
+        });
+    });
+}
+
+// tło liczone w ćwiartce rozdzielczości: to rozmycie z 40 px, a Slint skaluje dwuliniowo
+fn backdrop(w: &AppWindow) {
+    let (src, (bw, bh)) = ST.with(|st| {
+        let st = st.borrow();
+        (st.back.clone(), st.hero)
+    });
+    let c = w.global::<Coll>();
+    let Some(src) = src.filter(|_| bw > 1.0 && bh > 1.0) else {
+        c.set_has_backdrop(false);
+        return;
+    };
+    let (pw, ph) = ((bw / 4.0).ceil() as u32, (bh / 4.0).ceil() as u32);
+    c.set_backdrop(Image::from_rgba8(backdrop_pixels(&src, pw, ph)));
+    c.set_has_backdrop(true);
+}
+
+/// .collection-backdrop: object-fit cover, saturate(1.4), krycie 0,32 i maska #000 35% → przezroczysty na dole.
+pub fn backdrop_pixels(src: &image::RgbImage, w: u32, h: u32) -> SharedPixelBuffer<Rgba8Pixel> {
+    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(w, h);
+    let (sw, sh) = (src.width() as f32, src.height() as f32);
+    let k = (w as f32 / sw).max(h as f32 / sh);
+    let sat = 1.4;
+    // macierz saturate z Filter Effects 1
+    let m = [
+        [
+            0.213 + 0.787 * sat,
+            0.715 - 0.715 * sat,
+            0.072 - 0.072 * sat,
+        ],
+        [
+            0.213 - 0.213 * sat,
+            0.715 + 0.285 * sat,
+            0.072 - 0.072 * sat,
+        ],
+        [
+            0.213 - 0.213 * sat,
+            0.715 - 0.715 * sat,
+            0.072 + 0.928 * sat,
+        ],
+    ];
+    let px = buf.make_mut_slice();
+    for y in 0..h {
+        let fy = y as f32 + 0.5;
+        let t = fy / h as f32;
+        let mask = if t <= 0.35 { 1.0 } else { (1.0 - t) / 0.65 };
+        let a = (0.32 * mask * 255.0).round().clamp(0.0, 255.0) as u8;
+        for x in 0..w {
+            let u = ((x as f32 + 0.5 - w as f32 / 2.0) / k + sw / 2.0 - 0.5).clamp(0.0, sw - 1.0);
+            let v = ((fy - h as f32 / 2.0) / k + sh / 2.0 - 0.5).clamp(0.0, sh - 1.0);
+            let (x0, y0) = (u.floor() as u32, v.floor() as u32);
+            let (x1, y1) = (
+                (x0 + 1).min(src.width() - 1),
+                (y0 + 1).min(src.height() - 1),
+            );
+            let (gx, gy) = (u - x0 as f32, v - y0 as f32);
+            let p = |x, y| src.get_pixel(x, y).0.map(f32::from);
+            let (p00, p10, p01, p11) = (p(x0, y0), p(x1, y0), p(x0, y1), p(x1, y1));
+            let c = [0, 1, 2].map(|i| {
+                let top = p00[i] + (p10[i] - p00[i]) * gx;
+                top + (p01[i] + (p11[i] - p01[i]) * gx - top) * gy
+            });
+            let o = [0, 1, 2].map(|i| {
+                (m[i][0] * c[0] + m[i][1] * c[1] + m[i][2] * c[2])
+                    .round()
+                    .clamp(0.0, 255.0) as u8
+            });
+            px[(y * w + x) as usize] = Rgba8Pixel::new(o[0], o[1], o[2], a);
+        }
+    }
+    buf
+}
+
+fn sort_label(by: By, album: bool) -> String {
+    match (by, album) {
+        (By::Order, true) => tr("sortAlbumOrder"),
+        _ => tr(SORTS
+            .iter()
+            .find(|s| s.0 == by)
+            .map_or("libSortOrder", |s| s.2)),
+    }
+}
+
+/// sortList i filterList: brak pola idzie na koniec w obie strony, remis zostawia kolejność listy.
+fn order(rows: &[Row], by: By, desc: bool, query: &str) -> Vec<usize> {
+    let words: Vec<String> = query.split_whitespace().map(fold).collect();
+    let mut out: Vec<usize> = (0..rows.len())
+        .filter(|&i| {
+            let r = &rows[i];
+            let text = fold(&format!("{} {} {}", r.title, r.artist, r.album));
+            words.iter().all(|w| text.contains(w.as_str()))
+        })
+        .collect();
+    let key = |i: &usize| -> (bool, String, f64) {
+        let r = &rows[*i];
+        match by {
+            By::Title => (r.title.is_empty(), fold(&r.title), 0.0),
+            By::Artist => (r.artist.is_empty(), fold(&r.artist), 0.0),
+            By::Album => (r.album.is_empty(), fold(&r.album), 0.0),
+            By::Time => (r.secs <= 0.0, String::new(), r.secs),
+            By::Order => (false, String::new(), 0.0),
+        }
+    };
+    if by == By::Order {
+        if desc {
+            out.reverse();
+        }
+        return out;
+    }
+    out.sort_by(|a, b| {
+        let (ea, ta, na) = key(a);
+        let (eb, tb, nb) = key(b);
+        if ea || eb {
+            return ea.cmp(&eb);
+        }
+        let ord = ta.cmp(&tb).then(na.total_cmp(&nb));
+        if desc {
+            ord.reverse()
+        } else {
+            ord
+        }
+    });
+    out
+}
+
+/// fold z utils/similar.ts: małe litery bez znaków diakrytycznych, żeby „Beyonce” znalazło „Beyoncé”.
+fn fold(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
+            'ç' | 'ć' | 'č' => 'c',
+            'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
+            'ì'..='ï' | 'ī' => 'i',
+            'ñ' | 'ń' | 'ň' => 'n',
+            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
+            'ù'..='ü' | 'ū' | 'ů' | 'ű' => 'u',
+            'ý' | 'ÿ' => 'y',
+            'ś' | 'š' => 's',
+            'ź' | 'ż' | 'ž' => 'z',
+            'ł' => 'l',
+            c => c,
+        })
+        .collect()
+}
+
+/// Liczy pokazane pozycje od nowa (sortowanie, filtr, nowa porcja) i odświeża okno wierszy.
+fn reshow(w: &AppWindow, moved: bool) {
+    let count = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.shown = order(&st.rows, st.by, st.desc, &st.query);
+        st.window = (usize::MAX, 0);
+        st.shown.len()
+    });
+    let c = w.global::<Coll>();
+    c.set_count(count as i32);
+    if moved {
+        ROWS.with(|m| m.set_vec(Vec::new()));
+    }
+    window(w);
+}
+
+/// useWindowedList: do Slinta idą wiersze widoku z zapasem, każdy z dokładnym `y`; okładki tylko dla nich.
+fn window(w: &AppWindow) {
+    let px = (44.0 * w.window().scale_factor()).round() as u32;
+    let built = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let row_h = if st.album { 60.0 } else { 58.0 };
+        let (top, h) = st.view;
+        let n = st.shown.len();
+        let from = (((top - OVERSCAN) / row_h).floor().max(0.0) as usize).min(n);
+        let to = (((top + h.max(800.0) + OVERSCAN) / row_h).ceil().max(0.0) as usize).min(n);
+        if st.window == (from, to) {
+            return None;
+        }
+        st.window = (from, to);
+        let keep: HashSet<String> = st.shown[from.saturating_sub(KEEP)..(to + KEEP).min(n)]
+            .iter()
+            .map(|&i| covers::url(&st.rows[i].value(), Size::Small))
+            .collect();
+        st.thumbs.retain(|u, _| keep.contains(u));
+        st.asked.retain(|u| keep.contains(u));
+        let mut want = Vec::new();
+        let rows: Vec<Song> = (from..to)
+            .map(|k| {
+                let i = st.shown[k];
+                let t = st.rows[i].value();
+                let n = if st.album { i + 1 } else { k + 1 };
+                let mut row = song(&t, n);
+                row.at = k as i32;
+                row.y = k as f32 * row_h;
+                if !st.album {
+                    let url = covers::url(&t, Size::Small);
+                    match st.thumbs.get(&url) {
+                        Some(img) => (row.cover, row.has_cover) = (img.clone(), true),
+                        None if !st.asked.contains(&url) => want.push(url),
+                        None => {}
+                    }
+                }
+                row
+            })
+            .collect();
+        st.asked.extend(want.iter().cloned());
+        Some((rows, want))
+    });
+    let Some((rows, want)) = built else {
+        return;
+    };
+    ROWS.with(|m| sync(m, rows));
+    for url in want {
+        fetch_thumb(url, px);
+    }
+}
+
+// pozycje modelu zostają, zmieniają się tylko ich dane, więc Slint nie buduje widocznych wierszy od nowa
+fn sync(m: &VecModel<Song>, rows: Vec<Song>) {
+    while m.row_count() > rows.len() {
+        m.remove(m.row_count() - 1);
+    }
+    for (i, r) in rows.into_iter().enumerate() {
+        if i >= m.row_count() {
+            m.push(r);
+        } else if m.row_data(i).as_ref() != Some(&r) {
+            m.set_row_data(i, r);
+        }
+    }
+}
+
+fn fetch_thumb(url: String, px: u32) {
+    let seq = ST.with(|st| st.borrow().seq);
+    zp::rt::spawn(async move {
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url.clone())
+                .await
+                .ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let img = Image::from_rgb8(buf);
+            let live = ST.with(|st| {
+                let mut st = st.borrow_mut();
+                let live = st.seq == seq && st.asked.contains(&url);
+                if live {
+                    st.thumbs.insert(url.clone(), img.clone());
+                }
+                live
+            });
+            if !live {
+                return;
+            }
+            for model in [ROWS.with(Rc::clone), SUGGESTED.with(Rc::clone)] {
+                for i in 0..model.row_count() {
+                    let Some(mut r) = model.row_data(i) else {
+                        continue;
+                    };
+                    if !r.has_cover && row_url(&r, &model) == url {
+                        (r.cover, r.has_cover) = (img.clone(), true);
+                        model.set_row_data(i, r);
+                    }
+                }
+            }
+        });
+    });
+}
+
+// adres miniatury wiersza modelu: lista trzyma go w JSON utworu, propozycje w swoich kartach
+fn row_url(r: &Song, model: &Rc<VecModel<Song>>) -> String {
+    ST.with(|st| {
+        let st = st.borrow();
+        let suggested = SUGGESTED.with(|m| Rc::ptr_eq(m, model));
+        let t = match suggested {
+            true => st
+                .suggested
+                .iter()
+                .find(|t| t["id"] == r.id.as_str())
+                .cloned(),
+            false => st
+                .shown
+                .get(r.at as usize)
+                .and_then(|&i| st.rows.get(i))
+                .map(Row::value),
+        };
+        t.map(|t| covers::url(&t, Size::Small)).unwrap_or_default()
+    })
+}
+
+/// Utwory w pokazanej kolejności; `filtered` bez tych odrzuconych przez szukanie (sorted vs rows w CollectionView).
+fn tracks(filtered: bool) -> Vec<Value> {
+    ST.with(|st| {
+        let st = st.borrow();
+        let ids = match filtered {
+            true => st.shown.clone(),
+            false => order(&st.rows, st.by, st.desc, ""),
+        };
+        ids.iter().map(|&i| st.rows[i].value()).collect()
+    })
+}
+
+fn title() -> String {
+    ST.with(|st| s(&st.borrow().card, "title"))
+}
+
+fn open_row(at: usize, toggle: bool) {
+    if toggle {
+        with_window(|w| w.global::<Now>().invoke_action("toggle-play".into()));
+        return;
+    }
+    let t = ST.with(|st| {
+        let st = st.borrow();
+        st.shown.get(at).map(|&i| st.rows[i].value())
+    });
+    if let Some(t) = t {
+        crate::play::item(&t, &tracks(false), &title(), false);
+    }
+}
+
+/// playCollectionPage: wszystko od pierwszego pokazanego albo losowo bez dwóch utworów wykonawcy z rzędu.
+fn play(mode: &str) {
+    let list = tracks(true);
+    let list = match mode {
+        "shuffle" => crate::play::smart_shuffle(list),
+        _ => list,
+    };
+    let Some(first) = list.first().cloned() else {
+        return;
+    };
+    crate::play::tracks(&first, &list, Some(&title()));
+    if mode == "shuffle" {
+        headless::set_plan_value("shuffle", Value::from(true));
+    }
+}
+
+/// queueCollection: na koniec tego, co użytkownik dołożył sam; pusta kolejka zaczyna grać od razu.
+fn enqueue() {
+    let list = tracks(false);
+    if list.is_empty() {
+        return;
+    }
+    let name = title();
+    let (len, at) = headless::with_queue(|q, index| {
+        let mut i = index + 1;
+        while i < q.len() && q[i]["added"].as_bool() == Some(true) {
+            i += 1;
+        }
+        (q.len(), i.min(q.len()))
+    });
+    if len == 0 {
+        crate::play::tracks(&list[0], &list, Some(&name));
+        return;
+    }
+    let insert: Vec<Value> = list
+        .into_iter()
+        .map(|mut t| {
+            t["added"] = json!(true);
+            if let Some(o) = t.as_object_mut() {
+                o.remove("similar");
+                o.remove("suggested");
+            }
+            t
+        })
+        .collect();
+    let edit = headless::QueueEdit {
+        base: headless::queue_rev(),
+        full: false,
+        start: at,
+        delete: 0,
+        insert,
+        index: None,
+    };
+    if headless::edit_queue(edit).is_ok() {
+        crate::player::poke();
+        toast::push(&tr("ctxQueued").replace("{title}", &name), Tone::Success);
+    }
+}
+
+/// inLibrary bez konta: zapisane na tym komputerze (zenith_guest_library) albo stan ze strony.
+pub fn saved(id: &str, on_page: bool) -> bool {
+    on_page || (!innertube::native_signed_in() && guest().get(id).is_some())
+}
+
+fn guest() -> serde_json::Map<String, Value> {
+    prefs::value(GUEST_KEY)
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default()
+}
+
+/// saveAsGuest: usunięcie przed dodaniem, żeby zapisany ponownie stanął na końcu (lista pokazuje od końca).
+fn save_as_guest(id: &str, item: Option<&Value>) {
+    let mut rest: serde_json::Map<String, Value> =
+        guest().into_iter().filter(|(k, _)| k != id).collect();
+    if let Some(t) = item {
+        let pick = |k: &str| t[k].clone();
+        let entry = json!({ "id": pick("id"), "type": pick("type"), "title": pick("title"),
+            "artist": pick("artist"), "cover": pick("cover") });
+        rest.insert(id.to_string(), entry);
+    }
+    prefs::put(GUEST_KEY, &Value::Object(rest).to_string());
+}
+
+/// saveToLibrary: bez konta zapis na tym komputerze, z kontem subskrypcja kanału albo zapis listy na koncie.
+pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static) {
+    if !innertube::native_signed_in() {
+        save_as_guest(&id, on.then_some(&item));
+        if on {
+            // shortcut: toast nie ma jeszcze przycisku „Zaloguj się”, logowania w oknie natywnym brak
+            toast::push_for(&tr("guestLibrary"), Tone::Success, 5000);
+        }
+        done(true);
+        return;
+    }
+    let (endpoint, body) = match (id.starts_with("UC"), on) {
+        (true, true) => ("subscription/subscribe", json!({ "channelIds": [id] })),
+        (true, false) => ("subscription/unsubscribe", json!({ "channelIds": [id] })),
+        (false, true) => ("like/like", json!({ "target": { "playlistId": id } })),
+        (false, false) => ("like/removelike", json!({ "target": { "playlistId": id } })),
+    };
+    // odpowiedź wraca do wątku okna, a zadanie silnika nie może nieść domknięcia spoza niego
+    let key = DONE.with(|d| {
+        let mut d = d.borrow_mut();
+        d.0 += 1;
+        let k = d.0;
+        d.1.insert(k, Box::new(done));
+        k
+    });
+    zp::rt::spawn(async move {
+        let res = innertube::action_native(endpoint.to_string(), body).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            let ok = res.is_ok();
+            if let Err(e) = res {
+                let key = if e.contains("session expired") {
+                    "sessionExpired"
+                } else {
+                    "pmActionFailed"
+                };
+                toast::push(&tr(key), Tone::Error);
+            }
+            if let Some(f) = DONE.with(|d| d.borrow_mut().1.remove(&key)) {
+                f(ok);
+            }
+        });
+    });
+}
+
+/// copyLink: adres do schowka i toast z wynikiem.
+pub fn copy_link(url: &str) {
+    let ok = arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(url.to_string()))
+        .is_ok();
+    if ok {
+        toast::push(&tr("linkCopied"), Tone::Success);
+    } else {
+        toast::push(&tr("linkCopyFailed"), Tone::Error);
+    }
+}
+
+fn on_save() {
+    let (card, id) = ST.with(|st| {
+        let st = st.borrow();
+        (st.card.clone(), s(&st.card, "playlistId"))
+    });
+    if id.is_empty() {
+        return;
+    }
+    let mut on = false;
+    with_window(|w| {
+        let c = w.global::<Coll>();
+        on = !c.get_saved();
+        c.set_saved(on);
+        c.set_busy(true);
+    });
+    let seq = ST.with(|st| st.borrow().seq);
+    save(id, on, card, move |ok| {
+        if ST.with(|st| st.borrow().seq) != seq {
+            return;
+        }
+        with_window(|w| {
+            let c = w.global::<Coll>();
+            c.set_busy(false);
+            if !ok {
+                c.set_saved(!on);
+            }
+        });
+    });
+}
+
+/// Menu „Więcej”: radio z listy i link; eksport i przypinanie jeszcze bez okna natywnego.
+fn more(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("collection") {
+        return crate::menu::close(w);
+    }
+    let (id, playlist) = ST.with(|st| {
+        let st = st.borrow();
+        (st.id.clone(), s(&st.card, "playlistId"))
+    });
+    let item = |key: &str, label: &str| MenuItem {
+        key: key.into(),
+        section: "".into(),
+        label: tr(label).into(),
+        hint: "".into(),
+        mark: false,
+    };
+    // shortcut: przypinanie (półka przypiętych) i eksport CSV/JSON/M3U czekają na odpowiedniki w oknie natywnym
+    let mut items = Vec::new();
+    // podcast też ma listę PL…, ale radio z odcinków to przypadkowa muzyka
+    let radio = ["PL", "OLAK5uy", "RDCLAK"]
+        .iter()
+        .any(|p| playlist.starts_with(p));
+    if radio && !id.starts_with("MPSP") {
+        items.push(item("radio", "artistRadio"));
+    }
+    if !playlist.is_empty() {
+        items.push(item("link", "ctxCopyLink"));
+    }
+    if items.is_empty() {
+        return;
+    }
+    crate::menu::open(w, "collection", anchor, items, move |_, key| match key {
+        "radio" => {
+            let card = ST.with(|st| st.borrow().card.clone());
+            let radio = json!({ "id": format!("RDAMPL{}", s(&card, "playlistId")), "type": "playlist",
+                "title": card["title"], "artist": "", "cover": card["cover"] });
+            crate::play::collection(radio, false);
+        }
+        "link" => {
+            let p = ST.with(|st| s(&st.borrow().card, "playlistId"));
+            let enc: String = p
+                .bytes()
+                .map(|b| match b {
+                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                        (b as char).to_string()
+                    }
+                    _ => format!("%{b:02X}"),
+                })
+                .collect();
+            copy_link(&format!("https://music.youtube.com/playlist?list={enc}"));
+        }
+        _ => {}
+    });
+}
+
+/// Select kolejności z ListTools jako menu z zaznaczoną bieżącą pozycją.
+fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("coll-sort") {
+        return crate::menu::close(w);
+    }
+    let (by, album) = ST.with(|st| {
+        let st = st.borrow();
+        (st.by, st.album)
+    });
+    let items: Vec<MenuItem> = SORTS
+        .iter()
+        .filter(|s| !(album && s.0 == By::Album))
+        .map(|s| MenuItem {
+            key: s.1.into(),
+            section: "".into(),
+            label: sort_label(s.0, album).into(),
+            hint: "".into(),
+            mark: s.0 == by,
+        })
+        .collect();
+    crate::menu::open(w, "coll-sort", anchor, items, |w, key| {
+        let Some(by) = SORTS.iter().find(|s| s.1 == key).map(|s| s.0) else {
+            return;
+        };
+        let album = ST.with(|st| {
+            let mut st = st.borrow_mut();
+            st.by = by;
+            st.desc = false;
+            st.album
+        });
+        let c = w.global::<Coll>();
+        c.set_sort_label(sort_label(by, album).into());
+        c.set_desc(false);
+        reshow(w, true);
+    });
+}
+
+/// Propozycje do własnej listy: pierwsza porcja, gdy lista jest cała, a konto zalogowane.
+fn suggestions_ready(w: &AppWindow) {
+    // shortcut: własność listy (classifyPlaylist) przybliża token propozycji, który YouTube daje tylko edytowalnym
+    let token = ST.with(|st| st.borrow().suggest.clone());
+    if token.is_none() || !innertube::native_signed_in() {
+        return;
+    }
+    load_suggestions(w, token);
+}
+
+fn load_suggestions(w: &AppWindow, token: Option<String>) {
+    let Some(token) = token else { return };
+    let c = w.global::<Coll>();
+    if c.get_suggest() == 1 {
+        return;
+    }
+    c.set_suggest(1);
+    let seq = ST.with(|st| st.borrow().seq);
+    zp::rt::spawn(async move {
+        let page = innertube::playlist_suggestions_native(token).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| match page {
+                Ok(p) => {
+                    ST.with(|st| {
+                        let mut st = st.borrow_mut();
+                        st.suggested = p["tracks"].as_array().cloned().unwrap_or_default();
+                        st.suggest_next = p["next"].as_str().map(str::to_string);
+                    });
+                    show_suggestions(w);
+                }
+                Err(e) => {
+                    zp::diag::warn(format!("[native] suggestions: {e}"));
+                    w.global::<Coll>().set_suggest(3);
+                }
+            });
+        });
+    });
+}
+
+fn show_suggestions(w: &AppWindow) {
+    let px = (44.0 * w.window().scale_factor()).round() as u32;
+    let (rows, next, spent, want) = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let have: HashSet<String> = st.rows.iter().map(|r| s(&r.value(), "id")).collect();
+        let fresh: Vec<Value> = st
+            .suggested
+            .iter()
+            .filter(|t| !have.contains(t["id"].as_str().unwrap_or("")))
+            .cloned()
+            .collect();
+        let spent = !st.suggested.is_empty() && fresh.is_empty();
+        let mut want = Vec::new();
+        let rows: Vec<Song> = fresh
+            .iter()
+            .map(|t| {
+                let mut row = song(t, 0);
+                // propozycje nie mają liczby odtworzeń ani własnych odsłuchań
+                row.track = false;
+                row.count = "".into();
+                let url = covers::url(t, Size::Small);
+                match st.thumbs.get(&url) {
+                    Some(img) => (row.cover, row.has_cover) = (img.clone(), true),
+                    None => want.push(url),
+                }
+                row
+            })
+            .collect();
+        st.asked.extend(want.iter().cloned());
+        (rows, st.suggest_next.clone(), spent, want)
+    });
+    let c = w.global::<Coll>();
+    c.set_suggest_next(next.is_some());
+    c.set_suggest(if rows.is_empty() { 0 } else { 2 });
+    SUGGESTED.with(|m| m.set_vec(rows));
+    for url in want {
+        fetch_thumb(url, px);
+    }
+    // po dodaniu wszystkich z porcji przychodzi następna; pusta porcja z YouTube kończy temat
+    if spent && next.is_some() {
+        load_suggestions(w, next);
+    }
+}
+
+fn suggest_add(i: usize) {
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        let id = SUGGESTED.with(|m| m.row_data(i).map(|r| r.id.to_string()))?;
+        let t = st
+            .suggested
+            .iter()
+            .find(|t| t["id"] == id.as_str())?
+            .clone();
+        Some((t, s(&st.card, "playlistId"), st.seq))
+    });
+    let Some((t, playlist, seq)) = picked else {
+        return;
+    };
+    let id = s(&t, "id");
+    with_window(|w| w.global::<Coll>().set_adding(id.as_str().into()));
+    let body = json!({ "playlistId": playlist,
+        "actions": [{ "action": "ACTION_ADD_VIDEO", "addedVideoId": id }] });
+    zp::rt::spawn(async move {
+        let res = innertube::action_native("browse/edit_playlist".into(), body).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            with_window(|w| w.global::<Coll>().set_adding("".into()));
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            match res {
+                Ok(_) => with_window(|w| {
+                    ST.with(|st| st.borrow_mut().rows.push(Row::of(&t)));
+                    let n = ST.with(|st| st.borrow().rows.len());
+                    w.global::<Coll>().set_total(n as i32);
+                    reshow(w, false);
+                    show_suggestions(w);
+                }),
+                Err(e) => {
+                    zp::diag::warn(format!("[native] suggestion add: {e}"));
+                    toast::push(&tr("pmActionFailed"), Tone::Error);
+                }
+            }
+        });
+    });
+}
+
+fn suggest_open(i: usize, toggle: bool) {
+    if toggle {
+        with_window(|w| w.global::<Now>().invoke_action("toggle-play".into()));
+        return;
+    }
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        let ids: Vec<String> = SUGGESTED.with(|m| m.iter().map(|r| r.id.to_string()).collect());
+        let list: Vec<Value> = ids
+            .iter()
+            .filter_map(|id| {
+                st.suggested
+                    .iter()
+                    .find(|t| t["id"] == id.as_str())
+                    .cloned()
+            })
+            .collect();
+        Some((list.get(i)?.clone(), list))
+    });
+    if let Some((t, list)) = picked {
+        crate::play::item(&t, &list, &tr("suggestTitle"), false);
+    }
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let c = w.global::<Coll>();
+    c.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
+    c.set_suggested(ModelRc::from(SUGGESTED.with(Rc::clone)));
+    c.on_scrolled(|top, h| {
+        ST.with(|st| st.borrow_mut().view = (top, h));
+        with_window(window);
+    });
+    c.on_open(|at, toggle| open_row(at.max(0) as usize, toggle));
+    c.on_play(|mode| play(mode.as_str()));
+    c.on_queue(enqueue);
+    c.on_save(on_save);
+    c.on_more(|x, y, mw, mh| with_window(|w| more(w, [x, y, mw, mh])));
+    c.on_sort(|x, y, mw, mh| with_window(|w| sort_menu(w, [x, y, mw, mh])));
+    c.on_reverse(|| {
+        with_window(|w| {
+            let desc = ST.with(|st| {
+                let mut st = st.borrow_mut();
+                st.desc = !st.desc;
+                st.desc
+            });
+            w.global::<Coll>().set_desc(desc);
+            reshow(w, true);
+        })
+    });
+    c.on_search(|q| {
+        with_window(|w| {
+            ST.with(|st| st.borrow_mut().query = q.to_string());
+            w.global::<Coll>().set_query(q.clone());
+            reshow(w, true);
+        })
+    });
+    c.on_retry(|| {
+        with_window(|w| {
+            let id = ST.with(|st| st.borrow().id.clone());
+            load(w, id);
+        })
+    });
+    let weak = w.as_weak();
+    c.on_downloads(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Nav>().invoke_go("downloads".into());
+        }
+    });
+    c.on_hero_size(|hw, hh| {
+        let old = ST.with(|st| std::mem::replace(&mut st.borrow_mut().hero, (hw, hh)));
+        if (old.0 - hw).abs() > 0.5 || (old.1 - hh).abs() > 0.5 {
+            with_window(backdrop);
+        }
+    });
+    c.on_suggest_more(|| {
+        with_window(|w| {
+            let (next, token) = ST.with(|st| {
+                let st = st.borrow();
+                (st.suggest_next.clone(), st.suggest.clone())
+            });
+            load_suggestions(w, next.or(token));
+        })
+    });
+    c.on_suggest_open(|i, toggle| suggest_open(i.max(0) as usize, toggle));
+    c.on_suggest_add(|i| suggest_add(i.max(0) as usize));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(title: &str, artist: &str, secs: f64) -> Row {
+        Row::of(&json!({ "title": title, "artist": artist, "durationSec": secs }))
+    }
+
+    #[test]
+    fn owner_drops_the_track_count() {
+        let card = json!({ "artist": "Someone • 2024 • 12 songs" });
+        assert_eq!(owner(&card), "Someone • 2024");
+        assert!(is_count("1,234 tracks"));
+        assert!(is_count("5 utworów"));
+        assert!(!is_count("2024"));
+        assert!(!is_count("Songs"));
+    }
+
+    #[test]
+    fn sort_puts_blanks_last_and_filter_ignores_accents() {
+        let rows = vec![
+            row("b", "Beyoncé", 0.0),
+            row("a", "X", 200.0),
+            row("c", "Y", 100.0),
+        ];
+        assert_eq!(order(&rows, By::Time, false, ""), vec![2, 1, 0]);
+        assert_eq!(order(&rows, By::Time, true, ""), vec![1, 2, 0]);
+        assert_eq!(order(&rows, By::Title, false, ""), vec![1, 0, 2]);
+        assert_eq!(order(&rows, By::Order, true, ""), vec![2, 1, 0]);
+        assert_eq!(order(&rows, By::Order, false, "beyonce"), vec![0]);
+    }
+
+    #[test]
+    fn backdrop_fades_to_the_bottom() {
+        let src = image::RgbImage::from_pixel(40, 40, image::Rgb([200, 100, 50]));
+        let b = backdrop_pixels(&src, 10, 20);
+        let px = b.as_slice();
+        assert_eq!(px[0].a, 82);
+        assert!(px[19 * 10].a < 10);
+    }
+}

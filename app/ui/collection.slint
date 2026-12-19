@@ -1,0 +1,547 @@
+// Strona albumu, playlisty i podcastu: CollectionView.tsx z CollectionActions, ListTools, WindowedList i PlaylistSuggestions.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Menu } from "menu.slint";
+import { Icon, Appear, PageScroll, PlayPill, ActionPill, Shimmer, EmptyState, Song, SongRow } from "feed.slint";
+
+export global Coll {
+    // 0 wczytywanie (nagłówek z karty i szkielet wierszy), 1 lista, 2 pusta kolekcja, 3 brak odcinków, 4 błąd
+    in property <int> state;
+    in property <string> kind;
+    in property <string> title;
+    in property <string> meta;
+    in property <bool> has-cover;
+    in property <image> cover;
+    in property <bool> cover-loaded;
+    // rozmyte tło z maską w pikselach z Rusta, rozciągane na pole pod nagłówkiem
+    in property <image> backdrop;
+    in property <bool> has-backdrop;
+    in property <bool> album;
+    // przycisk biblioteki (playlistId i znany stan zapisu)
+    in property <bool> save-btn;
+    in property <bool> saved;
+    in property <bool> busy;
+    // wszystkie utwory listy i pokazane po filtrze
+    in property <int> total;
+    in property <int> count;
+    in property <[Song]> rows;
+    in property <string> query;
+    in property <string> sort-label;
+    in property <bool> desc;
+    in property <int> top-rev;
+    // propozycje pod własną playlistą: 0 brak, 1 wczytuje, 2 są, 3 błąd
+    in property <int> suggest;
+    in property <bool> suggest-next;
+    in property <[Song]> suggested;
+    in property <string> adding;
+    callback play(string);
+    callback save();
+    callback queue();
+    callback more(length, length, length, length);
+    callback sort(length, length, length, length);
+    callback reverse();
+    callback search(string);
+    // górna krawędź widoku względem listy i jego wysokość: Rust daje tylko widoczne wiersze
+    callback scrolled(length, length);
+    callback open(int, bool);
+    callback retry();
+    callback downloads();
+    callback hero-size(length, length);
+    callback suggest-more();
+    callback suggest-open(int, bool);
+    callback suggest-add(int);
+}
+
+// .collection-hero: okładka i tekst wyrównane do dołu (od 900 px w kolumnie), rozmyte tło z okładki pod spodem
+component CollHero inherits Rectangle {
+    in property <length> vw;
+    in property <length> lg;
+    in property <length> scroll-pad;
+    property <bool> stacked: vw <= 900px;
+    property <length> c: clamp(vw * 17%, 140px, 216px);
+    property <length> gap: clamp(vw * 2.4%, 18px, 32px);
+    property <length> fs: clamp(vw * 4.2%, 26px, 52px);
+    property <length> line: fs * 1.05;
+    property <length> avail: self.width - 2 * lg - (stacked ? 0 : c + gap);
+    property <length> text-w: min(avail, max(max(kind.preferred-width, title-probe.preferred-width), max(meta.preferred-width, actions.natural)));
+    property <length> text-h: kind.height + 8px + title.height + 8px + meta.height + 8px + 10px + actions.height;
+    height: 32px + (stacked ? c + gap + text-h : max(c, text-h)) + 12px;
+    changed width => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
+    changed height => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
+    init => { Coll.hero-size(self.width + scroll-pad, self.height + 80px); }
+    // .collection-backdrop: inset -60px 0 -20px -scroll-pad, saturate(1.4), krycie 0,32 i maska do dołu
+    if Coll.has-backdrop: Image {
+        x: -root.scroll-pad;
+        y: -60px;
+        width: root.width + root.scroll-pad;
+        height: root.height + 80px;
+        source: Coll.backdrop;
+        image-fit: ImageFit.fill;
+    }
+    art := Rectangle {
+        visible: Coll.has-cover;
+        x: root.lg;
+        y: root.stacked ? 32px : root.height - 12px - root.c;
+        width: root.c;
+        height: root.c;
+        border-radius: 14px * Theme.round;
+        background: Theme.ink-a(0.06);
+        drop-shadow-offset-y: 20px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+        Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+            if Coll.cover-loaded: Image {
+                source: Coll.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+            if !Coll.cover-loaded: Shimmer { lo: 0; hi: 0.07; }
+        }
+    }
+    title-probe := Text {
+        visible: false;
+        text: Coll.title;
+        font-size: root.fs;
+        font-weight: Theme.fw-black;
+        letter-spacing: -1.2px;
+    }
+    col := Rectangle {
+        x: root.lg + (root.stacked || !Coll.has-cover ? 0 : root.c + root.gap);
+        y: root.height - 12px - root.text-h;
+        width: root.text-w;
+        height: root.text-h;
+        kind := Text {
+            y: 0;
+            width: parent.width;
+            text: Coll.kind;
+            font-size: 11px;
+            font-weight: Theme.fw-heavy;
+            letter-spacing: 1.6px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+        title := Text {
+            y: kind.height + 8px;
+            width: parent.width;
+            height: min(self.preferred-height, 2 * root.line);
+            text: Coll.title;
+            font-size: root.fs;
+            font-weight: Theme.fw-black;
+            letter-spacing: -1.2px;
+            line-height-factor: Theme.lhf(1.05);
+            color: Theme.text-primary;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        meta := Text {
+            y: title.y + title.height + 8px;
+            width: parent.width;
+            height: self.preferred-height;
+            text: Coll.meta;
+            font-size: 14px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+        // .artist-hero-actions z margin-top 10 px; flex-wrap jak na stronie wykonawcy
+        actions := Rectangle {
+            property <length> g: 10px;
+            property <bool> on: Coll.state == 1 && Coll.count > 0;
+            property <length> w0: b0.width;
+            property <length> w1: b1.width;
+            property <length> w2: Coll.save-btn ? b2.width : 0;
+            property <length> w3: 44px;
+            property <length> w4: 44px;
+            out property <length> natural: w0 + g + w1 + (w2 > 0 ? g + w2 : 0) + g + w3 + g + w4;
+            property <length> e0: w0;
+            property <length> x1: e0 + g + w1 <= self.width ? e0 + g : 0;
+            property <int> r1: x1 == 0 ? 1 : 0;
+            property <length> e1: x1 + w1;
+            property <length> x2: e1 + g + w2 <= self.width ? e1 + g : 0;
+            property <int> r2: r1 + (w2 > 0 && x2 == 0 ? 1 : 0);
+            property <length> e2: w2 == 0 ? e1 : x2 + w2;
+            property <length> x3: e2 + g + w3 <= self.width ? e2 + g : 0;
+            property <int> r3: r2 + (x3 == 0 ? 1 : 0);
+            property <length> e3: x3 + w3;
+            property <length> x4: e3 + g + w4 <= self.width ? e3 + g : 0;
+            property <int> r4: r3 + (x4 == 0 ? 1 : 0);
+            y: meta.y + meta.height + 8px + 10px;
+            width: parent.width;
+            height: (r4 + 1) * 44px + r4 * g;
+            b0 := PlayPill {
+                x: 0;
+                y: 0;
+                text: Tr.get("artistPlayAll", Tr.rev);
+                clicked => {
+                    if parent.on {
+                        Coll.play("all");
+                    }
+                }
+            }
+            b1 := ActionPill {
+                x: parent.x1;
+                y: parent.r1 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: @image-url("icons/shuffle.svg");
+                text: Tr.get("shuffle", Tr.rev);
+                enabled: parent.on;
+                clicked => { Coll.play("shuffle"); }
+            }
+            b2 := ActionPill {
+                visible: Coll.save-btn;
+                x: parent.x2;
+                y: parent.r2 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: Coll.saved ? @image-url("icons/bookmark-check.svg") : @image-url("icons/bookmark.svg");
+                text: Coll.saved ? Tr.get("inLibrary", Tr.rev) : Tr.get("saveToLibrary", Tr.rev);
+                saved: Coll.saved;
+                busy: Coll.busy;
+                clicked => { Coll.save(); }
+            }
+            // shortcut: „Pobierz wszystko” czeka na pobieranie offline w oknie natywnym
+            b3 := ActionPill {
+                x: parent.x3;
+                y: parent.r3 * (44px + parent.g);
+                icon: @image-url("icons/list-plus.svg");
+                enabled: Coll.total > 0;
+                clicked => { Coll.queue(); }
+            }
+            b4 := ActionPill {
+                x: parent.x4;
+                y: parent.r4 * (44px + parent.g);
+                icon: @image-url("icons/ellipsis.svg");
+                lit: Menu.open && Menu.owner == "collection";
+                clicked => { Coll.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+            }
+        }
+    }
+}
+
+// .collection-tools: szukanie (.lib-input), kolejność (zen-select) i odwrócenie; przyklejony do góry widoku
+component Tools inherits Rectangle {
+    property <bool> focused: input.has-focus;
+    height: 54px;
+    border-radius: 12px * Theme.round;
+    background: Theme.bg;
+    // .lib-input: flex 1 1 160px, najwyżej 340 px, margin-right: auto
+    field := Rectangle {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        width: max(0, min(340px, parent.width - 28px - sel.width - 8px - rev.width - 8px));
+        height: 37px;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: root.focused ? Theme.accent-2 : Theme.ink-a(0.12);
+        background: Theme.ink-a(0.05);
+        clip: true;
+        if Coll.query == "" && input.text == "": Text {
+            x: 13px;
+            width: parent.width - 26px;
+            text: Tr.get("libSearch", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        input := TextInput {
+            x: 13px;
+            width: parent.width - 26px;
+            height: parent.height;
+            font-size: 13px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            single-line: true;
+            edited => { Coll.search(self.text); }
+            key-pressed(e) => {
+                if e.text == Key.Escape && self.text != "" {
+                    self.text = "";
+                    Coll.search("");
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+    sel := Rectangle {
+        x: rev.x - 8px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: max(150px, 1px + 12px + value.preferred-width + 10px + 14px + 12px + 1px);
+        height: 37px;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: Menu.open && Menu.owner == "coll-sort" ? Theme.ink-a(0.35) : Theme.ink-a(0.12);
+        background: Theme.raised-2;
+        value := Text {
+            x: 13px;
+            text: Coll.sort-label;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+        Icon {
+            x: parent.width - 13px - self.width;
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: Menu.open && Menu.owner == "coll-sort" ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+            colorize: Theme.text-primary.with-alpha(0.7);
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Coll.sort(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+        }
+    }
+    // .np-cancel-btn z samą ikoną: 10 px 22 px
+    rev := Rectangle {
+        x: parent.width - 14px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 2px + 44px + 16px;
+        height: 2px + 20px + 16px;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        background: rev-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        animate background { duration: 200ms; }
+        Icon {
+            size: 16px;
+            source: Coll.desc ? @image-url("icons/arrow-down-wide-narrow.svg") : @image-url("icons/arrow-up-narrow-wide.svg");
+            colorize: rev-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        }
+        rev-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Coll.reverse(); }
+        }
+    }
+    // nowa strona czyści pole szukania
+    property <int> rev-n: Coll.top-rev;
+    changed rev-n => { input.text = ""; }
+}
+
+// .suggest-shelf: propozycje YouTube pod własną playlistą, każdy wiersz z przyciskiem „Dodaj”
+component Suggestions inherits VerticalLayout {
+    in property <length> lg;
+    in property <length> vw;
+    padding-left: lg;
+    padding-right: lg;
+    padding-top: 28px;
+    Rectangle { height: 1px; background: Theme.ink-a(0.08); }
+    HorizontalLayout {
+        padding-top: 20px;
+        padding-bottom: 10px;
+        padding-left: 14px;
+        padding-right: 14px;
+        spacing: 16px;
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: Tr.get("suggestTitle", Tr.rev);
+                font-size: 20px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
+            }
+            Text {
+                text: Tr.get("suggestHint", Tr.rev);
+                font-size: 13px;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        if Coll.suggest-next || Coll.suggest == 3: Rectangle {
+            width: more-label.preferred-width + 16px + 6px + 28px + 2px;
+            height: 2px + 14px + max(16px, more-label.preferred-height);
+            y: (parent.height - self.height) / 2;
+            opacity: Coll.suggest == 1 ? 0.45 : 1;
+            border-radius: 10px * Theme.round;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.14);
+            background: more-ta.has-hover && Coll.suggest != 1 ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+            Icon {
+                x: 15px;
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                source: Coll.suggest == 1 ? @image-url("icons/loader-circle.svg") : @image-url("icons/rotate-cw.svg");
+                rotation-angle: Coll.suggest == 1 ? animation-tick() / 1s * 360deg : 0deg;
+                colorize: Theme.text-secondary;
+            }
+            more-label := Text {
+                x: 15px + 16px + 6px;
+                height: parent.height;
+                text: Coll.suggest == 3 ? Tr.get("retry", Tr.rev) : Tr.get("suggestMore", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-bold;
+                color: more-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                vertical-alignment: center;
+            }
+            more-ta := TouchArea {
+                enabled: Coll.suggest != 1;
+                mouse-cursor: pointer;
+                clicked => { Coll.suggest-more(); }
+            }
+        }
+    }
+    if Coll.suggest == 3: HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: Tr.get("suggestFailed", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+    }
+    // .suggest-spin: 24 px, póki nie przyszła pierwsza porcja
+    if Coll.suggest == 1 && Coll.suggested.length == 0: HorizontalLayout {
+        alignment: center;
+        padding: 16px;
+        Icon {
+            size: 24px;
+            source: @image-url("icons/loader-circle.svg");
+            rotation-angle: animation-tick() / 1s * 360deg;
+            colorize: Theme.text-secondary;
+        }
+    }
+    for s[i] in Coll.suggested: HorizontalLayout {
+        spacing: 8px;
+        padding-right: 14px;
+        SongRow {
+            song: s;
+            list: true;
+            numbered: false;
+            overlay: true;
+            album-col: root.vw > 900px && s.album != "";
+            pad-y: 7px;
+            clicked(toggle) => { Coll.suggest-open(i, toggle); }
+        }
+        Rectangle {
+            width: add-label.preferred-width + 16px + 6px + 28px + 2px;
+            height: 2px + 14px + max(16px, add-label.preferred-height);
+            y: (parent.height - self.height) / 2;
+            opacity: Coll.adding != "" ? 0.45 : 1;
+            border-radius: 10px * Theme.round;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.14);
+            background: add-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+            Icon {
+                x: 15px;
+                y: (parent.height - self.height) / 2;
+                size: 16px;
+                source: Coll.adding == s.id ? @image-url("icons/loader-circle.svg") : @image-url("icons/plus.svg");
+                rotation-angle: Coll.adding == s.id ? animation-tick() / 1s * 360deg : 0deg;
+                colorize: Theme.text-secondary;
+            }
+            add-label := Text {
+                x: 15px + 16px + 6px;
+                height: parent.height;
+                text: Tr.get("baAdd", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-bold;
+                color: add-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                vertical-alignment: center;
+            }
+            add-ta := TouchArea {
+                enabled: Coll.adding == "";
+                mouse-cursor: pointer;
+                clicked => { Coll.suggest-add(i); }
+            }
+        }
+    }
+}
+
+export component CollView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    clip: true;
+    property <length> lg: clamp(vw * 3%, 16px, 52px);
+    property <length> row-h: Coll.album ? 2 * 11px + 38px : 2 * 7px + 44px;
+    property <bool> tools-on: Coll.state == 1 && Coll.total > 1;
+    scroll := PageScroll {
+        vw: root.vw;
+        pad-bottom: 40px + 80px + 48px;
+        if Coll.state >= 2: EmptyState {
+            height: scroll.view-h - 18px - 40px - 80px - 48px;
+            eyebrow: Coll.state == 4 ? "" : Coll.title;
+            title: Coll.state == 2 ? Tr.get("collectionEmptyTitle", Tr.rev) : Coll.state == 3 ? Tr.get("episodesEmptyTitle", Tr.rev) : Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Coll.state == 2 ? Tr.get("collectionEmptyDesc", Tr.rev) : Coll.state == 3 ? Tr.get("episodesEmptyDesc", Tr.rev) : Tr.get("feedLoadFailedDesc", Tr.rev);
+            retry: Coll.state == 4;
+            retried => { Coll.retry(); }
+            downloads => { Coll.downloads(); }
+        }
+        // odstęp 14 px po nagłówku i drugi po pustym znaczniku listTop (gap w .collection-view)
+        if Coll.state < 2: Rectangle {
+            height: hero.height + 14px + 14px;
+            hero := CollHero {
+                y: 0;
+                vw: root.vw;
+                lg: root.lg;
+                scroll-pad: scroll.pad;
+            }
+        }
+        // miejsce paska narzędzi; sam pasek leży nad przewijaną treścią, żeby wiersze przewijały się pod nim
+        slot := Rectangle {
+            height: root.tools-on ? 54px + 8px + 14px : 0;
+        }
+        // .library-skeleton pod nagłówkiem z karty, póki nie przyszła pierwsza strona
+        if Coll.state == 0: VerticalLayout {
+            padding-left: root.lg;
+            padding-right: root.lg;
+            spacing: 12px;
+            for i in 8: HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 14px;
+                Shimmer { width: 48px; height: 48px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.09; }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                    Rectangle {
+                        height: 14px;
+                        Shimmer { x: 0; width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                    }
+                }
+            }
+        }
+        if Coll.state == 1 && Coll.count == 0 && Coll.query != "": Text {
+            height: self.preferred-height + 200px;
+            text: Tr.get("noResults", Tr.rev);
+            font-size: 16px;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        // WindowedList: wiersze tylko wokół widoku, każdy z `y` od Rusta
+        list := Rectangle {
+            height: Coll.state == 1 ? Coll.count * root.row-h : 0;
+            // shortcut: zaznaczanie wielu wierszy (SelectionBar) i menu kontekstowe dojdą z menu utworu
+            for r in Coll.rows: SongRow {
+                x: root.lg;
+                y: r.y;
+                width: parent.width - 2 * root.lg;
+                song: r;
+                list: true;
+                cover: !Coll.album;
+                album-col: !Coll.album && root.vw > 900px;
+                own-w: root.vw > 1100px ? 124px : 34px;
+                pad-y: Coll.album ? 11px : 7px;
+                clicked(toggle) => { Coll.open(r.at, toggle); }
+            }
+        }
+        if Coll.state == 1 && Coll.suggest > 0 && Coll.query == "": Suggestions {
+            lg: root.lg;
+            vw: root.vw;
+        }
+    }
+    property <length> rel: scroll.top - list.y;
+    changed rel => { Coll.scrolled(self.rel, scroll.view-h); }
+    property <length> view-h: scroll.view-h;
+    changed view-h => { Coll.scrolled(self.rel, scroll.view-h); }
+    init => { Coll.scrolled(self.rel, scroll.view-h); }
+    // position: sticky; top: -18px względem .content-scrollable z paddingiem 18 px
+    if root.tools-on && slot.y - scroll.top < scroll.view-h: Tools {
+        x: scroll.pad + root.lg;
+        y: max(slot.y - scroll.top, 0);
+        width: scroll.inner - 2 * root.lg;
+    }
+    property <int> top-rev: Coll.top-rev;
+    changed top-rev => { scroll.to-top(); }
+}

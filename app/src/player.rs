@@ -202,6 +202,7 @@ fn refresh(w: &AppWindow) -> Duration {
     }
     crate::playerview::on_tick(w, &track);
     crate::lyricsview::on_tick(w, &track);
+    crate::episode::on_tick(w, &track);
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);

@@ -10192,10 +10192,12 @@ dependencies = [
 name = "zenith"
 version = "5.0.0"
 dependencies = [
+ "arboard",
  "global-hotkey",
  "i-slint-backend-winit",
  "i-slint-core",
  "image",
+ "open",
  "raw-window-handle",
  "resvg",
  "serde_json",

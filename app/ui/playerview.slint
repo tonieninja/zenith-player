@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
 import { Menu } from "menu.slint";
+import { Episode, EpisodeAbout } from "episode.slint";
 
 export struct UpRow {
     title: string,
@@ -967,7 +968,7 @@ export component PlayerView inherits Rectangle {
     property <string> layout-key: art-w / 1px + "," + meta-w / 1px + "," + title-fs / 1px;
     init => { Playing.layout(art-w, meta-w, title-fs); }
     changed layout-key => { Playing.layout(art-w, meta-w, title-fs); }
-    property <bool> episode: false;
+    property <bool> episode: Episode.on;
     property <[string]> tabs: wide ? ["upnext", "related", "comments"] : ["lyrics", "upnext", "related", "comments"];
     property <string> tab: wide && Playing.tab == "lyrics" ? "upnext" : Playing.tab;
 
@@ -1183,6 +1184,12 @@ export component PlayerView inherits Rectangle {
         }
     }
 
+    if Nav.tab == "player" && (root.wide || root.tab == "lyrics") && root.episode: EpisodeAbout {
+        x: root.x2;
+        y: root.wide ? 24px : tabs-row.y + tabs-row.height + 12px;
+        width: root.col2;
+        height: max(0, root.height - 20px - self.y);
+    }
     // .player-col-lyrics: obok zakładek (szeroko na całą wysokość drugiej kolumny), pod paskiem 10 px odstępu
     property <bool> lyrics-on: Nav.tab == "player" && (root.wide || root.tab == "lyrics") && !root.episode;
     if root.lyrics-on: lcol := Rectangle {

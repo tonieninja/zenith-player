@@ -2,12 +2,15 @@ pub mod ago;
 pub mod appearance;
 pub mod blur;
 pub mod brand;
+pub mod browse;
 #[cfg(windows)]
 pub mod chrome;
+pub mod collection;
 pub mod comments;
 pub mod covers;
 pub mod effects;
 pub mod engine;
+pub mod episode;
 pub mod explore;
 pub mod favorites;
 pub mod home;

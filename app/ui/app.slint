@@ -12,10 +12,15 @@ import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.sli
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { ResultsView, Results, ResultItem } from "results.slint";
 import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
+import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
+import { CollView, Coll } from "collection.slint";
+import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { EffectsPanel, Fx } from "effects.slint";
+export { Browse, Section, BrowseRow, Coll, Song }
+export { Episode } from "episode.slint";
 export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
@@ -282,6 +287,22 @@ export component AppWindow inherits Window {
         vh: root.height;
     }
     if Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+    }
+    if Nav.tab == "browse": BrowseView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+    }
+    if Nav.tab == "collection": CollView {
         x: root.sidebar-w;
         y: Theme.titlebar-h;
         width: root.width - root.sidebar-w;

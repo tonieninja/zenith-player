@@ -1,0 +1,717 @@
+// Strona browse: ArtistView.tsx z ArtistSkeleton albo siatka openBrowsePage (useBrowse.ts); style z collection.css.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Card, Shelf, Icon, Appear, Ease, ShelfView, CardView, PageScroll, PlayPill, ActionPill, Shimmer, RoundShimmer, EmptyState, Chip, Song, SongRow } from "feed.slint";
+
+export struct BrowseRow {
+    start: int,
+    cards: [Card],
+}
+
+// półka karuzeli albo siatka (layout „grid”): siatka dostaje karty już w wierszach z Rusta
+export struct Section {
+    grid: bool,
+    shelf: Shelf,
+    rows: [BrowseRow],
+}
+
+export global Browse {
+    // 0 szkielet, 1 gotowe, 2 błąd wczytywania (FeedEmpty)
+    in property <int> state;
+    in property <bool> artist;
+    // h1.library-section-title nad siatką; pusty, gdy pierwsza półka ma ten sam tytuł
+    in property <string> title;
+    in property <string> name;
+    in property <string> meta;
+    in property <string> about;
+    in property <bool> has-avatar;
+    in property <image> avatar;
+    in property <bool> avatar-loaded;
+    in property <image> banner;
+    in property <bool> has-banner;
+    in property <bool> can-play;
+    in property <bool> radio;
+    // kanał do subskrypcji (header.channelId) i stan przycisku
+    in property <bool> channel;
+    in property <bool> subscribed;
+    in property <bool> busy;
+    in property <bool> concerts;
+    in property <string> top-title;
+    in property <bool> show-all;
+    in property <[Song]> top;
+    in property <[Section]> sections;
+    // zmiana przewija stronę na górę (nowa strona)
+    in property <int> top-rev;
+    callback play(string);
+    callback subscribe();
+    callback concert();
+    callback copy-link();
+    callback all-songs();
+    callback open-top(int, bool);
+    callback layout(int, int, length);
+    callback page(int, int);
+    callback open(int, int, bool);
+    callback more-of(int);
+    callback retry();
+    callback downloads();
+    // wnętrze karty wykonawcy w px logicznych; Rust dopasowuje do niego baner
+    callback hero-size(length, length);
+}
+
+// .artist-hero-more: „Więcej”/„Mniej” pod opisem, podkreślenie na hover
+component TextLink inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width;
+    height: label.preferred-height + 4px;
+    label := Text {
+        y: 2px;
+        text: root.text;
+        font-size: 12px;
+        font-weight: Theme.fw-heavy;
+        letter-spacing: 0.3px;
+        color: Theme.accent-1;
+    }
+    if ta.has-hover: Rectangle {
+        x: 0;
+        y: label.y + label.height - 2px;
+        width: label.width;
+        height: 1px;
+        background: Theme.accent-1;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .artist-hero: baner z dwoma scrimami albo radialna poświata, awatar, nazwa, opis i przyciski w zawijanym rzędzie
+component ArtistHero inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    property <length> pad: clamp(vw * 4%, 24px, 44px);
+    property <length> av: clamp(vw * 9%, 72px, 120px);
+    property <bool> show-av: Browse.has-avatar && vw > 768px;
+    property <length> name-size: clamp(vw * 5%, 28px, 56px);
+    property <bool> open;
+    property <length> line: 13px * 1.55;
+    ap := Appear { length: 500ms; }
+    opacity: ap.e;
+    property <length> rise: (1 - ap.e) * 16px;
+    height: max(clamp(vh * 34%, 240px, 380px), body.preferred-height + 2px);
+    changed width => { Browse.hero-size(self.width, self.height); }
+    changed height => { Browse.hero-size(self.width, self.height); }
+    init => { Browse.hero-size(self.width, self.height); }
+    // --shadow-card i radial-gradient(circle at 15% 0%, --accent-glow, transparent 60%) na --rich-black-2
+    Rectangle {
+        y: root.rise;
+        border-radius: 24px * Theme.round;
+        background: #14161cfa;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+            property <length> far: sqrt(pow(self.width / 1px * 0.85, 2) + pow(self.height / 1px, 2)) * 1px;
+            background: @radial-gradient(circle self.far * 0.6 at self.width * 15% 0px, Theme.fade(Theme.accent-2, 0.28) 0%, Theme.fade(Theme.accent-2, 0) 100%);
+            // baner już w rozmiarze karty i kadrze object-position: center 30% (Rust)
+            if Browse.has-banner: Image {
+                source: Browse.banner;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.fill;
+            }
+            Rectangle {
+                background: @linear-gradient(180deg, #080a101a 0%, #080a108c 45%, #14161cfa 100%);
+            }
+            Rectangle {
+                background: @linear-gradient(90deg, #080a1099 0%, #080a1000 70%);
+            }
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.1);
+        }
+    }
+    body := VerticalLayout {
+        x: 1px;
+        y: root.rise + 1px;
+        width: root.width - 2px;
+        height: root.height - 2px;
+        padding: root.pad;
+        spacing: 14px;
+        alignment: end;
+        // .artist-hero-identity: awatar i tekst wyrównane do dołu
+        Rectangle {
+            property <length> text-x: root.show-av ? root.av + 4px + clamp(root.vw * 2%, 16px, 24px) : 0;
+            height: max(root.show-av ? root.av + 4px : 0, id-text.preferred-height);
+            if root.show-av: Rectangle {
+                x: 0;
+                y: parent.height - self.height;
+                width: root.av + 4px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: Theme.ink-a(0.09);
+                drop-shadow-offset-y: 12px;
+                drop-shadow-blur: 24px;
+                drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: root.av;
+                    height: root.av;
+                    border-radius: self.width / 2;
+                    clip: true;
+                    if Browse.avatar-loaded: Image {
+                        source: Browse.avatar;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                    if !Browse.avatar-loaded: RoundShimmer { border-radius: self.width / 2; lo: 0; hi: 0.07; }
+                }
+                Rectangle {
+                    border-radius: self.width / 2;
+                    border-width: 2px;
+                    border-color: Theme.ink-a(0.18);
+                }
+            }
+            id-text := VerticalLayout {
+                x: parent.text-x;
+                y: parent.height - self.height;
+                width: parent.width - parent.text-x;
+                height: self.preferred-height;
+                spacing: 6px;
+                Text {
+                    text: Browse.name;
+                    font-size: root.name-size;
+                    font-weight: Theme.fw-black;
+                    letter-spacing: -1.5px;
+                    line-height-factor: Theme.lhf(1.05);
+                    color: Theme.text-primary;
+                    wrap: word-wrap;
+                }
+                if Browse.meta != "": Text {
+                    text: Browse.meta;
+                    font-size: 14px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        // .artist-hero-about: max-width 72ch, trzy linie, „Więcej” tylko gdy coś ucina
+        if Browse.about != "": about := VerticalLayout {
+            property <bool> clamped: desc.preferred-height > 3 * root.line + 1px;
+            alignment: start;
+            HorizontalLayout {
+                alignment: start;
+                desc := Text {
+                    width: min(parent.width, 72 * ch.preferred-width);
+                    height: root.open ? self.preferred-height : min(self.preferred-height, 3 * root.line);
+                    text: Browse.about;
+                    font-size: 13px;
+                    line-height-factor: Theme.lhf(1.55);
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+            if about.clamped || root.open: HorizontalLayout {
+                alignment: start;
+                padding-top: 4px;
+                TextLink {
+                    text: root.open ? Tr.get("less", Tr.rev) : Tr.get("more", Tr.rev);
+                    clicked => { root.open = !root.open; }
+                }
+            }
+        }
+        // .artist-hero-actions: flex-wrap z odstępem 10 px
+        actions := Rectangle {
+            property <length> g: 10px;
+            property <length> w0: Browse.can-play ? b0.width : 0;
+            property <length> w1: Browse.can-play ? b1.width : 0;
+            property <length> w2: Browse.can-play && Browse.radio ? b2.width : 0;
+            property <length> w3: Browse.channel ? b3.width : 0;
+            property <length> w4: Browse.concerts ? b4.width : 0;
+            property <length> w5: b5.width;
+            // kolejne przyciski: x i numer wiersza; ukryty ma szerokość 0 i nie dokłada odstępu
+            property <length> e0: w0;
+            property <length> x1: e0 == 0 ? 0 : e0 + g + w1 <= self.width ? e0 + g : 0;
+            property <int> r1: w1 > 0 && e0 > 0 && x1 == 0 ? 1 : 0;
+            property <length> e1: w1 == 0 ? e0 : x1 + w1;
+            property <length> x2: e1 == 0 ? 0 : e1 + g + w2 <= self.width ? e1 + g : 0;
+            property <int> r2: r1 + (w2 > 0 && e1 > 0 && x2 == 0 ? 1 : 0);
+            property <length> e2: w2 == 0 ? e1 : x2 + w2;
+            property <length> x3: e2 == 0 ? 0 : e2 + g + w3 <= self.width ? e2 + g : 0;
+            property <int> r3: r2 + (w3 > 0 && e2 > 0 && x3 == 0 ? 1 : 0);
+            property <length> e3: w3 == 0 ? e2 : x3 + w3;
+            property <length> x4: e3 == 0 ? 0 : e3 + g + w4 <= self.width ? e3 + g : 0;
+            property <int> r4: r3 + (w4 > 0 && e3 > 0 && x4 == 0 ? 1 : 0);
+            property <length> e4: w4 == 0 ? e3 : x4 + w4;
+            property <length> x5: e4 == 0 ? 0 : e4 + g + w5 <= self.width ? e4 + g : 0;
+            property <int> r5: r4 + (w5 > 0 && e4 > 0 && x5 == 0 ? 1 : 0);
+            height: 4px + (r5 + 1) * 44px + r5 * g;
+            b0 := PlayPill {
+                visible: Browse.can-play;
+                x: 0;
+                y: 4px;
+                text: Tr.get("artistPlayAll", Tr.rev);
+                clicked => { Browse.play("all"); }
+            }
+            b1 := ActionPill {
+                visible: Browse.can-play;
+                x: parent.x1;
+                y: 4px + parent.r1 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: @image-url("icons/shuffle.svg");
+                text: Tr.get("shuffle", Tr.rev);
+                clicked => { Browse.play("shuffle"); }
+            }
+            b2 := ActionPill {
+                visible: Browse.can-play && Browse.radio;
+                x: parent.x2;
+                y: 4px + parent.r2 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: @image-url("icons/radio.svg");
+                text: Tr.get("artistRadio", Tr.rev);
+                clicked => { Browse.play("radio"); }
+            }
+            // shortcut: „Radio z kilku wykonawców” i przypinanie (PinButton) czekają na okno wyboru i półkę przypiętych
+            b3 := ActionPill {
+                visible: Browse.channel;
+                x: parent.x3;
+                y: 4px + parent.r3 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: Browse.subscribed ? @image-url("icons/user-check.svg") : @image-url("icons/user-plus.svg");
+                text: Browse.subscribed ? Tr.get("subscribed", Tr.rev) : Tr.get("subscribe", Tr.rev);
+                saved: Browse.subscribed;
+                busy: Browse.busy;
+                clicked => { Browse.subscribe(); }
+            }
+            b4 := ActionPill {
+                visible: Browse.concerts;
+                x: parent.x4;
+                y: 4px + parent.r4 * (44px + parent.g);
+                icon: @image-url("icons/ticket.svg");
+                clicked => { Browse.concert(); }
+            }
+            b5 := ActionPill {
+                x: parent.x5;
+                y: 4px + parent.r5 * (44px + parent.g);
+                icon: @image-url("icons/link.svg");
+                clicked => { Browse.copy-link(); }
+            }
+        }
+    }
+    // 72ch liczone czcionką 16 px, którą .artist-hero-about dziedziczy po body
+    ch := Text {
+        visible: false;
+        text: "0";
+        font-size: 16px;
+    }
+}
+
+// .yt-section-head bez strzałek: tytuł (link do „Więcej”) i przycisk „Więcej”
+component SectionHead inherits Rectangle {
+    in property <string> title;
+    in property <string> strap;
+    in property <bool> more;
+    in property <string> more-text: Tr.get("more", Tr.rev);
+    in property <length> gutter;
+    in property <length> vw;
+    callback more-of();
+    property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
+    property <length> head-h: max(heading.preferred-height, more ? 32px : 0);
+    height: 22px + head-h + 12px;
+    heading := VerticalLayout {
+        x: root.gutter;
+        y: 22px + root.head-h - self.preferred-height;
+        width: min(self.preferred-width, root.width - 2 * root.gutter - (root.more ? btn.width + 10px : 0));
+        height: self.preferred-height;
+        spacing: 2px;
+        if root.strap != "": Text {
+            text: root.strap;
+            font-size: 11px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.6px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+        Text {
+            text: root.title;
+            font-size: root.title-size;
+            font-weight: Theme.fw-black;
+            letter-spacing: -0.4px;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+    }
+    btn := Rectangle {
+        visible: root.more;
+        x: heading.x + heading.width + 10px;
+        y: 22px + root.head-h - 32px;
+        width: label.preferred-width + 28px + 2px;
+        height: 32px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
+        background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+        animate background, border-color { duration: 150ms; }
+        label := Text {
+            text: root.more-text;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        ta := TouchArea {
+            enabled: root.more;
+            mouse-cursor: pointer;
+            clicked => { root.more-of(); }
+        }
+    }
+}
+
+// .yt-section-grid: wszystkie karty w kolumnach minmax(170px, 1fr), bez pagera
+component GridShelf inherits Rectangle {
+    in property <Section> section;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    callback layout(int, int, length);
+    callback open(int, int, bool);
+    callback more-of(int);
+    property <length> avail: self.width - 2 * (gutter - 10px);
+    property <int> cols: max(1, floor(avail / 170px));
+    property <length> card-w: avail / cols;
+    init => { root.layout(index, cols, card-w - 20px); }
+    changed cols => { root.layout(index, cols, card-w - 20px); }
+    changed card-w => { root.layout(index, cols, card-w - 20px); }
+    ap := Appear { }
+    opacity: ap.e;
+    height: col.preferred-height;
+    col := VerticalLayout {
+    y: (1 - ap.e) * 16px;
+    SectionHead {
+        title: root.section.shelf.title;
+        strap: root.section.shelf.strap;
+        more: root.section.shelf.more;
+        gutter: root.gutter;
+        vw: root.vw;
+        more-of => { root.more-of(root.index); }
+    }
+    VerticalLayout {
+        padding-left: root.gutter - 10px;
+        padding-right: root.gutter - 10px;
+        padding-top: 2px;
+        padding-bottom: 16px;
+        for row in root.section.rows: HorizontalLayout {
+            alignment: start;
+            for c[k] in row.cards: Rectangle {
+                width: root.card-w;
+                height: cv.height;
+                cv := CardView {
+                    x: 0;
+                    y: 0;
+                    card: c;
+                    thumb: root.card-w - 20px;
+                    video: root.section.shelf.video;
+                    clicked(play) => { root.open(root.index, row.start + k, play); }
+                }
+            }
+        }
+    }
+    Rectangle { height: 36px; }
+    }
+}
+
+// ArtistSkeleton: karta z blokami w miejscu awatara, nazwy, opisu i przycisku, pięć wierszy i rząd kart
+component ArtistSkeleton inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    in property <length> gutter;
+    property <length> pad: clamp(vw * 4%, 24px, 44px);
+    property <length> av: clamp(vw * 9%, 72px, 120px);
+    property <length> name-size: clamp(vw * 5%, 28px, 56px);
+    height: col.preferred-height;
+    col := VerticalLayout {
+    padding-bottom: 48px;
+    Rectangle {
+        height: hero.height + 8px;
+        hero := Rectangle {
+            x: root.gutter;
+            y: 0;
+            width: parent.width - 2 * root.gutter;
+            height: max(clamp(root.vh * 34%, 240px, 380px), body.preferred-height + 2px);
+            border-radius: 24px * Theme.round;
+            background: #14161cfa;
+            drop-shadow-offset-y: 12px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+            Rectangle {
+                border-radius: parent.border-radius;
+                property <length> far: sqrt(pow(self.width / 1px * 0.85, 2) + pow(self.height / 1px, 2)) * 1px;
+                background: @radial-gradient(circle self.far * 0.6 at self.width * 15% 0px, Theme.fade(Theme.accent-2, 0.28) 0%, Theme.fade(Theme.accent-2, 0) 100%);
+                border-width: 1px;
+                border-color: Theme.ink-a(0.1);
+            }
+            body := VerticalLayout {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                padding: root.pad;
+                spacing: 14px;
+                alignment: end;
+                HorizontalLayout {
+                    spacing: clamp(root.vw * 2%, 16px, 24px);
+                    alignment: stretch;
+                    if root.vw > 768px: Rectangle {
+                        width: root.av + 4px;
+                        height: self.width;
+                        RoundShimmer {
+                            x: 2px;
+                            y: 2px;
+                            width: root.av;
+                            height: root.av;
+                            border-radius: self.width / 2;
+                            base: 0.05;
+                        }
+                        Rectangle {
+                            border-radius: self.width / 2;
+                            border-width: 2px;
+                            border-color: Theme.ink-a(0.18);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: end;
+                        spacing: 6px;
+                        Rectangle {
+                            height: root.name-size * 1.05;
+                            Shimmer { x: 0; width: parent.width * 45%; height: root.name-size * 1.05; border-radius: 8px * Theme.round; base: 0.05; }
+                        }
+                        Rectangle {
+                            height: Theme.lh(14px);
+                            Shimmer { x: 0; width: parent.width * 30%; height: Theme.lh(14px); border-radius: 8px * Theme.round; base: 0.05; }
+                        }
+                    }
+                }
+                VerticalLayout {
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: start;
+                        Shimmer { width: min(parent.width, 72 * ch.preferred-width); height: 13px * 4.65; border-radius: 8px * Theme.round; base: 0.05; }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Shimmer { width: 60px; height: Theme.lh(12px) + 4px; border-radius: 8px * Theme.round; base: 0.05; }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    padding-top: 4px;
+                    RoundShimmer { width: 130px; height: 44px; border-radius: 22px; base: 0.05; }
+                }
+            }
+        }
+    }
+    // .library-skeleton: pięć wierszy, okładka 48 px i dwie linie
+    VerticalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        padding-top: 16px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        for i in 5: HorizontalLayout {
+            spacing: 14px;
+            Shimmer { width: 48px; height: 48px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.09; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                Rectangle {
+                    height: 14px;
+                    Shimmer { x: 0; width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                }
+            }
+        }
+    }
+    Rectangle {
+        height: 176px;
+        clip: true;
+        HorizontalLayout {
+            x: root.gutter;
+            alignment: start;
+            spacing: 16px;
+            for j in 6: Shimmer { width: 176px; height: 176px; border-radius: Theme.card-radius; lo: 0.03; hi: 0.08; }
+        }
+    }
+    }
+    ch := Text {
+        visible: false;
+        text: "0";
+        font-size: 16px;
+    }
+}
+
+// FeedSkeleton variant="mood": dziesięć chipów i trzy półki kart z liczbą kolumn gotowego widoku
+component GridSkeleton inherits VerticalLayout {
+    in property <length> gutter;
+    property <int> cols: Ease.page-size(self.width, 176px, 8, 2, 210px);
+    property <length> card-w: (self.width - 2 * (gutter - 10px)) / cols;
+    Rectangle {
+        height: 4px + 36px + 12px + 24px;
+        clip: true;
+        HorizontalLayout {
+            x: root.gutter;
+            y: 4px;
+            height: 36px;
+            alignment: start;
+            spacing: 10px;
+            for i in 10: Shimmer { width: 92px; height: 36px; border-radius: 10px * Theme.round; base: 0.05; }
+        }
+        Rectangle {
+            x: parent.width - root.gutter - 48px;
+            width: 48px;
+            background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+        }
+    }
+    for s in 3: VerticalLayout {
+        padding-bottom: 36px;
+        Rectangle {
+            height: 22px + 32px + 12px;
+            Shimmer { x: root.gutter; y: 22px + 5px; width: 180px; height: 22px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+        }
+        HorizontalLayout {
+            padding-left: root.gutter - 10px;
+            padding-top: 2px;
+            padding-bottom: 16px;
+            alignment: start;
+            for j in root.cols: VerticalLayout {
+                width: root.card-w;
+                padding: 10px;
+                spacing: 10px;
+                Shimmer { height: root.card-w - 20px; border-radius: 8px * Theme.round; base: 0.05; }
+                VerticalLayout {
+                    padding-left: 2px;
+                    padding-right: 2px;
+                    spacing: 4px;
+                    Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                    Rectangle {
+                        height: 14px;
+                        Shimmer { x: 0; width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component BrowseView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    scroll := PageScroll {
+        vw: root.vw;
+        pad-bottom: 40px + 80px;
+        if Browse.state == 0 && Browse.artist: VerticalLayout {
+            padding-top: 16px;
+            ArtistSkeleton {
+                vw: root.vw;
+                vh: root.vh;
+                gutter: scroll.gutter;
+            }
+        }
+        if Browse.state == 0 && !Browse.artist: GridSkeleton {
+            gutter: scroll.gutter;
+        }
+        if Browse.state == 2: EmptyState {
+            height: scroll.view-h - 18px - 40px - 80px;
+            title: Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Tr.get("feedLoadFailedDesc", Tr.rev);
+            retry: true;
+            retried => { Browse.retry(); }
+            downloads => { Browse.downloads(); }
+        }
+        if Browse.state == 1 && Browse.artist: VerticalLayout {
+            padding-top: 16px;
+            Rectangle {
+                height: hero.height + 8px;
+                hero := ArtistHero {
+                    x: scroll.gutter;
+                    y: 0;
+                    width: parent.width - 2 * scroll.gutter;
+                    vw: root.vw;
+                    vh: root.vh;
+                }
+            }
+            // .yt-section.artist-top-section: lista najpopularniejszych z „Pokaż wszystkie”
+            if Browse.top.length > 0: Rectangle {
+                height: top-col.preferred-height;
+                opacity: top-ap.e;
+                top-ap := Appear { }
+                top-col := VerticalLayout {
+                y: (1 - top-ap.e) * 16px;
+                padding-bottom: 36px;
+                SectionHead {
+                    title: Browse.top-title;
+                    more: Browse.show-all;
+                    more-text: Tr.get("artistShowAll", Tr.rev);
+                    gutter: scroll.gutter;
+                    vw: root.vw;
+                    more-of => { Browse.all-songs(); }
+                }
+                VerticalLayout {
+                    padding-left: scroll.gutter - 14px;
+                    padding-right: scroll.gutter - 14px;
+                    // shortcut: menu kontekstowe wiersza (prawy przycisk) dojdzie z menu utworu
+                    for s[i] in Browse.top: SongRow {
+                        song: s;
+                        clicked(toggle) => { Browse.open-top(i, toggle); }
+                    }
+                }
+                }
+            }
+        }
+        // h1.library-section-title: 17 px, padding 8 px 4 px 10 px, bez odstępu treści
+        if Browse.state == 1 && !Browse.artist && Browse.title != "": VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 10px;
+            padding-left: 4px;
+            padding-right: 4px;
+            Text {
+                text: Browse.title;
+                font-size: 17px;
+                font-weight: Theme.fw-black;
+                letter-spacing: -0.3px;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+        }
+        if Browse.state == 1: VerticalLayout {
+            for s[i] in Browse.sections: VerticalLayout {
+                if !s.grid: ShelfView {
+                    can-hide: false;
+                    shelf: s.shelf;
+                    index: i;
+                    gutter: scroll.gutter;
+                    vw: root.vw;
+                    layout(i, cols, thumb) => { Browse.layout(i, cols, thumb); }
+                    page(i, d) => { Browse.page(i, d); }
+                    open(i, j, play) => { Browse.open(i, j, play); }
+                    more-of(i) => { Browse.more-of(i); }
+                }
+                if s.grid: GridShelf {
+                    section: s;
+                    index: i;
+                    gutter: scroll.gutter;
+                    vw: root.vw;
+                    layout(i, cols, thumb) => { Browse.layout(i, cols, thumb); }
+                    open(i, j, play) => { Browse.open(i, j, play); }
+                    more-of(i) => { Browse.more-of(i); }
+                }
+            }
+        }
+    }
+    property <int> top-rev: Browse.top-rev;
+    changed top-rev => { scroll.to-top(); }
+}

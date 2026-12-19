@@ -1,6 +1,7 @@
 // Klocki stron z półkami: FeedCarousel.tsx, MoodChips, yt-card i przewijana treść .content-scrollable.
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
+import { Now } from "player.slint";
 
 export struct Card {
     title: string,
@@ -673,6 +674,8 @@ export component EmptyState inherits Rectangle {
     in property <bool> retry;
     // link do pobranych tylko przy błędzie kanału; ChartsView ma sam „Spróbuj ponownie”
     in property <bool> link: true;
+    // .empty-state-eyebrow nad tytułem (nazwa pustej kolekcji), już wielkimi literami
+    in property <string> eyebrow;
     callback retried();
     callback downloads();
     VerticalLayout {
@@ -682,6 +685,17 @@ export component EmptyState inherits Rectangle {
         padding-left: 40px;
         padding-right: 40px;
         spacing: 0;
+        if root.eyebrow != "": VerticalLayout {
+            padding-bottom: 10px;
+            Text {
+                text: root.eyebrow;
+                font-size: 11px;
+                font-weight: Theme.fw-heavy;
+                letter-spacing: 1.6px;
+                color: Theme.text-muted;
+                horizontal-alignment: center;
+            }
+        }
         if root.title != "": Text {
             text: root.title;
             font-size: 30px;
@@ -926,4 +940,291 @@ export component MoodChipRow inherits Rectangle {
         more: true;
         clicked => { root.moods(); }
     }
+}
+
+// .primary-action-btn.artist-action-btn: ikona z podpisem albo sama ikona 44×44 (is-icon); is-saved w kolorze akcentu
+export component ActionPill inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> saved;
+    in property <bool> busy;
+    in property <bool> enabled: true;
+    // menu otwarte z tego przycisku (.zen-popover.open)
+    in property <bool> lit;
+    callback clicked();
+    property <bool> hot: ta.has-hover || lit;
+    property <length> lift: ta.has-hover ? -2px : 0;
+    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    width: text == "" ? 44px : 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
+    height: text == "" ? 44px : max(18px, label.preferred-height) + 22px + 2px;
+    opacity: busy ? 0.6 : 1;
+    Rectangle {
+        y: root.lift;
+        border-radius: self.height / 2;
+        background: root.saved ? Theme.fade(Theme.accent-1, 0.2)
+            : root.hot ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        border-width: 1px;
+        border-color: root.saved ? Theme.fade(Theme.accent-1, 0.5) : root.lit ? Theme.ink-a(0.22) : Theme.ink-a(0.12);
+        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
+        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        Icon {
+            x: root.text == "" ? (parent.width - self.width) / 2 : 21px;
+            y: (parent.height - self.height) / 2;
+            size: 18px;
+            source: root.icon;
+            colorize: Theme.text-primary;
+        }
+        label := Text {
+            x: 21px + 18px + 8px;
+            height: parent.height;
+            visible: root.text != "";
+            text: root.text;
+            font-size: 14px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            if !root.busy {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// wiersz utworu na stronie wykonawcy i kolekcji; `y` dla list okienkowanych, gdzie istnieją tylko widoczne wiersze
+export struct Song {
+    id: string,
+    title: string,
+    // wykonawca z dopiskiem odcinka
+    artist: string,
+    album: string,
+    count: string,
+    own: string,
+    time: string,
+    explicit: bool,
+    // utwór (nie odcinek, nie film): ma kolumnę własnych odtworzeń
+    track: bool,
+    n: int,
+    // miejsce na pokazanej liście (po sortowaniu i filtrze)
+    at: int,
+    y: length,
+    cover: image,
+    has-cover: bool,
+}
+
+// .search-result-row.artist-song-row; `list` to .collection-row: numer 3ch z prawej, słupki przy granym, bez przesunięcia
+export component SongRow inherits Rectangle {
+    in property <Song> song;
+    in property <bool> list;
+    in property <bool> numbered: true;
+    in property <bool> cover: true;
+    // RowPlayIcon na okładce: poza kolekcją i w propozycjach
+    in property <bool> overlay: !list;
+    in property <bool> album-col;
+    // .collection-row .own-plays ma stałą podstawę; poza kolekcją kolumna ma szerokość napisu
+    in property <length> own-w: -1px;
+    in property <length> pad-y: 9px;
+    // klik w numer albo nakładkę granego utworu: pauza i wznowienie zamiast odtwarzania od nowa
+    callback clicked(bool);
+    property <bool> current: song.id != "" && song.id == Now.track-id;
+    property <bool> hover: ta.has-hover;
+    property <length> gap: 14px;
+    property <length> idx-w: !numbered ? 0 : list ? 3 * zero.preferred-width : 22px;
+    property <length> count-w: song.count != "" ? count.preferred-width : 0;
+    property <length> own-col: !song.track ? 0 : own-w >= 0 ? own-w : own.preferred-width;
+    property <length> time-w: song.time != "" ? time.preferred-width : 0;
+    property <int> items: (numbered ? 2 : 1) + (cover ? 1 : 0) + (album-col ? 1 : 0) + (song.count != "" ? 1 : 0) + (song.track ? 1 : 0) + (song.time != "" ? 1 : 0);
+    property <length> inner: self.width - 28px;
+    // flex: meta rośnie, a przy braku miejsca meta i album kurczą się proporcjonalnie do podstaw
+    property <length> avail: inner - idx-w - (cover ? 44px : 0) - count-w - own-col - time-w - (items - 1) * gap;
+    property <length> meta-basis: max(title.preferred-width, line.preferred-width);
+    property <length> album-basis: album-col ? 0.3 * inner : 0;
+    property <length> short: min(0, avail - meta-basis - album-basis);
+    property <float> share: meta-basis + album-basis > 0 ? meta-basis / (meta-basis + album-basis) : 1;
+    property <length> album-w: max(0, album-basis + short * (1 - share));
+    property <length> meta-w: max(0, avail - album-w);
+    height: 2 * pad-y + (cover ? 44px : 38px);
+    zero := Text {
+        visible: false;
+        text: "0";
+        font-size: 14px;
+        font-weight: Theme.fw-bold;
+    }
+    face := Rectangle {
+        x: root.hover && !root.list ? 3px : 0;
+        animate x { duration: 160ms; }
+        width: root.width;
+        border-radius: 10px * Theme.round;
+        background: root.hover ? Theme.ink-a(0.07) : transparent;
+        animate background { duration: 160ms; }
+        idx := Rectangle {
+            visible: root.numbered;
+            x: 14px;
+            width: root.idx-w;
+            Text {
+                visible: !root.list || !(root.hover || root.current);
+                width: parent.width;
+                text: root.song.n;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.list && root.current ? Theme.accent-1 : Theme.text-muted;
+                horizontal-alignment: root.list ? right : left;
+                vertical-alignment: center;
+            }
+            if root.list && root.current && !root.hover: NowBars {
+                x: parent.width - self.width;
+                paused: !Now.playing;
+                tint: Theme.accent-1;
+            }
+            if root.list && root.hover: Icon {
+                x: parent.width - self.width;
+                size: 14px;
+                source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+                colorize: Theme.text-primary;
+            }
+        }
+        art := Rectangle {
+            visible: root.cover;
+            x: root.numbered ? idx.x + idx.width + root.gap : 14px;
+            width: 44px;
+            height: 44px;
+            border-radius: 8px * Theme.round;
+            background: Theme.ink-a(0.08);
+            clip: true;
+            if root.cover && root.song.has-cover: Image {
+                source: root.song.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+            if root.cover && !root.song.has-cover: Shimmer { lo: 0; hi: 0.07; }
+            // RowPlayIcon tylko poza kolekcją; grany utwór ma go stale w kolorze akcentu
+            if root.cover && root.overlay: Rectangle {
+                background: #00000073;
+                opacity: root.hover || root.current ? 1 : 0;
+                animate opacity { duration: 160ms; }
+                if !root.current || root.hover: Icon {
+                    size: 14px;
+                    source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+                    colorize: root.current ? Theme.accent-1 : #ffffff;
+                }
+                if root.current && !root.hover: NowBars {
+                    paused: !Now.playing;
+                    tint: Theme.accent-1;
+                }
+            }
+        }
+        meta := VerticalLayout {
+            x: root.cover ? art.x + art.width + root.gap : root.numbered ? idx.x + idx.width + root.gap : 14px;
+            width: root.meta-w;
+            alignment: center;
+            spacing: 3px;
+            title := Text {
+                text: root.song.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.current ? Theme.accent-1 : Theme.text-primary;
+                overflow: elide;
+            }
+            line := HorizontalLayout {
+                spacing: 0.6 * 12px;
+                if root.song.explicit: Rectangle {
+                    width: 1.6 * 12px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 12px;
+                        tint: Theme.text-secondary;
+                    }
+                }
+                Text {
+                    text: root.song.artist;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+        if root.album-col: Text {
+            x: meta.x + meta.width + root.gap;
+            width: root.album-w;
+            text: root.song.album;
+            font-size: 13px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        count := Text {
+            visible: root.song.count != "";
+            x: parent.width - 14px - root.time-w - (root.song.time != "" ? root.gap : 0) - root.own-col - (root.song.track ? root.gap : 0) - self.width;
+            width: self.preferred-width;
+            text: root.song.count;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+        own := Text {
+            visible: root.song.track;
+            x: parent.width - 14px - root.time-w - (root.song.time != "" ? root.gap : 0) - root.own-col;
+            width: root.own-col;
+            text: root.song.own;
+            font-size: 12px;
+            color: Theme.text-muted;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        time := Text {
+            visible: root.song.time != "";
+            x: parent.width - 14px - self.width;
+            width: self.preferred-width;
+            text: root.song.time;
+            font-size: 12px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            // numer albo nakładka granego utworu przełączają pauzę (stopPropagation w RowPlayIcon i CollectionIndex)
+            let hit = root.overlay ? root.cover && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
+                : root.numbered && self.mouse-x >= idx.x && self.mouse-x < idx.x + idx.width;
+            root.clicked(root.current && hit);
+        }
+    }
+}
+
+// Shimmer bez pasm-dzieci: renderer programowy przycina dzieci tylko do prostokąta, więc koło i pigułka miały rogi
+export component RoundShimmer inherits Rectangle {
+    in property <float> base;
+    in property <float> lo: 0.03;
+    in property <float> hi: 0.08;
+    property <float> p: mod(animation-tick() / 1400ms, 1);
+    property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
+    // wzór o okresie dwóch szerokości przesunięty jak pasma Shimmer; szczyt i dolina przycięte do kształtu
+    property <float> o: 4 * e;
+    property <float> pk: min(mod(o + 1, 2), 1);
+    property <float> vl: min(mod(o, 2), 1);
+    property <float> a: min(pk, vl);
+    property <float> b: max(pk, vl);
+    pure function at(x: float) -> color {
+        let ph = mod(x - root.o + 4, 2) / 2;
+        let band = root.lo + (root.hi - root.lo) * (1 - abs(2 * ph - 1));
+        return Theme.ink-a(1 - (1 - root.base) * (1 - band));
+    }
+    background: @linear-gradient(90deg, at(0) 0, at(a) a, at(b) b, at(1) 1);
 }
