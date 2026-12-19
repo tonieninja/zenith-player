@@ -197,7 +197,8 @@ fn main() -> Result<(), slint::PlatformError> {
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
-    // ustawienia leżą w bazie, którą otwiera dopiero start silnika
+    // ustawienia leżą w bazie, którą otwiera dopiero start silnika; okno winit powstaje przy show()
+    i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     let tokens = zenith::appearance::install(&window);
     zenith::shell::install(&window);
     zenith::home::install(&window);
@@ -214,10 +215,16 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::lyricsview::install(&window);
     zenith::menu::install(&window);
     zenith::toast::install(&window);
+    zenith::settings::install(&window);
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
-    if let Ok(view) = std::env::var("ZENITH_VIEW") {
+    // shortcut: „auto” po przywróconej kolejce zostaje na Głównej zamiast otwierać odtwarzacz jak openStartPage
+    if let Some(view) = std::env::var("ZENITH_VIEW")
+        .ok()
+        .or_else(|| zenith_player_lib::prefs::value("zenith_start_page"))
+        .filter(|v| v != "auto" && v != "home")
+    {
         window.global::<zenith::ui::Nav>().invoke_go(view.into());
     }
     zenith::brand::install(&window, &tokens);
@@ -230,6 +237,10 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::hotkeys::install(engine::ID);
     zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
+    // tryb pomiaru gra bez dodatków, jak przy efektach
+    if std::env::var_os("ZENITH_PLAY").is_none() {
+        zenith::sound::apply();
+    }
     // bez zasobnika nie byłoby jak wrócić do okna, więc wtedy start z autostartu też je pokazuje
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;

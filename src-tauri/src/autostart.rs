@@ -8,8 +8,8 @@ const BUNDLE_ID: &str = "com.zenithplayer.desktop";
 
 #[derive(serde::Serialize, Default, PartialEq, Debug)]
 pub struct State {
-    enabled: bool,
-    minimized: bool,
+    pub enabled: bool,
+    pub minimized: bool,
     #[serde(skip)]
     program: String,
 }

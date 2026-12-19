@@ -27,7 +27,7 @@ export global Fx {
 }
 
 // <input type="range" accent-color: primary> w Chromium: tor 8 px z obwódką, gałka 16 px, krok po stopniach
-component StepSlider inherits Rectangle {
+export component StepSlider inherits Rectangle {
     in property <int> count;
     in property <int> index;
     callback changed(int);

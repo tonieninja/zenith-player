@@ -1,0 +1,645 @@
+// Ustawienia jak SettingsPage.tsx i settings.css: przyklejony bok z wyszukiwarką i działami, po prawej karty wierszy.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Menu } from "menu.slint";
+import { Icon, PageScroll } from "feed.slint";
+import { Switch } from "queue.slint";
+import { StepSlider } from "effects.slint";
+import { LibChipView } from "library.slint";
+
+export struct SetRow {
+    id: string,
+    name: string,
+    desc: string,
+    // .setting-tag przy nazwie, np. „Dźwięk” przy dodatku
+    tag: string,
+    // 0 bez kontrolki, 1 przełącznik, 2 lista, 3 przyciski, 4 suwak, 5 pole tekstowe, 6 „Zawsze włączone”
+    kind: int,
+    on: bool,
+    // lista: podpis wybranej opcji; suwak: wartość z jednostką; pole: tekst
+    value: string,
+    button: string,
+    button-2: string,
+    // .np-create-btn zamiast .np-cancel-btn
+    primary: bool,
+    armed: bool,
+    disabled: bool,
+    options: bool,
+    open: bool,
+    unavailable: bool,
+    // wiersz, do którego prowadził link (setting-found)
+    target: bool,
+    steps: int,
+    step: int,
+}
+
+export struct SetGroup {
+    cat: string,
+    title: string,
+    rows: [SetRow],
+}
+
+export global Settings {
+    in property <[string]> cats;
+    // -1: wyniki szukania zamiast działu
+    in property <int> cat;
+    in property <string> title;
+    in property <bool> can-restore;
+    in property <bool> armed;
+    in property <[SetGroup]> groups;
+    in property <string> empty;
+    in property <string> intro;
+    in property <[string]> filters;
+    in property <int> filter;
+    in property <string> placeholder;
+    in-out property <string> query;
+    // wiersz, z którego otwarto listę (menu ma jednego właściciela „settings”)
+    in property <string> menu-row;
+    callback pick(int);
+    callback open-cat(string);
+    callback search(string);
+    callback restore();
+    callback toggle(string);
+    callback select(string, length, length, length, length);
+    callback press(string, int);
+    callback range(string, int);
+    callback text(string, string);
+    callback expand(string);
+    callback filter-picked(int);
+}
+
+// .settings-nav-item: 8 px 12 px, ikona 18 i 11 px odstępu, aktywny z kreską i ikoną w akcencie
+component NavItem inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> active;
+    // wąskie okno: rząd z obramowaniem i bez zawijania
+    in property <bool> inline;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    height: 8px * 2 + Theme.lh(13.5px) + 2px;
+    width: inline ? 12px + 18px + 11px + label.preferred-width + 12px + 2px : 232px;
+    border-radius: 11px * Theme.round;
+    border-width: 1px;
+    border-color: root.active ? Theme.ink-a(0.1) : root.inline ? Theme.ink-a(0.08) : transparent;
+    background: root.active ? Theme.ink-a(0.1) : root.hover ? Theme.ink-a(0.05) : transparent;
+    animate background { duration: 150ms; }
+    Icon {
+        x: 13px;
+        size: 18px;
+        source: root.icon;
+        colorize: root.active ? Theme.accent-1 : root.hover ? Theme.text-primary : Theme.text-secondary;
+        opacity: root.active ? 1 : 0.75;
+    }
+    label := Text {
+        x: 13px + 18px + 11px;
+        width: parent.width - self.x - 12px;
+        text: root.text;
+        font-size: 13.5px;
+        font-weight: Theme.fw-semi;
+        color: root.active || root.hover ? Theme.text-primary : Theme.text-secondary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .settings-search: 40 px, ikona lupy, pole 13 px i krzyżyk czyszczący
+component SearchField inherits Rectangle {
+    height: 40px;
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
+    background: input.has-focus ? Theme.ink-a(0.08) : Theme.ink-a(0.05);
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    Icon {
+        x: 13px;
+        size: 16px;
+        source: @image-url("icons/search.svg");
+        colorize: Theme.text-muted;
+    }
+    if Settings.query == "": Text {
+        x: input.x;
+        width: input.width;
+        text: Settings.placeholder;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 13px + 16px + 8px;
+        width: parent.width - self.x - (Settings.query != "" ? 8px + 24px + 8px : 8px);
+        height: parent.height;
+        text <=> Settings.query;
+        single-line: true;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+        vertical-alignment: center;
+        accessible-label: Settings.placeholder;
+        edited => { Settings.search(self.text); }
+        key-pressed(e) => {
+            if e.text == Key.Escape && self.text != "" {
+                self.text = "";
+                Settings.search("");
+                return accept;
+            }
+            reject
+        }
+    }
+    if Settings.query != "": Rectangle {
+        x: parent.width - 8px - 24px;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px * Theme.round;
+        background: clear.has-hover ? Theme.ink-a(0.1) : transparent;
+        Icon {
+            size: 14px;
+            source: @image-url("icons/x.svg");
+            colorize: clear.has-hover ? Theme.text-primary : Theme.text-muted;
+        }
+        clear := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Settings.query = "";
+                Settings.search("");
+                input.focus();
+            }
+        }
+    }
+}
+
+// .np-cancel-btn / .np-create-btn w wierszu ustawień: 8 px 16 px, 12,5 px pogrubione
+component RowButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> armed;
+    in property <bool> disabled;
+    callback clicked();
+    property <bool> hover: ta.has-hover && !disabled;
+    width: label.preferred-width + 32px + (primary ? 0 : 2px);
+    height: Theme.lh(12.5px) + 16px + (primary ? 0 : 2px);
+    opacity: root.disabled ? (root.primary ? 0.4 : 0.45) : 1;
+    face := Rectangle {
+        property <length> lift: root.primary && root.hover ? -1px : 0;
+        animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        y: lift;
+        border-radius: 10px * Theme.round;
+        border-width: root.primary ? 0 : 1px;
+        border-color: root.armed ? #ef444480 : Theme.ink-a(0.14);
+        background: root.primary ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+            : root.armed ? #ef444429
+            : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        animate background { duration: 200ms; }
+        drop-shadow-offset-y: root.primary ? 8px : 0;
+        drop-shadow-blur: root.primary ? 22px : 0;
+        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        label := Text {
+            text: root.text;
+            font-size: 12.5px;
+            font-weight: root.primary ? Theme.fw-heavy : Theme.fw-bold;
+            color: root.primary ? Theme.on-primary : root.armed ? Theme.danger : Theme.text-primary;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.disabled ? MouseCursor.not-allowed : MouseCursor.pointer;
+        clicked => {
+            if !root.disabled {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// .zen-select-trigger.settings-select: 9 px 12 px, min. 150 px, strzałka obraca się przy otwartej liście
+component SelectBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> open;
+    callback clicked();
+    width: max(150px, 12px + label.preferred-width + 10px + 14px + 12px + 2px);
+    height: Theme.lh(13px) + 18px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: root.open ? Theme.ink-a(0.35) : Theme.ink-a(0.12);
+    background: Theme.raised-2;
+    label := Text {
+        x: 13px;
+        width: parent.width - 13px - 10px - 14px - 13px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Icon {
+        x: parent.width - 13px - 14px;
+        size: 14px;
+        source: root.open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+        colorize: Theme.text-primary;
+        opacity: 0.7;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .settings-text-input: 200 px (najwyżej 45% wiersza), jaśniejszy z fokusem
+component RowInput inherits Rectangle {
+    in property <string> value;
+    in property <string> placeholder;
+    callback edited(string);
+    height: Theme.lh(13px) + 18px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
+    background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+    animate border-color, background { duration: 200ms; }
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { input.focus(); }
+    }
+    if input.text == "": Text {
+        x: 13px;
+        text: root.placeholder;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    input := TextInput {
+        x: 13px;
+        width: parent.width - 26px;
+        height: parent.height;
+        text: root.value;
+        single-line: true;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+        vertical-alignment: center;
+        accessible-label: root.placeholder;
+        edited => { root.edited(self.text); }
+    }
+}
+
+// .setting-row: min. 64 px, 13 px 18 px; za wąski wiersz zawija kontrolkę pod tekst
+component RowView inherits Rectangle {
+    in property <SetRow> item;
+    property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
+    property <bool> stacked: ctl.width > 0 && root.width - 36px - root.ctl-w - 20px < 240px;
+    property <length> text-w: root.stacked || root.ctl-w == 0 ? root.width - 36px : root.width - 36px - root.ctl-w - 20px;
+    property <length> text-h: name.preferred-height + (desc.visible ? 3px + desc.preferred-height : 0);
+    property <length> body-h: root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0);
+    property <bool> found;
+    init => { found = true; }
+    height: max(64px, 26px + body-h);
+    opacity: item.unavailable ? 0.55 : 1;
+    // setting-found: tło w kolorze akcentu przez 40% z 2,4 s, potem gaśnie
+    if item.target: Rectangle {
+        border-radius: 16px * Theme.round;
+        background: Theme.fade(Theme.accent-1, 0.18);
+        opacity: root.found ? 0 : 1;
+        animate opacity { delay: 960ms; duration: 1440ms; easing: ease-out; }
+    }
+    open-area := TouchArea {
+        x: 18px;
+        y: 13px;
+        width: root.text-w;
+        height: root.text-h;
+        enabled: item.options;
+        mouse-cursor: item.options ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { Settings.expand(item.id); }
+    }
+    name := Text {
+        x: 18px;
+        y: 13px;
+        width: root.text-w;
+        text: item.name;
+        font-size: 14.5px;
+        font-weight: 650;
+        line-height-factor: Theme.lhf(1.35);
+        color: Theme.text-primary;
+        wrap: word-wrap;
+    }
+    if item.tag != "": Rectangle {
+        x: 18px + min(name.preferred-width, root.text-w) + 8px;
+        y: 13px + (Theme.lh(14.5px) - self.height) / 2 + 1px;
+        width: tag.preferred-width + 16px;
+        height: Theme.lh(11px) + 2px;
+        border-radius: Theme.pill;
+        background: Theme.ink-a(0.08);
+        tag := Text {
+            text: item.tag;
+            font-size: 11px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    desc := Text {
+        visible: item.desc != "";
+        x: 18px;
+        y: 13px + name.preferred-height + 3px;
+        width: root.text-w;
+        text: item.desc;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        line-height-factor: Theme.lhf(1.5);
+        color: Theme.text-muted;
+        // shortcut: bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
+        wrap: word-wrap;
+    }
+    property <length> ctl-y: root.stacked ? 13px + root.text-h + 10px : (root.height - ctl.height) / 2;
+    if item.options: Rectangle {
+        x: root.width - 18px - root.ctl-w;
+        y: root.stacked ? root.ctl-y + (ctl.height - self.height) / 2 : (root.height - self.height) / 2;
+        width: 32px;
+        height: 32px;
+        border-radius: 9px * Theme.round;
+        property <bool> lit: chev.has-hover || open-area.has-hover;
+        background: self.lit ? Theme.ink-a(0.08) : transparent;
+        Icon {
+            size: 18px;
+            source: item.open ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+            colorize: parent.lit ? Theme.text-primary : Theme.text-muted;
+        }
+        chev := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Settings.expand(item.id); }
+        }
+    }
+    ctl := Rectangle {
+        x: root.width - 18px - self.width;
+        y: root.ctl-y;
+        width: item.unavailable ? 0
+            : item.kind == 1 ? 44px
+            : item.kind == 2 ? sel.width
+            : item.kind == 3 ? btn.width + (item.button-2 != "" ? 10px + btn2.width : 0)
+            : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
+            : item.kind == 5 ? min(200px, root.width * 45%)
+            : item.kind == 6 ? always.preferred-width : 0;
+        height: item.unavailable ? 0
+            : item.kind == 1 ? 24px
+            : item.kind == 2 ? sel.height
+            : item.kind == 3 ? btn.height
+            : item.kind == 4 ? 24px
+            : item.kind == 5 ? Theme.lh(13px) + 20px
+            : item.kind == 6 ? Theme.lh(12.5px) : 0;
+        if !item.unavailable && item.kind == 1: Switch {
+            on: item.on;
+            toggled => { Settings.toggle(item.id); }
+        }
+        sel := SelectBox {
+            visible: !item.unavailable && item.kind == 2;
+            text: item.value;
+            open: Menu.open && Menu.owner == "settings" && Settings.menu-row == item.id;
+            clicked => {
+                Settings.select(item.id, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+            }
+        }
+        btn2 := RowButton {
+            visible: !item.unavailable && item.kind == 3 && item.button-2 != "";
+            x: 0;
+            text: item.button-2;
+            clicked => { Settings.press(item.id, 2); }
+        }
+        btn := RowButton {
+            visible: !item.unavailable && item.kind == 3;
+            x: parent.width - self.width;
+            text: item.button;
+            primary: item.primary;
+            armed: item.armed;
+            disabled: item.disabled;
+            clicked => { Settings.press(item.id, 1); }
+        }
+        if !item.unavailable && item.kind == 4: StepSlider {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            width: 170px;
+            count: item.steps;
+            index: item.step;
+            changed(i) => { Settings.range(item.id, i); }
+        }
+        val := Text {
+            visible: !item.unavailable && item.kind == 4;
+            x: parent.width - self.width;
+            width: max(64px, self.preferred-width);
+            text: item.value;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.text-primary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if !item.unavailable && item.kind == 5: RowInput {
+            width: parent.width;
+            value: item.value;
+            placeholder: item.button;
+            edited(t) => { Settings.text(item.id, t); }
+        }
+        always := Text {
+            visible: !item.unavailable && item.kind == 6;
+            text: item.value;
+            font-size: 12.5px;
+            font-weight: Theme.fw-medium;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// .settings-list: karta z obwódką 7%, wiersze rozdzielone kreską 6%
+component RowsCard inherits Rectangle {
+    in property <[SetRow]> rows;
+    border-radius: 16px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.07);
+    background: #ffffff.with-alpha(0.03 * Theme.lift);
+    VerticalLayout {
+        padding: 1px;
+        for r[i] in root.rows: VerticalLayout {
+            if i > 0: Rectangle {
+                height: 1px;
+                background: Theme.ink-a(0.06);
+            }
+            RowView {
+                item: r;
+            }
+        }
+    }
+}
+
+export component SettingsView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    property <bool> wide: root.vw > 1080px;
+    property <[image]> icons: [
+        @image-url("icons/circle-user.svg"),
+        @image-url("icons/play.svg"),
+        @image-url("icons/volume-2.svg"),
+        @image-url("icons/ban.svg"),
+        @image-url("icons/captions.svg"),
+        @image-url("icons/palette.svg"),
+        @image-url("icons/library-big.svg"),
+        @image-url("icons/keyboard.svg"),
+        @image-url("icons/smartphone.svg"),
+        @image-url("icons/monitor-cog.svg"),
+        @image-url("icons/wrench.svg"),
+        @image-url("icons/info.svg"),
+        @image-url("icons/puzzle.svg"),
+    ];
+    // .settings-page: kolumny 232 px i do 780 px z 36 px przerwy, wyśrodkowane, padding 0 20 0 4
+    property <length> page-w: scroll.inner - 24px;
+    property <length> main-w: root.wide ? min(780px, root.page-w - 268px) : min(780px, root.page-w);
+    property <length> left: 4px + (root.page-w - root.main-w - (root.wide ? 268px : 0)) / 2;
+    property <length> main-x: root.left + (root.wide ? 268px : 0);
+    scroll := PageScroll {
+        vw: root.vw;
+        Rectangle {
+            height: main.preferred-height;
+            main := VerticalLayout {
+                x: root.main-x;
+                width: root.main-w;
+                // wąskie okno: bok stoi nad treścią i przewija się z nią
+                if !root.wide: VerticalLayout {
+                    spacing: 12px;
+                    padding-bottom: 18px;
+                    SearchField { }
+                    Flickable {
+                        height: navrow.preferred-height + 6px;
+                        content-width: navrow.preferred-width;
+                        navrow := HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            for c[i] in Settings.cats: NavItem {
+                                inline: true;
+                                icon: root.icons[i];
+                                text: c;
+                                active: Settings.cat == i;
+                                clicked => { Settings.pick(i); }
+                            }
+                        }
+                    }
+                }
+                // .settings-head: min. 40 px i 14 px pod spodem
+                if Settings.cat >= 0: HorizontalLayout {
+                    height: 40px + 14px;
+                    padding-bottom: 14px;
+                    spacing: 16px;
+                    Text {
+                        text: Settings.title;
+                        font-size: 26px;
+                        font-weight: Theme.fw-heavy;
+                        letter-spacing: -0.52px;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if Settings.can-restore: VerticalLayout {
+                        alignment: center;
+                        RowButton {
+                            text: Settings.armed ? Tr.get("confirmClick", Tr.rev) : Tr.get("settingsRestore", Tr.rev);
+                            armed: Settings.armed;
+                            clicked => { Settings.restore(); }
+                        }
+                    }
+                }
+                if Settings.cat >= 0 && Settings.intro != "": Text {
+                    text: Settings.intro;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+                // .library-chips-row nad dodatkami
+                if Settings.cat >= 0 && Settings.filters.length > 0: HorizontalLayout {
+                    padding-top: 12px;
+                    padding-bottom: 18px;
+                    spacing: 8px;
+                    alignment: start;
+                    for f[i] in Settings.filters: LibChipView {
+                        width: self.preferred-width;
+                        text: f;
+                        active: Settings.filter == i;
+                        clicked => { Settings.filter-picked(i); }
+                    }
+                }
+                for g[i] in Settings.groups: VerticalLayout {
+                    padding-top: i == 0 ? 0 : Settings.cat >= 0 ? 28px : 26px;
+                    if g.title != "": HorizontalLayout {
+                        padding-bottom: 10px;
+                        alignment: start;
+                        Text {
+                            text: g.title;
+                            font-size: 15px;
+                            font-weight: Theme.fw-bold;
+                            color: sec.has-hover ? Theme.text-primary : Theme.text-secondary;
+                            sec := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Settings.open-cat(g.cat); }
+                            }
+                            // podkreślenie 3 px pod tekstem przy najechaniu
+                            Rectangle {
+                                visible: sec.has-hover;
+                                y: parent.height + 1px;
+                                height: 1px;
+                                background: Theme.text-primary;
+                            }
+                        }
+                    }
+                    RowsCard {
+                        rows: g.rows;
+                    }
+                }
+                if Settings.empty != "": Text {
+                    height: 48px * 2 + Theme.lh(12px);
+                    text: Settings.empty;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    // .settings-side: przyklejony do góry, a lista działów przewija się sama, gdy nie mieści się nad paskiem
+    if root.wide: Rectangle {
+        x: scroll.pad + root.left;
+        y: 18px;
+        width: 232px;
+        height: 40px + 12px + navbox.height;
+        SearchField {
+            y: 0;
+        }
+        navbox := Flickable {
+            y: 40px + 12px;
+            height: min(nav.preferred-height, root.height - 18px - 40px - 40px - 12px);
+            content-height: nav.preferred-height;
+                nav := VerticalLayout {
+                    spacing: 2px;
+                    for c[i] in Settings.cats: NavItem {
+                        icon: root.icons[i];
+                        text: c;
+                        active: Settings.cat == i;
+                        clicked => { Settings.pick(i); }
+                    }
+                }
+        }
+    }
+}

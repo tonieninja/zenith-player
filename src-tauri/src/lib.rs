@@ -34,6 +34,8 @@ mod keyring;
 mod known;
 mod lastfm;
 mod library;
+pub use auto_update::auto_update_supported;
+pub use autostart::{autostart_get, autostart_set};
 pub use db::{db_own_plays, db_rate, db_recent, Cand, OwnPlays};
 pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
 pub use known::db_known;
@@ -43,6 +45,8 @@ pub use library::{
     TrackIn as LibTrackIn,
 };
 pub use local_files::local_list;
+pub use quality::{network_metered, restore as quality_restore};
+pub use region::{content_regions, set_region};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use smart::Rule as SmartRule;
 mod link_import;
@@ -1235,6 +1239,7 @@ pub fn start_engine() {
     db::init();
     innertube::restore_restricted();
     region::restore();
+    quality::restore();
     user_plugins::init();
     other_players::watch();
     // pęk kluczy Linuksa może zapytać o hasło, a okno nie może na to czekać

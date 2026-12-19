@@ -58,3 +58,9 @@ Na Windows ząbek kółka przewija o 100/3 px na linię razy `SPI_GETWHEELSCROLL
   (i bez ich wpisów w Cargo.toml); działa tylko przy budowaniu.
 - `i-slint-core/textlayout/sharedparley/shaping.rs`: link w `StyledText` bez podkreślenia, jak `.comment-time`.
   Linków używają tylko czasy w komentarzach. Szukać „Zenith:”.
+
+## Powiększenie interfejsu (winitwindowadapter.rs, lib.rs)
+
+`set_zoom(z)` mnoży skalę systemu przy tworzeniu okna i przy każdej zmianie DPI; rozmiary logiczne idące do winit
+rosną o ten sam mnożnik. Aplikacja po zmianie wysyła `ScaleFactorChanged` z `skala systemu × z`, więc okno zostaje
+tej samej wielkości, a treść układa się od nowa (jak zoom WebView). Szukać „Zenith:”.

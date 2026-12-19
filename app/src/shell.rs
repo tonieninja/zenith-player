@@ -68,8 +68,8 @@ fn show(w: &AppWindow) {
     HISTORY.with(|h| {
         let h = h.borrow();
         // wpis z parametrem ma postać „karta:parametr”, np. search:zapytanie
-        let (tab, arg) = h.now.split_once(':').unwrap_or((h.now.as_str(), ""));
-        let (tab, cat) = match tab {
+        let (raw, arg) = h.now.split_once(':').unwrap_or((h.now.as_str(), ""));
+        let (tab, cat) = match raw {
             "plugins" => ("settings", "plugins"),
             "favorites" | "downloads" => ("library", ""),
             t => (t, ""),
@@ -78,6 +78,7 @@ fn show(w: &AppWindow) {
             "search" => crate::results::open(w, arg),
             "browse" => crate::browse::open(w, arg),
             "collection" => crate::collection::open(w, arg),
+            "settings" => crate::settings::open(w, raw, arg),
             _ => {}
         }
         if matches!(

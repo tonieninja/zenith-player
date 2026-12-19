@@ -172,6 +172,21 @@ fn ask_system() -> Option<bool> {
     None
 }
 
+/// Okno natywne czyta wybór z bazy, a nie z localStorage strony.
+pub fn restore() {
+    let read = |key: &str| match crate::prefs::value(key).as_deref() {
+        Some("low") => Choice::Low,
+        Some("normal") => Choice::Normal,
+        Some("high") => Choice::High,
+        _ => Choice::Auto,
+    };
+    *PREFS.lock().unwrap_or_else(|e| e.into_inner()) = Prefs {
+        stream: read("zenith_quality"),
+        metered: read("zenith_quality_metered"),
+        file: read("zenith_quality_file"),
+    };
+}
+
 #[tauri::command]
 pub fn quality_set(prefs: Prefs) {
     *PREFS.lock().unwrap_or_else(|e| e.into_inner()) = prefs;

@@ -346,7 +346,7 @@ component QueueItem inherits Rectangle {
 }
 
 // .plugin-toggle: 44×24, gałka 16 px, włączony ma gradient primary
-component Switch inherits Rectangle {
+export component Switch inherits Rectangle {
     in property <bool> on;
     callback toggled();
     width: 44px;

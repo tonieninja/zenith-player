@@ -67,6 +67,9 @@ pub fn offscreen<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// Zenith: powiększenie interfejsu mnoży skalę systemu (vendor/PATCHES.md).
+pub use winitwindowadapter::{set_zoom, zoom};
+
 /// Zenith: lustra prostokątów okna dla warstw kompozytora (vendor/PATCHES.md).
 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
 pub use renderer::bands::{mirror, mirror_take, on_mirror};

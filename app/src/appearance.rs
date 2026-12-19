@@ -323,7 +323,7 @@ pub fn paint(window: &AppWindow, t: &Tokens) {
     });
 }
 
-fn repaint() {
+pub fn repaint() {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         let t = tokens();
         paint(&w, &t);

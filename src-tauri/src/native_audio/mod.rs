@@ -28,7 +28,7 @@ pub use commands::*;
 pub use decks::*;
 pub use decode::{pcm, FileDecoder};
 use decode::{DecCmd, DeckEv};
-pub use dsp::{parse_equalizer_apo, PeqBand};
+pub use dsp::{parse_equalizer_apo, NormLevel, PeqBand};
 use output::DeckOut;
 pub use plugins::{is_private, set_sleep_native, sleep_now};
 pub(crate) use plugins::{scrobble_threshold, set_private};
