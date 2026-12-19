@@ -441,7 +441,7 @@ fn load_more() {
     });
 }
 
-fn open_row(i: usize, _play: bool) {
+fn open_row(i: usize, play: bool) {
     let picked = ST.with(|st| {
         let st = st.borrow();
         let t = st.shown.get(i)?.clone();
@@ -457,11 +457,11 @@ fn open_row(i: usize, _play: bool) {
         Some((t, items, s(owner, "title")))
     });
     if let Some((t, list, title)) = picked {
-        crate::home::pick(&t, &list, &title);
+        crate::play::item(&t, &list, &title, play);
     }
 }
 
-fn open_hero(play: bool) {
+fn hero(mode: Option<&'static str>) {
     let picked = ST.with(|st| {
         let st = st.borrow();
         let sec = st.sections.first()?;
@@ -471,9 +471,13 @@ fn open_hero(play: bool) {
             s(sec, "title"),
         ))
     });
-    if let Some((t, list, title)) = picked {
-        let _ = play;
-        crate::home::pick(&t, &list, &title);
+    let Some((t, list, title)) = picked else {
+        return;
+    };
+    match mode {
+        Some(m) if t["type"] == "artist" => crate::play::artist(t, m),
+        Some(_) => crate::play::item(&t, &list, &title, true),
+        None => crate::play::item(&t, &list, &title, false),
     }
 }
 
@@ -483,8 +487,14 @@ pub fn install(w: &AppWindow) {
     r.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
     r.on_pick(|i| pick_chip(i.max(0) as usize));
     r.on_open(|i, play| open_row(i.max(0) as usize, play));
-    r.on_hero_open(|| open_hero(false));
-    r.on_hero_play(|_mode| open_hero(true));
+    r.on_hero_open(|| hero(None));
+    r.on_hero_play(|mode| {
+        hero(Some(match mode.as_str() {
+            "shuffle" => "shuffle",
+            "radio" => "radio",
+            _ => "all",
+        }))
+    });
     r.on_load_more(load_more);
     r.on_retry(|| {
         with_window(|w| {
