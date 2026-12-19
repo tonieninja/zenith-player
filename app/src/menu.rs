@@ -67,6 +67,9 @@ pub fn install(w: &AppWindow) {
                 crate::effects::press(&w, x, y);
             }
             WindowEvent::Resized(_) => close(&w),
+            WindowEvent::ThemeChanged(t) => {
+                crate::appearance::system_theme(*t == winit::window::Theme::Light)
+            }
             _ => {}
         }
         EventResult::Propagate
