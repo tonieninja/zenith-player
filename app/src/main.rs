@@ -163,6 +163,9 @@ fn on_event(event: &str, payload: &serde_json::Value) {
 
 fn start_queue() {
     use zenith_player_lib::native_audio::{self as na, headless};
+    if std::env::var_os("ZENITH_MUTE").is_some() {
+        na::zaudio_cmd(na::Cmd::Volume { v: 0.0 });
+    }
     match std::env::var("ZENITH_PLAY") {
         Ok(ids) => {
             na::zaudio_cmd(na::Cmd::Volume { v: 0.0 });
