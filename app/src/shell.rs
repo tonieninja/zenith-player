@@ -58,11 +58,16 @@ fn show(w: &AppWindow) {
     let nav = w.global::<Nav>();
     HISTORY.with(|h| {
         let h = h.borrow();
-        let (tab, cat) = match h.now.as_str() {
+        // wpis z parametrem ma postać „karta:parametr”, np. search:zapytanie
+        let (tab, arg) = h.now.split_once(':').unwrap_or((h.now.as_str(), ""));
+        let (tab, cat) = match tab {
             "plugins" => ("settings", "plugins"),
-            "favorites" => ("library", ""),
+            "favorites" | "downloads" => ("library", ""),
             t => (t, ""),
         };
+        if tab == "search" {
+            crate::results::open(w, arg);
+        }
         nav.set_tab(tab.into());
         nav.set_settings_cat(cat.into());
         nav.set_in_favorites(h.now == "favorites");
@@ -101,12 +106,12 @@ pub fn install(w: &AppWindow) {
     find.set_can_recognize(!cfg!(target_os = "macos"));
     let weak = w.as_weak();
     find.on_submit(move |q| {
-        // shortcut: widok wyników wyszukiwania i podpowiedzi przychodzą w etapie 1 (search)
-        if q.trim().is_empty() {
+        let q = q.trim();
+        if q.is_empty() {
             return;
         }
         if let Some(w) = weak.upgrade() {
-            w.global::<Nav>().invoke_go("search".into());
+            w.global::<Nav>().invoke_go(format!("search:{q}").into());
         }
     });
     find.on_recognize(|| zp::tray_action("recognize"));

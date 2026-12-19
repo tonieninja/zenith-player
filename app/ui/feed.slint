@@ -1,0 +1,733 @@
+// Klocki stron z półkami: FeedCarousel.tsx, MoodChips, yt-card i przewijana treść .content-scrollable.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+export struct Card {
+    title: string,
+    sub: string,
+    explicit: bool,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+    wide: bool,
+}
+
+export struct Shelf {
+    title: string,
+    strap: string,
+    more: bool,
+    video: bool,
+    // widoczna strona pagera; całą półkę trzyma Rust
+    page: [Card],
+    can-prev: bool,
+    can-next: bool,
+    epoch: int,
+    // 1: karty wjeżdżają z prawej, -1: z lewej
+    dir: int,
+}
+
+export global Ease {
+    // cubic-bezier(0.16, 1, 0.3, 1): wejście kart po zmianie strony
+    public pure function out-expo(p: float) -> float {
+        return p >= 1 ? 1 : 1 - pow(2, -10 * p);
+    }
+    // pageSizeFor z useResponsivePageSize.ts
+    public pure function page-size(width: length, card: length, most: int, least: int, ideal: length) -> int {
+        let fit = floor(width / card);
+        let cap = max(most, floor(width / ideal));
+        return max(least, min(cap, fit == 0 ? least : fit));
+    }
+}
+
+export component Icon inherits Image {
+    in property <length> size;
+    width: size;
+    height: size;
+    image-fit: contain;
+}
+
+// fadeSlideUp: 16 px w górę i krycie od 0, raz po pojawieniu się
+export component Appear inherits Rectangle {
+    in property <duration> length: 400ms;
+    property <duration> t0;
+    property <bool> running: true;
+    init => { t0 = animation-tick(); }
+    property <float> p: running ? clamp((animation-tick() - t0) / length, 0, 1) : 1;
+    // ease-standard ~ ease-out
+    out property <float> e: 1 - pow(1 - p, 3);
+    Timer {
+        interval: root.length;
+        running: root.running;
+        triggered => { root.running = false; }
+    }
+}
+
+// .explicit-badge: 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
+export component Badge inherits Rectangle {
+    in property <length> em;
+    in property <color> tint;
+    width: 1.6 * em;
+    height: 0.75 * em * 1.35 + 2px;
+    border-radius: 3px * Theme.round;
+    border-width: 1px;
+    border-color: tint;
+    Text {
+        text: "E";
+        font-size: 0.75 * root.em;
+        font-weight: Theme.fw-bold;
+        color: root.tint;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    in property <bool> more;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    height: Theme.lh(13px) + 16px + 2px;
+    width: label.preferred-width + 32px + 2px + (more ? 4px + 14px : 0);
+    // translateY(-2px) na hover; korzeń stoi w układzie, więc rusza się wnętrze
+    face := Rectangle {
+        property <length> lift: root.hover && !root.more ? -2px : 0;
+        animate lift { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        y: lift;
+        border-radius: 10px * Theme.round;
+        background: root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+                : root.more ? transparent
+                : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
+                : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%);
+        border-width: 1px;
+        border-color: root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08);
+        animate border-color { duration: 200ms; }
+        drop-shadow-offset-y: root.active || root.hover ? 6px : 0;
+        drop-shadow-blur: root.active ? 20px : root.hover ? 16px : 0;
+        drop-shadow-color: #000000.with-alpha((root.active ? 0.4 : root.hover ? 0.3 : 0) * Theme.shade);
+        // inset 0 1px 0 rgba(255,255,255,.07)
+        Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: #ffffff.with-alpha(0.07);
+        }
+        label := Text {
+            x: 17px;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: root.active ? Theme.on-primary : root.more ? Theme.text-muted : Theme.ink-a(min(1, 0.9 + Theme.text-boost));
+            vertical-alignment: center;
+        }
+        if root.more: Icon {
+            x: label.x + label.preferred-width + 4px;
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: @image-url("icons/chevron-right.svg");
+            colorize: Theme.text-muted;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Arrow inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 18px;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.text-primary;
+    callback clicked();
+    property <bool> hover: ta.has-hover && enabled;
+    // transform: scale(1.12) na hover; renderer nie skaluje, więc rośnie samo kółko wokół środka
+    property <float> s: hover ? 1.12 : 1;
+    animate s { duration: 150ms; }
+    width: 32px;
+    height: 32px;
+    opacity: enabled ? 1 : 0.22;
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 32px * root.s;
+        height: self.width;
+        border-radius: self.width / 2;
+        border-width: 1px;
+        border-color: root.hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
+        background: root.hover ? Theme.ink-a(0.16) : Theme.ink-a(0.07);
+        animate background, border-color { duration: 150ms; }
+        Icon {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: root.icon-size * root.s;
+            source: root.icon;
+            colorize: root.tint;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// pasek .yt-card: miniatura, tytuł i podpis po dwie linie
+export component CardView inherits Rectangle {
+    in property <Card> card;
+    in property <length> thumb;
+    in property <bool> video;
+    in property <int> index;
+    in property <int> epoch;
+    in property <int> dir;
+    callback clicked(bool);
+    property <bool> hover: ta.has-hover;
+    property <length> thumb-h: video && card.wide ? thumb * 9 / 16 : thumb;
+    property <length> title-line: 13px * 1.35;
+    property <length> sub-line: 12px * 1.35;
+    // wejście po zmianie strony: enterFromRight/Left 0,34 s z opóźnieniem jak .yt-anim > :nth-child
+    property <duration> delay: index <= 9 ? index * 40ms : 360ms + (index - 9) * 20ms;
+    property <duration> t0;
+    property <bool> sliding;
+    property <float> p: sliding ? clamp((animation-tick() - t0 - delay) / 340ms, 0, 1) : 1;
+    property <float> e: Ease.out-expo(p);
+    changed epoch => {
+        if dir != 0 {
+            t0 = animation-tick();
+            sliding = true;
+        }
+    }
+    Timer {
+        interval: 340ms + root.delay;
+        running: root.sliding;
+        triggered => { root.sliding = false; }
+    }
+    width: thumb + 20px;
+    height: 10px + thumb-h + 10px + title.height + 4px + sub.height + 10px;
+    opacity: e;
+    // translateX(±36px) dla wjeżdżającej karty
+    property <length> slide: dir * 36px * (1 - e);
+    border-radius: 10px * Theme.round;
+    background: hover ? Theme.ink-a(0.065) : transparent;
+    animate background { duration: 180ms; }
+    box := Rectangle {
+        x: 10px + root.slide;
+        y: 10px;
+        width: root.thumb;
+        height: root.thumb-h;
+        border-radius: root.card.round ? self.width / 2 : 8px * Theme.round;
+        background: Theme.ink-a(0.09);
+        drop-shadow-offset-y: 4px;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+        clip: true;
+        // .yt-card-img: hover scale(1.07); teledysk w półce mieszanej powiększony 1,34, żeby zgubić pasy
+        property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? 1.07 : 1);
+        animate zoom { duration: 380ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+        if root.card.has-cover: Image {
+            source: root.card.cover;
+            width: parent.width * parent.zoom;
+            height: parent.height * parent.zoom;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            image-fit: ImageFit.cover;
+        }
+        // .yt-card-overlay: przyciemnienie od dołu i przycisk odtwarzania
+        Rectangle {
+            opacity: root.hover ? 1 : 0;
+            animate opacity { duration: 220ms; }
+            background: root.card.round ? #00000059 : @linear-gradient(0deg, #000000b3 0%, #00000000 50%);
+            property <float> s: root.hover ? 1 : 0.85;
+            property <length> lift: root.hover ? 0 : 10px;
+            animate s, lift { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            play := Rectangle {
+                width: 42px * parent.s;
+                height: self.width;
+                x: root.card.round ? (parent.width - self.width) / 2 : parent.width - 10px - 21px - self.width / 2;
+                y: root.card.round ? (parent.height - self.height) / 2 : parent.height - 10px - 21px - self.height / 2 + parent.lift;
+                border-radius: self.width / 2;
+                background: #ffffff;
+                drop-shadow-offset-y: root.hover ? 10px : 6px;
+                drop-shadow-blur: root.hover ? 28px : 20px;
+                drop-shadow-color: root.hover ? #0000008c : #000000a6;
+                Icon {
+                    x: (parent.width - self.width) / 2 + 1px;
+                    y: (parent.height - self.height) / 2;
+                    size: 22px * parent.width / 42px;
+                    source: @image-url("icons/play-fill.svg");
+                    colorize: #07070b;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.clicked(true); }
+                }
+            }
+        }
+    }
+    title := Text {
+        x: 12px + root.slide;
+        y: box.y + box.height + 10px;
+        width: root.thumb - 4px;
+        height: min(self.preferred-height, 2 * root.title-line);
+        text: root.card.title;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: Theme.text-primary;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    // shortcut: plakietka przesuwa cały podpis, a w CSS druga linia zaczyna się od lewej; rzadkie przy dwóch liniach
+    if root.card.explicit: Badge {
+        x: 12px + root.slide;
+        y: sub.y + (root.sub-line - self.height) / 2;
+        em: 12px;
+        tint: Theme.text-muted;
+    }
+    sub := Text {
+        property <length> indent: root.card.explicit ? 1.6 * 12px + 0.6 * 12px : 0;
+        x: 12px + root.slide + self.indent;
+        y: title.y + title.height + 4px;
+        width: root.thumb - 4px - self.indent;
+        height: min(self.preferred-height, 2 * root.sub-line);
+        text: root.card.sub;
+        font-size: 12px;
+        font-weight: Theme.fw-medium;
+        color: Theme.text-muted;
+        wrap: word-wrap;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(false); }
+    }
+}
+
+export component ShelfView inherits Rectangle {
+    // home ukrywa półki, inne strony nie
+    in property <bool> can-hide: true;
+    callback layout(int, int, length);
+    callback page(int, int);
+    callback hide(int);
+    callback open(int, int, bool);
+    callback more-of(int);
+    in property <Shelf> shelf;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    // .yt-scroll-track: --card-w z liczby kolumn, a nie z liczby kart
+    property <int> cols: shelf.video ? Ease.page-size(root.width, 260px, 5, 2, 300px) : Ease.page-size(root.width, 176px, 8, 2, 210px);
+    property <length> card-w: (root.width - 2 * (gutter - 10px)) / cols;
+    property <length> card-max: shelf.video ? 320px : 100000px;
+    property <length> thumb: min(card-w, card-max) - 20px;
+    property <bool> hover: hover-area.has-hover;
+    init => { root.layout(index, cols, thumb); }
+    changed cols => { root.layout(index, cols, thumb); }
+    changed thumb => { root.layout(index, cols, thumb); }
+    property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
+    property <length> head-h: max(heading.preferred-height, 32px);
+    height: 22px + head-h + 12px + 2px + track.preferred-height + 16px + 36px;
+    hover-area := TouchArea { }
+    ap := Appear { }
+    opacity: ap.e;
+    property <length> rise: (1 - ap.e) * 16px;
+    heading := VerticalLayout {
+        x: root.gutter;
+        y: root.rise + 22px + root.head-h - self.preferred-height;
+        width: min(self.preferred-width, root.width - 2 * root.gutter - arrows.width - 10px);
+        height: self.preferred-height;
+        spacing: 2px;
+        if root.shelf.strap != "": Text {
+            text: root.shelf.strap;
+            font-size: 11px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.6px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+        Text {
+            text: root.shelf.title;
+            font-size: root.title-size;
+            font-weight: Theme.fw-black;
+            letter-spacing: -0.4px;
+            color: Theme.text-primary;
+            overflow: elide;
+            TouchArea {
+                enabled: root.shelf.more;
+                mouse-cursor: root.shelf.more ? pointer : default;
+                clicked => { root.more-of(root.index); }
+            }
+        }
+    }
+    arrows := HorizontalLayout {
+        x: heading.x + heading.width + 10px;
+        y: root.rise + 22px + root.head-h - 32px;
+        // układ bez szerokości wypełniłby półkę, a tytuł dostałby resztę, czyli mniej niż zero
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 4px;
+        if root.shelf.more: Rectangle {
+            width: more-label.preferred-width + 28px + 2px;
+            height: 32px;
+            border-radius: self.height / 2;
+            border-width: 1px;
+            border-color: more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
+            background: more-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+            more-label := Text {
+                text: Tr.get("more", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            more-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.more-of(root.index); }
+            }
+        }
+        if root.shelf.can-prev || root.shelf.can-next: Arrow {
+            icon: @image-url("icons/chevron-left.svg");
+            enabled: root.shelf.can-prev;
+            clicked => { root.page(root.index, -1); }
+        }
+        if root.shelf.can-prev || root.shelf.can-next: Arrow {
+            icon: @image-url("icons/chevron-right.svg");
+            enabled: root.shelf.can-next;
+            clicked => { root.page(root.index, 1); }
+        }
+        if root.can-hide: Arrow {
+            icon: @image-url("icons/eye-off.svg");
+            icon-size: 15px;
+            tint: Theme.text-muted;
+            // ukrywanie to rzadka czynność, więc przycisk widać dopiero nad półką
+            opacity: root.hover ? 1 : 0;
+            clicked => { root.hide(root.index); }
+        }
+    }
+    track := HorizontalLayout {
+        x: root.gutter - 10px;
+        y: root.rise + 22px + root.head-h + 12px + 2px;
+        height: self.preferred-height;
+        alignment: start;
+        for card[i] in root.shelf.page: Rectangle {
+            width: min(root.card-w, root.card-max);
+            height: c.height;
+            c := CardView {
+                x: 0;
+                y: 0;
+                card: card;
+                thumb: root.thumb;
+                video: root.shelf.video;
+                index: i;
+                epoch: root.shelf.epoch;
+                dir: root.shelf.dir;
+                clicked(play) => { root.open(root.index, i, play); }
+            }
+        }
+    }
+}
+
+// .content-scrollable z LoadMoreSentinel: pas 8 px na pasek przewijania, doczytywanie przed końcem treści
+export component PageScroll inherits Rectangle {
+    in property <length> vw;
+    // 0: koniec, 1: jest dalej, 2: wczytuje, 3: błąd
+    in property <int> more;
+    in property <length> pad-top: 18px;
+    in property <length> pad-bottom: 40px;
+    callback load-more();
+    out property <length> pad: clamp(vw * 1.5%, 8px, 24px);
+    out property <length> gutter: clamp(vw * 3%, 16px, 48px);
+    out property <length> inner: root.width - pad - 8px;
+    out property <length> top: -fl.content-y;
+    out property <length> view-h: fl.height;
+    public function to-top() {
+        fl.content-y = 0;
+    }
+    // jak IntersectionObserver sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
+    function near-end() {
+        if root.more == 1 && -fl.content-y + 2 * fl.height > fl.content-height {
+            root.load-more();
+        }
+    }
+    changed more => { root.near-end(); }
+    fl := Flickable {
+        width: root.width;
+        height: root.height;
+        // w przeglądarce przeciąganie myszą nie przewija, a wciśnięcie trafia od razu w element
+        mouse-drag-pan-enabled: false;
+        content-width: root.width;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            x: root.pad;
+            width: root.inner;
+            padding-top: root.pad-top;
+            padding-bottom: root.pad-bottom;
+            @children
+            if root.more != 0: Rectangle {
+                height: 40px + 80px;
+                Text {
+                    y: 0;
+                    height: 40px;
+                    visible: root.more == 2;
+                    text: Tr.get("loadingMore", Tr.rev);
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                if root.more == 3: Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: 0;
+                    width: retry.preferred-width + 40px;
+                    height: 40px;
+                    border-radius: self.height / 2;
+                    background: Theme.accent-fill;
+                    retry := Text {
+                        text: Tr.get("retry", Tr.rev);
+                        color: Theme.on-accent;
+                        font-weight: Theme.fw-bold;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.load-more(); }
+                    }
+                }
+            }
+        }
+        changed content-y => { root.near-end(); }
+        changed content-height => { root.near-end(); }
+    }
+    // ::-webkit-scrollbar: 8 px, kciuk 4 px w środku, ink 14% (28% na hover)
+    if fl.content-height > fl.height: Rectangle {
+        property <float> part: fl.height / fl.content-height;
+        x: root.width - 8px + 2px;
+        width: 4px;
+        height: max(24px, (fl.height - 4px) * part);
+        y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
+        border-radius: 2px;
+        background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
+        bar-ta := TouchArea {
+            x: -2px;
+            width: 8px;
+            property <length> grab;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.grab = self.mouse-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    fl.content-y = max(fl.height - fl.content-height, min(0, fl.content-y - (self.mouse-y - self.grab) / parent.part));
+                }
+            }
+        }
+    }
+}
+
+// .feed-hero-play: pigułka z gradientem akcentu, na hover unosi się o 2 px ze sprężyną
+export component PlayPill inherits Rectangle {
+    in property <image> icon: @image-url("icons/play-fill.svg");
+    in property <string> text;
+    callback clicked();
+    property <length> lift: ta.has-hover ? -2px : 0;
+    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    width: label.preferred-width + 20px + 10px + 56px;
+    height: max(20px, label.preferred-height) + 24px;
+    Rectangle {
+        y: root.lift;
+        border-radius: self.height / 2;
+        background: @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 28px;
+        drop-shadow-color: Theme.fade(Theme.accent-2, 0.28);
+        Icon {
+            x: 28px;
+            y: (parent.height - self.height) / 2;
+            size: 20px;
+            source: root.icon;
+            colorize: Theme.on-accent;
+        }
+        label := Text {
+            x: 28px + 20px + 10px;
+            height: parent.height;
+            text: root.text;
+            font-size: 14px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.on-accent;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .primary-action-btn: szklany przycisk; artist-action-btn obok PlayPill ma 11 px pionowo, pigułkę i 14 px tekstu
+export component GhostPill inherits Rectangle {
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <string> text;
+    in property <length> pad-y: 11px;
+    in property <length> radius: Theme.pill;
+    in property <length> fs: 14px;
+    callback clicked();
+    property <length> lift: ta.has-hover ? -2px : 0;
+    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lead: has-icon ? 18px + 8px : 0;
+    width: 1px + 20px + lead + label.preferred-width + 20px + 1px;
+    height: max(has-icon ? 18px : 0, label.preferred-height) + 2 * pad-y + 2px;
+    Rectangle {
+        y: root.lift;
+        border-radius: min(root.radius, self.height / 2);
+        background: ta.has-hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.12);
+        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
+        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        // inset 0 1px 0 rgba(255,255,255,.1)
+        Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: #ffffff1a;
+        }
+        if root.has-icon: Icon {
+            x: 21px;
+            y: (parent.height - self.height) / 2;
+            size: 18px;
+            source: root.icon;
+            colorize: Theme.text-primary;
+        }
+        label := Text {
+            x: 21px + root.lead;
+            height: parent.height;
+            text: root.text;
+            font-size: root.fs;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .skeleton-block::after: pas lo→hi→lo o okresie 2 szerokości przesuwa się o 4 szerokości co 1,4 s (ease-in-out)
+export component Shimmer inherits Rectangle {
+    in property <float> base;
+    in property <float> lo: 0.03;
+    in property <float> hi: 0.08;
+    clip: true;
+    background: Theme.ink-a(base);
+    property <float> p: mod(animation-tick() / 1400ms, 1);
+    property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
+    for k in 3: Rectangle {
+        x: root.width * (4 * root.e - 4 + 2 * k);
+        width: root.width * 2;
+        background: @linear-gradient(90deg, Theme.ink-a(root.lo) 0%, Theme.ink-a(root.hi) 50%, Theme.ink-a(root.lo) 100%);
+    }
+}
+
+// .np-bars: trzy słupki 3 px, scaleY 0,3↔1 co 0,9 s z fazą -0,3 s i -0,6 s; przy pauzie stoją bez odświeżania
+export component NowBars inherits Rectangle {
+    in property <bool> paused;
+    in property <color> tint;
+    width: 3 * 3px + 2 * 2px;
+    height: 12px;
+    property <float> p: paused ? 0 : mod(animation-tick() / 900ms, 1);
+    for k in 3: Rectangle {
+        property <float> q: mod(root.p + k / 3, 1);
+        property <float> u: q < 0.5 ? 2 * q : 2 - 2 * q;
+        property <float> s: 0.3 + 0.7 * (u < 0.5 ? 2 * u * u : 1 - pow(2 - 2 * u, 2) / 2);
+        x: k * 5px;
+        width: 3px;
+        height: root.height * self.s;
+        y: root.height - self.height;
+        border-radius: 1px;
+        background: root.tint;
+    }
+}
+
+// .empty-state-message: wyśrodkowany tytuł 30 px, opis do 420 px, opcjonalnie „Spróbuj ponownie” i link do pobranych
+export component EmptyState inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> retry;
+    callback retried();
+    callback downloads();
+    VerticalLayout {
+        alignment: center;
+        padding-top: 100px;
+        padding-bottom: 100px;
+        padding-left: 40px;
+        padding-right: 40px;
+        spacing: 0;
+        Text {
+            text: root.title;
+            font-size: 30px;
+            font-weight: Theme.fw-heavy;
+            letter-spacing: -0.5px;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        Rectangle { height: 16px; }
+        HorizontalLayout {
+            alignment: center;
+            Text {
+                width: min(420px, root.width - 80px);
+                text: root.desc;
+                font-size: 15px;
+                font-weight: Theme.fw-medium;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+        if root.retry: HorizontalLayout {
+            alignment: center;
+            padding-top: 14px;
+            GhostPill {
+                has-icon: false;
+                pad-y: 8px;
+                radius: 10px * Theme.round;
+                fs: 13px;
+                text: Tr.get("retry", Tr.rev);
+                clicked => { root.retried(); }
+            }
+        }
+        if root.retry: HorizontalLayout {
+            alignment: center;
+            padding-top: 12px;
+            Rectangle {
+                width: link.preferred-width + 16px;
+                height: link.preferred-height + 8px;
+                link := Text {
+                    text: Tr.get("openDownloads", Tr.rev);
+                    font-size: 13px;
+                    color: link-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                }
+                // text-decoration: underline z odstępem 3 px
+                Rectangle {
+                    x: link.x;
+                    y: link.y + link.height - 1px + 3px - 2px;
+                    width: link.width;
+                    height: 1px;
+                    background: link.color;
+                }
+                link-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.downloads(); }
+                }
+            }
+        }
+    }
+}

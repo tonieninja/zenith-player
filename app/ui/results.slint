@@ -1,0 +1,461 @@
+// Wyniki wyszukiwania: SearchResults.tsx (chipy filtrów, najlepszy wynik, lista) z szkieletem i stanami FeedEmpty.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Now } from "player.slint";
+import { Icon, Appear, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, NowBars, EmptyState } from "feed.slint";
+
+export struct ResultItem {
+    id: string,
+    title: string,
+    // wykonawca z „ • odtworzenia” i dopiskiem odcinka
+    sub: string,
+    kind: string,
+    badge: string,
+    explicit: bool,
+    cover: image,
+    has-cover: bool,
+}
+
+export global Results {
+    in property <[string]> chips;
+    in property <int> chip;
+    // 0 szkielet, 1 wyniki, 2 brak wyników, 3 błąd
+    in property <int> state;
+    in property <int> more;
+    in property <bool> has-hero;
+    in property <ResultItem> hero;
+    in property <string> hero-label;
+    in property <[string]> hero-lines;
+    in property <[ResultItem]> rows;
+    in property <bool> filtered-empty;
+    // zmiana przewija stronę na górę (wybór chipa, nowe zapytanie)
+    in property <int> top-rev;
+    callback pick(int);
+    callback open(int, bool);
+    callback hero-open();
+    callback hero-play(string);
+    callback load-more();
+    callback retry();
+    callback downloads();
+    // szerokość bloku tekstu najlepszego wyniku i rozmiar tytułu; Rust łamie tytuł na dwa wiersze
+    callback layout(length, length);
+}
+
+// .search-result-badge w kolorze typu; ogólna plakietka to ink 9%
+component KindBadge inherits Rectangle {
+    in property <string> kind;
+    in property <string> text;
+    property <color> hue: kind == "album" ? #4285f4 : kind == "playlist" ? #0f9d58 : kind == "artist" ? #f4b400
+        : kind == "profile" ? #ab47bc : kind == "podcast" ? #ff5722 : transparent;
+    width: label.preferred-width + 18px;
+    height: label.preferred-height + 6px;
+    border-radius: self.height / 2;
+    background: hue == transparent ? Theme.ink-a(0.09) : hue.with-alpha(kind == "profile" ? 0.2 : 0.18);
+    label := Text {
+        text: root.text;
+        font-size: 10px;
+        font-weight: Theme.fw-heavy;
+        letter-spacing: 0.8px;
+        color: root.hue == transparent ? Theme.ink-a(min(1, 0.65 + Theme.text-boost)) : root.hue.mix(Theme.text-strong, 0.65);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// .search-result-row: 9 px 14 px, okładka 50 px, na hover tło ink 7% i przesunięcie o 3 px w prawo
+component ResultRow inherits Rectangle {
+    in property <ResultItem> item;
+    callback clicked(bool);
+    property <bool> round: item.kind == "artist" || item.kind == "profile";
+    property <bool> current: item.id != "" && item.id == Now.track-id;
+    property <bool> hover: ta.has-hover;
+    height: 9px + 50px + 9px;
+    face := Rectangle {
+        x: root.hover ? 3px : 0;
+        animate x { duration: 160ms; }
+        width: root.width;
+        border-radius: 10px * Theme.round;
+        background: root.hover ? Theme.ink-a(0.07) : transparent;
+        animate background { duration: 160ms; }
+        art := Rectangle {
+            x: 14px;
+            y: 9px;
+            width: 50px;
+            height: 50px;
+            border-radius: root.round ? 25px : 8px * Theme.round;
+            background: Theme.ink-a(0.08);
+            clip: true;
+            if root.item.has-cover: Image {
+                source: root.item.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+            if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
+            // .search-result-play-icon: czarne 45% z ikoną; przy granym utworze widać go stale w kolorze akcentu
+            if !root.round: Rectangle {
+                background: #00000073;
+                opacity: root.hover || root.current ? 1 : 0;
+                animate opacity { duration: 160ms; }
+                if !root.current || root.hover: Icon {
+                    size: 14px;
+                    source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+                    colorize: root.current ? Theme.accent-1 : #ffffff;
+                }
+                if root.current && !root.hover: NowBars {
+                    paused: !Now.playing;
+                    tint: Theme.accent-1;
+                }
+            }
+        }
+        VerticalLayout {
+            x: art.x + art.width + 14px;
+            width: max(0, (badge.visible ? badge.x - 14px : parent.width - 14px) - self.x);
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.item.title;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.current ? Theme.accent-1 : Theme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 0.6 * 12px;
+                if root.item.explicit: Rectangle {
+                    width: 1.6 * 12px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 12px;
+                        tint: Theme.text-secondary;
+                    }
+                }
+                Text {
+                    text: root.item.sub;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+        badge := KindBadge {
+            visible: root.item.badge != "";
+            x: parent.width - 14px - self.width;
+            y: (parent.height - self.height) / 2;
+            kind: root.item.kind;
+            text: root.item.badge;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            // klik w nakładkę okładki odtwarza od razu (hitsPlayIcon)
+            root.clicked(!root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
+                && self.mouse-y >= art.y && self.mouse-y < art.y + art.height);
+        }
+    }
+}
+
+// .hero-section z najlepszym wynikiem: okładka 200 px, plakietka, tytuł w dwóch wierszach, wykonawca i przyciski
+component ResultHero inherits Rectangle {
+    in property <length> vw;
+    in property <ResultItem> item;
+    in property <image> cover;
+    property <bool> round: item.kind == "artist" || item.kind == "profile";
+    property <length> pad-y: clamp(vw * 4%, 24px, 48px);
+    property <length> pad-x: clamp(vw * 3%, 16px, 48px);
+    property <length> fs: clamp(vw * 6%, 46px, 84px);
+    property <length> line-h: fs * 1.05;
+    ap := Appear { }
+    opacity: ap.e;
+    height: max(240px, 2 * pad-y + max(200px, text.preferred-height));
+    changed width => { Results.layout(text.width, root.fs); }
+    changed fs => { Results.layout(text.width, root.fs); }
+    init => { Results.layout(text.width, root.fs); }
+    art := Rectangle {
+        property <float> s: art-ta.has-hover ? 1.04 : 1;
+        animate s { duration: 400ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        x: root.pad-x + (200px - self.width) / 2;
+        y: (root.height - self.height) / 2 + (1 - ap.e) * 16px;
+        width: 200px * self.s;
+        height: self.width;
+        border-radius: root.round ? self.width / 2 : 20px * Theme.round;
+        background: Theme.ink-a(0.03);
+        drop-shadow-offset-y: 20px;
+        drop-shadow-blur: 56px;
+        drop-shadow-color: #000000.with-alpha(0.7 * Theme.shade);
+        Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+            Image {
+                source: root.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+        }
+        // 0 0 0 1px ink 8%
+        Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-radius: parent.border-radius + 1px;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.08);
+        }
+        art-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Results.hero-open(); }
+        }
+    }
+    text := VerticalLayout {
+        x: root.pad-x + 200px + 40px;
+        y: (root.height - self.height) / 2 + (1 - ap.e) * 16px;
+        width: max(0, root.width - self.x - root.pad-x);
+        height: self.preferred-height;
+        spacing: 8px;
+        HorizontalLayout {
+            alignment: start;
+            padding-bottom: 8px;
+            Rectangle {
+                width: badge.preferred-width + 24px;
+                height: badge.preferred-height + 12px;
+                border-radius: 8px * Theme.round;
+                background: @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%);
+                badge := Text {
+                    text: Results.hero-label;
+                    font-size: 11px;
+                    font-weight: Theme.fw-heavy;
+                    letter-spacing: 2px;
+                    color: Theme.text-strong;
+                }
+            }
+        }
+        // line-height 1,05: każda linia w pudełku tej wysokości, glif na środku jak half-leading w CSS
+        title := VerticalLayout {
+            for line in Results.hero-lines: Rectangle {
+                height: root.line-h;
+                Text {
+                    x: 0;
+                    width: min(self.preferred-width, parent.width);
+                    height: parent.height;
+                    text: line;
+                    font-size: root.fs;
+                    font-weight: Theme.fw-black;
+                    letter-spacing: -2px;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                // .hero-title-link:hover: podkreślenie 3 px, 8 px pod linią bazową
+                if title-ta.has-hover: Rectangle {
+                    x: 0;
+                    y: (parent.height + root.fs * 0.72) / 2 + 8px;
+                    width: min(parent.width, probe.preferred-width);
+                    height: 3px;
+                    background: Theme.text-primary;
+                    probe := Text {
+                        visible: false;
+                        text: line;
+                        font-size: root.fs;
+                        font-weight: Theme.fw-black;
+                        letter-spacing: -2px;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding-top: 8px;
+            spacing: 0.6 * 20px;
+            if root.item.explicit: Rectangle {
+                width: 1.6 * 20px;
+                Badge {
+                    y: (parent.height - self.height) / 2;
+                    em: 20px;
+                    tint: Theme.text-secondary;
+                }
+            }
+            Text {
+                text: root.item.sub;
+                font-size: 20px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            padding-top: 24px;
+            spacing: 16px;
+            if root.item.kind == "artist": PlayPill {
+                icon: @image-url("icons/shuffle.svg");
+                text: Tr.get("shuffle", Tr.rev);
+                clicked => { Results.hero-play("shuffle"); }
+            }
+            if root.item.kind == "artist": GhostPill {
+                icon: @image-url("icons/radio.svg");
+                text: Tr.get("artistRadio", Tr.rev);
+                clicked => { Results.hero-play("radio"); }
+            }
+            // profilu nie da się odtworzyć, „Odtwórz” udawałoby, że coś zagra
+            if root.item.kind == "profile": PlayPill {
+                icon: @image-url("icons/user-round.svg");
+                text: Tr.get("openProfile", Tr.rev);
+                clicked => { Results.hero-open(); }
+            }
+            if root.item.kind != "artist" && root.item.kind != "profile": PlayPill {
+                text: Tr.get("play", Tr.rev);
+                clicked => { Results.hero-play("all"); }
+            }
+        }
+    }
+    title-ta := TouchArea {
+        x: text.x;
+        y: text.y + title.y;
+        width: text.width;
+        height: title.height;
+        mouse-cursor: pointer;
+        clicked => { Results.hero-open(); }
+    }
+}
+
+// FeedSkeleton variant="search": hero z blokami tekstu i 8 wierszy listy
+component ResultSkeleton inherits Rectangle {
+    in property <length> vw;
+    in property <length> gutter;
+    property <length> pad-y: clamp(vw * 4%, 24px, 48px);
+    property <length> pad-x: clamp(vw * 3%, 16px, 48px);
+    property <length> fs: clamp(vw * 6%, 46px, 84px);
+    property <length> tw: self.width - 2 * pad-x - 240px;
+    height: max(240px, 2 * pad-y + 200px) + 24px + 8 * 68px + 48px;
+    Shimmer {
+        x: root.pad-x;
+        y: root.pad-y;
+        width: 200px;
+        height: 200px;
+        border-radius: 20px * Theme.round;
+        base: 0.05;
+    }
+    VerticalLayout {
+        x: root.pad-x + 240px;
+        y: root.pad-y + (200px - self.preferred-height) / 2;
+        width: root.tw;
+        spacing: 8px;
+        alignment: start;
+        Shimmer { width: 120px; height: Theme.lh(11px) + 12px; border-radius: 8px * Theme.round; base: 0.05; }
+        Rectangle { height: 0; }
+        Shimmer { width: root.tw * 60%; height: root.fs * 1.05; border-radius: 8px * Theme.round; base: 0.05; }
+        Shimmer { width: root.tw * 30%; height: Theme.lh(20px); border-radius: 8px * Theme.round; base: 0.05; }
+        Rectangle { height: 24px; }
+        Shimmer { width: 130px; height: 44px; border-radius: 22px; base: 0.05; }
+    }
+    for i in 8: Rectangle {
+        x: root.gutter - 14px;
+        y: max(240px, 2 * root.pad-y + 200px) + 24px + i * 68px;
+        width: root.width - 2 * (root.gutter - 14px);
+        height: 68px;
+        Shimmer {
+            x: 14px;
+            y: 10px;
+            width: 48px;
+            height: 48px;
+            border-radius: 8px * Theme.round;
+            lo: 0.04;
+            hi: 0.09;
+        }
+        VerticalLayout {
+            x: 14px + 48px + 14px;
+            width: parent.width - self.x - 14px;
+            alignment: center;
+            spacing: 8px;
+            Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+            HorizontalLayout {
+                alignment: start;
+                Shimmer { width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
+            }
+        }
+    }
+}
+
+export component ResultsView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    scroll := PageScroll {
+        vw: root.vw;
+        more: Results.state == 1 && Results.chip > 0 ? Results.more : 0;
+        pad-bottom: 40px + 120px;
+        load-more => { Results.load-more(); }
+        if Results.state == 0: ResultSkeleton {
+            vw: root.vw;
+            gutter: scroll.gutter;
+        }
+        if Results.state == 2 || Results.state == 3: EmptyState {
+            height: scroll.view-h - 18px - 40px - 120px;
+            title: Results.state == 2 ? Tr.get("noResults", Tr.rev) : Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Results.state == 2 ? Tr.get("noResultsDesc", Tr.rev) : Tr.get("searchFailed", Tr.rev);
+            retry: Results.state == 3;
+            retried => { Results.retry(); }
+            downloads => { Results.downloads(); }
+        }
+        // .mood-chips-container.search-chips: pas chipów przewijany w poziomie, 8 px pod spodem
+        if Results.state == 1 && Results.chips.length > 0: Rectangle {
+            height: 4px + row.preferred-height + 12px + 24px;
+            chips := Flickable {
+                x: scroll.gutter;
+                y: 4px;
+                width: parent.width - 2 * scroll.gutter;
+                // pas ma 12 px pod chipami, żeby cień chipu na hover nie był ucięty
+                height: row.preferred-height + 12px;
+                viewport-width: row.preferred-width;
+                viewport-height: self.height;
+                mouse-drag-pan-enabled: false;
+                row := HorizontalLayout {
+                    y: 0;
+                    alignment: start;
+                    spacing: 10px;
+                    height: self.preferred-height;
+                    for c[i] in Results.chips: Chip {
+                        text: c;
+                        active: i == Results.chip;
+                        clicked => {
+                            if i != Results.chip {
+                                Results.pick(i);
+                            }
+                        }
+                    }
+                }
+            }
+            // mask-image: ostatnie 48 px pasa gaśnie, póki jest dokąd przewinąć
+            if chips.viewport-x > chips.width - chips.viewport-width: Rectangle {
+                x: chips.x + chips.width - 48px;
+                y: chips.y;
+                width: 48px;
+                height: chips.height;
+                background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+            }
+        }
+        if Results.state == 1 && Results.has-hero: Rectangle {
+            height: hero.height + 24px;
+            hero := ResultHero {
+                y: 0;
+                vw: root.vw;
+                item: Results.hero;
+                cover: Results.hero.cover;
+            }
+        }
+        if Results.state == 1: VerticalLayout {
+            padding-left: scroll.gutter - 14px;
+            padding-right: scroll.gutter - 14px;
+            for r[i] in Results.rows: ResultRow {
+                item: r;
+                clicked(play) => { Results.open(i, play); }
+            }
+            if Results.filtered-empty && Results.more == 0: EmptyState {
+                title: Tr.get("noResults", Tr.rev);
+                desc: Tr.get("noResultsDesc", Tr.rev);
+            }
+        }
+    }
+    property <int> top-rev: Results.top-rev;
+    changed top-rev => { scroll.to-top(); }
+}

@@ -1,0 +1,557 @@
+// Wyniki wyszukiwania w oknie natywnym: stan SearchResults.tsx i zakładki search z FeedView.
+use crate::covers::{self, Size};
+use crate::ui::{AppWindow, Find, Nav, ResultItem, Results};
+use serde_json::Value;
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use zenith_player_lib::{self as zp, cover_cache};
+
+// bez filtra lista pokazuje najwyżej tyle pozycji ze wszystkich sekcji
+const ALL_MAX: usize = 48;
+
+#[derive(Default)]
+struct St {
+    query: String,
+    // 0 szkielet, 1 wyniki, 2 brak wyników, 3 błąd; jak Results.state
+    state: i32,
+    seq: u64,
+    sections: Vec<Value>,
+    // tytuł i params chipa filtra
+    chips: Vec<(String, String)>,
+    filter: Option<usize>,
+    items: Vec<Value>,
+    next: Option<String>,
+    // 0 koniec, 1 jest dalej, 2 wczytuje, 3 błąd; jak PageScroll.more
+    more: i32,
+    shown: Vec<Value>,
+    hero: Option<Value>,
+    thumbs: HashMap<String, Image>,
+    hero_box: (f32, f32),
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::default();
+    static ROWS: Rc<VecModel<ResultItem>> = Rc::new(VecModel::default());
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or("").to_string()
+}
+
+/// trackTypeLabel: odcinek ma audycję (`show`), reszta etykietę swojego typu.
+fn type_label(t: &Value) -> String {
+    let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
+        (true, _) => "typeEpisode",
+        (_, "album") => "typeAlbum",
+        (_, "playlist") => "typePlaylist",
+        (_, "artist") => "typeArtist",
+        (_, "profile") => "typeProfile",
+        (_, "podcast") => "typePodcast",
+        _ => "typeTrack",
+    };
+    tr(key).to_uppercase()
+}
+
+/// Podpis wiersza: wykonawca, „ • odtworzenia” i dopisek odcinka.
+fn subtitle(t: &Value) -> String {
+    let mut out = s(t, "artist");
+    for k in ["playCount", "note"] {
+        let v = s(t, k);
+        if !v.is_empty() && (k == "playCount" || t.get("show").is_some()) {
+            out.push_str(" • ");
+            out.push_str(&v);
+        }
+    }
+    out
+}
+
+/// Wiersze do pokazania: bez filtra spłaszczone sekcje bez najlepszego wyniku, z filtrem jego strony.
+fn shown_of(st: &St) -> Vec<Value> {
+    if st.filter.is_some() {
+        return st.items.clone();
+    }
+    let hero = st.hero.as_ref().map(|h| s(h, "id"));
+    st.sections
+        .iter()
+        .flat_map(|sec| sec["items"].as_array().into_iter().flatten())
+        .filter(|i| hero.as_deref() != Some(i["id"].as_str().unwrap_or("")))
+        .take(ALL_MAX)
+        .cloned()
+        .collect()
+}
+
+fn item_of(t: &Value, badge: String, thumbs: &HashMap<String, Image>) -> ResultItem {
+    let url = covers::url(t, Size::Small);
+    let cover = thumbs.get(&url);
+    ResultItem {
+        id: s(t, "id").into(),
+        title: s(t, "title").into(),
+        sub: subtitle(t).into(),
+        kind: t["type"].as_str().unwrap_or("track").into(),
+        badge: badge.into(),
+        explicit: t["explicit"].as_bool().unwrap_or(false),
+        has_cover: cover.is_some(),
+        cover: cover.cloned().unwrap_or_default(),
+    }
+}
+
+fn scale() -> f32 {
+    let mut f = 1.0;
+    with_window(|w| f = w.window().scale_factor());
+    f
+}
+
+/// Przelicza listę i najlepszy wynik po zmianie stanu, dociąga brakujące okładki.
+fn render(w: &AppWindow) {
+    let r = w.global::<Results>();
+    let px = (50.0 * scale()).round().max(1.0) as u32;
+    let (rows, hero, want) = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.shown = shown_of(&st);
+        // w liście jednego filtra wszystkie wiersze mają ten sam typ, więc plakietka nic by nie mówiła
+        let first = st.items.first().map(|i| i["type"].clone());
+        let mixed =
+            st.filter.is_none() || st.items.iter().any(|i| Some(&i["type"]) != first.as_ref());
+        let rows: Vec<ResultItem> = st
+            .shown
+            .iter()
+            .map(|t| {
+                item_of(
+                    t,
+                    if mixed { type_label(t) } else { String::new() },
+                    &st.thumbs,
+                )
+            })
+            .collect();
+        let want: Vec<String> = st
+            .shown
+            .iter()
+            .map(|t| covers::url(t, Size::Small))
+            .filter(|u| !st.thumbs.contains_key(u))
+            .collect();
+        let hero = st.hero.clone().filter(|_| st.filter.is_none());
+        (rows, hero, want)
+    });
+    ROWS.with(|m| m.set_vec(rows));
+    r.set_has_hero(hero.is_some());
+    if let Some(h) = &hero {
+        let old = r.get_hero();
+        let mut item = item_of(h, String::new(), &HashMap::new());
+        item.sub = s(h, "artist").into();
+        if old.id == item.id {
+            (item.cover, item.has_cover) = (old.cover, old.has_cover);
+        }
+        r.set_hero(item);
+    }
+    let mut asked = HashSet::new();
+    for url in want {
+        if asked.insert(url.clone()) {
+            fetch(url, px);
+        }
+    }
+}
+
+fn fetch(url: String, px: u32) {
+    zp::rt::spawn(async move {
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url.clone())
+                .await
+                .ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let img = Image::from_rgb8(buf);
+            let urls: Vec<String> = ST.with(|st| {
+                let mut st = st.borrow_mut();
+                st.thumbs.insert(url.clone(), img.clone());
+                st.shown
+                    .iter()
+                    .map(|t| covers::url(t, Size::Small))
+                    .collect()
+            });
+            ROWS.with(|m| {
+                for (i, u) in urls.iter().enumerate() {
+                    if *u == url {
+                        if let Some(mut r) = m.row_data(i) {
+                            (r.cover, r.has_cover) = (img.clone(), true);
+                            m.set_row_data(i, r);
+                        }
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn hero_cover(t: &Value, seq: u64) {
+    let px = (200.0 * scale()).round().max(1.0) as u32;
+    let url = covers::url(t, Size::Big);
+    zp::rt::spawn(async move {
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url).await.ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| {
+                let r = w.global::<Results>();
+                let mut h = r.get_hero();
+                h.cover = Image::from_rgb8(buf);
+                h.has_cover = true;
+                r.set_hero(h);
+            });
+        });
+    });
+}
+
+// tytuł najlepszego wyniku w dwóch wierszach (-webkit-line-clamp: 2); Text Slinta nie ma line-height 1,05
+fn hero_lines(w: &AppWindow) {
+    let (bw, size) = ST.with(|st| st.borrow().hero_box);
+    let title = ST.with(|st| st.borrow().hero.as_ref().map(|h| s(h, "title")));
+    let (Some(title), true) = (title, bw > 0.0 && size > 0.0) else {
+        return;
+    };
+    w.set_probe_size(size);
+    w.set_probe_weight(900);
+    w.set_probe_spacing(-2.0);
+    let lines = crate::home::wrap(&title, bw, |t| {
+        w.set_probe_text(t.into());
+        w.get_probe_w()
+    });
+    let lines: Vec<SharedString> = crate::playerview::clamp_lines(lines, 2)
+        .into_iter()
+        .map(Into::into)
+        .collect();
+    w.global::<Results>()
+        .set_hero_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+fn set_state(w: &AppWindow, state: i32) {
+    ST.with(|st| st.borrow_mut().state = state);
+    w.global::<Results>().set_state(state);
+}
+
+fn set_more(w: &AppWindow, more: i32) {
+    ST.with(|st| st.borrow_mut().more = more);
+    let r = w.global::<Results>();
+    r.set_more(more);
+    r.set_filtered_empty(ST.with(|st| st.borrow().items.is_empty()));
+}
+
+/// Otwiera wyniki zapytania; to samo zapytanie z gotowymi wynikami zostaje bez ponownego pytania.
+pub fn open(w: &AppWindow, query: &str) {
+    w.global::<Find>().set_text(query.into());
+    let same = ST.with(|st| {
+        let st = st.borrow();
+        st.query == query && matches!(st.state, 1 | 2)
+    });
+    if same {
+        return;
+    }
+    search(w, query.to_string());
+}
+
+fn search(w: &AppWindow, query: String) {
+    let seq = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let thumbs = std::mem::take(&mut st.thumbs);
+        *st = St {
+            query: query.clone(),
+            seq: st.seq + 1,
+            // okładki tych samych pozycji wracają przy ponownym wyszukiwaniu, reszta odpada z nowym stanem
+            thumbs: if thumbs.len() > 400 {
+                HashMap::new()
+            } else {
+                thumbs
+            },
+            ..St::default()
+        };
+        st.seq
+    });
+    let r = w.global::<Results>();
+    set_state(w, 0);
+    r.set_chips(ModelRc::default());
+    r.set_chip(0);
+    r.set_has_hero(false);
+    r.set_hero(ResultItem::default());
+    r.set_hero_lines(ModelRc::default());
+    r.set_top_rev(r.get_top_rev() + 1);
+    ROWS.with(|m| m.set_vec(Vec::new()));
+    zp::rt::spawn(async move {
+        let page = zp::innertube::search_page_native(query).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| shown_page(w, page, seq));
+        });
+    });
+}
+
+fn shown_page(w: &AppWindow, page: Result<Value, String>, seq: u64) {
+    let page = match page {
+        Ok(p) => p,
+        Err(e) => {
+            zp::diag::warn(format!("[native] search: {e}"));
+            set_state(w, 3);
+            return;
+        }
+    };
+    let sections: Vec<Value> = page["sections"].as_array().cloned().unwrap_or_default();
+    let chips: Vec<(String, String)> = page["chips"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| (s(c, "title"), s(c, "params")))
+        .collect();
+    let hero = sections
+        .first()
+        .and_then(|s| s["items"].as_array()?.first().cloned());
+    let label = match sections.first().map(|sec| s(sec, "title")) {
+        Some(t) if t == tr("searchGuess") => tr("searchGuess"),
+        _ => tr("bestResult"),
+    };
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.sections = sections;
+        st.chips = chips.clone();
+        st.hero = hero.clone();
+    });
+    let r = w.global::<Results>();
+    let titles: Vec<SharedString> = std::iter::once(tr("searchAll"))
+        .chain(chips.into_iter().map(|c| c.0))
+        .map(Into::into)
+        .collect();
+    r.set_chips(ModelRc::new(VecModel::from(titles)));
+    r.set_hero_label(label.to_uppercase().into());
+    if let Some(h) = &hero {
+        hero_cover(h, seq);
+    }
+    let empty = ST.with(|st| {
+        st.borrow()
+            .sections
+            .iter()
+            .all(|s| s["items"].as_array().is_none_or(Vec::is_empty))
+    });
+    set_state(w, if empty { 2 } else { 1 });
+    render(w);
+    hero_lines(w);
+}
+
+fn pick_chip(i: usize) {
+    with_window(|w| {
+        let r = w.global::<Results>();
+        r.set_chip(i as i32);
+        r.set_top_rev(r.get_top_rev() + 1);
+        let filter = i.checked_sub(1);
+        ST.with(|st| {
+            let mut st = st.borrow_mut();
+            st.seq += 1;
+            st.filter = filter;
+            st.items.clear();
+            st.next = None;
+        });
+        set_more(w, 0);
+        render(w);
+        if filter.is_some() {
+            load(w, None);
+        }
+    });
+}
+
+/// searchFilterPage: jedna strona filtra; z tokenem dokleja bez powtórzeń.
+fn load(w: &AppWindow, token: Option<String>) {
+    let Some((query, params, seq)) = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let (_, params) = st.chips.get(st.filter?)?.clone();
+        st.seq += 1;
+        Some((st.query.clone(), params, st.seq))
+    }) else {
+        return;
+    };
+    set_more(w, 2);
+    zp::rt::spawn(async move {
+        let page = zp::innertube::search_filter_native(query, params, token.clone()).await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) != seq {
+                return;
+            }
+            with_window(|w| match page {
+                Ok(p) => {
+                    let next = ST.with(|st| {
+                        let mut st = st.borrow_mut();
+                        let seen: HashSet<String> = st.items.iter().map(|i| s(i, "id")).collect();
+                        let fresh = p["items"].as_array().into_iter().flatten();
+                        let fresh: Vec<Value> = match token {
+                            None => fresh.cloned().collect(),
+                            Some(_) => fresh
+                                .filter(|i| !seen.contains(&s(i, "id")))
+                                .cloned()
+                                .collect(),
+                        };
+                        if token.is_none() {
+                            st.items = fresh;
+                        } else {
+                            st.items.extend(fresh);
+                        }
+                        // ten sam token drugi raz zapętliłby doczytywanie na końcu listy
+                        st.next = p["next"]
+                            .as_str()
+                            .map(str::to_string)
+                            .filter(|n| Some(n) != token.as_ref());
+                        st.next.is_some()
+                    });
+                    render(w);
+                    set_more(w, if next { 1 } else { 0 });
+                }
+                Err(e) => {
+                    zp::diag::warn(format!("[native] search filter: {e}"));
+                    set_more(w, 3);
+                }
+            });
+        });
+    });
+}
+
+fn load_more() {
+    with_window(|w| {
+        let (more, next, has) = ST.with(|st| {
+            let st = st.borrow();
+            (st.more, st.next.clone(), !st.items.is_empty())
+        });
+        match more {
+            1 if next.is_some() => load(w, next),
+            3 => load(w, if has { next } else { None }),
+            _ => {}
+        }
+    });
+}
+
+/// handleItemClick: lista sekcji, do której należy pozycja, albo strona filtra.
+fn open_row(i: usize, _play: bool) {
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        let t = st.shown.get(i)?.clone();
+        if let Some(f) = st.filter {
+            return Some((t, st.items.clone(), st.chips.get(f)?.0.clone()));
+        }
+        let owner = st.sections.iter().find(|sec| {
+            sec["items"]
+                .as_array()
+                .is_some_and(|it| it.iter().any(|x| x["id"] == t["id"]))
+        })?;
+        let items = owner["items"].as_array().cloned().unwrap_or_default();
+        Some((t, items, s(owner, "title")))
+    });
+    // shortcut: `play` przy albumie i playliście odtworzy całość, gdy dojdzie strona kolekcji (etap 2)
+    if let Some((t, list, title)) = picked {
+        crate::home::pick(&t, &list, &title);
+    }
+}
+
+fn open_hero(play: bool) {
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        let sec = st.sections.first()?;
+        Some((
+            st.hero.clone()?,
+            sec["items"].as_array().cloned().unwrap_or_default(),
+            s(sec, "title"),
+        ))
+    });
+    // shortcut: wykonawca i profil (otwarcie, losowanie, radio) czekają na stronę wykonawcy (etap 2)
+    if let Some((t, list, title)) = picked {
+        let _ = play;
+        crate::home::pick(&t, &list, &title);
+    }
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let r = w.global::<Results>();
+    r.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
+    r.on_pick(|i| pick_chip(i.max(0) as usize));
+    r.on_open(|i, play| open_row(i.max(0) as usize, play));
+    r.on_hero_open(|| open_hero(false));
+    r.on_hero_play(|_mode| open_hero(true));
+    r.on_load_more(load_more);
+    r.on_retry(|| {
+        with_window(|w| {
+            let q = ST.with(|st| st.borrow().query.clone());
+            search(w, q);
+        })
+    });
+    let weak = w.as_weak();
+    r.on_downloads(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Nav>().invoke_go("downloads".into());
+        }
+    });
+    r.on_layout(|bw, size| {
+        let old = ST.with(|s| std::mem::replace(&mut s.borrow_mut().hero_box, (bw, size)));
+        if (old.0 - bw).abs() > 0.5 || (old.1 - size).abs() > 0.01 {
+            with_window(hero_lines);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn all_view_skips_the_hero_and_caps_the_list() {
+        let items: Vec<Value> = (0..60)
+            .map(|i| json!({ "id": format!("v{i}"), "type": "track" }))
+            .collect();
+        let st = St {
+            sections: vec![
+                json!({ "title": "Top", "items": items[..1] }),
+                json!({ "title": "Songs", "items": items[1..] }),
+            ],
+            hero: Some(items[0].clone()),
+            ..St::default()
+        };
+        let shown = shown_of(&st);
+        assert_eq!(shown.len(), ALL_MAX);
+        assert_eq!(shown[0]["id"], "v1");
+    }
+
+    #[test]
+    fn subtitle_adds_plays_and_only_an_episode_note() {
+        let song = json!({ "artist": "A", "playCount": "1M plays", "note": "x" });
+        assert_eq!(subtitle(&song), "A • 1M plays");
+        let ep = json!({ "artist": "Show", "note": "Dec 1 • 40 min", "show": "MPSP" });
+        assert_eq!(subtitle(&ep), "Show • Dec 1 • 40 min");
+    }
+}

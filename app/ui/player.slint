@@ -4,6 +4,8 @@ import { Theme } from "theme.slint";
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
     in property <bool> has-track;
+    // id grającego utworu: wiersze i karty z tym id pokazują słupki zamiast ikony odtwarzania
+    in property <string> track-id;
     in property <string> title;
     in property <string> artist;
     in property <string> from;

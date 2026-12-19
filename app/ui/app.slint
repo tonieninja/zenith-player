@@ -10,10 +10,11 @@ import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
+import { ResultsView, Results, ResultItem } from "results.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -226,6 +227,14 @@ export component AppWindow inherits Window {
         background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
     }
     if Nav.tab == "home": HomeView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+    }
+    if Nav.tab == "search": ResultsView {
         x: root.sidebar-w;
         y: Theme.titlebar-h;
         width: root.width - root.sidebar-w;

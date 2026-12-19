@@ -181,6 +181,7 @@ fn refresh(w: &AppWindow) -> Duration {
     if changed {
         now.set_has_track(track.is_object());
         now.set_title(track["title"].as_str().unwrap_or("").into());
+        now.set_track_id(id.as_str().into());
         now.set_artist(track["artist"].as_str().unwrap_or("").into());
         let from = headless::plan_value("playingFrom");
         now.set_from(from.as_str().unwrap_or("").into());
