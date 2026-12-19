@@ -383,6 +383,7 @@ fn set_shelves(sections: Vec<Value>) {
                 strap: s(x, "strapline").to_uppercase(),
                 more: x["more"].clone(),
                 video: crate::home::is_video(&items),
+                // shortcut: sekcja „list” (kolumny po 4 utwory w FeedCarousel) idzie jako karty, do zmiany z półką-listą
                 grid: x["layout"] == "grid",
                 items,
                 start: 0,
