@@ -1,11 +1,17 @@
 // Pasek odtwarzacza 1:1 z src/components/player/PlayerBar.tsx i src/styles/playerBar.css.
 import { Theme } from "theme.slint";
+import { Menu } from "menu.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
     in property <bool> has-track;
     // id grającego utworu: wiersze i karty z tym id pokazują słupki zamiast ikony odtwarzania
     in property <string> track-id;
+    // wyłącznik czasowy: włączony i minuty do końca przy odliczaniu (pusty napis po utworze lub kolejce)
+    in property <bool> sleep-on;
+    in property <string> sleep-left;
+    // menu przy przycisku: nazwa i prostokąt przycisku w oknie
+    callback menu(string, length, length, length, length);
     in property <string> title;
     in property <string> artist;
     in property <string> from;
@@ -102,18 +108,29 @@ component ExtraButton inherits Rectangle {
     in property <length> size: 20px;
     in property <length> pad: 4px;
     in property <bool> active;
+    // .sleep-left: liczba za ikoną, odstęp 3 px
+    in property <string> badge;
     out property <bool> hover: ta.has-hover;
     in property <color> tint: active ? Theme.accent-1 : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
     callback clicked();
-    width: size + 2 * pad;
+    width: size + 2 * pad + (badge != "" ? 3px + num.preferred-width : 0);
     height: size + 2 * pad;
     border-radius: 8px * Theme.round;
     Icon {
         source: icon;
-        box: root.width;
+        box: root.size + 2 * root.pad;
         size: root.size;
         colorize: root.tint;
         animate colorize { duration: 200ms; }
+    }
+    num := Text {
+        visible: root.badge != "";
+        x: root.pad + root.size + 3px;
+        text: root.badge;
+        font-size: 12px;
+        font-weight: Theme.fw-bold;
+        color: root.tint;
+        vertical-alignment: center;
     }
     ta := TouchArea {
         mouse-cursor: pointer;
@@ -459,8 +476,10 @@ export component PlayerBar inherits Rectangle {
             clicked => { Now.action("effects"); }
         }
         ExtraButton {
-            icon: @image-url("icons/moon.svg");
-            clicked => { Now.action("sleep"); }
+            icon: Now.sleep-on ? @image-url("icons/moon-fill.svg") : @image-url("icons/moon.svg");
+            active: Now.sleep-on || (Menu.open && Menu.owner == "sleep");
+            badge: Now.sleep-left;
+            clicked => { Now.menu("sleep", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         ExtraButton {
             icon: @image-url("icons/cast.svg");

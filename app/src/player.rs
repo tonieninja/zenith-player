@@ -235,6 +235,19 @@ fn refresh(w: &AppWindow) -> Duration {
     let volume = na::master_volume() as f32;
     set_if(now.get_volume() != volume, || now.set_volume(volume));
     set_if(now.get_muted() != snap.muted, || now.set_muted(snap.muted));
+    let (after, left) = na::sleep_now();
+    let sleep_on = after.is_some() || left > 0;
+    // sleepSecondsLeft / 60 w górę, jak .sleep-left
+    let mins = match after {
+        None if left > 0 => left.div_ceil(60).to_string(),
+        _ => String::new(),
+    };
+    set_if(now.get_sleep_on() != sleep_on, || {
+        now.set_sleep_on(sleep_on)
+    });
+    set_if(now.get_sleep_left() != mins.as_str(), || {
+        now.set_sleep_left(mins.into())
+    });
     let shuffle = headless::plan_value("shuffle").as_bool().unwrap_or(false);
     set_if(now.get_shuffle() != shuffle, || now.set_shuffle(shuffle));
     let mode = headless::plan_value("loopMode");
@@ -311,6 +324,53 @@ fn on_action(a: &str) {
     poke();
 }
 
+const SLEEP_MINUTES: [u64; 5] = [15, 30, 45, 60, 90];
+
+/// SleepTimerButton: minuty, po utworze, na końcu kolejki; „Wyłącz” tylko przy włączonym.
+fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("sleep") {
+        return crate::menu::close(w);
+    }
+    let t = zp::i18n::current();
+    let item = |key: String, label: String, danger: bool| crate::ui::MenuItem {
+        key: key.into(),
+        label: label.into(),
+        danger,
+        ..Default::default()
+    };
+    let mut items: Vec<_> = SLEEP_MINUTES
+        .iter()
+        .map(|m| {
+            item(
+                m.to_string(),
+                format!("{m} {}", t.get("minutesShort")),
+                false,
+            )
+        })
+        .collect();
+    items.push(item("track".into(), t.get("sleepAfterTrack").into(), false));
+    items.push(item("queue".into(), t.get("sleepAtQueueEnd").into(), false));
+    let (after, left) = na::sleep_now();
+    if after.is_some() || left > 0 {
+        items.push(item("off".into(), t.get("sleepOff").into(), true));
+    }
+    crate::menu::open(w, "sleep", anchor, items, |_, key| {
+        let v = match key {
+            "track" | "queue" => serde_json::json!({ "kind": key }),
+            "off" => serde_json::Value::Null,
+            m => {
+                let now_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                let mins: u64 = m.parse().unwrap_or(0);
+                serde_json::json!({ "kind": "time", "endsAt": now_ms + mins * 60_000 })
+            }
+        };
+        na::set_sleep_native(v);
+        poke();
+    });
+}
+
 fn set_volume(v: f64, commit: bool) {
     let v = v.clamp(0.0, 1.0);
     if commit {
@@ -344,6 +404,12 @@ pub fn install(w: &AppWindow, measuring: bool) {
     );
     set_glows(w);
     now.on_action(|a| on_action(&a));
+    let weak = w.as_weak();
+    now.on_menu(move |id, x, y, wd, h| {
+        if let (Some(w), "sleep") = (weak.upgrade(), id.as_str()) {
+            sleep_menu(&w, [x, y, wd, h]);
+        }
+    });
     now.on_seek(|f| {
         let d = na::zaudio_snapshot().d.unwrap_or(0.0);
         headless::api_command(&serde_json::json!({ "cmd": "seek", "value": f as f64 * d }));

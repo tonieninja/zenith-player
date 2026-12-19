@@ -405,6 +405,7 @@ mod tests {
             label: "l".into(),
             hint: hint.into(),
             mark: false,
+            danger: false,
         };
         // z wzorca: sekcja 25, wiersze 33 i 50, druga sekcja 29, ramka i padding 14
         let items = [it("A", ""), it("A", "h"), it("B", "")];

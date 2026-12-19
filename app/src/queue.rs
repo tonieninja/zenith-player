@@ -859,6 +859,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         label: tr(label).into(),
         hint: "".into(),
         mark: false,
+        danger: false,
     };
     let mut items = Vec::new();
     if len > 0 {

@@ -659,6 +659,7 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
                 .into(),
                 hint: hint.join(" • ").into(),
                 mark: &selected == p,
+                danger: false,
             }
         })
         .collect();
@@ -668,6 +669,7 @@ fn source_items() -> Vec<crate::ui::MenuItem> {
         label: t.get("lyricsSearch").into(),
         hint: "".into(),
         mark: false,
+        danger: false,
     });
     items
 }
