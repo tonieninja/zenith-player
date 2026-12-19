@@ -7,13 +7,13 @@ export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
-import { SearchBox, Find } from "search.slint";
+import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { ResultsView, Results, ResultItem } from "results.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Find, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 component Pill inherits Rectangle {
     in property <image> icon;
@@ -110,6 +110,7 @@ component TitleBar inherits Rectangle {
         x: root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
         y: (parent.height - 1px - self.height) / 2;
     }
+    out property <length> search-bottom: search.y + search.height;
     actions := HorizontalLayout {
         x: root.width - self.width;
         y: 0;
@@ -274,6 +275,15 @@ export component AppWindow inherits Window {
         toggle-maximize => { root.toggle-maximize(); }
         close-window => { root.close-window(); }
     }
+    sug := SuggestList {
+        visible: Find.open && Find.rows.length > 0;
+        x: bar.search-x;
+        y: bar.search-bottom + 8px;
+        width: max(bar.search-w, min(420px, root.width - 24px));
+        max-h: min(540px, root.height - Theme.titlebar-h - 24px);
+    }
+    out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
+    out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
     menu := MenuLayer {
         x: 0;
         y: 0;

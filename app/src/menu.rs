@@ -63,6 +63,7 @@ pub fn install(w: &AppWindow) {
                 if anchor.is_some_and(|a| !inside(a) && !inside(panel(&w))) {
                     close(&w);
                 }
+                crate::suggest::press(&w, x, y);
             }
             WindowEvent::Resized(_) => close(&w),
             _ => {}

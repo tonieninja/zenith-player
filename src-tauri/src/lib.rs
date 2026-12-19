@@ -35,6 +35,7 @@ mod known;
 mod lastfm;
 mod library;
 pub use db::db_rate;
+pub use known::db_known;
 pub use library::today_local;
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 mod link_import;
