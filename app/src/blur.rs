@@ -47,6 +47,19 @@ fn transpose(src: &[f32], w: usize, h: usize) -> Vec<f32> {
     out
 }
 
+pub fn gauss_row(src: &[f32], sigma: f32) -> Vec<f32> {
+    let mut a = src.to_vec();
+    if sigma < 0.5 {
+        return a;
+    }
+    let mut b = vec![0.0; a.len()];
+    for s in boxes(sigma) {
+        box_rows(&a, &mut b, a.len(), 1, s);
+        std::mem::swap(&mut a, &mut b);
+    }
+    a
+}
+
 pub fn gauss(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     if sigma < 0.5 {
         return src.to_vec();

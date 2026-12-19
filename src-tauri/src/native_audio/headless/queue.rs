@@ -124,6 +124,10 @@ pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }
 
+pub fn set_plan_value(key: &str, v: Value) {
+    h(|h| h.plan[key] = v);
+}
+
 pub fn upcoming(n: usize) -> (usize, Vec<Value>) {
     h(|h| {
         let i = index(&h.plan);

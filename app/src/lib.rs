@@ -15,6 +15,7 @@ pub mod lyricsview;
 pub mod menu;
 pub mod player;
 pub mod playerview;
+pub mod queue;
 pub mod shell;
 pub mod shot;
 pub mod theme;

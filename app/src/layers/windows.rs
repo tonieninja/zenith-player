@@ -92,7 +92,7 @@ impl Compositor {
         // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem
         unsafe {
             let visual = self.dev.CreateVisual()?;
-            self.top.AddVisual(&visual, true, None)?;
+            self.top.AddVisual(&visual, false, None)?;
             Ok(Node {
                 visual,
                 scale: None,
@@ -101,6 +101,33 @@ impl Compositor {
                 surface: None,
             })
         }
+    }
+
+    pub fn clip_content(&self, right: f32, slide: Option<&IDCompositionAnimation>) -> Result<()> {
+        // SAFETY: jak w `group`
+        unsafe {
+            let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
+            clip.SetLeft2(-1e6)?;
+            clip.SetTop2(-1e6)?;
+            match slide {
+                Some(a) => clip.SetRight(a)?,
+                None => clip.SetRight2(right)?,
+            }
+            clip.SetBottom2(1e6)?;
+            self.root.SetClip(&clip)
+        }
+    }
+
+    pub fn fade_content(&self, a: &IDCompositionAnimation) -> Result<()> {
+        let v: IDCompositionVisual3 = self.root.cast()?;
+        // SAFETY: wizual i animacja z tego urządzenia
+        unsafe { v.SetOpacity(a) }
+    }
+
+    pub fn content_opacity(&self, o: f32) -> Result<()> {
+        let v: IDCompositionVisual3 = self.root.cast()?;
+        // SAFETY: jak wyżej
+        unsafe { v.SetOpacity2(o) }
     }
 
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {

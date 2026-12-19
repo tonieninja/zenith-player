@@ -10,7 +10,8 @@ import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, Comments, ComRow } from "playerview.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow, RelRow, Lyrics, Comments, ComRow }
+import { Queue, QRow, QueueLayer } from "queue.slint";
+export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Playing, UpRow, RelRow, Lyrics, Comments, ComRow, Queue, QRow }
 
 component Pill inherits Rectangle {
     in property <image> icon;
@@ -244,6 +245,14 @@ export component AppWindow inherits Window {
         width: root.width - root.sidebar-w;
         height: root.player-h;
         vw: root.width;
+    }
+    if Queue.open: QueueLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        top: Theme.titlebar-h;
+        bottom: root.player-h;
     }
     bar := TitleBar {
         x: 0;
