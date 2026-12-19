@@ -335,3 +335,49 @@ test('comments', async ({ app }) => {
   );
   writeFileSync(join(OUT, 'player-comments-1280x800.json'), JSON.stringify(boxes, null, 1));
 });
+
+test('queue drawer', async ({ app }) => {
+  const { page } = app;
+  await page.locator('.onboarding-btn.primary').waitFor({ timeout: 15_000 });
+  await passOnboarding(page);
+  await muteVolume(page);
+  await stubLyrics(page, []);
+  await app.open(['First', 'Second', 'Third', 'Fourth'].map((t) => silentTrack(dir, t, 120)));
+  await expect(page.locator('.player-bar')).toContainText('First');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.locator('.queue-toggle-btn').click();
+  await expect(page.locator('.queue-drawer-item').first()).toBeVisible();
+  await page.mouse.move(640, 300);
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: join(OUT, 'queue-drawer-1280x800.png'), animations: 'disabled' });
+  const boxes = await page.evaluate(() =>
+    [
+      '.queue-drawer',
+      '.queue-drawer-head',
+      '.queue-drawer-head h2',
+      '.queue-drawer-summary',
+      '.queue-clear-btn',
+      '.queue-drawer-more',
+      '.queue-drawer-close',
+      '.queue-drawer-hint',
+      '.queue-drawer-list',
+      '.queue-section',
+      '.queue-drawer-item',
+      '.queue-drag-handle',
+      '.queue-drawer-select',
+      '.queue-drawer-item .up-next-cover',
+      '.queue-drawer-item .up-next-title',
+      '.queue-drawer-item .up-next-artist',
+      '.queue-remove-btn',
+      '.queue-drawer-foot',
+      '.queue-drawer-foot .plugin-setting-label span',
+      '.queue-drawer-foot .plugin-toggle',
+    ].flatMap((sel) =>
+      [...document.querySelectorAll(sel)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [sel, r.x, r.y, r.width, r.height];
+      })
+    )
+  );
+  writeFileSync(join(OUT, 'queue-drawer-1280x800.json'), JSON.stringify(boxes, null, 1));
+});

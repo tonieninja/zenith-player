@@ -97,12 +97,13 @@ impl Compositor {
         unsafe { parent.visual.AddVisual(visual, true, &over.visual) }
     }
 
-    /// Grupa nakładek nad całą treścią kompozytora.
+    /// Grupa nakładek nad całą treścią kompozytora; nowsza leży nad starszymi (menu nad szufladą kolejki).
     pub fn overlay(&self) -> Result<Node> {
-        // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem
+        // SAFETY: wizual z tego urządzenia, `top` żyje razem z kompozytorem; insertAbove = false bez
+        // referencji kładzie go nad całym rodzeństwem
         unsafe {
             let visual = self.dev.CreateVisual()?;
-            self.top.AddVisual(&visual, true, None)?;
+            self.top.AddVisual(&visual, false, None)?;
             Ok(Node {
                 visual,
                 scale: None,
@@ -111,6 +112,35 @@ impl Compositor {
                 surface: None,
             })
         }
+    }
+
+    /// Treść pod nakładkami (szyna tekstu) przycięta z prawej do `right` px okna albo do krawędzi z animacji `slide`.
+    pub fn clip_content(&self, right: f32, slide: Option<&IDCompositionAnimation>) -> Result<()> {
+        // SAFETY: jak w `group`
+        unsafe {
+            let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
+            clip.SetLeft2(-1e6)?;
+            clip.SetTop2(-1e6)?;
+            match slide {
+                Some(a) => clip.SetRight(a)?,
+                None => clip.SetRight2(right)?,
+            }
+            clip.SetBottom2(1e6)?;
+            self.root.SetClip(&clip)
+        }
+    }
+
+    /// Krycie całej treści pod nakładkami; tło szuflady kolejki przyciemnia też szynę tekstu.
+    pub fn fade_content(&self, a: &IDCompositionAnimation) -> Result<()> {
+        let v: IDCompositionVisual3 = self.root.cast()?;
+        // SAFETY: wizual i animacja z tego urządzenia
+        unsafe { v.SetOpacity(a) }
+    }
+
+    pub fn content_opacity(&self, o: f32) -> Result<()> {
+        let v: IDCompositionVisual3 = self.root.cast()?;
+        // SAFETY: jak wyżej
+        unsafe { v.SetOpacity2(o) }
     }
 
     pub fn group(&self, parent: Option<&Node>) -> Result<Node> {

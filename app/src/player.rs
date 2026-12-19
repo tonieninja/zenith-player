@@ -190,6 +190,7 @@ fn refresh(w: &AppWindow) -> Duration {
     }
     crate::playerview::on_tick(w, &track);
     crate::lyricsview::on_tick(w, &track);
+    crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
     let playing = !snap.paused && snap.has_source;
@@ -292,7 +293,8 @@ fn on_action(a: &str) {
         }),
         "open-player" => with_window(crate::playerview::open),
         "toggle-player" => with_window(crate::playerview::toggle),
-        // shortcut: tasowanie, kolejka, efekty, minutnik, przesyłanie i mini okno
+        "queue" => with_window(crate::queue::toggle),
+        // shortcut: tasowanie, efekty, minutnik, przesyłanie i mini okno
         // przychodzą z portem tych widoków i logiki kolejki (etapy 1–2 w PLAN-SLINT.md)
         _ => {}
     }

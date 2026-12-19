@@ -1,0 +1,439 @@
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+// wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
+export struct QRow {
+    head: string,
+    title: string,
+    artist: string,
+    explicit: bool,
+    suggested: bool,
+    cover: image,
+    has-cover: bool,
+    active: bool,
+}
+
+// Szuflada kolejki (QueueDrawer.tsx); stan i operacje na kolejce silnika są w Ruście (src/queue.rs)
+export global Queue {
+    // QueueLayer powstaje przy otwarciu (app.slint), więc lista zaczyna od `start-y`
+    in property <bool> open;
+    in property <string> summary;
+    // kolejka dłuższa niż 1: „Wyczyść” i podpowiedź o przestawianiu
+    in property <bool> many;
+    in property <[QRow]> rows;
+    in property <bool> autoplay;
+    // Windows: cień szuflady rysuje kompozytor nad szyną tekstu, więc Slint go pomija
+    in property <bool> layered;
+    // przewinięcie listy przy otwarciu: do bieżącego utworu
+    in property <length> start-y;
+    callback close();
+    callback select(int);
+    callback remove(int);
+    callback clear();
+    callback toggle-autoplay();
+    // menu „Więcej” w nagłówku: prostokąt przycisku w px okna
+    callback more(length, length, length, length);
+    // końcowy prostokąt szuflady w px okna; wjazd przycięcia i cienia nad szyną animuje kompozytor
+    callback moved(length, length, length, length);
+    // widoczny wycinek listy: okładki dociąga Rust tylko dla tych wierszy
+    callback scrolled(length, length);
+}
+
+// wirtualna lista Slinta: `for` w komponencie o tej nazwie z tymi właściwościami tworzy tylko widoczne wiersze
+component ListView inherits Flickable {
+    out property <length> visible-width: self.width;
+    out property <length> visible-height: self.height;
+}
+
+// .explicit-badge w kolorze tekstu wykonawcy
+component Explicit inherits Rectangle {
+    width: 1.6 * 12px;
+    height: 0.75 * 12px * 1.35 + 2px;
+    border-radius: 3px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.text-secondary;
+    Text {
+        text: "E";
+        font-size: 0.75 * 12px;
+        font-weight: Theme.fw-heavy;
+        color: Theme.text-secondary;
+    }
+}
+
+// .queue-drawer-close / .queue-drawer-more: koło 36 px, tło ink .06 (.12 przy najechaniu)
+component RoundButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> size;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    background: ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
+    animate background { duration: 150ms; }
+    Image {
+        source: root.icon;
+        width: root.size;
+        height: root.size;
+        colorize: Theme.text-primary;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .queue-drawer-item: uchwyt 22 px, odstęp 4, przycisk wyboru (padding 8/10, okładka 44), kosz 34×33
+component QueueItem inherits Rectangle {
+    in property <QRow> r;
+    in property <bool> grip;
+    callback clicked();
+    callback remove();
+    height: 60px;
+    border-radius: 10px * Theme.round;
+    property <bool> hot: hand.has-hover || sel.has-hover || bin.has-hover;
+    background: root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
+    animate background { duration: 160ms; }
+    Rectangle {
+        visible: root.grip;
+        x: 0;
+        width: 22px;
+        border-radius: 6px * Theme.round;
+        background: hand.has-hover ? Theme.ink-a(0.06) : transparent;
+        opacity: root.hot ? 1 : 0.55;
+        animate opacity, background { duration: 150ms; easing: ease; }
+        Image {
+            source: @image-url("icons/grip-vertical.svg");
+            width: 16px;
+            height: 16px;
+            colorize: hand.has-hover ? Theme.text-primary : Theme.text-muted;
+        }
+        hand := TouchArea {
+            mouse-cursor: grab;
+        }
+    }
+    sel := TouchArea {
+        x: 26px;
+        width: root.width - 26px - 4px - 34px;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Rectangle {
+        x: 36px;
+        y: 8px;
+        width: 44px;
+        height: 44px;
+        border-radius: 8px * Theme.round;
+        background: Theme.ink-a(0.03);
+        clip: true;
+        if root.r.has-cover: Image {
+            source: root.r.cover;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    VerticalLayout {
+        x: 90px;
+        width: sel.x + sel.width - 10px - self.x;
+        alignment: center;
+        spacing: 4px;
+        Text {
+            text: root.r.title;
+            font-size: 14px;
+            font-weight: Theme.fw-semi;
+            color: root.r.active ? Theme.accent-1 : Theme.text-primary;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            spacing: 0;
+            if root.r.suggested: Rectangle {
+                width: 12px + 5px;
+                Image {
+                    x: 0;
+                    y: (parent.height - self.height) / 2 + 1px;
+                    source: @image-url("icons/star-fill.svg");
+                    width: 12px;
+                    height: 12px;
+                    colorize: Theme.accent-1;
+                }
+            }
+            if root.r.explicit: Rectangle {
+                width: 1.6 * 12px + 6px;
+                Explicit {
+                    x: 0;
+                    y: (parent.height - self.height) / 2;
+                }
+            }
+            Text {
+                text: root.r.artist;
+                font-size: 12px;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+        }
+    }
+    Rectangle {
+        x: root.width - 34px;
+        y: (root.height - 33px) / 2;
+        width: 34px;
+        height: 33px;
+        border-radius: 8px * Theme.round;
+        background: bin.has-hover ? #ff50501f : transparent;
+        Image {
+            source: @image-url("icons/trash.svg");
+            width: 14px;
+            height: 14px;
+            colorize: bin.has-hover ? Theme.danger : Theme.ink-a(0.35 + Theme.text-boost);
+        }
+        bin := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.remove(); }
+        }
+    }
+}
+
+// .plugin-toggle: 44×24, gałka 16 px, włączony ma gradient primary
+component Switch inherits Rectangle {
+    in property <bool> on;
+    callback toggled();
+    width: 44px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.on ? Theme.ink-a(0.5) : Theme.ink-a(0.16);
+    background: root.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%) : Theme.ink-a(0.08);
+    Rectangle {
+        x: root.on ? 3px + 20px : 3px;
+        animate x { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+        y: (parent.height - self.height) / 2;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: root.on ? Theme.on-primary : Theme.ink-a(0.55);
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// .queue-drawer-backdrop i .queue-drawer pod paskiem tytułu; tworzone przy otwarciu i znikają od razu, jak w wersji webowej
+export component QueueLayer inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    property <length> drawer-w: min(380px, root.width * 92%);
+    // queueSlideIn: 0,28 s spring z prawej, krycie od 0,6; fadeIn tła 0,2 s
+    property <float> shown;
+    animate shown { duration: 280ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+    property <float> dim;
+    animate dim { duration: 200ms; easing: ease; }
+    property <length> drawer-x: root.width - root.drawer-w * root.shown;
+    changed width => { root.report(); }
+    changed height => { root.report(); }
+    // Slint nie woła `changed` w klatkach animacji, więc Rust dostaje tylko położenie końcowe
+    function report() {
+        Queue.moved(root.width - root.drawer-w, root.top, root.drawer-w, root.height - root.top - root.bottom);
+    }
+    init => {
+        root.report();
+        root.shown = 1;
+        root.dim = 1;
+        keys.focus();
+    }
+    Rectangle {
+        y: root.top;
+        height: root.height - root.top;
+        background: #00000073;
+        opacity: root.dim;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Queue.close(); }
+        }
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Queue.close();
+                return accept;
+            }
+            reject
+        }
+    }
+    drawer := Rectangle {
+        x: root.drawer-x;
+        y: root.top;
+        width: root.drawer-w;
+        height: root.height - root.top - root.bottom;
+        opacity: 0.6 + 0.4 * min(1, root.shown);
+        background: @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.99) 100%);
+        drop-shadow-offset-x: Queue.layered ? 0 : -12px;
+        drop-shadow-blur: Queue.layered ? 0 : 40px;
+        drop-shadow-color: #000000.with-alpha(Queue.layered ? 0 : 0.5 * Theme.shade);
+        // pochłania kliknięcia, żeby nie zamykały szuflady przez tło pod spodem
+        TouchArea { }
+        Rectangle {
+            width: 1px;
+            x: 0;
+            background: Theme.ink-a(0.08);
+        }
+        // .queue-drawer-head: padding 18/20, kreska ink .06 na dole
+        head := Rectangle {
+            x: 1px;
+            y: 0;
+            width: parent.width - 1px;
+            height: 78px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.ink-a(0.06);
+            }
+            Text {
+                x: 20px;
+                y: 18px;
+                text: Tr.get("openQueue", Tr.rev);
+                font-size: 15px;
+                font-weight: Theme.fw-heavy;
+                letter-spacing: 0.5px;
+                color: Theme.text-primary;
+            }
+            if Queue.summary != "": Text {
+                x: 20px;
+                y: 42px;
+                text: Queue.summary;
+                font-size: 12px;
+                color: Theme.text-secondary;
+            }
+            HorizontalLayout {
+                x: parent.width - 20px - self.width;
+                width: self.preferred-width;
+                y: (parent.height - 1px - 36px) / 2;
+                height: 36px;
+                spacing: 8px;
+                if Queue.many: Rectangle {
+                    y: (parent.height - self.height) / 2;
+                    width: clear.preferred-width + 20px;
+                    height: 27px;
+                    border-radius: 8px * Theme.round;
+                    background: clear-ta.has-hover ? Theme.ink-a(0.14) : Theme.ink-a(0.08);
+                    clear := Text {
+                        text: Tr.get("clearQueue", Tr.rev).to-uppercase();
+                        font-size: 11px;
+                        font-weight: Theme.fw-bold;
+                        letter-spacing: 0.04 * 11px;
+                        color: clear-ta.has-hover ? Theme.text-strong : Theme.ink-a(0.75 + Theme.text-boost);
+                    }
+                    clear-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Queue.clear(); }
+                    }
+                }
+                if Queue.rows.length > 0: RoundButton {
+                    icon: @image-url("icons/ellipsis.svg");
+                    size: 18px;
+                    clicked => { Queue.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                }
+                RoundButton {
+                    icon: @image-url("icons/x.svg");
+                    size: 20px;
+                    clicked => { Queue.close(); }
+                }
+            }
+        }
+        hint := Text {
+            visible: Queue.many;
+            x: 19px;
+            y: head.height + 10px;
+            // Slint zaokrągla wiersz 11 px × 1,4 do 16 px, Chromium nie (lista zaczyna się na 163,39)
+            height: self.preferred-height * 15.4 / 16;
+            width: parent.width - 19px - 18px;
+            text: Tr.get("queueDragHint", Tr.rev);
+            font-size: 11px;
+            font-weight: Theme.fw-semi;
+            line-height-factor: Theme.lhf(1.4);
+            wrap: word-wrap;
+            color: Theme.text-muted;
+        }
+        property <length> list-y: head.height + (Queue.many ? 10px + hint.height + 8px : 0);
+        foot := Rectangle {
+            x: 1px;
+            width: parent.width - 1px;
+            height: 82px;
+            y: parent.height - self.height;
+            Rectangle {
+                height: 1px;
+                y: 0;
+                background: Theme.ink-a(0.06);
+            }
+            VerticalLayout {
+                x: 18px;
+                y: 13px;
+                alignment: start;
+                width: parent.width - 18px - 18px - 44px - 16px;
+                spacing: 4px;
+                Text {
+                    text: Tr.get("queueAutoplay", Tr.rev);
+                    font-size: 13px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    text: Tr.get("queueAutoplayDesc", Tr.rev);
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    line-height-factor: Theme.lhf(1.5);
+                    wrap: word-wrap;
+                    color: Theme.text-muted;
+                }
+            }
+            Switch {
+                x: parent.width - 18px - self.width;
+                y: (parent.height - self.height) / 2 + 1px;
+                on: Queue.autoplay;
+                toggled => { Queue.toggle-autoplay(); }
+            }
+        }
+        if Queue.rows.length == 0: Text {
+            x: 13px;
+            y: drawer.list-y + 12px;
+            text: Tr.get("upNextEmpty", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-muted;
+        }
+        list := ListView {
+            x: 13px;
+            y: drawer.list-y;
+            width: parent.width - 13px;
+            height: foot.y - self.y;
+            mouse-drag-pan-enabled: false;
+            content-y: -min(Queue.start-y, max(0, self.content-height - self.height));
+            init => { Queue.scrolled(-self.content-y, self.height); }
+            changed content-y => { Queue.scrolled(-self.content-y, self.height); }
+            for r[i] in Queue.rows: Rectangle {
+                property <length> gap: i == 0 ? 12px : 6px;
+                property <length> head-h: r.head == "" ? 0 : 30px + 6px;
+                height: self.gap + self.head-h + 60px + (i == Queue.rows.length - 1 ? 12px : 0);
+                if r.head != "": Text {
+                    x: 10px;
+                    y: parent.gap + 30px - 4px - self.height;
+                    width: parent.width - 12px - 20px;
+                    text: r.head;
+                    font-size: 11px;
+                    font-weight: Theme.fw-bold;
+                    letter-spacing: 0.06 * 11px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+                QueueItem {
+                    x: 0;
+                    y: parent.gap + parent.head-h;
+                    width: parent.width - 12px;
+                    r: r;
+                    grip: Queue.many;
+                    clicked => { Queue.select(i); }
+                    remove => { Queue.remove(i); }
+                }
+            }
+        }
+    }
+}

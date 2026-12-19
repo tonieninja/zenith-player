@@ -131,6 +131,11 @@ pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }
 
+/// Jedno ustawienie planu bez ruszania kolejki; okno natywne nie wysyła całego planu jak webowe.
+pub fn set_plan_value(key: &str, v: Value) {
+    h(|h| h.plan[key] = v);
+}
+
 /// Numer bieżącego utworu i najwyżej `n` następnych, bez kopiowania całej kolejki.
 pub fn upcoming(n: usize) -> (usize, Vec<Value>) {
     h(|h| {
