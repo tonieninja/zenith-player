@@ -3,6 +3,9 @@ import { Tr } from "shell.slint";
 
 // wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
 export struct QRow {
+    // numer w kolejce i górna krawędź bloku wiersza w treści listy
+    index: int,
+    y: length,
     head: string,
     title: string,
     artist: string,
@@ -21,6 +24,9 @@ export global Queue {
     // kolejka dłuższa niż 1: „Wyczyść” i podpowiedź o przestawianiu
     in property <bool> many;
     in property <[QRow]> rows;
+    // długość całej kolejki i wysokość treści listy; `rows` to tylko okno wokół widoku
+    in property <int> count;
+    in property <length> list-h;
     in property <bool> autoplay;
     // Windows: cień szuflady rysuje kompozytor nad szyną tekstu, więc Slint go pomija
     in property <bool> layered;
@@ -37,12 +43,25 @@ export global Queue {
     callback moved(length, length, length, length);
     // widoczny wycinek listy: okładki dociąga Rust tylko dla tych wierszy
     callback scrolled(length, length);
-}
-
-// wirtualna lista Slinta: `for` w komponencie o tej nazwie z tymi właściwościami tworzy tylko widoczne wiersze
-component ListView inherits Flickable {
-    out property <length> visible-width: self.width;
-    out property <length> visible-height: self.height;
+    // przeciąganie uchwytem (useReorder): wiersz, nad którego miejscem upadnie (do długości listy), i czy już ruszył
+    in property <int> drag-from: -1;
+    in property <int> drag-over: -1;
+    in property <bool> dragging;
+    // kreska miejsca upuszczenia na górze i na dole wiersza, w px fizycznych
+    in property <image> mark-top;
+    in property <image> mark-bottom;
+    // faza jak w QueueItem.drag, wiersz i y wskaźnika w treści listy
+    callback drag(int, int, length);
+    // wiersz z fokusem klawiatury; obwódka tylko po strzałkach, jak :focus-visible
+    in-out property <int> focus-row: -1;
+    in-out property <bool> focus-ring;
+    // strzałka (−1/+1), z Altem przestawia; Enter i spacja grają wiersz z fokusem
+    callback nav(int, bool);
+    callback activate();
+    // wiersz do pokazania w liście (y góry i dołu w treści), zmiana `reveal-seq` przewija
+    in property <length> reveal-top;
+    in property <length> reveal-bottom;
+    in property <int> reveal-seq;
 }
 
 // .explicit-badge w kolorze tekstu wykonawcy
@@ -86,13 +105,37 @@ component RoundButton inherits Rectangle {
 component QueueItem inherits Rectangle {
     in property <QRow> r;
     in property <bool> grip;
+    // przeciągany wiersz (.is-dragging) i kreska miejsca upuszczenia: 1 nad wierszem, 2 pod nim
+    in property <bool> lifted;
+    in property <int> drop;
+    // :focus-visible przycisku wyboru po strzałkach
+    in property <bool> ring;
     callback clicked();
     callback remove();
+    // 0 wciśnięcie, 1 ruch, 2 puszczenie, 3 przerwanie; y wskaźnika względem wiersza
+    callback drag(int, length);
     height: 60px;
     border-radius: 10px * Theme.round;
     property <bool> hot: hand.has-hover || sel.has-hover || bin.has-hover;
-    background: root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
+    background: root.lifted ? Theme.ink-a(0.06) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
     animate background { duration: 160ms; }
+    opacity: root.lifted ? 0.45 : 1;
+    // box-shadow: inset 0 ±2px 0 0 accent-1 idzie po zaokrągleniu; kształt liczy Rust (Queue.mark), Path tu nic nie rysuje
+    if root.drop > 0: Image {
+        y: root.drop == 1 ? 0 : root.height - self.height;
+        width: root.width;
+        height: root.border-radius + 2px;
+        source: root.drop == 1 ? Queue.mark-top : Queue.mark-bottom;
+        colorize: Theme.accent-1;
+    }
+    if root.ring: Rectangle {
+        x: sel.x - 4px;
+        y: -4px;
+        width: sel.width + 8px;
+        height: root.height + 8px;
+        border-width: 2px;
+        border-color: Theme.accent-1;
+    }
     Rectangle {
         visible: root.grip;
         x: 0;
@@ -109,6 +152,16 @@ component QueueItem inherits Rectangle {
         }
         hand := TouchArea {
             mouse-cursor: grab;
+            pointer-event(e) => {
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                    root.drag(0, self.mouse-y);
+                } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                    root.drag(2, self.mouse-y);
+                } else if e.kind == PointerEventKind.cancel {
+                    root.drag(3, self.mouse-y);
+                }
+            }
+            moved => { root.drag(1, self.mouse-y); }
         }
     }
     sel := TouchArea {
@@ -257,6 +310,14 @@ export component QueueLayer inherits Rectangle {
                 Queue.close();
                 return accept;
             }
+            if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                Queue.nav(e.text == Key.UpArrow ? -1 : 1, e.modifiers.alt);
+                return accept;
+            }
+            if (e.text == Key.Return || e.text == " ") && Queue.focus-row >= 0 {
+                Queue.activate();
+                return accept;
+            }
             reject
         }
     }
@@ -328,7 +389,7 @@ export component QueueLayer inherits Rectangle {
                         clicked => { Queue.clear(); }
                     }
                 }
-                if Queue.rows.length > 0: RoundButton {
+                if Queue.count > 0: RoundButton {
                     icon: @image-url("icons/ellipsis.svg");
                     size: 18px;
                     clicked => { Queue.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
@@ -393,26 +454,52 @@ export component QueueLayer inherits Rectangle {
                 toggled => { Queue.toggle-autoplay(); }
             }
         }
-        if Queue.rows.length == 0: Text {
+        if Queue.count == 0: Text {
             x: 13px;
             y: drawer.list-y + 12px;
             text: Tr.get("upNextEmpty", Tr.rev);
             font-size: 13px;
             color: Theme.text-muted;
         }
-        list := ListView {
+        Timer {
+            interval: 16ms;
+            running: list.edge != 0;
+            triggered => {
+                list.content-y = clamp(list.content-y - list.edge, -max(0, list.content-height - list.height), 0);
+                Queue.drag(1, Queue.drag-from, list.drag-y - list.content-y);
+            }
+        }
+        list := Flickable {
             x: 13px;
             y: drawer.list-y;
             width: parent.width - 13px;
             height: foot.y - self.y;
             mouse-drag-pan-enabled: false;
-            content-y: -min(Queue.start-y, max(0, self.content-height - self.height));
+            content-width: self.width;
+            content-height: Queue.list-h;
+            content-y: -min(Queue.start-y, max(0, Queue.list-h - self.height));
             init => { Queue.scrolled(-self.content-y, self.height); }
             changed content-y => { Queue.scrolled(-self.content-y, self.height); }
-            for r[i] in Queue.rows: Rectangle {
-                property <length> gap: i == 0 ? 12px : 6px;
+            changed height => { Queue.scrolled(-self.content-y, self.height); }
+            changed reveal-seq => {
+                if Queue.reveal-top < -self.content-y {
+                    self.content-y = -Queue.reveal-top;
+                } else if Queue.reveal-bottom > -self.content-y + self.height {
+                    self.content-y = -(Queue.reveal-bottom - self.height);
+                }
+            }
+            property <int> reveal-seq: Queue.reveal-seq;
+            // wskaźnik przy przeciąganiu w y listy; edgeScroll: 10 px na klatkę w pasie 48 px przy krawędzi
+            property <length> drag-y;
+            property <length> edge: !Queue.dragging ? 0 : self.drag-y < 48px ? -10px : self.drag-y > self.height - 48px ? 10px : 0;
+            // tylko okno wierszy wokół widoku, każdy z dokładnym `y` od Rusta (useWindowedList)
+            for r in Queue.rows: Rectangle {
+                property <int> i: r.index;
+                property <length> gap: self.i == 0 ? 12px : 6px;
                 property <length> head-h: r.head == "" ? 0 : 30px + 6px;
-                height: self.gap + self.head-h + 60px + (i == Queue.rows.length - 1 ? 12px : 0);
+                y: r.y;
+                width: parent.width;
+                height: self.gap + self.head-h + 60px;
                 if r.head != "": Text {
                     x: 10px;
                     y: parent.gap + 30px - 4px - self.height;
@@ -424,14 +511,30 @@ export component QueueLayer inherits Rectangle {
                     color: Theme.text-muted;
                     overflow: elide;
                 }
-                QueueItem {
+                item := QueueItem {
                     x: 0;
                     y: parent.gap + parent.head-h;
                     width: parent.width - 12px;
                     r: r;
                     grip: Queue.many;
-                    clicked => { Queue.select(i); }
-                    remove => { Queue.remove(i); }
+                    lifted: Queue.dragging && Queue.drag-from == parent.i;
+                    property <int> i: parent.i;
+                    property <bool> slot-before: Queue.drag-over == self.i && self.i != Queue.drag-from && self.i != Queue.drag-from + 1;
+                    property <int> n: Queue.count;
+                    property <bool> slot-end: self.i == self.n - 1 && Queue.drag-over == self.n && self.n != Queue.drag-from + 1;
+                    drop: !Queue.dragging ? 0 : self.slot-before ? 1 : self.slot-end ? 2 : 0;
+                    ring: Queue.focus-ring && Queue.focus-row == self.i;
+                    clicked => {
+                        Queue.focus-row = self.i;
+                        Queue.focus-ring = false;
+                        Queue.select(self.i);
+                    }
+                    remove => { Queue.remove(self.i); }
+                    // wskaźnik liczony z położenia w oknie: wiersz może w trakcie dostać inne dane z okna listy
+                    drag(phase, y) => {
+                        list.drag-y = self.absolute-position.y + y - list.absolute-position.y;
+                        Queue.drag(phase, self.i, list.drag-y - list.content-y);
+                    }
                 }
             }
         }
