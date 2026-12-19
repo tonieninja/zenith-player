@@ -5,7 +5,7 @@ use crate::ui::{AppWindow, MenuItem, Now, QRow, Queue};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use zenith_player_lib::native_audio::{self as na, headless};
 use zenith_player_lib::{self as zp, cover_cache, prefs};
@@ -41,6 +41,7 @@ enum Kind {
 
 /// Wiersz kolejki bez reszty JSON-a; Slint dostaje tylko okno wokół widoku.
 struct Lite {
+    id: String,
     title: SharedString,
     artist: SharedString,
     explicit: bool,
@@ -51,6 +52,7 @@ struct Lite {
 impl Lite {
     fn of(t: &Value) -> Self {
         Lite {
+            id: t["id"].as_str().unwrap_or("").to_string(),
             title: t["title"].as_str().unwrap_or("").into(),
             artist: t["artist"].as_str().unwrap_or("").into(),
             explicit: flag(t, "explicit"),
@@ -78,6 +80,9 @@ struct St {
     slide: bool,
     // sortowanie w toku: przeanalizowane i wszystkie
     sorting: Option<(usize, usize)>,
+    // useSelection: zaznaczone wiersze z id utworu (przesunięty wiersz unieważnia zaznaczenie) i kotwica Shift
+    picked: BTreeMap<usize, String>,
+    anchor: usize,
     drag: Option<Drag>,
     #[cfg(windows)]
     layers: Option<layers::Layers>,
@@ -140,13 +145,13 @@ fn sections(q: &[Value], index: usize) -> Vec<(usize, Kind)> {
         .collect()
 }
 
-/// dropFromQueue dla jednego wiersza: nowy indeks, czy zniknął bieżący i czy coś jest za nim.
-fn drop_at(len: usize, index: usize, gone: usize) -> (usize, bool, bool) {
-    let left = len - 1;
-    let before = index - usize::from(gone < index);
+/// dropFromQueue: nowy indeks, czy zniknął bieżący i czy coś jest za nim; `gone` tylko z indeksami < len.
+fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, bool) {
+    let left = len - gone.len();
+    let before = index - gone.range(..index).count();
     (
         before.min(left.saturating_sub(1)),
-        gone == index,
+        gone.contains(&index),
         before < left,
     )
 }
@@ -224,8 +229,15 @@ pub fn install(w: &AppWindow) {
     g.set_autoplay(on);
     radio(on);
     g.on_close(|| with_window(close));
-    g.on_select(|i| pick(i as usize));
-    g.on_remove(|i| remove(i as usize));
+    g.on_select(|i, ctrl, shift| click(i as usize, ctrl, shift));
+    g.on_remove(|i| remove(&[i as usize]));
+    g.on_unpick(|| unpick(true));
+    g.on_pick_all(pick_all);
+    g.on_remove_picked(|| {
+        let gone: Vec<usize> = ST.with(|s| s.borrow().picked.keys().copied().collect());
+        unpick(false);
+        remove(&gone);
+    });
     g.on_clear(clear);
     g.on_toggle_autoplay(|| {
         with_window(|w| {
@@ -312,7 +324,9 @@ fn close(w: &AppWindow) {
         s.asked.clear();
         s.rows = Vec::new();
         s.window = (0, 0);
+        s.picked.clear();
     });
+    g.set_picked(0);
     ROWS.with(|m| m.set_vec(Vec::new()));
 }
 
@@ -349,13 +363,23 @@ fn render(w: &AppWindow) {
         })
         .collect();
     let len = rows.len();
-    ST.with(|s| {
+    let picked = ST.with(|s| {
         let mut s = s.borrow_mut();
         s.rev = rev;
         s.index = index;
         s.rows = rows;
         s.tops = tops;
         s.heads = heads;
+        // wiersze mogły się przesunąć (sortowanie, usunięcie), a indeks wskazywałby wtedy inny utwór
+        let s = &mut *s;
+        if !s
+            .picked
+            .iter()
+            .all(|(i, id)| s.rows.get(*i).is_some_and(|r| r.id == *id))
+        {
+            s.picked.clear();
+        }
+        s.picked.len()
     });
     let g = w.global::<Queue>();
     if g.get_focus_row() >= len as i32 {
@@ -364,6 +388,7 @@ fn render(w: &AppWindow) {
     g.set_summary(summary.into());
     g.set_many(len > 1);
     g.set_count(len as i32);
+    picked_label(w, picked);
     // padding listy 12 px pod ostatnim wierszem
     g.set_list_h(if len == 0 { 0.0 } else { y + 12.0 });
     window(w);
@@ -407,6 +432,7 @@ fn window(w: &AppWindow) {
                     has_cover: cover.is_some(),
                     cover: cover.unwrap_or_default(),
                     active: i == s.index,
+                    picked: s.picked.contains_key(&i),
                 }
             })
             .collect();
@@ -684,20 +710,30 @@ fn edit(start: usize, delete: usize, insert: Vec<Value>, index: usize, full: boo
 }
 
 /// remove: usunięty bieżący oddaje miejsce następnemu; bez następnego staje na poprzednim, pusta kolejka cichnie.
-fn remove(i: usize) {
-    let (index, len) = (
-        headless::upcoming(0).0,
-        headless::plan_value("queue").as_array().map_or(0, Vec::len),
-    );
-    if i >= len {
+fn remove(rows: &[usize]) {
+    let (len, index) = headless::with_queue(|q, i| (q.len(), i));
+    let gone: BTreeSet<usize> = rows.iter().copied().filter(|&i| i < len).collect();
+    let Some(&first) = gone.first() else {
         return;
-    }
+    };
     let was_playing = playing();
-    let (at, swapped, follows) = drop_at(len, index, i);
-    if !edit(i, 1, Vec::new(), at, false) {
+    let (at, swapped, follows) = drop_rows(len, index, &gone);
+    let ok = if gone.len() == 1 {
+        edit(first, 1, Vec::new(), at, false)
+    } else {
+        let rest = headless::with_queue(|q, _| {
+            q.iter()
+                .enumerate()
+                .filter(|(i, _)| !gone.contains(i))
+                .map(|(_, t)| t.clone())
+                .collect()
+        });
+        edit(0, 0, rest, at, true)
+    };
+    if !ok {
         return;
     }
-    if len == 1 || (swapped && !(follows && was_playing)) {
+    if len == gone.len() || (swapped && !(follows && was_playing)) {
         // shortcut: bez wczytania utworu na pauzie; play rusza go od zera z indeksu silnika
         na::zaudio_cmd(na::Cmd::ClearSrc);
     } else if swapped {
@@ -707,8 +743,79 @@ fn remove(i: usize) {
     with_window(render);
 }
 
+fn picked_label(w: &AppWindow, n: usize) {
+    let g = w.global::<Queue>();
+    g.set_picked(n as i32);
+    g.set_picked_label(tr("pmSelected").replace("{n}", &n.to_string()).into());
+}
+
+/// Zaznaczenie zmienione bez zmiany kolejki: licznik i tło widocznych wierszy.
+fn show_picked() {
+    with_window(|w| {
+        picked_label(w, ST.with(|s| s.borrow().picked.len()));
+        window(w);
+    });
+}
+
+/// onClickCapture z useSelection: Ctrl+klik przełącza, Shift+klik bierze zakres od kotwicy, potem samo klikanie.
+fn click(i: usize, ctrl: bool, shift: bool) {
+    let on = ST.with(|s| !s.borrow().picked.is_empty());
+    if !(on || ctrl || shift) {
+        return pick(i);
+    }
+    ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if i >= s.rows.len() {
+            return;
+        }
+        let mut next = if shift && !ctrl {
+            BTreeMap::new()
+        } else {
+            std::mem::take(&mut s.picked)
+        };
+        if shift {
+            let from = if on {
+                s.anchor.min(s.rows.len() - 1)
+            } else {
+                i
+            };
+            let (lo, hi) = (from.min(i), from.max(i));
+            for (k, r) in s.rows.iter().enumerate().take(hi + 1).skip(lo) {
+                next.insert(k, r.id.clone());
+            }
+            s.anchor = from;
+        } else {
+            if next.remove(&i).is_none() {
+                next.insert(i, s.rows[i].id.clone());
+            }
+            s.anchor = i;
+        }
+        s.picked = next;
+    });
+    show_picked();
+}
+
+fn pick_all() {
+    ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        s.picked = s
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (i, r.id.clone()))
+            .collect();
+    });
+    show_picked();
+}
+
+fn unpick(redraw: bool) {
+    ST.with(|s| s.borrow_mut().picked.clear());
+    if redraw {
+        show_picked();
+    }
+}
+
 /// clear: zostaje sam bieżący utwór.
-// shortcut: bez „Cofnij” w powiadomieniu, bo okno natywne nie ma jeszcze powiadomień
 fn clear() {
     let (before, at) = headless::with_queue(|q, i| (q.to_vec(), i));
     let cur = headless::current_track();
@@ -1299,11 +1406,15 @@ mod tests {
     #[test]
     fn drop_keeps_current_or_takes_next() {
         // przed bieżącym: indeks w lewo; bieżący: następny wchodzi na jego miejsce
-        assert_eq!(drop_at(4, 2, 0), (1, false, true));
-        assert_eq!(drop_at(4, 2, 2), (2, true, true));
+        let set = |v: &[usize]| v.iter().copied().collect::<BTreeSet<_>>();
+        assert_eq!(drop_rows(4, 2, &set(&[0])), (1, false, true));
+        assert_eq!(drop_rows(4, 2, &set(&[2])), (2, true, true));
         // ostatni i bieżący: zostaje poprzedni, nic za nim
-        assert_eq!(drop_at(3, 2, 2), (1, true, false));
-        assert_eq!(drop_at(1, 0, 0), (0, true, false));
+        assert_eq!(drop_rows(3, 2, &set(&[2])), (1, true, false));
+        assert_eq!(drop_rows(1, 0, &set(&[0])), (0, true, false));
+        // kilka naraz, z bieżącym w środku: następny ocalały wchodzi na jego miejsce
+        assert_eq!(drop_rows(6, 3, &set(&[1, 3, 4])), (2, true, true));
+        assert_eq!(drop_rows(3, 1, &set(&[0, 1, 2])), (0, true, false));
     }
 
     #[test]

@@ -380,4 +380,23 @@ test('queue drawer', async ({ app }) => {
     )
   );
   writeFileSync(join(OUT, 'queue-drawer-1280x800.json'), JSON.stringify(boxes, null, 1));
+  const rows = page.locator('.queue-drawer-select');
+  await rows.nth(1).click({ modifiers: ['Control'] });
+  await rows.nth(2).click({ modifiers: ['Control'] });
+  await expect(page.locator('.selection-bar')).toBeVisible();
+  await page.mouse.move(640, 300);
+  await page.waitForTimeout(400);
+  await page.screenshot({
+    path: join(OUT, 'queue-selection-1280x800.png'),
+    animations: 'disabled',
+  });
+  const bar = await page.evaluate(() =>
+    ['.selection-bar', '.selection-btn', '.selection-count'].flatMap((sel) =>
+      [...document.querySelectorAll(sel)].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [sel, r.x, r.y, r.width, r.height];
+      })
+    )
+  );
+  writeFileSync(join(OUT, 'queue-selection-1280x800.json'), JSON.stringify(bar, null, 1));
 });

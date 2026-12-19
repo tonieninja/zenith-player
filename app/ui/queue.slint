@@ -8,6 +8,8 @@ export struct QRow {
     index: int,
     y: length,
     head: string,
+    // zaznaczony w trybie zaznaczania (aria-pressed)
+    picked: bool,
     title: string,
     artist: string,
     explicit: bool,
@@ -25,6 +27,12 @@ export global Queue {
     // kolejka dłuższa niż 1: „Wyczyść” i podpowiedź o przestawianiu
     in property <bool> many;
     in property <[QRow]> rows;
+    // useSelection: liczba zaznaczonych (0 = zwykłe klikanie) i podpis paska
+    in property <int> picked;
+    in property <string> picked-label;
+    callback unpick();
+    callback pick-all();
+    callback remove-picked();
     // długość całej kolejki i wysokość treści listy; `rows` to tylko okno wokół widoku
     in property <int> count;
     in property <length> list-h;
@@ -34,7 +42,8 @@ export global Queue {
     // przewinięcie listy przy otwarciu: do bieżącego utworu
     in property <length> start-y;
     callback close();
-    callback select(int);
+    // wiersz z Ctrl i Shift: w trybie zaznaczania klik zaznacza zamiast grać
+    callback select(int, bool, bool);
     callback remove(int);
     callback clear();
     callback toggle-autoplay();
@@ -102,6 +111,88 @@ component RoundButton inherits Rectangle {
     }
 }
 
+// .selection-btn: 32 px wysokości, padding 0 10, ikona 14–16 i odstęp 6, tekst 12,5 px
+component BarButton inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 14px;
+    in property <string> label;
+    in property <color> ink: Theme.text-strong;
+    callback clicked();
+    width: 20px + (root.label == "" ? root.icon-size : (root.icon.width > 0 ? root.icon-size + 6px : 0) + txt.preferred-width);
+    height: 32px;
+    border-radius: 9px * Theme.round;
+    background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        alignment: start;
+        if root.icon.width > 0: Image {
+            source: root.icon;
+            width: root.icon-size;
+            height: root.icon-size;
+            y: (parent.height - self.height) / 2;
+            colorize: root.ink;
+        }
+        txt := Text {
+            visible: root.label != "";
+            text: root.label;
+            font-size: 12.5px;
+            color: root.ink;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// SelectionBar inline w szufladzie: X, licznik (flex 1 0 55%), „Zaznacz wszystko”; akcje zawijają się do drugiego wiersza
+component SelectionBar inherits Rectangle {
+    height: 1px + 6px + 32px + 4px + 32px + 6px;
+    background: Theme.raised;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.ink-a(0.12);
+    }
+    BarButton {
+        x: 6px;
+        y: 7px;
+        icon: @image-url("icons/x.svg");
+        icon-size: 16px;
+        clicked => { Queue.unpick(); }
+    }
+    Text {
+        x: 6px + 36px + 4px + 2px;
+        y: 7px;
+        width: all.x - 4px - 8px - self.x;
+        height: 32px;
+        text: Queue.picked-label;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-strong;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    all := BarButton {
+        x: parent.width - 6px - self.width;
+        y: 7px;
+        label: Tr.get("pmSelectAll", Tr.rev);
+        clicked => { Queue.pick-all(); }
+    }
+    // shortcut: bez „Dodaj do playlisty”, bo okno natywne nie ma jeszcze listy playlist konta i kolekcji; dodać z biblioteką
+    BarButton {
+        x: 6px;
+        y: 7px + 32px + 4px;
+        icon: @image-url("icons/trash.svg");
+        label: Tr.get("removeFromQueue", Tr.rev);
+        ink: Theme.danger;
+        clicked => { Queue.remove-picked(); }
+    }
+}
+
 // .queue-drawer-item: uchwyt 22 px, odstęp 4, przycisk wyboru (padding 8/10, okładka 44), kosz 34×33
 component QueueItem inherits Rectangle {
     in property <QRow> r;
@@ -111,14 +202,14 @@ component QueueItem inherits Rectangle {
     in property <int> drop;
     // :focus-visible przycisku wyboru po strzałkach
     in property <bool> ring;
-    callback clicked();
+    callback clicked(bool, bool);
     callback remove();
     // 0 wciśnięcie, 1 ruch, 2 puszczenie, 3 przerwanie; y wskaźnika względem wiersza
     callback drag(int, length);
     height: 60px;
     border-radius: 10px * Theme.round;
     property <bool> hot: hand.has-hover || sel.has-hover || bin.has-hover;
-    background: root.lifted ? Theme.ink-a(0.06) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
+    background: root.lifted ? Theme.ink-a(0.06) : root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
     animate background { duration: 160ms; }
     opacity: root.lifted ? 0.45 : 1;
     // box-shadow: inset 0 ±2px 0 0 accent-1 idzie po zaokrągleniu; kształt liczy Rust (Queue.mark), Path tu nic nie rysuje
@@ -165,11 +256,20 @@ component QueueItem inherits Rectangle {
             moved => { root.drag(1, self.mouse-y); }
         }
     }
+    // modyfikatory z wciśnięcia, bo `clicked` ich nie podaje
+    property <bool> ctrl;
+    property <bool> shift;
     sel := TouchArea {
         x: 26px;
         width: root.width - 26px - 4px - 34px;
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.ctrl = e.modifiers.control;
+                root.shift = e.modifiers.shift;
+            }
+        }
+        clicked => { root.clicked(root.ctrl, root.shift); }
     }
     Rectangle {
         x: 36px;
@@ -314,8 +414,17 @@ export component QueueLayer inherits Rectangle {
         width: 0;
         height: 0;
         key-pressed(e) => {
+            // Escape najpierw zdejmuje zaznaczenie, jak clearSelection przed zamknięciem szuflady
             if e.text == Key.Escape {
-                Queue.close();
+                if Queue.picked > 0 {
+                    Queue.unpick();
+                } else {
+                    Queue.close();
+                }
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && Queue.picked > 0 {
+                Queue.pick-all();
                 return accept;
             }
             if e.text == Key.UpArrow || e.text == Key.DownArrow {
@@ -462,6 +571,12 @@ export component QueueLayer inherits Rectangle {
                 toggled => { Queue.toggle-autoplay(); }
             }
         }
+        bar := SelectionBar {
+            visible: Queue.picked > 0;
+            x: 1px;
+            width: parent.width - 1px;
+            y: foot.y - self.height;
+        }
         if Queue.count == 0: Text {
             x: 13px;
             y: drawer.list-y + 12px;
@@ -481,7 +596,7 @@ export component QueueLayer inherits Rectangle {
             x: 13px;
             y: drawer.list-y;
             width: parent.width - 13px;
-            height: foot.y - self.y;
+            height: (Queue.picked > 0 ? bar.y : foot.y) - self.y;
             mouse-drag-pan-enabled: false;
             content-width: self.width;
             content-height: Queue.list-h;
@@ -532,10 +647,10 @@ export component QueueLayer inherits Rectangle {
                     property <bool> slot-end: self.i == self.n - 1 && Queue.drag-over == self.n && self.n != Queue.drag-from + 1;
                     drop: !Queue.dragging ? 0 : self.slot-before ? 1 : self.slot-end ? 2 : 0;
                     ring: Queue.focus-ring && Queue.focus-row == self.i;
-                    clicked => {
+                    clicked(ctrl, shift) => {
                         Queue.focus-row = self.i;
                         Queue.focus-ring = false;
-                        Queue.select(self.i);
+                        Queue.select(self.i, ctrl, shift);
                     }
                     remove => { Queue.remove(self.i); }
                     // wskaźnik liczony z położenia w oknie: wiersz może w trakcie dostać inne dane z okna listy
