@@ -64,6 +64,7 @@ pub fn install(w: &AppWindow) {
                     close(&w);
                 }
                 crate::suggest::press(&w, x, y);
+                crate::effects::press(&w, x, y);
             }
             WindowEvent::Resized(_) => close(&w),
             _ => {}
