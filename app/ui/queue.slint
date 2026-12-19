@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
+import { Menu } from "menu.slint";
 
 export struct QRow {
     index: int,
@@ -263,6 +264,12 @@ export component QueueLayer inherits Rectangle {
         root.shown = 1;
         root.dim = 1;
         keys.focus();
+    }
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !self.menu-open {
+            keys.focus();
+        }
     }
     Rectangle {
         y: root.top;

@@ -19,6 +19,7 @@ pub mod queue;
 pub mod shell;
 pub mod shot;
 pub mod theme;
+pub mod toast;
 pub mod tray;
 
 pub fn rescale(w: &ui::AppWindow) {

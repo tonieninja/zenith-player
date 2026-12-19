@@ -1,5 +1,6 @@
 use crate::covers::{self, Size};
-use crate::ui::{AppWindow, Now, QRow, Queue};
+use crate::toast::{self, Tone};
+use crate::ui::{AppWindow, MenuItem, Now, QRow, Queue};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -13,6 +14,15 @@ const ROW: f32 = 60.0;
 const HEAD: f32 = 36.0;
 const OVERSCAN: f32 = 400.0;
 const KEEP: usize = 40;
+const SORT_MAX: usize = 30;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum By {
+    Tempo,
+    Genre,
+}
+
+type Feels = HashMap<String, (Option<f64>, Option<String>)>;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -56,6 +66,7 @@ struct St {
     view: (f32, f32),
     rect: (f32, f32, f32, f32),
     slide: bool,
+    sorting: Option<(usize, usize)>,
     drag: Option<Drag>,
     #[cfg(windows)]
     layers: Option<layers::Layers>,
@@ -165,6 +176,15 @@ fn summary(q: &[Value]) -> String {
     parts.join(" • ")
 }
 
+fn status(q: &[Value]) -> String {
+    match ST.with(|s| s.borrow().sorting) {
+        Some((done, total)) => tr("queueSortProgress")
+            .replace("{done}", &done.to_string())
+            .replace("{total}", &total.to_string()),
+        None => summary(q),
+    }
+}
+
 fn head(kind: Kind) -> String {
     let t = match kind {
         Kind::Now => tr("nowPlaying"),
@@ -199,7 +219,7 @@ pub fn install(w: &AppWindow) {
             zp::rt::spawn_blocking(move || prefs::put(AUTOPLAY, if on { "1" } else { "0" }));
         })
     });
-    g.on_more(|_, _, _, _| {});
+    g.on_more(|x, y, mw, mh| with_window(|w| more(w, [x, y, mw, mh])));
     g.on_scrolled(|top, h| {
         ST.with(|s| s.borrow_mut().view = (top, h));
         with_window(window);
@@ -293,7 +313,7 @@ fn render(w: &AppWindow) {
     let rev = headless::queue_rev();
     let (index, sections, rows, summary) = headless::with_queue(|q, index| {
         let rows: Vec<Lite> = q.iter().map(Lite::of).collect();
-        (index, sections(q, index), rows, summary(q))
+        (index, sections(q, index), rows, status(q))
     });
     let heads: HashMap<usize, SharedString> = sections
         .into_iter()
@@ -654,15 +674,353 @@ fn remove(i: usize) {
 }
 
 fn clear() {
+    let (before, at) = headless::with_queue(|q, i| (q.to_vec(), i));
     let cur = headless::current_track();
     let keep = if cur.is_object() {
-        vec![cur]
+        vec![cur.clone()]
     } else {
         Vec::new()
     };
-    if edit(0, 0, keep, 0, true) {
+    if !edit(0, 0, keep, 0, true) {
+        return;
+    }
+    with_window(render);
+    toast::push_action(
+        &tr("queueCleared"),
+        Tone::Success,
+        6000,
+        &tr("undo"),
+        move |w| {
+            let now = cur.is_object().then_some(&cur);
+            let untouched = headless::with_queue(|q, _| q.len() <= 1 && q.first() == now);
+            if untouched && edit(0, 0, before.clone(), at, true) {
+                render(w);
+            }
+        },
+    );
+}
+
+fn more(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("queue") {
+        return crate::menu::close(w);
+    }
+    let (len, index) = headless::with_queue(|q, i| (q.len(), i));
+    let item = |key: &str, section: &str, label: &str| MenuItem {
+        key: key.into(),
+        section: section.into(),
+        label: tr(label).into(),
+        hint: "".into(),
+        mark: false,
+    };
+    let mut items = Vec::new();
+    if len > 0 {
+        items.push(item("save", "", "queueSave"));
+    }
+    if index > 0 {
+        items.push(item("played", "", "queueRemovePlayed"));
+    }
+    if ST.with(|s| s.borrow().sorting.is_none()) && len.saturating_sub(index) > 2 {
+        let section = tr("queueSort").to_uppercase();
+        items.push(item("tempo", &section, "queueSortTempo"));
+        items.push(item("genre", &section, "queueSortGenre"));
+    }
+    if items.is_empty() {
+        return;
+    }
+    crate::menu::open(w, "queue", anchor, items, |w, key| match key {
+        "save" => save(),
+        "played" => remove_played(w),
+        "tempo" => sort(By::Tempo),
+        "genre" => sort(By::Genre),
+        _ => {}
+    });
+}
+
+fn long_date(lang: &str, y: i32, m: u32, d: u32) -> String {
+    const EN: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    const PL: [&str; 12] = [
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ];
+    const DE: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    const FR: [&str; 12] = [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ];
+    const IT: [&str; 12] = [
+        "gennaio",
+        "febbraio",
+        "marzo",
+        "aprile",
+        "maggio",
+        "giugno",
+        "luglio",
+        "agosto",
+        "settembre",
+        "ottobre",
+        "novembre",
+        "dicembre",
+    ];
+    const ES: [&str; 12] = [
+        "enero",
+        "febrero",
+        "marzo",
+        "abril",
+        "mayo",
+        "junio",
+        "julio",
+        "agosto",
+        "septiembre",
+        "octubre",
+        "noviembre",
+        "diciembre",
+    ];
+    const PT: [&str; 12] = [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro",
+    ];
+    let i = (m.clamp(1, 12) - 1) as usize;
+    match lang {
+        "pl" => format!("{d} {} {y}", PL[i]),
+        "de" => format!("{d}. {} {y}", DE[i]),
+        "fr" => format!("{d} {} {y}", FR[i]),
+        "it" => format!("{d} {} {y}", IT[i]),
+        "es" => format!("{d} de {} de {y}", ES[i]),
+        "pt-BR" => format!("{d} de {} de {y}", PT[i]),
+        _ => format!("{} {d}, {y}", EN[i]),
+    }
+}
+
+fn save() {
+    let date = zp::today_local()
+        .map(|(y, m, d)| long_date(&zp::innertube::native_lang(), y, m, d))
+        .unwrap_or_default();
+    let name = tr("queueSaveName").replace("{date}", &date);
+    let tracks = headless::with_queue(|q, _| q.to_vec());
+    zp::rt::spawn(async move {
+        let res = zp::innertube::save_queue_native(name.clone(), tracks).await;
+        let _ = slint::invoke_from_event_loop(move || match res {
+            Ok(()) => toast::push(&tr("recapSaved").replace("{name}", &name), Tone::Success),
+            Err(e) => {
+                zp::diag::warn(format!("[native] zapis kolejki: {e}"));
+                toast::push(&tr("recapSaveFailed"), Tone::Error);
+            }
+        });
+    });
+}
+
+fn remove_played(w: &AppWindow) {
+    let (q, at) = headless::with_queue(|q, i| (q.to_vec(), i));
+    if at == 0 || at >= q.len() {
+        return;
+    }
+    let (played, rest) = q.split_at(at);
+    let (played, current) = (played.to_vec(), rest[0].clone());
+    if !edit(0, 0, rest.to_vec(), 0, true) {
+        return;
+    }
+    render(w);
+    toast::push_action(
+        &tr("queuePlayedRemoved"),
+        Tone::Success,
+        6000,
+        &tr("undo"),
+        move |w| {
+            let back = headless::with_queue(|q, i| {
+                q.contains(&current)
+                    .then(|| ([played.as_slice(), q].concat(), i + played.len()))
+            });
+            if let Some((full, index)) = back {
+                if edit(0, 0, full, index, true) {
+                    render(w);
+                }
+            }
+        },
+    );
+}
+
+fn added_end(q: &[Value], index: usize) -> usize {
+    let mut i = index + 1;
+    while i < q.len() && flag(&q[i], "added") {
+        i += 1;
+    }
+    i.min(q.len())
+}
+
+fn sort_from(q: &[Value], index: usize) -> usize {
+    let end = added_end(q, index);
+    if end < q.len() {
+        end - 1
+    } else {
+        index
+    }
+}
+
+fn sort_upcoming(q: &[Value], index: usize, feel: &Feels, by: By) -> Vec<Value> {
+    let start = (index + 1).min(q.len());
+    let end = (start + SORT_MAX).min(q.len());
+    let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
+    let mut genres: Vec<&str> = Vec::new();
+    for t in &q[start..end] {
+        if let Some(Some(g)) = feel.get(&id(t)).map(|f| f.1.as_deref()) {
+            if !genres.contains(&g) {
+                genres.push(g);
+            }
+        }
+    }
+    let key = |t: &Value| {
+        let f = feel.get(&id(t));
+        let k = match by {
+            By::Tempo => f.and_then(|f| f.0),
+            By::Genre => f
+                .and_then(|f| f.1.as_deref())
+                .and_then(|g| genres.iter().position(|x| *x == g))
+                .map(|p| p as f64),
+        };
+        k.unwrap_or(f64::INFINITY)
+    };
+    let mut part: Vec<(f64, &Value)> = q[start..end].iter().map(|t| (key(t), t)).collect();
+    part.sort_by(|a, b| a.0.total_cmp(&b.0));
+    q[..start]
+        .iter()
+        .chain(part.into_iter().map(|p| p.1))
+        .chain(&q[end..])
+        .cloned()
+        .collect()
+}
+
+fn set_sorting(p: Option<(usize, usize)>) {
+    ST.with(|s| s.borrow_mut().sorting = p);
+    with_window(|w| {
+        let text = headless::with_queue(|q, _| status(q));
+        w.global::<Queue>().set_summary(text.into());
+    });
+}
+
+fn sort(by: By) {
+    let part: Vec<Value> = headless::with_queue(|q, i| {
+        q.iter()
+            .skip(sort_from(q, i) + 1)
+            .take(SORT_MAX)
+            .cloned()
+            .collect()
+    });
+    if ST.with(|s| s.borrow().sorting.is_some()) || part.len() < 2 {
+        return;
+    }
+    let total = part.len();
+    set_sorting(Some((0, total)));
+    let part = std::sync::Arc::new(part);
+    let next = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let feel = std::sync::Arc::new(std::sync::Mutex::new(Feels::new()));
+    zp::rt::spawn(async move {
+        let workers: Vec<_> = (0..3)
+            .map(|_| {
+                let (part, next, feel) = (part.clone(), next.clone(), feel.clone());
+                zp::rt::spawn(async move {
+                    loop {
+                        let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(t) = part.get(n) else { break };
+                        let id = t["id"].as_str().unwrap_or("").to_string();
+                        let artist = t["artist"].as_str().unwrap_or("").to_string();
+                        let title = t["title"].as_str().unwrap_or("").to_string();
+                        let genre = (by == By::Genre).then_some((artist.as_str(), title.as_str()));
+                        let got = na::feel(&id, duration(t), by == By::Tempo, genre).await;
+                        let done = {
+                            let mut f = feel.lock().unwrap_or_else(|p| p.into_inner());
+                            if let Ok(g) = got {
+                                f.insert(id, (g.bpm, g.genre));
+                            }
+                            f.len()
+                        };
+                        let _ =
+                            slint::invoke_from_event_loop(move || set_sorting(Some((done, total))));
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            let _ = w.await;
+        }
+        let feel = std::mem::take(&mut *feel.lock().unwrap_or_else(|p| p.into_inner()));
+        let _ = slint::invoke_from_event_loop(move || sorted(by, &feel, total));
+    });
+}
+
+fn sorted(by: By, feel: &Feels, n: usize) {
+    set_sorting(None);
+    let known = feel.values().any(|f| match by {
+        By::Tempo => f.0.is_some(),
+        By::Genre => f.1.is_some(),
+    });
+    if !known {
+        return toast::push(&tr("queueSortNone"), Tone::Error);
+    }
+    let (full, index) =
+        headless::with_queue(|q, i| (sort_upcoming(q, sort_from(q, i), feel, by), i));
+    if edit(0, 0, full, index, true) {
         with_window(render);
     }
+    toast::push(
+        &tr("queueSorted").replace("{n}", &n.to_string()),
+        Tone::Success,
+    );
 }
 
 #[cfg(windows)]
@@ -815,6 +1173,47 @@ mod layers {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sort_keeps_added_and_unknown_last() {
+        let t = |id: &str, added: bool| json!({ "id": id, "added": added });
+        let q = vec![
+            t("x", false),
+            t("n", true),
+            t("a", false),
+            t("b", false),
+            t("c", false),
+            t("d", false),
+        ];
+        assert_eq!(sort_from(&q, 0), 1);
+        let mut feel = Feels::new();
+        feel.insert("a".into(), (Some(128.0), Some("rock".into())));
+        feel.insert("b".into(), (Some(90.0), Some("pop".into())));
+        feel.insert("d".into(), (Some(100.0), Some("rock".into())));
+        let ids = |v: Vec<Value>| {
+            v.iter()
+                .map(|t| t["id"].as_str().unwrap().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(sort_upcoming(&q, 1, &feel, By::Tempo)),
+            ["x", "n", "b", "d", "a", "c"]
+        );
+        assert_eq!(
+            ids(sort_upcoming(&q, 1, &feel, By::Genre)),
+            ["x", "n", "a", "d", "b", "c"]
+        );
+        let only = vec![t("x", false), t("n", true), t("m", true)];
+        assert_eq!(sort_from(&only, 0), 0);
+    }
+
+    #[test]
+    fn long_date_like_intl() {
+        assert_eq!(long_date("en", 2026, 12, 19), "December 19, 2026");
+        assert_eq!(long_date("pl", 2026, 12, 19), "19 grudnia 2026");
+        assert_eq!(long_date("de", 2026, 3, 1), "1. März 2026");
+        assert_eq!(long_date("pt-BR", 2026, 1, 5), "5 de janeiro de 2026");
+    }
 
     #[test]
     fn sections_follow_queue_flags() {

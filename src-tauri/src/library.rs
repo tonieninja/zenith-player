@@ -122,6 +122,18 @@ pub fn lib_collections() -> Result<Vec<Collection>, String> {
     })
 }
 
+pub fn today_local() -> Result<(i32, u32, u32), String> {
+    with_read(|c| {
+        c.query_row(
+            "SELECT CAST(strftime('%Y','now','localtime') AS INTEGER),
+                    CAST(strftime('%m','now','localtime') AS INTEGER),
+                    CAST(strftime('%d','now','localtime') AS INTEGER)",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    })
+}
+
 #[tauri::command(async)]
 pub fn lib_collection_save(
     id: Option<i64>,
