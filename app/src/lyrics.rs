@@ -4,6 +4,7 @@ use crate::blur;
 use crate::karaoke::{self, Timing};
 use crate::layers::motion::{css_bezier, Step, SLIDE};
 use crate::layers::windows::{Compositor, Node};
+use crate::lyricsview::Verse;
 use crate::ui::LyricTile;
 use i_slint_core::textlayout::sharedparley::{zenith_probe_arm, zenith_probe_take, ZenithProbe};
 use slint::ComponentHandle;
@@ -77,6 +78,43 @@ impl State {
     }
 }
 
+/// Część .lyric-row-stack: tekst wiersza, latynizacja, tłumaczenie, chórki.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    Main,
+    Roman,
+    Trans,
+    Bg,
+}
+
+impl Part {
+    /// (rozmiar w em wiersza, grubość albo 0 dla grubości wiersza, letter-spacing w em, kursywa, krycie)
+    fn look(self) -> (f32, i32, f32, bool, f32) {
+        match self {
+            Part::Main => (1.0, 0, -0.018, false, 1.0),
+            Part::Roman => (0.72, 640, -0.005, true, 1.0),
+            Part::Trans => (0.72, 520, -0.005, false, 0.58),
+            Part::Bg => (0.72, 560, -0.005, false, 0.7),
+        }
+    }
+
+    /// Latynizacja wypełnia się jak tekst (karaoke(roman) w SyncedLyricsRail.tsx), tłumaczenie i chórki stoją.
+    fn sings(self) -> bool {
+        matches!(self, Part::Main | Part::Roman)
+    }
+}
+
+fn parts(v: &Verse) -> impl Iterator<Item = (Part, &str)> {
+    [
+        (Part::Main, Some(v.text.as_str())),
+        (Part::Roman, v.roman.as_deref()),
+        (Part::Trans, v.trans.as_deref()),
+        (Part::Bg, v.bg.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(p, t)| Some((p, t?)))
+}
+
 struct Look {
     opacity: f32,
     dy: f32,
@@ -124,6 +162,9 @@ struct WipeRow {
     slices: Vec<(Node, Node, Node, Node)>,
     frames: Vec<(f64, f32)>,
     x: f32,
+    /// lewy górny róg części w wierszu, px fizyczne
+    left: f32,
+    top: f32,
     w: f32,
     feather: f32,
 }
@@ -131,7 +172,7 @@ struct WipeRow {
 /// Wypełnienie aktywnego wiersza; źródła są niewidoczne, a ich piksele pokazują aliasy w paskach.
 struct Wipe {
     rows: Vec<WipeRow>,
-    _sources: [Node; 2],
+    _sources: Vec<Node>,
     start: f64,
     span: f64,
 }
@@ -191,6 +232,41 @@ struct Tile {
     h: i32,
 }
 
+/// Wypełniana część wiersza: litery w --text-strong, jej y w kafelku, geometria z sondy i znaczniki słów.
+struct Fill {
+    tile: Tile,
+    y: f32,
+    probe: ZenithProbe,
+    refs: Vec<Option<usize>>,
+}
+
+struct Drawn {
+    face: Tile,
+    /// litery tekstu i latynizacji w --text-strong bez tłumaczenia i chórków, źródło poświat; None = face
+    lit: Option<Tile>,
+    fills: Vec<Fill>,
+}
+
+impl Drawn {
+    fn lit(&self) -> &Tile {
+        self.lit.as_ref().unwrap_or(&self.face)
+    }
+}
+
+/// Części jedna pod drugą w kafelku `w`×`h`; pominięte zostają przezroczyste.
+fn compose(parts: &[(&Tile, i32)], w: i32, h: i32) -> Tile {
+    let mut px = vec![0u32; (w * h).max(1) as usize];
+    for (t, y) in parts {
+        let cols = t.w.min(w) as usize;
+        for row in 0..t.h.min(h - y) {
+            let src = (row * t.w) as usize;
+            let at = ((y + row) * w) as usize;
+            px[at..at + cols].copy_from_slice(&t.px[src..src + cols]);
+        }
+    }
+    Tile { px, w, h }
+}
+
 struct Shown {
     group: Node,
     text: Node,
@@ -205,7 +281,7 @@ struct Shown {
 }
 
 struct Row {
-    text: String,
+    text: Verse,
     state: State,
     /// wysokość w px fizycznych dla obecnego stanu
     h: f32,
@@ -279,31 +355,57 @@ impl Rail {
         (self.w / self.scale) * 0.94 - 4.0
     }
 
-    fn setup_tile(&self, text: &str, look: &Look) {
+    /// Lewa krawędź tekstu w px fizycznych: drugi głos w duecie ma padding 6% z lewej i 4 px z prawej (.is-right).
+    fn text_x(&self, i: usize) -> f32 {
+        match self.rows[i].text.right {
+            true => self.w * 0.06,
+            false => 4.0 * self.scale,
+        }
+    }
+
+    /// Odstęp 0,1 em między częściami stosu w px fizycznych.
+    fn gap(&self, look: &Look) -> i32 {
+        (self.style.font * look.size * 0.1 * self.scale).round() as i32
+    }
+
+    fn setup_tile(&self, text: &str, look: &Look, part: Part, right: bool) {
+        let (size, weight, tracking, italic, alpha) = part.look();
         self.tile.set_text(text.into());
-        self.tile.set_font_size(self.style.font * look.size);
-        self.tile.set_weight(look.weight);
+        self.tile.set_font_size(self.style.font * look.size * size);
+        self.tile
+            .set_weight(if weight == 0 { look.weight } else { weight });
+        self.tile.set_tracking(tracking);
+        self.tile.set_italic(italic);
+        self.tile.set_right(right);
         self.tile.set_wrap_width(self.text_width());
         let [r, g, b] = self.style.text;
-        self.tile.set_ink(slint::Color::from_rgb_u8(r, g, b));
+        let a = (alpha * 255.0).round() as u8;
+        self.tile.set_ink(slint::Color::from_argb_u8(a, r, g, b));
     }
 
     /// Wysokość wiersza w px fizycznych: min-height 1.55 em i padding 11 px u góry i u dołu.
-    fn measure(&self, text: &str, state: State) -> f32 {
+    fn measure(&self, v: &Verse, state: State) -> f32 {
         let look = state.look(self.style.boost);
-        self.setup_tile(text, &look);
-        let text_h = self.tile.get_text_height();
-        (self.style.font * 1.55).max(text_h + 22.0) * self.scale
+        let mut h = 0.0;
+        for (k, (part, text)) in parts(v).enumerate() {
+            self.setup_tile(text, &look, part, v.right);
+            let gap = if k > 0 { self.gap(&look) as f32 } else { 0.0 };
+            h += self.tile.get_text_height() * self.scale + gap;
+        }
+        (self.style.font * 1.55 * self.scale).max(h + 22.0 * self.scale)
     }
 
-    fn render(&self, text: &str, state: State) -> Tile {
-        self.render_as(text, state, None)
-    }
-
-    /// Kafelek w kolorze `ink` (RGBA 0–1) zamiast --text-strong, np. nieśpiewana część aktywnego wiersza.
-    fn render_as(&self, text: &str, state: State, ink: Option<[f32; 4]>) -> Tile {
+    /// Kafelek części; `ink` (RGBA 0–1) zamiast --text-strong, np. nieśpiewana część aktywnego wiersza.
+    fn render_as(
+        &self,
+        text: &str,
+        part: Part,
+        state: State,
+        right: bool,
+        ink: Option<[f32; 4]>,
+    ) -> Tile {
         let look = state.look(self.style.boost);
-        self.setup_tile(text, &look);
+        self.setup_tile(text, &look, part, right);
         if let Some([r, g, b, a]) = ink {
             self.tile.set_ink(slint::Color::from_argb_f32(a, r, g, b));
         }
@@ -332,6 +434,69 @@ impl Rail {
             w: shot.width() as i32,
             h: shot.height() as i32,
         }
+    }
+
+    /// Cały stos wiersza. Przy wypełnianiu tekst i latynizacja mają kolor nieśpiewanej części
+    /// (.lyric-karaoke-base: ink z kryciem 0,62), a ich litery w --text-strong i geometria idą do `fills`.
+    fn draw(&self, i: usize, state: State, wipe: bool) -> Drawn {
+        let v = &self.rows[i].text;
+        let look = state.look(self.style.boost);
+        let words = self.rows[i]
+            .timing
+            .as_ref()
+            .map_or(&[][..], |t| &t.words[..]);
+        let sung = v.text.encode_utf16().count().max(1) as f64;
+        let [r, g, b] = self.style.ink;
+        let base_ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
+        let mut faces: Vec<(Part, Tile, i32, Option<usize>)> = Vec::new();
+        let mut fills = Vec::new();
+        let mut y = 0;
+        for (part, text) in parts(v) {
+            if !faces.is_empty() {
+                y += self.gap(&look);
+            }
+            let filled = wipe && part.sings() && !karaoke::rtl_first(text);
+            let face = if filled {
+                // wordsOf: zapis łaciński jest dłuższy od oryginału, a czas słów ten sam
+                let ratio = text.encode_utf16().count() as f64 / sung;
+                let marks: Vec<(f64, usize)> = words
+                    .iter()
+                    .map(|&(t, c)| (t, (c as f64 * ratio).round() as usize))
+                    .collect();
+                let (offsets, refs) = karaoke::probe_offsets(text, &marks);
+                zenith_probe_arm(offsets);
+                let face = self.render_as(text, part, state, v.right, Some(base_ink));
+                fills.push(Fill {
+                    tile: self.render_as(text, part, state, v.right, None),
+                    y: y as f32,
+                    probe: zenith_probe_take().unwrap_or_default(),
+                    refs,
+                });
+                face
+            } else {
+                self.render_as(text, part, state, v.right, None)
+            };
+            let h = face.h;
+            faces.push((part, face, y, filled.then(|| fills.len() - 1)));
+            y += h;
+        }
+        let w = faces.iter().map(|f| f.1.w).max().unwrap_or(1);
+        let lit = (faces.len() > 1 || !fills.is_empty()).then(|| {
+            let strong: Vec<(&Tile, i32)> = faces
+                .iter()
+                .filter(|f| f.0.sings())
+                .map(|(_, t, y, k)| (k.map_or(t, |k| &fills[k].tile), *y))
+                .collect();
+            compose(&strong, w, y)
+        });
+        let face = match faces.len() {
+            1 => faces.pop().expect("jedna część").1,
+            _ => {
+                let all: Vec<(&Tile, i32)> = faces.iter().map(|(_, t, y, _)| (t, *y)).collect();
+                compose(&all, w, y)
+            }
+        };
+        Drawn { face, lit, fills }
     }
 
     /// Poświata z maski liter: warstwy text-shadow od dołu do góry, każda (σ w px logicznych, kolor RGBA).
@@ -371,7 +536,7 @@ impl Rail {
         )
     }
 
-    fn glow_layer(&self, group: &Node, tile: &Tile, soft: bool) -> Result<Node> {
+    fn glow_layer(&self, group: &Node, tile: &Tile, soft: bool, x: f32) -> Result<Node> {
         let [ir, ig, ib] = self.style.ink;
         let layers: Vec<(f32, [f32; 4])> = if soft {
             vec![(9.0, [ir, ig, ib, 0.1])]
@@ -381,12 +546,12 @@ impl Rail {
         let (g, pad) = self.glow(tile, &layers);
         let mut node = self.comp.layer(self.owner, Some(group), &g.px, g.w, g.h)?;
         self.comp.scale_fixed(&mut node, GLOW_SHRINK as f32)?;
-        node.place(4.0 * self.scale - pad, 11.0 * self.scale - pad)?;
+        node.place(x - pad, 11.0 * self.scale - pad)?;
         node.set_opacity(0.0)?;
         Ok(node)
     }
 
-    pub fn set_lines(&mut self, lines: Vec<String>) -> Result<()> {
+    pub fn set_lines(&mut self, lines: Vec<Verse>) -> Result<()> {
         self.rows = lines
             .into_iter()
             .map(|text| Row {
@@ -542,22 +707,12 @@ impl Rail {
         self.comp.commit()
     }
 
-    /// Wiersz wypełnia się, gdy są czasy, tryb tekstu nie jest lekki i pismo idzie od lewej (LyricKaraokeText).
+    /// Wiersz wypełnia się, gdy są czasy, tryb tekstu nie jest lekki i któraś śpiewana część idzie od lewej.
     fn wipes(&self, i: usize) -> bool {
         let row = &self.rows[i];
-        self.style.karaoke && row.timing.is_some() && !karaoke::rtl_first(&row.text)
-    }
-
-    /// Nieśpiewana część aktywnego wiersza (.lyric-karaoke-base: ink z kryciem 0,62) i geometria do wypełnienia.
-    fn base(&self, i: usize) -> (Tile, Option<ZenithProbe>, Vec<Option<usize>>) {
-        let row = &self.rows[i];
-        let words = row.timing.as_ref().map_or(&[][..], |t| &t.words[..]);
-        let (offsets, refs) = karaoke::probe_offsets(&row.text, words);
-        let [r, g, b] = self.style.ink;
-        zenith_probe_arm(offsets);
-        let ink = [r, g, b, (0.62 + self.style.boost).min(1.0)];
-        let tile = self.render_as(&row.text, State::Active, Some(ink));
-        (tile, zenith_probe_take(), refs)
+        self.style.karaoke
+            && row.timing.is_some()
+            && parts(&row.text).any(|(p, t)| p.sings() && !karaoke::rtl_first(t))
     }
 
     /// Litery wypełnienia z cieniem 0 1px 2px rgb(0 0 0 / 0.7·shade) liczonym w pełnej rozdzielczości.
@@ -586,91 +741,96 @@ impl Rail {
         Tile { px, w: t.w, h: t.h }
     }
 
-    /// Warstwy wypełnienia nad `over` (literami bazowymi) w grupie wiersza; `strong` to litery w kolorze --text-strong.
+    /// Warstwy wypełnienia nad `over` (literami bazowymi) w grupie wiersza: każda śpiewana część ma własne źródło,
+    /// bo pas jednej wychodzi o 0,6 em poza tekst i odsłaniałby litery drugiej.
     fn make_wipe(
         &self,
         i: usize,
         group: &Node,
         over: &Node,
-        strong: &Tile,
-        probe: Option<ZenithProbe>,
-        refs: &[Option<usize>],
+        fills: &[Fill],
     ) -> Result<Option<Wipe>> {
         let row = &self.rows[i];
-        let Some(timing) = row.timing.as_ref() else {
+        let Some(timing) = row.timing.as_ref().filter(|_| !fills.is_empty()) else {
             return Ok(None);
         };
         let s = self.scale;
-        let probe = probe.unwrap_or_default();
+        let x0 = self.text_x(i);
         // pad 0,6 em i krawędź 0,9 em jak w measureRows i runTransformWipe, najmniej po 8 px
         let pad = (self.style.font * 0.6).round().max(8.0) * s;
         let feather = (self.style.font * 0.9).round().max(8.0) * s;
-        let rows = karaoke::rows(&probe.lines, strong.w as f32, strong.h as f32, pad);
         let span = karaoke::span(timing.start, timing.end, &timing.words);
-        let end = karaoke::rows_end(&rows);
-        let mut marks = vec![(0.0, 0.0)];
-        for (&(t, chars), r) in timing.words.iter().zip(refs) {
-            let px = match r.and_then(|k| probe.carets.get(k)) {
-                _ if chars < 1 => 0.0,
-                Some(&(line, x)) => karaoke::axis_px(&rows, line, x),
-                None => end,
-            };
-            marks.push((t.min(span), px));
-        }
-        marks.push((span, end));
-        let fill = self.shadowed(strong);
         let [ir, ig, ib] = self.style.ink;
-        let (glow, gpad) = self.glow(strong, &[(11.0, [ir, ig, ib, 0.28])]);
-        let src_text = self
-            .comp
-            .layer(self.owner, Some(group), &fill.px, fill.w, fill.h)?;
-        src_text.set_opacity(0.0)?;
-        let src_glow = self
-            .comp
-            .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
-        src_glow.set_opacity(0.0)?;
         let n = FEATHER_SLICES as f32;
-        let mut out = Vec::with_capacity(rows.len());
-        for r in &rows {
-            let lead = r.x.min(24.0 * s);
-            let full = r.w + lead + feather;
-            let slider = self.comp.group_over(group, over)?;
-            slider.place(4.0 * s + r.x, 11.0 * s)?;
-            let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
-            for k in 0..=FEATHER_SLICES {
-                // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
-                let (x0, x1, o) = match k {
-                    0 => (-full, -feather, 1.0),
-                    _ => {
-                        let j = (k - 1) as f32;
-                        let at = |q: f32| -feather + feather * q / n;
-                        (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
-                    }
+        let mut out = Vec::new();
+        let mut sources = Vec::with_capacity(fills.len() * 2);
+        for f in fills {
+            let rows = karaoke::rows(&f.probe.lines, f.tile.w as f32, f.tile.h as f32, pad);
+            let end = karaoke::rows_end(&rows);
+            let mut marks = vec![(0.0, 0.0)];
+            for (&(t, chars), r) in timing.words.iter().zip(&f.refs) {
+                let px = match r.and_then(|k| f.probe.carets.get(k)) {
+                    _ if chars < 1 => 0.0,
+                    Some(&(line, x)) => karaoke::axis_px(&rows, line, x),
+                    None => end,
                 };
-                let slice = self.comp.group(Some(&slider))?;
-                self.comp.clip(&slice, x0, r.y0, x1 - x0, r.y1 - r.y0)?;
-                if o < 1.0 {
-                    slice.set_opacity(o)?;
-                }
-                let content = self.comp.group(Some(&slice))?;
-                let mut g = self.comp.alias(&content, &src_glow, None)?;
-                self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
-                g.place(-gpad, -gpad)?;
-                let t = self.comp.alias(&content, &src_text, Some(&g))?;
-                slices.push((slice, content, g, t));
+                marks.push((t.min(span), px));
             }
-            out.push(WipeRow {
-                slider,
-                slices,
-                frames: karaoke::row_frames(&marks, span, r.at, r.w),
-                x: r.x,
-                w: r.w,
-                feather,
-            });
+            marks.push((span, end));
+            let fill = self.shadowed(&f.tile);
+            let (glow, gpad) = self.glow(&f.tile, &[(11.0, [ir, ig, ib, 0.28])]);
+            let src_text = self
+                .comp
+                .layer(self.owner, Some(group), &fill.px, fill.w, fill.h)?;
+            src_text.set_opacity(0.0)?;
+            let src_glow = self
+                .comp
+                .layer(self.owner, Some(group), &glow.px, glow.w, glow.h)?;
+            src_glow.set_opacity(0.0)?;
+            for r in &rows {
+                let lead = r.x.min(24.0 * s);
+                let full = r.w + lead + feather;
+                let slider = self.comp.group_over(group, over)?;
+                slider.place(x0 + r.x, 11.0 * s + f.y)?;
+                let mut slices = Vec::with_capacity(FEATHER_SLICES + 1);
+                for k in 0..=FEATHER_SLICES {
+                    // pasek 0 to pełne wypełnienie do początku krawędzi, kolejne coraz słabiej do jej końca
+                    let (x0, x1, o) = match k {
+                        0 => (-full, -feather, 1.0),
+                        _ => {
+                            let j = (k - 1) as f32;
+                            let at = |q: f32| -feather + feather * q / n;
+                            (at(j), at(j + 1.0), 1.0 - (j + 0.5) / n)
+                        }
+                    };
+                    let slice = self.comp.group(Some(&slider))?;
+                    self.comp.clip(&slice, x0, r.y0, x1 - x0, r.y1 - r.y0)?;
+                    if o < 1.0 {
+                        slice.set_opacity(o)?;
+                    }
+                    let content = self.comp.group(Some(&slice))?;
+                    let mut g = self.comp.alias(&content, &src_glow, None)?;
+                    self.comp.scale_fixed(&mut g, GLOW_SHRINK as f32)?;
+                    g.place(-gpad, -gpad)?;
+                    let t = self.comp.alias(&content, &src_text, Some(&g))?;
+                    slices.push((slice, content, g, t));
+                }
+                out.push(WipeRow {
+                    slider,
+                    slices,
+                    frames: karaoke::row_frames(&marks, span, r.at, r.w),
+                    x: r.x,
+                    left: x0,
+                    top: 11.0 * s + f.y,
+                    w: r.w,
+                    feather,
+                });
+            }
+            sources.extend([src_text, src_glow]);
         }
         let wipe = Wipe {
             rows: out,
-            _sources: [src_text, src_glow],
+            _sources: sources,
             start: timing.start,
             span,
         };
@@ -682,15 +842,13 @@ impl Rail {
     fn issue(&self, wipe: &Wipe) -> Result<()> {
         let pos = self.clock.now() - wipe.start;
         let rate = self.clock.rate;
-        let s = self.scale;
         for r in &wipe.rows {
             let reach = |p: f32| r.x + (r.w + r.feather) * p;
-            let (a_now, a) =
-                karaoke::curve(&r.frames, wipe.span, pos, rate, |p| 4.0 * s + reach(p));
+            let (a_now, a) = karaoke::curve(&r.frames, wipe.span, pos, rate, |p| r.left + reach(p));
             let (b_now, b) = karaoke::curve(&r.frames, wipe.span, pos, rate, |p| -reach(p));
             match a {
                 Some((parts, at, end)) => r.slider.move_x(&self.comp.curve(&parts, at, end)?)?,
-                None => r.slider.place(a_now, 11.0 * s)?,
+                None => r.slider.place(a_now, r.top)?,
             }
             let b = match b {
                 Some((parts, at, end)) => Some(self.comp.curve(&parts, at, end)?),
@@ -710,15 +868,16 @@ impl Rail {
         let (state, y, h) = (self.rows[i].state, self.rows[i].y, self.rows[i].h);
         let look = state.look(self.style.boost);
         let s = self.scale;
+        let x = self.text_x(i);
+        // transform-origin: left center, drugi głos right center
+        let origin = if self.rows[i].text.right { self.w } else { 0.0 };
         if self.rows[i].shown.is_none() {
-            let tile = self.render(&self.rows[i].text, state);
-            let base = (state == State::Active && self.wipes(i)).then(|| self.base(i));
-            let face = base.as_ref().map_or(&tile, |b| &b.0);
+            let d = self.draw(i, state, state == State::Active && self.wipes(i));
             let group = self.comp.group(Some(&self.track))?;
             let text = self
                 .comp
-                .layer(self.owner, Some(&group), &face.px, face.w, face.h)?;
-            text.place(4.0 * s, 11.0 * s)?;
+                .layer(self.owner, Some(&group), &d.face.px, d.face.w, d.face.h)?;
+            text.place(x, 11.0 * s)?;
             let opacity = self.opacity(i, state);
             group.set_opacity(opacity)?;
             let mut shown = Shown {
@@ -740,11 +899,15 @@ impl Rail {
                 to: look.scale,
                 ease: SLIDE,
             };
-            self.comp
-                .scale(&mut shown.group, 0.0, h / 2.0, &self.comp.motion(&[one])?)?;
+            self.comp.scale(
+                &mut shown.group,
+                origin,
+                h / 2.0,
+                &self.comp.motion(&[one])?,
+            )?;
             if state == State::Next || state == State::Active {
                 let soft = state == State::Next;
-                let node = self.glow_layer(&shown.group, &tile, soft)?;
+                let node = self.glow_layer(&shown.group, d.lit(), soft, x)?;
                 node.set_opacity(1.0)?;
                 let slot = (node, Anim::still(1.0));
                 if soft {
@@ -753,9 +916,7 @@ impl Rail {
                     shown.full = Some(slot);
                 }
             }
-            if let Some((_, probe, refs)) = base {
-                shown.wipe = self.make_wipe(i, &shown.group, &shown.text, &tile, probe, &refs)?;
-            }
+            shown.wipe = self.make_wipe(i, &shown.group, &shown.text, &d.fills)?;
             self.rows[i].shown = Some(shown);
             return Ok(());
         }
@@ -777,15 +938,11 @@ impl Rail {
             || had_wipe
             || karaoke;
         let glows = state == State::Next || state == State::Active;
-        let tile = (new_face || glows).then(|| self.render(&self.rows[i].text, state));
-        let (base, probe, refs) = match karaoke.then(|| self.base(i)) {
-            Some((t, p, r)) => (Some(t), p, r),
-            None => (None, None, Vec::new()),
-        };
-        let wipe = match (&base, &tile) {
-            (Some(_), Some(t)) => {
+        let d = (new_face || glows).then(|| self.draw(i, state, karaoke));
+        let wipe = match &d {
+            Some(d) if karaoke => {
                 let sh = self.rows[i].shown.as_ref().expect("pokazany");
-                self.make_wipe(i, &sh.group, &sh.text, t, probe, &refs)?
+                self.make_wipe(i, &sh.group, &sh.text, &d.fills)?
             }
             _ => None,
         };
@@ -794,19 +951,21 @@ impl Rail {
             .shown
             .as_ref()
             .is_some_and(|sh| sh.soft.is_some());
-        let soft_new = match &tile {
-            Some(t) if state == State::Next && !has_soft => Some(self.glow_layer(group, t, true)?),
+        let soft_new = match &d {
+            Some(d) if state == State::Next && !has_soft => {
+                Some(self.glow_layer(group, d.lit(), true, x)?)
+            }
             _ => None,
         };
         // aktywny dostaje świeżą poświatę z kafelka w swoim kroju; poprzednia znika razem z węzłem
-        let full_new = match &tile {
-            Some(t) if state == State::Active => Some(self.glow_layer(group, t, false)?),
+        let full_new = match &d {
+            Some(d) if state == State::Active => Some(self.glow_layer(group, d.lit(), false, x)?),
             _ => None,
         };
         let comp = Rc::clone(&self.comp);
         let opacity = self.opacity(i, state);
         let sh = self.rows[i].shown.as_mut().expect("pokazany");
-        if let Some(t) = base.as_ref().or(tile.as_ref()).filter(|_| new_face) {
+        if let Some(t) = d.as_ref().map(|d| &d.face).filter(|_| new_face) {
             sh.text.update(&t.px, t.w, t.h)?;
         }
         sh.wipe = wipe;
@@ -830,7 +989,7 @@ impl Rail {
             sh.group.place(0.0, y + sh.dy.to)?;
         }
         if let Some(step) = sh.scale.go(look.scale) {
-            comp.scale(&mut sh.group, 0.0, h / 2.0, &comp.motion(&[step])?)?;
+            comp.scale(&mut sh.group, origin, h / 2.0, &comp.motion(&[step])?)?;
         }
         for (slot, on) in [
             (&mut sh.soft, state == State::Next),

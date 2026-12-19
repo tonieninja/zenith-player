@@ -126,7 +126,10 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             Err(e) => return eprintln!("szyna: {e}"),
         };
         let lines = (1..=30)
-            .map(|n| format!("Wiersz próbny numer {n}"))
+            .map(|n| zenith::lyricsview::Verse {
+                text: format!("Wiersz próbny numer {n}"),
+                ..Default::default()
+            })
             .collect();
         if let Err(e) = rail.set_lines(lines).and_then(|_| rail.set_active(Some(1))) {
             return eprintln!("wiersze: {e}");
