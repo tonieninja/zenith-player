@@ -613,6 +613,16 @@ pub fn play_queue(queue: Vec<Value>, i: usize, from: Option<&str>) {
     play_at(i);
 }
 
+pub fn reorder_queue(queue: Vec<Value>, i: usize) {
+    h(|h| {
+        h.plan["queue"] = Value::from(queue);
+        h.plan["index"] = Value::from(i as u64);
+        h.queue_rev += 1;
+        h.fade_started_for = None;
+        h.prefetched_for = None;
+    });
+}
+
 pub fn jump(i: usize) {
     manual();
     play_at(i);

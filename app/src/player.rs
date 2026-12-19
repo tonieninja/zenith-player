@@ -288,6 +288,7 @@ fn on_action(a: &str) {
         "open-player" => with_window(crate::playerview::open),
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
+        "shuffle" => crate::play::toggle_shuffle(),
         _ => {}
     }
     poke();
