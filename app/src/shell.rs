@@ -104,16 +104,6 @@ pub fn install(w: &AppWindow) {
     show(w);
     let find = w.global::<Find>();
     find.set_can_recognize(!cfg!(target_os = "macos"));
-    let weak = w.as_weak();
-    find.on_submit(move |q| {
-        let q = q.trim();
-        if q.is_empty() {
-            return;
-        }
-        if let Some(w) = weak.upgrade() {
-            w.global::<Nav>().invoke_go(format!("search:{q}").into());
-        }
-    });
     find.on_recognize(|| zp::tray_action("recognize"));
 }
 

@@ -8,13 +8,13 @@ export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
-import { SearchBox, Find } from "search.slint";
+import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { ResultsView, Results, ResultItem } from "results.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
-export { Now, Brand, Tr, Nav, Find, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Find, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -115,6 +115,7 @@ component TitleBar inherits Rectangle {
         // border-bottom 1 px zabiera miejsce z siatki (border-box), więc środek liczy się z 51 px
         y: (parent.height - 1px - self.height) / 2;
     }
+    out property <length> search-bottom: search.y + search.height;
     actions := HorizontalLayout {
         x: root.width - self.width;
         y: 0;
@@ -283,6 +284,17 @@ export component AppWindow inherits Window {
         toggle-maximize => { root.toggle-maximize(); }
         close-window => { root.close-window(); }
     }
+    // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
+    sug := SuggestList {
+        visible: Find.open && Find.rows.length > 0;
+        x: bar.search-x;
+        y: bar.search-bottom + 8px;
+        width: max(bar.search-w, min(420px, root.width - 24px));
+        max-h: min(540px, root.height - Theme.titlebar-h - 24px);
+    }
+    // pole i lista w px logicznych okna: klik poza nimi zamyka podpowiedzi jak blur w przeglądarce
+    out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
+    out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
     menu := MenuLayer {
         x: 0;
         y: 0;

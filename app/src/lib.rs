@@ -22,6 +22,7 @@ pub mod queue;
 pub mod results;
 pub mod shell;
 pub mod shot;
+pub mod suggest;
 pub mod theme;
 pub mod toast;
 pub mod tray;

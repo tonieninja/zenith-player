@@ -2,18 +2,51 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 
+export struct SuggestRun {
+    text: string,
+    bold: bool,
+}
+
+// wiersz .search-suggest-row: ostatnie wyszukiwanie, podpowiedź tekstowa, pozycja z okładką albo wklejony link
+export struct SuggestRow {
+    kind: string,
+    text: string,
+    runs: [SuggestRun],
+    title: string,
+    sub: string,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+    icon: image,
+    // .search-suggest-sep: kreska tam, gdzie podpowiedzi tekstowe przechodzą w pozycje
+    sep: bool,
+}
+
 export global Find {
     in-out property <string> text;
     in property <bool> hearing;
     // prettyKey skrótu palety; pusty, gdy skrót jest wyłączony
     in property <string> palette-key: "Ctrl + K";
     in property <bool> can-recognize: true;
+    in property <[SuggestRow]> rows;
+    in property <bool> open;
+    in-out property <int> active: -1;
+    // zmiana zabiera fokus polu (klik obok listy, wybór pozycji)
+    in property <int> blur-rev;
     callback submit(string);
     callback recognize();
     callback palette();
+    callback edited(string);
+    callback focused(bool);
+    // up, down, esc, tab, del; true, gdy klawisz obsłużyła lista
+    callback key(string) -> bool;
+    callback choose(int);
+    callback remove(int);
 }
 
 export component SearchBox inherits Rectangle {
+    property <int> blur-rev: Find.blur-rev;
+    changed blur-rev => { input.clear-focus(); }
     property <bool> lit: area.has-hover || input.has-focus;
     // min-height 36 px przegrywa z paddingiem 8+8, ramką i polem tekstowym (21 px przy 14 px tekstu)
     height: 39px;
@@ -77,10 +110,26 @@ export component SearchBox inherits Rectangle {
                 vertical-alignment: center;
                 accessible-label: Tr.get("searchPlaceholder", Tr.rev);
                 accepted => { Find.submit(self.text); }
+                edited => { Find.edited(self.text); }
+                changed has-focus => { Find.focused(self.has-focus); }
                 key-pressed(e) => {
                     if e.text == Key.Escape {
-                        self.clear-focus();
+                        if !Find.key("esc") {
+                            self.clear-focus();
+                        }
                         return accept;
+                    }
+                    if e.text == Key.UpArrow {
+                        return Find.key("up") ? accept : reject;
+                    }
+                    if e.text == Key.DownArrow {
+                        return Find.key("down") ? accept : reject;
+                    }
+                    if e.text == Key.Tab && !e.modifiers.shift {
+                        return Find.key("tab") ? accept : reject;
+                    }
+                    if e.text == Key.Delete {
+                        return Find.key("del") ? accept : reject;
                     }
                     reject
                 }
@@ -144,6 +193,160 @@ export component SearchBox inherits Rectangle {
                         mouse-cursor: pointer;
                         clicked => { Find.recognize(); }
                     }
+                }
+            }
+        }
+    }
+}
+
+component SuggestItem inherits Rectangle {
+    in property <SuggestRow> entry;
+    in property <bool> active;
+    callback chosen();
+    callback hovered();
+    callback removed();
+    property <bool> media: entry.kind == "item";
+    height: max(40px, (media ? 40px : 18px) + 12px);
+    border-radius: 8px * Theme.round;
+    background: active ? Theme.ink-a(0.08) : transparent;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        moved => { root.hovered(); }
+        changed has-hover => {
+            if self.has-hover {
+                root.hovered();
+            }
+        }
+        clicked => { root.chosen(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 14px;
+        if root.media: Rectangle {
+            width: 40px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 40px;
+                border-radius: root.entry.round ? 20px : 4px * Theme.round;
+                background: Theme.ink-a(0.08);
+                clip: true;
+                if root.entry.has-cover: Image {
+                    source: root.entry.cover;
+                    width: parent.width;
+                    height: parent.height;
+                }
+            }
+        }
+        if root.media: VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.entry.title;
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            Text {
+                text: root.entry.sub;
+                font-size: 12px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        if !root.media: Image {
+            width: 18px;
+            source: root.entry.icon;
+            colorize: Theme.text-muted;
+            image-fit: contain;
+        }
+        if !root.media && root.entry.runs.length == 0: Text {
+            horizontal-stretch: 1;
+            text: root.entry.text;
+            font-size: 14px;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // <b> w podpowiedzi YouTube: dopisana część pogrubiona w kolorze tekstu głównego
+        if !root.media && root.entry.runs.length > 0: Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            HorizontalLayout {
+                alignment: start;
+                for r in root.entry.runs: Text {
+                    text: r.text;
+                    font-size: 14px;
+                    font-weight: r.bold ? Theme.fw-bold : 400;
+                    color: r.bold ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        if root.entry.kind == "recent": Rectangle {
+            width: 25px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: 25px;
+                border-radius: self.height / 2;
+                background: x-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+                Image {
+                    width: 15px;
+                    source: @image-url("icons/x.svg");
+                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                    image-fit: contain;
+                }
+                x-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.removed(); }
+                }
+            }
+        }
+    }
+}
+
+// .search-suggest: lista pod polem, nad treścią; klik w nią nie zabiera fokusu polu
+export component SuggestList inherits Rectangle {
+    in property <length> max-h;
+    height: min(max-h, list.preferred-height + 2px);
+    border-radius: 14px * Theme.round;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.1);
+    drop-shadow-offset-y: 14px;
+    drop-shadow-blur: 40px;
+    drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    TouchArea { }
+    Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        viewport-height: list.preferred-height;
+        mouse-drag-pan-enabled: false;
+        list := VerticalLayout {
+            padding: 6px;
+            for r[i] in Find.rows: VerticalLayout {
+                if r.sep: Rectangle {
+                    height: 1px + 12px;
+                    Rectangle {
+                        x: 4px;
+                        width: parent.width - 8px;
+                        height: 1px;
+                        background: Theme.ink-a(0.08);
+                    }
+                }
+                SuggestItem {
+                    entry: r;
+                    active: i == Find.active;
+                    hovered => {
+                        if Find.active != i {
+                            Find.active = i;
+                        }
+                    }
+                    chosen => { Find.choose(i); }
+                    removed => { Find.remove(i); }
                 }
             }
         }

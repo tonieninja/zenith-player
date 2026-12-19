@@ -1,0 +1,785 @@
+// Podpowiedzi pod polem wyszukiwania: SearchBox.tsx, useSuggestions.ts, searchHistory.ts i parseMusicLink.
+use crate::covers::{self, Size};
+use crate::toast::{self, Tone};
+use crate::ui::{AppWindow, Find, Nav, SuggestRow, SuggestRun};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+use std::time::Duration;
+use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
+
+pub const MAX_LEN: usize = 200;
+const HISTORY_KEY: &str = "zenith_search_history";
+const HISTORY_MAX: usize = 10;
+const DELAY: Duration = Duration::from_millis(120);
+
+/// Wklejony adres rozpoznany w polu; Spotify i kanały po @nazwie rozwiązuje dopiero silnik.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Link {
+    Track(String),
+    Playlist(String, Option<String>),
+    Album(String),
+    Artist(String),
+    Handle(String),
+    Spotify(String),
+}
+
+#[derive(Clone)]
+enum Row {
+    Recent(String),
+    Text(String, Vec<(String, bool)>),
+    Item(Value, bool),
+    Link(Link),
+}
+
+#[derive(Default)]
+struct St {
+    text: String,
+    open: bool,
+    rows: Vec<Row>,
+    // odpowiedzi do zapytania: (zapytanie, dane)
+    own: Option<(String, Vec<Value>)>,
+    hints: Option<(String, Value)>,
+    gen: u64,
+    thumbs: HashMap<String, Image>,
+}
+
+thread_local! {
+    static ST: RefCell<St> = RefCell::default();
+    static ROWS: Rc<VecModel<SuggestRow>> = Rc::new(VecModel::default());
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn video_like(s: &str) -> bool {
+    s.len() == 11
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn word(s: &str, min: usize) -> bool {
+    s.len() >= min
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+fn channel(s: &str) -> bool {
+    s.len() == 24 && s.starts_with("UC") && word(s, 24)
+}
+
+/// parseMusicLink: link do utworu, listy, albumu, kanału lub Spotify; zwykły tekst daje None.
+pub fn parse_link(text: &str) -> Option<Link> {
+    let raw = text.trim();
+    if raw.is_empty() || raw.chars().any(char::is_whitespace) {
+        return None;
+    }
+    if let Some(rest) = raw.strip_prefix("spotify:") {
+        let (kind, id) = rest.split_once(':')?;
+        let ok = matches!(kind, "track" | "artist" | "album" | "playlist")
+            && id.len() == 22
+            && id.chars().all(|c| c.is_ascii_alphanumeric());
+        return ok.then(|| Link::Spotify(raw.to_string()));
+    }
+    let lower = raw.to_ascii_lowercase();
+    let rest = if lower.starts_with("https://") {
+        &raw[8..]
+    } else if lower.starts_with("http://") {
+        &raw[7..]
+    } else if lower.contains("://") {
+        return None;
+    } else {
+        raw
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = rest[..end].to_ascii_lowercase();
+    let host = host.split(':').next().unwrap_or("");
+    let host = host
+        .strip_prefix("www.")
+        .or_else(|| host.strip_prefix("m."))
+        .unwrap_or(host);
+    let tail = &rest[end..];
+    let tail = tail.split('#').next().unwrap_or("");
+    let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
+    let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    let param = |k: &str| {
+        query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .find(|(a, _)| *a == k)
+            .map_or("", |(_, v)| v)
+    };
+    let first = segs.first().copied().unwrap_or("");
+    let second = segs.get(1).copied().unwrap_or("");
+    if host == "youtu.be" {
+        return video_like(first).then(|| Link::Track(first.into()));
+    }
+    if host == "open.spotify.com" || host == "spotify.link" {
+        let url = if lower.starts_with("http") {
+            raw.to_string()
+        } else {
+            format!("https://{raw}")
+        };
+        return Some(Link::Spotify(url));
+    }
+    if host != "youtube.com" && host != "music.youtube.com" {
+        return None;
+    }
+    match first {
+        "watch" => video_like(param("v")).then(|| Link::Track(param("v").into())),
+        "shorts" | "embed" | "live" => video_like(second).then(|| Link::Track(second.into())),
+        "playlist" => {
+            let list = param("list");
+            if !word(list, 12) {
+                return None;
+            }
+            if list.starts_with("OLAK5uy_") {
+                return Some(Link::Album(list.into()));
+            }
+            let join = param("jct");
+            Some(Link::Playlist(
+                list.into(),
+                word(join, 1).then(|| join.to_string()),
+            ))
+        }
+        "channel" => channel(second).then(|| Link::Artist(second.into())),
+        "browse" if channel(second) => Some(Link::Artist(second.into())),
+        "browse" if second.starts_with("MPREb_") && word(second, 7) => {
+            Some(Link::Album(second.into()))
+        }
+        "browse" if second.starts_with("VL") && word(&second[2..], 12) => {
+            Some(Link::Playlist(second[2..].into(), None))
+        }
+        "browse" => None,
+        f if f.len() > 1 && f.starts_with('@') => Some(Link::Handle(format!("/{f}"))),
+        "c" | "user" if !second.is_empty() => Some(Link::Handle(format!("/{first}/{second}"))),
+        _ => None,
+    }
+}
+
+fn link_plays(l: &Link) -> bool {
+    match l {
+        Link::Track(_) => true,
+        Link::Spotify(u) => u.contains("/track/") || u.contains(":track:"),
+        _ => false,
+    }
+}
+
+fn link_label(l: &Link) -> String {
+    let service = if matches!(l, Link::Spotify(_)) {
+        "Spotify"
+    } else {
+        "YouTube Music"
+    };
+    let key = match l {
+        _ if link_plays(l) => "linkPlay",
+        Link::Playlist(_, Some(_)) => "linkJoin",
+        _ => "linkOpen",
+    };
+    tr(key).replace("{service}", service)
+}
+
+fn load_history() -> Vec<String> {
+    let list: Vec<String> = prefs::value(HISTORY_KEY)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    list.into_iter()
+        .filter(|q| !q.is_empty())
+        .take(HISTORY_MAX)
+        .collect()
+}
+
+fn save_history(list: &[String]) {
+    let json = serde_json::to_string(list).unwrap_or_default();
+    zp::rt::spawn_blocking(move || prefs::put(HISTORY_KEY, &json));
+}
+
+/// addSearchHistory: na początek, ta sama fraza inną wielkością liter nie robi drugiego wpisu.
+fn add_history(list: &[String], query: &str) -> Vec<String> {
+    let lower = query.to_lowercase();
+    std::iter::once(query.to_string())
+        .chain(list.iter().filter(|x| x.to_lowercase() != lower).cloned())
+        .take(HISTORY_MAX)
+        .collect()
+}
+
+/// useSuggestions: odpowiedzi do początku wpisywanego tekstu zostają, do innego zapytania już nie.
+fn build(st: &St) -> Vec<Row> {
+    let q = st.text.trim();
+    if q.is_empty() {
+        return load_history().into_iter().map(Row::Recent).collect();
+    }
+    if let Some(l) = parse_link(q) {
+        return vec![Row::Link(l)];
+    }
+    let lower = q.to_lowercase();
+    let fits = |asked: &str| lower.starts_with(&asked.to_lowercase());
+    let mine: Vec<Value> = st
+        .own
+        .as_ref()
+        .filter(|(a, _)| fits(a))
+        .map(|(_, items)| items.clone())
+        .unwrap_or_default();
+    let mut rows: Vec<Row> = mine.iter().map(|i| Row::Item(i.clone(), true)).collect();
+    let Some((asked, data)) = st.hints.as_ref().filter(|(a, _)| fits(a)) else {
+        return rows;
+    };
+    for s in data["texts"].as_array().into_iter().flatten() {
+        let query = s["query"].as_str().unwrap_or("").to_string();
+        // odpowiedź na to, co już wpisano, zostaje cała: poprawiona literówka nie zaczyna się od wpisanego tekstu
+        if asked.as_str() != q && !query.to_lowercase().starts_with(&lower) {
+            continue;
+        }
+        let runs = s["runs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|r| {
+                (
+                    r["text"].as_str().unwrap_or("").to_string(),
+                    r["bold"].as_bool().unwrap_or(false),
+                )
+            })
+            .collect();
+        rows.push(Row::Text(query, runs));
+    }
+    let ids: HashSet<&str> = mine.iter().filter_map(|i| i["id"].as_str()).collect();
+    for i in data["items"].as_array().into_iter().flatten() {
+        if !ids.contains(i["id"].as_str().unwrap_or("")) {
+            rows.push(Row::Item(i.clone(), false));
+        }
+    }
+    rows
+}
+
+fn type_label(t: &Value) -> String {
+    let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
+        (true, _) => "typeEpisode",
+        (_, "album") => "typeAlbum",
+        (_, "playlist") => "typePlaylist",
+        (_, "artist") => "typeArtist",
+        (_, "profile") => "typeProfile",
+        (_, "podcast") => "typePodcast",
+        _ => "typeTrack",
+    };
+    tr(key)
+}
+
+fn row_of(r: &Row, prev: Option<&Row>, thumbs: &HashMap<String, Image>) -> SuggestRow {
+    let media = matches!(r, Row::Item(..));
+    let sep = prev.is_some_and(|p| matches!(p, Row::Item(..)) != media);
+    let icon = |svg: &[u8]| Image::load_from_svg_data(svg).unwrap_or_default();
+    match r {
+        Row::Recent(q) => SuggestRow {
+            kind: "recent".into(),
+            text: q.into(),
+            icon: icon(include_bytes!("../ui/icons/rotate-ccw-clock.svg")),
+            sep,
+            ..Default::default()
+        },
+        Row::Text(q, runs) => SuggestRow {
+            kind: "text".into(),
+            text: q.into(),
+            runs: ModelRc::new(VecModel::from(
+                runs.iter()
+                    .map(|(text, bold)| SuggestRun {
+                        text: text.into(),
+                        bold: *bold,
+                    })
+                    .collect::<Vec<_>>(),
+            )),
+            icon: icon(include_bytes!("../ui/icons/search.svg")),
+            sep,
+            ..Default::default()
+        },
+        Row::Link(l) => SuggestRow {
+            kind: "link".into(),
+            text: link_label(l).into(),
+            icon: if link_plays(l) {
+                icon(include_bytes!("../ui/icons/play.svg"))
+            } else {
+                icon(include_bytes!("../ui/icons/external-link.svg"))
+            },
+            sep,
+            ..Default::default()
+        },
+        Row::Item(t, own) => {
+            let label = if *own { tr("searchOwn") } else { type_label(t) };
+            let artist = t["artist"].as_str().unwrap_or("");
+            let sub: Vec<&str> = [label.as_str(), artist]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect();
+            let cover = thumbs.get(&covers::url(t, Size::Small));
+            SuggestRow {
+                kind: "item".into(),
+                title: t["title"].as_str().unwrap_or("").into(),
+                sub: sub.join(" • ").into(),
+                round: matches!(t["type"].as_str(), Some("artist" | "profile")),
+                has_cover: cover.is_some(),
+                cover: cover.cloned().unwrap_or_default(),
+                sep,
+                ..Default::default()
+            }
+        }
+    }
+}
+
+fn render(w: &AppWindow) {
+    let px = (40.0 * w.window().scale_factor()).round().max(1.0) as u32;
+    let (rows, open, want) = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.rows = build(&st);
+        let rows: Vec<SuggestRow> = st
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| row_of(r, i.checked_sub(1).and_then(|p| st.rows.get(p)), &st.thumbs))
+            .collect();
+        let want: Vec<String> = st
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Item(t, _) => Some(covers::url(t, Size::Small)),
+                _ => None,
+            })
+            .filter(|u| !st.thumbs.contains_key(u))
+            .collect();
+        (rows, st.open, want)
+    });
+    let f = w.global::<Find>();
+    let n = rows.len() as i32;
+    ROWS.with(|m| m.set_vec(rows));
+    f.set_open(open);
+    if f.get_active() >= n {
+        f.set_active(n - 1);
+    }
+    for url in want.into_iter().collect::<HashSet<_>>() {
+        fetch(url, px);
+    }
+}
+
+fn fetch(url: String, px: u32) {
+    ST.with(|st| st.borrow_mut().thumbs.insert(url.clone(), Image::default()));
+    zp::rt::spawn(async move {
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(covers::cache_px(px), url.clone())
+                .await
+                .ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
+            fit.unwrap_or_else(|| covers::stub(px, px))
+        };
+        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            let img = Image::from_rgb8(buf);
+            let urls: Vec<Option<String>> = ST.with(|st| {
+                let mut st = st.borrow_mut();
+                // podpowiedzi zmieniają się z każdym znakiem; okładki z dawnych zapytań nie muszą zostawać
+                if st.thumbs.len() > 120 {
+                    st.thumbs.clear();
+                }
+                st.thumbs.insert(url.clone(), img.clone());
+                st.rows
+                    .iter()
+                    .map(|r| match r {
+                        Row::Item(t, _) => Some(covers::url(t, Size::Small)),
+                        _ => None,
+                    })
+                    .collect()
+            });
+            ROWS.with(|m| {
+                for (i, u) in urls.iter().enumerate() {
+                    if u.as_deref() == Some(url.as_str()) {
+                        if let Some(mut r) = m.row_data(i) {
+                            (r.cover, r.has_cover) = (img.clone(), true);
+                            m.set_row_data(i, r);
+                        }
+                    }
+                }
+            });
+        });
+    });
+}
+
+fn ask(query: String) {
+    let gen = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.gen += 1;
+        st.gen
+    });
+    if query.is_empty() || parse_link(&query).is_some() {
+        return;
+    }
+    // każdy znak przestawia licznik, a odpowiedź na starsze zapytanie już nic nie zmienia
+    slint::Timer::single_shot(DELAY, move || {
+        if ST.with(|st| st.borrow().gen) != gen {
+            return;
+        }
+        let q = query.clone();
+        zp::rt::spawn(async move {
+            let own = zp::rt::spawn_blocking({
+                let q = q.clone();
+                move || zp::db_known(q)
+            })
+            .await;
+            let own: Vec<Value> = own
+                .ok()
+                .and_then(Result::ok)
+                .and_then(|v| serde_json::to_value(v).ok())
+                .and_then(|v| v.as_array().cloned())
+                .unwrap_or_default();
+            let q2 = q.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if ST.with(|st| st.borrow().gen) != gen {
+                    return;
+                }
+                ST.with(|st| st.borrow_mut().own = Some((q2, own)));
+                with_window(render);
+            });
+            let hints = innertube::suggestions_native(q.clone()).await;
+            let _ = slint::invoke_from_event_loop(move || {
+                let Ok(data) = hints else { return };
+                if ST.with(|st| st.borrow().gen) != gen {
+                    return;
+                }
+                ST.with(|st| st.borrow_mut().hints = Some((q, data)));
+                with_window(render);
+            });
+        });
+    });
+}
+
+fn set_open(w: &AppWindow, open: bool) {
+    ST.with(|st| st.borrow_mut().open = open);
+    if !open {
+        w.global::<Find>().set_active(-1);
+    }
+    render(w);
+}
+
+/// submit: zapisuje frazę w historii i otwiera wyniki; link otwiera swoją stronę albo gra.
+fn submit(w: &AppWindow, raw: &str) {
+    let query: String = raw
+        .trim()
+        .chars()
+        .take(MAX_LEN)
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if query.is_empty() {
+        return;
+    }
+    if let Some(l) = parse_link(&query) {
+        set_open(w, false);
+        open_link(l);
+        return;
+    }
+    w.global::<Find>().set_text(query.as_str().into());
+    ST.with(|st| st.borrow_mut().text = query.clone());
+    save_history(&add_history(&load_history(), &query));
+    set_open(w, false);
+    w.global::<Nav>()
+        .invoke_go(format!("search:{query}").into());
+}
+
+fn choose(w: &AppWindow, i: usize) {
+    let Some(row) = ST.with(|st| st.borrow().rows.get(i).cloned()) else {
+        return;
+    };
+    match row {
+        Row::Recent(q) | Row::Text(q, _) => submit(w, &q),
+        Row::Link(l) => {
+            set_open(w, false);
+            open_link(l);
+        }
+        Row::Item(t, _) => {
+            set_open(w, false);
+            crate::play::item(&t, std::slice::from_ref(&t), "", false);
+        }
+    }
+}
+
+fn remove(w: &AppWindow, i: usize) {
+    let Some(Row::Recent(q)) = ST.with(|st| st.borrow().rows.get(i).cloned()) else {
+        return;
+    };
+    let left: Vec<String> = load_history().into_iter().filter(|x| *x != q).collect();
+    save_history(&left);
+    // zapis idzie w tle, a lista ma zniknąć od razu
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.rows.retain(|r| !matches!(r, Row::Recent(x) if *x == q));
+    });
+    let rows: Vec<SuggestRow> = left
+        .iter()
+        .map(|q| row_of(&Row::Recent(q.clone()), None, &HashMap::new()))
+        .collect();
+    let f = w.global::<Find>();
+    f.set_active(f.get_active().min(rows.len() as i32 - 1));
+    ROWS.with(|m| m.set_vec(rows));
+}
+
+/// openMusicLink: utwór gra jako radio od siebie, lista i album otwierają stronę, kanał stronę wykonawcy.
+pub fn open_link(l: Link) {
+    let failed = || toast::push(&tr("linkFailed"), Tone::Error);
+    let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
+    match l {
+        Link::Track(id) => {
+            zp::rt::spawn(async move {
+                let list = innertube::radio_native(id.clone(), true, None).await;
+                let _ = slint::invoke_from_event_loop(move || {
+                    let list: Vec<Value> = list
+                        .ok()
+                        .and_then(|v| v.as_array().cloned())
+                        .unwrap_or_default();
+                    let seed = list
+                        .iter()
+                        .find(|t| t["id"] == id.as_str())
+                        .or(list.first())
+                        .cloned();
+                    match seed {
+                        Some(seed) => crate::play::tracks(&seed, &list, None),
+                        None => toast::push(&tr("linkFailed"), Tone::Error),
+                    }
+                });
+            });
+        }
+        Link::Playlist(id, join) => {
+            // shortcut: dołączenie do wspólnej listy (joinPlaylist) czeka na konto w oknie natywnym; lista i tak się otwiera
+            let mut authed = false;
+            with_window(|w| authed = w.global::<Nav>().get_authed());
+            if join.is_some() && !authed {
+                toast::push(&tr("linkJoinAccount"), Tone::Info);
+            }
+            crate::play::item(&bare(&id, "playlist"), &[], "", false);
+        }
+        Link::Album(id) => crate::play::item(&bare(&id, "album"), &[], "", false),
+        Link::Artist(id) => {
+            crate::play::open_page(format!("browse:{id}"), Some(bare(&id, "artist")))
+        }
+        Link::Handle(path) => {
+            zp::rt::spawn(async move {
+                let id = innertube::resolve_url_native(path).await;
+                let _ = slint::invoke_from_event_loop(move || match id {
+                    Ok(Some(id)) if id.starts_with("UC") => {
+                        crate::play::open_page(format!("browse:{id}"), Some(bare(&id, "artist")))
+                    }
+                    _ => toast::push(&tr("linkFailed"), Tone::Error),
+                });
+            });
+        }
+        // shortcut: linki Spotify (dopasowanie utworu, przenosiny listy) czekają na przeniesienie link_import bez webview
+        Link::Spotify(_) => failed(),
+    }
+}
+
+/// Tekst pola ustawiony z zewnątrz (powrót do wyników z historii) zamyka listę, jak setText w SearchBox.
+pub fn set_text(w: &AppWindow, text: &str) {
+    w.global::<Find>().set_text(text.into());
+    ST.with(|st| st.borrow_mut().text = text.to_string());
+    set_open(w, false);
+    ask(text.trim().to_string());
+}
+
+/// Wciśnięcie myszy poza polem i listą zamyka podpowiedzi i zabiera fokus, jak blur w przeglądarce.
+pub fn press(w: &AppWindow, x: f32, y: f32) {
+    let inside = |b: ModelRc<f32>| {
+        let v: Vec<f32> = b.iter().collect();
+        v.len() == 4 && x >= v[0] && x < v[0] + v[2] && y >= v[1] && y < v[1] + v[3]
+    };
+    if inside(w.get_sug_box()) {
+        return;
+    }
+    // onClick pola: lista wraca też wtedy, gdy pole już ma fokus
+    if inside(w.get_find_box()) {
+        if !ST.with(|st| st.borrow().open) {
+            set_open(w, true);
+        }
+        return;
+    }
+    let f = w.global::<Find>();
+    if ST.with(|st| st.borrow().open) {
+        set_open(w, false);
+    }
+    f.set_blur_rev(f.get_blur_rev() + 1);
+}
+
+fn key(w: &AppWindow, k: &str) -> bool {
+    let f = w.global::<Find>();
+    let (open, n, current) = ST.with(|st| {
+        let st = st.borrow();
+        let a = f.get_active();
+        let cur = (a >= 0 && st.open)
+            .then(|| st.rows.get(a as usize).cloned())
+            .flatten();
+        (st.open && !st.rows.is_empty(), st.rows.len() as i32, cur)
+    });
+    match k {
+        "up" | "down" => {
+            if n == 0 {
+                return false;
+            }
+            let from = if open { f.get_active() } else { -1 };
+            // -1 to samo pole: po ostatniej pozycji strzałka wraca do wpisanego tekstu, jak w YouTube Music
+            let next = if k == "down" {
+                (from + 2) % (n + 1) - 1
+            } else {
+                (from + n + 1) % (n + 1) - 1
+            };
+            f.set_active(next);
+            set_open(w, true);
+            true
+        }
+        "esc" => {
+            if open {
+                set_open(w, false);
+                return true;
+            }
+            if !f.get_text().is_empty() {
+                f.set_text("".into());
+                ST.with(|st| st.borrow_mut().text.clear());
+                render(w);
+                return true;
+            }
+            false
+        }
+        // Tab przepisuje podświetloną podpowiedź do pola bez szukania, żeby dało się ją dopisać
+        "tab" => match current {
+            Some(Row::Recent(q) | Row::Text(q, _)) => {
+                f.set_text(q.as_str().into());
+                f.set_active(-1);
+                ST.with(|st| st.borrow_mut().text = q.clone());
+                render(w);
+                ask(q);
+                true
+            }
+            _ => false,
+        },
+        "del" => match current {
+            Some(Row::Recent(_)) => {
+                remove(w, f.get_active() as usize);
+                true
+            }
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let f = w.global::<Find>();
+    f.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
+    let weak = w.as_weak();
+    f.on_edited(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        let mut t = text.to_string();
+        if t.chars().count() > MAX_LEN {
+            if ST.with(|st| st.borrow().text.chars().count()) < MAX_LEN {
+                toast::push(&tr("searchTooLong"), Tone::Info);
+            }
+            t = t.chars().take(MAX_LEN).collect();
+            w.global::<Find>().set_text(t.as_str().into());
+        }
+        ST.with(|st| st.borrow_mut().text = t.clone());
+        w.global::<Find>().set_active(-1);
+        set_open(&w, true);
+        ask(t.trim().to_string());
+    });
+    let weak = w.as_weak();
+    f.on_focused(move |on| {
+        if let Some(w) = weak.upgrade() {
+            if on {
+                set_open(&w, true);
+            }
+        }
+    });
+    let weak = w.as_weak();
+    f.on_key(move |k| weak.upgrade().is_some_and(|w| key(&w, &k)));
+    let weak = w.as_weak();
+    f.on_choose(move |i| {
+        if let Some(w) = weak.upgrade() {
+            choose(&w, i.max(0) as usize);
+        }
+    });
+    let weak = w.as_weak();
+    f.on_remove(move |i| {
+        if let Some(w) = weak.upgrade() {
+            remove(&w, i.max(0) as usize);
+        }
+    });
+    let weak = w.as_weak();
+    f.on_submit(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        let f = w.global::<Find>();
+        let a = f.get_active();
+        let open = ST.with(|st| st.borrow().open);
+        if open && a >= 0 {
+            choose(&w, a as usize);
+        } else {
+            submit(&w, &text);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn links_like_the_web_parser() {
+        let t = |s: &str| parse_link(s);
+        assert_eq!(
+            t("https://youtu.be/dQw4w9WgXcQ"),
+            Some(Link::Track("dQw4w9WgXcQ".into()))
+        );
+        assert_eq!(
+            t("music.youtube.com/watch?v=dQw4w9WgXcQ&list=x"),
+            Some(Link::Track("dQw4w9WgXcQ".into()))
+        );
+        assert_eq!(
+            t("https://music.youtube.com/playlist?list=OLAK5uy_abcdefghijk"),
+            Some(Link::Album("OLAK5uy_abcdefghijk".into()))
+        );
+        assert_eq!(
+            t("https://www.youtube.com/playlist?list=PLabcdefghijkl&jct=Zx1"),
+            Some(Link::Playlist("PLabcdefghijkl".into(), Some("Zx1".into())))
+        );
+        assert_eq!(
+            t("youtube.com/@artist"),
+            Some(Link::Handle("/@artist".into()))
+        );
+        assert_eq!(
+            t("https://music.youtube.com/browse/VLPLabcdefghijkl"),
+            Some(Link::Playlist("PLabcdefghijkl".into(), None))
+        );
+        assert!(matches!(
+            t("https://open.spotify.com/track/x"),
+            Some(Link::Spotify(_))
+        ));
+        assert_eq!(t("bach cello suite"), None);
+        assert_eq!(t("example.com/watch?v=dQw4w9WgXcQ"), None);
+        assert_eq!(t("ftp://youtu.be/dQw4w9WgXcQ"), None);
+    }
+
+    #[test]
+    fn history_moves_a_repeat_to_the_top() {
+        let list = vec!["a".to_string(), "Bach".to_string()];
+        assert_eq!(add_history(&list, "bach"), vec!["bach", "a"]);
+    }
+}

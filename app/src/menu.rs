@@ -67,6 +67,7 @@ pub fn install(w: &AppWindow) {
                 if anchor.is_some_and(|a| !inside(a) && !inside(panel(&w))) {
                     close(&w);
                 }
+                crate::suggest::press(&w, x, y);
             }
             // shortcut: zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
             WindowEvent::Resized(_) => close(&w),

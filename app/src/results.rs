@@ -1,6 +1,6 @@
 // Wyniki wyszukiwania w oknie natywnym: stan SearchResults.tsx i zakładki search z FeedView.
 use crate::covers::{self, Size};
-use crate::ui::{AppWindow, Find, Nav, ResultItem, Results};
+use crate::ui::{AppWindow, Nav, ResultItem, Results};
 use serde_json::Value;
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -269,7 +269,7 @@ fn set_more(w: &AppWindow, more: i32) {
 
 /// Otwiera wyniki zapytania; to samo zapytanie z gotowymi wynikami zostaje bez ponownego pytania.
 pub fn open(w: &AppWindow, query: &str) {
-    w.global::<Find>().set_text(query.into());
+    crate::suggest::set_text(w, query);
     let same = ST.with(|st| {
         let st = st.borrow();
         st.query == query && matches!(st.state, 1 | 2)
