@@ -50,3 +50,11 @@ przerysowanie, żeby kopia nie zaczynała się od pustych pikseli. Szukać „Ze
 
 Na Windows ząbek kółka przewija o 100/3 px na linię razy `SPI_GETWHEELSCROLLLINES`, jak Chromium (domyślnie
 100 px). Slint brał stałe 60 px i ignorował ustawienie systemu. Inne systemy bez zmian. Szukać „Zenith:”.
+
+## StyledText: interlinia i linki (i-slint-compiler, i-slint-core 1.19.1)
+
+- `i-slint-compiler/builtin_elements.rs` i `i-slint-core/items/text.rs`: `StyledText` dostaje `line-height-factor`
+  jak `Text`, bo komentarze w „Co gra” mają `line-height: 1.45`. Kompilator jest skopiowany bez `tests/` i `benches/`
+  (i bez ich wpisów w Cargo.toml); działa tylko przy budowaniu.
+- `i-slint-core/textlayout/sharedparley/shaping.rs`: link w `StyledText` bez podkreślenia, jak `.comment-time`.
+  Linków używają tylko czasy w komentarzach. Szukać „Zenith:”.
