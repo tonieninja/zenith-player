@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Menu } from "menu.slint";
+import { Wall } from "skin.slint";
 import { Icon, Appear, PageScroll, PlayPill, ActionPill, Shimmer, EmptyState, Song, SongRow } from "feed.slint";
 
 export global Coll {
@@ -84,11 +85,13 @@ component CollHero inherits Rectangle {
         y: root.stacked ? 32px : root.height - 12px - root.c;
         width: root.c;
         height: root.c;
-        border-radius: 14px * Theme.round;
+        // .collection-cover skórek: coral 8 px z obwódką --line, fjord 4 px z małym cieniem, pixel wklęsła ramka
+        property <string> skin: Theme.skin;
+        border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : 14px * Theme.round;
         background: Theme.ink-a(0.06);
-        drop-shadow-offset-y: 20px;
-        drop-shadow-blur: 50px;
-        drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+        drop-shadow-offset-y: skin == "fjord" ? 2px : 20px;
+        drop-shadow-blur: skin == "fjord" ? 6px : 50px;
+        drop-shadow-color: #000000.with-alpha((skin == "fjord" ? 0.26 : skin == "" ? 0.55 : 0) * Theme.shade);
         Rectangle {
             border-radius: parent.border-radius;
             clip: true;
@@ -99,6 +102,12 @@ component CollHero inherits Rectangle {
             }
             if !Coll.cover-loaded: Shimmer { lo: 0; hi: 0.07; }
         }
+        if skin == "coral": Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+        if skin == "pixel": Wall { }
     }
     title-probe := Text {
         visible: false;

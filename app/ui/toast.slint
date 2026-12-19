@@ -1,5 +1,6 @@
 // Toast.tsx i toast.css: stos powiadomień w prawym dolnym rogu, nad paskiem odtwarzacza
 import { Theme } from "theme.slint";
+import { Bevel } from "skin.slint";
 
 export struct ToastRow {
     id: int,
@@ -80,15 +81,18 @@ component ToastItem inherits Rectangle {
         height: root.height;
         opacity: root.shown;
         animate y, opacity { duration: 220ms; easing: ease-out; }
+        // pixel: płytka 3D bez ramki błędu (reguła skórki wygrywa z .toast-item.error)
+        property <bool> pixel: Theme.skin == "pixel";
         border-radius: 12px * Theme.round;
-        background: root.err ? Theme.raised.mix(#ff4d42, 0.86) : Theme.raised.with-alpha(0.92);
-        border-width: 1px;
+        background: pixel ? Theme.bar : root.err ? Theme.raised.mix(#ff4d42, 0.86) : Theme.raised.with-alpha(0.92);
+        border-width: pixel ? 0 : 1px;
         border-color: root.err ? #ff64648c : root.t.tone == 2 ? #64dc9659 : Theme.ink-a(0.1);
         drop-shadow-offset-y: Toasts.layered ? 0 : 10px;
         drop-shadow-blur: Toasts.layered ? 0 : 30px;
-        drop-shadow-color: Toasts.layered ? transparent : #000000.with-alpha(0.35 * Theme.shade);
+        drop-shadow-color: Toasts.layered || pixel ? transparent : #000000.with-alpha(0.35 * Theme.shade);
         clip: true;
-        if root.err: Rectangle {
+        if pixel: Bevel { }
+        if root.err && !pixel: Rectangle {
             x: 0;
             width: 4px;
             height: parent.height;

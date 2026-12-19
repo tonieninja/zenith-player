@@ -12,7 +12,9 @@ export component Tray inherits SystemTrayIcon {
     in property <string> quit-label;
     in-out property <bool> private-on;
     callback action(string);
-    icon: @image-url("../../src-tauri/icons/32x32.png");
+    // zenith_app_icon przeskalowany do 32 px (app_icon.rs), inaczej logo Zenitha
+    in property <image> own-icon;
+    icon: root.own-icon.width > 0 ? root.own-icon : @image-url("../../src-tauri/icons/32x32.png");
     tooltip: root.tip;
     title: "Zenith Player";
     clicked => {

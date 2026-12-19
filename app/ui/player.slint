@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Menu } from "menu.slint";
 import { Fx } from "effects.slint";
+import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
@@ -70,10 +71,16 @@ component ControlButton inherits Rectangle {
     in property <bool> active;
     in property <image> glow;
     callback clicked();
+    // pixel: płytka 34 × 28 px z krawędzią 3D zamiast samej ikony
+    property <bool> pixel: Theme.skin == "pixel";
     // wysokość rzędu z przyciskiem odtwarzania: układ Slinta nie centruje w poprzek elementów stałej wysokości
-    width: size;
+    width: pixel ? 34px : size;
     height: 40px;
     opacity: mode && !active ? 0.75 : 1;
+    if pixel: Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
     // drop-shadow(0 0 8px ink/.65) aktywnego trybu: gotowa rozmyta ikona z Rusta
     if active: Image {
         source: glow;
@@ -85,19 +92,19 @@ component ControlButton inherits Rectangle {
     }
     Icon {
         source: icon;
-        box: root.size;
+        box: root.width;
         box-h: root.height;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona (SVG zostaje ostre)
-        size: ta.has-hover ? root.size * 1.15 : root.size;
-        animate size { duration: 200ms; easing: Ease.spring; }
-        colorize: active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-        animate colorize { duration: 200ms; }
+        size: ta.has-hover && !pixel ? root.size * 1.15 : root.size;
+        animate size { duration: Theme.dur(200ms); easing: Ease.spring; }
+        colorize: pixel ? Theme.text-primary : active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate colorize { duration: Theme.dur(200ms); }
     }
     ta := TouchArea {
-        x: -3px;
-        y: (parent.height - root.size) / 2 - 3px;
-        width: parent.width + 6px;
-        height: root.size + 6px;
+        x: pixel ? 0 : -3px;
+        y: pixel ? 6px : (parent.height - root.size) / 2 - 3px;
+        width: pixel ? parent.width : parent.width + 6px;
+        height: pixel ? 28px : root.size + 6px;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -117,6 +124,8 @@ component ExtraButton inherits Rectangle {
     width: size + 2 * pad + (badge != "" ? 3px + num.preferred-width : 0);
     height: size + 2 * pad;
     border-radius: 8px * Theme.round;
+    // pixel: przycisk paska narzędzi, krawędź pokazuje się dopiero pod kursorem
+    if Theme.skin == "pixel" && ta.has-hover: Bevel { }
     Icon {
         source: icon;
         box: root.size + 2 * root.pad;
@@ -141,25 +150,33 @@ component ExtraButton inherits Rectangle {
 
 component PlayButton inherits Rectangle {
     callback clicked();
+    // coral: sam znak 30 px bez koła; fjord na akcencie, contrast na primary, pixel płytka 34 × 28 px
+    property <string> skin: Theme.skin;
     property <length> side: ta.has-hover ? 40px * 1.12 : 40px;
-    animate side { duration: 200ms; easing: Ease.spring; }
-    width: 40px;
+    animate side { duration: Theme.dur(200ms); easing: Ease.spring; }
+    width: skin == "pixel" ? 34px : 40px;
     height: 40px;
+    if skin == "pixel": Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
     Rectangle {
-        width: root.side;
-        height: root.side;
+        width: skin == "pixel" ? 34px : root.side;
+        height: skin == "pixel" ? 28px : root.side;
         border-radius: self.width / 2;
-        background: @linear-gradient(135deg, Theme.primary 0%, Theme.accent-1 100%);
+        background: skin == "coral" || skin == "pixel" ? transparent : skin == "fjord" ? Theme.accent-1 : skin == "contrast" ? Theme.primary
+            : @linear-gradient(135deg, Theme.primary 0%, Theme.accent-1 100%);
         drop-shadow-offset-y: ta.has-hover ? 12px : 8px;
         drop-shadow-blur: ta.has-hover ? 30px : 24px;
-        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
-        border-width: 1px;
+        drop-shadow-color: #000000.with-alpha(skin == "" ? 0.5 * Theme.shade : 0);
+        border-width: skin == "coral" || skin == "pixel" || skin == "fjord" ? 0 : 1px;
         border-color: Theme.ink-a(0.15);
         Icon {
             source: Now.buffering ? @image-url("icons/loader-circle.svg") : Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
-            box: root.side;
-            size: 24px * root.side / 40px;
-            colorize: Theme.on-primary;
+            box: parent.width;
+            box-h: parent.height;
+            size: (skin == "coral" ? 30px : 24px) * (skin == "pixel" ? 1 : root.side / 40px);
+            colorize: skin == "coral" || skin == "pixel" ? Theme.text-primary : skin == "fjord" ? Theme.on-accent : Theme.on-primary;
         }
     }
     ta := TouchArea {
@@ -183,19 +200,25 @@ component Seek inherits Rectangle {
     in-out property <float> scrub;
     property <float> shown: scrubbing ? scrub : Now.progress;
     property <bool> lit: hover || scrubbing;
+    property <string> skin: Theme.skin;
     Rectangle {
         y: (parent.height - self.height) / 2;
-        height: lit ? 6px : 4px;
-        animate height { duration: 200ms; }
-        border-radius: 2px;
-        background: Theme.ink-a(lit ? 0.18 : 0.12);
+        // pixel: wklęsły tor 14 px z paddingiem 2 px, bez pogrubiania
+        height: skin == "pixel" ? 14px : lit ? 6px : 4px;
+        animate height { duration: Theme.dur(200ms); }
+        border-radius: skin == "pixel" ? 0 : 2px;
+        background: skin == "pixel" ? Theme.bg : Theme.ink-a(lit ? 0.18 : 0.12);
+        if skin == "pixel": Bevel { sunken: true; }
         Rectangle {
-            x: 0;
-            width: parent.width * root.shown;
-            border-radius: 2px;
-            background: lit
-                ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+            x: skin == "pixel" ? 2px : 0;
+            width: (parent.width - 2 * self.x) * root.shown;
+            height: parent.height - 2 * self.x;
+            border-radius: skin == "pixel" ? 0 : 2px;
+            background: skin == "coral" ? Theme.text-secondary : skin == "fjord" ? Theme.accent-1
+                : skin == "contrast" ? Theme.primary : skin == "pixel" ? transparent
+                : lit ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+            if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
         }
         // .ab-loop-region i znaczniki A/B; scaleY toru w CSS rozciąga też je, więc wysokości idą za torem
         if Fx.phase == "ab": Rectangle {
@@ -236,18 +259,32 @@ component Seek inherits Rectangle {
     }
     Rectangle {
         property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
-        animate k { duration: 200ms; easing: Ease.spring; }
-        width: 12px * k;
-        height: self.width;
+        animate k { duration: Theme.dur(200ms); easing: Ease.spring; }
+        // fjord: 18 px z ramką 4 px --raised-2 i obwódką --line; pixel: płytka 10 × 20 px
+        width: (skin == "fjord" ? 18px : skin == "pixel" ? 10px : 12px) * k;
+        height: skin == "pixel" ? 20px * k : self.width;
         x: parent.width * root.shown - self.width / 2;
         y: (parent.height - self.height) / 2;
-        border-radius: self.width / 2;
+        border-radius: skin == "pixel" ? 0 : self.width / 2;
         opacity: lit ? 1 : 0;
-        animate opacity { duration: 200ms; }
-        background: @linear-gradient(135deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        animate opacity { duration: Theme.dur(200ms); }
+        background: skin == "coral" ? Theme.text-primary : skin == "fjord" ? Theme.accent-1 : skin == "pixel" ? Theme.bar
+            : @linear-gradient(135deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        border-width: skin == "fjord" ? 4px * self.k : 0;
+        border-color: Theme.raised-2;
         drop-shadow-offset-y: scrubbing ? 0 : 2px;
         drop-shadow-blur: scrubbing ? 16px : 8px;
-        drop-shadow-color: scrubbing ? Theme.ink-a(0.55) : #000000.with-alpha(0.5 * Theme.shade);
+        drop-shadow-color: scrubbing && skin != "pixel" ? Theme.ink-a(0.55) : #000000.with-alpha(0.5 * Theme.shade);
+        if skin == "fjord": Rectangle {
+            x: -1px;
+            y: -1px;
+            width: parent.width + 2px;
+            height: parent.height + 2px;
+            border-radius: self.width / 2;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+        if skin == "pixel": Bevel { }
     }
 }
 
@@ -256,7 +293,10 @@ component Tip inherits Rectangle {
     width: label.preferred-width + 18px;
     height: label.preferred-height + 10px;
     border-radius: 8px * Theme.round;
-    background: Theme.raised.with-alpha(0.94);
+    // pixel: dymek podpowiedzi w ramce 1 px --dk
+    background: Theme.skin == "pixel" ? Theme.tip : Theme.raised.with-alpha(0.94);
+    border-width: Theme.skin == "pixel" ? 1px : 0;
+    border-color: Theme.dk;
     drop-shadow-offset-y: 4px;
     drop-shadow-blur: 14px;
     drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
@@ -292,22 +332,25 @@ export component PlayerBar inherits Rectangle {
     property <length> l-w: free >= 0 ? base-l : max(0, content - r - 2 * gap - c-w);
     property <length> c-x: pad + l-w + gap + (free >= 0 ? free / 2 : 0);
 
-    background: @linear-gradient(180deg, Theme.bg-low.with-alpha(0.97) 0%, Theme.bg-low.with-alpha(0.95) 100%);
+    property <string> skin: Theme.skin;
+    // skórki: płaskie --bar bez cienia; przezroczyste okno: --bar z kryciem 0,6 · --glass-fill
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin != "" ? Theme.bar
+        : @linear-gradient(180deg, Theme.bg-low.with-alpha(0.97) 0%, Theme.bg-low.with-alpha(0.95) 100%);
     drop-shadow-offset-y: -8px;
     drop-shadow-blur: 32px;
-    drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+    drop-shadow-color: #000000.with-alpha(skin == "" && Theme.glass == 0 ? 0.5 * Theme.shade : 0);
 
     // border-top 1 px ink/.05 i inset 0 1px 0 rgba(255,255,255,.04); ramka leży w pudełku (border-box),
-    // więc treść paska jest wyśrodkowana w wysokości bez niej, od y = 1 px
+    // więc treść paska jest wyśrodkowana w wysokości bez niej, od y = 1 px; skórki: kreska --line, pixel --hi
     Rectangle {
         y: 0;
         height: 1px;
-        background: Theme.ink-a(0.05);
+        background: skin == "pixel" ? Theme.hi : skin != "" ? Theme.line : Theme.ink-a(0.05);
     }
-    Rectangle {
+    if skin == "": Rectangle {
         y: 1px;
         height: 1px;
-        background: #ffffff0a;
+        background: Theme.glass > 0 ? transparent : #ffffff0a;
     }
 
     // .player-now-playing-block.clickable: padding 6/10 i ujemny margines, tło na hover
@@ -328,11 +371,12 @@ export component PlayerBar inherits Rectangle {
             width: narrow ? 44px : 56px;
             height: self.width;
             y: 6px;
-            border-radius: 10px * Theme.round;
+            // coral 5 px bez cienia, fjord 4 px z małym cieniem, pixel kwadrat we wklęsłej ramce
+            border-radius: skin == "coral" ? 5px : skin == "fjord" ? 4px : 10px * Theme.round;
             background: Theme.raised;
-            drop-shadow-offset-y: 6px;
-            drop-shadow-blur: 18px;
-            drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+            drop-shadow-offset-y: skin == "fjord" ? 2px : 6px;
+            drop-shadow-blur: skin == "fjord" ? 6px : 18px;
+            drop-shadow-color: #000000.with-alpha(skin == "fjord" ? 0.26 * Theme.shade : skin == "" ? 0.5 * Theme.shade : 0);
             clip: true;
             if Now.has-cover: Image {
                 source: Now.cover;
@@ -348,9 +392,10 @@ export component PlayerBar inherits Rectangle {
             }
             Rectangle {
                 border-radius: parent.border-radius;
-                border-width: 1px;
-                border-color: Theme.ink-a(0.08);
+                border-width: skin == "pixel" ? 0 : 1px;
+                border-color: skin == "coral" ? Theme.line : Theme.ink-a(0.08);
             }
+            if skin == "pixel": Wall { }
         }
         VerticalLayout {
             x: cover.x + cover.width + 14px;
@@ -401,7 +446,7 @@ export component PlayerBar inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             alignment: center;
-            spacing: btn-gap;
+            spacing: skin == "pixel" ? 6px : btn-gap;
             ControlButton {
                 icon: @image-url("icons/shuffle.svg");
                 glow: Now.glow-shuffle;
@@ -545,17 +590,21 @@ export component PlayerBar inherits Rectangle {
                     property <bool> lit: vt.has-hover || vt.pressed;
                     Rectangle {
                         y: (parent.height - self.height) / 2;
-                        height: lit ? 6px : 4px;
-                        animate height { duration: 200ms; }
-                        border-radius: 2px;
-                        background: Theme.ink-a(0.12);
+                        height: skin == "pixel" ? 14px : lit ? 6px : 4px;
+                        animate height { duration: Theme.dur(200ms); }
+                        border-radius: skin == "pixel" ? 0 : 2px;
+                        background: skin == "pixel" ? Theme.bg : Theme.ink-a(0.12);
+                        if skin == "pixel": Bevel { sunken: true; }
                         Rectangle {
-                            x: 0;
-                            width: parent.width * (Now.muted ? 0 : Now.volume);
-                            border-radius: 2px;
-                            background: lit
-                                ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
+                            x: skin == "pixel" ? 2px : 0;
+                            width: (parent.width - 2 * self.x) * (Now.muted ? 0 : Now.volume);
+                            height: parent.height - 2 * self.x;
+                            border-radius: skin == "pixel" ? 0 : 2px;
+                            background: skin == "coral" ? Theme.text-secondary : skin == "fjord" ? Theme.accent-1
+                                : skin == "contrast" ? Theme.primary : skin == "pixel" ? transparent
+                                : lit ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
                                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+                            if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
                         }
                     }
                     // pas 12 px nad i pod torem łapie klik, jak ::before w CSS

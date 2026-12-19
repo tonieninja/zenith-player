@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
+import { SkinButton } from "skin.slint";
 
 export global Episode {
     // bieżący utwór to odcinek: zakładka „Opis” zamiast tekstu piosenki
@@ -22,14 +23,19 @@ component CancelButton inherits Rectangle {
     height: label.preferred-height + 20px + 2px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: Theme.ink-a(0.14);
-    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    border-color: Theme.face(Theme.ink-a(0.14));
+    background: Theme.face(ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
     animate background { duration: 200ms; }
+    SkinButton {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     label := Text {
         text: root.text;
         font-size: 13px;
         font-weight: Theme.fw-bold;
-        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        color: Theme.btn-ink(ta.has-hover ? Theme.text-primary : Theme.text-secondary, false);
     }
     ta := TouchArea {
         mouse-cursor: pointer;

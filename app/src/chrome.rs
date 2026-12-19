@@ -5,9 +5,11 @@ use slint::ComponentHandle;
 use std::cell::Cell;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DwmEnableBlurBehindWindow, DwmSetWindowAttribute, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWM_BB_BLURREGION,
+    DWM_BB_ENABLE, DWM_BLURBEHIND,
 };
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, ScreenToClient};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
@@ -15,19 +17,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// Szerokość .win-ctrl-btn w px logicznych.
-const BUTTON_W: f32 = 46.0;
-/// --titlebar-h
-const BAR_H: f32 = 52.0;
-/// Wyszukiwarka ma 36 px wysokości na środku paska; nad nią i pod nią da się przeciągać jak w CSS.
-const SEARCH_Y: (f32, f32) = ((BAR_H - 39.0) / 2.0, (BAR_H + 39.0) / 2.0);
-
 #[derive(Clone, Copy, Default)]
 struct Areas {
     search_x: f32,
     search_w: f32,
     actions_x: f32,
     max_x: f32,
+    // --titlebar-h, wysokość wyszukiwarki i szerokość .win-ctrl-btn zależą od skórki
+    bar_h: f32,
+    search_h: f32,
+    button_w: f32,
 }
 
 thread_local! {
@@ -47,12 +46,63 @@ pub fn hwnd_of(w: &AppWindow) -> Option<HWND> {
 }
 
 fn read_areas(w: &AppWindow) {
+    let t = w.global::<crate::ui::Theme>();
     AREAS.set(Areas {
         search_x: w.get_search_x(),
         search_w: w.get_search_w(),
         actions_x: w.get_actions_x(),
         max_x: w.get_max_x(),
+        bar_h: t.get_titlebar_h(),
+        search_h: t.get_search_h(),
+        button_w: t.get_winbtn_w(),
     });
+}
+
+/// Mica albo Acrylic za oknem (zenith_glass) i jasny lub ciemny materiał jak motyw, tak jak windows.rs silnika.
+fn backdrop(h: HWND) {
+    let dark = u32::from(!crate::appearance::is_light());
+    // SAFETY: h to żywe okno tego wątku, wartości to u32 o rozmiarze 4
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            h,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&raw const dark).cast(),
+            4,
+        );
+    }
+    let Some(kind) = zenith_player_lib::window_glass() else {
+        // DWMSBT_NONE: szkło wyłączone w ustawieniach, okno znów nieprzezroczyste
+        let none = 1u32;
+        // SAFETY: jak wyżej
+        unsafe {
+            let _ =
+                DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const none).cast(), 4);
+        }
+        i_slint_backend_winit::translucent(false);
+        return;
+    };
+    // SAFETY: jak wyżej; region usuwamy po wywołaniu, DWM trzyma własną kopię
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWA_SYSTEMBACKDROP_TYPE, (&raw const kind).cast(), 4);
+        // pusty obszar rozmycia: od tej chwili DWM bierze alfę pikseli okna, a materiał prześwituje
+        let region = CreateRectRgn(0, 0, -1, -1);
+        let blur = DWM_BLURBEHIND {
+            dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+            fEnable: true.into(),
+            hRgnBlur: region,
+            fTransitionOnMaximized: false.into(),
+        };
+        let _ = DwmEnableBlurBehindWindow(h, &blur);
+        let _ = DeleteObject(region.into());
+    }
+    i_slint_backend_winit::translucent(true);
+}
+
+/// Zmiana szkła lub motywu w ustawieniach: materiał i ciemny pasek tytułu DWM od razu, bez restartu.
+pub fn refresh(w: &AppWindow) {
+    if let Some(h) = hwnd_of(w) {
+        backdrop(h);
+    }
 }
 
 /// Po `show()`: okno winit już istnieje.
@@ -116,19 +166,13 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         ww.set_undecorated_shadow(true);
     });
     let round: u32 = 2; // DWMWCP_ROUND
-    let dark: u32 = 1;
+    backdrop(h);
     // SAFETY: h to żywe okno tego wątku; procedura podklasy żyje do końca procesu
     unsafe {
         let _ = DwmSetWindowAttribute(
             h,
             DWMWA_WINDOW_CORNER_PREFERENCE,
             (&raw const round).cast(),
-            4,
-        );
-        let _ = DwmSetWindowAttribute(
-            h,
-            DWMWA_USE_IMMERSIVE_DARK_MODE,
-            (&raw const dark).cast(),
             4,
         );
         let _ = SetWindowSubclass(h, Some(proc), 1, 0);
@@ -190,14 +234,16 @@ fn hit(
         }
     }
     let (lx, ly) = (x / scale, y / scale);
-    if ly >= BAR_H {
+    if ly >= a.bar_h {
         return HTCLIENT;
     }
-    if lx >= a.max_x && lx < a.max_x + BUTTON_W {
+    if lx >= a.max_x && lx < a.max_x + a.button_w {
         return HTMAXBUTTON;
     }
+    // wyszukiwarka stoi na środku paska; nad nią i pod nią da się przeciągać jak w CSS
+    let search_y = ((a.bar_h - a.search_h) / 2.0, (a.bar_h + a.search_h) / 2.0);
     let in_search =
-        lx >= a.search_x && lx < a.search_x + a.search_w && ly >= SEARCH_Y.0 && ly < SEARCH_Y.1;
+        lx >= a.search_x && lx < a.search_x + a.search_w && ly >= search_y.0 && ly < search_y.1;
     if lx >= a.actions_x || in_search {
         return HTCLIENT;
     }
@@ -315,6 +361,9 @@ mod tests {
         search_w: 520.0,
         actions_x: 980.0,
         max_x: 1188.0,
+        bar_h: 52.0,
+        search_h: 39.0,
+        button_w: 46.0,
     };
 
     fn at(x: f32, y: f32, zoomed: bool) -> u32 {

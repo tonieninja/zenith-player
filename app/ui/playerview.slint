@@ -4,6 +4,7 @@ import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
 import { Menu } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
+import { SkinButton, Bevel, Checker } from "skin.slint";
 
 export struct UpRow {
     title: string,
@@ -477,29 +478,35 @@ component PrimaryAction inherits Rectangle {
     width: txt.preferred-width + 40px + 2px;
     height: Theme.lh(13px) + 16px + 2px;
     face := Rectangle {
-        property <length> lift: root.hover ? -2px : 0;
-        animate lift { duration: 200ms; easing: Ease.spring; }
+        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Ease.spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         border-width: 1px;
-        border-color: Theme.ink-a(0.12);
-        background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        border-color: Theme.face(Theme.ink-a(0.12));
+        background: Theme.face(root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
         drop-shadow-offset-y: root.hover ? 8px : 0;
         drop-shadow-blur: root.hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
-        Rectangle {
+        drop-shadow-color: #000000.with-alpha(root.hover && Theme.skin == "" ? 0.4 * Theme.shade : 0);
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        if Theme.skin == "": Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * self.x;
             height: 1px;
             background: #ffffff1a;
         }
+        // coral: .primary-action-btn w kolorze akcentu i grubości 600
         txt := Text {
             text: root.label;
             font-size: 13px;
-            font-weight: Theme.fw-bold;
-            color: Theme.text-primary;
+            font-weight: Theme.skin == "coral" ? 600 : Theme.fw-bold;
+            color: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
         }
     }
     ta := TouchArea {
@@ -515,21 +522,30 @@ component ActionButton inherits Rectangle {
     property <bool> hover: ta.has-hover;
     width: 41px;
     height: 37px;
+    // fjord i pixel pokazują is-saved jako wybrany przycisk, coral ma ikonę w kolorze akcentu
+    property <string> skin: Theme.skin;
+    property <bool> sel: root.on && (skin == "fjord" || skin == "pixel");
     face := Rectangle {
-        property <length> lift: root.hover ? -2px : 0;
-        animate lift { duration: 200ms; easing: Ease.spring; }
+        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Ease.spring; }
         y: lift;
         border-radius: Theme.pill;
         border-width: 1px;
-        border-color: root.on ? Theme.accent-1.with-alpha(0.5) : Theme.ink-a(0.12);
-        background: root.on ? Theme.accent-1.with-alpha(0.2)
+        border-color: Theme.face(root.on ? Theme.accent-1.with-alpha(0.5) : Theme.ink-a(0.12));
+        background: Theme.face(root.on ? Theme.accent-1.with-alpha(0.2)
             : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
         drop-shadow-offset-y: root.hover ? 8px : 0;
         drop-shadow-blur: root.hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
+        drop-shadow-color: #000000.with-alpha(root.hover && skin == "" ? 0.4 * Theme.shade : 0);
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            on: root.sel;
+            radius: min(parent.border-radius, parent.height / 2);
+        }
         // inset 0 1px 0 rgba(255,255,255,.1)
-        Rectangle {
+        if skin == "": Rectangle {
             x: parent.border-radius > parent.height / 2 ? parent.height / 2 : parent.border-radius;
             y: 1px;
             width: parent.width - 2 * self.x;
@@ -539,7 +555,7 @@ component ActionButton inherits Rectangle {
         Icon {
             size: 17px;
             source: root.icon;
-            colorize: root.on ? Theme.accent-1 : Theme.text-primary;
+            colorize: skin == "coral" ? Theme.accent-1 : Theme.btn-ink(root.on ? Theme.accent-1 : Theme.text-primary, root.sel);
         }
     }
     ta := TouchArea {
@@ -552,17 +568,19 @@ component ActionButton inherits Rectangle {
 component VideoSwitch inherits Rectangle {
     in property <bool> video;
     callback pick(bool);
-    width: lay.preferred-width + 2px;
-    height: lay.preferred-height + 2px;
+    // pixel: bez obudowy, dwa przyciski z krawędzią 3D, wciśnięty w kratkę
+    property <bool> pixel: Theme.skin == "pixel";
+    width: lay.preferred-width + 2 * lay.x;
+    height: lay.preferred-height + 2 * lay.y;
     border-radius: Theme.pill;
-    border-width: 1px;
+    border-width: pixel ? 0 : 1px;
     border-color: Theme.ink-a(0.08);
-    background: #000000.with-alpha(0.35 * Theme.shade);
+    background: pixel ? transparent : #000000.with-alpha(0.35 * Theme.shade);
     lay := HorizontalLayout {
-        x: 1px;
-        y: 1px;
-        padding: 3px;
-        spacing: 2px;
+        x: root.pixel ? 0 : 1px;
+        y: root.pixel ? 0 : 1px;
+        padding: root.pixel ? 0 : 3px;
+        spacing: root.pixel ? 0 : 2px;
         for v in [false, true]: Rectangle {
             property <bool> pressed: v == root.video;
             min-width: 62px;
@@ -573,11 +591,12 @@ component VideoSwitch inherits Rectangle {
                 : vta.has-hover ? Theme.ink-a(0.06) : transparent;
             border-width: pressed ? 1px : 0;
             border-color: Theme.ink-a(0.1);
+            if root.pixel: SkinButton { on: parent.pressed; }
             t := Text {
                 text: Tr.get(v ? "modeVideo" : "modeAudio", Tr.rev);
                 font-size: 12px;
                 font-weight: Theme.fw-bold;
-                color: parent.pressed || vta.has-hover ? Theme.text-primary : Theme.text-muted;
+                color: parent.pressed || vta.has-hover || root.pixel ? Theme.text-primary : Theme.text-muted;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -788,18 +807,33 @@ component Tab inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     callback clicked();
-    width: t.preferred-width;
+    // pixel: zakładki okna właściwości, wybrana wyższa o 5 px i bez dolnej krawędzi
+    property <bool> pixel: Theme.skin == "pixel";
+    property <length> face-h: t.height + (root.active ? 15px : 10px);
+    width: t.preferred-width + (pixel ? 24px : 0);
     height: Theme.lh(15px) + 21px;
-    t := Text {
-        y: 8px;
-        height: Theme.lh(15px);
-        text: root.label;
-        font-size: 15px;
-        font-weight: Theme.fw-bold;
-        color: root.active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.ink-a(0.55 + Theme.text-boost);
-        animate color { duration: 160ms; }
+    if pixel: Rectangle {
+        y: root.height - root.face-h;
+        height: root.face-h;
+        background: Theme.bar;
+        if !root.active: Bevel { }
+        // inset -1px 0 --dk, inset 1px 1px --hi, inset -2px 0 --sh
+        if root.active: Rectangle { x: parent.width - 2px; width: 1px; background: Theme.sh; }
+        if root.active: Rectangle { x: 0; y: 0; height: 1px; background: Theme.hi; }
+        if root.active: Rectangle { x: 0; y: 0; width: 1px; background: Theme.hi; }
+        if root.active: Rectangle { x: parent.width - 1px; width: 1px; background: Theme.dk; }
     }
-    if root.active: Rectangle {
+    t := Text {
+        x: root.pixel ? 12px : 0;
+        y: root.pixel ? root.height - root.face-h + (root.active ? 8px : 5px) : 8px;
+        height: root.pixel ? self.preferred-height : Theme.lh(15px);
+        text: root.label;
+        font-size: root.pixel ? 13px : 15px;
+        font-weight: root.pixel && root.active ? 700 : Theme.fw-bold;
+        color: root.pixel ? Theme.text-primary : root.active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.ink-a(0.55 + Theme.text-boost);
+        animate color { duration: Theme.dur(160ms); }
+    }
+    if root.active && !root.pixel: Rectangle {
         y: parent.height - 2px;
         height: 2px;
         background: Theme.accent-1;
@@ -992,7 +1026,7 @@ export component PlayerView inherits Rectangle {
             x: 0;
             y: root.narrow ? (parent.height - 16px - a) / 2 : 0;
             // left/top 8%, 84%×86%, translateY(8%); pauza translateY(2%) scale(.92); potem skala całej okładki
-            if Playing.has-glow: Image {
+            if Playing.has-glow && Theme.skin != "pixel": Image {
                 property <float> k: parent.s * (0.92 + 0.08 * parent.g);
                 property <length> cy: parent.a * 0.5 + parent.s * (parent.a * 0.01 + (0.02 + 0.06 * parent.g) * parent.a * 0.86);
                 source: Playing.glow;
@@ -1163,10 +1197,10 @@ export component PlayerView inherits Rectangle {
         Rectangle {
             y: parent.height - 1px;
             height: 1px;
-            background: Theme.ink-a(0.08);
+            background: Theme.skin == "pixel" ? Theme.sh : Theme.ink-a(0.08);
         }
         HorizontalLayout {
-            spacing: 26px;
+            spacing: Theme.skin == "pixel" ? 2px : 26px;
             alignment: start;
             for t in root.tabs: Tab {
                 label: Tr.get(t == "lyrics" ? (root.episode ? "npDesc" : "lyrics") : t == "upnext" ? "upNext" : t == "related" ? "relatedTab" : "commentsTab", Tr.rev);

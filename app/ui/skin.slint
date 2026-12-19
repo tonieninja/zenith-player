@@ -1,0 +1,138 @@
+// Reguły komponentów z src/skins/*.css, wspólne dla wielu widoków; tokeny są w theme.slint.
+import { Theme } from "theme.slint";
+
+// --out (wypukła) i --in (wklęsła) skórki pixel: dwa pierścienie po 1 px, cienie inset malowane od ostatniego
+export component Bevel inherits Rectangle {
+    in property <bool> sunken;
+    property <color> tl2: sunken ? Theme.dk : Theme.lt;
+    property <color> br2: sunken ? Theme.lt : Theme.sh;
+    property <color> tl1: sunken ? Theme.sh : Theme.hi;
+    property <color> br1: sunken ? Theme.hi : Theme.dk;
+    Rectangle { x: 0; y: 0; height: 2px; background: root.tl2; }
+    Rectangle { x: 0; y: 0; width: 2px; background: root.tl2; }
+    Rectangle { x: 0; y: parent.height - 2px; height: 2px; background: root.br2; }
+    Rectangle { x: parent.width - 2px; y: 0; width: 2px; background: root.br2; }
+    Rectangle { x: 0; y: 0; height: 1px; background: root.tl1; }
+    Rectangle { x: 0; y: 0; width: 1px; background: root.tl1; }
+    Rectangle { x: 0; y: parent.height - 1px; height: 1px; background: root.br1; }
+    Rectangle { x: parent.width - 1px; y: 0; width: 1px; background: root.br1; }
+}
+
+// pixel: border 2 px w kolorach sh hi hi sh; `shade` to jeszcze inset 1px 1px --dk (.sidebar, .main-column)
+export component Wall inherits Rectangle {
+    in property <bool> shade;
+    Rectangle { x: 0; y: 0; height: 2px; background: Theme.sh; }
+    Rectangle { x: 0; y: 0; width: 2px; background: Theme.sh; }
+    Rectangle { x: 0; y: parent.height - 2px; height: 2px; background: Theme.hi; }
+    Rectangle { x: parent.width - 2px; y: 0; width: 2px; background: Theme.hi; }
+    if shade: Rectangle { x: 2px; y: 2px; width: parent.width - 4px; height: 1px; background: Theme.dk; }
+    if shade: Rectangle { x: 2px; y: 2px; width: 1px; height: parent.height - 4px; background: Theme.dk; }
+}
+
+// repeating-conic-gradient(--check-a 0 25%, --face 0 50%) / 2px 2px: wciśnięty przycisk pixel
+export component Checker inherits Rectangle {
+    background: Theme.bar;
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        source: @image-url("icons/checker.png");
+        horizontal-tiling: repeat;
+        vertical-tiling: repeat;
+        image-rendering: pixelated;
+        colorize: Theme.check;
+    }
+}
+
+// Tło i ramka przycisku z list :is(...) skórek, nad tłem komponentu; zwykły Zenith nie rysuje nic.
+// `on`: .active, .on, .is-saved i podobne; `radius` to zaokrąglenie komponentu, które coral i contrast zostawiają.
+export component SkinButton inherits Rectangle {
+    in property <bool> hover;
+    in property <bool> pressed;
+    in property <bool> on;
+    in property <length> radius;
+    property <string> skin: Theme.skin;
+    if skin == "coral": Rectangle {
+        border-radius: root.radius;
+        background: root.on ? Theme.accent-fill : Theme.fill;
+    }
+    // fjord: ramka --line z dolną krawędzią --edge, promień 4 px; wybrany na akcencie
+    if skin == "fjord": Rectangle {
+        border-radius: 4px;
+        background: root.on ? Theme.accent-1 : root.hover ? Theme.fill-hover : Theme.fill;
+        border-width: 1px;
+        border-color: Theme.line;
+        Rectangle {
+            x: 4px;
+            y: parent.height - 1px;
+            width: parent.width - 8px;
+            height: 1px;
+            background: Theme.edge;
+        }
+    }
+    if skin == "pixel": Rectangle {
+        if !root.pressed && !root.on: Rectangle { background: Theme.bar; }
+        if root.pressed || root.on: Checker { }
+        Bevel { sunken: root.pressed || root.on; }
+    }
+    if skin == "contrast": Rectangle {
+        border-radius: root.radius;
+        background: root.on ? Theme.primary : Theme.bg;
+        border-width: root.on ? 0 : 1px;
+        border-color: Theme.line;
+    }
+}
+
+// Pod widokami: fjord kładzie treść na warstwie z kreską i zaokrąglonym rogiem, pixel na wklęsłym --bg.
+export component MainColumn inherits Rectangle {
+    in property <length> sidebar-w;
+    if Theme.skin == "fjord": Rectangle {
+        // prawa i dolna krawędź wychodzą poza okno, więc widać tylko kreskę u góry i z lewej
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w + 2px;
+        height: root.height - Theme.titlebar-h + 2px;
+        border-top-left-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.layer;
+    }
+    if Theme.skin == "pixel": Rectangle {
+        x: root.sidebar-w + 10px;
+        y: Theme.titlebar-h + 6px;
+        width: root.width - root.sidebar-w - 16px;
+        height: root.height - Theme.titlebar-h - 12px;
+        background: Theme.bg;
+    }
+}
+
+// Nad widokami: szczeliny 4 px w kolorze tła okna i wklęsła ściana .main-column skórki pixel.
+// shortcut: widoki leżą od krawędzi paska bocznego, więc ramka zakrywa ich 10 px z lewej i 6 px z prawej;
+// gdy widoki dostaną wspólny kontener, przenieść wcięcie do niego.
+export component PixelFrame inherits Rectangle {
+    in property <length> sidebar-w;
+    property <length> top: Theme.titlebar-h;
+    property <color> gap: Theme.glass > 0 ? transparent : Theme.bar;
+    Rectangle { x: 0; y: root.top; width: root.width; height: 4px; background: root.gap; }
+    Rectangle { x: 0; y: root.top; width: 4px; height: root.height - root.top; background: root.gap; }
+    Rectangle { x: root.width - 4px; y: root.top; width: 4px; height: root.height - root.top; background: root.gap; }
+    Rectangle { x: 0; y: root.height - 4px; width: root.width; height: 4px; background: root.gap; }
+    Rectangle { x: root.sidebar-w + 4px; y: root.top; width: 4px; height: root.height - root.top; background: root.gap; }
+    Wall {
+        x: root.sidebar-w + 8px;
+        y: root.top + 4px;
+        width: root.width - root.sidebar-w - 12px;
+        height: root.height - root.top - 8px;
+        shade: true;
+    }
+}
+
+// pixel: postęp w klockach 8 px z przerwą 2 px (repeating-linear-gradient z --mark), jak w oknach kopiowania plików
+export component Blocks inherits Image {
+    source: @image-url("icons/blocks.png");
+    horizontal-tiling: repeat;
+    vertical-tiling: repeat;
+    image-rendering: pixelated;
+    colorize: Theme.mark;
+}

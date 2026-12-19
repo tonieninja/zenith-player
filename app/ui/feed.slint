@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
+import { SkinButton, Wall, Bevel } from "skin.slint";
 
 export struct Card {
     title: string,
@@ -92,22 +93,28 @@ export component Chip inherits Rectangle {
     width: label.preferred-width + 32px + 2px + (more ? 4px + 14px : 0);
     // translateY(-2px) na hover; korzeń stoi w układzie, więc rusza się wnętrze
     face := Rectangle {
-        property <length> lift: root.hover && !root.more ? -2px : 0;
-        animate lift { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        property <length> lift: root.hover && !root.more && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
         y: lift;
         border-radius: 10px * Theme.round;
-        background: root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+        background: Theme.face(root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
                 : root.more ? transparent
                 : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
-                : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%);
+                : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
         border-width: 1px;
-        border-color: root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08);
+        border-color: Theme.face(root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08));
         animate border-color { duration: 200ms; }
         drop-shadow-offset-y: root.active || root.hover ? 6px : 0;
         drop-shadow-blur: root.active ? 20px : root.hover ? 16px : 0;
-        drop-shadow-color: #000000.with-alpha((root.active ? 0.4 : root.hover ? 0.3 : 0) * Theme.shade);
+        drop-shadow-color: #000000.with-alpha((root.active ? 0.4 : root.hover ? 0.3 : 0) * (Theme.skin == "" ? Theme.shade : 0));
+        // skórki: także „Nastroje i gatunki” dostaje tło przycisku (:is(.mood-chip) wygrywa z .mood-chip-more)
+        SkinButton {
+            hover: root.hover;
+            on: root.active;
+            radius: parent.border-radius;
+        }
         // inset 0 1px 0 rgba(255,255,255,.07)
-        Rectangle {
+        if Theme.skin == "": Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
@@ -119,7 +126,7 @@ export component Chip inherits Rectangle {
             text: root.text;
             font-size: 13px;
             font-weight: Theme.fw-semi;
-            color: root.active ? Theme.on-primary : root.more ? Theme.text-muted : Theme.ink-a(min(1, 0.9 + Theme.text-boost));
+            color: Theme.btn-ink(root.active ? Theme.on-primary : root.more ? Theme.text-muted : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.active);
             vertical-alignment: center;
         }
         if root.more: Icon {
@@ -127,7 +134,7 @@ export component Chip inherits Rectangle {
             y: (parent.height - self.height) / 2;
             size: 14px;
             source: @image-url("icons/chevron-right.svg");
-            colorize: Theme.text-muted;
+            colorize: Theme.btn-ink(Theme.text-muted, false);
         }
     }
     ta := TouchArea {
@@ -144,8 +151,8 @@ export component Arrow inherits Rectangle {
     callback clicked();
     property <bool> hover: ta.has-hover && enabled;
     // transform: scale(1.12) na hover; renderer nie skaluje, więc rośnie samo kółko wokół środka
-    property <float> s: hover ? 1.12 : 1;
-    animate s { duration: 150ms; }
+    property <float> s: hover && Theme.lifts ? 1.12 : 1;
+    animate s { duration: Theme.dur(150ms); }
     width: 32px;
     height: 32px;
     opacity: enabled ? 1 : 0.22;
@@ -156,9 +163,14 @@ export component Arrow inherits Rectangle {
         height: self.width;
         border-radius: self.width / 2;
         border-width: 1px;
-        border-color: root.hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
-        background: root.hover ? Theme.ink-a(0.16) : Theme.ink-a(0.07);
+        border-color: Theme.face(root.hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
+        background: Theme.face(root.hover ? Theme.ink-a(0.16) : Theme.ink-a(0.07));
         animate background, border-color { duration: 150ms; }
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
         Icon {
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
@@ -217,11 +229,13 @@ export component CardView inherits Rectangle {
         y: 10px;
         width: root.thumb;
         height: root.thumb-h;
-        border-radius: root.card.round ? self.width / 2 : 8px * Theme.round;
+        // skórki coral, fjord i pixel nadpisują promień także okładkom wykonawców (.yt-card-artist przegrywa)
+        property <string> skin: Theme.skin;
+        border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : root.card.round ? self.width / 2 : 8px * Theme.round;
         background: Theme.ink-a(0.09);
-        drop-shadow-offset-y: 4px;
-        drop-shadow-blur: 18px;
-        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+        drop-shadow-offset-y: skin == "fjord" ? 2px : 4px;
+        drop-shadow-blur: skin == "fjord" ? 6px : 18px;
+        drop-shadow-color: #000000.with-alpha((skin == "fjord" ? 0.26 : skin == "" ? 0.5 : 0) * Theme.shade);
         clip: true;
         // .yt-card-img: hover scale(1.07); teledysk w półce mieszanej powiększony 1,34, żeby zgubić pasy
         property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? 1.07 : 1);
@@ -247,24 +261,33 @@ export component CardView inherits Rectangle {
                 height: self.width;
                 x: root.card.round ? (parent.width - self.width) / 2 : parent.width - 10px - 21px - self.width / 2;
                 y: root.card.round ? (parent.height - self.height) / 2 : parent.height - 10px - 21px - self.height / 2 + parent.lift;
-                border-radius: self.width / 2;
-                background: #ffffff;
+                // .yt-card-play-btn: fjord na akcencie, pixel płytka z krawędzią 3D
+                border-radius: Theme.skin == "pixel" ? 0 : self.width / 2;
+                background: Theme.skin == "fjord" ? Theme.accent-1 : #ffffff;
                 drop-shadow-offset-y: root.hover ? 10px : 6px;
                 drop-shadow-blur: root.hover ? 28px : 20px;
-                drop-shadow-color: root.hover ? #0000008c : #000000a6;
+                drop-shadow-color: Theme.skin == "fjord" || Theme.skin == "pixel" ? transparent : root.hover ? #0000008c : #000000a6;
+                if Theme.skin == "pixel": SkinButton { pressed: play-ta.pressed; }
                 Icon {
                     x: (parent.width - self.width) / 2 + 1px;
                     y: (parent.height - self.height) / 2;
                     size: 22px * parent.width / 42px;
                     source: @image-url("icons/play-fill.svg");
-                    colorize: #07070b;
+                    colorize: Theme.skin == "fjord" ? Theme.on-accent : Theme.skin == "pixel" ? Theme.text-primary : #07070b;
                 }
-                TouchArea {
+                play-ta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.clicked(true); }
                 }
             }
         }
+        // coral: obwódka --line w środku okładki zamiast cienia; pixel: wklęsła ramka 2 px
+        if skin == "coral": Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+        if skin == "pixel": Wall { }
     }
     title := Text {
         x: 12px + root.slide;
@@ -382,13 +405,19 @@ export component ShelfView inherits Rectangle {
             height: 32px;
             border-radius: self.height / 2;
             border-width: 1px;
-            border-color: more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
-            background: more-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+            border-color: Theme.face(more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
+            background: Theme.face(more-ta.has-hover ? Theme.ink-a(0.1) : transparent);
+            SkinButton {
+                hover: more-ta.has-hover;
+                pressed: more-ta.pressed;
+                radius: parent.border-radius;
+            }
+            // coral: .yt-section-more w kolorze akcentu i grubości 600
             more-label := Text {
                 text: Tr.get("more", Tr.rev);
                 font-size: 13px;
-                font-weight: Theme.fw-semi;
-                color: Theme.text-primary;
+                font-weight: Theme.skin == "coral" ? 600 : Theme.fw-semi;
+                color: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -545,23 +574,32 @@ export component PlayPill inherits Rectangle {
     in property <image> icon: @image-url("icons/play-fill.svg");
     in property <string> text;
     callback clicked();
-    property <length> lift: ta.has-hover ? -2px : 0;
-    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     width: label.preferred-width + 20px + 10px + 56px;
     height: max(20px, label.preferred-height) + 24px;
+    // .feed-hero-play skórek: coral 8 px na --accent-fill, fjord 4 px na akcencie, pixel płytka, contrast na primary
+    property <string> skin: Theme.skin;
+    property <color> ink: skin == "coral" ? #ffffff : skin == "pixel" ? Theme.text-primary : skin == "contrast" ? Theme.on-primary
+        : Theme.on-accent;
     Rectangle {
         y: root.lift;
-        border-radius: self.height / 2;
+        border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : self.height / 2;
         background: @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
         drop-shadow-offset-y: 8px;
         drop-shadow-blur: 28px;
-        drop-shadow-color: Theme.fade(Theme.accent-2, 0.28);
+        drop-shadow-color: skin == "" ? Theme.fade(Theme.accent-2, 0.28) : transparent;
+        SkinButton {
+            pressed: ta.pressed && skin == "pixel";
+            on: skin != "pixel";
+            radius: parent.border-radius;
+        }
         Icon {
             x: 28px;
             y: (parent.height - self.height) / 2;
             size: 20px;
             source: root.icon;
-            colorize: Theme.on-accent;
+            colorize: root.ink;
         }
         label := Text {
             x: 28px + 20px + 10px;
@@ -569,7 +607,7 @@ export component PlayPill inherits Rectangle {
             text: root.text;
             font-size: 14px;
             font-weight: Theme.fw-heavy;
-            color: Theme.on-accent;
+            color: root.ink;
             vertical-alignment: center;
         }
     }
@@ -588,23 +626,30 @@ export component GhostPill inherits Rectangle {
     in property <length> radius: Theme.pill;
     in property <length> fs: 14px;
     callback clicked();
-    property <length> lift: ta.has-hover ? -2px : 0;
-    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
     property <length> lead: has-icon ? 18px + 8px : 0;
+    // coral: .primary-action-btn w kolorze akcentu i grubości 600
+    property <color> ink: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
     width: 1px + 20px + lead + label.preferred-width + 20px + 1px;
     height: max(has-icon ? 18px : 0, label.preferred-height) + 2 * pad-y + 2px;
     Rectangle {
         y: root.lift;
         border-radius: min(root.radius, self.height / 2);
-        background: ta.has-hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        background: Theme.face(ta.has-hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
         border-width: 1px;
-        border-color: Theme.ink-a(0.12);
+        border-color: Theme.face(Theme.ink-a(0.12));
         drop-shadow-offset-y: ta.has-hover ? 8px : 0;
         drop-shadow-blur: ta.has-hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        drop-shadow-color: #000000.with-alpha(Theme.skin == "" ? 0.4 * Theme.shade : 0);
+        SkinButton {
+            hover: ta.has-hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
         // inset 0 1px 0 rgba(255,255,255,.1)
-        Rectangle {
+        if Theme.skin == "": Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
@@ -616,15 +661,15 @@ export component GhostPill inherits Rectangle {
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
-            colorize: Theme.text-primary;
+            colorize: root.ink;
         }
         label := Text {
             x: 21px + root.lead;
             height: parent.height;
             text: root.text;
             font-size: root.fs;
-            font-weight: Theme.fw-bold;
-            color: Theme.text-primary;
+            font-weight: Theme.skin == "coral" ? 600 : Theme.fw-bold;
+            color: root.ink;
             vertical-alignment: center;
         }
     }
@@ -790,14 +835,18 @@ export component FeedHero inherits Rectangle {
     // fadeSlideUp 0,5 s
     ap := Appear { length: 500ms; }
     opacity: ap.e;
+    // .feed-hero skórek: coral 12 px, fjord 8 px, bez cienia; pixel to morski pulpit we wklęsłej ramce
+    property <string> skin: Theme.skin;
+    property <bool> desk: skin == "pixel";
     card := Rectangle {
         y: (1 - ap.e) * 16px;
-        border-radius: 24px * Theme.round;
-        background: Theme.bg;
+        border-radius: skin == "coral" ? 12px : skin == "fjord" ? 8px : 24px * Theme.round;
+        background: desk ? #008080 : Theme.bg;
         drop-shadow-offset-y: 12px;
         drop-shadow-blur: 24px;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-        Rectangle {
+        drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
+        if desk: Bevel { sunken: true; }
+        if !desk: Rectangle {
             border-radius: parent.border-radius;
             clip: true;
             // tło z rozmytej okładki i scrim liczy Rust w rozmiarze karty: renderer skaluje bez wygładzania
@@ -811,7 +860,7 @@ export component FeedHero inherits Rectangle {
                 background: @linear-gradient(105deg, #080a10eb 0%, #080a108c 55%, #080a1040 100%);
             }
         }
-        Rectangle {
+        if !desk: Rectangle {
             border-radius: parent.border-radius;
             border-width: 1px;
             border-color: Theme.ink-a(0.1);
@@ -830,7 +879,7 @@ export component FeedHero inherits Rectangle {
                 font-size: 11px;
                 font-weight: Theme.fw-heavy;
                 letter-spacing: 2.5px;
-                color: Theme.accent-1;
+                color: root.desk ? #ffffff : Theme.accent-1;
             }
             // line-height 1.05: każda linia w pudełku tej wysokości, glif na środku jak half-leading w CSS
             VerticalLayout {
@@ -865,7 +914,7 @@ export component FeedHero inherits Rectangle {
                     text: root.artist;
                     font-size: 16px;
                     font-weight: Theme.fw-semi;
-                    color: Theme.text-secondary;
+                    color: root.desk ? #ffffff : Theme.text-secondary;
                 }
             }
             Rectangle { height: 0; }
@@ -887,7 +936,7 @@ export component FeedHero inherits Rectangle {
             background: Theme.raised;
             drop-shadow-offset-y: 24px;
             drop-shadow-blur: 60px;
-            drop-shadow-color: #0000008c;
+            drop-shadow-color: root.desk ? transparent : #0000008c;
             clip: true;
             if root.has-cover: Image {
                 source: root.cover;
@@ -897,9 +946,10 @@ export component FeedHero inherits Rectangle {
             }
             Rectangle {
                 border-radius: parent.border-radius;
-                border-width: 1px;
+                border-width: root.desk ? 0 : 1px;
                 border-color: #ffffff14;
             }
+            if root.desk: Wall { }
         }
     }
 }
@@ -932,7 +982,7 @@ export component MoodChipRow inherits Rectangle {
         Rectangle {
             x: parent.width - 48px;
             width: 48px;
-            background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+            background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
         }
     }
     // .mood-chip-more ma margin-top 4 px, tyle co padding przewijanego pasa
@@ -956,23 +1006,33 @@ export component ActionPill inherits Rectangle {
     in property <bool> lit;
     callback clicked();
     property <bool> hot: ta.has-hover || lit;
-    property <length> lift: ta.has-hover ? -2px : 0;
-    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    // coral: w kolorze akcentu; fjord i pixel pokazują is-saved jako wybrany przycisk
+    property <string> skin: Theme.skin;
+    property <bool> on: saved && (skin == "fjord" || skin == "pixel");
+    property <color> ink: skin == "coral" ? Theme.accent-1 : Theme.btn-ink(Theme.text-primary, on);
     width: text == "" ? 44px : 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
     height: text == "" ? 44px : max(18px, label.preferred-height) + 22px + 2px;
     opacity: busy ? 0.6 : 1;
     Rectangle {
         y: root.lift;
         border-radius: self.height / 2;
-        background: root.saved ? Theme.fade(Theme.accent-1, 0.2)
+        background: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.2)
             : root.hot ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
         border-width: 1px;
-        border-color: root.saved ? Theme.fade(Theme.accent-1, 0.5) : root.lit ? Theme.ink-a(0.22) : Theme.ink-a(0.12);
+        border-color: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.5) : root.lit ? Theme.ink-a(0.22) : Theme.ink-a(0.12));
         drop-shadow-offset-y: ta.has-hover ? 8px : 0;
         drop-shadow-blur: ta.has-hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-        Rectangle {
+        drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
+        SkinButton {
+            hover: root.hot;
+            pressed: ta.pressed;
+            on: root.on;
+            radius: parent.border-radius;
+        }
+        if skin == "": Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
@@ -984,7 +1044,7 @@ export component ActionPill inherits Rectangle {
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
-            colorize: Theme.text-primary;
+            colorize: root.ink;
         }
         label := Text {
             x: 21px + 18px + 8px;
@@ -992,8 +1052,8 @@ export component ActionPill inherits Rectangle {
             visible: root.text != "";
             text: root.text;
             font-size: 14px;
-            font-weight: Theme.fw-bold;
-            color: Theme.text-primary;
+            font-weight: skin == "coral" ? 600 : Theme.fw-bold;
+            color: root.ink;
             vertical-alignment: center;
         }
     }
@@ -1049,6 +1109,8 @@ export component SongRow inherits Rectangle {
     callback clicked(bool);
     property <bool> current: song.id != "" && song.id == Now.track-id;
     property <bool> hover: ta.has-hover;
+    // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
+    property <bool> sel: hover && Theme.skin == "pixel";
     property <length> gap: 14px;
     property <length> idx-w: !numbered ? 0 : list ? 3 * zero.preferred-width : 22px;
     property <length> count-w: song.count != "" ? count.preferred-width : 0;
@@ -1076,8 +1138,8 @@ export component SongRow inherits Rectangle {
         animate x { duration: 160ms; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: 160ms; }
+        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(0.07) : transparent;
+        animate background { duration: Theme.dur(160ms); }
         idx := Rectangle {
             visible: root.numbered;
             x: 14px;
@@ -1088,7 +1150,7 @@ export component SongRow inherits Rectangle {
                 text: root.song.n;
                 font-size: 14px;
                 font-weight: Theme.fw-bold;
-                color: root.list && root.current ? Theme.accent-1 : Theme.text-muted;
+                color: root.sel ? #ffffff : root.list && root.current ? Theme.accent-1 : Theme.text-muted;
                 horizontal-alignment: root.list ? right : left;
                 vertical-alignment: center;
             }
@@ -1101,7 +1163,7 @@ export component SongRow inherits Rectangle {
                 x: parent.width - self.width;
                 size: 14px;
                 source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
-                colorize: Theme.text-primary;
+                colorize: root.sel ? #ffffff : Theme.text-primary;
             }
         }
         art := Rectangle {
@@ -1143,7 +1205,7 @@ export component SongRow inherits Rectangle {
                 text: root.song.title;
                 font-size: 14px;
                 font-weight: Theme.fw-bold;
-                color: root.current ? Theme.accent-1 : Theme.text-primary;
+                color: root.sel ? #ffffff : root.current ? Theme.accent-1 : Theme.text-primary;
                 overflow: elide;
             }
             line := HorizontalLayout {
@@ -1153,14 +1215,14 @@ export component SongRow inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         em: 12px;
-                        tint: Theme.text-secondary;
+                        tint: root.sel ? #ffffff : Theme.text-secondary;
                     }
                 }
                 Text {
                     text: root.song.artist;
                     font-size: 12px;
                     font-weight: Theme.fw-medium;
-                    color: Theme.text-secondary;
+                    color: root.sel ? #ffffff : Theme.text-secondary;
                     overflow: elide;
                 }
             }
@@ -1170,7 +1232,7 @@ export component SongRow inherits Rectangle {
             width: root.album-w;
             text: root.song.album;
             font-size: 13px;
-            color: Theme.text-muted;
+            color: root.sel ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -1180,7 +1242,7 @@ export component SongRow inherits Rectangle {
             width: self.preferred-width;
             text: root.song.count;
             font-size: 12px;
-            color: Theme.text-muted;
+            color: root.sel ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
         }
         own := Text {
@@ -1189,7 +1251,7 @@ export component SongRow inherits Rectangle {
             width: root.own-col;
             text: root.narrow ? root.song.own-n : root.song.own;
             font-size: 12px;
-            color: Theme.text-muted;
+            color: root.sel ? #ffffff : Theme.text-muted;
             horizontal-alignment: right;
             vertical-alignment: center;
             overflow: elide;
@@ -1200,7 +1262,7 @@ export component SongRow inherits Rectangle {
             width: self.preferred-width;
             text: root.song.time;
             font-size: 12px;
-            color: Theme.text-muted;
+            color: root.sel ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
         }
     }

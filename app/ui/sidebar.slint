@@ -1,6 +1,7 @@
 // Pasek boczny 1:1 z src/components/shell/Sidebar.tsx i src/styles/sidebar.css.
 import { Theme } from "theme.slint";
 import { Tr, Nav } from "shell.slint";
+import { Wall } from "skin.slint";
 
 // Napis ZENITH z gradientem i cieniem: renderer programowy nie ma background-clip ani text-shadow,
 // więc obraz składa Rust (src/brand.rs); dx/dy to margines na cień wokół liter.
@@ -65,22 +66,37 @@ component NavItem inherits Rectangle {
     in property <length> pad-right: 16px;
     callback clicked();
     property <bool> hover: ta.has-hover;
-    property <length> b: framed ? 1px : 0;
+    // skórki: coral i fjord bez ramki, coral i pixel z mniejszym paddingiem, a pixel zaznacza granatem
+    property <string> skin: Theme.skin;
+    property <bool> bare: skin == "coral" || skin == "fjord";
+    property <length> pad-y: skin == "coral" ? 7px : skin == "fjord" ? 8px : skin == "pixel" ? 5px : 10px;
+    property <length> pl: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-left;
+    property <length> pr: skin == "coral" ? 12px : skin == "pixel" ? 8px : pad-right;
+    property <length> fs: skin == "coral" || skin == "pixel" ? 13px : skin == "fjord" ? 14px : font-size;
+    property <length> b: framed && !bare ? 1px : 0;
     // tryb ikon: padding 12 px dookoła i bez napisu
-    height: (Nav.icons ? icon-size + 24px : max(icon-size, font-size * 1.33) + 20px) + 2 * b;
+    height: (Nav.icons ? icon-size + 24px : max(icon-size, fs * 1.33) + 2 * pad-y) + 2 * b;
     min-width: Nav.icons ? icon-size + 24px + 2 * b : 0;
-    border-radius: 12px * Theme.round;
+    border-radius: skin == "coral" ? 6px : 12px * Theme.round;
     border-width: b;
-    border-color: active ? Theme.ink-a(0.1) : transparent;
-    background: active
-        ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
-        : hover ? Theme.ink-a(0.06) : transparent;
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-    drop-shadow-offset-y: active ? 2px : 0;
-    drop-shadow-blur: active ? 12px : 0;
-    drop-shadow-color: #000000.with-alpha(active ? 0.3 * Theme.shade : 0);
+    border-color: !active || skin == "pixel" ? transparent : skin == "contrast" ? Theme.text-primary : Theme.ink-a(0.1);
+    background: active && skin == "" ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.04) 100%)
+        : !active ? (hover ? Theme.ink-a(0.06) : transparent)
+        : skin == "coral" ? Theme.fill : skin == "fjord" ? Theme.fill-hover : skin == "pixel" ? Theme.mark : transparent;
+    animate background { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    drop-shadow-offset-y: active && skin == "" ? 2px : 0;
+    drop-shadow-blur: active && skin == "" ? 12px : 0;
+    drop-shadow-color: #000000.with-alpha(active && skin == "" ? 0.3 * Theme.shade : 0);
+    // fjord: pasek 3 × 16 px z akcentu przy lewej krawędzi
+    if active && skin == "fjord": Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 2px;
+        background: Theme.accent-1;
+    }
     // inset 0 0 0 1px ink/.06 aktywnego
-    if active: Rectangle {
+    if active && skin == "": Rectangle {
         x: b;
         y: b;
         width: parent.width - 2 * b;
@@ -90,7 +106,7 @@ component NavItem inherits Rectangle {
         border-color: Theme.ink-a(0.06);
     }
     // ::before: pasek 3 px na 60% wysokości, 10 px od lewej krawędzi wnętrza
-    if active && !Nav.icons: Rectangle {
+    if active && !Nav.icons && (skin == "" || skin == "contrast"): Rectangle {
         x: b + 10px;
         width: 3px;
         height: (parent.height - 2 * b) * 60%;
@@ -100,8 +116,9 @@ component NavItem inherits Rectangle {
         drop-shadow-blur: 12px;
         drop-shadow-color: Theme.ink-a(0.3);
     }
-    property <color> ink: active || hover || strong ? Theme.text-primary : muted ? Theme.text-muted : Theme.text-secondary;
-    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : b + pad-left;
+    property <color> ink: active && skin == "pixel" ? #ffffff : active || hover || strong || skin == "coral" ? Theme.text-primary
+        : muted ? Theme.text-muted : Theme.text-secondary;
+    property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : b + pl;
     if root.has-cover: Rectangle {
         x: icon-x;
         y: (parent.height - self.height) / 2;
@@ -118,23 +135,23 @@ component NavItem inherits Rectangle {
     if !root.has-cover: Image {
         source: root.icon;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona
-        property <length> s: hover ? icon-size * 1.15 : icon-size;
-        animate s { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+        property <length> s: hover && (skin == "" || skin == "contrast") ? icon-size * 1.15 : icon-size;
+        animate s { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
         width: s;
         height: s;
         x: icon-x + (icon-size - s) / 2;
         y: (parent.height - s) / 2;
-        colorize: ink;
-        animate colorize { duration: 200ms; }
+        colorize: skin == "coral" ? Theme.accent-1 : ink;
+        animate colorize { duration: Theme.dur(200ms); }
     }
     if !Nav.icons: Text {
-        x: icon-x + icon-size + 12px;
-        width: max(0, parent.width - self.x - b - pad-right - (root.menu && root.hover ? 28px : 0));
+        x: icon-x + icon-size + (skin == "pixel" ? 8px : 12px);
+        width: max(0, parent.width - self.x - b - pr - (root.menu && root.hover ? 28px : 0));
         text: root.label;
-        font-size: root.font-size;
+        font-size: fs;
         font-weight: Theme.fw-semi;
         color: ink;
-        animate color { duration: 200ms; }
+        animate color { duration: Theme.dur(200ms); }
         vertical-alignment: center;
         overflow: elide;
     }
@@ -169,14 +186,22 @@ component NavItem inherits Rectangle {
 }
 
 export component Sidebar inherits Rectangle {
-    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
-    drop-shadow-offset-x: 4px;
-    drop-shadow-blur: 24px;
-    drop-shadow-color: #000000.with-alpha(0.3 * Theme.shade);
-    property <length> pad-x: 16px;
+    property <string> skin: Theme.skin;
+    property <bool> plain: skin == "" && Theme.glass == 0;
+    // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; skórki mają płaskie --bar, pixel wklęsłe --bg
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "pixel" ? Theme.bg
+        : skin != "" ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
+    drop-shadow-offset-x: plain ? 4px : 0;
+    drop-shadow-blur: plain ? 24px : 0;
+    drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
+    // pixel: ściana 2 px i padding 12/6/6 (pasek stoi 4 px od krawędzi okna)
+    property <length> pad-x: skin == "pixel" ? 8px : 16px;
+    property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : 28px;
     property <length> inner: self.width - 2 * pad-x;
+    property <length> brand-h: skin == "" ? Brand.h : label.preferred-height;
 
     Image {
+        visible: skin == "";
         source: Brand.img;
         // zwinięty pasek: napis wyśrodkowany, obraz ma margines na cień po obu stronach
         x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px - Brand.dx;
@@ -184,13 +209,27 @@ export component Sidebar inherits Rectangle {
         width: Brand.w;
         height: Brand.img-h;
     }
+    // skórki: zwykły napis w kolorze tekstu, bez gradientu i cienia
+    label := Text {
+        visible: skin != "";
+        x: Nav.icons ? (parent.width - self.width) / 2 : pad-x + 12px;
+        y: pad-top;
+        width: self.preferred-width;
+        text: "ZENITH";
+        color: Theme.text-primary;
+        font-weight: Theme.fw-heavy;
+        font-size: skin == "coral" ? 17px : skin == "fjord" ? 14px : skin == "pixel" ? 13px : Nav.icons ? 10px : 20px;
+        letter-spacing: skin == "fjord" ? 4.2px : skin == "coral" || skin == "pixel" ? 0 : Nav.icons ? 1.5px : 6px;
+    }
 
     top := VerticalLayout {
+        // gap .nav-menu; odstępy niżej liczą go z powrotem
+        property <length> gap: skin == "coral" ? 2px : skin == "pixel" ? 0 : 6px;
         x: pad-x;
-        y: 28px + Brand.h + 14px;
+        y: pad-top + brand-h + 14px;
         width: inner;
         height: self.preferred-height;
-        spacing: 6px;
+        spacing: gap;
         // .nav-history: Wstecz i Dalej obok siebie, w zwiniętym pasku jedno pod drugim
         if Nav.icons: VerticalLayout {
             spacing: 4px;
@@ -263,21 +302,22 @@ export component Sidebar inherits Rectangle {
             clicked => { Nav.go("library"); }
         }
         // .nav-menu margin-bottom 24 i .section-title-row margin-top 14
-        Rectangle { height: Nav.icons ? 24px - 3 * 6px : 24px + 14px - 2 * 6px; }
+        Rectangle { height: Nav.icons ? 24px - 3 * top.gap : 24px + 14px - 2 * top.gap; }
         if !Nav.icons: HorizontalLayout {
           padding-left: 14px;
           Text {
             height: 15px;
-            text: Tr.get("playlistsTitle", Tr.rev).to-uppercase();
+            // coral i pixel bez wersalików i rozstrzelenia, coral w grubości 600
+            text: skin == "coral" || skin == "pixel" ? Tr.get("playlistsTitle", Tr.rev) : Tr.get("playlistsTitle", Tr.rev).to-uppercase();
             font-size: 11px;
-            font-weight: Theme.fw-heavy;
-            letter-spacing: 1.5px;
+            font-weight: skin == "coral" ? 600 : Theme.fw-heavy;
+            letter-spacing: skin == "coral" || skin == "pixel" ? 0 : 1.5px;
             color: Theme.text-muted;
             vertical-alignment: center;
           }
         }
         // margines 12 pod tytułem i odstęp 4 px w sekcji playlist zamiast 6 px menu
-        Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * 6px; }
+        Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * top.gap; }
     }
 
     // .playlists-section: przewijana między menu a dolnymi przyciskami, margin-bottom 8 px
@@ -287,7 +327,8 @@ export component Sidebar inherits Rectangle {
         width: inner;
         height: max(0, bottom.y - 8px - self.y);
         mouse-drag-pan-enabled: false;
-        property <length> row-h: Nav.icons ? 44px : 40px;
+        // shortcut: krok wierszy playlist w skórkach liczony z ich paddingu, bez wzorca z webu do porównania
+        property <length> row-h: Nav.icons ? 44px : skin == "coral" ? 34px : skin == "fjord" ? 37px : skin == "pixel" ? 32px : 40px;
         viewport-height: Pls.n * self.row-h + Pls.px;
         for r in Pls.rows: Rectangle {
             y: r.n * pls.row-h + r.px;
@@ -332,7 +373,7 @@ export component Sidebar inherits Rectangle {
     bottom := VerticalLayout {
         x: pad-x;
         width: inner;
-        y: parent.height - 16px - self.height;
+        y: parent.height - (skin == "pixel" ? 8px : 16px) - self.height;
         height: self.preferred-height;
         padding-top: 14px;
         padding-bottom: 4px;
@@ -366,15 +407,16 @@ export component Sidebar inherits Rectangle {
         }
     }
 
-    // border-right 1 px ink/.07 i inset -1px 0 0 ink/.03
-    Rectangle {
+    // border-right 1 px ink/.07 i inset -1px 0 0 ink/.03; skórki: --line, fjord bez ramki
+    if skin == "" || skin == "contrast": Rectangle {
         x: parent.width - 2px;
         width: 1px;
-        background: Theme.ink-a(0.03);
+        background: Theme.glass > 0 || skin != "" ? transparent : Theme.ink-a(0.03);
     }
-    Rectangle {
+    if skin != "fjord" && skin != "pixel": Rectangle {
         x: parent.width - 1px;
         width: 1px;
-        background: Theme.ink-a(0.07);
+        background: skin == "" ? Theme.ink-a(0.07) : Theme.line;
     }
+    if skin == "pixel": Wall { shade: true; }
 }

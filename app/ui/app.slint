@@ -21,6 +21,7 @@ import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { EffectsPanel, Fx } from "effects.slint";
 import { SettingsView, Settings, SetRow, SetGroup, SetItem } from "settings.slint";
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
+import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
 export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
@@ -36,12 +37,20 @@ component Pill inherits Rectangle {
     accessible-role: button;
     accessible-label: root.tip;
     accessible-action-default => { root.clicked(); }
+    // coral, fjord i pixel: tekst zawsze text-primary; fjord i pixel się nie unoszą
+    property <string> skin: Theme.skin;
+    property <color> ink: skin == "coral" || skin == "fjord" || skin == "pixel" || touch.has-hover ? Theme.text-primary : Theme.text-secondary;
     border-radius: Theme.pill;
-    border-width: 1px;
-    height: 7px * 2 + 17px + 2px;
-    background: touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : Theme.ink-a(0.04);
-    border-color: touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : Theme.ink-a(0.08);
+    border-width: skin == "pixel" ? 0 : 1px;
+    height: 7px * 2 + 17px + 2 * self.border-width;
+    background: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.12) : Theme.ink-a(0.04));
+    border-color: Theme.face(touch.has-hover ? Theme.fade(Theme.accent-2, 0.35) : Theme.ink-a(0.08));
     animate background, border-color { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
+    SkinButton {
+        hover: touch.has-hover;
+        pressed: touch.pressed;
+        radius: root.border-radius;
+    }
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
@@ -49,10 +58,10 @@ component Pill inherits Rectangle {
     inner := HorizontalLayout {
         width: parent.width;
         height: parent.height;
-        y: touch.has-hover ? -1px : 0;
-        animate y { duration: 180ms; easing: cubic-bezier(0.2, 0, 0, 1); }
-        padding-left: root.pad-x + 1px;
-        padding-right: root.pad-x + 1px;
+        y: touch.has-hover && skin != "fjord" && skin != "pixel" ? -1px : 0;
+        animate y { duration: Theme.dur(180ms); easing: cubic-bezier(0.2, 0, 0, 1); }
+        padding-left: root.pad-x + root.border-width;
+        padding-right: root.pad-x + root.border-width;
         spacing: 7px;
         alignment: center;
         Image {
@@ -60,14 +69,14 @@ component Pill inherits Rectangle {
             width: 17px;
             height: 17px;
             y: (parent.height - self.height) / 2;
-            colorize: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+            colorize: root.ink;
         }
         if root.label != "": Text {
             text: root.label;
             font-size: 12px;
             font-weight: Theme.fw-bold;
             vertical-alignment: center;
-            color: touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+            color: root.ink;
         }
     }
 }
@@ -83,10 +92,17 @@ component WinButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.tip;
     accessible-action-default => { root.clicked(); }
-    property <bool> hot: touch.has-hover || root.hover-in;
-    width: 46px;
+    // pixel: płytka 26 × 24 px na środku paska, bez podświetlenia (także czerwieni zamykania)
+    property <bool> pixel: Theme.skin == "pixel";
+    property <bool> hot: (touch.has-hover || root.hover-in) && !pixel;
+    width: Theme.winbtn-w;
     background: !root.hot ? transparent : root.danger ? #e81123 : Theme.ink-a(0.08);
     animate background { duration: 150ms; easing: ease; }
+    if pixel: Rectangle {
+        width: 26px;
+        height: 24px;
+        SkinButton { pressed: touch.pressed; }
+    }
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
@@ -94,7 +110,7 @@ component WinButton inherits Rectangle {
         source: root.icon;
         width: root.size;
         height: root.size;
-        colorize: !root.hot ? Theme.ink-a(0.75 + Theme.text-boost) : root.danger ? #ffffff : Theme.text-strong;
+        colorize: pixel ? Theme.text-primary : !root.hot ? Theme.ink-a(0.75 + Theme.text-boost) : root.danger ? #ffffff : Theme.text-strong;
         animate colorize { duration: 150ms; easing: ease; }
     }
 }
@@ -102,6 +118,11 @@ component WinButton inherits Rectangle {
 component TitleBar inherits Rectangle {
     in property <bool> is-max;
     in property <bool> max-hover;
+    in property <length> sidebar-w;
+    property <string> skin: Theme.skin;
+    // pixel: ramka 2 px w kolorze --bar u góry i po bokach; coral i pixel bez dolnej kreski
+    property <length> frame: skin == "pixel" ? 2px : 0;
+    property <length> line: skin == "coral" || skin == "pixel" ? 0 : 1px;
     out property <length> search-x: search.x;
     out property <length> search-w: search.width;
     out property <length> actions-x: actions.x + actions.padding-left;
@@ -110,30 +131,61 @@ component TitleBar inherits Rectangle {
     callback toggle-maximize();
     callback close-window();
     height: Theme.titlebar-h;
-    background: @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
+    // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; coral: --bar nad paskiem bocznym, dalej --bg
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "coral" || skin == "contrast" ? Theme.bg
+        : skin == "fjord" || skin == "pixel" ? Theme.bar
+        : @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.96) 100%);
     drop-shadow-offset-y: 8px;
     drop-shadow-blur: 32px;
-    drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
+    drop-shadow-color: #000000.with-alpha(skin == "" && Theme.glass == 0 ? 0.35 * Theme.shade : 0);
+    if skin == "coral" && Theme.glass == 0: Rectangle {
+        x: 0;
+        width: root.sidebar-w;
+        background: Theme.bar;
+    }
+    if skin == "coral": Rectangle {
+        x: root.sidebar-w - 1px;
+        width: 1px;
+        background: Theme.line;
+    }
+    // .titlebar skórki pixel: gradient paska tytułu w ramce i napis „Zenith” w polu przeciągania
+    if skin == "pixel" && Theme.glass == 0: Rectangle {
+        x: root.frame;
+        y: root.frame;
+        width: root.width - 2 * root.frame;
+        height: root.height - root.frame;
+        background: @linear-gradient(90deg, Theme.caption-1 0%, Theme.caption-2 100%);
+    }
+    if skin == "pixel": Text {
+        x: root.frame + 8px;
+        y: root.frame + 10px;
+        text: "Zenith";
+        color: #ffffff;
+        font-size: 13px;
+        font-weight: 700;
+    }
     // grid: minmax(80px, 1fr) minmax(240px, 2fr) minmax(max-content, 1fr)
+    property <length> inner-w: root.width - 2 * root.frame;
     property <length> actions-w: actions.preferred-width;
-    property <length> rest: root.width - max(root.actions-w, root.width / 4);
+    property <length> rest: root.inner-w - max(root.actions-w, root.inner-w / 4);
     property <length> col1: max(80px, root.rest / 3);
     property <length> col2: max(240px, root.rest - root.col1);
     search := SearchBox {
         width: min(520px, root.col2 - 24px);
-        x: root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
+        x: root.frame + root.col1 + 12px + (root.col2 - 24px - self.width) / 2;
         // border-bottom 1 px zabiera miejsce z siatki (border-box), więc środek liczy się z 51 px
-        y: (parent.height - 1px - self.height) / 2;
+        y: root.frame + (parent.height - root.frame - root.line - self.height) / 2;
     }
     out property <length> search-bottom: search.y + search.height;
     actions := HorizontalLayout {
-        x: root.width - self.width;
-        y: 0;
-        width: max(root.actions-w, root.width / 4);
-        height: root.height - 1px;
+        x: root.width - root.frame - self.width;
+        y: root.frame;
+        width: max(root.actions-w, root.inner-w / 4);
+        height: root.height - root.frame - root.line;
         alignment: end;
         padding-left: 8px;
-        spacing: 8px;
+        padding-right: skin == "pixel" ? 4px : 0;
+        spacing: skin == "pixel" ? 4px : 8px;
         Pill {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/venetian-mask.svg");
@@ -148,6 +200,7 @@ component TitleBar inherits Rectangle {
         }
         controls := HorizontalLayout {
             padding-left: 4px;
+            spacing: skin == "pixel" ? 2px : 0;
             WinButton {
                 icon: @image-url("icons/minus@2.25.svg");
                 size: 14px;
@@ -170,10 +223,14 @@ component TitleBar inherits Rectangle {
             }
         }
     }
+    // pixel: ramka 2 px w kolorze --bar (u dołu jej nie ma)
+    if skin == "pixel": Rectangle { x: 0; y: 0; height: 2px; background: Theme.bar; }
+    if skin == "pixel": Rectangle { x: 0; y: 0; width: 2px; background: Theme.bar; }
+    if skin == "pixel": Rectangle { x: parent.width - 2px; y: 0; width: 2px; background: Theme.bar; }
     Rectangle {
         y: parent.height - 1px;
-        height: 1px;
-        background: Theme.fade(Theme.accent-2, 0.12);
+        height: root.line;
+        background: skin == "contrast" ? Theme.line : skin == "fjord" ? transparent : Theme.fade(Theme.accent-2, 0.12);
     }
 }
 
@@ -184,6 +241,9 @@ export component AppWindow inherits Window {
     preferred-height: 800px;
     min-width: 720px;
     min-height: 460px;
+    // zenith_app_icon z Rusta (app_icon.rs), inaczej logo Zenitha
+    in property <image> app-icon;
+    icon: root.app-icon.width > 0 ? root.app-icon : @image-url("../../src-tauri/icons/128x128.png");
     in property <bool> is-max;
     in property <bool> max-hover;
     // obszary paska tytułu dla trafień myszy po stronie Windows (przeciąganie, Snap Layouts)
@@ -200,7 +260,8 @@ export component AppWindow inherits Window {
     changed actions-x => { root.chrome-moved(); }
     changed max-x => { root.chrome-moved(); }
     default-font-family: Theme.font;
-    background: Theme.bg-low;
+    // materiał Windows za oknem prześwituje przez półprzezroczyste tło (theme.rs::glass_backdrop)
+    background: Theme.glass > 0 ? transparent : Theme.bg-low;
     property <bool> icons: Nav.collapsed || self.width <= 768px;
     init => { Nav.icons = self.icons; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
@@ -231,10 +292,10 @@ export component AppWindow inherits Window {
     property <length> mid-x: root.width / 2;
     property <length> glow-y1: root.height * 0.18;
     property <length> glow-y2: root.height * 0.82;
-    if !Theme.palette && !Theme.cover-theme: Rectangle {
+    if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
         background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
     }
-    if !Theme.palette && !Theme.cover-theme: Rectangle {
+    if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
         background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
     }
     // :root[data-palette]: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
@@ -273,6 +334,8 @@ export component AppWindow inherits Window {
     if Theme.cover-theme: Rectangle {
         background: @radial-gradient(circle root.mesh-r2 at root.mesh-x2 root.mesh-y2, Theme.mesh-2 0%, Theme.mesh-2.with-alpha(0) 100%);
     }
+    // skórki fjord i pixel: warstwa .main-column pod widokami
+    MainColumn { sidebar-w: root.sidebar-w; }
     if Nav.tab == "home": HomeView {
         x: root.sidebar-w;
         y: Theme.titlebar-h;
@@ -338,19 +401,22 @@ export component AppWindow inherits Window {
         vh: root.height;
         player-h: root.player-h;
     }
+    // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
+    property <length> gap: Theme.skin == "pixel" ? 4px : 0;
     Sidebar {
-        x: 0;
-        y: Theme.titlebar-h;
+        x: root.gap;
+        y: Theme.titlebar-h + root.gap;
         width: root.sidebar-w;
-        height: root.height - Theme.titlebar-h;
+        height: root.height - Theme.titlebar-h - 2 * root.gap;
     }
     PlayerBar {
-        x: root.sidebar-w;
-        y: root.height - root.player-h;
-        width: root.width - root.sidebar-w;
+        x: root.sidebar-w + 2.5 * root.gap;
+        y: root.height - root.player-h - 1.5 * root.gap;
+        width: root.width - root.sidebar-w - 4 * root.gap;
         height: root.player-h;
         vw: root.width;
     }
+    if Theme.skin == "pixel": PixelFrame { sidebar-w: root.sidebar-w; }
     // nad paskiem odtwarzacza, pod paskiem tytułu (.queue-drawer-backdrop zaczyna się pod nim)
     if Queue.open: QueueLayer {
         x: 0;
@@ -364,6 +430,7 @@ export component AppWindow inherits Window {
         x: 0;
         y: 0;
         width: root.width;
+        sidebar-w: root.sidebar-w;
         is-max: root.is-max;
         max-hover: root.max-hover;
         minimize => { root.minimize(); }

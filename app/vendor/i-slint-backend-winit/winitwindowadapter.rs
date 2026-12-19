@@ -404,7 +404,16 @@ impl WinitWindowOrNone {
                 window.set_taskbar_icon(icon.as_ref().cloned());
                 window.set_window_icon(icon);
             }
-            Self::None(attributes) => attributes.borrow_mut().window_icon = icon,
+            Self::None(attributes) => {
+                // Zenith: ikona ustawiona przed utworzeniem okna trafiała tylko do ICON_SMALL, bez ikony paska zadań
+                #[cfg(target_family = "windows")]
+                {
+                    use winit::platform::windows::WindowAttributesExtWindows;
+                    let mut a = attributes.borrow_mut();
+                    *a = std::mem::take(&mut *a).with_taskbar_icon(icon.clone());
+                }
+                attributes.borrow_mut().window_icon = icon
+            }
         }
     }
 

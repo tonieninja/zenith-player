@@ -1705,6 +1705,10 @@ fn applied(id: &str) {
     match id {
         "audio-output" => crate::sound::output(),
         "theme" | "skin" | "window-glass" | "font" | "colors" | "ambient-glow" => {
+            #[cfg(windows)]
+            if matches!(id, "theme" | "window-glass") {
+                with_window(crate::chrome::refresh);
+            }
             crate::appearance::repaint()
         }
         "night-mode"

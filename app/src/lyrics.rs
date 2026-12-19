@@ -138,6 +138,10 @@ pub struct Style {
     pub shade: f32,
     /// wypełnianie aktywnego wiersza (wyłączone w lekkim trybie tekstu)
     pub karaoke: bool,
+    /// poświaty ::before i ::after (skórka pixel je chowa)
+    pub glows: bool,
+    /// stałe krycie nieaktywnych wierszy (skórka contrast: .75), None to krycie szyny
+    pub dim: Option<f32>,
 }
 
 /// Pozycja piosenki (z przesunięciem tekstu) w chwili `at` i tempo, 0 w pauzie.
@@ -559,7 +563,9 @@ impl Rail {
     /// Poświata ::before (miękka) albo ::after kafelka, którego lewy górny róg stoi w (x, y) wiersza.
     fn glow_layer(&self, group: &Node, tile: &Tile, soft: bool, x: f32, y: f32) -> Result<Node> {
         let [ir, ig, ib] = self.style.ink;
-        let layers: Vec<(f32, [f32; 4])> = if soft {
+        let layers: Vec<(f32, [f32; 4])> = if !self.style.glows {
+            Vec::new()
+        } else if soft {
             vec![(9.0, [ir, ig, ib, 0.1])]
         } else {
             vec![(24.0, self.style.glow), (12.0, [ir, ig, ib, 0.22])]
@@ -627,6 +633,9 @@ impl Rail {
 
     /// Krycie wiersza: pod myszą jaśniejszy jak button.lyric-row:hover, aktywny bez zmian.
     fn opacity(&self, i: usize, state: State) -> f32 {
+        if let Some(d) = self.style.dim.filter(|_| state != State::Active) {
+            return d;
+        }
         match (self.hover == Some(i), state) {
             (true, State::Past) => 0.2964,
             (true, State::Upcoming) => 0.312,

@@ -75,6 +75,9 @@ pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
     };
     label(&tray);
     refresh(&tray);
+    if let Some(icon) = crate::app_icon::custom(Some(32)) {
+        tray.set_own_icon(icon);
+    }
     let weak = window.as_weak();
     let tray_weak = tray.as_weak();
     tray.on_action(move |a| match a.as_str() {

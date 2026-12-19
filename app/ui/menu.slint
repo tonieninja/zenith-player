@@ -1,5 +1,6 @@
 // PopoverMenu.tsx z .zen-select-list i .zen-select-option (menus.css); jedno menu naraz, położenie liczy Rust
 import { Theme } from "theme.slint";
+import { Bevel } from "skin.slint";
 
 export struct MenuItem {
     key: string,
@@ -70,11 +71,13 @@ component MenuRow inherits Rectangle {
         color: Theme.text-muted;
         overflow: elide;
     }
+    // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
+    property <bool> sel: root.lit && Theme.skin == "pixel";
     Rectangle {
         y: root.head-h;
         height: root.body-h;
         border-radius: 8px * Theme.round;
-        background: root.lit ? Theme.ink-a(0.1) : transparent;
+        background: root.sel ? Theme.mark : root.lit ? Theme.ink-a(0.1) : transparent;
         label := Text {
             x: 10px;
             y: 8px;
@@ -83,7 +86,7 @@ component MenuRow inherits Rectangle {
             text: root.item.label;
             font-size: 13px;
             font-weight: Theme.fw-semi;
-            color: root.item.danger ? Theme.danger : Theme.text-strong;
+            color: root.sel ? #ffffff : root.item.danger ? Theme.danger : Theme.text-strong;
             overflow: elide;
         }
         hint := Text {
@@ -94,7 +97,7 @@ component MenuRow inherits Rectangle {
             text: root.item.hint;
             font-size: 11px;
             font-weight: Theme.fw-medium;
-            color: Theme.fade(Theme.text-strong, 0.6);
+            color: root.sel ? #ffffff : Theme.fade(Theme.text-strong, 0.6);
             wrap: word-wrap;
         }
         if root.item.mark: Image {
@@ -103,7 +106,7 @@ component MenuRow inherits Rectangle {
             width: 14px;
             height: 14px;
             source: @image-url("icons/check.svg");
-            colorize: Theme.text-strong;
+            colorize: root.sel ? #ffffff : Theme.text-strong;
         }
         TouchArea {
             mouse-cursor: pointer;
@@ -133,13 +136,18 @@ export component MenuLayer inherits Rectangle {
         y: Menu.drop-up ? Menu.y - root.panel-h : Menu.y;
         width: root.panel-w;
         height: root.panel-h;
-        border-radius: 12px * Theme.round;
-        background: Theme.raised-2;
-        border-width: 1px;
-        border-color: Theme.ink-a(0.14);
-        drop-shadow-offset-y: Menu.layered ? 0 : 18px;
-        drop-shadow-blur: Menu.layered ? 0 : 40px;
-        drop-shadow-color: Menu.layered ? transparent : #000000.with-alpha(0.55 * Theme.shade);
+        // .ctx-menu skórek: coral --line 10 px, fjord --edge 8 px, oba na --raised; pixel płytka 3D, contrast na tle
+        property <string> skin: Theme.skin;
+        border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 12px * Theme.round;
+        background: skin == "coral" || skin == "fjord" ? Theme.raised : skin == "pixel" ? Theme.bar : skin == "contrast" ? Theme.bg
+            : Theme.raised-2;
+        border-width: skin == "pixel" ? 0 : 1px;
+        border-color: skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : Theme.ink-a(0.14);
+        drop-shadow-offset-y: Menu.layered ? 0 : skin == "coral" ? 12px : skin == "fjord" ? 8px : 18px;
+        drop-shadow-blur: Menu.layered ? 0 : skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
+        drop-shadow-color: Menu.layered || skin == "pixel" || skin == "contrast" ? transparent
+            : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
+        if skin == "pixel": Bevel { }
         opacity: 0;
         states [
             // fadeIn 0,12 s; warstwę w kompozytorze przenika sam kompozytor

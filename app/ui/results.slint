@@ -52,7 +52,7 @@ export component KindBadge inherits Rectangle {
         : kind == "profile" ? #ab47bc : kind == "podcast" ? #ff5722 : transparent;
     width: label.preferred-width + 18px;
     height: label.preferred-height + 6px;
-    border-radius: self.height / 2;
+    border-radius: min(Theme.pill, self.height / 2);
     background: hue == transparent ? Theme.ink-a(0.09) : hue.with-alpha(kind == "profile" ? 0.2 : 0.18);
     label := Text {
         text: root.text;
@@ -76,13 +76,15 @@ export component ResultRow inherits Rectangle {
     property <bool> round: item.kind == "artist" || item.kind == "profile";
     property <bool> current: item.id != "" && item.id == Now.track-id;
     property <bool> hover: ta.has-hover;
+    // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
+    property <bool> sel: hover && Theme.skin == "pixel";
     height: root.pad-y + 50px + root.pad-y;
     face := Rectangle {
         x: root.hover ? 3px : 0;
-        animate x { duration: 160ms; }
+        animate x { duration: Theme.dur(160ms); }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.hover ? Theme.ink-a(0.07) : transparent;
+        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(0.07) : transparent;
         animate background { duration: 160ms; }
         art := Rectangle {
             x: root.pad-x;
@@ -123,7 +125,7 @@ export component ResultRow inherits Rectangle {
                 text: root.item.title;
                 font-size: 14px;
                 font-weight: Theme.fw-bold;
-                color: root.current ? Theme.accent-1 : Theme.text-primary;
+                color: root.sel ? #ffffff : root.current ? Theme.accent-1 : Theme.text-primary;
                 overflow: elide;
             }
             HorizontalLayout {
@@ -133,14 +135,14 @@ export component ResultRow inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         em: 12px;
-                        tint: Theme.text-secondary;
+                        tint: root.sel ? #ffffff : Theme.text-secondary;
                     }
                 }
                 Text {
                     text: root.item.sub;
                     font-size: 12px;
                     font-weight: Theme.fw-medium;
-                    color: Theme.text-secondary;
+                    color: root.sel ? #ffffff : Theme.text-secondary;
                     overflow: elide;
                 }
             }
@@ -151,7 +153,7 @@ export component ResultRow inherits Rectangle {
             width: self.preferred-width;
             text: root.narrow ? root.item.own-n : root.item.own;
             font-size: 12px;
-            color: Theme.text-muted;
+            color: root.sel ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
         }
         badge := KindBadge {
@@ -447,7 +449,7 @@ export component ResultsView inherits Rectangle {
                 y: chips.y;
                 width: 48px;
                 height: chips.height;
-                background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+                background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
             }
         }
         if Results.state == 1 && Results.has-hero: Rectangle {

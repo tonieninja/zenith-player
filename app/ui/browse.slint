@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Ease, ShelfView, CardView, PageScroll, PlayPill, ActionPill, Shimmer, RoundShimmer, EmptyState, Chip, Song, SongRow } from "feed.slint";
+import { SkinButton } from "skin.slint";
 
 export struct BrowseRow {
     start: int,
@@ -353,14 +354,20 @@ component SectionHead inherits Rectangle {
         height: 32px;
         border-radius: self.height / 2;
         border-width: 1px;
-        border-color: ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
-        background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+        border-color: Theme.face(ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
+        background: Theme.face(ta.has-hover ? Theme.ink-a(0.1) : transparent);
         animate background, border-color { duration: 150ms; }
+        SkinButton {
+            hover: ta.has-hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        // coral: .yt-section-more w kolorze akcentu i grubości 600
         label := Text {
             text: root.more-text;
             font-size: 13px;
-            font-weight: Theme.fw-semi;
-            color: Theme.text-primary;
+            font-weight: Theme.skin == "coral" ? 600 : Theme.fw-semi;
+            color: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
             horizontal-alignment: center;
             vertical-alignment: center;
         }
@@ -573,7 +580,7 @@ component GridSkeleton inherits VerticalLayout {
         Rectangle {
             x: parent.width - root.gutter - 48px;
             width: 48px;
-            background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+            background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
         }
     }
     for s in 3: VerticalLayout {

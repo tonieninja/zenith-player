@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
 import { ResultItem, ResultRow } from "results.slint";
+import { SkinButton } from "skin.slint";
 
 export struct GridRow {
     cards: [Card],
@@ -113,13 +114,18 @@ component NavPill inherits Rectangle {
     width: 1px + 18px + 16px + 8px + label.preferred-width + 18px + 1px;
     height: 1px + 9px + max(16px, Theme.lh(13px)) + 9px + 1px;
     Rectangle {
-        y: root.hover ? -1px : 0;
-        animate y { duration: 150ms; }
+        y: root.hover && Theme.lifts ? -1px : 0;
+        animate y { duration: Theme.dur(150ms); }
         border-radius: self.height / 2;
-        background: root.hover ? Theme.ink-a(0.2) : Theme.ink-a(0.1);
+        background: Theme.face(root.hover ? Theme.ink-a(0.2) : Theme.ink-a(0.1));
         animate background { duration: 180ms; }
         border-width: 1px;
-        border-color: root.pressed ? Theme.accent-1 : root.hover ? Theme.ink-a(0.4) : Theme.ink-a(0.22);
+        border-color: Theme.face(root.pressed ? Theme.accent-1 : root.hover ? Theme.ink-a(0.4) : Theme.ink-a(0.22));
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
         Icon {
             x: 19px;
             y: (parent.height - self.height) / 2;
@@ -211,14 +217,20 @@ component RackHead inherits Rectangle {
             height: 32px;
             border-radius: self.height / 2;
             border-width: 1px;
-            border-color: more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
-            background: more-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+            border-color: Theme.face(more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
+            background: Theme.face(more-ta.has-hover ? Theme.ink-a(0.1) : transparent);
             animate background, border-color { duration: 150ms; }
+            SkinButton {
+                hover: more-ta.has-hover;
+                pressed: more-ta.pressed;
+                radius: parent.border-radius;
+            }
+            // coral: .yt-section-more w kolorze akcentu i grubości 600
             more-label := Text {
                 text: Tr.get("more", Tr.rev);
                 font-size: 13px;
-                font-weight: Theme.fw-semi;
-                color: Theme.text-primary;
+                font-weight: Theme.skin == "coral" ? 600 : Theme.fw-semi;
+                color: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
@@ -595,7 +607,7 @@ component FeedSkeleton inherits VerticalLayout {
             Rectangle {
                 x: parent.width - 48px;
                 width: 48px;
-                background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+                background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
             }
         }
     }
@@ -726,8 +738,13 @@ component SelectButton inherits Rectangle {
     height: 1px + 9px + Theme.lh(13px) + 9px + 1px;
     border-radius: 10px * Theme.round;
     border-width: 1px;
-    border-color: Theme.ink-a(0.12);
-    background: Theme.raised-2;
+    border-color: Theme.face(Theme.ink-a(0.12));
+    background: Theme.face(Theme.raised-2);
+    SkinButton {
+        hover: root.hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     label := Text {
         x: 13px;
         height: parent.height;

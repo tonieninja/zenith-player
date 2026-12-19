@@ -962,6 +962,8 @@ fn build(w: &AppWindow) {
         glow: [accent[0], accent[1], accent[2], 0.28],
         shade: theme.get_shade(),
         karaoke: prefs::value("zenith_light_lyrics").as_deref() != Some("1"),
+        glows: theme.get_skin() != "pixel",
+        dim: (theme.get_skin() == "contrast").then_some(0.75),
     };
     // 6 px z prawej zajmuje pasek przewijania listy
     let rect = [

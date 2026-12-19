@@ -111,6 +111,9 @@ mod stream_head;
 mod stream_proxy;
 mod system_color;
 pub use system_color::system_accent;
+// okno natywne bierze materiał za oknem i własną ikonę z tych samych ustawień co okno Tauri
+pub use app_icon::custom as custom_app_icon;
+pub use windows::glass as window_glass;
 mod takeout;
 mod thumbbar;
 mod transfer;
