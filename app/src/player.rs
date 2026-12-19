@@ -29,8 +29,10 @@ pub fn clock(t: f64) -> String {
     }
 }
 
+const NOTCH_PX: f64 = if cfg!(windows) { 100.0 } else { 60.0 };
+
 pub fn wheel_volume(current: f64, delta_px: f64, fine: bool) -> f64 {
-    let notches = delta_px / 60.0;
+    let notches = delta_px / NOTCH_PX;
     if notches == 0.0 {
         return current;
     }
@@ -352,10 +354,10 @@ mod tests {
 
     #[test]
     fn one_wheel_notch_is_two_percent_and_shift_is_one() {
-        assert_eq!(wheel_volume(0.5, 60.0, false), 0.52);
-        assert_eq!(wheel_volume(0.5, -60.0, true), 0.49);
-        assert_eq!(wheel_volume(0.99, 180.0, false), 1.0);
-        assert_eq!(wheel_volume(0.5, 6.0, false), 0.502);
+        assert_eq!(wheel_volume(0.5, NOTCH_PX, false), 0.52);
+        assert_eq!(wheel_volume(0.5, -NOTCH_PX, true), 0.49);
+        assert_eq!(wheel_volume(0.99, 3.0 * NOTCH_PX, false), 1.0);
+        assert_eq!(wheel_volume(0.5, NOTCH_PX / 10.0, false), 0.502);
     }
 
     #[test]
