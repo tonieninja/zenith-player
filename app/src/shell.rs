@@ -23,6 +23,11 @@ impl History {
     }
 
     pub fn open(&mut self, tab: &str) {
+        // inna zakładka Biblioteki nie dokłada wpisu (sameMain w navigateTo), otwarta z niej lista już tak
+        if is_library(&self.now) && is_library(tab) && !tab.starts_with("library:collections:") {
+            self.now = tab.into();
+            return;
+        }
         if self.now != tab {
             self.back.push(std::mem::replace(&mut self.now, tab.into()));
             self.forward.clear();
@@ -48,6 +53,10 @@ impl History {
     pub fn forward_depth(&self) -> usize {
         self.forward.len()
     }
+}
+
+fn is_library(entry: &str) -> bool {
+    matches!(entry, "library" | "favorites" | "downloads") || entry.starts_with("library:")
 }
 
 thread_local! {
@@ -80,6 +89,11 @@ fn show(w: &AppWindow) {
         nav.set_tab(tab.into());
         nav.set_settings_cat(cat.into());
         nav.set_in_favorites(h.now == "favorites");
+        if tab == "library" {
+            crate::library::open(w, &h.now);
+        } else {
+            crate::library::hide();
+        }
         nav.set_can_back(h.can_back());
         nav.set_forward_depth(h.forward_depth() as i32);
         w.global::<Now>().set_player_open(tab == "player");
@@ -157,5 +171,17 @@ mod tests {
         assert_eq!(h.forward_depth(), 0);
         h.open("settings");
         assert_eq!(h.back.len(), 2);
+    }
+
+    #[test]
+    fn library_tabs_replace_the_entry_and_lists_push() {
+        let mut h = History::new("home");
+        h.open("library");
+        h.open("library:albums");
+        h.open("favorites");
+        assert_eq!((h.now.as_str(), h.back.len()), ("favorites", 1));
+        h.open("library:collections:lib:3");
+        h.back();
+        assert_eq!(h.now, "favorites");
     }
 }

@@ -455,6 +455,9 @@ export component PageScroll inherits Rectangle {
     public function to-top() {
         fl.content-y = 0;
     }
+    public function scroll-to(y: length) {
+        fl.content-y = max(fl.height - fl.content-height, min(0, -y));
+    }
     // jak IntersectionObserver sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
     function near-end() {
         if root.more == 1 && -fl.content-y + 2 * fl.height > fl.content-height {

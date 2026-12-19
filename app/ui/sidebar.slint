@@ -16,8 +16,44 @@ export global Brand {
     callback needed();
 }
 
+// wiersz „Twoich playlist” (SidebarPlaylists): przypięte, Ulubione, foldery, listy i ukryte
+export struct PlRow {
+    // pin, fav, folder, list, toggle (przycisk ukrytych) albo rule (linia pod przypiętymi)
+    kind: string,
+    id: string,
+    title: string,
+    icon: string,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+    // wiersz w folderze: wcięcie 18 px, linia ink 8% i 14 px odstępu
+    indent: bool,
+    dim: bool,
+    // położenie: tyle pełnych wierszy nad nim (40 px, w pasku ikon 44 px) i stałych odstępów w px
+    n: int,
+    px: length,
+}
+
+export global Pls {
+    in property <[PlRow]> rows;
+    in property <int> n;
+    in property <length> px;
+    // lista otwarta w Bibliotece („lib:3”), podświetlona w pasku
+    in property <string> open-id;
+    callback open(string, string);
+    callback menu(string, string, length, length, length, length);
+}
+
 component NavItem inherits Rectangle {
     in property <image> icon;
+    // okładka zamiast ikony (.sidebar-pl-cover 18 px), bez barwienia i powiększenia na hover
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <bool> round-cover;
+    // przycisk „…” nad prawym końcem wiersza, widoczny po najechaniu (.user-playlist-link .zen-popover)
+    in property <bool> menu;
+    in property <bool> strong;
+    callback menu-clicked(length, length, length, length);
     in property <string> label;
     in property <bool> active;
     // div.nav-item ma ramkę 1 px, button.nav-item nie (border: none)
@@ -64,9 +100,22 @@ component NavItem inherits Rectangle {
         drop-shadow-blur: 12px;
         drop-shadow-color: Theme.ink-a(0.3);
     }
-    property <color> ink: active || hover ? Theme.text-primary : muted ? Theme.text-muted : Theme.text-secondary;
+    property <color> ink: active || hover || strong ? Theme.text-primary : muted ? Theme.text-muted : Theme.text-secondary;
     property <length> icon-x: Nav.icons ? (root.width - icon-size) / 2 : b + pad-left;
-    Image {
+    if root.has-cover: Rectangle {
+        x: icon-x;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        border-radius: root.round-cover ? self.width / 2 : 4px * Theme.round;
+        clip: true;
+        Image {
+            source: root.cover;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    if !root.has-cover: Image {
         source: root.icon;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona
         property <length> s: hover ? icon-size * 1.15 : icon-size;
@@ -80,7 +129,7 @@ component NavItem inherits Rectangle {
     }
     if !Nav.icons: Text {
         x: icon-x + icon-size + 12px;
-        width: max(0, parent.width - self.x - b - pad-right);
+        width: max(0, parent.width - self.x - b - pad-right - (root.menu && root.hover ? 28px : 0));
         text: root.label;
         font-size: root.font-size;
         font-weight: Theme.fw-semi;
@@ -92,6 +141,30 @@ component NavItem inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    if root.menu && !Nav.icons: Rectangle {
+        x: parent.width - b - 6px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 26px;
+        opacity: root.hover || dots.has-hover ? 1 : 0;
+        animate opacity { duration: 150ms; }
+        border-radius: 8px * Theme.round;
+        background: dots.has-hover ? Theme.ink-a(0.08) : transparent;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: @image-url("icons/ellipsis.svg");
+            colorize: dots.has-hover ? Theme.text-primary : Theme.text-secondary;
+        }
+        dots := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("playlistActions", Tr.rev);
+            clicked => {
+                root.menu-clicked(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+            }
+        }
     }
 }
 
@@ -112,7 +185,7 @@ export component Sidebar inherits Rectangle {
         height: Brand.img-h;
     }
 
-    VerticalLayout {
+    top := VerticalLayout {
         x: pad-x;
         y: 28px + Brand.h + 14px;
         width: inner;
@@ -205,18 +278,58 @@ export component Sidebar inherits Rectangle {
         }
         // margines 12 pod tytułem i odstęp 4 px w sekcji playlist zamiast 6 px menu
         Rectangle { height: Nav.icons ? 0 : 12px + 4px - 2 * 6px; }
-        NavItem {
-            icon: @image-url("icons/heart.svg");
-            label: Tr.get("favs", Tr.rev);
-            icon-size: 18px;
-            font-size: 13px;
-            active: Nav.in-favorites;
-            clicked => { Nav.go("favorites"); }
+    }
+
+    // .playlists-section: przewijana między menu a dolnymi przyciskami, margin-bottom 8 px
+    pls := Flickable {
+        x: pad-x;
+        y: top.y + top.height + 6px;
+        width: inner;
+        height: max(0, bottom.y - 8px - self.y);
+        mouse-drag-pan-enabled: false;
+        property <length> row-h: Nav.icons ? 44px : 40px;
+        viewport-height: Pls.n * self.row-h + Pls.px;
+        for r in Pls.rows: Rectangle {
+            y: r.n * pls.row-h + r.px;
+            height: r.kind == "rule" ? 1px : item.height;
+            if r.kind == "rule": Rectangle {
+                background: Theme.ink-a(0.08);
+            }
+            if r.indent: Rectangle {
+                x: 18px;
+                width: 1px;
+                background: Theme.ink-a(0.08);
+            }
+            item := NavItem {
+                visible: r.kind != "rule";
+                x: r.indent && !Nav.icons ? 33px : 0;
+                width: parent.width - self.x;
+                opacity: r.dim ? 0.6 : 1;
+                framed: r.kind != "toggle";
+                icon: r.icon == "heart" ? @image-url("icons/heart.svg")
+                    : r.icon == "archive" ? @image-url("icons/archive.svg")
+                    : r.icon == "artist" ? @image-url("icons/user-round.svg")
+                    : r.icon == "folder" ? @image-url("icons/folder.svg")
+                    : r.icon == "folder-open" ? @image-url("icons/folder-open.svg")
+                    : r.icon == "eye" ? @image-url("icons/eye.svg")
+                    : @image-url("icons/list-music.svg");
+                cover: r.cover;
+                has-cover: r.has-cover;
+                round-cover: r.round;
+                label: r.title;
+                icon-size: 18px;
+                font-size: 13px;
+                strong: r.kind == "folder";
+                menu: r.kind == "pin" || r.kind == "list" || r.kind == "folder";
+                active: r.kind == "fav" ? Nav.in-favorites : (r.kind == "pin" || r.kind == "list") && Nav.tab == "library" && r.id != "" && r.id == Pls.open-id;
+                clicked => { Pls.open(r.kind, r.id); }
+                menu-clicked(x, y, w, h) => { Pls.menu(r.kind, r.id, x, y, w, h); }
+            }
         }
     }
 
     // .sidebar-bottom-actions: margin-top auto, ramka glass-border nad przyciskami
-    VerticalLayout {
+    bottom := VerticalLayout {
         x: pad-x;
         width: inner;
         y: parent.height - 16px - self.height;

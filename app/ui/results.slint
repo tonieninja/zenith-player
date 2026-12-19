@@ -45,7 +45,7 @@ export global Results {
 }
 
 // .search-result-badge w kolorze typu; ogólna plakietka to ink 9%
-component KindBadge inherits Rectangle {
+export component KindBadge inherits Rectangle {
     in property <string> kind;
     in property <string> text;
     property <color> hue: kind == "album" ? #4285f4 : kind == "playlist" ? #0f9d58 : kind == "artist" ? #f4b400

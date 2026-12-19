@@ -6,7 +6,7 @@ import { Menu, MenuItem, MenuLayer } from "menu.slint";
 export { Menu, MenuItem }
 export { Tray } from "tray.slint";
 import { PlayerBar, Now } from "player.slint";
-import { Sidebar, Brand } from "sidebar.slint";
+import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
 import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
@@ -19,7 +19,9 @@ import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { EffectsPanel, Fx } from "effects.slint";
+import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
 export { Browse, Section, BrowseRow, Coll, Song }
+export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
 export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
@@ -310,6 +312,14 @@ export component AppWindow inherits Window {
         vw: root.width;
         vh: root.height;
     }
+    if Nav.tab == "library": LibraryView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+    }
     if Nav.tab == "player": PlayerView {
         x: root.sidebar-w;
         y: Theme.titlebar-h;
@@ -371,6 +381,13 @@ export component AppWindow inherits Window {
     out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
     out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
     menu := MenuLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+    }
+    // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
+    if LibDlg.open: LibDialogLayer {
         x: 0;
         y: 0;
         width: root.width;

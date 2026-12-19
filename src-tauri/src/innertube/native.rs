@@ -1080,6 +1080,11 @@ pub async fn explicit_native(tracks: Vec<Value>) -> Vec<String> {
     ytm_explicit(songs).await.unwrap_or_default()
 }
 
+/// isLoggedIn (ytm_signed_in): jest ciasteczko konta, z którego da się podpisać zapytanie.
+pub fn signed_in_native() -> bool {
+    native().is_ok_and(|(ctx, _)| !ctx.authorization().is_empty())
+}
+
 /// Stan sesji Google (ytm_session): in, out, network albo inconclusive.
 pub async fn session_native() -> &'static str {
     match native() {

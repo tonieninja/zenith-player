@@ -66,6 +66,7 @@ pub fn install(w: &AppWindow) {
                 s.loaded = true;
             });
             with_window(show);
+            crate::library::favorites_changed();
         });
     });
 }
@@ -152,6 +153,7 @@ pub fn toggle() {
         return;
     };
     with_window(show);
+    crate::library::favorites_changed();
     if let Some(k) = note {
         toast::push_for(&tr(k), Tone::Success, 1800);
     }
@@ -184,6 +186,71 @@ pub fn toggle() {
             "likeSyncFailed"
         };
         let _ = slint::invoke_from_event_loop(move || toast::push(&tr(key), Tone::Error));
+    });
+}
+
+/// Ulubione zapisane na tym komputerze, od ostatnio dodanego (savedTracks).
+pub fn list() -> Vec<Value> {
+    ST.with(|s| s.borrow().list.clone())
+}
+
+/// applyTrackRating('INDIFFERENT') dla zaznaczonych w Ulubionych: jeden zapis listy, oceny na koncie po kolei.
+pub fn unlike(tracks: &[Value]) {
+    let ids: Vec<String> = tracks
+        .iter()
+        .filter_map(|t| t["id"].as_str().map(str::to_string))
+        .collect();
+    let body = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.loaded {
+            return None;
+        }
+        let before = s.list.len();
+        s.list
+            .retain(|t| !ids.iter().any(|id| t["id"].as_str() == Some(id)));
+        if ids.iter().any(|id| id == s.id()) {
+            s.account = false;
+        }
+        (s.list.len() != before)
+            .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default())
+    });
+    with_window(show);
+    crate::library::favorites_changed();
+    let rated: Vec<(String, String, String)> = tracks
+        .iter()
+        .map(|t| {
+            let f = |k: &str| t[k].as_str().unwrap_or("").to_string();
+            (f("id"), f("title"), f("artist"))
+        })
+        .collect();
+    zp::rt::spawn_blocking(move || {
+        for (id, title, artist) in rated {
+            if let Err(e) = zp::db_rate(id, 0, title, artist) {
+                zp::diag::warn(format!("[native] ocena: {e}"));
+            }
+        }
+        if let Some(body) = body {
+            if zp::prefs::favorites_save(body).is_err() {
+                let _ = slint::invoke_from_event_loop(|| {
+                    toast::push(&tr("pmSaveFailed"), Tone::Error);
+                });
+            }
+        }
+    });
+    // setki ocen naraz YouTube odrzuca, więc idą jedna po drugiej
+    zp::rt::spawn(async move {
+        for id in ids {
+            if let Err(e) = zp::innertube::rate_native(id, false).await {
+                zp::diag::warn(format!("[native] polubienie na koncie: {e}"));
+                let key = if e.contains("session expired") {
+                    "sessionExpired"
+                } else {
+                    "likeSyncFailed"
+                };
+                let _ = slint::invoke_from_event_loop(move || toast::push(&tr(key), Tone::Error));
+                return;
+            }
+        }
     });
 }
 

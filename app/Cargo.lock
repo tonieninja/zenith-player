@@ -10204,6 +10204,7 @@ dependencies = [
  "slint",
  "slint-build",
  "tokio",
+ "unicode-normalization",
  "windows 0.62.2",
  "winit",
  "zenith-player",

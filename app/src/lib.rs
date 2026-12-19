@@ -18,6 +18,7 @@ pub mod hotkeys;
 pub mod icu;
 pub mod karaoke;
 pub mod layers;
+pub mod library;
 #[cfg(windows)]
 pub mod lyrics;
 pub mod lyricsview;
@@ -31,6 +32,7 @@ pub mod queue;
 pub mod results;
 pub mod shell;
 pub mod shot;
+pub mod sidebar;
 pub mod suggest;
 pub mod theme;
 pub mod toast;
