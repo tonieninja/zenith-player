@@ -6,6 +6,9 @@ export component LyricTile inherits Window {
     in property <color> ink: white;
     in property <length> wrap-width: 600px;
     in property <int> weight: 720;
+    in property <float> tracking: -0.018;
+    in property <bool> italic;
+    in property <bool> right;
     out property <length> text-height: label.preferred-height;
     background: transparent;
     width: root.wrap-width;
@@ -18,8 +21,10 @@ export component LyricTile inherits Window {
         font-family: "Outfit";
         font-size: root.font-size;
         font-weight: root.weight;
-        letter-spacing: -0.018 * root.font-size;
+        font-italic: root.italic;
+        letter-spacing: root.tracking * root.font-size;
         color: root.ink;
+        horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
         wrap: word-wrap;
         line-height-factor: 1.38 / 1.26;
     }
