@@ -1,0 +1,306 @@
+// Okienko efektów nad paskiem odtwarzacza: EffectsButton.tsx, .effects-panel i wiersze z OptionRow.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+export global Fx {
+    in property <bool> open;
+    // prawa krawędź przycisku w oknie: okienko stoi 120 px na prawo od niej, jak w EffectsButton
+    in property <length> anchor-right;
+    in property <int> speed: 2;
+    in property <int> pitch: 6;
+    in property <int> reverb: 0;
+    in property <string> speed-text: "1×";
+    in property <string> pitch-text: "0";
+    in property <string> reverb-text;
+    // normal, slowed, nightcore albo custom
+    in property <string> preset: "normal";
+    // off, a, ab: kolejne kliknięcia ustawiają A, B i kasują pętlę
+    in property <string> phase: "off";
+    in property <bool> can-loop;
+    // A i B jako ułamek długości utworu, dla znaczników na pasku postępu
+    in property <float> loop-a;
+    in property <float> loop-b;
+    callback pick-preset(string);
+    callback step(string, int);
+    callback ab();
+    callback close();
+}
+
+// <input type="range" accent-color: primary> w Chromium: tor 8 px z obwódką, gałka 16 px, krok po stopniach
+component StepSlider inherits Rectangle {
+    in property <int> count;
+    in property <int> index;
+    callback changed(int);
+    property <length> travel: root.width - 16px;
+    property <length> knob-x: root.count > 1 ? root.travel * root.index / (root.count - 1) : 0;
+    width: 140px;
+    height: 16px;
+    Rectangle {
+        y: 4px;
+        height: 8px;
+        border-radius: 4px;
+        background: Theme.dark ? #3b3b3b : #efefef;
+        border-width: 1px;
+        border-color: Theme.dark ? #858585 : #767676;
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: root.knob-x + 8px;
+            height: 6px;
+            border-radius: 3px;
+            background: Theme.primary;
+        }
+    }
+    Rectangle {
+        x: root.knob-x;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.primary;
+    }
+    function pick(x: length) {
+        if root.count < 2 {
+            return;
+        }
+        let i = clamp(round((x - 8px) / root.travel * (root.count - 1)), 0, root.count - 1);
+        if i != root.index {
+            root.changed(i);
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.pick(self.mouse-x);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-x);
+            }
+        }
+    }
+}
+
+// RangeRow: etykieta po lewej, suwak 140 px i wartość (min. 54 px, do prawej) po prawej
+component StepRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> count;
+    in property <int> index;
+    in property <string> shown;
+    callback changed(int);
+    spacing: 16px;
+    height: Theme.lh(13px);
+    Text {
+        horizontal-stretch: 1;
+        text: root.label;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Rectangle {
+            width: 140px;
+            StepSlider {
+                y: (parent.height - self.height) / 2;
+                count: root.count;
+                index: root.index;
+                changed(i) => { root.changed(i); }
+            }
+        }
+        Text {
+            min-width: 54px;
+            text: root.shown;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.text-primary;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component PresetButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active;
+    callback clicked();
+    // flex: 1 liczy od zera, więc trzy przyciski są równe niezależnie od długości napisu
+    preferred-width: 0;
+    height: 16px + Theme.lh(12.5px) + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: root.active ? 0 : 1px;
+    border-color: Theme.ink-a(0.1);
+    background: root.active ? Theme.primary : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    Text {
+        text: root.text;
+        font-size: 12.5px;
+        font-weight: Theme.fw-bold;
+        color: root.active ? Theme.on-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .ab-loop-btn: A — B w pigułce; „armed” czeka na B (mruga), „active” to fiolet w róż
+component AbButton inherits Rectangle {
+    in property <string> phase;
+    in property <bool> enabled;
+    callback clicked();
+    property <color> violet: #8b5cf6.mix(Theme.text-strong, 0.65);
+    property <color> pink: #ec4899.mix(Theme.text-strong, 0.65);
+    property <color> base: root.phase == "ab" ? Theme.text-primary : ta.has-hover && root.enabled ? Theme.text-primary : Theme.text-secondary;
+    property <float> blink: root.phase == "a" ? (1 - 0.65 * (0.5 - 0.5 * cos(360deg * animation-tick() / 1.2s))) : 1;
+    width: max(44px, row.preferred-width + 18px);
+    height: 26px;
+    opacity: root.enabled ? 1 : 0.4;
+    border-radius: Theme.pill;
+    border-width: 1px;
+    border-color: root.phase == "ab" ? #f472b6bf : root.phase == "a" ? #a78bfab3 : Theme.ink-a(0.18);
+    background: root.phase == "ab" ? @linear-gradient(90deg, #a78bfa47 0%, #f472b647 100%) : transparent;
+    animate border-color, background { duration: 200ms; }
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: "A";
+            font-size: 11px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.44px;
+            color: root.phase == "off" ? root.base : root.violet;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 7px;
+            Rectangle {
+                y: (parent.height - 2px) / 2;
+                height: 2px;
+                border-radius: 1px;
+                background: root.base;
+                opacity: 0.6;
+            }
+        }
+        Text {
+            text: "B";
+            font-size: 11px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.44px;
+            color: root.phase == "ab" ? root.pink : root.base;
+            opacity: root.blink;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EffectsPanel inherits Rectangle {
+    width: min(430px, root.vw - 24px);
+    in property <length> vw;
+    height: col.preferred-height;
+    border-radius: 16px * Theme.round;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.12);
+    drop-shadow-offset-y: 18px;
+    drop-shadow-blur: 50px;
+    drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    TouchArea { }
+    fs := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Fx.close();
+                return accept;
+            }
+            reject
+        }
+    }
+    col := VerticalLayout {
+        padding: 17px;
+        spacing: 14px;
+        HorizontalLayout {
+            spacing: 6px;
+            PresetButton {
+                horizontal-stretch: 1;
+                text: Tr.get("presetNormal", Tr.rev);
+                active: Fx.preset == "normal";
+                clicked => { Fx.pick-preset("normal"); }
+            }
+            PresetButton {
+                horizontal-stretch: 1;
+                text: Tr.get("presetSlowed", Tr.rev);
+                active: Fx.preset == "slowed";
+                clicked => { Fx.pick-preset("slowed"); }
+            }
+            PresetButton {
+                horizontal-stretch: 1;
+                text: Tr.get("presetNightcore", Tr.rev);
+                active: Fx.preset == "nightcore";
+                clicked => { Fx.pick-preset("nightcore"); }
+            }
+        }
+        StepRow {
+            label: Tr.get("playbackSpeed", Tr.rev);
+            count: 8;
+            index: Fx.speed;
+            shown: Fx.speed-text;
+            changed(i) => { Fx.step("speed", i); }
+        }
+        StepRow {
+            label: Tr.get("playbackPitch", Tr.rev);
+            count: 13;
+            index: Fx.pitch;
+            shown: Fx.pitch-text;
+            changed(i) => { Fx.step("pitch", i); }
+        }
+        StepRow {
+            label: Tr.get("reverb", Tr.rev);
+            count: 4;
+            index: Fx.reverb;
+            shown: Fx.reverb-text;
+            changed(i) => { Fx.step("reverb", i); }
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                Text {
+                    text: Tr.get("abLoop", Tr.rev);
+                    font-size: 13px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-primary;
+                }
+                Text {
+                    height: 18px;
+                    text: Fx.phase == "ab" ? Tr.get("abLoopClear", Tr.rev) : Fx.phase == "a" ? Tr.get("abLoopSetB", Tr.rev) : Tr.get("abLoopSetA", Tr.rev);
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                AbButton {
+                    phase: Fx.phase;
+                    enabled: Fx.can-loop;
+                    clicked => { Fx.ab(); }
+                }
+            }
+        }
+    }
+}

@@ -182,6 +182,7 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_has_track(track.is_object());
         now.set_title(track["title"].as_str().unwrap_or("").into());
         now.set_track_id(id.as_str().into());
+        crate::effects::track_changed();
         now.set_artist(track["artist"].as_str().unwrap_or("").into());
         let from = headless::plan_value("playingFrom");
         now.set_from(from.as_str().unwrap_or("").into());
@@ -204,6 +205,10 @@ fn refresh(w: &AppWindow) -> Duration {
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
     let playing = !snap.paused && snap.has_source;
     set_if(now.get_playing() != playing, || now.set_playing(playing));
+    // canLoop: pętla potrzebuje długości utworu, bo B liczy się od czasu odtwarzania
+    let fx = w.global::<crate::ui::Fx>();
+    let can_loop = d > 0.0 && snap.has_source;
+    set_if(fx.get_can_loop() != can_loop, || fx.set_can_loop(can_loop));
     set_if(now.get_buffering() != snap.buffering, || {
         now.set_buffering(snap.buffering)
     });
@@ -406,8 +411,11 @@ pub fn install(w: &AppWindow, measuring: bool) {
     now.on_action(|a| on_action(&a));
     let weak = w.as_weak();
     now.on_menu(move |id, x, y, wd, h| {
-        if let (Some(w), "sleep") = (weak.upgrade(), id.as_str()) {
-            sleep_menu(&w, [x, y, wd, h]);
+        let Some(w) = weak.upgrade() else { return };
+        match id.as_str() {
+            "sleep" => sleep_menu(&w, [x, y, wd, h]),
+            "effects" => crate::effects::toggle(&w, [x, y, wd, h]),
+            _ => {}
         }
     });
     now.on_seek(|f| {

@@ -14,7 +14,8 @@ import { ResultsView, Results, ResultItem } from "results.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
-export { Now, Brand, Tr, Nav, Find, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+import { EffectsPanel, Fx } from "effects.slint";
+export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -284,6 +285,14 @@ export component AppWindow inherits Window {
         toggle-maximize => { root.toggle-maximize(); }
         close-window => { root.close-window(); }
     }
+    // .effects-panel: 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
+    fx := EffectsPanel {
+        visible: Fx.open;
+        vw: root.width;
+        x: root.width - self.width - max(12px, min(root.width - Fx.anchor-right - 120px, root.width - self.width - 12px));
+        y: root.height - root.player-h - 10px - self.height;
+    }
+    out property <[length]> fx-box: fx.visible ? [fx.x, fx.y, fx.width, fx.height] : [];
     // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
     sug := SuggestList {
         visible: Find.open && Find.rows.length > 0;

@@ -68,6 +68,7 @@ pub fn install(w: &AppWindow) {
                     close(&w);
                 }
                 crate::suggest::press(&w, x, y);
+                crate::effects::press(&w, x, y);
             }
             // shortcut: zmiana rozmiaru zamyka menu zamiast przesuwać je za przyciskiem; przesuwać, gdy będzie potrzeba
             WindowEvent::Resized(_) => close(&w),

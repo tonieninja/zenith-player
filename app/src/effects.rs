@@ -1,0 +1,245 @@
+// Tempo, tonacja, pogłos i pętla A-B: playbackSpeed.ts, abLoop.ts i EffectsButton.tsx.
+use crate::ui::{AppWindow, Fx};
+use slint::{ComponentHandle, Model};
+use std::cell::{Cell, RefCell};
+use zenith_player_lib::native_audio::{self as na, Cmd};
+use zenith_player_lib::{self as zp, prefs};
+
+pub const SPEEDS: [f64; 8] = [0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
+pub const PITCHES: [f64; 13] = [-6., -5., -4., -3., -2., -1., 0., 1., 2., 3., 4., 5., 6.];
+pub const REVERBS: [f64; 4] = [0.0, 0.12, 0.22, 0.35];
+const KEYS: [&str; 3] = [
+    "zenith_playback_speed",
+    "zenith_playback_pitch",
+    "zenith_playback_reverb",
+];
+// nightcore i slowed to dawny gramofon: tempo i wysokość razem, jak EFFECT_PRESETS
+const PRESETS: [(&str, [f64; 3]); 3] = [
+    ("normal", [1.0, 0.0, 0.0]),
+    ("slowed", [0.85, -3.0, 0.35]),
+    ("nightcore", [1.25, 4.0, 0.0]),
+];
+// krótszego fragmentu silnik nie zapętli
+const AB_MIN: f64 = 0.2;
+
+thread_local! {
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+    // speed, pitch, reverb jako wartości, nie stopnie
+    static NOW: Cell<[f64; 3]> = const { Cell::new([1.0, 0.0, 0.0]) };
+    static AB: Cell<(Option<f64>, Option<f64>)> = const { Cell::new((None, None)) };
+    static ANCHOR: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
+}
+
+fn steps(i: usize) -> &'static [f64] {
+    match i {
+        0 => &SPEEDS,
+        1 => &PITCHES,
+        _ => &REVERBS,
+    }
+}
+
+fn index_of(list: &[f64], v: f64) -> usize {
+    list.iter().position(|x| (x - v).abs() < 1e-9).unwrap_or(0)
+}
+
+/// presetOf: nazwa presetu z dokładnie tymi trzema wartościami, inaczej „custom”.
+pub fn preset_of(v: [f64; 3]) -> &'static str {
+    PRESETS
+        .iter()
+        .find(|(_, p)| p.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-9))
+        .map_or("custom", |(n, _)| n)
+}
+
+/// read: zapisana wartość tylko z listy dozwolonych stopni, inaczej domyślna.
+fn read() -> [f64; 3] {
+    let mut out = PRESETS[0].1;
+    for (i, key) in KEYS.iter().enumerate() {
+        let v = prefs::value(key).and_then(|s| s.parse::<f64>().ok());
+        if let Some(v) = v.filter(|v| steps(i).iter().any(|x| (x - v).abs() < 1e-9)) {
+            out[i] = v;
+        }
+    }
+    out
+}
+
+fn apply(v: [f64; 3]) {
+    na::zaudio_cmd(Cmd::Rate { r: v[0] });
+    na::zaudio_cmd(Cmd::Pitch { semitones: v[1] });
+    na::zaudio_cmd(Cmd::Reverb { wet: v[2] });
+}
+
+fn signed(n: f64) -> String {
+    match n {
+        n if n > 0.0 => format!("+{n}"),
+        n if n < 0.0 => format!("−{}", -n),
+        _ => "0".into(),
+    }
+}
+
+fn show(w: &AppWindow) {
+    let v = NOW.get();
+    let fx = w.global::<Fx>();
+    let t = zp::i18n::current();
+    fx.set_speed(index_of(&SPEEDS, v[0]) as i32);
+    fx.set_pitch(index_of(&PITCHES, v[1]) as i32);
+    fx.set_reverb(index_of(&REVERBS, v[2]) as i32);
+    fx.set_speed_text(format!("{}×", v[0]).into());
+    fx.set_pitch_text(signed(v[1]).into());
+    let names = ["reverbOff", "reverbLight", "reverbMedium", "reverbStrong"];
+    fx.set_reverb_text(t.get(names[index_of(&REVERBS, v[2])]).into());
+    fx.set_preset(preset_of(v).into());
+    show_loop(w);
+}
+
+fn phase() -> &'static str {
+    match AB.get() {
+        (Some(_), Some(_)) => "ab",
+        (Some(_), None) => "a",
+        _ => "off",
+    }
+}
+
+fn show_loop(w: &AppWindow) {
+    let fx = w.global::<Fx>();
+    let d = na::zaudio_snapshot().d.unwrap_or(0.0);
+    let (a, b) = AB.get();
+    let frac = |x: Option<f64>| x.filter(|_| d > 0.0).map_or(0.0, |x| (x / d) as f32);
+    fx.set_phase(phase().into());
+    fx.set_loop_a(frac(a));
+    fx.set_loop_b(frac(b));
+}
+
+/// Czy przycisk efektów świeci: inny preset niż zwykły albo pętla w toku.
+pub fn active() -> bool {
+    preset_of(NOW.get()) != "normal" || phase() != "off"
+}
+
+fn set(w: &AppWindow, v: [f64; 3]) {
+    NOW.set(v);
+    apply(v);
+    let vals: Vec<String> = v.iter().map(f64::to_string).collect();
+    zp::rt::spawn_blocking(move || {
+        for (k, s) in KEYS.iter().zip(vals) {
+            prefs::put(k, &s);
+        }
+    });
+    show(w);
+    crate::player::poke();
+}
+
+/// cycleAbLoop: A, potem B (wcześniejszy zamienia się z A, tuż przy A się nie liczy), potem koniec pętli.
+pub fn cycle(ab: (Option<f64>, Option<f64>), t: f64) -> (Option<f64>, Option<f64>) {
+    match ab {
+        (Some(_), Some(_)) => (None, None),
+        (None, _) => (Some(t), None),
+        (Some(a), None) if (t - a).abs() > AB_MIN => (Some(a.min(t)), Some(a.max(t))),
+        same => same,
+    }
+}
+
+fn send_loop() {
+    let (a, b) = AB.get();
+    let on = a.is_some() && b.is_some();
+    na::zaudio_cmd(Cmd::Loop {
+        a: a.filter(|_| on),
+        b: b.filter(|_| on),
+    });
+}
+
+/// abLoopPlugin.onTrackChange: nowy utwór kasuje pętlę.
+pub fn track_changed() {
+    if AB.get() == (None, None) {
+        return;
+    }
+    AB.set((None, None));
+    send_loop();
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        show_loop(&w);
+    }
+}
+
+/// Przycisk w pasku: otwiera albo zamyka okienko przy prawej krawędzi przycisku.
+pub fn toggle(w: &AppWindow, anchor: [f32; 4]) {
+    let fx = w.global::<Fx>();
+    if fx.get_open() {
+        return fx.set_open(false);
+    }
+    crate::menu::close(w);
+    ANCHOR.set(anchor);
+    fx.set_anchor_right(anchor[0] + anchor[2]);
+    show(w);
+    fx.set_open(true);
+}
+
+/// Wciśnięcie myszy poza okienkiem i jego przyciskiem zamyka okienko, jak onDown w EffectsButton.
+pub fn press(w: &AppWindow, x: f32, y: f32) {
+    if !w.global::<Fx>().get_open() {
+        return;
+    }
+    let inside =
+        |v: &[f32]| v.len() == 4 && x >= v[0] && x < v[0] + v[2] && y >= v[1] && y < v[1] + v[3];
+    let panel: Vec<f32> = w.get_fx_box().iter().collect();
+    if !inside(&panel) && !inside(&ANCHOR.get()) {
+        w.global::<Fx>().set_open(false);
+    }
+}
+
+pub fn install(w: &AppWindow, measuring: bool) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    NOW.set(read());
+    if !measuring {
+        apply(NOW.get());
+    }
+    show(w);
+    let fx = w.global::<Fx>();
+    let weak = w.as_weak();
+    fx.on_pick_preset(move |name| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some((_, v)) = PRESETS.iter().find(|(n, _)| *n == name.as_str()) {
+            set(&w, *v);
+        }
+    });
+    let weak = w.as_weak();
+    fx.on_step(move |kind, i| {
+        let Some(w) = weak.upgrade() else { return };
+        let k = match kind.as_str() {
+            "speed" => 0,
+            "pitch" => 1,
+            _ => 2,
+        };
+        let mut v = NOW.get();
+        v[k] = steps(k)[(i.max(0) as usize).min(steps(k).len() - 1)];
+        set(&w, v);
+    });
+    let weak = w.as_weak();
+    fx.on_ab(move || {
+        let Some(w) = weak.upgrade() else { return };
+        AB.set(cycle(AB.get(), na::zaudio_snapshot().t));
+        send_loop();
+        show_loop(&w);
+        crate::player::poke();
+    });
+    let weak = w.as_weak();
+    fx.on_close(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Fx>().set_open(false);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_and_loop_cycle_like_the_web() {
+        assert_eq!(preset_of([0.85, -3.0, 0.35]), "slowed");
+        assert_eq!(preset_of([0.85, 0.0, 0.0]), "custom");
+        let a = cycle((None, None), 10.0);
+        assert_eq!(a, (Some(10.0), None));
+        // B tuż przy A się nie liczy, wcześniejszy B zamienia się z A
+        assert_eq!(cycle(a, 10.1), a);
+        assert_eq!(cycle(a, 4.0), (Some(4.0), Some(10.0)));
+        assert_eq!(cycle((Some(4.0), Some(10.0)), 7.0), (None, None));
+    }
+}

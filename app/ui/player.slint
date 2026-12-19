@@ -1,6 +1,7 @@
 // Pasek odtwarzacza 1:1 z src/components/player/PlayerBar.tsx i src/styles/playerBar.css.
 import { Theme } from "theme.slint";
 import { Menu } from "menu.slint";
+import { Fx } from "effects.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
@@ -195,6 +196,42 @@ component Seek inherits Rectangle {
             background: lit
                 ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
+        }
+        // .ab-loop-region i znaczniki A/B; scaleY toru w CSS rozciąga też je, więc wysokości idą za torem
+        if Fx.phase == "ab": Rectangle {
+            x: parent.width * Fx.loop-a;
+            width: parent.width * (Fx.loop-b - Fx.loop-a);
+            background: #a78bfa33;
+            Rectangle {
+                x: 0;
+                width: 2px;
+                background: #a78bfa99;
+            }
+            Rectangle {
+                x: parent.width - 2px;
+                width: 2px;
+                background: #f472b699;
+            }
+        }
+        if Fx.phase != "off": Rectangle {
+            x: parent.width * Fx.loop-a - 1.5px;
+            y: -3px * parent.height / 4px;
+            width: 3px;
+            height: 12px * parent.height / 4px;
+            border-radius: 2px;
+            background: #a78bfa;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #a78bfacc;
+        }
+        if Fx.phase == "ab": Rectangle {
+            x: parent.width * Fx.loop-b - 1.5px;
+            y: -3px * parent.height / 4px;
+            width: 3px;
+            height: 12px * parent.height / 4px;
+            border-radius: 2px;
+            background: #f472b6;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #f472b6cc;
         }
     }
     Rectangle {
@@ -472,8 +509,9 @@ export component PlayerBar inherits Rectangle {
             clicked => { Now.action("toggle-player"); }
         }
         ExtraButton {
-            icon: @image-url("icons/sliders-horizontal.svg");
-            clicked => { Now.action("effects"); }
+            icon: @image-url("icons/sliders-vertical.svg");
+            active: Fx.open || Fx.preset != "normal" || Fx.phase != "off";
+            clicked => { Now.menu("effects", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         ExtraButton {
             icon: Now.sleep-on ? @image-url("icons/moon-fill.svg") : @image-url("icons/moon.svg");
