@@ -26,7 +26,8 @@ arboard = { version = "=3.7.0", default-features = false }
 open = "=5.4.5"
 unicode-normalization = "0.1"
 # silnik (strumienie, audio, baza) z dotychczasowej aplikacji; Tauri odpada w etapie 6
-zenith-player = { path = "../src-tauri", default-features = false }
+# dialog-gtk: okna wyboru plików i folderów na Linuksie (rfd wymaga jednego backendu)
+zenith-player = { path = "../src-tauri", default-features = false, features = ["dialog-gtk"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"

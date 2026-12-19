@@ -2,6 +2,7 @@
 
 use slint::ComponentHandle;
 use zenith::engine;
+#[cfg(windows)]
 use zenith::theme::Tokens;
 use zenith::ui::AppWindow;
 
@@ -28,6 +29,7 @@ fn shot_on_start(window: &AppWindow) {
             .window()
             .set_position(slint::PhysicalPosition::new(0, 0));
     }
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let Ok(path) = std::env::var("ZENITH_SHOT") else {
         return;
     };

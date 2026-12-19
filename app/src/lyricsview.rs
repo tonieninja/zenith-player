@@ -1,7 +1,5 @@
 // Tekst w widoku „Co gra”: pobranie przez silnik, aktywny wiersz z pozycji odtwarzania i szyna na warstwach (Windows).
-#[cfg(windows)]
-use crate::ui::Theme;
-use crate::ui::{AppWindow, Lyrics, Nav, PlainLine};
+use crate::ui::{AppWindow, Lyrics, Nav, PlainLine, Theme};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -142,6 +140,7 @@ struct St {
     area: [f32; 4],
     offset_ms: i64,
     // mysz nad szyną w px logicznych od jej górnej krawędzi; po przewinięciu pod nią jest inny wiersz
+    #[cfg_attr(not(windows), allow(dead_code))]
     hover_y: Option<f32>,
     #[cfg(windows)]
     rail: Option<crate::lyrics::Rail>,
@@ -182,6 +181,7 @@ impl St {
         all.get(i)?.clone()
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn verses(&self) -> Vec<Verse> {
         let mut out = self.lines.clone();
         for (i, v) in out.iter_mut().enumerate() {

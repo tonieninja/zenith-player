@@ -1,6 +1,7 @@
 // Intl z przeglądarki przez icu.dll Windows (od 10 1703): nazwy krajów i kolejność alfabetyczna.
 
 /// Język aplikacji w zapisie ICU („pt-BR” → „pt_BR”).
+#[cfg_attr(not(windows), allow(dead_code))]
 fn locale(lang: &str) -> String {
     lang.replace('-', "_")
 }
