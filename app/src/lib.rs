@@ -13,6 +13,7 @@ pub mod layers;
 pub mod lyrics;
 pub mod lyricsview;
 pub mod menu;
+pub mod paint;
 pub mod player;
 pub mod playerview;
 pub mod queue;

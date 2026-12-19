@@ -10233,6 +10233,7 @@ dependencies = [
  "lofty",
  "md-5",
  "mdns-sd",
+ "memmap2",
  "mp3lame-encoder",
  "mp4ameta",
  "opusic-sys",
