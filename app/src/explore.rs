@@ -1,0 +1,1410 @@
+//! Wpisy explore, charts, new-releases, moods-genres, mood:<browseId> i more:<browseId[::params]> (openShelfMore);
+//! tytuł nastroju i „Więcej” idzie w karcie z play::open_page, więc zostaje po „Wstecz”.
+use crate::covers::{self, Size};
+use crate::ui::{
+    AppWindow, Card, Explore, GridRow, MenuItem, MoodGroup, MoodTile, Nav, Rack, ResultItem, Shelf,
+    Theme,
+};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::rc::Rc;
+use std::time::Duration;
+use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
+
+const CAROUSEL: i32 = 0;
+const GRID: i32 = 1;
+const LIST: i32 = 2;
+const TRENDING: i32 = 3;
+const HEAD: i32 = 4;
+// ExploreTrendingShelf: strona ma co najmniej 12 pozycji, po trzy rzędy
+const TRENDING_MIN: usize = 12;
+const LIST_ROWS: usize = 4;
+const WORLD: &str = "ZZ";
+const NOTIFY_KEY: &str = "zenith_release_notify";
+// odpowiedzi ostatnio otwartych stron: powrót pokazuje je od razu, jak `last` w ChartsView
+const KEEP_PAGES: usize = 4;
+// tytuł półki rozpoznaje „Na czasie” we wszystkich językach (getExploreLayout)
+const TRENDING_WORDS: &str = "trending|trendy|chart|top|na czasie|przeboj|tendenc|tendanc|tendenz\
+|angesagt|em alta|classific|classement|paradas";
+
+type CoverKey = (String, u32, u32, u32);
+
+struct RackData {
+    kind: i32,
+    title: String,
+    strap: String,
+    more: Value,
+    items: Vec<Value>,
+    video: bool,
+    // pierwsza pozycja strony pagera; w liście pierwsza kolumna
+    start: usize,
+    // liczba z układu Slinta: karty strony, kolumny siatki, mieszczące się kolumny listy albo rzędu „Na czasie”
+    fit: usize,
+    thumb: f32,
+    epoch: i32,
+    dir: i32,
+    near: bool,
+    range: (usize, usize),
+    page: Rc<VecModel<Card>>,
+    grid: Rc<VecModel<GridRow>>,
+    grid_rows: Vec<Rc<VecModel<Card>>>,
+    rows: Rc<VecModel<ResultItem>>,
+}
+
+impl RackData {
+    fn new(kind: i32, s: &Value) -> Self {
+        let items = s["items"].as_array().cloned().unwrap_or_default();
+        let video = kind != LIST && !items.is_empty() && items.iter().all(wide);
+        Self {
+            kind,
+            title: s["title"].as_str().unwrap_or("").into(),
+            strap: s["strapline"].as_str().unwrap_or("").to_uppercase(),
+            more: s["more"].clone(),
+            items,
+            video,
+            start: 0,
+            fit: 0,
+            thumb: 0.0,
+            epoch: 0,
+            dir: 0,
+            near: true,
+            range: (0, 0),
+            page: Rc::new(VecModel::default()),
+            grid: Rc::new(VecModel::default()),
+            grid_rows: Vec::new(),
+            rows: Rc::new(VecModel::default()),
+        }
+    }
+
+    // kolumny utworów rozciągają się na całą szerokość, gdy jest ich mniej niż miejsca
+    fn cols(&self) -> usize {
+        self.fit.min(self.items.len().div_ceil(LIST_ROWS)).max(1)
+    }
+
+    /// Kroki pagera całej półki i strony: pozycje, a w liście kolumny po cztery.
+    fn steps(&self) -> (usize, usize) {
+        match self.kind {
+            LIST => (self.items.len().div_ceil(LIST_ROWS), self.cols()),
+            TRENDING => (self.items.len(), TRENDING_MIN.max(self.fit * 3)),
+            GRID => (self.items.len(), self.items.len()),
+            _ => (self.items.len(), self.fit),
+        }
+    }
+
+    fn visible(&self) -> &[Value] {
+        if self.fit == 0 {
+            return &[];
+        }
+        let (_, per) = self.steps();
+        let (a, n) = match self.kind {
+            LIST => (self.start * LIST_ROWS, per * LIST_ROWS),
+            GRID => (0, per),
+            _ => (self.start, per),
+        };
+        let a = a.min(self.items.len());
+        &self.items[a..(a + n).min(self.items.len())]
+    }
+
+    // okładki kart trzyma tylko półka przy widoku, a siatka tylko rzędy w zasięgu; małe miniatury list zawsze
+    fn wants(&self, j: usize) -> bool {
+        match self.kind {
+            CAROUSEL => self.near,
+            GRID => self.near && j >= self.range.0 && j < self.range.1,
+            _ => true,
+        }
+    }
+
+    fn key(&self, t: &Value, scale: f32) -> CoverKey {
+        if self.kind == LIST || self.kind == TRENDING {
+            let side = if self.kind == LIST { 50.0 } else { 44.0 };
+            let px = (side * scale).round() as u32;
+            return (covers::url(t, Size::Small), px, px, 100);
+        }
+        let w = (self.thumb * scale).round().max(1.0) as u32;
+        let size = if scale >= 2.0 {
+            Size::Big
+        } else {
+            Size::Medium
+        };
+        // teledysk w półce teledysków 16:9, a w mieszanej powiększony 1,34, żeby zgubić pasy
+        let (h, zoom) = if self.video {
+            ((w as f32 * 9.0 / 16.0).round() as u32, 100)
+        } else {
+            (w, if wide(t) { 134 } else { 100 })
+        };
+        (covers::url(t, size), w, h, zoom)
+    }
+}
+
+fn wide(t: &Value) -> bool {
+    t["cover"]
+        .as_str()
+        .is_some_and(|c| c.contains("i.ytimg.com/vi/"))
+}
+
+#[derive(Default)]
+struct State {
+    entry: String,
+    gen: u64,
+    racks: Vec<RackData>,
+    covers: HashMap<CoverKey, Image>,
+    pending: HashSet<CoverKey>,
+    // pozycja karty Odkrywaj z listą i tytułem jej półki
+    hero: Option<(Value, Vec<Value>, String)>,
+    hero_box: (f32, f32, f32),
+    hero_src: Option<image::RgbImage>,
+    // chipy strony nastroju: tytuł i browseId
+    chips: Vec<(String, String)>,
+    groups: Vec<Value>,
+    // kraj wybrany w ChartsView zostaje na czas działania aplikacji
+    country: String,
+    countries: Vec<String>,
+    // NewReleasesView: premiery obserwowanych i stan sprawdzania
+    follow: &'static str,
+    own: Vec<Value>,
+    pages: Vec<(String, Value)>,
+}
+
+thread_local! {
+    static ST: RefCell<State> = RefCell::new(State::default());
+    static RACKS: RefCell<Rc<VecModel<Rack>>> = RefCell::new(Rc::new(VecModel::default()));
+    static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
+}
+
+fn with_window(f: impl FnOnce(&AppWindow)) {
+    if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
+        f(&w);
+    }
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn lang() -> String {
+    innertube::native_lang()
+}
+
+fn gen() -> u64 {
+    ST.with(|s| s.borrow().gen)
+}
+
+fn racks() -> Rc<VecModel<Rack>> {
+    RACKS.with(|m| m.borrow().clone())
+}
+
+/// Podmienia pozycje modelu; przy tej samej liczbie zmienia tylko inne, więc karty zostają i nie migają.
+fn put<T: Clone + PartialEq + 'static>(m: &VecModel<T>, new: Vec<T>) {
+    if m.row_count() != new.len() {
+        m.set_vec(new);
+        return;
+    }
+    for (j, v) in new.into_iter().enumerate() {
+        if m.row_data(j).as_ref() != Some(&v) {
+            m.set_row_data(j, v);
+        }
+    }
+}
+
+fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
+    let kind = t["type"].as_str().unwrap_or("");
+    let artist = t["artist"].as_str().unwrap_or("");
+    // shortcut: odcinek podcastu bez postępu z EpisodeNote, jak na Głównej; dojdzie ze stroną podcastu
+    let sub = match t["note"].as_str().filter(|n| !n.is_empty()) {
+        Some(n) if t.get("show").is_none() => format!("{artist} • {n}"),
+        _ => artist.to_string(),
+    };
+    Card {
+        title: t["title"].as_str().unwrap_or("").into(),
+        sub: sub.into(),
+        explicit: t["explicit"].as_bool().unwrap_or(false),
+        has_cover: cover.is_some(),
+        cover: cover.unwrap_or_default(),
+        round: kind == "artist" || kind == "profile",
+        wide: video || wide(t),
+    }
+}
+
+fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
+    ResultItem {
+        id: t["id"].as_str().unwrap_or("").into(),
+        title: t["title"].as_str().unwrap_or("").into(),
+        sub: t["artist"].as_str().unwrap_or("").into(),
+        kind: t["type"].as_str().unwrap_or("").into(),
+        badge: "".into(),
+        explicit: t["explicit"].as_bool().unwrap_or(false),
+        has_cover: cover.is_some(),
+        cover: cover.unwrap_or_default(),
+    }
+}
+
+fn row_of(r: &RackData) -> Rack {
+    let (total, per) = r.steps();
+    Rack {
+        kind: r.kind,
+        shelf: Shelf {
+            title: r.title.as_str().into(),
+            strap: r.strap.as_str().into(),
+            more: !r.more.is_null(),
+            video: r.video,
+            page: ModelRc::from(r.page.clone()),
+            can_prev: r.kind != GRID && r.start > 0,
+            can_next: r.kind != GRID && per > 0 && r.start + per < total,
+            epoch: r.epoch,
+            dir: r.dir,
+        },
+        grid: ModelRc::from(r.grid.clone()),
+        rows: ModelRc::from(r.rows.clone()),
+        start: r.start as i32,
+        cols: r.cols() as i32,
+    }
+}
+
+/// Modele półki `i` z okładkami tego, co widać; brakujące idą do pobrania, a niepotrzebne zwalniają pamięć.
+fn sync(w: &AppWindow, i: usize) {
+    let scale = w.window().scale_factor();
+    let mut wanted = Vec::new();
+    let row = ST.with(|st| {
+        let st = st.borrow();
+        let r = st.racks.get(i)?;
+        let mut cover = |j: usize, t: &Value| -> Option<Image> {
+            if !r.wants(j) {
+                return None;
+            }
+            let key = r.key(t, scale);
+            let img = st.covers.get(&key).cloned();
+            if img.is_none() {
+                wanted.push(key);
+            }
+            img
+        };
+        let vis = r.visible();
+        match r.kind {
+            CAROUSEL => put(
+                &r.page,
+                vis.iter()
+                    .enumerate()
+                    .map(|(j, t)| card_of(t, cover(j, t), r.video))
+                    .collect(),
+            ),
+            LIST | TRENDING => put(
+                &r.rows,
+                vis.iter()
+                    .enumerate()
+                    .map(|(j, t)| item_of(t, cover(j, t)))
+                    .collect(),
+            ),
+            GRID => {
+                let cards: Vec<Card> = vis
+                    .iter()
+                    .enumerate()
+                    .map(|(j, t)| card_of(t, cover(j, t), r.video))
+                    .collect();
+                let chunks: Vec<&[Card]> = cards.chunks(r.fit.max(1)).collect();
+                let same = r.grid_rows.len() == chunks.len()
+                    && r.grid_rows
+                        .iter()
+                        .zip(&chunks)
+                        .all(|(m, c)| m.row_count() == c.len());
+                if same {
+                    for (m, c) in r.grid_rows.iter().zip(chunks) {
+                        put(m, c.to_vec());
+                    }
+                } else {
+                    return Some((row_of(r), Some(chunks.iter().map(|c| c.to_vec()).collect())));
+                }
+            }
+            _ => {}
+        }
+        Some((row_of(r), None::<Vec<Vec<Card>>>))
+    });
+    let Some((row, rebuilt)) = row else { return };
+    // nowa liczba kolumn siatki: rzędy od nowa, poza pożyczką stanu
+    if let Some(chunks) = rebuilt {
+        ST.with(|st| {
+            let mut st = st.borrow_mut();
+            let Some(r) = st.racks.get_mut(i) else { return };
+            r.grid_rows = chunks
+                .into_iter()
+                .map(|c| Rc::new(VecModel::from(c)))
+                .collect();
+            let rows: Vec<GridRow> = r
+                .grid_rows
+                .iter()
+                .map(|m| GridRow {
+                    cards: ModelRc::from(m.clone()),
+                })
+                .collect();
+            r.grid.set_vec(rows);
+        });
+    }
+    let m = racks();
+    if i < m.row_count() && m.row_data(i).as_ref() != Some(&row) {
+        m.set_row_data(i, row);
+    }
+    for key in wanted {
+        fetch_cover(key);
+    }
+    prune(scale);
+}
+
+fn prune(scale: f32) {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let mut keep = HashSet::new();
+        for r in &st.racks {
+            for (j, t) in r.visible().iter().enumerate() {
+                if r.wants(j) {
+                    keep.insert(r.key(t, scale));
+                }
+            }
+        }
+        st.covers.retain(|k, _| keep.contains(k));
+    });
+}
+
+fn fetch_cover(key: CoverKey) {
+    if !ST.with(|st| st.borrow_mut().pending.insert(key.clone())) {
+        return;
+    }
+    let (url, cw, ch, zoom) = key.clone();
+    let gen = gen();
+    zp::rt::spawn(async move {
+        let px = covers::cache_px((cw.max(ch) as f32 * zoom as f32 / 100.0) as u32);
+        let bytes = match url.is_empty() {
+            true => None,
+            false => cover_cache::get(px, url).await.ok(),
+        };
+        let fitted = move || {
+            let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
+            fit.unwrap_or_else(|| covers::stub(cw, ch))
+        };
+        let buf = zp::rt::spawn_blocking(fitted).await.ok();
+        let _ = slint::invoke_from_event_loop(move || {
+            ST.with(|st| st.borrow_mut().pending.remove(&key));
+            let Some(buf) = buf.filter(|_| gen == self::gen()) else {
+                return;
+            };
+            ST.with(|st| {
+                st.borrow_mut()
+                    .covers
+                    .insert(key.clone(), Image::from_rgb8(buf))
+            });
+            with_window(|w| place(w, &key));
+        });
+    });
+}
+
+// okładka doszła: odświeża półki, które jej czekają
+fn place(w: &AppWindow, key: &CoverKey) {
+    let scale = w.window().scale_factor();
+    let hit: Vec<usize> = ST.with(|st| {
+        let st = st.borrow();
+        st.racks
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| {
+                r.visible()
+                    .iter()
+                    .enumerate()
+                    .any(|(j, t)| r.wants(j) && r.key(t, scale) == *key)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    });
+    for i in hit {
+        sync(w, i);
+    }
+}
+
+/// Półka z odpowiedzi: „Na czasie” po tytule, reszta jak SectionRow po układzie z YouTube.
+fn kind_of(s: &Value, trending: bool) -> i32 {
+    if trending {
+        return TRENDING;
+    }
+    match s["layout"].as_str() {
+        Some("list") => LIST,
+        Some("grid") => GRID,
+        _ => CAROUSEL,
+    }
+}
+
+fn is_trending(title: &str) -> bool {
+    let tl = title.to_lowercase();
+    TRENDING_WORDS.split('|').any(|k| tl.contains(k))
+}
+
+/// stableOrderSections: półka o powtórzonym tytule znika.
+// shortcut: bez filterSections (ukryte utwory), Główna też go nie ma; dojdzie z ustawieniem ukrytych w oknie natywnym
+fn stable(sections: &[Value]) -> Vec<Value> {
+    let mut seen = HashSet::new();
+    sections
+        .iter()
+        .filter(|s| seen.insert(s["title"].as_str().unwrap_or("").trim().to_lowercase()))
+        .cloned()
+        .collect()
+}
+
+/// Zastępuje półki strony; nowy model tworzy widoki od nowa, więc półki wchodzą z animacją.
+fn set_racks(w: &AppWindow, list: Vec<RackData>) {
+    let rows: Vec<Rack> = list.iter().map(row_of).collect();
+    ST.with(|st| st.borrow_mut().racks = list);
+    let m = Rc::new(VecModel::from(rows));
+    RACKS.with(|r| *r.borrow_mut() = m.clone());
+    w.global::<Explore>().set_racks(ModelRc::from(m));
+}
+
+fn push_rack(w: &AppWindow, r: RackData) {
+    let row = row_of(&r);
+    let i = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.racks.push(r);
+        st.racks.len() - 1
+    });
+    racks().push(row);
+    sync(w, i);
+}
+
+fn set_rack(w: &AppWindow, i: usize, r: RackData) {
+    let row = row_of(&r);
+    ST.with(|st| {
+        if let Some(old) = st.borrow_mut().racks.get_mut(i) {
+            *old = r;
+        }
+    });
+    let m = racks();
+    if i < m.row_count() {
+        m.set_row_data(i, row);
+    }
+    sync(w, i);
+}
+
+fn remember(entry: &str, v: &Value) {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.pages.retain(|(e, _)| e != entry);
+        st.pages.push((entry.to_string(), v.clone()));
+        let over = st.pages.len().saturating_sub(KEEP_PAGES);
+        st.pages.drain(..over);
+    });
+}
+
+fn kept(entry: &str) -> Option<Value> {
+    ST.with(|st| {
+        st.borrow()
+            .pages
+            .iter()
+            .find(|(e, _)| e == entry)
+            .map(|(_, v)| v.clone())
+    })
+}
+
+/// Odpowiedź strony z sieci; zapamiętana pokazuje się od razu, a ta sama po odświeżeniu nic nie zmienia.
+fn fetch<F>(entry: &str, again: bool, fut: F, show: fn(&AppWindow, Result<Value, String>))
+where
+    F: Future<Output = Result<Value, String>> + Send + 'static,
+{
+    let gen = gen();
+    let old = kept(entry);
+    if let Some(v) = old.clone() {
+        with_window(|w| show(w, Ok(v)));
+        if !again {
+            return;
+        }
+    }
+    let entry = entry.to_string();
+    zp::rt::spawn(async move {
+        let res = fut.await;
+        let _ = slint::invoke_from_event_loop(move || {
+            if gen != self::gen() {
+                return;
+            }
+            if let Ok(v) = &res {
+                if old.as_ref() == Some(v) {
+                    return;
+                }
+                remember(&entry, v);
+            } else if old.is_some() {
+                return;
+            }
+            with_window(|w| show(w, res));
+        });
+    });
+}
+
+// po tym czasie pusty widok przechodzi w FeedEmpty, a spóźniona odpowiedź i tak go zastąpi
+fn safety(secs: u64) {
+    let gen = gen();
+    slint::Timer::single_shot(Duration::from_secs(secs), move || {
+        if gen != self::gen() {
+            return;
+        }
+        with_window(|w| {
+            let ex = w.global::<Explore>();
+            if ex.get_state() == 0 {
+                ex.set_state(2);
+            }
+        });
+    });
+}
+
+/// Otwiera wpis historii z tej rodziny stron; wołane przez shell::show.
+pub fn open(w: &AppWindow, entry: &str) {
+    let (tab, arg) = entry.split_once(':').unwrap_or((entry, ""));
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.gen += 1;
+        st.entry = entry.to_string();
+        st.racks.clear();
+        st.covers.clear();
+        st.hero = None;
+        st.hero_src = None;
+    });
+    let ex = w.global::<Explore>();
+    ex.set_page(tab.into());
+    ex.set_top_rev(ex.get_top_rev() + 1);
+    ex.set_state(0);
+    ex.set_stale(false);
+    ex.set_has_hero(false);
+    ex.set_has_hero_bg(false);
+    ex.set_has_hero_cover(false);
+    ex.set_note("".into());
+    ex.set_show_heading(false);
+    ex.set_chip(-1);
+    set_racks(w, Vec::new());
+    let title = crate::play::card(entry)
+        .and_then(|c| c["title"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    match tab {
+        "explore" => {
+            ex.set_heading("".into());
+            safety(8);
+            fetch(entry, true, innertube::explore_native(), show_explore);
+        }
+        "charts" => {
+            ex.set_heading(tr("charts").into());
+            ex.set_country("".into());
+            load_charts(w);
+        }
+        "new-releases" => {
+            ex.set_heading(tr("newReleases").into());
+            ex.set_can_notify(!cfg!(target_os = "macos"));
+            ex.set_notify(prefs::value(NOTIFY_KEY).as_deref() == Some("1"));
+            load_releases(w);
+        }
+        "moods-genres" => {
+            ex.set_heading(tr("moodsAndGenres").into());
+            ex.set_state(1);
+            fetch(entry, false, innertube::mood_groups_native(), show_groups);
+        }
+        "mood" => {
+            ex.set_heading(title.as_str().into());
+            show_chips(w, arg, &title);
+            safety(8);
+            let fut = innertube::mood_page_native(arg.to_string(), title);
+            fetch(entry, false, fut, show_sections);
+        }
+        "more" => {
+            ex.set_heading(title.as_str().into());
+            safety(12);
+            let fut = innertube::browse_sections_native(arg.to_string(), title);
+            fetch(entry, false, fut, show_more);
+        }
+        _ => {}
+    }
+}
+
+fn sections_of(v: &Value) -> Vec<Value> {
+    stable(v.as_array().map_or(&[][..], Vec::as_slice))
+}
+
+fn show_explore(w: &AppWindow, res: Result<Value, String>) {
+    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
+    let ex = w.global::<Explore>();
+    if sections.is_empty() {
+        ex.set_state(2);
+        return;
+    }
+    let hero = sections.first().and_then(|s| {
+        let list = s["items"].as_array()?.clone();
+        Some((
+            list.first()?.clone(),
+            list,
+            s["title"].as_str()?.to_string(),
+        ))
+    });
+    let list = sections
+        .iter()
+        .map(|s| {
+            RackData::new(
+                kind_of(s, is_trending(s["title"].as_str().unwrap_or(""))),
+                s,
+            )
+        })
+        .collect();
+    ST.with(|st| st.borrow_mut().hero = hero);
+    set_racks(w, list);
+    ex.set_state(1);
+    show_hero(w);
+}
+
+fn show_sections(w: &AppWindow, res: Result<Value, String>) {
+    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
+    let ex = w.global::<Explore>();
+    if sections.is_empty() {
+        ex.set_state(2);
+        return;
+    }
+    set_racks(
+        w,
+        sections
+            .iter()
+            .map(|s| RackData::new(kind_of(s, false), s))
+            .collect(),
+    );
+    ex.set_state(1);
+}
+
+fn show_more(w: &AppWindow, res: Result<Value, String>) {
+    if res.is_err() {
+        crate::toast::push(&tr("playlistOpenFailed"), crate::toast::Tone::Error);
+    }
+    let first = res
+        .as_ref()
+        .ok()
+        .and_then(|v| v[0]["title"].as_str().map(str::to_string));
+    let ex = w.global::<Explore>();
+    let title = ex.get_heading();
+    ex.set_show_heading(!title.is_empty() && first.is_none_or(|t| t != title.as_str()));
+    show_sections(w, res);
+}
+
+// ---- karta Odkrywaj ----
+
+fn show_hero(w: &AppWindow) {
+    let ex = w.global::<Explore>();
+    let Some((hero, _, _)) = ST.with(|s| s.borrow().hero.clone()) else {
+        ex.set_has_hero(false);
+        return;
+    };
+    ex.set_has_hero(true);
+    ex.set_hero_eyebrow(tr("featured").to_uppercase().into());
+    ex.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
+    ex.set_hero_explicit(hero["explicit"].as_bool().unwrap_or(false));
+    hero_lines(w);
+    let side = (240.0 * w.window().scale_factor()).round() as u32;
+    let big = covers::url(&hero, Size::Big);
+    let small = covers::url(&hero, Size::Small);
+    let gen = gen();
+    zp::rt::spawn(async move {
+        let cover = match cover_cache::get(covers::cache_px(side), big).await {
+            Ok(b) => zp::rt::spawn_blocking(move || covers::fit(&b, side, side, 1.0))
+                .await
+                .ok()
+                .flatten(),
+            Err(_) => None,
+        };
+        let backdrop = cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok();
+        let _ = slint::invoke_from_event_loop(move || {
+            if gen != self::gen() {
+                return;
+            }
+            with_window(|w| {
+                let ex = w.global::<Explore>();
+                ex.set_has_hero_cover(cover.is_some());
+                if let Some(c) = cover {
+                    ex.set_hero_cover(Image::from_rgb8(c));
+                }
+                if let Some(b) = backdrop.and_then(|b| image::load_from_memory(&b).ok()) {
+                    ST.with(|s| s.borrow_mut().hero_src = Some(b.into_rgb8()));
+                }
+                hero_backdrop(w);
+            });
+        });
+    });
+}
+
+// tytuł karty łamany jak h1 z max-width 16ch; Text Slinta nie ma line-height 1,05
+fn hero_lines(w: &AppWindow) {
+    let (bw, _, size) = ST.with(|s| s.borrow().hero_box);
+    let Some(title) = ST.with(|s| {
+        s.borrow()
+            .hero
+            .as_ref()
+            .map(|h| h.0["title"].as_str().unwrap_or("").to_string())
+    }) else {
+        return;
+    };
+    if size <= 0.0 {
+        return;
+    }
+    let vw = w
+        .window()
+        .size()
+        .to_logical(w.window().scale_factor())
+        .width;
+    let pad = (vw * 0.04).clamp(28.0, 48.0);
+    w.set_probe_size(size);
+    w.set_probe_weight(900);
+    w.set_probe_spacing(0.0);
+    w.set_probe_text("0".into());
+    let ch = w.get_probe_w();
+    w.set_probe_spacing(-1.5);
+    let max = (16.0 * ch).min(bw - 2.0 * pad);
+    let lines = crate::home::wrap(&title, max, |t| {
+        w.set_probe_text(t.into());
+        w.get_probe_w()
+    });
+    let lines: Vec<slint::SharedString> = lines.into_iter().map(Into::into).collect();
+    w.global::<Explore>()
+        .set_hero_lines(ModelRc::new(VecModel::from(lines)));
+}
+
+fn hero_backdrop(w: &AppWindow) {
+    let (bw, bh, _) = ST.with(|s| s.borrow().hero_box);
+    let src = ST.with(|s| s.borrow().hero_src.clone());
+    let ex = w.global::<Explore>();
+    let Some(src) = src.filter(|_| bw > 1.0 && bh > 1.0) else {
+        ex.set_has_hero_bg(false);
+        return;
+    };
+    let bg = w.global::<Theme>().get_bg();
+    let bg = [bg.red() as f32, bg.green() as f32, bg.blue() as f32];
+    let px = crate::home::backdrop_pixels(&src, bw.round() as u32, bh.round() as u32, bg);
+    ex.set_hero_bg(Image::from_rgb8(px));
+    ex.set_has_hero_bg(true);
+}
+
+fn play_hero() {
+    if let Some((t, list, title)) = ST.with(|s| s.borrow().hero.clone()) {
+        crate::play::item(&t, &list, &title, true);
+    }
+}
+
+// ---- ChartsView ----
+
+fn load_charts(w: &AppWindow) {
+    let country = ST.with(|s| s.borrow().country.clone());
+    let entry = format!("charts:{country}");
+    let ex = w.global::<Explore>();
+    // inny kraj: stare listy zostają półprzezroczyste do odpowiedzi (.is-stale)
+    if !ST.with(|s| s.borrow().racks.is_empty()) {
+        ex.set_stale(true);
+    }
+    ST.with(|st| st.borrow_mut().gen += 1);
+    fetch(&entry, true, innertube::charts_native(country), show_charts);
+}
+
+fn show_charts(w: &AppWindow, res: Result<Value, String>) {
+    let ex = w.global::<Explore>();
+    ex.set_stale(false);
+    let page = match res {
+        Ok(p) => p,
+        Err(e) => {
+            zp::diag::warn(format!("[native] charts: {e}"));
+            set_racks(w, Vec::new());
+            ex.set_state(2);
+            return;
+        }
+    };
+    let sections = sections_of(&page["sections"]);
+    let list = sections
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let top = i == 0 && s["items"][0]["type"] == "track";
+            RackData::new(kind_of(s, top), s)
+        })
+        .collect();
+    let countries: Vec<String> = page["countries"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let shown = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.countries = countries;
+        let picked = st.country.clone();
+        if picked.is_empty() {
+            page["country"].as_str().unwrap_or("").to_string()
+        } else {
+            picked
+        }
+    });
+    ex.set_country(country_name(&shown).into());
+    set_racks(w, list);
+    ex.set_state(1);
+}
+
+fn country_name(code: &str) -> String {
+    match code {
+        "" => String::new(),
+        WORLD => tr("chartsWorld"),
+        c => crate::icu::country(c, &lang()),
+    }
+}
+
+fn pick_country(w: &AppWindow, anchor: [f32; 4]) {
+    let (all, picked) = ST.with(|s| {
+        let s = s.borrow();
+        (s.countries.clone(), s.country.clone())
+    });
+    let current = w.global::<Explore>().get_country();
+    let mut named: Vec<(String, String)> = all
+        .iter()
+        .filter(|c| c.as_str() != WORLD)
+        .map(|c| (c.clone(), country_name(c)))
+        .collect();
+    crate::icu::sort(&lang(), &mut named);
+    if all.iter().any(|c| c == WORLD) {
+        named.insert(0, (WORLD.into(), country_name(WORLD)));
+    }
+    let items = named
+        .into_iter()
+        .map(|(code, label)| MenuItem {
+            mark: if picked.is_empty() {
+                label.as_str() == current.as_str()
+            } else {
+                code == picked
+            },
+            key: code.into(),
+            section: "".into(),
+            label: label.into(),
+            hint: "".into(),
+        })
+        .collect();
+    // zen-select-list ma right: 0, a menu.rs kładzie lewą krawędź; 200 px to jego minimalna szerokość
+    let wide = anchor[2].max(200.0);
+    let anchor = [anchor[0] + anchor[2] - wide, anchor[1], wide, anchor[3]];
+    crate::menu::open(w, "country", anchor, items, |w, code| {
+        ST.with(|s| s.borrow_mut().country = code.to_string());
+        load_charts(w);
+    });
+}
+
+// ---- NewReleasesView ----
+
+fn load_releases(w: &AppWindow) {
+    ST.with(|st| st.borrow_mut().follow = "checking");
+    show_own(w);
+    fetch(
+        "new-releases",
+        true,
+        innertube::new_releases_native(),
+        show_releases,
+    );
+    let gen = gen();
+    let follow = async move {
+        // shortcut: bez przypiętych i zapisanych bez konta (guestArtists); dojdą z biblioteką okna natywnego
+        let n = innertube::follow_artists_native(Vec::new()).await?;
+        let own = innertube::releases::releases_list()?;
+        let _ = slint::invoke_from_event_loop(move || own_arrived(gen, own, None));
+        if n > 0 {
+            innertube::releases::releases_check().await?;
+        }
+        let own = innertube::releases::releases_list()?;
+        Ok::<_, String>((own, if n > 0 { "done" } else { "none" }))
+    };
+    zp::rt::spawn(async move {
+        let res = follow.await;
+        let _ = slint::invoke_from_event_loop(move || match res {
+            Ok((own, state)) => own_arrived(gen, own, Some(state)),
+            Err(e) => {
+                zp::diag::warn(format!("[native] releases: {e}"));
+                own_arrived(gen, Vec::new(), Some("failed"));
+            }
+        });
+    });
+}
+
+fn own_arrived(gen: u64, own: Vec<Value>, state: Option<&'static str>) {
+    if gen != self::gen() {
+        return;
+    }
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        // błąd sprawdzania nie kasuje premier, które już przyszły
+        if state != Some("failed") || !own.is_empty() {
+            st.own = own;
+        }
+        if let Some(s) = state {
+            st.follow = s;
+        }
+    });
+    with_window(show_own);
+}
+
+/// releaseCard: rodzaj i dzień w dopisku, osobno od wykonawcy.
+fn release_card(r: &Value, now_ms: i64) -> Value {
+    let mut t = r.clone();
+    let released = r["released"].as_i64().unwrap_or(0);
+    // shortcut: dni liczone po północy UTC, nie lokalnej; strefa czasu dojdzie z ustawieniami regionu
+    let (days, mins) = crate::icu::since(released, now_ms, 0);
+    let when = crate::icu::ago(days, mins, &lang());
+    let kind = r["kind"].as_str().unwrap_or("");
+    let note: Vec<&str> = [kind, when.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    t["note"] = json!(note.join(" • "));
+    if let Some(o) = t.as_object_mut() {
+        o.remove("kind");
+        o.remove("released");
+    }
+    t
+}
+
+fn show_own(w: &AppWindow) {
+    let (own, follow) = ST.with(|s| {
+        let s = s.borrow();
+        (s.own.clone(), s.follow)
+    });
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64);
+    let cards: Vec<Value> = own.iter().map(|r| release_card(r, now)).collect();
+    let section = json!({ "title": tr("releasesFollowed"), "items": cards });
+    let rack = RackData::new(
+        if cards.is_empty() {
+            HEAD
+        } else {
+            kind_of(&section, false)
+        },
+        &section,
+    );
+    let status = match follow {
+        "checking" => tr("releasesChecking"),
+        "none" => tr("releasesNone"),
+        "done" if cards.is_empty() => tr("releasesNothing"),
+        "failed" if cards.is_empty() => tr("releasesFailed"),
+        _ => String::new(),
+    };
+    w.global::<Explore>().set_note(status.into());
+    if ST.with(|s| s.borrow().racks.is_empty()) {
+        push_rack(w, rack);
+    } else {
+        set_rack(w, 0, rack);
+    }
+}
+
+fn show_releases(w: &AppWindow, res: Result<Value, String>) {
+    // getNewReleases: błąd to pusta lista, nie szkielet
+    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
+    let n = ST.with(|s| s.borrow().racks.len());
+    if n > 1 {
+        ST.with(|s| s.borrow_mut().racks.truncate(1));
+        let m = racks();
+        while m.row_count() > 1 {
+            m.remove(m.row_count() - 1);
+        }
+    }
+    for s in &sections {
+        push_rack(w, RackData::new(kind_of(s, false), s));
+    }
+    w.global::<Explore>().set_state(1);
+}
+
+fn toggle_notify(w: &AppWindow) {
+    let ex = w.global::<Explore>();
+    let on = !ex.get_notify();
+    ex.set_notify(on);
+    let v = if on { "1" } else { "0" };
+    zp::rt::spawn_blocking(move || prefs::put(NOTIFY_KEY, v));
+}
+
+// ---- MoodsGenresView i strona nastroju ----
+
+fn show_groups(w: &AppWindow, res: Result<Value, String>) {
+    let groups = res
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let rows: Vec<MoodGroup> = groups
+        .iter()
+        .map(|g| {
+            let tiles: Vec<MoodTile> = g["items"]
+                .as_array()
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .map(|c| MoodTile {
+                    title: c["title"].as_str().unwrap_or("").into(),
+                    color: hex(c["color"].as_str().unwrap_or("")),
+                })
+                .collect();
+            MoodGroup {
+                title: g["title"].as_str().unwrap_or("").into(),
+                tiles: ModelRc::new(VecModel::from(tiles)),
+            }
+        })
+        .collect();
+    ST.with(|s| s.borrow_mut().groups = groups);
+    w.global::<Explore>()
+        .set_groups(ModelRc::new(VecModel::from(rows)));
+}
+
+fn hex(c: &str) -> slint::Color {
+    let v = u32::from_str_radix(c.trim_start_matches('#'), 16).unwrap_or(0x9e9e9e);
+    slint::Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+fn open_tile(g: usize, i: usize) {
+    let cat = ST.with(|s| s.borrow().groups.get(g).map(|g| g["items"][i].clone()));
+    let Some(cat) = cat.filter(|c| c["browseId"].is_string()) else {
+        return;
+    };
+    let id = cat["browseId"].as_str().unwrap_or("");
+    crate::play::open_page(format!("mood:{id}"), Some(json!({ "title": cat["title"] })));
+}
+
+// (id, nazwa angielska) z MOODS_AND_MOMENTS; klucz tekstu jak w moodLabel
+const MOODS: [(&str, &str); 12] = [
+    ("chill", "Chill"),
+    ("christmas", "Christmas"),
+    ("commute", "Commute"),
+    ("energize", "Energize"),
+    ("feelgood", "Feel good"),
+    ("focus", "Focus"),
+    ("gaming", "Gaming"),
+    ("party", "Party"),
+    ("romance", "Romance"),
+    ("sad", "Sad"),
+    ("sleep", "Sleep"),
+    ("workout", "Workout"),
+];
+
+// nazwy chipów YTM różnią się od nazw kategorii o tych samych params (CHIP_ALIASES z api/ytm/home.ts)
+const CHIP_ALIASES: [(&str, &str); 26] = [
+    ("relax", "chill"),
+    ("relaks", "chill"),
+    ("na drogę", "commute"),
+    ("koncentracja", "focus"),
+    ("smutna", "sad"),
+    ("romans", "romance"),
+    ("power", "energize"),
+    ("entspannung", "chill"),
+    ("arbeitsweg", "commute"),
+    ("einschlafen", "sleep"),
+    ("desplazamientos diarios", "commute"),
+    ("sentirse bien", "feelgood"),
+    ("amor", "romance"),
+    ("détente", "chill"),
+    ("pour la route", "commute"),
+    ("energia pura", "energize"),
+    ("attività fisica", "workout"),
+    ("tragitto giornaliero", "commute"),
+    ("benessere", "feelgood"),
+    ("romantico", "romance"),
+    ("malinconico", "sad"),
+    ("riposo", "sleep"),
+    ("para treinar", "workout"),
+    ("para ouvir no trânsito", "commute"),
+    ("positividade", "feelgood"),
+    ("para dormir", "sleep"),
+];
+
+fn mood_label(id: &str, english: &str) -> String {
+    let key = if id == "feelgood" { "feelGood" } else { id };
+    let own = tr(key);
+    if own.is_empty() || own == key {
+        english.to_string()
+    } else {
+        own
+    }
+}
+
+/// homeChipTargets: gość dostaje stronę kategorii, która ma więcej pozycji niż kanał chipu.
+pub fn chip_target(title: &str, params: &str, authed: bool) -> String {
+    let name = title.trim().to_lowercase();
+    let alias = CHIP_ALIASES.iter().find(|a| a.0 == name).map(|a| a.1);
+    let hit = MOODS.iter().find(|(id, en)| {
+        Some(*id) == alias || en.to_lowercase() == name || mood_label(id, en).to_lowercase() == name
+    });
+    match hit.and_then(|m| innertube::mood_browse_id(m.0)) {
+        Some(id) if !authed => id,
+        _ => format!("FEmusic_home::{params}"),
+    }
+}
+
+/// MoodChips: chipy Głównej, a bez nich pierwsze 10 nastrojów ze sztywnej listy.
+fn show_chips(w: &AppWindow, browse_id: &str, title: &str) {
+    let authed = innertube::native_signed_in();
+    let mut chips: Vec<(String, String)> = crate::home::chips()
+        .iter()
+        .map(|(t, p)| (t.clone(), chip_target(t, p, authed)))
+        .collect();
+    if chips.is_empty() {
+        chips = MOODS[..10]
+            .iter()
+            .filter_map(|(id, en)| Some((mood_label(id, en), innertube::mood_browse_id(id)?)))
+            .collect();
+    }
+    // „Relax” i kafel „Chill” otwierają tę samą kategorię, ale podświetlony chip z inną nazwą myli
+    let active = chips
+        .iter()
+        .position(|(t, id)| id == browse_id && (title.is_empty() || t == title));
+    let ex = w.global::<Explore>();
+    let names: Vec<slint::SharedString> = chips.iter().map(|c| c.0.as_str().into()).collect();
+    ex.set_chips(ModelRc::new(VecModel::from(names)));
+    ex.set_chip(active.map_or(-1, |i| i as i32));
+    ST.with(|s| s.borrow_mut().chips = chips);
+}
+
+/// Chip Głównej: strona nastroju jak loadMood(chip.id, chip.browseId, chip.title).
+pub fn open_chip(title: &str, params: &str) {
+    let id = chip_target(title, params, innertube::native_signed_in());
+    crate::play::open_page(format!("mood:{id}"), Some(json!({ "title": title })));
+}
+
+/// openShelfMore z FeedView.tsx: siatka nastrojów, playlista, kanał albo strona „Więcej”.
+pub fn open_more(more: &Value, title: &str) {
+    let Some(browse) = more["browseId"].as_str() else {
+        return;
+    };
+    if browse == "FEmusic_moods_and_genres" {
+        go("moods-genres");
+        return;
+    }
+    // playlista z „Więcej” (np. „Teledyski”) ładuje się bez params, które dotyczą widoku kanału
+    let id = match more["params"].as_str() {
+        Some(p) if !browse.starts_with("VL") => format!("{browse}::{p}"),
+        _ => browse.to_string(),
+    };
+    let card = json!({ "id": id, "type": "playlist", "title": title, "artist": "", "cover": "" });
+    // kanał z params („Występy na żywo”) to zwykła siatka, a sam kanał to strona wykonawcy
+    let entry = if browse.starts_with("VL") {
+        format!("collection:{id}")
+    } else if id.starts_with("UC") && !id.contains("::") {
+        format!("browse:{id}")
+    } else {
+        format!("more:{id}")
+    };
+    crate::play::open_page(entry, Some(card));
+}
+
+fn go(tab: &str) {
+    let tab = tab.to_string();
+    with_window(move |w| w.global::<Nav>().invoke_go(tab.into()));
+}
+
+fn on_open(i: usize, j: usize, play: bool) {
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        let r = st.racks.get(i)?;
+        let t = r.visible().get(j)?.clone();
+        Some((t, r.items.clone(), r.title.clone()))
+    });
+    if let Some((t, list, title)) = picked {
+        crate::play::item(&t, &list, &title, play);
+    }
+}
+
+fn on_more(i: usize) {
+    let picked = ST.with(|st| {
+        let st = st.borrow();
+        st.racks.get(i).map(|r| (r.more.clone(), r.title.clone()))
+    });
+    if let Some((more, title)) = picked {
+        open_more(&more, &title);
+    }
+}
+
+fn on_layout(i: usize, fit: usize, thumb: f32) {
+    let changed = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(r) = st.racks.get_mut(i) else {
+            return false;
+        };
+        let changed = r.fit != fit || (r.thumb - thumb).abs() > 0.01;
+        r.fit = fit;
+        r.thumb = thumb;
+        // usePager: początek strony nie wychodzi poza ostatnią pełną stronę
+        let (total, per) = r.steps();
+        r.start = r.start.min(total.saturating_sub(per));
+        changed
+    });
+    if changed {
+        with_window(|w| sync(w, i));
+    }
+}
+
+fn on_turn(i: usize, delta: i32) {
+    let moved = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(r) = st.racks.get_mut(i) else {
+            return false;
+        };
+        let (total, per) = r.steps();
+        let max = total.saturating_sub(per);
+        let next = (r.start as i64 + delta as i64).clamp(0, max as i64) as usize;
+        if next == r.start {
+            return false;
+        }
+        r.start = next;
+        r.epoch += 1;
+        r.dir = delta.signum();
+        true
+    });
+    if moved {
+        with_window(|w| sync(w, i));
+    }
+}
+
+fn on_near(i: usize, near: bool) {
+    let changed = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(r) = st.racks.get_mut(i) else {
+            return false;
+        };
+        std::mem::replace(&mut r.near, near) != near
+    });
+    if changed {
+        with_window(|w| sync(w, i));
+    }
+}
+
+fn on_range(i: usize, from: usize, to: usize) {
+    let changed = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let Some(r) = st.racks.get_mut(i) else {
+            return false;
+        };
+        std::mem::replace(&mut r.range, (from, to)) != (from, to)
+    });
+    if changed {
+        with_window(|w| sync(w, i));
+    }
+}
+
+fn retry(w: &AppWindow) {
+    let entry = ST.with(|s| s.borrow().entry.clone());
+    ST.with(|s| s.borrow_mut().pages.retain(|(e, _)| *e != entry));
+    open(w, &entry);
+}
+
+/// Po zmianie skali ekranu okładki i tło karty trzeba policzyć od nowa.
+pub fn rescale(w: &AppWindow) {
+    let n = ST.with(|s| s.borrow().racks.len());
+    for i in 0..n {
+        sync(w, i);
+    }
+    hero_backdrop(w);
+}
+
+pub fn install(w: &AppWindow) {
+    WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
+    let ex = w.global::<Explore>();
+    ex.on_layout(|i, fit, thumb| on_layout(i as usize, fit.max(1) as usize, thumb));
+    ex.on_turn(|i, d| on_turn(i as usize, d));
+    ex.on_open(|i, j, play| on_open(i as usize, j as usize, play));
+    ex.on_more_of(|i| on_more(i as usize));
+    ex.on_near(|i, near| on_near(i as usize, near));
+    ex.on_range(|i, a, b| on_range(i as usize, a.max(0) as usize, b.max(0) as usize));
+    ex.on_go(|tab| go(&tab));
+    ex.on_pick_chip(|i| {
+        let chip = ST.with(|s| s.borrow().chips.get(i as usize).cloned());
+        if let Some((title, id)) = chip {
+            crate::play::open_page(format!("mood:{id}"), Some(json!({ "title": title })));
+        }
+    });
+    ex.on_tile(|g, i| open_tile(g as usize, i as usize));
+    let weak = w.as_weak();
+    ex.on_pick_country(move |x, y, cw, ch| {
+        if let Some(w) = weak.upgrade() {
+            pick_country(&w, [x, y, cw, ch]);
+        }
+    });
+    let weak = w.as_weak();
+    ex.on_toggle_notify(move || {
+        if let Some(w) = weak.upgrade() {
+            toggle_notify(&w);
+        }
+    });
+    let weak = w.as_weak();
+    ex.on_retry(move || {
+        if let Some(w) = weak.upgrade() {
+            retry(&w);
+        }
+    });
+    ex.on_play_hero(play_hero);
+    ex.on_hero_size(|bw, bh, size| {
+        let old = ST.with(|s| std::mem::replace(&mut s.borrow_mut().hero_box, (bw, bh, size)));
+        with_window(|w| {
+            if (old.0 - bw).abs() > 0.5 || (old.2 - size).abs() > 0.01 {
+                hero_lines(w);
+            }
+            if (old.0 - bw).abs() > 0.5 || (old.1 - bh).abs() > 0.5 {
+                hero_backdrop(w);
+            }
+        });
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shelf(n: usize, layout: Option<&str>) -> RackData {
+        let items: Vec<Value> = (0..n).map(|i| json!({ "id": i.to_string() })).collect();
+        let mut s = json!({ "title": "x", "items": items });
+        if let Some(l) = layout {
+            s["layout"] = json!(l);
+        }
+        RackData::new(kind_of(&s, false), &s)
+    }
+
+    #[test]
+    fn list_pages_move_by_columns_of_four() {
+        let mut r = shelf(10, Some("list"));
+        r.fit = 4;
+        // 10 utworów to 3 kolumny, więc strona ma 3 kolumny i nie ma dalej
+        assert_eq!(r.cols(), 3);
+        assert_eq!(r.steps(), (3, 3));
+        assert_eq!(r.visible().len(), 10);
+        r.fit = 2;
+        r.start = 1;
+        assert_eq!(r.visible()[0]["id"], "4");
+        assert_eq!(r.visible().len(), 6);
+    }
+
+    #[test]
+    fn trending_page_holds_three_rows_or_twelve() {
+        let mut r = RackData::new(
+            TRENDING,
+            &json!({ "title": "t", "items": (0..40).map(|i| json!({ "id": i })).collect::<Vec<_>>() }),
+        );
+        r.fit = 3;
+        assert_eq!(r.steps().1, 12);
+        r.fit = 5;
+        assert_eq!(r.steps().1, 15);
+        assert!(
+            is_trending("Trending 20 Poland")
+                && is_trending("Na czasie")
+                && !is_trending("New albums")
+        );
+    }
+
+    #[test]
+    fn guest_chips_open_the_category_page() {
+        let chill = innertube::mood_browse_id("chill").unwrap();
+        assert_eq!(chip_target("Relax", "P", false), chill);
+        assert_eq!(chip_target("Relax", "P", true), "FEmusic_home::P");
+        assert_eq!(chip_target("Podcasts", "Q", false), "FEmusic_home::Q");
+    }
+
+    #[test]
+    fn grid_keeps_covers_only_in_range() {
+        let mut r = shelf(20, Some("grid"));
+        r.fit = 5;
+        r.range = (5, 10);
+        assert_eq!(r.visible().len(), 20);
+        assert!(!r.wants(4) && r.wants(5) && !r.wants(10));
+        r.near = false;
+        assert!(!r.wants(5));
+    }
+}

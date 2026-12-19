@@ -325,7 +325,9 @@ export component ShelfView inherits Rectangle {
     changed cols => { root.layout(index, cols, thumb); }
     changed thumb => { root.layout(index, cols, thumb); }
     property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
-    property <length> head-h: max(heading.preferred-height, 32px);
+    // pusty .yt-section-arrows nie ma wysokości, więc 32 px liczy się tylko z przyciskami
+    property <bool> has-right: shelf.more || shelf.can-prev || shelf.can-next || can-hide;
+    property <length> head-h: max(heading.preferred-height, has-right ? 32px : 0);
     height: 22px + head-h + 12px + 2px + track.preferred-height + 16px + 36px;
     hover-area := TouchArea { }
     ap := Appear { }
@@ -352,7 +354,15 @@ export component ShelfView inherits Rectangle {
             letter-spacing: -0.4px;
             color: Theme.text-primary;
             overflow: elide;
-            TouchArea {
+            // .yt-section-title-link:hover: podkreślenie 4 px pod linią bazową
+            Rectangle {
+                visible: root.shelf.more && title-ta.has-hover;
+                y: Math.round(root.title-size / 1px * 2210 / 2048) * 1px + 4px;
+                width: min(parent.width, parent.preferred-width);
+                height: 1px;
+                background: parent.color;
+            }
+            title-ta := TouchArea {
                 enabled: root.shelf.more;
                 mouse-cursor: root.shelf.more ? pointer : default;
                 clicked => { root.more-of(root.index); }
@@ -661,6 +671,8 @@ export component EmptyState inherits Rectangle {
     in property <string> title;
     in property <string> desc;
     in property <bool> retry;
+    // link do pobranych tylko przy błędzie kanału; ChartsView ma sam „Spróbuj ponownie”
+    in property <bool> link: true;
     callback retried();
     callback downloads();
     VerticalLayout {
@@ -670,7 +682,7 @@ export component EmptyState inherits Rectangle {
         padding-left: 40px;
         padding-right: 40px;
         spacing: 0;
-        Text {
+        if root.title != "": Text {
             text: root.title;
             font-size: 30px;
             font-weight: Theme.fw-heavy;
@@ -679,7 +691,7 @@ export component EmptyState inherits Rectangle {
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-        Rectangle { height: 16px; }
+        if root.title != "": Rectangle { height: 16px; }
         HorizontalLayout {
             alignment: center;
             Text {
@@ -704,7 +716,7 @@ export component EmptyState inherits Rectangle {
                 clicked => { root.retried(); }
             }
         }
-        if root.retry: HorizontalLayout {
+        if root.retry && root.link: HorizontalLayout {
             alignment: center;
             padding-top: 12px;
             Rectangle {
@@ -729,5 +741,189 @@ export component EmptyState inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+// .feed-hero: rozmyta okładka pod scrimem, nadtytuł, tytuł do 16ch, wykonawca, „Odtwórz” i okładka 240 px od 1100 px okna
+export component FeedHero inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    in property <string> eyebrow;
+    // tytuł złamany w Ruście, bo Text Slinta nie ma line-height
+    in property <[string]> lines;
+    in property <string> artist;
+    in property <bool> explicit;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <image> bg;
+    in property <bool> has-bg;
+    callback play();
+    // szerokość, wysokość i rozmiar tytułu: Rust łamie w nich tytuł i liczy tło
+    callback size(length, length, length);
+    property <length> pad: clamp(vw * 4%, 28px, 48px);
+    property <length> title-size: clamp(vw * 4%, 28px, 44px);
+    property <length> line-h: title-size * 1.05;
+    property <length> cover-size: min(240px, self.height - 56px);
+    property <bool> show-cover: vw > 1100px;
+    changed width => { root.size(self.width, self.height, title-size); }
+    changed height => { root.size(self.width, self.height, title-size); }
+    init => { root.size(self.width, self.height, title-size); }
+    // treść wewnątrz ramki 1 px, więc wysokość to treść i dwie krawędzie
+    height: max(clamp(vh * 28%, 220px, 320px), body.preferred-height + 2px);
+    // fadeSlideUp 0,5 s
+    ap := Appear { length: 500ms; }
+    opacity: ap.e;
+    card := Rectangle {
+        y: (1 - ap.e) * 16px;
+        border-radius: 24px * Theme.round;
+        background: Theme.bg;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        Rectangle {
+            border-radius: parent.border-radius;
+            clip: true;
+            // tło z rozmytej okładki i scrim liczy Rust w rozmiarze karty: renderer skaluje bez wygładzania
+            if root.has-bg: Image {
+                source: root.bg;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.fill;
+            }
+            if !root.has-bg: Rectangle {
+                background: @linear-gradient(105deg, #080a10eb 0%, #080a108c 55%, #080a1040 100%);
+            }
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.1);
+        }
+        body := VerticalLayout {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            padding: root.pad;
+            spacing: 8px;
+            alignment: end;
+            Text {
+                height: Theme.lh(11px);
+                text: root.eyebrow;
+                font-size: 11px;
+                font-weight: Theme.fw-heavy;
+                letter-spacing: 2.5px;
+                color: Theme.accent-1;
+            }
+            // line-height 1.05: każda linia w pudełku tej wysokości, glif na środku jak half-leading w CSS
+            VerticalLayout {
+                for line in root.lines: Rectangle {
+                    height: root.line-h;
+                    // pełna wysokość tekstu, bo renderer przycina glify do pudełka i ucinał ogonki „g”
+                    Text {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        height: Theme.lh(root.title-size);
+                        text: line;
+                        font-size: root.title-size;
+                        font-weight: Theme.fw-black;
+                        letter-spacing: -1.5px;
+                        color: Theme.text-primary;
+                    }
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 0.6 * 16px;
+                if root.explicit: Rectangle {
+                    width: 1.6 * 16px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 16px;
+                        tint: Theme.text-secondary;
+                    }
+                }
+                Text {
+                    height: Theme.lh(16px);
+                    text: root.artist;
+                    font-size: 16px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-secondary;
+                }
+            }
+            Rectangle { height: 0; }
+            HorizontalLayout {
+                alignment: start;
+                PlayPill {
+                    text: Tr.get("play", Tr.rev);
+                    clicked => { root.play(); }
+                }
+            }
+        }
+        if root.show-cover: Rectangle {
+            // right: 48 px liczy się od wnętrza ramki 1 px
+            x: parent.width - 1px - root.pad - self.width;
+            y: (parent.height - self.height) / 2;
+            width: root.cover-size;
+            height: root.cover-size;
+            border-radius: 16px * Theme.round;
+            background: Theme.raised;
+            drop-shadow-offset-y: 24px;
+            drop-shadow-blur: 60px;
+            drop-shadow-color: #0000008c;
+            clip: true;
+            if root.has-cover: Image {
+                source: root.cover;
+                width: parent.width;
+                height: parent.height;
+                image-fit: ImageFit.cover;
+            }
+            Rectangle {
+                border-radius: parent.border-radius;
+                border-width: 1px;
+                border-color: #ffffff14;
+            }
+        }
+    }
+}
+
+// .mood-chips-container: chipy w pasie z wygaszonym końcem i „Nastroje i gatunki” po prawej, 24 px pod spodem
+export component MoodChipRow inherits Rectangle {
+    in property <[string]> chips;
+    in property <int> active: -1;
+    in property <length> gutter;
+    callback chip(int);
+    callback moods();
+    height: 4px + more.height + 12px + 24px;
+    strip := Rectangle {
+        x: root.gutter;
+        y: 4px;
+        width: parent.width - 2 * root.gutter - more.width - 10px;
+        // pas ma też 12 px pod chipami, żeby cień chipu na hover nie był ucięty
+        height: more.height + 12px;
+        clip: true;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+            for c[i] in root.chips: Chip {
+                text: c;
+                active: i == root.active;
+                clicked => { root.chip(i); }
+            }
+        }
+        // mask-image: ostatnie 48 px chipów gaśnie do przezroczystości
+        Rectangle {
+            x: parent.width - 48px;
+            width: 48px;
+            background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+        }
+    }
+    // .mood-chip-more ma margin-top 4 px, tyle co padding przewijanego pasa
+    more := Chip {
+        x: strip.x + strip.width + 10px;
+        y: 4px;
+        text: Tr.get("moodsAndGenres", Tr.rev);
+        more: true;
+        clicked => { root.moods(); }
     }
 }

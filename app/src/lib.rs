@@ -8,9 +8,11 @@ pub mod comments;
 pub mod covers;
 pub mod effects;
 pub mod engine;
+pub mod explore;
 pub mod favorites;
 pub mod home;
 pub mod hotkeys;
+pub mod icu;
 pub mod karaoke;
 pub mod layers;
 #[cfg(windows)]
@@ -35,6 +37,7 @@ pub fn rescale(w: &ui::AppWindow) {
     brand::render(w);
     player::set_glows(w);
     home::rescale(w);
+    explore::rescale(w);
 }
 
 pub mod ui {

@@ -11,11 +11,12 @@ import { Tr, Nav } from "shell.slint";
 import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { ResultsView, Results, ResultItem } from "results.slint";
+import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
 import { EffectsPanel, Fx } from "effects.slint";
-export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -273,6 +274,14 @@ export component AppWindow inherits Window {
         vh: root.height;
     }
     if Nav.tab == "search": ResultsView {
+        x: root.sidebar-w;
+        y: Theme.titlebar-h;
+        width: root.width - root.sidebar-w;
+        height: root.height - Theme.titlebar-h - root.player-h;
+        vw: root.width;
+        vh: root.height;
+    }
+    if Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
         x: root.sidebar-w;
         y: Theme.titlebar-h;
         width: root.width - root.sidebar-w;

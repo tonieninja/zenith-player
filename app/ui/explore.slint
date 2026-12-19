@@ -1,0 +1,1009 @@
+// Odkrywaj i podstrony: ExploreView (FeedUI.tsx), ChartsView, NewReleasesView, MoodsGenresView, nastrój i „Więcej”.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Card, Shelf, Icon, Appear, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
+import { ResultItem, ResultRow } from "results.slint";
+
+export struct GridRow {
+    cards: [Card],
+}
+
+export struct Rack {
+    // 0 karuzela, 1 siatka, 2 kolumny po 4 wiersze, 3 „Na czasie”, 4 sam nagłówek
+    kind: int,
+    shelf: Shelf,
+    grid: [GridRow],
+    rows: [ResultItem],
+    // „Na czasie”: numer pierwszej pozycji strony minus 1
+    start: int,
+    // lista: kolumny na stronie
+    cols: int,
+}
+
+export struct MoodTile {
+    title: string,
+    color: color,
+}
+
+export struct MoodGroup {
+    title: string,
+    tiles: [MoodTile],
+}
+
+export global Explore {
+    // explore, charts, new-releases, moods-genres, mood, more
+    in property <string> page;
+    // 0 szkielet, 1 treść, 2 błąd
+    in property <int> state;
+    in property <string> heading;
+    // „Więcej”: nagłówek .library-section-title tylko, gdy pierwsza półka ma inny tytuł
+    in property <bool> show-heading;
+    in property <bool> has-hero;
+    in property <string> hero-eyebrow;
+    in property <[string]> hero-lines;
+    in property <string> hero-artist;
+    in property <bool> hero-explicit;
+    in property <image> hero-cover;
+    in property <bool> has-hero-cover;
+    in property <image> hero-bg;
+    in property <bool> has-hero-bg;
+    in property <[Rack]> racks;
+    in property <[string]> chips;
+    in property <int> chip: -1;
+    in property <[MoodGroup]> groups;
+    // nazwa kraju list przebojów; pusta, dopóki YouTube nie poda listy krajów
+    in property <string> country;
+    in property <bool> stale;
+    // NewReleasesView: .page-note pod półką obserwowanych
+    in property <string> note;
+    in property <bool> can-notify;
+    in property <bool> notify;
+    // zmiana przewija stronę na górę
+    in property <int> top-rev;
+    callback layout(int, int, length);
+    callback turn(int, int);
+    callback open(int, int, bool);
+    callback more-of(int);
+    // półka jest w zasięgu ekranu nad i pod widokiem: tylko wtedy trzyma okładki
+    callback near(int, bool);
+    // siatka: pozycje od i do (bez), których rzędy są w tym zasięgu
+    callback range(int, int, int);
+    callback go(string);
+    callback pick-chip(int);
+    callback tile(int, int);
+    // prostokąt przycisku wyboru kraju w px okna
+    callback pick-country(length, length, length, length);
+    callback toggle-notify();
+    callback retry();
+    callback play-hero();
+    callback hero-size(length, length, length);
+}
+
+// .yt-anim: wejście po zmianie strony 0,34 s z opóźnieniem jak :nth-child
+component Slide {
+    in property <int> index;
+    in property <int> epoch;
+    in property <int> dir;
+    property <duration> delay: index <= 9 ? index * 40ms : 360ms + (index - 9) * 20ms;
+    property <duration> t0;
+    property <bool> sliding;
+    property <float> p: sliding ? clamp((animation-tick() - t0 - delay) / 340ms, 0, 1) : 1;
+    out property <float> e: Ease.out-expo(p);
+    out property <length> dx: dir * 36px * (1 - e);
+    changed epoch => {
+        if dir != 0 {
+            t0 = animation-tick();
+            sliding = true;
+        }
+    }
+    Timer {
+        interval: 340ms + root.delay;
+        running: root.sliding;
+        triggered => { root.sliding = false; }
+    }
+}
+
+// .explore-nav-btn: pigułka z ikoną 16 px; na hover jaśniejsza i 1 px wyżej, wciśnięta ma ramkę akcentu
+component NavPill inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> pressed;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    width: 1px + 18px + 16px + 8px + label.preferred-width + 18px + 1px;
+    height: 1px + 9px + max(16px, Theme.lh(13px)) + 9px + 1px;
+    Rectangle {
+        y: root.hover ? -1px : 0;
+        animate y { duration: 150ms; }
+        border-radius: self.height / 2;
+        background: root.hover ? Theme.ink-a(0.2) : Theme.ink-a(0.1);
+        animate background { duration: 180ms; }
+        border-width: 1px;
+        border-color: root.pressed ? Theme.accent-1 : root.hover ? Theme.ink-a(0.4) : Theme.ink-a(0.22);
+        Icon {
+            x: 19px;
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            source: root.icon;
+            colorize: Theme.text-primary;
+        }
+        label := Text {
+            x: 19px + 16px + 8px;
+            height: parent.height;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.1px;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// tytuł półki jako link: podkreślenie 4 px pod linią bazową na hover
+component TitleLink inherits Text {
+    in property <bool> link;
+    callback clicked();
+    font-weight: Theme.fw-black;
+    letter-spacing: -0.4px;
+    color: Theme.text-primary;
+    overflow: elide;
+    Rectangle {
+        visible: root.link && ta.has-hover;
+        x: 0;
+        y: Math.round(root.font-size / 1px * 2210 / 2048) * 1px + 4px;
+        width: min(parent.width, root.preferred-width);
+        height: 1px;
+        background: root.color;
+    }
+    ta := TouchArea {
+        enabled: root.link;
+        mouse-cursor: root.link ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .yt-section-head półki-siatki i półki-listy: nadtytuł, tytuł, „Więcej” i strzałki pagera wyrównane do dołu
+component RackHead inherits Rectangle {
+    in property <Shelf> shelf;
+    in property <length> gutter;
+    in property <length> vw;
+    in property <bool> arrows;
+    callback turn(int);
+    callback more();
+    property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
+    property <bool> has-right: root.shelf.more || (root.arrows && (root.shelf.can-prev || root.shelf.can-next));
+    property <length> head-h: max(heading.preferred-height, has-right ? 32px : 0);
+    height: 22px + head-h + 12px;
+    heading := VerticalLayout {
+        x: root.gutter;
+        y: 22px + root.head-h - self.preferred-height;
+        width: min(self.preferred-width, root.width - 2 * root.gutter - right.width - 10px);
+        height: self.preferred-height;
+        spacing: 2px;
+        if root.shelf.strap != "": Text {
+            text: root.shelf.strap;
+            font-size: 11px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 0.6px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+        TitleLink {
+            text: root.shelf.title;
+            font-size: root.title-size;
+            link: root.shelf.more;
+            clicked => { root.more(); }
+        }
+    }
+    right := HorizontalLayout {
+        x: heading.x + heading.width + 10px;
+        y: 22px + root.head-h - 32px;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 4px;
+        if root.shelf.more: Rectangle {
+            width: more-label.preferred-width + 28px + 2px;
+            height: 32px;
+            border-radius: self.height / 2;
+            border-width: 1px;
+            border-color: more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18);
+            background: more-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+            animate background, border-color { duration: 150ms; }
+            more-label := Text {
+                text: Tr.get("more", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            more-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.more(); }
+            }
+        }
+        if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
+            icon: @image-url("icons/chevron-left.svg");
+            enabled: root.shelf.can-prev;
+            clicked => { root.turn(-1); }
+        }
+        if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
+            icon: @image-url("icons/chevron-right.svg");
+            enabled: root.shelf.can-next;
+            clicked => { root.turn(1); }
+        }
+    }
+}
+
+// .explore-trending-row: numer, okładka 44 px z nakładką odtwarzania, tytuł i wykonawca; hover unosi wiersz o 4 px bez przejścia
+component TrendRow inherits Rectangle {
+    in property <ResultItem> item;
+    in property <int> num;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    height: 8px + 44px + 8px;
+    Rectangle {
+        y: root.hover ? -4px : 0;
+        border-radius: 10px * Theme.round;
+        background: root.hover ? Theme.ink-a(0.07) : transparent;
+        animate background { duration: 150ms; }
+        Text {
+            x: 10px;
+            width: 26px;
+            height: parent.height;
+            text: root.num;
+            font-size: 18px;
+            font-weight: Theme.fw-black;
+            color: Theme.text-primary.with-alpha(Theme.text-primary.to-hsv().alpha * 0.9);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        art := Rectangle {
+            x: 10px + 26px + 10px;
+            y: 8px;
+            width: 44px;
+            height: 44px;
+            border-radius: 6px * Theme.round;
+            background: Theme.ink-a(0.08);
+            clip: true;
+            if root.item.has-cover: Image {
+                source: root.item.cover;
+                width: parent.width;
+                height: parent.height;
+            }
+            if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
+            Rectangle {
+                background: #00000080;
+                opacity: root.hover ? 1 : 0;
+                animate opacity { duration: 150ms; }
+                Icon {
+                    size: 12px;
+                    source: @image-url("icons/play-fill.svg");
+                    colorize: #ffffff;
+                }
+            }
+        }
+        VerticalLayout {
+            x: art.x + art.width + 10px;
+            width: max(0, parent.width - self.x - 10px);
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.item.title;
+                font-size: 13px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: 0.6 * 12px;
+                if root.item.explicit: Rectangle {
+                    width: 1.6 * 12px;
+                    Badge {
+                        y: (parent.height - self.height) / 2;
+                        em: 12px;
+                        tint: Theme.text-secondary;
+                    }
+                }
+                Text {
+                    text: root.item.sub;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-secondary;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ExploreTrendingShelf: siatka wierszy po `cols` w rzędzie, strona to co najmniej 12 pozycji, pager co jedną
+component TrendingShelf inherits Rectangle {
+    in property <Rack> rack;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    // useResponsivePageSize(300, 10, 2) bez szerokości idealnej
+    property <int> cols: Ease.page-size(root.width, 300px, 10, 2, 100000px);
+    init => { Explore.layout(root.index, root.cols, 44px); }
+    changed cols => { Explore.layout(root.index, root.cols, 44px); }
+    property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
+    property <bool> has-arrows: root.rack.shelf.can-prev || root.rack.shelf.can-next;
+    property <length> head-h: max(title.preferred-height, has-arrows ? 32px : 0);
+    property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 6px) / root.cols;
+    property <int> lines: Math.ceil(root.rack.rows.length / root.cols);
+    height: 22px + head-h + 12px + max(0, lines * 62px - 2px) + 40px;
+    title := Text {
+        x: root.gutter;
+        y: 22px + (root.head-h - self.height) / 2;
+        width: min(self.preferred-width, root.width - 2 * root.gutter - (root.has-arrows ? 32px * 2 + 6px + 10px : 0));
+        height: self.preferred-height;
+        text: root.rack.shelf.title;
+        font-size: root.title-size;
+        font-weight: Theme.fw-black;
+        letter-spacing: -0.4px;
+        color: Theme.text-primary;
+        overflow: elide;
+    }
+    if root.has-arrows: HorizontalLayout {
+        x: title.x + title.width + 10px;
+        y: 22px + (root.head-h - 32px) / 2;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 6px;
+        Arrow {
+            icon: @image-url("icons/chevron-left.svg");
+            enabled: root.rack.shelf.can-prev;
+            clicked => { Explore.turn(root.index, -1); }
+        }
+        Arrow {
+            icon: @image-url("icons/chevron-right.svg");
+            enabled: root.rack.shelf.can-next;
+            clicked => { Explore.turn(root.index, 1); }
+        }
+    }
+    for r[i] in root.rack.rows: Rectangle {
+        x: root.gutter - 10px + Math.mod(i, root.cols) * (root.col-w + 6px) + sl.dx;
+        y: 22px + root.head-h + 12px + Math.floor(i / root.cols) * 62px;
+        width: root.col-w;
+        height: 60px;
+        opacity: sl.e;
+        sl := Slide {
+            index: i;
+            epoch: root.rack.shelf.epoch;
+            dir: root.rack.shelf.dir;
+        }
+        TrendRow {
+            item: r;
+            num: root.rack.start + i + 1;
+            clicked => { Explore.open(root.index, i, false); }
+        }
+    }
+}
+
+// SectionRow z layout 'grid': wszystkie karty w siatce minmax(170px, 1fr), wysokość rzędu z najwyższej karty
+component GridShelf inherits Rectangle {
+    in property <Rack> rack;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    // przewinięcie liczone od górnej krawędzi półki
+    in property <length> top;
+    in property <length> view-h;
+    property <length> avail: root.width - 2 * (root.gutter - 10px);
+    property <int> cols: max(1, Math.floor(root.avail / 170px));
+    property <length> card-w: root.avail / root.cols;
+    property <length> thumb: root.card-w - 20px;
+    init => {
+        Explore.layout(root.index, root.cols, root.thumb);
+        Explore.range(root.index, root.first * root.cols, root.last * root.cols);
+    }
+    changed cols => { Explore.layout(root.index, root.cols, root.thumb); }
+    changed thumb => { Explore.layout(root.index, root.cols, root.thumb); }
+    // okładki tylko dla rzędów w zasięgu widoku; rząd liczony średnio, bo zapas to cały ekran
+    property <length> row-h: max(1px, body.height / max(1, root.rack.grid.length));
+    property <length> body-y: head.height + 2px;
+    property <int> first: max(0, Math.floor((root.top - root.view-h - root.body-y) / root.row-h));
+    property <int> last: max(0, Math.ceil((root.top + 2 * root.view-h - root.body-y) / root.row-h));
+    property <int> seen-key: root.first * 100000 + root.last;
+    changed seen-key => { Explore.range(root.index, root.first * root.cols, root.last * root.cols); }
+    height: head.height + 2px + body.preferred-height + 16px + 36px;
+    ap := Appear { }
+    opacity: ap.e;
+    head := RackHead {
+        y: (1 - ap.e) * 16px;
+        width: root.width;
+        shelf: root.rack.shelf;
+        gutter: root.gutter;
+        vw: root.vw;
+        arrows: false;
+        more => { Explore.more-of(root.index); }
+    }
+    body := VerticalLayout {
+        x: root.gutter - 10px;
+        y: head.y + head.height + 2px;
+        width: root.avail;
+        height: self.preferred-height;
+        for row[r] in root.rack.grid: HorizontalLayout {
+            alignment: start;
+            for c[j] in row.cards: Rectangle {
+                width: root.card-w;
+                height: cv.height;
+                cv := CardView {
+                    x: 0;
+                    y: 0;
+                    card: c;
+                    thumb: root.thumb;
+                    video: root.rack.shelf.video;
+                    clicked(play) => { Explore.open(root.index, r * root.cols + j, play); }
+                }
+            }
+        }
+    }
+}
+
+// SectionRow z layout 'list': kolumny po 4 wiersze .search-result-row, pager przesuwa całe kolumny
+component ListShelf inherits Rectangle {
+    in property <Rack> rack;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    property <int> fit: Ease.page-size(root.width, 300px, 4, 1, 420px);
+    init => { Explore.layout(root.index, root.fit, 50px); }
+    changed fit => { Explore.layout(root.index, root.fit, 50px); }
+    property <int> cols: max(1, root.rack.cols);
+    property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 12px) / root.cols;
+    property <int> lines: min(4, root.rack.rows.length);
+    height: head.height + 2px + lines * 60px + 16px + 36px;
+    ap := Appear { }
+    opacity: ap.e;
+    head := RackHead {
+        y: (1 - ap.e) * 16px;
+        width: root.width;
+        shelf: root.rack.shelf;
+        gutter: root.gutter;
+        vw: root.vw;
+        arrows: true;
+        turn(d) => { Explore.turn(root.index, d); }
+        more => { Explore.more-of(root.index); }
+    }
+    for r[i] in root.rack.rows: Rectangle {
+        x: root.gutter - 10px + Math.floor(i / 4) * (root.col-w + 12px) + sl.dx;
+        y: head.y + head.height + 2px + Math.mod(i, 4) * 60px;
+        width: root.col-w;
+        height: 60px;
+        opacity: sl.e;
+        sl := Slide {
+            index: Math.floor(i / 4);
+            epoch: root.rack.shelf.epoch;
+            dir: root.rack.shelf.dir;
+        }
+        ResultRow {
+            width: parent.width;
+            item: r;
+            pad-x: 10px;
+            pad-y: 5px;
+            clicked(play) => { Explore.open(root.index, i, play); }
+        }
+    }
+}
+
+// półka strony: SectionRow w jednym z układów albo ExploreTrendingShelf; zgłasza, czy jest blisko widoku
+component RackView inherits Rectangle {
+    in property <Rack> rack;
+    in property <int> index;
+    in property <length> gutter;
+    in property <length> vw;
+    in property <length> top;
+    in property <length> view-h;
+    in property <string> note;
+    property <bool> near: root.y + root.height > root.top - root.view-h && root.y < root.top + 2 * root.view-h;
+    init => { Explore.near(root.index, root.near); }
+    changed near => { Explore.near(root.index, root.near); }
+    height: col.preferred-height;
+    col := VerticalLayout {
+    if root.rack.kind == 0: ShelfView {
+        shelf: root.rack.shelf;
+        index: root.index;
+        gutter: root.gutter;
+        vw: root.vw;
+        can-hide: false;
+        layout(i, cols, thumb) => { Explore.layout(i, cols, thumb); }
+        page(i, d) => { Explore.turn(i, d); }
+        open(i, j, play) => { Explore.open(i, j, play); }
+        more-of(i) => { Explore.more-of(i); }
+    }
+    if root.rack.kind == 1: GridShelf {
+        rack: root.rack;
+        index: root.index;
+        gutter: root.gutter;
+        vw: root.vw;
+        top: root.top - root.y;
+        view-h: root.view-h;
+    }
+    if root.rack.kind == 2: ListShelf {
+        rack: root.rack;
+        index: root.index;
+        gutter: root.gutter;
+        vw: root.vw;
+    }
+    if root.rack.kind == 3: TrendingShelf {
+        rack: root.rack;
+        index: root.index;
+        gutter: root.gutter;
+        vw: root.vw;
+    }
+    // NewReleasesView bez premier: sam nagłówek .yt-section-head
+    if root.rack.kind == 4: RackHead {
+        shelf: root.rack.shelf;
+        gutter: root.gutter;
+        vw: root.vw;
+    }
+    // .page-note: 4 px nad, 28 px pod, 13 px wyciszonym kolorem
+    if root.note != "": Rectangle {
+        height: 4px + Theme.lh(13px) + 28px;
+        Text {
+            x: root.gutter;
+            y: 4px;
+            width: parent.width - 2 * root.gutter;
+            text: root.note;
+            font-size: 13px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    }
+}
+
+// .skeleton-block w kształcie elementu, który zastępuje
+component Block inherits Shimmer {
+    base: 0.05;
+}
+
+// FeedSkeleton: chipy (nastrój), karta i przyciski (Odkrywaj), trzy półki z kartami jak gotowy widok
+component FeedSkeleton inherits VerticalLayout {
+    // explore, mood, shelves
+    in property <string> variant;
+    in property <length> gutter;
+    in property <length> vw;
+    in property <length> vh;
+    if root.variant == "mood": Rectangle {
+        height: 4px + 36px + 12px + 24px;
+        Rectangle {
+            x: root.gutter;
+            y: 4px;
+            width: parent.width - 2 * root.gutter;
+            height: 36px;
+            clip: true;
+            HorizontalLayout {
+                alignment: start;
+                spacing: 10px;
+                for k in 10: Block {
+                    width: 92px;
+                    border-radius: 10px * Theme.round;
+                }
+            }
+            Rectangle {
+                x: parent.width - 48px;
+                width: 48px;
+                background: @linear-gradient(90deg, Theme.bg-low.with-alpha(0) 0%, Theme.bg.mix(Theme.bg-low, 0.5) 100%);
+            }
+        }
+    }
+    if root.variant == "explore" && root.vh > 600px: hero-sk := Rectangle {
+        property <length> pad: clamp(root.vw * 4%, 28px, 48px);
+        property <length> title-size: clamp(root.vw * 4%, 28px, 44px);
+        height: clamp(root.vh * 28%, 220px, 320px) + 8px;
+        Rectangle {
+            x: root.gutter;
+            width: parent.width - 2 * root.gutter;
+            height: parent.height - 8px;
+            border-radius: 24px * Theme.round;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.1);
+            drop-shadow-offset-y: 12px;
+            drop-shadow-blur: 24px;
+            drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+            VerticalLayout {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                padding: hero-sk.pad;
+                spacing: 8px;
+                alignment: end;
+                HorizontalLayout {
+                    alignment: start;
+                    Block { width: 120px; height: Theme.lh(11px); border-radius: 8px * Theme.round; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Block { width: (hero-sk.width - 2 * root.gutter - 2px - 2 * hero-sk.pad) * 60%; height: hero-sk.title-size * 1.05; border-radius: 8px * Theme.round; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Block { width: (hero-sk.width - 2 * root.gutter - 2px - 2 * hero-sk.pad) * 30%; height: Theme.lh(16px); border-radius: 8px * Theme.round; }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Block { width: 130px; height: 44px; border-radius: 22px; }
+                }
+            }
+        }
+    }
+    if root.variant == "explore": HorizontalLayout {
+        padding-left: root.gutter;
+        padding-right: root.gutter;
+        padding-top: 20px;
+        padding-bottom: 8px;
+        spacing: 8px;
+        alignment: start;
+        for k in 3: Block {
+            width: 130px;
+            height: 38px;
+            border-radius: 19px;
+        }
+    }
+    for s in 3: sec := Rectangle {
+        property <int> cols: Ease.page-size(self.width, 176px, 8, 2, 210px);
+        property <length> card-w: (self.width - 2 * (root.gutter - 10px)) / cols;
+        property <length> thumb: card-w - 20px;
+        height: 22px + 32px + 12px + 2px + 10px + thumb + 10px + 14px + 4px + 14px + 10px + 16px + 36px;
+        ap := Appear { }
+        opacity: ap.e;
+        Rectangle {
+            y: (1 - ap.e) * 16px;
+            Shimmer {
+                x: root.gutter;
+                y: 22px + 5px;
+                width: 180px;
+                height: 22px;
+                border-radius: 8px * Theme.round;
+                base: 0;
+                lo: 0.04;
+                hi: 0.1;
+            }
+            for j in sec.cols: Rectangle {
+                x: root.gutter - 10px + j * sec.card-w + 10px;
+                y: 22px + 32px + 12px + 2px + 10px;
+                width: sec.thumb;
+                height: self.width + 10px + 14px + 4px + 14px;
+                Block {
+                    y: 0;
+                    height: parent.width;
+                    border-radius: 8px * Theme.round;
+                }
+                Shimmer {
+                    x: 2px;
+                    y: parent.width + 10px;
+                    width: parent.width - 4px;
+                    height: 14px;
+                    border-radius: 8px * Theme.round;
+                    base: 0;
+                    lo: 0.04;
+                    hi: 0.1;
+                }
+                Shimmer {
+                    x: 2px;
+                    y: parent.width + 10px + 14px + 4px;
+                    width: (parent.width - 4px) * 55%;
+                    height: 14px;
+                    border-radius: 8px * Theme.round;
+                    base: 0;
+                    lo: 0.04;
+                    hi: 0.1;
+                }
+            }
+        }
+    }
+}
+
+// h1.moods-genres-heading: 32 px, odstęp liter -1 px
+component PageTitle inherits Text {
+    font-size: 32px;
+    font-weight: Theme.fw-black;
+    letter-spacing: -1px;
+    color: Theme.text-primary;
+    overflow: elide;
+}
+
+// .zen-select-trigger.settings-select: wartość i strzałka 14 px, lista otwiera się w menu powłoki
+component SelectButton inherits Rectangle {
+    in property <string> text;
+    callback clicked(length, length, length, length);
+    property <bool> hover: ta.has-hover;
+    width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
+    height: 1px + 9px + Theme.lh(13px) + 9px + 1px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.12);
+    background: Theme.raised-2;
+    label := Text {
+        x: 13px;
+        height: parent.height;
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-primary;
+        vertical-alignment: center;
+    }
+    Icon {
+        x: parent.width - 13px - self.width;
+        y: (parent.height - self.height) / 2;
+        size: 14px;
+        source: @image-url("icons/chevron-down.svg");
+        colorize: Theme.text-primary;
+        opacity: 0.7;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height); }
+    }
+}
+
+// .mood-genre-card: kafel 48 px z paskiem koloru kategorii po lewej; na hover jaśniejszy, z cieniem i 3 px wyżej
+component MoodCard inherits Rectangle {
+    in property <MoodTile> tile;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    height: 48px;
+    face := Rectangle {
+        y: root.hover ? -3px : 0;
+        animate y { duration: 200ms; }
+        border-radius: 10px * Theme.round;
+        background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.12) 0%, Theme.ink-a(0.05) 100%)
+            : @linear-gradient(135deg, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff.with-alpha(0.02 * Theme.lift) 100%);
+        border-width: 1px;
+        border-color: root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07);
+        drop-shadow-offset-y: root.hover ? 8px : 0;
+        drop-shadow-blur: root.hover ? 20px : 0;
+        drop-shadow-color: #000000.with-alpha(root.hover ? 0.4 * Theme.shade : 0);
+        clip: true;
+        // inset 0 1px 0 rgba(255,255,255,.06)
+        Rectangle {
+            x: parent.border-radius;
+            y: 1px;
+            width: parent.width - 2 * parent.border-radius;
+            height: 1px;
+            background: #ffffff0f;
+        }
+        // ::before: pasek 4 px w kolorze kategorii, zaokrąglony z prawej
+        Rectangle {
+            x: 1px - 4px * Theme.round;
+            y: 1px;
+            width: 4px + 4px * Theme.round;
+            height: parent.height - 2px;
+            border-radius: 3px * Theme.round;
+            background: root.tile.color;
+        }
+        Text {
+            x: 17px;
+            width: parent.width - 34px;
+            height: parent.height;
+            text: root.tile.title;
+            font-size: 14px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// MoodsGenresView: grupy kafelków w siatce minmax(180px, 1fr) z odstępem 16 px
+component MoodGrid inherits VerticalLayout {
+    in property <MoodGroup> group;
+    in property <int> index;
+    in property <length> gutter;
+    property <length> avail: root.width - 2 * root.gutter;
+    property <int> cols: max(1, Math.floor((root.avail + 16px) / (180px + 16px)));
+    property <length> tile-w: (root.avail - (root.cols - 1) * 16px) / root.cols;
+    // h1 ma 24 px marginesu, a h3 32 px: marginesy pionowe się nakładają; kolejne grupy mają 40 px
+    padding-top: root.index == 0 ? 32px - 24px : 40px;
+    Rectangle {
+        height: Theme.lh(20px) + 16px;
+        Text {
+        x: root.gutter;
+        y: 0;
+        text: root.group.title;
+        font-size: 20px;
+        font-weight: Theme.fw-heavy;
+        color: Theme.text-primary;
+        }
+    }
+    Rectangle {
+        height: Math.ceil(root.group.tiles.length / root.cols) * (48px + 16px) - 16px;
+        for t[i] in root.group.tiles: MoodCard {
+            x: root.gutter + Math.mod(i, root.cols) * (root.tile-w + 16px);
+            y: Math.floor(i / root.cols) * (48px + 16px);
+            width: root.tile-w;
+            tile: t;
+            clicked => { Explore.tile(root.index, i); }
+        }
+    }
+}
+
+export component ExploreView inherits Rectangle {
+    in property <length> vw;
+    in property <length> vh;
+    property <int> top-rev: Explore.top-rev;
+    changed top-rev => { scroll.to-top(); }
+    property <bool> skeleton: Explore.state == 0;
+    property <bool> failed: Explore.state == 2;
+    property <bool> charts: Explore.page == "charts";
+    // .sections-container dokłada 80 px pod półkami podstron; Odkrywaj ma półki luzem
+    property <bool> container: Explore.page != "explore" && Explore.page != "moods-genres";
+    scroll := PageScroll {
+        vw: root.vw;
+        pad-top: Explore.page == "moods-genres" ? 18px + 32px : 18px;
+        pad-bottom: Explore.page == "moods-genres" ? 40px + 48px : root.container && !root.failed ? 40px + 80px : 40px;
+        // nagłówek strony z przełącznikiem albo wyborem kraju po prawej (.page-head)
+        if Explore.page == "charts" || Explore.page == "new-releases": Rectangle {
+            height: max(Theme.lh(32px), 37px) + 24px;
+            PageTitle {
+                x: scroll.gutter;
+                y: (parent.height - 24px - self.height) / 2;
+                width: parent.width - 2 * scroll.gutter - (Explore.page == "charts" ? (pick.visible ? pick.width + 16px : 0) : bell.width + 16px);
+                text: Explore.heading;
+            }
+            pick := SelectButton {
+                visible: root.charts && Explore.country != "";
+                x: parent.width - scroll.gutter - self.width;
+                y: (parent.height - 24px - self.height) / 2;
+                text: Explore.country;
+                clicked(x, y, w, h) => { Explore.pick-country(x, y, w, h); }
+            }
+            bell := NavPill {
+                visible: !root.charts && Explore.can-notify;
+                x: parent.width - scroll.gutter - self.width;
+                y: (parent.height - 24px - self.height) / 2;
+                icon: Explore.notify ? @image-url("icons/bell-ring.svg") : @image-url("icons/bell.svg");
+                text: Tr.get("releaseNotify", Tr.rev);
+                pressed: Explore.notify;
+                clicked => { Explore.toggle-notify(); }
+            }
+        }
+        if Explore.page == "moods-genres": Rectangle {
+            height: Theme.lh(32px) + 24px;
+            PageTitle {
+                x: scroll.gutter;
+                y: 0;
+                width: parent.width - 2 * scroll.gutter;
+                text: Explore.heading;
+            }
+        }
+        if Explore.page == "moods-genres": VerticalLayout {
+            for g[i] in Explore.groups: MoodGrid {
+                group: g;
+                index: i;
+                gutter: scroll.gutter;
+            }
+        }
+        if root.failed && root.charts: EmptyState {
+            desc: Tr.get("chartsFailed", Tr.rev);
+            retry: true;
+            link: false;
+            retried => { Explore.retry(); }
+        }
+        if root.failed && !root.charts: EmptyState {
+            height: scroll.view-h - 18px - 40px;
+            title: Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Tr.get("feedLoadFailedDesc", Tr.rev);
+            retry: true;
+            retried => { Explore.retry(); }
+            downloads => { Explore.go("downloads"); }
+        }
+        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more"): FeedSkeleton {
+            variant: Explore.page == "explore" ? "explore" : "mood";
+            gutter: scroll.gutter;
+            vw: root.vw;
+            vh: root.vh;
+        }
+        if !root.skeleton && !root.failed && (Explore.page == "mood"): MoodChipRow {
+            gutter: scroll.gutter;
+            chips: Explore.chips;
+            active: Explore.chip;
+            chip(i) => { Explore.pick-chip(i); }
+            moods => { Explore.go("moods-genres"); }
+        }
+        if !root.skeleton && !root.failed && Explore.page == "mood" && Explore.heading != "": Rectangle {
+            height: Theme.lh(32px) + 24px;
+            PageTitle {
+                x: scroll.gutter;
+                y: 0;
+                width: parent.width - 2 * scroll.gutter;
+                text: Explore.heading;
+            }
+        }
+        // h1.library-section-title: 17 px, padding 8 px 4 px 10 px
+        if !root.skeleton && !root.failed && Explore.page == "more" && Explore.show-heading: Rectangle {
+            height: 8px + Theme.lh(17px) + 10px;
+            Text {
+                x: scroll.gutter + 4px;
+                y: 8px;
+                width: parent.width - 2 * scroll.gutter - 8px;
+                text: Explore.heading;
+                font-size: 17px;
+                font-weight: Theme.fw-black;
+                letter-spacing: -0.3px;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+        }
+        if !root.skeleton && Explore.page == "explore" && Explore.has-hero && root.vh > 600px: Rectangle {
+            height: hero.height + 8px;
+            hero := FeedHero {
+                x: scroll.gutter;
+                y: 0;
+                width: parent.width - 2 * scroll.gutter;
+                vw: root.vw;
+                vh: root.vh;
+                eyebrow: Explore.hero-eyebrow;
+                lines: Explore.hero-lines;
+                artist: Explore.hero-artist;
+                explicit: Explore.hero-explicit;
+                cover: Explore.hero-cover;
+                has-cover: Explore.has-hero-cover;
+                bg: Explore.hero-bg;
+                has-bg: Explore.has-hero-bg;
+                play => { Explore.play-hero(); }
+                size(w, h, s) => { Explore.hero-size(w, h, s); }
+            }
+        }
+        if !root.skeleton && !root.failed && Explore.page == "explore": HorizontalLayout {
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            padding-top: 20px;
+            padding-bottom: 8px;
+            spacing: 8px;
+            alignment: start;
+            NavPill {
+                icon: @image-url("icons/flame.svg");
+                text: Tr.get("newReleases", Tr.rev);
+                clicked => { Explore.go("new-releases"); }
+            }
+            NavPill {
+                icon: @image-url("icons/chart-column.svg");
+                text: Tr.get("charts", Tr.rev);
+                clicked => { Explore.go("charts"); }
+            }
+            NavPill {
+                icon: @image-url("icons/smile.svg");
+                text: Tr.get("moodsAndGenres", Tr.rev);
+                clicked => { Explore.go("moods-genres"); }
+            }
+        }
+        // .sections-container.is-stale: lista innego kraju w drodze
+        for r[i] in Explore.racks: RackView {
+            opacity: Explore.stale ? 0.5 : 1;
+            animate opacity { duration: 200ms; }
+            rack: r;
+            index: i;
+            gutter: scroll.gutter;
+            vw: root.vw;
+            top: scroll.top;
+            view-h: scroll.view-h;
+            note: i == 0 && Explore.page == "new-releases" ? Explore.note : "";
+        }
+        if root.skeleton && (root.charts || Explore.page == "new-releases"): FeedSkeleton {
+            variant: "shelves";
+            gutter: scroll.gutter;
+            vw: root.vw;
+            vh: root.vh;
+        }
+    }
+}

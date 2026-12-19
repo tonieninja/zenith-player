@@ -68,6 +68,12 @@ fn show(w: &AppWindow) {
         if tab == "search" {
             crate::results::open(w, arg);
         }
+        if matches!(
+            tab,
+            "explore" | "charts" | "new-releases" | "moods-genres" | "mood" | "more"
+        ) {
+            crate::explore::open(w, &h.now);
+        }
         nav.set_tab(tab.into());
         nav.set_settings_cat(cat.into());
         nav.set_in_favorites(h.now == "favorites");

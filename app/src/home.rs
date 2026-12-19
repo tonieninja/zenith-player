@@ -882,6 +882,11 @@ pub fn backdrop_pixels(
     buf
 }
 
+/// Chipy Głównej (tytuł, params) dla paska chipów strony nastroju; puste, dopóki Główna nie przyszła.
+pub fn chips() -> Vec<(String, String)> {
+    STATE.with(|s| s.borrow().chips.clone())
+}
+
 /// Po zmianie skali ekranu okładki i tło karty trzeba policzyć od nowa w nowych pikselach.
 pub fn rescale(w: &AppWindow) {
     let n = STATE.with(|s| s.borrow().shelves.len());
@@ -911,10 +916,30 @@ pub fn install(w: &AppWindow) {
             }
         });
     });
-    // shortcut: chipy, „Więcej” i Nastroje czekają na widok strony nastroju; dojdzie w etapie 1
-    home.on_chip(|_| {});
-    home.on_moods(|| {});
-    home.on_more_of(|_| {});
+    home.on_chip(|i| {
+        let chip = STATE.with(|s| s.borrow().chips.get(i as usize).cloned());
+        if let Some((title, params)) = chip {
+            crate::explore::open_chip(&title, &params);
+        }
+    });
+    let weak = w.as_weak();
+    home.on_moods(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<crate::ui::Nav>()
+                .invoke_go("moods-genres".into());
+        }
+    });
+    home.on_more_of(|i| {
+        let shelf = STATE.with(|s| {
+            let s = s.borrow();
+            s.shelves
+                .get(i as usize)
+                .map(|s| (s.more.clone(), s.title.clone()))
+        });
+        if let Some((more, title)) = shelf {
+            crate::explore::open_more(&more, &title);
+        }
+    });
     load();
 }
 

@@ -201,6 +201,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let tokens = zenith::appearance::install(&window);
     zenith::shell::install(&window);
     zenith::home::install(&window);
+    zenith::explore::install(&window);
     zenith::playerview::install(&window);
     zenith::favorites::install(&window);
     zenith::results::install(&window);
