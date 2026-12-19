@@ -1,7 +1,7 @@
 use crate::covers::{self, Size};
 use crate::ui::{AppWindow, Now, QRow, Queue};
 use serde_json::Value;
-use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -11,7 +11,8 @@ use zenith_player_lib::{self as zp, cover_cache, prefs};
 const AUTOPLAY: &str = "zenith_autoplay_similar";
 const ROW: f32 = 60.0;
 const HEAD: f32 = 36.0;
-const AHEAD: usize = 8;
+const OVERSCAN: f32 = 400.0;
+const KEEP: usize = 40;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Kind {
@@ -22,19 +23,50 @@ enum Kind {
     Similar,
 }
 
+struct Lite {
+    title: SharedString,
+    artist: SharedString,
+    explicit: bool,
+    suggested: bool,
+    url: String,
+}
+
+impl Lite {
+    fn of(t: &Value) -> Self {
+        Lite {
+            title: t["title"].as_str().unwrap_or("").into(),
+            artist: t["artist"].as_str().unwrap_or("").into(),
+            explicit: flag(t, "explicit"),
+            suggested: flag(t, "suggested"),
+            url: covers::url(t, Size::Small),
+        }
+    }
+}
+
 #[derive(Default)]
 struct St {
     rev: u64,
     index: usize,
-    urls: Vec<String>,
+    rows: Vec<Lite>,
     tops: Vec<f32>,
+    heads: HashMap<usize, SharedString>,
+    window: (usize, usize),
     thumbs: HashMap<String, Image>,
     asked: std::collections::HashSet<String>,
     view: (f32, f32),
     rect: (f32, f32, f32, f32),
     slide: bool,
+    drag: Option<Drag>,
     #[cfg(windows)]
     layers: Option<layers::Layers>,
+}
+
+#[derive(Clone, Copy)]
+struct Drag {
+    from: usize,
+    over: usize,
+    start: f32,
+    moved: bool,
 }
 
 thread_local! {
@@ -121,6 +153,9 @@ fn duration(t: &Value) -> f64 {
 }
 
 fn summary(q: &[Value]) -> String {
+    if q.is_empty() {
+        return String::new();
+    }
     let known: f64 = q.iter().map(duration).sum();
     let unknown = q.iter().any(|t| duration(t) <= 0.0);
     let mut parts = vec![tracks_label(q.len())];
@@ -167,10 +202,21 @@ pub fn install(w: &AppWindow) {
     g.on_more(|_, _, _, _| {});
     g.on_scrolled(|top, h| {
         ST.with(|s| s.borrow_mut().view = (top, h));
-        with_window(covers_in_view);
+        with_window(window);
+    });
+    g.on_drag(|phase, row, y| with_window(|w| drag(w, phase, row, y)));
+    g.on_nav(|delta, alt| with_window(|w| nav(w, delta, alt)));
+    g.on_activate(|| {
+        with_window(|w| {
+            let at = w.global::<Queue>().get_focus_row();
+            if at >= 0 {
+                pick(at as usize);
+            }
+        })
     });
     g.on_moved(|x, y, dw, dh| {
         ST.with(|s| s.borrow_mut().rect = (x, y, dw, dh));
+        with_window(|w| marks(w, dw));
         #[cfg(windows)]
         with_window(layers::moved);
     });
@@ -213,7 +259,11 @@ fn open(w: &AppWindow) {
 }
 
 fn close(w: &AppWindow) {
-    w.global::<Queue>().set_open(false);
+    let g = w.global::<Queue>();
+    g.set_open(false);
+    g.set_focus_row(-1);
+    g.set_focus_ring(false);
+    end_drag(w);
     w.global::<Now>().set_queue_open(false);
     #[cfg(windows)]
     layers::hide();
@@ -221,6 +271,8 @@ fn close(w: &AppWindow) {
         let mut s = s.borrow_mut();
         s.thumbs.clear();
         s.asked.clear();
+        s.rows = Vec::new();
+        s.window = (0, 0);
     });
     ROWS.with(|m| m.set_vec(Vec::new()));
 }
@@ -238,86 +290,103 @@ pub fn on_tick(w: &AppWindow) {
 }
 
 fn render(w: &AppWindow) {
-    let (rev, q) = (headless::queue_rev(), headless::plan_value("queue"));
-    let q = q.as_array().map(Vec::as_slice).unwrap_or_default();
-    let index = headless::upcoming(0).0;
-    let heads: HashMap<usize, Kind> = sections(q, index).into_iter().collect();
-    let mut y = 0.0;
-    let mut tops = Vec::with_capacity(q.len());
-    let urls: Vec<String> = q.iter().map(|t| covers::url(t, Size::Small)).collect();
-    let rows: Vec<QRow> = ST.with(|s| {
-        let s = s.borrow();
-        q.iter()
-            .enumerate()
-            .map(|(i, t)| {
-                tops.push(y);
-                let gap = if i == 0 { 12.0 } else { 6.0 };
-                y += gap + ROW + if heads.contains_key(&i) { HEAD } else { 0.0 };
-                let cover = s.thumbs.get(&urls[i]).cloned();
-                QRow {
-                    head: heads.get(&i).map(|k| head(*k)).unwrap_or_default().into(),
-                    title: t["title"].as_str().unwrap_or("").into(),
-                    artist: t["artist"].as_str().unwrap_or("").into(),
-                    explicit: flag(t, "explicit"),
-                    suggested: flag(t, "suggested"),
-                    has_cover: cover.is_some(),
-                    cover: cover.unwrap_or_default(),
-                    active: i == index,
-                }
-            })
-            .collect()
+    let rev = headless::queue_rev();
+    let (index, sections, rows, summary) = headless::with_queue(|q, index| {
+        let rows: Vec<Lite> = q.iter().map(Lite::of).collect();
+        (index, sections(q, index), rows, summary(q))
     });
+    let heads: HashMap<usize, SharedString> = sections
+        .into_iter()
+        .map(|(i, k)| (i, head(k).into()))
+        .collect();
+    let mut y = 0.0;
+    let tops: Vec<f32> = (0..rows.len())
+        .map(|i| {
+            let top = y;
+            let gap = if i == 0 { 12.0 } else { 6.0 };
+            y += gap + ROW + if heads.contains_key(&i) { HEAD } else { 0.0 };
+            top
+        })
+        .collect();
+    let len = rows.len();
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.rev = rev;
         s.index = index;
-        s.thumbs.retain(|u, _| urls.contains(u));
-        s.asked.retain(|u| urls.contains(u));
-        s.urls = urls;
+        s.rows = rows;
         s.tops = tops;
+        s.heads = heads;
     });
     let g = w.global::<Queue>();
-    g.set_summary(if q.is_empty() {
-        "".into()
-    } else {
-        summary(q).into()
+    if g.get_focus_row() >= len as i32 {
+        g.set_focus_row(len as i32 - 1);
+    }
+    g.set_summary(summary.into());
+    g.set_many(len > 1);
+    g.set_count(len as i32);
+    g.set_list_h(if len == 0 { 0.0 } else { y + 12.0 });
+    window(w);
+}
+
+fn window(w: &AppWindow) {
+    let px = (44.0 * w.window().scale_factor()).round() as u32;
+    let (rows, want) = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let (top, h) = s.view;
+        let from = s
+            .tops
+            .partition_point(|&t| t <= top - OVERSCAN)
+            .saturating_sub(1);
+        let to = s
+            .tops
+            .partition_point(|&t| t < top + h.max(800.0) + OVERSCAN);
+        s.window = (from, to);
+        let keep = from.saturating_sub(KEEP)..(to + KEEP).min(s.rows.len());
+        let kept: std::collections::HashSet<String> =
+            s.rows[keep].iter().map(|r| r.url.clone()).collect();
+        s.thumbs.retain(|u, _| kept.contains(u));
+        s.asked.retain(|u| kept.contains(u));
+        let mut want = Vec::new();
+        let rows: Vec<QRow> = (from..to)
+            .map(|i| {
+                let r = &s.rows[i];
+                let cover = s.thumbs.get(&r.url).cloned();
+                if cover.is_none() && !r.url.is_empty() && !s.asked.contains(&r.url) {
+                    want.push(r.url.clone());
+                }
+                QRow {
+                    index: i as i32,
+                    y: s.tops[i],
+                    head: s.heads.get(&i).cloned().unwrap_or_default(),
+                    title: r.title.clone(),
+                    artist: r.artist.clone(),
+                    explicit: r.explicit,
+                    suggested: r.suggested,
+                    has_cover: cover.is_some(),
+                    cover: cover.unwrap_or_default(),
+                    active: i == s.index,
+                }
+            })
+            .collect();
+        s.asked.extend(want.iter().cloned());
+        (rows, want)
     });
-    g.set_many(q.len() > 1);
     ROWS.with(|m| sync(m, rows));
-    covers_in_view(w);
+    for url in want {
+        fetch(url, px);
+    }
 }
 
 fn sync(m: &VecModel<QRow>, rows: Vec<QRow>) {
-    if m.row_count() != rows.len() {
-        return m.set_vec(rows);
+    while m.row_count() > rows.len() {
+        m.remove(m.row_count() - 1);
     }
     for (i, r) in rows.into_iter().enumerate() {
-        if m.row_data(i).as_ref() != Some(&r) {
+        if i >= m.row_count() {
+            m.push(r);
+        } else if m.row_data(i).as_ref() != Some(&r) {
             m.set_row_data(i, r);
         }
-    }
-}
-
-fn covers_in_view(w: &AppWindow) {
-    let px = (44.0 * w.window().scale_factor()).round() as u32;
-    let want: Vec<String> = ST.with(|s| {
-        let mut s = s.borrow_mut();
-        let (top, h) = s.view;
-        let first = s.tops.partition_point(|&t| t + 12.0 + HEAD + ROW < top);
-        let last = s.tops.partition_point(|&t| t < top + h.max(600.0));
-        let from = first.saturating_sub(AHEAD);
-        let to = (last + AHEAD).min(s.urls.len());
-        let mut want = Vec::new();
-        for i in from..to {
-            let u = s.urls[i].clone();
-            if !u.is_empty() && !s.thumbs.contains_key(&u) && s.asked.insert(u.clone()) {
-                want.push(u);
-            }
-        }
-        want
-    });
-    for url in want {
-        fetch(url, px);
     }
 }
 
@@ -341,7 +410,11 @@ fn fetch(url: String, px: u32) {
                     return Vec::new();
                 }
                 s.thumbs.insert(url.clone(), img.clone());
-                (0..s.urls.len()).filter(|&i| s.urls[i] == url).collect()
+                let (from, to) = s.window;
+                (from..to.min(s.rows.len()))
+                    .filter(|&i| s.rows[i].url == url)
+                    .map(|i| i - from)
+                    .collect()
             });
             ROWS.with(|m| {
                 for i in at {
@@ -353,6 +426,183 @@ fn fetch(url: String, px: u32) {
             });
         });
     });
+}
+
+fn crescent(w: usize, r: f32, band: f32) -> (Vec<u8>, usize) {
+    const SS: usize = 4;
+    let h = (r + band).ceil() as usize;
+    let right = w as f32;
+    let inside = |x: f32, y: f32| {
+        let cx = x.clamp(r, right - r);
+        (0.0..=right).contains(&x)
+            && y >= 0.0
+            && (y >= r || (x - cx).powi(2) + (y - r).powi(2) <= r * r)
+    };
+    let mut out = vec![0u8; w * h];
+    for py in 0..h {
+        for px in 0..w {
+            let mut n = 0;
+            for sy in 0..SS {
+                for sx in 0..SS {
+                    let x = px as f32 + (sx as f32 + 0.5) / SS as f32;
+                    let y = py as f32 + (sy as f32 + 0.5) / SS as f32;
+                    n += usize::from(inside(x, y) && !inside(x, y - band));
+                }
+            }
+            out[py * w + px] = (n * 255 / (SS * SS)) as u8;
+        }
+    }
+    (out, h)
+}
+
+fn marks(w: &AppWindow, drawer_w: f32) {
+    let k = w.window().scale_factor();
+    let round = w.global::<crate::ui::Theme>().get_round();
+    let width = ((drawer_w - 25.0) * k).round().max(1.0) as usize;
+    let (alpha, h) = crescent(width, 10.0 * round * k, 2.0 * k);
+    let img = |rows: &mut dyn Iterator<Item = &[u8]>| {
+        let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(width as u32, h as u32);
+        for (dst, a) in buf.make_mut_slice().iter_mut().zip(rows.flatten()) {
+            *dst = slint::Rgba8Pixel::new(255, 255, 255, *a);
+        }
+        Image::from_rgba8(buf)
+    };
+    let g = w.global::<Queue>();
+    g.set_mark_top(img(&mut alpha.chunks(width)));
+    g.set_mark_bottom(img(&mut alpha.chunks(width).rev()));
+}
+
+fn item_top(s: &St, i: usize) -> f32 {
+    let gap = if i == 0 { 12.0 } else { 6.0 };
+    s.tops[i] + gap + if s.heads.contains_key(&i) { HEAD } else { 0.0 }
+}
+
+fn slot(s: &St, y: f32) -> usize {
+    (0..s.tops.len())
+        .find(|&i| y < item_top(s, i) + ROW / 2.0)
+        .unwrap_or(s.tops.len())
+}
+
+fn end_drag(w: &AppWindow) {
+    ST.with(|s| s.borrow_mut().drag = None);
+    let g = w.global::<Queue>();
+    g.set_dragging(false);
+    g.set_drag_from(-1);
+    g.set_drag_over(-1);
+}
+
+fn drag(w: &AppWindow, phase: i32, row: i32, y: f32) {
+    let g = w.global::<Queue>();
+    match phase {
+        0 => {
+            let from = row.max(0) as usize;
+            let d = Drag {
+                from,
+                over: from,
+                start: y,
+                moved: false,
+            };
+            ST.with(|s| s.borrow_mut().drag = Some(d));
+            g.set_drag_from(row);
+        }
+        1 => {
+            let next = ST.with(|s| {
+                let mut s = s.borrow_mut();
+                let d = s.drag?;
+                if !d.moved && (y - d.start).abs() <= 4.0 {
+                    return None;
+                }
+                let d = Drag {
+                    over: slot(&s, y),
+                    moved: true,
+                    ..d
+                };
+                s.drag = Some(d);
+                Some(d)
+            });
+            if let Some(d) = next {
+                g.set_dragging(true);
+                g.set_drag_over(d.over as i32);
+            }
+        }
+        _ => {
+            let d = ST.with(|s| s.borrow().drag);
+            end_drag(w);
+            let Some(d) = d.filter(|d| d.moved && phase == 2) else {
+                return;
+            };
+            let len = ST.with(|s| s.borrow().tops.len());
+            let to = if d.over > d.from { d.over - 1 } else { d.over };
+            let to = to.min(len.saturating_sub(1));
+            if to != d.from {
+                reorder(d.from, to);
+            }
+        }
+    }
+}
+
+fn nav(w: &AppWindow, delta: i32, alt: bool) {
+    let g = w.global::<Queue>();
+    let len = ST.with(|s| s.borrow().tops.len()) as i32;
+    let f = g.get_focus_row();
+    let to = if f < 0 {
+        ST.with(|s| s.borrow().index) as i32
+    } else {
+        f + delta
+    };
+    if !(0..len).contains(&to) {
+        return;
+    }
+    if alt && f >= 0 {
+        reorder(f as usize, to as usize);
+    }
+    g.set_focus_row(to);
+    g.set_focus_ring(true);
+    let top = ST.with(|s| item_top(&s.borrow(), to as usize));
+    g.set_reveal_top(top);
+    g.set_reveal_bottom(top + ROW);
+    g.set_reveal_seq(g.get_reveal_seq() + 1);
+}
+
+fn move_in(q: &mut Vec<Value>, index: usize, from: usize, to: usize) -> usize {
+    let moved = q.remove(from);
+    q.insert(to, moved);
+    let at = if from == index {
+        to
+    } else if from < index && to >= index {
+        index - 1
+    } else if from > index && to <= index {
+        index + 1
+    } else {
+        index
+    };
+    let added = to > at
+        && (q.get(to + 1).is_some_and(|t| flag(t, "added"))
+            || (flag(&q[to], "added") && (to == at + 1 || flag(&q[to - 1], "added"))));
+    if added != flag(&q[to], "added") {
+        if let Some(o) = q[to].as_object_mut() {
+            if added {
+                o.insert("added".into(), Value::Bool(true));
+            } else {
+                o.remove("added");
+            }
+        }
+    }
+    at
+}
+
+fn reorder(from: usize, to: usize) {
+    let mut q = headless::plan_value("queue")
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if from == to || from >= q.len() || to >= q.len() {
+        return;
+    }
+    let at = move_in(&mut q, headless::upcoming(0).0, from, to);
+    if edit(0, 0, q, at, true) {
+        with_window(render);
+    }
 }
 
 fn playing() -> bool {
@@ -596,6 +846,33 @@ mod tests {
         assert_eq!(drop_at(4, 2, 2), (2, true, true));
         assert_eq!(drop_at(3, 2, 2), (1, true, false));
         assert_eq!(drop_at(1, 0, 0), (0, true, false));
+    }
+
+    #[test]
+    fn move_keeps_index_and_added() {
+        let mut q = vec![
+            json!({ "id": "a" }),
+            json!({ "id": "b" }),
+            json!({ "id": "c", "added": true }),
+            json!({ "id": "d" }),
+        ];
+        assert_eq!(move_in(&mut q, 1, 3, 2), 1);
+        assert_eq!(q[2]["id"], "d");
+        assert_eq!(q[2]["added"], true);
+        assert_eq!(move_in(&mut q, 1, 1, 0), 0);
+        assert_eq!(q[0]["id"], "b");
+        let mut q = vec![json!({ "id": "a" }), json!({ "id": "b", "added": true })];
+        assert_eq!(move_in(&mut q, 0, 1, 0), 1);
+        assert!(q[0].get("added").is_none());
+    }
+
+    #[test]
+    fn crescent_hugs_top_edge() {
+        let (a, h) = crescent(40, 10.0, 2.0);
+        assert_eq!(h, 12);
+        assert_eq!((a[20], a[40 + 20], a[2 * 40 + 20]), (255, 255, 0));
+        assert_eq!(a[0], 0);
+        assert!(a[10 * 40] > 0);
     }
 
     #[test]

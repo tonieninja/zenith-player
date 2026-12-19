@@ -124,6 +124,13 @@ pub fn plan_value(key: &str) -> Value {
     h(|h| h.plan[key].clone())
 }
 
+pub fn with_queue<R>(f: impl FnOnce(&[Value], usize) -> R) -> R {
+    h(|h| {
+        let q = h.plan["queue"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        f(q, index(&h.plan))
+    })
+}
+
 pub fn set_plan_value(key: &str, v: Value) {
     h(|h| h.plan[key] = v);
 }
