@@ -87,6 +87,10 @@ pub fn releases_follow(
     words: Words,
 ) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
+    follow_all(artists, lang, words)
+}
+
+pub(crate) fn follow_all(artists: Vec<Followed>, lang: String, words: Words) -> Result<(), String> {
     let artists: Vec<Followed> = artists
         .into_iter()
         .filter(|a| a.id.starts_with("UC"))
