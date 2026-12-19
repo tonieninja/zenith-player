@@ -126,16 +126,21 @@ thread_local! {
     static OFFSET: Cell<Option<i64>> = const { Cell::new(None) };
 }
 
-/// „X temu” od teraz w języku aplikacji.
+/// Przesunięcie strefy w sekundach.
 // shortcut: strefa czytana raz na uruchomienie, więc zmiana czasu na letni przesuwa granicę dnia o godzinę do restartu
-pub fn ago(at_ms: i64) -> String {
-    let offset = OFFSET.with(|o| {
+pub fn local_offset() -> i64 {
+    OFFSET.with(|o| {
         o.get().unwrap_or_else(|| {
             let v = zp::local_offset().unwrap_or(0);
             o.set(Some(v));
             v
         })
-    });
+    })
+}
+
+/// „X temu” od teraz w języku aplikacji.
+pub fn ago(at_ms: i64) -> String {
+    let offset = local_offset();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
