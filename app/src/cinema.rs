@@ -120,7 +120,7 @@ pub fn tick(w: &AppWindow) {
     }
     #[cfg(windows)]
     strip::sync(w);
-    let want = crate::plugin_opts::flag("zenith_keep_awake", false) || on();
+    let want = crate::plugin_opts::flag("zenith_keep_awake", false) || (on() && crate::engine::visible());
     awake(want && w.global::<Now>().get_playing());
 }
 

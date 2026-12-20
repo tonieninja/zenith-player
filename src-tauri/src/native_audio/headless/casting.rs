@@ -50,16 +50,14 @@ pub(super) fn cast_at(i: usize) {
     });
 }
 
-pub fn cast_here() {
-    let s = snapshot();
+pub fn cast_here(t: f64, autoplay: bool) {
     let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
-    let autoplay = !s.paused && s.has_source;
     run_cmd(Cmd::Pause);
     if !track.is_object() {
         return;
     }
     crate::rt::spawn(async move {
-        if let Err(e) = crate::cast::load_track_at(&track, s.t, autoplay).await {
+        if let Err(e) = crate::cast::load_track_at(&track, t, autoplay).await {
             crate::diag::warn(format!("[zaudio] cast load failed: {e}"));
         }
     });

@@ -62,6 +62,7 @@ struct St {
     gen: u64,
     thumbs: HashMap<String, Image>,
     palette: bool,
+    before: String,
 }
 
 thread_local! {
@@ -382,10 +383,21 @@ fn type_label(t: &Value) -> String {
     tr(key)
 }
 
+fn icon(svg: &'static [u8]) -> Image {
+    thread_local! {
+        static ICONS: RefCell<HashMap<usize, Image>> = RefCell::default();
+    }
+    ICONS.with(|m| {
+        m.borrow_mut()
+            .entry(svg.as_ptr() as usize)
+            .or_insert_with(|| Image::load_from_svg_data(svg).unwrap_or_default())
+            .clone()
+    })
+}
+
 fn row_of(r: &Row, prev: Option<&Row>, thumbs: &HashMap<String, Image>) -> SuggestRow {
     let media = matches!(r, Row::Item(..));
     let sep = prev.is_some_and(|p| !matches!(p, Row::Cmd(_)) && matches!(p, Row::Item(..)) != media);
-    let icon = |svg: &[u8]| Image::load_from_svg_data(svg).unwrap_or_default();
     match r {
         Row::Cmd(c) => SuggestRow {
             kind: "cmd".into(),
@@ -594,11 +606,24 @@ fn set_open(w: &AppWindow, open: bool) {
         f.set_active(-1);
         f.set_palette_on(false);
         if was {
-            f.set_text("".into());
-            ST.with(|st| st.borrow_mut().text.clear());
+            let before = ST.with(|st| {
+                let mut st = st.borrow_mut();
+                st.text = std::mem::take(&mut st.before);
+                st.text.clone()
+            });
+            f.set_text(before.into());
         }
     }
     render(w);
+}
+
+#[cfg(windows)]
+fn lift(w: &AppWindow) {
+    let k = w.window().scale_factor();
+    let px = |v: f32| (v * k).round().max(0.0) as usize;
+    let (x, y, wd, h) = (w.get_sug_x(), w.get_sug_y(), w.get_sug_w(), w.get_sug_h());
+    let rect = (h > 0.0).then(|| [px(x), px(y), px(x + wd), px(y + h)]);
+    crate::nerd::copy::sync(w, 6, rect, 14.0 * w.global::<crate::ui::Theme>().get_round() * k);
 }
 
 pub fn palette(w: &AppWindow) {
@@ -608,9 +633,11 @@ pub fn palette(w: &AppWindow) {
         f.set_blur_rev(f.get_blur_rev() + 1);
         return;
     }
+    let typed = f.get_text().to_string();
     f.set_text("".into());
     ST.with(|st| {
         let mut st = st.borrow_mut();
+        st.before = typed;
         st.text.clear();
         st.palette = true;
     });
@@ -799,7 +826,10 @@ fn key(w: &AppWindow, k: &str) -> bool {
                 return false;
             }
             let from = if open { f.get_active() } else { -1 };
-            let next = if k == "down" {
+            let step = if k == "down" { 1 } else { -1 };
+            let next = if ST.with(|st| st.borrow().palette) {
+                ((if from < 0 && step < 0 { 0 } else { from }) + step + n) % n
+            } else if k == "down" {
                 (from + 2) % (n + 1) - 1
             } else {
                 (from + n + 1) % (n + 1) - 1
@@ -837,7 +867,7 @@ fn key(w: &AppWindow, k: &str) -> bool {
                 ask(q);
                 true
             }
-            _ => false,
+            _ => ST.with(|st| st.borrow().palette),
         },
         "del" => match current {
             Some(Row::Recent(_)) => {
@@ -851,6 +881,15 @@ fn key(w: &AppWindow, k: &str) -> bool {
 }
 
 pub fn install(w: &AppWindow) {
+    #[cfg(windows)]
+    {
+        let weak = w.as_weak();
+        w.on_sug_moved(move || {
+            if let Some(w) = weak.upgrade() {
+                lift(&w);
+            }
+        });
+    }
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let f = w.global::<Find>();
     f.set_rows(ModelRc::from(ROWS.with(Rc::clone)));

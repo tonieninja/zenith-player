@@ -282,16 +282,21 @@ async fn find(mine: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn with_list(li: usize, f: impl FnOnce(&mut List)) {
+fn with_list(mine: u64, li: usize, f: impl FnOnce(&mut List)) {
+    if !live(mine) {
+        return;
+    }
     if let Some(l) = job().as_mut().and_then(|j| j.lists.get_mut(li)) {
         f(l);
     }
 }
 
-fn rated(t: &Value) {
-    let (id, title, artist) = (s(t, "id"), s(t, "title"), s(t, "artist"));
+fn rated<'a>(tracks: impl IntoIterator<Item = &'a Value>) {
+    let rows: Vec<(String, String, String)> = tracks.into_iter().map(|t| (s(t, "id"), s(t, "title"), s(t, "artist"))).collect();
     zp::rt::spawn_blocking(move || {
-        let _ = zp::db_rate(id, 1, title, artist);
+        for (id, title, artist) in rows {
+            let _ = zp::db_rate(id, 1, title, artist);
+        }
     });
 }
 
@@ -304,14 +309,14 @@ async fn like(mine: u64, li: usize, tracks: &[Value], from: usize) -> Result<(),
         }
         match zp::innertube::rate_status_native(s(t, "id"), "LIKE").await {
             Ok(()) => {
-                rated(t);
+                rated([*t]);
                 row = 0;
             }
             Err(e) => {
-                with_list(li, |l| l.failed = Some(l.failed.unwrap_or(0) + 1));
+                with_list(mine, li, |l| l.failed = Some(l.failed.unwrap_or(0) + 1));
                 row += 1;
                 if row == 3 || e.contains("session expired") {
-                    with_list(li, |l| {
+                    with_list(mine, li, |l| {
                         l.failed = Some(l.failed.unwrap_or(0).saturating_sub(row));
                         l.saved = Some(i + 1 - row);
                     });
@@ -320,7 +325,7 @@ async fn like(mine: u64, li: usize, tracks: &[Value], from: usize) -> Result<(),
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
         }
-        with_list(li, |l| l.saved = Some(i + 1));
+        with_list(mine, li, |l| l.saved = Some(i + 1));
         emit();
         if (i + 1) % SAVE_EVERY == 0 {
             persist();
@@ -367,7 +372,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
             like(mine, li, &tracks, list.saved.unwrap_or(0)).await?;
         } else if list.liked && fav + tracks.len() <= zp::prefs::FAVORITES_MAX_TRACKS {
             local = tracks.clone();
-            tracks.iter().for_each(rated);
+            rated(&tracks);
         } else if authed && !in_lib {
             let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
             match list.target {
@@ -378,7 +383,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
                     let id = crate::playlists::new_list(&list.name, &about)
                         .await?
                         .ok_or("no playlist id")?;
-                    with_list(li, |l| l.target = Some(id.clone()));
+                    with_list(mine, li, |l| l.target = Some(id.clone()));
                     let _ = persist().await;
                     crate::playlists::add_tracks(id, ids).await?;
                 }
@@ -396,7 +401,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
                     .await
                     .map_err(|e| e.to_string())??,
             };
-            with_list(li, |l| l.target = Some(format!("lib:{id}")));
+            with_list(mine, li, |l| l.target = Some(format!("lib:{id}")));
             let _ = persist().await;
             let rows: Vec<zp::LibTrackIn> = tracks.iter().map(crate::library::track_in).collect();
             zp::rt::spawn_blocking(move || rows.into_iter().try_for_each(|t| zp::lib_collection_add(id, t)))
@@ -406,7 +411,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
         if !live(mine) {
             return Ok(());
         }
-        with_list(li, |l| l.saved = Some(tracks.len()));
+        with_list(mine, li, |l| l.saved = Some(tracks.len()));
         emit();
         persist();
         let _ = slint::invoke_from_event_loop(move || saved(local));
@@ -999,7 +1004,10 @@ fn from_picked() {
     });
 }
 
+static ATTEMPT: AtomicU64 = AtomicU64::new(0);
+
 fn connect(w: &AppWindow) {
+    let attempt = ATTEMPT.fetch_add(1, Ordering::SeqCst) + 1;
     let mv = w.global::<Mv>();
     spotify::set_client_id(&mv.get_client_id());
     mv.set_error(SharedString::new());
@@ -1010,6 +1018,9 @@ fn connect(w: &AppWindow) {
     }));
     let _ = slint::spawn_local(async move {
         let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        if ATTEMPT.load(Ordering::SeqCst) != attempt {
+            return;
+        }
         with_window(|w| {
             let mv = w.global::<Mv>();
             mv.set_waiting(false);

@@ -4,9 +4,11 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 type OnSelect = Rc<dyn Fn(&AppWindow, &str)>;
+type Keep = Rc<dyn Fn(&str) -> bool>;
 
 struct Open {
     id: &'static str,
+    keep: Keep,
     anchor: [f32; 4],
     on_select: OnSelect,
     #[cfg(windows)]
@@ -22,18 +24,27 @@ thread_local! {
 const MAX_W: f32 = 320.0;
 const MAX_H: f32 = 260.0;
 
+fn max_h(w: &AppWindow, id: &str) -> f32 {
+    if id != "track" {
+        return MAX_H;
+    }
+    let view = w.window().size().to_logical(w.window().scale_factor());
+    560f32.min(view.height - w.get_player_h() - 16.0).max(MAX_H)
+}
+
 pub fn install(w: &AppWindow) {
     WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
     let m = w.global::<Menu>();
     let weak = w.as_weak();
     m.on_select(move |key| {
-        if let Some(w) = weak.upgrade() {
-            let f = OPEN.with(|o| o.borrow().as_ref().map(|o| o.on_select.clone()));
+        let Some(w) = weak.upgrade().filter(|_| !key.is_empty()) else { return };
+        let Some((f, keep)) = OPEN.with(|o| o.borrow().as_ref().map(|o| (o.on_select.clone(), (o.keep)(&key)))) else {
+            return;
+        };
+        if !keep {
             close(&w);
-            if let Some(f) = f {
-                f(&w, &key);
-            }
         }
+        f(&w, &key);
     });
     let weak = w.as_weak();
     m.on_close(move || {
@@ -124,11 +135,19 @@ fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
     (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W)
 }
 
+pub const SEP: &str = "-";
+
 fn natural_height(items: &[MenuItem]) -> f32 {
     let mut h = 14.0;
     for (i, it) in items.iter().enumerate() {
         if !it.section.is_empty() && (i == 0 || items[i - 1].section != it.section) {
-            h += if i == 0 { 25.0 } else { 29.0 };
+            h += if it.section == SEP {
+                9.0
+            } else if i == 0 {
+                25.0
+            } else {
+                29.0
+            };
         }
         h += if it.hint.is_empty() { 33.0 } else { 50.0 };
     }
@@ -142,7 +161,29 @@ pub fn open(
     items: Vec<MenuItem>,
     on_select: impl Fn(&AppWindow, &str) + 'static,
 ) {
-    place(w, id, anchor, items, Rc::new(on_select));
+    place(w, id, anchor, items, Rc::new(|_: &str| false), Rc::new(on_select));
+}
+
+pub fn open_keeping(
+    w: &AppWindow,
+    id: &'static str,
+    anchor: [f32; 4],
+    items: Vec<MenuItem>,
+    keep: impl Fn(&str) -> bool + 'static,
+    on_select: impl Fn(&AppWindow, &str) + 'static,
+) {
+    place(w, id, anchor, items, Rc::new(keep), Rc::new(on_select));
+}
+
+pub fn mark(w: &AppWindow, key: &str) -> bool {
+    let items = w.global::<Menu>().get_items();
+    let Some((i, mut it)) = items.iter().enumerate().find(|(_, it)| it.key == key) else { return true };
+    if it.mark {
+        return false;
+    }
+    it.mark = true;
+    items.set_row_data(i, it);
+    true
 }
 
 pub fn header(w: &AppWindow, id: &str, text: &str, busy: bool) {
@@ -154,19 +195,19 @@ pub fn header(w: &AppWindow, id: &str, text: &str, busy: bool) {
 }
 
 pub fn update(w: &AppWindow, id: &str, items: Vec<MenuItem>) {
-    let Some((id, anchor, f)) = OPEN.with(|o| {
+    let Some((id, anchor, keep, f)) = OPEN.with(|o| {
         o.borrow()
             .as_ref()
             .filter(|o| o.id == id)
-            .map(|o| (o.id, o.anchor, o.on_select.clone()))
+            .map(|o| (o.id, o.anchor, o.keep.clone(), o.on_select.clone()))
     }) else {
         return;
     };
     let m = w.global::<Menu>();
     if m.get_items().row_count() != items.len() {
-        return place(w, id, anchor, items, f);
+        return place(w, id, anchor, items, keep, f);
     }
-    m.set_scrolls(natural_height(&items) > MAX_H);
+    m.set_scrolls(natural_height(&items) > m.get_max_h());
     m.set_items(ModelRc::new(VecModel::from(items)));
 }
 
@@ -175,22 +216,27 @@ fn place(
     id: &'static str,
     anchor: [f32; 4],
     items: Vec<MenuItem>,
+    keep: Keep,
     on_select: OnSelect,
 ) {
     close(w);
     let m = w.global::<Menu>();
     m.set_owner(id.into());
     let n = items.len();
-    m.set_scrolls(natural_height(&items) > MAX_H);
+    let view = w.window().size().to_logical(w.window().scale_factor());
+    let est = (n.max(1) as f32 * 36.0 + 16.0).min(max_h(w, id));
+    let bottom = anchor[1] + anchor[3];
+    let bar = if id == "track" { w.get_player_h() } else { 0.0 };
+    let (below, above) = (view.height - bar - bottom - 14.0, anchor[1] - 14.0);
+    let drop_up = below < est - 6.0 && (above >= est - 6.0 || above > below);
+    let limit = max_h(w, id).min(if drop_up { above } else { below }).max(72.0);
+    m.set_max_h(limit);
+    m.set_scrolls(natural_height(&items) > limit);
     m.set_items(ModelRc::new(VecModel::from(items)));
     let min_w = anchor[2].max(200.0);
     m.set_min_w(min_w);
     m.set_cur(0);
     m.set_keys(false);
-    let view = w.window().size().to_logical(w.window().scale_factor());
-    let est = (n.max(1) as f32 * 36.0 + 16.0).min(MAX_H);
-    let bottom = anchor[1] + anchor[3];
-    let drop_up = view.height - bottom < est + 8.0;
     let left = anchor[0].min(view.width - panel_w(w, min_w) - 8.0).max(8.0);
     let edge = if drop_up {
         anchor[1] - 6.0
@@ -208,6 +254,7 @@ fn place(
     OPEN.with(|o| {
         *o.borrow_mut() = Some(Open {
             id,
+            keep,
             anchor,
             on_select,
             #[cfg(windows)]
@@ -275,7 +322,7 @@ pub(crate) fn shadow_px(w: usize, h: usize, r: f32, sigma: f32, alpha: f32) -> (
 
 #[cfg(windows)]
 mod mirror {
-    use super::{panel, round_corners, shadow_px, MAX_H, MAX_W, OPEN, WINDOW};
+    use super::{panel, round_corners, shadow_px, MAX_W, OPEN, WINDOW};
     use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{existing, shared, Node};
     use crate::ui::{AppWindow, Theme};
@@ -300,15 +347,16 @@ mod mirror {
         let comp = shared(owner).ok()?;
         let k = w.window().scale_factor();
         let size = w.window().size();
+        let max_h = w.global::<crate::ui::Menu>().get_max_h();
         let x0 = (left * k).round().max(0.0) as usize;
         let x1 = (((left + MAX_W) * k).round() as usize).min(size.width as usize);
         let e = (edge * k).round().max(0.0) as usize;
         let (y0, y1) = if drop_up {
-            (e.saturating_sub((MAX_H * k).round() as usize), e)
+            (e.saturating_sub((max_h * k).round() as usize), e)
         } else {
             (
                 e,
-                (e + (MAX_H * k).round() as usize).min(size.height as usize),
+                (e + (max_h * k).round() as usize).min(size.height as usize),
             )
         };
         if x1 <= x0 || y1 <= y0 {

@@ -341,6 +341,18 @@ fn shelf_from(s: &Value, key: String) -> ShelfData {
     }
 }
 
+pub fn refilter() {
+    let keep = zp::filters::Keep::now();
+    STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        for s in &mut st.shelves {
+            s.items.retain(|t| keep.track(t, None));
+        }
+        st.shelves.retain(|s| !s.items.is_empty());
+    });
+    MODEL.with(|m| m.set_vec(STATE.with(|s| s.borrow().shelves.iter().map(row_of).collect::<Vec<Shelf>>())));
+}
+
 fn show(
     sections: Vec<Value>,
     quick: Vec<Value>,
@@ -634,6 +646,16 @@ fn on_hide(i: usize) {
             m.remove(i);
         }
     });
+}
+
+pub fn track_at(i: usize, j: usize) -> Option<Value> {
+    STATE
+        .with(|st| {
+            let st = st.borrow();
+            let s = st.shelves.get(i)?;
+            s.items.get(s.start + j).cloned()
+        })
+        .filter(crate::trackmenu::is_track)
 }
 
 fn on_open(i: usize, j: usize, play: bool) {

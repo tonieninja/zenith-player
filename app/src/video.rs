@@ -25,6 +25,13 @@ pub(crate) struct St {
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
     static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+    static TRASH: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
+fn discard(path: PathBuf) {
+    if std::fs::remove_file(&path).is_err() && path.exists() {
+        TRASH.with(|t| t.borrow_mut().push(path));
+    }
 }
 
 fn tr(key: &str) -> String {
@@ -77,7 +84,7 @@ pub fn choose(video: bool) {
         return;
     }
     if video {
-        if ST.with(|s| s.borrow().shown || s.borrow().wanted == id) {
+        if !cfg!(windows) || ST.with(|s| s.borrow().shown || s.borrow().wanted == id) {
             return;
         }
         if !plugin_on() {
@@ -118,7 +125,7 @@ fn find_twin(song: Value) {
     let task = zp::rt::spawn(zp::innertube::video_twin_native(id.clone(), title, artist));
     let _ = slint::spawn_local(async move {
         let got = task.await.ok().and_then(Result::ok).flatten();
-        if track()["id"].as_str() != Some(id.as_str()) {
+        if track()["id"].as_str() != Some(id.as_str()) || ST.with(|s| s.borrow().wanted != id) {
             return;
         }
         let Some(video) = got else {
@@ -175,12 +182,14 @@ fn paint() {
 
 pub fn sync() {
     let Some(w) = window() else { return };
+    TRASH.with(|t| t.borrow_mut().retain(|p| std::fs::remove_file(p).is_err() && p.exists()));
     let cur = track();
     let id = cur["id"].as_str().unwrap_or("").to_string();
     let snap = headless::shown_snapshot();
     let on_player = w.global::<Nav>().get_tab() == "player";
     let casting = zp::cast_live().is_some();
-    let want = plugin_on()
+    let want = cfg!(windows)
+        && plugin_on()
         && crate::playerview::video_id(&id)
         && on_player
         && crate::engine::visible()
@@ -203,14 +212,14 @@ pub fn sync() {
         }
         let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, _)| *f != id || better));
         if let Some((_, path)) = stale {
-            let _ = std::fs::remove_file(path);
+            discard(path);
         }
         if !wanted && (snap.paused || snap.t < 4.0) {
             paint();
             return;
         }
         let px = (w.global::<Playing>().get_video_tile_h() * w.window().scale_factor()) as f64;
-        let height = if cinema { CINEMA_HEIGHT } else { video_height(px) };
+        let height = if cinema { CINEMA_HEIGHT } else { video_height(px).min(CINEMA_HEIGHT) };
         let gen = ST.with(|s| {
             let mut s = s.borrow_mut();
             s.asked = id.clone();
@@ -222,18 +231,13 @@ pub fn sync() {
             paint();
             return;
         }
-        if !cfg!(windows) {
-            imp::start(gen, "");
-            paint();
-            return;
-        }
         ST.with(|s| s.borrow_mut().height = height);
         let path = temp_path(gen);
         let task = zp::rt::spawn(zp::stream::zvideo_file(id.clone(), height, path.clone()));
         let _ = slint::spawn_local(async move {
             let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
             if ST.with(|s| s.borrow().gen != gen) || !matches!(got, Ok(true)) {
-                let _ = std::fs::remove_file(&path);
+                discard(path.clone());
             }
             if ST.with(|s| s.borrow().gen != gen) {
                 return;
@@ -246,7 +250,8 @@ pub fn sync() {
                 Ok(false) => no_picture(&id),
                 Err(e) => {
                     zp::diag::warn(format!("[native] wideo: {e}"));
-                    no_picture(&id);
+                    ST.with(|s| s.borrow_mut().wanted.clear());
+                    paint();
                 }
             }
         });
@@ -410,19 +415,24 @@ mod imp {
     fn decode(gen: u64, path: &str, stop: &AtomicBool, size: &AtomicU64) {
         // SAFETY: COM i Media Foundation tylko na tym wątku
         unsafe {
-            if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
-                return;
-            }
-            if MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
-                if let Err(e) = run(gen, path, stop, size) {
-                    if !stop.load(Ordering::Relaxed) {
-                        zenith_player_lib::diag::warn(format!("[native] wideo: {e}"));
-                        let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Failed));
-                    }
+            let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+            let result = match com && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
+                true => {
+                    let r = run(gen, path, stop, size);
+                    let _ = MFShutdown();
+                    r
                 }
-                let _ = MFShutdown();
+                false => Err(windows::core::Error::from_thread()),
+            };
+            if com {
+                CoUninitialize();
             }
-            CoUninitialize();
+            if let Err(e) = result {
+                if !stop.load(Ordering::Relaxed) {
+                    zenith_player_lib::diag::warn(format!("[native] wideo: {e}"));
+                    let _ = slint::invoke_from_event_loop(move || on_event(gen, Ev::Failed));
+                }
+            }
         }
     }
 
@@ -479,7 +489,9 @@ mod imp {
                     .ok()
                     .map(|_| std::ptr::read_unaligned(area.as_ptr().cast::<MFVideoArea>()))
                     .map(|a| (a.OffsetX.value.max(0) as usize, a.OffsetY.value.max(0) as usize, a.Area.cx as usize, a.Area.cy as usize))
-                    .filter(|(x, y, w, h)| *w > 0 && *h > 0 && x + w <= vw && y + h <= vh)
+                    .filter(|(x, y, w, h)| {
+                        *w > 0 && *h > 0 && x.checked_add(*w).is_some_and(|e| e <= vw) && y.checked_add(*h).is_some_and(|e| e <= vh)
+                    })
                     .unwrap_or((0, 0, vw, vh));
                 let stride = cur.GetUINT32(&MF_MT_DEFAULT_STRIDE).map_or(vw as i32, |s| s as i32);
                 let hd = cur.GetUINT32(&MF_MT_YUV_MATRIX).map_or(vh >= 720, |m| m == MFVideoTransferMatrix_BT709.0 as u32);
@@ -490,6 +502,7 @@ mod imp {
             let mut pending: Option<(f64, IMFSample)> = None;
             let mut last = 0.0;
             let mut aimed: Option<f64> = None;
+            let queued = Arc::new(AtomicBool::new(false));
             while !stop.load(Ordering::Relaxed) {
                 let snap = headless::shown_snapshot();
                 let a = snap.t;
@@ -503,6 +516,7 @@ mod imp {
                         if a < last - AHEAD {
                             seek(&reader, a)?;
                             aimed = Some(a);
+                            last = a;
                         } else {
                             std::thread::sleep(Duration::from_millis(100));
                         }
@@ -522,6 +536,7 @@ mod imp {
                 if behind || t - a > AHEAD {
                     seek(&reader, a)?;
                     aimed = Some(a);
+                    last = a;
                     pending = None;
                     continue;
                 }
@@ -536,6 +551,9 @@ mod imp {
                     continue;
                 }
                 aimed = None;
+                if queued.load(Ordering::Acquire) {
+                    continue;
+                }
                 let packed = size.load(Ordering::Relaxed);
                 let target = match ((packed >> 32 & 0x7fff_ffff) as usize, (packed & 0xffff_ffff) as usize) {
                     _ if packed & CONTAIN != 0 => None,
@@ -544,7 +562,15 @@ mod imp {
                 };
                 let part = crop(fmt.shown, target);
                 let px = frame(&sample, &fmt, part)?;
-                let _ = slint::invoke_from_event_loop(move || show(gen, px, part.2 as i32, part.3 as i32));
+                if px.is_empty() {
+                    continue;
+                }
+                queued.store(true, Ordering::Release);
+                let done = queued.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    show(gen, px, part.2 as i32, part.3 as i32);
+                    done.store(false, Ordering::Release);
+                });
             }
             Ok(())
         }
@@ -564,19 +590,26 @@ mod imp {
                 1 => sample.GetBufferByIndex(0)?,
                 _ => sample.ConvertToContiguousBuffer()?,
             };
-            let (mut scan0, mut pitch) = (std::ptr::null_mut::<u8>(), 0i32);
+            let (mut scan0, mut pitch, mut len) = (std::ptr::null_mut::<u8>(), 0i32, None);
             let two = buf.cast::<IMF2DBuffer>().ok();
             match &two {
                 Some(b) => b.Lock2D(&mut scan0, &mut pitch)?,
                 None => {
-                    buf.Lock(&mut scan0, None, None)?;
+                    let mut n = 0u32;
+                    buf.Lock(&mut scan0, None, Some(&mut n))?;
                     pitch = f.stride.abs();
+                    len = Some(n as usize);
                 }
             }
+            let fits = pitch > 0
+                && cx + cw <= pitch as usize
+                && cy + ch <= f.vh
+                && len.is_none_or(|n| n >= pitch as usize * f.vh * 3 / 2);
             let pitch = pitch as usize;
-            let uv = scan0.add(pitch * f.vh);
-            let mut out = Vec::with_capacity(cw * ch);
-            for y in cy..cy + ch {
+            let mut out = Vec::with_capacity(if fits { cw * ch } else { 0 });
+            let rows = if fits { cy..cy + ch } else { 0..0 };
+            let uv = scan0.add(if fits { pitch * f.vh } else { 0 });
+            for y in rows {
                 let (luma, chroma) = (scan0.add(y * pitch), uv.add(y / 2 * pitch));
                 for x in cx..cx + cw {
                     let c = chroma.add(x & !1);

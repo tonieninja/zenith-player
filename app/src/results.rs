@@ -113,6 +113,10 @@ fn scale() -> f32 {
     f
 }
 
+pub fn refilter() {
+    with_window(render);
+}
+
 fn render(w: &AppWindow) {
     let r = w.global::<Results>();
     let px = (50.0 * scale()).round().max(1.0) as u32;
@@ -447,6 +451,10 @@ fn load_more() {
             _ => {}
         }
     });
+}
+
+pub fn track_at(i: usize) -> Option<Value> {
+    ST.with(|st| st.borrow().shown.get(i).cloned()).filter(crate::trackmenu::is_track)
 }
 
 fn open_row(i: usize, play: bool) {

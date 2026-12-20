@@ -1,5 +1,9 @@
 use super::*;
 
+pub fn song_tweaks_reload() {
+    zaudio_song_tweaks(tweaks_from_prefs());
+}
+
 #[tauri::command]
 pub fn zaudio_song_tweaks(songs: HashMap<String, SongTweak>) {
     let songs = songs.into_iter().map(|(id, t)| (id, t.checked()));

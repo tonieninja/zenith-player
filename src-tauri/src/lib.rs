@@ -40,6 +40,7 @@ mod known;
 mod lastfm;
 mod library;
 pub mod release_check;
+pub use audio_export::{downloads_export, Format as ExportFormat};
 pub use auth_store::{
     accounts_native as accounts, forget_native as account_forget,
     forget_ytm_session_file as forget_session_file, import_cookies as login_cookies,
@@ -57,7 +58,10 @@ pub use browser_cookies::{
 };
 pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
 pub use diag::Level as LogLevel;
-pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
+pub use downloads::{
+    downloads_add, downloads_clear, downloads_delete, downloads_list, downloads_open_native,
+    DownloadMeta,
+};
 pub use export_file::playlist_file;
 pub use karaoke::{
     install_model as karaoke_install_native, remove_all as karaoke_remove_all,
@@ -71,8 +75,8 @@ pub use lastfm::{
 };
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
-    lib_collections, lib_query, lib_tags, local_offset, today_local, Query as LibQuery,
-    TrackIn as LibTrackIn,
+    lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_offset, today_local,
+    Query as LibQuery, TrackIn as LibTrackIn,
 };
 pub use link_import::playlist_import_link_native;
 pub use listenbrainz::{
@@ -82,6 +86,7 @@ pub use local_api::{local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
     local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
 };
+pub use local_tags::{local_tags, local_tags_save, Tags as FileTags};
 pub use login_nav::{
     decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
     NavDecision as LoginNav,
@@ -105,6 +110,7 @@ pub use remote::{
 pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
+pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
 pub use smart::Rule as SmartRule;
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
