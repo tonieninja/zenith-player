@@ -95,8 +95,8 @@ async fn reply(res: reqwest::Response) -> Result<Value, String> {
 
 #[derive(Serialize)]
 pub struct ListenbrainzStatus {
-    user: Option<String>,
-    server: Option<String>,
+    pub user: Option<String>,
+    pub server: Option<String>,
 }
 
 fn status_of(c: &Creds) -> ListenbrainzStatus {

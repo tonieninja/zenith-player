@@ -1,11 +1,23 @@
 // Ustawienia jak SettingsPage.tsx i settings.css: przyklejony bok z wyszukiwarką i działami, po prawej karty wierszy.
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
+import { Tr, Keys } from "shell.slint";
 import { Menu } from "menu.slint";
 import { Icon, PageScroll } from "feed.slint";
 import { Switch } from "queue.slint";
 import { StepSlider } from "effects.slint";
 import { LibChipView } from "library.slint";
+
+// .palette-tile: pasek barwa | przyciski | akcent albo sam podpis
+export struct SetTile {
+    name: string,
+    a: color,
+    b: color,
+    c: color,
+    swatch: bool,
+    on: bool,
+    // kind 11: okładka wykonawcy
+    img: image,
+}
 
 // pozycja .local-files-folder pod wierszem: nazwa, dopisek z prawej i przycisk
 export struct SetItem {
@@ -40,8 +52,16 @@ export struct SetRow {
     step: int,
     // korektor (kind 7): 15 pasm w dB
     levels: [int],
+    // .app-icon-control > img: 32 px przed przyciskami (kind 3)
+    icon: image,
+    // .setting-avatar: icon jako okrągły awatar 36 px przed tekstem
+    lead: bool,
+    // pole z ukrytym tekstem (token, sekret)
+    password: bool,
     // .local-files-row: lista pod opisem (ukryte utwory i półki, foldery)
     items: [SetItem],
+    // kind 10: siatka kafelków (.palette-grid)
+    tiles: [SetTile],
     // 1: wiersz panelu opcji (.setting-options) pod rozwiniętym wierszem; first/last domykają tło panelu
     sub: int,
     first: bool,
@@ -129,6 +149,13 @@ component NavItem inherits Rectangle {
 // .settings-search: 40 px, ikona lupy, pole 13 px i krzyżyk czyszczący
 component SearchField inherits Rectangle {
     height: 40px;
+    property <int> find-rev: Keys.find-rev;
+    changed find-rev => {
+        if Keys.find-in == "settings" {
+            input.focus();
+            input.select-all();
+        }
+    }
     border-radius: 12px * Theme.round;
     border-width: 1px;
     border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
@@ -194,6 +221,33 @@ component SearchField inherits Rectangle {
                 input.focus();
             }
         }
+    }
+}
+
+// .lyrics-source-star / .lyrics-source-move: 26 px, ikona 14 px, tło dopiero pod kursorem
+component SourceBtn inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.ink-a(0.45 + Theme.text-boost);
+    in property <string> label;
+    callback clicked();
+    width: 26px;
+    height: 26px;
+    border-radius: 7px * Theme.round;
+    background: ta.has-hover && root.enabled ? Theme.ink-a(0.08) : transparent;
+    opacity: root.enabled ? 1 : 0.25;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    Icon {
+        size: 14px;
+        source: root.icon;
+        colorize: ta.has-hover && root.enabled ? Theme.text-primary : root.tint;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.clicked(); }
     }
 }
 
@@ -279,6 +333,7 @@ component SelectBox inherits Rectangle {
 component RowInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
+    in property <bool> password;
     callback edited(string);
     callback accepted();
     height: Theme.lh(13px) + 18px + 2px;
@@ -305,6 +360,7 @@ component RowInput inherits Rectangle {
         height: parent.height;
         text: root.value;
         single-line: true;
+        input-type: root.password ? InputType.password : InputType.text;
         font-size: 13px;
         font-weight: Theme.fw-semi;
         color: Theme.text-primary;
@@ -377,17 +433,31 @@ component RowView inherits Rectangle {
     property <length> top: !root.sub ? 13px : item.first ? 14px : 7px;
     property <length> bottom: !root.sub ? 13px : item.last ? 30px : 7px;
     property <length> gap-x: root.sub ? 16px : 20px;
-    property <length> name-h: item.name != "" ? name.preferred-height : 0;
+    // kod QR (kind 8) nosi nazwę tylko dla czytnika ekranu
+    property <length> name-h: item.name != "" && item.kind != 8 ? name.preferred-height : 0;
+    property <length> icon-w: item.kind == 3 && !item.lead && item.icon.width > 0 ? 32px + 8px : 0;
+    property <length> lead-w: item.lead ? 36px + 12px : 0;
     property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
     property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < 240px;
-    property <length> text-w: root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x;
+    property <length> text-w: (root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x) - root.lead-w;
     property <length> text-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
     // .eq-bands: 10 px nad, 4 px pod; kolumna to dB, 6 px, suwak 128 px, 6 px, Hz
-    property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : 0;
+    property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : item.kind == 8 ? 188px : item.kind == 9 ? 26px
+        : item.kind == 10 ? 16px + root.tile-rows * 40px + (root.tile-rows - 1) * 8px
+        : item.kind == 11 ? 8px + root.taste-rows * root.taste-h + (root.taste-rows - 1) * 12px : 0;
+    property <int> taste-cols: max(1, floor((root.width - 2 * root.left + 12px) / 108px));
+    property <int> taste-rows: ceil(item.tiles.length / root.taste-cols);
+    property <length> taste-w: (root.width - 2 * root.left - (root.taste-cols - 1) * 12px) / root.taste-cols;
+    // dwie linie podpisu 12 px pod okładką
+    property <length> taste-h: 8px + 72px + 6px + 2 * Theme.lh(12px) + 8px;
+    // repeat(auto-fill, minmax(168px, 1fr)), odstęp 8 px
+    property <int> tile-cols: max(1, floor((root.width - 2 * root.left + 8px) / 176px));
+    property <int> tile-rows: ceil(item.tiles.length / root.tile-cols);
+    property <length> tile-w: (root.width - 2 * root.left - (root.tile-cols - 1) * 8px) / root.tile-cols;
     // przycisk pozycji: RowButton (12,5 px, 8 px w pionie, obwódka) plus 4 px dookoła
     property <length> item-h: Theme.lh(12.5px) + 18px + 8px;
     property <length> list-h: item.items.length > 0 ? 8px + item.items.length * (root.item-h + 8px) - 8px : 0;
-    property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h));
+    property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h, root.lead-w > 0 ? 36px : 0));
     // .plugin-setting-row: align-items center, więc krótki podpis stoi na wysokości kontrolki
     // lista pozycji leży pod opisem, więc tekst i kontrolki środkują się nad nią
     property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2 : root.top;
@@ -413,8 +483,29 @@ component RowView inherits Rectangle {
         opacity: root.found ? 0 : 1;
         animate opacity { delay: 960ms; duration: 1440ms; easing: ease-out; }
     }
-    open-area := TouchArea {
+    if item.lead: Rectangle {
         x: root.left;
+        y: root.text-y + (root.text-h - 36px) / 2;
+        width: 36px;
+        height: 36px;
+        border-radius: 18px;
+        clip: true;
+        background: Theme.ink-a(0.08);
+        if item.icon.width > 0: Image {
+            width: 100%;
+            height: 100%;
+            source: item.icon;
+            image-fit: cover;
+        }
+        if item.icon.width == 0: Image {
+            width: 100%;
+            height: 100%;
+            source: @image-url("icons/circle-user.svg");
+            colorize: Theme.text-muted;
+        }
+    }
+    open-area := TouchArea {
+        x: root.left + root.lead-w;
         y: root.text-y;
         width: root.text-w;
         height: root.text-h;
@@ -423,8 +514,8 @@ component RowView inherits Rectangle {
         clicked => { Settings.expand(item.id); }
     }
     name := Text {
-        visible: item.name != "";
-        x: root.left;
+        visible: item.name != "" && item.kind != 8;
+        x: root.left + root.lead-w;
         y: root.text-y;
         width: root.text-w;
         text: item.name;
@@ -436,7 +527,7 @@ component RowView inherits Rectangle {
         wrap: word-wrap;
     }
     if item.tag != "": Rectangle {
-        x: root.left + min(name.preferred-width, root.text-w) + 8px;
+        x: root.left + root.lead-w + min(name.preferred-width, root.text-w) + 8px;
         y: root.text-y + (Theme.lh(14.5px) - self.height) / 2 + 1px;
         width: tag.preferred-width + 16px;
         height: Theme.lh(11px) + 2px;
@@ -451,9 +542,10 @@ component RowView inherits Rectangle {
             vertical-alignment: center;
         }
     }
+    // kind 9 niesie w desc tylko podpis przycisku „w dół” dla czytnika ekranu
     desc := Text {
-        visible: item.desc != "";
-        x: root.left;
+        visible: item.desc != "" && item.kind != 9;
+        x: root.left + root.lead-w;
         y: root.text-y + root.name-h + (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0);
         width: root.text-w;
         text: item.desc;
@@ -498,6 +590,168 @@ component RowView inherits Rectangle {
                     clicked => { Settings.item(item.id, n); }
                 }
             }
+        }
+    }
+    if item.kind == 10: Rectangle {
+        for tile[n] in item.tiles: Rectangle {
+            x: root.left + mod(n, root.tile-cols) * (root.tile-w + 8px);
+            y: root.top + 4px + floor(n / root.tile-cols) * 48px;
+            width: root.tile-w;
+            height: 40px;
+            border-radius: 10px * Theme.round;
+            border-width: tile.on ? 2px : 1px;
+            border-color: tile.on ? Theme.accent-1 : Theme.ink-a(0.12);
+            background: tile-ta.has-hover ? Theme.ink-a(0.08) : Theme.ink-a(0.04);
+            accessible-role: button;
+            accessible-checked: tile.on;
+            accessible-label: tile.name;
+            accessible-action-default => { Settings.item(item.id, n); }
+            HorizontalLayout {
+                padding-left: tile.swatch ? 8px : 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                if tile.swatch: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 40px;
+                        height: 26px;
+                        border-radius: 7px * Theme.round;
+                        clip: true;
+                        // linear-gradient(100deg, barwa 34%, przyciski 34–67%, akcent): ostre granice pasów
+                        background: @linear-gradient(100deg, tile.a 0%, tile.a 34%, tile.b 34%, tile.b 67%, tile.c 67%, tile.c 100%);
+                    }
+                }
+                Text {
+                    text: tile.name;
+                    font-size: 13px;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            tile-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
+    }
+    // .taste-grid: auto-fill minmax(96px, 1fr), odstęp 12 px; okrągła okładka 72 px i podpis pod nią
+    if item.kind == 11: Rectangle {
+        for tile[n] in item.tiles: Rectangle {
+            x: root.left + mod(n, root.taste-cols) * (root.taste-w + 12px);
+            y: root.top + 4px + floor(n / root.taste-cols) * (root.taste-h + 12px);
+            width: root.taste-w;
+            height: root.taste-h;
+            border-radius: 12px * Theme.round;
+            border-width: 2px;
+            border-color: tile.on ? Theme.accent-1 : transparent;
+            background: taste-ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            accessible-role: button;
+            accessible-checked: tile.on;
+            accessible-label: tile.name;
+            accessible-action-default => { Settings.item(item.id, n); }
+            Rectangle {
+                x: (parent.width - 72px) / 2;
+                y: 8px;
+                width: 72px;
+                height: 72px;
+                border-radius: 36px;
+                clip: true;
+                background: Theme.ink-a(0.06);
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: tile.img;
+                    image-fit: cover;
+                }
+            }
+            Text {
+                x: 4px;
+                y: 8px + 72px + 6px;
+                width: parent.width - 8px;
+                height: parent.height - self.y - 8px;
+                text: tile.name;
+                font-size: 12px;
+                color: tile.on ? Theme.text-primary : Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            taste-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Settings.item(item.id, n); }
+            }
+        }
+    }
+    // .lyrics-source-row: gwiazdka, miejsce, nazwa, w górę, w dół, przełącznik; wyłączone źródło przygaszone
+    if item.kind == 9: HorizontalLayout {
+        x: root.left - 8px;
+        y: root.top;
+        width: root.width - 2 * root.left + 16px;
+        height: 26px;
+        spacing: 8px;
+        SourceBtn {
+            icon: item.primary ? @image-url("icons/star-fill.svg") : @image-url("icons/star.svg");
+            tint: item.primary ? Theme.warn : Theme.ink-a(0.45 + Theme.text-boost);
+            label: item.button;
+            clicked => { Settings.press(item.id, 1); }
+        }
+        Text {
+            width: 18px;
+            text: item.step + 1;
+            font-size: 11px;
+            color: Theme.ink-a(0.4 + Theme.text-boost);
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            opacity: item.on ? 1 : 0.4;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: item.value;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+            opacity: item.on ? 1 : 0.4;
+        }
+        SourceBtn {
+            icon: @image-url("icons/chevron-up.svg");
+            enabled: item.step > 0;
+            label: item.button-2;
+            clicked => { Settings.press(item.id, 2); }
+        }
+        SourceBtn {
+            icon: @image-url("icons/chevron-down.svg");
+            enabled: item.step < item.steps - 1;
+            label: item.desc;
+            clicked => { Settings.press(item.id, 3); }
+        }
+        VerticalLayout {
+            alignment: center;
+            Switch {
+                on: item.on;
+                toggled => { Settings.toggle(item.id); }
+            }
+        }
+    }
+    // .remote-qr: biała karta 180 px z kodem QR
+    if item.kind == 8: Rectangle {
+        x: root.left;
+        y: root.top;
+        width: 188px;
+        height: 188px;
+        border-radius: 10px * Theme.round;
+        background: white;
+        Image {
+            x: 4px;
+            y: 4px;
+            width: 180px;
+            height: 180px;
+            source: item.icon;
+            image-rendering: pixelated;
+            accessible-role: image;
+            accessible-label: item.name;
         }
     }
     if item.kind == 7: HorizontalLayout {
@@ -564,7 +818,7 @@ component RowView inherits Rectangle {
             : item.kind == 1 ? 44px
             : item.kind == 2 ? sel.width
             : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? min(200px, root.width * 45%) : btn.width)
-                + (item.button-2 != "" ? 10px + btn2.width : 0)
+                + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w
             : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
             : item.kind == 6 ? always.preferred-width : 0;
         height: item.unavailable ? 0
@@ -586,10 +840,18 @@ component RowView inherits Rectangle {
                 Settings.select(item.id, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
             }
         }
+        if root.icon-w > 0: Image {
+            x: 0;
+            y: (parent.height - 32px) / 2;
+            width: 32px;
+            height: 32px;
+            source: item.icon;
+            image-fit: contain;
+        }
         // kind 5: przycisk za polem (proxy: Zapisz albo Uruchom ponownie)
         btn2 := RowButton {
             visible: !item.unavailable && (item.kind == 3 || item.kind == 5) && item.button-2 != "";
-            x: item.kind == 5 ? parent.width - self.width : 0;
+            x: item.kind == 5 ? parent.width - self.width : root.icon-w;
             disabled: item.kind == 5 && item.disabled;
             text: item.button-2;
             clicked => { Settings.press(item.id, 2); }
@@ -627,6 +889,7 @@ component RowView inherits Rectangle {
             width: min(200px, root.width * 45%);
             value: item.value;
             placeholder: item.button;
+            password: item.password;
             edited(t) => { Settings.text(item.id, t); }
             accepted => { Settings.press(item.id, 1); }
         }

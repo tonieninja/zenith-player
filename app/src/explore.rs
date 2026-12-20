@@ -619,7 +619,7 @@ pub fn open(w: &AppWindow, entry: &str) {
 }
 
 fn sections_of(v: &Value) -> Vec<Value> {
-    stable(v.as_array().map_or(&[][..], Vec::as_slice))
+    zp::filters::Keep::now().sections(stable(v.as_array().map_or(&[][..], Vec::as_slice)))
 }
 
 fn show_explore(w: &AppWindow, res: Result<Value, String>) {

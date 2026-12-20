@@ -84,6 +84,15 @@ pub fn decide(url: &url::Url) -> NavDecision {
     }
 }
 
+/// decide dla adresu jako tekstu (okno natywne); adres, którego nie da się odczytać, jest blokowany.
+pub fn decide_str(url: &str) -> NavDecision {
+    url::Url::parse(url).map_or(NavDecision::Block, |u| decide(&u))
+}
+
+pub fn is_finish_str(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| is_finish_page(&u))
+}
+
 pub fn is_finish_page(url: &url::Url) -> bool {
     if url.scheme() != "https" {
         return false;

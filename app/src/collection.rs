@@ -19,6 +19,8 @@ const GUEST_KEY: &str = "zenith_guest_library";
 /// Utwór listy jako zwarty JSON: długa playlista w `Value` zajmowała kilka razy więcej pamięci.
 struct Row {
     json: Box<str>,
+    id: Box<str>,
+    explicit: bool,
     title: Box<str>,
     artist: Box<str>,
     album: Box<str>,
@@ -30,6 +32,8 @@ impl Row {
         let s = |k: &str| t[k].as_str().unwrap_or("").into();
         Row {
             json: t.to_string().into(),
+            id: s("id"),
+            explicit: t["explicit"] == true,
             title: s("title"),
             artist: s("artist"),
             album: s("album"),
@@ -515,11 +519,17 @@ fn sort_label(by: By, album: bool) -> String {
 }
 
 /// sortList i filterList: brak pola idzie na koniec w obie strony, remis zostawia kolejność listy.
-fn order(rows: &[Row], by: By, desc: bool, query: &str) -> Vec<usize> {
+fn order(rows: &[Row], by: By, desc: bool, query: &str, from: &str) -> Vec<usize> {
     let words: Vec<String> = query.split_whitespace().map(fold).collect();
+    // ukryte w tej playliście, zablokowani wykonawcy i explicit jak trackFilter z collectionPlainId
+    let keep = zp::filters::Keep::now();
+    let from = Some(from.strip_prefix("VL").unwrap_or(from));
     let mut out: Vec<usize> = (0..rows.len())
         .filter(|&i| {
             let r = &rows[i];
+            if !keep.keeps(&r.id, &r.artist, r.explicit, from) {
+                return false;
+            }
             let text = fold(&format!("{} {} {}", r.title, r.artist, r.album));
             words.iter().all(|w| text.contains(w.as_str()))
         })
@@ -581,7 +591,7 @@ fn fold(s: &str) -> String {
 fn reshow(w: &AppWindow, moved: bool) {
     let count = ST.with(|st| {
         let mut st = st.borrow_mut();
-        st.shown = order(&st.rows, st.by, st.desc, &st.query);
+        st.shown = order(&st.rows, st.by, st.desc, &st.query, &st.id);
         st.window = (usize::MAX, 0);
         st.shown.len()
     });
@@ -730,7 +740,7 @@ fn tracks(filtered: bool) -> Vec<Value> {
         let st = st.borrow();
         let ids = match filtered {
             true => st.shown.clone(),
-            false => order(&st.rows, st.by, st.desc, ""),
+            false => order(&st.rows, st.by, st.desc, "", &st.id),
         };
         ids.iter().map(|&i| st.rows[i].value()).collect()
     })
@@ -1259,11 +1269,11 @@ mod tests {
             row("a", "X", 200.0),
             row("c", "Y", 100.0),
         ];
-        assert_eq!(order(&rows, By::Time, false, ""), vec![2, 1, 0]);
-        assert_eq!(order(&rows, By::Time, true, ""), vec![1, 2, 0]);
-        assert_eq!(order(&rows, By::Title, false, ""), vec![1, 0, 2]);
-        assert_eq!(order(&rows, By::Order, true, ""), vec![2, 1, 0]);
-        assert_eq!(order(&rows, By::Order, false, "beyonce"), vec![0]);
+        assert_eq!(order(&rows, By::Time, false, "", ""), vec![2, 1, 0]);
+        assert_eq!(order(&rows, By::Time, true, "", ""), vec![1, 2, 0]);
+        assert_eq!(order(&rows, By::Title, false, "", ""), vec![1, 0, 2]);
+        assert_eq!(order(&rows, By::Order, true, "", ""), vec![2, 1, 0]);
+        assert_eq!(order(&rows, By::Order, false, "beyonce", ""), vec![0]);
     }
 
     #[test]

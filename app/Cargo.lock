@@ -10197,6 +10197,7 @@ version = "5.0.0"
 dependencies = [
  "arboard",
  "global-hotkey",
+ "gtk",
  "i-slint-backend-winit",
  "i-slint-core",
  "image",
@@ -10210,6 +10211,7 @@ dependencies = [
  "unicode-normalization",
  "windows 0.62.2",
  "winit",
+ "wry",
  "zenith-player",
 ]
 

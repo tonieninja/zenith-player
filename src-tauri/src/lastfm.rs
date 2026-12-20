@@ -129,10 +129,10 @@ async fn call(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LastfmStatus {
-    configured: bool,
-    user: Option<String>,
-    pending: bool,
-    service: &'static str,
+    pub configured: bool,
+    pub user: Option<String>,
+    pub pending: bool,
+    pub service: &'static str,
 }
 
 fn status_of(c: &Creds) -> LastfmStatus {

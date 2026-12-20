@@ -1,6 +1,6 @@
 // Pole wyszukiwania z paska tytułu: SearchBox.tsx, titlebar.css i Search.css.
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
+import { Tr, Keys } from "shell.slint";
 import { Bevel } from "skin.slint";
 
 export struct SuggestRun {
@@ -48,6 +48,13 @@ export global Find {
 export component SearchBox inherits Rectangle {
     property <int> blur-rev: Find.blur-rev;
     changed blur-rev => { input.clear-focus(); }
+    property <int> find-rev: Keys.find-rev;
+    changed find-rev => {
+        if Keys.find-in == "search" {
+            input.focus();
+            input.select-all();
+        }
+    }
     property <bool> lit: area.has-hover || input.has-focus;
     // skórki: bez cienia i podświetlenia pod kursorem; coral i fjord na --fill, pixel i contrast na --bg
     property <string> skin: Theme.skin;
@@ -142,6 +149,7 @@ export component SearchBox inherits Rectangle {
                     if e.text == Key.Escape {
                         if !Find.key("esc") {
                             self.clear-focus();
+                            Keys.home-rev += 1;
                         }
                         return accept;
                     }

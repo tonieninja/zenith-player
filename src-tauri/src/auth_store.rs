@@ -352,6 +352,22 @@ pub async fn sync_ytm_auth_to_main(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     main_window_only(&webview)?;
+    persist_native()?;
+    if JAR_KEPT.swap(false, Ordering::SeqCst) {
+        let app2 = app.clone();
+        let _ = crate::rt::spawn_blocking(move || {
+            with_webview_on_main(&app2, |app| {
+                wipe_webview_auth_cookies(app);
+                Ok(())
+            })
+        })
+        .await;
+    }
+    Ok(())
+}
+
+/// Zapis bieżącej sesji do pliku (persist_ytm_session bez słoika WebView).
+pub fn persist_native() -> Result<(), String> {
     let cookies = session();
     if !has_auth_marker(&cookies) {
         return Err("no auth cookies to save".into());
@@ -367,17 +383,6 @@ pub async fn persist_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
         crate::diag::warn(format!(
             "[zenith] session file not rewritten, it is unchanged: {e}"
         ));
-        return Ok(());
-    }
-    if JAR_KEPT.swap(false, Ordering::SeqCst) {
-        let app2 = app.clone();
-        let _ = crate::rt::spawn_blocking(move || {
-            with_webview_on_main(&app2, |app| {
-                wipe_webview_auth_cookies(app);
-                Ok(())
-            })
-        })
-        .await;
     }
     Ok(())
 }
@@ -432,6 +437,24 @@ pub async fn restore_ytm_session(app: AppHandle, webview: tauri::Webview) -> Res
         adopt(live, who);
         return Ok(true);
     }
+    restore_from_file(&path)
+}
+
+/// restore_ytm_session bez WebView; bez „zapamiętaj logowanie” plik znika jak w clear_ytm_session_store.
+pub fn restore_native(remember: bool) -> Result<bool, String> {
+    let path = session_path()?;
+    if !remember {
+        if path.exists() {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        forget_session();
+        return Ok(false);
+    }
+    restore_from_file(&path)
+}
+
+fn restore_from_file(path: &std::path::Path) -> Result<bool, String> {
+    let path = path.to_path_buf();
     let load_path = if path.exists() {
         path.clone()
     } else {
@@ -611,11 +634,11 @@ static ACCOUNTS: Mutex<Option<Accounts>> = Mutex::new(None);
 
 #[derive(Serialize)]
 pub struct AccountInfo {
-    id: String,
-    name: String,
-    email: String,
-    avatar: String,
-    active: bool,
+    pub id: String,
+    pub name: String,
+    pub email: String,
+    pub avatar: String,
+    pub active: bool,
 }
 
 fn accounts_path() -> Result<PathBuf, String> {
@@ -734,6 +757,10 @@ pub fn accounts_list(webview: tauri::Webview) -> Result<Vec<AccountInfo>, String
     with_accounts(|acc| infos(acc))
 }
 
+pub fn accounts_native() -> Vec<AccountInfo> {
+    with_accounts(|acc| infos(acc)).unwrap_or_default()
+}
+
 /// Zapisuje bieżącą sesję pod kontem z profilu; wołane po każdym wczytaniu profilu.
 #[tauri::command(async)]
 pub fn accounts_remember(
@@ -744,6 +771,10 @@ pub fn accounts_remember(
     persist: bool,
 ) -> Result<String, String> {
     main_window_only(&webview)?;
+    remember_native(&name, &email, &avatar, persist)
+}
+
+pub fn remember_native(name: &str, email: &str, avatar: &str, persist: bool) -> Result<String, String> {
     let cookies = session();
     if !has_auth_marker(&cookies) || name.trim().is_empty() {
         return Err("not signed in".into());
@@ -763,10 +794,23 @@ pub fn accounts_switch(
     persist: bool,
 ) -> Result<(), String> {
     main_window_only(&webview)?;
+    switch_native(&id, persist)?;
+    // nieudane czyszczenie słoika nie cofa przełączenia; spróbuje go następny zapis sesji
+    let wipe = |app: &AppHandle| {
+        wipe_webview_auth_cookies(app);
+        Ok(())
+    };
+    if persist && JAR_KEPT.swap(false, Ordering::SeqCst) && with_webview_on_main(&app, wipe).is_err() {
+        JAR_KEPT.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+}
+
+pub fn switch_native(id: &str, persist: bool) -> Result<(), String> {
     let (cookies, who) = with_accounts(|acc| {
         let a = acc.list.iter().find(|a| a.id == id)?;
         let found = (a.cookies.clone(), a.who.clone());
-        acc.active = Some(id.clone());
+        acc.active = Some(id.to_string());
         Some(found)
     })?
     .ok_or("unknown account")?;
@@ -778,14 +822,6 @@ pub fn accounts_switch(
     if persist {
         let json = serde_json::to_string(&cookies).map_err(|e| e.to_string())?;
         crate::secret_store::write_session(&path, &json)?;
-        // nieudane czyszczenie słoika nie cofa przełączenia; spróbuje go następny zapis sesji
-        let wipe = |app: &AppHandle| {
-            wipe_webview_auth_cookies(app);
-            Ok(())
-        };
-        if JAR_KEPT.swap(false, Ordering::SeqCst) && with_webview_on_main(&app, wipe).is_err() {
-            JAR_KEPT.store(true, Ordering::SeqCst);
-        }
     }
     with_accounts(|acc| save_accounts(acc, persist))?
 }
@@ -815,9 +851,13 @@ pub fn accounts_use_channel(
 #[tauri::command(async)]
 pub fn accounts_forget(webview: tauri::Webview, id: String, persist: bool) -> Result<(), String> {
     main_window_only(&webview)?;
+    forget_native(&id, persist)
+}
+
+pub fn forget_native(id: &str, persist: bool) -> Result<(), String> {
     with_accounts(|acc| {
         acc.list.retain(|a| a.id != id);
-        if acc.active.as_deref() == Some(id.as_str()) {
+        if acc.active.as_deref() == Some(id) {
             acc.active = None;
         }
         save_accounts(acc, persist)
@@ -943,3 +983,20 @@ mod account_tests {
         assert!(!who(10, "").valid());
     }
 }
+
+/// Wylogowanie okna natywnego jak signOut: bieżące konto znika z listy, sesja z pamięci i pliku,
+/// a profil okna logowania z dysku, żeby następne logowanie nie wpuściło od razu tego samego konta.
+pub fn logout_native(persist: bool) {
+    let active = accounts_native().into_iter().find(|a| a.active);
+    if let Some(a) = active {
+        let _ = forget_native(&a.id, persist);
+    }
+    forget_session();
+    let _ = forget_ytm_session_file();
+    if let Ok(dir) = crate::host::data_dir() {
+        let _ = fs::remove_dir_all(dir.join(LOGIN_PROFILE_DIR));
+    }
+}
+
+/// Katalog profilu okna logowania (dane WebView) w katalogu danych.
+pub const LOGIN_PROFILE_DIR: &str = "webview-google-login";

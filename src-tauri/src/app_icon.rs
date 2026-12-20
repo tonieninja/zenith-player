@@ -8,6 +8,28 @@ pub fn custom() -> Option<Vec<u8>> {
     decode(&crate::prefs::value("zenith_app_icon")?)
 }
 
+/// iconFrom z AppearanceSetting.tsx: obraz wpisany w kwadrat 128 px na przezroczystym tle, jako data URL PNG.
+pub fn from_file(path: &std::path::Path) -> Result<String, String> {
+    const SIDE: u32 = 128;
+    let img = image::ImageReader::open(path)
+        .and_then(|r| r.with_guessed_format())
+        .map_err(|e| e.to_string())?
+        .decode()
+        .map_err(|e| e.to_string())?;
+    let fit = img.resize(SIDE, SIDE, image::imageops::FilterType::Lanczos3);
+    let mut canvas = image::RgbaImage::new(SIDE, SIDE);
+    let (x, y) = ((SIDE - fit.width()) / 2, (SIDE - fit.height()) / 2);
+    image::imageops::overlay(&mut canvas, &fit.to_rgba8(), x.into(), y.into());
+    let mut png = Vec::new();
+    canvas
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
+}
+
 fn decode(url: &str) -> Option<Vec<u8>> {
     let data = url.strip_prefix("data:image/png;base64,")?;
     let png = base64::engine::general_purpose::STANDARD

@@ -1,0 +1,10 @@
+// Okno logowania Google: WebView zakrywa całe wnętrze, tło widać tylko do pierwszego obrazu strony.
+export component LoginHost inherits Window {
+    in property <string> title-text;
+    title: root.title-text;
+    preferred-width: 500px;
+    preferred-height: 700px;
+    min-width: 360px;
+    min-height: 480px;
+    background: #0c0e14;
+}

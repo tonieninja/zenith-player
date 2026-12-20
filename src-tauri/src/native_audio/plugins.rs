@@ -27,6 +27,8 @@ struct Listen {
     listened: f64,
     since: Option<Instant>,
     done: bool,
+    // okno natywne nie liczy listy `skip`, więc filtry ocenia silnik (filters.rs)
+    filtered: bool,
 }
 
 #[derive(Default)]
@@ -158,7 +160,7 @@ pub fn sleep_now() -> (Option<String>, u64) {
     (after, ends.saturating_sub(now_ms()).div_ceil(1000))
 }
 
-fn listen_of(track: &Value, playing: bool) -> Listen {
+fn listen_of(track: &Value, playing: bool, from: Option<&str>) -> Listen {
     let s = |k: &str| track[k].as_str().unwrap_or("").to_string();
     Listen {
         id: s("id"),
@@ -172,6 +174,7 @@ fn listen_of(track: &Value, playing: bool) -> Listen {
         duration: track["durationSec"].as_f64().unwrap_or(0.0),
         start_ms: now_ms(),
         since: playing.then(Instant::now),
+        filtered: super::is_headless() && crate::filters::skips(track, from),
         ..Default::default()
     }
 }
@@ -306,9 +309,9 @@ fn announce_track(cfg: &Value, c: &Listen) {
 }
 
 /// Okno właśnie zniknęło: bieżący utwór gra dalej, więc licznik odsłuchu przejmujemy od JS.
-pub fn began(track: &Value, playing: bool) {
+pub fn began(track: &Value, playing: bool, from: Option<&str>) {
     st(|s| {
-        let mut c = listen_of(track, playing);
+        let mut c = listen_of(track, playing, from);
         let h = &s.cfg["handoff"];
         if h["id"].as_str() == Some(c.id.as_str()) {
             c.listened = h["listened"].as_f64().unwrap_or(0.0);
@@ -325,11 +328,14 @@ pub fn began(track: &Value, playing: bool) {
     });
 }
 
-pub fn track_started(track: &Value) {
+pub fn track_started(track: &Value, from: Option<&str>) {
     st(|s| {
         tally(s);
         maybe_scrobble(s);
-        let c = listen_of(track, true);
+        let c = listen_of(track, true, from);
+        if super::is_headless() {
+            crate::filters::ai_tick();
+        }
         announce_track(&s.cfg, &c);
         s.cur = Some(c);
         s.kept.clear();
@@ -397,6 +403,7 @@ pub fn tick(snap: &Snapshot) -> Option<Act> {
                     duration: c.duration,
                     start_ms: now_ms(),
                     since: c.since,
+                    filtered: c.filtered,
                     ..Default::default()
                 };
             }
@@ -424,9 +431,10 @@ fn skip_blocked(s: &mut St) -> Option<Act> {
     if id.is_empty() || s.skipped_for == id {
         return None;
     }
-    let listed = s.cfg["skip"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(id.as_str())));
+    let listed = s.cur.as_ref().is_some_and(|c| c.filtered)
+        || s.cfg["skip"]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(id.as_str())));
     if !listed {
         s.skips = 0;
         return None;

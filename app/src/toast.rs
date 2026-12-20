@@ -408,6 +408,48 @@ mod layers {
     }
 }
 
+/// errorText z i18n/index.ts: znany błąd silnika jako zdanie z tłumaczeń, reszta bez zmian.
+pub fn error_text(raw: &str) -> String {
+    let t = |k: &str| zenith_player_lib::i18n::current().get(k).to_string();
+    let l = raw.to_lowercase();
+    let has = |w: &[&str]| w.iter().any(|x| l.contains(x));
+    let http = l
+        .split("http ")
+        .skip(1)
+        .find_map(|r| r.get(..3).filter(|c| c.bytes().all(|b| b.is_ascii_digit())));
+    if has(&["already downloading"]) {
+        t("errAlreadyDownloading")
+    } else if has(&["downloads limit"]) {
+        t("errDownloadsLimit")
+    } else if has(&["already offline"]) {
+        t("errAlreadyOffline")
+    } else if has(&["no stream", "empty download"]) {
+        t("errNoStream")
+    } else if has(&["cancelled"]) {
+        t("errCancelled")
+    } else if has(&["not a zenith backup"]) {
+        t("errNotBackup")
+    } else if has(&["backup from a newer zenith"]) {
+        t("errNewerBackup")
+    } else if has(&["backup too big"]) {
+        t("errBackupTooBig")
+    } else if has(&["not connected"]) {
+        t("errNotConnected")
+    } else if l.trim() == "session expired" {
+        t("sessionExpired")
+    } else if l.contains("port ") && has(&["10048", "in use", "busy"]) {
+        t("errPortBusy")
+    } else if let Some(code) = http {
+        t("errHttp").replace("{code}", code)
+    } else if has(&["timed out", "timeout", "time out"]) {
+        t("errTimeout")
+    } else if has(&["error sending request", "dns", "connection refused", "network", "offline"]) {
+        t("errNetwork")
+    } else {
+        raw.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

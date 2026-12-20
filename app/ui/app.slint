@@ -5,9 +5,14 @@ export { LyricTile, TextTile } from "tiles.slint";
 import { Menu, MenuItem, MenuLayer } from "menu.slint";
 export { Menu, MenuItem }
 export { Tray } from "tray.slint";
+export { LoginHost } from "login.slint";
+import { Lic, LicenseLayer } from "license.slint";
+export { Lic }
+import { Onb, OnbChoice, OnboardingLayer } from "onboarding.slint";
+export { Onb, OnbChoice }
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
-import { Tr, Nav } from "shell.slint";
+import { Tr, Nav, Keys } from "shell.slint";
 import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
 import { ResultsView, Results, ResultItem } from "results.slint";
@@ -25,7 +30,7 @@ import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
 export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
-export { Now, Brand, Tr, Nav, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Keys, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {
@@ -267,7 +272,13 @@ export component AppWindow inherits Window {
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
     in property <length> sidebar-w: icons ? 80px : clamp(self.width * 18%, 180px, 280px);
-    in property <length> player-h: clamp(self.height * 9%, 80px, 108px);
+    // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
+    in property <length> panel-gap;
+    in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap;
+    property <int> home-rev: Keys.home-rev;
+    changed home-rev => { keys.focus(); }
+    property <int> blur-rev: Find.blur-rev;
+    changed blur-rev => { keys.focus(); }
     // pomiar napisu dla łamania wierszy w Ruście (tytuł karty Głównej ma line-height 1,05)
     in property <string> probe-text;
     in property <length> probe-size: 16px;
@@ -282,23 +293,12 @@ export component AppWindow inherits Window {
         letter-spacing: root.probe-spacing;
     }
 
-    Rectangle {
-        background: @linear-gradient(180deg, Theme.back[0] 0%, Theme.back[1] 25%, Theme.back[2] 50%, Theme.back[3] 75%, Theme.back[4] 100%);
-    }
-    // radialne rozjaśnienia .glass-static-backdrop: promień to procent odległości do najdalszego rogu
     property <length> corner: sqrt(pow(self.width / 1px / 2, 2) + pow(self.height / 1px * 0.82, 2)) * 1px;
     property <length> glow-r1: root.corner * 0.30;
     property <length> glow-r2: root.corner * 0.26;
     property <length> mid-x: root.width / 2;
     property <length> glow-y1: root.height * 0.18;
     property <length> glow-y2: root.height * 0.82;
-    if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
-        background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
-    }
-    if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
-        background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
-    }
-    // :root[data-palette]: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
     property <float> fw: root.width / 1px;
     property <float> fh: root.height / 1px;
     property <length> pal-r1: sqrt(pow(root.fw * 0.88, 2) + pow(root.fh * 0.94, 2)) * 0.44 * 1px;
@@ -313,169 +313,207 @@ export component AppWindow inherits Window {
     property <length> mesh-r2: sqrt(pow(root.fw * 0.82, 2) + pow(root.fh * 0.78, 2)) * 0.38 * 1px;
     property <length> mesh-x2: root.width * 0.82;
     property <length> mesh-y2: root.height * 0.78;
-    if Theme.palette: Rectangle {
-        background: @radial-gradient(circle root.pal-r1 at root.pal-x1 root.pal-y1, Theme.primary.with-alpha(0.2) 0%, Theme.primary.with-alpha(0) 100%);
-    }
-    if Theme.palette: Rectangle {
-        background: @radial-gradient(circle root.pal-r2 at root.pal-x2 root.pal-y2, Theme.accent-2.with-alpha(0.18) 0%, Theme.accent-2.with-alpha(0) 100%);
-    }
-    // has-cover-theme: elipsa poświaty u góry i dwie plamy --theme-mesh
-    if Theme.cover-theme: Image {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        source: Theme.ambient;
-        image-fit: fill;
-    }
-    if Theme.cover-theme: Rectangle {
-        background: @radial-gradient(circle root.mesh-r1 at root.mesh-x1 root.mesh-y1, Theme.mesh-1 0%, Theme.mesh-1.with-alpha(0) 100%);
-    }
-    if Theme.cover-theme: Rectangle {
-        background: @radial-gradient(circle root.mesh-r2 at root.mesh-x2 root.mesh-y2, Theme.mesh-2 0%, Theme.mesh-2.with-alpha(0) 100%);
-    }
-    // skórki fjord i pixel: warstwa .main-column pod widokami
-    MainColumn { sidebar-w: root.sidebar-w; }
-    if Nav.tab == "home": HomeView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "search": ResultsView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "browse": BrowseView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "collection": CollView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "settings": SettingsView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "library": LibraryView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-    }
-    if Nav.tab == "player": PlayerView {
-        x: root.sidebar-w;
-        y: Theme.titlebar-h;
-        width: root.width - root.sidebar-w;
-        height: root.height - Theme.titlebar-h - root.player-h;
-        vw: root.width;
-        vh: root.height;
-        player-h: root.player-h;
-    }
-    // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
     property <length> gap: Theme.skin == "pixel" ? 4px : 0;
-    Sidebar {
-        x: root.gap;
-        y: Theme.titlebar-h + root.gap;
-        width: root.sidebar-w;
-        height: root.height - Theme.titlebar-h - 2 * root.gap;
-    }
-    PlayerBar {
-        x: root.sidebar-w + 2.5 * root.gap;
-        y: root.height - root.player-h - 1.5 * root.gap;
-        width: root.width - root.sidebar-w - 4 * root.gap;
-        height: root.player-h;
-        vw: root.width;
-    }
-    if Theme.skin == "pixel": PixelFrame { sidebar-w: root.sidebar-w; }
-    // nad paskiem odtwarzacza, pod paskiem tytułu (.queue-drawer-backdrop zaczyna się pod nim)
-    if Queue.open: QueueLayer {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        top: Theme.titlebar-h;
-        bottom: root.player-h;
-    }
-    bar := TitleBar {
-        x: 0;
-        y: 0;
-        width: root.width;
-        sidebar-w: root.sidebar-w;
-        is-max: root.is-max;
-        max-hover: root.max-hover;
-        minimize => { root.minimize(); }
-        toggle-maximize => { root.toggle-maximize(); }
-        close-window => { root.close-window(); }
-    }
-    // .effects-panel: 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
-    fx := EffectsPanel {
-        visible: Fx.open;
-        vw: root.width;
-        x: root.width - self.width - max(12px, min(root.width - Fx.anchor-right - 120px, root.width - self.width - 12px));
-        y: root.height - root.player-h - 10px - self.height;
-    }
     out property <[length]> fx-box: fx.visible ? [fx.x, fx.y, fx.width, fx.height] : [];
-    // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
-    sug := SuggestList {
-        visible: Find.open && Find.rows.length > 0;
-        x: bar.search-x;
-        y: bar.search-bottom + 8px;
-        width: max(bar.search-w, min(420px, root.width - 24px));
-        max-h: min(540px, root.height - Theme.titlebar-h - 24px);
-    }
-    // pole i lista w px logicznych okna: klik poza nimi zamyka podpowiedzi jak blur w przeglądarce
     out property <[length]> find-box: [bar.search-x, bar.search-bottom - 39px, bar.search-w, 39px];
     out property <[length]> sug-box: sug.visible ? [sug.x, sug.y, sug.width, sug.height] : [];
-    menu := MenuLayer {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-    }
-    // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
-    if LibDlg.open: LibDialogLayer {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-    }
-    // z-index 20000: nad menu i szufladami
-    ToastHost {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        bottom: root.height - root.player-h - 18px;
+    // klawisze, których nie wziął żaden element (useShortcuts.ts); fokus wraca tu po Escape w polu
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            return Keys.press(e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta, e.repeat) ? accept : reject;
+        }
+        Rectangle {
+            background: @linear-gradient(180deg, Theme.back[0] 0%, Theme.back[1] 25%, Theme.back[2] 50%, Theme.back[3] 75%, Theme.back[4] 100%);
+        }
+        // radialne rozjaśnienia .glass-static-backdrop: promień to procent odległości do najdalszego rogu
+        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
+            background: @radial-gradient(circle root.glow-r1 at root.mid-x root.glow-y1, #ffffff.with-alpha(0.06 * Theme.lift) 0%, #ffffff00 100%);
+        }
+        if !Theme.palette && !Theme.cover-theme && Theme.skin == "" && Theme.glass == 0: Rectangle {
+            background: @radial-gradient(circle root.glow-r2 at root.mid-x root.glow-y2, #ffffff.with-alpha(0.03 * Theme.lift) 0%, #ffffff00 100%);
+        }
+        // :root[data-palette]: przyciski 20% w lewym górnym rogu (do 44%), akcent 18% w prawym dolnym (do 42%)
+        if Theme.palette: Rectangle {
+            background: @radial-gradient(circle root.pal-r1 at root.pal-x1 root.pal-y1, Theme.primary.with-alpha(0.2) 0%, Theme.primary.with-alpha(0) 100%);
+        }
+        if Theme.palette: Rectangle {
+            background: @radial-gradient(circle root.pal-r2 at root.pal-x2 root.pal-y2, Theme.accent-2.with-alpha(0.18) 0%, Theme.accent-2.with-alpha(0) 100%);
+        }
+        // has-cover-theme: elipsa poświaty u góry i dwie plamy --theme-mesh
+        if Theme.cover-theme: Image {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            source: Theme.ambient;
+            image-fit: fill;
+        }
+        if Theme.cover-theme: Rectangle {
+            background: @radial-gradient(circle root.mesh-r1 at root.mesh-x1 root.mesh-y1, Theme.mesh-1 0%, Theme.mesh-1.with-alpha(0) 100%);
+        }
+        if Theme.cover-theme: Rectangle {
+            background: @radial-gradient(circle root.mesh-r2 at root.mesh-x2 root.mesh-y2, Theme.mesh-2 0%, Theme.mesh-2.with-alpha(0) 100%);
+        }
+        // skórki fjord i pixel: warstwa .main-column pod widokami
+        MainColumn { sidebar-w: root.sidebar-w; }
+        if Nav.tab == "home": HomeView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "search": ResultsView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "browse": BrowseView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "collection": CollView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "settings": SettingsView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "library": LibraryView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+        }
+        if Nav.tab == "player": PlayerView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
+            vh: root.height;
+            player-h: root.player-h;
+        }
+        // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
+        Sidebar {
+            x: root.gap;
+            y: Theme.titlebar-h + root.gap;
+            width: root.sidebar-w;
+            height: root.height - Theme.titlebar-h - 2 * root.gap;
+        }
+        PlayerBar {
+            x: root.sidebar-w + 2.5 * root.gap;
+            y: root.height - root.player-h - 1.5 * root.gap;
+            width: root.width - root.sidebar-w - 4 * root.gap;
+            height: root.player-h - root.panel-gap;
+            vw: root.width;
+        }
+        if root.panel-gap > 0: Rectangle {
+            x: root.sidebar-w + 2.5 * root.gap;
+            y: root.height - root.panel-gap - 1.5 * root.gap;
+            width: root.width - root.sidebar-w - 4 * root.gap;
+            height: root.panel-gap;
+            background: Theme.bg-low;
+        }
+        if Theme.skin == "pixel": PixelFrame { sidebar-w: root.sidebar-w; }
+        // nad paskiem odtwarzacza, pod paskiem tytułu (.queue-drawer-backdrop zaczyna się pod nim)
+        if Queue.open: QueueLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            top: Theme.titlebar-h;
+            bottom: root.player-h;
+        }
+        bar := TitleBar {
+            x: 0;
+            y: 0;
+            width: root.width;
+            sidebar-w: root.sidebar-w;
+            is-max: root.is-max;
+            max-hover: root.max-hover;
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-window => { root.close-window(); }
+        }
+        // .effects-panel: 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
+        fx := EffectsPanel {
+            visible: Fx.open;
+            vw: root.width;
+            x: root.width - self.width - max(12px, min(root.width - Fx.anchor-right - 120px, root.width - self.width - 12px));
+            y: root.height - root.player-h - 10px - self.height;
+        }
+        // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
+        sug := SuggestList {
+            visible: Find.open && Find.rows.length > 0;
+            x: bar.search-x;
+            y: bar.search-bottom + 8px;
+            width: max(bar.search-w, min(420px, root.width - 24px));
+            max-h: min(540px, root.height - Theme.titlebar-h - 24px);
+        }
+        // .onboarding-root z-index 12000: pod menu (lista regionu i języka), oknami dialogowymi i toastami
+        if Onb.open: OnboardingLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        // pole i lista w px logicznych okna: klik poza nimi zamyka podpowiedzi jak blur w przeglądarce
+        menu := MenuLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if Lic.open: LicenseLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
+        if LibDlg.open: LibDialogLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        // z-index 20000: nad menu i szufladami
+        ToastHost {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            bottom: root.height - root.player-h - 18px;
+        }
     }
     out property <length> menu-w: menu.panel-w;
     out property <length> menu-h: menu.panel-h;

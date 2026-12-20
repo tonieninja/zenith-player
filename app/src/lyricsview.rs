@@ -528,6 +528,17 @@ pub fn view_changed(w: &AppWindow) {
     }
 }
 
+/// Po zmianie źródeł w ustawieniach grający utwór pobiera tekst od nowa.
+pub fn sources_changed() {
+    let (track, id) = ST.with(|s| {
+        let s = s.borrow();
+        (s.track.clone(), s.id.clone())
+    });
+    if !id.is_empty() {
+        with_window(|w| load(w, &track, id));
+    }
+}
+
 fn load(w: &AppWindow, track: &Value, id: String) {
     let gen = ST.with(|s| {
         let mut s = s.borrow_mut();

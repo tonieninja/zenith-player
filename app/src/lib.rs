@@ -1,12 +1,15 @@
 pub mod ago;
+pub mod account;
 pub mod app_icon;
 pub mod appearance;
+pub mod blocklist;
 pub mod blur;
 pub mod brand;
 pub mod browse;
 #[cfg(windows)]
 pub mod chrome;
 pub mod collection;
+pub mod colors;
 pub mod comments;
 pub mod covers;
 pub mod effects;
@@ -15,16 +18,20 @@ pub mod episode;
 pub mod eq;
 pub mod explore;
 pub mod favorites;
+pub mod history;
 pub mod home;
 pub mod hotkeys;
 pub mod icu;
 pub mod karaoke;
+pub mod keys;
 pub mod layers;
 pub mod library;
 #[cfg(windows)]
 pub mod lyrics;
+pub mod lyricsrc;
 pub mod lyricsview;
 pub mod menu;
+pub mod onboarding;
 pub mod own;
 pub mod paint;
 pub mod play;
@@ -32,7 +39,10 @@ pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
 pub mod queue;
+pub mod remote;
 pub mod results;
+pub mod room;
+pub mod scrobblers;
 pub mod settings;
 pub mod shell;
 pub mod shot;
@@ -40,9 +50,12 @@ pub mod sidebar;
 pub mod skin;
 pub mod sound;
 pub mod suggest;
+pub mod taste;
 pub mod theme;
 pub mod toast;
 pub mod tray;
+pub mod update;
+pub mod vocals;
 
 /// Obrazy składane w Ruście (logo, poświaty) dla bieżącej skali ekranu.
 pub fn rescale(w: &ui::AppWindow) {

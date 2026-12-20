@@ -1,0 +1,639 @@
+// Konto Google w oknie natywnym (useAccount, useAccountSwitch, BrowserImport): okno logowania wry
+// to jedyny WebView w 5.0; ciasteczka z niego idą do sesji silnika jak w open_google_login.
+use crate::toast::Tone;
+use crate::ui::{SetItem, SetRow};
+use serde_json::Value;
+use slint::{Image, ModelRc, VecModel};
+use std::cell::{Cell, RefCell};
+use std::time::Duration;
+use zenith_player_lib::{self as zp, prefs};
+
+const REMEMBER: &str = "zenith_remember_login";
+// open_google_login czekał 280 ms po stronie YouTube, bo ciasteczka sesji dochodzą chwilę po załadowaniu
+const CAPTURE_DELAY: Duration = Duration::from_millis(280);
+const CAPTURE_TRIES: u32 = 10;
+
+#[derive(Clone, Default)]
+struct Profile {
+    name: String,
+    email: String,
+    avatar_url: String,
+}
+
+struct Login {
+    webview: wry::WebView,
+    #[cfg(not(target_os = "linux"))]
+    _host: crate::ui::LoginHost,
+    #[cfg(target_os = "linux")]
+    host: gtk::Window,
+    #[cfg(target_os = "linux")]
+    _pump: slint::Timer,
+    _context: wry::WebContext,
+}
+
+thread_local! {
+    static LOGIN: RefCell<Option<Login>> = const { RefCell::new(None) };
+    static CAPTURE: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    static PROFILE: RefCell<Option<Profile>> = const { RefCell::new(None) };
+    static AVATAR: RefCell<Image> = RefCell::default();
+    // BrowserImport: None = lista zamknięta, Some = profile przeglądarek
+    static BROWSERS: RefCell<Option<Vec<zp::BrowserProfile>>> = const { RefCell::new(None) };
+    static BUSY: Cell<Option<usize>> = const { Cell::new(None) };
+    #[cfg(not(target_os = "linux"))]
+    static OPENING: Cell<bool> = const { Cell::new(false) };
+    static ERROR: RefCell<String> = RefCell::default();
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+pub fn remember() -> bool {
+    prefs::value(REMEMBER).as_deref() != Some("0")
+}
+
+fn signed_in() -> bool {
+    zp::innertube::signed_in_native()
+}
+
+/// Start: sesja z pliku (tylko z „zapamiętaj logowanie”) zanim cokolwiek zapyta YouTube Music.
+pub fn boot() {
+    match zp::session_restore(remember()) {
+        Ok(_) => {}
+        Err(e) if e.contains("keyring") => {
+            slint::Timer::single_shot(Duration::from_secs(2), || {
+                crate::toast::push_for(&tr("keyringLocked"), Tone::Error, 12_000)
+            });
+        }
+        Err(e) => zp::diag::warn(format!("[native] restoring the sign-in: {e}")),
+    }
+    if signed_in() {
+        load_profile();
+    }
+}
+
+/// refreshAccountProfile: nazwa, e-mail i awatar; konto trafia na listę do przełączania.
+fn load_profile() {
+    zp::rt::spawn(async {
+        let got = zp::innertube::account_native().await;
+        let profile = got.map(|v: Value| Profile {
+            name: v["name"].as_str().unwrap_or_default().to_string(),
+            email: v["email"].as_str().unwrap_or_default().to_string(),
+            avatar_url: v["avatarUrl"].as_str().unwrap_or_default().to_string(),
+        });
+        let bytes = match profile.as_ref().map(|p| p.avatar_url.clone()) {
+            Some(url) if !url.is_empty() => zp::cover_cache::get(72, url).await.ok(),
+            _ => None,
+        };
+        let pixels = bytes.and_then(|b| crate::covers::fit(&b, 72, 72, 1.0));
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(p) = &profile {
+                let saved = zp::account_remember(&p.name, &p.email, &p.avatar_url, remember());
+                if let Err(e) = saved {
+                    zp::diag::warn(format!("[native] remembering the account: {e}"));
+                }
+            }
+            PROFILE.with(|s| *s.borrow_mut() = profile);
+            AVATAR.with(|a| *a.borrow_mut() = pixels.map(Image::from_rgb8).unwrap_or_default());
+            crate::settings::refresh();
+        });
+    });
+}
+
+/// Po zmianie konta wszystko, co pochodzi z konta, wczytuje się od nowa.
+fn changed() {
+    PROFILE.with(|s| *s.borrow_mut() = None);
+    AVATAR.with(|a| *a.borrow_mut() = Image::default());
+    zp::stream::clear_stream_cache();
+    crate::home::load();
+    crate::sidebar::load_user();
+    crate::library::account_changed();
+    crate::settings::refresh();
+    if signed_in() {
+        load_profile();
+    }
+}
+
+// --- okno logowania ---
+
+/// open_google_login: otwarte okno tylko wraca na wierzch; `fresh` (inne konto) czyści profil okna.
+pub fn open(fresh: bool) {
+    if LOGIN.with(|l| l.borrow().is_some()) {
+        focus();
+        return;
+    }
+    let Ok(dir) = zp::host::data_dir().map(|d| d.join(zp::LOGIN_PROFILE_DIR)) else {
+        return;
+    };
+    if fresh {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        zp::diag::warn(format!("[native] login profile: {e}"));
+        return;
+    }
+    build(dir);
+}
+
+fn settle(made: Result<Login, String>) {
+    match made {
+        Ok(login) => LOGIN.with(|l| *l.borrow_mut() = Some(login)),
+        Err(e) => {
+            zp::diag::warn(format!("[native] login window: {e}"));
+            crate::toast::push(&tr("loginFailed"), Tone::Error);
+        }
+    }
+}
+
+fn builder(context: &mut wry::WebContext) -> wry::WebViewBuilder<'_> {
+    let mut b = wry::WebViewBuilder::new_with_web_context(context)
+        .with_url(
+            "https://accounts.google.com/ServiceLogin?service=youtube&passive=true\
+             &continue=https%3A%2F%2Fmusic.youtube.com%2F",
+        )
+        .with_user_agent(zp::login_user_agent())
+        .with_background_color((12, 14, 20, 255))
+        .with_navigation_handler(|url| match zp::login_decide(&url) {
+            zp::LoginNav::Allow => true,
+            zp::LoginNav::OpenExternal => {
+                let _ = open::that_detached(&url);
+                false
+            }
+            zp::LoginNav::Block => false,
+        })
+        // „Pomoc” i podobne linki w nowej karcie idą do przeglądarki, a nie do okna bez paska adresu
+        .with_new_window_req_handler(|url, _| {
+            if zp::login_decide(&url) != zp::LoginNav::Block {
+                let _ = open::that_detached(&url);
+            }
+            wry::NewWindowResponse::Deny
+        })
+        .with_on_page_load_handler(|event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) && zp::login_finished(&url) {
+                let _ = slint::invoke_from_event_loop(|| schedule_capture(0));
+            }
+        });
+    // macOS przyjmuje proxy w WebView dopiero od wersji 14, więc tam działa proxy systemu (proxy::through)
+    if !cfg!(target_os = "macos") {
+        if let Some(cfg) = zp::proxy_url().and_then(|u| proxy_config(&u)) {
+            b = b.with_proxy_config(cfg);
+        }
+    }
+    b
+}
+
+fn proxy_config(url: &str) -> Option<wry::ProxyConfig> {
+    let (scheme, rest) = url.split_once("://")?;
+    let hostport = rest.rsplit('@').next()?.trim_end_matches('/');
+    let (host, port) = hostport.rsplit_once(':')?;
+    let end = wry::ProxyEndpoint {
+        host: host.to_string(),
+        port: port.to_string(),
+    };
+    match scheme {
+        "http" | "https" => Some(wry::ProxyConfig::Http(end)),
+        s if s.starts_with("socks5") => Some(wry::ProxyConfig::Socks5(end)),
+        _ => None,
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn build(dir: std::path::PathBuf) {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    use slint::ComponentHandle;
+    if OPENING.replace(true) {
+        return;
+    }
+    let host = match crate::ui::LoginHost::new() {
+        Ok(h) => h,
+        Err(e) => {
+            OPENING.set(false);
+            return settle(Err(e.to_string()));
+        }
+    };
+    host.set_title_text(tr("loginWindowTitle").into());
+    host.window().on_close_requested(|| {
+        let _ = slint::invoke_from_event_loop(close);
+        slint::CloseRequestResponse::HideWindow
+    });
+    // winit tworzy okno dopiero w następnym obiegu pętli, a WebView2 potrzebuje gotowego HWND
+    let made = host.show().map_err(|e| e.to_string()).and_then(|()| {
+        slint::spawn_local(async move {
+            let made = match host.window().winit_window().await {
+                Ok(win) => {
+                    let mut context = wry::WebContext::new(Some(dir));
+                    builder(&mut context)
+                        .build(&*win)
+                        .map(|webview| Login {
+                            webview,
+                            _host: host,
+                            _context: context,
+                        })
+                        .map_err(|e| e.to_string())
+                }
+                Err(e) => Err(e.to_string()),
+            };
+            OPENING.set(false);
+            settle(made);
+        })
+        .map(drop)
+        .map_err(|e| e.to_string())
+    });
+    if let Err(e) = made {
+        OPENING.set(false);
+        settle(Err(e));
+    }
+}
+
+// Okno Slinta (winit) nie ma GTK, którego wymaga webkit2gtk, więc na Linuksie logowanie ma własne okno GTK.
+#[cfg(target_os = "linux")]
+fn build(dir: std::path::PathBuf) {
+    settle(build_gtk(dir));
+}
+
+#[cfg(target_os = "linux")]
+fn build_gtk(dir: std::path::PathBuf) -> Result<Login, String> {
+    use gtk::prelude::*;
+    use wry::WebViewBuilderExtUnix;
+    gtk::init().map_err(|e| e.to_string())?;
+    let host = gtk::Window::new(gtk::WindowType::Toplevel);
+    host.set_title(&tr("loginWindowTitle"));
+    host.set_default_size(500, 700);
+    host.set_position(gtk::WindowPosition::Center);
+    host.connect_delete_event(|_, _| {
+        let _ = slint::invoke_from_event_loop(close);
+        gtk::glib::Propagation::Stop
+    });
+    let mut context = wry::WebContext::new(Some(dir));
+    let webview = builder(&mut context)
+        .build_gtk(&host)
+        .map_err(|e| e.to_string())?;
+    host.show_all();
+    let pump = slint::Timer::default();
+    pump.start(slint::TimerMode::Repeated, Duration::from_millis(16), || {
+        while gtk::events_pending() {
+            gtk::main_iteration_do(false);
+        }
+    });
+    Ok(Login {
+        webview,
+        host,
+        _pump: pump,
+        _context: context,
+    })
+}
+
+fn focus() {
+    #[cfg(target_os = "linux")]
+    LOGIN.with(|l| {
+        if let Some(l) = l.borrow().as_ref() {
+            use gtk::prelude::*;
+            l.host.present();
+        }
+    });
+    #[cfg(not(target_os = "linux"))]
+    LOGIN.with(|l| {
+        if let Some(l) = l.borrow().as_ref() {
+            use slint::ComponentHandle;
+            let _ = l._host.show();
+            let _ = l.webview.focus();
+        }
+    });
+}
+
+fn close() {
+    CAPTURE.with(|c| c.borrow_mut().take());
+    let login = LOGIN.with(|l| l.borrow_mut().take());
+    #[cfg(target_os = "linux")]
+    if let Some(l) = &login {
+        use gtk::prelude::*;
+        l.host.close();
+    }
+    #[cfg(not(target_os = "linux"))]
+    if let Some(l) = &login {
+        use slint::ComponentHandle;
+        let _ = l._host.hide();
+    }
+    drop(login);
+}
+
+/// queue_login_capture i schedule_login_cookie_sync: kilka prób co sekundę, aż ciasteczka konta dojdą.
+fn schedule_capture(attempt: u32) {
+    let delay = if attempt == 0 {
+        CAPTURE_DELAY
+    } else {
+        Duration::from_secs(1)
+    };
+    let t = slint::Timer::default();
+    t.start(slint::TimerMode::SingleShot, delay, move || capture(attempt));
+    CAPTURE.with(|c| *c.borrow_mut() = Some(t));
+}
+
+fn capture(attempt: u32) {
+    let cookies = LOGIN.with(|l| l.borrow().as_ref().map(|l| l.webview.cookies()));
+    let Some(cookies) = cookies else { return };
+    let raw: Vec<zp::RawCookie> = cookies
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| zp::RawCookie {
+            name: c.name().to_string(),
+            value: c.value().to_string(),
+            host: c.domain().unwrap_or_default().to_string(),
+            path: c.path().unwrap_or("/").to_string(),
+            secure: c.secure().unwrap_or(false),
+            http_only: c.http_only().unwrap_or(false),
+        })
+        .collect();
+    if zp::login_cookies(raw).unwrap_or(false) {
+        signed(true);
+    } else if attempt + 1 < CAPTURE_TRIES {
+        schedule_capture(attempt + 1);
+    } else {
+        crate::toast::push(&tr("loginFailed"), Tone::Error);
+    }
+}
+
+/// Nowa sesja: zapis do pliku tylko z „zapamiętaj logowanie”, potem wszystko z konta od nowa.
+fn signed(from_window: bool) {
+    if remember() {
+        if let Err(e) = zp::session_persist() {
+            zp::diag::warn(format!("[native] saving the sign-in: {e}"));
+        }
+    }
+    if from_window {
+        close();
+    }
+    changed();
+}
+
+/// signOut: lista innych kont zostaje, profil okna logowania znika.
+pub fn sign_out() {
+    close();
+    zp::logout(remember());
+    changed();
+    crate::toast::push(&tr("loggedOut"), Tone::Info);
+}
+
+fn switch(id: &str) {
+    let name = zp::accounts()
+        .into_iter()
+        .find(|a| a.id == id)
+        .map(|a| if a.email.is_empty() { a.name } else { a.email })
+        .unwrap_or_default();
+    match zp::account_switch(id, remember()) {
+        Ok(()) => {
+            changed();
+            crate::toast::push(&tr("accountSwitched").replace("{name}", &name), Tone::Success);
+        }
+        Err(e) => {
+            zp::diag::warn(format!("[native] switching accounts: {e}"));
+            crate::toast::push(&tr("accountSwitchFailed"), Tone::Error);
+        }
+    }
+}
+
+// --- BrowserImport ---
+
+fn browsers_open() {
+    ERROR.with(|e| e.borrow_mut().clear());
+    zp::rt::spawn(async {
+        let list = zp::rt::spawn_blocking(zp::browser_list)
+            .await
+            .unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            BROWSERS.with(|b| *b.borrow_mut() = Some(list));
+            crate::settings::refresh();
+        });
+    });
+}
+
+fn import_error(e: &zp::ImportError, browser: &str) -> String {
+    let key = match e {
+        zp::ImportError::Locked => "biLocked",
+        zp::ImportError::AppBound => "biAppBound",
+        zp::ImportError::NoGoogle => "biNoGoogle",
+        zp::ImportError::Keyring => "biKeyring",
+        zp::ImportError::Unreadable(_) => "biFailed",
+    };
+    tr(key).replace("{browser}", browser)
+}
+
+fn browser_pick(i: usize) {
+    let Some(p) = BROWSERS.with(|b| b.borrow().as_ref().and_then(|l| l.get(i).cloned())) else {
+        return;
+    };
+    if BUSY.get().is_some() {
+        return;
+    }
+    BUSY.set(Some(i));
+    ERROR.with(|e| e.borrow_mut().clear());
+    crate::settings::refresh();
+    zp::rt::spawn(async move {
+        let path = p.path.clone();
+        let read = zp::rt::spawn_blocking(move || zp::browser_read(&path)).await;
+        let outcome: Result<bool, String> = match read {
+            Ok(Ok(cookies)) => match zp::login_cookies(cookies) {
+                // ciasteczka przeszły, ale Google ich nie uznał: sesja w tej przeglądarce już wygasła
+                Ok(true) => Ok(zp::innertube::session_native().await == "in"),
+                Ok(false) => Ok(false),
+                Err(_) => Err(tr("biNoGoogle").replace("{browser}", &p.browser)),
+            },
+            Ok(Err(e)) => Err(import_error(&e, &p.browser)),
+            Err(e) => Err(e.to_string()),
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            BUSY.set(None);
+            match outcome {
+                Ok(true) => {
+                    BROWSERS.with(|b| *b.borrow_mut() = None);
+                    signed(false);
+                }
+                Ok(false) => {
+                    zp::logout(false);
+                    ERROR.with(|e| *e.borrow_mut() = tr("biExpired").replace("{browser}", &p.browser));
+                }
+                Err(text) => ERROR.with(|e| *e.borrow_mut() = text),
+            }
+            crate::settings::refresh();
+        });
+    });
+}
+
+// --- ustawienia ---
+
+/// Wiersz „Konto Google” (SettingBody google-account): awatar, nazwa i e-mail, zaloguj albo wyloguj.
+pub fn fill(r: &mut SetRow) {
+    let profile = PROFILE.with(|p| p.borrow().clone());
+    let on = signed_in();
+    r.kind = 3;
+    r.lead = true;
+    r.icon = AVATAR.with(|a| a.borrow().clone());
+    match (on, profile) {
+        (true, Some(p)) => {
+            r.name = p.name.into();
+            r.desc = [p.email, tr("settingAccountDesc")]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+                .into();
+        }
+        (true, None) => {
+            r.name = tr("loggedIn").into();
+            r.desc = tr("settingAccountDesc").into();
+        }
+        (false, _) => {
+            r.name = tr("signIn").into();
+            r.desc = tr("libraryEmptyDesc").into();
+        }
+    }
+    r.button = tr(if on { "logout" } else { "signIn" }).into();
+    r.primary = !on;
+}
+
+fn row(id: &str) -> SetRow {
+    SetRow {
+        id: format!("google-account:{id}").into(),
+        sub: 1,
+        ..SetRow::default()
+    }
+}
+
+fn others(on: bool) -> Vec<zp::AccountInfo> {
+    zp::accounts()
+        .into_iter()
+        .filter(|a| !(on && a.active))
+        .collect()
+}
+
+/// Bez konta i bez zapamiętanych kont panel powtarzałby tylko „Zaloguj się” z wiersza.
+pub fn has_panel() -> bool {
+    signed_in() || !others(false).is_empty()
+}
+
+/// Panel konta: inne zapamiętane konta (przełącz, usuń z listy) i „Dodaj kolejne konto” jak menu na pasku.
+// shortcut: bez „Zmień kanał” (ChannelPicker), dojdzie z oknami dialogowymi w etapie 4
+pub fn rows() -> Vec<SetRow> {
+    let on = signed_in();
+    let mut rows: Vec<SetRow> = others(on)
+        .iter()
+        .map(|a| {
+            let who = if a.email.is_empty() { &a.name } else { &a.email };
+            SetRow {
+                kind: 3,
+                name: tr("accountSwitchTo").replace("{name}", who).into(),
+                button: tr("accountUse").into(),
+                button_2: tr("baRemove").into(),
+                ..row(&format!("use:{}", a.id))
+            }
+        })
+        .collect();
+    if on {
+        rows.push(SetRow {
+            kind: 3,
+            name: tr("accountAdd").into(),
+            button: tr("accountAdd").into(),
+            ..row("add")
+        });
+    }
+    if let Some(r) = rows.first_mut() {
+        r.first = true;
+    }
+    if let Some(r) = rows.last_mut() {
+        r.last = true;
+    }
+    rows
+}
+
+/// Wiersz „Zapamiętaj logowanie” (RememberLogin).
+pub fn fill_remember(r: &mut SetRow) {
+    r.kind = 1;
+    r.on = remember();
+}
+
+/// Wiersz „Sesja z przeglądarki” i lista profili pod nim (BrowserImport bez okna dialogowego).
+pub fn fill_browser(r: &mut SetRow) {
+    r.kind = 3;
+    let busy = BUSY.get();
+    r.button = tr("biButton").into();
+    r.disabled = busy.is_some();
+    let Some(list) = BROWSERS.with(|b| b.borrow().clone()) else {
+        return;
+    };
+    let items: Vec<SetItem> = list
+        .iter()
+        .enumerate()
+        .map(|(i, p)| SetItem {
+            title: format!("{} · {}", p.browser, p.profile).into(),
+            note: Default::default(),
+            button: tr(if busy == Some(i) { "working" } else { "biUse" }).into(),
+        })
+        .collect();
+    r.items = ModelRc::new(VecModel::from(items));
+    let error = ERROR.with(|e| e.borrow().clone());
+    r.desc = if list.is_empty() {
+        tr("biNone")
+    } else if !error.is_empty() {
+        error
+    } else {
+        tr("biDesc")
+    }
+    .into();
+}
+
+pub fn browser_item(id: &str, i: usize) -> bool {
+    if id != "browser-session" {
+        return false;
+    }
+    browser_pick(i);
+    true
+}
+
+pub fn press(id: &str, which: i32) -> bool {
+    match id {
+        "google-account" if signed_in() => sign_out(),
+        "google-account" => open(false),
+        "google-account:add" => open(signed_in()),
+        "browser-session" => browsers_open(),
+        _ => match id.strip_prefix("google-account:use:") {
+            Some(acc) if which == 2 => {
+                if let Err(e) = zp::account_forget(acc, remember()) {
+                    zp::diag::warn(format!("[native] forgetting the account: {e}"));
+                }
+                crate::settings::refresh();
+            }
+            Some(acc) => switch(acc),
+            None => return false,
+        },
+    }
+    true
+}
+
+/// „Zapamiętaj logowanie”: wyłączenie kasuje plik sesji, włączenie zapisuje bieżącą.
+pub fn toggle(id: &str) -> bool {
+    if id != "remember-login" {
+        return false;
+    }
+    let on = !remember();
+    prefs::put(REMEMBER, if on { "1" } else { "0" });
+    if on {
+        if signed_in() {
+            let _ = zp::session_persist();
+        }
+    } else if let Err(e) = zp::forget_session_file() {
+        zp::diag::warn(format!("[native] forgetting the saved sign-in: {e}"));
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn proxy_urls_become_wry_endpoints() {
+        let http = super::proxy_config("http://user:pw@10.0.0.1:8080/").unwrap();
+        assert!(matches!(http, wry::ProxyConfig::Http(e) if e.host == "10.0.0.1" && e.port == "8080"));
+        let socks = super::proxy_config("socks5h://proxy.lan:1080").unwrap();
+        assert!(matches!(socks, wry::ProxyConfig::Socks5(e) if e.host == "proxy.lan"));
+        assert!(super::proxy_config("ftp://x:1").is_none());
+    }
+}

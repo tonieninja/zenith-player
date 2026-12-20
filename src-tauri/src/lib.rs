@@ -21,11 +21,13 @@ mod downloads;
 mod dualsense;
 mod export_file;
 mod file_open;
+pub mod filters;
 mod fonts;
 mod fsx;
 pub mod host;
 pub mod i18n;
 pub mod innertube;
+pub mod release_check;
 mod js_box;
 mod jsc;
 mod karaoke;
@@ -35,12 +37,36 @@ mod known;
 mod lastfm;
 mod library;
 pub use auto_update::auto_update_supported;
+pub use auth_store::{
+    accounts_native as accounts, forget_native as account_forget, import_cookies as login_cookies,
+    logout_native as logout, persist_native as session_persist, remember_native as account_remember,
+    restore_native as session_restore, switch_native as account_switch, AccountInfo, LOGIN_PROFILE_DIR,
+    forget_ytm_session_file as forget_session_file,
+};
+pub use proxy::url_text as proxy_url;
+pub use browser_cookies::{
+    list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError, RawCookie,
+};
+pub use login_nav::{
+    decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
+    NavDecision as LoginNav,
+};
 pub use autostart::{autostart_get, autostart_set};
 pub use backup::{export_native as backup_export, import_native as backup_import};
-pub use db::{db_own_plays, db_rate, db_recent, Cand, OwnPlays};
+pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
+pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use diag::Level as LogLevel;
 pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
 pub use known::db_known;
+pub use karaoke::{install_model as karaoke_install_native, remove_all as karaoke_remove_all, set_limit as karaoke_set_limit, status as karaoke_status_native, KaraokeStatus};
+pub use lastfm::{
+    lastfm_begin_auth, lastfm_finish_auth, lastfm_logout, lastfm_set_keys, lastfm_set_service,
+    lastfm_status, LastfmStatus,
+};
+pub use listenbrainz::{
+    listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
+};
+pub use other_players::{other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS};
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
     lib_collections, lib_query, lib_tags, local_offset, today_local, Query as LibQuery,
@@ -55,6 +81,13 @@ pub use proxy::{
 };
 pub use quality::{network_metered, restore as quality_restore};
 pub use region::{content_regions, set_region};
+pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
+pub use remote::{
+    firewall_allow as remote_firewall_allow_native, liked_changed as remote_liked, remote_firewall_status,
+    remote_forget_devices, remote_info, remote_stop, saved_port as remote_port,
+    start_native as remote_start_native, FirewallStatus, RemoteInfo, DEFAULT_PORT as REMOTE_DEFAULT_PORT,
+    PAIR_KEY as REMOTE_PAIR_KEY, PIN_KEY as REMOTE_PIN_KEY, PORT_KEY as REMOTE_PORT_KEY,
+};
 pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use smart::Rule as SmartRule;
@@ -112,7 +145,7 @@ mod stream_proxy;
 mod system_color;
 pub use system_color::system_accent;
 // okno natywne bierze materiał za oknem i własną ikonę z tych samych ustawień co okno Tauri
-pub use app_icon::custom as custom_app_icon;
+pub use app_icon::{custom as custom_app_icon, from_file as app_icon_from_file};
 pub use windows::glass as window_glass;
 mod takeout;
 mod thumbbar;

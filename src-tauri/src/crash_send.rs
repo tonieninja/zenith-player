@@ -13,7 +13,7 @@ const HELLO: &str = "hello";
 const MAX_PER_START: usize = 3;
 const LOG_TAIL: usize = 80;
 const MAX_DUMP: u64 = 512 << 10;
-/// Wartość „false” pod tym kluczem wyłącza wysyłkę (przełącznik na ekranie startowym i w ustawieniach).
+/// Wartość „false” albo „0” pod tym kluczem wyłącza wysyłkę (przełącznik na ekranie startowym i w ustawieniach).
 pub const PREF: &str = "zenith_crash_reports";
 
 pub fn start(log_dir: &Path) {
@@ -23,7 +23,7 @@ pub fn start(log_dir: &Path) {
         .spawn(move || {
             // start aplikacji ma pierwszeństwo przed siecią
             std::thread::sleep(Duration::from_secs(20));
-            if crate::prefs::value(PREF).as_deref() == Some("false")
+            if matches!(crate::prefs::value(PREF).as_deref(), Some("false" | "0"))
                 || crate::native_audio::is_private()
             {
                 return;

@@ -284,8 +284,12 @@ fn prune(dir: &Path) -> u64 {
 #[tauri::command(async)]
 pub fn karaoke_limit(webview: tauri::Webview, mb: u64) -> Result<u64, String> {
     crate::auth_store::main_window_only(&webview)?;
+    Ok(set_limit(mb))
+}
+
+pub fn set_limit(mb: u64) -> u64 {
     LIMIT_MB.store(mb, Ordering::Relaxed);
-    Ok(cache().map_or(0, |d| prune(&d)))
+    cache().map_or(0, |d| prune(&d))
 }
 
 fn worker() {
@@ -342,39 +346,47 @@ fn worker() {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelStatus {
-    id: &'static str,
-    installed: bool,
-    download_mb: u64,
+    pub id: &'static str,
+    pub installed: bool,
+    pub download_mb: u64,
 }
 
 #[derive(Serialize)]
 pub struct KaraokeStatus {
-    supported: bool,
+    pub supported: bool,
     /// Czy na tym systemie umiemy liczyć na karcie graficznej.
-    gpu: bool,
-    models: Vec<ModelStatus>,
+    pub gpu: bool,
+    pub models: Vec<ModelStatus>,
 }
 
 #[tauri::command(async)]
 pub fn karaoke_status(webview: tauri::Webview) -> Result<KaraokeStatus, String> {
     crate::auth_store::main_window_only(&webview)?;
+    Ok(status())
+}
+
+pub fn status() -> KaraokeStatus {
     let models = NETS.iter().map(|n| ModelStatus {
         id: n.id,
         // sam ONNX Runtime po zmianie wersji dociąga się przy pierwszym utworze, bez pytania od nowa
         installed: runtime::model_ready(n),
         download_mb: runtime::to_download(n).div_ceil(1_000_000),
     });
-    Ok(KaraokeStatus {
+    KaraokeStatus {
         supported: runtime::SUPPORTED,
         gpu: runtime::GPU,
         models: models.collect(),
-    })
+    }
 }
 
 #[tauri::command]
 pub async fn karaoke_install(webview: tauri::Webview, model: String) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
-    install(Some(net_of(&model)?)).await
+    install_model(&model).await
+}
+
+pub async fn install_model(model: &str) -> Result<(), String> {
+    install(Some(net_of(model)?)).await
 }
 
 #[derive(serde::Deserialize)]
@@ -432,6 +444,11 @@ fn wipe(dir: &Path) {
 #[tauri::command(async)]
 pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
+    remove_all();
+    Ok(())
+}
+
+pub fn remove_all() {
     ON.store(false, Ordering::SeqCst);
     with_work(|w| {
         w.want.clear();
@@ -440,7 +457,6 @@ pub fn karaoke_remove(webview: tauri::Webview) -> Result<(), String> {
     for d in [cache(), home()].into_iter().flatten() {
         wipe(&d);
     }
-    Ok(())
 }
 
 #[cfg(test)]

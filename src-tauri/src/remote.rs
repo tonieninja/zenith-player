@@ -607,8 +607,13 @@ pub fn publish_headless() {
         .ok()
         .and_then(|g| serde_json::from_str(&g).ok())
         .unwrap_or_default();
-    if last["track"]["id"] == st["track"]["id"] {
-        st["liked"] = last["liked"].as_bool().unwrap_or(false).into();
+    let own = LIKED.lock().ok().and_then(|g| g.clone());
+    match own {
+        Some((id, liked)) if st["track"]["id"] == id.as_str() => st["liked"] = liked.into(),
+        _ if last["track"]["id"] == st["track"]["id"] => {
+            st["liked"] = last["liked"].as_bool().unwrap_or(false).into();
+        }
+        _ => {}
     }
     let id = st["track"]["id"].as_str().unwrap_or("").to_string();
     remote_push(st.to_string());
@@ -809,14 +814,14 @@ async fn client(socket: WebSocket, who: Who, n: String) {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteInfo {
-    running: bool,
-    port: u16,
-    url: Option<String>,
-    mdns_url: Option<String>,
-    qr_url: Option<String>,
-    qr_svg: Option<String>,
-    clients: u32,
-    paired_devices: u32,
+    pub running: bool,
+    pub port: u16,
+    pub url: Option<String>,
+    pub mdns_url: Option<String>,
+    pub qr_url: Option<String>,
+    pub qr_svg: Option<String>,
+    pub clients: u32,
+    pub paired_devices: u32,
 }
 
 fn info() -> RemoteInfo {
@@ -870,14 +875,50 @@ pub async fn remote_start(
     pair: Option<bool>,
 ) -> Result<RemoteInfo, String> {
     crate::auth_store::main_window_only(&webview)?;
+    start_with(port, pin, pair.unwrap_or(false)).await
+}
+
+async fn start_with(port: u16, pin: String, pair: bool) -> Result<RemoteInfo, String> {
     if let Ok(dir) = crate::host::data_dir() {
         let _ = std::fs::create_dir_all(&dir);
         load_keys(dir.join("remote_devices.json"));
     }
     STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
-    let r = start_server(port, pin, pair.unwrap_or(false)).await;
+    let r = start_server(port, pin, pair).await;
     crate::relay::changed();
     r
+}
+
+pub const PORT_KEY: &str = "zenith_remote_port";
+pub const PIN_KEY: &str = "zenith_remote_pin";
+pub const PAIR_KEY: &str = "zenith_remote_pair";
+pub const DEFAULT_PORT: u16 = 8765;
+
+/// getRemotePort: zapisany port spoza 1024–65535 to domyślny.
+pub fn saved_port() -> u16 {
+    crate::prefs::value(PORT_KEY)
+        .and_then(|s| s.trim().parse::<u16>().ok())
+        .filter(|p| *p >= 1024)
+        .unwrap_or(DEFAULT_PORT)
+}
+
+/// Start z okna natywnego: port, PIN i parowanie z tych samych ustawień co startRemote.
+pub async fn start_native() -> Result<RemoteInfo, String> {
+    let pin = crate::prefs::value(PIN_KEY).unwrap_or_default();
+    let pair = crate::prefs::value(PAIR_KEY).as_deref() != Some("0");
+    let r = start_with(saved_port(), pin, pair).await;
+    publish_headless();
+    r
+}
+
+static LIKED: Mutex<Option<(String, bool)>> = Mutex::new(None);
+
+/// Polubienie zna okno natywne, a stan dla telefonu składa silnik.
+pub fn liked_changed(id: &str, liked: bool) {
+    if let Ok(mut g) = LIKED.lock() {
+        *g = Some((id.to_string(), liked));
+    }
+    publish_headless();
 }
 
 fn stop_inner(s: &mut Server) {
@@ -1323,24 +1364,30 @@ pub async fn remote_firewall_allow(
 ) -> Result<bool, String> {
     crate::auth_store::main_window_only(&webview)?;
     #[cfg(windows)]
+    let hwnd = webview.window().hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let hwnd = 0;
+    Ok(firewall_allow(hwnd, public_network.unwrap_or(false)).await)
+}
+
+/// Reguła zapory przez okno UAC; false, gdy użytkownik odmówił albo reguła nadal nie działa.
+pub async fn firewall_allow(hwnd: isize, public_network: bool) -> bool {
+    #[cfg(windows)]
     {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
         let name = if crate::portable::is_portable() {
             FIREWALL_RULE_PORTABLE
         } else {
             FIREWALL_RULE
         };
-        let args = firewall_args(
-            &exe.to_string_lossy(),
-            name,
-            public_network.unwrap_or(false),
-        );
+        let args = firewall_args(&exe.to_string_lossy(), name, public_network);
         let cmd = std::path::Path::new(
             &std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()),
         )
         .join(r"System32\cmd.exe");
         // HWND to nie Send, więc do wątku idzie liczba
-        let hwnd = webview.window().hwnd().map(|h| h.0 as isize).unwrap_or(0);
         let res = tokio::task::spawn_blocking(move || {
             shell_wait("runas", &cmd.to_string_lossy(), &args, hwnd)
         })
@@ -1349,14 +1396,14 @@ pub async fn remote_firewall_allow(
         if let Err(code) = res {
             // 1223 = ERROR_CANCELLED, czyli „Nie” w oknie UAC
             crate::diag::warn(format!("[remote] firewall elevation failed: {code}"));
-            return Ok(false);
+            return false;
         }
-        Ok(remote_firewall_status().await.rule_ok)
+        remote_firewall_status().await.rule_ok
     }
     #[cfg(not(windows))]
     {
-        let _ = public_network;
-        Ok(true)
+        let _ = (hwnd, public_network);
+        true
     }
 }
 

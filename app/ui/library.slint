@@ -1,6 +1,6 @@
 // Biblioteka: LibraryView.tsx z kategoriami, listami (ResultList i CollectionView is-compact), kolekcjami i tagami.
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
+import { Tr, Keys } from "shell.slint";
 import { Now } from "player.slint";
 import { Icon, Appear, Badge, PageScroll, PlayPill, GhostPill, Shimmer, NowBars } from "feed.slint";
 import { KindBadge } from "results.slint";
@@ -364,6 +364,13 @@ component PickMark inherits Rectangle {
 // ListTools (.collection-tools): pole szukania do 340 px, kolejność i jej odwrócenie, tło --bg
 component ToolsBar inherits Rectangle {
     height: 8px + 37px + 8px;
+    property <int> find-rev: Keys.find-rev;
+    changed find-rev => {
+        if Keys.find-in == "library" {
+            input.focus();
+            input.select-all();
+        }
+    }
     border-radius: 12px * Theme.round;
     background: Theme.bg;
     property <bool> focused: input.has-focus;
@@ -395,6 +402,7 @@ component ToolsBar inherits Rectangle {
             key-pressed(e) => {
                 if e.text == Key.Escape {
                     self.clear-focus();
+                    Keys.home-rev += 1;
                     return accept;
                 }
                 reject

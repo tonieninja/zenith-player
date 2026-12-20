@@ -362,6 +362,9 @@ fn show(
     chips: Vec<(String, String)>,
     next: Option<(String, Option<String>)>,
 ) {
+    let keep = zp::filters::Keep::now();
+    let sections = keep.sections(sections);
+    let quick: Vec<Value> = quick.into_iter().filter(|t| keep.track(t, None)).collect();
     let hidden = load_hidden();
     let mut shelves = Vec::new();
     if !quick.is_empty() && hidden.get(QUICK_PICKS_SHELF).is_none() {

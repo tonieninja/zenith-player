@@ -88,6 +88,71 @@ fn system_accent() -> Option<Rgba> {
     })
 }
 
+fn hex_of(c: Rgba) -> String {
+    let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b))
+}
+
+const PALETTE_NAMES: [&str; 22] = [
+    "Hatsune Miku", "Kasane Teto", "Kagamine Rin & Len", "Megurine Luka", "KAITO", "MEIKO", "GUMI",
+    "Aurora", "Nocturne", "Sakura", "Neon", "Laguna", "Magma", "Matcha", "Espresso", "Lavanda", "Cola",
+    "Terminal", "Mango", "Kobalt", "Candy", "Titan",
+];
+
+/// Kafelki „Źródło kolorów” jak ColorOptions: własne, okładka, system i palety (barwa, przyciski, akcent).
+pub fn color_tiles() -> Vec<crate::ui::SetTile> {
+    let tr = |k: &str| zp::i18n::current().get(k).to_string();
+    let src = source();
+    let plain = |id: &str, key: &str| crate::ui::SetTile {
+        name: tr(key).into(),
+        on: src == id,
+        ..Default::default()
+    };
+    let mut out = vec![
+        plain("own", "colorSourceOwn"),
+        plain("cover", "colorSourceCover"),
+        plain("system", "colorSourceSystem"),
+    ];
+    let color = |c: Rgba| slint::Color::from_argb_f32(1.0, c.r, c.g, c.b);
+    out.extend(PALETTES.iter().zip(PALETTE_NAMES).map(|(p, name)| crate::ui::SetTile {
+        name: name.into(),
+        a: color(rgb(p.3)),
+        b: color(rgb(p.1)),
+        c: color(rgb(p.2)),
+        swatch: true,
+        on: src == p.0,
+        img: Default::default(),
+    }));
+    out
+}
+
+/// Id kafelka `i` z color_tiles.
+pub fn tile_source(i: usize) -> Option<&'static str> {
+    ["own", "cover", "system"]
+        .get(i)
+        .copied()
+        .or_else(|| PALETTES.get(i.checked_sub(3)?).map(|p| p.0))
+}
+
+/// Paleta i okładka mają własny kolor przycisków; dodatkowy kolor ma sens tylko przy własnych i okładce.
+pub fn color_rows_shown() -> (bool, bool) {
+    let src = source();
+    (palette(&src).is_none(), src == "own" || src == "cover")
+}
+
+/// defaultColor: kolor stylu, a bez niego biel albo granat i #4d8cff.
+pub fn default_color(primary: bool) -> String {
+    let own = crate::skin::read().colors(is_light());
+    let c = match (primary, own) {
+        (true, Some(c)) => c.0,
+        (false, Some(c)) => c.2,
+        (true, None) if is_light() => rgb(0x161a29),
+        (true, None) => rgb(0xffffff),
+        (false, None) => rgb(0x4d8cff),
+    };
+    hex_of(c)
+}
+
 /// Kolory z okładki: gdy źródłem jest okładka albo działa poświata, a gotowa paleta ich nie zastępuje.
 pub fn cover_applies() -> bool {
     let src = source();

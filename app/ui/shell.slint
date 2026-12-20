@@ -20,3 +20,13 @@ export global Nav {
     in property <bool> in-favorites;
     callback go(string);
 }
+
+// Skróty w oknie (keys.rs); true z press = klawisz obsłużony.
+export global Keys {
+    callback press(string, bool, bool, bool, bool, bool) -> bool;
+    // zmiana oddaje fokus oknu, żeby po Escape w polu skróty dalej działały
+    in-out property <int> home-rev;
+    // zmiana daje fokus polu `find-in` (search, collection, library, settings) z zaznaczonym tekstem
+    in property <int> find-rev;
+    in property <string> find-in;
+}

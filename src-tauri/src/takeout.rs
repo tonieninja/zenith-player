@@ -40,10 +40,10 @@ struct Play {
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Imported {
-    found: usize,
-    added: usize,
-    from: Option<i64>,
-    to: Option<i64>,
+    pub found: usize,
+    pub added: usize,
+    pub from: Option<i64>,
+    pub to: Option<i64>,
 }
 
 /// Początek, który mają prawie wszystkie tytuły, ucięty do pełnych słów.
@@ -218,16 +218,19 @@ pub async fn takeout_import(window: tauri::WebviewWindow) -> Result<Option<Impor
     else {
         return Ok(None);
     };
-    let work = crate::rt::spawn_blocking(move || {
-        let plays = plays_of(read(&path)?);
-        Ok(Some(Imported {
-            found: plays.len(),
-            added: crate::db::with(|c| save(c, &plays))?,
-            from: plays.first().map(|p| p.at),
-            to: plays.last().map(|p| p.at),
-        }))
-    });
+    let work = crate::rt::spawn_blocking(move || import_file(&path).map(Some));
     work.await.map_err(|e| e.to_string())?
+}
+
+/// Import bez okna WebView; plik wybiera okno natywne.
+pub fn import_file(path: &std::path::Path) -> Result<Imported, String> {
+    let plays = plays_of(read(path)?);
+    Ok(Imported {
+        found: plays.len(),
+        added: crate::db::with(|c| save(c, &plays))?,
+        from: plays.first().map(|p| p.at),
+        to: plays.last().map(|p| p.at),
+    })
 }
 
 #[cfg(test)]

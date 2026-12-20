@@ -4,6 +4,7 @@ use crate::ui::{AppWindow, Playing};
 use serde_json::Value;
 use slint::ComponentHandle;
 use std::cell::RefCell;
+use std::collections::HashSet;
 use zenith_player_lib as zp;
 
 const MAX: usize = zp::prefs::FAVORITES_MAX_TRACKS;
@@ -16,6 +17,11 @@ struct St {
     track: Value,
     // bieżący utwór polubiony na koncie, a nie na liście z dysku
     account: bool,
+    // kciuk w dół dla bieżącego utworu, z konta albo dany przed chwilą
+    down: bool,
+    // oceny w dół z bazy i z konta dla wtyczki skip-disliked (skipDisliked.ts)
+    disliked: HashSet<String>,
+    skips: u32,
     gen: u64,
 }
 
@@ -45,11 +51,13 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
 }
 
 fn show(w: &AppWindow) {
-    let on = ST.with(|s| {
+    let (id, on) = ST.with(|s| {
         let s = s.borrow();
-        !s.id().is_empty() && (s.account || s.has(s.id()))
+        (s.id().to_string(), !s.id().is_empty() && (s.account || s.has(s.id())))
     });
     w.global::<Playing>().set_saved(on);
+    // telefon z pilotem pokazuje to samo serce
+    zp::remote_liked(&id, on);
 }
 
 pub fn install(w: &AppWindow) {
@@ -59,10 +67,16 @@ pub fn install(w: &AppWindow) {
             .await
             .unwrap_or_default();
         let list: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+        let down = zp::rt::spawn_blocking(zp::db_disliked)
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
         let _ = slint::invoke_from_event_loop(move || {
             ST.with(|s| {
                 let mut s = s.borrow_mut();
                 s.list = list;
+                s.disliked.extend(down);
                 s.loaded = true;
             });
             with_window(show);
@@ -77,25 +91,125 @@ pub fn on_track(w: &AppWindow, track: &Value) {
         let mut s = s.borrow_mut();
         s.track = track.clone();
         s.account = false;
+        s.down = false;
         s.gen += 1;
         (s.id().to_string(), s.gen)
     });
     show(w);
+    skip_if_disliked(&id);
     zp::rt::spawn(async move {
-        if zp::innertube::like_status_native(id).await != Some("LIKE") {
+        let status = zp::innertube::like_status_native(id.clone()).await;
+        if !matches!(status, Some("LIKE" | "DISLIKE")) {
             return;
         }
         let _ = slint::invoke_from_event_loop(move || {
             let fresh = ST.with(|s| {
                 let mut s = s.borrow_mut();
-                s.account |= s.gen == gen;
+                if s.gen == gen {
+                    s.account = status == Some("LIKE");
+                    s.down = status == Some("DISLIKE");
+                }
                 s.gen == gen
             });
-            if fresh {
-                with_window(show);
+            if !fresh {
+                return;
+            }
+            with_window(show);
+            // kciuk w dół dany na koncie poza Zenithem baza zna dopiero z tej odpowiedzi
+            if status == Some("DISLIKE") {
+                ST.with(|s| s.borrow_mut().disliked.insert(id.clone()));
+                skip_if_disliked(&id);
             }
         });
     });
+}
+
+// kolejka z samymi ocenionymi w dół nie może przewijać się bez końca
+const MAX_SKIPS: u32 = 10;
+
+/// skipIfDisliked: utwór oceniony w dół od razu przechodzi do następnego, gdy wtyczka jest włączona.
+fn skip_if_disliked(id: &str) {
+    if !crate::settings::plugin_on("skip-disliked") {
+        return;
+    }
+    let skip = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.disliked.contains(id) {
+            s.skips = 0;
+            return false;
+        }
+        s.skips += 1;
+        s.skips <= MAX_SKIPS
+    });
+    if skip {
+        zp::tray_action("next");
+    }
+}
+
+/// toggleDislike: Shift+L, zasobnik i pilot; kciuk w dół zdejmuje też serce.
+pub fn toggle_dislike() {
+    let picked = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let id = s.id().to_string();
+        if id.is_empty() || !s.loaded {
+            return None;
+        }
+        let down = !s.down;
+        s.down = down;
+        s.account = false;
+        if down {
+            s.disliked.insert(id.clone());
+        } else {
+            s.disliked.remove(&id);
+        }
+        let had = s.has(&id);
+        s.list.retain(|t| t["id"].as_str() != Some(&id));
+        let body = had
+            .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
+        let text = |k: &str| s.track[k].as_str().unwrap_or("").to_string();
+        Some((id, down, text("title"), text("artist"), body))
+    });
+    let Some((id, down, title, artist, body)) = picked else {
+        return;
+    };
+    with_window(show);
+    crate::library::favorites_changed();
+    toast::push_for(
+        &tr(if down { "disliked" } else { "dislikeRemoved" }),
+        Tone::Success,
+        1800,
+    );
+    let rid = id.clone();
+    zp::rt::spawn_blocking(move || {
+        if let Err(e) = zp::db_rate(rid, if down { -1 } else { 0 }, title, artist) {
+            zp::diag::warn(format!("[native] ocena: {e}"));
+        }
+        if let Some(body) = body {
+            if zp::prefs::favorites_save(body).is_err() {
+                let _ = slint::invoke_from_event_loop(|| {
+                    toast::push(&tr("pmSaveFailed"), Tone::Error);
+                });
+            }
+        }
+    });
+    let status = if down { "DISLIKE" } else { "INDIFFERENT" };
+    let sync = zp::innertube::rate_status_native(id.clone(), status);
+    zp::rt::spawn(async move {
+        let Err(e) = sync.await else {
+            return;
+        };
+        zp::diag::warn(format!("[native] kciuk w dół na koncie: {e}"));
+        let key = if e.contains("session expired") {
+            "sessionExpired"
+        } else {
+            "dislikeSyncFailed"
+        };
+        let _ = slint::invoke_from_event_loop(move || toast::push(&tr(key), Tone::Error));
+    });
+    if down {
+        ST.with(|s| s.borrow_mut().skips = 0);
+        skip_if_disliked(&id);
+    }
 }
 
 /// Track z applyTrackRating: tylko pola, które lista ulubionych pokazuje.
@@ -133,6 +247,10 @@ pub fn toggle() {
         let was = s.has(&id);
         let like = !(s.account || was);
         s.account = false;
+        if like {
+            s.down = false;
+            s.disliked.remove(&id);
+        }
         let note = if like {
             let full = s.list.len() >= MAX;
             let e = entry(&s.track);

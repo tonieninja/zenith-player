@@ -1,0 +1,417 @@
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Switch } from "queue.slint";
+
+// wiersz kroku „Kilka wyborów”: przełącznik albo lista (region) z podpisem wybranej opcji
+export struct OnbChoice {
+    id: string,
+    name: string,
+    desc: string,
+    on: bool,
+    select: bool,
+    value: string,
+}
+
+export global Onb {
+    in property <bool> open;
+    // 0 powitanie ze zgodą, 1 konfiguracja krok po kroku
+    in property <int> phase;
+    in property <string> step;
+    in property <int> index;
+    in property <int> count;
+    in property <bool> signed;
+    in property <bool> crash-on;
+    in property <[OnbChoice]> choices;
+    in property <string> language;
+    callback finish();
+    callback setup();
+    callback next();
+    callback back();
+    callback sign-in();
+    callback browser();
+    callback taste();
+    callback toggle(string);
+    callback crash();
+    callback privacy();
+    // lista pod przyciskiem: id ustawienia i prostokąt przycisku w oknie
+    callback pick(string, length, length, length, length);
+}
+
+// .onboarding-btn: primary, secondary (akcent 25%), ghost; na hover uniesiony o 2 px
+component OnbButton inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    in property <image> icon;
+    callback clicked();
+    property <color> ink: kind == 0 ? Theme.on-primary : kind == 1 ? Theme.text-primary : Theme.text-secondary;
+    width: row.preferred-width;
+    height: 12px * 2 + Theme.lh(14px) + (kind == 0 ? 0 : 2px);
+    face := Rectangle {
+        y: ta.has-hover ? -2px : 0;
+        animate y { duration: 200ms; }
+        opacity: ta.has-hover ? 0.92 : 1;
+        border-radius: self.height / 2;
+        background: root.kind == 0 ? Theme.primary : root.kind == 1 ? Theme.fade(Theme.accent-1, 0.25) : Theme.ink-a(0.06);
+        border-width: root.kind == 0 ? 0 : 1px;
+        border-color: root.kind == 1 ? Theme.fade(Theme.accent-1, 0.45) : Theme.ink-a(0.08);
+        row := HorizontalLayout {
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 8px;
+            if root.icon.width > 0: VerticalLayout {
+                alignment: center;
+                Image {
+                    width: 18px;
+                    height: 18px;
+                    source: root.icon;
+                    colorize: root.ink;
+                }
+            }
+            Text {
+                text: root.text;
+                font-size: 14px;
+                font-weight: Theme.fw-bold;
+                color: root.ink;
+                vertical-alignment: center;
+            }
+        }
+    }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .onboarding-hero-icon: 88 px, gradient akcentu
+component Hero inherits Rectangle {
+    in property <image> icon;
+    width: 88px;
+    height: 88px;
+    border-radius: 22px * Theme.round;
+    background: @linear-gradient(135deg, Theme.fade(Theme.accent-1, 0.35) 0%, Theme.fade(Theme.accent-2, 0.2) 100%);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.12);
+    Image {
+        width: 42px;
+        height: 42px;
+        source: root.icon;
+        colorize: Theme.text-primary;
+    }
+}
+
+component ChoiceRow inherits Rectangle {
+    in property <OnbChoice> item;
+    callback toggled();
+    callback picked(length, length, length, length);
+    height: max(text.preferred-height, 28px);
+    text := VerticalLayout {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        height: self.preferred-height;
+        width: root.width - 44px - 16px - (item.select ? sel.width - 44px : 0);
+        spacing: 3px;
+        Text {
+            text: item.name;
+            font-size: 14px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+        if item.desc != "": Text {
+            text: item.desc;
+            font-size: 12.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    if !item.select: Switch {
+        x: root.width - self.width;
+        y: (root.height - self.height) / 2;
+        on: item.on;
+        accessible-role: switch;
+        accessible-checked: item.on;
+        accessible-label: item.name;
+        toggled => { root.toggled(); }
+    }
+    sel := Rectangle {
+        visible: item.select;
+        width: sel-text.preferred-width + 28px;
+        height: 32px;
+        x: root.width - self.width;
+        y: (root.height - self.height) / 2;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        background: sel-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+        sel-text := Text {
+            text: item.value;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.text-primary;
+        }
+        sel-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(sel.absolute-position.x, sel.absolute-position.y, sel.width, sel.height); }
+        }
+    }
+}
+
+// .onboarding-root: tło 0,82 nad całą aplikacją, karta 480 px na środku; Esc w konfiguracji kończy
+export component OnboardingLayer inherits Rectangle {
+    property <bool> shown;
+    init => { shown = true; }
+    background: #06080e.with-alpha(shown ? 0.82 : 0);
+    animate background { duration: 350ms; }
+    TouchArea { }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape && Onb.phase == 1 {
+                Onb.finish();
+            }
+            // aplikacja pod powitaniem nie reaguje na skróty
+            accept
+        }
+        init => { self.focus(); }
+    }
+    property <bool> low: root.height < 560px;
+    card := Rectangle {
+        width: min(480px, root.width - 40px);
+        height: min(max(root.low ? 0 : 430px, body.preferred-height), root.height - 24px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: 400ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 350ms; }
+        border-radius: 24px * Theme.round;
+        background: @linear-gradient(145deg, Theme.raised.with-alpha(0.96) 0%, Theme.bar.with-alpha(0.98) 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.1);
+        drop-shadow-offset-y: 32px;
+        drop-shadow-blur: 80px;
+        drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+        clip: true;
+        body := VerticalLayout {
+            padding-top: root.low ? 24px : 36px;
+            padding-bottom: root.low ? 20px : 28px;
+            padding-left: 32px;
+            padding-right: 32px;
+            spacing: 0;
+            if !root.low && (Onb.phase == 0 || Onb.step == "account" || Onb.step == "import"): HorizontalLayout {
+                alignment: center;
+                padding-bottom: 20px;
+                Hero {
+                    icon: Onb.phase == 0 ? @image-url("icons/sparkles.svg")
+                        : Onb.step == "account" ? @image-url("icons/library.svg") : @image-url("icons/list-music.svg");
+                }
+            }
+            Text {
+                text: Onb.phase == 0 ? Tr.get("onbWelcomeTitle", Tr.rev)
+                    : Onb.step == "account" ? Tr.get("onbLibraryTitle", Tr.rev)
+                    : Onb.step == "taste" ? Tr.get("tasteTitle", Tr.rev)
+                    : Onb.step == "import" ? Tr.get("moveTitle", Tr.rev) : Tr.get("onbChoicesTitle", Tr.rev);
+                font-size: clamp(card.width * 0.04, 22px, 28px);
+                font-weight: Theme.fw-black;
+                letter-spacing: -0.03 * 28px;
+                color: Theme.text-primary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                alignment: center;
+                Text {
+                    property <bool> short: Onb.phase == 1 && (Onb.step == "taste" || Onb.step == "choices");
+                    width: min(400px, card.width - 64px);
+                    min-height: self.short ? 0 : 15px * 1.65 * 4;
+                    text: Onb.phase == 0 ? Tr.get("onbLegalDesc", Tr.rev)
+                        : Onb.step == "account" ? (Onb.signed ? Tr.get("onbSignedIn", Tr.rev) : Tr.get("onbLibraryDesc", Tr.rev))
+                        : Onb.step == "taste" ? Tr.get("tasteDesc", Tr.rev)
+                        : Onb.step == "import" ? Tr.get("onbImportDesc", Tr.rev) : Tr.get("onbChoicesDesc", Tr.rev);
+                    font-size: 15px;
+                    line-height-factor: Theme.lhf(1.65);
+                    color: Theme.text-secondary;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Rectangle { height: 24px; }
+            // powitanie: zgoda i przełącznik raportów o awariach (#84), domyślnie włączony
+            if Onb.phase == 0: VerticalLayout {
+                spacing: 18px;
+                Text {
+                    text: Tr.get("onbConsent", Tr.rev);
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    VerticalLayout {
+                        spacing: 3px;
+                        Text {
+                            text: Tr.get("crashReports", Tr.rev);
+                            font-size: 14px;
+                            font-weight: Theme.fw-semi;
+                            color: Theme.text-primary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: Tr.get("privacyPolicy", Tr.rev);
+                            font-size: 12.5px;
+                            color: privacy-ta.has-hover ? Theme.text-primary : Theme.accent-1;
+                            accessible-role: button;
+                            accessible-action-default => { Onb.privacy(); }
+                            privacy-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Onb.privacy(); }
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            on: Onb.crash-on;
+                            accessible-role: switch;
+                            accessible-checked: Onb.crash-on;
+                            accessible-label: Tr.get("crashReports", Tr.rev);
+                            toggled => { Onb.crash(); }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    OnbButton {
+                        text: Tr.get("onbExploreCta", Tr.rev);
+                        icon: @image-url("icons/play.svg");
+                        clicked => { Onb.finish(); }
+                    }
+                    OnbButton {
+                        kind: 2;
+                        text: Tr.get("onbSetupCta", Tr.rev);
+                        icon: @image-url("icons/sliders-horizontal.svg");
+                        clicked => { Onb.setup(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    lang := Rectangle {
+                        width: lang-text.preferred-width + 28px;
+                        height: 32px;
+                        border-radius: 10px * Theme.round;
+                        border-width: 1px;
+                        border-color: Theme.ink-a(0.14);
+                        background: lang-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+                        accessible-role: combobox;
+                        accessible-label: Tr.get("language", Tr.rev);
+                        accessible-value: Onb.language;
+                        lang-text := Text {
+                            text: Onb.language;
+                            font-size: 13px;
+                            font-weight: Theme.fw-semi;
+                            color: Theme.text-primary;
+                        }
+                        lang-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Onb.pick("language", lang.absolute-position.x, lang.absolute-position.y, lang.width, lang.height);
+                            }
+                        }
+                    }
+                }
+            }
+            if Onb.phase == 1 && Onb.step == "choices": VerticalLayout {
+                spacing: 14px;
+                padding-bottom: 18px;
+                for c in Onb.choices: ChoiceRow {
+                    item: c;
+                    toggled => { Onb.toggle(c.id); }
+                    picked(x, y, w, h) => { Onb.pick(c.id, x, y, w, h); }
+                }
+            }
+            if Onb.phase == 1: VerticalLayout {
+                spacing: 0;
+                // .onboarding-dots: aktywny krok szerszy, w kolorze akcentu
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    padding-bottom: 22px;
+                    for i in Onb.count: Rectangle {
+                        width: i == Onb.index ? 22px : 8px;
+                        animate width { duration: 250ms; }
+                        height: 8px;
+                        border-radius: 4px;
+                        background: i == Onb.index ? Theme.accent-1 : Theme.ink-a(0.2);
+                    }
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 10px;
+                    if Onb.index > 0: OnbButton {
+                        kind: 2;
+                        text: Tr.get("onbBack", Tr.rev);
+                        clicked => { Onb.back(); }
+                    }
+                    if Onb.step == "account" && !Onb.signed: OnbButton {
+                        text: Tr.get("onbSignInCta", Tr.rev);
+                        icon: @image-url("icons/log-in.svg");
+                        clicked => { Onb.sign-in(); }
+                    }
+                    if Onb.step == "account" && !Onb.signed: OnbButton {
+                        kind: 1;
+                        text: Tr.get("biButton", Tr.rev);
+                        clicked => { Onb.browser(); }
+                    }
+                    if Onb.step == "taste": OnbButton {
+                        kind: 1;
+                        text: Tr.get("tasteChoose", Tr.rev);
+                        clicked => { Onb.taste(); }
+                    }
+                    if Onb.step != "choices" && !(Onb.step == "account" && !Onb.signed): OnbButton {
+                        kind: Onb.step == "taste" ? 2 : 0;
+                        text: Tr.get("onbNext", Tr.rev);
+                        clicked => { Onb.next(); }
+                    }
+                    if Onb.step == "choices": OnbButton {
+                        text: Tr.get("onbExploreCta", Tr.rev);
+                        icon: @image-url("icons/play.svg");
+                        clicked => { Onb.finish(); }
+                    }
+                }
+                // .onboarding-actions zawija trzeci przycisk: przy 480 px trzy nie mieszczą się w rzędzie
+                if Onb.step == "account" && !Onb.signed: HorizontalLayout {
+                    alignment: center;
+                    padding-top: 10px;
+                    OnbButton {
+                        kind: 2;
+                        text: Tr.get("onbNoAccount", Tr.rev);
+                        clicked => { Onb.next(); }
+                    }
+                }
+            }
+        }
+        // .onboarding-skip: w prawym górnym rogu, poza ostatnim krokiem
+        if Onb.phase == 1 && Onb.step != "choices": Rectangle {
+            x: card.width - 16px - self.width;
+            y: 14px;
+            width: skip.preferred-width + 20px;
+            height: skip.preferred-height + 12px;
+            border-radius: 8px * Theme.round;
+            background: skip-ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            skip := Text {
+                text: Tr.get("onbSkip", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: skip-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+            }
+            skip-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Onb.finish(); }
+            }
+        }
+    }
+}

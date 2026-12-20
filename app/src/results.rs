@@ -85,13 +85,15 @@ fn subtitle(t: &Value) -> String {
 
 /// Wiersze do pokazania: bez filtra spłaszczone sekcje bez najlepszego wyniku, z filtrem jego strony.
 fn shown_of(st: &St) -> Vec<Value> {
+    let keep = zp::filters::Keep::now();
     if st.filter.is_some() {
-        return st.items.clone();
+        return st.items.iter().filter(|t| keep.track(t, None)).cloned().collect();
     }
     let hero = st.hero.as_ref().map(|h| s(h, "id"));
     st.sections
         .iter()
         .flat_map(|sec| sec["items"].as_array().into_iter().flatten())
+        .filter(|i| keep.track(i, None))
         .filter(|i| hero.as_deref() != Some(i["id"].as_str().unwrap_or("")))
         .take(ALL_MAX)
         .cloned()

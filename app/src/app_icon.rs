@@ -25,3 +25,13 @@ pub fn install(w: &AppWindow) {
         w.set_app_icon(img);
     }
 }
+
+/// Po zmianie w ustawieniach: okno, pasek zadań i zasobnik; pusty obraz wraca do logo.
+pub fn apply(w: &AppWindow) {
+    w.set_app_icon(custom(None).unwrap_or_default());
+    crate::tray::set_icon(custom(Some(32)).unwrap_or_default());
+}
+
+pub fn from_file(path: &std::path::Path) -> Result<String, String> {
+    zenith_player_lib::app_icon_from_file(path)
+}

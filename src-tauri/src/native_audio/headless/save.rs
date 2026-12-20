@@ -73,15 +73,16 @@ pub fn shown_position(s: &crate::native_audio::Snapshot) -> f64 {
     h(|h| h.resume).filter(|_| !s.has_source).unwrap_or(s.t)
 }
 
-pub fn resume_saved() {
-    let Some(p) = state_path() else { return };
+/// Zwraca, czy przy zapisie grało (wasPlaying), albo None bez zapisanej kolejki.
+pub fn resume_saved() -> Option<bool> {
+    let p = state_path()?;
     let (disk, ext) = {
         let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
         read_saved(&p)
     };
     let mut plan = disk["plan"].clone();
     if !plan.is_object() {
-        return;
+        return None;
     }
     plan["playing"] = Value::Bool(false);
     set_plan(plan);
@@ -92,6 +93,7 @@ pub fn resume_saved() {
         .as_f64()
         .filter(|t| t.is_finite() && *t > 0.0);
     h(|h| h.resume = t);
+    Some(disk["wasPlaying"].as_bool().unwrap_or(false))
 }
 
 pub fn take_restore(s: Snapshot) -> Value {

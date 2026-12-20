@@ -201,6 +201,7 @@ const SETTINGS: &[Entry] = &[
     own_o("logs", "advanced", "logsTitle", "logsDesc", &["logsCopy"]),
     own_o("releases", "about", "downloadPage", "aboutLegal", &["openRelease"]),
     own("report", "about", "reportTitle", "reportDesc"),
+    flag("crash-reports", "about", "crashReports", "crashReportsDesc", "zenith_crash_reports", true),
     own("replay-onboarding", "about", "replayOnboarding", "replayOnboardingDesc"),
     own_o("license", "about", "licenseTitle", "licenseDesc", &["licenseView", "licenseRead"]),
     own("community", "about", "communityTitle", "communityDesc"),
@@ -246,6 +247,7 @@ const RESET: &[(&str, &[&str])] = &[
     ("window-glass", &["zenith_glass"]),
     ("font", &["zenith_font"]),
     ("app-icon", &["zenith_app_icon"]),
+    ("panel-gap", &[PANEL_GAP]),
     ("balance", &["zenith_balance"]),
     ("lyrics-offset", &["zenith_lyrics_sync_offset_ms"]),
 ];
@@ -369,6 +371,8 @@ fn unavailable(e: &Entry) -> String {
     match e.id {
         "window-glass" if !cfg!(windows) => only("Windows 11"),
         "app-icon" if cfg!(target_os = "macos") => only("Windows, Linux"),
+        // 5.0 nie ma już stron w przeglądarce, więc arkusz nie ma do czego się przyczepić (DECYZJE 15.12)
+        "custom-css" => tr("customCssGone"),
         "release-notify" if cfg!(target_os = "macos") => only("Windows, Linux"),
         _ => String::new(),
     }
@@ -791,6 +795,13 @@ fn hidden_tracks() -> Vec<serde_json::Value> {
 
 /// Przycisk „Przywróć” przy pozycji listy wiersza.
 fn item(id: &str, i: usize) {
+    if crate::keys::settings_item(id, i)
+        || crate::colors::item(id, i)
+        || crate::account::browser_item(id, i)
+        || crate::taste::item(id, i)
+    {
+        return rerender();
+    }
     match id {
         "hidden-tracks" => {
             let mut list = hidden_tracks();
@@ -828,6 +839,7 @@ fn item(id: &str, i: usize) {
                 save_folders(&list);
             }
         }
+        "block-artists:list" => crate::blocklist::remove(i),
         "hidden-shelves" => {
             if let Some((key, _)) = crate::home::hidden_shelves().get(i) {
                 crate::home::show_shelf(key);
@@ -1049,6 +1061,49 @@ pub fn zoom_by(w: &AppWindow, by: i32) {
     }
 }
 
+const PANEL_GAP: &str = "zenith_panel_gap";
+const PANEL_GAPS: [u32; 5] = [0, 8, 16, 32, 48];
+
+fn panel_gap() -> u32 {
+    prefs::value(PANEL_GAP)
+        .and_then(|v| v.parse().ok())
+        .filter(|v| PANEL_GAPS.contains(v))
+        .unwrap_or(0)
+}
+
+/// --panel-gap: ukryty panel KDE albo pasek zadań wysuwa się po dotknięciu krawędzi i zasłania przyciski.
+pub fn apply_panel_gap(w: &AppWindow) {
+    w.set_panel_gap(panel_gap() as f32);
+}
+
+/// AppIconSetting: obraz z dysku wpisany w kwadrat 128 px jak iconFrom, zapisany jako PNG w ustawieniach.
+fn pick_icon() {
+    PICKING.set(true);
+    rerender();
+    zp::rt::spawn_blocking(|| {
+        let picked = zp::pick_file_blocking(
+            &tr("appIcon"),
+            &["png", "jpg", "jpeg", "webp", "gif", "bmp", "ico"],
+        );
+        let made = picked.map(|p| crate::app_icon::from_file(&p));
+        let _ = slint::invoke_from_event_loop(move || {
+            PICKING.set(false);
+            match made {
+                Some(Ok(url)) => {
+                    prefs::put("zenith_app_icon", &url);
+                    with_window(crate::app_icon::apply);
+                }
+                Some(Err(e)) => {
+                    zp::diag::warn(format!("[native] ikona: {e}"));
+                    crate::toast::push(&tr("appIconBad"), crate::toast::Tone::Error);
+                }
+                None => {}
+            }
+            rerender();
+        });
+    });
+}
+
 /// Wiersz jakości: zwykła sieć, taryfowa albo pobieranie (KEYS z audio/quality.ts).
 fn quality_key(id: &str) -> Option<&'static str> {
     match id {
@@ -1110,6 +1165,8 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             (names, prefs::value("zenith_region").unwrap_or_default())
         }
         "audio-output" => output_options(),
+        "lastfm-scrobbler:service" => return crate::scrobblers::select_of(id),
+        "karaoke:model" | "karaoke:limit" => return crate::vocals::select_of(id),
         "equalizer:preset" => crate::eq::presets(),
         "logs:level" => (
             LOG_LEVELS
@@ -1123,6 +1180,20 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
             prefs::value("zenith_start_page")
                 .filter(|v| START_PAGES.iter().any(|p| p.0 == v))
                 .unwrap_or("auto".into()),
+        ),
+        "panel-gap" => (
+            PANEL_GAPS
+                .iter()
+                .map(|px| {
+                    let label = if *px == 0 {
+                        tr("panelGapNone")
+                    } else {
+                        format!("{px} px")
+                    };
+                    (px.to_string(), label)
+                })
+                .collect(),
+            panel_gap().to_string(),
         ),
         "zoom" => (
             ZOOMS
@@ -1182,6 +1253,9 @@ fn own_row(e: &Entry, r: &mut SetRow) {
         return;
     }
     match e.id {
+        "google-account" => crate::account::fill(r),
+        "remember-login" => crate::account::fill_remember(r),
+        "browser-session" => crate::account::fill_browser(r),
         "font" => {
             r.kind = 5;
             r.value = prefs::value("zenith_font")
@@ -1209,8 +1283,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             r.step = (ms - OFFSET_MIN) / OFFSET_STEP;
             r.value = format!("{}{ms} ms", if ms > 0 { "+" } else { "" }).into();
         }
-        // shortcut: sprawdzanie i instalacja aktualizacji wymagają updatera bez Tauri; na razie sama wersja
-        "updates" => r.desc = format!("{} {}", tr("appVersion"), env!("CARGO_PKG_VERSION")).into(),
+        "updates" => crate::update::fill(r),
         "hidden-tracks" => {
             let restore = tr("hiddenShelvesRestore");
             let items: Vec<SetItem> = hidden_tracks()
@@ -1354,6 +1427,15 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             r.kind = 1;
             r.on = prefs::value("zenith_auto_update_install").as_deref() != Some("0");
         }
+        "app-icon" => {
+            r.kind = 3;
+            r.button = tr("appIconPick").into();
+            if let Some(img) = crate::app_icon::custom(Some(32)) {
+                r.icon = img;
+                r.button_2 = tr("appIconReset").into();
+            }
+            r.disabled = PICKING.get();
+        }
         "releases" => (r.kind, r.button) = (3, tr("openRelease").into()),
         "community" => (r.kind, r.button) = (3, tr("communityJoin").into()),
         "support" => (r.kind, r.button) = (3, tr("supportAppBtn").into()),
@@ -1369,6 +1451,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             r.button = tr("handoffCopy").into();
         }
         "report" => (r.kind, r.button) = (3, tr("reportButton").into()),
+        "replay-onboarding" => (r.kind, r.button) = (3, tr("onbTourCta").into()),
         "license" => {
             r.kind = 3;
             r.button = tr("licenseRead").into();
@@ -1386,6 +1469,30 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
             all.extend(crate::eq::rows());
         } else if e.id == "logs" {
             all.extend(log_rows());
+        } else if e.id == "block-artists" {
+            all.extend(crate::blocklist::rows());
+        } else if e.id == "play-history" {
+            all.extend(crate::history::rows());
+        } else if e.id == "keyboard-shortcuts" {
+            all.extend(crate::keys::rows());
+        } else if e.id == "global-hotkeys" {
+            all.extend(crate::hotkeys::rows());
+        } else if e.id == "remote-control" {
+            all.extend(crate::remote::rows());
+        } else if e.id == "listening-room" {
+            all.extend(crate::room::rows());
+        } else if e.id == "lyrics-sources" {
+            all.extend(crate::lyricsrc::rows());
+        } else if e.id == "karaoke" {
+            all.extend(crate::vocals::rows());
+        } else if e.id == "music-taste" {
+            all.extend(crate::taste::rows());
+        } else if e.id == "google-account" {
+            all.extend(crate::account::rows());
+        } else if e.id == "colors" {
+            all.extend(crate::colors::rows());
+        } else if let Some(rows) = crate::scrobblers::rows(e.id) {
+            all.extend(rows);
         } else {
             all.extend(crate::plugin_opts::rows(e.id));
         }
@@ -1519,7 +1626,25 @@ fn row(e: &'static Entry, open_options: bool, target: &str) -> SetRow {
         Kind::Own => own_row(e, &mut r),
     }
     // shortcut: panele kolorów, karaoke, korektora i kont dochodzą po kolei; wpis bez panelu nie ma strzałki
-    r.options = crate::plugin_opts::has(e.id) || matches!(e.id, "equalizer" | "logs");
+    r.options =
+        crate::plugin_opts::has(e.id)
+            || crate::scrobblers::has(e.id)
+            || matches!(
+                e.id,
+                "equalizer"
+                    | "logs"
+                    | "block-artists"
+                    | "play-history"
+                    | "keyboard-shortcuts"
+                    | "global-hotkeys"
+                    | "remote-control"
+                    | "listening-room"
+                    | "lyrics-sources"
+                    | "karaoke"
+                    | "colors"
+                    | "music-taste"
+            )
+            || (e.id == "google-account" && crate::account::has_panel());
     r.open = r.options && open_options;
     r
 }
@@ -1648,6 +1773,35 @@ fn render(w: &AppWindow) {
 
 fn rerender() {
     with_window(render);
+    crate::onboarding::refresh();
+}
+
+/// Wiersz wpisu `id` taki, jaki pokazują Ustawienia (ekran startowy bierze z niego nazwę, opis i stan).
+pub fn row_of(id: &str) -> Option<SetRow> {
+    entry(id).map(|e| row(e, false, ""))
+}
+
+pub fn toggle_entry(id: &str) {
+    toggle(id);
+}
+
+pub fn open_select(w: &AppWindow, id: &str, anchor: [f32; 4]) {
+    select(w, id, anchor);
+}
+
+pub fn refresh() {
+    rerender();
+}
+
+pub fn scale() -> f32 {
+    let mut f = 1.0;
+    with_window(|w| f = w.window().scale_factor());
+    f
+}
+
+/// Panel opcji `id` jest rozwinięty.
+pub fn is_open(id: &str) -> bool {
+    ST.with(|st| st.borrow().open.contains(id))
 }
 
 /// Otwiera dział: „settings” bierze ostatni zwykły dział, „plugins” Wtyczki, „settings:cat:id” prowadzi do wiersza.
@@ -1704,6 +1858,7 @@ fn pick(i: usize) {
 fn applied(id: &str) {
     match id {
         "audio-output" => crate::sound::output(),
+        "beta-updates" => crate::update::channel_changed(),
         "theme" | "skin" | "window-glass" | "font" | "colors" | "ambient-glow" => {
             #[cfg(windows)]
             if matches!(id, "theme" | "window-glass") {
@@ -1728,6 +1883,14 @@ fn applied(id: &str) {
         "autoplay" => {
             crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
         }
+        "global-hotkeys" => crate::hotkeys::reinstall(),
+        "remote-control" => crate::remote::applied(),
+        "skip-ai-music" if plugin_on(id) => {
+            zp::rt::spawn(async {
+                zp::filters::ai_refresh(false).await;
+                let _ = slint::invoke_from_event_loop(rerender);
+            });
+        }
         _ => {}
     }
 }
@@ -1749,6 +1912,14 @@ fn toggle(id: &str) {
     }
     if let Some(entry) = crate::plugin_opts::toggle(id) {
         applied(entry);
+        return rerender();
+    }
+    if crate::scrobblers::toggle(id)
+        || crate::remote::toggle(id)
+        || crate::lyricsrc::toggle(id)
+        || crate::vocals::toggle(id)
+        || crate::account::toggle(id)
+    {
         return rerender();
     }
     let Some(e) = entry(id) else { return };
@@ -1809,11 +1980,21 @@ fn choose(id: &str, value: &str) {
         "window-glass" => prefs::put("zenith_glass", value),
         "region" => zp::set_region(value),
         "equalizer:preset" => crate::eq::choose(value),
+        _ if crate::scrobblers::choose(id, value) || crate::vocals::choose(id, value) => {
+            return rerender()
+        }
         "logs:level" => LOG_LEVEL.set(LOG_LEVELS.iter().position(|l| l.0 == value).unwrap_or(0)),
         "audio-output" if value.is_empty() => prefs::clear(crate::sound::OUTPUT),
         "audio-output" => prefs::put(crate::sound::OUTPUT, value),
         "start-page" if value == "auto" => prefs::clear("zenith_start_page"),
         "start-page" => prefs::put("zenith_start_page", value),
+        "panel-gap" => {
+            match value.parse::<u32>().ok().filter(|v| *v > 0) {
+                Some(px) => prefs::put(PANEL_GAP, &px.to_string()),
+                None => prefs::clear(PANEL_GAP),
+            }
+            with_window(apply_panel_gap);
+        }
         "zoom" => {
             let z = value.parse::<f32>().unwrap_or(1.0);
             with_window(|w| set_zoom(w, z));
@@ -1881,6 +2062,14 @@ fn text(id: &str, value: &str) {
     match id {
         "proxy" => return PROXY.with(|p| p.borrow_mut().draft = Some(value.to_string())),
         "handoff:join" => return JOIN_CODE.with(|c| *c.borrow_mut() = value.to_string()),
+        "block-artists:add" => return crate::blocklist::text(value),
+        _ if crate::scrobblers::text(id, value)
+            || crate::remote::text(id, value)
+            || crate::room::text(id, value)
+            || crate::colors::text(id, value) =>
+        {
+            return
+        }
         "handoff:server" => {
             return RELAY_SERVER.with(|s| *s.borrow_mut() = Some(value.to_string()))
         }
@@ -1908,14 +2097,45 @@ fn open_url(url: &str) {
     }
 }
 
-// shortcut: „Przeczytaj licencję” otwiera tekst AGPL w repozytorium, a nie okno z tekstem (LicenseDialog dojdzie z oknami)
 fn press(id: &str, which: i32) {
     if let Some(view) = crate::plugin_opts::view(id) {
         return with_window(|w| w.global::<crate::ui::Nav>().invoke_go(view.into()));
     }
+    let mut keys = false;
+    with_window(|w| {
+        keys = crate::keys::settings_press(w, id)
+            || crate::hotkeys::settings_press(w, id, which)
+            || crate::remote::press(w, id)
+            || crate::room::press(id)
+            || crate::lyricsrc::press(id, which)
+            || crate::vocals::press(id)
+            || crate::colors::press(id, which)
+    });
+    if keys {
+        return rerender();
+    }
     let version = env!("CARGO_PKG_VERSION");
     match (id, which) {
         ("local-files", _) => pick_folder(),
+        _ if crate::account::press(id, which)
+            || crate::update::press(id, which)
+            || crate::taste::press(id) =>
+        {
+            rerender()
+        }
+        _ if crate::scrobblers::press(id, rerender) => rerender(),
+        _ if crate::history::press(id, rerender) => rerender(),
+        ("block-artists:current" | "block-artists:add", _) => {
+            if crate::blocklist::press(id) {
+                rerender();
+            }
+        }
+        ("app-icon", 2) => {
+            prefs::clear("zenith_app_icon");
+            with_window(crate::app_icon::apply);
+            rerender();
+        }
+        ("app-icon", _) => pick_icon(),
         ("proxy", 2) if PROXY.with(|p| p.borrow().note == Some("proxyRestart")) => {
             crate::shell::restart()
         }
@@ -1938,14 +2158,13 @@ fn press(id: &str, which: i32) {
                 open_url(&zp::bug_url());
             }
         }
-        ("releases", _) => open_url(&format!("https://github.com/{GITHUB_REPO}/releases")),
+        ("replay-onboarding", _) => crate::onboarding::replay(),
+        ("releases", _) => open_url(&crate::update::release_url()),
         ("community", _) => open_url(DISCORD_URL),
         ("support", _) => open_url(DONATE_URL),
         // AGPL: źródło tej wersji, która działa, a nie bieżące main
         ("license", 2) => open_url(&format!("https://github.com/{GITHUB_REPO}/tree/v{version}")),
-        ("license", _) => open_url(&format!(
-            "https://github.com/{GITHUB_REPO}/blob/v{version}/LICENSE"
-        )),
+        ("license", _) => with_window(show_license),
         _ => {}
     }
 }
@@ -2069,6 +2288,34 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+// shortcut: licencje bibliotek Rusta (virtual:library-licenses) dojdą z pakowaniem w etapie 6; teraz pliki z repo
+const LICENSE_TEXTS: [&str; 4] = [
+    include_str!("../../NOTICE"),
+    include_str!("../../THIRD_PARTY_NOTICES.md"),
+    include_str!("../../LICENSE"),
+    include_str!("../../src-tauri/src/romanize/LICENSE"),
+];
+
+/// LicenseDialog: teksty są w binarce, bo wersja portable nie ma plików obok.
+fn show_license(w: &AppWindow) {
+    let lic = w.global::<crate::ui::Lic>();
+    let texts: Vec<slint::SharedString> = LICENSE_TEXTS.iter().map(|t| (*t).into()).collect();
+    lic.set_texts(ModelRc::new(VecModel::from(texts)));
+    lic.set_open(true);
+}
+
+pub fn install_license(w: &AppWindow) {
+    let weak = w.as_weak();
+    w.global::<crate::ui::Lic>().on_close(move || {
+        if let Some(w) = weak.upgrade() {
+            let lic = w.global::<crate::ui::Lic>();
+            lic.set_open(false);
+            // 40 kB tekstu nie musi czekać w pamięci do następnego otwarcia
+            lic.set_texts(ModelRc::default());
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2091,3 +2338,4 @@ mod tests {
         assert!(plugin("loudness-normalization").is_some_and(|p| p.default));
     }
 }
+
