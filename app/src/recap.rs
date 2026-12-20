@@ -1,6 +1,6 @@
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
-use crate::ui::{AppWindow, Recap, RecapHour, RecapRow, RecapTile};
+use crate::ui::{AppWindow, Nav, Recap, RecapHour, RecapRow, RecapTile};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -57,7 +57,7 @@ fn num(n: u64, lang: &str) -> String {
     }
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(sep);
         }
         out.push(c);
@@ -109,7 +109,7 @@ pub fn open(w: &AppWindow) {
 }
 
 pub fn hide(w: &AppWindow) {
-    if ST.with(|s| s.borrow().tracks.is_empty()) {
+    if w.global::<Nav>().get_tab() != "recap" {
         return;
     }
     ST.with(|s| {
