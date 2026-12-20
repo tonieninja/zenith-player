@@ -110,6 +110,7 @@ export global Lib {
     callback refresh();
     callback retry();
     callback sign-in();
+    callback browser-import(length, length, length, length);
     callback tile(string);
     callback new-collection();
     callback new-smart();
@@ -792,6 +793,7 @@ component Hello inherits Rectangle {
             RefreshBtn {
                 icon: false;
                 text: Tr.get("biButton", Tr.rev);
+                clicked => { Lib.browser-import(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
             }
         }
     }
@@ -1158,7 +1160,14 @@ component SelBtn inherits Rectangle {
     }
 }
 
-component SelectionBar inherits Rectangle {
+export component SelectionBar inherits Rectangle {
+    in property <string> label;
+    in property <string> remove-label;
+    callback unpick();
+    callback pick-all();
+    callback enqueue();
+    callback add(length, length, length, length);
+    callback remove();
     width: row.preferred-width + 12px + 2px;
     height: 32px + 12px + 2px;
     border-radius: 14px * Theme.round;
@@ -1179,13 +1188,13 @@ component SelectionBar inherits Rectangle {
             icon-size: 16px;
             accessible-role: button;
             accessible-label: Tr.get("pmClearSelection", Tr.rev);
-            clicked => { Lib.unpick(); }
+            clicked => { root.unpick(); }
         }
         Rectangle {
             width: count.preferred-width + 10px;
             count := Text {
                 x: 2px;
-                text: Lib.picked-label;
+                text: root.label;
                 font-size: 13px;
                 font-weight: Theme.fw-semi;
                 color: Theme.text-strong;
@@ -1194,26 +1203,26 @@ component SelectionBar inherits Rectangle {
         }
         SelBtn {
             label: Tr.get("pmSelectAll", Tr.rev);
-            clicked => { Lib.pick-all(); }
+            clicked => { root.pick-all(); }
         }
         SelBtn {
             has-icon: true;
             icon: @image-url("icons/list-video.svg");
             label: Tr.get("ctxAddToQueue", Tr.rev);
-            clicked => { Lib.enqueue-picked(); }
+            clicked => { root.enqueue(); }
         }
         SelBtn {
             has-icon: true;
             icon: @image-url("icons/list-plus.svg");
             label: Tr.get("ctxAddToPlaylist", Tr.rev);
-            clicked(x, y, w, h) => { Lib.add-picked(x, y, w, h); }
+            clicked(x, y, w, h) => { root.add(x, y, w, h); }
         }
-        if Lib.remove-label != "": SelBtn {
+        if root.remove-label != "": SelBtn {
             has-icon: true;
             icon: @image-url("icons/trash.svg");
-            label: Lib.remove-label;
+            label: root.remove-label;
             danger: true;
-            clicked => { Lib.remove-picked(); }
+            clicked => { root.remove(); }
         }
     }
 }
@@ -1429,6 +1438,13 @@ export component LibraryView inherits Rectangle {
     if Lib.picked > 0: SelectionBar {
         x: (root.width - self.width) / 2;
         y: root.height - 18px - self.height;
+        label: Lib.picked-label;
+        remove-label: Lib.remove-label;
+        unpick => { Lib.unpick(); }
+        pick-all => { Lib.pick-all(); }
+        enqueue => { Lib.enqueue-picked(); }
+        add(x, y, w, h) => { Lib.add-picked(x, y, w, h); }
+        remove => { Lib.remove-picked(); }
     }
     keys := FocusScope {
         width: 0;

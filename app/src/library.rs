@@ -266,7 +266,7 @@ fn is_video(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn is_track_row(t: &Value) -> bool {
+pub(crate) fn is_track_row(t: &Value) -> bool {
     is_video(t["id"].as_str().unwrap_or("")) && t["type"].as_str().is_none_or(|k| k == "track")
 }
 
@@ -457,7 +457,7 @@ fn guest_sections(cat: &str, favorites: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
-fn tracks_label(n: usize) -> String {
+pub(crate) fn tracks_label(n: usize) -> String {
     if n == 1 {
         return tr("pmTracksOne");
     }
@@ -488,14 +488,12 @@ pub fn format_bytes(n: u64) -> String {
 
 fn subtitle(t: &Value) -> String {
     let mut out = s(t, "artist");
-    for k in ["playCount", "note"] {
-        let v = s(t, k);
-        if !v.is_empty() && (k == "playCount" || t.get("show").is_some()) {
-            out.push_str(" • ");
-            out.push_str(&v);
-        }
+    let plays = s(t, "playCount");
+    if !plays.is_empty() {
+        out.push_str(" • ");
+        out.push_str(&plays);
     }
-    out
+    out + &crate::episode::note(t, false)
 }
 
 fn type_label(t: &Value) -> String {
@@ -944,6 +942,7 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
         "favorites" => tr("ctxRemoveFav"),
         "downloads" => tr("dlDelete"),
         "collections" if removable => tr("libRemoveFromCollection"),
+        "uploads" => tr("upDelete"),
         _ => String::new(),
     };
     lib.set_remove_label(remove.into());
@@ -1176,7 +1175,7 @@ fn window(w: &AppWindow) {
                 let sub = if mode == 2 && t.get("show").is_none() && !note.is_empty() {
                     format!("{} • {note}", s(t, "artist"))
                 } else if mode == 2 {
-                    s(t, "artist")
+                    s(t, "artist") + &crate::episode::note(t, true)
                 } else {
                     subtitle(t)
                 };
@@ -1363,7 +1362,10 @@ fn load(w: &AppWindow) {
         } else {
             let favs = crate::favorites::list();
             let own = guest_sections(&cat, favs);
-            show(req, own, true);
+            show(req, own.clone(), true);
+            if cat == "podcasts" {
+                fresh_episodes(req, own);
+            }
         }
     } else {
         load_account(&cat, req);
@@ -1408,6 +1410,32 @@ fn failed(req: u64) {
             let mut s = s.borrow_mut();
             s.loading = false;
             s.error = tr("libraryLoadError");
+        });
+    });
+}
+
+fn fresh_episodes(req: u64, own: Vec<Value>) {
+    let shows: Vec<String> = own
+        .first()
+        .and_then(|x| x["items"].as_array())
+        .into_iter()
+        .flatten()
+        .map(|p| s(p, "id"))
+        .collect();
+    if shows.is_empty() {
+        return;
+    }
+    zp::rt::spawn(async move {
+        let got = zp::innertube::fresh_episodes_native(shows).await;
+        after(req, move || {
+            let items: Vec<Value> = got.into_iter().filter(|e| !crate::episode::heard(&s(e, "id"))).collect();
+            if items.is_empty() {
+                return;
+            }
+            let mut out = own;
+            out[0]["title"] = tr("libPodcasts").into();
+            out.insert(0, json!({ "title": tr("newEpisodes"), "items": items }));
+            show(req, out, true);
         });
     });
 }
@@ -1598,11 +1626,16 @@ fn load_likes(req: u64) {
     });
 }
 
+fn count_items(v: &Value) -> usize {
+    v.as_array().into_iter().flatten().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum()
+}
+
 fn load_account(cat: &str, req: u64) {
     crate::sidebar::load_user();
     let cat = cat.to_string();
     zp::rt::spawn(async move {
-        let got = zp::innertube::library_native(cat, false, |_| {}).await;
+        let got = zp::innertube::library_native(cat.clone(), false, |_| {}).await;
+        let first = got.as_ref().ok().map(count_items);
         after(req, move || match got {
             Ok(v) => {
                 let sections = v.as_array().cloned().unwrap_or_default();
@@ -1627,6 +1660,21 @@ fn load_account(cat: &str, req: u64) {
                 });
             }
         });
+        let Some(first) = first.filter(|n| *n > 0) else { return };
+        let more = move |v: Value| {
+            if count_items(&v) > first {
+                after(req, move || {
+                    show(req, v.as_array().cloned().unwrap_or_default(), true);
+                });
+            }
+        };
+        if let Ok(whole) = zp::innertube::library_native(cat.clone(), true, more).await {
+            if cat == "uploads" || count_items(&whole) > first {
+                after(req, move || {
+                    show(req, whole.as_array().cloned().unwrap_or_default(), true);
+                });
+            }
+        }
     });
 }
 
@@ -1855,7 +1903,7 @@ fn play_page(mode: &str) {
     }
 }
 
-fn enqueue(tracks: Vec<Value>, title: String) {
+pub(crate) fn enqueue(tracks: Vec<Value>, title: String) {
     if tracks.is_empty() {
         return;
     }
@@ -1980,9 +2028,19 @@ fn pick_all(w: &AppWindow) {
 
 fn remove_picked(w: &AppWindow) {
     let (tracks, _) = picked_tracks();
-    if tracks.is_empty() {
-        return;
+    if !tracks.is_empty() {
+        remove_tracks(w, tracks);
+        unpick(w);
     }
+}
+
+pub fn remove_label() -> Option<String> {
+    let mut label = String::new();
+    with_window(|w| label = w.global::<Lib>().get_remove_label().to_string());
+    (label == tr("dlDelete") || label == tr("libRemoveFromCollection")).then_some(label)
+}
+
+pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
     let (cat, coll) = ST.with(|s| {
         let s = s.borrow();
         (
@@ -2058,9 +2116,9 @@ fn remove_picked(w: &AppWindow) {
             });
         }
         ("history", _) => remove_history(tracks),
-        _ => return,
+        ("uploads", _) => ask_uploads(w, tracks),
+        _ => {}
     }
-    unpick(w);
 }
 
 pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done: impl Fn(&AppWindow) + 'static) {
@@ -2368,6 +2426,8 @@ enum Dialog {
     Rename(Value),
     Delete(Value),
     Folder(String),
+    List(Value, bool),
+    Uploads(Vec<Value>),
 }
 
 fn dialog_open(w: &AppWindow, d: Dialog) {
@@ -2400,8 +2460,35 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             true,
             18.0,
         ),
+        Dialog::List(p, false) => (
+            tr("renamePlaylist"),
+            tr("npTitle"),
+            String::new(),
+            s(p, "title"),
+            tr("saveChanges"),
+            false,
+            18.0,
+        ),
+        Dialog::List(p, true) => (
+            tr("deletePlaylist"),
+            String::new(),
+            tr("deletePlaylistConfirm").replace("{name}", &s(p, "title")),
+            String::new(),
+            tr("deletePlaylist"),
+            true,
+            18.0,
+        ),
+        Dialog::Uploads(t) => (
+            tr("upDeleteTitle"),
+            String::new(),
+            tr("upDeleteDesc").replace("{count}", &tracks_label(t.len())),
+            String::new(),
+            tr("upDelete"),
+            true,
+            18.0,
+        ),
         Dialog::Folder(name) => (
-            tr("renameFolder"),
+            tr(if FOLDER.with(|f| f.borrow().starts_with("new:")) { "newFolder" } else { "renameFolder" }),
             tr("folderName"),
             String::new(),
             name.clone(),
@@ -2440,6 +2527,53 @@ pub fn dialog_folder(w: &AppWindow, id: String, name: String) {
     dialog_open(w, Dialog::Folder(name));
 }
 
+pub fn ask_uploads(w: &AppWindow, tracks: Vec<Value>) {
+    let tracks: Vec<Value> = tracks.into_iter().filter(|t| !t["upload"].is_null()).collect();
+    if !tracks.is_empty() {
+        dialog_open(w, Dialog::Uploads(tracks));
+    }
+}
+
+fn remove_uploads(tracks: Vec<Value>) {
+    zp::rt::spawn(async move {
+        let mut gone = Vec::new();
+        let mut error = None;
+        for t in &tracks {
+            let body = json!({ "entityId": t["upload"] });
+            match zp::innertube::action_native("music/delete_privately_owned_entity".into(), body).await {
+                Ok(_) => gone.push(s(t, "id")),
+                Err(e) => {
+                    error = Some(e);
+                    break;
+                }
+            }
+        }
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(e) = error {
+                toast::push(&toast::error_text(&e), Tone::Error);
+            }
+            if gone.is_empty() {
+                return;
+            }
+            ST.with(|st| {
+                let mut st = st.borrow_mut();
+                for sec in st.sections.iter_mut() {
+                    if let Some(items) = sec["items"].as_array_mut() {
+                        items.retain(|i| !gone.contains(&s(i, "id")));
+                    }
+                }
+                st.sections.retain(|sec| sec["items"].as_array().is_some_and(|i| !i.is_empty()));
+            });
+            toast::push(&tr("pmRemoved").replace("{count}", &tracks_label(gone.len())), Tone::Success);
+            with_window(render);
+        });
+    });
+}
+
+pub fn edit_list(w: &AppWindow, list: Value, delete: bool) {
+    dialog_open(w, Dialog::List(list, delete));
+}
+
 thread_local! {
     static FOLDER: RefCell<String> = RefCell::default();
 }
@@ -2473,16 +2607,29 @@ fn dialog_submit(w: &AppWindow) {
     let Some(d) = DIALOG.with(|x| x.borrow_mut().take()) else {
         return;
     };
-    if dlg.get_busy() || (!matches!(d, Dialog::Delete(_)) && name.is_empty()) {
+    if let Dialog::Uploads(tracks) = d {
+        dialog_close(w);
+        return remove_uploads(tracks);
+    }
+    if dlg.get_busy() || (!matches!(d, Dialog::Delete(_) | Dialog::List(_, true)) && name.is_empty()) {
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
         return;
     }
     if let Dialog::Folder(_) = d {
         let id = FOLDER.with(|f| f.borrow().clone());
         let mut sh = shelf();
+        let name: String = name.chars().take(80).collect();
+        if let Some(list) = id.strip_prefix("new:") {
+            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
+            let made = format!("f{ms:x}");
+            if let Some(fs) = sh["folders"].as_array_mut() {
+                fs.push(json!({ "id": made, "name": name }));
+            }
+            sh["assign"][list] = json!(made);
+        }
         if let Some(fs) = sh["folders"].as_array_mut() {
             for f in fs.iter_mut().filter(|f| f["id"] == id.as_str()) {
-                f["name"] = json!(name.chars().take(80).collect::<String>());
+                f["name"] = json!(name);
             }
         }
         shelf_save(&sh);
@@ -2492,6 +2639,31 @@ fn dialog_submit(w: &AppWindow) {
     }
     dlg.set_busy(true);
     dlg.set_ok(tr("working").into());
+    if let Dialog::List(p, delete) = &d {
+        let (id, delete) = (s(p, "id"), *delete);
+        let task = zp::rt::spawn(crate::playlists::rename_or_delete(id, (!delete).then(|| name.clone())));
+        DIALOG.with(|x| *x.borrow_mut() = Some(d));
+        let _ = slint::spawn_local(async move {
+            let res = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+            let Some(d) = DIALOG.with(|x| x.borrow_mut().take()) else { return };
+            with_window(|w| match res {
+                Ok(_) => {
+                    dialog_close(w);
+                    toast::push(&tr(if delete { "playlistDeleted" } else { "playlistRenamed" }), Tone::Success);
+                    crate::sidebar::load_user();
+                    load(w);
+                }
+                Err(e) => {
+                    zp::diag::warn(format!("[native] playlista: {e}"));
+                    let dlg = w.global::<LibDlg>();
+                    dlg.set_busy(false);
+                    dlg.set_failed(tr("playlistEditFailed").into());
+                    dialog_open_again(w, d);
+                }
+            });
+        });
+        return;
+    }
     let job: Box<dyn FnOnce() -> Result<i64, String> + Send> = match &d {
         Dialog::New(_) => {
             let n = name.clone();
@@ -2509,7 +2681,7 @@ fn dialog_submit(w: &AppWindow) {
             let id = c["id"].as_i64().unwrap_or(0);
             Box::new(move || zp::lib_collection_delete(id).map(|_| id))
         }
-        Dialog::Folder(_) => return,
+        Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => return,
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     zp::rt::spawn(async move {
@@ -2548,7 +2720,7 @@ fn dialog_submit(w: &AppWindow) {
                             open_library(w, "collections", None);
                         }
                     }
-                    Dialog::Folder(_) => {}
+                    Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => {}
                 }
             });
         });
@@ -2560,6 +2732,7 @@ fn dialog_open_again(w: &AppWindow, d: Dialog) {
     let ok = match &d {
         Dialog::New(_) => tr("libSave"),
         Dialog::Delete(_) => tr("libDeleteCollection"),
+        Dialog::List(_, true) => tr("deletePlaylist"),
         _ => tr("saveChanges"),
     };
     dlg.set_ok(ok.into());
@@ -2646,7 +2819,13 @@ pub fn install(w: &AppWindow) {
     };
     lib.on_refresh(on(load));
     lib.on_retry(on(load));
-    lib.on_sign_in(on(load));
+    lib.on_sign_in(|| crate::account::open(false));
+    let weak = w.as_weak();
+    lib.on_browser_import(move |x, y, wd, h| {
+        if let Some(w) = weak.upgrade() {
+            crate::account::browser_menu(&w, [x, y, wd, h]);
+        }
+    });
     lib.on_unpick(on(unpick));
     lib.on_pick_all(on(pick_all));
     lib.on_remove_picked(on(remove_picked));

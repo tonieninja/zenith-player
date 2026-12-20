@@ -198,7 +198,7 @@ fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     let artist = t["artist"].as_str().unwrap_or("");
     let sub = match t["note"].as_str().filter(|n| !n.is_empty()) {
         Some(n) if t.get("show").is_none() => format!("{artist} • {n}"),
-        _ => artist.to_string(),
+        _ => artist.to_string() + &crate::episode::note(t, false),
     };
     Card {
         title: t["title"].as_str().unwrap_or("").into(),

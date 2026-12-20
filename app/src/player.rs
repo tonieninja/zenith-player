@@ -173,6 +173,7 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_track_id(id.as_str().into());
         crate::effects::track_changed();
         now.set_artist(track["artist"].as_str().unwrap_or("").into());
+        now.set_episode(crate::episode::is_episode(&track));
         let from = headless::plan_value("playingFrom");
         now.set_from(from.as_str().unwrap_or("").into());
         let url = crate::covers::url(&track, crate::covers::Size::Small);
@@ -193,6 +194,7 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
     let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
+    crate::episode::progress(&track, t, d, snap.has_source);
     let playing = !snap.paused && snap.has_source;
     set_if(now.get_playing() != playing, || now.set_playing(playing));
     let fx = w.global::<crate::ui::Fx>();
@@ -312,6 +314,12 @@ pub fn on_action(a: &str) {
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
         "shuffle" => crate::play::toggle_shuffle(),
+        j if j.starts_with("jump:") => {
+            let by: f64 = j[5..].parse().unwrap_or(0.0);
+            let snap = headless::shown_snapshot();
+            let end = snap.d.filter(|d| *d > 0.0).unwrap_or(f64::INFINITY);
+            headless::action(&format!("seek:{}", (headless::shown_position(&snap) + by).clamp(0.0, end)));
+        }
         "mini" => crate::settings::toggle_entry("mini-player"),
         _ => {}
     }

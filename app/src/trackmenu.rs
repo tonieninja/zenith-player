@@ -18,10 +18,6 @@ pub fn is_track(t: &Value) -> bool {
     t["type"] == "track" || crate::playerview::video_id(t["id"].as_str().unwrap_or(""))
 }
 
-fn is_episode(t: &Value) -> bool {
-    t.get("show").is_some_and(|s| !s.is_null())
-}
-
 fn link(id: &str, at: Option<f64>) -> String {
     let url = format!("https://music.youtube.com/watch?v={id}");
     match at.map(f64::floor).filter(|t| *t > 0.0) {
@@ -84,7 +80,7 @@ fn item(key: &str, section: &str, label: String) -> MenuItem {
 fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     let id = s(&t, "id");
     let yt = crate::playerview::video_id(&id);
-    let episode = is_episode(&t);
+    let episode = crate::episode::is_episode(&t);
     let uploaded = !t["upload"].is_null();
     let current = id == s(&headless::current_track(), "id");
     let at = (src == "now").then(|| na::zaudio_snapshot().t);
@@ -114,6 +110,17 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
     }
     if !s(&t, "historyToken").is_empty() {
         items.push(item("history", "", tr("historyRemove")));
+    }
+    let removal = match src {
+        "collection" => crate::collection::remove_label(),
+        "library" => crate::library::remove_label(),
+        _ => None,
+    };
+    if let Some(label) = removal {
+        items.push(item("remove-here", "", label));
+    }
+    if uploaded {
+        items.push(item("upload-delete", "", tr("upDelete")));
     }
     if list.is_some() {
         items.push(item("hide-here", "", tr("ctxHideHere")));
@@ -174,6 +181,7 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
         items.push(item("pm", &sec_lists, tr("pmOpen")));
     }
     let from_queue = src == "queue";
+    let from_collection = src == "collection";
     let keys: Vec<String> = names.iter().map(|n| n.0.clone()).collect();
     let pick = move |k: &str| k.starts_with("collection:") && k != "collection:new" || keys.iter().any(|x| x == k);
     crate::menu::open_keeping(w, "track", anchor, items, pick, move |w, key| {
@@ -188,6 +196,9 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
             "like" => crate::favorites::toggle_of(Some(&t)),
             "dislike" => crate::favorites::toggle_dislike_of(Some(&t)),
             "history" => crate::library::remove_history(vec![t.clone()]),
+            "upload-delete" => crate::library::ask_uploads(w, vec![t.clone()]),
+            "remove-here" if from_collection => crate::collection::remove_tracks(vec![t.clone()]),
+            "remove-here" => crate::library::remove_tracks(w, vec![t.clone()]),
             "hide-here" => hide(&t, list.clone()),
             "hide-all" => hide(&t, None),
             "block" => crate::blocklist::block_of(&t),
@@ -225,6 +236,7 @@ fn enqueue(t: &Value, next: bool) {
 
 fn later(w: &AppWindow, t: &Value) {
     let t = t.clone();
+    crate::episode::remember(&t, crate::episode::start(&s(&t, "id")), 0.0);
     if !w.global::<Nav>().get_authed() {
         let name = tr("episodesLater");
         if let Some(id) = crate::library::collection_id(&name) {
