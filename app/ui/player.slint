@@ -5,6 +5,10 @@ import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 
 export global Now {
     in property <bool> has-track;
+    in property <[float]> chapters;
+    in property <image> heat;
+    in property <bool> has-heat;
+    pure callback chapter-at(float) -> string;
     in property <string> track-id;
     in property <bool> sleep-on;
     in property <string> sleep-left;
@@ -28,6 +32,7 @@ export global Now {
     in property <bool> player-open;
     in property <bool> queue-open;
     in property <bool> mini-on;
+    in property <bool> casting;
     in-out property <length> track-w;
     in property <image> glow-shuffle;
     in property <image> glow-repeat;
@@ -199,6 +204,11 @@ component Seek inherits Rectangle {
                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
             if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
         }
+        for c in Now.chapters: Rectangle {
+            x: parent.width * c - 1px;
+            width: 2px;
+            background: Theme.bg-low;
+        }
         if Fx.phase == "ab": Rectangle {
             x: parent.width * Fx.loop-a;
             width: parent.width * (Fx.loop-b - Fx.loop-a);
@@ -234,6 +244,16 @@ component Seek inherits Rectangle {
             drop-shadow-blur: 8px;
             drop-shadow-color: #f472b6cc;
         }
+    }
+    if Now.has-heat: Image {
+        y: (parent.height - 4px) / 2 - self.height;
+        width: parent.width;
+        height: 15px;
+        source: Now.heat;
+        image-fit: fill;
+        colorize: Theme.ink-a(1);
+        opacity: root.lit ? 0.26 : 0;
+        animate opacity { duration: Theme.dur(200ms); }
     }
     Rectangle {
         property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
@@ -496,9 +516,10 @@ export component PlayerBar inherits Rectangle {
             }
             if (wrap-ta.has-hover || seek.scrubbing) && Now.duration > 0: Tip {
                 property <float> at: seek.scrubbing ? seek.scrub : wrap-ta.at;
-                text: root.clock(at * Now.duration);
+                property <string> chapter: Now.chapter-at(at * Now.duration);
+                text: root.clock(at * Now.duration) + (chapter == "" ? "" : "   " + chapter);
                 x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
-                y: (parent.height - 6px) / 2 - 10px - self.height;
+                y: (parent.height - 6px) / 2 - (Now.has-heat ? 20px : 10px) - self.height;
             }
         }
     }
@@ -530,7 +551,8 @@ export component PlayerBar inherits Rectangle {
         }
         ExtraButton {
             icon: @image-url("icons/cast.svg");
-            clicked => { Now.action("cast"); }
+            active: Now.casting || (Menu.open && Menu.owner == "cast");
+            clicked => { Now.menu("cast", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         Rectangle {
             property <bool> silent: Now.muted || Now.volume <= 0;

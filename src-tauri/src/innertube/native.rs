@@ -9,7 +9,7 @@ use super::parse::{
 };
 use super::*;
 
-fn native() -> Result<(Ctx, Labels), String> {
+pub(super) fn native() -> Result<(Ctx, Labels), String> {
     let lang = native_lang();
     let ctx = Ctx::with_cookie(&lang, crate::ytm_api::resolve_cookies_public())?;
     Ok((ctx, Labels::of(&lang)))
@@ -636,6 +636,11 @@ pub(super) async fn playlist_details(
 pub async fn playlist_details_native(id: String) -> Result<Value, String> {
     let (ctx, _) = native()?;
     to_json(playlist_details(&ctx, &id, 60).await?)
+}
+
+pub async fn playlist_owned_native(id: String) -> Result<bool, String> {
+    let (ctx, _) = native()?;
+    Ok(playlist_details(&ctx, &id, 0).await?.head.owned)
 }
 
 pub async fn episode_about_native(video_id: String) -> Result<String, String> {

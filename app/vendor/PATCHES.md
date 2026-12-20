@@ -25,6 +25,8 @@ przerysowanie, żeby kopia nie zaczynała się od pustych pikseli. Szukać „Ze
 Pasy wymuszają pełną alfę pikseli, bo DWM bez rozmycia za oknem i tak jej nie używa. `translucent(true)` to wyłącza:
 przy szkle Mica/Acrylic (app/src/chrome.rs) piksele idą z alfą premultiplikowaną, a puste rozmycie za oknem każe
 DWM ją uwzględnić. Zmiana stanu wymusza pełne przerysowanie. Szukać „Zenith:”.
+`translucent_window(hwnd, true)` robi to samo dla jednego okna (nakładka z tekstem nad pulpitem, app/src/overlay.rs),
+bez ruszania głównego okna.
 
 ## Ikona paska zadań (winitwindowadapter.rs)
 

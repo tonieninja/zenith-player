@@ -50,6 +50,44 @@ pub(super) fn cast_at(i: usize) {
     });
 }
 
+pub fn cast_here() {
+    let s = snapshot();
+    let track = h(|h| h.plan["queue"][index(&h.plan)].clone());
+    let autoplay = !s.paused && s.has_source;
+    run_cmd(Cmd::Pause);
+    if !track.is_object() {
+        return;
+    }
+    crate::rt::spawn(async move {
+        if let Err(e) = crate::cast::load_track_at(&track, s.t, autoplay).await {
+            crate::diag::warn(format!("[zaudio] cast load failed: {e}"));
+        }
+    });
+}
+
+pub fn cast_ended(t: f64) {
+    let s = snapshot();
+    if s.src.is_empty() {
+        return;
+    }
+    run_cmd(Cmd::SetSrc { url: s.src });
+    run_cmd(Cmd::Seek { t });
+}
+
+pub fn shown_snapshot() -> Snapshot {
+    let mut s = snapshot();
+    if let Some(c) = crate::cast::live() {
+        s.t = c.time;
+        if c.duration > 0.0 {
+            s.d = Some(c.duration);
+        }
+        s.paused = !matches!(c.player.as_str(), "PLAYING" | "BUFFERING");
+        s.buffering = c.player == "BUFFERING" || c.conn != "connected";
+        s.has_source = true;
+    }
+    s
+}
+
 pub fn cast_toggle(player: &str) -> &'static str {
     match player {
         "PLAYING" | "BUFFERING" => "pause",

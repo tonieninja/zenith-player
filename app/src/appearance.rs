@@ -315,7 +315,16 @@ fn ambient_image(c: [u8; 3]) -> Image {
 }
 
 pub fn paint(window: &AppWindow, t: &Tokens) {
-    let g = window.global::<Theme>();
+    paint_theme(&window.global::<Theme>(), t);
+    crate::mini::retheme(t);
+    crate::overlay::retheme(t);
+}
+
+pub fn cover_rgb() -> Option<[u8; 3]> {
+    COVER.get()
+}
+
+pub fn paint_theme(g: &Theme, t: &Tokens) {
     g.set_dark(t.dark);
     g.set_ink(t.ink.to_slint());
     g.set_shade(t.shade);

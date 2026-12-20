@@ -768,6 +768,10 @@ pub fn live() -> Option<Status> {
 }
 
 pub async fn load_track(t: &Value) -> Result<Status, String> {
+    load_track_at(t, 0.0, true).await
+}
+
+pub async fn load_track_at(t: &Value, start: f64, autoplay: bool) -> Result<Status, String> {
     let text = |k: &str| t[k].as_str().unwrap_or("").to_string();
     let cover = t["coverLarge"]
         .as_str()
@@ -780,8 +784,8 @@ pub async fn load_track(t: &Value) -> Result<Status, String> {
         text("artist"),
         album,
         cover,
-        0.0,
-        true,
+        start,
+        autoplay,
     )
     .await
 }
@@ -930,6 +934,26 @@ pub async fn cast_discover() -> Vec<Device> {
         known.push(d.clone());
     }
     found
+}
+
+pub fn connect_native(id: &str, on_status: impl Fn(&Status) + Send + Sync + 'static) -> Result<u64, String> {
+    let dev = DEVICES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|d| d.id == id)
+        .cloned()
+        .ok_or("unknown device")?;
+    Ok(connect(
+        dev,
+        Arc::new(move |s: &Status| {
+            if s.session == CURRENT.load(Ordering::SeqCst) {
+                remember(s);
+                crate::native_audio::headless::on_cast(s);
+                on_status(s);
+            }
+        }),
+    ))
 }
 
 #[tauri::command]

@@ -49,7 +49,11 @@ pub fn install(w: &AppWindow) {
             return EventResult::Propagate;
         };
         match ev {
-            WindowEvent::CursorMoved { position, .. } => CURSOR.set((position.x, position.y)),
+            WindowEvent::CursorMoved { position, .. } => {
+                CURSOR.set((position.x, position.y));
+                crate::cinema::moved(&w, (position.y / f64::from(win.scale_factor())) as f32);
+            }
+            WindowEvent::KeyboardInput { .. } => crate::cinema::wake(&w),
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 ..
@@ -65,8 +69,12 @@ pub fn install(w: &AppWindow) {
                 }
                 crate::suggest::press(&w, x, y);
                 crate::effects::press(&w, x, y);
+                crate::cinema::wake(&w);
             }
-            WindowEvent::Resized(_) => close(&w),
+            WindowEvent::Resized(_) => {
+                close(&w);
+                crate::cinema::resized(&w);
+            }
             WindowEvent::ThemeChanged(t) => {
                 crate::appearance::system_theme(*t == winit::window::Theme::Light)
             }
@@ -78,7 +86,13 @@ pub fn install(w: &AppWindow) {
     i_slint_backend_winit::on_mirror(|| {
         mirror::frame();
         crate::toast::frame();
+        crate::cinema::frame();
+        crate::nerd::frame();
     });
+}
+
+pub fn any_open() -> bool {
+    OPEN.with(|o| o.borrow().is_some())
 }
 
 pub fn is_open(id: &str) -> bool {
@@ -105,6 +119,8 @@ fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
         w.set_probe_text(it.label.clone());
         acc.max(20.0 + w.get_probe_w() + if it.mark { 26.0 } else { 0.0 })
     });
+    w.set_probe_text(m.get_header());
+    let rows = rows.max(20.0 + w.get_probe_w() + if m.get_header_busy() { 22.0 } else { 0.0 });
     (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W)
 }
 
@@ -127,6 +143,14 @@ pub fn open(
     on_select: impl Fn(&AppWindow, &str) + 'static,
 ) {
     place(w, id, anchor, items, Rc::new(on_select));
+}
+
+pub fn header(w: &AppWindow, id: &str, text: &str, busy: bool) {
+    if is_open(id) {
+        let m = w.global::<Menu>();
+        m.set_header(text.into());
+        m.set_header_busy(busy);
+    }
 }
 
 pub fn update(w: &AppWindow, id: &str, items: Vec<MenuItem>) {
@@ -201,6 +225,7 @@ pub fn close(w: &AppWindow) {
         mirror::hide(l);
     }
     w.global::<Menu>().set_open(false);
+    w.global::<Menu>().set_header("".into());
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]

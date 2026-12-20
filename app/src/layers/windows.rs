@@ -2,7 +2,7 @@ use super::motion::{cubics, Cubic, Step};
 use windows::core::{w, IUnknown, Interface, Result};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, SIZE};
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice2, IDCompositionAnimation, IDCompositionDesktopDevice,
+    DCompositionCreateDevice2, IDCompositionAnimation, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR, IDCompositionDesktopDevice,
     IDCompositionRectangleClip, IDCompositionScaleTransform, IDCompositionTarget,
     IDCompositionVisual2, IDCompositionVisual3,
 };
@@ -202,6 +202,26 @@ impl Compositor {
         }
     }
 
+    pub fn clip_round(&self, node: &Node, w: f32, h: f32, r: f32) -> Result<()> {
+        // SAFETY: jak w `group`
+        unsafe {
+            let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
+            clip.SetLeft2(0.0)?;
+            clip.SetTop2(0.0)?;
+            clip.SetRight2(w)?;
+            clip.SetBottom2(h)?;
+            clip.SetTopLeftRadiusX2(r)?;
+            clip.SetTopLeftRadiusY2(r)?;
+            clip.SetTopRightRadiusX2(r)?;
+            clip.SetTopRightRadiusY2(r)?;
+            clip.SetBottomLeftRadiusX2(r)?;
+            clip.SetBottomLeftRadiusY2(r)?;
+            clip.SetBottomRightRadiusX2(r)?;
+            clip.SetBottomRightRadiusY2(r)?;
+            node.visual.SetClip(&clip)
+        }
+    }
+
     pub fn layer(
         &self,
         owner: HWND,
@@ -289,10 +309,15 @@ impl Compositor {
     pub fn scale_fixed(&self, node: &mut Node, s: f32) -> Result<()> {
         // SAFETY: jak w `scale`
         unsafe {
+            if let Some(t) = &node.scale {
+                t.SetScaleX2(s)?;
+                return t.SetScaleY2(s);
+            }
             let t = self.dev.CreateScaleTransform()?;
             t.SetScaleX2(s)?;
             t.SetScaleY2(s)?;
             node.visual.SetTransform(&t)?;
+            node.visual.SetBitmapInterpolationMode(DCOMPOSITION_BITMAP_INTERPOLATION_MODE_LINEAR)?;
             node.scale = Some(t);
         }
         Ok(())

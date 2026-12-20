@@ -529,11 +529,12 @@ fn candidates(data: &Value) -> Vec<Candidate> {
 
 fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
     let num = |f: &Value, k: &str| f.get(k).and_then(Value::as_i64).unwrap_or(0);
-    let mut out: Vec<(i64, i64, Candidate)> = Vec::new();
-    let list = data
-        .pointer("/streamingData/adaptiveFormats")
-        .and_then(Value::as_array);
-    for fmt in list.into_iter().flatten() {
+    let mut out: Vec<(i64, bool, i64, Candidate)> = Vec::new();
+    let list = ["/streamingData/adaptiveFormats", "/streamingData/formats"].map(|p| {
+        let muxed = p.ends_with("/formats");
+        data.pointer(p).and_then(Value::as_array).into_iter().flatten().map(move |f| (f, muxed))
+    });
+    for (fmt, muxed) in list.into_iter().flatten() {
         let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
         let codecs = mime.split("codecs=").nth(1).unwrap_or("").trim_matches('"');
         let base = if !mime.starts_with("video/") {
@@ -569,6 +570,7 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
         if let Some((url, sig)) = found.filter(|(u, _)| is_progressive_url(u)) {
             out.push((
                 score,
+                muxed,
                 num(fmt, "bitrate"),
                 Candidate {
                     score: score as i32,
@@ -578,8 +580,8 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
             ));
         }
     }
-    out.sort_by_key(|(s, b, _)| (std::cmp::Reverse(*s), *b));
-    out.into_iter().map(|(_, _, c)| c).collect()
+    out.sort_by_key(|(s, m, b, _)| (std::cmp::Reverse(*s), !*m, *b));
+    out.into_iter().map(|(_, _, _, c)| c).collect()
 }
 
 fn aac_candidates(data: &Value) -> Vec<Candidate> {
@@ -1819,11 +1821,12 @@ mod tests {
         };
         assert_eq!(
             itags(720, true),
-            ["136", "298", "135", "247", "302", "244"],
+            ["136", "298", "135", "18", "247", "302", "244"],
             "avc1 first, 30 fps beats 60 fps, nothing above 720"
         );
         assert_eq!(itags(720, false), ["247", "302", "244"], "vp9 only");
-        assert_eq!(itags(480, true), ["135", "244"]);
+        assert_eq!(itags(480, true), ["135", "18", "244"]);
+        assert_eq!(itags(360, true), ["18"], "muxed MP4 wins at the same height");
         assert_eq!(itags(1080, true)[0], "137");
         assert_eq!(itags(1440, true)[..2], ["271", "137"]);
         assert_eq!(itags(1440, false)[0], "271");

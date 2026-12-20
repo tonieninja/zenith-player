@@ -180,6 +180,11 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     }
 }
 
+fn font(vw: f32, k: f32, min: f32, max: f32) -> f32 {
+    let base = if crate::cinema::on() { (vw * 0.029).clamp(24.0, 64.0) } else { (vw * k).clamp(min, max) };
+    base * scale_pct() as f32 / 100.0
+}
+
 fn scale_pct() -> i32 {
     prefs::value(SCALE_KEY)
         .and_then(|v| v.parse::<f64>().ok())
@@ -285,6 +290,12 @@ fn show_extras(l: &Lyrics) {
     l.set_romanize_on(Extra::Roman.on());
     l.set_translate_on(Extra::Trans.on());
     l.set_furigana_on(Extra::Ruby.on());
+    l.set_overlay_on(crate::settings::plugin_on("lyrics-overlay"));
+    l.set_second_on(crate::settings::plugin_on("second-screen-lyrics"));
+}
+
+pub fn tools_changed() {
+    with_window(|w| show_extras(&w.global::<Lyrics>()));
 }
 
 fn want(kind: Extra, tries: u32) {
@@ -341,6 +352,10 @@ fn want(kind: Extra, tries: u32) {
     });
 }
 
+pub fn restyle(w: &AppWindow) {
+    show_lines(w);
+}
+
 fn show_lines(w: &AppWindow) {
     let (lines, subs) = ST.with(|s| {
         let s = s.borrow();
@@ -387,7 +402,7 @@ fn plain_ruby(w: &AppWindow, s: &St) -> Vec<Option<(slint::Image, f32)>> {
     };
     let theme = w.global::<Theme>();
     let vw = w.window().size().to_logical(k).width;
-    let fs = (vw * 0.02).clamp(17.0, 24.0) * scale_pct() as f32 / 100.0;
+    let fs = font(vw, 0.02, 17.0, 24.0);
     let ink = theme.get_text_primary();
     let t = &p.tile;
     t.set_family(theme.get_lyrics_font());
@@ -453,6 +468,10 @@ fn tool(w: &AppWindow, name: &str) {
             want(kind, 0);
             show_lines(w);
         }
+        "karaoke" => crate::vocals::toggle_vocals(),
+        "overlay" => crate::settings::toggle_entry("lyrics-overlay"),
+        "second-screen" => crate::settings::toggle_entry("second-screen-lyrics"),
+        "manage" => w.global::<Nav>().invoke_go("settings:lyrics:lyrics-sources".into()),
         _ => {}
     }
 }
@@ -795,15 +814,52 @@ fn clock(snap: &na::Snapshot) -> (f64, f64) {
     let offset = ST.with(|s| s.borrow().offset_ms) + global_offset();
     let t = headless::shown_position(snap) + offset as f64 / 1000.0;
     let rate = if !snap.paused && snap.has_source {
-        na::playback_rate()
+        if zp::cast_live().is_some() { 1.0 } else { na::playback_rate() }
     } else {
         0.0
     };
     (t, rate)
 }
 
+#[derive(Default, Clone, PartialEq)]
+pub struct MiniLines {
+    pub id: String,
+    pub state: i32,
+    pub idx: Option<usize>,
+    pub prev: String,
+    pub cur: String,
+    pub next: String,
+    pub plain: String,
+    pub roman: String,
+    pub trans: String,
+    pub timing: crate::karaoke::Timing,
+}
+
+pub fn mini_lines() -> (MiniLines, f64, f64) {
+    let (t, rate) = clock(&headless::shown_snapshot());
+    let lines = ST.with(|s| {
+        let s = s.borrow();
+        let idx = (s.state == 1).then(|| active_index(&s.times, t)).flatten();
+        let line = |i: usize| s.lines.get(i).map(|v| v.text.clone()).unwrap_or_default();
+        let at = |i: Option<usize>| i.and_then(|i| s.extra(Extra::Roman, i));
+        MiniLines {
+            id: s.id.clone(),
+            state: s.state,
+            idx,
+            prev: idx.and_then(|i| i.checked_sub(1)).map(line).unwrap_or_default(),
+            cur: idx.map(line).unwrap_or_default(),
+            next: line(idx.map_or(0, |i| i + 1)),
+            plain: if s.state == 2 { s.plain.join("\n") } else { String::new() },
+            roman: at(idx).unwrap_or_default(),
+            trans: idx.and_then(|i| s.extra(Extra::Trans, i)).unwrap_or_default(),
+            timing: idx.and_then(|i| s.timing.get(i).cloned()).unwrap_or_default(),
+        }
+    });
+    (lines, t, rate)
+}
+
 fn sync(w: &AppWindow) {
-    let snap = na::zaudio_snapshot();
+    let snap = headless::shown_snapshot();
     let (t, rate) = clock(&snap);
     let (idx, changed, next) = ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -822,6 +878,8 @@ fn sync(w: &AppWindow) {
     });
     #[cfg(not(windows))]
     let _ = (changed, idx, rate);
+    crate::mini::lyrics_tick();
+    crate::overlay::lyrics_tick();
     let playing = !snap.paused && snap.has_source;
     let weak = w.as_weak();
     NEXT.with(|timer| match next.filter(|_| playing) {
@@ -911,7 +969,7 @@ fn build(w: &AppWindow) {
     };
     let accent = unit(theme.get_accent_2());
     let style = crate::lyrics::Style {
-        font: (vw * 0.0215).clamp(18.0, 26.0) * scale_pct() as f32 / 100.0,
+        font: font(vw, 0.0215, 18.0, 26.0),
         boost: theme.get_text_boost(),
         text: rgb(theme.get_text_strong()),
         ink: unit(theme.get_ink()),
@@ -931,7 +989,7 @@ fn build(w: &AppWindow) {
         let s = s.borrow();
         (s.verses(), s.timing.clone(), s.idx)
     });
-    let (t, rate) = clock(&na::zaudio_snapshot());
+    let (t, rate) = clock(&headless::shown_snapshot());
     let rail = crate::lyrics::Rail::new(comp, h, rect, k, style).and_then(|mut r| {
         r.set_lines(lines)?;
         r.set_timing(timing);

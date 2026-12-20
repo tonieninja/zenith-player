@@ -136,6 +136,7 @@ export component LibChipView inherits Rectangle {
     property <length> fs: sub ? 12px : 13px;
     property <bool> hover: ta.has-hover && !active;
     height: (sub ? 5px : 8px) * 2 + Theme.lh(fs) + 2px;
+    preferred-width: label.preferred-width + 2 * 15px + 2px;
     face := Rectangle {
         property <length> lift: root.hover ? -1px : 0;
         animate lift { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
@@ -149,7 +150,7 @@ export component LibChipView inherits Rectangle {
         drop-shadow-offset-y: root.active ? 6px : 0;
         drop-shadow-blur: root.active ? 18px : 0;
         drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-        Text {
+        label := Text {
             x: 15px;
             text: root.text;
             font-size: root.fs;

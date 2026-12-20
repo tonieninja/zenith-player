@@ -387,6 +387,10 @@ fn source_of(src: &str) -> &'static str {
     }
 }
 
+pub fn nerd_stats_now() -> serde_json::Value {
+    serde_json::to_value(nerd_stats(crate::native_audio::active_src())).unwrap_or_default()
+}
+
 #[tauri::command(async)]
 pub fn nerd_stats(src: String) -> NerdStats {
     let source = source_of(&src);
