@@ -65,6 +65,25 @@ pub fn backdrop(t: &Tokens, glass: [f32; 2], over: [f32; 2]) -> [Rgba; 5] {
     })
 }
 
+pub fn glass_backdrop(t: &Tokens, fill: f32, cover: bool) -> [Rgba; 5] {
+    let top = t.bg.alpha(fill);
+    [0.0, 0.25, 0.5, 0.75, 1.0].map(|y: f32| {
+        if !cover {
+            return top;
+        }
+        let a = 0.94 + 0.04 * y;
+        let under = |c0: f32, c1: f32| (c0 * 0.94 * (1.0 - y) + c1 * 0.98 * y) * (1.0 - fill);
+        let out = fill + a * (1.0 - fill);
+        let ch = |c: f32, c0: f32, c1: f32| (c * fill + under(c0, c1)) / out;
+        Rgba {
+            r: ch(t.bg.r, t.bg.r, t.bg_low.r),
+            g: ch(t.bg.g, t.bg.g, t.bg_low.g),
+            b: ch(t.bg.b, t.bg.b, t.bg_low.b),
+            a: out,
+        }
+    })
+}
+
 fn lin(v: f32) -> f32 {
     if v <= 0.04045 {
         v / 12.92
@@ -220,6 +239,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn glass_backdrop_lets_the_material_through() {
+        let t = Tokens::dark(None);
+        let plain = glass_backdrop(&t, 0.45, false);
+        assert!(plain
+            .iter()
+            .all(|c| (c.a - 0.45).abs() < 1e-6 && *c == t.bg.alpha(0.45)));
+        let [top, .., bottom] = glass_backdrop(&t, 0.45, true);
+        assert!((top.a - 0.967).abs() < 1e-3 && (bottom.a - 0.989).abs() < 1e-3);
+        assert_eq!(hex(top), hex(t.bg));
+    }
 
     fn hex(c: Rgba) -> u32 {
         let c = c.to_slint();

@@ -80,6 +80,8 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             glow: [t.accent_2.r, t.accent_2.g, t.accent_2.b, 0.28],
             shade: t.shade,
             karaoke: false,
+            glows: true,
+            dim: None,
         };
         let comp = match zenith::layers::windows::shared(h) {
             Ok(c) => c,
@@ -197,6 +199,7 @@ fn main() -> Result<(), slint::PlatformError> {
     engine::start(on_event);
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     let tokens = zenith::appearance::install(&window);
+    zenith::app_icon::install(&window);
     zenith::shell::install(&window);
     zenith::home::install(&window);
     zenith::explore::install(&window);

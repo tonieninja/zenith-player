@@ -23,6 +23,15 @@ thread_local! {
     static ON_MIRROR: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
     /// nowe lustro nie ma pikseli, dopóki Slint nie przemaluje jego obszaru, więc następna klatka idzie w całości
     pub(crate) static REPAINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// okno z materiałem DWM za sobą dostaje alfę pikseli (premultiplied), inaczej pełne krycie
+    static TRANSLUCENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Zenith: `true` zostawia kanał alfa klatki, gdy DWM komponuje okno z przezroczystością (rozmycie za oknem).
+pub fn translucent(on: bool) {
+    if TRANSLUCENT.with(|t| t.replace(on)) != on {
+        REPAINT.with(|f| f.set(true));
+    }
 }
 
 /// Zenith: od następnej klatki kopiuje piksele prostokąta okna `hwnd`; None przestaje.
@@ -185,9 +194,11 @@ impl LineBufferProvider for &mut Frame<'_> {
             )
         };
         render_fn(&mut row[range.clone()]);
-        // GDI bierze kanał alfa z DIB dosłownie; okno jest nieprzezroczyste, więc ustawiamy pełne krycie
-        for p in &mut row[range.clone()] {
-            p.0 |= 0xff00_0000;
+        // GDI bierze alfę z DIB dosłownie, a okno bez materiału za sobą ma być nieprzezroczyste
+        if !TRANSLUCENT.with(|t| t.get()) {
+            for p in &mut row[range.clone()] {
+                p.0 |= 0xff00_0000;
+            }
         }
         let hwnd = self.hwnd.0 as isize;
         MIRRORS.with(|m| {

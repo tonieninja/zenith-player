@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
+import { Bevel } from "skin.slint";
 
 export struct SuggestRun {
     text: string,
@@ -42,24 +43,46 @@ export component SearchBox inherits Rectangle {
     property <int> blur-rev: Find.blur-rev;
     changed blur-rev => { input.clear-focus(); }
     property <bool> lit: area.has-hover || input.has-focus;
-    height: 39px;
-    border-radius: Theme.pill;
-    background: lit ? Theme.fade(Theme.accent-2, 0.08) : Theme.ink-a(0.044);
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-    border-width: 1px;
-    border-color: lit ? Theme.fade(Theme.accent-2, 0.35) : Theme.fade(Theme.accent-2, 0.14);
+    property <string> skin: Theme.skin;
+    property <bool> focused: input.has-focus;
+    property <length> pad: skin == "coral" ? 13px : skin == "pixel" ? 8px : 19px;
+    height: Theme.search-h;
+    border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : Theme.pill;
+    background: skin == "coral" || (skin == "fjord" && !focused) ? Theme.fill : skin != "" ? Theme.bg
+        : lit ? Theme.fade(Theme.accent-2, 0.08) : Theme.ink-a(0.044);
+    animate background { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    border-width: skin == "pixel" ? 0 : 1px;
+    border-color: skin == "coral" ? (focused ? Theme.accent-1 : transparent) : skin != "" ? Theme.line
+        : lit ? Theme.fade(Theme.accent-2, 0.35) : Theme.fade(Theme.accent-2, 0.14);
     animate border-color { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
     drop-shadow-offset-y: lit ? 16px : 10px;
     drop-shadow-blur: lit ? 36px : 28px;
-    drop-shadow-color: #000000.with-alpha((lit ? 0.45 : 0.4) * Theme.shade);
-    Rectangle {
+    drop-shadow-color: #000000.with-alpha(skin != "" ? 0 : (lit ? 0.45 : 0.4) * Theme.shade);
+    if skin == "coral" && focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: Theme.fade(Theme.accent-1, 0.3);
+    }
+    if skin == "fjord": Rectangle {
+        x: 1px;
+        y: parent.height - self.height;
+        width: parent.width - 2px;
+        height: focused ? 2px : 1px;
+        background: focused ? Theme.accent-1 : Theme.line-strong;
+    }
+    if skin == "pixel": Bevel { sunken: true; }
+    if skin == "": Rectangle {
         x: parent.height / 2;
         y: 1px;
         width: parent.width - parent.height;
         height: 1px;
         background: #ffffff.with-alpha(lit ? 0.08 : 0.05);
     }
-    if lit: Rectangle {
+    if lit && skin == "": Rectangle {
         x: -1px;
         y: -1px;
         width: parent.width + 2px;
@@ -73,8 +96,8 @@ export component SearchBox inherits Rectangle {
         clicked => { input.focus(); }
     }
     HorizontalLayout {
-        padding-left: 19px;
-        padding-right: Find.can-recognize ? 13px : 19px;
+        padding-left: root.pad;
+        padding-right: Find.can-recognize ? root.pad - 6px : root.pad;
         spacing: 0;
         Image {
             source: @image-url("icons/search.svg");
@@ -192,9 +215,10 @@ component SuggestItem inherits Rectangle {
     callback hovered();
     callback removed();
     property <bool> media: entry.kind == "item";
+    property <bool> sel: active && Theme.skin == "pixel";
     height: max(40px, (media ? 40px : 18px) + 12px);
     border-radius: 8px * Theme.round;
-    background: active ? Theme.ink-a(0.08) : transparent;
+    background: sel ? Theme.mark : active ? Theme.ink-a(0.08) : transparent;
     ta := TouchArea {
         mouse-cursor: pointer;
         moved => { root.hovered(); }
@@ -231,27 +255,27 @@ component SuggestItem inherits Rectangle {
                 text: root.entry.title;
                 font-size: 14px;
                 font-weight: Theme.fw-semi;
-                color: Theme.text-primary;
+                color: root.sel ? #ffffff : Theme.text-primary;
                 overflow: elide;
             }
             Text {
                 text: root.entry.sub;
                 font-size: 12px;
-                color: Theme.text-muted;
+                color: root.sel ? #ffffff : Theme.text-muted;
                 overflow: elide;
             }
         }
         if !root.media: Image {
             width: 18px;
             source: root.entry.icon;
-            colorize: Theme.text-muted;
+            colorize: root.sel ? #ffffff : Theme.text-muted;
             image-fit: contain;
         }
         if !root.media && root.entry.runs.length == 0: Text {
             horizontal-stretch: 1;
             text: root.entry.text;
             font-size: 14px;
-            color: Theme.text-secondary;
+            color: root.sel ? #ffffff : Theme.text-secondary;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -264,7 +288,7 @@ component SuggestItem inherits Rectangle {
                     text: r.text;
                     font-size: 14px;
                     font-weight: r.bold ? Theme.fw-bold : 400;
-                    color: r.bold ? Theme.text-primary : Theme.text-secondary;
+                    color: root.sel ? #ffffff : r.bold ? Theme.text-primary : Theme.text-secondary;
                     vertical-alignment: center;
                 }
             }
@@ -279,7 +303,7 @@ component SuggestItem inherits Rectangle {
                 Image {
                     width: 15px;
                     source: @image-url("icons/x.svg");
-                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                    colorize: root.sel || x-ta.has-hover ? Theme.text-primary : Theme.text-muted;
                     image-fit: contain;
                 }
                 x-ta := TouchArea {
@@ -294,13 +318,16 @@ component SuggestItem inherits Rectangle {
 export component SuggestList inherits Rectangle {
     in property <length> max-h;
     height: min(max-h, list.preferred-height + 2px);
-    border-radius: 14px * Theme.round;
-    background: Theme.raised;
+    property <string> skin: Theme.skin;
+    border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 14px * Theme.round;
+    background: skin == "pixel" || skin == "contrast" ? Theme.bg : Theme.raised;
     border-width: 1px;
-    border-color: Theme.ink-a(0.1);
-    drop-shadow-offset-y: 14px;
-    drop-shadow-blur: 40px;
-    drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    border-color: skin == "coral" || skin == "contrast" ? Theme.line : skin == "fjord" ? Theme.edge : skin == "pixel" ? Theme.dk
+        : Theme.ink-a(0.1);
+    drop-shadow-offset-y: skin == "coral" ? 12px : skin == "fjord" ? 8px : 14px;
+    drop-shadow-blur: skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
+    drop-shadow-color: skin == "pixel" || skin == "contrast" ? transparent
+        : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
     TouchArea { }
     Flickable {
         x: 1px;

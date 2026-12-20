@@ -72,7 +72,7 @@ pub use winitwindowadapter::{set_zoom, zoom};
 
 /// Zenith: lustra prostokątów okna dla warstw kompozytora (vendor/PATCHES.md).
 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-pub use renderer::bands::{mirror, mirror_take, on_mirror};
+pub use renderer::bands::{mirror, mirror_take, on_mirror, translucent};
 
 /// Internal type used by the winit backend for thread communication and window system updates.
 ///

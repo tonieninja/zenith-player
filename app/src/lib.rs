@@ -1,4 +1,5 @@
 pub mod ago;
+pub mod app_icon;
 pub mod appearance;
 pub mod blur;
 pub mod brand;
@@ -36,6 +37,7 @@ pub mod settings;
 pub mod shell;
 pub mod shot;
 pub mod sidebar;
+pub mod skin;
 pub mod sound;
 pub mod suggest;
 pub mod theme;

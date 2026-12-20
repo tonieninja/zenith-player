@@ -3,7 +3,6 @@ export global Theme {
     in property <color> ink: #ffffff;
     in property <float> shade: 1;
     in property <float> lift: 1;
-    in property <float> round: 1;
     in property <float> text-boost: 0;
     in property <color> bg: #0a0b10;
     in property <color> bg-low: #06070b;
@@ -42,16 +41,53 @@ export global Theme {
     public pure function lhf(css: float) -> float {
         return css * 2048 / (2210 + 514);
     }
+    public pure function dur(d: duration) -> duration {
+        return skin == "pixel" ? 0ms : d;
+    }
+    public pure function face(b: brush) -> brush {
+        return skin == "" ? b : transparent;
+    }
+    public pure function btn-ink(def: color, on: bool) -> color {
+        return coral ? (on ? #ffffff : text-primary) : fjord ? (on ? on-accent : text-primary) : pixel ? text-primary
+            : skin == "contrast" && on ? on-primary : def;
+    }
     public pure function fade(c: color, p: float) -> color {
         return c.with-alpha(c.to-hsv().alpha * p);
     }
 
-    out property <length> titlebar-h: 52px;
-    out property <length> pill: 999px;
-    out property <length> card-radius: 20px;
-    out property <int> fw-medium: 500;
-    out property <int> fw-semi: 600;
-    out property <int> fw-bold: 700;
-    out property <int> fw-heavy: 800;
-    out property <int> fw-black: 900;
+    in property <string> skin;
+    in property <float> glass;
+    property <bool> coral: skin == "coral";
+    property <bool> fjord: skin == "fjord";
+    property <bool> pixel: skin == "pixel";
+    out property <bool> lifts: !fjord && !pixel;
+    out property <float> round: coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
+    out property <length> titlebar-h: pixel ? 40px : 52px;
+    out property <length> pill: fjord ? 4px : pixel ? 0px : 999px;
+    out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;
+    out property <length> winbtn-w: pixel ? 26px : 46px;
+    out property <length> card-radius: coral ? 12px : fjord ? 8px : pixel ? 0px : 20px;
+    out property <int> fw-medium: coral || fjord || pixel ? 400 : 500;
+    out property <int> fw-semi: coral || fjord || pixel ? 400 : 600;
+    out property <int> fw-bold: pixel ? 400 : coral || fjord ? 600 : 700;
+    out property <int> fw-heavy: pixel || coral ? 700 : fjord ? 600 : 800;
+    out property <int> fw-black: pixel || coral ? 700 : fjord ? 600 : 900;
+    out property <color> fill: coral ? (dark ? #7878804d : #78788024) : fjord ? (dark ? #ffffff0f : #ffffffcc) : transparent;
+    out property <color> fill-hover: fjord ? (dark ? #ffffff17 : #0000000a) : fill;
+    out property <color> line: coral ? (dark ? #ffffff1a : #0000001a) : fjord ? (dark ? #ffffff14 : #00000014)
+        : skin == "contrast" ? (dark ? #ffffff4d : #0000005c) : transparent;
+    out property <color> line-strong: dark ? #ffffff8a : #00000073;
+    out property <color> edge: dark ? #00000033 : #00000029;
+    out property <color> layer: dark ? #ffffff08 : #ffffff80;
+    out property <color> under: glass > 0 ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5)
+        : skin != "" ? bg : bg.mix(bg-low, 0.5);
+    out property <color> hi: dark ? #9a9a9a : #ffffff;
+    out property <color> lt: dark ? #4c4c4c : #dfdfdf;
+    out property <color> sh: dark ? #262626 : #808080;
+    out property <color> dk: dark ? #000000 : #0a0a0a;
+    out property <color> caption-1: dark ? #10104a : #000080;
+    out property <color> caption-2: dark ? #2a5a92 : #1084d0;
+    out property <color> mark: dark ? #1d3f78 : #000080;
+    out property <color> check: dark ? #4a4a4a : #ffffff;
+    out property <color> tip: dark ? #4a4a2c : #ffffe1;
 }

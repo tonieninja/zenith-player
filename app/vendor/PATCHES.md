@@ -20,6 +20,18 @@ krawędzi ekranu), klatka idzie jako `NewBuffer`, czyli w całości.
 (app/src/menu.rs) pokazuje kompozytor jako taką kopię, bo szyna leży nad treścią okna. Nowe lustro wymusza raz pełne
 przerysowanie, żeby kopia nie zaczynała się od pustych pikseli. Szukać „Zenith:”.
 
+## Przezroczyste okno (renderer/bands.rs, lib.rs)
+
+Pasy wymuszają pełną alfę pikseli, bo DWM bez rozmycia za oknem i tak jej nie używa. `translucent(true)` to wyłącza:
+przy szkle Mica/Acrylic (app/src/chrome.rs) piksele idą z alfą premultiplikowaną, a puste rozmycie za oknem każe
+DWM ją uwzględnić. Zmiana stanu wymusza pełne przerysowanie. Szukać „Zenith:”.
+
+## Ikona paska zadań (winitwindowadapter.rs)
+
+Ikona okna ustawiona, zanim winit utworzy okno, szła tylko do atrybutu `window_icon` (WM_SETICON ICON_SMALL), więc
+pasek zadań i Alt+Tab nie miały dużej ikony. Teraz trafia też do `with_taskbar_icon`, jak przy istniejącym oknie.
+Szukać „Zenith:”.
+
 ## Komponenty poza ekranem (lib.rs)
 
 `offscreen(|| Komponent::new())` tworzy komponent z `MinimalSoftwareWindow` zamiast okna winit. Piksele daje

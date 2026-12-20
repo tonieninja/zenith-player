@@ -179,6 +179,8 @@ pub fn tint_surface(surface: Rgba, tint: Rgba, light: bool) -> Rgba {
 
 pub fn tokens() -> Tokens {
     let light = is_light();
+    let skin = crate::skin::read();
+    let own = skin.colors(light);
     let src = source();
     let pal = palette(&src);
     let sys = if src == "system" {
@@ -190,16 +192,21 @@ pub fn tokens() -> Tokens {
         .map(|p| p.1)
         .or(sys)
         .or_else(|| stored("zenith_color_secondary"));
-    let primary = pal.map(|p| p.0).or_else(|| stored("zenith_color_primary"));
+    let primary = pal
+        .map(|p| p.0)
+        .or_else(|| stored("zenith_color_primary"))
+        .or(own.map(|c| c.0));
     let cover = COVER.get().filter(|_| cover_applies());
     let accent = cover
         .map(|c| (mixc(c, 255.0, [0.15, 0.12, 0.1]), mixc(c, 0.0, [0.25; 3])))
-        .or_else(|| secondary.map(|s| (lighten(s), s)));
+        .or_else(|| secondary.map(|s| (lighten(s), s)))
+        .or(own.map(|c| (c.1, c.2)));
     let mut t = if light {
         Tokens::light(accent)
     } else {
         Tokens::dark(accent)
     };
+    skin.surfaces(&mut t);
     if let Some(p) = primary {
         t.primary = if light {
             clamp_l(p, 0.0, 0.5)
@@ -274,18 +281,34 @@ pub fn paint(window: &AppWindow, t: &Tokens) {
     g.set_on_accent(t.on_accent.to_slint());
     let cover = COVER.get().filter(|_| cover_applies());
     let pal = palette(&source()).is_some();
+    let skin = crate::skin::read();
+    g.set_skin(skin.name().into());
+    let fill = match zp::window_glass() {
+        Some(2) => 0.45,
+        Some(_) => 0.68,
+        None => 0.0,
+    };
+    g.set_glass(fill);
+    g.set_text_boost(match (skin, t.dark) {
+        (crate::skin::Skin::Contrast, _) => 0.8,
+        (_, false) => 0.2,
+        _ => 0.0,
+    });
     let (glass, over) = match (cover.is_some(), pal) {
         (true, _) => ([0.94, 0.98], [0.12, 0.75]),
         (_, true) => ([1.0, 1.0], [0.4, 0.85]),
         _ => ([0.94, 0.98], [0.4, 0.85]),
     };
-    let back: Vec<slint::Color> = theme::backdrop(t, glass, over)
-        .iter()
-        .map(|c| c.to_slint())
-        .collect();
+    let back = match (fill > 0.0, skin.backdrop(t)) {
+        (true, _) => theme::glass_backdrop(t, fill, cover.is_some()),
+        (false, Some(flat)) => [flat; 5],
+        (false, None) => theme::backdrop(t, glass, over),
+    };
+    let back: Vec<slint::Color> = back.iter().map(|c| c.to_slint()).collect();
     g.set_back(slint::ModelRc::new(slint::VecModel::from(back)));
-    g.set_palette(pal && cover.is_none());
-    g.set_cover_theme(cover.is_some());
+    let plain = skin == crate::skin::Skin::Zenith && fill == 0.0;
+    g.set_palette(pal && cover.is_none() && plain);
+    g.set_cover_theme(cover.is_some() && (plain || fill > 0.0));
     let glow = cover.filter(|_| glow_on());
     g.set_ambient(glow.map(ambient_image).unwrap_or_default());
     g.set_mesh_1(
@@ -302,11 +325,13 @@ pub fn paint(window: &AppWindow, t: &Tokens) {
         .filter(|c| c.is_alphanumeric() || " .+&_-".contains(*c))
         .take(80)
         .collect();
-    g.set_font(if font.trim().is_empty() {
-        "Segoe UI Variable Display".into()
-    } else {
-        font.trim().into()
-    });
+    let own = match skin {
+        crate::skin::Skin::Pixel => Some(crate::skin::register_pixel_font()),
+        s => s.font(),
+    };
+    let font = Some(font.trim()).filter(|f| !f.is_empty()).or(own);
+    g.set_font(font.unwrap_or("Segoe UI Variable Display").into());
+    g.set_lyrics_font(font.unwrap_or("Outfit").into());
 }
 
 pub fn repaint() {
