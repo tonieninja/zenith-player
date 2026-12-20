@@ -183,7 +183,7 @@ interface go when it sits in the tray, and why it has its own EQ, crossfade and 
 <br>
 
 - AirPlay only reaches receivers that take a link without pairing; newer Apple TVs ask for pairing, which Zenith
-  doesn't do. The Listening Room doesn't connect to other computers yet.
+  doesn't do.
 - Downloads are kept as the `.webm` or `.m4a` files YouTube streams; MP3, FLAC and WAV are copies you save to a
   folder.
 - I can't test the macOS build myself. It also uses Tauri's private macOS API, which the transparent lyrics
@@ -234,7 +234,7 @@ your computer. What leaves it:
   Once per version it also counts the install (version, system, processor type, no id). You can turn both off on the
   first screen or in Settings.
 - Only after you turn them on: Discord, Last.fm, Libre.fm, ListenBrainz, Spotify, the webhook, the phone remote and Cast
-  on your network, the internet remote and Play Anywhere (encrypted, through ntfy.sh or your own server), lyrics
+  on your network, the internet remote, Play Anywhere and the Listening Room (encrypted, through ntfy.sh or your own server), lyrics
   translation (the lines go to Google Translate), Deezer for Similar artists, sorting by genre and playlist links,
   karaoke (one download of the model from GitHub or Hugging Face and ONNX Runtime from NuGet) and headphone correction (the
   AutoEq index on GitHub).

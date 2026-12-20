@@ -1,3 +1,4 @@
+pub(crate) use crate::ago::tracks_label;
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav};
@@ -455,15 +456,6 @@ fn guest_sections(cat: &str, favorites: Vec<Value>) -> Vec<Value> {
         .into_iter()
         .filter(|s| s["items"].as_array().is_some_and(|i| !i.is_empty()))
         .collect()
-}
-
-pub(crate) fn tracks_label(n: usize) -> String {
-    if n == 1 {
-        return tr("pmTracksOne");
-    }
-    let tens = n % 100;
-    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&tens);
-    tr(if few { "pmTracksFew" } else { "pmTracks" }).replace("{n}", &n.to_string())
 }
 
 fn fmt_total(sec: f64) -> String {

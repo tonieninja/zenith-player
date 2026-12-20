@@ -188,6 +188,26 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             }
             true
         }
+        "zenith-track" => {
+            crate::player::poke();
+            true
+        }
+        "zenith-stream-failed" => {
+            crate::notices::stream_failed(w, payload);
+            true
+        }
+        "zenith-deeplink" => {
+            crate::notices::link(payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-release" => {
+            crate::notices::release(w, payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-together" => {
+            crate::room::on_event(payload);
+            true
+        }
         "zenith-api-cmd" => {
             crate::remote::command(w, payload);
             true

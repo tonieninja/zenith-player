@@ -73,7 +73,7 @@ Genius and lyrics.ovh, and each of them can be turned off.
 | Lyrics translation              | the lyric lines, to Google Translate                                                                 |
 | YouTube Music history           | the songs you play, to your YouTube Music history after half of each song (signed in only)           |
 | Headphone correction            | your search in the AutoEq index on GitHub, and the download of the profile you pick                  |
-| Listening Room                  | the song and its position, only within Zenith on this computer; it doesn't reach other computers yet |
+| Listening Room                  | the song, its position and your computer's name, encrypted, via ntfy.sh or your server to your guests |
 | Proxy                           | everything above, through the server you enter; the WebView2 component may still contact Microsoft   |
 | Local API and MCP server        | nothing; it answers only on 127.0.0.1 and only with the token                                        |
 | Your own plugins                | nothing; they run with no file, network or window access                                             |

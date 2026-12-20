@@ -1,5 +1,4 @@
 fn main() {
-    slint_build::compile("ui/app.slint").expect("ui/app.slint");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../src-tauri/windows-app.manifest");

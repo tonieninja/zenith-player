@@ -11,6 +11,8 @@ src-tauri/src/romanize/LICENSE. The Japanese dictionary is built from mecab-ipad
 downloaded at runtime, not shipped.
 src/assets/fonts: Outfit (SIL Open Font License 1.1, Copyright 2021 The Outfit Project Authors), full text in
 src/assets/fonts/OFL.txt.
+app/ui/fonts: Outfit as above and Be Vietnam Pro SemiBold and Bold, cut down to Latin and Vietnamese letters (SIL Open
+Font License 1.1, Copyright 2021 The Be Vietnam Pro Project Authors), full text in app/ui/fonts/OFL.txt.
 MP3 copies: LAME, built from source by the mp3lame-sys crate (LGPL; the complete source of Zenith and LAME is
 public, so the combined program can be rebuilt with a modified LAME). FLAC copies: flacenc (Apache-2.0).
 AAC files with more than two channels and HE-AAC: FAAD2 2.11.4 (GPL-2.0-or-later, https://github.com/knik0/faad2),

@@ -744,6 +744,8 @@ fn apply(gen: u64, res: Result<zenith_player_lib::lyrics::LyricsResult, String>)
                 .lines()
                 .map(Into::into)
                 .collect();
+            let sung = synced.iter().map(|l| l.1.as_str());
+            crate::appearance::lyrics_script(sung.chain(plain.iter().map(String::as_str)));
             let state = if !synced.is_empty() {
                 1
             } else if plain.iter().any(|l| !l.trim().is_empty()) {
@@ -979,10 +981,11 @@ fn build(w: &AppWindow) {
         glows: theme.get_skin() != "pixel",
         dim: (theme.get_skin() == "contrast").then_some(0.75),
     };
+    let width = (area[2] - 6.0).max(1.0) * k;
     let rect = [
-        area[0] * k,
+        crate::layers::flip_x(w.window(), area[0] * k, width),
         area[1] * k,
-        (area[2] - 6.0).max(1.0) * k,
+        width,
         area[3] * k,
     ];
     let (lines, timing, idx) = ST.with(|s| {

@@ -187,6 +187,7 @@ fn quit() {
 }
 
 fn close(window: &AppWindow, tray: bool) {
+    zenith::place::save(window);
     if tray && zenith_player_lib::prefs::plugin_flag("system-tray").unwrap_or(true) {
         let _ = window.hide();
         engine::set_visible(false);
@@ -199,6 +200,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if zenith_player_lib::run_child() {
         return Ok(());
     }
+    zenith_player_lib::prepare(engine::ID);
     if let Some(pid) = std::env::var("ZENITH_WAIT_PID")
         .ok()
         .and_then(|p| p.parse().ok())
@@ -225,6 +227,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::account::boot();
     zenith::update::boot();
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
+    zenith::settings::apply_side();
     let tokens = zenith::appearance::install(&window);
     zenith::app_icon::install(&window);
     zenith::shell::install(&window);
@@ -245,6 +248,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::vocals::install(&window);
     zenith::menu::install(&window);
     zenith::toast::install(&window);
+    zenith::notices::database(zenith_player_lib::db_notice());
     zenith::settings::install(&window);
     zenith::settings::install_license(&window);
     zenith::onboarding::install(&window);
@@ -288,9 +292,10 @@ fn main() -> Result<(), slint::PlatformError> {
         zenith::sound::output();
         zenith::sound::apply();
     }
+    zenith::place::restore(&window);
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;
-        zenith::appearance::after_show(&window);
+        zenith::tray::first_shown(&window);
     }
     let weak = window.as_weak();
     window.on_close_window(move || {

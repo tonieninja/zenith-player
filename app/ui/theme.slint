@@ -64,6 +64,7 @@ export global Theme {
     out property <float> round: coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
     in property <bool> cinema;
     in property <bool> idle;
+    in-out property <length> win-h: 100000px;
     out property <length> titlebar-h: cinema ? 0px : pixel ? 40px : 52px;
     out property <length> pill: fjord ? 4px : pixel ? 0px : 999px;
     out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;

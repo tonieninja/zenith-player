@@ -10207,13 +10207,13 @@ dependencies = [
  "serde",
  "serde_json",
  "slint",
- "slint-build",
  "tokio",
  "unicode-normalization",
  "windows 0.62.2",
  "winit",
  "wry",
  "zenith-player",
+ "zenith-ui",
 ]
 
 [[package]]
@@ -10243,6 +10243,7 @@ dependencies = [
  "md-5",
  "mdns-sd",
  "memmap2",
+ "minisign-verify",
  "mp3lame-encoder",
  "mp4ameta",
  "opusic-sys",
@@ -10265,6 +10266,7 @@ dependencies = [
  "sha2 0.10.9",
  "souvlaki",
  "symphonia",
+ "sys-locale",
  "tauri",
  "tauri-build",
  "tauri-plugin-clipboard-manager",
@@ -10288,6 +10290,14 @@ dependencies = [
  "x11-dl",
  "zbus",
  "zip",
+]
+
+[[package]]
+name = "zenith-ui"
+version = "5.0.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

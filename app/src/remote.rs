@@ -415,7 +415,7 @@ pub fn command(w: &AppWindow, payload: &serde_json::Value) {
             let t = track(&c["track"]);
             crate::play::tracks(&t, std::slice::from_ref(&t), None);
         }
-        "handoff" => {
+        cmd @ ("handoff" | "together") => {
             let list: Vec<serde_json::Value> = std::iter::once(&c["track"])
                 .chain(c["next"].as_array().into_iter().flatten())
                 .map(track)
@@ -426,8 +426,10 @@ pub fn command(w: &AppWindow, payload: &serde_json::Value) {
                     zp::native_audio::headless::action(&format!("seek:{at}"));
                 }
             }
-            let from = c["from"].as_str().unwrap_or("");
-            toast::push(&tr("handoffFrom").replace("{device}", from), Tone::Info);
+            if cmd == "handoff" {
+                let from = c["from"].as_str().unwrap_or("");
+                toast::push(&tr("handoffFrom").replace("{device}", from), Tone::Info);
+            }
         }
         _ => {}
     }

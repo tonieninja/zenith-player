@@ -33,6 +33,7 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static COVER: Cell<Option<[u8; 3]>> = const { Cell::new(None) };
     static SYSTEM_LIGHT: Cell<Option<bool>> = const { Cell::new(None) };
+    static VIETNAMESE: Cell<bool> = const { Cell::new(false) };
     static SYSTEM_ACCENT: RefCell<Option<Option<Rgba>>> = const { RefCell::new(None) };
 }
 
@@ -401,7 +402,17 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
     };
     let font = Some(font.trim()).filter(|f| !f.is_empty()).or(own);
     g.set_font(font.unwrap_or("Segoe UI Variable Display").into());
-    g.set_lyrics_font(font.unwrap_or("Outfit").into());
+    let vietnamese = VIETNAMESE.get() || zp::innertube::native_lang() == "vi";
+    let lyrics = if vietnamese { "Be Vietnam Pro" } else { "Outfit" };
+    g.set_lyrics_font(font.unwrap_or(lyrics).into());
+}
+
+pub fn lyrics_script<'a>(lines: impl IntoIterator<Item = &'a str>) {
+    let own = |c| matches!(c, '\u{1ea0}'..='\u{1ef9}' | 'ơ' | 'Ơ' | 'ư' | 'Ư');
+    let on = lines.into_iter().any(|l| l.contains(own));
+    if VIETNAMESE.replace(on) != on {
+        repaint();
+    }
 }
 
 pub fn repaint() {

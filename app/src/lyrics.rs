@@ -301,8 +301,12 @@ impl Rail {
         (self.w / self.scale) * 0.94 - 4.0
     }
 
+    fn right(&self, i: usize) -> bool {
+        self.rows[i].text.right != i_slint_core::mirrored()
+    }
+
     fn text_x(&self, i: usize) -> f32 {
-        match self.rows[i].text.right {
+        match self.right(i) {
             true => self.w * 0.06,
             false => 4.0 * self.scale,
         }
@@ -835,7 +839,7 @@ impl Rail {
         let look = state.look(self.style.boost);
         let s = self.scale;
         let x = self.text_x(i);
-        let origin = if self.rows[i].text.right { self.w } else { 0.0 };
+        let origin = if self.right(i) { self.w } else { 0.0 };
         if self.rows[i].shown.is_none() {
             let d = self.draw(i, state, state == State::Active && self.wipes(i));
             let group = self.comp.group(Some(&self.track))?;
