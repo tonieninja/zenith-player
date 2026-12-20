@@ -35,11 +35,11 @@ use parse::{
     PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
 };
 
-pub(crate) use find::similarity;
 pub use find::{
     find_on_youtube_native, search_filter_native, search_page_native, suggestions_native,
     video_twin_native,
 };
+pub(crate) use find::{other_versions_native, similarity, song_by};
 pub use native::*;
 pub use parse::UPLOADED_TYPE;
 
@@ -309,9 +309,7 @@ pub async fn ytm_browse_page(
 }
 
 pub fn native_lang() -> String {
-    crate::prefs::value("zenith_lang")
-        .filter(|l| !l.is_empty())
-        .unwrap_or_else(|| "en".into())
+    crate::i18n::chosen()
 }
 
 pub fn native_signed_in() -> bool {

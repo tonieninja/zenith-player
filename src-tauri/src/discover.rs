@@ -120,6 +120,45 @@ pub async fn discover_picks() -> Result<Vec<Pick>, String> {
     Ok(picks)
 }
 
+static ROW: Mutex<Option<(Instant, String, Option<Value>)>> = Mutex::new(None);
+
+pub fn discover_ready() -> Option<Option<Value>> {
+    let row = ROW.lock().unwrap_or_else(|p| p.into_inner());
+    let (at, lang, section) = row.as_ref()?;
+    (at.elapsed() < TTL && *lang == crate::innertube::native_lang()).then(|| section.clone())
+}
+
+pub async fn discover_section() -> Option<Value> {
+    if let Some(ready) = discover_ready() {
+        return ready;
+    }
+    let lang = crate::innertube::native_lang();
+    let picks = discover_picks().await.unwrap_or_default();
+    let mut items: Vec<Value> = Vec::new();
+    for four in picks.chunks(4) {
+        let found = four
+            .iter()
+            .map(|p| crate::innertube::song_by(&p.artist, &p.title));
+        for t in futures_util::future::join_all(found)
+            .await
+            .into_iter()
+            .flatten()
+        {
+            if !items.iter().any(|x| x["id"] == t["id"]) {
+                items.push(t);
+            }
+        }
+    }
+    let texts = crate::i18n::current();
+    let title = texts.get("discoverRow");
+    let section = (items.len() >= 4).then(|| serde_json::json!({ "title": title, "items": items }));
+    if !picks.is_empty() {
+        let mut row = ROW.lock().unwrap_or_else(|p| p.into_inner());
+        *row = Some((Instant::now(), lang, section.clone()));
+    }
+    section
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

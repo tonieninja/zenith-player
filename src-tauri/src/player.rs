@@ -1018,8 +1018,8 @@ pub async fn client_once(
     } else {
         None
     };
-    let needs_pot = spec.needs_pot || (auth.is_some() && client == Client::WebEmbedded);
-    let pot = if needs_pot {
+    let premium = auth.is_some_and(|a| crate::stream::premium_known(a) == Some(true));
+    let pot = if wants_token(client, auth.is_some(), premium) {
         let binding = match auth {
             Some(a) => a.data_sync_id.clone().or_else(|| visitor.map(String::from)),
             None => visitor.map(String::from),
@@ -1300,6 +1300,14 @@ fn lists_premium_audio(data: &Value) -> bool {
         })
 }
 
+fn wants_token(client: Client, signed: bool, premium: bool) -> bool {
+    match client {
+        Client::WebEmbedded => signed,
+        Client::WebMusic if premium => false,
+        c => spec(c).needs_pot,
+    }
+}
+
 fn premium_verdict(data: &Value) -> Option<bool> {
     if !playable(data) {
         return None;
@@ -1327,6 +1335,16 @@ pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
 mod tests {
     use super::{is_bot_check, is_progressive_url, parse_visitor_data, pick_audio_url};
     use crate::quality::Tier;
+
+    #[test]
+    fn premium_account_plays_without_a_token() {
+        use super::{wants_token, Client};
+        assert!(!wants_token(Client::WebMusic, true, true));
+        assert!(wants_token(Client::WebMusic, true, false));
+        assert!(wants_token(Client::WebEmbedded, true, true));
+        assert!(!wants_token(Client::WebEmbedded, false, false));
+        assert!(!wants_token(Client::Visionos, false, false));
+    }
 
     #[tokio::test]
     #[ignore = "talks to youtube"]

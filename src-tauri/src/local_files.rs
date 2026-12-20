@@ -764,6 +764,15 @@ pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
 }
 
 pub(crate) fn reread(p: &Path) -> Option<LocalTrack> {
+    let t = reread_file(p)?;
+    let copies = with(|c| crate::library::retag(c, &t.id, &t.title, &t.artist, t.album.as_deref()));
+    if let Err(e) = copies {
+        crate::diag::warn(format!("tags saved, but the library copies stay old: {e}"));
+    }
+    Some(t)
+}
+
+fn reread_file(p: &Path) -> Option<LocalTrack> {
     let key = p.to_string_lossy().to_string();
     let listed = with(|c| {
         c.query_row(

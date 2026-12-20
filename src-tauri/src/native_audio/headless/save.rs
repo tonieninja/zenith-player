@@ -10,6 +10,16 @@ pub(super) fn state_path() -> Option<std::path::PathBuf> {
 }
 
 pub fn save_state() {
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if !WAITING.swap(true, Ordering::SeqCst) {
+        crate::rt::spawn_blocking(|| {
+            WAITING.store(false, Ordering::SeqCst);
+            save_now();
+        });
+    }
+}
+
+fn save_now() {
     let Some(p) = state_path() else { return };
     let _g = STATE_SAVE.lock().unwrap_or_else(|e| e.into_inner());
     let s = snapshot();
@@ -45,8 +55,10 @@ pub fn save_state() {
 }
 
 pub fn save_on_quit() {
-    save_state();
-    log_current(h(|h| h.heard));
+    save_now();
+    if let Some(play) = take_play(h(|h| h.heard)) {
+        let _ = crate::db::log_play(&play);
+    }
 }
 
 pub(in super::super) fn read_saved(p: &std::path::Path) -> (Value, Option<Value>) {

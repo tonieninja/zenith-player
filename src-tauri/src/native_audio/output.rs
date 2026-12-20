@@ -70,6 +70,7 @@ pub struct DeckOut {
     pub armed: AtomicBool,
     key: AtomicU64,
     heard: AtomicU64,
+    pub glide: AtomicU32,
 }
 
 pub fn key(rate: u32, bits: u32) -> u64 {
@@ -108,6 +109,15 @@ impl DeckOut {
     }
     pub(super) fn gain(&self) -> f32 {
         f32::from_bits(self.gain.load(Ordering::Relaxed))
+    }
+    pub fn resumed(&self) -> bool {
+        self.heard.load(Ordering::Relaxed) == self.queue().epoch
+    }
+    fn glide_k(&self, k: f32) -> f32 {
+        match self.glide.load(Ordering::Relaxed) {
+            0 => k,
+            ms => 1.0 - (1.0 - k).powf(30.0 / ms.max(30) as f32),
+        }
     }
     pub fn pos(&self) -> f64 {
         f64::from_bits(self.pos.load(Ordering::Relaxed))
@@ -217,6 +227,12 @@ pub fn set_eq(bands: &[f64], bass: f64) {
     EQ_VER.store(g.0, Ordering::SeqCst);
 }
 
+pub fn colored() -> bool {
+    let eq = EQ_BANDS.lock().unwrap_or_else(|p| p.into_inner());
+    let peq = PEQ.lock().unwrap_or_else(|p| p.into_inner());
+    eq.1.iter().any(|g| *g != 0.0) || eq.2 != 0.0 || !peq.1.is_empty() || peq.2 != 0.0
+}
+
 impl Mixer {
     pub fn new(decks: [Arc<DeckOut>; 2], sr: u32) -> Self {
         Mixer {
@@ -290,7 +306,9 @@ impl Mixer {
             if !d.playing.load(Ordering::Relaxed) {
                 let mut g = self.cur[i];
                 let mut n = 0;
-                if g > 1e-3 {
+                let fading = g > 1e-3;
+                if fading {
+                    let k = d.glide_k(k);
                     let q = d.queue();
                     let mut skip = self.tail[i];
                     for c in q.chunks.iter().skip(q.played) {
@@ -314,6 +332,9 @@ impl Mixer {
                 any |= n > 0;
                 self.tail[i] += n;
                 self.cur[i] = if n == frames { g } else { 0.0 };
+                if fading && self.cur[i] <= 1e-3 {
+                    d.glide.store(0, Ordering::Relaxed);
+                }
                 if n < frames {
                     any |= self.dc[i].cut(&mut out[n * 2..], k);
                 }
@@ -377,7 +398,11 @@ impl Mixer {
             for s in out.iter_mut() {
                 *s = s.clamp(-1.0, 1.0);
             }
-        } else if !any {
+        } else if any && !(self.eq.is_flat() && self.peq.is_flat()) {
+            self.peq.process(out);
+            self.eq.process(out);
+            self.lim.process(out);
+        } else {
             self.lim.reset();
         }
         any
@@ -404,6 +429,7 @@ fn fill(
     let target = target(d, unity);
     let vocals = vocals();
     let mut g = *cur;
+    let kg = d.glide_k(k);
     let mut q = d.queue();
     let mut n = 0;
     while n < frames {
@@ -412,7 +438,7 @@ fn fill(
         let avail = c.data.len() / 2 - c.off;
         let take = avail.min(frames - n);
         for f in 0..take {
-            g += (target - g) * k;
+            g += (target - g) * kg;
             dc.vocals += (vocals - dc.vocals) * k;
             let v = c.at(c.off + f, dc.vocals).map(|x| x * g);
             out[(n + f) * 2] += v[0];
@@ -433,6 +459,9 @@ fn fill(
     if n > 0 {
         if d.heard.swap(q.epoch, Ordering::Relaxed) != q.epoch {
             crate::perf::first_sample();
+        }
+        if (target - g).abs() < 1e-3 {
+            d.glide.store(0, Ordering::Relaxed);
         }
         *cur = if unity && (target - g).abs() < 1e-3 {
             target
@@ -1274,6 +1303,31 @@ mod tests {
         assert_eq!(a.queue().frames, left);
     }
 
+    #[test]
+    fn a_long_pause_fade_lasts_as_long_as_asked_and_then_is_forgotten() {
+        let a = deck_with(96000, 0.5);
+        a.set_gain(1.0);
+        a.playing.store(true, Ordering::Relaxed);
+        let mut m = Mixer::new([a.clone(), Arc::new(DeckOut::default())], 48000);
+        m.render(&mut vec![0f32; 9600 * 2]);
+        assert!(a.resumed());
+        a.glide.store(280, Ordering::Relaxed);
+        a.playing.store(false, Ordering::Relaxed);
+        let mut buf = vec![0f32; 480 * 2];
+        for _ in 0..14 {
+            m.render(&mut buf);
+        }
+        assert!((0.05..0.1).contains(&m.cur[0]), "140 ms: {}", m.cur[0]);
+        while m.render(&mut buf) {}
+        assert_eq!(a.glide.load(Ordering::Relaxed), 0);
+        a.glide.store(280, Ordering::Relaxed);
+        a.playing.store(true, Ordering::Relaxed);
+        for _ in 0..14 {
+            m.render(&mut buf);
+        }
+        assert!((0.9..0.95).contains(&m.cur[0]), "140 ms: {}", m.cur[0]);
+    }
+
     fn render_left(m: &mut Mixer, frames: usize, all: &mut Vec<f32>) -> bool {
         let mut buf = vec![0f32; frames * 2];
         let on = m.render(&mut buf);
@@ -1361,6 +1415,24 @@ mod tests {
             out,
             want[19 * 960..20 * 960],
             "after the ramp-in every bit is kept"
+        );
+        m.eq.set(&[-12.0; 15], 0.0);
+        let level = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
+        for _ in 0..40 {
+            m.render(&mut out);
+        }
+        assert!(
+            level(&out) < level(&want[59 * 960..60 * 960]) * 0.2,
+            "the equalizer works in exclusive mode too"
+        );
+        m.eq.set(&[], 0.0);
+        for _ in 0..30 {
+            m.render(&mut out);
+        }
+        assert_eq!(
+            out,
+            want[89 * 960..90 * 960],
+            "a flat one is bit-perfect again"
         );
         a.set_gain(0.0);
         for _ in 0..20 {

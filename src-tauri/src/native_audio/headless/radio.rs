@@ -4,7 +4,7 @@ pub(super) static RADIO_BUSY: AtomicBool = AtomicBool::new(false);
 pub(super) static RADIO_RETRY: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn extend_radio() {
-    if !engine().is_some_and(|e| e.live) {
+    if !engine().is_some_and(|e| e.live) || crate::together::guest() {
         return;
     }
     let (cfg, seed, wanted) = h(|h| {
@@ -20,7 +20,7 @@ pub(super) fn extend_radio() {
         return;
     }
     crate::rt::spawn(async move {
-        let found = match crate::innertube::radio_for(&id, &cfg).await {
+        let found = match radio_after(&id, &seed, &cfg).await {
             Ok(found) => {
                 RADIO_RETRY.store(0, Ordering::SeqCst);
                 found
@@ -60,6 +60,20 @@ pub(super) fn extend_radio() {
             }
         }
     });
+}
+
+async fn radio_after(id: &str, seed: &Value, cfg: &Value) -> Result<Vec<Value>, String> {
+    if !crate::local_files::is_local_id(id) {
+        return crate::innertube::radio_for(id, cfg).await;
+    }
+    let Ok(song) = serde_json::from_value::<crate::spotify_api::Song>(seed.clone()) else {
+        return Ok(Vec::new());
+    };
+    let (sure, _) = crate::innertube::find_on_youtube_native(song).await?;
+    match sure.as_ref().and_then(|t| t["id"].as_str()) {
+        Some(twin) => crate::innertube::radio_for(twin, cfg).await,
+        None => Ok(Vec::new()),
+    }
 }
 
 pub(super) fn smart_pick(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {

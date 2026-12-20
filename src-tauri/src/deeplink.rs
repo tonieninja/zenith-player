@@ -20,9 +20,7 @@ pub fn deliver(id: &str) {
 }
 
 pub fn send(event: &'static str, payload: &str) {
-    if !crate::windows::defer_ui_event(event, payload) {
-        crate::host::emit_to("main", event, payload);
-    }
+    crate::host::deliver(event, payload, false);
 }
 
 #[tauri::command(async)]

@@ -136,6 +136,8 @@ struct State {
     fade_token: u64,
     fading: bool,
     norm_on: bool,
+    pause_ms: u32,
+    smooth_volume: bool,
     ab: Option<(f64, f64)>,
     ab_hold_until: Option<Instant>,
 }
@@ -188,6 +190,8 @@ fn start(live: bool) -> Option<&'static Engine> {
         fade_token: 0,
         fading: false,
         norm_on: false,
+        pause_ms: 0,
+        smooth_volume: false,
         ab: None,
         ab_hold_until: None,
     };

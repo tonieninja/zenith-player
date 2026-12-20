@@ -341,10 +341,27 @@ pub fn import_native(path: &std::path::Path) -> Result<usize, String> {
     }
     let body = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let r = import(&body)?;
+    for k in back_to_default(&crate::prefs::prefs_load(), &r.prefs) {
+        crate::prefs::clear(k);
+    }
     for (k, v) in &r.prefs {
         crate::prefs::put(k, v);
     }
     Ok(r.skipped)
+}
+
+fn back_to_default<'a>(
+    current: &'a HashMap<String, String>,
+    backup: &HashMap<String, String>,
+) -> Vec<&'a String> {
+    if backup.keys().all(|k| k == "zenith_saved_tracks") {
+        return Vec::new();
+    }
+    current
+        .keys()
+        .filter(|k| k.starts_with("zenith") && !backup.contains_key(*k))
+        .filter(|k| !is_secret(k) && *k != "zenith_onboarding_done")
+        .collect()
 }
 
 fn import(body: &str) -> Result<Restored, String> {
@@ -402,6 +419,30 @@ mod tests {
         c.execute_batch(crate::db::SCHEMA).unwrap();
         crate::library::migrate(&c);
         c
+    }
+
+    #[test]
+    fn settings_missing_from_a_backup_go_back_to_default() {
+        let map = |keys: &[&str]| -> HashMap<String, String> {
+            keys.iter()
+                .map(|k| (k.to_string(), "1".to_string()))
+                .collect()
+        };
+        let secret = format!("zenith_{}", SECRET[0]);
+        let now = map(&[
+            "zenith_skin",
+            "zenith_lang",
+            "zenith_onboarding_done",
+            &secret,
+            "other",
+        ]);
+        assert_eq!(
+            back_to_default(&now, &map(&["zenith_lang"])),
+            ["zenith_skin"]
+        );
+        for empty in [&[][..], &["zenith_saved_tracks"]] {
+            assert!(back_to_default(&now, &map(empty)).is_empty());
+        }
     }
 
     #[test]

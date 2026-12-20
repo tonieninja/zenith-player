@@ -72,6 +72,10 @@ pub enum Cmd {
         mono: bool,
         balance: f64,
     },
+    Ramps {
+        pause: u32,
+        volume: bool,
+    },
     Reverb {
         wet: f64,
     },
@@ -130,6 +134,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 let tail = st.fading;
                 cancel_fade(&mut st);
                 park_other(&mut st, tail);
+                let pause_ms = st.pause_ms;
                 let d = &mut st.decks[a];
                 if d.want_play {
                     headless::manual();
@@ -137,6 +142,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                     d.want_play = false;
                     d.buffering = false;
                     d.out.starved.store(false, Ordering::SeqCst);
+                    d.out.glide.store(pause_ms, Ordering::SeqCst);
                     set_playing(d, false);
                     events.push("pause");
                 }
@@ -147,6 +153,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             }
             Cmd::Volume { v } => {
                 st.master = v.clamp(0.0, 1.0);
+                glide_volume(&st);
                 if !st.fading {
                     apply_volume(&st, 0);
                     apply_volume(&st, 1);
@@ -154,6 +161,7 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
             }
             Cmd::Muted { m } => {
                 st.muted = m;
+                glide_volume(&st);
                 apply_volume(&st, 0);
                 apply_volume(&st, 1);
             }
@@ -181,6 +189,10 @@ pub fn run_cmd(cmd: Cmd) -> Snapshot {
                 mono,
                 balance,
             } => output::set_listening(night, mono, balance),
+            Cmd::Ramps { pause, volume } => {
+                st.pause_ms = pause.min(2000);
+                st.smooth_volume = volume;
+            }
             Cmd::Norm { on, level } => {
                 let changed = !st.norm_on || norm_level() != level;
                 st.norm_on = on;
@@ -248,6 +260,7 @@ pub async fn play() -> Result<Snapshot, String> {
         let a = st.active;
         let rate = st.rate;
         apply_volume(&st, a);
+        let pause_ms = st.pause_ms;
         let d = &mut st.decks[a];
         if d.src.is_empty() {
             return Err("NotSupportedError: no source".into());
@@ -264,6 +277,9 @@ pub async fn play() -> Result<Snapshot, String> {
         let was = d.want_play;
         d.want_play = true;
         if d.ready >= 4 && !d.buffering {
+            if !was && d.out.resumed() {
+                d.out.glide.store(pause_ms, Ordering::SeqCst);
+            }
             set_playing(d, true);
         }
         kick();

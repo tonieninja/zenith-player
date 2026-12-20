@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub const DEFAULT_SERVER: &str = "https://ntfy.sh";
 const PAGE: &str = "https://zenithplayer.me/remote/";
-const MAX_MSG: usize = 4000;
+pub(crate) const MAX_MSG: usize = 4000;
 const PUBLISH_GAP: Duration = Duration::from_secs(5);
 const ATTACHED_FOR: Duration = Duration::from_secs(900);
 const FRESH_MS: i64 = 120_000;
@@ -23,9 +23,9 @@ const ANSWER_WAIT: Duration = Duration::from_secs(30);
 const NEXT_TRACKS: usize = 5;
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
-struct Room {
-    id: String,
-    key: String,
+pub(crate) struct Room {
+    pub(crate) id: String,
+    pub(crate) key: String,
 }
 
 impl Room {
@@ -38,7 +38,7 @@ impl Room {
         })
     }
 
-    fn valid(&self) -> bool {
+    pub(crate) fn valid(&self) -> bool {
         self.id.len() == 32
             && self.id.chars().all(|c| c.is_ascii_hexdigit())
             && self.key().is_some()
@@ -147,6 +147,10 @@ fn seen_path(l: &Live) -> Option<PathBuf> {
     Some(l.path.as_ref()?.with_file_name("relay_seen.json"))
 }
 
+pub(crate) fn me() -> (String, String, String) {
+    live(|l| (l.cfg.server.clone(), l.cfg.me.clone(), l.cfg.name.clone()))
+}
+
 fn host_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -157,7 +161,7 @@ fn host_name() -> String {
         .unwrap_or_else(|| "Zenith".into())
 }
 
-fn clean_name(s: &str) -> String {
+pub(crate) fn clean_name(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(64).collect()
 }
 
@@ -193,18 +197,19 @@ pub fn init() {
     if !STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) && !crate::safe_mode::on() {
         crate::rt::spawn(listen(remote_topic));
         crate::rt::spawn(listen(group_topic));
+        crate::rt::spawn(listen(|_, _| crate::together::topic()));
         crate::rt::spawn(pump());
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
 }
 
-fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {
+pub(crate) fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {
     let mut v = v.clone();
     let mut n = [0u8; 8];
     getrandom::getrandom(&mut n).ok()?;
@@ -225,7 +230,7 @@ fn seal(room: &Room, aad: &str, v: &Value) -> Option<String> {
     Some(B64.encode(out))
 }
 
-fn open_raw(room: &Room, aad: &str, msg: &str) -> Option<Value> {
+pub(crate) fn open_raw(room: &Room, aad: &str, msg: &str) -> Option<Value> {
     let raw = B64.decode(msg.trim()).ok()?;
     if raw.len() < 12 + 16 {
         return None;
@@ -240,7 +245,7 @@ fn open_raw(room: &Room, aad: &str, msg: &str) -> Option<Value> {
     serde_json::from_slice(plain).ok()
 }
 
-fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> bool {
+pub(crate) fn fresh(seen: &mut VecDeque<(i64, u64)>, v: &Value, now: i64) -> bool {
     let ts = v["ts"].as_i64().unwrap_or(0);
     let n = v["n"]
         .as_str()
@@ -318,7 +323,7 @@ fn http() -> &'static reqwest::Client {
     })
 }
 
-async fn publish(server: &str, topic: &str, body: String) -> bool {
+pub(crate) async fn publish(server: &str, topic: &str, body: String) -> bool {
     let r = http()
         .post(format!("{server}/{topic}"))
         .header("X-Cache", "no")
@@ -428,6 +433,10 @@ async fn stream(url: &str) -> Result<(), String> {
 }
 
 fn handle(topic: &str, msg: &str) {
+    if topic.starts_with("zj") {
+        crate::together::on_message(topic, msg);
+        return;
+    }
     let (remote, group, me) =
         live(|l| (l.cfg.remote.clone(), l.cfg.group.clone(), l.cfg.me.clone()));
     if let Some(r) = remote.filter(|r| topic == format!("zr{}u", r.id)) {
@@ -619,7 +628,7 @@ async fn pump() {
     }
 }
 
-fn valid_peer_id(s: &str) -> bool {
+pub(crate) fn valid_peer_id(s: &str) -> bool {
     s.len() == 16 && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
@@ -631,7 +640,7 @@ fn yt_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-fn slim(t: &Value, large: bool) -> Option<Value> {
+pub(crate) fn slim(t: &Value, large: bool) -> Option<Value> {
     let id = t["id"].as_str().filter(|id| yt_id(id))?;
     let s = |k: &str| {
         t[k].as_str()
@@ -842,7 +851,7 @@ async fn hand_to(to: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn server_ok(s: &str) -> Option<String> {
+pub(crate) fn server_ok(s: &str) -> Option<String> {
     let s = s.trim().trim_end_matches('/');
     let u = url::Url::parse(s).ok()?;
     (u.scheme() == "https"

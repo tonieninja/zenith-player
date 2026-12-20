@@ -176,7 +176,7 @@ fn account_key(a: &Auth) -> Option<u64> {
     Some(cookie_fingerprint(&format!("{sapisid} {n} {page}")))
 }
 
-fn premium_known(a: &Auth) -> Option<bool> {
+pub(crate) fn premium_known(a: &Auth) -> Option<bool> {
     let key = account_key(a)?;
     let g = PREMIUM.lock().ok()?;
     g.filter(|(k, _)| *k == key).map(|(_, p)| p)
@@ -215,16 +215,6 @@ async fn premium_audio(video_id: &str) -> Option<DirectAudio> {
     match premium_known(&a) {
         Some(true) if premium_paused(now_secs()) => None,
         Some(true) => {
-            let warm = a
-                .data_sync_id
-                .as_deref()
-                .is_some_and(crate::potoken::has_token);
-            if !warm {
-                crate::potoken::want();
-                if !crate::potoken::ready() {
-                    return None;
-                }
-            }
             let got = tokio::time::timeout(
                 PREMIUM_WAIT,
                 run_clients(video_id, &[Client::WebMusic], Some(&a)),

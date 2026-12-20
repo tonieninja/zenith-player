@@ -274,8 +274,28 @@ async fn plays_seeks_loops_and_crossfades_end_to_end() {
     until(1.0, |_| headless::plan_value("index") == 2).await;
     assert_eq!(headless::plan_value("index"), 2);
     headless::action("prev");
+    assert_eq!(headless::plan_value("index"), 1);
+    assert!(headless::shown_snapshot().buffering);
     let s = until(5.0, on("tone.m4a")).await;
     assert!(on("tone.m4a")(&s), "prev: {}", s.src);
+    headless::action("prev");
+    headless::action("next");
+    headless::action("next");
+    assert_eq!(headless::plan_value("index"), 2);
+    let s = until(5.0, on("tone.opus")).await;
+    assert!(on("tone.opus")(&s), "the last click wins: {}", s.src);
+    headless::action("prev");
+    headless::action("toggle-play");
+    assert!(headless::shown_snapshot().paused);
+    until(0.6, |_| false).await;
+    assert!(snapshot().paused && headless::plan_value("index") == 1);
+    headless::action("toggle-play");
+    let s = until(5.0, on("tone.m4a")).await;
+    assert!(
+        on("tone.m4a")(&s),
+        "play after a cancelled start: {}",
+        s.src
+    );
     headless::action("next");
     until(5.0, on("tone.opus")).await;
     run_cmd(Cmd::Seek { t: 2.6 });
