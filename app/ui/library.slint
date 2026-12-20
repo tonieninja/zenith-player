@@ -121,6 +121,17 @@ export global Lib {
     callback add-picked(length, length, length, length);
     callback remove-picked();
     callback dl(string);
+    in property <int> extra;
+    in property <string> up-text;
+    in property <float> up-part;
+    callback upload(bool);
+    in-out property <length> tools-h: 53px;
+    callback manage();
+    callback new-playlist();
+    in property <string> notice;
+    in property <string> notice-btn;
+    in property <string> notice-hint;
+    callback notice-clicked();
 }
 
 export global LibDlg {
@@ -256,8 +267,9 @@ export component SmallBtn inherits Rectangle {
     }
 }
 
-component SelectBtn inherits Rectangle {
+export component SelectBtn inherits Rectangle {
     in property <string> text;
+    in property <string> name;
     callback clicked(length, length, length, length);
     width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
     height: 9px + Theme.lh(13px) + 9px + 2px;
@@ -267,11 +279,13 @@ component SelectBtn inherits Rectangle {
     border-color: Theme.ink-a(0.12);
     label := Text {
         x: 13px;
+        width: min(self.preferred-width, root.width - 26px - 14px - 10px);
         text: root.text;
         font-size: 13px;
         font-weight: Theme.fw-semi;
         color: Theme.text-primary;
         vertical-alignment: center;
+        overflow: elide;
     }
     Icon {
         x: parent.width - 13px - self.width;
@@ -282,6 +296,9 @@ component SelectBtn inherits Rectangle {
     }
     TouchArea {
         mouse-cursor: pointer;
+        accessible-role: combobox;
+        accessible-label: root.name;
+        accessible-value: root.text;
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
@@ -345,8 +362,103 @@ component PickMark inherits Rectangle {
     }
 }
 
+component PrimaryBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+    width: 18px + 15px + 7px + label.preferred-width + 18px;
+    height: 8px + Theme.lh(13px) + 8px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        y: ta.has-hover ? -2px : 0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: self.height / 2;
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        Icon {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            source: root.icon;
+            colorize: Theme.on-primary;
+        }
+        label := Text {
+            x: 18px + 15px + 7px;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.on-primary;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Extra inherits HorizontalLayout {
+    spacing: 8px;
+    if Lib.extra == 1: SmallBtn {
+        has-icon: true;
+        icon: @image-url("icons/settings-2.svg");
+        text: Tr.get("pmOpen", Tr.rev);
+        clicked => { Lib.manage(); }
+    }
+    if Lib.extra == 1: PrimaryBtn {
+        icon: @image-url("icons/plus.svg");
+        text: Tr.get("newPlaylist", Tr.rev);
+        clicked => { Lib.new-playlist(); }
+    }
+    if Lib.extra == 2 && Lib.up-text == "": PrimaryBtn {
+        icon: @image-url("icons/upload.svg");
+        text: Tr.get("upAdd", Tr.rev);
+        clicked => { Lib.upload(true); }
+    }
+    if Lib.extra == 2 && Lib.up-text != "": HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 160px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.ink-a(0.14);
+                accessible-role: progress-indicator;
+                accessible-label: Tr.get("upAdd", Tr.rev);
+                accessible-value: Lib.up-text;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * Lib.up-part;
+                    border-radius: 3px;
+                    background: Theme.accent-1;
+                }
+            }
+        }
+        Text {
+            text: Lib.up-text;
+            font-size: 13px;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+        }
+        SmallBtn {
+            has-icon: true;
+            icon: @image-url("icons/x.svg");
+            text: Tr.get("upStop", Tr.rev);
+            clicked => { Lib.upload(false); }
+        }
+    }
+}
+
 component ToolsBar inherits Rectangle {
-    height: 8px + 37px + 8px;
+    property <bool> has-extra: Lib.extra > 0 && Lib.mode != 2;
+    property <bool> split: has-extra && sel.x - 16px - extra.width - field.x < 160px;
+    height: 8px + 37px + 8px + (split ? extra.height + 8px : 0px);
+    init => { Lib.tools-h = self.height; }
+    changed height => { Lib.tools-h = self.height; }
     property <int> find-rev: Keys.find-rev;
     changed find-rev => {
         if Keys.find-in == "library" {
@@ -360,7 +472,7 @@ component ToolsBar inherits Rectangle {
     field := Rectangle {
         x: 14px;
         y: 8px;
-        width: max(0, min(340px, root.width - 28px - 8px - sel.width - 8px - rev.width - 8px));
+        width: max(0px, min(340px, (root.has-extra && !root.split ? extra.x : sel.x) - 8px - self.x));
         height: 37px;
         border-radius: 10px * Theme.round;
         border-width: 1px;
@@ -402,15 +514,23 @@ component ToolsBar inherits Rectangle {
             overflow: elide;
         }
     }
+    extra := Extra {
+        visible: root.has-extra;
+        x: root.split ? root.width - 14px - self.width : sel.x - 8px - self.width;
+        y: root.split ? 53px : (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
     sel := SelectBtn {
         x: rev.x - 8px - self.width;
         y: 8px;
         text: Lib.sort-label;
+        name: Tr.get("libSort", Tr.rev);
         clicked(x, y, w, h) => { Lib.sort(x, y, w, h); }
     }
     rev := SmallBtn {
         x: root.width - 14px - self.width;
-        y: (root.height - self.height) / 2;
+        y: (53px - self.height) / 2;
         has-icon: true;
         icon-size: 16px;
         icon: Lib.desc ? @image-url("icons/arrow-down-wide-narrow.svg") : @image-url("icons/arrow-up-narrow-wide.svg");
@@ -838,6 +958,8 @@ component DownloadsBar inherits HorizontalLayout {
 
 component EmptyMsg inherits Rectangle {
     preferred-height: col.preferred-height;
+    property <bool> refresh: Lib.empty-refresh && Lib.up-text == "";
+    property <bool> narrow: Lib.extra == 1 && root.width < 720px;
     col := VerticalLayout {
         padding-top: 100px;
         padding-bottom: 100px;
@@ -874,7 +996,20 @@ component EmptyMsg inherits Rectangle {
             padding-top: 12px;
             spacing: 10px;
             if Lib.page-downloads: DownloadsBar { }
-            if Lib.empty-refresh: RefreshBtn {
+            if Lib.extra > 0: VerticalLayout {
+                padding-top: 4px;
+                alignment: center;
+                Extra { }
+            }
+            if root.refresh && !root.narrow: RefreshBtn {
+                text: Tr.get("checkAgain", Tr.rev);
+                clicked => { Lib.refresh(); }
+            }
+        }
+        if root.refresh && root.narrow: HorizontalLayout {
+            alignment: center;
+            padding-top: 6px;
+            RefreshBtn {
                 text: Tr.get("checkAgain", Tr.rev);
                 clicked => { Lib.refresh(); }
             }
@@ -1037,9 +1172,12 @@ component Shelves inherits VerticalLayout {
 }
 
 component PageHead inherits Rectangle {
-    height: 72px;
+    property <length> text-x: Lib.page-art ? 102px : 14px;
+    property <bool> split: root.width - 30px - acts.width - text-x < 160px;
+    height: split ? 128px : 72px;
     cover := Rectangle {
         x: 14px;
+        y: 0;
         visible: Lib.page-art;
         width: Lib.page-art ? 72px : 0;
         height: 72px;
@@ -1060,8 +1198,8 @@ component PageHead inherits Rectangle {
         }
     }
     acts := HorizontalLayout {
-        x: root.width - 14px - self.width;
-        y: (root.height - 44px) / 2;
+        x: root.split ? 14px : root.width - 14px - self.width;
+        y: root.split ? 84px : 14px;
         width: self.preferred-width;
         height: 44px;
         spacing: 10px;
@@ -1102,19 +1240,26 @@ component PageHead inherits Rectangle {
         }
     }
     VerticalLayout {
-        x: Lib.page-art ? cover.x + cover.width + 16px : 14px;
-        width: max(0, acts.x - 16px - self.x);
+        x: root.text-x;
+        y: 0;
+        width: root.width - 14px - self.x - (root.split ? 0px : acts.width + 16px);
+        height: 72px;
         alignment: center;
         spacing: 4px;
-        Text {
+        Rectangle {
             height: 24px * 1.05;
-            text: Lib.page-title;
-            font-size: 24px;
-            font-weight: Theme.fw-black;
-            letter-spacing: -0.5px;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-            overflow: elide;
+            Text {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: Theme.lh(24px);
+                text: Lib.page-title;
+                font-size: 24px;
+                font-weight: Theme.fw-black;
+                letter-spacing: -0.5px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
         Text {
             text: Lib.page-meta;
@@ -1331,6 +1476,7 @@ export component LibraryView inherits Rectangle {
                     clicked => { Lib.chip(c.id); }
                 }
             }
+            @children
             if Lib.mode == 0: LibSkeleton { }
             if Lib.mode == 5: Hello {
                 vw: root.vw;
@@ -1344,7 +1490,7 @@ export component LibraryView inherits Rectangle {
                 init => { Lib.scrolled(self.vis, scroll.view-h); }
                 changed vis => { Lib.scrolled(self.vis, scroll.view-h); }
                 flow := VerticalLayout {
-                    slot := Rectangle { height: Lib.tools ? 53px + 8px : 0; }
+                    slot := Rectangle { height: Lib.tools ? Lib.tools-h + 8px : 0; }
                     if Lib.no-match: Text {
                         height: 100px + Theme.lh(16px) + 100px;
                         text: Tr.get("noResults", Tr.rev);
@@ -1380,8 +1526,35 @@ export component LibraryView inherits Rectangle {
                         padding-top: 12px;
                         DownloadsBar { }
                     }
+                    if Lib.extra > 0: HorizontalLayout {
+                        padding-top: 12px;
+                        padding-right: 14px;
+                        alignment: end;
+                        Extra { }
+                    }
+                    if Lib.notice != "": HorizontalLayout {
+                        padding-top: 12px;
+                        padding-left: 14px;
+                        spacing: 8px;
+                        alignment: start;
+                        Text {
+                            text: Lib.notice;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            accessible-role: text;
+                            accessible-live-region: polite;
+                        }
+                        SmallBtn {
+                            text: Lib.notice-btn;
+                            accessible-role: button;
+                            accessible-label: Lib.notice-btn;
+                            accessible-description: Lib.notice-hint;
+                            clicked => { Lib.notice-clicked(); }
+                        }
+                    }
                     Rectangle { height: 12px; }
-                    slot2 := Rectangle { height: Lib.tools ? 12px + 53px + 8px : 0; }
+                    slot2 := Rectangle { height: Lib.tools ? 12px + Lib.tools-h + 8px : 0; }
                     if Lib.page-empty != "": VerticalLayout {
                         padding-top: 12px;
                         padding-left: 14px;

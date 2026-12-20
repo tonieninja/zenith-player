@@ -167,6 +167,7 @@ fn attach(weak: slint::Weak<AppWindow>, tries: u32) {
         let _ = SetWindowSubclass(h, Some(proc), 1, 0);
         ATTACHED.set(true);
     }
+    crate::dropped::target::install(h);
     w.set_is_max(w.window().is_maximized());
     crate::rescale(&w);
     // SAFETY: h to żywe okno tego wątku

@@ -14,6 +14,7 @@ pub mod colors;
 pub mod comments;
 pub mod covers;
 pub mod downloads;
+pub mod dropped;
 pub mod form;
 
 pub fn filters_changed() {
@@ -38,6 +39,7 @@ pub mod karaoke;
 pub mod keys;
 pub mod layers;
 pub mod library;
+pub mod listdlg;
 #[cfg(windows)]
 pub mod lyrics;
 pub mod lyricsrc;
@@ -75,6 +77,7 @@ pub mod shell;
 pub mod shot;
 pub mod sidebar;
 pub mod skin;
+pub mod smart;
 pub mod sound;
 pub mod suggest;
 pub mod taste;
@@ -84,6 +87,7 @@ pub mod theme;
 pub mod toast;
 pub mod tray;
 pub mod update;
+pub mod uploads;
 pub mod vocals;
 pub mod wave;
 

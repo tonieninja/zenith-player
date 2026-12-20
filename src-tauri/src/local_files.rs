@@ -720,8 +720,8 @@ pub struct LocalTrack {
 
 #[derive(Serialize, Default)]
 pub struct Dropped {
-    tracks: Vec<LocalTrack>,
-    folders: Vec<String>,
+    pub tracks: Vec<LocalTrack>,
+    pub folders: Vec<String>,
 }
 
 #[tauri::command(async)]
