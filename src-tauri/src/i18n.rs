@@ -22,6 +22,10 @@ impl Texts {
         Self(all)
     }
 
+    pub fn find(&self, key: &str) -> Option<&str> {
+        self.0.get(key).map(String::as_str)
+    }
+
     pub fn get(&self, key: &str) -> &str {
         debug_assert!(self.0.contains_key(key), "no text for {key}");
         self.0.get(key).map_or("", String::as_str)
@@ -45,6 +49,10 @@ pub fn current() -> Arc<Texts> {
     let mut lang = LANG.lock().unwrap_or_else(|e| e.into_inner());
     let lang = lang.get_or_insert_with(saved).clone();
     texts(&lang)
+}
+
+pub fn reload() {
+    *LANG.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub fn changed(app: &tauri::AppHandle) {

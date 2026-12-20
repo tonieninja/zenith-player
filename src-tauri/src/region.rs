@@ -79,6 +79,14 @@ pub(crate) fn restore() {
     *chosen() = crate::prefs::value("zenith_region").and_then(|c| known(&c));
 }
 
+pub fn set_region(code: &str) {
+    *chosen() = known(code);
+    match known(code) {
+        Some(c) => crate::prefs::put("zenith_region", c),
+        None => crate::prefs::clear("zenith_region"),
+    }
+}
+
 #[tauri::command]
 pub fn content_regions() -> Vec<&'static str> {
     REGIONS.to_vec()

@@ -181,6 +181,13 @@ pub fn put(key: &str, value: &str) {
     }
 }
 
+pub fn clear(key: &str) {
+    let changes = HashMap::from([(key.to_string(), None)]);
+    if let Err(e) = crate::db::with(|c| apply(c, changes)) {
+        crate::diag::warn(format!("[Zenith] pref {key} not cleared: {e}"));
+    }
+}
+
 pub fn plugin_on(id: &str) -> bool {
     plugin_flag(id) == Some(true)
 }

@@ -189,6 +189,7 @@ fn main() -> Result<(), slint::PlatformError> {
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
+    i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     let tokens = zenith::appearance::install(&window);
     zenith::shell::install(&window);
     zenith::home::install(&window);
@@ -205,9 +206,14 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::lyricsview::install(&window);
     zenith::menu::install(&window);
     zenith::toast::install(&window);
+    zenith::settings::install(&window);
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
-    if let Ok(view) = std::env::var("ZENITH_VIEW") {
+    if let Some(view) = std::env::var("ZENITH_VIEW")
+        .ok()
+        .or_else(|| zenith_player_lib::prefs::value("zenith_start_page"))
+        .filter(|v| v != "auto" && v != "home")
+    {
         window.global::<zenith::ui::Nav>().invoke_go(view.into());
     }
     zenith::brand::install(&window, &tokens);
@@ -219,6 +225,9 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::hotkeys::install(engine::ID);
     zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
+    if std::env::var_os("ZENITH_PLAY").is_none() {
+        zenith::sound::apply();
+    }
     if !(tray && zenith_player_lib::launched_minimized(&args)) {
         window.show()?;
         zenith::appearance::after_show(&window);
