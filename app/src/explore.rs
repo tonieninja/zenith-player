@@ -216,7 +216,7 @@ fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     }
 }
 
-fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
+pub(crate) fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
     ResultItem {
         id: t["id"].as_str().unwrap_or("").into(),
         title: t["title"].as_str().unwrap_or("").into(),
@@ -996,8 +996,10 @@ fn load_releases(w: &AppWindow) {
         show_releases,
     );
     let gen = gen();
+    let mut extra = crate::library::shelf()["pins"].as_array().cloned().unwrap_or_default();
+    extra.extend(crate::library::guest_saved());
     let follow = async move {
-        let n = innertube::follow_artists_native(Vec::new()).await?;
+        let n = innertube::follow_artists_native(extra).await?;
         let own = innertube::releases::releases_list()?;
         let _ = slint::invoke_from_event_loop(move || own_arrived(gen, own, None));
         if n > 0 {

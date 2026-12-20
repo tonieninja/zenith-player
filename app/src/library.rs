@@ -417,7 +417,7 @@ fn merge_favorites(local: &[Value], account: &[Value]) -> Vec<Value> {
     out
 }
 
-fn guest_saved() -> Vec<Value> {
+pub fn guest_saved() -> Vec<Value> {
     let all: Value = zp::prefs::value(GUEST_KEY)
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
@@ -1749,6 +1749,7 @@ pub fn collections() -> Vec<Value> {
 pub fn shelf_changed() {
     with_window(|w| {
         crate::sidebar::render(w);
+        crate::browse::sync_pin(w);
         if ST.with(|s| s.borrow().open) {
             render(w);
         }

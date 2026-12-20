@@ -1068,6 +1068,10 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         danger: false,
     };
     let mut items = Vec::new();
+    if ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb", "MPSP", "lib:", "mix:"].iter().any(|p| id.starts_with(p)) {
+        let pinned = crate::library::is_pinned(&crate::library::shelf(), &id);
+        items.push(item("pin", if pinned { "unpin" } else { "pin" }));
+    }
     let radio = ["PL", "OLAK5uy", "RDCLAK"]
         .iter()
         .any(|p| playlist.starts_with(p));
@@ -1081,6 +1085,11 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         return;
     }
     crate::menu::open(w, "collection", anchor, items, move |_, key| match key {
+        "pin" => {
+            let mut card = ST.with(|st| st.borrow().card.clone());
+            card["id"] = json!(id);
+            crate::library::pin_and_tell(&card);
+        }
         "radio" => {
             let card = ST.with(|st| st.borrow().card.clone());
             let radio = json!({ "id": format!("RDAMPL{}", s(&card, "playlistId")), "type": "playlist",

@@ -20,6 +20,8 @@ pub fn filters_changed() {
     collection::refilter();
     results::refilter();
     home::refilter();
+    explore::refilter();
+    browse::refilter();
     library::refilter();
 }
 pub mod effects;
