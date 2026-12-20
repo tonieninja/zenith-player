@@ -274,6 +274,14 @@ pub fn backup_export(
     prefs: HashMap<String, String>,
 ) -> Result<String, String> {
     crate::auth_store::main_window_only(&webview)?;
+    export(prefs)
+}
+
+pub fn export_native() -> Result<String, String> {
+    export(crate::prefs::prefs_load())
+}
+
+fn export(prefs: HashMap<String, String>) -> Result<String, String> {
     let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
     let favorites: Value =
         serde_json::from_str(&crate::prefs::favorites_load()).unwrap_or(json!([]));
@@ -323,7 +331,24 @@ pub struct Restored {
 #[tauri::command(async)]
 pub fn backup_import(webview: tauri::Webview, body: String) -> Result<Restored, String> {
     crate::auth_store::main_window_only(&webview)?;
-    let v = parse(&body)?;
+    import(&body)
+}
+
+pub fn import_native(path: &std::path::Path) -> Result<usize, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES as u64 {
+        return Err("backup too big".into());
+    }
+    let body = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let r = import(&body)?;
+    for (k, v) in &r.prefs {
+        crate::prefs::put(k, v);
+    }
+    Ok(r.skipped)
+}
+
+fn import(body: &str) -> Result<Restored, String> {
+    let v = parse(body)?;
     let in_prefs: Value = v["prefs"]["zenith_saved_tracks"]
         .as_str()
         .and_then(|s| serde_json::from_str(s).ok())

@@ -578,9 +578,19 @@ pub async fn local_pick_folder(window: tauri::WebviewWindow) -> Result<Option<St
 
 #[derive(Serialize)]
 pub struct LocalStatus {
-    count: usize,
-    folders: Vec<usize>,
-    skipped: usize,
+    pub count: usize,
+    pub folders: Vec<usize>,
+    pub skipped: usize,
+}
+
+pub fn pick_file_blocking(name: &str, ext: &[&str]) -> Option<std::path::PathBuf> {
+    rfd::FileDialog::new().add_filter(name, ext).pick_file()
+}
+
+pub fn pick_folder_blocking() -> Option<String> {
+    rfd::FileDialog::new()
+        .pick_folder()
+        .map(|p| p.to_string_lossy().into_owned())
 }
 
 fn count_under(paths: &[String], roots: &[PathBuf]) -> Vec<usize> {

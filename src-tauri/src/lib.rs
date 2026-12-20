@@ -36,7 +36,9 @@ mod lastfm;
 mod library;
 pub use auto_update::auto_update_supported;
 pub use autostart::{autostart_get, autostart_set};
+pub use backup::{export_native as backup_export, import_native as backup_import};
 pub use db::{db_own_plays, db_rate, db_recent, Cand, OwnPlays};
+pub use diag::Level as LogLevel;
 pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
 pub use known::db_known;
 pub use library::{
@@ -44,9 +46,16 @@ pub use library::{
     lib_collections, lib_query, lib_tags, local_offset, today_local, Query as LibQuery,
     TrackIn as LibTrackIn,
 };
-pub use local_files::local_list;
+pub use local_api::{local_api_start, local_api_stop, local_api_widget};
+pub use local_files::{
+    local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
+};
+pub use proxy::{
+    get_native as proxy_get, init as proxy_init, set_native as proxy_set, Applied as ProxyApplied,
+};
 pub use quality::{network_metered, restore as quality_restore};
 pub use region::{content_regions, set_region};
+pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use smart::Rule as SmartRule;
 mod link_import;
@@ -78,7 +87,7 @@ mod quality;
 mod recap;
 mod recognize;
 mod region;
-mod relay;
+pub mod relay;
 mod remote;
 mod remote_seal;
 mod renderer;

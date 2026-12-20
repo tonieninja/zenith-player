@@ -402,19 +402,27 @@ fn unmasked(address: &str, saved: Option<&str>) -> String {
 #[tauri::command(async)]
 pub fn proxy_get(webview: tauri::Webview) -> Result<String, String> {
     crate::auth_store::main_window_only(&webview)?;
+    get_native()
+}
+
+pub fn get_native() -> Result<String, String> {
     let a = saved().map_err(|_| "unreadable")?;
     Ok(a.map(|a| masked(&a)).unwrap_or_default())
 }
 
 #[derive(Serialize)]
 pub struct Applied {
-    address: String,
-    restart: bool,
+    pub address: String,
+    pub restart: bool,
 }
 
 #[tauri::command]
 pub async fn proxy_set(webview: tauri::Webview, address: String) -> Result<Applied, String> {
     crate::auth_store::main_window_only(&webview)?;
+    set_native(address).await
+}
+
+pub async fn set_native(address: String) -> Result<Applied, String> {
     let file = FILE.get().ok_or("no data dir")?;
     let address =
         crate::rt::spawn_blocking(move || unmasked(&address, saved().ok().flatten().as_deref()))

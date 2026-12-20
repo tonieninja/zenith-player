@@ -45,6 +45,7 @@ pub fn apply() {
         on: crate::settings::plugin_on("loudness-normalization"),
         level,
     });
+    crate::eq::apply(crate::settings::plugin_on("equalizer"));
     plan();
 }
 

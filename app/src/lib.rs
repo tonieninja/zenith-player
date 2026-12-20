@@ -11,6 +11,7 @@ pub mod covers;
 pub mod effects;
 pub mod engine;
 pub mod episode;
+pub mod eq;
 pub mod explore;
 pub mod favorites;
 pub mod home;

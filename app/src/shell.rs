@@ -127,6 +127,18 @@ pub fn install(w: &AppWindow) {
     find.on_recognize(|| zp::tray_action("recognize"));
 }
 
+static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn restart() {
+    RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+    zp::stop_engine();
+    let _ = slint::quit_event_loop();
+}
+
+pub fn restarting() -> bool {
+    RESTART.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool {
     match event {
         "zenith-recognize" => {
@@ -136,6 +148,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
                 .unwrap_or_default();
             w.global::<Find>()
                 .set_hearing(state["on"].as_bool().unwrap_or(false));
+            true
+        }
+        "local-scan" => {
+            crate::settings::on_scan(payload);
             true
         }
         "zenith-tray-action" if payload.as_str() == Some("like") => {
