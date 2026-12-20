@@ -234,7 +234,7 @@ fn filter_sort(list: &[Summary], query: &str, sort: u8, kind: u8) -> Vec<usize> 
         })
         .collect();
     match sort {
-        1 => out.sort_by_key(|&i| list[i].title.to_lowercase()),
+        1 => out.sort_by_cached_key(|&i| crate::collate::key(&list[i].title)),
         2 => out.sort_by_key(|&i| std::cmp::Reverse(list[i].count.map_or(-1, |n| n as i64))),
         _ => {}
     }

@@ -1577,6 +1577,34 @@ pub fn home_chips(data: &Value) -> Vec<Chip> {
         .collect()
 }
 
+#[derive(Serialize, Default, Debug, Clone, PartialEq)]
+pub struct Correction {
+    pub label: String,
+    pub query: String,
+    pub instead: String,
+    pub original: String,
+}
+
+pub fn correction(data: &Value) -> Option<Correction> {
+    let query = |r: &Value, k: &str| js_text(&r[k]["searchEndpoint"]["query"]);
+    let c = if let Some(r) = find_renderer(data, "showingResultsForRenderer") {
+        Correction {
+            label: first_text(&r["showingResultsFor"])?,
+            query: query(r, "correctedQueryEndpoint"),
+            instead: first_text(&r["searchInsteadFor"])?,
+            original: query(r, "originalQueryEndpoint"),
+        }
+    } else {
+        let r = find_renderer(data, "didYouMeanRenderer")?;
+        Correction {
+            label: first_text(&r["didYouMean"])?,
+            query: query(r, "correctedQueryEndpoint"),
+            ..Default::default()
+        }
+    };
+    (!c.query.is_empty()).then_some(c)
+}
+
 pub fn search_chips(data: &Value) -> Vec<Chip> {
     let cloud = find_renderer(data, "chipCloudRenderer").unwrap_or(&NULL);
     arr(&cloud["chips"])

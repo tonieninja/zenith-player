@@ -10,6 +10,8 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 use super::{api_json, native_lang, search, suggestions, Ctx, Labels, Section, Track};
 
 const SONGS_PARAMS: &str = "EgWKAQIIAWoKEAMQBBAJEAoQBQ==";
+const EXACT: &str = "QgIIAQ==";
+const EXACT_SONGS: &str = "EgWKAQIIAWoKEAMQBBAJEAoQBUICCAE=";
 
 fn ctx() -> Result<(Ctx, Labels), String> {
     let lang = native_lang();
@@ -17,19 +19,25 @@ fn ctx() -> Result<(Ctx, Labels), String> {
     Ok((ctx, Labels::of(&lang)))
 }
 
-pub async fn search_page_native(query: String) -> Result<Value, String> {
+pub async fn search_page_native(query: String, exact: bool) -> Result<Value, String> {
     let q = query.trim().to_string();
     if q.is_empty() {
         return Ok(json!({ "sections": [], "chips": [] }));
     }
     let (ctx, l) = ctx()?;
     let t = crate::i18n::current();
+    let (all, only_songs) = if exact {
+        (Some(EXACT.to_string()), EXACT_SONGS)
+    } else {
+        (None, SONGS_PARAMS)
+    };
     let (mixed, songs) = tokio::join!(
-        search(&ctx, &l, Some(q.clone()), None, None),
-        search(&ctx, &l, Some(q.clone()), Some(SONGS_PARAMS.into()), None)
+        search(&ctx, &l, Some(q.clone()), all, None),
+        search(&ctx, &l, Some(q.clone()), Some(only_songs.into()), None)
     );
     let failed = usize::from(mixed.is_err()) + usize::from(songs.is_err());
-    let (mixed, chips) = mixed.map_or_else(|_| Default::default(), |p| (p.sections, p.chips));
+    let (mixed, chips, fix) =
+        mixed.map_or_else(|_| Default::default(), |p| (p.sections, p.chips, p.fix));
     let songs = songs.map(|p| p.sections).unwrap_or_default();
     let mut sections = merge(mixed, songs, t.get("searchResults"));
     if sections.is_empty() {
@@ -41,7 +49,8 @@ pub async fn search_page_native(query: String) -> Result<Value, String> {
         )
         .await;
     }
-    if failed < 2 && misses_query(&q, sections.iter().flat_map(|s| &s.items)) {
+    let asked = fix.as_ref().map_or(&q, |f| &f.query);
+    if failed < 2 && misses_query(asked, sections.iter().flat_map(|s| &s.items)) {
         let guess = super::guess::ytm_guess(native_lang(), q.clone());
         if let Ok(Ok(items)) = tokio::time::timeout(Duration::from_secs(8), guess).await {
             if !items.is_empty() {
@@ -60,7 +69,7 @@ pub async fn search_page_native(query: String) -> Result<Value, String> {
     if sections.is_empty() && failed == 2 {
         return Err("search failed".into());
     }
-    Ok(json!({ "sections": sections, "chips": chips }))
+    Ok(json!({ "sections": sections, "chips": chips, "fix": fix }))
 }
 
 pub async fn search_filter_native(

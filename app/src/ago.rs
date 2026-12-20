@@ -1,4 +1,5 @@
 use std::cell::Cell;
+use std::time::{Duration, Instant};
 use zenith_player_lib as zp;
 
 const MIN: i64 = 60_000;
@@ -85,18 +86,19 @@ pub fn ago_at(at_ms: i64, lang: &str, now_ms: i64, offset_s: i64) -> String {
     format(lang, unit, days / size)
 }
 
+const OFFSET_LIFE: Duration = Duration::from_secs(60);
+
 thread_local! {
-    static OFFSET: Cell<Option<i64>> = const { Cell::new(None) };
+    static OFFSET: Cell<Option<(i64, Instant)>> = const { Cell::new(None) };
 }
 
 pub fn local_offset() -> i64 {
-    OFFSET.with(|o| {
-        o.get().unwrap_or_else(|| {
-            let v = zp::local_offset().unwrap_or(0);
-            o.set(Some(v));
-            v
-        })
-    })
+    if let Some((v, _)) = OFFSET.get().filter(|(_, at)| at.elapsed() < OFFSET_LIFE) {
+        return v;
+    }
+    let v = zp::local_offset().unwrap_or(0);
+    OFFSET.set(Some((v, Instant::now())));
+    v
 }
 
 pub fn ago(at_ms: i64) -> String {

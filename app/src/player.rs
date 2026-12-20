@@ -285,6 +285,13 @@ pub fn poke() {
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
 }
 
+pub fn seek_part(part: f64) {
+    if let Some(d) = headless::shown_snapshot().d.filter(|d| *d > 0.0) {
+        headless::action(&format!("seek:{}", part * d));
+        poke();
+    }
+}
+
 pub fn on_action(a: &str) {
     match a {
         "toggle-play" | "next" | "prev" | "mute" => {
@@ -424,11 +431,7 @@ pub fn install(w: &AppWindow, measuring: bool) {
             _ => {}
         }
     });
-    now.on_seek(|f| {
-        let d = headless::shown_snapshot().d.unwrap_or(0.0);
-        headless::action(&format!("seek:{}", f as f64 * d));
-        poke();
-    });
+    now.on_seek(|f| seek_part(f.into()));
     now.on_set_volume(|v, commit| set_volume(v as f64, commit));
     now.on_wheel_volume(|delta, fine| {
         let cur = if na::zaudio_snapshot().muted {

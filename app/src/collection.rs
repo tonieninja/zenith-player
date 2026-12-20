@@ -499,7 +499,7 @@ fn sort_label(by: By, album: bool) -> String {
 }
 
 fn order(rows: &[Row], by: By, desc: bool, query: &str, from: &str) -> Vec<usize> {
-    let words: Vec<String> = query.split_whitespace().map(fold).collect();
+    let words: Vec<String> = query.split_whitespace().map(crate::library::fold).collect();
     let keep = zp::filters::Keep::now();
     let from = Some(from.strip_prefix("VL").unwrap_or(from));
     let mut out: Vec<usize> = (0..rows.len())
@@ -508,60 +508,42 @@ fn order(rows: &[Row], by: By, desc: bool, query: &str, from: &str) -> Vec<usize
             if !keep.keeps(&r.id, &r.artist, r.explicit, from) {
                 return false;
             }
-            let text = fold(&format!("{} {} {}", r.title, r.artist, r.album));
+            let text = crate::library::fold(&format!("{} {} {}", r.title, r.artist, r.album));
             words.iter().all(|w| text.contains(w.as_str()))
         })
         .collect();
-    let key = |i: &usize| -> (bool, String, f64) {
-        let r = &rows[*i];
-        match by {
-            By::Title => (r.title.is_empty(), fold(&r.title), 0.0),
-            By::Artist => (r.artist.is_empty(), fold(&r.artist), 0.0),
-            By::Album => (r.album.is_empty(), fold(&r.album), 0.0),
-            By::Time => (r.secs <= 0.0, String::new(), r.secs),
-            By::Order => (false, String::new(), 0.0),
-        }
-    };
     if by == By::Order {
         if desc {
             out.reverse();
         }
         return out;
     }
-    out.sort_by(|a, b| {
-        let (ea, ta, na) = key(a);
-        let (eb, tb, nb) = key(b);
-        if ea || eb {
-            return ea.cmp(&eb);
+    let name = |t: &str| (t.is_empty(), crate::collate::key(t), 0.0);
+    let mut keyed: Vec<_> = out
+        .into_iter()
+        .map(|i| {
+            let r = &rows[i];
+            let key = match by {
+                By::Title => name(&r.title),
+                By::Artist => name(&r.artist),
+                By::Album => name(&r.album),
+                By::Time | By::Order => (r.secs <= 0.0, Vec::new(), r.secs),
+            };
+            (key, i)
+        })
+        .collect();
+    keyed.sort_by(|((ea, ta, na), _), ((eb, tb, nb), _)| {
+        if *ea || *eb {
+            return ea.cmp(eb);
         }
-        let ord = ta.cmp(&tb).then(na.total_cmp(&nb));
+        let ord = ta.cmp(tb).then(na.total_cmp(nb));
         if desc {
             ord.reverse()
         } else {
             ord
         }
     });
-    out
-}
-
-fn fold(s: &str) -> String {
-    s.to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
-            'ç' | 'ć' | 'č' => 'c',
-            'è'..='ë' | 'ē' | 'ę' | 'ě' => 'e',
-            'ì'..='ï' | 'ī' => 'i',
-            'ñ' | 'ń' | 'ň' => 'n',
-            'ò'..='ö' | 'ø' | 'ō' | 'ő' => 'o',
-            'ù'..='ü' | 'ū' | 'ů' | 'ű' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'ś' | 'š' => 's',
-            'ź' | 'ż' | 'ž' => 'z',
-            'ł' => 'l',
-            c => c,
-        })
-        .collect()
+    keyed.into_iter().map(|(_, i)| i).collect()
 }
 
 fn reshow(w: &AppWindow, moved: bool) {
@@ -801,25 +783,11 @@ fn select(w: &AppWindow, k: usize, ctrl: bool, shift: bool) {
         let mut st = st.borrow_mut();
         let st = &mut *st;
         let row = |k: usize| st.shown.get(k).map(|&i| &st.rows[i]).filter(|r| crate::library::is_track_row(&r.value()));
-        let on = !st.picked.is_empty();
-        let mut next = if shift && !ctrl { BTreeMap::new() } else { st.picked.clone() };
-        if shift {
-            let from = if on { st.anchor } else { k };
-            for j in from.min(k)..=from.max(k) {
-                if let Some(r) = row(j) {
-                    next.insert(j, r.id.clone());
-                }
-            }
-            st.anchor = from;
-        } else {
-            if next.remove(&k).is_none() {
-                if let Some(r) = row(k) {
-                    next.insert(k, r.id.clone());
-                }
-            }
-            st.anchor = k;
-        }
-        st.picked = next;
+        let old = st.picked.keys().copied().collect();
+        let (next, anchor) =
+            crate::library::pick_rows(&old, st.anchor, k, (ctrl, shift), |j| row(j).is_some());
+        st.picked = next.into_iter().filter_map(|j| Some((j, row(j)?.id.clone()))).collect();
+        st.anchor = anchor;
         st.window = (usize::MAX, 0);
     });
     window(w);
@@ -941,7 +909,7 @@ fn open_row(at: usize, toggle: bool) {
         st.shown.get(at).map(|&i| st.rows[i].value())
     });
     if let Some(t) = t {
-        crate::play::item(&t, &tracks(false), &title(), false);
+        crate::play::row(&t, &tracks(false), &title(), false);
     }
 }
 
