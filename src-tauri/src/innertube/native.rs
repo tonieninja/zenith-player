@@ -611,6 +611,19 @@ pub async fn collection_native(
     Ok(collection_json(&card, &load, &various))
 }
 
+pub async fn playlist_first_native(id: String) -> Result<Value, String> {
+    let (ctx, l) = native()?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut first = |p: &PlaylistLoad| {
+        let _ = tx.send(json!(p.items));
+    };
+    tokio::select! {
+        biased;
+        Some(items) = rx.recv() => Ok(items),
+        load = load_items(&ctx, &l, &id, &mut first) => Ok(json!(load.items)),
+    }
+}
+
 pub async fn newest_episodes_native(show: String, n: usize) -> Result<Vec<Value>, String> {
     let (ctx, l) = native()?;
     let head = playlist_page(&ctx, &l, &show, None).await?;

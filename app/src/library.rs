@@ -1572,7 +1572,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
     }
 }
 
-fn lib_track(t: &Value) -> Value {
+pub(crate) fn lib_track(t: &Value) -> Value {
     let tags: Vec<String> = t["tags"]
         .as_array()
         .into_iter()
