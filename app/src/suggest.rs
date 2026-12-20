@@ -38,6 +38,7 @@ enum Run {
     Go(String),
     Action(&'static str),
     Move,
+    Radio,
     Pin(Value),
     Search(String),
 }
@@ -255,6 +256,7 @@ fn palette_rows(st: &St) -> Vec<Row> {
     if signed_in || taste {
         pages.push(page(tr("forYou"), String::new(), Run::Go("for-you".into())));
     }
+    pages.push(page(tr("radioMany"), String::new(), Run::Radio));
     pages.push(page(tr("moveTitle"), String::new(), Run::Move));
     if taste {
         pages.push(page(tr("recapTitle"), String::new(), Run::Go("recap".into())));
@@ -708,6 +710,7 @@ fn choose(w: &AppWindow, i: usize) {
                 Run::Go(to) => w.global::<Nav>().invoke_go(to.into()),
                 Run::Action(id) => crate::keys::run(w, id),
                 Run::Move => crate::transfer::open_move(None),
+                Run::Radio => crate::artist_radio::open(w, Vec::new()),
                 Run::Pin(item) => crate::library::open_pin(w, &item),
                 Run::Search(_) => {}
             }
