@@ -84,7 +84,8 @@ pub use listenbrainz::{
 };
 pub use local_api::{local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
-    local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
+    local_list, local_open_dropped, local_scan, local_status, pick_file_blocking,
+    pick_folder_blocking,
 };
 pub use local_tags::{local_tags, local_tags_save, Tags as FileTags};
 pub use login_nav::{

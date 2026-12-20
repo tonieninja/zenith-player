@@ -13,6 +13,7 @@ pub mod colors;
 pub mod comments;
 pub mod covers;
 pub mod downloads;
+pub mod dropped;
 pub mod form;
 
 pub fn filters_changed() {
