@@ -77,6 +77,7 @@ pub mod theme;
 pub mod toast;
 pub mod tray;
 pub mod update;
+pub mod uploads;
 pub mod vocals;
 
 pub fn rescale(w: &ui::AppWindow) {
