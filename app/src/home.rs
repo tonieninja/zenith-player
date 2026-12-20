@@ -210,6 +210,11 @@ pub fn hidden_shelves() -> Vec<(String, String)> {
 }
 
 pub fn show_shelf(key: &str) {
+    forget(key);
+    load();
+}
+
+fn forget(key: &str) {
     let mut hidden = load_hidden();
     if let Some(m) = hidden.as_object_mut() {
         m.remove(key);
@@ -218,7 +223,6 @@ pub fn show_shelf(key: &str) {
         } else {
             prefs::put(HIDDEN_KEY, &hidden.to_string());
         }
-        load();
     }
 }
 
@@ -686,16 +690,23 @@ fn on_hide(i: usize) {
         return;
     };
     let mut hidden = load_hidden();
-    hidden[key] = h;
+    hidden[&key] = h;
     prefs::put(HIDDEN_KEY, &hidden.to_string());
-    STATE.with(|st| {
-        st.borrow_mut().shelves.remove(i);
-    });
+    let shelf = STATE.with(|st| st.borrow_mut().shelves.remove(i));
     MODEL.with(|m| {
         if i < m.row_count() {
             m.remove(i);
         }
     });
+    let text = tr("shelfHidden").replace("{name}", &shelf.title);
+    let kept = RefCell::new(Some(shelf));
+    let undo = move |w: &AppWindow| {
+        forget(&key);
+        if let Some(s) = kept.take().filter(|s| STATE.with(|st| st.borrow().shelves.iter().all(|x| x.key != s.key))) {
+            insert(w, i, s);
+        }
+    };
+    crate::toast::push_action(&text, crate::toast::Tone::Info, 5000, &tr("undo"), undo);
 }
 
 pub fn track_at(i: usize, j: usize) -> Option<Value> {
