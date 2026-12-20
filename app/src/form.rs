@@ -28,6 +28,7 @@ pub(crate) enum Kind {
     Scrobble,
     FileTags,
     Smart,
+    Playlist,
 }
 
 struct State {
@@ -61,6 +62,7 @@ pub(crate) fn field(label: &str, value: String, hint: String, now: bool) -> Form
         now,
         bad: false,
         select: false,
+        area: false,
     }
 }
 
@@ -72,6 +74,9 @@ pub(crate) fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: 
     f.set_width(420.0);
     f.set_cols(1);
     f.set_smart(false);
+    f.set_titled(false);
+    f.set_pills(ModelRc::default());
+    f.set_busy_text(SharedString::new());
     for set in [Form::set_desc, Form::set_status, Form::set_tag_text, Form::set_tag_hint] {
         set(&f, SharedString::new());
     }
@@ -143,6 +148,8 @@ pub fn install(w: &AppWindow) {
         });
         if kind() == Some(Kind::Tweak) {
             tweak_check(&w);
+        } else if kind() == Some(Kind::Playlist) {
+            crate::listdlg::keep(&w);
         }
         fixed.into()
     });
@@ -157,6 +164,12 @@ pub fn install(w: &AppWindow) {
         });
         tweak_check(&w);
         at.into()
+    });
+    let weak = w.as_weak();
+    f.on_pill_clicked(move |i| {
+        if let Some(w) = weak.upgrade() {
+            crate::listdlg::choose(&w, i);
+        }
     });
     let weak = w.as_weak();
     f.on_options(move |i, x, y, aw, h| {
@@ -223,6 +236,7 @@ pub fn install(w: &AppWindow) {
             Some(Kind::Scrobble) => scrobble_save(&w, &values()),
             Some(Kind::FileTags) => file_save(&w),
             Some(Kind::Smart) => crate::smart::save(&w),
+            Some(Kind::Playlist) => crate::listdlg::create(&w),
             _ => {}
         }
     });
@@ -234,6 +248,8 @@ fn edited(kind: Option<Kind>, i: usize, text: &str) -> String {
         (Some(Kind::FileTags), 5) => number(text, 999),
         (Some(Kind::Tweak), _) => text.to_string(),
         (Some(Kind::Smart), _) => text.chars().take(120).collect(),
+        (Some(Kind::Playlist), 0) => text.chars().take(150).collect(),
+        (Some(Kind::Playlist), _) => text.chars().take(5000).collect(),
         _ => text.chars().take(300).collect(),
     }
 }
