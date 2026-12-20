@@ -543,7 +543,10 @@ async fn serve(
     let mut upstream = upstream;
     let mut attempt = 0usize;
     let whole = range.is_none();
-    let want = range.as_deref().and_then(parse_range).or(whole.then_some((0, None)));
+    let want = range
+        .as_deref()
+        .and_then(parse_range)
+        .or(whole.then_some((0, None)));
     if let Some(head) = want
         .filter(|w| *w == (0, None))
         .and_then(|_| crate::stream_head::get(&upstream.url))
@@ -567,11 +570,12 @@ async fn serve(
     .await?;
     let status = upstream_res.status();
     crate::mark(format!("proxy upstream headers {id} {}", status.as_u16()));
-    let mut builder = Response::builder().status(if whole && status == StatusCode::PARTIAL_CONTENT {
-        StatusCode::OK
-    } else {
-        status
-    });
+    let mut builder =
+        Response::builder().status(if whole && status == StatusCode::PARTIAL_CONTENT {
+            StatusCode::OK
+        } else {
+            status
+        });
 
     let span = want
         .zip(content_range(&upstream_res))
@@ -595,7 +599,10 @@ async fn serve(
             header::CACHE_CONTROL,
         ]
     };
-    for key in copied.iter().filter(|k| !whole || **k != header::CONTENT_RANGE) {
+    for key in copied
+        .iter()
+        .filter(|k| !whole || **k != header::CONTENT_RANGE)
+    {
         if let Some(v) = upstream_res.headers().get(key) {
             builder = builder.header(key, v);
         }
@@ -651,9 +658,10 @@ fn chunked(
     let builder = if whole {
         builder.status(StatusCode::OK)
     } else {
-        builder
-            .status(StatusCode::PARTIAL_CONTENT)
-            .header(header::CONTENT_RANGE, format!("bytes {start}-{last}/{total}"))
+        builder.status(StatusCode::PARTIAL_CONTENT).header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{last}/{total}"),
+        )
     };
     builder
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
@@ -876,7 +884,9 @@ mod tests {
         let (tx, res) = crate::stream_head::tests::response("bytes 0-5/6");
         crate::stream_head::keep(&up.url, res);
         tx.send(Ok(b"abcdef".to_vec())).unwrap();
-        let r = serve("aaaaaaaaaaa".into(), up, HeaderMap::new(), Kind::Audio).await.unwrap();
+        let r = serve("aaaaaaaaaaa".into(), up, HeaderMap::new(), Kind::Audio)
+            .await
+            .unwrap();
         assert_eq!(r.status(), StatusCode::OK);
         assert!(r.headers().get(header::CONTENT_RANGE).is_none());
         assert_eq!(r.headers()[header::CONTENT_LENGTH], "6");

@@ -36,7 +36,10 @@ use parse::{
 };
 
 pub(crate) use find::similarity;
-pub use find::{find_on_youtube_native, search_filter_native, search_page_native, suggestions_native, video_twin_native};
+pub use find::{
+    find_on_youtube_native, search_filter_native, search_page_native, suggestions_native,
+    video_twin_native,
+};
 pub use native::*;
 pub use parse::UPLOADED_TYPE;
 

@@ -162,7 +162,10 @@ pub async fn playlist_cover(
     Ok(Some(new_cover(&data).unwrap_or_default()))
 }
 
-pub async fn playlist_cover_native(id: String, file: Option<std::path::PathBuf>) -> Result<String, String> {
+pub async fn playlist_cover_native(
+    id: String,
+    file: Option<std::path::PathBuf>,
+) -> Result<String, String> {
     let (ctx, _) = super::native::native()?;
     if ctx.authorization().is_empty() {
         return Err(SESSION_EXPIRED.into());

@@ -7,7 +7,10 @@ mod autostart;
 mod backup;
 mod browser_cookies;
 mod cast;
-pub use cast::{cast_discover, connect_native as cast_connect, disconnect as cast_disconnect, live as cast_live, Device as CastDevice, Status as CastStatus};
+pub use cast::{
+    cast_discover, connect_native as cast_connect, disconnect as cast_disconnect,
+    live as cast_live, Device as CastDevice, Status as CastStatus,
+};
 pub mod comments;
 pub mod cover_cache;
 mod crash;
@@ -28,7 +31,6 @@ mod fsx;
 pub mod host;
 pub mod i18n;
 pub mod innertube;
-pub mod release_check;
 mod js_box;
 mod jsc;
 mod karaoke;
@@ -37,64 +39,75 @@ mod keyring;
 mod known;
 mod lastfm;
 mod library;
-pub use auto_update::auto_update_supported;
+pub mod release_check;
 pub use auth_store::{
-    accounts_native as accounts, forget_native as account_forget, import_cookies as login_cookies,
-    logout_native as logout, persist_native as session_persist, remember_native as account_remember,
-    restore_native as session_restore, switch_native as account_switch, AccountInfo, LOGIN_PROFILE_DIR,
-    forget_ytm_session_file as forget_session_file, use_channel_native as account_use_channel, Identity,
+    accounts_native as accounts, forget_native as account_forget,
+    forget_ytm_session_file as forget_session_file, import_cookies as login_cookies,
+    logout_native as logout, persist_native as session_persist,
+    remember_native as account_remember, restore_native as session_restore,
+    switch_native as account_switch, use_channel_native as account_use_channel, AccountInfo,
+    Identity, LOGIN_PROFILE_DIR,
 };
-pub use proxy::url_text as proxy_url;
-pub use browser_cookies::{
-    list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError, RawCookie,
-};
-pub use login_nav::{
-    decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
-    NavDecision as LoginNav,
-};
+pub use auto_update::auto_update_supported;
 pub use autostart::{autostart_get, autostart_set};
 pub use backup::{export_native as backup_export, import_native as backup_import};
-pub use export_file::playlist_file;
-pub use link_import::playlist_import_link_native;
-pub use transfer::{file_lists_native, transfer_load, transfer_save};
+pub use browser_cookies::{
+    list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError,
+    RawCookie,
+};
 pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
-pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use diag::Level as LogLevel;
 pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
+pub use export_file::playlist_file;
+pub use karaoke::{
+    install_model as karaoke_install_native, remove_all as karaoke_remove_all,
+    set as karaoke_set_native, set_limit as karaoke_set_limit, status as karaoke_status_native,
+    Choice as KaraokeChoice, KaraokeStatus,
+};
 pub use known::db_known;
-pub use karaoke::{install_model as karaoke_install_native, remove_all as karaoke_remove_all, set as karaoke_set_native, set_limit as karaoke_set_limit, status as karaoke_status_native, Choice as KaraokeChoice, KaraokeStatus};
 pub use lastfm::{
     lastfm_begin_auth, lastfm_finish_auth, lastfm_logout, lastfm_set_keys, lastfm_set_service,
     lastfm_status, LastfmStatus,
 };
-pub use listenbrainz::{
-    listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
-};
-pub use other_players::{other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS};
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
     lib_collections, lib_query, lib_tags, local_offset, today_local, Query as LibQuery,
     TrackIn as LibTrackIn,
 };
+pub use link_import::playlist_import_link_native;
+pub use listenbrainz::{
+    listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
+};
 pub use local_api::{local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
     local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
 };
+pub use login_nav::{
+    decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
+    NavDecision as LoginNav,
+};
+pub use other_players::{
+    other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
+};
+pub use proxy::url_text as proxy_url;
 pub use proxy::{
     get_native as proxy_get, init as proxy_init, set_native as proxy_set, Applied as ProxyApplied,
 };
 pub use quality::{network_metered, restore as quality_restore};
 pub use region::{content_regions, set_region};
-pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
 pub use remote::{
-    firewall_allow as remote_firewall_allow_native, liked_changed as remote_liked, remote_firewall_status,
-    remote_forget_devices, remote_info, remote_stop, saved_port as remote_port,
-    start_native as remote_start_native, FirewallStatus, RemoteInfo, DEFAULT_PORT as REMOTE_DEFAULT_PORT,
-    PAIR_KEY as REMOTE_PAIR_KEY, PIN_KEY as REMOTE_PIN_KEY, PORT_KEY as REMOTE_PORT_KEY,
+    firewall_allow as remote_firewall_allow_native, liked_changed as remote_liked,
+    remote_firewall_status, remote_forget_devices, remote_info, remote_stop,
+    saved_port as remote_port, start_native as remote_start_native, FirewallStatus, RemoteInfo,
+    DEFAULT_PORT as REMOTE_DEFAULT_PORT, PAIR_KEY as REMOTE_PAIR_KEY, PIN_KEY as REMOTE_PIN_KEY,
+    PORT_KEY as REMOTE_PORT_KEY,
 };
 pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
+pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
 pub use smart::Rule as SmartRule;
+pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
+pub use transfer::{file_lists_native, transfer_load, transfer_save};
 mod link_import;
 mod listenbrainz;
 mod local_api;
@@ -125,9 +138,9 @@ mod recap;
 mod recognize;
 mod region;
 pub mod relay;
-mod remux;
 mod remote;
 mod remote_seal;
+mod remux;
 mod renderer;
 mod report;
 mod resolve_plan;
