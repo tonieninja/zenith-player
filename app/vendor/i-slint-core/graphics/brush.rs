@@ -235,6 +235,11 @@ impl Brush {
 pub struct LinearGradientBrush(SharedVector<GradientStop>);
 
 impl LinearGradientBrush {
+    /// Zenith: ten sam gradient odbity w poziomie.
+    pub fn mirrored(&self) -> Self {
+        Self::new((360. - self.angle()) % 360., self.stops().cloned())
+    }
+
     /// Creates a new linear gradient, described by the specified angle and the provided color stops.
     ///
     /// The angle need to be specified in degrees.

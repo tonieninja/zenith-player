@@ -17,6 +17,17 @@ extern crate alloc;
 #[cfg(feature = "std")]
 extern crate std;
 
+static MIRRORED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Zenith: okna odbite w poziomie dla pisma od prawej (vendor/PATCHES.md); po zmianie okno trzeba narysować od nowa.
+pub fn set_mirrored(on: bool) {
+    MIRRORED.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn mirrored() -> bool {
+    MIRRORED.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 pub const IMAGE_DECODERS_ENABLED: bool = cfg!(feature = "image-decoders");
 
 #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]

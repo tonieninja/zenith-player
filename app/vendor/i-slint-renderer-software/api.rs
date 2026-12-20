@@ -5,6 +5,7 @@
 //! re-exports. The other public items of this crate are for the crates of this repository.
 
 pub use crate::draw_functions::{
+    blend_argb, blend_argb_slice,
     PremultipliedRgbaColor, Rgb565BigEndianPixel, Rgb565Pixel, TargetPixel,
 };
 pub use crate::minimal_software_window::MinimalSoftwareWindow;

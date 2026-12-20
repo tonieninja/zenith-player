@@ -9,7 +9,9 @@ use i_slint_core::graphics::Rgb8Pixel;
 use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 pub use i_slint_renderer_software::SoftwareRenderer;
-use i_slint_renderer_software::{PremultipliedRgbaColor, RepaintBufferType, TargetPixel};
+use i_slint_renderer_software::{
+    PremultipliedRgbaColor, RepaintBufferType, TargetPixel, blend_argb, blend_argb_slice,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -23,6 +25,8 @@ pub struct WinitSoftwareRenderer {
     bands: RefCell<Option<super::bands::Bands>>,
     #[cfg(target_os = "windows")]
     drawn: std::cell::Cell<Option<(u32, u32)>>,
+    /// Zenith: strona, od której narysowano okno, i ile klatek po jej zmianie trzeba jeszcze rysować w całości.
+    side: std::cell::Cell<(bool, u8)>,
     _context: RefCell<Option<softbuffer::Context<Arc<winit::window::Window>>>>,
     surface: RefCell<
         Option<softbuffer::Surface<Arc<winit::window::Window>, Arc<winit::window::Window>>>,
@@ -59,10 +63,13 @@ impl From<PremultipliedRgbaColor> for SoftBufferPixel {
 }
 
 impl TargetPixel for SoftBufferPixel {
+    #[inline]
     fn blend(&mut self, color: PremultipliedRgbaColor) {
-        let mut x = PremultipliedRgbaColor::from(*self);
-        x.blend(color);
-        *self = x.into();
+        self.0 = blend_argb(self.0, Self::from(color).0, (u8::MAX - color.alpha) as u32);
+    }
+
+    fn blend_slice(slice: &mut [Self], color: PremultipliedRgbaColor) {
+        blend_argb_slice(bytemuck::cast_slice_mut(slice), color);
     }
 
     fn from_rgb(r: u8, g: u8, b: u8) -> Self {
@@ -75,6 +82,15 @@ impl TargetPixel for SoftBufferPixel {
 }
 
 impl WinitSoftwareRenderer {
+    /// Zenith: po odbiciu okna stare piksele są po złej stronie; bufory bywają dwa, stąd dwie klatki.
+    fn turned(&self) -> bool {
+        let (side, left) = self.side.get();
+        let now = i_slint_core::mirrored();
+        let left = if side == now { left } else { 2 };
+        self.side.set((now, left.saturating_sub(1)));
+        left > 0
+    }
+
     pub fn new_suspended(
         shared_backend_data: &Rc<crate::SharedBackendData>,
     ) -> Result<Box<dyn WinitCompatibleRenderer>, PlatformError> {
@@ -87,6 +103,7 @@ impl WinitSoftwareRenderer {
             bands: RefCell::new(None),
             #[cfg(target_os = "windows")]
             drawn: Default::default(),
+            side: Default::default(),
             _context: RefCell::new(None),
             surface: RefCell::new(None),
         }))
@@ -125,6 +142,7 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
 
         let age = target_buffer.age();
         self.renderer.set_repaint_buffer_type(match age {
+            _ if self.turned() => RepaintBufferType::NewBuffer,
             1 => RepaintBufferType::ReusedBuffer,
             2 => RepaintBufferType::SwappedBuffers,
             _ => RepaintBufferType::NewBuffer,
@@ -257,7 +275,7 @@ impl WinitSoftwareRenderer {
         // SAFETY: hwnd to żywe okno tego wątku, prostokąt wyjściowy pominięty
         let exposed = unsafe { windows::Win32::Graphics::Gdi::GetUpdateRect(hwnd, None, false) }.as_bool();
         // powierzchnia okna trzyma poprzednią klatkę, dopóki rozmiar się nie zmieni
-        let fresh_mirror = super::bands::REPAINT.with(|f| f.replace(false));
+        let fresh_mirror = super::bands::REPAINT.with(|f| f.replace(false)) || self.turned();
         self.renderer.set_repaint_buffer_type(if self.drawn.get() == Some(size) && !exposed && !fresh_mirror {
             RepaintBufferType::ReusedBuffer
         } else {

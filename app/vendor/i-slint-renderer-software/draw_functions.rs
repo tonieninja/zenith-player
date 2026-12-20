@@ -7,6 +7,8 @@
 //! This is the module for the functions that are drawing the pixels
 //! on the line buffer
 
+use alloc::vec::Vec;
+
 use super::{Fixed, PhysicalLength, PhysicalRect};
 use crate::scene::{
     GradientFactor, GradientPosition, LinearGradientPosition, PremultipliedGradientStop,
@@ -1361,10 +1363,19 @@ fn blend_stops(
     position: f32,
     noise: &mut GradientNoise,
 ) {
-    let position = fixed_position(position);
-    let mut fallback = stops.first().map(|s| s.color).unwrap_or_default();
+    let (_, color) = color_at_stops(stops, fixed_position(position));
+    pixel.blend_dithered(color, noise.next(), InternalToken);
+}
 
-    for [stop1, stop2] in stops.array_windows() {
+/// The color at `position` and the number of stops before it.
+#[inline]
+fn color_at_stops(
+    stops: &i_slint_core::SharedVector<PremultipliedGradientStop>,
+    position: GradientPosition,
+) -> (usize, PremultipliedRgbaColor) {
+    let mut fallback = (0, stops.first().map(|s| s.color).unwrap_or_default());
+
+    for (i, [stop1, stop2]) in stops.array_windows().enumerate() {
         if position >= stop1.position && position <= stop2.position {
             let t = stop1.factor(position).0 as i32;
             let (c1, c2) = (stop1.color, stop2.color);
@@ -1378,14 +1389,12 @@ fn blend_stops(
                 green: lerp(c1.green, c2.green),
                 blue: lerp(c1.blue, c2.blue),
             };
-            pixel.blend_dithered(color, noise.next(), InternalToken);
-
-            return;
+            return (i + 1, color);
         } else if position > stop2.position {
-            fallback = stop2.color;
+            fallback = (stops.len(), stop2.color);
         }
     }
-    pixel.blend_dithered(fallback, noise.next(), InternalToken);
+    fallback
 }
 
 /// `position` clamped to [0, 1].
@@ -1436,14 +1445,88 @@ fn draw_radial_gradient(
     let start_x = rect.min_x() + extra_left_clip;
     let dy_norm = (line.get() as f32 - center_y) * inv_radius_y;
     let dy_norm_squared = dy_norm * dy_norm;
+    if !g.runs.is_empty() && !dithers(buffer) {
+        return draw_radial_runs(g, buffer, center_x - start_x as f32, dy_norm_squared);
+    }
     let mut noise = GradientNoise::new(start_x as i32, line.get() as i32);
-
-    let mut dx = start_x as f32 - center_x;
-    for pixel in buffer {
-        let dx_norm = dx * inv_radius_x;
+    for (x, pixel) in buffer.iter_mut().enumerate() {
+        let dx_norm = ((start_x as i32 + x as i32) as f32 - center_x) * inv_radius_x;
         let distance = (dx_norm * dx_norm + dy_norm_squared).sqrt();
         blend_stops(&g.stops, pixel, distance, &mut noise);
-        dx += 1.;
+    }
+}
+
+fn dithers<T: TargetPixel>(_: &[T]) -> bool {
+    T::dithers(InternalToken)
+}
+
+/// Zenith: pierścienie jednego koloru od środka, każdy z kwadratem odległości, przy której się kończy.
+/// Poświata tła ma kilkanaście stopni na setki pikseli; gdy pierścieni jest więcej niż `limit`, taniej liczyć piksele.
+pub(super) fn radial_runs(
+    stops: &i_slint_core::SharedVector<PremultipliedGradientStop>,
+    limit: usize,
+) -> Vec<(f32, PremultipliedRgbaColor)> {
+    let one = GradientPosition::from_integer(1).0;
+    let color = |position| color_at_stops(stops, Fixed(position));
+    let mut runs = Vec::new();
+    let (mut position, mut step) = (0, 64);
+    while position <= one {
+        if runs.len() == limit {
+            return Vec::new();
+        }
+        let run = color(position);
+        // `same` ma na pewno kolor pierścienia, `end` jest już za nim
+        let (mut same, mut end) = (position, one + 1);
+        while same + step < end {
+            if color(same + step) == run {
+                same += step;
+                step *= 2;
+            } else {
+                end = same + step;
+            }
+        }
+        while end - same > 1 {
+            let middle = same + (end - same) / 2;
+            if color(middle) == run {
+                same = middle;
+            } else {
+                end = middle;
+            }
+        }
+        // odległości ponad 1 mają kolor ostatniego pierścienia
+        let edge = if end > one { f32::INFINITY } else { end as f32 / one as f32 };
+        runs.push((edge * edge, run.1));
+        step = ((end - position) / 2).max(1);
+        position = end;
+    }
+    runs
+}
+
+/// Zenith: `center` względem pierwszego piksela bufora, `dy2` to kwadrat odległości linii od środka w promieniach.
+fn draw_radial_runs<T: TargetPixel>(
+    g: &super::RadialGradientCommand,
+    buffer: &mut [T],
+    center: f32,
+    dy2: f32,
+) {
+    // rzutowanie nasyca, więc krawędzie poza buforem i nieskończoność lądują na jego końcach
+    let len = buffer.len();
+    let (mut left, mut right) = (usize::MAX, 0);
+    for &(edge, color) in g.runs.iter().filter(|(edge, _)| *edge > dy2) {
+        let half = (edge - dy2).sqrt() * g.radius_x;
+        let begin = ((center - half).floor() + 1.).max(0.) as usize;
+        let end = ((center + half).ceil().max(0.) as usize).min(len);
+        let first = left == usize::MAX;
+        let (old_left, old_right) = if first { (end, end) } else { (left, right) };
+        let begin = begin.min(old_left);
+        if color.alpha > 0 {
+            T::blend_slice(&mut buffer[begin..old_left], color);
+            T::blend_slice(&mut buffer[old_right..end.max(old_right)], color);
+        }
+        (left, right) = (begin, end.max(old_right));
+        if left == 0 && right == len {
+            break;
+        }
     }
 }
 
@@ -1569,9 +1652,64 @@ fn blend_gradient_slice(
     color: PremultipliedRgbaColor,
     mut noise: GradientNoise,
 ) {
+    if !dithers(slice) {
+        return TargetPixel::blend_slice(slice, color);
+    }
     for pix in slice {
         pix.blend_dithered(color, noise.next(), InternalToken);
     }
+}
+
+/// Zenith: `blend` całego odcinka pikseli 0xAARRGGBB; wynik co do bitu jak z pętli po pikselach.
+#[allow(unsafe_code)]
+pub fn blend_argb_slice(slice: &mut [u32], color: PremultipliedRgbaColor) {
+    let argb = u32::from_be_bytes([color.alpha, color.red, color.green, color.blue]);
+    let inverse = (u8::MAX - color.alpha) as u32;
+    match color.alpha {
+        0 if argb == 0 => return,
+        u8::MAX => return slice.fill(argb),
+        _ => {}
+    }
+    #[cfg(target_arch = "x86_64")]
+    let slice = {
+        use core::arch::x86_64::*;
+        let (chunks, rest) = slice.as_chunks_mut::<4>();
+        // SAFETY: SSE2 należy do każdego x86_64, a kawałek ma dokładnie 16 bajtów czytanych i pisanych bez wyrównania.
+        unsafe {
+            let add = _mm_set1_epi32(argb as i32);
+            let factor = _mm_set1_epi16(inverse as i16);
+            // alfa zaokrągla się w górę, bo mieszanie liczy a + b - a·b/255
+            let up = _mm_set1_epi64x(254 << 48);
+            let scale = |v| {
+                let t = _mm_add_epi16(_mm_mullo_epi16(v, factor), up);
+                let t = _mm_add_epi16(_mm_add_epi16(t, _mm_set1_epi16(1)), _mm_srli_epi16::<8>(t));
+                _mm_srli_epi16::<8>(t)
+            };
+            for chunk in chunks {
+                let p = chunk.as_mut_ptr().cast::<__m128i>();
+                let v = _mm_loadu_si128(p);
+                let low = scale(_mm_unpacklo_epi8(v, _mm_setzero_si128()));
+                let high = scale(_mm_unpackhi_epi8(v, _mm_setzero_si128()));
+                _mm_storeu_si128(p, _mm_add_epi8(_mm_packus_epi16(low, high), add));
+            }
+        }
+        rest
+    };
+    for pixel in slice {
+        *pixel = blend_argb(*pixel, argb, inverse);
+    }
+}
+
+/// Zenith: dwa kanały w jednym mnożeniu; `t / 255` to `(t + 1 + (t >> 8)) >> 8` dla każdego iloczynu bajtów.
+#[inline(always)]
+pub fn blend_argb(pixel: u32, argb: u32, inverse: u32) -> u32 {
+    let scale = |pair: u32, up: u32| {
+        let t = pair * inverse + up;
+        ((t + 0x1_0001 + ((t >> 8) & 0xff_00ff)) >> 8) & 0xff_00ff
+    };
+    let red_blue = scale(pixel & 0xff_00ff, 0);
+    let alpha_green = scale((pixel >> 8) & 0xff_00ff, 254 << 16);
+    (red_blue | alpha_green << 8) + argb
 }
 
 /// A color whose component have been pre-multiplied by alpha
@@ -1583,7 +1721,7 @@ fn blend_gradient_slice(
 /// the [`From`] trait. This conversion will pre-multiply the color
 /// components
 #[allow(missing_docs)]
-#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 pub struct PremultipliedRgbaColor {
     pub red: u8,
@@ -1640,6 +1778,12 @@ pub trait TargetPixel: Sized + Copy {
     #[inline]
     fn blend_dithered(&mut self, color: PremultipliedRgbaColor, _noise: u8, _: InternalToken) {
         self.blend(color)
+    }
+
+    /// Whether `blend_dithered` uses the noise.
+    #[doc(hidden)]
+    fn dithers(_: InternalToken) -> bool {
+        false
     }
 }
 
@@ -1709,6 +1853,10 @@ impl TargetPixel for Rgb565Pixel {
     fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
         self.blend(dither_rgb565(color, noise))
     }
+
+    fn dithers(_: InternalToken) -> bool {
+        true
+    }
 }
 
 // cSpell: ignore RRRRRGGG GGGBBBBB bswap
@@ -1760,6 +1908,10 @@ impl TargetPixel for Rgb565BigEndianPixel {
 
     fn blend_dithered(&mut self, color: PremultipliedRgbaColor, noise: u8, _: InternalToken) {
         self.blend(dither_rgb565(color, noise))
+    }
+
+    fn dithers(_: InternalToken) -> bool {
+        true
     }
 
     fn from_rgb(r: u8, g: u8, b: u8) -> Self {
@@ -2343,4 +2495,72 @@ fn bilinear_halfway_is_the_mean() {
     // przezroczysty sąsiad nie przyciemnia koloru po odjęciu alfy
     let clear = premultiplied_at(TexturePixelFormat::Rgba, &[255, 0, 0, 0], 0);
     assert_eq!(bilinear([white, clear, white, clear], 128, 0), [128, 128, 128, 128]);
+}
+
+#[test]
+fn argb_blending_matches_the_channels() {
+    let pack = |c: PremultipliedRgbaColor| u32::from_be_bytes([c.alpha, c.red, c.green, c.blue]);
+    for alpha in [0, 1, 15, 127, 128, 200, 254, 255] {
+        let color = PremultipliedRgbaColor { red: alpha, green: alpha / 2, blue: alpha / 7, alpha };
+        for target_alpha in [0u8, 1, 90, 254, 255] {
+            // siedem pikseli: cztery w instrukcji wektorowej i trzy reszty
+            let pixels: [_; 7] = core::array::from_fn(|i| PremultipliedRgbaColor {
+                red: target_alpha,
+                green: (target_alpha as usize * i / 7) as u8,
+                blue: target_alpha / (i as u8 + 1),
+                alpha: target_alpha,
+            });
+            let mut fast = pixels.map(pack);
+            blend_argb_slice(&mut fast, color);
+            for (mut pixel, fast) in pixels.into_iter().zip(fast) {
+                pixel.blend(color);
+                assert_eq!(pack(pixel), fast, "{color:?} on {pixel:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn radial_runs_match_every_pixel() {
+    let stops = PremultipliedGradientStop::collect(
+        [(0., 15), (0.3, 60), (0.5, 15), (1., 0)].into_iter().map(|(position, alpha)| {
+            (PremultipliedRgbaColor { red: alpha, green: alpha / 2, blue: 0, alpha }, position)
+        }),
+    );
+    for radius in [3., 40., 700., 5000.] {
+        let g = super::RadialGradientCommand {
+            stops: stops.clone(),
+            runs: radial_runs(&stops, usize::MAX),
+            center_x: 213.3,
+            center_y: 5.,
+            radius_x: radius,
+            radius_y: radius / 2.,
+        };
+        let rect = PhysicalRect::from_size(euclid::size2(600, 40));
+        for line in [0, 5, 39] {
+            let row = |left: usize| {
+                let mut row = alloc::vec![PremultipliedRgbaColor::default(); 600 - left];
+                let line = PhysicalLength::new(line);
+                draw_radial_gradient(&rect, line, &g, &mut row, left as i16, 0);
+                row
+            };
+            let whole = row(0);
+            for left in [1usize, 212, 213, 214, 500] {
+                assert_eq!(row(left), whole[left..], "radius {radius}, line {line}, from {left}");
+            }
+            for (x, pixel) in whole.iter().enumerate() {
+                let dx = (x as f32 - 212.8) / radius;
+                let dy = (line as f32 - 4.5) / (radius / 2.);
+                let distance = fixed_position((dx * dx + dy * dy).sqrt()).0;
+                // f32 może przesunąć granicę o ułamek stopnia, więc sąsiednia odległość też jest dobra
+                assert!(
+                    (-2..=2).any(|d| {
+                        let at = Fixed((distance + d).clamp(0, 1 << GradientPosition::SHIFT));
+                        color_at_stops(&stops, at).1 == *pixel
+                    }),
+                    "radius {radius}, line {line}, x {x}: {pixel:?}"
+                );
+            }
+        }
+    }
 }

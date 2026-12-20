@@ -48,6 +48,12 @@ Szukać „Zenith:”.
 - `draw_functions.rs`, `draw_texture_line`: obraz RGB/RGBA rysowany w innej skali niż 1 jest próbkowany dwuliniowo
   (środki pikseli, premultiplied alfa), jak w przeglądarce. Najbliższy sąsiad szarpał powiększenie okładki karty
   przy hover i cofanie okładki przy pauzie. Obrazy w skali 1 idą starą, szybką ścieżką. Test `bilinear_*`.
+- `draw_functions.rs`, `radial_runs` i `draw_radial_runs`, pole `runs` w `scene.rs`: gradient radialny jest liczony raz
+  na klatkę jako pierścienie jednego koloru, a wiersz to kilka odcinków zamiast pierwiastka na każdy piksel. Dwie
+  poświaty tła zajmowały większość klatki przewijania 1920x1080. Bufor RGB565 z ditheringiem idzie starą drogą.
+  Test `radial_runs_match_every_pixel`.
+- `draw_functions.rs`, `blend_argb` i `blend_argb_slice` (SSE2, wołane z `renderer/sw.rs` backendu): cztery piksele naraz
+  zamiast kanał po kanale, wynik co do bitu ten sam. Test `argb_blending_matches_the_channels`.
 
 ## i-slint-core 1.19.1
 
@@ -78,3 +84,19 @@ Na Windows ząbek kółka przewija o 100/3 px na linię razy `SPI_GETWHEELSCROLL
 `set_zoom(z)` mnoży skalę systemu przy tworzeniu okna i przy każdej zmianie DPI; rozmiary logiczne idące do winit
 rosną o ten sam mnożnik. Aplikacja po zmianie wysyła `ScaleFactorChanged` z `skala systemu × z`, więc okno zostaje
 tej samej wielkości, a treść układa się od nowa (jak zoom WebView). Szukać „Zenith:”.
+
+## Okno odbite dla pisma od prawej (i-slint-core, i-slint-renderer-software, i-slint-backend-winit)
+
+`i_slint_core::set_mirrored(true)` odbija okna w poziomie dla arabskiego. Slint nie ma układu od prawej, a przerabianie
+każdego widoku oznaczałoby dwa układy do utrzymania. Układ, trafienia myszy i `absolute-position` zostają takie same;
+odbijane jest tylko to, co przechodzi przez granicę okna:
+
+- `partial_renderer.rs` (`mirrored`) i `SceneBuilder::mirror`: każdy element rysuje się po drugiej stronie okna, ale jego
+  wnętrze (litery, obrazek) nie jest odwrócone. Odbite są też brudne obszary, zaokrąglone przycięcia, promienie rogów,
+  gradienty liniowe i przesunięcie cienia.
+- `sharedparley/layout.rs`: wyrównanie `left`/`start` znaczy prawą stronę. Pola tekstowe i linki przeliczają punkt myszy.
+- `winitwindowadapter.rs`: pozycja myszy i dotyku liczona od prawej, przewijanie w poziomie z przeciwnym znakiem,
+  miejsce okienka IME; `accesskit.rs`: prostokąty dla czytnika ekranu.
+- `renderer/sw.rs` (`turned`): po zmianie strony dwie pełne klatki.
+
+Warstwy kompozytora i surowe zdarzenia winit leżą poza Slintem, więc odbija je aplikacja (`layers::flip_x`). Szukać „Zenith:”.
