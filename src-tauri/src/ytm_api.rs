@@ -487,15 +487,17 @@ fn new_cpn() -> Option<String> {
     )
 }
 
+pub(crate) fn takes_cookies(u: &url::Url) -> bool {
+    let google = |host| {
+        ["youtube.com", "google.com"]
+            .iter()
+            .any(|d| host_matches_cookie_domain(host, d))
+    };
+    u.scheme() == "https" && u.host_str().is_some_and(google)
+}
+
 fn stats_ping_url(base: &str, cpn: &str) -> Option<String> {
-    let mut u = url::Url::parse(base).ok()?;
-    let host = u.host_str()?;
-    let google = ["youtube.com", "google.com"]
-        .iter()
-        .any(|d| host_matches_cookie_domain(host, d));
-    if u.scheme() != "https" || !google {
-        return None;
-    }
+    let mut u = url::Url::parse(base).ok().filter(takes_cookies)?;
     u.query_pairs_mut()
         .append_pair("ver", "2")
         .append_pair("c", "WEB_REMIX")

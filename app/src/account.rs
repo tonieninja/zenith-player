@@ -146,7 +146,7 @@ fn settle(made: Result<Login, String>) {
 }
 
 fn builder(context: &mut wry::WebContext) -> wry::WebViewBuilder<'_> {
-    let mut b = wry::WebViewBuilder::new_with_web_context(context)
+    let b = wry::WebViewBuilder::new_with_web_context(context)
         .with_url(
             "https://accounts.google.com/ServiceLogin?service=youtube&passive=true\
              &continue=https%3A%2F%2Fmusic.youtube.com%2F",
@@ -172,12 +172,14 @@ fn builder(context: &mut wry::WebContext) -> wry::WebViewBuilder<'_> {
                 let _ = slint::invoke_from_event_loop(|| schedule_capture(0));
             }
         });
-    if !cfg!(target_os = "macos") {
-        if let Some(cfg) = zp::proxy_url().and_then(|u| proxy_config(&u)) {
-            b = b.with_proxy_config(cfg);
-        }
+    with_proxy(b, zp::proxy_url().as_deref())
+}
+
+pub fn with_proxy<'a>(b: wry::WebViewBuilder<'a>, url: Option<&str>) -> wry::WebViewBuilder<'a> {
+    match url.and_then(proxy_config) {
+        Some(cfg) if !cfg!(target_os = "macos") => b.with_proxy_config(cfg),
+        _ => b,
     }
-    b
 }
 
 fn proxy_config(url: &str) -> Option<wry::ProxyConfig> {
@@ -211,7 +213,7 @@ fn build(dir: std::path::PathBuf) {
     };
     host.set_title_text(tr("loginWindowTitle").into());
     host.window().on_close_requested(|| {
-        let _ = slint::invoke_from_event_loop(close);
+        let _ = slint::invoke_from_event_loop(cancelled);
         slint::CloseRequestResponse::HideWindow
     });
     let made = host.show().map_err(|e| e.to_string()).and_then(|()| {
@@ -257,7 +259,7 @@ fn build_gtk(dir: std::path::PathBuf) -> Result<Login, String> {
     host.set_default_size(500, 700);
     host.set_position(gtk::WindowPosition::Center);
     host.connect_delete_event(|_, _| {
-        let _ = slint::invoke_from_event_loop(close);
+        let _ = slint::invoke_from_event_loop(cancelled);
         gtk::glib::Propagation::Stop
     });
     let mut context = wry::WebContext::new(Some(dir));
@@ -295,6 +297,13 @@ fn focus() {
             let _ = l.webview.focus();
         }
     });
+}
+
+fn cancelled() {
+    if LOGIN.with(|l| l.borrow().is_some()) {
+        close();
+        crate::toast::push(&tr("loginCancelled"), Tone::Info);
+    }
 }
 
 fn close() {
@@ -352,6 +361,9 @@ fn signed(from_window: bool) {
     if remember() {
         if let Err(e) = zp::session_persist() {
             zp::diag::warn(format!("[native] saving the sign-in: {e}"));
+            if !e.contains("no auth cookies") {
+                crate::toast::push(&tr("sessionSaveFailed"), Tone::Error);
+            }
         }
     }
     if from_window {

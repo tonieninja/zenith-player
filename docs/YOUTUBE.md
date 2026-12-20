@@ -35,10 +35,40 @@ It runs in QuickJS, which has no `require` and no `structuredClone`. `HOST` in `
 release may need more of them. The player script is code from the internet, so it runs in a separate process
 without files or network (`js_box`), which ends 90 s after the last use.
 
-**Why the app doesn't download solver updates by itself.** The first try for every song doesn't use the solver, so
-a broken solver costs the fallback, not playback. A second update channel would let one leaked key run code in
-every copy, and it would need its own rollback. A normal release reaches people within a day, or right away with
-_Check for updates_. This is worth another look if the clients that need the player script ever become the first try.
+## Rules between releases
+
+`.github/workflows/youtube-rules.yml` looks at yt-dlp every four hours. `scripts/youtube-rules.py` reads the client
+table from yt-dlp `master` (as data, no yt-dlp code runs) and takes the last ejs release. When something changed, the
+job runs `daily_player_script` and `daily_playback` with the new package, a second job signs it with the release key
+and puts `rules.json` in the `youtube-rules` release.
+
+The app (`src-tauri/src/rules.rs`) asks for the signature 90 s after start and every four hours, and downloads the
+package only when it changed. It applies without a restart. A package has to be newer than the tables built into the
+app, so after updating those raise `BUILT_IN`. If the solver from a package fails, or four songs in a row can't be
+played for a reason that isn't the network, the app goes back to the built-in tables and skips that package for good.
+The solver still runs without files or network.
+
+Test a package locally with `ZENITH_RULES=<path to rules.json>` and the daily tests.
+
+## yt-dlp itself
+
+When every client fails for a reason that isn't the network, a limit, age or region, the app asks the real yt-dlp
+(`src-tauri/src/ytdlp`). It downloads the program on first use from the channel in Settings (`master` by default,
+also `nightly`, `stable` or off), checks the release checksums against yt-dlp's signing key and keeps it up to date.
+After two weeks without use it deletes it.
+
+yt-dlp runs without the account: it never gets cookies. For the player script it calls Zenith back as its JavaScript
+engine (`ZENITH_QJS`), so the script runs in the same sandbox as everywhere else.
+
+## PO tokens
+
+`src-tauri/src/potoken.rs` keeps one token for the guest and one for the account. YouTube accepts them for about
+12 hours and for every song, so a few entries on disk are enough. `zenith --po-token` makes them: a separate process
+with a hidden web view that opens YouTube's embedded player, asks it for the tokens and ends after a few seconds.
+It runs shortly after start and then every six hours of listening.
+
+A fake browser environment in QuickJS doesn't work. Every BotGuard challenge reads a few random properties of a real
+page, and one missing property makes YouTube refuse the result.
 
 ## SABR
 

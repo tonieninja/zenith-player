@@ -21,6 +21,7 @@ fn take_recent(id: &str) -> Option<String> {
 pub fn init(dir: PathBuf) {
     let _ = std::fs::create_dir_all(&dir);
     crate::jsc::set_cache_dir(dir.clone());
+    crate::rules::start(dir.clone());
     let _ = DIR.set(dir);
 }
 
