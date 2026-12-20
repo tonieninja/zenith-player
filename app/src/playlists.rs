@@ -42,6 +42,20 @@ struct Details {
     entries: Vec<Value>,
 }
 
+impl Details {
+    fn of(mut d: Value) -> Self {
+        Self {
+            title: s(&d, "title"),
+            description: s(&d, "description"),
+            privacy: d["privacy"].as_str().map(String::from),
+            entries: match d["entries"].take() {
+                Value::Array(e) => e,
+                _ => Vec::new(),
+            },
+        }
+    }
+}
+
 #[derive(Default)]
 struct State {
     lists: Option<Vec<Summary>>,
@@ -681,8 +695,15 @@ fn open_list(w: &AppWindow, id: String) {
     pm.set_form_desc(SharedString::new());
     pm.set_top_rev(pm.get_top_rev() + 1);
     render(w);
+    let on_page = move |page: Value| {
+        let _ = slint::invoke_from_event_loop(move || {
+            if REQ.load(Ordering::Relaxed) == req {
+                with_window(|w| page_arrived(w, page));
+            }
+        });
+    };
     zp::rt::spawn(async move {
-        let got = innertube::playlist_details_native(id.clone()).await;
+        let got = innertube::playlist_details_native(id.clone(), on_page).await;
         let _ = slint::invoke_from_event_loop(move || {
             if REQ.load(Ordering::Relaxed) != req {
                 return;
@@ -690,6 +711,19 @@ fn open_list(w: &AppWindow, id: String) {
             with_window(|w| details_arrived(w, &id, got));
         });
     });
+}
+
+fn page_arrived(w: &AppWindow, page: Value) {
+    let page = Details::of(page);
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        match st.details.as_mut() {
+            Some(d) => d.entries.extend(page.entries),
+            None => st.details = Some(page),
+        }
+        st.state = 0;
+    });
+    render(w);
 }
 
 fn details_arrived(w: &AppWindow, id: &str, got: Result<Value, String>) {
@@ -705,12 +739,7 @@ fn details_arrived(w: &AppWindow, id: &str, got: Result<Value, String>) {
             }
         }
         let summary = active_summary(&st).map(|a| a.title).unwrap_or_default();
-        let details = Details {
-            title: s(&d, "title"),
-            description: s(&d, "description"),
-            privacy: d["privacy"].as_str().map(String::from),
-            entries: d["entries"].as_array().cloned().unwrap_or_default(),
-        };
+        let details = Details::of(d);
         let title = if details.title.is_empty() { summary } else { details.title.clone() };
         let desc = details.description.clone();
         st.privacy = details.privacy.clone().unwrap_or_else(|| "PRIVATE".into());
@@ -774,7 +803,7 @@ pub(crate) fn own_list(id: &str) -> bool {
 }
 
 pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<Vec<String>, String> {
-    let details = innertube::playlist_details_native(id.clone()).await?;
+    let details = innertube::playlist_details_native(id.clone(), |_| {}).await?;
     let mut left: HashMap<String, usize> = HashMap::new();
     for v in &ids {
         *left.entry(v.clone()).or_default() += 1;
@@ -848,7 +877,7 @@ pub(crate) async fn new_list(title: &str, description: &str, privacy: &str) -> R
 }
 
 pub(crate) async fn add_missing(id: String, ids: Vec<String>) -> Result<usize, String> {
-    let have: HashSet<String> = innertube::playlist_details_native(id.clone()).await?["entries"]
+    let have: HashSet<String> = innertube::playlist_details_native(id.clone(), |_| {}).await?["entries"]
         .as_array()
         .map(Vec::as_slice)
         .unwrap_or_default()
@@ -1123,7 +1152,7 @@ fn merge_with(other: Summary) {
         .collect();
     let label = name.clone();
     let fut = async move {
-        let theirs = innertube::playlist_details_native(other.id).await?;
+        let theirs = innertube::playlist_details_native(other.id, |_| {}).await?;
         let mut all = ids;
         all.extend(theirs["entries"].as_array().map(Vec::as_slice).unwrap_or_default().iter().map(|e| s(e, "videoId")));
         create(name, String::new(), all).await
