@@ -91,6 +91,7 @@ pub use login_nav::{
     decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
     NavDecision as LoginNav,
 };
+pub use m3u::import as m3u_import;
 pub use other_players::{
     other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
 };

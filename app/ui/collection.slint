@@ -21,6 +21,7 @@ export global Coll {
     in property <string> dl-progress;
     callback download();
     in property <bool> saved;
+    in property <bool> asking;
     in property <bool> busy;
     in property <int> total;
     in property <int> count;
@@ -219,6 +220,7 @@ component CollHero inherits Rectangle {
                 icon: @image-url("icons/list-plus.svg");
                 enabled: Coll.total > 0;
                 clicked => { Coll.queue(); }
+                busy: Coll.asking;
             }
             b5 := ActionPill {
                 visible: Coll.can-download;
@@ -228,6 +230,7 @@ component CollHero inherits Rectangle {
                 text: Coll.dl-progress;
                 tip: Tr.get(Coll.dl-progress != "" ? "dlAllStop" : "dlAll", Tr.rev);
                 clicked => { Coll.download(); }
+                busy: Coll.asking;
             }
             b4 := ActionPill {
                 x: parent.x4;
