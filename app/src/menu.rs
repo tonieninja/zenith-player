@@ -132,7 +132,7 @@ fn panel_w(w: &AppWindow, min_w: f32) -> f32 {
     });
     w.set_probe_text(m.get_header());
     let rows = rows.max(20.0 + w.get_probe_w() + if m.get_header_busy() { 22.0 } else { 0.0 });
-    (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W)
+    (rows + 14.0 + if m.get_scrolls() { 8.0 } else { 0.0 }).clamp(min_w, MAX_W.max(min_w))
 }
 
 pub const SEP: &str = "-";
@@ -349,7 +349,8 @@ mod mirror {
         let size = w.window().size();
         let max_h = w.global::<crate::ui::Menu>().get_max_h();
         let x0 = (left * k).round().max(0.0) as usize;
-        let x1 = (((left + MAX_W) * k).round() as usize).min(size.width as usize);
+        let max_w = MAX_W.max(w.global::<crate::ui::Menu>().get_min_w());
+        let x1 = (((left + max_w) * k).round() as usize).min(size.width as usize);
         let e = (edge * k).round().max(0.0) as usize;
         let (y0, y1) = if drop_up {
             (e.saturating_sub((max_h * k).round() as usize), e)

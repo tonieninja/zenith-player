@@ -509,12 +509,6 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
         }
-        menu := MenuLayer {
-            x: 0;
-            y: 0;
-            width: root.width;
-            height: root.height;
-        }
         if Lic.open: LicenseLayer {
             x: 0;
             y: 0;
@@ -528,6 +522,12 @@ export component AppWindow inherits Window {
             height: root.height;
         }
         if Form.open: FormLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        menu := MenuLayer {
             x: 0;
             y: 0;
             width: root.width;
