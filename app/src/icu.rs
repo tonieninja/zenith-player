@@ -1,3 +1,4 @@
+#[cfg_attr(not(windows), allow(dead_code))]
 fn locale(lang: &str) -> String {
     lang.replace('-', "_")
 }

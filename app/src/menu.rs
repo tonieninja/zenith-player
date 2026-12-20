@@ -203,6 +203,7 @@ pub fn close(w: &AppWindow) {
     w.global::<Menu>().set_open(false);
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
     let n = (r.ceil() as usize).min(w / 2).min(h / 2);
     for y in 0..n {
@@ -227,6 +228,7 @@ pub(crate) fn round_corners(px: &mut [u32], w: usize, h: usize, r: f32) {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn shadow_px(w: usize, h: usize, r: f32, sigma: f32, alpha: f32) -> (Vec<u32>, usize) {
     let pad = (sigma * 3.0).ceil() as usize;
     let (ow, oh) = (w + 2 * pad, h + 2 * pad);

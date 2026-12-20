@@ -1,6 +1,4 @@
-#[cfg(windows)]
-use crate::ui::Theme;
-use crate::ui::{AppWindow, Lyrics, Nav, PlainLine};
+use crate::ui::{AppWindow, Lyrics, Nav, PlainLine, Theme};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -122,6 +120,7 @@ struct St {
     asking: bool,
     area: [f32; 4],
     offset_ms: i64,
+    #[cfg_attr(not(windows), allow(dead_code))]
     hover_y: Option<f32>,
     #[cfg(windows)]
     rail: Option<crate::lyrics::Rail>,
@@ -160,6 +159,7 @@ impl St {
         all.get(i)?.clone()
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     fn verses(&self) -> Vec<Verse> {
         let mut out = self.lines.clone();
         for (i, v) in out.iter_mut().enumerate() {
