@@ -1400,6 +1400,7 @@ export component LibraryView inherits Rectangle {
                     clicked => { Lib.chip(c.id); }
                 }
             }
+            @children
             if Lib.mode == 0: LibSkeleton { }
             if Lib.mode == 5: Hello {
                 vw: root.vw;
