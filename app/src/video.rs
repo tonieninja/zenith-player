@@ -43,13 +43,18 @@ pub fn video_height(px: f64) -> u32 {
     HEIGHTS.iter().copied().find(|h| *h as f64 >= px * 0.9).unwrap_or(HEIGHTS[HEIGHTS.len() - 1])
 }
 
+fn video_dir() -> PathBuf {
+    zp::host::cache_dir().map_or_else(|_| std::env::temp_dir(), |d| d.join("video"))
+}
+
 fn temp_path(gen: u64) -> PathBuf {
-    std::env::temp_dir().join(format!("zenith-video-{}-{gen}.mp4", std::process::id()))
+    video_dir().join(format!("zenith-video-{}-{gen}.mp4", std::process::id()))
 }
 
 pub fn install(w: &AppWindow) {
     MAIN.with(|m| *m.borrow_mut() = w.as_weak());
-    if let Ok(dir) = std::fs::read_dir(std::env::temp_dir()) {
+    let _ = std::fs::create_dir_all(video_dir());
+    if let Ok(dir) = std::fs::read_dir(video_dir()) {
         for e in dir.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("zenith-video-")) {
             let _ = std::fs::remove_file(e.path());
         }
@@ -214,6 +219,11 @@ pub fn sync() {
         });
         if let Some((_, path)) = ST.with(|s| s.borrow().file.clone()) {
             imp::start(gen, &path.to_string_lossy());
+            paint();
+            return;
+        }
+        if !cfg!(windows) {
+            imp::start(gen, "");
             paint();
             return;
         }
