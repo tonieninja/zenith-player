@@ -226,6 +226,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     if std::env::var_os("ZENITH_PLAY").is_none() {
+        zenith::sound::output();
         zenith::sound::apply();
     }
     if !(tray && zenith_player_lib::launched_minimized(&args)) {

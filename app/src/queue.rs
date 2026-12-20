@@ -253,6 +253,11 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+pub fn set_autoplay(on: bool) {
+    with_window(|w| w.global::<Queue>().set_autoplay(on));
+    radio(on);
+}
+
 fn radio(on: bool) {
     let cur = headless::plan_value("radio");
     let next = match (on, cur.is_object()) {
