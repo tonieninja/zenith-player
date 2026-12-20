@@ -926,6 +926,7 @@ pub fn rescale(w: &AppWindow) {
 
 pub fn entered(w: &AppWindow) {
     crate::recs::check_taste(w);
+    crate::recap::banner(w);
 }
 
 pub fn install(w: &AppWindow) {
