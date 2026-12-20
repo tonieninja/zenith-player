@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 const CAROUSEL: i32 = 0;
@@ -22,6 +22,7 @@ const LIST_ROWS: usize = 4;
 const WORLD: &str = "ZZ";
 const NOTIFY_KEY: &str = "zenith_release_notify";
 const KEEP_PAGES: usize = 4;
+const MINE_FRESH: Duration = Duration::from_secs(600);
 const TRENDING_WORDS: &str = "trending|trendy|chart|top|na czasie|przeboj|tendenc|tendanc|tendenz\
 |angesagt|em alta|classific|classement|paradas";
 
@@ -151,6 +152,10 @@ struct State {
     follow: &'static str,
     own: Vec<Value>,
     pages: Vec<(String, Value)>,
+    mine: [Vec<Value>; 3],
+    mine_left: usize,
+    mine_at: Option<(Instant, String, bool)>,
+    mine_job: Option<tokio::task::JoinHandle<()>>,
 }
 
 thread_local! {
@@ -211,7 +216,7 @@ fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     }
 }
 
-fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
+pub(crate) fn item_of(t: &Value, cover: Option<Image>) -> ResultItem {
     ResultItem {
         id: t["id"].as_str().unwrap_or("").into(),
         title: t["title"].as_str().unwrap_or("").into(),
@@ -426,12 +431,107 @@ fn stable(sections: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn set_racks(w: &AppWindow, list: Vec<RackData>) {
-    let rows: Vec<Rack> = list.iter().map(row_of).collect();
-    ST.with(|st| st.borrow_mut().racks = list);
-    let m = Rc::new(VecModel::from(rows));
+fn clear_racks(w: &AppWindow) {
+    ST.with(|st| st.borrow_mut().racks.clear());
+    let m = Rc::new(VecModel::default());
     RACKS.with(|r| *r.borrow_mut() = m.clone());
     w.global::<Explore>().set_racks(ModelRc::from(m));
+}
+
+fn shelves_of(tab: &str, v: &Value) -> Vec<(i32, Value)> {
+    let kind = |i: usize, s: &Value| {
+        let top = match tab {
+            "explore" => is_trending(s["title"].as_str().unwrap_or("")),
+            "charts" => i == 0 && s["items"][0]["type"] == "track",
+            _ => false,
+        };
+        kind_of(s, top)
+    };
+    let list = sections_of(if tab == "charts" { &v["sections"] } else { v });
+    list.into_iter().enumerate().map(|(i, s)| (kind(i, &s), s)).collect()
+}
+
+fn patch(w: &AppWindow, at: usize, list: &[(i32, Value)]) {
+    let m = racks();
+    for (n, (kind, s)) in list.iter().enumerate() {
+        let i = at + n;
+        let new = RackData::new(*kind, s);
+        let found = ST.with(|st| st.borrow().racks[i..].iter().position(|r| r.title == new.title && r.kind == *kind));
+        let Some(gap) = found else {
+            m.insert(i, row_of(&new));
+            ST.with(|st| st.borrow_mut().racks.insert(i, new));
+            sync(w, i);
+            continue;
+        };
+        ST.with(|st| {
+            let mut st = st.borrow_mut();
+            st.racks.drain(i..i + gap);
+            let r = &mut st.racks[i];
+            (r.items, r.strap, r.more, r.video) = (new.items, new.strap, new.more, new.video);
+            let (total, per) = r.steps();
+            r.start = r.start.min(total.saturating_sub(per));
+        });
+        for _ in 0..gap {
+            m.remove(i);
+        }
+        sync(w, i);
+    }
+    let end = at + list.len();
+    ST.with(|st| st.borrow_mut().racks.truncate(end));
+    while m.row_count() > end {
+        m.remove(end);
+    }
+}
+
+pub fn refilter() {
+    let (entry, country) = ST.with(|s| (s.borrow().entry.clone(), s.borrow().country.clone()));
+    let tab = entry.split(':').next().unwrap_or("");
+    let raw = match tab {
+        "" | "moods-genres" => None,
+        "for-you" => Some(mine()),
+        "charts" => kept(&format!("charts:{country}")),
+        _ => kept(&entry),
+    };
+    let own = tab == "new-releases";
+    with_window(|w| {
+        if own {
+            show_own(w);
+        }
+        if let Some(raw) = raw {
+            let list = shelves_of(tab, &raw);
+            if tab == "explore" || tab == "for-you" {
+                set_hero(w, list.first().map(|s| &s.1));
+            }
+            patch(w, usize::from(own), &list);
+        }
+    });
+}
+
+pub fn hide(w: &AppWindow) {
+    if ST.with(|s| std::mem::take(&mut s.borrow_mut().entry)).is_empty() {
+        return;
+    }
+    reset(w);
+}
+
+fn reset(w: &AppWindow) {
+    let ex = w.global::<Explore>();
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.gen += 1;
+        st.covers.clear();
+        st.hero = None;
+        st.hero_src = None;
+        if let Some(job) = st.mine_job.take() {
+            job.abort();
+        }
+    });
+    ex.set_has_hero(false);
+    ex.set_has_hero_bg(false);
+    ex.set_has_hero_cover(false);
+    ex.set_hero_cover(Image::default());
+    ex.set_hero_bg(Image::default());
+    clear_racks(w);
 }
 
 fn push_rack(w: &AppWindow, r: RackData) {
@@ -528,27 +628,16 @@ fn safety(secs: u64) {
 
 pub fn open(w: &AppWindow, entry: &str) {
     let (tab, arg) = entry.split_once(':').unwrap_or((entry, ""));
-    ST.with(|st| {
-        let mut st = st.borrow_mut();
-        st.gen += 1;
-        st.entry = entry.to_string();
-        st.racks.clear();
-        st.covers.clear();
-        st.hero = None;
-        st.hero_src = None;
-    });
+    reset(w);
+    ST.with(|st| st.borrow_mut().entry = entry.to_string());
     let ex = w.global::<Explore>();
     ex.set_page(tab.into());
     ex.set_top_rev(ex.get_top_rev() + 1);
     ex.set_state(0);
     ex.set_stale(false);
-    ex.set_has_hero(false);
-    ex.set_has_hero_bg(false);
-    ex.set_has_hero_cover(false);
     ex.set_note("".into());
     ex.set_show_heading(false);
     ex.set_chip(-1);
-    set_racks(w, Vec::new());
     let title = crate::play::card(entry)
         .and_then(|c| c["title"].as_str().map(str::to_string))
         .unwrap_or_default();
@@ -557,6 +646,10 @@ pub fn open(w: &AppWindow, entry: &str) {
             ex.set_heading("".into());
             safety(8);
             fetch(entry, true, innertube::explore_native(), show_explore);
+        }
+        "for-you" => {
+            ex.set_heading(tr("forYou").into());
+            load_mine(w);
         }
         "charts" => {
             ex.set_heading(tr("charts").into());
@@ -596,50 +689,20 @@ fn sections_of(v: &Value) -> Vec<Value> {
 }
 
 fn show_explore(w: &AppWindow, res: Result<Value, String>) {
-    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
-    let ex = w.global::<Explore>();
-    if sections.is_empty() {
-        ex.set_state(2);
-        return;
-    }
-    let hero = sections.first().and_then(|s| {
-        let list = s["items"].as_array()?.clone();
-        Some((
-            list.first()?.clone(),
-            list,
-            s["title"].as_str()?.to_string(),
-        ))
-    });
-    let list = sections
-        .iter()
-        .map(|s| {
-            RackData::new(
-                kind_of(s, is_trending(s["title"].as_str().unwrap_or(""))),
-                s,
-            )
-        })
-        .collect();
-    ST.with(|st| st.borrow_mut().hero = hero);
-    set_racks(w, list);
-    ex.set_state(1);
-    show_hero(w);
+    show_shelves(w, "explore", &res.unwrap_or_default());
 }
 
 fn show_sections(w: &AppWindow, res: Result<Value, String>) {
-    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
-    let ex = w.global::<Explore>();
-    if sections.is_empty() {
-        ex.set_state(2);
-        return;
+    show_shelves(w, "mood", &res.unwrap_or_default());
+}
+
+fn show_shelves(w: &AppWindow, tab: &str, raw: &Value) {
+    let list = shelves_of(tab, raw);
+    if tab != "mood" {
+        set_hero(w, list.first().map(|s| &s.1));
     }
-    set_racks(
-        w,
-        sections
-            .iter()
-            .map(|s| RackData::new(kind_of(s, false), s))
-            .collect(),
-    );
-    ex.set_state(1);
+    w.global::<Explore>().set_state(if list.is_empty() { 2 } else { 1 });
+    patch(w, 0, &list);
 }
 
 fn show_more(w: &AppWindow, res: Result<Value, String>) {
@@ -656,20 +719,96 @@ fn show_more(w: &AppWindow, res: Result<Value, String>) {
     show_sections(w, res);
 }
 
+fn mine() -> Value {
+    ST.with(|s| json!(s.borrow().mine.concat()))
+}
+
+fn load_mine(w: &AppWindow) {
+    let (lang, authed) = (lang(), innertube::native_signed_in());
+    let fresh = ST.with(|s| {
+        let s = s.borrow();
+        let same = |(at, l, a): &(Instant, String, bool)| at.elapsed() < MINE_FRESH && *l == lang && *a == authed;
+        s.mine_left == 0 && s.mine_at.as_ref().is_some_and(same)
+    });
+    if fresh {
+        return show_mine(w);
+    }
+    let gen = gen();
+    let post = move |k: usize, data: Option<Vec<Value>>| {
+        let _ = slint::invoke_from_event_loop(move || mine_arrived(gen, k, data));
+    };
+    let job = zp::rt::spawn(async move {
+        zp::rt::spawn(async move {
+            let shelf = zp::rt::spawn_blocking(crate::recs::own_mix_shelf).await.ok().flatten();
+            post(0, Some(shelf.into_iter().collect()));
+            post(0, None);
+        });
+        zp::rt::spawn(async move {
+            post(1, Some(crate::recs::local_recs().await));
+            post(1, None);
+        });
+        crate::recs::for_you(|data| post(2, Some(data))).await;
+        post(2, None);
+    });
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.mine = Default::default();
+        s.mine_left = 3;
+        s.mine_at = Some((Instant::now(), lang, authed));
+        s.mine_job = Some(job);
+    });
+}
+
+fn mine_arrived(gen: u64, k: usize, data: Option<Vec<Value>>) {
+    if gen != self::gen() {
+        return;
+    }
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        match data {
+            Some(d) => s.mine[k] = d,
+            None => s.mine_left -= 1,
+        }
+    });
+    with_window(show_mine);
+}
+
+fn show_mine(w: &AppWindow) {
+    if ST.with(|s| s.borrow().mine_left == 0 || s.borrow().mine.iter().any(|m| !m.is_empty())) {
+        show_shelves(w, "for-you", &mine());
+    }
+}
+
+fn set_hero(w: &AppWindow, section: Option<&Value>) {
+    let hero = section.and_then(|s| {
+        let list = s["items"].as_array()?;
+        Some((list.first()?.clone(), list.clone(), s["title"].as_str()?.to_string()))
+    });
+    let same = ST.with(|s| {
+        let old = std::mem::replace(&mut s.borrow_mut().hero, hero.clone());
+        old.map(|h| (h.0, h.2)) == hero.map(|h| (h.0, h.2))
+    });
+    if !same {
+        show_hero(w);
+    }
+}
+
 fn show_hero(w: &AppWindow) {
     let ex = w.global::<Explore>();
-    let Some((hero, _, _)) = ST.with(|s| s.borrow().hero.clone()) else {
+    let Some((hero, _, title)) = ST.with(|s| s.borrow().hero.clone()) else {
         ex.set_has_hero(false);
         return;
     };
     ex.set_has_hero(true);
-    ex.set_hero_eyebrow(tr("featured").to_uppercase().into());
+    let eyebrow = if ex.get_page() == "for-you" { title } else { tr("featured") };
+    ex.set_hero_eyebrow(eyebrow.to_uppercase().into());
     ex.set_hero_artist(hero["artist"].as_str().unwrap_or("").into());
     ex.set_hero_explicit(hero["explicit"].as_bool().unwrap_or(false));
     hero_lines(w);
     let side = (240.0 * w.window().scale_factor()).round() as u32;
     let big = covers::url(&hero, Size::Big);
     let small = covers::url(&hero, Size::Small);
+    let id = hero["id"].clone();
     let gen = gen();
     zp::rt::spawn(async move {
         let cover = match cover_cache::get(covers::cache_px(side), big).await {
@@ -681,7 +820,7 @@ fn show_hero(w: &AppWindow) {
         };
         let backdrop = cover_cache::get(cover_cache::BACKDROP_PX, small).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
-            if gen != self::gen() {
+            if gen != self::gen() || ST.with(|s| s.borrow().hero.as_ref().is_none_or(|h| h.0["id"] != id)) {
                 return;
             }
             with_window(|w| {
@@ -773,20 +912,11 @@ fn show_charts(w: &AppWindow, res: Result<Value, String>) {
         Ok(p) => p,
         Err(e) => {
             zp::diag::warn(format!("[native] charts: {e}"));
-            set_racks(w, Vec::new());
+            clear_racks(w);
             ex.set_state(2);
             return;
         }
     };
-    let sections = sections_of(&page["sections"]);
-    let list = sections
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let top = i == 0 && s["items"][0]["type"] == "track";
-            RackData::new(kind_of(s, top), s)
-        })
-        .collect();
     let countries: Vec<String> = page["countries"]
         .as_array()
         .map(|a| {
@@ -806,7 +936,7 @@ fn show_charts(w: &AppWindow, res: Result<Value, String>) {
         }
     });
     ex.set_country(country_name(&shown).into());
-    set_racks(w, list);
+    patch(w, 0, &shelves_of("charts", &page));
     ex.set_state(1);
 }
 
@@ -866,8 +996,10 @@ fn load_releases(w: &AppWindow) {
         show_releases,
     );
     let gen = gen();
+    let mut extra = crate::library::shelf()["pins"].as_array().cloned().unwrap_or_default();
+    extra.extend(crate::library::guest_saved());
     let follow = async move {
-        let n = innertube::follow_artists_native(Vec::new()).await?;
+        let n = innertube::follow_artists_native(extra).await?;
         let own = innertube::releases::releases_list()?;
         let _ = slint::invoke_from_event_loop(move || own_arrived(gen, own, None));
         if n > 0 {
@@ -929,7 +1061,8 @@ fn show_own(w: &AppWindow) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
-    let cards: Vec<Value> = own.iter().map(|r| release_card(r, now)).collect();
+    let keep = zp::filters::Keep::now();
+    let cards: Vec<Value> = own.iter().filter(|r| keep.track(r, None)).map(|r| release_card(r, now)).collect();
     let section = json!({ "title": tr("releasesFollowed"), "items": cards });
     let rack = RackData::new(
         if cards.is_empty() {
@@ -955,18 +1088,7 @@ fn show_own(w: &AppWindow) {
 }
 
 fn show_releases(w: &AppWindow, res: Result<Value, String>) {
-    let sections = res.map(|v| sections_of(&v)).unwrap_or_default();
-    let n = ST.with(|s| s.borrow().racks.len());
-    if n > 1 {
-        ST.with(|s| s.borrow_mut().racks.truncate(1));
-        let m = racks();
-        while m.row_count() > 1 {
-            m.remove(m.row_count() - 1);
-        }
-    }
-    for s in &sections {
-        push_rack(w, RackData::new(kind_of(s, false), s));
-    }
+    patch(w, 1, &shelves_of("new-releases", &res.unwrap_or_default()));
     w.global::<Explore>().set_state(1);
 }
 
@@ -1215,7 +1337,11 @@ fn on_range(i: usize, from: usize, to: usize) {
 
 fn retry(w: &AppWindow) {
     let entry = ST.with(|s| s.borrow().entry.clone());
-    ST.with(|s| s.borrow_mut().pages.retain(|(e, _)| *e != entry));
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.pages.retain(|(e, _)| *e != entry);
+        s.mine_at = None;
+    });
     open(w, &entry);
 }
 

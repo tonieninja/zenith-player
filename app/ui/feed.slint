@@ -122,7 +122,7 @@ export component Chip inherits Rectangle {
             x: label.x + label.preferred-width + 4px;
             y: (parent.height - self.height) / 2;
             size: 14px;
-            source: @image-url("icons/chevron-right.svg");
+            source: Theme.chev-next;
             colorize: Theme.btn-ink(Theme.text-muted, false);
         }
     }
@@ -137,6 +137,7 @@ export component Arrow inherits Rectangle {
     in property <length> icon-size: 18px;
     in property <bool> enabled: true;
     in property <color> tint: Theme.text-primary;
+    in property <string> tip;
     callback clicked();
     property <bool> hover: ta.has-hover && enabled;
     property <float> s: hover && Theme.lifts ? 1.12 : 1;
@@ -170,6 +171,9 @@ export component Arrow inherits Rectangle {
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.tip;
+        accessible-action-default => { root.clicked(); }
         clicked => { root.clicked(); }
     }
 }
@@ -409,18 +413,21 @@ export component ShelfView inherits Rectangle {
             }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
-            icon: @image-url("icons/chevron-left.svg");
+            icon: Theme.chev-back;
+            tip: Tr.get("previousTrack", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.page(root.index, -1); }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
-            icon: @image-url("icons/chevron-right.svg");
+            icon: Theme.chev-next;
+            tip: Tr.get("nextTrack", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.page(root.index, 1); }
         }
         if root.can-hide: Arrow {
             icon: @image-url("icons/eye-off.svg");
             icon-size: 15px;
+            tip: Tr.get("hideShelf", Tr.rev);
             tint: Theme.text-muted;
             opacity: root.hover ? 1 : 0;
             clicked => { root.hide(root.index); }

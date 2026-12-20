@@ -2,6 +2,7 @@ pub mod ago;
 pub mod account;
 pub mod app_icon;
 pub mod appearance;
+pub mod artist_radio;
 pub mod blocklist;
 pub mod blur;
 pub mod brand;
@@ -19,6 +20,8 @@ pub fn filters_changed() {
     collection::refilter();
     results::refilter();
     home::refilter();
+    explore::refilter();
+    browse::refilter();
     library::refilter();
 }
 pub mod effects;
@@ -61,6 +64,8 @@ pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
 pub mod queue;
+pub mod recap;
+pub mod recs;
 pub mod remote;
 pub mod results;
 pub mod room;

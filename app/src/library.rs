@@ -418,7 +418,7 @@ fn merge_favorites(local: &[Value], account: &[Value]) -> Vec<Value> {
     out
 }
 
-fn guest_saved() -> Vec<Value> {
+pub fn guest_saved() -> Vec<Value> {
     let all: Value = zp::prefs::value(GUEST_KEY)
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default();
@@ -1564,7 +1564,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
     }
 }
 
-fn lib_track(t: &Value) -> Value {
+pub(crate) fn lib_track(t: &Value) -> Value {
     let tags: Vec<String> = t["tags"]
         .as_array()
         .into_iter()
@@ -1741,6 +1741,7 @@ pub fn collections() -> Vec<Value> {
 pub fn shelf_changed() {
     with_window(|w| {
         crate::sidebar::render(w);
+        crate::browse::sync_pin(w);
         if ST.with(|s| s.borrow().open) {
             render(w);
         }
