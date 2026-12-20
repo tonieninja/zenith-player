@@ -138,6 +138,10 @@ static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 pub fn restart() {
     RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+    quit();
+}
+
+pub fn quit() {
     zp::stop_engine();
     let _ = slint::quit_event_loop();
 }
@@ -218,6 +222,14 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
         }
         "zenith-release" => {
             crate::notices::release(w, payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-cast-failed" => {
+            crate::cast::load_failed(payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-releases" => {
+            crate::explore::releases_changed();
             true
         }
         "zenith-together" => {

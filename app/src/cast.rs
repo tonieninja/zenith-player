@@ -183,6 +183,12 @@ fn show(w: &AppWindow) {
     crate::player::poke();
 }
 
+pub fn load_failed(error: &str) {
+    let Some(device) = ST.with(|s| s.borrow().device.clone()) else { return };
+    let key = if error == "not castable" { "castNotCastable" } else { "castLoadFailed" };
+    crate::toast::push(&tr(key).replace("{device}", &device), crate::toast::Tone::Error);
+}
+
 fn on_status(s: &CastStatus) {
     let Some(w) = window() else { return };
     if s.conn == "closed" {

@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static HELD: AtomicBool = AtomicBool::new(false);
+static SCREEN: AtomicBool = AtomicBool::new(false);
 
 fn changed(flag: &AtomicBool, on: bool) -> bool {
     flag.swap(on, Ordering::SeqCst) != on
@@ -8,7 +9,13 @@ fn changed(flag: &AtomicBool, on: bool) -> bool {
 
 pub fn hold(on: bool) {
     if changed(&HELD, on) {
-        imp::send(on);
+        imp::send(false, on);
+    }
+}
+
+pub fn hold_screen(on: bool) {
+    if changed(&SCREEN, on) {
+        imp::send(true, on);
     }
 }
 
@@ -17,9 +24,35 @@ pub fn sleep_inhibit_web(on: bool) {
     hold(on);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 mod imp {
-    pub fn send(_on: bool) {}
+    pub fn send(_screen: bool, _on: bool) {}
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::process::{Child, Command};
+    use std::sync::Mutex;
+
+    static AWAKE: Mutex<Option<Child>> = Mutex::new(None);
+
+    pub fn send(screen: bool, on: bool) {
+        if !screen {
+            return;
+        }
+        let mut held = AWAKE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(mut child) = held.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if on {
+            let pid = std::process::id().to_string();
+            *held = Command::new("/usr/bin/caffeinate")
+                .args(["-d", "-w", &pid])
+                .spawn()
+                .ok();
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -31,14 +64,14 @@ mod imp {
     use zbus::zvariant::{OwnedFd, OwnedObjectPath, Value};
 
     const PORTAL: &str = "org.freedesktop.portal.Desktop";
-    const INHIBIT_SUSPEND: u32 = 4;
+    const INHIBIT: [u32; 2] = [4, 4 | 8];
 
     enum Held {
         Portal(Connection, OwnedObjectPath),
         Logind(#[allow(dead_code)] OwnedFd),
     }
 
-    fn portal() -> zbus::Result<Held> {
+    fn portal(screen: bool) -> zbus::Result<Held> {
         let conn = Connection::session()?;
         let mut opts: HashMap<&str, Value> = HashMap::new();
         opts.insert("reason", Value::from("Playing music"));
@@ -47,7 +80,7 @@ mod imp {
             "/org/freedesktop/portal/desktop",
             Some("org.freedesktop.portal.Inhibit"),
             "Inhibit",
-            &("", INHIBIT_SUSPEND, opts),
+            &("", INHIBIT[screen as usize], opts),
         )?;
         let handle: OwnedObjectPath = reply.body().deserialize()?;
         Ok(Held::Portal(conn, handle))
@@ -78,17 +111,18 @@ mod imp {
         }
     }
 
-    pub fn send(on: bool) {
-        static TX: OnceLock<Mutex<Sender<bool>>> = OnceLock::new();
+    pub fn send(screen: bool, on: bool) {
+        static TX: OnceLock<Mutex<Sender<(bool, bool)>>> = OnceLock::new();
         let tx = TX.get_or_init(|| {
-            let (tx, rx) = channel::<bool>();
+            let (tx, rx) = channel::<(bool, bool)>();
             let _ = std::thread::Builder::new()
                 .name("zenith-inhibit".into())
                 .spawn(move || {
-                    let mut held: Option<Held> = None;
-                    for on in rx {
+                    let mut both: [Option<Held>; 2] = [None, None];
+                    for (screen, on) in rx {
+                        let held = &mut both[screen as usize];
                         if on && held.is_none() {
-                            held = portal()
+                            *held = portal(screen)
                                 .or_else(|_| logind())
                                 .map_err(|e| {
                                     crate::diag::warn(format!("[zenith] sleep inhibit: {e}"))
@@ -104,7 +138,7 @@ mod imp {
             Mutex::new(tx)
         });
         if let Ok(tx) = tx.lock() {
-            let _ = tx.send(on);
+            let _ = tx.send((screen, on));
         }
     }
 }

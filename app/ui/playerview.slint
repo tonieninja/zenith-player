@@ -1,3 +1,4 @@
+import { LyricRail } from "rail.slint";
 import { Theme } from "theme.slint";
 import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
@@ -1332,6 +1333,12 @@ export component PlayerView inherits Rectangle {
                     }
                 }
             }
+        }
+        if Lyrics.state == 1 && !Lyrics.asking: LyricRail {
+            x: 0;
+            y: parent.top;
+            width: parent.width - 6px;
+            height: parent.height - parent.top;
         }
         if Lyrics.state == 1 && !Lyrics.asking: TouchArea {
             x: 0;

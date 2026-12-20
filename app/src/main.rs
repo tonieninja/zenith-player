@@ -3,7 +3,6 @@
 use slint::ComponentHandle;
 use zenith::engine;
 #[cfg(windows)]
-use zenith::theme::Tokens;
 use zenith::ui::AppWindow;
 
 #[cfg(windows)]
@@ -49,8 +48,8 @@ fn shot_on_start(window: &AppWindow) {
     });
 }
 
-#[cfg(windows)]
-fn lyrics_demo(window: &AppWindow, t: &Tokens) {
+#[cfg(all(windows, not(feature = "soft-rail")))]
+fn lyrics_demo(window: &AppWindow, t: &zenith::theme::Tokens) {
     if std::env::var("ZENITH_LYRICS_DEMO").is_err() {
         return;
     }
@@ -71,7 +70,7 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             content * 0.4 * scale,
             (lh - 52.0 - bar - 90.0) * scale,
         ];
-        let style = zenith::lyrics::Style {
+        let style = zenith::lyricsheet::Style {
             font: (lw * 0.0215).clamp(18.0, 26.0),
             boost: 0.0,
             text: {
@@ -81,7 +80,7 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             ink: [t.ink.r, t.ink.g, t.ink.b],
             glow: [t.accent_2.r, t.accent_2.g, t.accent_2.b, 0.28],
             shade: t.shade,
-            karaoke: false,
+            karaoke: true,
             glows: true,
             dim: None,
         };
@@ -99,7 +98,15 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
                 ..Default::default()
             })
             .collect();
-        if let Err(e) = rail.set_lines(lines).and_then(|_| rail.set_active(Some(1))) {
+        let timing = (0..30)
+            .map(|n| zenith::karaoke::Timing {
+                start: f64::from(n) * 2.0,
+                end: f64::from(n + 1) * 2.0,
+                words: vec![(0.0, 0), (0.5, 6), (0.8, 13), (1.6, 19)],
+            })
+            .collect();
+        let made = rail.set_clock(2.0, 1.0).and_then(|_| rail.set_lines(lines, timing, Some(1)));
+        if let Err(e) = made {
             return eprintln!("wiersze: {e}");
         }
         let rail = std::rc::Rc::new(std::cell::RefCell::new(rail));
@@ -110,7 +117,9 @@ fn lyrics_demo(window: &AppWindow, t: &Tokens) {
             std::time::Duration::from_secs(2),
             move || {
                 idx.set((idx.get() + 1) % 30);
-                let _ = rail.borrow_mut().set_active(Some(idx.get()));
+                let mut rail = rail.borrow_mut();
+                let _ = rail.set_clock(idx.get() as f64 * 2.0, 1.0);
+                let _ = rail.set_active(Some(idx.get()));
             },
         );
         std::mem::forget(timer);
@@ -181,23 +190,19 @@ fn resume() {
     }
 }
 
-fn quit() {
-    zenith_player_lib::stop_engine();
-    let _ = slint::quit_event_loop();
-}
-
 fn close(window: &AppWindow, tray: bool) {
     zenith::place::save(window);
     if tray && zenith_player_lib::prefs::plugin_flag("system-tray").unwrap_or(true) {
         let _ = window.hide();
         engine::set_visible(false);
     } else {
-        quit();
+        zenith::shell::quit();
     }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
-    if zenith_player_lib::run_child() {
+    zenith::harden::start();
+    if zenith_player_lib::run_child() || zenith::potoken::run_child() {
         return Ok(());
     }
     zenith_player_lib::prepare(engine::ID);
@@ -224,6 +229,9 @@ fn main() -> Result<(), slint::PlatformError> {
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
+    zenith_player_lib::potoken::start();
+    zenith_player_lib::ytdlp::start();
+    zenith_player_lib::backup_start();
     zenith::account::boot();
     zenith::update::boot();
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
@@ -286,7 +294,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::queue::install(&window);
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
-    let tray = zenith::tray::install(&window, quit);
+    let tray = zenith::tray::install(&window, zenith::shell::quit);
     zenith::hotkeys::install(engine::ID);
     zenith::player::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
     zenith::effects::install(&window, std::env::var_os("ZENITH_PLAY").is_some());
@@ -315,10 +323,16 @@ fn main() -> Result<(), slint::PlatformError> {
     #[cfg(windows)]
     {
         zenith::chrome::install(&window);
-        lyrics_demo(&window, &Tokens::dark(None));
+        #[cfg(not(feature = "soft-rail"))]
+        lyrics_demo(&window, &zenith::theme::Tokens::dark(None));
     }
     let out = slint::run_event_loop_until_quit();
-    if zenith::shell::restarting() {
+    let updating = zenith_player_lib::updater::waiting().is_some();
+    if updating && zenith::shell::restarting() {
+        zenith_player_lib::updater::relaunch();
+    }
+    zenith_player_lib::updater::apply_on_exit();
+    if zenith::shell::restarting() && !updating {
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe)
                 .args(std::env::args_os().skip(1))

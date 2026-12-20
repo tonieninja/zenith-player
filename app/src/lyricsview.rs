@@ -120,9 +120,7 @@ struct St {
     asking: bool,
     area: [f32; 4],
     offset_ms: i64,
-    #[cfg_attr(not(windows), allow(dead_code))]
     hover_y: Option<f32>,
-    #[cfg(windows)]
     rail: Option<crate::lyrics::Rail>,
 }
 
@@ -130,9 +128,7 @@ thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
     static NEXT: Timer = Timer::default();
-    #[cfg(windows)]
     static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    #[cfg(windows)]
     static AGAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -159,7 +155,6 @@ impl St {
         all.get(i)?.clone()
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
     fn verses(&self) -> Vec<Verse> {
         let mut out = self.lines.clone();
         for (i, v) in out.iter_mut().enumerate() {
@@ -269,7 +264,6 @@ pub fn install(w: &AppWindow) {
         });
     });
     l.on_pick(|y| with_window(|w| pick(w, y)));
-    #[cfg(windows)]
     {
         l.on_hover(|y| {
             ST.with(|s| s.borrow_mut().hover_y = (y >= 0.0).then_some(y));
@@ -476,7 +470,6 @@ fn tool(w: &AppWindow, name: &str) {
     }
 }
 
-#[cfg(windows)]
 fn pick(w: &AppWindow, y: f32) {
     let k = w.window().scale_factor();
     let hit = ST.with(|s| {
@@ -489,9 +482,6 @@ fn pick(w: &AppWindow, y: f32) {
         crate::player::poke();
     }
 }
-
-#[cfg(not(windows))]
-fn pick(_: &AppWindow, _: f32) {}
 
 pub fn on_tick(w: &AppWindow, track: &Value) {
     let id = track["id"].as_str().unwrap_or("").to_string();
@@ -870,7 +860,6 @@ fn sync(w: &AppWindow) {
         s.idx = idx;
         (idx, changed, until_change(&s.times, t, idx))
     });
-    #[cfg(windows)]
     with_rail(w, |r, _| {
         r.set_clock(t, rate)?;
         if changed {
@@ -878,8 +867,6 @@ fn sync(w: &AppWindow) {
         }
         Ok(())
     });
-    #[cfg(not(windows))]
-    let _ = (changed, idx, rate);
     crate::mini::lyrics_tick();
     crate::overlay::lyrics_tick();
     let playing = !snap.paused && snap.has_source;
@@ -898,7 +885,6 @@ fn sync(w: &AppWindow) {
     });
 }
 
-#[cfg(windows)]
 fn guarded(w: &AppWindow, f: impl FnOnce()) {
     if BUSY.with(|b| b.replace(true)) {
         AGAIN.with(|a| a.set(true));
@@ -911,15 +897,13 @@ fn guarded(w: &AppWindow, f: impl FnOnce()) {
     BUSY.with(|b| b.set(false));
 }
 
-#[cfg(windows)]
 fn rebuild(w: &AppWindow) {
     guarded(w, || build(w));
 }
 
-#[cfg(windows)]
 fn with_rail(
     w: &AppWindow,
-    f: impl FnOnce(&mut crate::lyrics::Rail, f32) -> windows::core::Result<()>,
+    f: impl FnOnce(&mut crate::lyrics::Rail, f32) -> crate::lyrics::Result<()>,
 ) {
     let k = w.window().scale_factor();
     guarded(w, || {
@@ -935,7 +919,6 @@ fn with_rail(
     thumb(w);
 }
 
-#[cfg(windows)]
 fn build(w: &AppWindow) {
     let (area, state, asking) = ST.with(|s| {
         let s = s.borrow();
@@ -946,18 +929,12 @@ fn build(w: &AppWindow) {
     if area[2] <= 0.0 || area[3] <= 0.0 || state != 1 || asking {
         if old.is_some() {
             drop(old);
-            crate::layers::windows::existing().map(|c| c.commit());
+            crate::lyrics::flush();
         }
         return;
     }
+    let fresh = old.is_none();
     drop(old);
-    let Some(h) = crate::chrome::hwnd_of(w) else {
-        return;
-    };
-    let comp = match crate::layers::windows::shared(h) {
-        Ok(c) => c,
-        Err(e) => return zp::diag::warn(format!("[native] kompozytor: {e}")),
-    };
     let k = w.window().scale_factor();
     let vw = w.window().size().to_logical(k).width;
     let theme = w.global::<Theme>();
@@ -970,7 +947,7 @@ fn build(w: &AppWindow) {
         ]
     };
     let accent = unit(theme.get_accent_2());
-    let style = crate::lyrics::Style {
+    let style = crate::lyricsheet::Style {
         font: font(vw, 0.0215, 18.0, 26.0),
         boost: theme.get_text_boost(),
         text: rgb(theme.get_text_strong()),
@@ -993,24 +970,24 @@ fn build(w: &AppWindow) {
         (s.verses(), s.timing.clone(), s.idx)
     });
     let (t, rate) = clock(&headless::shown_snapshot());
-    let rail = crate::lyrics::Rail::new(comp, h, rect, k, style).and_then(|mut r| {
-        r.set_lines(lines)?;
-        r.set_timing(timing);
+    let rail = crate::lyrics::Rail::open(w, rect, k, style).and_then(|mut r| {
         r.set_clock(t, rate)?;
-        r.set_active(idx)?;
+        r.set_lines(lines, timing, idx)?;
+        if fresh {
+            r.enter()?;
+        }
         Ok(r)
     });
     match rail {
         Ok(r) => ST.with(|s| s.borrow_mut().rail = Some(r)),
         Err(e) => {
-            crate::layers::windows::existing().map(|c| c.commit());
+            crate::lyrics::flush();
             zp::diag::warn(format!("[native] szyna tekstu: {e}"));
         }
     }
     thumb(w);
 }
 
-#[cfg(windows)]
 fn thumb(w: &AppWindow) {
     let k = w.window().scale_factor();
     let (total, top, h) = ST.with(|s| {
@@ -1026,9 +1003,6 @@ fn thumb(w: &AppWindow) {
     l.set_thumb_h(h * h / total);
     l.set_thumb_y(top * h / total);
 }
-
-#[cfg(not(windows))]
-fn rebuild(_: &AppWindow) {}
 
 #[cfg(test)]
 mod tests {

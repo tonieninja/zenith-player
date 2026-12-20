@@ -139,7 +139,9 @@ fn awake(want: bool) {
         }
     }
     #[cfg(not(windows))]
-    let _ = changed;
+    if changed {
+        zenith_player_lib::sleep_inhibit::hold_screen(want);
+    }
 }
 
 fn clock(w: &AppWindow) {
@@ -169,7 +171,11 @@ fn now_text() -> String {
 
 #[cfg(not(windows))]
 fn now_text() -> String {
-    String::new()
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let mins = (now + crate::ago::local_offset()).rem_euclid(86_400) / 60;
+    format!("{}:{:02}", mins / 60, mins % 60)
 }
 
 #[cfg(windows)]

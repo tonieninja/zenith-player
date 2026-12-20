@@ -1,10 +1,13 @@
+use std::time::Instant;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ease {
     Linear,
     Css(f64, f64, f64, f64),
+    Spring(f64),
 }
 
-pub const SLIDE: Ease = Ease::Css(0.22, 1.0, 0.36, 1.0);
+const STIFF: f64 = 10.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Step {
@@ -13,6 +16,52 @@ pub struct Step {
     pub from: f32,
     pub to: f32,
     pub ease: Ease,
+}
+
+impl Step {
+    pub fn value(&self, t: f64) -> f32 {
+        let x = if self.secs > 0.0 { ((t - self.at) / self.secs).clamp(0.0, 1.0) } else { 1.0 };
+        if x >= 1.0 {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * self.ease.at(x) as f32
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Anim {
+    step: Step,
+    start: Instant,
+}
+
+impl Anim {
+    pub fn still(v: f32) -> Self {
+        let step = Step { at: 0.0, secs: 0.0, from: v, to: v, ease: Ease::Linear };
+        Anim { step, start: Instant::now() }
+    }
+
+    pub fn to(&self) -> f32 {
+        self.step.to
+    }
+
+    pub fn now(&self) -> f32 {
+        self.step.value(self.start.elapsed().as_secs_f64())
+    }
+
+    pub fn go(&mut self, to: f32, wait: f64, secs: f64) -> Option<Step> {
+        (to != self.step.to).then(|| self.go_from(self.now(), to, wait, secs))
+    }
+
+    pub fn go_from(&mut self, from: f32, to: f32, wait: f64, secs: f64) -> Step {
+        let t = self.start.elapsed().as_secs_f64();
+        let speed = f64::from(self.step.value(t + 1e-3) - self.step.value(t - 1e-3)) / 2e-3;
+        let way = f64::from(to - from);
+        let v = if way.abs() > 1e-6 { speed * secs / way } else { 0.0 };
+        let at = if v == 0.0 { wait } else { 0.0 };
+        self.step = Step { at, secs, from, to, ease: Ease::Spring(v) };
+        self.start = Instant::now();
+        self.step
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,14 +102,18 @@ impl Ease {
         match self {
             Ease::Linear => x,
             Ease::Css(x1, y1, x2, y2) => css_bezier(x1, y1, x2, y2, x),
+            Ease::Spring(v) => 1.0 - (1.0 + (STIFF - v) * x) * (-STIFF * x).exp(),
         }
     }
 }
 
-const PIECES: usize = 12;
+const PIECES: usize = 24;
 
 pub fn cubics(steps: &[Step]) -> Vec<Cubic> {
     let mut out = Vec::new();
+    if let Some(s) = steps.first().filter(|s| s.at > 0.0) {
+        out.push(Cubic { at: 0.0, a: s.from, b: 0.0, c: 0.0, d: 0.0 });
+    }
     for s in steps {
         let d = f64::from(s.to - s.from);
         if s.ease == Ease::Linear || s.secs <= 0.0 {
@@ -125,22 +178,34 @@ mod tests {
             secs: 0.52,
             from: 0.0,
             to: -300.0,
-            ease: SLIDE,
+            ease: Ease::Css(0.22, 1.0, 0.36, 1.0),
         };
-        let parts = cubics(&[step]);
-        let value = |t: f64| {
-            let p = parts.iter().rev().find(|p| p.at <= t).unwrap();
-            p.value(t)
-        };
-        for i in 0..=100 {
-            let x = i as f64 / 100.0;
-            let want = -300.0 * css_bezier(0.22, 1.0, 0.36, 1.0, x);
-            let got = value(2.0 + x * 0.52);
-            assert!(
-                (f64::from(got) - want).abs() < 0.6,
-                "x={x} want {want} got {got}"
-            );
+        for ease in [step.ease, Ease::Spring(0.0), Ease::Spring(-6.0)] {
+            let step = Step { ease, ..step };
+            let parts = cubics(&[step]);
+            let value = |t: f64| parts.iter().rev().find(|p| p.at <= t).unwrap().value(t);
+            for i in 0..=100 {
+                let t = 2.0 + f64::from(i) / 100.0 * 0.52;
+                let (got, want) = (value(t), step.value(t));
+                assert!((got - want).abs() < 0.3, "{ease:?} t={t} want {want} got {got}");
+            }
+            assert_eq!((value(0.0), value(1.9), value(5.0)), (0.0, 0.0, -300.0));
         }
-        assert_eq!(value(5.0), -300.0);
+    }
+
+    #[test]
+    fn an_interrupted_spring_keeps_its_place_and_speed() {
+        let mut a = Anim::still(0.0);
+        assert_eq!(a.go(0.0, 0.0, 0.8).map(|s| s.to), None);
+        assert_eq!(a.go(100.0, 0.05, 0.8).map(|s| s.at), Some(0.05), "stojąca wartość może poczekać");
+        a.start -= std::time::Duration::from_millis(200);
+        let t = a.start.elapsed().as_secs_f64();
+        let (was, speed) = (a.step.value(t), (a.step.value(t + 1e-3) - a.step.value(t - 1e-3)) / 2e-3);
+        let s = a.go(-50.0, 0.05, 0.8).unwrap();
+        assert_eq!(s.at, 0.0);
+        assert!((s.from - was).abs() < 2.0 && speed > 50.0);
+        let after = (s.value(1e-3) - s.value(0.0)) / 1e-3;
+        assert!((after - speed).abs() < speed * 0.1, "przed {speed}, po {after}");
+        assert_eq!(s.value(0.8), -50.0);
     }
 }
