@@ -15,3 +15,10 @@ export global Nav {
     in property <bool> in-favorites;
     callback go(string);
 }
+
+export global Keys {
+    callback press(string, bool, bool, bool, bool, bool) -> bool;
+    in-out property <int> home-rev;
+    in property <int> find-rev;
+    in property <string> find-in;
+}

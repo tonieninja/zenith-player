@@ -476,7 +476,7 @@ fn fmt_total(sec: f64) -> String {
     }
 }
 
-fn format_bytes(n: u64) -> String {
+pub fn format_bytes(n: u64) -> String {
     let f = n as f64;
     match n {
         0..=1023 => format!("{n} B"),
@@ -1298,6 +1298,17 @@ pub fn open(w: &AppWindow, entry: &str) {
     let lib = w.global::<Lib>();
     lib.set_top_rev(lib.get_top_rev() + 1);
     load(w);
+}
+
+pub fn account_changed() {
+    let open = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.expired = false;
+        s.open
+    });
+    if open {
+        with_window(load);
+    }
 }
 
 pub fn hide() {

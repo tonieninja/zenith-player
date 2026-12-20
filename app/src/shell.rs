@@ -154,8 +154,21 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             crate::settings::on_scan(payload);
             true
         }
-        "zenith-tray-action" if payload.as_str() == Some("like") => {
-            crate::favorites::toggle();
+        "zenith-tray-action"
+            if matches!(
+                payload.as_str(),
+                Some("like" | "dislike" | "toggle-shuffle" | "cycle-loop")
+            ) =>
+        {
+            crate::keys::run(w, payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-karaoke" => {
+            crate::vocals::on_event(payload);
+            true
+        }
+        "zenith-api-cmd" => {
+            crate::remote::command(w, payload);
             true
         }
         _ => false,

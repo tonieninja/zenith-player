@@ -8,6 +8,14 @@ thread_local! {
     static TRAY: RefCell<Option<(Tray, slint::Timer)>> = const { RefCell::new(None) };
 }
 
+pub fn set_icon(img: slint::Image) {
+    TRAY.with(|t| {
+        if let Some((tray, _)) = t.borrow().as_ref() {
+            tray.set_own_icon(img);
+        }
+    });
+}
+
 fn menu_text(s: &str) -> slint::SharedString {
     if cfg!(windows) {
         s.replace('&', "&&").into()

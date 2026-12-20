@@ -1014,21 +1014,29 @@ pub async fn like_status_native(video_id: String) -> Option<&'static str> {
     like_of(&ctx, &video_id).await.ok().flatten()
 }
 
-static RATE_WANT: Mutex<BTreeMap<String, bool>> = Mutex::new(BTreeMap::new());
+static RATE_WANT: Mutex<BTreeMap<String, &'static str>> = Mutex::new(BTreeMap::new());
 static RATE_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub fn rate_native(
     video_id: String,
     like: bool,
 ) -> impl std::future::Future<Output = Result<(), String>> {
+    rate_status_native(video_id, if like { "LIKE" } else { "INDIFFERENT" })
+}
+
+pub fn rate_status_native(
+    video_id: String,
+    status: &'static str,
+) -> impl std::future::Future<Output = Result<(), String>> {
     let real = is_video_id(&video_id) && native_signed_in();
-    let wants =
-        move |id: &str| RATE_WANT.lock().unwrap_or_else(|e| e.into_inner()).get(id) == Some(&like);
+    let wants = move |id: &str| {
+        RATE_WANT.lock().unwrap_or_else(|e| e.into_inner()).get(id) == Some(&status)
+    };
     if real {
         RATE_WANT
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(video_id.clone(), like);
+            .insert(video_id.clone(), status);
     }
     async move {
         if !real {
@@ -1039,7 +1047,11 @@ pub fn rate_native(
             return Ok(());
         }
         let ctx = Ctx::with_cookie(&native_lang(), crate::ytm_api::resolve_cookies_public())?;
-        let endpoint = if like { "like/like" } else { "like/removelike" };
+        let endpoint = match status {
+            "LIKE" => "like/like",
+            "DISLIKE" => "like/dislike",
+            _ => "like/removelike",
+        };
         let res = change(&ctx, endpoint, json!({ "target": { "videoId": video_id } })).await;
         if wants(&video_id) {
             RATE_WANT

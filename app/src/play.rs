@@ -97,7 +97,7 @@ fn start(queue: Vec<Value>, at: usize, from: Option<String>, original: Option<Ve
     if original.is_some() {
         headless::set_plan_value("shuffle", Value::from(true));
     }
-    ORIGINAL.with(|o| *o.borrow_mut() = original);
+    keep_original(original);
     crate::player::poke();
     with_window(crate::playerview::open);
 }
@@ -190,11 +190,13 @@ fn unshuffle(all: &[Value], at0: usize, original: &[Value]) -> (Vec<Value>, usiz
 
 pub fn toggle_shuffle() {
     let on = headless::plan_value("shuffle").as_bool().unwrap_or(false);
+    let saved = headless::plan_value("unshuffled");
     let original = ORIGINAL.with(|o| o.borrow_mut().take());
     let next = headless::with_queue(|q, i| match (q.is_empty(), on) {
         (true, _) => None,
         (_, true) => Some((
             original
+                .or_else(|| from_ids(q, &saved))
                 .filter(|o| !o.is_empty())
                 .map(|o| unshuffle(q, i, &o)),
             None,
@@ -202,12 +204,38 @@ pub fn toggle_shuffle() {
         (_, false) => Some((Some((shuffle_upcoming(q, i), 0)), Some(q.to_vec()))),
     });
     let Some((order, keep)) = next else { return };
-    ORIGINAL.with(|o| *o.borrow_mut() = keep);
+    keep_original(keep);
     if let Some((queue, at)) = order {
         headless::reorder_queue(queue, at);
     }
     headless::set_plan_value("shuffle", Value::from(!on));
     crate::player::poke();
+}
+
+fn keep_original(original: Option<Vec<Value>>) {
+    let ids = original.as_ref().map_or(Value::Null, |o| {
+        o.iter()
+            .filter_map(|t| t["id"].as_str())
+            .map(Value::from)
+            .collect()
+    });
+    headless::set_plan_value("unshuffled", ids);
+    ORIGINAL.with(|o| *o.borrow_mut() = original);
+}
+
+fn from_ids(queue: &[Value], ids: &Value) -> Option<Vec<Value>> {
+    let list: Vec<Value> = ids
+        .as_array()?
+        .iter()
+        .filter_map(|id| queue.iter().find(|t| t["id"] == *id).cloned())
+        .collect();
+    (!list.is_empty()).then_some(list)
+}
+
+pub fn forget_shuffle() {
+    if headless::plan_value("shuffle").as_bool() == Some(true) {
+        toggle_shuffle();
+    }
 }
 
 pub fn collection(card: Value, shuffle: bool) {
@@ -308,7 +336,7 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
     tracks(&first, &list, Some(&name));
     if shuffle {
         headless::set_plan_value("shuffle", Value::from(true));
-        ORIGINAL.with(|o| *o.borrow_mut() = Some(top));
+        keep_original(Some(top));
     }
 }
 

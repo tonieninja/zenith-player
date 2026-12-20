@@ -80,7 +80,8 @@ pub fn began() {
     let s = snapshot();
     let rate = with(|st| st.rate).unwrap_or(1.0).max(0.1);
     h(|h| h.started_ms = crate::db::now_ms() - (s.t / rate * 1000.0) as i64);
-    plugins::began(&h(|h| h.plan["queue"][i].clone()), !s.paused);
+    let (track, from) = h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
+    plugins::began(&track, !s.paused, from.as_str());
     if resume && (s.ended || !s.has_source) {
         spawn_once(start_index(i, 0.0, None));
     }
@@ -142,7 +143,8 @@ fn mark_started(i: usize, listened: f64) {
         h.prefetched_for = None;
         h.tail = None;
     });
-    plugins::track_started(&h(|h| h.plan["queue"][i].clone()));
+    let (track, from) = h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
+    plugins::track_started(&track, from.as_str());
     save_state();
     announce(true);
     extend_radio();

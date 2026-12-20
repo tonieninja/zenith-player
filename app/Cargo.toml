@@ -21,10 +21,14 @@ tokio = { version = "1", features = ["time"] }
 arboard = { version = "=3.7.0", default-features = false }
 open = "=5.4.5"
 unicode-normalization = "0.1"
+wry = { version = "=0.58.2", default-features = false, features = ["os-webview"] }
 zenith-player = { path = "../src-tauri", default-features = false, features = ["dialog-gtk"] }
 
 [build-dependencies]
 slint-build = "=1.19.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

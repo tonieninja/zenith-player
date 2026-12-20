@@ -39,7 +39,8 @@ pub(super) fn extend_radio() {
             }
         };
         let mut picked = smart_pick(&seed, found, &cfg);
-        if cfg["hideExplicit"] == true {
+        let native = crate::native_audio::is_headless();
+        if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
             picked = crate::innertube::without_explicit(picked).await;
         }
         RADIO_BUSY.store(false, Ordering::SeqCst);
@@ -74,7 +75,11 @@ pub(super) fn smart_pick(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Va
             .filter_map(|t| t["id"].as_str().map(str::to_string))
             .collect()
     });
-    let blocked: Vec<String> = serde_json::from_value(cfg["blocked"].clone()).unwrap_or_default();
+    let mut blocked: Vec<String> =
+        serde_json::from_value(cfg["blocked"].clone()).unwrap_or_default();
+    if crate::native_audio::is_headless() && crate::prefs::plugin_on("block-artists") {
+        blocked.extend(crate::filters::blocked());
+    }
     let ids = crate::db::smart_queue(
         cand(seed),
         found.iter().map(cand).collect(),

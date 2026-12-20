@@ -17,7 +17,7 @@ pub fn start(log_dir: &Path) {
         .name("zenith-crash-send".into())
         .spawn(move || {
             std::thread::sleep(Duration::from_secs(20));
-            if crate::prefs::value(PREF).as_deref() == Some("false")
+            if matches!(crate::prefs::value(PREF).as_deref(), Some("false" | "0"))
                 || crate::native_audio::is_private()
             {
                 return;

@@ -357,6 +357,10 @@ pub fn url() -> Option<tauri::Url> {
         .and_then(|p| format!("http://127.0.0.1:{p}").parse().ok())
 }
 
+pub fn url_text() -> Option<String> {
+    url().map(|u| u.to_string())
+}
+
 pub fn through<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     b: tauri::WebviewWindowBuilder<'a, R, M>,
 ) -> tauri::WebviewWindowBuilder<'a, R, M> {

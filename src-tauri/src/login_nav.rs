@@ -80,6 +80,14 @@ pub fn decide(url: &url::Url) -> NavDecision {
     }
 }
 
+pub fn decide_str(url: &str) -> NavDecision {
+    url::Url::parse(url).map_or(NavDecision::Block, |u| decide(&u))
+}
+
+pub fn is_finish_str(url: &str) -> bool {
+    url::Url::parse(url).is_ok_and(|u| is_finish_page(&u))
+}
+
 pub fn is_finish_page(url: &url::Url) -> bool {
     if url.scheme() != "https" {
         return false;

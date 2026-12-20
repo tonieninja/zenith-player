@@ -272,7 +272,7 @@ pub fn poke() {
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
 }
 
-fn on_action(a: &str) {
+pub fn on_action(a: &str) {
     match a {
         "toggle-play" | "next" | "prev" | "mute" => {
             zp::tray_action(a);
@@ -356,6 +356,10 @@ fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
         na::set_sleep_native(v);
         poke();
     });
+}
+
+pub fn step_volume(by: f64) {
+    set_volume(na::master_volume() + by, true);
 }
 
 fn set_volume(v: f64, commit: bool) {

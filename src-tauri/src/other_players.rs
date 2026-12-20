@@ -14,10 +14,10 @@ const KEEP_FAILED: usize = 50;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Player {
-    app: String,
-    name: String,
-    title: String,
-    artist: String,
+    pub app: String,
+    pub name: String,
+    pub title: String,
+    pub artist: String,
     album: String,
     length: f64,
     at: f64,

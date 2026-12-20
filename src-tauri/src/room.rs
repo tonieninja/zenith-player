@@ -295,10 +295,11 @@ pub fn broadcast_headless(st: &serde_json::Value) {
     let Some(room) = guard.as_mut() else {
         return;
     };
-    let (Some(host), Some(id)) = (
-        room.state.as_ref().map(|s| s.host_id.clone()),
-        st["track"]["id"].as_str(),
-    ) else {
+    let host = room
+        .state
+        .as_ref()
+        .map_or_else(|| "zenith".to_string(), |s| s.host_id.clone());
+    let Some(id) = st["track"]["id"].as_str() else {
         return;
     };
     let text = |k: &str| st["track"][k].as_str().unwrap_or("").to_string();

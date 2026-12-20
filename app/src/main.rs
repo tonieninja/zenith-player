@@ -146,7 +146,7 @@ fn start_queue() {
                 .collect();
             headless::set_plan(serde_json::json!({ "queue": queue, "index": 0, "playing": true }));
         }
-        Err(_) => headless::resume_saved(),
+        Err(_) => resume(),
     }
     na::set_headless(true);
     if let Ok(log) = std::env::var("ZENITH_PLAY_LOG") {
@@ -155,6 +155,29 @@ fn start_queue() {
             let _ = std::fs::write(&log, format!("{t:.1}"));
             std::thread::sleep(std::time::Duration::from_secs(1));
         });
+    }
+}
+
+fn resume() {
+    use zenith_player_lib::native_audio::headless;
+    let keeps = |key: &str| zenith::plugin_opts::flag(key, true);
+    if keeps("zenith_remember_queue") {
+        if let Some(was) = headless::resume_saved() {
+            if !keeps("zenith_remember_shuffle") {
+                zenith::play::forget_shuffle();
+            }
+            let play = match zenith_player_lib::prefs::value("zenith_queue_start").as_deref() {
+                Some("play") => true,
+                Some("pause") => false,
+                _ => was,
+            };
+            if play {
+                headless::action("toggle-play");
+            }
+        }
+    }
+    if !keeps("zenith_remember_loop") {
+        headless::set_plan_value("loopMode", "off".into());
     }
 }
 
@@ -199,10 +222,14 @@ fn main() -> Result<(), slint::PlatformError> {
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
+    zenith::account::boot();
+    zenith::update::boot();
     i_slint_backend_winit::set_zoom(zenith::settings::saved_zoom());
     let tokens = zenith::appearance::install(&window);
     zenith::app_icon::install(&window);
     zenith::shell::install(&window);
+    zenith::keys::install(&window);
+    zenith::settings::apply_panel_gap(&window);
     zenith::home::install(&window);
     zenith::explore::install(&window);
     zenith::playerview::install(&window);
@@ -218,7 +245,10 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::menu::install(&window);
     zenith::toast::install(&window);
     zenith::settings::install(&window);
+    zenith::settings::install_license(&window);
+    zenith::onboarding::install(&window);
     zenith::settings::start_local_api();
+    zenith::remote::boot();
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
     if let Some(view) = std::env::var("ZENITH_VIEW")
