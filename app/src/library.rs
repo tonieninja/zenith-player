@@ -3,7 +3,7 @@ use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -40,6 +40,7 @@ const OVERSCAN: f32 = 400.0;
 const KEEP: usize = 40;
 const FIRST_ROWS: u32 = 200;
 const LOCAL_PAGE: u32 = 5000;
+const KEPT: usize = 300;
 static REQ: AtomicU64 = AtomicU64::new(0);
 
 fn is_own(cat: &str) -> bool {
@@ -1315,9 +1316,40 @@ pub fn open(w: &AppWindow, entry: &str) {
     load(w);
 }
 
-pub fn account_changed() {
+pub fn session_expired() {
+    forget_cats();
     let open = ST.with(|s| {
         let mut s = s.borrow_mut();
+        s.authed = false;
+        s.expired = true;
+        s.loading = false;
+        if !is_own(&s.cat) {
+            s.sections.clear();
+        }
+        s.open
+    });
+    if open {
+        with_window(render);
+    }
+}
+
+pub fn scanned() {
+    if ST.with(|s| s.borrow().cat == "local") {
+        reload();
+    }
+}
+
+pub fn uploads_changed() {
+    if ST.with(|s| s.borrow().cat.starts_with("upload")) {
+        reload();
+    }
+}
+
+pub fn account_changed() {
+    forget_cats();
+    let open = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.req += 1;
         s.expired = false;
         s.open
     });
@@ -1640,49 +1672,111 @@ fn count_items(v: &Value) -> usize {
     v.as_array().into_iter().flatten().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum()
 }
 
+thread_local! {
+    static CACHE: RefCell<HashMap<(String, String), Box<str>>> = RefCell::default();
+    static EPOCH: Cell<u32> = const { Cell::new(0) };
+}
+
+fn forget_cats() {
+    CACHE.with(|c| c.borrow_mut().clear());
+    EPOCH.set(EPOCH.get() + 1);
+}
+
+fn remember_cat(cat: &str, v: &Value) {
+    let head: Vec<Value> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|sec| {
+            let mut head = sec.clone();
+            if let Some(items) = head["items"].as_array_mut() {
+                items.truncate(KEPT);
+            }
+            head
+        })
+        .collect();
+    let text = Value::Array(head).to_string().into_boxed_str();
+    CACHE.with(|c| c.borrow_mut().insert((zp::innertube::native_lang(), cat.into()), text));
+}
+
+fn remembered(cat: &str) -> Option<Vec<Value>> {
+    CACHE.with(|c| {
+        let c = c.borrow();
+        let text = c.get(&(zp::innertube::native_lang(), cat.to_string()))?;
+        let v: Vec<Value> = serde_json::from_str(text).ok()?;
+        (!v.is_empty()).then_some(v)
+    })
+}
+
 fn load_account(cat: &str, req: u64) {
     crate::sidebar::load_user();
+    let had = match remembered(cat) {
+        Some(old) => {
+            let n = old.iter().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum();
+            show(req, old, false);
+            n
+        }
+        None => 0,
+    };
     let cat = cat.to_string();
     zp::rt::spawn(async move {
         let got = zp::innertube::library_native(cat.clone(), false, |_| {}).await;
         let first = got.as_ref().ok().map(count_items);
+        let name = cat.clone();
         after(req, move || match got {
             Ok(v) => {
-                let sections = v.as_array().cloned().unwrap_or_default();
-                show(req, sections, true);
+                if had == 0 {
+                    remember_cat(&name, &v);
+                    prefetch(name);
+                }
+                show(req, v.as_array().cloned().unwrap_or_default(), count_items(&v) >= had);
             }
-            Err(e) if e.contains("session expired") => {
-                ST.with(|s| {
-                    let mut s = s.borrow_mut();
-                    s.authed = false;
-                    s.expired = true;
-                    s.sections.clear();
-                    s.loading = false;
-                });
-            }
+            Err(e) if e.contains("session expired") => session_expired(),
             Err(e) => {
                 zp::diag::warn(format!("[native] library: {e}"));
                 ST.with(|s| {
                     let mut s = s.borrow_mut();
-                    s.sections.clear();
                     s.loading = false;
-                    s.error = tr("libraryLoadError");
+                    if had == 0 {
+                        s.sections.clear();
+                        s.error = tr("libraryLoadError");
+                    }
                 });
             }
         });
         let Some(first) = first.filter(|n| *n > 0) else { return };
         let more = move |v: Value| {
-            if count_items(&v) > first {
+            if count_items(&v) > first.max(had) {
                 after(req, move || {
                     show(req, v.as_array().cloned().unwrap_or_default(), true);
                 });
             }
         };
         if let Ok(whole) = zp::innertube::library_native(cat.clone(), true, more).await {
-            if cat == "uploads" || count_items(&whole) > first {
-                after(req, move || {
+            after(req, move || {
+                remember_cat(&cat, &whole);
+                if cat == "uploads" || had > first || count_items(&whole) > first {
                     show(req, whole.as_array().cloned().unwrap_or_default(), true);
-                });
+                }
+            });
+        }
+    });
+}
+
+fn prefetch(except: String) {
+    if CACHE.with(|c| c.borrow().len()) > 1 {
+        return;
+    }
+    let epoch = EPOCH.get();
+    let _ = slint::spawn_local(async move {
+        for cat in ["playlists", "songs", "albums", "artists", "subscriptions", "history", "podcasts"] {
+            if cat == except || remembered(cat).is_some() {
+                continue;
+            }
+            let task = zp::rt::spawn(zp::innertube::library_native(cat.to_string(), false, |_| {}));
+            match task.await {
+                Ok(Ok(v)) if EPOCH.get() == epoch => remember_cat(cat, &v),
+                _ => return,
             }
         }
     });
