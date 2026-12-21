@@ -50,14 +50,22 @@ pub fn counter<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("start-counter")
         .setup(|_, _| {
             if !crate::webview_tuning::probing() {
-                if let Some(file) = file() {
-                    let _ = file.parent().map(std::fs::create_dir_all);
-                    let _ = std::fs::write(file, (failed_starts(file) + 1).to_string());
-                }
+                started();
             }
             Ok(())
         })
         .build()
+}
+
+pub fn started() {
+    if let Some(file) = file() {
+        let _ = file.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(file, (failed_starts(file) + 1).to_string());
+    }
+}
+
+pub fn leave() {
+    std::env::set_var(ENV, "0");
 }
 
 fn file() -> Option<&'static Path> {
@@ -94,7 +102,7 @@ pub fn safe_mode() -> bool {
 
 #[tauri::command]
 pub fn safe_mode_leave(app: tauri::AppHandle) {
-    std::env::set_var(ENV, "0");
+    leave();
     app.request_restart();
 }
 
