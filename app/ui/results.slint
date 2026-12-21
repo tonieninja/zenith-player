@@ -248,7 +248,8 @@ component ResultHero inherits Rectangle {
                 Text {
                     x: 0;
                     width: min(self.preferred-width, parent.width);
-                    height: parent.height;
+                    height: self.preferred-height;
+                    y: (parent.height - self.height) / 2;
                     text: line;
                     font-size: root.fs;
                     font-weight: Theme.fw-black;
