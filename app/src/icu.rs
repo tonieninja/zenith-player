@@ -12,12 +12,18 @@ mod sys {
 
     type Country = unsafe extern "C" fn(*const i8, *const i8, *mut u16, i32, *mut i32) -> i32;
     type CollOpen = unsafe extern "C" fn(*const i8, *mut i32) -> *mut c_void;
+    type DateOpen = unsafe extern "C" fn(i32, i32, *const i8, *const u16, i32, *const u16, i32, *mut i32) -> *mut c_void;
+    type DateFormat = unsafe extern "C" fn(*const c_void, f64, *mut u16, i32, *mut c_void, *mut i32) -> i32;
+    type DateClose = unsafe extern "C" fn(*mut c_void);
     type Coll = unsafe extern "C" fn(*mut c_void, *const u8, i32, *const u8, i32, *mut i32) -> i32;
 
     pub struct Icu {
         country: Country,
         coll_open: CollOpen,
         coll: Coll,
+        date_open: DateOpen,
+        date_format: DateFormat,
+        date_close: DateClose,
     }
 
     pub fn icu() -> Option<&'static Icu> {
@@ -35,6 +41,15 @@ mod sys {
                     ),
                     coll: std::mem::transmute::<unsafe extern "system" fn() -> isize, Coll>(
                         GetProcAddress(lib, s!("ucol_strcollUTF8"))?,
+                    ),
+                    date_open: std::mem::transmute::<unsafe extern "system" fn() -> isize, DateOpen>(
+                        GetProcAddress(lib, s!("udat_open"))?,
+                    ),
+                    date_format: std::mem::transmute::<unsafe extern "system" fn() -> isize, DateFormat>(
+                        GetProcAddress(lib, s!("udat_format"))?,
+                    ),
+                    date_close: std::mem::transmute::<unsafe extern "system" fn() -> isize, DateClose>(
+                        GetProcAddress(lib, s!("udat_close"))?,
                     ),
                 })
             }
@@ -62,6 +77,26 @@ mod sys {
                     buf.len() as i32,
                     &mut status,
                 )
+            };
+            text(&buf, n, status)
+        }
+
+        pub fn date(&self, ms: i64, lang: &str) -> Option<String> {
+            const NONE: i32 = -1;
+            const MEDIUM: i32 = 2;
+            let lang = CString::new(lang).ok()?;
+            let (mut status, mut buf) = (0, [0u16; 64]);
+            // SAFETY: język kończy się zerem, puste wskaźniki są dozwolone, formater zamykany raz
+            let n = unsafe {
+                let null = std::ptr::null();
+                let f = (self.date_open)(NONE, MEDIUM, lang.as_ptr(), null, -1, null, 0, &mut status);
+                if f.is_null() || status > 0 {
+                    return None;
+                }
+                let none = std::ptr::null_mut();
+                let n = (self.date_format)(f, ms as f64, buf.as_mut_ptr(), buf.len() as i32, none, &mut status);
+                (self.date_close)(f);
+                n
             };
             text(&buf, n, status)
         }
@@ -105,6 +140,16 @@ pub fn country(code: &str, lang: &str) -> String {
     code.to_string()
 }
 
+pub fn date(ms: i64, lang: &str) -> Option<String> {
+    #[cfg(windows)]
+    return sys::icu()?.date(ms, &locale(lang));
+    #[cfg(not(windows))]
+    {
+        let _ = (ms, lang);
+        None
+    }
+}
+
 pub fn sort(lang: &str, names: &mut [(String, String)]) {
     #[cfg(windows)]
     if sys::icu().is_some_and(|i| i.sort(&locale(lang), names)) {
@@ -123,6 +168,8 @@ mod tests {
         if cfg!(windows) {
             assert_eq!(country("PL", "en"), "Poland");
             assert_eq!(country("DE", "pl"), "Niemcy");
+            assert_eq!(date(1_700_049_600_000, "en").as_deref(), Some("Nov 15, 2023"));
+            assert_eq!(date(1_700_049_600_000, "pl").as_deref(), Some("15 lis 2023"));
             let mut v = vec![
                 ("AT".to_string(), "Österreich".to_string()),
                 ("PL".to_string(), "Polen".to_string()),

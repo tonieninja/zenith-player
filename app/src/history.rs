@@ -14,6 +14,10 @@ fn tr(key: &str) -> String {
 }
 
 fn day(ms: i64) -> String {
+    crate::icu::date(ms, &zp::innertube::native_lang()).unwrap_or_else(|| iso_day(ms))
+}
+
+fn iso_day(ms: i64) -> String {
     let z = (ms / 1000 + crate::ago::local_offset()).div_euclid(86_400) + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -132,7 +136,7 @@ fn import(refresh: fn()) {
 mod tests {
     #[test]
     fn days_are_civil_dates() {
-        assert!(super::day(1_700_000_000_000 - 1_700_000_000_000 % 86_400_000 + 43_200_000)
+        assert!(super::iso_day(1_700_000_000_000 - 1_700_000_000_000 % 86_400_000 + 43_200_000)
             .starts_with("2023-11-1"));
     }
 }
