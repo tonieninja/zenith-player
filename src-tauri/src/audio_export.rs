@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -62,13 +62,37 @@ fn write_wav(dec: &mut FileDecoder, out: &Path) -> Result<(), String> {
     f.write_all(&wav_header(sr, data)).map_err(io)
 }
 
+fn id3_head(tags: &Tags) -> Vec<u8> {
+    let mut frames = Vec::new();
+    let mut add = |id: &[u8], body: &[u8]| {
+        frames.extend(id);
+        frames.extend((body.len() as u32).to_be_bytes());
+        frames.extend([0, 0]);
+        frames.extend(body);
+    };
+    for (id, text) in [
+        (b"TIT2", tags.title),
+        (b"TPE1", tags.artist),
+        (b"TALB", tags.album),
+    ] {
+        if !text.is_empty() {
+            let mut body = b"\x01\xFF\xFE".to_vec();
+            body.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+            add(id, &body);
+        }
+    }
+    if let Some(jpeg) = tags.cover_jpeg.filter(|c| !c.is_empty()) {
+        add(b"APIC", &[b"\0image/jpeg\0\x03\0", jpeg].concat());
+    }
+    let mut out = b"ID3\x03\0\0".to_vec();
+    out.extend(synchsafe(frames.len()));
+    out.extend(frames);
+    out
+}
+
 fn write_mp3(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), String> {
-    use mp3lame_encoder::{Bitrate, Builder, FlushGap, Id3Tag, InterleavedPcm, Quality};
+    use mp3lame_encoder::{Bitrate, Builder, FlushGap, InterleavedPcm, Quality};
     let e = |e: &dyn std::fmt::Debug| format!("mp3: {e:?}");
-    let art = tags
-        .cover_jpeg
-        .filter(|c| c.len() <= mp3lame_encoder::MAX_ALBUM_ART_SIZE)
-        .unwrap_or_default();
     let mut enc = Builder::new()
         .ok_or("mp3: no encoder")?
         .with_num_channels(2)
@@ -79,19 +103,11 @@ fn write_mp3(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), Strin
         .map_err(|x| e(&x))?
         .with_quality(Quality::NearBest)
         .map_err(|x| e(&x))?
-        .with_id3_tag(Id3Tag {
-            title: tags.title.as_bytes(),
-            artist: tags.artist.as_bytes(),
-            album: tags.album.as_bytes(),
-            album_art: art,
-            year: b"",
-            comment: b"",
-        })
-        .map_err(|x| e(&x))?
         .build()
         .map_err(|x| e(&x))?;
     let mut f = BufWriter::new(File::create(out).map_err(io)?);
-    let mut buf = Vec::with_capacity(art.len() + (16 << 10));
+    f.write_all(&id3_head(tags)).map_err(io)?;
+    let mut buf = Vec::new();
     while let Some(p) = dec.next_packet()? {
         if p.len() < 2 {
             continue;
@@ -113,11 +129,11 @@ fn synchsafe(n: usize) -> [u8; 4] {
     [21, 14, 7, 0].map(|s| ((n >> s) & 0x7f) as u8)
 }
 
-pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
+fn uslt_head(mp3: &[u8], text: &str) -> Option<(Vec<u8>, usize)> {
     let tagged = mp3.len() >= 10 && mp3.starts_with(b"ID3");
     let ver = if tagged { mp3[3] } else { 3 };
     if !matches!(ver, 3 | 4) || (tagged && mp3[5] & 0xC0 != 0) {
-        return mp3.to_vec();
+        return None;
     }
     let mut body = Vec::new();
     if ver == 4 {
@@ -138,13 +154,11 @@ pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
     frame.extend(size);
     frame.extend([0, 0]);
     frame.extend(body);
-    let (old, rest) = if tagged {
-        let n = mp3[6..10]
-            .iter()
-            .fold(0usize, |a, &b| (a << 7) | usize::from(b & 0x7f));
-        (n, &mp3[10..])
+    let old = if tagged {
+        let n = mp3[6..10].iter();
+        n.fold(0usize, |a, &b| (a << 7) | usize::from(b & 0x7f))
     } else {
-        (0, mp3)
+        0
     };
     let mut out = if tagged {
         mp3[..6].to_vec()
@@ -153,8 +167,37 @@ pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
     };
     out.extend(synchsafe(old + frame.len()));
     out.extend(frame);
-    out.extend(rest);
-    out
+    Some((out, if tagged { 10 } else { 0 }))
+}
+
+#[cfg(test)]
+pub(crate) fn with_uslt(mp3: &[u8], text: &str) -> Vec<u8> {
+    match uslt_head(mp3, text) {
+        Some((head, skip)) => [&head, &mp3[skip..]].concat(),
+        None => mp3.to_vec(),
+    }
+}
+
+fn add_lyrics(part: &Path, text: &str) -> Result<(), String> {
+    let mut old = File::open(part).map_err(io)?;
+    let mut start = Vec::new();
+    std::io::Read::take(&mut old, 10)
+        .read_to_end(&mut start)
+        .map_err(io)?;
+    let Some((head, skip)) = uslt_head(&start, text) else {
+        return Ok(());
+    };
+    old.seek(SeekFrom::Start(skip as u64)).map_err(io)?;
+    let to = part.with_extension("tagged");
+    let mut new = File::create(&to).map_err(io)?;
+    let done = new
+        .write_all(&head)
+        .and_then(|()| std::io::copy(&mut old, &mut new));
+    drop((old, new));
+    done.and_then(|_| std::fs::rename(&to, part)).map_err(|e| {
+        let _ = std::fs::remove_file(&to);
+        io(e)
+    })
 }
 
 const MP3_BLOCK: usize = 8192;
@@ -247,39 +290,61 @@ impl flacenc::source::Source for FlacSource<'_> {
 }
 
 fn write_flac(dec: &mut FileDecoder, out: &Path, tags: &Tags) -> Result<(), String> {
-    use flacenc::component::{BitRepr, MetadataBlockData};
+    use flacenc::bitsink::ByteSink;
+    use flacenc::component::{BitRepr, MetadataBlockData, Stream};
     use flacenc::error::Verify;
+    use flacenc::source::{Context, FrameBuf, Source};
+    let e = |e: &dyn std::fmt::Debug| format!("flac: {e:?}");
     let cfg = flacenc::config::Encoder::default()
         .into_verified()
-        .map_err(|(_, e)| format!("flac: {e:?}"))?;
+        .map_err(|(_, x)| e(&x))?;
     let mut src = FlacSource {
         dec,
         pending: Vec::new(),
         done: false,
         err: None,
     };
-    let mut stream = flacenc::encode_with_fixed_block_size(&cfg, &mut src, cfg.block_size)
-        .map_err(|e| format!("flac: {e:?}"))?;
-    if let Some(e) = src.err {
-        return Err(e);
-    }
-    stream
-        .stream_info_mut()
-        .set_block_sizes(cfg.block_size, cfg.block_size)
-        .map_err(|e| format!("flac: {e:?}"))?;
+    let (channels, bits) = (src.channels(), src.bits_per_sample());
+    let mut stream = Stream::new(src.sample_rate(), channels, bits).map_err(|x| e(&x))?;
     let mut blocks = vec![(4, crate::opus_tags::vorbis_comment(tags, false))];
     if let Some(c) = tags.cover_jpeg {
         blocks.push((6, crate::opus_tags::picture(c)));
     }
     for (tag, data) in blocks {
-        let b = MetadataBlockData::new_unknown(tag, &data).map_err(|e| format!("flac: {e:?}"))?;
-        stream.add_metadata_block(b);
+        stream.add_metadata_block(MetadataBlockData::new_unknown(tag, &data).map_err(|x| e(&x))?);
     }
-    let mut sink = flacenc::bitsink::ByteSink::new();
-    stream
-        .write(&mut sink)
-        .map_err(|e| format!("flac: {e:?}"))?;
-    std::fs::write(out, sink.as_slice()).map_err(io)
+    let bytes = |part: &dyn Fn(&mut ByteSink) -> Result<(), String>| {
+        let mut sink = ByteSink::new();
+        part(&mut sink).map(|()| sink)
+    };
+    let mut f = BufWriter::new(File::create(out).map_err(io)?);
+    let head = bytes(&|s| stream.write(s).map_err(|x| e(&x)))?;
+    f.write_all(head.as_slice()).map_err(io)?;
+    let block = cfg.block_size;
+    let mut heard = (
+        FrameBuf::with_size(channels, block).map_err(|x| e(&x))?,
+        Context::new(bits, channels),
+    );
+    while src.read_samples(block, &mut heard).map_err(|x| e(&x))? > 0 {
+        let at = heard.1.current_frame_number().unwrap_or(0);
+        let info = stream.stream_info();
+        let frame = flacenc::encode_fixed_size_frame(&cfg, &heard.0, at, info);
+        let frame = frame.map_err(|x| e(&x))?;
+        stream.stream_info_mut().update_frame_info(&frame);
+        let raw = bytes(&|s| frame.write(s).map_err(|x| e(&x)))?;
+        f.write_all(raw.as_slice()).map_err(io)?;
+    }
+    if let Some(e) = src.err {
+        return Err(e);
+    }
+    let info = stream.stream_info_mut();
+    info.set_md5_digest(&heard.1.md5_digest());
+    info.set_total_samples(heard.1.total_samples());
+    info.set_block_sizes(block, block).map_err(|x| e(&x))?;
+    let head = bytes(&|s| stream.write(s).map_err(|x| e(&x)))?;
+    f.seek(SeekFrom::Start(0)).map_err(io)?;
+    f.write_all(head.as_slice()).map_err(io)?;
+    f.flush().map_err(io)
 }
 
 fn free_path(dir: &Path, base: &str, ext: &str) -> PathBuf {
@@ -311,10 +376,7 @@ pub fn export(
         Format::Original => std::fs::copy(src, &part).map(|_| ()).map_err(io),
         _ => FileDecoder::open(src).and_then(|mut dec| match format {
             Format::Mp3 => write_mp3(&mut dec, &part, tags).and_then(|()| match tags.lyrics {
-                Some(l) if !l.is_empty() => {
-                    let mp3 = std::fs::read(&part).map_err(io)?;
-                    std::fs::write(&part, with_uslt(&mp3, l)).map_err(io)
-                }
+                Some(l) if !l.is_empty() => add_lyrics(&part, l),
                 _ => Ok(()),
             }),
             Format::Flac => write_flac(&mut dec, &part, tags),
@@ -330,7 +392,6 @@ pub fn export(
     }
 }
 
-#[tauri::command]
 pub async fn downloads_export(id: String, format: Format, dir: String) -> Result<String, String> {
     let meta = crate::downloads::meta_for(&id).ok_or("not downloaded")?;
     let src = crate::downloads::file_for(&id).ok_or("not downloaded")?;
@@ -414,6 +475,19 @@ mod tests {
         assert!(head.windows(10).any(|w| w == b"TITLE=Tone"));
         let mp3 = std::fs::read(dir.join("Zenith - Tone.mp3")).unwrap();
         assert_eq!(&mp3[..3], b"ID3");
+        let named = Tags {
+            artist: "Çağatay Żółć",
+            ..tags()
+        };
+        let tag = id3_head(&named);
+        let utf16: Vec<u8> = named
+            .artist
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        assert!(tag.windows(utf16.len()).any(|w| w == utf16));
+        let size = tag[6..10].iter().fold(0, |a, &b| (a << 7) | usize::from(b));
+        assert_eq!(size, tag.len() - 10);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
