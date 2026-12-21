@@ -31,6 +31,7 @@ mod fonts;
 mod fsx;
 mod harden;
 pub mod heard;
+mod hls;
 pub mod host;
 pub mod i18n;
 pub mod innertube;
