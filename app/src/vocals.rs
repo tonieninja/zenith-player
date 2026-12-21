@@ -264,6 +264,17 @@ fn paint() {
     l.set_karaoke_busy(job.is_some());
     l.set_karaoke_installing(job.as_ref().is_some_and(|(id, _)| id.is_empty()));
     l.set_karaoke_level(level());
+    l.set_karaoke_label(label(vocals_off(), job.as_ref()).into());
+}
+
+fn label(off: bool, job: Option<&(String, u32)>) -> String {
+    let pct = |key: &str, p: u32| tr(key).replace("{pct}", &p.to_string());
+    match job {
+        Some((id, p)) if id.is_empty() => pct("karaokeDownloading", *p),
+        _ if !off => tr("karaokeVocals"),
+        Some((_, p)) => pct("karaokePreparing", *p),
+        None => tr("karaokeVocalsBack"),
+    }
 }
 
 pub fn apply() {
@@ -409,7 +420,30 @@ pub fn on_event(payload: &serde_json::Value) {
         }
         changed
     });
+    let mic = ST.with(|s| match &mut s.borrow_mut().job {
+        Some((id, p)) if id.is_empty() && *p != pct => {
+            *p = pct;
+            true
+        }
+        _ => false,
+    });
+    if mic {
+        paint();
+    }
     if changed && crate::settings::is_open("karaoke") {
         crate::settings::refresh();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{label, tr};
+
+    #[test]
+    fn mic_label_says_what_happens_next() {
+        assert_eq!(label(false, None), tr("karaokeVocals"));
+        assert_eq!(label(true, None), tr("karaokeVocalsBack"));
+        assert!(label(true, Some(&("a".into(), 42))).contains("42"));
+        assert_eq!(label(false, Some(&(String::new(), 7))), tr("karaokeDownloading").replace("{pct}", "7"));
     }
 }

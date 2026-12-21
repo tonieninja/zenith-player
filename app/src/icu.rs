@@ -96,6 +96,28 @@ mod sys {
     }
 }
 
+pub fn grouped(n: u64, lang: &str) -> String {
+    let (sep, from) = match lang.split('-').next().unwrap_or("") {
+        "pl" => ('\u{a0}', 5),
+        "es" | "it" => ('.', 5),
+        "fr" => ('\u{202f}', 4),
+        "de" | "pt" => ('.', 4),
+        _ => (',', 4),
+    };
+    let digits = n.to_string();
+    if digits.len() < from {
+        return digits;
+    }
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(sep);
+        }
+        out.push(d);
+    }
+    out
+}
+
 pub fn country(code: &str, lang: &str) -> String {
     #[cfg(windows)]
     if let Some(name) = sys::icu().and_then(|i| i.country(code, &locale(lang))) {
@@ -117,6 +139,15 @@ pub fn sort(lang: &str, names: &mut [(String, String)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_group_like_to_locale_string() {
+        let all = |n: u64| ["en", "pl", "de", "es", "fr", "pt-BR", "it"].map(|l| grouped(n, l));
+        assert_eq!(all(999), ["999"; 7]);
+        assert_eq!(all(1234), ["1,234", "1234", "1.234", "1234", "1\u{202f}234", "1.234", "1234"]);
+        assert_eq!(grouped(1_234_567, "pl"), "1\u{a0}234\u{a0}567");
+        assert_eq!(grouped(12_345, "it"), "12.345");
+    }
 
     #[test]
     fn icu_names_match_intl() {

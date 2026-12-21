@@ -41,6 +41,12 @@ component MenuRow inherits Rectangle {
     in property <length> avail;
     callback clicked();
     callback reveal(length, length);
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-description: root.item.hint;
+    accessible-checkable: root.item.mark;
+    accessible-checked: root.item.mark;
+    accessible-action-default => { root.clicked(); }
     property <bool> sep: root.item.section == "-";
     property <length> head-h: !root.head ? 0 : root.sep ? 9px : (root.first ? 6px : 10px) + Theme.lh(11px) + 4px;
     property <length> mark-w: root.item.mark ? 14px + 12px : 0;

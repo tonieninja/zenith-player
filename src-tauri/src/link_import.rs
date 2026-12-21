@@ -533,6 +533,10 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
 #[tauri::command]
 pub async fn spotify_link_meta(webview: tauri::Webview, url: String) -> Result<LinkMeta, String> {
     crate::auth_store::main_window_only(&webview)?;
+    spotify_link_meta_native(url).await
+}
+
+pub async fn spotify_link_meta_native(url: String) -> Result<LinkMeta, String> {
     if url.len() > 2048 {
         return Err("unsupported".into());
     }

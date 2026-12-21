@@ -58,6 +58,7 @@ fn labels() -> ModelRc<SharedString> {
         tr("auxLyricsNone").to_uppercase().into(),
         tr("auxLyricsIdleHint").into(),
         tr("winClose").into(),
+        tr("auxDrag").into(),
     ];
     ModelRc::new(VecModel::from(v))
 }

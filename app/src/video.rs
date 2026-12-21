@@ -8,6 +8,14 @@ use zenith_player_lib::{self as zp};
 
 const HEIGHTS: [u32; 6] = [240, 360, 480, 720, 1080, 1440];
 const CINEMA_HEIGHT: u32 = 360;
+const LOOP_S: f64 = 8.0;
+
+pub fn loop_start(heat: &[(f64, f64)], d: f64) -> f64 {
+    let from = (d * 0.1).min(12.0);
+    let to = (d - 12.0 - LOOP_S).max(from);
+    let best = heat.iter().filter(|(t, _)| (from..=to).contains(t)).rev().max_by(|a, b| a.1.total_cmp(&b.1));
+    best.map_or(to.min(d * 0.35), |b| b.0)
+}
 
 #[derive(Default)]
 pub(crate) struct St {
@@ -15,10 +23,12 @@ pub(crate) struct St {
     no_picture: String,
     swap: Option<(String, Value)>,
     asked: String,
+    no_loop: String,
     shown: bool,
     area: [f32; 5],
     gen: u64,
     file: Option<(String, PathBuf)>,
+    heat: Vec<(f64, f64)>,
     height: u32,
 }
 
@@ -44,6 +54,10 @@ fn window() -> Option<AppWindow> {
 
 fn plugin_on() -> bool {
     crate::settings::plugin_on("music-video")
+}
+
+fn loop_on() -> bool {
+    !plugin_on() && crate::settings::plugin_on("animated-cover")
 }
 
 pub fn video_height(px: f64) -> u32 {
@@ -84,7 +98,7 @@ pub fn choose(video: bool) {
         return;
     }
     if video {
-        if !cfg!(windows) || ST.with(|s| s.borrow().shown || s.borrow().wanted == id) {
+        if !cfg!(windows) || ST.with(|s| plugin_on() && s.borrow().shown || s.borrow().wanted == id) {
             return;
         }
         if !plugin_on() {
@@ -115,7 +129,7 @@ pub fn choose(video: bool) {
 fn swap_version(to: Value) {
     let snap = headless::shown_snapshot();
     let d = snap.d.unwrap_or(0.0);
-    let same = to["duration"].as_f64().is_some_and(|x| (x - d).abs() <= 3.0);
+    let same = to["durationSec"].as_f64().is_some_and(|x| (x - d).abs() <= 3.0);
     headless::swap_current(to, if same { snap.t } else { 0.0 });
 }
 
@@ -163,6 +177,27 @@ fn no_picture(id: &str) {
     }
 }
 
+async fn find_loop(song: Value, height: u32, path: PathBuf) -> Result<Option<Vec<(f64, f64)>>, String> {
+    let s = |k: &str| song[k].as_str().unwrap_or("").to_string();
+    let mut id = s("id");
+    if !zp::stream::zvideo_file(id.clone(), height, true, path.clone()).await? {
+        let twin = zp::innertube::video_twin_native(id, s("title"), s("artist")).await?;
+        let Some(vid) = twin.as_ref().and_then(|t| t["id"].as_str()) else { return Ok(None) };
+        id = vid.to_string();
+        if !zp::stream::zvideo_file(id.clone(), height, true, path).await? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(zp::marks::track_marks(id).await.map(|m| m.heat).unwrap_or_default()))
+}
+
+fn none(key: &str) {
+    match key.strip_prefix('~') {
+        Some(id) => ST.with(|s| s.borrow_mut().no_loop = id.to_string()),
+        None => no_picture(key),
+    }
+}
+
 fn set_shown(on: bool) {
     let changed = ST.with(|s| std::mem::replace(&mut s.borrow_mut().shown, on) != on);
     if changed {
@@ -178,6 +213,7 @@ fn paint() {
     let on = plugin_on();
     p.set_video_shown(on && shown);
     p.set_video_mode(on && (shown || wanted));
+    p.set_cover_loop(loop_on() && ST.with(|s| s.borrow().asked.starts_with('~')));
 }
 
 pub fn sync() {
@@ -188,29 +224,31 @@ pub fn sync() {
     let snap = headless::shown_snapshot();
     let on_player = w.global::<Nav>().get_tab() == "player";
     let casting = zp::cast_live().is_some();
+    let looping = loop_on();
+    let key = if looping { format!("~{id}") } else { id.clone() };
     let want = cfg!(windows)
-        && plugin_on()
+        && (looping || plugin_on())
         && crate::playerview::video_id(&id)
         && on_player
         && crate::engine::visible()
         && !casting;
-    if !want || ST.with(|s| s.borrow().no_picture == id) {
+    if !want || ST.with(|s| if looping { s.borrow().no_loop == id } else { s.borrow().no_picture == id }) {
         imp::stop();
         ST.with(|s| s.borrow_mut().asked.clear());
         set_shown(false);
         paint();
         return;
     }
-    let wanted = ST.with(|s| s.borrow().wanted == id);
-    let cinema = crate::cinema::on();
-    let better = cinema && ST.with(|s| s.borrow().asked == id && s.borrow().height < CINEMA_HEIGHT);
-    let asked = ST.with(|s| s.borrow().asked == id) && !better;
+    let wanted = !looping && ST.with(|s| s.borrow().wanted == id);
+    let cinema = !looping && crate::cinema::on();
+    let better = cinema && ST.with(|s| s.borrow().asked == key && s.borrow().height < CINEMA_HEIGHT);
+    let asked = ST.with(|s| s.borrow().asked == key) && !better;
     if !asked {
         if !better {
             imp::stop();
             set_shown(false);
         }
-        let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, _)| *f != id || better));
+        let stale = ST.with(|s| s.borrow_mut().file.take_if(|(f, _)| *f != key || better));
         if let Some((_, path)) = stale {
             discard(path);
         }
@@ -222,32 +260,42 @@ pub fn sync() {
         let height = if cinema { CINEMA_HEIGHT } else { video_height(px).min(CINEMA_HEIGHT) };
         let gen = ST.with(|s| {
             let mut s = s.borrow_mut();
-            s.asked = id.clone();
+            s.asked = key.clone();
             s.gen += 1;
             s.gen
         });
         if let Some((_, path)) = ST.with(|s| s.borrow().file.clone()) {
-            imp::start(gen, &path.to_string_lossy());
+            imp::start(gen, &path.to_string_lossy(), looping.then(|| ST.with(|s| s.borrow().heat.clone())));
             paint();
             return;
         }
         ST.with(|s| s.borrow_mut().height = height);
         let path = temp_path(gen);
-        let task = zp::rt::spawn(zp::stream::zvideo_file(id.clone(), height, path.clone()));
+        let to = path.clone();
+        let task = zp::rt::spawn(async move {
+            if looping {
+                return find_loop(cur, height, to).await;
+            }
+            let got = zp::stream::zvideo_file(id, height, false, to).await?;
+            Ok(got.then(Vec::new))
+        });
         let _ = slint::spawn_local(async move {
             let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
-            if ST.with(|s| s.borrow().gen != gen) || !matches!(got, Ok(true)) {
+            if ST.with(|s| s.borrow().gen != gen) || !matches!(got, Ok(Some(_))) {
                 discard(path.clone());
             }
             if ST.with(|s| s.borrow().gen != gen) {
                 return;
             }
             match got {
-                Ok(true) => {
-                    imp::start(gen, &path.to_string_lossy());
-                    ST.with(|s| s.borrow_mut().file = Some((id, path)));
+                Ok(Some(heat)) => {
+                    imp::start(gen, &path.to_string_lossy(), looping.then(|| heat.clone()));
+                    ST.with(|s| {
+                        let mut s = s.borrow_mut();
+                        (s.file, s.heat) = (Some((key, path)), heat);
+                    });
                 }
-                Ok(false) => no_picture(&id),
+                Ok(None) => none(&key),
                 Err(e) => {
                     zp::diag::warn(format!("[native] wideo: {e}"));
                     ST.with(|s| s.borrow_mut().wanted.clear());
@@ -273,8 +321,8 @@ fn on_event(gen: u64, ev: imp::Ev) {
         imp::Ev::Failed => {
             imp::stop();
             set_shown(false);
-            let id = track()["id"].as_str().unwrap_or("").to_string();
-            no_picture(&id);
+            let key = ST.with(|s| s.borrow().asked.clone());
+            none(&key);
             paint();
         }
     }
@@ -282,14 +330,15 @@ fn on_event(gen: u64, ev: imp::Ev) {
 
 #[cfg(windows)]
 mod imp {
-    use super::{on_event, window, ST};
+    use super::{loop_start, on_event, window, LOOP_S, ST};
+    use crate::layers::motion::{Ease, Step};
     use crate::layers::windows::{Compositor, Node};
     use slint::ComponentHandle;
     use std::cell::RefCell;
     use std::rc::Rc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use windows::core::{Interface, Result, GUID, HSTRING};
     use windows::Win32::Media::MediaFoundation::*;
     use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
@@ -315,6 +364,7 @@ mod imp {
         comp: Rc<Compositor>,
         node: Option<Node>,
         frame: (i32, i32),
+        on: bool,
     }
 
     impl Drop for Live {
@@ -336,7 +386,7 @@ mod imp {
         (pw > 0 && ph > 0).then_some((pw, ph, k))
     }
 
-    pub fn start(gen: u64, path: &str) {
+    pub fn start(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>) {
         stop();
         let comp = window()
             .and_then(|w| crate::chrome::hwnd_of(&w))
@@ -351,11 +401,11 @@ mod imp {
         let (s, z, path) = (stop.clone(), size.clone(), path.to_string());
         let spawned = std::thread::Builder::new()
             .name("zenith-video".into())
-            .spawn(move || decode(gen, &path, &s, &z));
+            .spawn(move || decode(gen, &path, heat, &s, &z));
         if spawned.is_err() {
             return on_event(gen, Ev::Failed);
         }
-        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, frame: (0, 0) }));
+        V.with(|v| *v.borrow_mut() = Some(Live { gen, stop, size, comp, node: None, frame: (0, 0), on: false }));
     }
 
     fn pack(w: i32, h: i32) -> u64 {
@@ -408,18 +458,42 @@ mod imp {
             let _ = l.comp.scale_fixed(node, s);
             let _ = node.place(left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0);
             let _ = l.comp.clip_round(node, fw, fh, r * k / s);
-            let _ = node.set_opacity(if shown { 1.0 } else { 0.0 });
+            let fade = Step { at: 0.0, secs: 0.4, from: 0.0, to: 1.0, ease: Ease::Css(0.25, 0.1, 0.25, 1.0) };
+            let _ = match shown {
+                true if l.on => Ok(()),
+                true => l.comp.motion(&[fade]).and_then(|a| node.fade(&a)),
+                false => node.set_opacity(0.0),
+            };
+            l.on = shown;
             let _ = l.comp.commit();
         });
     }
 
-    fn decode(gen: u64, path: &str, stop: &AtomicBool, size: &AtomicU64) {
+    struct Cycle {
+        from: f64,
+        at: f64,
+        seen: Instant,
+        begun: bool,
+    }
+
+    impl Cycle {
+        fn now(&mut self, paused: bool) -> f64 {
+            let dt = self.seen.elapsed().as_secs_f64();
+            self.seen = Instant::now();
+            if self.begun && !paused {
+                self.at = (self.at + dt) % LOOP_S;
+            }
+            self.from + self.at
+        }
+    }
+
+    fn decode(gen: u64, path: &str, heat: Option<Vec<(f64, f64)>>, stop: &AtomicBool, size: &AtomicU64) {
         // SAFETY: COM i Media Foundation tylko na tym wątku
         unsafe {
             let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
             let result = match com && MFStartup(MF_VERSION, MFSTARTUP_LITE).is_ok() {
                 true => {
-                    let r = run(gen, path, stop, size);
+                    let r = run(gen, path, heat, stop, size);
                     let _ = MFShutdown();
                     r
                 }
@@ -468,7 +542,13 @@ mod imp {
         }
     }
 
-    unsafe fn run(gen: u64, path: &str, stop: &AtomicBool, size: &AtomicU64) -> Result<()> {
+    unsafe fn run(
+        gen: u64,
+        path: &str,
+        heat: Option<Vec<(f64, f64)>>,
+        stop: &AtomicBool,
+        size: &AtomicU64,
+    ) -> Result<()> {
         // SAFETY: obiekty Media Foundation żyją do końca tej funkcji, wywołania na wątku, który włączył MF
         unsafe {
             let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), None)?;
@@ -500,13 +580,20 @@ mod imp {
                 Ok(Format { vh, stride, shown, matrix: matrix(hd, full) })
             };
             let mut fmt = format()?;
+            let mut cycle = None;
+            if let Some(heat) = heat {
+                let d = reader.GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE.0 as u32, &MF_PD_DURATION)?;
+                let from = loop_start(&heat, u64::try_from(&d)? as f64 / 1e7);
+                seek(&reader, from)?;
+                cycle = Some(Cycle { from, at: 0.0, seen: Instant::now(), begun: false });
+            }
             let mut pending: Option<(f64, IMFSample)> = None;
             let mut last = 0.0;
             let mut aimed: Option<f64> = None;
             let queued = Arc::new(AtomicBool::new(false));
             while !stop.load(Ordering::Relaxed) {
                 let snap = headless::shown_snapshot();
-                let a = snap.t;
+                let a = cycle.as_mut().map_or(snap.t, |c| c.now(snap.paused));
                 if pending.is_none() {
                     let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
                     reader.ReadSample(vs, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample))?;
@@ -527,6 +614,9 @@ mod imp {
                         Some(s) => {
                             last = ts as f64 / 1e7;
                             pending = Some((last, s));
+                            if let Some(c) = cycle.as_mut().filter(|c| !c.begun) {
+                                *c = Cycle { from: last, at: 0.0, seen: Instant::now(), begun: true };
+                            }
                         }
                         None => std::thread::sleep(Duration::from_millis(5)),
                     }
@@ -664,7 +754,7 @@ mod imp {
         Playing,
         Failed,
     }
-    pub fn start(gen: u64, _path: &str) {
+    pub fn start(gen: u64, _path: &str, _heat: Option<Vec<(f64, f64)>>) {
         super::on_event(gen, Ev::Failed);
     }
     pub fn stop() {}
@@ -673,6 +763,15 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_loop_starts_at_the_most_replayed_moment_away_from_the_credits() {
+        use super::loop_start;
+        assert_eq!(loop_start(&[(2.0, 1.0), (60.0, 0.9), (90.0, 0.9), (195.0, 1.0)], 200.0), 60.0);
+        assert_eq!(loop_start(&[], 200.0), 70.0);
+        assert_eq!(loop_start(&[(5.0, 1.0)], 200.0), 70.0);
+        assert_eq!(loop_start(&[], 15.0), 1.5);
+    }
+
     #[test]
     fn video_quality_follows_the_tile() {
         assert_eq!(super::video_height(226.0), 240);

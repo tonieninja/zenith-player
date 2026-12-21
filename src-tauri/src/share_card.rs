@@ -4,11 +4,11 @@ use tauri::ipc::{InvokeBody, Request};
 const MAX_SIDE: usize = 1080;
 const MAX_FRAMES: usize = 120;
 
-struct Shape {
-    w: usize,
-    h: usize,
-    band: (usize, usize),
-    delay_cs: u16,
+pub struct Shape {
+    pub w: usize,
+    pub h: usize,
+    pub band: (usize, usize),
+    pub delay_cs: u16,
 }
 
 fn gif(rgba: &[u8], s: &Shape) -> Result<Vec<u8>, String> {
@@ -54,6 +54,16 @@ fn gif(rgba: &[u8], s: &Shape) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+pub fn save(name: &str, body: &[u8], gif_shape: Option<&Shape>) -> Result<String, String> {
+    if let Some(shape) = gif_shape {
+        return crate::export_file::save(name, "gif", &gif(body, shape)?);
+    }
+    if !body.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err("not a png".into());
+    }
+    crate::export_file::save(name, "png", body)
+}
+
 #[tauri::command(async)]
 pub fn save_share_card(request: Request<'_>) -> Result<String, String> {
     let InvokeBody::Raw(body) = request.body() else {
@@ -64,19 +74,13 @@ pub fn save_share_card(request: Request<'_>) -> Result<String, String> {
     let num = |k: &str| head.get(k).and_then(|v| v.parse::<u16>().ok()).unwrap_or(0);
     let side = |k: &str| usize::from(num(k));
     let name = head.get("name").map_or("Zenith", |n| n);
-    if head.get("kind").is_some_and(|k| k == "gif") {
-        let shape = Shape {
-            w: side("w"),
-            h: side("h"),
-            band: (side("y"), side("band")),
-            delay_cs: num("delay"),
-        };
-        return crate::export_file::save(name, "gif", &gif(body, &shape)?);
-    }
-    if !body.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err("not a png".into());
-    }
-    crate::export_file::save(name, "png", body)
+    let shape = head.get("kind").is_some_and(|k| k == "gif").then(|| Shape {
+        w: side("w"),
+        h: side("h"),
+        band: (side("y"), side("band")),
+        delay_cs: num("delay"),
+    });
+    save(name, body, shape.as_ref())
 }
 
 #[cfg(test)]

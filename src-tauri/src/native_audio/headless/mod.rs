@@ -560,7 +560,12 @@ pub fn auto_fade(cf: f64, gapless: bool, remaining: f64) -> Option<f64> {
 fn log_current(listened: f64) {
     if let Some(play) = take_play(listened) {
         crate::rt::spawn_blocking(move || {
-            let _ = crate::db::log_play(&play);
+            if crate::db::log_play(&play).is_ok() {
+                crate::host::emit(
+                    "zenith-play",
+                    serde_json::json!({ "id": play.video_id, "title": play.title }),
+                );
+            }
         });
     }
 }
@@ -801,6 +806,33 @@ pub fn reopen() {
 
 pub fn jump(i: usize) {
     play_at(i);
+}
+
+pub fn load_paused(i: usize) {
+    manual();
+    run_cmd(Cmd::ClearSrc);
+    let (id, manual) = h(|h| {
+        h.resume = None;
+        (track_id(&h.plan, i), MANUAL.load(Ordering::SeqCst))
+    });
+    let Some(id) = id.filter(|_| crate::cast::live().is_none()) else {
+        return;
+    };
+    crate::rt::spawn(async move {
+        if let Some(url) = resolve(&id)
+            .await
+            .filter(|_| still_on(i, manual) && !snapshot().has_source)
+        {
+            run_cmd(Cmd::SetSrc { url });
+            let (track, from) =
+                h(|h| (h.plan["queue"][i].clone(), h.plan["playingFromId"].clone()));
+            plugins::began(&track, false, from.as_str());
+        }
+    });
+}
+
+pub fn log_removed() {
+    log_current(h(|h| h.heard));
 }
 
 const MANUAL_FADE: f64 = 0.35;

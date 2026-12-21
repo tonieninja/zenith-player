@@ -737,8 +737,42 @@ fn remove(w: &AppWindow, i: usize) {
     ROWS.with(|m| m.set_vec(rows));
 }
 
+pub fn recognized(w: &AppWindow, state: &Value) {
+    w.global::<Find>().set_hearing(state["on"].as_bool().unwrap_or(false));
+    if let Some(key) = state["error"].as_str() {
+        toast::push(&tr(key), Tone::Error);
+    }
+    let Some((name, query)) = heard(&state["found"]) else { return };
+    toast::push(&tr("recFound").replace("{name}", &name), Tone::Success);
+    submit(w, &query);
+}
+
+fn heard(found: &Value) -> Option<(String, String)> {
+    let part = |k: &str| found[k].as_str().unwrap_or("").trim();
+    let (title, artist) = (part("title"), part("artist"));
+    let join = |a: &str, b: &str, sep: &str| [a, b].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(sep);
+    (!title.is_empty()).then(|| (join(artist, title, " – "), join(title, artist, " ")))
+}
+
+pub fn paste() {
+    let read = zp::rt::spawn_blocking(|| arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default());
+    let _ = slint::spawn_local(async move {
+        let text: String = read.await.unwrap_or_default().trim().chars().take(MAX_LEN).collect();
+        if parse_link(&text).is_none() {
+            return;
+        }
+        with_window(|w| {
+            set_text(w, &text);
+            let k = w.global::<crate::ui::Keys>();
+            k.set_find_in("search".into());
+            k.set_find_rev(k.get_find_rev() + 1);
+            set_open(w, true);
+            w.global::<Find>().set_active(0);
+        });
+    });
+}
+
 pub fn open_link(l: Link) {
-    let failed = || toast::push(&tr("linkFailed"), Tone::Error);
     let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
     match l {
         Link::Track(id) => {
@@ -755,7 +789,10 @@ pub fn open_link(l: Link) {
                         .or(list.first())
                         .cloned();
                     match seed {
-                        Some(seed) => crate::play::tracks(&seed, &list, None),
+                        Some(seed) => {
+                            crate::play::tracks(&seed, &list, None);
+                            crate::radio::load(seed["id"].as_str().unwrap_or(""), None);
+                        }
                         None => toast::push(&tr("linkFailed"), Tone::Error),
                     }
                 });
@@ -797,8 +834,34 @@ pub fn open_link(l: Link) {
                 });
             });
         }
-        Link::Spotify(_) => failed(),
+        Link::Spotify(url) => spotify(url),
     }
+}
+
+fn spotify(url: String) {
+    let link = url.clone();
+    let task = zp::rt::spawn(async move {
+        let meta = zp::spotify_link_meta_native(url).await?;
+        let meta = serde_json::to_value(meta).map_err(|e| e.to_string())?;
+        if meta["kind"] != "track" {
+            return Ok((meta, None));
+        }
+        let song = serde_json::from_value(meta.clone()).map_err(|e| e.to_string())?;
+        let (sure, _) = innertube::find_on_youtube_native(song).await?;
+        Ok::<_, String>((meta, sure.and_then(|t| t["id"].as_str().map(str::to_string))))
+    });
+    let _ = slint::spawn_local(async move {
+        let failed = || toast::push(&tr("linkFailed"), Tone::Error);
+        let Some((meta, id)) = task.await.ok().and_then(Result::ok) else {
+            return failed();
+        };
+        match (meta["kind"].as_str().unwrap_or(""), id) {
+            ("track", Some(id)) => open_link(Link::Track(id)),
+            ("track", None) => failed(),
+            ("artist", _) => with_window(|w| submit(w, meta["title"].as_str().unwrap_or(""))),
+            _ => crate::transfer::open_move(Some(link)),
+        }
+    });
 }
 
 pub fn set_text(w: &AppWindow, text: &str) {
@@ -979,6 +1042,14 @@ pub fn install(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_song_becomes_a_search() {
+        let found = json!({ "title": " Tytuł ", "artist": "Wykonawca" });
+        assert_eq!(heard(&found), Some(("Wykonawca – Tytuł".into(), "Tytuł Wykonawca".into())));
+        assert_eq!(heard(&json!({ "title": "Tytuł" })), Some(("Tytuł".into(), "Tytuł".into())));
+        assert_eq!(heard(&Value::Null), None);
+    }
 
     #[test]
     fn links_like_the_web_parser() {

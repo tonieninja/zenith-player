@@ -190,6 +190,11 @@ fn resume() {
     }
 }
 
+fn has_queue() -> bool {
+    std::env::var_os("ZENITH_PLAY").is_none()
+        && zenith_player_lib::native_audio::headless::with_queue(|q, _| !q.is_empty())
+}
+
 fn close(window: &AppWindow, tray: bool) {
     zenith::place::save(window);
     if tray && zenith_player_lib::prefs::plugin_flag("system-tray").unwrap_or(true) {
@@ -277,11 +282,9 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::remote::boot();
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
-    if let Some(view) = std::env::var("ZENITH_VIEW")
-        .ok()
-        .or_else(|| zenith_player_lib::prefs::value("zenith_start_page"))
-        .filter(|v| v != "auto" && v != "home")
-    {
+    let start = std::env::var("ZENITH_VIEW").ok().or_else(|| zenith_player_lib::prefs::value("zenith_start_page"));
+    let auto = start.as_deref().is_none_or(|v| v == "auto");
+    if let Some(view) = start.filter(|v| v != "auto" && v != "home") {
         match view.strip_prefix("playlists") {
             Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
             None if view == "move" => zenith::transfer::open_move(None),
@@ -292,6 +295,10 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::brand::install(&window, &tokens);
     start_queue();
     zenith::queue::install(&window);
+    zenith::radio::install(&window);
+    if auto && !window.global::<zenith::ui::Onb>().get_open() && has_queue() {
+        zenith::playerview::open(&window);
+    }
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, zenith::shell::quit);
