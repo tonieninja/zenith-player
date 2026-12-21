@@ -35,6 +35,7 @@ mod hls;
 pub mod host;
 pub mod i18n;
 pub mod innertube;
+mod js_bodies;
 mod js_box;
 mod jsc;
 mod karaoke;

@@ -49,9 +49,31 @@ pub fn can_run_memory() -> bool {
     unsafe { mmap(std::ptr::null_mut(), 4096, prot, flags, -1, 0) != MAP_FAILED }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(test, target_os = "macos"))]
+pub fn can_run_memory() -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
 pub fn lock_down() -> bool {
-    true
+    use std::ffi::{c_char, c_int};
+    #[allow(non_upper_case_globals)]
+    extern "C" {
+        static kSBXProfilePureComputation: c_char;
+        fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
+        fn tzset();
+    }
+    const SANDBOX_NAMED: u64 = 1;
+    let mut error = std::ptr::null_mut();
+    // SAFETY: nazwa profilu to stały napis systemu, error to żywe miejsce na wskaźnik
+    unsafe {
+        tzset();
+        sandbox_init(
+            &raw const kSBXProfilePureComputation,
+            SANDBOX_NAMED,
+            &mut error,
+        ) == 0
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -3,8 +3,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -18,6 +18,7 @@ const RENEW: u64 = 6 * 3600;
 const CHECK_EVERY: u64 = 30 * 60;
 const REST: u64 = 15 * 60;
 const MAX_REPLY: u64 = 64 << 10;
+const MOST: usize = 64;
 
 #[derive(Serialize, Deserialize)]
 pub struct Job {
@@ -40,6 +41,40 @@ static ON: AtomicBool = AtomicBool::new(false);
 static REST_UNTIL: AtomicU64 = AtomicU64::new(0);
 static NEXT_CHECK: AtomicU64 = AtomicU64::new(0);
 static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+static PER_SONG: LazyLock<Mutex<HashMap<String, (bool, bool)>>> = LazyLock::new(Default::default);
+
+fn per_song(session: &str) -> Option<bool> {
+    Some(PER_SONG.lock().ok()?.get(session)?.0)
+}
+
+pub fn note_page(session: &str, page: &str) {
+    if let (Some(yes), Ok(mut all)) = (page_flag(page), PER_SONG.lock()) {
+        all.insert(session.into(), (yes, true));
+    }
+}
+
+fn page_flag(page: &str) -> Option<bool> {
+    let (_, flags) = page.split_once("serializedExperimentFlags")?;
+    let own = flags.split_once("html5_generate_content_po_token");
+    Some(own.is_some_and(|(_, v)| v.get(..12).is_some_and(|v| v.contains("true"))))
+}
+
+pub fn owner<'a>(video: &'a str, session: &'a str) -> &'a str {
+    match per_song(session) {
+        Some(false) if !session.is_empty() => session,
+        _ => video,
+    }
+}
+
+pub fn refused(session: &str) {
+    if let Ok(mut all) = PER_SONG.lock() {
+        let (film, told) = all.entry(session.into()).or_insert((true, false));
+        if !*told {
+            *film = !*film;
+        }
+    }
+}
 
 fn tokens() -> &'static Mutex<Tokens> {
     static T: OnceLock<Mutex<Tokens>> = OnceLock::new();
@@ -64,15 +99,22 @@ fn kept(id: &str, max_age: u64) -> Option<String> {
 }
 
 fn keep(id: &str, token: String) {
-    let now = now_secs();
     let Ok(mut all) = tokens().lock() else {
         return;
     };
-    all.retain(|_, (_, at)| now.saturating_sub(*at) < KEPT);
-    all.insert(key(id), (token, now));
+    add(&mut all, id, token, now_secs());
     if let Ok(text) = serde_json::to_string(&*all) {
         crate::prefs::put(KEY, &text);
     }
+}
+
+fn add(all: &mut Tokens, id: &str, token: String, now: u64) {
+    all.retain(|_, (_, at)| now.saturating_sub(*at) < KEPT);
+    if all.len() >= MOST {
+        let oldest = all.values().map(|(_, at)| *at).min();
+        all.retain(|_, (_, at)| Some(*at) != oldest);
+    }
+    all.insert(key(id), (token, now));
 }
 
 pub fn start() {
@@ -99,6 +141,7 @@ pub fn warm() {
     crate::rt::spawn(async {
         let mut ids: Vec<String> = crate::player::visitor_data().await.into_iter().collect();
         ids.extend(crate::stream::account_id().await);
+        ids.retain(|id| per_song(id) != Some(true));
         fill(ids, RENEW).await;
     });
 }
@@ -132,8 +175,13 @@ async fn fill(mut ids: Vec<String>, max_age: u64) {
     };
     let limit = Duration::from_secs(LIFE + 5);
     let run = tokio::time::timeout(limit, crate::rt::spawn_blocking(move || make(&job)));
+    let began = Instant::now();
     let made = match run.await {
-        Ok(Ok(Ok(n))) => n,
+        Ok(Ok(Ok(n))) => {
+            let ms = began.elapsed().as_millis();
+            crate::diag::log(format!("[Zenith] po tokens ready: {n} in {ms} ms"));
+            n
+        }
         Ok(Ok(Err(e))) => {
             crate::diag::warn(format!("[Zenith] po token page failed: {e}"));
             0
@@ -201,14 +249,71 @@ fn valid_token(t: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) async fn with_tokens<T>(
+        kept: &[(&str, &str)],
+        run: impl std::future::Future<Output = T>,
+    ) -> T {
+        static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _one = ONE.lock().await;
+        let at = now_secs() - KEPT + 60;
+        let kept = kept.iter().map(|(id, t)| (key(id), (t.to_string(), at)));
+        tokens().lock().unwrap().extend(kept);
+        REST_UNTIL.store(now_secs() + 600, Ordering::SeqCst);
+        ON.store(true, Ordering::SeqCst);
+        let got = run.await;
+        ON.store(false, Ordering::SeqCst);
+        REST_UNTIL.store(0, Ordering::SeqCst);
+        got
+    }
 
     #[test]
     fn junk_tokens_are_refused() {
         assert!(!valid_token("short"));
         assert!(!valid_token(&"a<b".repeat(20)));
         assert!(valid_token(&"Mn0_-=".repeat(10)));
+    }
+
+    #[test]
+    fn the_page_decides_what_a_token_belongs_to() {
+        let page = |f: &str| format!(r#""serializedExperimentFlags":"a=1\u0026{f}""#);
+        let on = r"html5_generate_content_po_token\u003dtrue\u0026b=1";
+        let off = page(&on.replace("true", "false"));
+        assert_eq!(page_flag(&page(on)), Some(true));
+        assert_eq!(page_flag(&off), Some(false));
+        let other = page("html5_generate_session_po_token=true");
+        assert_eq!(page_flag(&other), Some(false));
+        assert_eq!(page_flag("<html>consent</html>"), None);
+
+        note_page("old guest", &off);
+        assert_eq!(owner("song", "old guest"), "old guest");
+        assert_eq!(owner("song", "new guest"), "song");
+        note_page("", &off);
+        assert_eq!(owner("song", ""), "song");
+    }
+
+    #[test]
+    fn a_refusal_changes_only_a_guess() {
+        refused("guessed");
+        assert_eq!(owner("song", "guessed"), "guessed");
+        refused("guessed");
+        assert_eq!(owner("song", "guessed"), "song");
+        let on = "serializedExperimentFlags html5_generate_content_po_token=true&other=1";
+        note_page("told", on);
+        refused("told");
+        assert_eq!(owner("song", "told"), "song");
+    }
+
+    #[test]
+    fn a_long_download_keeps_a_short_list() {
+        let mut all = Tokens::new();
+        for n in 0..500 {
+            add(&mut all, &n.to_string(), "tok".into(), 1000 + n);
+        }
+        assert_eq!(all.len(), MOST);
+        assert!(all.contains_key(&key("499")) && !all.contains_key(&key("400")));
     }
 
     #[test]
@@ -219,6 +324,13 @@ mod tests {
         assert_eq!(find(&all, "account", 1500, 600), None);
         assert_eq!(find(&all, "guest", 900, 600), None);
         assert!(!serde_json::to_string(&all).unwrap().contains("guest"));
+    }
+
+    #[tokio::test]
+    async fn a_kept_token_works_while_the_page_is_off() {
+        let run = async { (ready(), mint("kept-token-test").await) };
+        let got = with_tokens(&[("kept-token-test", "tok")], run).await;
+        assert_eq!(got, (false, Some("tok".into())));
     }
 
     #[test]

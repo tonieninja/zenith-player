@@ -9,7 +9,8 @@ mod system;
 mod system;
 
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::borrow::Cow;
+use std::io::{BufRead, BufReader, BufWriter, Read, Write};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::Duration;
 
@@ -26,9 +27,9 @@ pub struct Limits {
 }
 
 #[derive(Serialize, Deserialize)]
-enum Job {
-    Eval(String, u64),
-    Call(String, Vec<String>, u64),
+enum Job<'a> {
+    Eval(Cow<'a, str>, u64),
+    Call(Cow<'a, str>, Vec<Cow<'a, str>>, u64),
 }
 
 type Answer = Result<Option<String>, String>;
@@ -48,9 +49,10 @@ pub struct Engine {
 }
 
 fn send(to: &mut dyn Write, msg: &impl Serialize) -> Result<(), String> {
-    let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
-    line.push(b'\n');
-    to.write_all(&line)
+    let mut to = BufWriter::with_capacity(64 << 10, to);
+    serde_json::to_writer(&mut to, msg)
+        .map_err(std::io::Error::from)
+        .and_then(|_| to.write_all(b"\n"))
         .and_then(|_| to.flush())
         .map_err(|e| format!("the script process is gone: {e}"))
 }
@@ -109,7 +111,7 @@ impl Engine {
     }
 
     pub fn call(&mut self, name: &str, args: &[&str], ms: u64, native: Native) -> Answer {
-        let args = args.iter().map(|a| a.to_string()).collect();
+        let args = args.iter().map(|a| Cow::Borrowed(*a)).collect();
         self.run(&Job::Call(name.into(), args, ms), ms, native)
     }
 
@@ -117,11 +119,10 @@ impl Engine {
         send(&mut self.to, job)?;
         let until = std::time::Instant::now() + Duration::from_millis(ms) + GRACE;
         loop {
-            let left = until.saturating_duration_since(std::time::Instant::now());
-            let line = self
-                .from
-                .recv_timeout(left)
-                .map_err(|_| "the script process stopped answering".to_string())?;
+            let left = until.checked_duration_since(std::time::Instant::now());
+            let line = left
+                .and_then(|left| self.from.recv_timeout(left).ok())
+                .ok_or("the script process stopped answering")?;
             match serde_json::from_slice(&line).map_err(|e| e.to_string())? {
                 Said::Native(op, a, b) => send(&mut self.to, &native(&op, a, b))?,
                 Said::Done(answer) => return answer,
@@ -183,7 +184,7 @@ mod tests {
         );
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     mod sandbox {
         use super::super::{system, Read};
 
@@ -210,7 +211,7 @@ mod tests {
 
         #[test]
         fn the_sandbox_takes_everything_away() {
-            assert_eq!(reach(), [true; 4]);
+            assert_eq!(reach(), [true, true, true, !cfg!(target_os = "macos")]);
             let exe = std::env::current_exe().unwrap();
             let args = [
                 "js_box::tests::sandbox::probe",

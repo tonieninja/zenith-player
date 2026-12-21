@@ -7,17 +7,22 @@ use crate::lyrics::matching::normalize;
 
 const MOST: usize = 3;
 
-fn pairs(word: &str) -> Vec<(char, char)> {
-    let edged: Vec<char> = format!(" {word} ").chars().collect();
-    edged.windows(2).map(|p| (p[0], p[1])).collect()
+type Pair = (char, char);
+
+fn pairs(word: &str, out: &mut Vec<Pair>) {
+    out.clear();
+    let mut last = ' ';
+    for c in word.chars().chain([' ']) {
+        out.push((last, c));
+        last = c;
+    }
 }
 
-fn alike(a: &str, b: &str) -> f64 {
-    let (x, mut y) = (pairs(a), pairs(b));
+fn alike(x: &[Pair], y: &mut Vec<Pair>) -> f64 {
     let total = x.len() + y.len();
     let mut hit = 0;
     for p in x {
-        if let Some(i) = y.iter().position(|q| *q == p) {
+        if let Some(i) = y.iter().position(|q| q == p) {
             y.swap_remove(i);
             hit += 1;
         }
@@ -25,21 +30,20 @@ fn alike(a: &str, b: &str) -> f64 {
     2.0 * f64::from(hit) / total as f64
 }
 
-fn fit(asked: &[&str], text: &str) -> Option<f64> {
-    let words: Vec<&str> = text.split(' ').collect();
+fn fit(asked: &[(&str, Vec<Pair>)], text: &str, buf: &mut Vec<Pair>) -> Option<f64> {
     let mut sum = 0.0;
-    for a in asked {
-        let best = words
-            .iter()
-            .map(|w| match () {
-                () if w == a => 1.0,
-                () if w.starts_with(a) => 0.9,
-                () if a.chars().count() > 3 => {
-                    Some(alike(a, w)).filter(|s| *s >= 0.5).unwrap_or(0.0) * 0.8
-                }
-                () => 0.0,
-            })
-            .fold(0.0, f64::max);
+    for (a, x) in asked {
+        let mut score = |w: &str| match () {
+            () if w == *a => 1.0,
+            () if w.starts_with(a) => 0.9,
+            () if x.len() > 4 && w.len() > 3 => {
+                pairs(w, buf);
+                let close = if buf.len() > 4 { alike(x, buf) } else { 0.0 };
+                Some(close).filter(|s| *s >= 0.5).unwrap_or(0.0) * 0.8
+            }
+            () => 0.0,
+        };
+        let best = text.split(' ').map(&mut score).fold(0.0, f64::max);
         if best == 0.0 {
             return None;
         }
@@ -53,9 +57,16 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
     if asked.chars().count() < 2 {
         return Ok(Vec::new());
     }
-    let asked: Vec<&str> = asked.split(' ').collect();
+    let mut buf = Vec::new();
+    let asked: Vec<(&str, Vec<Pair>)> = asked
+        .split(' ')
+        .map(|a| {
+            pairs(a, &mut buf);
+            (a, buf.clone())
+        })
+        .collect();
     let mut st = c.prepare_cached(
-        "SELECT video_id, title, artist, album, COUNT(*) FROM plays
+        "SELECT video_id, title, artist, album, COUNT(*) FROM plays NOT INDEXED
            WHERE video_id<>'' AND skipped=0 GROUP BY video_id
          UNION ALL SELECT video_id, title, artist, album, 2 FROM lib_tracks
          UNION ALL SELECT video_id, title, COALESCE(artist, artist_key), NULL, 4 FROM ratings
@@ -76,13 +87,14 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
             artist: r.get(2)?,
             album: r.get(3)?,
             cover: "",
+            heard_at: None,
         };
         Ok((song, weight.unwrap_or(2)))
     })?;
     let mut best: HashMap<String, (f64, i64, Recent)> = HashMap::new();
     for (song, weight) in rows.flatten() {
         let name = normalize(&format!("{} {}", song.title, song.artist));
-        let Some(score) = fit(&asked, &name) else {
+        let Some(score) = fit(&asked, &name, &mut buf) else {
             continue;
         };
         let entry = best.entry(name).or_insert_with(|| (score, 0, song));
@@ -96,7 +108,6 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
     Ok(found.into_iter().take(MOST).map(|f| f.1).collect())
 }
 
-#[tauri::command(async)]
 pub fn db_known(query: String) -> Result<Vec<Recent>, String> {
     with_read(|c| find(c, &query))
 }
@@ -148,6 +159,13 @@ mod tests {
         assert_eq!(ids("zolte swiatla"), ["a"]);
         assert_eq!(ids("laka zolte"), ["a"]);
         assert_eq!(ids("harber midnigt road"), ["b"]);
+    }
+
+    #[test]
+    fn plain_titles_are_cleaned_the_same_as_the_rest() {
+        for s in ["Don't  Stop, Me-Now! ", "R.E.M.", "", "?!", "1999 - 24/7 ]"] {
+            assert_eq!(normalize(s), normalize(&format!("{s}(x)")), "{s}");
+        }
     }
 
     #[test]
