@@ -19,6 +19,7 @@ export global Fx {
     callback step(string, int);
     callback ab();
     callback close();
+    callback placed(length, length, length, length);
 }
 
 export component StepSlider inherits Rectangle {
@@ -269,6 +270,15 @@ export component EffectsPanel inherits Rectangle {
     drop-shadow-offset-y: 18px;
     drop-shadow-blur: 50px;
     drop-shadow-color: #000000.with-alpha(0.55 * Theme.shade);
+    property <bool> open: Fx.open;
+    changed open => { self.report(); }
+    changed x => { self.report(); }
+    changed y => { self.report(); }
+    changed width => { self.report(); }
+    changed height => { self.report(); }
+    function report() {
+        Fx.placed(self.x, self.y, self.open ? self.width : 0, self.height);
+    }
     TouchArea { }
     fs := FocusScope {
         init => { self.focus(); }
