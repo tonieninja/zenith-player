@@ -901,7 +901,13 @@ pub async fn zvideo_file(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|e| err(&e))?;
-    let mut file = tokio::fs::File::create(&path).await.map_err(|e| err(&e))?;
+    // create_new nie nadpisze cudzego pliku ani nie pójdzie za podłożonym dowiązaniem
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .await
+        .map_err(|e| err(&e))?;
     while let Some(chunk) = res.chunk().await.map_err(|e| err(&e))? {
         file.write_all(&chunk).await.map_err(|e| err(&e))?;
     }
