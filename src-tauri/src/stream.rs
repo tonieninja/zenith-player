@@ -881,13 +881,20 @@ pub async fn zvideo_stream(
 }
 
 /// Teledysk zapisany do `path`: Media Foundation przegląda fMP4 skokami po całym pliku, co przez sieć urywa obraz.
-pub async fn zvideo_file(video_id: String, max_height: u32, path: std::path::PathBuf) -> Result<bool, String> {
+pub async fn zvideo_file(
+    video_id: String,
+    max_height: u32,
+    path: std::path::PathBuf,
+) -> Result<bool, String> {
     use tokio::io::AsyncWriteExt;
     let Some(url) = zvideo_stream(video_id, max_height, true, false).await? else {
         return Ok(false);
     };
     let err = |e: &dyn std::fmt::Display| e.to_string();
-    let client = reqwest::Client::builder().no_proxy().build().map_err(|e| err(&e))?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .map_err(|e| err(&e))?;
     let mut res = client
         .get(&url)
         .send()
@@ -900,7 +907,9 @@ pub async fn zvideo_file(video_id: String, max_height: u32, path: std::path::Pat
     }
     file.flush().await.map_err(|e| err(&e))?;
     drop(file);
-    let fixed = tokio::task::spawn_blocking(move || crate::remux::defragment(&path)).await.map_err(|e| err(&e))?;
+    let fixed = tokio::task::spawn_blocking(move || crate::remux::defragment(&path))
+        .await
+        .map_err(|e| err(&e))?;
     fixed.map_err(|e| err(&e))?;
     Ok(true)
 }

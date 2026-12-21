@@ -111,7 +111,9 @@ pub fn connected() -> bool {
 }
 
 fn scoped(scope: &str) -> bool {
-    token().and_then(|t| t.scope).is_some_and(|s| s.split(' ').any(|x| x == scope))
+    token()
+        .and_then(|t| t.scope)
+        .is_some_and(|s| s.split(' ').any(|x| x == scope))
 }
 
 /// Tokeny sprzed importu mają tylko prawa zapisu, więc pełnej playlisty z linku nie przeczytają.
@@ -133,7 +135,10 @@ fn random(len: usize) -> String {
     let mut bytes = vec![0u8; len];
     // bez losowości PKCE i state nic nie chronią, więc brak źródła to błąd, a nie zera
     getrandom::getrandom(&mut bytes).expect("system random source");
-    bytes.iter().map(|b| CHARS[*b as usize % CHARS.len()] as char).collect()
+    bytes
+        .iter()
+        .map(|b| CHARS[*b as usize % CHARS.len()] as char)
+        .collect()
 }
 
 fn challenge(verifier: &str) -> String {
@@ -162,7 +167,11 @@ pub async fn connect(open: impl FnOnce(&str)) -> Result<(), String> {
     let verifier = random(64);
     let state = random(24);
     // nasłuch rusza przed przeglądarką, żeby szybkie przekierowanie nie trafiło w zamknięty port
-    let wait = crate::rt::spawn(crate::spotify_auth::spotify_wait_for_code(REDIRECT_PORT, state.clone(), 300));
+    let wait = crate::rt::spawn(crate::spotify_auth::spotify_wait_for_code(
+        REDIRECT_PORT,
+        state.clone(),
+        300,
+    ));
     open(&authorize_url(&client, &challenge(&verifier), &state));
     let code = wait.await.map_err(|e| e.to_string())??;
     token_request(&[
@@ -211,7 +220,10 @@ async fn token_request(form: &[(&str, &str)]) -> Result<Token, String> {
             .or_else(|| prev.as_ref().map(|p| p.refresh.clone()))
             .unwrap_or_default(),
         expires: now_ms() + data["expires_in"].as_f64().unwrap_or(3600.0) * 1000.0 - 60_000.0,
-        scope: data["scope"].as_str().map(String::from).or(prev.and_then(|p| p.scope)),
+        scope: data["scope"]
+            .as_str()
+            .map(String::from)
+            .or(prev.and_then(|p| p.scope)),
     };
     store(Some(t.clone()));
     Ok(t)
@@ -337,15 +349,33 @@ pub struct Song {
 fn tracks_of(items: &[Value]) -> Vec<Song> {
     items
         .iter()
-        .map(|it| if it["item"].is_object() { &it["item"] } else { &it["track"] })
-        .filter(|t| t["type"] == "track" && t["is_local"] != true && !t["name"].as_str().unwrap_or("").is_empty())
+        .map(|it| {
+            if it["item"].is_object() {
+                &it["item"]
+            } else {
+                &it["track"]
+            }
+        })
+        .filter(|t| {
+            t["type"] == "track"
+                && t["is_local"] != true
+                && !t["name"].as_str().unwrap_or("").is_empty()
+        })
         .map(|t| Song {
             title: t["name"].as_str().unwrap_or_default().into(),
             artist: t["artists"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|x| x["name"].as_str()).collect::<Vec<_>>().join(", "))
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x["name"].as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
                 .unwrap_or_default(),
-            duration_sec: t["duration_ms"].as_f64().filter(|d| *d > 0.0).map(|d| (d / 1000.0).round()),
+            duration_sec: t["duration_ms"]
+                .as_f64()
+                .filter(|d| *d > 0.0)
+                .map(|d| (d / 1000.0).round()),
         })
         .collect()
 }
@@ -357,7 +387,10 @@ pub async fn playlists() -> Result<Vec<(String, String, u64)>, String> {
         .iter()
         .filter(|p| p["id"].as_str().is_some_and(|i| !i.is_empty()))
         .map(|p| {
-            let total = p["items"]["total"].as_u64().or(p["tracks"]["total"].as_u64()).unwrap_or(0);
+            let total = p["items"]["total"]
+                .as_u64()
+                .or(p["tracks"]["total"].as_u64())
+                .unwrap_or(0);
             (
                 p["id"].as_str().unwrap_or_default().into(),
                 p["name"].as_str().unwrap_or_default().into(),
@@ -369,7 +402,11 @@ pub async fn playlists() -> Result<Vec<(String, String, u64)>, String> {
 
 pub async fn playlist_tracks(id: &str) -> Result<Vec<Song>, String> {
     let q = format!("/playlists/{}", urlencoding(id));
-    let items = pages(&format!("{q}/items?limit=100"), Some(&format!("{q}/tracks?limit=100"))).await?;
+    let items = pages(
+        &format!("{q}/items?limit=100"),
+        Some(&format!("{q}/tracks?limit=100")),
+    )
+    .await?;
     Ok(tracks_of(&items))
 }
 
@@ -382,8 +419,9 @@ fn urlencoding(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-static FEAT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\s*[(\[](feat\.?|ft\.?|with|prod\.?)[^)\]]*[)\]]").expect("feat"));
+static FEAT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\s*[(\[](feat\.?|ft\.?|with|prod\.?)[^)\]]*[)\]]").expect("feat")
+});
 static NOISE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\s*[(\[](official( music)? video|official audio|lyrics?( video)?|audio|visuali[sz]er|hd|4k|remaster(ed)?( \d{4})?)[)\]]",
@@ -472,7 +510,10 @@ fn pick_best<'a>(song: &Song, list: &'a [Candidate]) -> Option<&'a Candidate> {
 }
 
 async fn candidates(song: &Song) -> Result<Vec<Candidate>, ApiError> {
-    let artist = split_artists(&song.artist).into_iter().next().unwrap_or_default();
+    let artist = split_artists(&song.artist)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
     let title = normalize_title(&song.title);
     let first = if artist.is_empty() {
         format!("track:{title}")
@@ -481,14 +522,26 @@ async fn candidates(song: &Song) -> Result<Vec<Candidate>, ApiError> {
     };
     let mut out = Vec::new();
     for q in [first, format!("{title} {artist}").trim().to_string()] {
-        let data = api(&format!("/search?type=track&limit=8&q={}", urlencoding(&q)), None).await?;
-        for t in data["tracks"]["items"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let data = api(
+            &format!("/search?type=track&limit=8&q={}", urlencoding(&q)),
+            None,
+        )
+        .await?;
+        for t in data["tracks"]["items"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
             out.push(Candidate {
                 uri: t["uri"].as_str().unwrap_or_default().into(),
                 name: t["name"].as_str().unwrap_or_default().into(),
                 artists: t["artists"]
                     .as_array()
-                    .map(|a| a.iter().filter_map(|x| x["name"].as_str().map(String::from)).collect())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x["name"].as_str().map(String::from))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 duration_ms: t["duration_ms"].as_f64().unwrap_or(0.0),
             });
@@ -527,7 +580,11 @@ pub async fn export(
         "description": description.chars().take(300).collect::<String>(),
         "public": false,
     });
-    let pl = api(&format!("/users/{}/playlists", urlencoding(user)), Some(&body)).await?;
+    let pl = api(
+        &format!("/users/{}/playlists", urlencoding(user)),
+        Some(&body),
+    )
+    .await?;
     let id = pl["id"].as_str().unwrap_or_default().to_string();
     for chunk in uris.chunks(100) {
         let body = json!({ "uris": chunk });
@@ -547,12 +604,15 @@ pub async fn export(
 
 static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+[-–—]\s+|\t").expect("sep"));
 static NUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d+) ").expect("num"));
-static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+[.)]?\s+").expect("numbered"));
-static DOTTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+(?:[.)]\s+|\t)").expect("dotted"));
+static NUMBERED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*\d+[.)]?\s+").expect("numbered"));
+static DOTTED: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*\d+(?:[.)]\s+|\t)").expect("dotted"));
 static TIME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s+\(?\d{1,2}:\d{2}(:\d{2})?\)?\s*$").expect("time"));
-static LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^(https?://|spotify:|[\w-]+(\.[\w-]+)+/)\S*$").expect("link"));
+static LINK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(https?://|spotify:|[\w-]+(\.[\w-]+)+/)\S*$").expect("link")
+});
 
 /// parseTrackList: „Wykonawca – Tytuł” po jednym w linii, bez numeracji i czasu na końcu, najwyżej 5000.
 pub fn parse_track_list(text: &str) -> Vec<Song> {
@@ -575,7 +635,10 @@ pub fn parse_track_list(text: &str) -> Vec<Song> {
         .map(|l| {
             let parts: Vec<&str> = SEP.split(&l).collect();
             if parts.len() < 2 {
-                return Song { title: l.clone(), ..Song::default() };
+                return Song {
+                    title: l.clone(),
+                    ..Song::default()
+                };
             }
             Song {
                 artist: parts[0].trim().into(),
@@ -618,7 +681,10 @@ mod tests {
         let s = song("Hello", "Adele", Some(295.0));
         let hit = score_match(&s, "Hello", &["Adele".into()], 295_000.0);
         let miss = score_match(&s, "Rolling in the Deep", &["Adele".into()], 228_000.0);
-        assert!(hit >= MATCH_THRESHOLD && miss < MATCH_THRESHOLD, "{hit} {miss}");
+        assert!(
+            hit >= MATCH_THRESHOLD && miss < MATCH_THRESHOLD,
+            "{hit} {miss}"
+        );
     }
 
     #[test]
@@ -634,10 +700,16 @@ mod tests {
     #[test]
     fn pasted_lists_drop_numbering_but_keep_numeric_artists() {
         let got = parse_track_list("1. Adele - Hello 4:55\n2. Muse – Uprising");
-        assert_eq!(got, [song("Hello", "Adele", None), song("Uprising", "Muse", None)]);
+        assert_eq!(
+            got,
+            [song("Hello", "Adele", None), song("Uprising", "Muse", None)]
+        );
         let got = parse_track_list("50 Cent - In da Club\n21 Savage - a lot");
         assert_eq!(got[0].artist, "50 Cent");
-        assert!(is_track_list_text("Adele - Hello") && !is_track_list_text(" https://open.spotify.com/x "));
+        assert!(
+            is_track_list_text("Adele - Hello")
+                && !is_track_list_text(" https://open.spotify.com/x ")
+        );
     }
 
     #[test]

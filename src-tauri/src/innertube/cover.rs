@@ -172,7 +172,10 @@ pub async fn playlist_cover(
 }
 
 /// playlist_cover dla okna natywnego: `file` wybrany w oknie systemu albo None, czyli znów okładka z YouTube.
-pub async fn playlist_cover_native(id: String, file: Option<std::path::PathBuf>) -> Result<String, String> {
+pub async fn playlist_cover_native(
+    id: String,
+    file: Option<std::path::PathBuf>,
+) -> Result<String, String> {
     let (ctx, _) = super::native::native()?;
     if ctx.authorization().is_empty() {
         return Err(SESSION_EXPIRED.into());

@@ -958,7 +958,10 @@ pub async fn cast_discover() -> Vec<Device> {
 }
 
 /// Okno natywne: urządzenie z ostatniego wykrywania; `on_status` dostaje stan tylko bieżącej sesji.
-pub fn connect_native(id: &str, on_status: impl Fn(&Status) + Send + Sync + 'static) -> Result<u64, String> {
+pub fn connect_native(
+    id: &str,
+    on_status: impl Fn(&Status) + Send + Sync + 'static,
+) -> Result<u64, String> {
     let dev = DEVICES
         .lock()
         .unwrap_or_else(|e| e.into_inner())

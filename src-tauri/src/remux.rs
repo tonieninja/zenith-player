@@ -42,7 +42,10 @@ fn children(mut b: &[u8]) -> Vec<([u8; 4], &[u8])> {
 }
 
 fn find<'a>(b: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
-    children(b).into_iter().find(|(k, _)| k == kind).map(|(_, v)| v)
+    children(b)
+        .into_iter()
+        .find(|(k, _)| k == kind)
+        .map(|(_, v)| v)
 }
 
 fn bx(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
@@ -63,10 +66,12 @@ fn full(kind: &[u8; 4], version: u8, body: &[u8]) -> Vec<u8> {
 fn with_duration(body: &[u8], v0_at: usize, v1_at: usize, dur: u64) -> Option<Vec<u8>> {
     let mut b = body.to_vec();
     if body.first() == Some(&1) {
-        b.get_mut(v1_at..v1_at + 8)?.copy_from_slice(&dur.to_be_bytes());
+        b.get_mut(v1_at..v1_at + 8)?
+            .copy_from_slice(&dur.to_be_bytes());
     } else {
         let d = u32::try_from(dur).unwrap_or(u32::MAX);
-        b.get_mut(v0_at..v0_at + 4)?.copy_from_slice(&d.to_be_bytes());
+        b.get_mut(v0_at..v0_at + 4)?
+            .copy_from_slice(&d.to_be_bytes());
     }
     Some(b)
 }
@@ -127,7 +132,16 @@ fn samples(moov: &[u8], moofs: &[(u64, Vec<u8>)]) -> Option<(Vec<Sample>, Vec<Ch
                 }
                 let mut total = 0u64;
                 for i in 0..n {
-                    let mut s = (dur, size, if i == 0 { first.unwrap_or(flags) } else { flags }, 0i64);
+                    let mut s = (
+                        dur,
+                        size,
+                        if i == 0 {
+                            first.unwrap_or(flags)
+                        } else {
+                            flags
+                        },
+                        0i64,
+                    );
                     for (bit, slot) in [(0x100, 0), (0x200, 1), (0x400, 2), (0x800, 3)] {
                         if tf & bit == 0 {
                             continue;
@@ -138,12 +152,23 @@ fn samples(moov: &[u8], moofs: &[(u64, Vec<u8>)]) -> Option<(Vec<Sample>, Vec<Ch
                             0 => s.0 = v,
                             1 => s.1 = v,
                             2 => s.2 = v,
-                            _ => s.3 = if trun[0] == 0 { v as i64 } else { v as i32 as i64 },
+                            _ => {
+                                s.3 = if trun[0] == 0 {
+                                    v as i64
+                                } else {
+                                    v as i32 as i64
+                                }
+                            }
                         }
                     }
                     total += s.1 as u64;
                     // bit sample_is_non_sync_sample we flagach próbki
-                    out.push(Sample { dur: s.0, size: s.1, sync: s.2 & 0x1_0000 == 0, cto: s.3 });
+                    out.push(Sample {
+                        dur: s.0,
+                        size: s.1,
+                        sync: s.2 & 0x1_0000 == 0,
+                        cto: s.3,
+                    });
                 }
                 chunks.push((start, n));
                 next = start + total;
@@ -169,17 +194,23 @@ fn stbl(stsd: &[u8], s: &[Sample], chunks: &[(u64, u32)]) -> Vec<u8> {
     let mut body = bx(b"stsd", stsd);
     let stts = runs(s.iter().map(|x| x.dur));
     let mut b = count(stts.len()).to_vec();
-    stts.iter().for_each(|(n, d)| b.extend([n.to_be_bytes(), d.to_be_bytes()].concat()));
+    stts.iter()
+        .for_each(|(n, d)| b.extend([n.to_be_bytes(), d.to_be_bytes()].concat()));
     body.extend(full(b"stts", 0, &b));
     if s.iter().any(|x| x.cto != 0) {
         let neg = s.iter().any(|x| x.cto < 0);
         let ctts = runs(s.iter().map(|x| x.cto));
         let mut b = count(ctts.len()).to_vec();
-        ctts.iter().for_each(|(n, o)| b.extend([n.to_be_bytes(), (*o as i32).to_be_bytes()].concat()));
+        ctts.iter()
+            .for_each(|(n, o)| b.extend([n.to_be_bytes(), (*o as i32).to_be_bytes()].concat()));
         body.extend(full(b"ctts", u8::from(neg), &b));
     }
     if s.iter().any(|x| !x.sync) {
-        let sync: Vec<u32> = (1..).zip(s).filter(|(_, x)| x.sync).map(|(i, _)| i).collect();
+        let sync: Vec<u32> = (1..)
+            .zip(s)
+            .filter(|(_, x)| x.sync)
+            .map(|(i, _)| i)
+            .collect();
         let mut b = count(sync.len()).to_vec();
         sync.iter().for_each(|i| b.extend(i.to_be_bytes()));
         body.extend(full(b"stss", 0, &b));
@@ -195,7 +226,9 @@ fn stbl(stsd: &[u8], s: &[Sample], chunks: &[(u64, u32)]) -> Vec<u8> {
         }
     }
     let mut b = count(stsc.len()).to_vec();
-    stsc.iter().for_each(|(c, n)| b.extend([c.to_be_bytes(), n.to_be_bytes(), 1u32.to_be_bytes()].concat()));
+    stsc.iter().for_each(|(c, n)| {
+        b.extend([c.to_be_bytes(), n.to_be_bytes(), 1u32.to_be_bytes()].concat())
+    });
     body.extend(full(b"stsc", 0, &b));
     let mut b = count(chunks.len()).to_vec();
     chunks.iter().for_each(|(o, _)| b.extend(o.to_be_bytes()));
@@ -205,7 +238,11 @@ fn stbl(stsd: &[u8], s: &[Sample], chunks: &[(u64, u32)]) -> Vec<u8> {
 
 /// Nowy `moov` z tablicą próbek albo None, gdy plik nie jest jednościeżkowym fMP4.
 fn rebuild(moov: &[u8], moofs: &[(u64, Vec<u8>)]) -> Option<Vec<u8>> {
-    let traks: Vec<&[u8]> = children(moov).into_iter().filter(|(k, _)| k == b"trak").map(|(_, v)| v).collect();
+    let traks: Vec<&[u8]> = children(moov)
+        .into_iter()
+        .filter(|(k, _)| k == b"trak")
+        .map(|(_, v)| v)
+        .collect();
     let [trak] = traks[..] else { return None };
     let (s, chunks) = samples(moov, moofs)?;
     let mdia = find(trak, b"mdia")?;
@@ -224,7 +261,13 @@ fn rebuild(moov: &[u8], moofs: &[(u64, Vec<u8>)]) -> Option<Vec<u8>> {
         }
         Some(out)
     };
-    let minf = map(minf, &|k, v| Some(Some(if k == b"stbl" { new_stbl.clone() } else { bx(k, v) })))?;
+    let minf = map(minf, &|k, v| {
+        Some(Some(if k == b"stbl" {
+            new_stbl.clone()
+        } else {
+            bx(k, v)
+        }))
+    })?;
     let mdia = map(mdia, &|k, v| {
         Some(Some(match k {
             b"mdhd" => bx(k, &with_duration(v, 16, 24, media_dur)?),
@@ -267,7 +310,10 @@ pub fn defragment(path: &Path) -> io::Result<bool> {
             0 => (8, len - at),
             1 => {
                 f.read_exact(&mut h[8..])?;
-                (16, u64::from_be_bytes([h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]]))
+                (
+                    16,
+                    u64::from_be_bytes([h[8], h[9], h[10], h[11], h[12], h[13], h[14], h[15]]),
+                )
             }
             s => (8, s as u64),
         };
@@ -299,7 +345,10 @@ pub fn defragment(path: &Path) -> io::Result<bool> {
     };
     f.seek(SeekFrom::End(0))?;
     f.write_all(&new_moov)?;
-    for &(at, ..) in top.iter().filter(|b| matches!(&b.3, b"moov" | b"moof" | b"sidx" | b"mfra")) {
+    for &(at, ..) in top
+        .iter()
+        .filter(|b| matches!(&b.3, b"moov" | b"moof" | b"sidx" | b"mfra"))
+    {
         f.seek(SeekFrom::Start(at + 4))?;
         f.write_all(b"free")?;
     }
@@ -312,25 +361,83 @@ mod tests {
     use super::*;
 
     fn fragmented() -> Vec<u8> {
-        let mvhd = full(b"mvhd", 0, &[[0u8; 8].as_slice(), &1000u32.to_be_bytes(), &0u32.to_be_bytes(), &[0u8; 80]].concat());
+        let mvhd = full(
+            b"mvhd",
+            0,
+            &[
+                [0u8; 8].as_slice(),
+                &1000u32.to_be_bytes(),
+                &0u32.to_be_bytes(),
+                &[0u8; 80],
+            ]
+            .concat(),
+        );
         let tkhd = full(b"tkhd", 0, &[0u8; 80]);
-        let mdhd = full(b"mdhd", 0, &[[0u8; 8].as_slice(), &90000u32.to_be_bytes(), &0u32.to_be_bytes(), &[0u8; 4]].concat());
-        let stbl = bx(b"stbl", &[bx(b"stsd", &[0u8; 8]), full(b"stts", 0, &[0; 4])].concat());
-        let mdia = bx(b"mdia", &[mdhd, bx(b"hdlr", &[0u8; 20]), bx(b"minf", &stbl)].concat());
-        let trex = full(b"trex", 0, &[1u32, 1, 3000, 0, 0x1_0000].iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>());
-        let moov = bx(b"moov", &[mvhd, bx(b"trak", &[tkhd, bx(b"edts", &[0; 4]), mdia].concat()), bx(b"mvex", &trex)].concat());
+        let mdhd = full(
+            b"mdhd",
+            0,
+            &[
+                [0u8; 8].as_slice(),
+                &90000u32.to_be_bytes(),
+                &0u32.to_be_bytes(),
+                &[0u8; 4],
+            ]
+            .concat(),
+        );
+        let stbl = bx(
+            b"stbl",
+            &[bx(b"stsd", &[0u8; 8]), full(b"stts", 0, &[0; 4])].concat(),
+        );
+        let mdia = bx(
+            b"mdia",
+            &[mdhd, bx(b"hdlr", &[0u8; 20]), bx(b"minf", &stbl)].concat(),
+        );
+        let trex = full(
+            b"trex",
+            0,
+            &[1u32, 1, 3000, 0, 0x1_0000]
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect::<Vec<_>>(),
+        );
+        let moov = bx(
+            b"moov",
+            &[
+                mvhd,
+                bx(b"trak", &[tkhd, bx(b"edts", &[0; 4]), mdia].concat()),
+                bx(b"mvex", &trex),
+            ]
+            .concat(),
+        );
         let mut file = [bx(b"ftyp", b"dash"), moov].concat();
         for sizes in [[5u32, 3], [4, 6]] {
             // tfhd z default-base-is-moof, trun z data_offset, first_sample_flags (klatka kluczowa) i rozmiarami
-            let tfhd = [0x0002_0000u32, 1].iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<_>>();
-            let trun_len = 8 + 24;
-            let traf_len = 8 + (8 + tfhd.len()) + trun_len;
-            let moof_len = 8 + 16 + traf_len;
-            let trun = [0x0000_0205u32, 2, (moof_len + 8) as u32, 0, sizes[0], sizes[1]]
+            let tfhd = [0x0002_0000u32, 1]
                 .iter()
                 .flat_map(|v| v.to_be_bytes())
                 .collect::<Vec<_>>();
-            let moof = bx(b"moof", &[full(b"mfhd", 0, &[0; 4]), bx(b"traf", &[bx(b"tfhd", &tfhd), bx(b"trun", &trun)].concat())].concat());
+            let trun_len = 8 + 24;
+            let traf_len = 8 + (8 + tfhd.len()) + trun_len;
+            let moof_len = 8 + 16 + traf_len;
+            let trun = [
+                0x0000_0205u32,
+                2,
+                (moof_len + 8) as u32,
+                0,
+                sizes[0],
+                sizes[1],
+            ]
+            .iter()
+            .flat_map(|v| v.to_be_bytes())
+            .collect::<Vec<_>>();
+            let moof = bx(
+                b"moof",
+                &[
+                    full(b"mfhd", 0, &[0; 4]),
+                    bx(b"traf", &[bx(b"tfhd", &tfhd), bx(b"trun", &trun)].concat()),
+                ]
+                .concat(),
+            );
             assert_eq!(moof.len(), moof_len);
             file.extend(moof);
             file.extend(bx(b"mdat", &vec![7u8; (sizes[0] + sizes[1]) as usize]));
@@ -340,27 +447,44 @@ mod tests {
 
     #[test]
     fn fragmented_mp4_gets_a_sample_table() {
-        let path = std::env::temp_dir().join(format!("zenith-remux-test-{}.mp4", std::process::id()));
+        let path =
+            std::env::temp_dir().join(format!("zenith-remux-test-{}.mp4", std::process::id()));
         std::fs::write(&path, fragmented()).unwrap();
         assert!(defragment(&path).unwrap());
         let file = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         let kinds: Vec<[u8; 4]> = children(&file).iter().map(|(k, _)| *k).collect();
-        assert_eq!(kinds, [*b"ftyp", *b"free", *b"free", *b"mdat", *b"free", *b"mdat", *b"moov"]);
+        assert_eq!(
+            kinds,
+            [*b"ftyp", *b"free", *b"free", *b"mdat", *b"free", *b"mdat", *b"moov"]
+        );
         let moov = children(&file).last().unwrap().1;
         assert!(find(moov, b"mvex").is_none());
         // 4 próbki po 3000 przy 90 kHz = 133 ms w skali filmu 1000
         assert_eq!(be32(find(moov, b"mvhd").unwrap(), 16), Some(133));
         let trak = find(moov, b"trak").unwrap();
         assert!(find(trak, b"edts").is_none());
-        let stbl = find(find(find(trak, b"mdia").unwrap(), b"minf").unwrap(), b"stbl").unwrap();
+        let stbl = find(
+            find(find(trak, b"mdia").unwrap(), b"minf").unwrap(),
+            b"stbl",
+        )
+        .unwrap();
         let stsz = find(stbl, b"stsz").unwrap();
-        assert_eq!((3..7).map(|i| be32(stsz, i * 4).unwrap()).collect::<Vec<_>>(), [5, 3, 4, 6]);
+        assert_eq!(
+            (3..7)
+                .map(|i| be32(stsz, i * 4).unwrap())
+                .collect::<Vec<_>>(),
+            [5, 3, 4, 6]
+        );
         assert_eq!(be32(find(stbl, b"stss").unwrap(), 8), Some(1));
         let co64 = find(stbl, b"co64").unwrap();
         let first = be64(co64, 8).unwrap() as usize;
         let mdat_at = file.windows(4).position(|w| w == b"mdat").unwrap() + 4;
         assert_eq!(first, mdat_at);
-        assert_eq!(be32(find(stbl, b"stsc").unwrap(), 4), Some(1), "jeden wpis: po 2 próbki w kawałku");
+        assert_eq!(
+            be32(find(stbl, b"stsc").unwrap(), 4),
+            Some(1),
+            "jeden wpis: po 2 próbki w kawałku"
+        );
     }
 }

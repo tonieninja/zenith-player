@@ -548,7 +548,11 @@ fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
     // zwykły MP4 z „formats” (itag 18) da się przewijać w każdym odtwarzaczu, fMP4 z DASH w Media Foundation nie
     let list = ["/streamingData/adaptiveFormats", "/streamingData/formats"].map(|p| {
         let muxed = p.ends_with("/formats");
-        data.pointer(p).and_then(Value::as_array).into_iter().flatten().map(move |f| (f, muxed))
+        data.pointer(p)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(move |f| (f, muxed))
     });
     for (fmt, muxed) in list.into_iter().flatten() {
         let mime = fmt.get("mimeType").and_then(Value::as_str).unwrap_or("");
@@ -1870,7 +1874,11 @@ mod tests {
         );
         assert_eq!(itags(720, false), ["247", "302", "244"], "vp9 only");
         assert_eq!(itags(480, true), ["135", "18", "244"]);
-        assert_eq!(itags(360, true), ["18"], "muxed MP4 wins at the same height");
+        assert_eq!(
+            itags(360, true),
+            ["18"],
+            "muxed MP4 wins at the same height"
+        );
         assert_eq!(itags(1080, true)[0], "137");
         assert_eq!(itags(1440, true)[..2], ["271", "137"]);
         assert_eq!(itags(1440, false)[0], "271");

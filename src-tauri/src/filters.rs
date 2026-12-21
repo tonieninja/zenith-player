@@ -87,7 +87,11 @@ impl Keep {
 
     /// Kafelek wykonawcy blokuje się po nazwie, reszta po polu artist.
     pub fn track(&self, t: &Value, from: Option<&str>) -> bool {
-        let who = if t["type"] == "artist" { &t["title"] } else { &t["artist"] };
+        let who = if t["type"] == "artist" {
+            &t["title"]
+        } else {
+            &t["artist"]
+        };
         self.keeps(
             t["id"].as_str().unwrap_or(""),
             who.as_str().unwrap_or(""),
@@ -140,7 +144,9 @@ struct AiStored {
 }
 
 fn ai_path() -> Option<std::path::PathBuf> {
-    crate::host::data_dir().ok().map(|d| d.join("ailist-aimusic.json"))
+    crate::host::data_dir()
+        .ok()
+        .map(|d| d.join("ailist-aimusic.json"))
 }
 
 fn ai_stored() -> Option<AiStored> {
@@ -154,15 +160,23 @@ fn ai_ids() -> &'static Mutex<Option<HashSet<String>>> {
 
 fn ai_artist(id: &str) -> bool {
     let mut g = ai_ids().lock().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(|| ai_stored().map(|s| s.ids.into_iter().collect()).unwrap_or_default())
-        .contains(id)
+    g.get_or_insert_with(|| {
+        ai_stored()
+            .map(|s| s.ids.into_iter().collect())
+            .unwrap_or_default()
+    })
+    .contains(id)
 }
 
 /// aiListSize dla panelu wtyczki.
 pub fn ai_list_size() -> usize {
     let mut g = ai_ids().lock().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(|| ai_stored().map(|s| s.ids.into_iter().collect()).unwrap_or_default())
-        .len()
+    g.get_or_insert_with(|| {
+        ai_stored()
+            .map(|s| s.ids.into_iter().collect())
+            .unwrap_or_default()
+    })
+    .len()
 }
 
 fn now_ms() -> u64 {
@@ -225,7 +239,11 @@ pub async fn ai_refresh(force: bool) {
     use sha2::Digest;
     static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let cur = ai_stored();
-    if !force && cur.as_ref().is_some_and(|c| now_ms().saturating_sub(c.checked_at) < AI_CHECK_MS) {
+    if !force
+        && cur
+            .as_ref()
+            .is_some_and(|c| now_ms().saturating_sub(c.checked_at) < AI_CHECK_MS)
+    {
         return;
     }
     if BUSY.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -233,7 +251,11 @@ pub async fn ai_refresh(force: bool) {
     }
     let run = async {
         let http = crate::player::client("", 20, true)?;
-        let res = http.get(format!("{AI_BASE}manifest.json")).send().await.ok()?;
+        let res = http
+            .get(format!("{AI_BASE}manifest.json"))
+            .send()
+            .await
+            .ok()?;
         let m: Value = res.error_for_status().ok()?.json().await.ok()?;
         let m = verify_manifest(&m)?;
         let version = m["version"].as_i64()?;
@@ -296,7 +318,10 @@ mod tests {
 
     #[test]
     fn manifest_needs_a_known_key_and_snapshot_paths_are_strict() {
-        assert!(verify_manifest(&serde_json::json!({ "key_id": "x", "payload": "", "sig": "" })).is_none());
+        assert!(
+            verify_manifest(&serde_json::json!({ "key_id": "x", "payload": "", "sig": "" }))
+                .is_none()
+        );
         assert!(snapshot_path_ok("snapshot/12.json"));
         assert!(!snapshot_path_ok("snapshot/../x.json") && !snapshot_path_ok("snapshot/.json"));
         assert!(channel_id("UCabcdefghijklmnopqrstuv") && !channel_id("UCshort"));

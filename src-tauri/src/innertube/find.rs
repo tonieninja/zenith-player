@@ -84,22 +84,33 @@ pub async fn search_filter_native(
 const VIDEOS_PARAMS: &str = "EgWKAQIQAWoKEAMQBBAJEAoQBQ==";
 
 /// findOnYoutube: utwór pewny do wzięcia bez pytania albo do 3 podobnych, z których wybiera człowiek.
-pub async fn find_on_youtube_native(song: crate::spotify_api::Song) -> Result<(Option<Value>, Vec<Value>), String> {
+pub async fn find_on_youtube_native(
+    song: crate::spotify_api::Song,
+) -> Result<(Option<Value>, Vec<Value>), String> {
     use crate::spotify_api::{normalize_title, score_match, split_artists, MATCH_THRESHOLD};
     let (ctx, l) = ctx()?;
-    let first = split_artists(&song.artist).into_iter().next().unwrap_or_default();
+    let first = split_artists(&song.artist)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
     let query = format!("{} {first}", song.title).trim().to_string();
     let title = normalize_title(&song.title);
     let rate = |list: Vec<Track>| -> Vec<(Track, f64, bool)> {
         list.into_iter()
             .map(|c| {
-                let score = score_match(&song, &c.title, &split_artists(&c.artist), c.duration_sec.unwrap_or(0.0) * 1000.0);
+                let score = score_match(
+                    &song,
+                    &c.title,
+                    &split_artists(&c.artist),
+                    c.duration_sec.unwrap_or(0.0) * 1000.0,
+                );
                 let same_length = match (song.duration_sec, c.duration_sec) {
                     (Some(a), Some(b)) if a > 0.0 && b > 0.0 => (a - b).abs() <= 3.0,
                     _ => false,
                 };
                 // sam wykonawca daje pół wyniku, więc bez tego „Hello Again” przeszłoby za „Hello”
-                let same_title = same_length || similarity(&title, &normalize_title(&c.title)) >= 0.8;
+                let same_title =
+                    same_length || similarity(&title, &normalize_title(&c.title)) >= 0.8;
                 (c, score, score >= MATCH_THRESHOLD && same_title)
             })
             .collect()
@@ -108,9 +119,25 @@ pub async fn find_on_youtube_native(song: crate::spotify_api::Song) -> Result<(O
         v.sort_by(|a, b| b.1.total_cmp(&a.1));
         v
     };
-    let items = |p: super::SearchPage| p.sections.into_iter().flat_map(|s| s.items).collect::<Vec<_>>();
-    let songs = items(search(&ctx, &l, Some(query.clone()), Some(SONGS_PARAMS.into()), None).await?);
-    let songs = by_score(rate(songs.into_iter().filter(|t| t.kind == "track").collect()));
+    let items = |p: super::SearchPage| {
+        p.sections
+            .into_iter()
+            .flat_map(|s| s.items)
+            .collect::<Vec<_>>()
+    };
+    let songs = items(
+        search(
+            &ctx,
+            &l,
+            Some(query.clone()),
+            Some(SONGS_PARAMS.into()),
+            None,
+        )
+        .await?,
+    );
+    let songs = by_score(rate(
+        songs.into_iter().filter(|t| t.kind == "track").collect(),
+    ));
     let json = |t: Track| serde_json::to_value(t).unwrap_or_default();
     if let Some(pos) = songs.iter().position(|r| r.2) {
         return Ok((songs.into_iter().nth(pos).map(|r| json(r.0)), Vec::new()));
@@ -138,33 +165,60 @@ static OTHER_TAKE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn letters(s: &str) -> String {
-    s.nfkd().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+    s.nfkd()
+        .filter(|c| c.is_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
 }
 
 /// songOfVideo: wrzutka fana ma w tytule „Wykonawca - Utwór (Official Video)”, a YouTube Music tylko „Utwór”.
 pub(crate) fn song_of_video(title: &str, uploader: &str) -> Vec<(String, String)> {
     static BRACKETS: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\([^)]*\)|\[[^\]]*\]|【[^】]*】").expect("stały wzorzec"));
-    static QUOTES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["'“”‘’`]+"#).expect("stały wzorzec"));
-    static DASH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s[-–—|]\s").expect("stały wzorzec"));
-    static TOPIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\s*-\s*Topic$|VEVO$").expect("stały wzorzec"));
-    let clean = QUOTES.replace_all(&BRACKETS.replace_all(title, " "), " ").to_string();
+    static QUOTES: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"["'“”‘’`]+"#).expect("stały wzorzec"));
+    static DASH: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\s[-–—|]\s").expect("stały wzorzec"));
+    static TOPIC: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\s*-\s*Topic$|VEVO$").expect("stały wzorzec"));
+    let clean = QUOTES
+        .replace_all(&BRACKETS.replace_all(title, " "), " ")
+        .to_string();
     let parts: Vec<String> = DASH
         .split(&clean)
-        .map(|s| VIDEO_NOISE.replace_all(s, " ").split_whitespace().collect::<Vec<_>>().join(" "))
+        .map(|s| {
+            VIDEO_NOISE
+                .replace_all(s, " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
         .filter(|s| !s.is_empty())
         .collect();
     if parts.len() >= 2 {
-        return vec![(parts[1].clone(), parts[0].clone()), (parts[0].clone(), parts[1].clone())];
+        return vec![
+            (parts[1].clone(), parts[0].clone()),
+            (parts[0].clone(), parts[1].clone()),
+        ];
     }
-    let song = parts.into_iter().next().unwrap_or_else(|| title.to_string());
+    let song = parts
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| title.to_string());
     vec![(song, TOPIC.replace(uploader, "").trim().to_string())]
 }
 
 /// pickVideoTwin: ta sama piosenka wśród filmów, bez koncertów i coverów, najlepiej z identycznym tytułem.
-pub(crate) fn pick_video_twin(title: &str, artist: &str, id: &str, found: Vec<Track>) -> Option<Track> {
-    let wants: Vec<(String, String)> =
-        song_of_video(title, artist).into_iter().map(|(s, a)| (letters(&s), letters(&a))).collect();
+pub(crate) fn pick_video_twin(
+    title: &str,
+    artist: &str,
+    id: &str,
+    found: Vec<Track>,
+) -> Option<Track> {
+    let wants: Vec<(String, String)> = song_of_video(title, artist)
+        .into_iter()
+        .map(|(s, a)| (letters(&s), letters(&a)))
+        .collect();
     let other = OTHER_TAKE.is_match(title);
     let mut twins: Vec<Track> = found
         .into_iter()
@@ -174,12 +228,18 @@ pub(crate) fn pick_video_twin(title: &str, artist: &str, id: &str, found: Vec<Tr
                 && (other || !OTHER_TAKE.is_match(&f.title))
                 && wants.iter().any(|(s, a)| {
                     let n = |x: &str| x.chars().count();
-                    (t == *s || (n(s) >= 3 && t.starts_with(s.as_str())) || (n(&t) >= 3 && s.starts_with(t.as_str())))
-                        && (a.is_empty() || fa.contains(a.as_str()) || (n(&fa) >= 3 && a.contains(fa.as_str())))
+                    (t == *s
+                        || (n(s) >= 3 && t.starts_with(s.as_str()))
+                        || (n(&t) >= 3 && s.starts_with(t.as_str())))
+                        && (a.is_empty()
+                            || fa.contains(a.as_str())
+                            || (n(&fa) >= 3 && a.contains(fa.as_str())))
                 })
         })
         .collect();
-    let exact = twins.iter().position(|f| letters(&f.title) == letters(title));
+    let exact = twins
+        .iter()
+        .position(|f| letters(&f.title) == letters(title));
     match exact {
         Some(i) => Some(twins.swap_remove(i)),
         None => twins.into_iter().next(),
@@ -187,11 +247,30 @@ pub(crate) fn pick_video_twin(title: &str, artist: &str, id: &str, found: Vec<Tr
 }
 
 /// findVideoTwin: teledysk piosenki, która sama ma tylko okładkę; gość nie dostaje od YouTube tej pary.
-pub async fn video_twin_native(id: String, title: String, artist: String) -> Result<Option<Value>, String> {
+pub async fn video_twin_native(
+    id: String,
+    title: String,
+    artist: String,
+) -> Result<Option<Value>, String> {
     let (ctx, l) = ctx()?;
-    let (song, who) = song_of_video(&title, &artist).into_iter().next().unwrap_or_default();
-    let page = search(&ctx, &l, Some(format!("{song} {who}").trim().into()), Some(VIDEOS_PARAMS.into()), None).await?;
-    let found = page.sections.into_iter().flat_map(|s| s.items).filter(|t| t.kind == "track").collect();
+    let (song, who) = song_of_video(&title, &artist)
+        .into_iter()
+        .next()
+        .unwrap_or_default();
+    let page = search(
+        &ctx,
+        &l,
+        Some(format!("{song} {who}").trim().into()),
+        Some(VIDEOS_PARAMS.into()),
+        None,
+    )
+    .await?;
+    let found = page
+        .sections
+        .into_iter()
+        .flat_map(|s| s.items)
+        .filter(|t| t.kind == "track")
+        .collect();
     Ok(pick_video_twin(&title, &artist, &id, found).and_then(|t| serde_json::to_value(t).ok()))
 }
 

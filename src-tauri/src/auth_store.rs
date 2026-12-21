@@ -774,7 +774,12 @@ pub fn accounts_remember(
     remember_native(&name, &email, &avatar, persist)
 }
 
-pub fn remember_native(name: &str, email: &str, avatar: &str, persist: bool) -> Result<String, String> {
+pub fn remember_native(
+    name: &str,
+    email: &str,
+    avatar: &str,
+    persist: bool,
+) -> Result<String, String> {
     let cookies = session();
     if !has_auth_marker(&cookies) || name.trim().is_empty() {
         return Err("not signed in".into());
@@ -800,7 +805,10 @@ pub fn accounts_switch(
         wipe_webview_auth_cookies(app);
         Ok(())
     };
-    if persist && JAR_KEPT.swap(false, Ordering::SeqCst) && with_webview_on_main(&app, wipe).is_err() {
+    if persist
+        && JAR_KEPT.swap(false, Ordering::SeqCst)
+        && with_webview_on_main(&app, wipe).is_err()
+    {
         JAR_KEPT.store(true, Ordering::SeqCst);
     }
     Ok(())

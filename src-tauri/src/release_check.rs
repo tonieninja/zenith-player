@@ -91,7 +91,10 @@ mod tests {
 
     #[test]
     fn releases_compare_like_the_web_window() {
-        let newer = classify("4.10.3", &json!({ "tag_name": "v5.0.0", "html_url": "https://x/5" }));
+        let newer = classify(
+            "4.10.3",
+            &json!({ "tag_name": "v5.0.0", "html_url": "https://x/5" }),
+        );
         assert_eq!(
             newer,
             Release::Newer {

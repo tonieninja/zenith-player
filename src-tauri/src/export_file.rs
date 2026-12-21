@@ -80,10 +80,24 @@ pub fn playlist_csv(title: &str, entries: &[serde_json::Value]) -> String {
     let mut out = format!("# {}\n", title.replace(['\r', '\n'], " "));
     out.push_str("title,artist,album,duration_sec,youtube_url\n");
     for e in entries {
-        let dur = e["durationSec"].as_f64().map(|d| d.to_string()).unwrap_or_default();
+        let dur = e["durationSec"]
+            .as_f64()
+            .map(|d| d.to_string())
+            .unwrap_or_default();
         let url = format!("https://music.youtube.com/watch?v={}", text(e, "videoId"));
-        let row = [text(e, "title"), text(e, "artist"), text(e, "album"), dur, url];
-        out.push_str(&row.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        let row = [
+            text(e, "title"),
+            text(e, "artist"),
+            text(e, "album"),
+            dur,
+            url,
+        ];
+        out.push_str(
+            &row.iter()
+                .map(|c| csv_cell(c))
+                .collect::<Vec<_>>()
+                .join(","),
+        );
         out.push('\n');
     }
     out
@@ -120,7 +134,11 @@ pub fn playlist_json(title: &str, entries: &[serde_json::Value]) -> String {
 
 /// exportPlaylist: wpisy playlisty (`videoId`, `title`, `artist`, `album`, `durationSec`) jako csv, json albo m3u
 /// w Pobranych; zwraca ścieżkę pliku.
-pub fn playlist_file(ext: &str, name: &str, entries: &[serde_json::Value]) -> Result<String, String> {
+pub fn playlist_file(
+    ext: &str,
+    name: &str,
+    entries: &[serde_json::Value],
+) -> Result<String, String> {
     match ext {
         "csv" => save(name, "csv", playlist_csv(name, entries).as_bytes()),
         "json" => save(name, "json", playlist_json(name, entries).as_bytes()),
@@ -146,15 +164,18 @@ pub fn playlist_file(ext: &str, name: &str, entries: &[serde_json::Value]) -> Re
 mod tests {
     #[test]
     fn playlist_csv_escapes_formulas_and_quotes() {
-        let rows = [serde_json::json!({ "videoId": "a1", "title": "=SUM(A1)", "artist": "Say \"hi\", ok",
-            "album": "", "durationSec": 61 })];
+        let rows = [
+            serde_json::json!({ "videoId": "a1", "title": "=SUM(A1)", "artist": "Say \"hi\", ok",
+            "album": "", "durationSec": 61 }),
+        ];
         let csv = super::playlist_csv("Mix\nnight", &rows);
         assert_eq!(
             csv,
             "# Mix night\ntitle,artist,album,duration_sec,youtube_url\n'=SUM(A1),\"Say \"\"hi\"\", ok\",,61,\
              https://music.youtube.com/watch?v=a1\n"
         );
-        let json: serde_json::Value = serde_json::from_str(&super::playlist_json("Mix", &rows)).unwrap();
+        let json: serde_json::Value =
+            serde_json::from_str(&super::playlist_json("Mix", &rows)).unwrap();
         assert_eq!(json["tracks"][0]["durationSec"], 61);
         assert!(json["exportedAt"].as_str().unwrap().ends_with('Z'));
     }
