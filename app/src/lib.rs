@@ -36,6 +36,7 @@ pub mod explore;
 pub mod favorites;
 pub mod harden;
 pub mod history;
+pub mod homeserver;
 pub mod home;
 pub mod hotkeys;
 pub mod icu;

@@ -146,6 +146,7 @@ mod m3u;
 #[cfg(test)]
 mod mangled;
 pub mod marks;
+pub mod media_server;
 #[cfg(target_os = "linux")]
 mod mpris;
 pub mod native_audio;
