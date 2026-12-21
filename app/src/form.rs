@@ -1,3 +1,4 @@
+use crate::sharecard::Out;
 use crate::toast::{self, Tone};
 use crate::trackmenu::clock;
 use crate::ui::{AppWindow, Form, FormField, FormPair, LibChip};
@@ -27,6 +28,7 @@ enum Kind {
     Tweak,
     Scrobble,
     FileTags,
+    Share,
 }
 
 struct State {
@@ -65,6 +67,7 @@ fn field(label: &str, value: String, hint: String, now: bool) -> FormField {
 fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormField>) -> u64 {
     let gen = GEN.get() + 1;
     GEN.set(gen);
+    crate::sharecard::close(w);
     let f = w.global::<Form>();
     f.set_title(title.into());
     f.set_width(420.0);
@@ -72,7 +75,7 @@ fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormFie
     for set in [Form::set_desc, Form::set_status, Form::set_tag_text, Form::set_tag_hint] {
         set(&f, SharedString::new());
     }
-    for set in [Form::set_note, Form::set_failed, Form::set_left, Form::set_ok, Form::set_range_shown] {
+    for set in [Form::set_note, Form::set_failed, Form::set_left, Form::set_mid, Form::set_ok, Form::set_range_shown] {
         set(&f, SharedString::new());
     }
     f.set_pairs(ModelRc::default());
@@ -102,6 +105,7 @@ fn show(w: &AppWindow, kind: Kind, t: &Value, title: String, fields: Vec<FormFie
 fn close(w: &AppWindow) {
     ST.with(|s| *s.borrow_mut() = None);
     w.global::<Form>().set_open(false);
+    crate::sharecard::close(w);
 }
 
 fn set_field(w: &AppWindow, i: usize, change: impl Fn(&mut FormField)) {
@@ -125,7 +129,7 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     f.on_close(move || {
         let Some(w) = weak.upgrade() else { return };
-        if !w.global::<Form>().get_busy() {
+        if !w.global::<Form>().get_busy() || kind() == Some(Kind::Share) {
             close(&w);
         }
     });
@@ -138,8 +142,10 @@ pub fn install(w: &AppWindow) {
                 f.clone_from(&fixed);
             }
         });
-        if kind() == Some(Kind::Tweak) {
-            tweak_check(&w);
+        match kind() {
+            Some(Kind::Tweak) => tweak_check(&w),
+            Some(Kind::Share) => crate::sharecard::quote(&w, &fixed),
+            _ => {}
         }
         fixed.into()
     });
@@ -194,7 +200,20 @@ pub fn install(w: &AppWindow) {
         match kind() {
             Some(Kind::Tweak) => tweak_save(&w, None),
             Some(Kind::Scrobble) => scrobble_save(&w, &[]),
+            Some(Kind::Share) => crate::sharecard::export(&w, Out::Gif),
             _ => close(&w),
+        }
+    });
+    let weak = w.as_weak();
+    f.on_mid_clicked(move || {
+        if let Some(w) = weak.upgrade() {
+            crate::sharecard::export(&w, Out::Png);
+        }
+    });
+    let weak = w.as_weak();
+    f.on_card_sized(move |side| {
+        if let Some(w) = weak.upgrade() {
+            crate::sharecard::sized(&w, side);
         }
     });
     let weak = w.as_weak();
@@ -212,6 +231,7 @@ pub fn install(w: &AppWindow) {
             }
             Some(Kind::Scrobble) => scrobble_save(&w, &values()),
             Some(Kind::FileTags) => file_save(&w),
+            Some(Kind::Share) => crate::sharecard::export(&w, Out::Copy),
             _ => {}
         }
     });
@@ -222,6 +242,7 @@ fn edited(kind: Option<Kind>, i: usize, text: &str) -> String {
         (Some(Kind::FileTags), 4) => number(text, 9999),
         (Some(Kind::FileTags), 5) => number(text, 999),
         (Some(Kind::Tweak), _) => text.to_string(),
+        (Some(Kind::Share), _) => text.chars().take(crate::sharecard::QUOTE_MAX).collect(),
         _ => text.chars().take(300).collect(),
     }
 }
@@ -232,6 +253,20 @@ fn number(text: &str, max: u32) -> String {
         Ok(n) if n > 0 => n.min(max).to_string(),
         _ => String::new(),
     }
+}
+
+pub fn share(w: &AppWindow) {
+    let t = headless::current_track();
+    show(w, Kind::Share, &t, tr("shareCard"), vec![field("shareCardQuote", String::new(), String::new(), false)]);
+    let f = w.global::<Form>();
+    f.set_width(480.0);
+    f.set_card(true);
+    f.set_card_alt(format!("{} - {}", s(&t, "artist"), s(&t, "title")).into());
+    f.set_left(tr("shareCardGif").into());
+    f.set_mid(tr("shareCardPng").into());
+    f.set_ok(tr("shareCardCopy").into());
+    crate::sharecard::open(w);
+    f.set_open(true);
 }
 
 pub fn credits(w: &AppWindow, t: &Value) {
