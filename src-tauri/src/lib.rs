@@ -184,6 +184,7 @@ mod romanize;
 mod room;
 pub mod rt;
 mod rules;
+pub mod sabr;
 mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
