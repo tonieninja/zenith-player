@@ -37,6 +37,7 @@ export global Playing {
     in property <bool> video-id;
     in property <bool> video-shown;
     in property <bool> video-mode;
+    in property <bool> cover-loop;
     in property <string> clock;
     in-out property <length> strip-top;
     callback video-area(length, length, length, length, length);
@@ -1140,7 +1141,7 @@ export component PlayerView inherits Rectangle {
                 y: (parent.ah - side-h) / 2;
                 width: side;
                 height: side-h;
-                property <string> vkey: Playing.video-mode
+                property <string> vkey: Playing.video-mode || Playing.cover-loop
                     ? self.absolute-position.x / 1px + "," + self.absolute-position.y / 1px + "," + self.width / 1px + "," + self.height / 1px
                     : "";
                 changed vkey => {
