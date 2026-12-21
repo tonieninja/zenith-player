@@ -12,7 +12,7 @@ use crate::now_secs;
 
 pub const FLAG: &str = "--po-token";
 pub const LIFE: u64 = 25;
-const KEY: &str = "zenith_po_tokens";
+const KEY: &str = "zenith_pot";
 const KEPT: u64 = 11 * 3600;
 const RENEW: u64 = 6 * 3600;
 const CHECK_EVERY: u64 = 30 * 60;

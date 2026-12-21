@@ -196,13 +196,37 @@ fn has_queue() -> bool {
 }
 
 fn close(window: &AppWindow, tray: bool) {
+    use zenith::settings::{plugin_on, set_plugin_on};
+    const ASKED: &str = "zenith_tray_close_asked";
+    static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
     zenith::place::save(window);
-    if tray && zenith_player_lib::prefs::plugin_flag("system-tray").unwrap_or(true) {
-        let _ = window.hide();
-        engine::set_visible(false);
-    } else {
-        zenith::shell::quit();
+    if !tray || !plugin_on("system-tray") {
+        return zenith::shell::quit();
     }
+    let first = FIRST.swap(false, std::sync::atomic::Ordering::Relaxed);
+    if first && zenith_player_lib::prefs::value(ASKED).as_deref() != Some("1") {
+        let t = zenith_player_lib::i18n::current();
+        let ask = zenith::library::Ask {
+            title: t.get("trayCloseTitle").into(),
+            text: t.get("trayCloseDesc").into(),
+            cancel: t.get("trayCloseQuit").into(),
+            ok: t.get("trayCloseKeep").into(),
+            ..Default::default()
+        };
+        zenith::tray::bring_up(window);
+        let shown = zenith::library::ask_free(ask, move |w, which| {
+            zenith_player_lib::prefs::put(ASKED, "1");
+            if which == 0 {
+                set_plugin_on("system-tray", false);
+            }
+            close(w, tray);
+        });
+        if shown {
+            return;
+        }
+    }
+    let _ = window.hide();
+    engine::set_visible(false);
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -217,6 +241,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         zenith_player_lib::single::wait_exit(pid);
     }
+    zenith_player_lib::safe_mode_begin(engine::ID);
     let window = AppWindow::new()?;
     let first = zenith_player_lib::single::claim(
         engine::ID,
@@ -231,6 +256,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if !first {
         return Ok(());
     }
+    zenith_player_lib::safe_mode_started();
     WINDOW.with(|w| *w.borrow_mut() = window.as_weak());
     let args: Vec<String> = std::env::args().collect();
     engine::start(on_event);
@@ -265,7 +291,8 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::toast::install(&window);
     zenith::notices::database(zenith_player_lib::db_notice());
     zenith::settings::install(&window);
-    zenith::settings::install_license(&window);
+    zenith::licenses::install(&window);
+    zenith::topbar::install(&window);
     zenith::onboarding::install(&window);
     zenith::playlists::install(&window);
     zenith::mini::install(&window);
@@ -333,7 +360,9 @@ fn main() -> Result<(), slint::PlatformError> {
         #[cfg(not(feature = "soft-rail"))]
         lyrics_demo(&window, &zenith::theme::Tokens::dark(None));
     }
+    zenith_player_lib::safe_mode_ready();
     let out = slint::run_event_loop_until_quit();
+    zenith_player_lib::safe_mode_closed();
     let updating = zenith_player_lib::updater::waiting().is_some();
     if updating && zenith::shell::restarting() {
         zenith_player_lib::updater::relaunch();

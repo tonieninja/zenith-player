@@ -265,6 +265,12 @@ fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
 }
 
+pub fn online() {
+    if !STATE.with(|s| s.borrow().loaded) {
+        load();
+    }
+}
+
 pub fn load() {
     let gen = STATE.with(|s| {
         let mut s = s.borrow_mut();

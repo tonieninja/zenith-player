@@ -1,6 +1,6 @@
 use serde_json::Value;
 use zenith_player_lib::native_audio::{self as na, headless, Cmd, NormLevel};
-use zenith_player_lib::prefs;
+use zenith_player_lib::{self as zp, prefs};
 
 pub const OUTPUT: &str = "zenith_audio_output";
 pub const EXCLUSIVE: &str = "zenith_audio_exclusive";
@@ -11,6 +11,21 @@ pub fn output() {
     na::zaudio_set_pause_on_loss(flag(PAUSE_ON_LOSS, false));
     if cfg!(windows) {
         na::zaudio_set_exclusive(flag(EXCLUSIVE, false));
+    }
+}
+
+pub fn exclusive_note(n: &Value) -> String {
+    let t = zp::i18n::current();
+    let khz = |k: &str| format!("{:.1} kHz", n[k].as_f64().unwrap_or(0.0) / 1000.0);
+    match n["reason"].as_str().unwrap_or("") {
+        "busy" => t.get("audioExclusiveBusy").to_string(),
+        "denied" => t.get("audioExclusiveDenied").to_string(),
+        "format" => t.get("audioExclusiveFormat").to_string(),
+        "resampled" => t
+            .get("audioExclusiveResampled")
+            .replace("{from}", &khz("from"))
+            .replace("{to}", &khz("to")),
+        _ => t.get("audioExclusiveError").to_string(),
     }
 }
 
@@ -52,6 +67,47 @@ pub fn apply() {
     });
     crate::eq::apply(crate::settings::plugin_on("equalizer"));
     plan();
+    devices();
+}
+
+fn led() -> [u8; 3] {
+    let snap = headless::shown_snapshot();
+    crate::appearance::led_color(!snap.paused && snap.has_source)
+}
+
+pub fn pad_led() {
+    let [r, g, b] = led();
+    let _ = zp::dualsense_set_led(r, g, b);
+}
+
+fn devices() {
+    use std::sync::Mutex;
+    static SENT: Mutex<(Option<(f64, f64)>, bool)> = Mutex::new((None, false));
+    let on = crate::settings::plugin_on;
+    let duck = on("duck-on-voice").then(crate::plugin_opts::duck);
+    let pad = on("dualsense-pad");
+    let led = led();
+    zp::rt::spawn_blocking(move || {
+        let mut sent = SENT.lock().unwrap_or_else(|p| p.into_inner());
+        if sent.0 != duck {
+            sent.0 = duck;
+            let (level, at) = duck.unwrap_or_default();
+            if let Err(e) = na::zaudio_duck(duck.is_some(), level, at) {
+                zp::diag::warn(format!("[native] ducking: {e}"));
+            }
+        }
+        if sent.1 != pad {
+            sent.1 = pad;
+            let done = if pad {
+                zp::dualsense_set_led(led[0], led[1], led[2]).and_then(|_| zp::dualsense_start())
+            } else {
+                zp::dualsense_stop()
+            };
+            if let Err(e) = done {
+                zp::diag::warn(format!("[native] dualsense: {e}"));
+            }
+        }
+    });
 }
 
 fn plan() {
@@ -90,4 +146,18 @@ fn plan() {
     };
     headless::set_plan_value("discordClientId", if on("discord-rpc") { Value::from(id) } else { Value::Null });
     headless::discord_refresh();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exclusive_notes_name_the_reason_and_the_rates() {
+        let note = |reason: &str| exclusive_note(&serde_json::json!({ "reason": reason, "from": 44100, "to": 48000 }));
+        let resampled = note("resampled");
+        assert!(resampled.contains("44.1 kHz") && resampled.contains("48.0 kHz") && !resampled.contains('{'));
+        assert_ne!(note("busy"), note("denied"));
+        assert_eq!(note("coś nowego"), note("error"));
+    }
 }

@@ -50,7 +50,9 @@ pub fn visible() -> bool {
 }
 
 pub fn set_visible(v: bool) {
-    VISIBLE.store(v, Ordering::Relaxed);
+    if !VISIBLE.swap(v, Ordering::Relaxed) && v {
+        let _ = slint::invoke_from_event_loop(crate::settings::resume);
+    }
 }
 
 pub fn set_focused(v: bool) {

@@ -163,6 +163,12 @@ pub fn pretty(combo: &str) -> String {
     }
 }
 
+pub fn first(id: &str) -> String {
+    let i = ACTIONS.iter().position(|a| a.id == id);
+    i.and_then(|i| all()[i].first().map(|k| pretty(k)))
+        .unwrap_or_default()
+}
+
 fn label(id: &str) -> &'static str {
     match id {
         "toggle-play" => "hkAction_toggle_play",
@@ -231,6 +237,7 @@ pub fn rows() -> Vec<SetRow> {
                 title: pretty(k).into(),
                 note: "".into(),
                 button: clear.as_str().into(),
+                ..SetItem::default()
             })
             .collect();
         rows.push(SetRow {
@@ -395,9 +402,6 @@ fn typing(w: &AppWindow) -> bool {
 }
 
 fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool, repeat: bool) -> bool {
-    if let Some(done) = crate::hotkeys::capture(text, ctrl, alt, shift, meta) {
-        return done;
-    }
     let combo = combo(text, ctrl || meta, alt, shift);
     if let Some(i) = LISTEN.get() {
         return capture(i, combo);

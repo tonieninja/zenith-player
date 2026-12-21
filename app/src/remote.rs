@@ -19,7 +19,6 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
-    static POLL: slint::Timer = slint::Timer::default();
 }
 
 const ID: &str = "remote-control";
@@ -95,32 +94,17 @@ pub fn applied() {
 }
 
 fn poll() {
-    POLL.with(|t| {
-        if t.running() {
-            return;
-        }
-        t.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(3),
-            || {
-                if !on() || !crate::settings::is_open(ID) {
-                    POLL.with(slint::Timer::stop);
-                    return;
-                }
-                let info = zp::remote_info();
-                let changed = ST.with(|s| {
-                    let s = s.borrow();
-                    s.info.as_ref().is_none_or(|i| {
-                        (i.clients, i.paired_devices, &i.url) != (info.clients, info.paired_devices, &info.url)
-                    })
-                });
-                if changed {
-                    ST.with(|s| s.borrow_mut().info = Some(info));
-                    crate::settings::refresh();
-                }
-            },
-        );
+    let info = zp::remote_info();
+    let changed = ST.with(|s| {
+        let s = s.borrow();
+        s.info.as_ref().is_none_or(|i| {
+            (i.clients, i.paired_devices, &i.url) != (info.clients, info.paired_devices, &info.url)
+        })
     });
+    if changed {
+        ST.with(|s| s.borrow_mut().info = Some(info));
+        crate::settings::refresh();
+    }
 }
 
 fn row(id: &str) -> SetRow {
@@ -134,7 +118,7 @@ fn row(id: &str) -> SetRow {
 pub fn rows() -> Vec<SetRow> {
     let on = on();
     if on {
-        poll();
+        crate::settings::while_open(ID, 3000, poll);
     }
     let pin_saved = prefs::value(zp::REMOTE_PIN_KEY).unwrap_or_default();
     let (port, pin) = ST.with(|s| {

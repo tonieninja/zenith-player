@@ -329,6 +329,10 @@ fn push(level: Level, line: String) {
     crate::report::write(&entry);
 }
 
+pub fn last_seq() -> u64 {
+    SEQ.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn next_seq() -> u64 {
     SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
 }

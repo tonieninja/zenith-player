@@ -20,7 +20,7 @@ const TABLES: [&str; 6] = [
     "lib_collection_items",
 ];
 const MAX_BYTES: usize = 200_000_000;
-const SECRET: [&str; 9] = [
+const SECRET: [&str; 10] = [
     "token",
     "secret",
     "session",
@@ -30,6 +30,7 @@ const SECRET: [&str; 9] = [
     "cookie",
     "webhook_url",
     "visitor",
+    "zenith_pot",
 ];
 
 fn is_secret(key: &str) -> bool {

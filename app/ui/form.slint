@@ -266,6 +266,7 @@ export component FormLayer inherits Rectangle {
         clicked => { Form.close(); }
     }
     fs := FocusScope {
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Form.close();
