@@ -703,6 +703,9 @@ fn remove(rows: &[usize]) {
     };
     let was_playing = playing();
     let (at, swapped, follows) = drop_rows(len, index, &gone);
+    if swapped {
+        headless::log_removed();
+    }
     let ok = if gone.len() == 1 {
         edit(first, 1, Vec::new(), at, false)
     } else {
@@ -718,10 +721,12 @@ fn remove(rows: &[usize]) {
     if !ok {
         return;
     }
-    if len == gone.len() || (swapped && !(follows && was_playing)) {
+    if len == gone.len() {
         na::zaudio_cmd(na::Cmd::ClearSrc);
-    } else if swapped {
+    } else if swapped && follows && was_playing {
         headless::jump(at);
+    } else if swapped {
+        headless::load_paused(at);
     }
     crate::player::poke();
     with_window(render);
