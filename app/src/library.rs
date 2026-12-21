@@ -486,6 +486,20 @@ pub fn format_bytes(n: u64) -> String {
     }
 }
 
+pub fn download_track(d: &zp::DownloadMeta) -> Value {
+    let mut t = json!({
+        "id": d.id, "type": "track", "title": d.title, "artist": d.artist,
+        "cover": d.cover, "note": format_bytes(d.size),
+    });
+    if !d.album.is_empty() {
+        t["album"] = json!(d.album);
+    }
+    if d.duration.round() > 0.0 {
+        t["durationSec"] = json!(d.duration.round());
+    }
+    t
+}
+
 fn subtitle(t: &Value) -> String {
     let mut out = s(t, "artist");
     let plays = s(t, "playCount");
@@ -1475,22 +1489,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     .await
                     .unwrap_or_default();
                 let size: u64 = files.iter().map(|f| f.size).sum();
-                let items: Vec<Value> = files
-                    .iter()
-                    .map(|d| {
-                        let mut t = json!({
-                            "id": d.id, "type": "track", "title": d.title, "artist": d.artist,
-                            "cover": d.cover, "note": format_bytes(d.size),
-                        });
-                        if !d.album.is_empty() {
-                            t["album"] = json!(d.album);
-                        }
-                        if d.duration.round() > 0.0 {
-                            t["durationSec"] = json!(d.duration.round());
-                        }
-                        t
-                    })
-                    .collect();
+                let items: Vec<Value> = files.iter().map(download_track).collect();
                 after(req, move || {
                     let sec = json!({ "id": "__downloads", "title": "", "strapline": format_bytes(size), "items": items });
                     let has = sec["items"].as_array().is_some_and(|i| !i.is_empty());
@@ -2428,11 +2427,60 @@ enum Dialog {
     Folder(String),
     List(Value, bool),
     Uploads(Vec<Value>),
+    Ask(Answer),
+}
+
+type Answer = Box<dyn FnOnce(&AppWindow, i32)>;
+
+#[derive(Default)]
+pub struct Ask {
+    pub title: String,
+    pub text: String,
+    pub notes: Vec<String>,
+    pub ok: String,
+    pub danger: bool,
+    pub cancel: String,
+    pub other: String,
+}
+
+pub fn ask(w: &AppWindow, a: Ask, answer: impl FnOnce(&AppWindow, i32) + 'static) {
+    let dlg = w.global::<LibDlg>();
+    DIALOG.with(|x| *x.borrow_mut() = Some(Dialog::Ask(Box::new(answer))));
+    let notes: Vec<SharedString> = a.notes.iter().map(Into::into).collect();
+    dlg.set_title(a.title.into());
+    dlg.set_label(SharedString::new());
+    dlg.set_text(a.text.into());
+    dlg.set_notes(ModelRc::new(VecModel::from(notes)));
+    dlg.set_ok(a.ok.into());
+    dlg.set_danger(a.danger);
+    dlg.set_cancel(a.cancel.into());
+    dlg.set_other(a.other.into());
+    dlg.set_gap(18.0);
+    dlg.set_busy(false);
+    dlg.set_failed(SharedString::new());
+    dlg.set_open(true);
+}
+
+pub fn ask_free(a: Ask, answer: impl FnOnce(&AppWindow, i32) + 'static) -> bool {
+    let free = DIALOG.with(|x| x.borrow().is_none());
+    if free {
+        with_window(|w| ask(w, a, answer));
+    }
+    free
+}
+
+fn dialog_answer(w: &AppWindow, which: i32) {
+    let d = DIALOG.with(|x| x.borrow_mut().take());
+    dialog_close(w);
+    if let Some(Dialog::Ask(f)) = d {
+        f(w, which);
+    }
 }
 
 fn dialog_open(w: &AppWindow, d: Dialog) {
     let dlg = w.global::<LibDlg>();
     let (title, label, text, value, ok, danger, gap) = match &d {
+        Dialog::Ask(_) => return,
         Dialog::New(_) => (
             tr("libNewCollection"),
             tr("libCollectionName"),
@@ -2598,7 +2646,11 @@ pub fn edit_collection(w: &AppWindow, id: &str, delete: bool) {
 
 fn dialog_close(w: &AppWindow) {
     DIALOG.with(|x| *x.borrow_mut() = None);
-    w.global::<LibDlg>().set_open(false);
+    let dlg = w.global::<LibDlg>();
+    dlg.set_open(false);
+    dlg.set_cancel(SharedString::new());
+    dlg.set_other(SharedString::new());
+    dlg.set_notes(ModelRc::default());
 }
 
 fn dialog_submit(w: &AppWindow) {
@@ -2607,10 +2659,17 @@ fn dialog_submit(w: &AppWindow) {
     let Some(d) = DIALOG.with(|x| x.borrow_mut().take()) else {
         return;
     };
-    if let Dialog::Uploads(tracks) = d {
-        dialog_close(w);
-        return remove_uploads(tracks);
-    }
+    let d = match d {
+        Dialog::Uploads(tracks) => {
+            dialog_close(w);
+            return remove_uploads(tracks);
+        }
+        Dialog::Ask(f) => {
+            dialog_close(w);
+            return f(w, 1);
+        }
+        d => d,
+    };
     if dlg.get_busy() || (!matches!(d, Dialog::Delete(_) | Dialog::List(_, true)) && name.is_empty()) {
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
         return;
@@ -2681,7 +2740,7 @@ fn dialog_submit(w: &AppWindow) {
             let id = c["id"].as_i64().unwrap_or(0);
             Box::new(move || zp::lib_collection_delete(id).map(|_| id))
         }
-        Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => return,
+        Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => return,
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     zp::rt::spawn(async move {
@@ -2720,7 +2779,7 @@ fn dialog_submit(w: &AppWindow) {
                             open_library(w, "collections", None);
                         }
                     }
-                    Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => {}
+                    Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) | Dialog::Ask(_) => {}
                 }
             });
         });
@@ -2979,6 +3038,14 @@ pub fn install(w: &AppWindow) {
         if let Some(w) = weak.upgrade() {
             if !w.global::<LibDlg>().get_busy() {
                 dialog_close(&w);
+            }
+        }
+    });
+    let weak = w.as_weak();
+    dlg.on_answer(move |which| {
+        if let Some(w) = weak.upgrade() {
+            if !w.global::<LibDlg>().get_busy() {
+                dialog_answer(&w, which);
             }
         }
     });

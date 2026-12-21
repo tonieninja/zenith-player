@@ -7,6 +7,7 @@ use zenith_player_lib::{self as zp, prefs};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SHOWN: &str = "zenith_update_shown";
+const CHANGELOG: &str = "https://github.com/tonieninja/zenith-player/blob/main/CHANGELOG.md";
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 
 thread_local! {
@@ -69,8 +70,7 @@ fn open(url: &str) {
 
 fn tell(auto: bool, rel: &Release) {
     match rel {
-        Release::Newer { tag, url } => {
-            prefs::put(SHOWN, tag);
+        Release::Newer { tag, url, .. } if auto && prefs::value(SHOWN).as_deref() == Some(tag) => {
             let url = url.clone();
             crate::toast::push_action(
                 &tr("updateAvailableTag").replace("{tag}", tag),
@@ -79,6 +79,25 @@ fn tell(auto: bool, rel: &Release) {
                 &tr("openRelease"),
                 move |_| open(&url),
             );
+        }
+        Release::Newer { tag, url, notes } => {
+            let url = url.clone();
+            let ask = crate::library::Ask {
+                title: tr("updateDialogTitle").replace("{tag}", tag),
+                notes: notes.clone(),
+                cancel: tr("updateLater"),
+                other: tr("updateChangelog"),
+                ok: tr("updateDownload"),
+                ..Default::default()
+            };
+            let shown = crate::library::ask_free(ask, move |_, which| match which {
+                1 => open(&url),
+                2 => open(CHANGELOG),
+                _ => {}
+            });
+            if shown {
+                prefs::put(SHOWN, tag);
+            }
         }
         _ if auto => {}
         Release::Ahead(tag) => crate::toast::push(
