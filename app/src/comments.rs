@@ -151,6 +151,12 @@ pub fn on_track(w: &AppWindow, id: &str) {
     ensure(w);
 }
 
+pub fn on_duration() {
+    if ST.with(|s| !s.borrow().threads.is_empty()) {
+        render();
+    }
+}
+
 fn ensure(w: &AppWindow) {
     if w.global::<Playing>().get_tab() != "comments" {
         return;
