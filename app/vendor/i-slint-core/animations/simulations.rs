@@ -8,6 +8,7 @@
 //! `bounce` decelerates a fling that may run past its scroll limit, and springs content past the limit back to it.
 //! `decelerate` slows down and stops after a distance.
 //! `ease_in_out_sine` moves the position by a fixed distance in a fixed duration.
+//! `pan` moves the position with a speed set by the pointer (Zenith: przewijanie środkowym przyciskiem).
 //! `rubber_band` maps between the drag distance past a limit and the displayed overscroll.
 //! `spring` holds the spring math `bounce` builds on.
 //! `spring_flick` moves the position by a fixed distance with a spring.
@@ -17,6 +18,7 @@ pub mod android;
 pub mod bounce;
 pub mod decelerate;
 pub mod ease_in_out_sine;
+pub mod pan;
 pub mod rubber_band;
 pub mod spring;
 pub mod spring_flick;

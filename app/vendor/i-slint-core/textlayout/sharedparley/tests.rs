@@ -175,7 +175,7 @@ fn test_cursor_affinity_at_soft_line_break() {
     let layout = layout_text_with_builder(
         text,
         super::shaping::wrap_builder_for_tests(),
-        LayoutOptions { max_width: Some(LogicalLength::new(200.)), ..Default::default() },
+        LayoutOptions { max_width: Some(LogicalLength::new(210.)), ..Default::default() },
     );
     let break_offset = text.find("wrapping").unwrap();
     let line_of = |y: f32| {

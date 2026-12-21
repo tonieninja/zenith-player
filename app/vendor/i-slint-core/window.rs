@@ -702,6 +702,8 @@ pub struct WindowInner {
 
     /// ItemRC that currently have the focus (possibly an instance of TextInput)
     pub focus_item: RefCell<crate::item_tree::ItemWeak>,
+    /// Zenith: element i gałąź okna dialogowego, które miały fokus przed obecnym
+    last_focus: RefCell<(crate::item_tree::ItemWeak, Option<crate::item_tree::ItemTreeWeak>)>,
     focus_item_visibility_tracker: ChangeTracker,
     focus_item_position_tracker: ChangeTracker,
     /// The last text that was sent to the input method
@@ -793,6 +795,7 @@ impl WindowInner {
                 ),
             }),
             focus_item: Default::default(),
+            last_focus: Default::default(),
             focus_item_visibility_tracker: Default::default(),
             focus_item_position_tracker: Default::default(),
             last_ime_text: Default::default(),
@@ -1432,6 +1435,11 @@ impl WindowInner {
             self.take_focus_item(&FocusEvent::FocusOut(FocusReason::TabNavigation));
             item = None;
         }
+        // Zenith: po zamkniętym menu albo oknie klawisz idzie do poprzedniego elementu, a bez niego do pierwszego
+        if item.is_none() {
+            self.restore_focus();
+            item = self.focus_item.borrow().upgrade();
+        }
 
         let item_list = {
             let mut tmp = Vec::new();
@@ -1614,6 +1622,11 @@ impl WindowInner {
         assert!(matches!(event, FocusEvent::FocusOut(_)));
 
         if let Some(focus_item_rc) = focus_item.upgrade() {
+            let branch = self.branch_of(&focus_item_rc);
+            if !crate::modal() || branch.is_some() {
+                *self.last_focus.borrow_mut() =
+                    (focus_item.clone(), branch.map(|b| vtable::VRc::downgrade(&b)));
+            }
             focus_item_rc.borrow().as_ref().focus_event(
                 event,
                 &self.window_adapter(),
@@ -1710,6 +1723,35 @@ impl WindowInner {
         );
     }
 
+    /// Zenith: przy otwartym oknie dialogowym fokus nie może wyjść z jego gałęzi, więc szukanie zaczyna się w niej.
+    fn restore_focus(&self) {
+        let (item, branch) = self.last_focus.take();
+        let start = item.upgrade().filter(|i| i.is_visible_or_clipped_by_flickable()).or_else(|| {
+            let tree = branch.filter(|_| crate::modal())?.upgrade()?;
+            Some(ItemRc::new_root(tree))
+        });
+        match start {
+            Some(i) => self.set_focus_item(&i, true, FocusReason::TabNavigation),
+            None if !crate::modal() => self.focus_next_item(),
+            None => {}
+        }
+    }
+
+    /// Zenith: warunkowa gałąź tuż pod głównym drzewem okna, w której leży element.
+    fn branch_of(&self, item: &ItemRc) -> Option<ItemTreeRc> {
+        let main = self.component();
+        let mut tree = None;
+        let mut at = Some(item.clone());
+        while let Some(i) = at {
+            if vtable::VRc::ptr_eq(i.item_tree(), &main) {
+                return tree;
+            }
+            tree = Some(i.item_tree().clone());
+            at = i.parent_item(crate::item_tree::ParentItemTraversalMode::StopAtPopups);
+        }
+        None
+    }
+
     fn move_focus(
         &self,
         start_item: ItemRc,
@@ -1717,6 +1759,8 @@ impl WindowInner {
         mut reason: FocusReason,
     ) -> Option<ItemRc> {
         let mut current_item = start_item.clone();
+        // Zenith: przy otwartym oknie dialogowym Tab zostaje w jego gałęzi drzewa
+        let cage = if crate::modal() { self.branch_of(&start_item) } else { None };
         // The walk normally comes back to `start_item`, but ends in a cycle that misses it
         // when the tree changed under it, e.g. when the focus was on a removed item.
         // Comparing against a checkpoint (Brent's cycle detection) still terminates then.
@@ -1730,7 +1774,11 @@ impl WindowInner {
                 FocusReason::TabNavigation => current_item.is_visible_or_clipped_by_flickable(),
                 _ => current_item.is_visible(),
             };
+            let inside = cage.as_ref().is_none_or(|cage| {
+                self.branch_of(&current_item).is_some_and(|b| vtable::VRc::ptr_eq(&b, cage))
+            });
             if can_receive_focus
+                && inside
                 && self.publish_focus_item(&Some(current_item.clone()), reason)
                     == crate::input::FocusEventResult::FocusAccepted
             {

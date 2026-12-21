@@ -28,6 +28,17 @@ pub fn mirrored() -> bool {
     MIRRORED.load(core::sync::atomic::Ordering::Relaxed)
 }
 
+static MODAL: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// Zenith: otwarte okno dialogowe trzyma Tab u siebie (vendor/PATCHES.md).
+pub fn set_modal(on: bool) {
+    MODAL.store(on, core::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn modal() -> bool {
+    MODAL.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 pub const IMAGE_DECODERS_ENABLED: bool = cfg!(feature = "image-decoders");
 
 #[cfg(all(not(feature = "std"), feature = "unsafe-single-threaded"))]

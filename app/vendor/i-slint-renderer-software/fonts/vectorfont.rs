@@ -99,6 +99,11 @@ i_slint_core::thread_local!(static GLYPH_CACHE: core::cell::RefCell<GlyphCache> 
     )
 );
 
+/// Zenith: zob. `SoftwareRenderer::free_memory`.
+pub fn clear_glyphs() {
+    GLYPH_CACHE.with(|c| c.borrow_mut().clear());
+}
+
 pub struct VectorFont {
     font_index: u32,
     font_blob: fontique::Blob<u8>,

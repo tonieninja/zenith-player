@@ -1430,6 +1430,20 @@ impl<const NEEDS_SET_DIRTY: bool, DirtyHandler: PropertyDirtyHandler>
         r
     }
 
+    /// Zenith: jak [`Self::evaluate`]; `false`, gdy coś z odczytanych zmieniło się jeszcze w trakcie.
+    pub fn evaluate_steady(self: Pin<&Self>, f: impl FnOnce()) -> bool {
+        unsafe { *self.holder.dep_nodes.get() = Default::default() };
+        self.holder.dirty.set(false);
+        current_binding_storage::set(Some(&raw const self.holder as *const BindingHolder), f);
+        self.register_as_dependency_to_current_binding();
+        !self.holder.dirty.replace(false)
+    }
+
+    /// Zenith: zabrudzone śledzenie nie zgłasza dalszych zmian, dopóki nikt go nie wyczyści.
+    pub fn take_dirty(&self) -> bool {
+        self.holder.dirty.replace(false)
+    }
+
     /// Call [`Self::evaluate`] if and only if it is dirty.
     /// But register a dependency in any case.
     pub fn evaluate_if_dirty<R>(self: Pin<&Self>, f: impl FnOnce() -> R) -> Option<R> {
@@ -1607,6 +1621,23 @@ fn test_property_tracker_drop() {
 
     drop(inner_tracker);
     prop.as_ref().set(200); // don't crash
+}
+
+#[test]
+fn a_change_during_the_visit_is_noticed() {
+    let tracker = Box::pin(PropertyTracker::<false, ()>::default());
+    let prop = Box::pin(Property::new(1));
+    let read = || {
+        prop.as_ref().get();
+    };
+    assert!(tracker.as_ref().evaluate_steady(read) && !tracker.is_dirty());
+    prop.as_ref().set(2);
+    assert!(tracker.is_dirty());
+    assert!(!tracker.as_ref().evaluate_steady(|| {
+        read();
+        prop.as_ref().set(3);
+    }));
+    assert!(tracker.as_ref().evaluate_steady(read) && !tracker.is_dirty());
 }
 
 #[test]

@@ -22,6 +22,8 @@ pub struct SpringFlick {
     deflection: f32,
     finished: bool,
     direction: Direction,
+    /// Zenith: bok fizycznego piksela; 0 zostawia ruch ciągły.
+    px: f32,
 }
 
 impl SpringFlick {
@@ -31,6 +33,33 @@ impl SpringFlick {
         parameters: SpringPhysicalParameters,
     ) -> Self {
         Self::new_internal(deflection, limit_value, parameters, crate::animations::current_tick())
+    }
+
+    /// Zenith: jak `new`, ale rusza z prędkością `velocity`, a położenie zmienia o całe piksele: klatka, w której
+    /// treść stoi, nic nie rysuje, a ogon sprężyny kończy się pół piksela przed celem.
+    pub fn with_velocity(
+        deflection: f32,
+        velocity: f32,
+        px: f32,
+        limit_value: core::pin::Pin<alloc::boxed::Box<crate::Property<f32>>>,
+        parameters: SpringPhysicalParameters,
+    ) -> Self {
+        let (w_n, zeta) = parameters.to_natural_frequency_and_damping_ratio();
+        // szybciej niż w_n · droga sprężyna przeleciałaby cel
+        let most = w_n * deflection.abs();
+        let velocity = if velocity * deflection < 0. { velocity.clamp(-most, most) } else { 0. };
+        let regime = SpringRegime::new(deflection, velocity, w_n, zeta);
+        // z miejsca ruch zaczyna się od pierwszego piksela, żeby już pierwsza klatka coś pokazała
+        let mut lead = 0.;
+        while velocity == 0. && lead < 0.01 && (regime.evaluate(lead).0 - deflection).abs() < px {
+            lead += 0.001;
+        }
+        Self {
+            start_time: crate::animations::current_tick() - Duration::from_secs_f32(lead),
+            regime,
+            px,
+            ..Self::new(deflection, limit_value, parameters)
+        }
     }
 
     fn new_internal(
@@ -48,6 +77,7 @@ impl SpringFlick {
             deflection,
             finished: deflection.abs() < SPRING_SETTLE_POSITION_EPSILON,
             direction: if deflection < 0. { Direction::Increasing } else { Direction::Decreasing },
+            px: 0.,
         }
     }
 
@@ -57,8 +87,9 @@ impl SpringFlick {
             return (0., 0.);
         }
         let (displacement, velocity) = self.regime.evaluate(elapsed.as_secs_f32());
-        if displacement.abs() < SPRING_SETTLE_POSITION_EPSILON
-            && velocity.abs() < SPRING_SETTLE_VELOCITY_EPSILON
+        // Zenith: przy ruchu co piksel sprężyna kończy, gdy brakuje jej mniej niż pół piksela
+        if displacement.abs() < SPRING_SETTLE_POSITION_EPSILON.max(self.px / 2.)
+            && (self.px > 0. || velocity.abs() < SPRING_SETTLE_VELOCITY_EPSILON)
         {
             (0., 0.)
         } else {
@@ -75,7 +106,10 @@ impl Simulation for SpringFlick {
         let (displacement, velocity) = self.sample(new_tick.duration_since(self.start_time));
 
         // Apply increments: virtualized views may move the content between frames.
-        let position = displacement - self.deflection;
+        let mut position = displacement - self.deflection;
+        if self.px > 0. && displacement != 0. {
+            position = (position / self.px).trunc() * self.px;
+        }
         *current += position - self.traveled;
         self.traveled = position;
 
@@ -136,6 +170,48 @@ mod tests {
             assert_approx_eq!(position, -sign * 400.);
             assert_eq!(simulation.remaining_distance(start + Duration::from_millis(millis)), 0.);
             assert_eq!(simulation.remaining_velocity(start + Duration::from_millis(millis)), 0.);
+        }
+    }
+
+    #[test]
+    fn a_spring_with_velocity_moves_by_whole_pixels_without_overshoot() {
+        for sign in [-1., 1.] {
+            for velocity in [0., 900., 1e6] {
+                let start = crate::animations::current_tick();
+                let mut simulation = SpringFlick::with_velocity(
+                    sign * 100.,
+                    -sign * velocity,
+                    1.,
+                    test_limit_property(-sign * 10_000.),
+                    SpringPhysicalParameters::new_critical_damped(900.),
+                );
+                let (mut position, mut previous, mut millis) = (0.3, 0.3, 0);
+                while !simulation.step(&mut position, start + Duration::from_millis(millis)) {
+                    let step = -sign * (position - previous);
+                    assert!(step > -1e-3 && (step - step.round()).abs() < 1e-3, "{millis}: {step}");
+                    previous = position;
+                    millis += 5;
+                    assert!(millis < 350, "za długi ogon: {position}");
+                }
+                assert_approx_eq!(position, 0.3 - sign * 100.);
+            }
+        }
+    }
+
+    #[test]
+    fn a_spring_from_rest_moves_a_pixel_at_once() {
+        crate::animations::update_animations(Instant::from(Duration::from_secs(1)));
+        for deflection in [-100., 100., 2.] {
+            let mut simulation = SpringFlick::with_velocity(
+                deflection,
+                0.,
+                1.,
+                test_limit_property(-deflection * 100.),
+                SpringPhysicalParameters::new_critical_damped(900.),
+            );
+            let mut position = 0.;
+            simulation.step(&mut position, crate::animations::current_tick());
+            assert_eq!(position, if deflection == 2. { 0. } else { -deflection.signum() });
         }
     }
 
