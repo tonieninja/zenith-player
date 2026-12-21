@@ -726,6 +726,23 @@ fn remove(w: &AppWindow, i: usize) {
     ROWS.with(|m| m.set_vec(rows));
 }
 
+pub fn recognized(w: &AppWindow, state: &Value) {
+    w.global::<Find>().set_hearing(state["on"].as_bool().unwrap_or(false));
+    if let Some(key) = state["error"].as_str() {
+        toast::push(&tr(key), Tone::Error);
+    }
+    let Some((name, query)) = heard(&state["found"]) else { return };
+    toast::push(&tr("recFound").replace("{name}", &name), Tone::Success);
+    submit(w, &query);
+}
+
+fn heard(found: &Value) -> Option<(String, String)> {
+    let part = |k: &str| found[k].as_str().unwrap_or("").trim();
+    let (title, artist) = (part("title"), part("artist"));
+    let join = |a: &str, b: &str, sep: &str| [a, b].iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(sep);
+    (!title.is_empty()).then(|| (join(artist, title, " – "), join(title, artist, " ")))
+}
+
 pub fn open_link(l: Link) {
     let failed = || toast::push(&tr("linkFailed"), Tone::Error);
     let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
@@ -968,6 +985,14 @@ pub fn install(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_song_becomes_a_search() {
+        let found = json!({ "title": " Tytuł ", "artist": "Wykonawca" });
+        assert_eq!(heard(&found), Some(("Wykonawca – Tytuł".into(), "Tytuł Wykonawca".into())));
+        assert_eq!(heard(&json!({ "title": "Tytuł" })), Some(("Tytuł".into(), "Tytuł".into())));
+        assert_eq!(heard(&Value::Null), None);
+    }
 
     #[test]
     fn links_like_the_web_parser() {
