@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -6,12 +6,14 @@ use std::sync::Mutex;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
+use serde_json::{json, Value};
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{MetadataOptions, StandardTagKey, StandardVisualKey, Visual};
 use symphonia::core::probe::Hint;
 
-use crate::db::{artist_key, title_key, with};
+use crate::cue;
+use crate::db::{artist_key, title_key, with, with_idle};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS local_files(
@@ -25,12 +27,19 @@ CREATE TABLE IF NOT EXISTS local_files(
   title_key TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS local_files_keys ON local_files(artist_key, title_key);
--- bez niego każda strona listy sortowałaby od nowa całą bibliotekę
-CREATE INDEX IF NOT EXISTS local_files_order ON local_files(artist_key, album COLLATE NOCASE, path);
+CREATE TABLE IF NOT EXISTS local_tries(path TEXT PRIMARY KEY, mtime INTEGER NOT NULL, n INTEGER NOT NULL);
 ";
+const INDEXES: &str = "
+DROP INDEX IF EXISTS local_files_order;
+CREATE INDEX IF NOT EXISTS local_files_sorted ON local_files(artist_key, album COLLATE NOCASE, disc, track_no, path);
+CREATE INDEX IF NOT EXISTS local_files_albums ON local_files(album_key, album COLLATE NOCASE, disc, track_no, path);
+";
+pub const PAGE: &str = "file:";
 const MAX_COVER: usize = 16 * 1024 * 1024;
-const EXTS: [&str; 7] = ["flac", "mp3", "opus", "ogg", "m4a", "wav", "aac"];
-const PARSER: i64 = 1;
+const EXTS: [&str; 11] = [
+    "flac", "mp3", "opus", "ogg", "m4a", "wav", "aac", "wv", "ape", "dsf", "dff",
+];
+const PARSER: i64 = 2;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 
@@ -39,6 +48,7 @@ struct ScanDone;
 impl Drop for ScanDone {
     fn drop(&mut self) {
         SCANNING.store(false, Ordering::SeqCst);
+        crate::media_server::lossless::files_changed();
     }
 }
 static SKIPPED: AtomicUsize = AtomicUsize::new(0);
@@ -47,6 +57,20 @@ static BOUND: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 pub fn migrate(c: &Connection) {
     let _ = c.execute_batch(SCHEMA);
     let _ = c.execute_batch("ALTER TABLE local_files ADD COLUMN parser INTEGER NOT NULL DEFAULT 0");
+    for col in [
+        "disc INTEGER NOT NULL DEFAULT 0",
+        "track_no INTEGER NOT NULL DEFAULT 0",
+        "year INTEGER",
+        "genre TEXT",
+        "album_artist TEXT",
+    ] {
+        let _ = c.execute_batch(&format!("ALTER TABLE local_files ADD COLUMN {col}"));
+    }
+    let _ = c.execute_batch(
+        "ALTER TABLE local_files ADD COLUMN album_key TEXT NOT NULL DEFAULT '';
+         UPDATE local_files SET album_key=artist_key;",
+    );
+    let _ = c.execute_batch(INDEXES);
 }
 
 #[derive(Debug, PartialEq, Default)]
@@ -55,6 +79,34 @@ pub struct Tags {
     pub title: Option<String>,
     pub album: Option<String>,
     pub duration: Option<f64>,
+    pub album_artist: Option<String>,
+    pub genre: Option<String>,
+    pub track: Option<u32>,
+    pub disc: Option<u32>,
+    pub year: Option<u32>,
+}
+
+impl Tags {
+    fn fill(&mut self, more: Tags) {
+        self.artist = self.artist.take().or(more.artist);
+        self.title = self.title.take().or(more.title);
+        self.duration = self.duration.or(more.duration);
+        self.album = self.album.take().or(more.album);
+        self.album_artist = self.album_artist.take().or(more.album_artist);
+        self.genre = self.genre.take().or(more.genre);
+        self.track = self.track.or(more.track);
+        self.disc = self.disc.or(more.disc);
+        self.year = self.year.or(more.year);
+    }
+}
+
+fn leading(v: &str) -> Option<u32> {
+    let digits = v.trim().split(|c: char| !c.is_ascii_digit()).next()?;
+    digits.parse().ok().filter(|n| (1..=9999).contains(n))
+}
+
+fn genre_name(v: String) -> Option<String> {
+    v.chars().any(char::is_alphabetic).then_some(v)
 }
 
 fn ogg_comments(mut r: impl Read) -> Option<Vec<u8>> {
@@ -119,6 +171,11 @@ fn ogg_tags(path: &Path) -> Tags {
             "ARTIST" if t.artist.is_none() => t.artist = v,
             "TITLE" => t.title = v,
             "ALBUM" => t.album = v,
+            "ALBUMARTIST" | "ALBUM ARTIST" => t.album_artist = v,
+            "GENRE" if t.genre.is_none() => t.genre = v.and_then(genre_name),
+            "TRACKNUMBER" => t.track = v.as_deref().and_then(leading),
+            "DISCNUMBER" => t.disc = v.as_deref().and_then(leading),
+            "DATE" | "YEAR" if t.year.is_none() => t.year = v.as_deref().and_then(leading),
             _ => {}
         }
     });
@@ -180,9 +237,11 @@ fn folder_cover(path: &Path) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn cover(path: &Path) -> Option<Vec<u8>> {
+    let path = cue::real(path);
     std::panic::catch_unwind(|| {
         symphonia_cover(path)
             .or_else(|| ogg_cover(path))
+            .or_else(|| crate::local_tags::picture(path))
             .filter(|b| !b.is_empty() && b.len() <= MAX_COVER)
     })
     .ok()
@@ -191,15 +250,23 @@ pub(crate) fn cover(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn probe(path: &Path) -> Option<symphonia::core::probe::ProbeResult> {
-    let f = std::fs::File::open(path).ok()?;
     let mut hint = Hint::new();
-    if let Some(e) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(e);
-    }
-    symphonia::default::get_probe()
+    let f: Box<dyn symphonia::core::io::MediaSource> = match crate::pcm_file::dsf_tags(path) {
+        Some(b) => {
+            hint.with_extension("mp3");
+            Box::new(std::io::Cursor::new(b))
+        }
+        None => {
+            if let Some(e) = path.extension().and_then(|e| e.to_str()) {
+                hint.with_extension(e);
+            }
+            Box::new(std::fs::File::open(path).ok()?)
+        }
+    };
+    crate::probe::get()
         .format(
             &hint,
-            MediaSourceStream::new(Box::new(f), Default::default()),
+            MediaSourceStream::new(f, Default::default()),
             &FormatOptions::default(),
             &MetadataOptions::default(),
         )
@@ -235,6 +302,19 @@ fn symphonia_tags(path: &Path) -> Tags {
                 Some(StandardTagKey::Artist) if t.artist.is_none() => t.artist = v,
                 Some(StandardTagKey::TrackTitle) if t.title.is_none() => t.title = v,
                 Some(StandardTagKey::Album) if t.album.is_none() => t.album = v,
+                Some(StandardTagKey::AlbumArtist) if t.album_artist.is_none() => t.album_artist = v,
+                Some(StandardTagKey::Genre) if t.genre.is_none() => {
+                    t.genre = v.and_then(genre_name)
+                }
+                Some(StandardTagKey::TrackNumber) if t.track.is_none() => {
+                    t.track = v.as_deref().and_then(leading)
+                }
+                Some(StandardTagKey::DiscNumber) if t.disc.is_none() => {
+                    t.disc = v.as_deref().and_then(leading)
+                }
+                Some(StandardTagKey::Date | StandardTagKey::ReleaseDate) if t.year.is_none() => {
+                    t.year = v.as_deref().and_then(leading)
+                }
                 _ => {}
             }
         }
@@ -281,13 +361,14 @@ fn generic(name: &str) -> bool {
     NAMES.contains(&name.trim().to_lowercase().as_str())
 }
 
-fn disc_folder(name: &str) -> bool {
+fn disc_folder(name: &str) -> Option<u32> {
     let n = name.to_ascii_lowercase();
-    ["cd", "disc", "disk"]
+    let r = ["cd", "disc", "disk"]
         .iter()
         .find_map(|p| n.strip_prefix(p))
-        .map(str::trim)
-        .is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit()))
+        .map(str::trim)?;
+    let digits = !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit());
+    digits.then(|| r.parse().unwrap_or(0))
 }
 
 fn strip_track_no(mut s: &str, bare_space: bool) -> &str {
@@ -338,7 +419,7 @@ pub fn from_name(path: &Path, root: &Path) -> Tags {
         .and_then(|p| p.strip_prefix(root).ok())
         .map(|rel| rel.iter().rev().filter_map(|s| s.to_str()).collect())
         .unwrap_or_default();
-    dirs.retain(|d| !disc_folder(d));
+    dirs.retain(|d| disc_folder(d).is_none());
     if dirs.is_empty() {
         dirs.extend(root.file_name().and_then(|s| s.to_str()));
     }
@@ -365,27 +446,75 @@ pub(crate) fn read_tags(path: &Path, root: &Path) -> Tags {
         .to_ascii_lowercase();
     let mut t = std::panic::catch_unwind(|| symphonia_tags(path)).unwrap_or_default();
     if (t.artist.is_none() || t.title.is_none()) && (ext == "opus" || ext == "ogg") {
-        let v = ogg_tags(path);
-        t.artist = t.artist.or(v.artist);
-        t.title = t.title.or(v.title);
-        t.album = t.album.or(v.album);
+        t.fill(ogg_tags(path));
     }
-    if ext == "wav" {
-        if let Ok(Some([artist, title, album])) =
-            std::panic::catch_unwind(|| crate::local_tags::names(path))
-        {
-            t.artist = artist.or(t.artist);
-            t.title = title.or(t.title);
-            t.album = album.or(t.album);
+    let foreign = crate::pcm_file::EXTS.contains(&ext.as_str());
+    if foreign {
+        t.duration = crate::pcm_file::secs(path);
+    }
+    if ext == "wav" || foreign {
+        if let Ok(Some(v)) = std::panic::catch_unwind(|| crate::local_tags::scanned(path)) {
+            let old = std::mem::replace(&mut t, v);
+            t.fill(old);
         }
     }
     t.artist = t.artist.filter(|a| !generic(a));
     if t.artist.is_none() || t.title.is_none() {
-        let n = from_name(path, root);
-        t.artist = t.artist.or(n.artist);
-        t.title = t.title.or(n.title);
+        t.fill(from_name(path, root));
     }
+    let folder = path.parent().and_then(Path::file_name);
+    t.disc = t
+        .disc
+        .or_else(|| disc_folder(&folder?.to_string_lossy()))
+        .filter(|d| *d > 0);
     t
+}
+
+fn may_read(c: &Connection, path: &str, mtime: i64) -> rusqlite::Result<bool> {
+    let n: i64 = c.query_row(
+        "INSERT INTO local_tries VALUES(?1,?2,1) ON CONFLICT(path) DO UPDATE
+         SET n=CASE WHEN mtime=excluded.mtime THEN n+1 ELSE 1 END, mtime=excluded.mtime RETURNING n",
+        params![path, mtime],
+        |r| r.get(0),
+    )?;
+    Ok(n <= 2)
+}
+
+fn was_read(c: &Connection, path: &str) -> rusqlite::Result<usize> {
+    c.execute("DELETE FROM local_tries WHERE path=?1", [path])
+}
+
+fn save(
+    c: &Connection,
+    path: &str,
+    artist: &str,
+    title: &str,
+    t: &Tags,
+    mtime: i64,
+) -> rusqlite::Result<usize> {
+    let album_artist = t.album_artist.as_deref().unwrap_or(artist);
+    c.execute(
+        "INSERT OR REPLACE INTO local_files(path,artist,title,album,duration,mtime,artist_key,title_key,parser,
+                                            disc,track_no,year,genre,album_artist,album_key)
+         VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+        params![
+            path,
+            artist,
+            title,
+            t.album,
+            t.duration,
+            mtime,
+            artist_key(artist),
+            title_key(title),
+            PARSER,
+            t.disc.unwrap_or(0),
+            t.track.unwrap_or(0),
+            t.year,
+            t.genre,
+            t.album_artist,
+            artist_key(album_artist),
+        ],
+    )
 }
 
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
@@ -400,7 +529,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
         let Ok(ft) = e.file_type() else { continue };
         if ft.is_dir() {
             walk(&p, out, depth + 1);
-        } else if ft.is_file() && is_audio(&p) {
+        } else if ft.is_file() && (is_audio(&p) || cue::is_sheet(&p)) {
             out.push(p);
         }
     }
@@ -412,8 +541,29 @@ fn is_audio(p: &Path) -> bool {
         .is_some_and(|x| EXTS.contains(&x.to_ascii_lowercase().as_str()))
 }
 
+pub(crate) fn there(p: &Path) -> bool {
+    cue::real(p).is_file()
+}
+
+fn in_cloud(p: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem as f;
+        let away = f::FILE_ATTRIBUTE_OFFLINE
+            | f::FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | f::FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS;
+        std::fs::metadata(p).is_ok_and(|m| m.file_attributes() & away != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = p;
+        false
+    }
+}
+
 pub(crate) fn mtime(p: &Path) -> i64 {
-    std::fs::metadata(p)
+    std::fs::metadata(cue::real(p))
         .and_then(|m| m.modified())
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
@@ -434,7 +584,42 @@ fn expand(folders: &[String]) -> Vec<PathBuf> {
         .collect()
 }
 
-#[tauri::command(async)]
+fn song_tags(s: &cue::Song, root: &Path) -> Tags {
+    let artist = s.artist.clone().filter(|a| !generic(a));
+    Tags {
+        artist: artist.or_else(|| from_name(cue::real(&s.path), root).artist),
+        title: Some(s.title.clone()),
+        album: s.album.clone(),
+        duration: crate::pcm_file::secs(&s.path),
+        ..Default::default()
+    }
+}
+
+fn split_albums(files: &mut Vec<PathBuf>) -> HashMap<PathBuf, (cue::Song, i64)> {
+    let all = std::mem::take(files);
+    let (sheets, audio): (Vec<_>, Vec<_>) = all.into_iter().partition(|p| cue::is_sheet(p));
+    *files = audio;
+    let (mut songs, mut whole) = (HashMap::new(), HashSet::new());
+    for sheet in sheets {
+        let got = cue::songs(&sheet, is_audio);
+        if got.iter().any(|s| whole.contains(cue::real(&s.path))) {
+            continue;
+        }
+        whole.extend(got.iter().map(|s| cue::real(&s.path).to_path_buf()));
+        for s in got {
+            let at = mtime(&sheet).max(mtime(&s.path));
+            songs.insert(s.path.clone(), (s, at));
+        }
+    }
+    files.retain(|p| !whole.contains(p));
+    files.extend(songs.keys().cloned());
+    songs
+}
+
+fn stays(was: (i64, bool), m: i64, away: bool) -> bool {
+    (away && was.0 != 0) || was == (m, true)
+}
+
 pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
     if SCANNING.swap(true, Ordering::SeqCst) {
         return Err("scan already running".into());
@@ -447,11 +632,10 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
         for f in folders.iter().filter(|p| p.is_dir()) {
             walk(f, &mut files, 0);
         }
-        let known: HashMap<String, i64> = with(|c| {
-            let mut q = c.prepare(
-                "SELECT path, CASE WHEN parser=?1 THEN mtime ELSE -1 END FROM local_files",
-            )?;
-            let rows = q.query_map([PARSER], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let songs = split_albums(&mut files);
+        let known: HashMap<String, (i64, bool)> = with(|c| {
+            let mut q = c.prepare("SELECT path, mtime, parser=?1 FROM local_files")?;
+            let rows = q.query_map([PARSER], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
             Ok(rows.flatten().collect())
         })
         .unwrap_or_default();
@@ -459,13 +643,32 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
         let (mut added, mut skipped) = (0, 0);
         for (i, p) in files.iter().enumerate() {
             let key = p.to_string_lossy().to_string();
-            let m = mtime(p);
-            if known.get(&key) == Some(&m) {
+            let song = songs.get(p);
+            let away = song.is_none() && in_cloud(p);
+            let m = if away {
+                0
+            } else {
+                song.map_or_else(|| mtime(p), |s| s.1)
+            };
+            if known.get(&key).is_some_and(|was| stays(*was, m, away)) {
                 continue;
             }
             let root = folders.iter().find(|r| p.starts_with(r));
-            let t = read_tags(p, root.map_or(Path::new(""), |r| r.as_path()));
-            let (Some(artist), Some(title)) = (t.artist, t.title) else {
+            let root = root.map_or(Path::new(""), |r| r.as_path());
+            if !with(|c| may_read(c, &key, m)).unwrap_or(true) {
+                skipped += 1;
+                crate::diag::warn(
+                    "[files] a song was skipped, reading it ended the app twice".into(),
+                );
+                continue;
+            }
+            let mut t = match song {
+                Some(s) => song_tags(&s.0, root),
+                None if away => from_name(p, root),
+                None => read_tags(p, root),
+            };
+            let _ = with(|c| was_read(c, &key));
+            let (Some(artist), Some(title)) = (t.artist.take(), t.title.take()) else {
                 skipped += 1;
                 if known.contains_key(&key) {
                     let _ = with(|c| c.execute("DELETE FROM local_files WHERE path=?1", [&key]));
@@ -473,13 +676,7 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
                 }
                 continue;
             };
-            let ok = with(|c| {
-                c.execute(
-                    "INSERT OR REPLACE INTO local_files(path,artist,title,album,duration,mtime,artist_key,title_key,parser)
-                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9)",
-                    params![key, artist, title, t.album, t.duration, m, artist_key(&artist), title_key(&title), PARSER],
-                )
-            });
+            let ok = with(|c| save(c, &key, &artist, &title, &t, m));
             added += usize::from(ok.is_ok());
             files_changed();
             if i % 50 == 0 {
@@ -489,10 +686,15 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
                 );
             }
         }
+        let albums: HashSet<&Path> = songs.keys().map(|p| cue::real(p)).collect();
         let gone: Vec<&String> = known
             .keys()
             .filter(|p| {
-                !Path::new(p).is_file() || !folders.iter().any(|r| Path::new(p).starts_with(r))
+                let p = Path::new(p);
+                let recut = albums.contains(cue::real(p)) || cue::split(p).is_some();
+                !there(p)
+                    || !folders.iter().any(|r| p.starts_with(r))
+                    || (recut && !songs.contains_key(p))
             })
             .collect();
         if !gone.is_empty() {
@@ -523,59 +725,6 @@ pub fn local_scan(folders: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn pick_file(
-    window: &tauri::WebviewWindow,
-    label: &'static str,
-    types: &'static [&'static str],
-) -> Result<Option<PathBuf>, String> {
-    let picked = ask_for(window, label, types, |d| d.pick_file()).await?;
-    Ok(picked.map(|f| f.path().to_path_buf()))
-}
-
-pub async fn pick_files(
-    window: &tauri::WebviewWindow,
-    label: &'static str,
-    types: &'static [&'static str],
-) -> Result<Vec<PathBuf>, String> {
-    let picked = ask_for(window, label, types, |d| d.pick_files()).await?;
-    let files = picked.unwrap_or_default();
-    Ok(files.iter().map(|f| f.path().to_path_buf()).collect())
-}
-
-async fn ask_for<F: std::future::Future + Send + 'static>(
-    window: &tauri::WebviewWindow,
-    label: &'static str,
-    types: &'static [&'static str],
-    open: impl FnOnce(rfd::AsyncFileDialog) -> F + Send + 'static,
-) -> Result<F::Output, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let parent = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let dialog = rfd::AsyncFileDialog::new().set_parent(&parent);
-            let _ = tx.send(open(dialog.add_filter(label, types)));
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(rx.await.map_err(|e| e.to_string())?.await)
-}
-
-#[tauri::command]
-pub async fn local_pick_folder(window: tauri::WebviewWindow) -> Result<Option<String>, String> {
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    let parent = window.clone();
-    window
-        .run_on_main_thread(move || {
-            let _ = tx.send(
-                rfd::AsyncFileDialog::new()
-                    .set_parent(&parent)
-                    .pick_folder(),
-            );
-        })
-        .map_err(|e| e.to_string())?;
-    let picked = rx.await.map_err(|e| e.to_string())?.await;
-    Ok(picked.map(|h| h.path().to_string_lossy().into_owned()))
-}
-
 #[derive(Serialize)]
 pub struct LocalStatus {
     pub count: usize,
@@ -584,7 +733,11 @@ pub struct LocalStatus {
 }
 
 pub fn pick_file_blocking(name: &str, ext: &[&str]) -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new().add_filter(name, ext).pick_file()
+    let mut ask = rfd::FileDialog::new().add_filter(name, ext);
+    if name.contains("backup") {
+        ask = ask.set_directory(crate::backup::auto_dir().unwrap_or_default());
+    }
+    ask.pick_file()
 }
 
 pub fn pick_folder_blocking() -> Option<String> {
@@ -600,9 +753,8 @@ fn count_under(paths: &[String], roots: &[PathBuf]) -> Vec<usize> {
         .collect()
 }
 
-#[tauri::command(async)]
 pub fn local_status(folders: Vec<String>) -> LocalStatus {
-    let paths: Vec<String> = with(|c| {
+    let paths: Vec<String> = with_idle(|c| {
         let mut q = c.prepare("SELECT path FROM local_files")?;
         let rows = q.query_map([], |r| r.get(0))?;
         Ok(rows.flatten().collect())
@@ -641,29 +793,24 @@ pub fn find(
         .map(|(p, _)| PathBuf::from(p)))
 }
 
-pub fn has_files() -> bool {
-    with(|c| {
-        c.query_row("SELECT EXISTS(SELECT 1 FROM local_files)", [], |r| {
-            r.get::<_, bool>(0)
-        })
-    })
-    .unwrap_or(true)
+pub fn local_id(path: &str) -> String {
+    hash_id(path, 'L')
 }
 
-pub fn local_id(path: &str) -> String {
+pub(crate) fn hash_id(text: &str, end: char) -> String {
     const ALPHA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let h = path.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+    let h = text.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     let mut id: String = (0..10)
         .map(|i| ALPHA[((h >> (i * 6)) & 63) as usize] as char)
         .collect();
-    id.push('L');
+    id.push(end);
     id
 }
 
 pub fn is_local_id(id: &str) -> bool {
-    crate::downloads::valid_id(id) && id.ends_with('L')
+    crate::downloads::valid_id(id) && id.ends_with(['L', 'S', 'R'])
 }
 
 static IDS: Mutex<Option<Ids>> = Mutex::new(None);
@@ -682,17 +829,20 @@ fn stale(cached: Option<&Ids>, id: &str, generation: u64) -> bool {
 static DROPPED: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
 
 fn local_path(id: &str) -> Option<PathBuf> {
+    if crate::media_server::is_server_id(id) {
+        return None;
+    }
     let dropped = DROPPED
         .lock()
         .ok()
         .and_then(|d| d.as_ref()?.get(id).cloned());
     if dropped.is_some() {
-        return dropped.filter(|p| p.is_file());
+        return dropped.filter(|p| there(p));
     }
     let mut g = IDS.lock().ok()?;
     let generation = FILES_GEN.load(Ordering::SeqCst);
     if stale(g.as_ref(), id, generation) {
-        let paths: Vec<String> = with(|c| {
+        let paths: Vec<String> = with_idle(|c| {
             let mut q = c.prepare("SELECT path FROM local_files")?;
             let rows = q.query_map([], |r| r.get(0))?;
             Ok(rows.flatten().collect())
@@ -706,7 +856,9 @@ fn local_path(id: &str) -> Option<PathBuf> {
                 .collect(),
         ));
     }
-    g.as_ref()?.1.get(id).cloned().filter(|p| p.is_file())
+    let found = g.as_ref()?.1.get(id).cloned();
+    drop(g);
+    found.filter(|p| there(p))
 }
 
 #[derive(Serialize)]
@@ -724,7 +876,6 @@ pub struct Dropped {
     pub folders: Vec<String>,
 }
 
-#[tauri::command(async)]
 pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
     let mut out = Dropped::default();
     for p in paths.iter().map(PathBuf::from).take(1000) {
@@ -736,6 +887,12 @@ pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
             out.folders.push(p.to_string_lossy().to_string());
         } else if matches!(list.as_deref(), Some("m3u" | "m3u8")) {
             out.tracks.extend(crate::m3u::open_list(&p));
+        } else if cue::is_sheet(&p) {
+            let songs = cue::songs(&p, is_audio);
+            out.tracks.extend(songs.iter().map(|s| {
+                let root = p.parent().unwrap_or(Path::new(""));
+                keep_dropped(&s.path, song_tags(s, root))
+            }));
         } else if let Some(t) = open_file(&p) {
             out.tracks.push(t);
         }
@@ -743,24 +900,38 @@ pub fn local_open_dropped(paths: Vec<String>) -> Dropped {
     out
 }
 
+pub(crate) fn scanned(p: &Path) -> bool {
+    let p: PathBuf = p.components().collect();
+    local_path(&local_id(&p.to_string_lossy())).is_some()
+}
+
 pub(crate) fn open_file(p: &Path) -> Option<LocalTrack> {
     let p: &Path = &p.components().collect::<PathBuf>();
+    if cue::split(p).is_some() {
+        return with(|c| one(c, &p.to_string_lossy())).ok();
+    }
     if !p.is_file() || !is_audio(p) {
         return None;
     }
-    let t = read_tags(p, p.parent().unwrap_or(Path::new("")));
+    Some(keep_dropped(
+        p,
+        read_tags(p, p.parent().unwrap_or(Path::new(""))),
+    ))
+}
+
+fn keep_dropped(p: &Path, t: Tags) -> LocalTrack {
     let id = local_id(&p.to_string_lossy());
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
     let mut d = DROPPED.lock().unwrap_or_else(|e| e.into_inner());
     d.get_or_insert_with(HashMap::new)
         .insert(id.clone(), p.to_path_buf());
-    Some(LocalTrack {
+    LocalTrack {
         id,
         title: t.title.or(stem).unwrap_or_default(),
         artist: t.artist.unwrap_or_default(),
         album: t.album,
         duration: t.duration,
-    })
+    }
 }
 
 pub(crate) fn reread(p: &Path) -> Option<LocalTrack> {
@@ -788,18 +959,11 @@ fn reread_file(p: &Path) -> Option<LocalTrack> {
     if !listed {
         return open_file(p);
     }
-    let t = read_tags(p, p.parent().unwrap_or(Path::new("")));
+    let mut t = read_tags(p, p.parent().unwrap_or(Path::new("")));
     let stem = p.file_stem().map(|s| s.to_string_lossy().to_string());
-    let artist = t.artist.unwrap_or_default();
-    let title = t.title.or(stem).unwrap_or_default();
-    with(|c| {
-        c.execute(
-            "UPDATE local_files SET artist=?2,title=?3,album=?4,duration=?5,mtime=?6,artist_key=?7,title_key=?8
-             WHERE path=?1",
-            params![key, artist, title, t.album, t.duration, mtime(p), artist_key(&artist), title_key(&title)],
-        )
-    })
-    .ok()?;
+    let artist = t.artist.take().unwrap_or_default();
+    let title = t.title.take().or(stem).unwrap_or_default();
+    with(|c| save(c, &key, &artist, &title, &t, mtime(p))).ok()?;
     files_changed();
     if let Ok(mut b) = BOUND.lock() {
         *b = None;
@@ -817,26 +981,117 @@ pub(crate) fn path_of(id: &str) -> Option<PathBuf> {
     local_path(id)
 }
 
-#[tauri::command(async)]
 pub fn local_list(offset: u32, limit: u32) -> Result<Vec<LocalTrack>, String> {
-    with(|c| list(c, offset, limit)).map_err(|e| e.to_string())
+    with_idle(|c| list(c, offset, limit)).map_err(|e| e.to_string())
 }
 
+const SORTED: &str = "ORDER BY artist_key, album COLLATE NOCASE, disc, track_no, path";
+
 fn list(c: &Connection, offset: u32, limit: u32) -> rusqlite::Result<Vec<LocalTrack>> {
-    let mut q = c.prepare(
-        "SELECT path, title, artist, album, duration FROM local_files
-         ORDER BY artist_key, album COLLATE NOCASE, path LIMIT ?1 OFFSET ?2",
-    )?;
-    let rows = q.query_map(params![limit, offset], |r| {
-        Ok(LocalTrack {
-            id: local_id(&r.get::<_, String>(0)?),
-            title: r.get(1)?,
-            artist: r.get(2)?,
-            album: r.get(3)?,
-            duration: r.get(4)?,
-        })
-    })?;
+    tracks(
+        c,
+        &format!("{SORTED} LIMIT ?1 OFFSET ?2"),
+        params![limit, offset],
+    )
+}
+
+fn tracks(
+    c: &Connection,
+    tail: &str,
+    args: impl rusqlite::Params,
+) -> rusqlite::Result<Vec<LocalTrack>> {
+    let mut q = c.prepare(&format!(
+        "SELECT path, title, artist, album, duration FROM local_files {tail}"
+    ))?;
+    let rows = q.query_map(args, row)?;
     Ok(rows.flatten().collect())
+}
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<LocalTrack> {
+    Ok(LocalTrack {
+        id: local_id(&r.get::<_, String>(0)?),
+        title: r.get(1)?,
+        artist: r.get(2)?,
+        album: r.get(3)?,
+        duration: r.get(4)?,
+    })
+}
+
+fn one(c: &Connection, path: &str) -> rusqlite::Result<LocalTrack> {
+    c.query_row(
+        "SELECT path, title, artist, album, duration FROM local_files WHERE path=?1",
+        [path],
+        row,
+    )
+}
+
+pub fn local_browse(what: &str) -> Result<Vec<Value>, String> {
+    with_idle(|c| {
+        if what == "albums" {
+            albums(c)
+        } else {
+            artists(c)
+        }
+    })
+}
+
+fn card(kind: &str, key: &str, title: &str, sub: &str, path: &str) -> Value {
+    json!({ "id": format!("{PAGE}{kind}:{key}"), "type": kind, "title": title, "artist": sub,
+            "cover": format!("{}{}", crate::cover_cache::LOCAL, local_id(path)) })
+}
+
+fn albums(c: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut q = c.prepare(
+        "SELECT album_key, album, COALESCE(album_artist, artist), MAX(year), path, MIN(disc * 10000 + track_no)
+         FROM local_files WHERE album <> '' GROUP BY album_key, album COLLATE NOCASE
+         ORDER BY album COLLATE NOCASE, album_key",
+    )?;
+    let rows = q.query_map([], |r| {
+        let (key, album): (String, String) = (r.get(0)?, r.get(1)?);
+        let year: Option<u32> = r.get(3)?;
+        let sub = [Some(r.get(2)?), year.map(|y| y.to_string())];
+        let sub = sub
+            .into_iter()
+            .flatten()
+            .collect::<Vec<String>>()
+            .join(" • ");
+        Ok(card(
+            "album",
+            &format!("{key}\u{1f}{album}"),
+            &album,
+            &sub,
+            &r.get::<_, String>(4)?,
+        ))
+    })?;
+    rows.collect()
+}
+
+fn artists(c: &Connection) -> rusqlite::Result<Vec<Value>> {
+    let mut q = c.prepare(
+        "SELECT artist_key, artist, path, COUNT(*), MIN(LENGTH(artist)) FROM local_files
+         WHERE artist_key <> '' GROUP BY artist_key ORDER BY artist_key",
+    )?;
+    let rows = q.query_map([], |r| {
+        let (key, name, path): (String, String, String) = (r.get(0)?, r.get(1)?, r.get(2)?);
+        let mut v = card("artist", &key, &name, "", &path);
+        v["count"] = r.get::<_, i64>(3)?.into();
+        Ok(v)
+    })?;
+    rows.collect()
+}
+
+pub fn local_page(id: &str) -> Result<Vec<LocalTrack>, String> {
+    with_idle(|c| page(c, id))
+}
+
+fn page(c: &Connection, id: &str) -> rusqlite::Result<Vec<LocalTrack>> {
+    let part = |kind: &str| id.strip_prefix(PAGE)?.strip_prefix(kind);
+    if let Some((key, album)) = part("album:").and_then(|r| r.split_once('\u{1f}')) {
+        let tail = "WHERE album_key=?1 AND album=?2 COLLATE NOCASE ORDER BY disc, track_no, path";
+        return tracks(c, tail, [key, album]);
+    }
+    let key = part("artist:").unwrap_or_default();
+    tracks(c, &format!("WHERE artist_key=?1 {SORTED}"), [key])
 }
 
 pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool {
@@ -846,10 +1101,10 @@ pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool 
     if !crate::downloads::valid_id(id) {
         return false;
     }
-    let found = with(|c| find(c, artist, title, duration))
+    let found = with_idle(|c| find(c, artist, title, duration))
         .ok()
         .flatten()
-        .filter(|p| p.is_file());
+        .filter(|p| there(p));
     let Ok(mut g) = BOUND.lock() else {
         return false;
     };
@@ -869,6 +1124,36 @@ pub fn bind(id: &str, artist: &str, title: &str, duration: Option<f64>) -> bool 
     }
 }
 
+fn lossless(p: &Path) -> bool {
+    crate::pcm_file::name(p).is_some()
+}
+
+pub(crate) fn lossless_copy(want: &crate::spotify_api::Song) -> Option<PathBuf> {
+    with_idle(|c| find_lossless(c, want)).ok().flatten()
+}
+
+fn find_lossless(
+    c: &Connection,
+    want: &crate::spotify_api::Song,
+) -> rusqlite::Result<Option<PathBuf>> {
+    let mut q = c.prepare(
+        "SELECT path, artist, title, duration FROM local_files WHERE artist_key=?1 AND title_key=?2",
+    )?;
+    let rows = q.query_map([artist_key(&want.artist), title_key(&want.title)], |r| {
+        Ok((
+            PathBuf::from(r.get::<_, String>(0)?),
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, Option<f64>>(3)?.unwrap_or(0.0),
+        ))
+    })?;
+    let fits = |(p, artist, title, secs): &(PathBuf, String, String, f64)| {
+        lossless(p) && crate::media_server::lossless::same(want, title, artist, *secs) && there(p)
+    };
+    let found = rows.flatten().find(fits);
+    Ok(found.map(|r| r.0))
+}
+
 pub fn bound(id: &str) -> Option<PathBuf> {
     if is_local_id(id) {
         return local_path(id);
@@ -879,12 +1164,34 @@ pub fn bound(id: &str) -> Option<PathBuf> {
         .as_ref()?
         .get(id)
         .cloned()
-        .filter(|p| p.is_file())
+        .filter(|p| there(p))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_moved_to_the_cloud_keeps_its_tags() {
+        assert!(stays((5, true), 0, true) && stays((5, false), 0, true));
+        assert!(stays((0, true), 0, true) && !stays((0, false), 0, true));
+        assert!(stays((5, true), 5, false));
+        assert!(!stays((0, true), 5, false) && !stays((5, false), 5, false));
+    }
+
+    #[test]
+    fn a_file_that_ended_the_app_twice_waits_for_a_new_version() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        let read = |mtime| may_read(&c, "a.flac", mtime).unwrap();
+        assert_eq!(
+            [read(1), read(1), read(1), read(1)],
+            [true, true, false, false]
+        );
+        assert_eq!([read(2), read(2), read(2)], [true, true, false]);
+        was_read(&c, "a.flac").unwrap();
+        assert!(read(2));
+    }
 
     #[test]
     fn a_dropped_file_plays_without_joining_the_library() {
@@ -906,11 +1213,84 @@ mod tests {
     }
 
     #[test]
+    fn a_disc_in_one_file_joins_the_library_as_its_songs() {
+        let dir = std::env::temp_dir().join(format!("zenith-disc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (disc, single) = (dir.join("Disc.wav"), dir.join("Single.mp3"));
+        let (a, b) = (dir.join("Disc.cue"), dir.join("Disc.wav.cue"));
+        let mut wav =
+            b"RIFF\x54\x13\x08\0WAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data"
+                .to_vec();
+        wav.extend((44_100u32 * 4 * 3).to_le_bytes());
+        wav.resize(wav.len() + 44_100 * 4 * 3, 1);
+        std::fs::write(&disc, wav).unwrap();
+        std::fs::write(&single, b"x").unwrap();
+        let sheet = "PERFORMER \"Adele\"\nTITLE \"25\"\nFILE \"Disc.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"Hello\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Remedy\"\nINDEX 01 00:01:00\n";
+        std::fs::write(&a, sheet).unwrap();
+        std::fs::write(&b, sheet).unwrap();
+        let mut files = vec![disc.clone(), a, single.clone(), b];
+        let songs = split_albums(&mut files);
+        assert_eq!((songs.len(), files.len()), (2, 3));
+        assert!(files.contains(&single) && !files.contains(&disc));
+        assert!(files.iter().all(|p| there(p)));
+        let remedy = songs.values().find(|s| s.0.title == "Remedy").unwrap();
+        let t = song_tags(&remedy.0, &dir);
+        assert_eq!(
+            (t.artist.as_deref(), t.album.as_deref()),
+            (Some("Adele"), Some("25"))
+        );
+        assert_eq!(t.duration, Some(2.0));
+        let got = local_open_dropped(vec![dir.join("Disc.cue").to_string_lossy().to_string()]);
+        let names: Vec<_> = got.tracks.iter().map(|t| t.title.as_str()).collect();
+        assert_eq!(names, ["Hello", "Remedy"]);
+        assert_eq!(path_of(&got.tracks[1].id).as_ref(), Some(&remedy.0.path));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lossless_copy_must_be_the_same_recording() {
+        let dir = std::env::temp_dir().join(format!("zenith-pin-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        let put = |name: &str, secs: f64| {
+            let p = dir.join(name);
+            std::fs::write(&p, b"x").unwrap();
+            c.execute(
+                "INSERT INTO local_files(path,artist,title,duration,mtime,artist_key,title_key)
+                 VALUES(?1,'Adele','Hello',?2,0,?3,?4)",
+                params![
+                    p.to_string_lossy(),
+                    secs,
+                    artist_key("Adele"),
+                    title_key("Hello")
+                ],
+            )
+            .unwrap();
+            p
+        };
+        let want = crate::spotify_api::Song {
+            title: "Hello".into(),
+            artist: "Adele".into(),
+            duration_sec: Some(296.0),
+        };
+        put("a.mp3", 296.0);
+        put("long.flac", 310.0);
+        assert_eq!(find_lossless(&c, &want).unwrap(), None);
+        let good = put("b.FLAC", 295.4);
+        assert_eq!(find_lossless(&c, &want).unwrap(), Some(good));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn local_ids_are_stable_and_never_youtube_ids() {
         let a = local_id(r"D:\Music\Artist\01 Song.flac");
         assert_eq!(a, local_id(r"D:\Music\Artist\01 Song.flac"));
         assert_ne!(a, local_id(r"D:\Music\Artist\02 Song.flac"));
         assert!(crate::downloads::valid_id(&a) && is_local_id(&a));
+        let server = hash_id("song-1", 'S');
+        assert!(is_local_id(&server) && crate::media_server::is_server_id(&server));
+        assert!(!crate::media_server::is_server_id(&a));
         for yt in ["dQw4w9WgXcQ", "HyHNuVaZJ-k", "StZcUAPRRac", "4NRXx6U8ABQ"] {
             assert!(!is_local_id(yt), "{yt}");
         }
@@ -1032,8 +1412,32 @@ mod tests {
         assert_eq!(strip_track_no("10cc", false), "10cc");
         assert_eq!(strip_track_no("1999", true), "1999");
         assert_eq!(strip_track_no("01", true), "01");
-        assert!(disc_folder("CD1") && disc_folder("Disc 2") && !disc_folder("Cdelta"));
+        assert_eq!(
+            (
+                disc_folder("CD1"),
+                disc_folder("Disc 2"),
+                disc_folder("Cdelta")
+            ),
+            (Some(1), Some(2), None)
+        );
         assert!(generic("Various Artists") && generic(" VA ") && !generic("Vanessa"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_kept_only_in_the_cloud_is_recognized() {
+        let p = std::env::temp_dir().join(format!("zenith-cloud-{}.mp3", std::process::id()));
+        std::fs::write(&p, b"x").unwrap();
+        assert!(!in_cloud(&p));
+        let set = |flag: &str| {
+            std::process::Command::new("attrib")
+                .arg(flag)
+                .arg(&p)
+                .status()
+        };
+        assert!(set("+O").unwrap().success());
+        assert!(in_cloud(&p));
+        let _ = std::fs::remove_file(&p);
     }
 
     #[test]
@@ -1192,7 +1596,8 @@ mod tests {
         migrate(&c);
         for i in 0..50 {
             c.execute(
-                "INSERT INTO local_files VALUES(?1,?2,'Song',?3,200,0,?2,'song',1)",
+                "INSERT INTO local_files(path,artist,title,album,duration,mtime,artist_key,title_key)
+                 VALUES(?1,?2,'Song',?3,200,0,?2,'song')",
                 params![
                     format!("/m/{i}.mp3"),
                     format!("band {}", i % 3),
@@ -1210,13 +1615,102 @@ mod tests {
         assert_eq!([ids(0, 20), ids(20, 20), ids(40, 20)].concat(), all);
         let plan: String = c
             .query_row(
-                "EXPLAIN QUERY PLAN SELECT title FROM local_files
-                 ORDER BY artist_key, album COLLATE NOCASE, path LIMIT 5",
+                &format!("EXPLAIN QUERY PLAN SELECT title FROM local_files {SORTED} LIMIT 5"),
                 [],
                 |r| r.get(3),
             )
             .unwrap();
-        assert!(plan.contains("local_files_order"), "{plan}");
+        assert!(plan.contains("local_files_sorted"), "{plan}");
+    }
+
+    #[test]
+    fn an_old_table_keeps_its_files_and_gets_the_new_columns() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(SCHEMA).unwrap();
+        c.execute_batch(
+            "ALTER TABLE local_files ADD COLUMN parser INTEGER NOT NULL DEFAULT 0;
+             CREATE INDEX local_files_order ON local_files(artist_key, album COLLATE NOCASE, path);
+             INSERT INTO local_files VALUES('/m/b.mp3','Air','B','Moon',100,7,'air','b',1);
+             INSERT INTO local_files VALUES('/m/a.mp3','Air','A','Moon',100,7,'air','a',1);",
+        )
+        .unwrap();
+        migrate(&c);
+        migrate(&c);
+        let names = |v: Vec<LocalTrack>| v.into_iter().map(|t| t.title).collect::<Vec<_>>();
+        assert_eq!(names(list(&c, 0, 10).unwrap()), ["A", "B"]);
+        let row: (i64, i64, String, i64) = c
+            .query_row(
+                "SELECT disc, track_no, album_key, parser FROM local_files LIMIT 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            row,
+            (0, 0, "air".into(), 1),
+            "stary numer wersji każe skanowi przeczytać plik jeszcze raz"
+        );
+        assert_eq!(
+            names(page(&c, albums(&c).unwrap()[0]["id"].as_str().unwrap()).unwrap()),
+            ["A", "B"]
+        );
+    }
+
+    #[test]
+    fn an_album_plays_by_disc_and_number_whatever_the_file_names() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate(&c);
+        let add = |path: &str, artist: &str, title: &str, disc, track, year| {
+            let t = Tags {
+                album: Some("Moon Safari".into()),
+                album_artist: Some("Air".into()),
+                disc,
+                track,
+                year,
+                ..Tags::default()
+            };
+            save(&c, path, artist, title, &t, 1).unwrap();
+        };
+        add("/m/a.mp3", "Air", "Third", Some(2), Some(1), None);
+        add(
+            "/m/b.mp3",
+            "Air feat. Beth",
+            "Second",
+            Some(1),
+            Some(10),
+            Some(1998),
+        );
+        add("/m/c.mp3", "Beth", "First", Some(1), Some(2), None);
+        let all = albums(&c).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(
+            (&all[0]["title"], &all[0]["artist"]),
+            (&json!("Moon Safari"), &json!("Air • 1998"))
+        );
+        assert_eq!(all[0]["cover"], format!("local:{}", local_id("/m/c.mp3")));
+        let titles = |id: &Value| {
+            let got = page(&c, id.as_str().unwrap()).unwrap();
+            got.into_iter().map(|t| t.title).collect::<Vec<_>>()
+        };
+        assert_eq!(titles(&all[0]["id"]), ["First", "Second", "Third"]);
+        let who = artists(&c).unwrap();
+        let who: Vec<_> = who.iter().map(|a| (&a["title"], &a["count"])).collect();
+        assert_eq!(
+            who,
+            [(&json!("Air"), &json!(2)), (&json!("Beth"), &json!(1))]
+        );
+        assert_eq!(titles(&json!("file:artist:air")), ["Second", "Third"]);
+    }
+
+    #[test]
+    fn numbers_and_years_come_from_loose_tags() {
+        assert_eq!(leading("3/12"), Some(3));
+        assert_eq!(leading("2004-05-01"), Some(2004));
+        assert_eq!(
+            (leading("A1"), leading("0"), leading("")),
+            (None, None, None)
+        );
+        assert_eq!(genre_name("(17)".into()), None);
     }
 
     #[test]
@@ -1226,7 +1720,8 @@ mod tests {
         let p = std::env::temp_dir().join(format!("zenith-local-{}.flac", std::process::id()));
         std::fs::write(&p, b"fLaC").unwrap();
         c.execute(
-            "INSERT INTO local_files VALUES(?1,'Air','La Femme d''Argent',NULL,428,0,'air','la femme d argent',1)",
+            "INSERT INTO local_files(path,artist,title,duration,mtime,artist_key,title_key)
+             VALUES(?1,'Air','La Femme d''Argent',428,0,'air','la femme d argent')",
             params![p.to_string_lossy()],
         )
         .unwrap();
