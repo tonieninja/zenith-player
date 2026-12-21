@@ -1,4 +1,6 @@
-use crate::ui::SetRow;
+use crate::ui::{SetRow, Settings};
+use slint::ComponentHandle;
+use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
 
 #[derive(Clone, Copy)]
@@ -35,6 +37,7 @@ enum Opt {
         placeholder: &'static str,
     },
     Note,
+    Meter,
     Go {
         label: &'static str,
         view: &'static str,
@@ -152,6 +155,7 @@ const SPECS: &[Spec] = &[
         opt: Opt::Range { key: "zenith_duck_level", min: 0.05, max: 0.5, step: 0.05, default: 0.2, unit: Unit::Pct } },
     Spec { when: None, entry: "duck-on-voice", id: "sens", name: "duckSensitivity", desc: "duckSensitivityDesc",
         opt: Opt::Range { key: "zenith_duck_sensitivity", min: 0.01, max: 0.12, step: 0.01, default: 0.04, unit: Unit::Pct } },
+    Spec { when: None, entry: "duck-on-voice", id: "meter", name: "", desc: "", opt: Opt::Meter },
     Spec { when: None, entry: "discord-rpc", id: "list", name: "discordList", desc: "discordListDesc",
         opt: Opt::Select { key: "zenith_discord_list", values: DISCORD_LISTS, default: "song" } },
     Spec { when: None, entry: "discord-rpc", id: "paused", name: "discordOnPause", desc: "",
@@ -242,15 +246,17 @@ fn shown(v: f64, unit: Unit) -> String {
 }
 
 pub fn rows(entry: &str) -> Vec<SetRow> {
+    if entry == "downloads" {
+        read_files();
+    }
     let specs: Vec<&Spec> = SPECS
         .iter()
         .filter(|s| s.entry == entry && s.when.is_none_or(|(k, d, want)| flag(k, d) == want))
         .collect();
-    let n = specs.len();
-    specs
+    let notes = crate::linux_notes::rows(entry);
+    let mut rows: Vec<SetRow> = specs
         .into_iter()
-        .enumerate()
-        .map(|(i, s)| {
+        .map(|s| {
             let mut r = SetRow {
                 id: format!("{}:{}", s.entry, s.id).into(),
                 name: if s.name.is_empty() {
@@ -266,8 +272,6 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
                 }
                 .into(),
                 sub: 1,
-                first: i == 0,
-                last: i + 1 == n,
                 ..SetRow::default()
             };
             match s.opt {
@@ -332,14 +336,182 @@ pub fn rows(entry: &str) -> Vec<SetRow> {
                     .into();
                 }
                 Opt::Note => {}
+                Opt::Meter => {
+                    r.kind = 15;
+                    meter();
+                }
                 Opt::Go { label, .. } => {
                     r.kind = 3;
                     r.button = tr(label).into();
                 }
             }
+            match r.id.as_str() {
+                "discord-rpc:app" => discord(&mut r),
+                "downloads:mix" => {
+                    let playable = FILES.with(|f| !f.borrow().mix.is_empty());
+                    r.button_2 = if playable { tr("dlPlay") } else { String::new() }.into();
+                }
+                "downloads:limit" => r.note = limit_note(),
+                _ => {}
+            }
             r
         })
-        .collect()
+        .collect();
+    let at = if entry == "dualsense-pad" { rows.len() } else { 0 };
+    rows.splice(at..at, notes);
+    if let Some(r) = rows.first_mut() {
+        r.first = true;
+    }
+    if let Some(r) = rows.last_mut() {
+        r.last = true;
+    }
+    rows
+}
+
+fn discord_text(raw: &str) -> (String, bool) {
+    if let Some(who) = raw.strip_prefix("connected:") {
+        let who = Some(who.trim()).filter(|w| !w.is_empty());
+        return (
+            tr("discordConnected").replace("{name}", who.unwrap_or("Discord")),
+            true,
+        );
+    }
+    let text = match raw.split_once(':') {
+        Some(("rejected", why)) => format!("{} ({why})", tr("discordRejected")),
+        _ if raw == "no-discord" => tr("discordNoApp"),
+        _ if raw == "invalid-app-id" => tr("discordBadId"),
+        _ => tr("discordWaiting"),
+    };
+    (text, false)
+}
+
+fn discord(r: &mut SetRow) {
+    let now = zp::discord_status();
+    let (text, ok) = discord_text(&now);
+    (r.note, r.tone) = (text.into(), i32::from(ok));
+    DISCORD.with(|d| *d.borrow_mut() = now);
+    crate::settings::while_open("discord-rpc", 3000, || {
+        if DISCORD.with(|d| *d.borrow() != zp::discord_status()) {
+            crate::settings::patch("discord-rpc:app", discord);
+        }
+    });
+}
+
+#[derive(Default)]
+struct Files {
+    read: bool,
+    total: u64,
+    mix: Vec<serde_json::Value>,
+}
+
+thread_local! {
+    static DISCORD: RefCell<String> = RefCell::default();
+    static FILES: RefCell<Files> = RefCell::default();
+}
+
+fn read_files() {
+    if FILES.with(|f| std::mem::replace(&mut f.borrow_mut().read, true)) {
+        return;
+    }
+    zp::rt::spawn_blocking(|| {
+        let files = zp::downloads_list();
+        let total = files.iter().map(|f| f.size).sum();
+        let marks: serde_json::Value = prefs::value("zenith_dl_auto")
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default();
+        let mix = files
+            .iter()
+            .filter(|f| marks[&f.id] == "mix")
+            .map(crate::library::download_track)
+            .collect();
+        let _ = slint::invoke_from_event_loop(move || {
+            FILES.with(|f| {
+                *f.borrow_mut() = Files {
+                    read: true,
+                    total,
+                    mix,
+                }
+            });
+            crate::settings::refresh();
+        });
+    });
+}
+
+pub fn forget_files() {
+    FILES.with(|f| *f.borrow_mut() = Files::default());
+}
+
+fn near_limit(total: u64, gb: u64) -> bool {
+    gb > 0 && total as f64 >= (gb << 30) as f64 * 0.9
+}
+
+fn limit_note() -> slint::SharedString {
+    let gb: u64 = chosen("zenith_download_limit_gb", LIMITS_GB, "0")
+        .parse()
+        .unwrap_or(0);
+    let total = FILES.with(|f| f.borrow().total);
+    if !near_limit(total, gb) {
+        return "".into();
+    }
+    tr("dlLimitNear")
+        .replace("{size}", &crate::library::format_bytes(total))
+        .replace("{limit}", &format!("{gb} GB"))
+        .into()
+}
+
+pub fn press(id: &str, which: i32) -> bool {
+    if id != "downloads:mix" || which != 2 {
+        return false;
+    }
+    let mix = FILES.with(|f| f.borrow().mix.clone());
+    if let Some(t) = mix.first() {
+        crate::play::tracks(t, &mix, None);
+    }
+    true
+}
+
+pub fn duck() -> (f64, f64) {
+    (
+        number("zenith_duck_level", 0.05, 0.5, 0.2),
+        number("zenith_duck_sensitivity", 0.01, 0.15, 0.04),
+    )
+}
+
+const METER_MAX: f64 = 0.2;
+
+fn meter_pos(v: f64) -> f32 {
+    ((v.clamp(0.0, METER_MAX) / METER_MAX).sqrt()) as f32
+}
+
+fn meter() {
+    let Some(w) = crate::settings::window() else {
+        return;
+    };
+    let g = w.global::<Settings>();
+    let at = duck().1;
+    g.set_meter_on_at(meter_pos(at));
+    g.set_meter_off_at(meter_pos(at * 0.6));
+    level();
+    crate::settings::while_open("duck-on-voice", 100, level);
+}
+
+fn level() {
+    let Some(w) = crate::settings::window() else {
+        return;
+    };
+    let (at, ducking, text) = if !crate::settings::plugin_on("duck-on-voice") {
+        (0.0, false, "duckMeterIdle")
+    } else {
+        match zp::native_audio::zaudio_duck_meter() {
+            Ok((v, true)) => (v, true, "duckMeterDucking"),
+            Ok((v, _)) => (v, false, "duckMeterListening"),
+            Err(_) => (0.0, false, "duckMeterNoMic"),
+        }
+    };
+    let g = w.global::<Settings>();
+    g.set_meter((meter_pos(at) * 200.0).round() / 200.0);
+    g.set_meter_ducking(ducking);
+    g.set_meter_text(tr(text).into());
 }
 
 pub fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
@@ -366,6 +538,9 @@ pub fn toggle(id: &str) -> Option<&'static str> {
         _ => return None,
     };
     prefs::put(key, if flag(key, default) { "0" } else { "1" });
+    if id == "downloads:liked" {
+        crate::settings::set_plugin_on("offline-downloads", true);
+    }
     Some(s.entry)
 }
 
@@ -378,6 +553,9 @@ pub fn choose(id: &str, value: &str) -> Option<&'static str> {
         .iter()
         .any(|o| o.0 == value)
         .then(|| prefs::put(key, value))?;
+    if id == "downloads:mix" && value != "0" {
+        crate::settings::set_plugin_on("offline-downloads", true);
+    }
     Some(s.entry)
 }
 
@@ -429,7 +607,7 @@ pub fn keys(entry: &str) -> impl Iterator<Item = &'static str> + '_ {
             | Opt::Hide { key }
             | Opt::Select { key, .. }
             | Opt::Text { key, .. } => Some(key),
-            Opt::Note | Opt::Go { .. } => None,
+            Opt::Note | Opt::Meter | Opt::Go { .. } => None,
         })
 }
 
@@ -450,5 +628,29 @@ mod tests {
         assert_eq!(shown(0.2, Unit::Pct), "20%");
         assert!(spec("crossfade:secs").is_some() && spec("crossfade").is_none());
         assert_eq!(keys("crossfade").count(), 2);
+    }
+
+    #[test]
+    fn discord_status_is_green_only_when_connected() {
+        let (text, ok) = discord_text("connected:Ola");
+        assert!(ok && text.contains("Ola"));
+        assert!(discord_text("connected:").0.contains("Discord"));
+        let (text, ok) = discord_text("rejected:4000: nie");
+        assert!(!ok && text.ends_with("(4000: nie)"));
+        assert_eq!(discord_text("").0, tr("discordWaiting"));
+    }
+
+    #[test]
+    fn limit_warns_from_ninety_percent() {
+        assert!(!near_limit(u64::MAX, 0));
+        assert!(!near_limit(900 << 20, 1));
+        assert!(near_limit(950 << 20, 1));
+    }
+
+    #[test]
+    fn meter_spreads_the_quiet_end() {
+        assert_eq!(meter_pos(0.2), 1.0);
+        assert_eq!(meter_pos(9.0), 1.0);
+        assert!((meter_pos(0.05) - 0.5).abs() < 1e-6);
     }
 }
