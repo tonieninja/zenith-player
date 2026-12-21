@@ -23,11 +23,6 @@ struct Found {
 
 static NOW: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-#[tauri::command]
-pub fn recognize_toggle() {
-    toggle();
-}
-
 pub fn toggle() {
     let mut now = NOW.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(on) = now.take() {
