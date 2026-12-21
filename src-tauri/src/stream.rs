@@ -901,6 +901,9 @@ pub async fn zvideo_file(
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|e| err(&e))?;
+    if let Some(dir) = path.parent() {
+        let _ = tokio::fs::create_dir_all(dir).await;
+    }
     // create_new nie nadpisze cudzego pliku ani nie pójdzie za podłożonym dowiązaniem
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)

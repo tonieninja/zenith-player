@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Ease, ShelfView, CardView, PageScroll, PlayPill, ActionPill, Shimmer, RoundShimmer, EmptyState, Chip, Song, SongRow } from "feed.slint";
 import { SkinButton } from "skin.slint";
+import { TrackCtx } from "menu.slint";
 
 export struct BrowseRow {
     start: int,
@@ -424,6 +425,7 @@ component GridShelf inherits Rectangle {
                     thumb: root.card-w - 20px;
                     video: root.section.shelf.video;
                     clicked(play) => { root.open(root.index, row.start + k, play); }
+                    menu(x, y) => { TrackCtx.open("browse", root.index, row.start + k, x, y); }
                 }
             }
         }
@@ -670,11 +672,11 @@ export component BrowseView inherits Rectangle {
                 VerticalLayout {
                     padding-left: scroll.gutter - 14px;
                     padding-right: scroll.gutter - 14px;
-                    // shortcut: menu kontekstowe wiersza (prawy przycisk) dojdzie z menu utworu
                     for s[i] in Browse.top: SongRow {
                         song: s;
                         narrow: root.vw <= 1100px;
                         clicked(toggle) => { Browse.open-top(i, toggle); }
+                        menu(x, y) => { TrackCtx.open("browse-top", i, 0, x, y); }
                     }
                 }
                 }
@@ -706,6 +708,7 @@ export component BrowseView inherits Rectangle {
                     layout(i, cols, thumb) => { Browse.layout(i, cols, thumb); }
                     page(i, d) => { Browse.page(i, d); }
                     open(i, j, play) => { Browse.open(i, j, play); }
+                    menu(i, j, x, y) => { TrackCtx.open("browse", i, j, x, y); }
                     more-of(i) => { Browse.more-of(i); }
                 }
                 if s.grid: GridShelf {

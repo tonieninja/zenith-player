@@ -267,6 +267,8 @@ fn load(w: &AppWindow, id: String) {
     c.set_cover_loaded(false);
     c.set_has_backdrop(false);
     c.set_suggest(0);
+    c.set_can_download(false);
+    c.set_dl_progress(crate::downloads::progress(&id).into());
     c.set_top_rev(c.get_top_rev() + 1);
     ROWS.with(|m| m.set_vec(Vec::new()));
     SUGGESTED.with(|m| m.set_vec(Vec::new()));
@@ -322,6 +324,9 @@ fn finished(w: &AppWindow, res: Result<Value, String>) {
     // strona doszła tylko w wyniku końcowym (np. miks z kolejki „next”)
     let tail: Vec<Row> = items.iter().skip(have).map(Row::of).collect();
     arrived(w, tail, &res, false);
+    // dopiero cała lista: „Pobierz całość” w trakcie wczytywania wzięłoby tylko pierwsze strony
+    let yt = ST.with(|st| st.borrow().rows.iter().any(|r| crate::playerview::video_id(r.value()["id"].as_str().unwrap_or(""))));
+    w.global::<Coll>().set_can_download(yt);
     if ST.with(|st| st.borrow().rows.is_empty()) {
         set_state(w, if res["status"] == "failed" { 4 } else { empty });
         return;
@@ -379,6 +384,8 @@ fn arrived(w: &AppWindow, fresh: Vec<Row>, info: &Value, partial: bool) {
     c.set_save_btn(!playlist.is_empty() && card["saved"].is_boolean());
     c.set_saved(saved(&playlist, card["saved"].as_bool().unwrap_or(false)));
     c.set_total(n as i32);
+    let id = ST.with(|st| st.borrow().id.clone());
+    c.set_dl_progress(crate::downloads::progress(&id).into());
     if first {
         set_state(w, 1);
         if ST.with(|st| st.borrow().cover_from.is_empty()) {
@@ -748,6 +755,36 @@ fn tracks(filtered: bool) -> Vec<Value> {
 
 fn title() -> String {
     ST.with(|st| s(&st.borrow().card, "title"))
+}
+
+/// Wiersz otwartej listy dla menu utworu.
+pub fn track_at(at: usize) -> Option<Value> {
+    ST.with(|st| {
+        let st = st.borrow();
+        st.shown.get(at).map(|&i| st.rows[i].value())
+    })
+}
+
+pub fn suggested_at(i: usize) -> Option<Value> {
+    let id = SUGGESTED.with(|m| m.row_data(i).map(|r| r.id.to_string()))?;
+    ST.with(|st| st.borrow().suggested.iter().find(|t| t["id"] == id.as_str()).cloned())
+}
+
+/// Postęp „Pobierz całość” na przycisku otwartej listy.
+pub fn bulk_changed() {
+    let id = ST.with(|st| st.borrow().id.clone());
+    with_window(|w| w.global::<Coll>().set_dl_progress(crate::downloads::progress(&id).into()));
+}
+
+/// Otwarta lista dla „Ukryj tutaj”: id bez VL i tytuł.
+pub fn list_ref() -> Option<(String, String)> {
+    let id = ST.with(|st| plain(&st.borrow().id).to_string());
+    (!id.is_empty()).then(|| (id, title()))
+}
+
+/// Ukryty albo zablokowany utwór znika z otwartej listy bez wczytywania jej od nowa.
+pub fn refilter() {
+    with_window(|w| reshow(w, false));
 }
 
 fn open_row(at: usize, toggle: bool) {
@@ -1192,6 +1229,10 @@ pub fn install(w: &AppWindow) {
     c.on_open(|at, toggle| open_row(at.max(0) as usize, toggle));
     c.on_play(|mode| play(mode.as_str()));
     c.on_queue(enqueue);
+    c.on_download(|| {
+        let id = ST.with(|st| st.borrow().id.clone());
+        crate::downloads::toggle(id, tracks(false));
+    });
     c.on_save(on_save);
     c.on_more(|x, y, mw, mh| with_window(|w| more(w, [x, y, mw, mh])));
     c.on_sort(|x, y, mw, mh| with_window(|w| sort_menu(w, [x, y, mw, mh])));

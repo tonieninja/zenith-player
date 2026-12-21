@@ -641,6 +641,20 @@ fn on_page(i: usize, delta: i32) {
     }
 }
 
+/// Karta półki (siatka liczy od zera, karuzela od pierwszej widocznej) i wiersz „Najpopularniejsze” dla menu utworu.
+pub fn track_at(i: usize, j: usize) -> Option<Value> {
+    ST.with(|st| {
+        let st = st.borrow();
+        let s = st.shelves.get(i)?;
+        s.items.get(if s.grid { j } else { s.start + j }).cloned()
+    })
+    .filter(crate::trackmenu::is_track)
+}
+
+pub fn top_at(i: usize) -> Option<Value> {
+    ST.with(|st| st.borrow().top.get(i).cloned())
+}
+
 fn on_open(i: usize, j: usize, play: bool) {
     let picked = ST.with(|st| {
         let st = st.borrow();

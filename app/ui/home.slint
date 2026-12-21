@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Card, Shelf, ShelfView, PageScroll, FeedHero, MoodChipRow } from "feed.slint";
+import { TrackCtx } from "menu.slint";
 export { Card, Shelf }
 
 export global Home {
@@ -77,6 +78,7 @@ export component HomeView inherits Rectangle {
             page(i, d) => { Home.page(i, d); }
             hide(i) => { Home.hide(i); }
             open(i, j, play) => { Home.open(i, j, play); }
+            menu(i, j, x, y) => { TrackCtx.open("home", i, j, x, y); }
             more-of(i) => { Home.more-of(i); }
         }
     }

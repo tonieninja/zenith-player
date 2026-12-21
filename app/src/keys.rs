@@ -333,6 +333,20 @@ fn capture(i: usize, combo: Option<String>) -> bool {
 /// Po zmianie skrótów w ustawieniach.
 pub fn reload() {
     BINDINGS.with(|b| b.borrow_mut().take());
+    if let Some(w) = MAIN.with(|m| m.borrow().upgrade()) {
+        palette_chip(&w);
+    }
+}
+
+thread_local! {
+    static MAIN: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+}
+
+/// paletteKey w polu szukania: pierwszy skrót palety albo nic, gdy go wyłączono.
+fn palette_chip(w: &AppWindow) {
+    let at = ACTIONS.iter().position(|x| x.id == "palette");
+    let first = at.and_then(|i| all().get(i).and_then(|k| k.first().cloned()));
+    w.global::<crate::ui::Find>().set_palette_key(first.map(|k| pretty(&k)).unwrap_or_default().into());
 }
 
 /// comboOf: „Ctrl+Shift+K”; znak bez wielkości liter (np. „?”) ma już Shift w sobie.
@@ -458,20 +472,45 @@ fn find(w: &AppWindow, here: bool) {
 
 /// Akcje palety (bez palety i szukania, bo paleta sama szuka): id, podpis, podpis angielski, pierwszy skrót.
 pub fn palette_actions() -> Vec<(&'static str, String, String, String)> {
-    let en = zp::i18n::texts("en");
+    thread_local! {
+        // texts("en") wypiera z pamięci bieżący język, a paleta odświeża się kilka razy na każdy klawisz
+        static EN: std::cell::OnceCell<Vec<String>> = const { std::cell::OnceCell::new() };
+    }
+    let en = EN.with(|c| {
+        c.get_or_init(|| {
+            let en = zp::i18n::texts("en");
+            ACTIONS.iter().map(|a| en.find(label(a.id)).unwrap_or_default().to_string()).collect()
+        })
+        .clone()
+    });
     ACTIONS
         .iter()
         .zip(all())
-        .filter(|(a, _)| !matches!(a.id, "palette" | "search"))
-        .map(|(a, keys)| {
-            let key = label(a.id);
+        .zip(en)
+        .filter(|((a, _), _)| !matches!(a.id, "palette" | "search"))
+        .map(|((a, keys), en)| {
             let combo = keys.first().map(|k| pretty(k)).unwrap_or_default();
-            (a.id, tr(key), en.find(key).unwrap_or_default().to_string(), combo)
+            (a.id, tr(label(a.id)), en, combo)
         })
         .collect()
 }
 
 pub fn run(w: &AppWindow, id: &str) {
+    if matches!(id, "palette" | "search" | "find") {
+        // web: modalOpen() blokuje skróty; lista podpowiedzi leży pod oknami modalnymi
+        let modal = w.global::<crate::ui::Pm>().get_open()
+            || w.global::<crate::ui::Onb>().get_open()
+            || w.global::<crate::ui::Mv>().get_open()
+            || w.global::<crate::ui::LibDlg>().get_open()
+            || w.global::<crate::ui::Form>().get_open();
+        if modal {
+            return;
+        }
+        // pole szukania siedzi w pasku tytułu, którego tryb kinowy nie pokazuje
+        if crate::cinema::on() {
+            crate::cinema::toggle(w);
+        }
+    }
     match id {
         "toggle-play" | "next" | "prev" | "mute" | "cycle-loop" => crate::player::on_action(id),
         "toggle-shuffle" => crate::player::on_action("shuffle"),
@@ -507,6 +546,8 @@ pub fn run(w: &AppWindow, id: &str) {
 }
 
 pub fn install(w: &AppWindow) {
+    MAIN.with(|m| *m.borrow_mut() = w.as_weak());
+    palette_chip(w);
     let weak = w.as_weak();
     w.global::<Keys>()
         .on_press(move |text, ctrl, alt, shift, meta, repeat| {

@@ -591,7 +591,7 @@ fn shown_library(st: &St) -> Vec<Value> {
     own
 }
 
-fn lh(size: f32) -> f32 {
+pub(crate) fn lh(size: f32) -> f32 {
     (size * 2210.0 / 2048.0).round() + (size * 514.0 / 2048.0).round()
 }
 
@@ -774,6 +774,9 @@ fn render(w: &AppWindow) {
     lib.set_empty_refresh(authed && !own);
     lib.set_page_downloads(cat == "downloads");
     lib.set_dl_items(false);
+    if cat == "downloads" {
+        dl_bar(&lib, &[]);
+    }
     let list = match (&page, mode) {
         (Some((id, _, _)), 2) => id.clone(),
         _ => format!("library-{cat}"),
@@ -899,16 +902,21 @@ fn sort_label(by: &str, order: Option<&str>) -> String {
 }
 
 /// CollectionView is-compact: nagłówek, pasek pobranych, lista utworów z numerami.
-// shortcut: bez „Pobierz wszystko” (downloadAndTell); przycisk wróci z portem wtyczki pobierania
 fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     let lib = w.global::<Lib>();
     let (items, smart, cat, removable) = ST.with(|s| {
         let s = s.borrow();
-        let items = s
+        let mut items = s
             .sections
             .first()
             .and_then(|x| x["items"].as_array().cloned())
             .unwrap_or_default();
+        // keepInCollection: ukryte tutaj, zablokowani i explicit; ukryty dalej zajmuje dysk, więc pobrane bez filtra
+        if s.cat != "downloads" {
+            let keep = zp::filters::Keep::now();
+            let from = page.0.strip_prefix("VL").unwrap_or(&page.0);
+            items.retain(|t| keep.track(t, Some(from)));
+        }
         let own = own_collection(&s);
         let smart = own.as_ref().is_some_and(|c| !c["rule"].is_null());
         (items, smart, s.cat.clone(), own.is_some() && !smart)
@@ -934,6 +942,8 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     .filter(|x| !x.is_empty())
     .collect();
     lib.set_page_title(page.1.clone().into());
+    lib.set_can_download(cat != "downloads" && items.iter().any(|i| crate::playerview::video_id(i["id"].as_str().unwrap_or(""))));
+    lib.set_dl_progress(crate::downloads::progress(&page.0).into());
     lib.set_page_meta(meta.join(" • ").into());
     let own = items.first().is_some_and(|i| i.get("own").is_some());
     let cover = items
@@ -966,6 +976,9 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     lib.set_page_empty(empty.into());
     lib.set_list_h(rows.len() as f32 * TRACK_ROW);
     lib.set_dl_items(cat == "downloads" && count > 0);
+    if cat == "downloads" {
+        dl_bar(&lib, if sorted.is_empty() { &rows } else { &sorted });
+    }
     let remove = match cat.as_str() {
         "favorites" => tr("ctxRemoveFav"),
         "downloads" => tr("dlDelete"),
@@ -2117,7 +2130,7 @@ fn remove_picked(w: &AppWindow) {
                 });
             });
         }
-        // shortcut: „Usuń z historii” konta (feedbackTokens) czeka na konto w oknie natywnym
+        ("history", _) => remove_history(tracks),
         _ => return,
     }
     unpick(w);
@@ -2125,6 +2138,20 @@ fn remove_picked(w: &AppWindow) {
 
 /// listTargets: edytowalne playlisty konta (tylko dla utworów z YouTube), kolekcje z tego komputera i nowa kolekcja.
 pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done: impl Fn(&AppWindow) + 'static) {
+    let items = add_items(&tracks);
+    let names: Vec<(String, String)> = items.iter().map(|i| (i.key.to_string(), i.label.to_string())).collect();
+    crate::menu::open(w, "lib-add", anchor, items, move |w, key| {
+        let name = names.iter().find(|n| n.0 == key).map(|n| n.1.clone()).unwrap_or_default();
+        add_chosen(w, key, &name, tracks.clone());
+        // okno nowej kolekcji można anulować, więc zaznaczenie zostaje do zapisu
+        if key != "collection:new" {
+            done(w);
+        }
+    });
+}
+
+/// Pozycje „Dodaj do”: edytowalne listy konta (tylko utwory z YouTube), kolekcje i nowa kolekcja, ostatnia na górze.
+pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
     let sh = shelf();
     let cols = ST.with(|s| s.borrow().collections.clone());
     let section: SharedString = tr("libCollections").into();
@@ -2175,21 +2202,97 @@ pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done
         mark: false,
         danger: false,
     });
-    let names: Vec<(String, String)> = items.iter().map(|i| (i.key.to_string(), i.label.to_string())).collect();
-    crate::menu::open(w, "lib-add", anchor, items, move |w, key| {
-        let tracks = tracks.clone();
-        if key == "collection:new" {
-            dialog_new(w, tracks);
+    items
+}
+
+/// Wybór z `add_items`: `name` to podpis pozycji, czyli nazwa listy konta.
+pub(crate) fn add_chosen(w: &AppWindow, key: &str, name: &str, tracks: Vec<Value>) {
+    if key == "collection:new" {
+        dialog_new(w, tracks);
+        return;
+    }
+    match key.strip_prefix("collection:").and_then(|k| k.parse::<i64>().ok()) {
+        Some(id) => add_to_collection(id, collection_name(id), tracks, Some(key.to_string())),
+        None => add_to_playlist(key.to_string(), name.to_string(), tracks.iter().map(|t| s(t, "id")).collect()),
+    }
+}
+
+/// Wiersz utworu z listy biblioteki dla menu utworu.
+pub fn track_at(i: usize) -> Option<Value> {
+    ST.with(|s| s.borrow().rows.get(i).cloned()).filter(crate::trackmenu::is_track)
+}
+
+/// DownloadsBar: „Pobierz bieżący” dla grającego utworu z YouTube, którego jeszcze nie ma wśród `items`.
+fn dl_bar(lib: &Lib, items: &[Value]) {
+    let id = s(&headless::current_track(), "id");
+    lib.set_dl_current(crate::playerview::video_id(&id) && !items.iter().any(|t| t["id"] == id.as_str()));
+    lib.set_dl_busy(crate::downloads::status().into());
+    lib.set_dl_format(crate::downloads::format_label(&crate::downloads::format()).into());
+}
+
+/// Postęp pobierania i licznik kopii w pasku Pobranych; koniec pobierania odświeża listę.
+pub fn dl_status(busy: &str, copying: &str, finished: bool) {
+    let on = ST.with(|s| {
+        let s = s.borrow();
+        s.open && s.cat == "downloads"
+    });
+    with_window(|w| {
+        let lib = w.global::<Lib>();
+        lib.set_dl_busy(busy.into());
+        lib.set_dl_copying(copying.into());
+        if finished && on {
+            // nowy plik wchodzi na górę listy, więc zaznaczenie po numerach wierszy wskazałoby inne utwory
+            ST.with(|s| s.borrow_mut().picked.clear());
+            picked(w);
+            load(w);
+        }
+    });
+}
+
+/// Postęp „Pobierz całość” na przycisku otwartej strony listy.
+pub fn bulk_changed() {
+    let list = ST.with(|s| s.borrow().page.as_ref().map(|p| p.0.clone()));
+    if let Some(list) = list {
+        with_window(|w| w.global::<Lib>().set_dl_progress(crate::downloads::progress(&list).into()));
+    }
+}
+
+/// Otwarta zakładka Pobrane: menu utworu zapisuje kopię zamiast pobierać.
+/// Otwarta lista utworów biblioteki (id, tytuł) dla „Ukryj tutaj”; pobrane nie, bo ich nie filtrujemy.
+pub fn list_ref() -> Option<(String, String)> {
+    ST.with(|s| s.borrow().page.clone()).filter(|p| p.0 != "__downloads")
+}
+
+/// Ukryty albo zablokowany utwór znika z otwartej listy bez wczytywania jej od nowa.
+pub fn refilter() {
+    with_window(render);
+}
+
+pub fn on_downloads() -> bool {
+    ST.with(|s| s.borrow().cat == "downloads")
+}
+
+/// historyRemoval: wpisy historii konta znikają po feedbackTokens; historia wczytuje się od nowa.
+pub fn remove_history(tracks: Vec<Value>) {
+    let tokens: Vec<String> = tracks
+        .iter()
+        .filter_map(|t| t["historyToken"].as_str().map(str::to_string))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if tokens.is_empty() {
+        return;
+    }
+    let n = tracks.len();
+    let body = json!({ "feedbackTokens": tokens });
+    let task = zp::rt::spawn(zp::innertube::action_native("feedback".into(), body));
+    let _ = slint::spawn_local(async move {
+        if !matches!(task.await, Ok(Ok(_))) {
+            toast::push(&tr("pmActionFailed"), Tone::Error);
             return;
         }
-        match key.strip_prefix("collection:").and_then(|k| k.parse::<i64>().ok()) {
-            Some(id) => add_to_collection(id, collection_name(id), tracks, Some(key.to_string())),
-            None => {
-                let name = names.iter().find(|n| n.0 == key).map(|n| n.1.clone()).unwrap_or_default();
-                add_to_playlist(key.to_string(), name, tracks.iter().map(|t| s(t, "id")).collect());
-            }
-        }
-        done(w);
+        toast::push(&tr("pmRemoved").replace("{count}", &tracks_label(n)), Tone::Success);
+        with_window(load);
     });
 }
 
@@ -2202,13 +2305,15 @@ fn add_to_playlist(id: String, name: String, ids: Vec<String>) {
         crate::sidebar::load_user();
         match got {
             Ok(0) if ids.len() == 1 => {
+                let list = name.clone();
                 let again = move |_: &AppWindow| {
                     let (id, ids) = (id.clone(), ids.clone());
                     let task = zp::rt::spawn(crate::playlists::add_tracks(id, ids));
+                    let name = list.clone();
                     let _ = slint::spawn_local(async move {
-                        let ok = task.await.is_ok_and(|r| r.is_ok());
-                        if !ok {
-                            toast::push(&tr("addToPlaylistFailed"), Tone::Error);
+                        match task.await.is_ok_and(|r| r.is_ok()) {
+                            true => toast::push(&tr("addedToPlaylist").replace("{name}", &name), Tone::Success),
+                            false => toast::push(&tr("addToPlaylistFailed"), Tone::Error),
                         }
                     });
                 };
@@ -2246,7 +2351,7 @@ pub(crate) fn track_in(t: &Value) -> zp::LibTrackIn {
 }
 
 /// addTracksToCollection: po kolei, potem kolekcje od nowa i komunikat z nazwą; `remember` to klucz ostatniej listy.
-fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remember: Option<String>) {
+pub(crate) fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remember: Option<String>) {
     let rows: Vec<zp::LibTrackIn> = tracks.iter().map(track_in).collect();
     zp::rt::spawn(async move {
         let job = zp::rt::spawn_blocking(move || {
@@ -2277,6 +2382,11 @@ fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remember: Option
             }
         });
     });
+}
+
+/// Kolekcja po samej nazwie; etykieta w menu ma przed nią folder z paska bocznego.
+pub(crate) fn collection_id(name: &str) -> Option<i64> {
+    ST.with(|st| st.borrow().collections.iter().find(|c| c["name"] == name).and_then(|c| c["id"].as_i64()))
 }
 
 fn collection_name(id: i64) -> String {
@@ -2555,9 +2665,18 @@ fn dialog_open_again(w: &AppWindow, d: Dialog) {
 }
 
 /// DownloadsBar: folder, ustawienia i dwuklikowe kasowanie wszystkiego.
-// shortcut: bez „Pobierz bieżący”, wyboru formatu i kopii (wtyczka pobierania i okno folderu); dojdą z jej portem
 fn downloads(w: &AppWindow, what: &str) {
     match what {
+        "current" => crate::downloads::add(&headless::current_track()),
+        "copies" => {
+            // wszystkie pobrane, nie tylko pasujące do wyszukiwania (sorted jest pełne tylko przy szukaniu)
+            let ids: Vec<String> = ST.with(|st| {
+                let st = st.borrow();
+                let all = if st.sorted.is_empty() { &st.rows } else { &st.sorted };
+                all.iter().map(|t| s(t, "id")).collect()
+            });
+            crate::downloads::export(ids);
+        }
         "folder" => {
             if let Err(e) = zp::downloads_open_native() {
                 toast::push(&e, Tone::Error);
@@ -2584,6 +2703,7 @@ fn downloads(w: &AppWindow, what: &str) {
                 return;
             }
             lib.set_dl_armed(false);
+            crate::downloads::stop();
             zp::rt::spawn(async {
                 let res = zp::rt::spawn_blocking(|| {
                     // inaczej skasowane pliki zaczęłyby się pobierać od nowa
@@ -2648,6 +2768,14 @@ pub fn install(w: &AppWindow) {
         enqueue(tracks, title);
         unpick(w);
     }));
+    lib.on_download(|| {
+        let (items, list) = ST.with(|s| {
+            let s = s.borrow();
+            let items = s.sections.first().and_then(|x| x["items"].as_array().cloned()).unwrap_or_default();
+            (items, s.page.as_ref().map(|p| p.0.clone()).unwrap_or_default())
+        });
+        crate::downloads::toggle(list, items);
+    });
     lib.on_enqueue(|| {
         let (items, title) = ST.with(|s| {
             let s = s.borrow();
@@ -2738,6 +2866,26 @@ pub fn install(w: &AppWindow) {
         if let Some(w) = weak.upgrade() {
             add_menu(&w, [x, y, ww, h], picked_tracks().0, unpick);
         }
+    });
+    let weak = w.as_weak();
+    lib.on_dl_menu(move |x, y, mw, mh| {
+        let Some(w) = weak.upgrade() else { return };
+        let cur = crate::downloads::format();
+        let items: Vec<MenuItem> = crate::downloads::FORMATS
+            .iter()
+            .map(|f| MenuItem {
+                key: (*f).into(),
+                section: SharedString::new(),
+                label: crate::downloads::format_label(f).into(),
+                hint: SharedString::new(),
+                mark: *f == cur,
+                danger: false,
+            })
+            .collect();
+        crate::menu::open(&w, "dl-format", [x, y, mw, mh], items, |w, key| {
+            zp::prefs::put("zenith_export_format", key);
+            w.global::<Lib>().set_dl_format(crate::downloads::format_label(key).into());
+        });
     });
     let weak = w.as_weak();
     lib.on_dl(move |what| {

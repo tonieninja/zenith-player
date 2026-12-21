@@ -4,6 +4,7 @@ import { Tr, Keys } from "shell.slint";
 import { Now } from "player.slint";
 import { Icon, Appear, Badge, PageScroll, PlayPill, GhostPill, Shimmer, NowBars } from "feed.slint";
 import { KindBadge } from "results.slint";
+import { TrackCtx } from "menu.slint";
 
 // chip kategorii albo tagu; położenie z zawijaniem (flex-wrap) liczy Rust z pomiaru napisu
 export struct LibChip {
@@ -88,11 +89,21 @@ export global Lib {
     in property <bool> page-cover-wait;
     in property <string> page-empty;
     in property <bool> page-downloads;
+    // „Pobierz całość” strony listy i jej postęp „n/razem”
+    in property <bool> can-download;
+    in property <string> dl-progress;
+    callback download();
     // kolumna odsłuchów z tego komputera (OwnPlays), gdy historia słuchania jest włączona
     in property <bool> own-col;
     // DownloadsBar: są pliki do skasowania, pierwszy klik uzbroił kasowanie
     in property <bool> dl-items;
     in property <bool> dl-armed;
+    // DownloadsBar: „Pobierz bieżący” albo postęp pobierania, format kopii i licznik zapisywanych kopii
+    in property <bool> dl-current;
+    in property <string> dl-busy;
+    in property <string> dl-format;
+    in property <string> dl-copying;
+    callback dl-menu(length, length, length, length);
     // OwnShelves
     in property <[LibGroup]> groups;
     in property <[LibChip]> tags;
@@ -548,11 +559,13 @@ component SecRow inherits Rectangle {
         y: root.head-h;
         height: 68px;
         mouse-cursor: pointer;
-        // shortcut: prawy klik nie otwiera menu kontekstowego utworu; podpiąć, gdy będzie natywne ContextMenu
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.ctrl = e.modifiers.control;
                 root.shift = e.modifiers.shift;
+            }
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                TrackCtx.open("library", root.r.index, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
         clicked => {
@@ -699,11 +712,13 @@ component TrackRow inherits Rectangle {
     property <bool> shift;
     ta := TouchArea {
         mouse-cursor: pointer;
-        // shortcut: prawy klik nie otwiera menu kontekstowego utworu; podpiąć, gdy będzie natywne ContextMenu
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 root.ctrl = e.modifiers.control;
                 root.shift = e.modifiers.shift;
+            }
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                TrackCtx.open("library", root.r.index, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
         clicked => {
@@ -826,6 +841,16 @@ component Hello inherits Rectangle {
 component DownloadsBar inherits HorizontalLayout {
     spacing: 8px;
     alignment: start;
+    if Lib.dl-busy != "": Text {
+        text: Lib.dl-busy;
+        font-size: 12.5px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    if Lib.dl-busy == "" && Lib.dl-current: SmallBtn {
+        text: Tr.get("dlCurrent", Tr.rev);
+        clicked => { Lib.dl("current"); }
+    }
     SmallBtn {
         text: Tr.get("dlOpenFolder", Tr.rev);
         clicked => { Lib.dl("folder"); }
@@ -833,6 +858,15 @@ component DownloadsBar inherits HorizontalLayout {
     SmallBtn {
         text: Tr.get("settings", Tr.rev);
         clicked => { Lib.dl("settings"); }
+    }
+    if Lib.dl-items: fmt := SmallBtn {
+        text: Lib.dl-format;
+        clicked => { Lib.dl-menu(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+    }
+    if Lib.dl-items: SmallBtn {
+        text: Lib.dl-copying != "" ? Lib.dl-copying : Tr.get("dlExportAll", Tr.rev);
+        enabled: Lib.dl-copying == "";
+        clicked => { Lib.dl("copies"); }
     }
     // ArmedButton: pierwszy klik uzbraja (czerwony z innym podpisem), drugi kasuje
     if Lib.dl-items: SmallBtn {
@@ -1097,6 +1131,17 @@ component PageHead inherits Rectangle {
             accessible-role: button;
             accessible-label: Tr.get("ctxAddToQueue", Tr.rev);
             clicked => { Lib.enqueue(); }
+        }
+        if Lib.can-download && Lib.dl-progress == "": IconPill {
+            icon: @image-url("icons/download.svg");
+            accessible-role: button;
+            accessible-label: Tr.get("dlAll", Tr.rev);
+            clicked => { Lib.download(); }
+        }
+        if Lib.dl-progress != "": GhostPill {
+            icon: @image-url("icons/loader-circle.svg");
+            text: Lib.dl-progress;
+            clicked => { Lib.download(); }
         }
         IconPill {
             icon: @image-url("icons/ellipsis.svg");

@@ -134,11 +134,17 @@ fn open(kind: &'static str) {
             });
         }
     });
-    w.on_close_clicked(move || {
+    let shut = move || {
         // krzyżyk wyłącza wtyczkę jak markWindowClosed
         crate::settings::set_plugin_on(kind, false);
         close(kind);
         crate::settings::refresh();
+    };
+    w.on_close_clicked(shut);
+    // Alt+F4 i „Zamknij” z paska zadań jak krzyżyk; okno zamyka się po powrocie z tego wywołania
+    w.window().on_close_requested(move || {
+        slint::Timer::single_shot(std::time::Duration::ZERO, shut);
+        slint::CloseRequestResponse::KeepWindowShown
     });
     let (dw, dh) = if second(kind) { (960.0, 360.0) } else { (640.0, 160.0) };
     w.window().set_size(slint::LogicalSize::new(dw, dh));
@@ -174,6 +180,7 @@ fn place(kind: &str, w: &LyricsWindow) {
             use winit::platform::windows::WindowExtWindows;
             ww.set_skip_taskbar(true);
         }
+        let fresh = fresh || !crate::mini::on_screen(ww);
         let scale = ww.scale_factor();
         if second(kind) {
             let all: Vec<_> = ww.available_monitors().collect();
@@ -199,20 +206,23 @@ fn place(kind: &str, w: &LyricsWindow) {
             } else {
                 (p.x as f64, p.y as f64 + mh - wh)
             };
-            return Some((x as i32, y as i32, Some((ww_ / scale, wh / scale))));
+            return Some((x as i32, y as i32, Some((ww_ / scale, wh / scale)), fresh));
         }
-        let mon = ww.current_monitor()?;
+        let mon = ww.current_monitor().or_else(|| ww.primary_monitor())?;
         let (p, s) = (mon.position(), mon.size());
         let out = ww.outer_size();
         let x = p.x + (s.width as i32 - out.width as i32) / 2;
         let y = p.y + (s.height as i32 - out.height as i32 - (120.0 * scale) as i32).max(0);
-        Some((x, y, None))
+        Some((x, y, None, fresh))
     });
-    let Some(Some((x, y, size))) = spot.filter(|_| fresh) else { return };
+    let Some(Some((x, y, size, fresh))) = spot else { return };
+    // pas monitora zawsze, a z zapisu tylko miejsce, jak reveal_aux_window
     if let Some((sw, sh)) = size {
         w.window().set_size(slint::LogicalSize::new(sw as f32, sh as f32));
     }
-    w.window().set_position(slint::PhysicalPosition::new(x, y));
+    if fresh {
+        w.window().set_position(slint::PhysicalPosition::new(x, y));
+    }
 }
 
 /// Pusty obszar rozmycia: DWM bierze alfę pikseli okna, więc panel z kryciem z ustawień prześwituje.

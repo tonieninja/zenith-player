@@ -148,15 +148,33 @@ fn skip_if_disliked(id: &str) {
 
 /// toggleDislike: Shift+L, zasobnik i pilot; kciuk w dół zdejmuje też serce.
 pub fn toggle_dislike() {
+    toggle_dislike_of(None);
+}
+
+/// Serce i kciuk dla utworu z menu utworu: grający ma też ocenę z konta, inne tylko tę z tego komputera.
+pub fn rating(id: &str) -> (bool, bool) {
+    ST.with(|s| {
+        let s = s.borrow();
+        let cur = !id.is_empty() && id == s.id();
+        (s.has(id) || (cur && s.account), s.disliked.contains(id) || (cur && s.down))
+    })
+}
+
+/// applyTrackRating z menu utworu: `None` to grający utwór.
+pub fn toggle_dislike_of(pick: Option<&Value>) {
     let picked = ST.with(|s| {
         let mut s = s.borrow_mut();
-        let id = s.id().to_string();
+        let track = pick.cloned().unwrap_or_else(|| s.track.clone());
+        let id = track["id"].as_str().unwrap_or("").to_string();
         if id.is_empty() || !s.loaded {
             return None;
         }
-        let down = !s.down;
-        s.down = down;
-        s.account = false;
+        let cur = id == s.id();
+        let down = !(s.disliked.contains(&id) || (cur && s.down));
+        if cur {
+            s.down = down;
+            s.account = false;
+        }
         if down {
             s.disliked.insert(id.clone());
         } else {
@@ -166,10 +184,10 @@ pub fn toggle_dislike() {
         s.list.retain(|t| t["id"].as_str() != Some(&id));
         let body = had
             .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
-        let text = |k: &str| s.track[k].as_str().unwrap_or("").to_string();
-        Some((id, down, text("title"), text("artist"), body))
+        let text = |k: &str| track[k].as_str().unwrap_or("").to_string();
+        Some((id, down, text("title"), text("artist"), body, cur))
     });
-    let Some((id, down, title, artist, body)) = picked else {
+    let Some((id, down, title, artist, body, cur)) = picked else {
         return;
     };
     with_window(show);
@@ -206,7 +224,8 @@ pub fn toggle_dislike() {
         };
         let _ = slint::invoke_from_event_loop(move || toast::push(&tr(key), Tone::Error));
     });
-    if down {
+    // kciuk w dół dla utworu z listy nie przeskakuje tego, który właśnie gra
+    if down && cur {
         ST.with(|s| s.borrow_mut().skips = 0);
         skip_if_disliked(&id);
     }
@@ -238,22 +257,33 @@ fn entry(t: &Value) -> Value {
 
 /// toggleSave: serce w odtwarzaczu, zasobnik, skrót globalny, `--like` i pilot.
 pub fn toggle() {
+    toggle_of(None);
+}
+
+/// Serce z menu utworu: `None` to grający utwór.
+pub fn toggle_of(pick: Option<&Value>) {
     let picked = ST.with(|s| {
         let mut s = s.borrow_mut();
-        let id = s.id().to_string();
+        let track = pick.cloned().unwrap_or_else(|| s.track.clone());
+        let id = track["id"].as_str().unwrap_or("").to_string();
         if id.is_empty() || !s.loaded {
             return None;
         }
+        let cur = id == s.id();
         let was = s.has(&id);
-        let like = !(s.account || was);
-        s.account = false;
+        let like = !((cur && s.account) || was);
+        if cur {
+            s.account = false;
+        }
         if like {
-            s.down = false;
+            if cur {
+                s.down = false;
+            }
             s.disliked.remove(&id);
         }
         let note = if like {
             let full = s.list.len() >= MAX;
-            let e = entry(&s.track);
+            let e = entry(&track);
             s.list.insert(0, e);
             Some(if full { "favsFull" } else { "addedToFavs" })
         } else if was {
@@ -264,7 +294,7 @@ pub fn toggle() {
         };
         let body = note
             .map(|_| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
-        let text = |k: &str| s.track[k].as_str().unwrap_or("").to_string();
+        let text = |k: &str| track[k].as_str().unwrap_or("").to_string();
         Some((id, like, text("title"), text("artist"), note, body))
     });
     let Some((id, like, title, artist, note, body)) = picked else {

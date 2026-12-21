@@ -14,6 +14,8 @@ struct St {
     conn: &'static str,
     idle: String,
     anchor: [f32; 4],
+    // miejsce i odtwarzanie sprzed wyboru urządzenia: nieudane połączenie wraca do nich zamiast do 0:00
+    resume: (f64, bool),
     // Play Anywhere: komputery z tej samej grupy przekaźnika
     peers: Vec<zp::relay::Peer>,
 }
@@ -155,6 +157,8 @@ fn pick(w: &AppWindow, key: &str) {
             let Some(id) = key.strip_prefix("dev:") else { return };
             let name = ST.with(|s| s.borrow().devices.iter().find(|d| d.id == id).map(|d| d.name.clone()));
             let Some(name) = name else { return };
+            let snap = headless::shown_snapshot();
+            let back = (snap.t, !snap.paused && snap.has_source);
             let started = zp::cast_connect(id, |s: &CastStatus| {
                 let s = s.clone();
                 let _ = slint::invoke_from_event_loop(move || on_status(&s));
@@ -166,8 +170,9 @@ fn pick(w: &AppWindow, key: &str) {
                         s.device = Some(name);
                         s.conn = "connecting";
                         s.idle.clear();
+                        s.resume = back;
                     });
-                    headless::cast_here();
+                    headless::cast_here(back.0, back.1);
                     show(w);
                 }
                 Err(_) => crate::toast::push(
@@ -189,9 +194,9 @@ fn show(w: &AppWindow) {
 fn on_status(s: &CastStatus) {
     let Some(w) = window() else { return };
     if s.conn == "closed" {
-        let (was, conn) = ST.with(|st| {
+        let (was, conn, resume) = ST.with(|st| {
             let mut st = st.borrow_mut();
-            (st.device.take(), std::mem::take(&mut st.conn))
+            (st.device.take(), std::mem::take(&mut st.conn), st.resume)
         });
         if was.is_none() {
             return;
@@ -201,7 +206,12 @@ fn on_status(s: &CastStatus) {
             let msg = if s.error.contains("pairing required") { tr("castNeedsPairing") } else { base };
             crate::toast::push(&msg.replace("{device}", &s.device), crate::toast::Tone::Error);
         }
-        headless::cast_ended(s.time);
+        // telewizor, który nie odpowiedział, nie ma swojej pozycji; utwór wraca tam, gdzie był, i gra dalej
+        let (t, play) = if conn == "connecting" { resume } else { (s.time, false) };
+        headless::cast_ended(t);
+        if play {
+            crate::player::on_action("toggle-play");
+        }
         show(&w);
         refresh_menu();
         return;

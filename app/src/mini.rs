@@ -187,6 +187,11 @@ fn open() {
         crate::player::set_volume(next, true);
     });
     m.on_clock(|t| crate::player::clock(t as f64).into());
+    // Alt+F4 albo „Zamknij” z paska zadań działa jak krzyżyk; samo schowanie zostawiłoby wtyczkę włączoną
+    m.window().on_close_requested(|| {
+        slint::Timer::single_shot(Duration::ZERO, || act("close"));
+        slint::CloseRequestResponse::KeepWindowShown
+    });
     let weak = m.as_weak();
     m.on_drag(move || {
         if let Some(m) = weak.upgrade() {
@@ -225,7 +230,10 @@ fn tune(m: &MiniWindow) {
             use winit::platform::windows::WindowExtWindows;
             ww.set_skip_taskbar(true);
         }
-        let mon = ww.current_monitor()?;
+        if !fresh && on_screen(ww) {
+            return None;
+        }
+        let mon = ww.current_monitor().or_else(|| ww.primary_monitor())?;
         let (p, s) = (mon.position(), mon.size());
         let out = ww.outer_size();
         let scale = ww.scale_factor();
@@ -234,9 +242,21 @@ fn tune(m: &MiniWindow) {
             p.y + s.height as i32 - out.height as i32 - (140.0 * scale) as i32,
         ))
     });
-    if let Some(Some((x, y))) = pos.filter(|_| fresh) {
+    if let Some(Some((x, y))) = pos {
         m.window().set_position(slint::PhysicalPosition::new(x, y));
     }
+}
+
+/// keep_on_screen: po odłączeniu monitora zapisane miejsce wypada poza ekrany; wystarczy 40 px i pół wysokości.
+pub(crate) fn on_screen(ww: &winit::window::Window) -> bool {
+    let Ok(p) = ww.outer_position() else { return true };
+    let s = ww.outer_size();
+    let (w, h) = (s.width as i32, s.height as i32);
+    ww.available_monitors().any(|m| {
+        let (mp, ms) = (m.position(), m.size());
+        let (mw, mh) = (ms.width as i32, ms.height as i32);
+        (p.x + w).min(mp.x + mw) - p.x.max(mp.x) >= 40 && (p.y + h).min(mp.y + mh) - p.y.max(mp.y) >= h / 2
+    })
 }
 
 fn saved_pos() -> Option<(i32, i32)> {

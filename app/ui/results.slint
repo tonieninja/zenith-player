@@ -3,6 +3,7 @@ import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { Icon, Appear, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, NowBars, EmptyState } from "feed.slint";
+import { TrackCtx } from "menu.slint";
 
 export struct ResultItem {
     id: string,
@@ -73,6 +74,7 @@ export component ResultRow inherits Rectangle {
     in property <length> pad-y: 9px;
     in property <bool> narrow;
     callback clicked(bool);
+    callback menu(length, length);
     property <bool> round: item.kind == "artist" || item.kind == "profile";
     property <bool> current: item.id != "" && item.id == Now.track-id;
     property <bool> hover: ta.has-hover;
@@ -166,6 +168,11 @@ export component ResultRow inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => {
             // klik w nakładkę okładki odtwarza od razu (hitsPlayIcon)
             root.clicked(!root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
@@ -468,6 +475,7 @@ export component ResultsView inherits Rectangle {
                 item: r;
                 narrow: root.vw <= 1100px;
                 clicked(play) => { Results.open(i, play); }
+                menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
             }
             if Results.filtered-empty && Results.more == 0: EmptyState {
                 title: Tr.get("noResults", Tr.rev);

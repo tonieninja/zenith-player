@@ -122,6 +122,11 @@ fn scale() -> f32 {
     f
 }
 
+/// filtersChanged: ukryty albo zablokowany znika z wyników bez ponownego szukania.
+pub fn refilter() {
+    with_window(render);
+}
+
 /// Przelicza listę i najlepszy wynik po zmianie stanu, dociąga brakujące okładki.
 fn render(w: &AppWindow) {
     let r = w.global::<Results>();
@@ -466,6 +471,11 @@ fn load_more() {
 }
 
 /// handleItemClick: lista sekcji, do której należy pozycja, albo strona filtra.
+/// Wiersz wyników dla menu utworu; wykonawcy, albumy i listy go nie mają.
+pub fn track_at(i: usize) -> Option<Value> {
+    ST.with(|st| st.borrow().shown.get(i).cloned()).filter(crate::trackmenu::is_track)
+}
+
 fn open_row(i: usize, play: bool) {
     let picked = ST.with(|st| {
         let st = st.borrow();

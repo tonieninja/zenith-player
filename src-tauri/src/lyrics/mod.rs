@@ -674,7 +674,8 @@ pub(crate) async fn as_guest(track: TrackIn, cfg: &serde_json::Value) -> Option<
     let opts = Opts {
         lang: cfg["lang"].as_str().unwrap_or("en").to_string(),
         preferred: None,
-        prefs: serde_json::from_value(cfg["prefs"].clone()).unwrap_or_default(),
+        // stary zapis bez nowszych źródeł albo brak wpisu dostają kolejność domyślną jak w oknie
+        prefs: Prefs::normalized(Some(&cfg["prefs"].to_string())),
         smart: cfg["smart"].as_bool().unwrap_or(true),
         upgrade: false,
     };

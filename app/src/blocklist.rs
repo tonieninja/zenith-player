@@ -123,6 +123,55 @@ pub fn press(id: &str) -> bool {
     }
 }
 
+/// blockTrackArtist z menu utworu: pierwszy wykonawca; „A, B” i „A & B” rozstrzyga nazwa z jego strony.
+pub fn block_of(t: &serde_json::Value) {
+    let first = t["artist"].as_str().unwrap_or("").split(" • ").next().unwrap_or("").trim().to_string();
+    if !first.contains(',') && !first.contains(" & ") {
+        return block(first);
+    }
+    let id = t["id"].as_str().unwrap_or("").to_string();
+    let known = t["artistId"].as_str().filter(|a| !a.is_empty()).map(str::to_string);
+    let task = zp::rt::spawn(async move {
+        let aid = match known {
+            Some(a) => Some(a),
+            None => zp::innertube::track_refs_native(id).await.ok().and_then(|r| r["artistId"].as_str().map(str::to_string)),
+        };
+        let page = match aid {
+            Some(a) => zp::innertube::artist_native(a).await.ok(),
+            None => None,
+        };
+        page.and_then(|p| p["header"]["name"].as_str().map(|n| n.trim().to_string()))
+    });
+    let _ = slint::spawn_local(async move {
+        let name = task.await.ok().flatten().filter(|n| !n.is_empty());
+        block(name.unwrap_or(first));
+    });
+}
+
+fn block(name: String) {
+    if name.is_empty() {
+        return;
+    }
+    let before = (filters::blocked(), crate::settings::plugin_on("block-artists"));
+    let mut list = before.0.clone();
+    if !filters::is_blocked(&name, &list) {
+        list.push(name.clone());
+    }
+    save(&list);
+    crate::settings::set_plugin_on("block-artists", true);
+    let now = headless::current_track();
+    if filters::is_blocked(now["artist"].as_str().unwrap_or(""), std::slice::from_ref(&name)) {
+        zp::tray_action("next");
+    }
+    crate::filters_changed();
+    let text = tr("artistBlocked").replace("{artist}", &name);
+    crate::toast::push_action(&text, crate::toast::Tone::Success, 6000, &tr("undo"), move |_| {
+        save(&before.0);
+        crate::settings::set_plugin_on("block-artists", before.1);
+        crate::filters_changed();
+    });
+}
+
 pub fn remove(i: usize) {
     let mut list = filters::blocked();
     if i < list.len() {

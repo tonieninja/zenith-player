@@ -262,6 +262,8 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::mini::install(&window);
     zenith::nerd::install(&window);
     zenith::marks::install(&window);
+    zenith::trackmenu::install(&window);
+    zenith::form::install(&window);
     zenith::overlay::install(&window);
     zenith::cast::install(&window);
     zenith::video::install(&window);

@@ -195,6 +195,7 @@ export component CardView inherits Rectangle {
     in property <int> epoch;
     in property <int> dir;
     callback clicked(bool);
+    callback menu(length, length);
     property <bool> hover: ta.has-hover;
     property <length> thumb-h: video && card.wide ? thumb * 9 / 16 : thumb;
     property <length> title-line: 13px * 1.35;
@@ -323,6 +324,11 @@ export component CardView inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => { root.clicked(false); }
     }
 }
@@ -334,6 +340,7 @@ export component ShelfView inherits Rectangle {
     callback page(int, int);
     callback hide(int);
     callback open(int, int, bool);
+    callback menu(int, int, length, length);
     callback more-of(int);
     in property <Shelf> shelf;
     in property <int> index;
@@ -463,6 +470,7 @@ export component ShelfView inherits Rectangle {
                 epoch: root.shelf.epoch;
                 dir: root.shelf.dir;
                 clicked(play) => { root.open(root.index, i, play); }
+                menu(x, y) => { root.menu(root.index, i, x, y); }
             }
         }
     }
@@ -1004,6 +1012,8 @@ export component ActionPill inherits Rectangle {
     in property <bool> enabled: true;
     // menu otwarte z tego przycisku (.zen-popover.open)
     in property <bool> lit;
+    // aria-label przycisku z samą ikoną albo z samym licznikiem
+    in property <string> tip;
     callback clicked();
     property <bool> hot: ta.has-hover || lit;
     property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
@@ -1060,6 +1070,8 @@ export component ActionPill inherits Rectangle {
     ta := TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.tip != "" ? root.tip : root.text;
         clicked => {
             if !root.busy {
                 root.clicked();
@@ -1107,6 +1119,7 @@ export component SongRow inherits Rectangle {
     in property <length> pad-y: 9px;
     // klik w numer albo nakładkę granego utworu: pauza i wznowienie zamiast odtwarzania od nowa
     callback clicked(bool);
+    callback menu(length, length);
     property <bool> current: song.id != "" && song.id == Now.track-id;
     property <bool> hover: ta.has-hover;
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
@@ -1268,6 +1281,11 @@ export component SongRow inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => {
             // numer albo nakładka granego utworu przełączają pauzę (stopPropagation w RowPlayIcon i CollectionIndex)
             let hit = root.overlay ? root.cover && self.mouse-x >= art.x && self.mouse-x < art.x + art.width

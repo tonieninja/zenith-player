@@ -1,0 +1,501 @@
+// Okna z menu utworu (CreditsDialog, TagsDialog, SongTweakDialog, ScrobbleFixDialog, FileTagsDialog) w jednej warstwie.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { StepSlider } from "effects.slint";
+import { LibChip } from "library.slint";
+
+export struct FormField {
+    label: string,
+    value: string,
+    hint: string,
+    now: bool,
+    bad: bool,
+}
+
+// .credits: dt i nazwiska jedno pod drugim
+export struct FormPair {
+    title: string,
+    names: string,
+}
+
+export global Form {
+    in property <bool> open;
+    in property <string> title;
+    in property <length> width: 420px;
+    // .file-tags: dwie kolumny po 1fr z odstępem 14 px
+    in property <int> cols: 1;
+    in property <string> desc;
+    in property <string> status;
+    in property <[FormPair]> pairs;
+    in property <bool> tags;
+    in property <[LibChip]> picked;
+    in property <length> picked-h;
+    in property <[LibChip]> known;
+    in property <length> known-h;
+    in-out property <string> tag-text;
+    in property <string> tag-hint;
+    in property <[FormField]> fields;
+    // pola nieaktywne do końca odczytu tagów z pliku
+    in property <bool> off;
+    in property <string> range-label;
+    in property <int> range-count;
+    in property <int> range-index;
+    in property <string> range-shown;
+    in property <string> note;
+    in property <string> failed;
+    in property <string> left;
+    in property <string> ok;
+    in property <bool> ok-off;
+    in property <bool> busy;
+    // zwraca tekst pola po poprawce, np. same cyfry roku
+    callback edit(int, string) -> string;
+    callback now(int) -> string;
+    callback range(int);
+    callback unpick(int);
+    callback pick(int);
+    callback tag-add();
+    callback left-clicked();
+    callback submit();
+    callback close();
+}
+
+component FieldView inherits Rectangle {
+    in property <FormField> f;
+    in property <int> i;
+    property <length> ih: 9px * 2 + Theme.lh(13px) + 2px;
+    height: Theme.lh(11px) + 8px + self.ih;
+    Text {
+        y: 0;
+        height: Theme.lh(11px);
+        width: parent.width;
+        text: root.f.label.to-uppercase();
+        font-size: 11px;
+        font-weight: Theme.fw-heavy;
+        letter-spacing: 1.5px;
+        color: Theme.text-muted;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        y: Theme.lh(11px) + 8px;
+        height: root.ih;
+        spacing: 8px;
+        Rectangle {
+            border-radius: 10px * Theme.round;
+            border-width: 1px;
+            border-color: root.f.bad ? Theme.danger : input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
+            background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+            opacity: Form.off ? 0.5 : 1;
+            if input.text == "": Text {
+                x: 13px;
+                width: parent.width - 26px;
+                text: root.f.hint;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            input := TextInput {
+                x: 13px;
+                width: parent.width - 26px;
+                height: parent.height;
+                text: root.f.value;
+                enabled: !Form.off;
+                single-line: true;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+                vertical-alignment: center;
+                accessible-label: root.f.label;
+                init => {
+                    if root.i == 0 && !Form.tags {
+                        self.focus();
+                    }
+                }
+                edited => {
+                    let v = Form.edit(root.i, self.text);
+                    if v != self.text {
+                        self.text = v;
+                    }
+                }
+                accepted => { Form.submit(); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        Form.close();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        // przycisk „Teraz” (.np-cancel-btn) wpisuje pozycję grającego utworu
+        if root.f.now: Rectangle {
+            width: now.preferred-width + 28px + 2px;
+            border-radius: 10px * Theme.round;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.14);
+            background: now-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+            now := Text {
+                text: Tr.get("tweakNow", Tr.rev);
+                font-size: 13px;
+                font-weight: Theme.fw-bold;
+                color: now-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+            }
+            now-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    input.text = Form.now(root.i);
+                }
+            }
+        }
+    }
+}
+
+// .lib-chip: padding 4 px 10 px, 12 px; .active w kolorze akcentu i z krzyżykiem do usunięcia
+component ChipView inherits Rectangle {
+    in property <LibChip> c;
+    callback clicked();
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.c.active ? Theme.accent-2 : Theme.ink-a(0.12);
+    background: root.c.active ? Theme.fade(Theme.accent-2, 0.18) : Theme.ink-a(ta.has-hover ? 0.08 : 0.04);
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 4px;
+        alignment: center;
+        Text {
+            text: root.c.label;
+            font-size: 12px;
+            color: root.c.active ? Theme.text-strong : Theme.text-secondary;
+            vertical-alignment: center;
+        }
+        // wysokość z wiersza, a contain stawia 12 px na środku, bo HorizontalLayout przykleja mniejsze dziecko do góry
+        if root.c.active: Image {
+            width: 12px;
+            image-fit: contain;
+            source: @image-url("icons/x.svg");
+            colorize: Theme.text-strong;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component FormLayer inherits Rectangle {
+    property <bool> shown;
+    property <length> chip-h: 8px + Theme.lh(12px) + 2px;
+    init => { shown = true; }
+    background: #00000099.with-alpha(shown ? 0.6 : 0);
+    animate background { duration: 200ms; }
+    TouchArea {
+        clicked => { Form.close(); }
+    }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Form.close();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+    box := Rectangle {
+        width: min(Form.width, root.width - 32px);
+        height: min(head.height + body.preferred-height, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: 18px * Theme.round;
+        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.1);
+        drop-shadow-offset-y: 40px;
+        drop-shadow-blur: 100px;
+        drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
+        TouchArea { }
+        head := Rectangle {
+            y: 0;
+            height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            border-radius: 18px * Theme.round;
+            background: Theme.raised;
+            Rectangle {
+                y: parent.height / 2;
+                height: parent.height / 2;
+                background: Theme.raised;
+            }
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+            Text {
+                x: 25px;
+                width: parent.width - 25px - 24px - 26px - 12px;
+                height: parent.height - 1px;
+                text: Form.title;
+                font-size: 18px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                x: parent.width - 25px - 26px;
+                y: (parent.height - 1px - 26px) / 2;
+                width: 26px;
+                height: 26px;
+                Image {
+                    width: 26px;
+                    height: 26px;
+                    source: @image-url("icons/x.svg");
+                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
+                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
+                x-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: Tr.get("winClose", Tr.rev);
+                    clicked => { Form.close(); }
+                }
+            }
+        }
+        Flickable {
+            y: head.height;
+            height: box.height - head.height;
+            content-height: body.preferred-height;
+            body := VerticalLayout {
+                width: box.width;
+                height: self.preferred-height;
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 16px;
+                padding-bottom: 22px;
+                spacing: Form.cols == 2 ? 14px : 10px;
+                if Form.desc != "": Text {
+                    text: Form.desc;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-muted;
+                    line-height-factor: Theme.lhf(1.5);
+                    wrap: word-wrap;
+                }
+                if Form.status != "": Text {
+                    text: Form.status;
+                    font-size: 13px;
+                    color: Theme.text-secondary;
+                    wrap: word-wrap;
+                }
+                if Form.pairs.length > 0: VerticalLayout {
+                    spacing: 16px;
+                    for p in Form.pairs: VerticalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: p.title;
+                            font-size: 13px;
+                            color: Theme.text-secondary;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: p.names;
+                            font-size: 14px;
+                            font-weight: Theme.fw-medium;
+                            color: Theme.text-primary;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+                if Form.tags && Form.picked.length > 0: Rectangle {
+                    height: Form.picked-h;
+                    for c[i] in Form.picked: ChipView {
+                        x: c.x;
+                        y: c.y;
+                        width: c.w;
+                        height: root.chip-h;
+                        c: c;
+                        clicked => { Form.unpick(i); }
+                    }
+                }
+                // .lib-input: Enter albo przecinek dodaje tag
+                if Form.tags: Rectangle {
+                    height: 9px * 2 + Theme.lh(13px) + 2px;
+                    border-radius: 10px * Theme.round;
+                    border-width: 1px;
+                    border-color: tag-in.has-focus ? Theme.accent-2 : Theme.ink-a(0.12);
+                    background: Theme.ink-a(0.05);
+                    if tag-in.text == "": Text {
+                        x: 13px;
+                        width: parent.width - 26px;
+                        text: Form.tag-hint;
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    tag-in := TextInput {
+                        x: 13px;
+                        width: parent.width - 26px;
+                        height: parent.height;
+                        text <=> Form.tag-text;
+                        single-line: true;
+                        font-size: 13px;
+                        color: Theme.text-primary;
+                        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+                        vertical-alignment: center;
+                        accessible-label: Form.tag-hint;
+                        init => { self.focus(); }
+                        accepted => { Form.tag-add(); }
+                        key-pressed(e) => {
+                            if e.text == Key.Escape {
+                                Form.close();
+                                return accept;
+                            }
+                            if e.text == "," {
+                                Form.tag-add();
+                                return accept;
+                            }
+                            reject
+                        }
+                    }
+                }
+                if Form.tags && Form.known.length > 0: Rectangle {
+                    height: Form.known-h;
+                    for c[i] in Form.known: ChipView {
+                        x: c.x;
+                        y: c.y;
+                        width: c.w;
+                        height: root.chip-h;
+                        c: c;
+                        clicked => { Form.pick(i); }
+                    }
+                }
+                if Form.fields.length > 0: Rectangle {
+                    property <length> gap: Form.cols == 2 ? 14px : 10px;
+                    property <length> cw: (self.width - (Form.cols - 1) * self.gap) / Form.cols;
+                    property <length> fh: Theme.lh(11px) + 8px + 9px * 2 + Theme.lh(13px) + 2px;
+                    property <int> rows: ceil(Form.fields.length / Form.cols);
+                    height: self.rows * self.fh + (self.rows - 1) * self.gap;
+                    for f[i] in Form.fields: FieldView {
+                        x: mod(i, Form.cols) * (parent.cw + parent.gap);
+                        y: floor(i / Form.cols) * (parent.fh + parent.gap);
+                        width: parent.cw;
+                        f: f;
+                        i: i;
+                    }
+                }
+                // RangeRow stacked: etykieta nad suwakiem, wartość po prawej
+                if Form.range-count > 1: VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Form.range-label;
+                            font-size: 13px;
+                            font-weight: Theme.fw-bold;
+                            color: Theme.text-primary;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: Form.range-shown;
+                            font-size: 13px;
+                            font-weight: Theme.fw-heavy;
+                            color: Theme.text-primary;
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                        StepSlider {
+                            width: parent.width;
+                            count: Form.range-count;
+                            index: Form.range-index;
+                            changed(i) => { Form.range(i); }
+                        }
+                    }
+                }
+                if Form.note != "": Text {
+                    text: Form.note;
+                    font-size: 12px;
+                    font-weight: Theme.fw-medium;
+                    color: Theme.text-muted;
+                    line-height-factor: Theme.lhf(1.5);
+                    wrap: word-wrap;
+                }
+                if Form.failed != "": Rectangle {
+                    height: err.preferred-height + 20px + 2px;
+                    border-radius: 10px * Theme.round;
+                    background: #ff453a1f;
+                    border-width: 1px;
+                    border-color: #ff453a4d;
+                    err := Text {
+                        x: 13px;
+                        width: parent.width - 26px;
+                        text: Form.failed;
+                        font-size: 12px;
+                        font-weight: Theme.fw-semi;
+                        color: Theme.danger;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+                if Form.ok != "": HorizontalLayout {
+                    alignment: end;
+                    spacing: 10px;
+                    padding-top: 4px;
+                    if Form.left != "": Rectangle {
+                        width: left.preferred-width + 44px + 2px;
+                        height: 10px + Theme.lh(13px) + 10px + 2px;
+                        border-radius: 10px * Theme.round;
+                        border-width: 1px;
+                        border-color: Theme.ink-a(0.14);
+                        background: left-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+                        animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+                        left := Text {
+                            text: Form.left;
+                            font-size: 13px;
+                            font-weight: Theme.fw-bold;
+                            color: left-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                        }
+                        left-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Form.left-clicked(); }
+                        }
+                    }
+                    Rectangle {
+                        property <bool> off: Form.busy || Form.ok-off;
+                        property <bool> hover: ok-ta.has-hover && !self.off;
+                        width: ok.preferred-width + 56px;
+                        height: 10px + Theme.lh(13px) + 10px;
+                        opacity: self.off ? 0.4 : 1;
+                        Rectangle {
+                            y: parent.hover ? -1px : 0;
+                            animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                            border-radius: 10px * Theme.round;
+                            background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+                            drop-shadow-offset-y: 8px;
+                            drop-shadow-blur: 22px;
+                            drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+                            ok := Text {
+                                text: Form.busy ? Tr.get("working", Tr.rev) : Form.ok;
+                                font-size: 13px;
+                                font-weight: Theme.fw-heavy;
+                                color: Theme.on-primary;
+                            }
+                        }
+                        ok-ta := TouchArea {
+                            enabled: !parent.off;
+                            mouse-cursor: pointer;
+                            clicked => { Form.submit(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -137,11 +137,22 @@ impl SongTweak {
 
 pub(super) static TWEAKS: Mutex<Option<HashMap<String, SongTweak>>> = Mutex::new(None);
 
+/// Zapis okna natywnego (zenith_song_tweaks); okno WebView wysyła swoje przy starcie i to one wygrywają.
+pub(super) fn tweaks_from_prefs() -> HashMap<String, SongTweak> {
+    crate::prefs::value("zenith_song_tweaks")
+        .and_then(|v| serde_json::from_str::<HashMap<String, SongTweak>>(&v).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(id, t)| (id, t.checked()))
+        .collect()
+}
+
 pub(super) fn tweak_for(url: &str) -> SongTweak {
     let id = url.rsplit('/').next().unwrap_or_default();
-    let all = TWEAKS.lock().unwrap_or_else(|p| p.into_inner());
-    all.as_ref()
-        .and_then(|m| m.get(id).copied())
+    let mut all = TWEAKS.lock().unwrap_or_else(|p| p.into_inner());
+    all.get_or_insert_with(tweaks_from_prefs)
+        .get(id)
+        .copied()
         .unwrap_or_default()
 }
 

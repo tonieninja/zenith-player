@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
-import { Menu } from "menu.slint";
+import { Menu, TrackCtx } from "menu.slint";
 import { Bevel, SkinButton } from "skin.slint";
 
 // wiersz QueueDrawer: nagłówek sekcji (już wielkimi literami) stoi nad pierwszym utworem sekcji
@@ -215,6 +215,7 @@ component QueueItem inherits Rectangle {
     // :focus-visible przycisku wyboru po strzałkach
     in property <bool> ring;
     callback clicked(bool, bool);
+    callback menu(length, length);
     callback remove();
     // 0 wciśnięcie, 1 ruch, 2 puszczenie, 3 przerwanie; y wskaźnika względem wiersza
     callback drag(int, length);
@@ -281,6 +282,9 @@ component QueueItem inherits Rectangle {
             if e.kind == PointerEventKind.down {
                 root.ctrl = e.modifiers.control;
                 root.shift = e.modifiers.shift;
+            }
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
         clicked => { root.clicked(root.ctrl, root.shift); }
@@ -672,6 +676,7 @@ export component QueueLayer inherits Rectangle {
                         Queue.select(self.i, ctrl, shift);
                     }
                     remove => { Queue.remove(self.i); }
+                    menu(x, y) => { TrackCtx.open("queue", self.i, 0, x, y); }
                     // wskaźnik liczony z położenia w oknie: wiersz może w trakcie dostać inne dane z okna listy
                     drag(phase, y) => {
                         list.drag-y = self.absolute-position.y + y - list.absolute-position.y;

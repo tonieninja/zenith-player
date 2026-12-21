@@ -240,8 +240,14 @@ pub fn install(w: &AppWindow) {
     });
     g.on_add_picked(|x, y, wd, h| {
         with_window(|w| {
-            let idx: Vec<usize> = ST.with(|s| s.borrow().picked.keys().copied().collect());
-            let tracks = headless::with_queue(|q, _| idx.iter().filter_map(|i| q.get(*i).cloned()).collect());
+            let picked: Vec<(usize, String)> = ST.with(|s| s.borrow().picked.iter().map(|(i, id)| (*i, id.clone())).collect());
+            // autoodtwarzanie mogło przesunąć kolejkę od ostatniego odświeżenia zaznaczenia
+            let tracks: Vec<Value> = headless::with_queue(|q, _| {
+                picked.iter().filter_map(|(i, id)| q.get(*i).filter(|t| t["id"] == id.as_str()).cloned()).collect()
+            });
+            if tracks.is_empty() {
+                return unpick(true);
+            }
             crate::library::add_menu(w, [x, y, wd, h], tracks, |_| unpick(true));
         })
     });
@@ -1060,6 +1066,26 @@ fn remove_played(w: &AppWindow) {
 }
 
 /// addedEnd z utils/queue.ts: koniec dołożonych zaraz za bieżącym.
+/// startRadio dla grającego: gra dalej, a radio zastępuje resztę kolejki poza dołożonymi ręcznie (replaceUpcoming).
+pub fn radio_here(list: Vec<Value>) {
+    let (mut q, index) = headless::with_queue(|q, i| (q.to_vec(), i));
+    q.truncate(added_end(&q, index));
+    let have: std::collections::HashSet<String> = q.iter().filter_map(|t| t["id"].as_str().map(str::to_string)).collect();
+    let keep = zp::filters::Keep::now();
+    q.extend(
+        list.into_iter()
+            .filter(|t| keep.track(t, None) && t["id"].as_str().is_some_and(|id| !have.contains(id))),
+    );
+    if !edit(0, 0, q, index, true) {
+        return;
+    }
+    headless::set_plan_value("shuffle", Value::Bool(false));
+    headless::set_plan_value("unshuffled", Value::Null);
+    headless::set_plan_value("playingFrom", Value::Null);
+    crate::player::poke();
+    with_window(render);
+}
+
 fn added_end(q: &[Value], index: usize) -> usize {
     let mut i = index + 1;
     while i < q.len() && flag(&q[i], "added") {

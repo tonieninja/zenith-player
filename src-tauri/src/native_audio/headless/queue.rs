@@ -188,12 +188,24 @@ pub fn insert_edit(plan: &Value, rev: u64, track: Value, next: bool) -> QueueEdi
     }
 }
 
-pub(super) fn insert_track(t: &Value, next: bool) {
-    let track = serde_json::json!({
-        "id": t["id"], "type": "track", "title": t["title"], "artist": t["artist"],
-        "cover": t["cover"], "coverSmall": t["cover"], "coverLarge": t["cover"],
-        "added": true,
-    });
+pub fn insert_track(t: &Value, next: bool) {
+    // cały utwór, żeby kolejka znała długość, album i odcinek; brakujące rozmiary okładki biorą zwykłą
+    let mut track = serde_json::json!({ "id": t["id"], "title": t["title"], "artist": t["artist"], "cover": t["cover"] });
+    if let (Some(o), Some(src)) = (track.as_object_mut(), t.as_object()) {
+        for (k, v) in src {
+            o.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        for k in ["coverSmall", "coverLarge"] {
+            if o.get(k).is_none_or(Value::is_null) {
+                o.insert(k.into(), t["cover"].clone());
+            }
+        }
+        o.insert("type".into(), "track".into());
+        o.insert("added".into(), true.into());
+        // insertAdded: dodany ręcznie to już nie propozycja autoodtwarzania, którą unshuffle by wyrzucił
+        o.remove("similar");
+        o.remove("suggested");
+    }
     let (empty, ok) = h(|h| {
         let empty = queue_len(&h.plan) == 0;
         let e = insert_edit(&h.plan, h.queue_rev, track, next);

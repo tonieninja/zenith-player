@@ -1,7 +1,7 @@
 // Statystyki dla dociekliwych jak NerdStats.tsx: co sekundę z silnika, póki panel otwarty i okno widać.
 use crate::ui::{AppWindow, Nerd, NerdRow};
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 use std::time::Duration;
 use zenith_player_lib::{self as zp};
 
@@ -74,9 +74,25 @@ fn show(w: &AppWindow) {
     }
     let got = rows(&zp::diag::nerd_stats_now());
     let model: Vec<NerdRow> = got.into_iter().map(|(k, v)| NerdRow { k: k.into(), v: v.into() }).collect();
-    w.global::<Nerd>().set_rows(ModelRc::new(VecModel::from(model)));
+    // te same wartości co sekundę nie przebudowują panelu ani jego kopii nad warstwami
+    if !w.global::<Nerd>().get_rows().iter().eq(model.iter().cloned()) {
+        w.global::<Nerd>().set_rows(ModelRc::new(VecModel::from(model)));
+    }
     #[cfg(windows)]
-    copy::sync(w);
+    lift(w);
+}
+
+#[cfg(windows)]
+fn lift(w: &AppWindow) {
+    use crate::ui::Theme;
+    let nerd = w.global::<Nerd>();
+    let k = w.window().scale_factor();
+    let width = w.window().size().width as f32;
+    let px = |v: f32| (v * k).round().max(0.0) as usize;
+    let top = w.global::<Theme>().get_titlebar_h() + 12.0;
+    let right = width - px(16.0) as f32;
+    let rect = [(right - 300.0 * k).max(0.0) as usize, px(top), right as usize, px(top + nerd.get_h())];
+    copy::sync(w, 5, nerd.get_open().then_some(rect), 12.0 * w.global::<Theme>().get_round() * k);
 }
 
 /// Shift+I: panel wł./wył.
@@ -86,7 +102,7 @@ pub fn toggle(w: &AppWindow) {
     if !open {
         TICK.with(Timer::stop);
         #[cfg(windows)]
-        copy::sync(w);
+        lift(w);
         return;
     }
     show(w);
@@ -115,18 +131,17 @@ pub fn frame() {
     copy::frame();
 }
 
-// Szyna tekstu i teledysk leżą nad oknem, więc panel wraca nad nie jako kopia swoich pikseli.
+// Szyna tekstu i teledysk leżą nad oknem, więc panel i lista podpowiedzi wracają nad nie jako kopia swoich pikseli.
 #[cfg(windows)]
-mod copy {
+pub(crate) mod copy {
     use crate::layers::windows::{existing, shared, Node};
-    use crate::ui::{AppWindow, Nerd, Theme};
+    use crate::ui::AppWindow;
     use slint::ComponentHandle;
     use std::cell::RefCell;
 
-    // 1 menu, 2 toasty, 3–4 tryb kinowy
-    const ID: u32 = 5;
-
+    // 1 menu, 2 toasty, 3–4 tryb kinowy, 5 ten panel, 6 lista podpowiedzi
     struct Copy {
+        id: u32,
         owner: windows::Win32::Foundation::HWND,
         group: Node,
         rect: [usize; 4],
@@ -135,64 +150,63 @@ mod copy {
     }
 
     thread_local! {
-        static C: RefCell<Option<Copy>> = const { RefCell::new(None) };
+        static C: RefCell<Vec<Copy>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub fn sync(w: &AppWindow) {
-        let nerd = w.global::<Nerd>();
-        let owner = crate::chrome::hwnd_of(w).filter(|_| nerd.get_open() && existing().is_some());
-        let Some(owner) = owner else {
-            if C.with(|c| c.borrow_mut().take()).is_some() {
+    /// Prostokąt okna w px fizycznych kopiowany nad warstwy pod numerem `id`; None zdejmuje kopię.
+    pub fn sync(w: &AppWindow, id: u32, rect: Option<[usize; 4]>, radius: f32) {
+        let owner = crate::chrome::hwnd_of(w).filter(|_| existing().is_some());
+        let (Some(owner), Some(rect)) = (owner, rect) else {
+            let had = C.with(|c| {
+                let mut c = c.borrow_mut();
+                let n = c.len();
+                c.retain(|x| x.id != id);
+                c.len() != n
+            });
+            if had {
                 if let Some(h) = crate::chrome::hwnd_of(w) {
-                    i_slint_backend_winit::mirror(ID, h.0 as isize, None);
+                    i_slint_backend_winit::mirror(id, h.0 as isize, None);
                 }
                 existing().map(|c| c.commit());
             }
             return;
         };
-        let k = w.window().scale_factor();
-        let width = w.window().size().width as f32;
-        let px = |v: f32| (v * k).round().max(0.0) as usize;
-        let top = w.global::<Theme>().get_titlebar_h() + 12.0;
-        let right = width - px(16.0) as f32;
-        let rect = [(right - 300.0 * k).max(0.0) as usize, px(top), right as usize, px(top + nerd.get_h())];
-        let radius = 12.0 * w.global::<Theme>().get_round() * k;
         let res = C.with(|c| -> windows::core::Result<()> {
             let mut c = c.borrow_mut();
-            if c.as_ref().is_some_and(|x| x.rect == rect) {
+            if c.iter().any(|x| x.id == id && x.rect == rect && x.radius == radius) {
                 return Ok(());
             }
-            let group = match c.take() {
-                Some(x) => x.group,
+            let group = match c.iter().position(|x| x.id == id) {
+                Some(i) => c.remove(i).group,
                 None => shared(owner)?.overlay()?,
             };
-            i_slint_backend_winit::mirror(ID, owner.0 as isize, Some(rect));
-            *c = Some(Copy { owner, group, rect, body: None, radius });
+            i_slint_backend_winit::mirror(id, owner.0 as isize, Some(rect));
+            c.push(Copy { id, owner, group, rect, body: None, radius });
             w.window().request_redraw();
             Ok(())
         });
         if let Err(e) = res {
-            zenith_player_lib::diag::warn(format!("[native] statystyki nad warstwami: {e}"));
+            zenith_player_lib::diag::warn(format!("[native] kopia nad warstwami: {e}"));
         }
     }
 
     pub fn frame() {
-        let Some((mut px, rw, rh)) = i_slint_backend_winit::mirror_take(ID) else { return };
         C.with(|c| {
-            let mut c = c.borrow_mut();
-            let Some(x) = c.as_mut() else { return };
-            let Ok(comp) = shared(x.owner) else { return };
-            crate::menu::round_corners(&mut px, rw, rh, x.radius);
-            let res = match &x.body {
-                Some((node, w, h)) if (*w, *h) == (rw, rh) => node.update(&px, rw as i32, rh as i32),
-                _ => comp.layer(x.owner, Some(&x.group), &px, rw as i32, rh as i32).and_then(|node| {
-                    node.place(x.rect[0] as f32, x.rect[1] as f32)?;
-                    x.body = Some((node, rw, rh));
-                    Ok(())
-                }),
-            };
-            if let Err(e) = res.and_then(|_| comp.commit()) {
-                zenith_player_lib::diag::warn(format!("[native] statystyki nad warstwami: {e}"));
+            for x in c.borrow_mut().iter_mut() {
+                let Some((mut px, rw, rh)) = i_slint_backend_winit::mirror_take(x.id) else { continue };
+                let Ok(comp) = shared(x.owner) else { continue };
+                crate::menu::round_corners(&mut px, rw, rh, x.radius);
+                let res = match &x.body {
+                    Some((node, w, h)) if (*w, *h) == (rw, rh) => node.update(&px, rw as i32, rh as i32),
+                    _ => comp.layer(x.owner, Some(&x.group), &px, rw as i32, rh as i32).and_then(|node| {
+                        node.place(x.rect[0] as f32, x.rect[1] as f32)?;
+                        x.body = Some((node, rw, rh));
+                        Ok(())
+                    }),
+                };
+                if let Err(e) = res.and_then(|_| comp.commit()) {
+                    zenith_player_lib::diag::warn(format!("[native] kopia nad warstwami: {e}"));
+                }
             }
         });
     }

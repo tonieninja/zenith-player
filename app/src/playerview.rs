@@ -82,11 +82,19 @@ fn time(sec: f64) -> String {
 
 /// isVideoTrackId: 11 znaków id YouTube, bez plików z dysku (id z „L”).
 pub(crate) fn video_id(id: &str) -> bool {
+    track_id(id) && !id.ends_with('L')
+}
+
+/// isVideoTrackId: 11 znaków, więc też plik z dysku (10 znaków i „L”).
+pub(crate) fn track_id(id: &str) -> bool {
     id.len() == 11
-        && !id.ends_with('L')
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+pub(crate) fn local_id(id: &str) -> bool {
+    track_id(id) && id.ends_with('L')
 }
 
 /// Tytuł w najwyżej dwóch wierszach (-webkit-line-clamp: 2): wielokropek staje po ostatnim mieszczącym się słowie.
@@ -96,6 +104,22 @@ pub fn clamp_lines(mut lines: Vec<String>, max: usize) -> Vec<String> {
         lines[max - 1].push('…');
     }
     lines
+}
+
+/// Pozycja „Dalej” (kolejka za grającym) dla menu utworu.
+pub fn up_at(i: usize) -> Option<Value> {
+    let index = ST.with(|s| s.borrow().index);
+    headless::with_queue(|q, _| q.get(index + 1 + i).cloned())
+}
+
+/// Pozycja „Podobne” dla menu utworu.
+pub fn related_at(i: usize) -> Option<Value> {
+    ST.with(|s| {
+        let s = s.borrow();
+        let &(si, j) = s.rel_at.get(i)?;
+        s.rel.get(si)?.1.get(j).cloned()
+    })
+    .filter(crate::trackmenu::is_track)
 }
 
 pub fn install(w: &AppWindow) {

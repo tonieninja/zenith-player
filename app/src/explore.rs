@@ -1192,6 +1192,11 @@ fn go(tab: &str) {
     with_window(move |w| w.global::<Nav>().invoke_go(tab.into()));
 }
 
+/// Karta albo wiersz półki dla menu utworu.
+pub fn track_at(i: usize, j: usize) -> Option<Value> {
+    ST.with(|st| st.borrow().racks.get(i)?.visible().get(j).cloned()).filter(crate::trackmenu::is_track)
+}
+
 fn on_open(i: usize, j: usize, play: bool) {
     let picked = ST.with(|st| {
         let st = st.borrow();

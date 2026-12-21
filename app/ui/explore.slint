@@ -4,6 +4,7 @@ import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Badge, Arrow, ShelfView, CardView, Ease, PageScroll, Shimmer, EmptyState, FeedHero, MoodChipRow } from "feed.slint";
 import { ResultItem, ResultRow } from "results.slint";
 import { SkinButton } from "skin.slint";
+import { TrackCtx } from "menu.slint";
 
 export struct GridRow {
     cards: [Card],
@@ -257,6 +258,7 @@ component TrendRow inherits Rectangle {
     in property <ResultItem> item;
     in property <int> num;
     callback clicked();
+    callback menu(length, length);
     property <bool> hover: ta.has-hover;
     height: 8px + 44px + 8px;
     Rectangle {
@@ -334,6 +336,11 @@ component TrendRow inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => { root.clicked(); }
     }
 }
@@ -398,6 +405,7 @@ component TrendingShelf inherits Rectangle {
             item: r;
             num: root.rack.start + i + 1;
             clicked => { Explore.open(root.index, i, false); }
+            menu(x, y) => { TrackCtx.open("explore", root.index, i, x, y); }
         }
     }
 }
@@ -457,6 +465,7 @@ component GridShelf inherits Rectangle {
                     thumb: root.thumb;
                     video: root.rack.shelf.video;
                     clicked(play) => { Explore.open(root.index, r * root.cols + j, play); }
+                    menu(x, y) => { TrackCtx.open("explore", root.index, r * root.cols + j, x, y); }
                 }
             }
         }
@@ -505,6 +514,7 @@ component ListShelf inherits Rectangle {
             pad-x: 10px;
             pad-y: 5px;
             clicked(play) => { Explore.open(root.index, i, play); }
+            menu(x, y) => { TrackCtx.open("explore", root.index, i, x, y); }
         }
     }
 }
@@ -532,6 +542,7 @@ component RackView inherits Rectangle {
         layout(i, cols, thumb) => { Explore.layout(i, cols, thumb); }
         page(i, d) => { Explore.turn(i, d); }
         open(i, j, play) => { Explore.open(i, j, play); }
+        menu(i, j, x, y) => { TrackCtx.open("explore", i, j, x, y); }
         more-of(i) => { Explore.more-of(i); }
     }
     if root.rack.kind == 1: GridShelf {

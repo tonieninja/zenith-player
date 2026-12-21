@@ -121,8 +121,12 @@ fn ask(id: String) {
     });
 }
 
+/// Znaczniki bieżącego utworu; bez paska (okno do 768 px) nic nie jest narysowane, a skoki i tak działają.
 fn chapters() -> Option<Rc<Marks>> {
-    ST.with(|st| st.borrow().shown.as_ref().map(|(m, _, _)| m.clone()))
+    ST.with(|st| {
+        let st = st.borrow();
+        st.known.iter().find(|(id, _)| *id == st.id).map(|(_, m)| m.clone())
+    })
 }
 
 /// chapterAt: rozdział, w którym leży sekunda `t`.
@@ -146,7 +150,7 @@ pub fn jump(next: bool) {
     let Some((to, title)) = target(&m, t, next) else { return };
     headless::action(&format!("seek:{to}"));
     crate::player::poke();
-    toast::push(&title, Tone::Info);
+    toast::push_for(&title, Tone::Info, 2000);
 }
 
 pub fn install(w: &AppWindow) {

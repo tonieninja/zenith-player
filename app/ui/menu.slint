@@ -13,8 +13,14 @@ export struct MenuItem {
     danger: bool,
 }
 
+// prawy przycisk na utworze: strona, pozycja (na półkach numer półki i karty) i punkt w px okna
+export global TrackCtx {
+    callback open(string, int, int, length, length);
+}
+
 export global Menu {
     in property <bool> open;
+    in property <length> max-h: 260px;
     // kto otworzył menu: jego przycisk zostaje podświetlony (.zen-popover.open)
     in property <string> owner;
     in property <[MenuItem]> items;
@@ -47,7 +53,9 @@ component MenuRow inherits Rectangle {
     in property <length> avail;
     callback clicked();
     callback reveal(length, length);
-    property <length> head-h: root.head ? (root.first ? 6px : 10px) + Theme.lh(11px) + 4px : 0;
+    // sekcja „-” to sama kreska .ctx-menu-sep (1 px, margines 4 px), bez napisu
+    property <bool> sep: root.item.section == "-";
+    property <length> head-h: !root.head ? 0 : root.sep ? 9px : (root.first ? 6px : 10px) + Theme.lh(11px) + 4px;
     property <length> mark-w: root.item.mark ? 14px + 12px : 0;
     property <length> text-w: root.avail - 20px - root.mark-w;
     property <length> hint-h: root.item.hint != "" ? 2px + hint.preferred-height : 0;
@@ -62,8 +70,15 @@ component MenuRow inherits Rectangle {
             root.reveal(self.y + root.head-h, root.body-h);
         }
     }
+    if root.head && root.sep: Rectangle {
+        x: 6px;
+        y: 4px;
+        width: root.width - 12px;
+        height: 1px;
+        background: Theme.ink-a(0.08);
+    }
     sec := Text {
-        visible: root.head;
+        visible: root.head && !root.sep;
         x: 12px;
         y: root.first ? 6px : 10px;
         width: root.width - 24px;
@@ -74,22 +89,25 @@ component MenuRow inherits Rectangle {
         color: Theme.text-muted;
         overflow: elide;
     }
+    // .ctx-menu-empty: pozycja bez klucza to wyszarzony napis, bez podświetlenia i kliknięcia
+    property <bool> empty: root.item.key == "";
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
-    property <bool> sel: root.lit && Theme.skin == "pixel";
+    property <bool> sel: root.lit && !root.empty && Theme.skin == "pixel";
     Rectangle {
         y: root.head-h;
         height: root.body-h;
         border-radius: 8px * Theme.round;
-        background: root.sel ? Theme.mark : root.lit ? Theme.ink-a(0.1) : transparent;
+        background: root.sel ? Theme.mark : root.lit && !root.empty ? Theme.ink-a(0.1) : transparent;
         label := Text {
             x: 10px;
             y: 8px;
             width: root.text-w;
             height: Theme.lh(13px);
             text: root.item.label;
-            font-size: 13px;
-            font-weight: Theme.fw-semi;
-            color: root.sel ? #ffffff : root.item.danger ? Theme.danger : Theme.text-strong;
+            font-size: root.empty ? 12.5px : 13px;
+            font-weight: root.empty ? 400 : Theme.fw-semi;
+            color: root.sel ? #ffffff : root.empty ? Theme.ink-a(0.5 + Theme.text-boost) : root.item.danger ? Theme.danger
+                : Theme.text-strong;
             overflow: elide;
         }
         hint := Text {
@@ -112,6 +130,7 @@ component MenuRow inherits Rectangle {
             colorize: root.sel ? #ffffff : Theme.text-strong;
         }
         TouchArea {
+            enabled: !root.empty;
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
         }
@@ -120,7 +139,7 @@ component MenuRow inherits Rectangle {
 
 export component MenuLayer inherits Rectangle {
     out property <length> panel-w: clamp(list.preferred-width + 14px + (Menu.scrolls ? 8px : 0), Menu.min-w, 320px);
-    out property <length> panel-h: min(list.preferred-height + 14px, 260px);
+    out property <length> panel-h: min(list.preferred-height + 14px, Menu.max-h);
     property <bool> open: Menu.open;
     property <int> count: Menu.items.length;
     changed open => {

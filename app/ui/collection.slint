@@ -1,7 +1,7 @@
 // Strona albumu, playlisty i podcastu: CollectionView.tsx z CollectionActions, ListTools, WindowedList i PlaylistSuggestions.
 import { Theme } from "theme.slint";
 import { Tr, Keys } from "shell.slint";
-import { Menu } from "menu.slint";
+import { Menu, TrackCtx } from "menu.slint";
 import { Wall } from "skin.slint";
 import { Icon, Appear, PageScroll, PlayPill, ActionPill, Shimmer, EmptyState, Song, SongRow } from "feed.slint";
 
@@ -20,6 +20,10 @@ export global Coll {
     in property <bool> album;
     // przycisk biblioteki (playlistId i znany stan zapisu)
     in property <bool> save-btn;
+    // „Pobierz całość”: lista ma utwory z YouTube; postęp „n/razem”, gdy się pobiera
+    in property <bool> can-download;
+    in property <string> dl-progress;
+    callback download();
     in property <bool> saved;
     in property <bool> busy;
     // wszystkie utwory listy i pokazane po filtrze
@@ -162,8 +166,9 @@ component CollHero inherits Rectangle {
             property <length> w1: b1.width;
             property <length> w2: Coll.save-btn ? b2.width : 0;
             property <length> w3: 44px;
+            property <length> w5: Coll.can-download ? b5.width : 0;
             property <length> w4: 44px;
-            out property <length> natural: w0 + g + w1 + (w2 > 0 ? g + w2 : 0) + g + w3 + g + w4;
+            out property <length> natural: w0 + g + w1 + (w2 > 0 ? g + w2 : 0) + g + w3 + (w5 > 0 ? g + w5 : 0) + g + w4;
             property <length> e0: w0;
             property <length> x1: e0 + g + w1 <= self.width ? e0 + g : 0;
             property <int> r1: x1 == 0 ? 1 : 0;
@@ -174,8 +179,11 @@ component CollHero inherits Rectangle {
             property <length> x3: e2 + g + w3 <= self.width ? e2 + g : 0;
             property <int> r3: r2 + (x3 == 0 ? 1 : 0);
             property <length> e3: x3 + w3;
-            property <length> x4: e3 + g + w4 <= self.width ? e3 + g : 0;
-            property <int> r4: r3 + (x4 == 0 ? 1 : 0);
+            property <length> x5: e3 + g + w5 <= self.width ? e3 + g : 0;
+            property <int> r5: r3 + (w5 > 0 && x5 == 0 ? 1 : 0);
+            property <length> e5: w5 == 0 ? e3 : x5 + w5;
+            property <length> x4: e5 + g + w4 <= self.width ? e5 + g : 0;
+            property <int> r4: r5 + (x4 == 0 ? 1 : 0);
             y: meta.y + meta.height + 8px + 10px;
             width: parent.width;
             height: (r4 + 1) * 44px + r4 * g;
@@ -207,13 +215,21 @@ component CollHero inherits Rectangle {
                 busy: Coll.busy;
                 clicked => { Coll.save(); }
             }
-            // shortcut: „Pobierz wszystko” czeka na pobieranie offline w oknie natywnym
             b3 := ActionPill {
                 x: parent.x3;
                 y: parent.r3 * (44px + parent.g);
                 icon: @image-url("icons/list-plus.svg");
                 enabled: Coll.total > 0;
                 clicked => { Coll.queue(); }
+            }
+            b5 := ActionPill {
+                visible: Coll.can-download;
+                x: parent.x5;
+                y: parent.r5 * (44px + parent.g) + (44px - self.height) / 2;
+                icon: Coll.dl-progress != "" ? @image-url("icons/loader-circle.svg") : @image-url("icons/download.svg");
+                text: Coll.dl-progress;
+                tip: Tr.get(Coll.dl-progress != "" ? "dlAllStop" : "dlAll", Tr.rev);
+                clicked => { Coll.download(); }
             }
             b4 := ActionPill {
                 x: parent.x4;
@@ -428,6 +444,7 @@ component Suggestions inherits VerticalLayout {
             narrow: root.vw <= 1100px;
             pad-y: 7px;
             clicked(toggle) => { Coll.suggest-open(i, toggle); }
+            menu(x, y) => { TrackCtx.open("suggested", i, 0, x, y); }
         }
         Rectangle {
             width: add-label.preferred-width + 16px + 6px + 28px + 2px;
@@ -529,7 +546,7 @@ export component CollView inherits Rectangle {
         // WindowedList: wiersze tylko wokół widoku, każdy z `y` od Rusta
         list := Rectangle {
             height: Coll.state == 1 ? Coll.count * root.row-h : 0;
-            // shortcut: zaznaczanie wielu wierszy (SelectionBar) i menu kontekstowe dojdą z menu utworu
+            // shortcut: zaznaczanie wielu wierszy (SelectionBar) dojdzie z usuwaniem z otwartej listy
             for r in Coll.rows: SongRow {
                 x: root.lg;
                 y: r.y;
@@ -542,6 +559,7 @@ export component CollView inherits Rectangle {
                 narrow: root.vw <= 1100px;
                 pad-y: Coll.album ? 11px : 7px;
                 clicked(toggle) => { Coll.open(r.at, toggle); }
+                menu(x, y) => { TrackCtx.open("collection", r.at, 0, x, y); }
             }
         }
         if Coll.state == 1 && Coll.suggest > 0 && Coll.query == "": Suggestions {

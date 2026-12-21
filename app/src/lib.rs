@@ -12,6 +12,17 @@ pub mod collection;
 pub mod colors;
 pub mod comments;
 pub mod covers;
+pub mod downloads;
+pub mod form;
+
+// shortcut: Odkrywaj i strona wykonawcy filtrują dopiero przy wczytaniu; dojdą, gdy będą trzymać surowe sekcje
+/// filtersChanged: otwarte listy od razu bez ukrytych i zablokowanych.
+pub fn filters_changed() {
+    collection::refilter();
+    results::refilter();
+    home::refilter();
+    library::refilter();
+}
 pub mod effects;
 pub mod engine;
 pub mod episode;
@@ -38,6 +49,7 @@ pub mod cast;
 pub mod cinema;
 pub mod mini;
 pub mod nerd;
+pub mod trackmenu;
 pub mod overlay;
 pub mod transfer;
 pub mod user_plugins;

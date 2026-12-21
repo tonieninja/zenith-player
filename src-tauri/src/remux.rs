@@ -80,6 +80,10 @@ fn timescale(body: &[u8]) -> Option<u32> {
     be32(body, if body.first() == Some(&1) { 20 } else { 12 })
 }
 
+// plik z sieci: 2^17 próbek to ~73 min obrazu przy 30 kl./s; więcej rozdęłoby tablice ponad budżet pamięci
+const MAX_SAMPLES: usize = 1 << 17;
+const MAX_BOX: u64 = 32 << 20;
+
 /// Fragment danych: przesunięcie w pliku i liczba próbek.
 type Chunk = (u64, u32);
 /// Zmiana dziecka pudełka: `None` przerywa przepakowanie, `Some(None)` wycina dziecko, `Some(Some(b))` wstawia `b`.
@@ -131,6 +135,9 @@ fn samples(moov: &[u8], moofs: &[(u64, Vec<u8>)]) -> Option<(Vec<Sample>, Vec<Ch
                     p += 4;
                 }
                 let mut total = 0u64;
+                if out.len() + n as usize > MAX_SAMPLES {
+                    return None;
+                }
                 for i in 0..n {
                     let mut s = (
                         dur,
@@ -317,10 +324,17 @@ pub fn defragment(path: &Path) -> io::Result<bool> {
             }
             s => (8, s as u64),
         };
-        if size < head || at + size > len {
+        // pętla pilnuje len - at >= 8, więc odejmowanie nie przekręci się jak dodawanie przy rozmiarze z pliku
+        if size < head || size > len - at {
             return Ok(false);
         }
-        top.push((at, head, size, kind));
+        // moov i moof idą do pamięci w całości, reszta zostaje tylko jako miejsce w pliku
+        if matches!(&kind, b"moov" | b"moof") && size > MAX_BOX {
+            return Ok(false);
+        }
+        if matches!(&kind, b"moov" | b"moof" | b"sidx" | b"mfra") {
+            top.push((at, head, size, kind));
+        }
         at += size;
     }
     let mut read = |at: u64, head: u64, size: u64| -> io::Result<Vec<u8>> {
@@ -443,6 +457,21 @@ mod tests {
             file.extend(bx(b"mdat", &vec![7u8; (sizes[0] + sizes[1]) as usize]));
         }
         file
+    }
+
+    #[test]
+    fn box_size_from_a_hostile_file_cannot_wrap_or_loop() {
+        let path =
+            std::env::temp_dir().join(format!("zenith-remux-wrap-{}.mp4", std::process::id()));
+        // largesize 2^64 - 8 po boksie 8 B dawało at + size = 0 i skan od nowa w kółko
+        let mut file = bx(b"ftyp", &[]);
+        file.extend_from_slice(&1u32.to_be_bytes());
+        file.extend_from_slice(b"moof");
+        file.extend_from_slice(&(u64::MAX - 7).to_be_bytes());
+        std::fs::write(&path, file).unwrap();
+        let fixed = defragment(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(!fixed);
     }
 
     #[test]

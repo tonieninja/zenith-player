@@ -36,14 +36,15 @@ fn list() -> Vec<Value> {
         if stale && !st.loading {
             st.loading = true;
             drop(st);
-            run(|| Ok(zp::user_plugins::list()));
+            run(false, || Ok(zp::user_plugins::list()));
         }
     });
     ST.with(|st| st.borrow().list.clone().unwrap_or_default())
 }
 
 // komunikaty z Rusta (np. błędy manifest.json) są dla autora wtyczki, więc idą w całości po przetłumaczonym wstępie
-fn run<T: serde::Serialize + Send + 'static>(job: impl FnOnce() -> Result<Vec<T>, String> + Send + 'static) {
+// samo odświeżenie spisu co 5 s nie kasuje błędu ostatniej czynności (jak w oknie WebView)
+fn run<T: serde::Serialize + Send + 'static>(action: bool, job: impl FnOnce() -> Result<Vec<T>, String> + Send + 'static) {
     zp::rt::spawn_blocking(move || {
         let got = job().map(|l| l.into_iter().filter_map(|p| serde_json::to_value(p).ok()).collect::<Vec<_>>());
         let _ = slint::invoke_from_event_loop(move || {
@@ -54,7 +55,9 @@ fn run<T: serde::Serialize + Send + 'static>(job: impl FnOnce() -> Result<Vec<T>
                 match got {
                     Ok(l) => {
                         st.list = Some(l);
-                        st.error.clear();
+                        if action {
+                            st.error.clear();
+                        }
                     }
                     Err(e) => {
                         st.list.get_or_insert_with(Vec::new);
@@ -162,7 +165,7 @@ pub fn press(id: &str) -> bool {
     if id == "user-plugins" {
         zp::rt::spawn_blocking(|| {
             if let Some(dir) = zp::pick_folder_blocking().filter(|d| !d.trim().is_empty()) {
-                let _ = slint::invoke_from_event_loop(move || run(move || zp::user_plugins::install(dir)));
+                let _ = slint::invoke_from_event_loop(move || run(true, move || zp::user_plugins::install(dir)));
             }
         });
         return true;
@@ -174,7 +177,7 @@ pub fn press(id: &str) -> bool {
     let armed = ST.with(|st| st.borrow().armed.as_ref().is_some_and(|a| a.0 == plugin));
     if armed {
         ST.with(|st| st.borrow_mut().armed = None);
-        run(move || zp::user_plugins::remove(plugin));
+        run(true, move || zp::user_plugins::remove(plugin));
         return true;
     }
     let token = ST.with(|st| {
@@ -203,14 +206,16 @@ pub fn toggle(id: &str) -> bool {
     let Some(plugin) = id.strip_prefix("user-plugin:") else {
         return false;
     };
+    // stan zmienia się od razu, więc szybki drugi klik wyłącza, zamiast drugi raz włączać
     let on = ST.with(|st| {
-        st.borrow()
-            .list
-            .as_ref()
-            .and_then(|l| l.iter().find(|p| p["id"].as_str() == Some(plugin)))
-            .is_some_and(|p| p["enabled"].as_bool() == Some(true))
+        let mut st = st.borrow_mut();
+        let p = st.list.as_mut().and_then(|l| l.iter_mut().find(|p| p["id"].as_str() == Some(plugin)));
+        let Some(p) = p else { return false };
+        let on = p["enabled"].as_bool() == Some(true);
+        p["enabled"] = Value::Bool(!on);
+        on
     });
     let plugin = plugin.to_string();
-    run(move || zp::user_plugins::set_enabled(plugin, !on));
+    run(true, move || zp::user_plugins::set_enabled(plugin, !on));
     true
 }

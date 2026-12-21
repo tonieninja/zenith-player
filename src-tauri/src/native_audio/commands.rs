@@ -1,5 +1,10 @@
 use super::*;
 
+/// Okno natywne po zapisie ustawień utworu: silnik czyta je z prefs i od razu stosuje do grających decków.
+pub fn song_tweaks_reload() {
+    zaudio_song_tweaks(tweaks_from_prefs());
+}
+
 /// Ustawienia wszystkich utworów naraz; okno wysyła je przy starcie i po każdej zmianie.
 #[tauri::command]
 pub fn zaudio_song_tweaks(songs: HashMap<String, SongTweak>) {

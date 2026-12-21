@@ -4,12 +4,14 @@ export { Theme }
 export { LyricTile, TextTile } from "tiles.slint";
 export { MiniWindow } from "mini.slint";
 export { LyricsWindow } from "overlay.slint";
-import { Menu, MenuItem, MenuLayer } from "menu.slint";
-export { Menu, MenuItem }
+import { Menu, MenuItem, MenuLayer, TrackCtx } from "menu.slint";
+export { Menu, MenuItem, TrackCtx }
 export { Tray } from "tray.slint";
 export { LoginHost } from "login.slint";
 import { Lic, LicenseLayer } from "license.slint";
 export { Lic }
+import { Form, FormField, FormPair, FormLayer } from "form.slint";
+export { Form, FormField, FormPair }
 import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "onboarding.slint";
 export { Onb, OnbChoice }
 import { Pm, PmList, PmTrack, PlaylistsLayer } from "playlists.slint";
@@ -285,6 +287,16 @@ export component AppWindow inherits Window {
     // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
     in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap;
+    // prostokąt listy podpowiedzi w px logicznych okna dla jej kopii nad warstwami wideo i tekstu
+    out property <length> sug-x: sug.absolute-position.x;
+    out property <length> sug-y: sug.absolute-position.y;
+    out property <length> sug-w: sug.width;
+    out property <length> sug-h: sug.visible ? sug.height : 0;
+    // wysokość listy jest znana dopiero po ułożeniu wierszy, więc kopia idzie za nią, a nie za modelem
+    callback sug-moved();
+    changed sug-h => { root.sug-moved(); }
+    changed sug-y => { root.sug-moved(); }
+    changed sug-w => { root.sug-moved(); }
     property <int> home-rev: Keys.home-rev;
     changed home-rev => { keys.focus(); }
     property <int> blur-rev: Find.blur-rev;
@@ -495,7 +507,7 @@ export component AppWindow inherits Window {
         }
         // .search-suggest: top 100% + 8 px, szerokość max(pole, min(420 px, 100vw − 24 px))
         sug := SuggestList {
-            visible: Find.open && Find.rows.length > 0;
+            visible: Find.open && Find.rows.length > 0 && !Theme.cinema;
             x: bar.search-x;
             y: bar.search-bottom + 8px;
             width: max(bar.search-w, min(420px, root.width - 24px));
@@ -545,6 +557,12 @@ export component AppWindow inherits Window {
         }
         // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
         if LibDlg.open: LibDialogLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if Form.open: FormLayer {
             x: 0;
             y: 0;
             width: root.width;

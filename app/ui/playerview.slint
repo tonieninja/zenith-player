@@ -2,7 +2,7 @@
 import { Theme } from "theme.slint";
 import { Now } from "player.slint";
 import { Tr, Nav } from "shell.slint";
-import { Menu } from "menu.slint";
+import { Menu, TrackCtx } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
 import { SkinButton, Bevel, Checker } from "skin.slint";
 import { StepSlider } from "effects.slint";
@@ -889,6 +889,7 @@ component Tab inherits Rectangle {
 component UpItem inherits Rectangle {
     in property <UpRow> item;
     callback clicked();
+    callback menu(length, length);
     height: 58px;
     border-radius: 10px * Theme.round;
     background: ta.has-hover ? Theme.ink-a(0.07) : transparent;
@@ -954,6 +955,11 @@ component UpItem inherits Rectangle {
     }
     ta := TouchArea {
         mouse-cursor: pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
         clicked => { root.clicked(); }
     }
 }
@@ -1182,6 +1188,11 @@ export component PlayerView inherits Rectangle {
                     border-color: #ffffff1a;
                 }
                 cover-ta := TouchArea {
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                            TrackCtx.open("now", 0, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                        }
+                    }
                     scroll-event(e) => {
                         let before = Now.volume;
                         Now.wheel-volume(e.delta-y, e.modifiers.shift);
@@ -1482,6 +1493,7 @@ export component PlayerView inherits Rectangle {
                 for r[i] in Playing.upnext: UpItem {
                     item: r;
                     clicked => { Playing.play-up(i); }
+                    menu(x, y) => { TrackCtx.open("up", i, 0, x, y); }
                 }
             }
         }
@@ -1607,6 +1619,7 @@ export component PlayerView inherits Rectangle {
                         y: parent.head-h + 2px;
                         item: r.item;
                         clicked => { Playing.play-related(i); }
+                        menu(x, y) => { TrackCtx.open("related", i, 0, x, y); }
                     }
                 }
                 if Playing.about != "": Rectangle {
