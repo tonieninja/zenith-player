@@ -17,6 +17,8 @@ pub mod covers;
 pub mod downloads;
 pub mod dropped;
 pub mod form;
+#[cfg(windows)]
+pub mod frames;
 
 pub fn filters_changed() {
     collection::refilter();

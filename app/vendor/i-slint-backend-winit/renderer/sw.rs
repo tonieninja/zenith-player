@@ -10,7 +10,8 @@ use i_slint_core::platform::PlatformError;
 use i_slint_core::renderer::DrawOutcome;
 pub use i_slint_renderer_software::SoftwareRenderer;
 use i_slint_renderer_software::{
-    PremultipliedRgbaColor, RepaintBufferType, TargetPixel, blend_argb, blend_argb_slice,
+    PremultipliedRgbaColor, RepaintBufferType, TargetPixel, blend_argb, blend_argb_over,
+    blend_argb_slice,
 };
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -72,6 +73,10 @@ impl TargetPixel for SoftBufferPixel {
         blend_argb_slice(bytemuck::cast_slice_mut(slice), color);
     }
 
+    fn blend_over(slice: &mut [Self], over: &[u32]) {
+        blend_argb_over(bytemuck::cast_slice_mut(slice), over);
+    }
+
     fn from_rgb(r: u8, g: u8, b: u8) -> Self {
         Self(0xff000000 | ((r as u32) << 16) | ((g as u32) << 8) | (b as u32))
     }
@@ -107,6 +112,54 @@ impl WinitSoftwareRenderer {
             _context: RefCell::new(None),
             surface: RefCell::new(None),
         }))
+    }
+}
+
+/// Zenith: kawałek bufora okna dla jednego wątku; `y0` to jego pierwszy wiersz.
+struct Rows<'a> {
+    buffer: &'a mut [SoftBufferPixel],
+    width: usize,
+    y0: usize,
+}
+
+impl i_slint_renderer_software::LineBufferProvider for Rows<'_> {
+    type TargetPixel = SoftBufferPixel;
+    fn process_line(
+        &mut self,
+        line: usize,
+        range: core::ops::Range<usize>,
+        render_fn: impl FnOnce(&mut [Self::TargetPixel]),
+    ) {
+        render_fn(&mut self.buffer[(line - self.y0) * self.width..][range]);
+    }
+}
+
+impl WinitSoftwareRenderer {
+    /// Zenith: duży obszar dzieli się na tyle części, ile jest wątków.
+    fn draw_rows(
+        &self,
+        buffer: &mut [SoftBufferPixel],
+        width: usize,
+    ) -> i_slint_renderer_software::PhysicalRegion {
+        let Some(frame) = self.renderer.prepare() else { return Default::default() };
+        let region = frame.region();
+        let area: usize = region.iter().map(|(_, s)| s.width as usize * s.height as usize).sum();
+        let top = region.iter().map(|(p, _)| p.y.max(0) as usize).min().unwrap_or(0);
+        let bottom = region.iter().map(|(p, s)| p.y.max(0) as usize + s.height as usize).max().unwrap_or(0);
+        let parts = if area < super::pool::WORTH { 1 } else { super::pool::threads() };
+        let rows = (bottom - top).div_ceil(parts).max(1);
+        let chunks = buffer[top * width..].chunks_mut(rows * width).take(parts).enumerate();
+        let chunks: Vec<_> = chunks
+            .map(|(n, buffer)| std::sync::Mutex::new(Rows { buffer, width, y0: top + n * rows }))
+            .collect();
+        let draw = |n: usize| {
+            if let Some(part) = chunks.get(n) {
+                let mut part = part.lock().unwrap_or_else(|p| p.into_inner());
+                frame.draw(part.y0..(part.y0 + rows).min(bottom), &mut *part);
+            }
+        };
+        super::pool::run(parts, &draw, || draw(0));
+        region
     }
 }
 
@@ -151,7 +204,7 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
         let region = if std::env::var_os("SLINT_LINE_BY_LINE").is_none() {
             let buffer: &mut [SoftBufferPixel] =
                 bytemuck::cast_slice_mut(target_buffer.deref_mut());
-            self.renderer.render(buffer, width.get() as usize)
+            self.draw_rows(buffer, width.get() as usize)
         } else {
             // SLINT_LINE_BY_LINE is set and this is a debug mode where we also render in a Rgb565Pixel
             struct FrameBuffer<'a> {
@@ -206,7 +259,13 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
         &self.renderer
     }
 
-    fn occluded(&self, _: bool) {
+    fn occluded(&self, hidden: bool) {
+        // Zenith: niewidoczne okno oddaje pasy i pamięć podręczną renderera
+        if hidden {
+            #[cfg(target_os = "windows")]
+            self.bands.take();
+            self.renderer.free_memory();
+        }
         // On X11 and Windows, the buffer is completely cleared when the window is hidden
         // and the buffer age doesn't respect that, so clean the partial rendering cache
         self.renderer.set_repaint_buffer_type(RepaintBufferType::NewBuffer);
@@ -244,6 +303,7 @@ impl super::WinitCompatibleRenderer for WinitSoftwareRenderer {
     fn suspend(&self) -> Result<(), PlatformError> {
         drop(self.surface.borrow_mut().take());
         drop(self._context.borrow_mut().take());
+        self.occluded(true);
         Ok(())
     }
 }
@@ -263,10 +323,12 @@ impl WinitSoftwareRenderer {
             return Err("Not a Win32 window".into());
         };
         let hwnd = windows::Win32::Foundation::HWND(win32.hwnd.get() as *mut core::ffi::c_void);
+        super::bands::meter(win32.hwnd.get(), super::bands::Stage::Begun);
         let size = (width.get(), height.get());
         let mut bands = self.bands.borrow_mut();
-        if bands.as_ref().map(|b| b.width()) != Some(size.0 as usize) {
-            *bands = super::bands::Bands::new(size.0 as usize);
+        let (w, h) = (size.0 as usize, size.1 as usize);
+        if !bands.as_ref().is_some_and(|b| b.fits(w, h)) {
+            *bands = super::bands::Bands::new(w, h);
         }
         let Some(bands) = bands.as_mut() else {
             return Err("Cannot create the band buffer".into());
@@ -282,9 +344,9 @@ impl WinitSoftwareRenderer {
             RepaintBufferType::NewBuffer
         });
         winit_window.pre_present_notify();
-        let mut frame = bands.frame(hwnd);
-        self.renderer.render_by_line(&mut frame);
-        drop(frame);
+        if let Some(frame) = self.renderer.prepare() {
+            bands.paint(hwnd, frame);
+        }
         self.drawn.set(Some(size));
         Ok(DrawOutcome::Success)
     }

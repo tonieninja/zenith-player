@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::pin::Pin;
 use std::ptr::NonNull;
 use std::rc::Weak;
+use std::time::Duration;
 
 use accesskit::{
     Action, ActionRequest, Live, Node, NodeId, Orientation, Role, Toggled, TreeId, TreeInfo,
@@ -26,6 +27,10 @@ use i_slint_core::{properties::PropertyTracker, window::WindowAdapter};
 use super::WinitWindowAdapter;
 use crate::SlintEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
+
+/// Zenith: przebudowa drzewa trwa do 18 ms w wątku okna, więc nie może wyprzedzać klatki, na którą czeka klikający.
+/// Mniej niż 100 ms, przez które NVDA czeka po strzałce na nowe miejsce kursora w tekście.
+const SETTLE: Duration = Duration::from_millis(40);
 
 /// The AccessKit adapter tries to keep the given window adapter's item tree in sync with accesskit's node tree.
 ///
@@ -98,7 +103,9 @@ impl AccessKitAdapter {
     ) {
         if matches!(event, winit::event::WindowEvent::Focused(_)) {
             self.global_property_tracker.set_dirty();
-            self.invoke_later(|self_cell, _| self_cell.borrow_mut().rebuild_tree_of_dirty_nodes());
+            self.invoke_later(Duration::ZERO, |self_cell, _| {
+                self_cell.borrow_mut().rebuild_tree_of_dirty_nodes()
+            });
         }
         self.inner.process_event(window, event);
     }
@@ -211,7 +218,7 @@ impl AccessKitAdapter {
         }
         self.pending_update = true;
 
-        self.invoke_later(|self_cell, win| {
+        self.invoke_later(SETTLE, |self_cell, win| {
             let mut self_ = self_cell.borrow_mut();
             let self_ = &mut *self_;
             self_.pending_update = false;
@@ -303,10 +310,11 @@ impl AccessKitAdapter {
 
     fn invoke_later(
         &self,
+        delay: Duration,
         callback: impl FnOnce(&std::cell::RefCell<Self>, Weak<WinitWindowAdapter>) + 'static,
     ) {
         let win = self.window_adapter_weak.clone();
-        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+        i_slint_core::timers::Timer::single_shot(delay, move || {
             WinitWindowAdapter::with_access_kit_adapter_from_weak_window_adapter(
                 win.clone(),
                 move |self_cell| callback(self_cell, win),
@@ -970,7 +978,7 @@ struct AccessibilityPropertyDirtyHandler {
 impl i_slint_core::properties::PropertyDirtyHandler for AccessibilityPropertyDirtyHandler {
     fn notify(self: Pin<&Self>) {
         let win = self.window_adapter_weak.clone();
-        i_slint_core::timers::Timer::single_shot(Default::default(), move || {
+        i_slint_core::timers::Timer::single_shot(SETTLE, move || {
             WinitWindowAdapter::with_access_kit_adapter_from_weak_window_adapter(
                 win,
                 |self_cell| {

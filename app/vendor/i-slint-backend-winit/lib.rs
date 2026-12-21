@@ -41,8 +41,6 @@ mod ios;
 #[cfg(target_os = "macos")]
 mod macos;
 mod touch_finger_id;
-#[cfg(target_os = "windows")]
-mod windows_settings;
 
 /// Re-export of the winit crate.
 pub use winit;
@@ -70,9 +68,12 @@ pub fn offscreen<R>(f: impl FnOnce() -> R) -> R {
 /// Zenith: powiększenie interfejsu mnoży skalę systemu (vendor/PATCHES.md).
 pub use winitwindowadapter::{set_zoom, zoom};
 
+#[cfg(target_os = "windows")]
+pub use frame_throttle::last_vblank;
+
 /// Zenith: lustra prostokątów okna dla warstw kompozytora (vendor/PATCHES.md).
 #[cfg(all(feature = "renderer-software", target_os = "windows"))]
-pub use renderer::bands::{mirror, mirror_take, mirror_with, on_mirror, translucent, translucent_window};
+pub use renderer::bands::{after_frame, each_frame, finish_frame, mirror, mirror_take, mirror_with, on_mirror, translucent, translucent_window, Stage};
 
 /// Internal type used by the winit backend for thread communication and window system updates.
 ///
@@ -146,12 +147,17 @@ mod renderer {
     // Zenith: pasy zamiast softbuffer na Windows (vendor/PATCHES.md)
     #[cfg(all(feature = "renderer-software", target_os = "windows"))]
     pub(crate) mod bands;
+    // Zenith: piksele dużych klatek na kilku wątkach
+    #[cfg(feature = "renderer-software")]
+    pub(crate) mod pool;
     #[cfg(feature = "renderer-vello")]
     pub(crate) mod vello;
 }
 
 #[cfg(enable_accesskit)]
 mod accesskit;
+#[cfg(all(target_os = "windows", enable_accesskit))]
+mod probe;
 #[cfg(muda)]
 mod muda;
 #[cfg(xdg_desktop_settings)]
@@ -956,8 +962,6 @@ impl i_slint_core::platform::Platform for Backend {
                     ),
                 ));
             }
-
-            ctx.set_motion_preference(windows_settings::motion_preference());
         }
     }
 
