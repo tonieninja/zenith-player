@@ -245,6 +245,8 @@ fn refresh(w: &AppWindow) -> Duration {
     });
     let shuffle = headless::plan_value("shuffle").as_bool().unwrap_or(false);
     set_if(now.get_shuffle() != shuffle, || now.set_shuffle(shuffle));
+    let mix = crate::play::mix(shuffle);
+    set_if(now.get_mix() != mix, || now.set_mix(mix));
     let mode = headless::plan_value("loopMode");
     let mode = mode
         .as_str()
@@ -314,6 +316,7 @@ pub fn on_action(a: &str) {
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
         "shuffle" => crate::play::toggle_shuffle(),
+        "shuffle-mix" => crate::play::press_shuffle(),
         j if j.starts_with("jump:") => {
             let by: f64 = j[5..].parse().unwrap_or(0.0);
             let snap = headless::shown_snapshot();

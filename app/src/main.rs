@@ -278,6 +278,7 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::brand::install(&window, &tokens);
     start_queue();
     zenith::queue::install(&window);
+    zenith::radio::install(&window);
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, quit);

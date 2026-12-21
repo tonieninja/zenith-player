@@ -38,11 +38,7 @@ pub(super) fn extend_radio() {
                 return;
             }
         };
-        let mut picked = smart_pick(&seed, found, &cfg);
-        let native = crate::native_audio::is_headless();
-        if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
-            picked = crate::innertube::without_explicit(picked).await;
-        }
+        let picked = filtered(&seed, found, &cfg).await;
         RADIO_BUSY.store(false, Ordering::SeqCst);
         let added = h(|h| {
             let (at, was_last) = append_radio(&mut h.plan, &mut h.queue_rev, &id, picked)?;
@@ -60,6 +56,22 @@ pub(super) fn extend_radio() {
             }
         }
     });
+}
+
+async fn filtered(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
+    let picked = smart_pick(seed, found, cfg);
+    let native = crate::native_audio::is_headless();
+    if cfg["hideExplicit"] == true || (native && crate::filters::hide_explicit()) {
+        return crate::innertube::without_explicit(picked).await;
+    }
+    picked
+}
+
+pub async fn similar_to(seed: Value, lang: String) -> Result<Vec<Value>, String> {
+    let cfg = serde_json::json!({ "lang": lang });
+    let id = seed["id"].as_str().unwrap_or_default();
+    let found = crate::innertube::radio_for(id, &cfg).await?;
+    Ok(filtered(&seed, found, &cfg).await)
 }
 
 pub(super) fn smart_pick(seed: &Value, found: Vec<Value>, cfg: &Value) -> Vec<Value> {
