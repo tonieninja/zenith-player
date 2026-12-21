@@ -143,6 +143,8 @@ mod local_tags;
 mod login_nav;
 pub mod lyrics;
 mod m3u;
+#[cfg(test)]
+mod mangled;
 pub mod marks;
 #[cfg(target_os = "linux")]
 mod mpris;
