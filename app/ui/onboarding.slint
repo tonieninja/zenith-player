@@ -12,10 +12,20 @@ export struct OnbChoice {
     value: string,
 }
 
+// cel wycieczki w px okna (data-tour w webie)
+export struct TourRect {
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+}
+
 export global Onb {
     in property <bool> open;
-    // 0 powitanie ze zgodą, 1 konfiguracja krok po kroku
-    in property <int> phase;
+    // 0 powitanie ze zgodą, 1 konfiguracja krok po kroku, 2 wycieczka po interfejsie
+    in-out property <int> phase;
+    // TOUR_TARGETS: wyszukiwarka, Start, Biblioteka, Dodatki, logowanie
+    in-out property <int> tour;
     in property <string> step;
     in property <int> index;
     in property <int> count;
@@ -30,6 +40,8 @@ export global Onb {
     callback sign-in();
     callback browser();
     callback taste();
+    callback tour-start();
+    callback move-music();
     callback toggle(string);
     callback crash();
     callback privacy();
@@ -366,6 +378,18 @@ export component OnboardingLayer inherits Rectangle {
                         text: Tr.get("biButton", Tr.rev);
                         clicked => { Onb.browser(); }
                     }
+                    if Onb.step == "import": OnbButton {
+                        kind: 1;
+                        text: Tr.get("moveChoose", Tr.rev);
+                        icon: @image-url("icons/list-music.svg");
+                        clicked => { Onb.move-music(); }
+                    }
+                    if Onb.step == "choices": OnbButton {
+                        kind: 1;
+                        text: Tr.get("onbTourCta", Tr.rev);
+                        icon: @image-url("icons/compass.svg");
+                        clicked => { Onb.tour-start(); }
+                    }
                     if Onb.step == "taste": OnbButton {
                         kind: 1;
                         text: Tr.get("tasteChoose", Tr.rev);
@@ -411,6 +435,154 @@ export component OnboardingLayer inherits Rectangle {
             skip-ta := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { Onb.finish(); }
+            }
+        }
+    }
+}
+
+// .onboarding-root.tour-mode: aplikacja pod spodem działa, klika się tylko karta
+export component TourLayer inherits Rectangle {
+    in property <TourRect> target;
+    in property <length> sidebar-w;
+    property <int> count: 5;
+    property <bool> last: Onb.tour >= count - 1;
+    // measureTourTarget: 8 px zapasu, nie bliżej niż 8 px od krawędzi okna
+    property <length> hx: max(8px, target.x - 8px);
+    property <length> hy: max(8px, target.y - 8px);
+    property <length> hw: target.w + 16px;
+    property <length> hh: target.h + 16px;
+    property <length> ring: max(root.width, root.height) * 2;
+    // cień 9999 px wokół dziury: obramowanie o grubości okna z promieniem wewnętrznym 12 px
+    if target.w > 2px && target.h > 2px: Rectangle {
+        x: root.hx - root.ring;
+        y: root.hy - root.ring;
+        width: root.hw + 2 * root.ring;
+        height: root.hh + 2 * root.ring;
+        border-width: root.ring;
+        border-radius: root.ring + 12px * Theme.round;
+        border-color: #06080e.with-alpha(0.78);
+    }
+    if target.w <= 2px || target.h <= 2px: Rectangle {
+        background: #06080e.with-alpha(0.78);
+    }
+    FocusScope {
+        width: 0;
+        height: 0;
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Onb.finish();
+                return accept;
+            }
+            reject
+        }
+    }
+    // .onboarding-tour-card.docked: 36% wysokości, na środku kolumny treści
+    card := Rectangle {
+        width: min(320px, root.width - 32px);
+        height: max(250px, body.preferred-height);
+        x: root.sidebar-w + (root.width - root.sidebar-w) / 2 - self.width / 2;
+        y: root.height * 36%;
+        border-radius: 16px * Theme.round;
+        background: Theme.raised.with-alpha(0.96);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.12);
+        drop-shadow-offset-y: 20px;
+        drop-shadow-blur: 50px;
+        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        TouchArea { }
+        body := VerticalLayout {
+            padding-top: 18px;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-bottom: 16px;
+            spacing: 0;
+            HorizontalLayout {
+                spacing: 8px;
+                padding-bottom: 10px;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: @image-url("icons/headphones.svg");
+                    colorize: Theme.text-secondary;
+                }
+                Text {
+                    text: Tr.get("onbTourLabel", Tr.rev);
+                    font-size: 12px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px * Theme.round;
+                    background: close.has-hover ? Theme.ink-a(0.06) : transparent;
+                    accessible-role: button;
+                    accessible-label: Tr.get("onbSkip", Tr.rev);
+                    accessible-action-default => { Onb.finish(); }
+                    Image {
+                        width: 18px;
+                        height: 18px;
+                        source: @image-url("icons/x.svg");
+                        colorize: close.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    }
+                    close := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Onb.finish(); }
+                    }
+                }
+            }
+            Text {
+                text: Tr.get(["tourSearchTitle", "tourHomeTitle", "tourLibraryTitle", "tourPluginsTitle", "tourLoginTitle"][Onb.tour], Tr.rev);
+                font-size: 17px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 8px; }
+            Text {
+                text: Tr.get(["tourSearchDesc", "tourHomeDesc", "tourLibraryDesc", "tourPluginsDesc", "tourLoginDesc"][Onb.tour], Tr.rev);
+                // min-height 4.8em, line-height 1.55
+                min-height: 13px * 4.8;
+                font-size: 13px;
+                line-height-factor: Theme.lhf(1.55);
+                color: Theme.text-secondary;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 12px; }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 8px;
+                padding-bottom: 14px;
+                for i in root.count: Rectangle {
+                    width: i == Onb.tour ? 22px : 8px;
+                    animate width { duration: 250ms; }
+                    height: 8px;
+                    border-radius: 4px;
+                    background: i == Onb.tour ? Theme.accent-1 : Theme.ink-a(0.2);
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 10px;
+                if Onb.tour > 0: OnbButton {
+                    kind: 2;
+                    text: Tr.get("onbBack", Tr.rev);
+                    clicked => { Onb.tour -= 1; }
+                }
+                OnbButton {
+                    text: Tr.get(root.last ? "onbDone" : "onbNext", Tr.rev);
+                    clicked => {
+                        if root.last {
+                            Onb.finish();
+                        } else {
+                            Onb.tour += 1;
+                        }
+                    }
+                }
             }
         }
     }

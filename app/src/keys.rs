@@ -432,7 +432,9 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
 
 /// Escape cofa o krok: zamyka szufladę kolejki, a z widoku odtwarzacza wraca na poprzednią stronę.
 fn escape(w: &AppWindow) -> bool {
-    if w.global::<Queue>().get_open() {
+    if crate::cinema::on() {
+        crate::cinema::toggle(w);
+    } else if w.global::<Queue>().get_open() {
         crate::queue::toggle(w);
     } else if w.global::<Nav>().get_tab() == "player" && !typing(w) {
         crate::playerview::toggle(w);
@@ -454,21 +456,36 @@ fn find(w: &AppWindow, here: bool) {
     k.set_find_rev(k.get_find_rev() + 1);
 }
 
-// shortcut: paleta poleceń daje na razie fokus wyszukiwarce; pełny ekran, mini okno, statystyki i lista skrótów
-// czekają na swoje okna natywne, a rozdziały na znaczniki rozdziałów w pasku postępu
+/// Akcje palety (bez palety i szukania, bo paleta sama szuka): id, podpis, podpis angielski, pierwszy skrót.
+pub fn palette_actions() -> Vec<(&'static str, String, String, String)> {
+    let en = zp::i18n::texts("en");
+    ACTIONS
+        .iter()
+        .zip(all())
+        .filter(|(a, _)| !matches!(a.id, "palette" | "search"))
+        .map(|(a, keys)| {
+            let key = label(a.id);
+            let combo = keys.first().map(|k| pretty(k)).unwrap_or_default();
+            (a.id, tr(key), en.find(key).unwrap_or_default().to_string(), combo)
+        })
+        .collect()
+}
+
 pub fn run(w: &AppWindow, id: &str) {
     match id {
         "toggle-play" | "next" | "prev" | "mute" | "cycle-loop" => crate::player::on_action(id),
         "toggle-shuffle" => crate::player::on_action("shuffle"),
         "queue" => crate::player::on_action("queue"),
         "seek-forward" | "seek-back" => zp::tray_action(id),
+        "next-chapter" | "prev-chapter" => crate::marks::jump(id == "next-chapter"),
         "volume-up" => crate::player::step_volume(0.05),
         "volume-down" => crate::player::step_volume(-0.05),
         "like" => crate::favorites::toggle(),
         "dislike" => crate::favorites::toggle_dislike(),
         "recognize" => zp::tray_action("recognize"),
         "search" => find(w, false),
-        "find" | "palette" => find(w, id == "find"),
+        "find" => find(w, true),
+        "palette" => crate::suggest::palette(w),
         "nav-back" => w.global::<Nav>().invoke_go("back".into()),
         "nav-forward" => w.global::<Nav>().invoke_go("forward".into()),
         "now-playing" => {
@@ -480,6 +497,11 @@ pub fn run(w: &AppWindow, id: &str) {
         "zoom-in" => crate::settings::zoom_by(w, 1),
         "zoom-out" => crate::settings::zoom_by(w, -1),
         "zoom-reset" => crate::settings::set_zoom(w, 1.0),
+        "fullscreen" => crate::cinema::toggle(w),
+        "nerd-stats" => crate::nerd::toggle(w),
+        "mini-player" => crate::settings::toggle_entry("mini-player"),
+        // WindowKeysSettings w ustawieniach zamiast osobnego okna: ta sama lista z edycją
+        "shortcuts" => w.global::<Nav>().invoke_go("settings:shortcuts:keyboard-shortcuts".into()),
         _ => {}
     }
 }

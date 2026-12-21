@@ -488,6 +488,19 @@ pub async fn playlist_import_link(
     fetch(&Http::net().ok_or("network")?, link).await
 }
 
+/// playlist_import_link dla okna natywnego: `{service, kind, id, name, tracks, total, partial}`.
+pub async fn playlist_import_link_native(url: String) -> Result<Value, String> {
+    if url.len() > 2048 {
+        return Err("unsupported".into());
+    }
+    let link = match classify(&url)? {
+        Link::Short(u) => resolve_short(u).await?,
+        link => link,
+    };
+    let list = fetch(&Http::net().ok_or("network")?, link).await?;
+    serde_json::to_value(list).map_err(|e| e.to_string())
+}
+
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkMeta {

@@ -15,7 +15,7 @@ use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache};
 
 /// LIBRARY_CATEGORIES: id, klucz podpisu i czy bez konta znika.
-const CATS: [(&str, &str, bool); 13] = [
+pub(crate) const CATS: [(&str, &str, bool); 13] = [
     ("landing", "libAll", false),
     ("playlists", "libPlaylists", false),
     ("favorites", "favs", false),
@@ -2123,14 +2123,27 @@ fn remove_picked(w: &AppWindow) {
     unpick(w);
 }
 
-/// „Dodaj do playlisty” zaznaczonych: kolekcje z tego komputera i nowa kolekcja.
-// shortcut: bez playlist z konta YouTube Music (addMissingTracks); dojdą z kontem w oknie natywnym
-fn add_menu(w: &AppWindow, anchor: [f32; 4]) {
+/// listTargets: edytowalne playlisty konta (tylko dla utworów z YouTube), kolekcje z tego komputera i nowa kolekcja.
+pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done: impl Fn(&AppWindow) + 'static) {
     let sh = shelf();
     let cols = ST.with(|s| s.borrow().collections.clone());
     let section: SharedString = tr("libCollections").into();
     let last = zp::prefs::value("zenith_last_playlist").unwrap_or_default();
-    let mut items: Vec<MenuItem> = cols
+    let online = tracks.iter().all(|t| crate::playerview::video_id(&s(t, "id")));
+    let yt: SharedString = "YouTube Music".into();
+    let mut items: Vec<MenuItem> = crate::sidebar::user_lists()
+        .iter()
+        .filter(|p| online && crate::playlists::editable_id(&s(p, "id")))
+        .map(|p| MenuItem {
+            key: s(p, "id").into(),
+            section: yt.clone(),
+            label: s(p, "title").into(),
+            hint: SharedString::new(),
+            mark: false,
+            danger: false,
+        })
+        .collect();
+    items.extend(cols
         .iter()
         .map(|c| {
             let folder = sh["folders"]
@@ -2148,8 +2161,7 @@ fn add_menu(w: &AppWindow, anchor: [f32; 4]) {
                 mark: false,
                 danger: false,
             }
-        })
-        .collect();
+        }));
     // lastFirst: ostatnio wybrana na początek
     if let Some(i) = items.iter().position(|x| x.key.as_str() == last) {
         let it = items.remove(i);
@@ -2163,24 +2175,63 @@ fn add_menu(w: &AppWindow, anchor: [f32; 4]) {
         mark: false,
         danger: false,
     });
-    crate::menu::open(w, "lib-add", anchor, items, |w, key| {
-        let (tracks, _) = picked_tracks();
+    let names: Vec<(String, String)> = items.iter().map(|i| (i.key.to_string(), i.label.to_string())).collect();
+    crate::menu::open(w, "lib-add", anchor, items, move |w, key| {
+        let tracks = tracks.clone();
         if key == "collection:new" {
             dialog_new(w, tracks);
             return;
         }
-        let Some(id) = key
-            .strip_prefix("collection:")
-            .and_then(|k| k.parse::<i64>().ok())
-        else {
-            return;
-        };
-        add_to_collection(id, collection_name(id), tracks, Some(key.to_string()));
-        unpick(w);
+        match key.strip_prefix("collection:").and_then(|k| k.parse::<i64>().ok()) {
+            Some(id) => add_to_collection(id, collection_name(id), tracks, Some(key.to_string())),
+            None => {
+                let name = names.iter().find(|n| n.0 == key).map(|n| n.1.clone()).unwrap_or_default();
+                add_to_playlist(key.to_string(), name, tracks.iter().map(|t| s(t, "id")).collect());
+            }
+        }
+        done(w);
     });
 }
 
-fn track_in(t: &Value) -> zp::LibTrackIn {
+/// addTracksToPlaylist: brakujące utwory na listę konta; jeden już obecny można dodać drugi raz.
+fn add_to_playlist(id: String, name: String, ids: Vec<String>) {
+    zp::prefs::put("zenith_last_playlist", &id);
+    let task = zp::rt::spawn(crate::playlists::add_missing(id.clone(), ids.clone()));
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        crate::sidebar::load_user();
+        match got {
+            Ok(0) if ids.len() == 1 => {
+                let again = move |_: &AppWindow| {
+                    let (id, ids) = (id.clone(), ids.clone());
+                    let task = zp::rt::spawn(crate::playlists::add_tracks(id, ids));
+                    let _ = slint::spawn_local(async move {
+                        let ok = task.await.is_ok_and(|r| r.is_ok());
+                        if !ok {
+                            toast::push(&tr("addToPlaylistFailed"), Tone::Error);
+                        }
+                    });
+                };
+                let text = tr("alreadyInPlaylist").replace("{name}", &name);
+                toast::push_action(&text, Tone::Info, 6000, &tr("addAnyway"), again);
+            }
+            Ok(0) => toast::push(&tr("alreadyInPlaylist").replace("{name}", &name), Tone::Info),
+            Ok(n) if ids.len() == 1 && n == 1 => {
+                toast::push(&tr("addedToPlaylist").replace("{name}", &name), Tone::Success)
+            }
+            Ok(n) => {
+                let text = tr("pmAdded").replace("{count}", &crate::queue::tracks_label(n)).replace("{name}", &name);
+                toast::push(&text, Tone::Success)
+            }
+            Err(e) => {
+                zp::diag::warn(format!("[native] dodanie do playlisty: {e}"));
+                toast::push(&tr("addToPlaylistFailed"), Tone::Error)
+            }
+        }
+    });
+}
+
+pub(crate) fn track_in(t: &Value) -> zp::LibTrackIn {
     let cover = [s(t, "coverSmall"), s(t, "cover")]
         .into_iter()
         .find(|c| !c.is_empty());
@@ -2685,7 +2736,7 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     lib.on_add_picked(move |x, y, ww, h| {
         if let Some(w) = weak.upgrade() {
-            add_menu(&w, [x, y, ww, h]);
+            add_menu(&w, [x, y, ww, h], picked_tracks().0, unpick);
         }
     });
     let weak = w.as_weak();

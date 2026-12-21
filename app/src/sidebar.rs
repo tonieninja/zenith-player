@@ -262,6 +262,7 @@ pub fn render(w: &AppWindow) {
         }
     }
     let pls = w.global::<Pls>();
+    pls.set_authed(zp::innertube::signed_in_native());
     pls.set_rows(ModelRc::new(VecModel::from(rows)));
     pls.set_n(n);
     pls.set_px(px);
@@ -305,6 +306,11 @@ fn fetch(url: String, px: u32) {
     });
 }
 
+/// Playlisty konta z ostatniego `load_user`; bez konta puste.
+pub fn user_lists() -> Vec<Value> {
+    ST.with(|s| s.borrow().user.clone())
+}
+
 /// getUserPlaylists: playlisty konta do paska; bez konta lista pusta.
 pub fn load_user() {
     zp::rt::spawn(async {
@@ -317,6 +323,12 @@ pub fn load_user() {
             with_window(render);
         });
     });
+}
+
+/// Listy z paska (konto, kolekcje) dla palety.
+pub fn all_lists() -> Vec<Value> {
+    let user = ST.with(|s| s.borrow().user.clone());
+    lists(&user, &library::collections())
 }
 
 fn find(id: &str) -> Option<Value> {
@@ -471,6 +483,7 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
 pub fn install(w: &AppWindow) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let pls = w.global::<Pls>();
+    pls.on_manage(crate::playlists::open);
     let weak = w.as_weak();
     pls.on_open(move |kind, id| {
         let Some(w) = weak.upgrade() else { return };

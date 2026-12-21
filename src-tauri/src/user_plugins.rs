@@ -574,7 +574,12 @@ fn infos(root: &Path) -> Vec<PluginInfo> {
 #[tauri::command(async)]
 pub fn user_plugins_list(webview: tauri::Webview) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
-    Ok(root().map(|r| infos(&r)).unwrap_or_default())
+    Ok(list())
+}
+
+/// Wtyczki z folderu danych z błędem ładowania; okno natywne woła to w wątku poza oknem.
+pub fn list() -> Vec<PluginInfo> {
+    root().map(|r| infos(&r)).unwrap_or_default()
 }
 
 /// Kopiuje tylko manifest i plik główny; nowa albo zaktualizowana wtyczka startuje wyłączona,
@@ -585,6 +590,10 @@ pub fn user_plugins_install(
     path: String,
 ) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    install(path)
+}
+
+pub fn install(path: String) -> Result<Vec<PluginInfo>, String> {
     let src = PathBuf::from(path);
     let m = read_manifest(&src)?;
     let code = read_source(&src, &m)?;
@@ -619,6 +628,10 @@ pub fn user_plugins_set_enabled(
     on: bool,
 ) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    set_enabled(id, on)
+}
+
+pub fn set_enabled(id: String, on: bool) -> Result<Vec<PluginInfo>, String> {
     let root = root().ok_or("not ready")?;
     let _ops = lock(&OPS);
     if !installed(&root).iter().any(|m| m.id == id) {
@@ -639,6 +652,10 @@ pub fn user_plugins_set_enabled(
 #[tauri::command(async)]
 pub fn user_plugins_remove(webview: tauri::Webview, id: String) -> Result<Vec<PluginInfo>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    remove(id)
+}
+
+pub fn remove(id: String) -> Result<Vec<PluginInfo>, String> {
     let root = root().ok_or("not ready")?;
     let _ops = lock(&OPS);
     let m = installed(&root)

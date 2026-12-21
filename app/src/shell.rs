@@ -175,6 +175,24 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             crate::vocals::on_event(payload);
             true
         }
+        // useRelayCommands: Play Anywhere zgłasza wysłanie, brak odpowiedzi i rozjechany zegar
+        "zenith-relay" => {
+            let t = zp::i18n::current();
+            let device = payload["device"].as_str().unwrap_or("");
+            match payload["kind"].as_str().unwrap_or("") {
+                "sent" => crate::toast::push(&t.get("handoffSent").replace("{device}", device), crate::toast::Tone::Success),
+                "noanswer" => {
+                    crate::toast::push(&t.get("handoffNoAnswer").replace("{device}", device), crate::toast::Tone::Error)
+                }
+                "clock" => {
+                    let min = payload["minutes"].as_i64().unwrap_or(0).abs().to_string();
+                    crate::toast::push(&t.get("relayClockOff").replace("{min}", &min), crate::toast::Tone::Error)
+                }
+                "peers" => crate::settings::refresh(),
+                _ => {}
+            }
+            true
+        }
         // komendy pilota, których silnik nie wykona sam
         "zenith-api-cmd" => {
             crate::remote::command(w, payload);

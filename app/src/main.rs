@@ -252,11 +252,21 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::suggest::install(&window);
     zenith::comments::install(&window);
     zenith::lyricsview::install(&window);
+    zenith::vocals::install(&window);
     zenith::menu::install(&window);
     zenith::toast::install(&window);
     zenith::settings::install(&window);
     zenith::settings::install_license(&window);
     zenith::onboarding::install(&window);
+    zenith::playlists::install(&window);
+    zenith::mini::install(&window);
+    zenith::nerd::install(&window);
+    zenith::marks::install(&window);
+    zenith::overlay::install(&window);
+    zenith::cast::install(&window);
+    zenith::video::install(&window);
+    zenith::transfer::install(&window);
+    zenith::transfer::remind();
     zenith::settings::start_local_api();
     zenith::remote::boot();
     zenith::library::install(&window);
@@ -268,7 +278,12 @@ fn main() -> Result<(), slint::PlatformError> {
         .or_else(|| zenith_player_lib::prefs::value("zenith_start_page"))
         .filter(|v| v != "auto" && v != "home")
     {
-        window.global::<zenith::ui::Nav>().invoke_go(view.into());
+        match view.strip_prefix("playlists") {
+            Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
+            None if view == "move" => zenith::transfer::open_move(None),
+            None if view == "onboarding" => zenith::onboarding::replay(),
+            None => window.global::<zenith::ui::Nav>().invoke_go(view.into()),
+        }
     }
     zenith::brand::install(&window, &tokens);
     start_queue();

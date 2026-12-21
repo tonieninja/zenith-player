@@ -35,7 +35,8 @@ use parse::{
     PlaylistEntry, PlaylistHead, RadioChip, Section, Suggestions, TastePick, Track, UPLOADED_ALBUM,
 };
 
-pub use find::{search_filter_native, search_page_native, suggestions_native};
+pub(crate) use find::similarity;
+pub use find::{find_on_youtube_native, search_filter_native, search_page_native, suggestions_native, video_twin_native};
 pub use native::*;
 pub use parse::UPLOADED_TYPE;
 
@@ -813,7 +814,7 @@ pub async fn ytm_related(
 
 #[derive(Serialize, Default, Debug)]
 pub struct SearchPage {
-    sections: Vec<Section>,
+    pub(crate) sections: Vec<Section>,
     chips: Vec<Chip>,
     next: Option<String>,
 }

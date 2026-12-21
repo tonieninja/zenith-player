@@ -674,6 +674,50 @@ pub fn reorder_queue(queue: Vec<Value>, i: usize) {
 }
 
 /// Okno natywne przeskakuje do utworu `i` obecnej kolejki (lista „Następne”).
+/// Grający utwór w innej wersji (teledysk zamiast piosenki i z powrotem); nowa wersja startuje od sekundy `at`.
+pub fn swap_current(track: Value, at: f64) {
+    let (i, rev) = h(|h| (index(&h.plan), h.queue_rev));
+    let edit = QueueEdit {
+        base: rev,
+        full: false,
+        start: i,
+        delete: 1,
+        insert: vec![track],
+        index: Some(i),
+    };
+    if edit_queue(edit).is_err() {
+        return;
+    }
+    let playing = !snapshot().paused;
+    manual();
+    let manual_at = MANUAL.load(Ordering::SeqCst);
+    spawn_once(async move {
+        if !resume_at(i, at.max(0.0), manual_at).await {
+            start_index(i, 0.0, None).await;
+        }
+        if !playing {
+            run_cmd(Cmd::Pause);
+        }
+        save_state();
+        announce(!snapshot().paused);
+    });
+}
+
+/// Karaoke podmienia źródło dopiero przy otwarciu, więc grający utwór otwiera się od nowa w tym samym miejscu.
+pub fn reopen() {
+    let s = snapshot();
+    if !s.has_source || s.src.is_empty() {
+        return;
+    }
+    run_cmd(Cmd::SetSrc { url: s.src });
+    run_cmd(Cmd::Seek { t: s.t });
+    if !s.paused {
+        crate::rt::spawn(async {
+            let _ = play().await;
+        });
+    }
+}
+
 pub fn jump(i: usize) {
     manual();
     play_at(i);

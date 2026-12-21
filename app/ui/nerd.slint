@@ -1,0 +1,83 @@
+// Statystyki dla dociekliwych (NerdStats.tsx, .nerd-stats w playerBar.css): Shift+I, co sekundę z silnika.
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+
+export struct NerdRow {
+    k: string,
+    v: string,
+}
+
+export global Nerd {
+    in-out property <bool> open;
+    in property <[NerdRow]> rows;
+    // wysokość panelu: Rust kopiuje go nad warstwy kompozytora (szyna tekstu, teledysk)
+    in-out property <length> h;
+    callback close();
+}
+
+// 300 px, padding 10/12, 11px/1.5 monospace, tło --bg z kryciem 0,86
+export component NerdPanel inherits Rectangle {
+    width: 300px;
+    height: col.preferred-height;
+    init => { Nerd.h = self.height; }
+    changed height => { Nerd.h = self.height; }
+    border-radius: 12px * Theme.round;
+    background: Theme.bg.with-alpha(0.86);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    col := VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        HorizontalLayout {
+            padding-bottom: 6px;
+            Text {
+                text: Tr.get("nerdStats", Tr.rev);
+                font-family: "Consolas";
+                font-size: 11px;
+                font-weight: 700;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 6px * Theme.round;
+                background: xa.has-hover ? Theme.ink-a(0.1) : transparent;
+                Image {
+                    source: @image-url("icons/x.svg");
+                    width: 14px;
+                    height: 14px;
+                    colorize: xa.has-hover ? Theme.text-primary : Theme.text-muted;
+                }
+                xa := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Nerd.close(); }
+                }
+            }
+        }
+        for r in Nerd.rows: HorizontalLayout {
+            spacing: 12px;
+            min-height: 16.5px;
+            Text {
+                text: r.k;
+                font-family: "Consolas";
+                font-size: 11px;
+                color: Theme.text-muted;
+                horizontal-stretch: 0;
+                vertical-alignment: center;
+            }
+            Text {
+                text: r.v;
+                font-family: "Consolas";
+                font-size: 11px;
+                color: Theme.text-secondary;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

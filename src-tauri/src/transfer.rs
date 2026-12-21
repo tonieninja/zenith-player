@@ -198,6 +198,11 @@ pub async fn spotify_file_lists(
     work.await.map_err(|e| e.to_string())?
 }
 
+/// Listy z pliku wybranego w oknie natywnym (eksport danych Spotify: zip, json albo csv).
+pub fn file_lists_native(path: PathBuf) -> Result<Value, String> {
+    serde_json::to_value(read(&path)?).map_err(|e| e.to_string())
+}
+
 fn progress_file() -> Result<PathBuf, String> {
     let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
     Ok(dir.join("transfer.json"))

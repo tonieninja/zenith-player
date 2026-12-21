@@ -3,7 +3,7 @@
 use crate::toast::Tone;
 use crate::ui::{SetItem, SetRow};
 use serde_json::Value;
-use slint::{Image, ModelRc, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, VecModel};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
 use zenith_player_lib::{self as zp, prefs};
@@ -42,6 +42,8 @@ thread_local! {
     #[cfg(not(target_os = "linux"))]
     static OPENING: Cell<bool> = const { Cell::new(false) };
     static ERROR: RefCell<String> = RefCell::default();
+    // ChannelDialog jako lista pod wierszem „Zmień kanał”; None, dopóki nikt jej nie otworzył
+    static CHANNELS: RefCell<Option<Channels>> = const { RefCell::new(None) };
 }
 
 fn tr(key: &str) -> String {
@@ -103,6 +105,7 @@ fn load_profile() {
 /// Po zmianie konta wszystko, co pochodzi z konta, wczytuje się od nowa.
 fn changed() {
     PROFILE.with(|s| *s.borrow_mut() = None);
+    CHANNELS.with(|c| *c.borrow_mut() = None);
     AVATAR.with(|a| *a.borrow_mut() = Image::default());
     zp::stream::clear_stream_cache();
     crate::home::load();
@@ -364,6 +367,140 @@ fn signed(from_window: bool) {
         close();
     }
     changed();
+    // biblioteka bywa na koncie marki, a logowanie wybiera zawsze główny kanał
+    channels_load(true);
+}
+
+// --- ChannelDialog ---
+
+#[derive(Clone)]
+enum Channels {
+    Loading,
+    Failed,
+    Ready(Vec<Value>),
+}
+
+/// `offer`: po zalogowaniu lista pokazuje się tylko przy kilku kanałach, razem z toastem prowadzącym do niej.
+fn channels_load(offer: bool) {
+    if !offer {
+        CHANNELS.with(|c| *c.borrow_mut() = Some(Channels::Loading));
+        crate::settings::refresh();
+    }
+    let task = zp::rt::spawn(zp::innertube::channels::account_channels_native());
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        let list: Vec<Value> = got
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        if offer {
+            if list.len() > 1 {
+                CHANNELS.with(|c| *c.borrow_mut() = Some(Channels::Ready(list)));
+                crate::toast::push_action(&tr("accountChannelsDesc"), Tone::Info, 15_000, &tr("accountChannels"), |w| {
+                    w.global::<crate::ui::Nav>().invoke_go("settings:account:google-account".into());
+                });
+            }
+            return;
+        }
+        let state = if list.is_empty() { Channels::Failed } else { Channels::Ready(list) };
+        CHANNELS.with(|c| *c.borrow_mut() = Some(state));
+        crate::settings::refresh();
+    });
+}
+
+fn channel_row() -> SetRow {
+    let state = CHANNELS.with(|c| c.borrow().clone());
+    let (desc, button, list) = match state {
+        None => (tr("accountChannelsDesc"), tr("accountChannels"), Vec::new()),
+        Some(Channels::Loading) => (tr("accountChannelsLoading"), tr("working"), Vec::new()),
+        Some(Channels::Failed) => (tr("accountChannelsFailed"), tr("retry"), Vec::new()),
+        Some(Channels::Ready(l)) => (
+            tr(if l.len() > 1 { "accountChannelsDesc" } else { "accountChannelsOne" }),
+            tr("accountChannels"),
+            l,
+        ),
+    };
+    // shortcut: bez awatarów kanałów (channel-avatar), sama nazwa, uchwyt i e-mail; do etapu 5
+    let items: Vec<SetItem> = list
+        .iter()
+        .map(|c| {
+            let sub: Vec<&str> = ["handle", "email"]
+                .iter()
+                .filter_map(|k| c[*k].as_str().filter(|s| !s.is_empty()))
+                .collect();
+            let active = c["active"].as_bool() == Some(true);
+            SetItem {
+                title: if active { format!("{} ✓", s(c, "name")) } else { s(c, "name") }.into(),
+                note: sub.join(" • ").into(),
+                button: if active { String::new() } else { tr("accountUse") }.into(),
+            }
+        })
+        .collect();
+    SetRow {
+        kind: 3,
+        name: tr("accountChannels").into(),
+        desc: desc.into(),
+        button: button.into(),
+        disabled: matches!(CHANNELS.with(|c| c.borrow().clone()), Some(Channels::Loading)),
+        items: ModelRc::new(VecModel::from(items)),
+        ..row("channel")
+    }
+}
+
+fn s(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or_default().to_string()
+}
+
+/// switchToChannel: kanał, którego Google nie przyjmie, wraca do poprzedniego.
+fn channel_pick(i: usize) {
+    let Some(Channels::Ready(list)) = CHANNELS.with(|c| c.borrow().clone()) else {
+        return;
+    };
+    let Some(to) = list.get(i).cloned() else {
+        return;
+    };
+    if to["active"].as_bool() == Some(true) {
+        return;
+    }
+    let who = |v: &Value| serde_json::from_value::<zp::Identity>(v.clone()).ok();
+    let from = list.iter().find(|c| c["active"].as_bool() == Some(true)).and_then(who);
+    let Some(target) = who(&to) else {
+        return;
+    };
+    CHANNELS.with(|c| *c.borrow_mut() = None);
+    let persist = remember();
+    let task = zp::rt::spawn(async move {
+        zp::account_use_channel(target, persist)?;
+        if zp::innertube::session_native().await == "in" {
+            return Ok(());
+        }
+        if let Some(from) = from {
+            let _ = zp::account_use_channel(from, persist);
+        }
+        Err("channel refused".to_string())
+    });
+    let name = s(&to, "name");
+    let _ = slint::spawn_local(async move {
+        match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(()) => {
+                changed();
+                crate::toast::push(&tr("accountSwitched").replace("{name}", &name), Tone::Success);
+            }
+            Err(e) => {
+                zp::diag::warn(format!("[native] switching channels: {e}"));
+                crate::toast::push(&tr("accountChannelFailed"), Tone::Error);
+                crate::settings::refresh();
+            }
+        }
+    });
+}
+
+pub fn channel_item(id: &str, i: usize) -> bool {
+    if id != "google-account:channel" {
+        return false;
+    }
+    channel_pick(i);
+    true
 }
 
 /// signOut: lista innych kont zostaje, profil okna logowania znika.
@@ -506,13 +643,17 @@ fn others(on: bool) -> Vec<zp::AccountInfo> {
         .collect()
 }
 
+/// Nazwa konta z profilu: menedżer playlist rozpoznaje po niej własne listy (ownerName).
+pub fn owner_name() -> Option<String> {
+    PROFILE.with(|p| p.borrow().as_ref().map(|p| p.name.clone())).filter(|n| !n.is_empty())
+}
+
 /// Bez konta i bez zapamiętanych kont panel powtarzałby tylko „Zaloguj się” z wiersza.
 pub fn has_panel() -> bool {
     signed_in() || !others(false).is_empty()
 }
 
-/// Panel konta: inne zapamiętane konta (przełącz, usuń z listy) i „Dodaj kolejne konto” jak menu na pasku.
-// shortcut: bez „Zmień kanał” (ChannelPicker), dojdzie z oknami dialogowymi w etapie 4
+/// Panel konta: inne zapamiętane konta (przełącz, usuń z listy), „Zmień kanał” i „Dodaj kolejne konto” jak menu na pasku.
 pub fn rows() -> Vec<SetRow> {
     let on = signed_in();
     let mut rows: Vec<SetRow> = others(on)
@@ -529,6 +670,7 @@ pub fn rows() -> Vec<SetRow> {
         })
         .collect();
     if on {
+        rows.push(channel_row());
         rows.push(SetRow {
             kind: 3,
             name: tr("accountAdd").into(),
@@ -595,6 +737,7 @@ pub fn press(id: &str, which: i32) -> bool {
         "google-account" => open(false),
         "google-account:add" => open(signed_in()),
         "browser-session" => browsers_open(),
+        "google-account:channel" => channels_load(false),
         _ => match id.strip_prefix("google-account:use:") {
             Some(acc) if which == 2 => {
                 if let Err(e) = zp::account_forget(acc, remember()) {

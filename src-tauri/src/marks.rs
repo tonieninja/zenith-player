@@ -5,15 +5,15 @@ use crate::player::{self, Client};
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Chapter {
-    t: f64,
-    title: String,
+    pub t: f64,
+    pub title: String,
 }
 
 /// Rozdziały z opisu i „najczęściej odtwarzane” (sekunda, 0..1) z tej samej odpowiedzi.
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct Marks {
-    chapters: Vec<Chapter>,
-    heat: Vec<(f64, f64)>,
+    pub chapters: Vec<Chapter>,
+    pub heat: Vec<(f64, f64)>,
 }
 
 const BAR: &str = "playerOverlays.playerOverlayRenderer.decoratedPlayerBarRenderer.decoratedPlayerBarRenderer.playerBar.multiMarkersPlayerBarRenderer.markersMap";

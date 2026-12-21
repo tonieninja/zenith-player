@@ -161,6 +161,10 @@ fn token_path() -> Option<std::path::PathBuf> {
 // brak pliku to „niepołączone”, a nieczytelny plik to błąd, którego okno nie może pokazać jako braku połączenia
 pub fn spotify_token_load(webview: tauri::Webview) -> Result<Option<String>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    token_read()
+}
+
+pub(crate) fn token_read() -> Result<Option<String>, String> {
     let p = token_path().ok_or("no app data dir")?;
     if !p.exists() {
         return Ok(None);
@@ -171,6 +175,10 @@ pub fn spotify_token_load(webview: tauri::Webview) -> Result<Option<String>, Str
 #[tauri::command(async)]
 pub fn spotify_token_save(webview: tauri::Webview, body: Option<String>) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
+    token_write(body)
+}
+
+pub(crate) fn token_write(body: Option<String>) -> Result<(), String> {
     let p = token_path().ok_or("no app data dir")?;
     match body {
         Some(b) => crate::secret_store::write_session(&p, &b),

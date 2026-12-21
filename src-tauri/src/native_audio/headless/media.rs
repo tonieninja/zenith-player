@@ -164,6 +164,17 @@ pub(super) fn media_meta(playing: bool) {
     );
 }
 
+/// Okno natywne zmieniło ustawienia Discorda: status od razu, a po wyłączeniu wtyczki znika z profilu.
+pub fn discord_refresh() {
+    if h(|h| h.plan["discordClientId"].is_string()) {
+        discord_presence(!snapshot().paused);
+    } else {
+        crate::rt::spawn(async {
+            let _ = crate::discord::discord_clear_presence().await;
+        });
+    }
+}
+
 pub(super) fn discord_presence(playing: bool) {
     let (cid, track, context) = h(|h| {
         (

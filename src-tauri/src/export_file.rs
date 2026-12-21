@@ -57,8 +57,108 @@ pub(crate) fn save(name: &str, ext: &str, contents: &[u8]) -> Result<String, Str
     Ok(path.display().to_string())
 }
 
+fn csv_cell(raw: &str) -> String {
+    // Excel i Calc liczą komórkę od =, +, -, @ albo tabulatora jako formułę, a tytuł pisze ktokolwiek
+    let s = if raw.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{raw}")
+    } else {
+        raw.to_string()
+    };
+    if s.contains(['"', ',', '\n', '\r']) {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s
+    }
+}
+
+fn text(e: &serde_json::Value, k: &str) -> String {
+    e[k].as_str().unwrap_or_default().to_string()
+}
+
+/// toCsv z playlistManager.ts: nagłówek z nazwą listy i jeden wiersz na utwór.
+pub fn playlist_csv(title: &str, entries: &[serde_json::Value]) -> String {
+    let mut out = format!("# {}\n", title.replace(['\r', '\n'], " "));
+    out.push_str("title,artist,album,duration_sec,youtube_url\n");
+    for e in entries {
+        let dur = e["durationSec"].as_f64().map(|d| d.to_string()).unwrap_or_default();
+        let url = format!("https://music.youtube.com/watch?v={}", text(e, "videoId"));
+        let row = [text(e, "title"), text(e, "artist"), text(e, "album"), dur, url];
+        out.push_str(&row.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+    }
+    out
+}
+
+/// toJson z playlistManager.ts; czas jak Date.toISOString.
+pub fn playlist_json(title: &str, entries: &[serde_json::Value]) -> String {
+    let t = time::OffsetDateTime::now_utc();
+    let at = format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        t.year(),
+        t.month() as u8,
+        t.day(),
+        t.hour(),
+        t.minute(),
+        t.second(),
+        t.millisecond()
+    );
+    let tracks: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "title": text(e, "title"),
+                "artist": text(e, "artist"),
+                "album": text(e, "album"),
+                "durationSec": e["durationSec"],
+                "videoId": text(e, "videoId"),
+            })
+        })
+        .collect();
+    let doc = serde_json::json!({ "title": title, "exportedAt": at, "tracks": tracks });
+    serde_json::to_string_pretty(&doc).unwrap_or_default()
+}
+
+/// exportPlaylist: wpisy playlisty (`videoId`, `title`, `artist`, `album`, `durationSec`) jako csv, json albo m3u
+/// w Pobranych; zwraca ścieżkę pliku.
+pub fn playlist_file(ext: &str, name: &str, entries: &[serde_json::Value]) -> Result<String, String> {
+    match ext {
+        "csv" => save(name, "csv", playlist_csv(name, entries).as_bytes()),
+        "json" => save(name, "json", playlist_json(name, entries).as_bytes()),
+        "m3u" => {
+            let tracks: Vec<crate::library::TrackIn> = entries
+                .iter()
+                .map(|e| crate::library::TrackIn {
+                    id: text(e, "videoId"),
+                    title: text(e, "title"),
+                    artist: text(e, "artist"),
+                    album: Some(text(e, "album")).filter(|a| !a.is_empty()),
+                    duration_sec: e["durationSec"].as_f64(),
+                    cover: None,
+                })
+                .collect();
+            crate::m3u::m3u_export(name.to_string(), tracks)
+        }
+        _ => Err("bad extension".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn playlist_csv_escapes_formulas_and_quotes() {
+        let rows = [serde_json::json!({ "videoId": "a1", "title": "=SUM(A1)", "artist": "Say \"hi\", ok",
+            "album": "", "durationSec": 61 })];
+        let csv = super::playlist_csv("Mix\nnight", &rows);
+        assert_eq!(
+            csv,
+            "# Mix night\ntitle,artist,album,duration_sec,youtube_url\n'=SUM(A1),\"Say \"\"hi\"\", ok\",,61,\
+             https://music.youtube.com/watch?v=a1\n"
+        );
+        let json: serde_json::Value = serde_json::from_str(&super::playlist_json("Mix", &rows)).unwrap();
+        assert_eq!(json["tracks"][0]["durationSec"], 61);
+        assert!(json["exportedAt"].as_str().unwrap().ends_with('Z'));
+    }
+
     #[test]
     fn names_are_safe() {
         assert_eq!(super::safe_name("Gym / Run: 2026?"), "Gym _ Run_ 2026_");

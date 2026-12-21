@@ -1085,6 +1085,10 @@ pub fn group_leave() -> RelayStatus {
 #[tauri::command]
 pub async fn relay_handoff_send(webview: tauri::Webview, to: String) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
+    handoff_send(to).await
+}
+
+pub async fn handoff_send(to: String) -> Result<(), String> {
     if !valid_peer_id(&to) {
         return Err("unknown device".into());
     }
@@ -1094,6 +1098,10 @@ pub async fn relay_handoff_send(webview: tauri::Webview, to: String) -> Result<(
 #[tauri::command]
 pub async fn relay_handoff_pull(webview: tauri::Webview, from: String) -> Result<(), String> {
     crate::auth_store::main_window_only(&webview)?;
+    handoff_pull(from).await
+}
+
+pub async fn handoff_pull(from: String) -> Result<(), String> {
     if !valid_peer_id(&from) {
         return Err("unknown device".into());
     }

@@ -78,7 +78,10 @@ export global Theme {
     // fjord i pixel zdejmują przyciskom unoszenie (transform: none)
     out property <bool> lifts: !fjord && !pixel;
     out property <float> round: coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
-    out property <length> titlebar-h: pixel ? 40px : 52px;
+    // .zenith-app.cinema: pełny ekran bez paska tytułu; idle chowa pasek odtwarzacza po 3 s bez ruchu
+    in property <bool> cinema;
+    in property <bool> idle;
+    out property <length> titlebar-h: cinema ? 0px : pixel ? 40px : 52px;
     out property <length> pill: fjord ? 4px : pixel ? 0px : 999px;
     // .titlebar-search: padding 8/4/5/3 px wokół pola 21 px, ramka 1 px (pixel bez ramki)
     out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;

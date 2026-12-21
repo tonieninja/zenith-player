@@ -32,7 +32,8 @@ export struct SetRow {
     desc: string,
     // .setting-tag przy nazwie, np. „Dźwięk” przy dodatku
     tag: string,
-    // 0 bez kontrolki, 1 przełącznik, 2 lista, 3 przyciski, 4 suwak, 5 pole tekstowe, 6 „Zawsze włączone”
+    // 0 bez kontrolki, 1 przełącznik, 2 lista, 3 przyciski, 4 suwak, 5 pole tekstowe, 6 „Zawsze włączone”,
+    // 12 przycisk i przełącznik (własna wtyczka: usuń i włącz)
     kind: int,
     on: bool,
     // lista: podpis wybranej opcji; suwak: wartość z jednostką; pole: tekst
@@ -820,15 +821,18 @@ component RowView inherits Rectangle {
             : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? min(200px, root.width * 45%) : btn.width)
                 + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w
             : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
-            : item.kind == 6 ? always.preferred-width : 0;
+            : item.kind == 6 ? always.preferred-width
+            : item.kind == 12 ? btn.width + 10px + 44px : 0;
         height: item.unavailable ? 0
             : item.kind == 1 ? 24px
             : item.kind == 2 ? sel.height
-            : item.kind == 3 ? btn.height
+            : item.kind == 3 || item.kind == 12 ? btn.height
             : item.kind == 4 ? 24px
             : item.kind == 5 ? Theme.lh(13px) + 20px
             : item.kind == 6 ? Theme.lh(12.5px) : 0;
-        if !item.unavailable && item.kind == 1: Switch {
+        if !item.unavailable && (item.kind == 1 || item.kind == 12): Switch {
+            x: parent.width - 44px;
+            y: (parent.height - 24px) / 2;
             on: item.on;
             toggled => { Settings.toggle(item.id); }
         }
@@ -857,8 +861,8 @@ component RowView inherits Rectangle {
             clicked => { Settings.press(item.id, 2); }
         }
         btn := RowButton {
-            visible: !item.unavailable && item.kind == 3;
-            x: parent.width - self.width;
+            visible: !item.unavailable && (item.kind == 3 || item.kind == 12);
+            x: item.kind == 12 ? 0 : parent.width - self.width;
             text: item.button;
             primary: item.primary;
             armed: item.armed;

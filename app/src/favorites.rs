@@ -307,6 +307,33 @@ pub fn toggle() {
     });
 }
 
+/// mergeFavoriteTracks: przeniesione polubione na początek listy, bez powtórek (przenoszenie bez konta).
+pub fn merge(tracks: &[Value]) {
+    let body = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.loaded {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        let fresh: Vec<Value> = tracks.iter().map(entry).collect();
+        let all = std::mem::take(&mut s.list);
+        s.list = fresh
+            .into_iter()
+            .chain(all)
+            .filter(|t| t["id"].as_str().is_some_and(|id| !id.is_empty() && seen.insert(id.to_string())))
+            .collect();
+        Some(serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default())
+    });
+    with_window(show);
+    crate::library::favorites_changed();
+    let Some(body) = body else { return };
+    zp::rt::spawn_blocking(move || {
+        if zp::prefs::favorites_save(body).is_err() {
+            let _ = slint::invoke_from_event_loop(|| toast::push(&tr("pmSaveFailed"), Tone::Error));
+        }
+    });
+}
+
 /// Ulubione zapisane na tym komputerze, od ostatnio dodanego (savedTracks).
 pub fn list() -> Vec<Value> {
     ST.with(|s| s.borrow().list.clone())

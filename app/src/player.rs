@@ -175,7 +175,7 @@ fn load_cover(url: String, px: u32) {
 }
 
 fn refresh(w: &AppWindow) -> Duration {
-    let snap = na::zaudio_snapshot();
+    let snap = headless::shown_snapshot();
     let now = w.global::<Now>();
     let track = headless::current_track();
     let id = track["id"].as_str().unwrap_or("").to_string();
@@ -228,6 +228,7 @@ fn refresh(w: &AppWindow) -> Duration {
     set_if(now.get_duration() != d as f32, || {
         now.set_duration(d as f32)
     });
+    crate::marks::sync(w, track["id"].as_str().unwrap_or(""), d);
     let time = clock(t);
     set_if(now.get_time_text() != time.as_str(), || {
         now.set_time_text(time.into())
@@ -266,6 +267,10 @@ fn refresh(w: &AppWindow) -> Duration {
     set_if(now.get_loop_mode() != mode, || {
         now.set_loop_mode(mode.into())
     });
+    crate::mini::refresh(w);
+    crate::overlay::refresh(w);
+    crate::video::sync();
+    crate::cinema::tick(w);
     next_tick(t, d, px as f64, playing)
 }
 
@@ -279,7 +284,7 @@ fn tick() {
     let mut wait = Duration::from_millis(500);
     with_window(|w| wait = refresh(w));
     // schowane okno nie rysuje, więc wystarczy rzadko sprawdzić, czy wróciło
-    if !crate::engine::visible() {
+    if !crate::engine::visible() && !crate::mini::shown() {
         wait = Duration::from_secs(1);
     }
     TICK.with(|t| t.start(TimerMode::SingleShot, wait, tick));
@@ -325,8 +330,8 @@ pub fn on_action(a: &str) {
         "toggle-player" => with_window(crate::playerview::toggle),
         "queue" => with_window(crate::queue::toggle),
         "shuffle" => crate::play::toggle_shuffle(),
-        // shortcut: efekty, minutnik, przesyłanie i mini okno
-        // przychodzą z portem tych widoków i logiki kolejki (etapy 1–2 w PLAN-SLINT.md)
+        "mini" => crate::settings::toggle_entry("mini-player"),
+        // shortcut: efekty, minutnik i przesyłanie przychodzą z portem tych widoków (etapy 1–2 w PLAN-SLINT.md)
         _ => {}
     }
     poke();
@@ -384,7 +389,7 @@ pub fn step_volume(by: f64) {
     set_volume(na::master_volume() + by, true);
 }
 
-fn set_volume(v: f64, commit: bool) {
+pub fn set_volume(v: f64, commit: bool) {
     let v = v.clamp(0.0, 1.0);
     if commit {
         headless::action(&format!("volume:{v}"));
@@ -423,12 +428,14 @@ pub fn install(w: &AppWindow, measuring: bool) {
         match id.as_str() {
             "sleep" => sleep_menu(&w, [x, y, wd, h]),
             "effects" => crate::effects::toggle(&w, [x, y, wd, h]),
+            "cast" => crate::cast::menu(&w, [x, y, wd, h]),
             _ => {}
         }
     });
     now.on_seek(|f| {
-        let d = na::zaudio_snapshot().d.unwrap_or(0.0);
-        headless::api_command(&serde_json::json!({ "cmd": "seek", "value": f as f64 * d }));
+        let d = headless::shown_snapshot().d.unwrap_or(0.0);
+        // action zna telewizor: przy castowaniu przewija tam, a nie lokalny silnik
+        headless::action(&format!("seek:{}", f as f64 * d));
         poke();
     });
     now.on_set_volume(|v, commit| set_volume(v as f64, commit));

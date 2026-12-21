@@ -834,6 +834,10 @@ pub fn accounts_use_channel(
     persist: bool,
 ) -> Result<(), String> {
     main_window_only(&webview)?;
+    use_channel_native(channel, persist)
+}
+
+pub fn use_channel_native(channel: Identity, persist: bool) -> Result<(), String> {
     if !channel.valid() {
         return Err("bad channel".into());
     }

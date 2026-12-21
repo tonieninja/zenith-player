@@ -21,6 +21,9 @@ export struct SuggestRow {
     icon: image,
     // .search-suggest-sep: kreska tam, gdzie podpowiedzi tekstowe przechodzą w pozycje
     sep: bool,
+    // paleta: nagłówek grupy nad pierwszym wierszem grupy i skrót akcji
+    group: string,
+    combo: string,
 }
 
 export global Find {
@@ -31,6 +34,7 @@ export global Find {
     in property <bool> can-recognize: true;
     in property <[SuggestRow]> rows;
     in property <bool> open;
+    in property <bool> palette-on;
     in-out property <int> active: -1;
     // zmiana zabiera fokus polu (klik obok listy, wybór pozycji)
     in property <int> blur-rev;
@@ -141,7 +145,7 @@ export component SearchBox inherits Rectangle {
                 color: Theme.text-primary;
                 selection-background-color: Theme.fade(Theme.accent-2, 0.4);
                 vertical-alignment: center;
-                accessible-label: Tr.get("searchPlaceholder", Tr.rev);
+                accessible-label: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
                 accepted => { Find.submit(self.text); }
                 edited => { Find.edited(self.text); }
                 changed has-focus => { Find.focused(self.has-focus); }
@@ -165,6 +169,9 @@ export component SearchBox inherits Rectangle {
                     if e.text == Key.Delete {
                         return Find.key("del") ? accept : reject;
                     }
+                    if e.text == Key.PageUp || e.text == Key.PageDown {
+                        return Find.key(e.text == Key.PageUp ? "pgup" : "pgdn") ? accept : reject;
+                    }
                     reject
                 }
             }
@@ -172,7 +179,7 @@ export component SearchBox inherits Rectangle {
                 y: -1px;
                 width: parent.width;
                 height: parent.height;
-                text: Tr.get("searchPlaceholder", Tr.rev);
+                text: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
                 font-size: 14px;
                 font-weight: Theme.fw-semi;
                 letter-spacing: 0.2px;
@@ -297,13 +304,41 @@ component SuggestItem inherits Rectangle {
             colorize: root.sel ? #ffffff : Theme.text-muted;
             image-fit: contain;
         }
-        if !root.media && root.entry.runs.length == 0: Text {
+        if !root.media && root.entry.runs.length == 0: VerticalLayout {
             horizontal-stretch: 1;
-            text: root.entry.text;
-            font-size: 14px;
-            color: root.sel ? #ffffff : Theme.text-secondary;
-            vertical-alignment: center;
-            overflow: elide;
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.entry.text;
+                font-size: 14px;
+                color: root.sel ? #ffffff : root.entry.kind == "cmd" ? Theme.text-primary : Theme.text-secondary;
+                overflow: elide;
+            }
+            if root.entry.sub != "": Text {
+                text: root.entry.sub;
+                font-size: 12px;
+                color: root.sel ? #ffffff : Theme.text-muted;
+                overflow: elide;
+            }
+        }
+        // .search-suggest-row kbd
+        if root.entry.combo != "": Rectangle {
+            width: combo.preferred-width + 14px + 2px;
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: combo.preferred-height + 4px + 2px;
+                border-radius: 6px * Theme.round;
+                border-width: 1px;
+                border-color: root.sel ? #ffffff : Theme.ink-a(0.14);
+                combo := Text {
+                    text: root.entry.combo;
+                    font-size: 11px;
+                    font-weight: Theme.fw-semi;
+                    color: root.sel ? #ffffff : Theme.text-secondary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
         }
         // <b> w podpowiedzi YouTube: dopisana część pogrubiona w kolorze tekstu głównego
         if !root.media && root.entry.runs.length > 0: Rectangle {
@@ -358,16 +393,39 @@ export component SuggestList inherits Rectangle {
     drop-shadow-color: skin == "pixel" || skin == "contrast" ? transparent
         : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
     TouchArea { }
-    Flickable {
+    // scrollIntoView({ block: 'nearest' }) wiersza wybranego klawiszami w długiej palecie
+    function reveal(top: length, h: length) {
+        if top + flick.content-y < 0 {
+            flick.content-y = -top;
+        } else if top + h + flick.content-y > flick.height {
+            flick.content-y = flick.height - top - h;
+        }
+    }
+    flick := Flickable {
         x: 1px;
         y: 1px;
         width: parent.width - 2px;
         height: parent.height - 2px;
-        viewport-height: list.preferred-height;
+        content-height: list.preferred-height;
         mouse-drag-pan-enabled: false;
         list := VerticalLayout {
             padding: 6px;
-            for r[i] in Find.rows: VerticalLayout {
+            for r[i] in Find.rows: row := VerticalLayout {
+                // .command-palette-group: padding 10px 10px 4px
+                if r.group != "": HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 10px;
+                    padding-bottom: 4px;
+                    Text {
+                        text: r.group;
+                        font-size: 12px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                        accessible-role: none;
+                    }
+                }
                 if r.sep: Rectangle {
                     height: 1px + 12px;
                     Rectangle {
@@ -380,6 +438,11 @@ export component SuggestList inherits Rectangle {
                 SuggestItem {
                     entry: r;
                     active: i == Find.active;
+                    changed active => {
+                        if self.active {
+                            root.reveal(row.y, self.y + self.height);
+                        }
+                    }
                     hovered => {
                         if Find.active != i {
                             Find.active = i;

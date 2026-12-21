@@ -2,14 +2,20 @@
 import { Theme } from "theme.slint";
 export { Theme }
 export { LyricTile, TextTile } from "tiles.slint";
+export { MiniWindow } from "mini.slint";
+export { LyricsWindow } from "overlay.slint";
 import { Menu, MenuItem, MenuLayer } from "menu.slint";
 export { Menu, MenuItem }
 export { Tray } from "tray.slint";
 export { LoginHost } from "login.slint";
 import { Lic, LicenseLayer } from "license.slint";
 export { Lic }
-import { Onb, OnbChoice, OnboardingLayer } from "onboarding.slint";
+import { Onb, OnbChoice, OnboardingLayer, TourLayer, TourRect } from "onboarding.slint";
 export { Onb, OnbChoice }
+import { Pm, PmList, PmTrack, PlaylistsLayer } from "playlists.slint";
+export { Pm, PmList, PmTrack }
+import { Mv, MvOffer, MvLine, MvOpt, MvDoubt, MoveLayer } from "move.slint";
+export { Mv, MvOffer, MvLine, MvOpt, MvDoubt }
 import { PlayerBar, Now } from "player.slint";
 import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
 import { Tr, Nav, Keys } from "shell.slint";
@@ -23,6 +29,8 @@ import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
 import { Toasts, ToastRow, ToastHost } from "toast.slint";
+import { Nerd, NerdRow, NerdPanel } from "nerd.slint";
+export { Nerd, NerdRow }
 import { EffectsPanel, Fx } from "effects.slint";
 import { SettingsView, Settings, SetRow, SetGroup, SetItem } from "settings.slint";
 import { LibraryView, Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, LibDialogLayer } from "library.slint";
@@ -132,6 +140,8 @@ component TitleBar inherits Rectangle {
     out property <length> search-w: search.width;
     out property <length> actions-x: actions.x + actions.padding-left;
     out property <length> max-x: maxbtn.x + controls.x + actions.x;
+    out property <TourRect> search-rect: { x: search.x, y: search.y, w: search.width, h: search.height };
+    out property <TourRect> login-rect: { x: login.absolute-position.x, y: login.absolute-position.y, w: login.width, h: login.height };
     callback minimize();
     callback toggle-maximize();
     callback close-window();
@@ -197,7 +207,7 @@ component TitleBar inherits Rectangle {
             pad-x: 9px;
             tip: "Private session";
         }
-        Pill {
+        login := Pill {
             y: (parent.height - self.height) / 2;
             icon: @image-url("icons/circle-user.svg");
             label: "Sign in";
@@ -271,7 +281,7 @@ export component AppWindow inherits Window {
     init => { Nav.icons = self.icons; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
-    in property <length> sidebar-w: icons ? 80px : clamp(self.width * 18%, 180px, 280px);
+    in property <length> sidebar-w: Theme.cinema ? 0px : icons ? 80px : clamp(self.width * 18%, 180px, 280px);
     // .player-bar z ramką --panel-gap pod spodem: ukryty panel systemu nie zasłania przycisków
     in property <length> panel-gap;
     in property <length> player-h: clamp(self.height * 9%, 80px, 108px) + root.panel-gap;
@@ -417,13 +427,15 @@ export component AppWindow inherits Window {
             x: root.sidebar-w;
             y: Theme.titlebar-h;
             width: root.width - root.sidebar-w;
-            height: root.height - Theme.titlebar-h - root.player-h;
+            // w trybie kinowym pasek odtwarzacza leży na widoku
+            height: root.height - Theme.titlebar-h - (Theme.cinema ? 0 : root.player-h);
             vw: root.width;
             vh: root.height;
             player-h: root.player-h;
         }
         // pixel: kolumny w szczelinach 4 px, pasek odtwarzacza w ścianie 2 px kolumny treści
-        Sidebar {
+        side := Sidebar {
+            visible: !Theme.cinema;
             x: root.gap;
             y: Theme.titlebar-h + root.gap;
             width: root.sidebar-w;
@@ -431,7 +443,11 @@ export component AppWindow inherits Window {
         }
         PlayerBar {
             x: root.sidebar-w + 2.5 * root.gap;
-            y: root.height - root.player-h - 1.5 * root.gap;
+            // .cinema.idle: pasek zjeżdża w dół i znika
+            y: root.height - root.player-h - 1.5 * root.gap + (Theme.idle ? root.player-h + 2 * root.gap : 0);
+            animate y { duration: 350ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+            opacity: Theme.idle ? 0 : 1;
+            animate opacity { duration: 350ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
             width: root.width - root.sidebar-w - 4 * root.gap;
             height: root.player-h - root.panel-gap;
             vw: root.width;
@@ -454,6 +470,7 @@ export component AppWindow inherits Window {
             bottom: root.player-h;
         }
         bar := TitleBar {
+            visible: !Theme.cinema;
             x: 0;
             y: 0;
             width: root.width;
@@ -463,6 +480,11 @@ export component AppWindow inherits Window {
             minimize => { root.minimize(); }
             toggle-maximize => { root.toggle-maximize(); }
             close-window => { root.close-window(); }
+        }
+        // .nerd-stats: 12 px pod paskiem tytułu, 16 px od prawej
+        if Nerd.open: NerdPanel {
+            x: root.width - self.width - 16px;
+            y: Theme.titlebar-h + 12px;
         }
         // .effects-panel: 10 px nad paskiem odtwarzacza, prawa krawędź 120 px za przyciskiem, ale w oknie
         fx := EffectsPanel {
@@ -479,8 +501,30 @@ export component AppWindow inherits Window {
             width: max(bar.search-w, min(420px, root.width - 24px));
             max-h: min(540px, root.height - Theme.titlebar-h - 24px);
         }
+        // glass-modal menedżera playlist pod menu, z którego biorą się listy sortowania, okładki i eksportu
+        if Pm.open: PlaylistsLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
         // .onboarding-root z-index 12000: pod menu (lista regionu i języka), oknami dialogowymi i toastami
-        if Onb.open: OnboardingLayer {
+        if Onb.open && Onb.phase < 2: OnboardingLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if Onb.open && Onb.phase == 2: TourLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+            sidebar-w: root.sidebar-w;
+            target: [bar.search-rect, side.home-rect, side.lib-rect, side.plug-rect, bar.login-rect][Onb.tour];
+        }
+        // „Przenieś muzykę” z kroku importu otwiera się nad powitaniem
+        if Mv.open: MoveLayer {
             x: 0;
             y: 0;
             width: root.width;

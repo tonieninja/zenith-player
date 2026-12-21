@@ -144,6 +144,12 @@ pub async fn account_channels(webview: Webview, lang: String) -> Result<Vec<Chan
     all(&Ctx::new(&webview, &lang)?).await
 }
 
+/// Kanały dla okna natywnego, w kształcie z `account_channels` (camelCase, identyfikator spłaszczony).
+pub async fn account_channels_native() -> Result<Value, String> {
+    let (ctx, _) = super::native::native()?;
+    serde_json::to_value(all(&ctx).await?).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::ctx;

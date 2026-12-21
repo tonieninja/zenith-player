@@ -137,11 +137,15 @@ pub fn install(w: &AppWindow) {
         headless::jump(index + 1 + i.max(0) as usize);
         crate::player::poke();
     });
-    // shortcut: playlisty, teledysk i tryb kinowy przyjdą z biblioteką (etap 2) i wideo (etap 4)
-    p.on_action(|a| {
-        if a == "save" {
-            crate::favorites::toggle();
-        }
+    p.on_add_to(|x, y, width, height| {
+        let track = headless::current_track();
+        with_window(|w| crate::library::add_menu(w, [x, y, width, height], vec![track], |_| {}));
+    });
+    p.on_action(|a| match a.as_str() {
+        "save" => crate::favorites::toggle(),
+        "video" | "audio" => crate::video::choose(a == "video"),
+        "cinema" => with_window(crate::cinema::toggle),
+        _ => {}
     });
 }
 
@@ -162,6 +166,7 @@ pub fn on_tick(w: &AppWindow, track: &Value) {
     if track_changed || queue_changed {
         ST.with(|s| s.borrow_mut().rev = rev);
         up_next(w);
+        crate::vocals::queue_changed();
     }
 }
 

@@ -34,6 +34,8 @@ export global Queue {
     callback unpick();
     callback pick-all();
     callback remove-picked();
+    // „Dodaj do playlisty” z paska zaznaczenia; kotwica menu w px okna
+    callback add-picked(length, length, length, length);
     // długość całej kolejki i wysokość treści listy; `rows` to tylko okno wokół widoku
     in property <int> count;
     in property <length> list-h;
@@ -186,9 +188,15 @@ component SelectionBar inherits Rectangle {
         label: Tr.get("pmSelectAll", Tr.rev);
         clicked => { Queue.pick-all(); }
     }
-    // shortcut: bez „Dodaj do playlisty”, bo okno natywne nie ma jeszcze listy playlist konta i kolekcji; dodać z biblioteką
-    BarButton {
+    add := BarButton {
         x: 6px;
+        y: 7px + 32px + 4px;
+        icon: @image-url("icons/list-plus.svg");
+        label: Tr.get("ctxAddToPlaylist", Tr.rev);
+        clicked => { Queue.add-picked(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+    }
+    BarButton {
+        x: add.x + add.width + 4px;
         y: 7px + 32px + 4px;
         icon: @image-url("icons/trash.svg");
         label: Tr.get("removeFromQueue", Tr.rev);

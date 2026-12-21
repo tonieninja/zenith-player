@@ -1,5 +1,6 @@
 // Pasek boczny 1:1 z src/components/shell/Sidebar.tsx i src/styles/sidebar.css.
 import { Theme } from "theme.slint";
+import { TourRect } from "onboarding.slint";
 import { Tr, Nav } from "shell.slint";
 import { Wall } from "skin.slint";
 
@@ -41,6 +42,9 @@ export global Pls {
     in property <length> px;
     // lista otwarta w Bibliotece („lib:3”), podświetlona w pasku
     in property <string> open-id;
+    // z kontem obok tytułu sekcji jest przycisk menedżera playlist (.section-title-action)
+    in property <bool> authed;
+    callback manage();
     callback open(string, string);
     callback menu(string, string, length, length, length, length);
 }
@@ -186,6 +190,9 @@ component NavItem inherits Rectangle {
 }
 
 export component Sidebar inherits Rectangle {
+    out property <TourRect> home-rect: { x: home.absolute-position.x, y: home.absolute-position.y, w: home.width, h: home.height };
+    out property <TourRect> lib-rect: { x: lib.absolute-position.x, y: lib.absolute-position.y, w: lib.width, h: lib.height };
+    out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: plug.height };
     property <string> skin: Theme.skin;
     property <bool> plain: skin == "" && Theme.glass == 0;
     // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; skórki mają płaskie --bar, pixel wklęsłe --bg
@@ -271,7 +278,7 @@ export component Sidebar inherits Rectangle {
                 clicked => { Nav.go("forward"); }
             }
         }
-        NavItem {
+        home := NavItem {
             icon: @image-url("icons/house.svg");
             label: Tr.get("home", Tr.rev);
             active: Nav.tab == "home";
@@ -295,7 +302,7 @@ export component Sidebar inherits Rectangle {
             active: Nav.tab == "recap";
             clicked => { Nav.go("recap"); }
         }
-        NavItem {
+        lib := NavItem {
             icon: @image-url("icons/library.svg");
             label: Tr.get("library", Tr.rev);
             active: Nav.tab == "library" && !Nav.in-favorites;
@@ -305,7 +312,9 @@ export component Sidebar inherits Rectangle {
         Rectangle { height: Nav.icons ? 24px - 3 * top.gap : 24px + 14px - 2 * top.gap; }
         if !Nav.icons: HorizontalLayout {
           padding-left: 14px;
+          padding-right: 8px;
           Text {
+            horizontal-stretch: 1;
             height: 15px;
             // coral i pixel bez wersalików i rozstrzelenia, coral w grubości 600
             text: skin == "coral" || skin == "pixel" ? Tr.get("playlistsTitle", Tr.rev) : Tr.get("playlistsTitle", Tr.rev).to-uppercase();
@@ -314,6 +323,26 @@ export component Sidebar inherits Rectangle {
             letter-spacing: skin == "coral" || skin == "pixel" ? 0 : 1.5px;
             color: Theme.text-muted;
             vertical-alignment: center;
+          }
+          if Pls.authed: Rectangle {
+            horizontal-stretch: 0;
+            y: (15px - 23px) / 2;
+            width: 23px;
+            height: 23px;
+            border-radius: 6px * Theme.round;
+            background: pm-ta.has-hover ? Theme.ink-a(0.08) : transparent;
+            Image {
+              width: 15px;
+              height: 15px;
+              source: @image-url("icons/settings-2.svg");
+              colorize: pm-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+            }
+            pm-ta := TouchArea {
+              mouse-cursor: pointer;
+              accessible-role: button;
+              accessible-label: Tr.get("pmOpen", Tr.rev);
+              clicked => { Pls.manage(); }
+            }
           }
         }
         // margines 12 pod tytułem i odstęp 4 px w sekcji playlist zamiast 6 px menu
@@ -391,7 +420,7 @@ export component Sidebar inherits Rectangle {
             label: Nav.icons ? Tr.get("sidebarExpand", Tr.rev) : Tr.get("sidebarCollapse", Tr.rev);
             clicked => { Nav.go("toggle-sidebar"); }
         }
-        NavItem {
+        plug := NavItem {
             framed: false;
             icon: @image-url("icons/puzzle.svg");
             label: Tr.get("plugins", Tr.rev);

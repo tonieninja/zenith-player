@@ -1,0 +1,224 @@
+// Statystyki dla dociekliwych jak NerdStats.tsx: co sekundę z silnika, póki panel otwarty i okno widać.
+use crate::ui::{AppWindow, Nerd, NerdRow};
+use serde_json::Value;
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use std::time::Duration;
+use zenith_player_lib::{self as zp};
+
+const DASH: &str = "—";
+
+thread_local! {
+    static TICK: Timer = Timer::default();
+}
+
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+fn khz(hz: f64) -> String {
+    format!("{:.1} kHz", hz / 1000.0)
+}
+
+/// nerdRows: pola silnika są tylko przy grającej talii; bez niej zostaje źródło, klient i itag.
+pub fn rows(s: &Value) -> Vec<(String, String)> {
+    let text = |k: &str| s[k].as_str().filter(|v| !v.is_empty()).unwrap_or(DASH).to_string();
+    let source = match s["source"].as_str() {
+        Some("stream") => tr("nerdSourceStream"),
+        Some("local") => tr("nerdSourceLocal"),
+        _ => DASH.into(),
+    };
+    let mut rows = vec![(tr("nerdSource"), source), (tr("nerdClient"), text("client")), ("itag".into(), text("itag"))];
+    let Some(out) = s["outputRate"].as_f64() else {
+        return rows;
+    };
+    let codec: Vec<&str> = [s["codec"].as_str(), s["mime"].as_str()].into_iter().flatten().filter(|v| !v.is_empty()).collect();
+    let sr = s["sampleRate"].as_f64().filter(|v| *v > 0.0);
+    let mode = tr(if s["exclusive"].as_bool() == Some(true) { "nerdExclusive" } else { "nerdShared" });
+    let output = match s["outputBits"].as_u64().filter(|b| *b > 0) {
+        Some(b) => {
+            let key = if s["outputFloat"].as_bool() == Some(true) { "nerdBitsFloat" } else { "nerdBits" };
+            format!("{mode} · {}", tr(key).replace("{n}", &b.to_string()))
+        }
+        None => mode,
+    };
+    let num = |k: &str| s[k].as_f64().filter(|v| *v > 0.0);
+    let mut buffer = format!("{:.1} s", s["bufferedSecs"].as_f64().unwrap_or(0.0));
+    if let Some(p) = s["downloadedPct"].as_f64() {
+        buffer += &format!(" · {}%", p.round());
+    }
+    rows.extend([
+        (tr("nerdCodec"), if codec.is_empty() { DASH.into() } else { codec.join(" · ") }),
+        (tr("nerdBitrate"), num("bitrateKbps").map_or(DASH.into(), |b| format!("{b} kb/s"))),
+        (
+            tr("nerdSampleRate"),
+            match sr {
+                None => DASH.into(),
+                Some(sr) if sr == out => khz(sr),
+                Some(sr) => format!("{} → {}", khz(sr), khz(out)),
+            },
+        ),
+        (tr("nerdOutput"), output),
+        (tr("nerdBitPerfect"), tr(if s["bitPerfect"].as_bool() == Some(true) { "nerdYes" } else { "nerdNo" })),
+        (tr("nerdChannels"), num("channels").map_or(DASH.into(), |c| c.to_string())),
+        (tr("nerdBuffer"), buffer),
+        (tr("nerdLatency"), num("latencyMs").map_or(DASH.into(), |l| format!("{} ms", l.round()))),
+        (tr("nerdUnderruns"), s["underruns"].as_u64().unwrap_or(0).to_string()),
+    ]);
+    rows
+}
+
+fn show(w: &AppWindow) {
+    // okno w zasobniku albo zminimalizowane nie musi pytać silnika
+    if !crate::engine::visible() {
+        return;
+    }
+    let got = rows(&zp::diag::nerd_stats_now());
+    let model: Vec<NerdRow> = got.into_iter().map(|(k, v)| NerdRow { k: k.into(), v: v.into() }).collect();
+    w.global::<Nerd>().set_rows(ModelRc::new(VecModel::from(model)));
+    #[cfg(windows)]
+    copy::sync(w);
+}
+
+/// Shift+I: panel wł./wył.
+pub fn toggle(w: &AppWindow) {
+    let open = !w.global::<Nerd>().get_open();
+    w.global::<Nerd>().set_open(open);
+    if !open {
+        TICK.with(Timer::stop);
+        #[cfg(windows)]
+        copy::sync(w);
+        return;
+    }
+    show(w);
+    let weak = w.as_weak();
+    TICK.with(|t| {
+        t.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+            if let Some(w) = weak.upgrade() {
+                show(&w);
+            }
+        })
+    });
+}
+
+pub fn install(w: &AppWindow) {
+    let weak = w.as_weak();
+    w.global::<Nerd>().on_close(move || {
+        if let Some(w) = weak.upgrade().filter(|w| w.global::<Nerd>().get_open()) {
+            toggle(&w);
+        }
+    });
+}
+
+/// Po klatce okna: nowe piksele panelu nad warstwami.
+pub fn frame() {
+    #[cfg(windows)]
+    copy::frame();
+}
+
+// Szyna tekstu i teledysk leżą nad oknem, więc panel wraca nad nie jako kopia swoich pikseli.
+#[cfg(windows)]
+mod copy {
+    use crate::layers::windows::{existing, shared, Node};
+    use crate::ui::{AppWindow, Nerd, Theme};
+    use slint::ComponentHandle;
+    use std::cell::RefCell;
+
+    // 1 menu, 2 toasty, 3–4 tryb kinowy
+    const ID: u32 = 5;
+
+    struct Copy {
+        owner: windows::Win32::Foundation::HWND,
+        group: Node,
+        rect: [usize; 4],
+        body: Option<(Node, usize, usize)>,
+        radius: f32,
+    }
+
+    thread_local! {
+        static C: RefCell<Option<Copy>> = const { RefCell::new(None) };
+    }
+
+    pub fn sync(w: &AppWindow) {
+        let nerd = w.global::<Nerd>();
+        let owner = crate::chrome::hwnd_of(w).filter(|_| nerd.get_open() && existing().is_some());
+        let Some(owner) = owner else {
+            if C.with(|c| c.borrow_mut().take()).is_some() {
+                if let Some(h) = crate::chrome::hwnd_of(w) {
+                    i_slint_backend_winit::mirror(ID, h.0 as isize, None);
+                }
+                existing().map(|c| c.commit());
+            }
+            return;
+        };
+        let k = w.window().scale_factor();
+        let width = w.window().size().width as f32;
+        let px = |v: f32| (v * k).round().max(0.0) as usize;
+        let top = w.global::<Theme>().get_titlebar_h() + 12.0;
+        let right = width - px(16.0) as f32;
+        let rect = [(right - 300.0 * k).max(0.0) as usize, px(top), right as usize, px(top + nerd.get_h())];
+        let radius = 12.0 * w.global::<Theme>().get_round() * k;
+        let res = C.with(|c| -> windows::core::Result<()> {
+            let mut c = c.borrow_mut();
+            if c.as_ref().is_some_and(|x| x.rect == rect) {
+                return Ok(());
+            }
+            let group = match c.take() {
+                Some(x) => x.group,
+                None => shared(owner)?.overlay()?,
+            };
+            i_slint_backend_winit::mirror(ID, owner.0 as isize, Some(rect));
+            *c = Some(Copy { owner, group, rect, body: None, radius });
+            w.window().request_redraw();
+            Ok(())
+        });
+        if let Err(e) = res {
+            zenith_player_lib::diag::warn(format!("[native] statystyki nad warstwami: {e}"));
+        }
+    }
+
+    pub fn frame() {
+        let Some((mut px, rw, rh)) = i_slint_backend_winit::mirror_take(ID) else { return };
+        C.with(|c| {
+            let mut c = c.borrow_mut();
+            let Some(x) = c.as_mut() else { return };
+            let Ok(comp) = shared(x.owner) else { return };
+            crate::menu::round_corners(&mut px, rw, rh, x.radius);
+            let res = match &x.body {
+                Some((node, w, h)) if (*w, *h) == (rw, rh) => node.update(&px, rw as i32, rh as i32),
+                _ => comp.layer(x.owner, Some(&x.group), &px, rw as i32, rh as i32).and_then(|node| {
+                    node.place(x.rect[0] as f32, x.rect[1] as f32)?;
+                    x.body = Some((node, rw, rh));
+                    Ok(())
+                }),
+            };
+            if let Err(e) = res.and_then(|_| comp.commit()) {
+                zenith_player_lib::diag::warn(format!("[native] statystyki nad warstwami: {e}"));
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    #[test]
+    fn stats_rows_follow_nerd_rows_from_the_web() {
+        // bez grającej talii: same pola adresu
+        let web = super::rows(&json!({ "source": "stream", "client": "WEB_REMIX", "itag": "251" }));
+        assert_eq!(web.len(), 3);
+        assert_eq!(web[2], ("itag".into(), "251".into()));
+        let s = json!({
+            "source": "local", "outputRate": 48000.0, "sampleRate": 44100.0, "codec": "opus", "mime": "audio/webm",
+            "bitrateKbps": 160, "channels": 2, "bufferedSecs": 1.25, "downloadedPct": 42.4, "latencyMs": 0, "underruns": 3
+        });
+        let r = super::rows(&s);
+        assert_eq!(r.len(), 12);
+        assert_eq!(r[1].1, "—");
+        assert_eq!(r[3].1, "opus · audio/webm");
+        assert_eq!(r[5].1, "44.1 kHz → 48.0 kHz");
+        assert_eq!(r[9].1, "1.2 s · 42%");
+        assert_eq!(r[10].1, "—");
+        assert_eq!(r[11].1, "3");
+    }
+}

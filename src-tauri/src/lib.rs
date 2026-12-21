@@ -7,6 +7,7 @@ mod autostart;
 mod backup;
 mod browser_cookies;
 mod cast;
+pub use cast::{cast_discover, connect_native as cast_connect, disconnect as cast_disconnect, live as cast_live, Device as CastDevice, Status as CastStatus};
 pub mod comments;
 pub mod cover_cache;
 mod crash;
@@ -41,7 +42,7 @@ pub use auth_store::{
     accounts_native as accounts, forget_native as account_forget, import_cookies as login_cookies,
     logout_native as logout, persist_native as session_persist, remember_native as account_remember,
     restore_native as session_restore, switch_native as account_switch, AccountInfo, LOGIN_PROFILE_DIR,
-    forget_ytm_session_file as forget_session_file,
+    forget_ytm_session_file as forget_session_file, use_channel_native as account_use_channel, Identity,
 };
 pub use proxy::url_text as proxy_url;
 pub use browser_cookies::{
@@ -53,12 +54,15 @@ pub use login_nav::{
 };
 pub use autostart::{autostart_get, autostart_set};
 pub use backup::{export_native as backup_export, import_native as backup_import};
+pub use export_file::playlist_file;
+pub use link_import::playlist_import_link_native;
+pub use transfer::{file_lists_native, transfer_load, transfer_save};
 pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use diag::Level as LogLevel;
 pub use downloads::{downloads_clear, downloads_delete, downloads_list, downloads_open_native};
 pub use known::db_known;
-pub use karaoke::{install_model as karaoke_install_native, remove_all as karaoke_remove_all, set_limit as karaoke_set_limit, status as karaoke_status_native, KaraokeStatus};
+pub use karaoke::{install_model as karaoke_install_native, remove_all as karaoke_remove_all, set as karaoke_set_native, set_limit as karaoke_set_limit, status as karaoke_status_native, Choice as KaraokeChoice, KaraokeStatus};
 pub use lastfm::{
     lastfm_begin_auth, lastfm_finish_auth, lastfm_logout, lastfm_set_keys, lastfm_set_service,
     lastfm_status, LastfmStatus,
@@ -99,7 +103,7 @@ mod local_tags;
 mod login_nav;
 pub mod lyrics;
 mod m3u;
-mod marks;
+pub mod marks;
 #[cfg(target_os = "linux")]
 mod mpris;
 pub mod native_audio;
@@ -121,6 +125,7 @@ mod recap;
 mod recognize;
 mod region;
 pub mod relay;
+mod remux;
 mod remote;
 mod remote_seal;
 mod renderer;
@@ -138,6 +143,7 @@ mod sleep_inhibit;
 mod smart;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
+pub mod spotify_api;
 mod spotify_auth;
 pub mod stream;
 mod stream_head;
@@ -150,7 +156,7 @@ pub use windows::glass as window_glass;
 mod takeout;
 mod thumbbar;
 mod transfer;
-mod user_plugins;
+pub mod user_plugins;
 mod vault;
 #[cfg(windows)]
 mod webview2_check;

@@ -558,7 +558,9 @@ async fn serve(
         .map(|v| v.to_string());
     let mut upstream = upstream;
     let mut attempt = 0usize;
-    let want = range.as_deref().and_then(parse_range);
+    // Media Foundation czyta od zera bez Range, a googlevideo urywa taką odpowiedź; cały plik idzie kawałkami z kodem 200
+    let whole = range.is_none();
+    let want = range.as_deref().and_then(parse_range).or(whole.then_some((0, None)));
     if let Some(head) = want
         .filter(|w| *w == (0, None))
         .and_then(|_| crate::stream_head::get(&upstream.url))
@@ -569,7 +571,7 @@ async fn serve(
             builder = builder.header(header::CONTENT_TYPE, v);
         }
         let span = (0, head.last, head.total - 1, head.total);
-        return chunked(builder, kind, (id, upstream, 0), span, head.stream());
+        return chunked(builder, kind, (id, upstream, 0, whole), span, head.stream());
     }
     let first = want.map(|(s, e)| format!("bytes={s}-{}", chunk_last(s, e)));
     let upstream_res = fetch_upstream(
@@ -582,7 +584,11 @@ async fn serve(
     .await?;
     let status = upstream_res.status();
     crate::mark(format!("proxy upstream headers {id} {}", status.as_u16()));
-    let mut builder = Response::builder().status(status);
+    let mut builder = Response::builder().status(if whole && status == StatusCode::PARTIAL_CONTENT {
+        StatusCode::OK
+    } else {
+        status
+    });
 
     let span = want
         .zip(content_range(&upstream_res))
@@ -606,7 +612,7 @@ async fn serve(
             header::CACHE_CONTROL,
         ]
     };
-    for key in copied {
+    for key in copied.iter().filter(|k| !whole || **k != header::CONTENT_RANGE) {
         if let Some(v) = upstream_res.headers().get(key) {
             builder = builder.header(key, v);
         }
@@ -621,14 +627,14 @@ async fn serve(
             .body(Body::from_stream(first))
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
     };
-    chunked(builder, kind, (id, upstream, attempt), span, first)
+    chunked(builder, kind, (id, upstream, attempt, whole), span, first)
 }
 
 /// Odpowiedź `start..=last`, z której `first` ma bajty do `got`, a resztę dobiera kawałkami.
 fn chunked(
     builder: axum::http::response::Builder,
     kind: Kind,
-    (id, upstream, attempt): (String, Upstream, usize),
+    (id, upstream, attempt, whole): (String, Upstream, usize, bool),
     (start, got, last, total): (u64, u64, u64, u64),
     first: impl futures_util::Stream<Item = std::io::Result<axum::body::Bytes>> + Send + 'static,
 ) -> Result<Response, StatusCode> {
@@ -661,13 +667,15 @@ fn chunked(
         },
     )
     .flatten();
+    let builder = if whole {
+        builder.status(StatusCode::OK)
+    } else {
+        builder
+            .status(StatusCode::PARTIAL_CONTENT)
+            .header(header::CONTENT_RANGE, format!("bytes {start}-{last}/{total}"))
+    };
     builder
-        .status(StatusCode::PARTIAL_CONTENT)
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-        .header(
-            header::CONTENT_RANGE,
-            format!("bytes {start}-{last}/{total}"),
-        )
         .header(header::CONTENT_LENGTH, last - start + 1)
         .body(Body::from_stream(first.chain(rest)))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -885,6 +893,18 @@ mod tests {
         assert_eq!(h(header::ACCESS_CONTROL_ALLOW_ORIGIN), Some("*"));
         let body = axum::body::to_bytes(r.into_body(), 100).await.unwrap();
         assert_eq!(body, "abcdef");
+        // bez Range: cały plik z kodem 200, bez Content-Range
+        let up = Upstream {
+            url: "https://a.googlevideo.com/whole".into(),
+            user_agent: "ua".into(),
+        };
+        let (tx, res) = crate::stream_head::tests::response("bytes 0-5/6");
+        crate::stream_head::keep(&up.url, res);
+        tx.send(Ok(b"abcdef".to_vec())).unwrap();
+        let r = serve("aaaaaaaaaaa".into(), up, HeaderMap::new(), Kind::Audio).await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(r.headers().get(header::CONTENT_RANGE).is_none());
+        assert_eq!(r.headers()[header::CONTENT_LENGTH], "6");
     }
 
     #[test]

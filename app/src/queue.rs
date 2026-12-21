@@ -238,6 +238,13 @@ pub fn install(w: &AppWindow) {
         unpick(false);
         remove(&gone);
     });
+    g.on_add_picked(|x, y, wd, h| {
+        with_window(|w| {
+            let idx: Vec<usize> = ST.with(|s| s.borrow().picked.keys().copied().collect());
+            let tracks = headless::with_queue(|q, _| idx.iter().filter_map(|i| q.get(*i).cloned()).collect());
+            crate::library::add_menu(w, [x, y, wd, h], tracks, |_| unpick(true));
+        })
+    });
     g.on_clear(clear);
     g.on_toggle_autoplay(|| {
         with_window(|w| {

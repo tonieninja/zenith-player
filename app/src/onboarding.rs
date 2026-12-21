@@ -1,5 +1,4 @@
 // Ekran startowy (Onboarding.tsx): powitanie ze zgodą i raportami o awariach (#84), potem kroki konfiguracji.
-// shortcut: bez wycieczki po interfejsie (TOUR_TARGETS) i przenoszenia muzyki w imporcie; dojdą w etapie 4
 use crate::ui::{AppWindow, Nav, OnbChoice};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
@@ -161,6 +160,15 @@ pub fn install(w: &AppWindow) {
         }
     });
     let weak = w.as_weak();
+    onb.on_tour_start(|| {
+        mark();
+        with_window(|w| {
+            let onb = w.global::<crate::ui::Onb>();
+            onb.set_tour(0);
+            onb.set_phase(2);
+        });
+    });
+    onb.on_move_music(|| crate::transfer::open_move(None));
     onb.on_taste(move || {
         if let Some(w) = weak.upgrade() {
             go(&w, "settings:account:music-taste");

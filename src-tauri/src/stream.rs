@@ -880,6 +880,31 @@ pub async fn zvideo_stream(
     Ok(stream_proxy::video_url(&key))
 }
 
+/// Teledysk zapisany do `path`: Media Foundation przegląda fMP4 skokami po całym pliku, co przez sieć urywa obraz.
+pub async fn zvideo_file(video_id: String, max_height: u32, path: std::path::PathBuf) -> Result<bool, String> {
+    use tokio::io::AsyncWriteExt;
+    let Some(url) = zvideo_stream(video_id, max_height, true, false).await? else {
+        return Ok(false);
+    };
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    let client = reqwest::Client::builder().no_proxy().build().map_err(|e| err(&e))?;
+    let mut res = client
+        .get(&url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|e| err(&e))?;
+    let mut file = tokio::fs::File::create(&path).await.map_err(|e| err(&e))?;
+    while let Some(chunk) = res.chunk().await.map_err(|e| err(&e))? {
+        file.write_all(&chunk).await.map_err(|e| err(&e))?;
+    }
+    file.flush().await.map_err(|e| err(&e))?;
+    drop(file);
+    let fixed = tokio::task::spawn_blocking(move || crate::remux::defragment(&path)).await.map_err(|e| err(&e))?;
+    fixed.map_err(|e| err(&e))?;
+    Ok(true)
+}
+
 pub async fn recover_video(key: &str, failed_url: &str) -> Option<stream_proxy::Upstream> {
     let (video_id, max_h) = key.split_once('/')?;
     let lock = resolve_lock(&format!("v:{video_id}"));

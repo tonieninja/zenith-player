@@ -1,0 +1,1177 @@
+// PlaylistManager.tsx i PlaylistManager.css: lista playlist z lewej, edycja wybranej z prawej
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Icon, Shimmer } from "feed.slint";
+
+export struct PmList {
+    id: string,
+    title: string,
+    sub: string,
+    // 0 polubione, 1 własna, 2 zapisana, 3 od YouTube (PlaylistKind)
+    kind: int,
+    cover: image,
+    has-cover: bool,
+    hue: float,
+    on: bool,
+    // miejsce na pełnej liście i położenie wiersza; Slint dostaje tylko wiersze przy widoku
+    at: int,
+    y: length,
+}
+
+export struct PmTrack {
+    key: string,
+    title: string,
+    artist: string,
+    album: string,
+    dur: string,
+    cover: image,
+    has-cover: bool,
+    hue: float,
+    sel: bool,
+    // wpis bez setVideoId YouTube nie przesuwa
+    drag: bool,
+    at: int,
+    y: length,
+}
+
+export global Pm {
+    in property <bool> open;
+    in property <[PmList]> lists;
+    in property <int> lists-count;
+    in property <bool> lists-ready;
+    in property <string> lists-empty;
+    in-out property <string> query;
+    in property <string> sort-label;
+    // 0 wszystkie, 1 własne, 2 zapisane, 3 polubione, 4 od YouTube
+    in property <int> kind;
+    in property <bool> busy;
+    in property <bool> active;
+    in property <string> title;
+    in property <string> stats;
+    in property <string> desc;
+    in property <bool> editable;
+    in property <int> akind;
+    in property <image> cover;
+    in property <bool> has-cover;
+    in property <[image]> mosaic;
+    in property <float> hue;
+    in-out property <string> form-title;
+    in-out property <string> form-desc;
+    in property <bool> has-privacy;
+    in property <string> privacy-label;
+    in property <bool> can-save;
+    // 0 gotowe, 1 ładowanie, 2 błąd
+    in property <int> state;
+    in property <bool> partial;
+    in property <bool> loaded;
+    in property <[PmTrack]> tracks;
+    in property <int> count;
+    in property <int> selected;
+    // „Zaznaczono: {n}” albo „Zaznacz wszystko”
+    in property <string> sel-label;
+    in-out property <int> drag-from: -1;
+    in-out property <int> drag-to: -1;
+    // .pm-dialog: potwierdzenie usunięcia playlisty
+    in property <bool> confirm;
+    in property <string> confirm-text;
+    // zmiana przewija listę utworów na górę (nowa playlista)
+    in property <int> top-rev;
+    callback close();
+    // Escape i klik obok: przy niezapisanych zmianach okno zostaje
+    callback dismiss();
+    callback confirm-yes();
+    callback confirm-no();
+    // przewinięcie list (góra widoku i jego wysokość): okładki ładują się tylko przy widocznych wierszach
+    callback scrolled(length, length);
+    callback side-scrolled(length, length);
+    callback searched();
+    callback kind-pick(int);
+    callback open-list(int);
+    callback back();
+    callback create();
+    callback import();
+    // przycisk z menu (sort, cover, invite, merge, export, privacy, add) i jego prostokąt w oknie
+    callback menu(string, length, length, length, length);
+    callback play-all();
+    callback duplicate();
+    callback delete();
+    callback edited();
+    callback save();
+    callback select-all(bool);
+    callback toggle(int);
+    callback play(int);
+    callback remove-selected();
+    callback clear-selection();
+    callback move(int, int);
+}
+
+// .pm-list i .pm-tracks z overflow-y: auto; pasek jak ::-webkit-scrollbar (8 px, kciuk 4 px, ink 14%, 28% na hover)
+export component PmScroll inherits Rectangle {
+    in property <length> content-h;
+    in property <int> rev;
+    callback scrolled(length, length);
+    changed rev => { fl.content-y = 0; }
+    fl := Flickable {
+        width: root.width;
+        height: root.height;
+        mouse-drag-pan-enabled: false;
+        content-width: root.width;
+        content-height: root.content-h;
+        changed content-y => { root.scrolled(-self.content-y, self.height); }
+        changed height => { root.scrolled(-self.content-y, self.height); }
+        @children
+    }
+    if fl.content-height > fl.height: Rectangle {
+        property <float> part: fl.height / fl.content-height;
+        x: root.width - 8px + 2px;
+        width: 4px;
+        height: max(24px, (fl.height - 4px) * part);
+        y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
+        border-radius: 2px;
+        background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
+        bar-ta := TouchArea {
+            x: -2px;
+            width: 8px;
+            property <length> grab;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.grab = self.mouse-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    fl.content-y = max(fl.height - fl.content-height, min(0, fl.content-y - (self.mouse-y - self.grab) / parent.part));
+                }
+            }
+        }
+    }
+}
+
+// .pm-btn, .pm-btn-small, .pm-btn-accent, .pm-btn-danger
+export component PmButton inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> has-icon: true;
+    in property <bool> accent;
+    in property <bool> danger;
+    in property <bool> small;
+    in property <bool> enabled: true;
+    in property <bool> chevron;
+    // podpis dla czytnika ekranu, gdy przycisk ma samą ikonę
+    in property <string> label;
+    callback clicked(length, length, length, length);
+    property <bool> hover: ta.has-hover && enabled;
+    property <length> fs: small ? 12px : 12.5px;
+    height: small ? 28px : 32px;
+    min-width: self.height;
+    horizontal-stretch: 0;
+    preferred-width: row.preferred-width + 2px;
+    border-radius: 9px * Theme.round;
+    border-width: accent ? 0 : 1px;
+    border-color: danger ? #ff78784d : Theme.ink-a(0.12);
+    background: accent ? (hover ? Theme.primary : Theme.ink-a(0.92)) : hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    opacity: enabled ? 1 : 0.45;
+    row := HorizontalLayout {
+        padding-left: root.text == "" ? 0 : (root.small ? 10px : 12px);
+        padding-right: self.padding-left;
+        spacing: 6px;
+        alignment: center;
+        if root.has-icon: Icon {
+            y: (parent.height - self.height) / 2;
+            size: root.small ? 14px : 15px;
+            source: root.icon;
+            colorize: lbl.color;
+        }
+        lbl := Text {
+            visible: root.text != "";
+            text: root.text;
+            font-size: root.fs;
+            font-weight: root.accent ? Theme.fw-semi : Theme.fw-medium;
+            color: root.accent ? Theme.on-primary : root.danger ? Theme.danger : Theme.text-strong;
+            vertical-alignment: center;
+        }
+        if root.chevron: Icon {
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: @image-url("icons/chevron-down.svg");
+            colorize: Theme.text-muted;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.label != "" ? root.label : root.text;
+        clicked => {
+            root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+}
+
+// PmCover: okładka, mozaika z 4 okładek albo gradient z odcieniem z nazwy i ikoną
+component PmCoverView inherits Rectangle {
+    in property <image> src;
+    in property <bool> has-src;
+    in property <[image]> mosaic;
+    in property <float> hue;
+    in property <bool> liked;
+    in property <length> icon: 18px;
+    // .pm-cover-ph: tło pod okładką, zanim się wczyta; daje też cień okładce w nagłówku
+    background: Theme.ink-a(0.06);
+    clip: true;
+    if root.has-src: Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.src;
+        image-fit: cover;
+    }
+    if !root.has-src && root.mosaic.length == 4: Rectangle {
+        for m[i] in root.mosaic: Image {
+            x: mod(i, 2) * parent.width / 2;
+            y: floor(i / 2) * parent.height / 2;
+            width: parent.width / 2;
+            height: parent.height / 2;
+            source: m;
+            image-fit: cover;
+        }
+    }
+    if !root.has-src && root.mosaic.length != 4: Rectangle {
+        // hsl(h 70% 58%) i hsl(h+48 65% 34%) z PmCover przeliczone na HSV
+        background: @linear-gradient(135deg, hsv(root.hue, 0.673, 0.874) 0%, hsv(mod(root.hue + 48, 360), 0.788, 0.561) 100%);
+        border-width: 1px;
+        border-color: #ffffff1f;
+        border-radius: root.border-radius;
+        Icon {
+            size: root.icon;
+            source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/list-music.svg");
+            colorize: #ffffffeb;
+        }
+    }
+}
+
+export component PmCheck inherits Rectangle {
+    in property <bool> on;
+    in property <bool> part;
+    in property <string> label;
+    callback toggled();
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border-width: on || part ? 0 : 1.5px;
+    border-color: Theme.ink-a(0.45);
+    background: on || part ? Theme.accent-2 : transparent;
+    if root.on: Icon {
+        size: 12px;
+        source: @image-url("icons/check.svg");
+        colorize: #ffffff;
+    }
+    if root.part && !root.on: Rectangle {
+        width: 8px;
+        height: 2px;
+        background: #ffffff;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: checkbox;
+        accessible-checked: root.on;
+        accessible-label: root.label;
+        clicked => { root.toggled(); }
+    }
+}
+
+export component PmField inherits Rectangle {
+    in property <string> label;
+    in property <bool> multi;
+    // wiersze pola wieloliniowego (textarea rows)
+    in property <int> lines: 2;
+    in-out property <string> value;
+    callback edited();
+    callback escape();
+    height: lbl.preferred-height + 4px + box.height;
+    lbl := Text {
+        x: 0;
+        y: 0;
+        text: root.label.to-uppercase();
+        font-size: 11px;
+        letter-spacing: 0.55px;
+        color: Theme.ink-a(0.55 + Theme.text-boost);
+    }
+    box := Rectangle {
+        y: lbl.preferred-height + 4px;
+        height: root.multi ? 7px + root.lines * Theme.lh(13.5px) + 7px + 2px : 7px + Theme.lh(13.5px) + 7px + 2px;
+        border-radius: 8px * Theme.round;
+        background: Theme.ink-a(0.05);
+        border-width: 1px;
+        border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
+        clip: true;
+        input := TextInput {
+            x: 10px;
+            y: 7px;
+            width: parent.width - 20px;
+            height: parent.height - 14px;
+            text <=> root.value;
+            single-line: !root.multi;
+            wrap: root.multi ? word-wrap : no-wrap;
+            font-size: 13.5px;
+            color: Theme.text-strong;
+            selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+            vertical-alignment: root.multi ? top : center;
+            accessible-label: root.label;
+            edited => { root.edited(); }
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    root.escape();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}
+
+// .pm-kind z kolorami .pm-kind-own i .pm-kind-liked
+component KindTag inherits Rectangle {
+    in property <int> kind;
+    in property <string> text;
+    width: t.preferred-width + 14px;
+    height: t.preferred-height + 4px;
+    border-radius: self.height / 2;
+    background: kind == 1 ? #78c8ff24 : kind == 0 ? #ff789624 : Theme.ink-a(0.06);
+    t := Text {
+        text: root.text.to-uppercase();
+        font-size: 10px;
+        letter-spacing: 0.6px;
+        color: root.kind == 1 ? #58b0f0.mix(Theme.text-strong, 0.65) : root.kind == 0 ? #ff5c86.mix(Theme.text-strong, 0.65)
+            : Theme.ink-a(0.6 + Theme.text-boost);
+    }
+}
+
+component PmEmpty inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> big;
+    VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        if root.big: HorizontalLayout {
+            alignment: center;
+            Icon {
+                size: 34px;
+                source: root.icon;
+                colorize: Theme.ink-a(0.5 + Theme.text-boost);
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.ink-a(0.5 + Theme.text-boost);
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}
+
+component Side inherits Rectangle {
+    pure function kind-name(k: int) -> string {
+        return k == 0 ? Tr.get("pmKindLiked", Tr.rev) : k == 1 ? Tr.get("pmKindOwn", Tr.rev)
+            : k == 2 ? Tr.get("pmKindSaved", Tr.rev) : Tr.get("pmKindGenerated", Tr.rev);
+    }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        // .pm-search
+        Rectangle {
+            height: 36px;
+            border-radius: 10px * Theme.round;
+            background: Theme.ink-a(0.05);
+            border-width: 1px;
+            border-color: search.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.08);
+            Icon {
+                x: 12px;
+                size: 15px;
+                source: @image-url("icons/search.svg");
+                colorize: Theme.ink-a(0.55 + Theme.text-boost);
+            }
+            search := TextInput {
+                x: 12px + 15px + 8px;
+                width: parent.width - self.x - 12px;
+                text <=> Pm.query;
+                single-line: true;
+                font-size: 13px;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+                selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+                accessible-label: Tr.get("pmSearch", Tr.rev);
+                edited => { Pm.searched(); }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        Pm.dismiss();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+            Text {
+                x: search.x;
+                visible: Pm.query == "";
+                text: Tr.get("pmSearch", Tr.rev);
+                font-size: 13px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PmButton {
+                horizontal-stretch: 1;
+                min-width: 0;
+                text: Pm.sort-label;
+                has-icon: false;
+                chevron: true;
+                clicked(x, y, w, h) => { Pm.menu("sort", x, y, w, h); }
+            }
+            PmButton {
+                horizontal-stretch: 0;
+                accent: true;
+                text: Tr.get("pmNew", Tr.rev);
+                icon: @image-url("icons/plus.svg");
+                enabled: !Pm.busy;
+                clicked => { Pm.create(); }
+            }
+            PmButton {
+                horizontal-stretch: 0;
+                width: 32px;
+                icon: @image-url("icons/import.svg");
+                enabled: !Pm.busy;
+                label: Tr.get("moveTitle", Tr.rev);
+                clicked => { Pm.import(); }
+            }
+        }
+        // .pm-chips, zawijane jak flex-wrap
+        chips := Rectangle {
+            property <[string]> names: [Tr.get("pmKindAll", Tr.rev), Tr.get("pmKindOwn", Tr.rev), Tr.get("pmKindSaved", Tr.rev),
+                Tr.get("pmKindLiked", Tr.rev), Tr.get("pmKindGenerated", Tr.rev)];
+            property <length> w0: c0.preferred-width + 24px;
+            property <length> w1: c1.preferred-width + 24px;
+            property <length> w2: c2.preferred-width + 24px;
+            property <length> w3: c3.preferred-width + 24px;
+            property <length> w4: c4.preferred-width + 24px;
+            property <length> ch: 4px + Theme.lh(12px) + 4px + 2px;
+            // pozycja i rząd każdego chipu: następny przechodzi niżej, gdy nie mieści się w szerokości
+            property <[length]> ws: [w0, w1, w2, w3, w4];
+            property <length> x1: w0 + 6px;
+            property <bool> b1: x1 + w1 > self.width;
+            property <length> s1: b1 ? 0 : x1;
+            property <int> r1: b1 ? 1 : 0;
+            property <length> x2: s1 + w1 + 6px;
+            property <bool> b2: x2 + w2 > self.width;
+            property <length> s2: b2 ? 0 : x2;
+            property <int> r2: r1 + (b2 ? 1 : 0);
+            property <length> x3: s2 + w2 + 6px;
+            property <bool> b3: x3 + w3 > self.width;
+            property <length> s3: b3 ? 0 : x3;
+            property <int> r3: r2 + (b3 ? 1 : 0);
+            property <length> x4: s3 + w3 + 6px;
+            property <bool> b4: x4 + w4 > self.width;
+            property <length> s4: b4 ? 0 : x4;
+            property <int> r4: r3 + (b4 ? 1 : 0);
+            property <[length]> xs: [0, s1, s2, s3, s4];
+            property <[int]> rs: [0, r1, r2, r3, r4];
+            height: (r4 + 1) * ch + r4 * 6px;
+            c0 := Text { visible: false; text: chips.names[0]; font-size: 12px; }
+            c1 := Text { visible: false; text: chips.names[1]; font-size: 12px; }
+            c2 := Text { visible: false; text: chips.names[2]; font-size: 12px; }
+            c3 := Text { visible: false; text: chips.names[3]; font-size: 12px; }
+            c4 := Text { visible: false; text: chips.names[4]; font-size: 12px; }
+            for name[i] in chips.names: Rectangle {
+                property <bool> on: Pm.kind == i;
+                x: chips.xs[i];
+                y: chips.rs[i] * (chips.ch + 6px);
+                width: chips.ws[i];
+                height: chips.ch;
+                border-radius: self.height / 2;
+                border-width: on ? 0 : 1px;
+                border-color: Theme.ink-a(0.1);
+                background: on ? Theme.ink-a(0.92) : transparent;
+                Text {
+                    text: name;
+                    font-size: 12px;
+                    color: parent.on ? Theme.on-primary : Theme.ink-a(0.7 + Theme.text-boost);
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: tab;
+                    accessible-label: name;
+                    clicked => { Pm.kind-pick(i); }
+                }
+            }
+        }
+        if !Pm.lists-ready || Pm.lists-count == 0: PmEmpty {
+            vertical-stretch: 1;
+            text: Pm.lists-ready ? Pm.lists-empty : Tr.get("pmLoading", Tr.rev);
+        }
+        if Pm.lists-ready && Pm.lists-count > 0: PmScroll {
+            vertical-stretch: 1;
+            content-h: Pm.lists-count * (42px + 14px + 2px);
+            scrolled(t, h) => { Pm.side-scrolled(t, h); }
+            for p in Pm.lists: Rectangle {
+                y: p.y;
+                height: 42px + 14px + 2px;
+                row := Rectangle {
+                    height: 42px + 14px;
+                    y: 0;
+                    border-radius: 10px * Theme.round;
+                    background: p.on ? Theme.ink-a(0.1) : ta.has-hover ? Theme.ink-a(0.05) : transparent;
+                    PmCoverView {
+                        x: 8px;
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 7px * Theme.round;
+                        src: p.cover;
+                        has-src: p.has-cover;
+                        hue: p.hue;
+                        liked: p.kind == 0;
+                    }
+                    tag := KindTag {
+                        x: parent.width - self.width - 8px;
+                        kind: p.kind;
+                        text: root.kind-name(p.kind);
+                    }
+                    VerticalLayout {
+                        x: 8px + 42px + 10px;
+                        width: tag.x - 10px - self.x;
+                        alignment: center;
+                        Text {
+                            text: p.title;
+                            font-size: 13.5px;
+                            font-weight: Theme.fw-semi;
+                            color: Theme.text-strong;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: p.sub;
+                            font-size: 12px;
+                            color: Theme.ink-a(0.55 + Theme.text-boost);
+                            overflow: elide;
+                        }
+                    }
+                    ta := TouchArea {
+                        enabled: !Pm.busy;
+                        mouse-cursor: Pm.busy ? progress : pointer;
+                        accessible-role: button;
+                        accessible-label: p.title;
+                        clicked => { Pm.open-list(p.at); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component Head inherits Rectangle {
+    in property <bool> narrow;
+    in property <bool> tight;
+    property <length> side: narrow ? 112px : 168px;
+    height: tight ? side + 16px + fields.preferred-height + 4px : max(side, fields.preferred-height) + 4px;
+    cover := PmCoverView {
+        x: 0;
+        y: root.tight ? 0 : root.height - 4px - self.height;
+        width: root.side;
+        height: root.side;
+        border-radius: 14px * Theme.round;
+        src: Pm.cover;
+        has-src: Pm.has-cover;
+        mosaic: Pm.mosaic;
+        hue: Pm.hue;
+        liked: Pm.akind == 0;
+        icon: 40px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 30px;
+        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+    }
+    fields := VerticalLayout {
+        x: root.tight ? 0 : root.side + 16px;
+        y: root.tight ? root.side + 16px : root.height - 4px - self.height;
+        width: root.width - self.x;
+        height: self.preferred-height;
+        spacing: 8px;
+        Text {
+            text: Pm.stats.to-uppercase();
+            font-size: 12px;
+            letter-spacing: 0.5px;
+            color: Theme.ink-a(0.55 + Theme.text-boost);
+            overflow: elide;
+        }
+        if Pm.editable: PmField {
+            label: Tr.get("pmName", Tr.rev);
+            value <=> Pm.form-title;
+            edited => { Pm.edited(); }
+            escape => { Pm.dismiss(); }
+        }
+        if Pm.editable: PmField {
+            label: Tr.get("pmDescription", Tr.rev);
+            multi: true;
+            value <=> Pm.form-desc;
+            edited => { Pm.edited(); }
+            escape => { Pm.dismiss(); }
+        }
+        if Pm.editable: HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+            if Pm.has-privacy: VerticalLayout {
+                min-width: 170px;
+                spacing: 4px;
+                Text {
+                    text: Tr.get("pmPrivacy", Tr.rev).to-uppercase();
+                    font-size: 11px;
+                    letter-spacing: 0.55px;
+                    color: Theme.ink-a(0.55 + Theme.text-boost);
+                }
+                PmButton {
+                    text: Pm.privacy-label;
+                    has-icon: false;
+                    chevron: true;
+                    clicked(x, y, w, h) => { Pm.menu("privacy", x, y, w, h); }
+                }
+            }
+            VerticalLayout {
+                alignment: end;
+                PmButton {
+                    accent: true;
+                    has-icon: false;
+                    text: Tr.get("pmSave", Tr.rev);
+                    enabled: Pm.can-save;
+                    clicked => { Pm.save(); }
+                }
+            }
+        }
+        if !Pm.editable: Text {
+            text: Pm.title;
+            font-size: 22px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-strong;
+            wrap: word-wrap;
+        }
+        if !Pm.editable && Pm.desc != "": Flickable {
+            height: min(60px, d.preferred-height);
+            content-height: d.preferred-height;
+            d := Text {
+                width: parent.width;
+                text: Pm.desc;
+                font-size: 13px;
+                color: Theme.ink-a(0.7 + Theme.text-boost);
+                wrap: word-wrap;
+            }
+        }
+        if !Pm.editable: Text {
+            text: Tr.get("pmReadOnly", Tr.rev);
+            font-size: 12px;
+            color: Theme.ink-a(0.5 + Theme.text-boost);
+            wrap: word-wrap;
+        }
+    }
+}
+
+// .pm-actions: przyciski zawijane do kolejnych rzędów, „Usuń” dosunięty do prawej
+component Actions inherits Rectangle {
+    property <length> gap: 8px;
+    property <length> w0: b0.preferred-width;
+    property <length> w1: b1.preferred-width;
+    property <length> w2: Pm.editable ? b2.preferred-width : 0;
+    property <length> w3: Pm.editable ? b3.preferred-width : 0;
+    property <length> w4: b4.preferred-width;
+    property <length> w5: b5.preferred-width;
+    property <length> w6: Pm.editable ? b6.preferred-width : 0;
+    property <length> inner: self.width;
+    // kolejne przyciski w rzędzie; ukryty ma szerokość 0 i nie zabiera odstępu
+    property <length> e1: w0 + gap;
+    property <bool> n1: e1 + w1 > inner;
+    property <length> x1: n1 ? 0 : e1;
+    property <int> r1: n1 ? 1 : 0;
+    property <length> e2: x1 + w1 + gap;
+    property <bool> n2: w2 > 0 && e2 + w2 > inner;
+    property <length> x2: n2 ? 0 : e2;
+    property <int> r2: r1 + (n2 ? 1 : 0);
+    property <length> e3: x2 + w2 + (w2 > 0 ? gap : 0);
+    property <bool> n3: w3 > 0 && e3 + w3 > inner;
+    property <length> x3: n3 ? 0 : e3;
+    property <int> r3: r2 + (n3 ? 1 : 0);
+    property <length> e4: x3 + w3 + (w3 > 0 ? gap : 0);
+    property <bool> n4: e4 + w4 > inner;
+    property <length> x4: n4 ? 0 : e4;
+    property <int> r4: r3 + (n4 ? 1 : 0);
+    property <length> e5: x4 + w4 + gap;
+    property <bool> n5: e5 + w5 > inner;
+    property <length> x5: n5 ? 0 : e5;
+    property <int> r5: r4 + (n5 ? 1 : 0);
+    property <length> e6: x5 + w5 + gap;
+    property <bool> n6: w6 > 0 && e6 + w6 > inner;
+    property <int> r6: r5 + (n6 ? 1 : 0);
+    property <length> x6: inner - w6;
+    property <int> rows: (Pm.editable ? r6 : r5) + 1;
+    height: 10px + rows * 32px + (rows - 1) * gap + 10px;
+    Rectangle { y: 0; height: 1px; background: Theme.ink-a(0.07); }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.ink-a(0.07); }
+    b0 := PmButton {
+        width: self.preferred-width;
+        x: 0;
+        y: 10px;
+        text: Tr.get("pmPlay", Tr.rev);
+        icon: @image-url("icons/play.svg");
+        enabled: Pm.count > 0;
+        clicked => { Pm.play-all(); }
+    }
+    b1 := PmButton {
+        width: self.preferred-width;
+        x: root.x1;
+        y: 10px + root.r1 * (32px + root.gap);
+        text: Tr.get("pmDuplicate", Tr.rev);
+        icon: @image-url("icons/copy.svg");
+        enabled: !Pm.busy && !Pm.partial && Pm.count > 0;
+        clicked => { Pm.duplicate(); }
+    }
+    b2 := PmButton {
+        width: self.preferred-width;
+        visible: Pm.editable;
+        x: root.x2;
+        y: 10px + root.r2 * (32px + root.gap);
+        text: Tr.get("pmCover", Tr.rev);
+        icon: @image-url("icons/image-plus.svg");
+        clicked(x, y, w, h) => { Pm.menu("cover", x, y, w, h); }
+    }
+    b3 := PmButton {
+        width: self.preferred-width;
+        visible: Pm.editable;
+        x: root.x3;
+        y: 10px + root.r3 * (32px + root.gap);
+        text: Tr.get("pmInvite", Tr.rev);
+        icon: @image-url("icons/user-plus.svg");
+        clicked(x, y, w, h) => { Pm.menu("invite", x, y, w, h); }
+    }
+    b4 := PmButton {
+        width: self.preferred-width;
+        x: root.x4;
+        y: 10px + root.r4 * (32px + root.gap);
+        text: Tr.get("pmMerge", Tr.rev);
+        icon: @image-url("icons/git-merge.svg");
+        clicked(x, y, w, h) => { Pm.menu("merge", x, y, w, h); }
+    }
+    b5 := PmButton {
+        width: self.preferred-width;
+        x: root.x5;
+        y: 10px + root.r5 * (32px + root.gap);
+        text: Tr.get("pmExport", Tr.rev);
+        icon: @image-url("icons/download.svg");
+        clicked(x, y, w, h) => { Pm.menu("export", x, y, w, h); }
+    }
+    b6 := PmButton {
+        width: self.preferred-width;
+        visible: Pm.editable;
+        x: root.x6;
+        y: 10px + root.r6 * (32px + root.gap);
+        danger: true;
+        text: Tr.get("pmDelete", Tr.rev);
+        icon: @image-url("icons/trash.svg");
+        enabled: !Pm.busy;
+        clicked => { Pm.delete(); }
+    }
+}
+
+component Selbar inherits Rectangle {
+    property <bool> all: Pm.selected > 0 && Pm.selected == Pm.count;
+    height: 6px + 28px + 6px + 1px;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.ink-a(0.07); }
+    HorizontalLayout {
+        height: parent.height - 1px;
+        padding-left: 2px;
+        padding-right: 2px;
+        spacing: 8px;
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            PmCheck {
+                y: (parent.height - self.height) / 2;
+                on: root.all;
+                part: Pm.selected > 0;
+                label: Tr.get("pmSelectAll", Tr.rev);
+                toggled => { Pm.select-all(!root.all); }
+            }
+            Text {
+                text: Pm.sel-label;
+                font-size: 12.5px;
+                color: Theme.ink-a(0.75 + Theme.text-boost);
+                vertical-alignment: center;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Pm.select-all(!root.all); }
+                }
+            }
+        }
+        if Pm.selected > 0: PmButton {
+            y: (parent.height - self.height) / 2;
+            small: true;
+            text: Tr.get("pmAddTo", Tr.rev);
+            icon: @image-url("icons/plus.svg");
+            clicked(x, y, w, h) => { Pm.menu("add", x, y, w, h); }
+        }
+        if Pm.selected > 0 && Pm.editable: PmButton {
+            y: (parent.height - self.height) / 2;
+            small: true;
+            danger: true;
+            text: Tr.get("pmRemove", Tr.rev);
+            icon: @image-url("icons/trash.svg");
+            enabled: !Pm.busy && !Pm.partial;
+            clicked => { Pm.remove-selected(); }
+        }
+        if Pm.selected > 0: PmButton {
+            y: (parent.height - self.height) / 2;
+            small: true;
+            has-icon: false;
+            text: Tr.get("pmClearSelection", Tr.rev);
+            clicked => { Pm.clear-selection(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if Pm.editable: Text {
+            horizontal-stretch: 0;
+            text: Tr.get("pmDragHint", Tr.rev);
+            font-size: 12px;
+            color: Theme.ink-a(0.5 + Theme.text-boost);
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component Tracks inherits Rectangle {
+    in property <bool> narrow;
+    property <length> row-h: 38px + 12px;
+    property <bool> can-drag: Pm.editable && !Pm.partial;
+    if Pm.state == 1 && Pm.count == 0: VerticalLayout {
+        padding-top: 6px;
+        spacing: 8px;
+        alignment: start;
+        for k in 8: Shimmer {
+            height: 44px;
+            border-radius: 8px * Theme.round;
+            lo: 0.04;
+            hi: 0.09;
+        }
+    }
+    if Pm.state == 2: PmEmpty { text: Tr.get("pmLoadFailed", Tr.rev); }
+    if Pm.state == 0 && Pm.loaded && Pm.count == 0: PmEmpty {
+        big: true;
+        icon: @image-url("icons/list-music.svg");
+        text: Tr.get("pmEmptyTracks", Tr.rev);
+    }
+    if Pm.count > 0: PmScroll {
+        content-h: Pm.count * root.row-h;
+        rev: Pm.top-rev;
+        scrolled(t, h) => { Pm.scrolled(t, h); }
+        for e in Pm.tracks: row := Rectangle {
+            property <int> i: e.at;
+            property <bool> dragging: Pm.drag-from == self.i;
+            property <bool> before: Pm.drag-to == self.i && Pm.drag-from > self.i;
+            property <bool> after: Pm.drag-to == self.i && Pm.drag-from >= 0 && Pm.drag-from < self.i;
+            y: e.y;
+            width: parent.width - 8px;
+            height: root.row-h;
+            opacity: self.dragging ? 0.4 : 1;
+            border-radius: 9px * Theme.round;
+            background: e.sel ? #78c8ff17 : row-ta.has-hover ? Theme.ink-a(0.04) : transparent;
+            row-ta := TouchArea {
+                double-clicked => { Pm.play(parent.i); }
+            }
+            if row.before || row.after: Rectangle {
+                y: row.before ? 0 : row.height - 2px;
+                height: 2px;
+                background: Theme.accent-1;
+            }
+            property <length> grip-w: root.can-drag && e.drag ? 15px + 10px : 0;
+            if root.can-drag && e.drag: Rectangle {
+                x: 8px;
+                width: 15px;
+                Icon {
+                    size: 15px;
+                    source: @image-url("icons/grip-vertical.svg");
+                    colorize: Theme.ink-a(0.35 + Theme.text-boost);
+                }
+                TouchArea {
+                    mouse-cursor: grab;
+                    moved => {
+                        if self.pressed {
+                            Pm.drag-from = row.i;
+                            Pm.drag-to = clamp(row.i + round((self.mouse-y - self.pressed-y) / root.row-h), 0, Pm.count - 1);
+                        }
+                    }
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.up && Pm.drag-from >= 0 {
+                            if Pm.drag-to != Pm.drag-from {
+                                Pm.move(Pm.drag-from, Pm.drag-to);
+                            }
+                            Pm.drag-from = -1;
+                            Pm.drag-to = -1;
+                        }
+                    }
+                }
+            }
+            PmCheck {
+                x: 8px + parent.grip-w;
+                on: e.sel;
+                label: e.title;
+                toggled => { Pm.toggle(parent.i); }
+            }
+            n := Text {
+                x: 8px + parent.grip-w + 16px + 10px;
+                width: 26px;
+                text: parent.i + 1;
+                font-size: 12px;
+                color: Theme.text-muted;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+            PmCoverView {
+                x: n.x + 26px + 10px;
+                width: 38px;
+                height: 38px;
+                border-radius: 6px * Theme.round;
+                src: e.cover;
+                has-src: e.has-cover;
+                hue: e.hue;
+                icon: 14px;
+            }
+            property <length> text-x: n.x + 26px + 10px + 38px + 10px;
+            property <length> dur-w: 44px;
+            property <length> album-w: root.narrow ? 0 : (self.width - self.text-x - self.dur-w - 8px - 20px) * 30%;
+            VerticalLayout {
+                x: parent.text-x;
+                width: parent.width - self.x - parent.dur-w - 8px - (parent.album-w > 0 ? parent.album-w + 10px : 0) - 10px;
+                alignment: center;
+                Text {
+                    text: e.title;
+                    font-size: 13.5px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-strong;
+                    overflow: elide;
+                }
+                Text {
+                    text: e.artist;
+                    font-size: 12px;
+                    color: Theme.ink-a(0.55 + Theme.text-boost);
+                    overflow: elide;
+                }
+            }
+            if row.album-w > 0: Text {
+                x: row.width - 8px - row.dur-w - 10px - row.album-w;
+                width: row.album-w;
+                text: e.album;
+                font-size: 12px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - 8px - parent.dur-w;
+                width: parent.dur-w;
+                text: e.dur;
+                font-size: 12px;
+                color: Theme.ink-a(0.5 + Theme.text-boost);
+                horizontal-alignment: right;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+export component PlaylistsLayer inherits Rectangle {
+    property <bool> shown;
+    property <bool> narrow: root.width < 900px;
+    init => { shown = true; }
+    background: #00000099.with-alpha(shown ? 0.6 : 0);
+    animate background { duration: 200ms; }
+    TouchArea {
+        clicked => { Pm.dismiss(); }
+    }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Pm.dismiss();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+    box := Rectangle {
+        width: root.narrow ? root.width : min(1280px, root.width - 32px);
+        height: root.narrow ? root.height : min(860px, root.height - 48px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: root.narrow ? 0 : 18px * Theme.round;
+        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        border-width: root.narrow ? 0 : 1px;
+        border-color: Theme.ink-a(0.1);
+        drop-shadow-offset-y: 40px;
+        drop-shadow-blur: 100px;
+        drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
+        clip: true;
+        TouchArea { }
+        head := Rectangle {
+            y: 0;
+            height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+            Text {
+                x: 25px;
+                width: parent.width - 25px - 24px - 26px - 12px;
+                height: parent.height - 1px;
+                text: Tr.get("pmTitle", Tr.rev);
+                font-size: 18px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                x: parent.width - 25px - 26px;
+                y: (parent.height - 1px - 26px) / 2;
+                width: 26px;
+                height: 26px;
+                Image {
+                    width: 26px;
+                    height: 26px;
+                    source: @image-url("icons/x.svg");
+                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
+                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
+                x-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: Tr.get("winClose", Tr.rev);
+                    clicked => { Pm.close(); }
+                }
+            }
+        }
+        property <length> side-w: root.narrow ? self.width : 360px;
+        if !root.narrow || !Pm.active: Side {
+            x: 0;
+            y: head.height;
+            width: box.side-w;
+            height: box.height - head.height;
+        }
+        if !root.narrow: Rectangle {
+            x: box.side-w;
+            y: head.height;
+            width: 1px;
+            height: box.height - head.height;
+            background: Theme.ink-a(0.07);
+        }
+        if !root.narrow || Pm.active: Rectangle {
+            x: root.narrow ? 0 : box.side-w + 1px;
+            y: head.height;
+            width: box.width - self.x;
+            height: box.height - head.height;
+            if !Pm.active: PmEmpty {
+                big: true;
+                icon: @image-url("icons/eighth-note.svg");
+                text: Tr.get("pmPick", Tr.rev);
+            }
+            if Pm.active: VerticalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                padding-top: 16px;
+                padding-bottom: 12px;
+                spacing: 12px;
+                if root.narrow: HorizontalLayout {
+                    alignment: start;
+                    spacing: 4px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        size: 16px;
+                        source: @image-url("icons/chevron-left.svg");
+                        colorize: Theme.ink-a(0.7 + Theme.text-boost);
+                    }
+                    Text {
+                        text: Tr.get("pmBack", Tr.rev);
+                        font-size: 13px;
+                        color: Theme.ink-a(0.7 + Theme.text-boost);
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Pm.back(); }
+                        }
+                    }
+                }
+                Head {
+                    narrow: root.narrow;
+                    tight: root.width < 560px;
+                }
+                Actions { }
+                if Pm.count > 0: Selbar { }
+                Tracks {
+                    vertical-stretch: 1;
+                    narrow: root.narrow;
+                }
+            }
+        }
+    }
+    if Pm.confirm: Rectangle {
+        background: #00000099;
+        TouchArea {
+            clicked => { Pm.confirm-no(); }
+        }
+        FocusScope {
+            key-pressed(e) => {
+                if e.text == Key.Escape {
+                    Pm.confirm-no();
+                    return accept;
+                }
+                reject
+            }
+            init => { self.focus(); }
+        }
+        Rectangle {
+            width: min(460px, parent.width * 90%);
+            height: col.preferred-height;
+            border-radius: 14px * Theme.round;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.ink-a(0.1);
+            drop-shadow-offset-y: 20px;
+            drop-shadow-blur: 60px;
+            drop-shadow-color: #000000.with-alpha(0.6 * Theme.shade);
+            TouchArea { }
+            col := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+                Text {
+                    text: Pm.confirm-text;
+                    font-size: 14px;
+                    color: Theme.text-strong;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    PmButton {
+                        has-icon: false;
+                        text: Tr.get("pmCancel", Tr.rev);
+                        clicked => { Pm.confirm-no(); }
+                    }
+                    PmButton {
+                        has-icon: false;
+                        danger: true;
+                        text: Tr.get("pmDeleteYes", Tr.rev);
+                        enabled: !Pm.busy;
+                        clicked => { Pm.confirm-yes(); }
+                    }
+                }
+            }
+        }
+    }
+}

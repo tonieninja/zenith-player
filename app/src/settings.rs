@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 use zenith_player_lib::{self as zp, prefs};
 
-const CATS: [&str; 13] = [
+pub(crate) const CATS: [&str; 13] = [
     "account",
     "playback",
     "sound",
@@ -298,6 +298,10 @@ pub fn plugin_on(id: &str) -> bool {
         Some(p) if p.always => true,
         p => prefs::plugin_flag(id).unwrap_or(p.is_some_and(|p| p.default)),
     }
+}
+
+pub fn set_plugin_on(id: &str, on: bool) {
+    set_plugin(id, on);
 }
 
 fn set_plugin(id: &str, on: bool) {
@@ -798,6 +802,7 @@ fn item(id: &str, i: usize) {
     if crate::keys::settings_item(id, i)
         || crate::colors::item(id, i)
         || crate::account::browser_item(id, i)
+        || crate::account::channel_item(id, i)
         || crate::taste::item(id, i)
     {
         return rerender();
@@ -907,6 +912,26 @@ thread_local! {
     static INDEX: RefCell<Option<Vec<(SearchText, SearchText)>>> = const { RefCell::new(None) };
 }
 
+/// textMatches dla palety; zapytanie bez liter łacińskich nie ma słów, więc nie pasuje do niczego.
+pub fn fits(query: &str, texts: &[String]) -> bool {
+    let q = words(query);
+    !q.is_empty() && matches(&search_text(texts), &q)
+}
+
+/// Ustawienia trafione w palecie: (id, nazwa, dział), trafienie w nazwę przed trafieniem w opcję.
+pub fn palette_hits(query: &str) -> Vec<(&'static str, String, &'static str)> {
+    let hits = find(query);
+    let signed_in = zp::innertube::signed_in_native();
+    let t = zp::i18n::current();
+    let mut got: Vec<_> = SETTINGS
+        .iter()
+        .filter(|e| e.id != "user-plugins" && !hidden(e, signed_in))
+        .filter_map(|e| hits.get(e.id).map(|inner| (*inner, e)))
+        .collect();
+    got.sort_by_key(|(inner, _)| *inner);
+    got.into_iter().map(|(_, e)| (e.id, text_in(e, &t).0, e.cat)).collect()
+}
+
 /// Trafienie w opcji rozwija wiersz, bo inaczej nie widać, czemu jest na liście (true = w opcjach).
 fn find(query: &str) -> HashMap<&'static str, bool> {
     let q = words(query);
@@ -980,7 +1005,7 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     }
 }
 
-fn cat_name(cat: &str) -> String {
+pub(crate) fn cat_name(cat: &str) -> String {
     if cat == "plugins" {
         tr("plugins")
     } else {
@@ -1437,6 +1462,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
             r.disabled = PICKING.get();
         }
         "releases" => (r.kind, r.button) = (3, tr("openRelease").into()),
+        "playlist-manager" | "move-music" => (r.kind, r.button) = (3, tr("openAction").into()),
         "community" => (r.kind, r.button) = (3, tr("communityJoin").into()),
         "support" => (r.kind, r.button) = (3, tr("supportAppBtn").into()),
         "logs" => (r.kind, r.button) = (3, tr("logsCopy").into()),
@@ -1679,15 +1705,19 @@ fn render(w: &AppWindow) {
         s.set_cat(-1);
         s.set_intro("".into());
         s.set_filters(ModelRc::default());
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         let groups: Vec<SetGroup> = CATS
             .iter()
             .filter_map(|cat| {
-                let rows: Vec<SetRow> = SETTINGS
+                let mut rows: Vec<SetRow> = SETTINGS
                     .iter()
                     .filter(|e| e.cat == *cat && e.id != "user-plugins" && !hidden(e, signed_in))
                     .filter_map(|e| hits.get(e.id).map(|o| rows(e, *o || opened(e), "")))
                     .flatten()
                     .collect();
+                if *cat == "plugins" {
+                    rows.extend(crate::user_plugins::find(&words));
+                }
                 (!rows.is_empty()).then(|| SetGroup {
                     cat: (*cat).into(),
                     title: cat_name(cat).into(),
@@ -1743,14 +1773,16 @@ fn render(w: &AppWindow) {
                     rows: rows_model(extras),
                 });
             }
-            // shortcut: własne wtyczki (UserPlugins, js_box) wracają z piaskownicą JS w etapie 3; na razie sam wiersz
             if filter < 2 {
-                let user = entry("user-plugins").map(|e| row(e, false, &target));
-                groups.push(SetGroup {
-                    cat: "plugins".into(),
-                    title: "".into(),
-                    rows: rows_model(user.into_iter().collect()),
-                });
+                let header = entry("user-plugins").map(|e| row(e, false, &target));
+                let user = crate::user_plugins::rows(header, filter == 1);
+                if !user.is_empty() {
+                    groups.push(SetGroup {
+                        cat: "plugins".into(),
+                        title: "".into(),
+                        rows: rows_model(user),
+                    });
+                }
             }
             groups
         } else {
@@ -1879,11 +1911,14 @@ fn applied(id: &str) {
         | "ytm-history"
         | "webhook"
         | "play-history"
-        | "sponsorblock" => crate::sound::apply(),
+        | "sponsorblock"
+        | "discord-rpc" => crate::sound::apply(),
         "autoplay" => {
             crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
         }
         "global-hotkeys" => crate::hotkeys::reinstall(),
+        "mini-player" => crate::mini::sync(),
+        "lyrics-overlay" | "second-screen-lyrics" => crate::overlay::sync(),
         "remote-control" => crate::remote::applied(),
         "skip-ai-music" if plugin_on(id) => {
             zp::rt::spawn(async {
@@ -1896,6 +1931,9 @@ fn applied(id: &str) {
 }
 
 fn toggle(id: &str) {
+    if crate::user_plugins::toggle(id) {
+        return;
+    }
     let key = match id {
         "audio-output:loss" => Some(crate::sound::PAUSE_ON_LOSS),
         "audio-output:exclusive" => Some(crate::sound::EXCLUSIVE),
@@ -1973,6 +2011,8 @@ fn choose(id: &str, value: &str) {
                 let t = w.global::<Tr>();
                 t.set_rev(t.get_rev() + 1);
             });
+            crate::mini::texts_changed();
+            crate::overlay::texts_changed();
         }
         "theme" => prefs::put("zenith_theme", value),
         "skin" if value == "zenith" => prefs::clear("zenith_skin"),
@@ -2110,6 +2150,7 @@ fn press(id: &str, which: i32) {
             || crate::lyricsrc::press(id, which)
             || crate::vocals::press(id)
             || crate::colors::press(id, which)
+            || crate::user_plugins::press(id)
     });
     if keys {
         return rerender();
@@ -2117,6 +2158,8 @@ fn press(id: &str, which: i32) {
     let version = env!("CARGO_PKG_VERSION");
     match (id, which) {
         ("local-files", _) => pick_folder(),
+        ("playlist-manager", _) => crate::playlists::open(),
+        ("move-music", _) => crate::transfer::open_move(None),
         _ if crate::account::press(id, which)
             || crate::update::press(id, which)
             || crate::taste::press(id) =>

@@ -25,6 +25,20 @@ thread_local! {
     pub(crate) static REPAINT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// okno z materiałem DWM za sobą dostaje alfę pikseli (premultiplied), inaczej pełne krycie
     static TRANSLUCENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// pojedyncze okna z alfą niezależnie od okna głównego (nakładka z tekstem)
+    static OWN_ALPHA: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Zenith: alfa pikseli tylko dla okna `hwnd`, np. półprzezroczystej nakładki nad pulpitem.
+pub fn translucent_window(hwnd: isize, on: bool) {
+    OWN_ALPHA.with(|w| {
+        let mut w = w.borrow_mut();
+        w.retain(|h| *h != hwnd);
+        if on {
+            w.push(hwnd);
+        }
+    });
+    REPAINT.with(|f| f.set(true));
 }
 
 /// Zenith: `true` zostawia kanał alfa klatki, gdy DWM komponuje okno z przezroczystością (rozmycie za oknem).
@@ -53,6 +67,17 @@ pub fn mirror_take(id: u32) -> Option<(Vec<u32>, usize, usize)> {
         let x = m.iter_mut().find(|x| x.id == id && x.dirty)?;
         x.dirty = false;
         Some((x.px.clone(), x.rect[2] - x.rect[0], x.rect[3] - x.rect[1]))
+    })
+}
+
+/// Zenith: jak `mirror_take`, ale na buforze lustra, bez kopii; zmiany pikseli zostają w nim do następnej klatki.
+pub fn mirror_with(id: u32, f: impl FnOnce(&mut [u32], usize, usize)) -> bool {
+    MIRRORS.with(|m| {
+        let mut m = m.borrow_mut();
+        let Some(x) = m.iter_mut().find(|x| x.id == id && x.dirty) else { return false };
+        x.dirty = false;
+        f(&mut x.px, x.rect[2] - x.rect[0], x.rect[3] - x.rect[1]);
+        true
     })
 }
 
@@ -195,12 +220,12 @@ impl LineBufferProvider for &mut Frame<'_> {
         };
         render_fn(&mut row[range.clone()]);
         // GDI bierze alfę z DIB dosłownie, a okno bez materiału za sobą ma być nieprzezroczyste
-        if !TRANSLUCENT.with(|t| t.get()) {
+        let hwnd = self.hwnd.0 as isize;
+        if !TRANSLUCENT.with(|t| t.get()) && !OWN_ALPHA.with(|w| w.borrow().contains(&hwnd)) {
             for p in &mut row[range.clone()] {
                 p.0 |= 0xff00_0000;
             }
         }
-        let hwnd = self.hwnd.0 as isize;
         MIRRORS.with(|m| {
             for mi in m.borrow_mut().iter_mut().filter(|x| x.hwnd == hwnd) {
                 let [x0, y0, x1, y1] = mi.rect;

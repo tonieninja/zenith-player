@@ -1,0 +1,307 @@
+// Nakładka z tekstem i tekst na drugim ekranie 1:1 z src/overlay/OverlayApp.tsx i overlay.css.
+import { Theme } from "theme.slint";
+
+// .ov-line--active z wypełnieniem karaoke: jasna kopia przycięta rzędami do postępu
+component ActiveLine inherits Rectangle {
+    in property <string> text;
+    in property <length> size;
+    in property <float> fill;
+    property <length> line-h: size * 1.22;
+    // rzędy po zawinięciu: wypełnienie idzie rząd po rzędzie na całą szerokość
+    property <int> rows: max(1, Math.ceil(dim.preferred-height / max(1px, line-h) - 0.01));
+    height: dim.preferred-height;
+    dim := Text {
+        width: parent.width;
+        text: root.text;
+        font-family: Theme.lyrics-font;
+        font-size: root.size;
+        font-weight: 760;
+        color: #ffffff73;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+        line-height-factor: Theme.lhf(1.22);
+    }
+    for i in root.rows: Rectangle {
+        x: 0;
+        y: i * root.line-h;
+        height: i == root.rows - 1 ? root.height - i * root.line-h : root.line-h;
+        width: root.width * max(0, min(1, root.fill * root.rows - i));
+        clip: true;
+        Text {
+            x: 0;
+            y: -i * root.line-h;
+            width: root.width;
+            text: root.text;
+            font-family: Theme.lyrics-font;
+            font-size: root.size;
+            font-weight: 760;
+            color: #ffffff;
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            line-height-factor: Theme.lhf(1.22);
+        }
+    }
+}
+
+export component LyricsWindow inherits Window {
+    title: "Zenith Lyrics";
+    no-frame: true;
+    always-on-top: true;
+    // DWM bierze alfę pikseli tylko na Windows; gdzie indziej tło jak .opaque-window
+    in property <bool> alpha;
+    background: alpha ? transparent : #0a0b10;
+    in property <bool> second;
+    in property <float> panel-opacity: 0.88;
+    in property <bool> contrast: true;
+    in property <bool> hide-meta;
+    // sm, md, lg, xl, auto
+    in property <string> size: "auto";
+    in property <bool> has-track;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <image> cover;
+    // 0 wczytywanie, 1 z czasami, 2 bez czasów, 3 brak
+    in property <int> state;
+    in property <string> prev;
+    in property <string> cur;
+    in property <string> next;
+    in property <string> sub;
+    in property <string> sub-2;
+    in property <string> plain;
+    // lineScale z długości linii
+    in property <float> scale: 1;
+    in property <bool> moved: true;
+    in property <int> glide;
+    in property <float> fill;
+    // auxLyricsIdle, auxLyricsNone, auxLyricsIdleHint, winClose
+    in property <[string]> labels;
+    callback drag();
+    callback close-clicked();
+    property <length> vw: self.width / 100;
+    property <length> vh: self.height / 100;
+    // --fs z .size-* i .second-screen
+    property <length> fs: second
+        ? (size == "sm" ? max(20px, min(60px, min(4.2 * vw, 7 * vh))) : size == "lg" ? max(30px, min(96px, min(6.4 * vw, 10.5 * vh)))
+            : size == "xl" ? max(34px, min(112px, min(7.2 * vw, 12 * vh))) : max(26px, min(84px, min(5.6 * vw, 9 * vh))))
+        : size == "sm" ? max(16px, min(22px, 3.4 * vw)) : size == "md" ? max(20px, min(30px, 4.4 * vw))
+        : size == "lg" ? max(24px, min(38px, 5.2 * vw)) : size == "xl" ? max(28px, min(46px, 6 * vw))
+        : max(20px, min(34px, 4.6 * vw));
+    property <bool> idle: !has-track || state == 0 || state == 3;
+    property <length> pad-y: second ? max(14px, min(40px, 3 * vh)) : 16px;
+    property <length> pad-x: second ? max(16px, min(56px, 4 * vw)) : 22px;
+    // okno pływające ma wysokość treści; drugi ekran trzyma rozmiar okna
+    min-width: second ? 560px : 420px;
+    min-height: second ? 260px : max(96px, body.preferred-height + 2px);
+    max-height: second ? 100000px : max(96px, body.preferred-height + 2px);
+    resize-border-width: 6px;
+    default-font-family: Theme.lyrics-font;
+
+    // .overlay-panel: gradient 155° z kryciem z ustawień, ramka biała 22%
+    // x i y wyjmują panel z układu okna: rozmiar czcionki zależy od szerokości okna, a okno nie od panelu
+    panel := Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        border-radius: root.alpha ? 20px * Theme.round : 0;
+        border-width: 1px;
+        border-color: root.contrast ? #ffffff4d : #ffffff38;
+        background: root.contrast ? #000000f0
+            : @linear-gradient(155deg, rgba(20, 22, 34, root.panel-opacity) 0%, rgba(8, 10, 18, min(1, root.panel-opacity + 0.03)) 100%);
+        clip: true;
+        drag-ta := TouchArea {
+            mouse-cursor: grab;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.drag();
+                }
+            }
+        }
+        body := VerticalLayout {
+            padding-top: root.pad-y;
+            padding-bottom: root.idle ? root.pad-y : root.second ? root.pad-y : 18px;
+            padding-left: root.pad-x;
+            padding-right: root.pad-x;
+            spacing: root.second ? max(8px, min(22px, 2 * root.vh)) : 10px;
+            alignment: root.second ? center : start;
+            if root.idle: VerticalLayout {
+                padding-top: 18px;
+                padding-bottom: 18px;
+                padding-left: 16px;
+                padding-right: 16px;
+                spacing: root.second ? 14px : 8px;
+                Text {
+                    text: root.has-track && root.state == 3 ? root.labels[1] : root.labels[0];
+                    font-size: root.second ? max(16px, min(26px, 2 * root.vw)) : 13px;
+                    font-weight: 700;
+                    letter-spacing: 3px;
+                    color: root.second ? #ffffff9e : #ffffff66;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: root.has-track && !root.hide-meta ? root.title-text + " - " + root.artist : root.labels[2];
+                    font-size: root.second ? max(14px, min(20px, 1.5 * root.vw)) : 12px;
+                    font-weight: 600;
+                    color: #ffffff80;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+            // .overlay-meta: okładka 40 px i tytuł, kreska pod spodem
+            if !root.idle && !root.hide-meta: Rectangle {
+                height: meta.preferred-height + 8px + 1px;
+                meta := HorizontalLayout {
+                    y: 0;
+                    height: self.preferred-height;
+                    alignment: center;
+                    spacing: 12px;
+                    padding-right: 30px;
+                    padding-left: root.second ? 30px : 0;
+                    property <length> side: root.second ? max(40px, min(72px, 7 * root.vh)) : 40px;
+                    Rectangle {
+                        width: parent.side;
+                        height: parent.side;
+                        border-radius: 9px * Theme.round;
+                        clip: true;
+                        background: #ffffff0f;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: root.cover;
+                            image-fit: ImageFit.cover;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 0;
+                        spacing: 2px;
+                        Text {
+                            text: root.title-text;
+                            font-size: root.second ? max(14px, min(28px, min(2.2 * root.vw, 3.4 * root.vh))) : 14px;
+                            font-weight: 700;
+                            color: #fffffff2;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.artist;
+                            font-size: root.second ? max(12px, min(22px, min(1.8 * root.vw, 2.8 * root.vh))) : 12px;
+                            font-weight: 500;
+                            color: #ffffff8c;
+                            overflow: elide;
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: #ffffff14;
+                }
+            }
+            // .ov-lines: poprzednia, aktywna z podpisami, następna; całość podjeżdża o 0,85 em
+            if !root.idle && root.state == 1: Rectangle {
+                height: lines.preferred-height;
+                lines := VerticalLayout {
+                    y: root.moved ? 0 : root.fs * 0.85;
+                    animate y { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    spacing: root.fs * 0.35;
+                    Text {
+                        text: root.prev == "" ? " " : root.prev;
+                        font-size: root.fs * 0.6;
+                        font-weight: 600;
+                        color: #ffffff80;
+                        opacity: 0.7;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: root.fs * 0.6 * 1.22 * 2;
+                        horizontal-alignment: center;
+                    }
+                    VerticalLayout {
+                        opacity: root.moved ? 1 : 0.6;
+                        animate opacity { duration: root.glide * 1ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                        if root.cur == "": Text {
+                            text: "♪";
+                            font-size: root.fs;
+                            font-weight: 760;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                        }
+                        if root.cur != "": ActiveLine {
+                            text: root.cur;
+                            size: root.fs * root.scale;
+                            fill: root.fill;
+                        }
+                        if root.sub != "": Text {
+                            text: root.sub;
+                            font-size: root.fs * root.scale * 0.6;
+                            font-weight: 640;
+                            font-italic: true;
+                            color: #ffffff;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                        if root.sub-2 != "": Text {
+                            text: root.sub-2;
+                            font-size: root.fs * root.scale * 0.6;
+                            font-weight: 540;
+                            color: #ffffff9e;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    Text {
+                        text: root.next == "" ? " " : root.next;
+                        font-size: root.fs * 0.6;
+                        font-weight: 600;
+                        color: #ffffff80;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: root.fs * 0.6 * 1.22 * 2;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+            // .overlay-plain: pięć wierszy z przewijaniem
+            if !root.idle && root.state == 2: Flickable {
+                property <length> line: root.fs * 0.72 * 1.55;
+                height: root.second ? max(self.line, root.height - 200px) : min(plain-text.preferred-height, self.line * 5);
+                content-height: plain-text.preferred-height;
+                plain-text := Text {
+                    width: parent.width;
+                    text: root.plain;
+                    font-size: root.fs * 0.72;
+                    font-weight: 600;
+                    color: #ffffffeb;
+                    wrap: word-wrap;
+                    horizontal-alignment: center;
+                    line-height-factor: Theme.lhf(1.55);
+                }
+            }
+        }
+        // .overlay-chrome: zamknięcie w prawym górnym rogu przy najechaniu
+        Rectangle {
+            x: parent.width - 8px - 26px;
+            y: 8px;
+            width: 26px;
+            height: 26px;
+            border-radius: 13px;
+            border-width: 1px;
+            border-color: #ffffff2e;
+            background: close-ta.has-hover ? #ff5050d9 : #0a0c14cc;
+            opacity: drag-ta.has-hover || close-ta.has-hover ? 1 : 0;
+            animate opacity { duration: 180ms; }
+            accessible-role: button;
+            accessible-label: root.labels[3];
+            accessible-action-default => { root.close-clicked(); }
+            Image {
+                width: 14px;
+                height: 14px;
+                source: @image-url("icons/mini-x.svg");
+                colorize: close-ta.has-hover ? #ffffff : #ffffffd9;
+            }
+            close-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close-clicked(); }
+            }
+        }
+    }
+}

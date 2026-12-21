@@ -112,6 +112,11 @@ pub(super) fn avg_kbps(bytes: Option<u64>, secs: Option<f64>) -> Option<u32> {
     Some((b as f64 * 8.0 / s / 1000.0).round() as u32)
 }
 
+/// Adres źródła grającej talii; okno natywne nie ma elementu audio, z którego by go wzięło.
+pub fn active_src() -> String {
+    with(|st| st.decks[st.active].src.clone()).unwrap_or_default()
+}
+
 pub fn nerd(src: &str) -> Option<Nerd> {
     let e = engine()?;
     let st = e.st.lock().unwrap_or_else(|p| p.into_inner());

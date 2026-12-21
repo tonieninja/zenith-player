@@ -82,4 +82,14 @@ fn plan() {
         plugins[k] = v;
     }
     headless::set_plan_value("plugins", plugins);
+    // getDiscordClientId: niedokończony wpis z pola ustawień nie może po cichu wyłączyć statusu
+    let own = prefs::value("zenith_discord_client_id").unwrap_or_default();
+    let own = own.trim();
+    let id = if (17..=20).contains(&own.len()) && own.bytes().all(|b| b.is_ascii_digit()) {
+        own
+    } else {
+        "1514342633374486709"
+    };
+    headless::set_plan_value("discordClientId", if on("discord-rpc") { Value::from(id) } else { Value::Null });
+    headless::discord_refresh();
 }

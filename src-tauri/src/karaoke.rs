@@ -392,11 +392,11 @@ pub async fn install_model(model: &str) -> Result<(), String> {
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Choice {
-    on: bool,
-    vocals: f32,
-    limit_mb: u64,
-    model: String,
-    gpu: bool,
+    pub on: bool,
+    pub vocals: f32,
+    pub limit_mb: u64,
+    pub model: String,
+    pub gpu: bool,
 }
 
 /// Okno podaje bieżący utwór i kilka następnych; wraca lista tych, które mają już wersję bez wokalu.
@@ -407,6 +407,10 @@ pub fn karaoke_set(
     choice: Choice,
 ) -> Result<Vec<String>, String> {
     crate::auth_store::main_window_only(&webview)?;
+    set(ids, choice)
+}
+
+pub fn set(ids: Vec<String>, choice: Choice) -> Result<Vec<String>, String> {
     let net = net_of(&choice.model)?;
     LIMIT_MB.store(choice.limit_mb, Ordering::Relaxed);
     crate::native_audio::set_vocals(choice.vocals);

@@ -1,4 +1,5 @@
 // Podpowiedzi pod polem wyszukiwania: SearchBox.tsx, useSuggestions.ts, searchHistory.ts i parseMusicLink.
+// Ctrl+K przełącza tę samą listę w paletę z CommandPalette.tsx: strony, akcje, playlisty, ustawienia i muzyka.
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Find, Nav, SuggestRow, SuggestRun};
@@ -32,6 +33,26 @@ enum Row {
     Text(String, Vec<(String, bool)>),
     Item(Value, bool),
     Link(Link),
+    Cmd(Box<Cmd>),
+}
+
+#[derive(Clone)]
+enum Run {
+    Go(String),
+    Action(&'static str),
+    Move,
+    Pin(Value),
+    Search(String),
+}
+
+#[derive(Clone)]
+struct Cmd {
+    group: String,
+    icon: &'static [u8],
+    text: String,
+    sub: String,
+    combo: String,
+    run: Run,
 }
 
 #[derive(Default)]
@@ -44,6 +65,7 @@ struct St {
     hints: Option<(String, Value)>,
     gen: u64,
     thumbs: HashMap<String, Image>,
+    palette: bool,
 }
 
 thread_local! {
@@ -213,8 +235,103 @@ fn add_history(list: &[String], query: &str) -> Vec<String> {
         .collect()
 }
 
-/// useSuggestions: odpowiedzi do początku wpisywanego tekstu zostają, do innego zapytania już nie.
+const APP_ICON: &[u8] = include_bytes!("../ui/icons/app-window.svg");
+
+/// Grupy CommandPalette: bez zapytania strony i akcje, z zapytaniem po kilka trafień i muzyka na końcu,
+/// bo podpowiedzi przychodzą z sieci i nie mogą przesuwać tego, co już wybrane.
+fn palette_rows(st: &St) -> Vec<Row> {
+    let q = st.text.trim();
+    let fits = |texts: &[&str]| q.is_empty() || crate::settings::fits(q, &texts.iter().map(|t| t.to_string()).collect::<Vec<_>>());
+    let cmd = |group: &str, icon: &'static [u8], text: String, sub: String, combo: String, run: Run| Cmd {
+        group: group.to_string(),
+        icon,
+        text,
+        sub,
+        combo,
+        run,
+    };
+    let (pages_g, actions_g) = (tr("palettePages"), tr("paletteActions"));
+    let page = |text: String, sub: String, run: Run| cmd(&pages_g, APP_ICON, text, sub, String::new(), run);
+    let signed_in = zp::innertube::signed_in_native();
+    let mut pages = vec![
+        page(tr("home"), String::new(), Run::Go("home".into())),
+        page(tr("explore"), String::new(), Run::Go("explore".into())),
+        page(tr("moveTitle"), String::new(), Run::Move),
+    ];
+    pages.extend(
+        crate::library::CATS
+            .iter()
+            .filter(|(_, _, account)| signed_in || !account)
+            .map(|(id, key, _)| page(tr(key), tr("library"), Run::Go(format!("library:{id}")))),
+    );
+    let cats: &[&str] = if q.is_empty() { &["plugins"] } else { &crate::settings::CATS };
+    pages.extend(
+        cats.iter()
+            .map(|c| page(crate::settings::cat_name(c), tr("settings"), Run::Go(format!("settings:{c}")))),
+    );
+    pages.retain(|p| fits(&[&p.text, &p.sub]));
+    let actions: Vec<Cmd> = crate::keys::palette_actions()
+        .into_iter()
+        .filter(|(_, text, en, _)| fits(&[text, en]))
+        .map(|(id, text, _, combo)| {
+            cmd(&actions_g, include_bytes!("../ui/icons/zap.svg"), text, String::new(), combo, Run::Action(id))
+        })
+        .collect();
+    let rows = |list: Vec<Cmd>, n: usize| list.into_iter().take(n).map(|c| Row::Cmd(Box::new(c)));
+    if q.is_empty() {
+        return rows(pages, usize::MAX).chain(rows(actions, usize::MAX)).collect();
+    }
+    let lists_g = tr("playlistsTitle");
+    let lists: Vec<Cmd> = crate::sidebar::all_lists()
+        .into_iter()
+        .filter(|p| fits(&[p["title"].as_str().unwrap_or("")]))
+        .map(|p| {
+            let icon: &'static [u8] = if p["id"].as_str().unwrap_or("").starts_with("lib:") {
+                include_bytes!("../ui/icons/archive.svg")
+            } else {
+                include_bytes!("../ui/icons/list-music.svg")
+            };
+            let title = p["title"].as_str().unwrap_or("").to_string();
+            cmd(&lists_g, icon, title, String::new(), String::new(), Run::Pin(p))
+        })
+        .collect();
+    let settings_g = tr("settings");
+    let settings: Vec<Cmd> = crate::settings::palette_hits(q)
+        .into_iter()
+        .map(|(id, name, cat)| {
+            let icon = include_bytes!("../ui/icons/sliders-horizontal.svg");
+            let run = Run::Go(format!("settings:{cat}:{id}"));
+            cmd(&settings_g, icon, name, crate::settings::cat_name(cat), String::new(), run)
+        })
+        .collect();
+    let search = cmd(
+        "YouTube Music",
+        include_bytes!("../ui/icons/search.svg"),
+        tr("paletteMusic").replace("{q}", q),
+        String::new(),
+        String::new(),
+        Run::Search(q.to_string()),
+    );
+    let media = build_search(st).into_iter().filter(|r| matches!(r, Row::Item(..)));
+    rows(pages, 4)
+        .chain(rows(actions, 5))
+        .chain(rows(lists, 5))
+        .chain(rows(settings, 5))
+        .chain(rows(vec![search], 1))
+        .chain(media)
+        .collect()
+}
+
 fn build(st: &St) -> Vec<Row> {
+    if st.palette {
+        palette_rows(st)
+    } else {
+        build_search(st)
+    }
+}
+
+/// useSuggestions: odpowiedzi do początku wpisywanego tekstu zostają, do innego zapytania już nie.
+fn build_search(st: &St) -> Vec<Row> {
     let q = st.text.trim();
     if q.is_empty() {
         return load_history().into_iter().map(Row::Recent).collect();
@@ -277,9 +394,22 @@ fn type_label(t: &Value) -> String {
 
 fn row_of(r: &Row, prev: Option<&Row>, thumbs: &HashMap<String, Image>) -> SuggestRow {
     let media = matches!(r, Row::Item(..));
-    let sep = prev.is_some_and(|p| matches!(p, Row::Item(..)) != media);
+    // w palecie grupy mają nagłówki zamiast kresek
+    let sep = prev.is_some_and(|p| !matches!(p, Row::Cmd(_)) && matches!(p, Row::Item(..)) != media);
     let icon = |svg: &[u8]| Image::load_from_svg_data(svg).unwrap_or_default();
     match r {
+        Row::Cmd(c) => SuggestRow {
+            kind: "cmd".into(),
+            group: match prev {
+                Some(Row::Cmd(p)) if p.group == c.group => "".into(),
+                _ => c.group.as_str().into(),
+            },
+            text: c.text.as_str().into(),
+            sub: c.sub.as_str().into(),
+            combo: c.combo.as_str().into(),
+            icon: icon(c.icon),
+            ..Default::default()
+        },
         Row::Recent(q) => SuggestRow {
             kind: "recent".into(),
             text: q.into(),
@@ -465,11 +595,46 @@ fn ask(query: String) {
 }
 
 fn set_open(w: &AppWindow, open: bool) {
-    ST.with(|st| st.borrow_mut().open = open);
+    let was = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.open = open;
+        let was = st.palette;
+        st.palette &= open;
+        was
+    });
+    let f = w.global::<Find>();
     if !open {
-        w.global::<Find>().set_active(-1);
+        f.set_active(-1);
+        f.set_palette_on(false);
+        // zamknięta paleta nie zostawia w polu swojego zapytania
+        if was {
+            f.set_text("".into());
+            ST.with(|st| st.borrow_mut().text.clear());
+        }
     }
     render(w);
+}
+
+/// Ctrl+K: ta sama lista w trybie palety; drugi Ctrl+K ją zamyka.
+pub fn palette(w: &AppWindow) {
+    let f = w.global::<Find>();
+    if ST.with(|st| st.borrow().palette) {
+        set_open(w, false);
+        f.set_blur_rev(f.get_blur_rev() + 1);
+        return;
+    }
+    f.set_text("".into());
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.text.clear();
+        st.palette = true;
+    });
+    f.set_palette_on(true);
+    let k = w.global::<crate::ui::Keys>();
+    k.set_find_in("search".into());
+    k.set_find_rev(k.get_find_rev() + 1);
+    set_open(w, true);
+    f.set_active(0);
 }
 
 /// submit: zapisuje frazę w historii i otwiera wyniki; link otwiera swoją stronę albo gra.
@@ -510,6 +675,23 @@ fn choose(w: &AppWindow, i: usize) {
         Row::Item(t, _) => {
             set_open(w, false);
             crate::play::item(&t, std::slice::from_ref(&t), "", false);
+        }
+        Row::Cmd(c) => {
+            if let Run::Search(q) = c.run {
+                ST.with(|st| st.borrow_mut().palette = false);
+                w.global::<Find>().set_palette_on(false);
+                return submit(w, &q);
+            }
+            set_open(w, false);
+            let f = w.global::<Find>();
+            f.set_blur_rev(f.get_blur_rev() + 1);
+            match c.run {
+                Run::Go(to) => w.global::<Nav>().invoke_go(to.into()),
+                Run::Action(id) => crate::keys::run(w, id),
+                Run::Move => crate::transfer::open_move(None),
+                Run::Pin(item) => crate::library::open_pin(w, &item),
+                Run::Search(_) => {}
+            }
         }
     }
 }
@@ -630,6 +812,11 @@ fn key(w: &AppWindow, k: &str) -> bool {
         (st.open && !st.rows.is_empty(), st.rows.len() as i32, cur)
     });
     match k {
+        "pgup" | "pgdn" if open => {
+            let step = if k == "pgdn" { 8 } else { -8 };
+            f.set_active((f.get_active() + step).clamp(0, n - 1));
+            true
+        }
         "up" | "down" => {
             if n == 0 {
                 return false;
@@ -642,10 +829,18 @@ fn key(w: &AppWindow, k: &str) -> bool {
                 (from + n + 1) % (n + 1) - 1
             };
             f.set_active(next);
-            set_open(w, true);
+            // przebudowa modelu tworzy wiersze od nowa, a wtedy lista nie przewija się do wybranego
+            if !open {
+                set_open(w, true);
+            }
             true
         }
         "esc" => {
+            if ST.with(|st| st.borrow().palette) {
+                set_open(w, false);
+                f.set_blur_rev(f.get_blur_rev() + 1);
+                return true;
+            }
             if open {
                 set_open(w, false);
                 return true;
@@ -697,9 +892,17 @@ pub fn install(w: &AppWindow) {
             w.global::<Find>().set_text(t.as_str().into());
         }
         ST.with(|st| st.borrow_mut().text = t.clone());
-        w.global::<Find>().set_active(-1);
+        // w palecie Enter bierze pierwszy wiersz, jak w CommandPalette
+        let first = if ST.with(|st| st.borrow().palette) { 0 } else { -1 };
+        w.global::<Find>().set_active(first);
         set_open(&w, true);
         ask(t.trim().to_string());
+    });
+    let weak = w.as_weak();
+    f.on_palette(move || {
+        if let Some(w) = weak.upgrade() {
+            palette(&w);
+        }
     });
     let weak = w.as_weak();
     f.on_focused(move |on| {

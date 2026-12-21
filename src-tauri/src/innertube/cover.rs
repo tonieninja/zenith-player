@@ -171,6 +171,28 @@ pub async fn playlist_cover(
     Ok(Some(new_cover(&data).unwrap_or_default()))
 }
 
+/// playlist_cover dla okna natywnego: `file` wybrany w oknie systemu albo None, czyli znów okładka z YouTube.
+pub async fn playlist_cover_native(id: String, file: Option<std::path::PathBuf>) -> Result<String, String> {
+    let (ctx, _) = super::native::native()?;
+    if ctx.authorization().is_empty() {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let blob = match file {
+        Some(path) => {
+            let read = crate::rt::spawn_blocking(move || {
+                let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_FILE);
+                small.then(|| square(&std::fs::read(&path).ok()?)).flatten()
+            });
+            let jpeg = read.await.map_err(|e| e.to_string())?.ok_or("bad image")?;
+            Some(upload(&ctx, ORIGIN, jpeg).await?)
+        }
+        None => None,
+    };
+    let fields = json!({ "playlistId": id, "actions": [action(blob.as_deref())] });
+    let data = change(&ctx, "browse/edit_playlist", fields).await?;
+    Ok(new_cover(&data).unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

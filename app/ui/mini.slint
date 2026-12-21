@@ -1,0 +1,761 @@
+// Mini okno 1:1 z src/mini/main.tsx i mini.css: pasek albo kwadrat z okładką, opcjonalnie tekst piosenki.
+import { Theme } from "theme.slint";
+
+// .mini-chip: okrągły przycisk 24 px w prawym górnym rogu, widoczny przy najechaniu
+component Chip inherits Rectangle {
+    in property <image> icon;
+    in property <bool> on;
+    in property <bool> danger;
+    in property <bool> card;
+    in property <string> label;
+    in property <color> c1;
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    border-radius: 12px;
+    background: ta.has-hover && danger ? #ff5050d9 : on ? c1 : ta.has-hover ? Theme.ink-a(0.2)
+        : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.1);
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        width: 11px;
+        height: 11px;
+        source: root.icon;
+        colorize: root.on ? #0a0b10 : ta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.75 + Theme.text-boost));
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .mini-btn: 32 px, przycisk odtwarzania 36 px w kolorze akcentu; w kwadracie 42 i 54 px
+component Btn inherits Rectangle {
+    in property <image> icon;
+    in property <length> icon-size: 16px;
+    in property <bool> play;
+    in property <bool> card;
+    in property <string> label;
+    callback clicked();
+    property <length> side: card ? (play ? 54px : 42px) : (play ? 36px : 32px);
+    width: side;
+    height: side;
+    border-radius: side / 2;
+    background: play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
+        : ta.has-hover ? Theme.ink-a(0.18) : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.08);
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        colorize: root.play ? Theme.on-primary : Theme.text-strong;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .mini-seek: pole 16 px, tor 3 px (5 px pod myszą), kropka i czas nad miejscem pod kursorem
+component Seek inherits Rectangle {
+    in property <float> progress;
+    in property <float> duration;
+    in property <color> c1;
+    in property <color> c2;
+    in property <string> label;
+    callback seek(float);
+    // czas pod kursorem liczy Rust (formatTime)
+    pure callback clock(float) -> string;
+    property <bool> live: duration > 0;
+    property <bool> dragging;
+    property <float> at: max(0, min(1, ta.mouse-x / max(1px, self.width)));
+    property <bool> show: live && (ta.has-hover || dragging);
+    height: 16px;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: Math.round(progress * duration);
+    accessible-value-maximum: Math.round(duration);
+    accessible-value-minimum: 0;
+    rail := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.show ? 5px : 3px;
+        border-radius: 2px;
+        background: Theme.ink-a(0.12);
+        clip: true;
+        Rectangle {
+            x: 0;
+            width: parent.width * (root.dragging ? root.at : root.progress);
+            border-radius: 2px;
+            background: @linear-gradient(90deg, root.c1 0%, root.c2 100%);
+        }
+    }
+    if root.show: Rectangle {
+        x: root.at * root.width - 5.5px;
+        y: (root.height - 11px) / 2;
+        width: 11px;
+        height: 11px;
+        border-radius: 5.5px;
+        background: Theme.primary;
+        border-width: 3px;
+        border-color: Theme.fade(root.c1, 0.35);
+        drop-shadow-offset-y: 2px;
+        drop-shadow-blur: 6px;
+        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+    }
+    if root.show: Rectangle {
+        property <length> w: tip.preferred-width + 12px;
+        x: max(16px, min(root.width - 16px, root.at * root.width)) - self.width / 2;
+        y: -self.height + 2px;
+        width: self.w;
+        height: tip.preferred-height + 2px;
+        border-radius: 6px * Theme.round;
+        background: Theme.bg.with-alpha(0.94);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        tip := Text {
+            text: root.clock(root.at * root.duration);
+            font-size: 10px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-strong;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: root.live ? pointer : default;
+        pointer-event(e) => {
+            if !root.live {
+                return;
+            }
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.dragging = true;
+            } else if e.kind == PointerEventKind.up && root.dragging {
+                root.dragging = false;
+                root.seek(root.at * root.duration);
+            } else if e.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+    }
+}
+
+// .mini-volume: wyciszenie 22 × 16 i suwak z torem 3 px
+component Volume inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    in property <string> mute-label;
+    callback changed(float);
+    callback mute();
+    height: 16px;
+    Rectangle {
+        x: 0;
+        width: 22px;
+        border-radius: 6px * Theme.round;
+        accessible-role: button;
+        accessible-label: root.mute-label;
+        accessible-action-default => { root.mute(); }
+        Image {
+            width: 15px;
+            height: 15px;
+            source: root.value == 0 ? @image-url("icons/volume-x.svg") : root.value < 0.5 ? @image-url("icons/volume-1.svg")
+                : @image-url("icons/volume-2.svg");
+            colorize: mta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.7 + Theme.text-boost));
+        }
+        mta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.mute(); }
+        }
+    }
+    bar := Rectangle {
+        x: 26px;
+        width: root.width - 26px;
+        accessible-role: slider;
+        accessible-label: root.label;
+        accessible-value: Math.round(root.value * 100) + "%";
+        Rectangle {
+            y: (parent.height - 3px) / 2;
+            height: 3px;
+            border-radius: 2px;
+            background: Theme.ink-a(0.16);
+            Rectangle {
+                x: 0;
+                width: parent.width * root.value;
+                border-radius: 2px;
+                background: Theme.ink-a(0.75);
+            }
+        }
+        Rectangle {
+            x: root.value * (parent.width - 10px);
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: Theme.text-strong;
+        }
+        sta := TouchArea {
+            mouse-cursor: pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                    root.changed(max(0, min(1, self.mouse-x / max(1px, self.width))));
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.changed(max(0, min(1, self.mouse-x / max(1px, self.width))));
+                }
+            }
+        }
+    }
+}
+
+// .mini-lyrics: linia schodzi w górę, następna rośnie z miejsca szarej, obie o 22 px naraz
+component LyricsBox inherits Rectangle {
+    in property <bool> top-line: true;
+    in property <int> state;
+    in property <string> cur;
+    in property <string> next;
+    in property <string> sub;
+    in property <string> sub-2;
+    in property <string> gone;
+    in property <string> gone-next;
+    in property <bool> moved;
+    in property <duration> glide;
+    in property <float> fill;
+    in property <[string]> labels;
+    clip: true;
+    if root.top-line: Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.ink-a(0.06);
+    }
+    if root.state != 1: Text {
+        text: root.state == 0 ? root.labels[0] : root.state == 2 ? root.labels[1] : root.labels[2];
+        font-size: 11px;
+        font-weight: Theme.fw-bold;
+        letter-spacing: 1.2px;
+        color: Theme.ink-a(min(1, 0.5 + Theme.text-boost));
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.state == 1 && root.gone != "": VerticalLayout {
+        y: 6px + (root.moved ? -22px : 0);
+        height: parent.height - 6px;
+        opacity: root.moved ? 0 : 1;
+        animate y, opacity { duration: root.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.gone;
+            font-family: Theme.lyrics-font;
+            font-size: 15px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-strong;
+            overflow: elide;
+        }
+        Text {
+            text: root.gone-next == "" ? " " : root.gone-next;
+            font-size: 12px;
+            opacity: 0;
+        }
+    }
+    if root.state == 1: VerticalLayout {
+        y: 6px;
+        height: parent.height - 6px;
+        alignment: center;
+        spacing: 3px;
+        Rectangle {
+            height: cur-dim.preferred-height;
+            Rectangle {
+                y: root.moved ? 0 : 22px;
+                opacity: root.moved ? 1 : 0.4;
+                animate y, opacity { duration: root.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                cur-dim := Text {
+                    x: 0;
+                    width: parent.width;
+                    text: root.cur == "" ? "♪" : root.cur;
+                    font-family: Theme.lyrics-font;
+                    font-size: 15px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.ink-a(0.45);
+                    overflow: elide;
+                }
+                // .lyric-karaoke-fill: jasna kopia linii przycięta do postępu
+                Rectangle {
+                    x: 0;
+                    width: min(parent.width, cur-dim.preferred-width) * root.fill;
+                    clip: true;
+                    Text {
+                        x: 0;
+                        width: cur-dim.width;
+                        text: cur-dim.text;
+                        font-family: Theme.lyrics-font;
+                        font-size: 15px;
+                        font-weight: Theme.fw-bold;
+                        color: Theme.text-strong;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        if root.sub != "": Text {
+            text: root.sub;
+            font-size: 12px;
+            font-weight: 640;
+            font-italic: true;
+            color: Theme.ink-a(min(1, 0.78 + Theme.text-boost));
+            overflow: elide;
+            opacity: root.moved ? 1 : 0;
+            animate opacity { duration: root.glide; delay: 60ms; }
+        }
+        if root.sub-2 != "": Text {
+            text: root.sub-2;
+            font-size: 12px;
+            font-weight: 540;
+            color: Theme.ink-a(min(1, 0.6 + Theme.text-boost));
+            overflow: elide;
+            opacity: root.moved ? 1 : 0;
+            animate opacity { duration: root.glide; delay: 60ms; }
+        }
+        if root.sub == "" || root.sub-2 == "": Text {
+            text: root.next == "" ? " " : root.next;
+            font-size: 12px;
+            font-weight: Theme.fw-semi;
+            color: Theme.ink-a(min(1, 0.45 + Theme.text-boost));
+            overflow: elide;
+            opacity: root.moved ? 1 : 0;
+            animate opacity { duration: root.glide; delay: 60ms; }
+        }
+    }
+}
+
+export component MiniWindow inherits Window {
+    title: "Zenith Mini";
+    no-frame: true;
+    always-on-top: true;
+    default-font-family: Theme.font;
+    background: Theme.bg;
+    in property <bool> has-track;
+    in property <string> title-text;
+    in property <string> artist;
+    in property <image> cover;
+    // kwadrat: okładka w pikselach okna (coverLarge), do czasu jej pobrania mała
+    in property <image> cover-large;
+    in property <bool> has-large;
+    in property <bool> playing;
+    in property <float> progress;
+    in property <float> duration;
+    in property <float> volume;
+    in property <bool> liked;
+    in property <bool> can-like;
+    in property <bool> card;
+    in property <bool> lyrics;
+    in property <bool> show-play;
+    in property <bool> show-seek;
+    in property <bool> show-like;
+    in property <bool> show-prev;
+    in property <bool> show-next;
+    in property <bool> show-volume;
+    // --mini-c1 i --mini-c2: kolor z okładki i ten sam rozjaśniony w stronę bieli
+    in property <color> cover-1: #a78bfa;
+    in property <color> cover-2: #ffffff;
+    property <color> c1: cover-1;
+    property <color> c2: cover-2;
+    // teksty z i18n okna głównego
+    in property <[string]> labels;
+    // tekst: 0 wczytywanie, 1 z czasami, 2 bez czasów, 3 brak
+    in property <int> lyr-state;
+    in property <string> lyr-cur;
+    in property <string> lyr-next;
+    in property <string> lyr-sub;
+    in property <string> lyr-sub-2;
+    in property <string> lyr-gone;
+    in property <string> lyr-gone-next;
+    // przejście linii: Rust zeruje `moved` bez animacji, potem włącza je z animacją 440 ms
+    in property <bool> moved;
+    in property <duration> glide;
+    // wypełnienie karaoke aktywnej linii 0–1, przesuwane z Rusta co piksel
+    in property <float> fill;
+    callback act(string);
+    callback seek(float);
+    callback set-volume(float);
+    callback wheel(length);
+    callback drag();
+    pure callback clock(float) -> string;
+    property <bool> rail-on: show-seek || show-volume;
+    property <bool> any-btn: show-prev || show-play || show-next;
+    property <bool> hover: root-ta.has-hover;
+    animate c1, c2 { duration: 900ms; easing: ease; }
+
+    root-ta := TouchArea {
+        mouse-cursor: grab;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag();
+            }
+        }
+        scroll-event(e) => {
+            if root.show-volume && root.has-track {
+                root.wheel(e.delta-y);
+                return accept;
+            }
+            reject
+        }
+
+        // .mini-root: radialna poświata koloru okładki w lewym górnym rogu
+        Rectangle {
+            background: @radial-gradient(circle, Theme.fade(root.c1, 0.17) 0%, transparent 58%);
+            width: parent.width * 2.4;
+            height: parent.height * 3;
+            x: -parent.width * 1.2;
+            y: -parent.height * 1.5;
+            visible: !root.card && root.has-track;
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.ink-a(0.11);
+        }
+
+        if !root.has-track: Text {
+            text: root.labels[0];
+            font-size: 12px;
+            font-weight: Theme.fw-bold;
+            letter-spacing: 1.5px;
+            color: Theme.ink-a(min(1, 0.6 + Theme.text-boost));
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        // pasek: okładka, tytuł z sercem, przyciski; szyna w drugim rzędzie, tekst piosenki pod spodem
+        if root.has-track && !root.card: Rectangle {
+            property <length> pad-top: 11px;
+            property <length> body-h: 56px + (root.rail-on ? 8px + 16px : 0);
+            property <length> top: root.lyrics ? pad-top : pad-top + (parent.height - pad-top - 10px - body-h - (root.lyrics ? 66px : 0)) / 2;
+            Rectangle {
+                x: 14px;
+                y: parent.top;
+                width: 56px;
+                height: 56px;
+                border-radius: 10px * Theme.round;
+                clip: true;
+                background: Theme.ink-a(0.06);
+                drop-shadow-offset-y: 4px;
+                drop-shadow-blur: 14px;
+                drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.cover;
+                    image-fit: ImageFit.cover;
+                }
+            }
+            controls := HorizontalLayout {
+                x: parent.width - 14px - self.width;
+                y: parent.top + (56px - self.height) / 2;
+                width: self.preferred-width;
+                height: 36px;
+                spacing: 6px;
+                alignment: end;
+                if root.show-prev: Btn {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/mini-prev.svg");
+                    label: root.labels[1];
+                    clicked => { root.act("prev"); }
+                }
+                if root.show-play: Btn {
+                    play: true;
+                    icon-size: 18px;
+                    icon: root.playing ? @image-url("icons/mini-pause.svg") : @image-url("icons/mini-play.svg");
+                    label: root.playing ? root.labels[3] : root.labels[4];
+                    clicked => { root.act("toggle-play"); }
+                }
+                if root.show-next: Btn {
+                    y: (parent.height - self.height) / 2;
+                    icon: @image-url("icons/mini-next.svg");
+                    label: root.labels[2];
+                    clicked => { root.act("next"); }
+                }
+            }
+            property <length> info-x: 14px + 56px + 12px;
+            property <length> info-w: parent.width - info-x - 14px - (root.any-btn ? controls.width + 12px : 0);
+            info := VerticalLayout {
+                x: parent.info-x;
+                y: parent.top + (56px - self.preferred-height) / 2;
+                width: parent.info-w;
+                spacing: 2px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: root.title-text;
+                        font-size: 13px;
+                        font-weight: Theme.fw-heavy;
+                        color: Theme.text-strong;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                    }
+                    if root.show-like && root.can-like: like := Rectangle {
+                        width: 22px;
+                        height: 22px;
+                        border-radius: 11px;
+                        background: lta.has-hover ? Theme.ink-a(0.1) : transparent;
+                        accessible-role: button;
+                        accessible-label: root.labels[5];
+                        accessible-checked: root.liked;
+                        accessible-action-default => { root.act("like"); }
+                        Image {
+                            width: 13px;
+                            height: 13px;
+                            source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+                            colorize: root.liked ? root.c1 : lta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.5 + Theme.text-boost));
+                        }
+                        lta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.act("like"); }
+                        }
+                    }
+                }
+                Text {
+                    text: root.artist;
+                    font-size: 11px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.ink-a(min(1, 0.6 + Theme.text-boost));
+                    overflow: elide;
+                }
+            }
+            if root.rail-on: Rectangle {
+                x: 14px;
+                y: parent.top + 56px + 8px;
+                width: parent.width - 28px;
+                height: 16px;
+                if root.show-seek: Seek {
+                    x: 0;
+                    width: root.show-volume ? parent.width - 100px - 12px : parent.width;
+                    progress: root.progress;
+                    duration: root.duration;
+                    c1: root.c1;
+                    c2: root.c2;
+                    label: root.labels[6];
+                    seek(t) => { root.seek(t); }
+                    clock(t) => { return root.clock(t); }
+                }
+                if root.show-volume: Volume {
+                    x: root.show-seek ? parent.width - 100px : 0;
+                    width: root.show-seek ? 100px : parent.width;
+                    value: root.volume;
+                    label: root.labels[7];
+                    mute-label: root.volume == 0 ? root.labels[8] : root.labels[9];
+                    changed(v) => { root.set-volume(v); }
+                    mute => { root.act("mute"); }
+                }
+            }
+            if root.lyrics: LyricsBox {
+                x: 14px + 2px;
+                y: parent.top + parent.body-h + 8px;
+                width: parent.width - 28px - 4px;
+                height: 58px;
+                state: root.lyr-state;
+                cur: root.lyr-cur;
+                next: root.lyr-next;
+                sub: root.lyr-sub;
+                sub-2: root.lyr-sub-2;
+                gone: root.lyr-gone;
+                gone-next: root.lyr-gone-next;
+                moved: root.moved;
+                glide: root.glide;
+                fill: root.fill;
+                labels: [root.labels[15], root.labels[16], root.labels[17]];
+            }
+        }
+
+        // .is-card: okładka na całe okno, przy najechaniu przyciemnienie z przyciskami i szyną
+        if root.has-track && root.card: Rectangle {
+            property <length> art-h: root.lyrics ? parent.height - 66px : parent.height;
+            Rectangle {
+                height: parent.art-h;
+                y: 0;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.has-large ? root.cover-large : root.cover;
+                    image-fit: ImageFit.cover;
+                }
+                Rectangle {
+                    background: @linear-gradient(0deg, Theme.bg.with-alpha(0.94) 0%, Theme.bg.with-alpha(0.72) 20%, transparent 46%);
+                }
+                Rectangle {
+                    background: Theme.bg.with-alpha(0.55);
+                    opacity: root.hover ? 1 : 0;
+                    animate opacity { duration: 150ms; }
+                }
+                VerticalLayout {
+                    x: 14px;
+                    width: parent.width - 28px;
+                    y: parent.height - 12px - self.preferred-height - (root.hover && root.rail-on ? 18px : 0);
+                    animate y { duration: 200ms; }
+                    spacing: 2px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: root.title-text;
+                            font-size: 15px;
+                            font-weight: Theme.fw-heavy;
+                            color: Theme.text-strong;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+                        if root.show-like && root.can-like: Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: cta.has-hover ? Theme.ink-a(0.1) : transparent;
+                            accessible-role: button;
+                            accessible-label: root.labels[5];
+                            accessible-checked: root.liked;
+                            accessible-action-default => { root.act("like"); }
+                            Image {
+                                width: 13px;
+                                height: 13px;
+                                source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+                                colorize: root.liked ? root.c1 : Theme.text-strong;
+                            }
+                            cta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.act("like"); }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.artist;
+                        font-size: 12px;
+                        font-weight: Theme.fw-semi;
+                        color: Theme.ink-a(min(1, 0.75 + Theme.text-boost));
+                        overflow: elide;
+                    }
+                }
+                if root.any-btn: HorizontalLayout {
+                    y: (parent.height - 64px - self.preferred-height) / 2;
+                    height: self.preferred-height;
+                    alignment: center;
+                    spacing: 14px;
+                    opacity: root.hover ? 1 : 0;
+                    visible: self.opacity > 0;
+                    animate opacity { duration: 150ms; }
+                    if root.show-prev: Btn {
+                        card: true;
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/mini-prev.svg");
+                        label: root.labels[1];
+                        clicked => { root.act("prev"); }
+                    }
+                    if root.show-play: Btn {
+                        card: true;
+                        play: true;
+                        icon-size: 18px;
+                        icon: root.playing ? @image-url("icons/mini-pause.svg") : @image-url("icons/mini-play.svg");
+                        label: root.playing ? root.labels[3] : root.labels[4];
+                        clicked => { root.act("toggle-play"); }
+                    }
+                    if root.show-next: Btn {
+                        card: true;
+                        y: (parent.height - self.height) / 2;
+                        icon: @image-url("icons/mini-next.svg");
+                        label: root.labels[2];
+                        clicked => { root.act("next"); }
+                    }
+                }
+                if root.rail-on: Rectangle {
+                    x: 14px;
+                    y: parent.height - 8px - 16px;
+                    width: parent.width - 28px;
+                    height: 16px;
+                    opacity: root.hover ? 1 : 0;
+                    visible: self.opacity > 0;
+                    animate opacity { duration: 150ms; }
+                    if root.show-seek: Seek {
+                        x: 0;
+                        width: root.show-volume ? parent.width - 100px - 12px : parent.width;
+                        progress: root.progress;
+                        duration: root.duration;
+                        c1: root.c1;
+                        c2: root.c2;
+                        label: root.labels[6];
+                        seek(t) => { root.seek(t); }
+                        clock(t) => { return root.clock(t); }
+                    }
+                    if root.show-volume: Volume {
+                        x: root.show-seek ? parent.width - 100px : 0;
+                        width: root.show-seek ? 100px : parent.width;
+                        value: root.volume;
+                        label: root.labels[7];
+                        mute-label: root.volume == 0 ? root.labels[8] : root.labels[9];
+                        changed(v) => { root.set-volume(v); }
+                        mute => { root.act("mute"); }
+                    }
+                }
+            }
+            if root.lyrics: LyricsBox {
+                x: 14px + 2px;
+                y: parent.art-h + 4px;
+                width: parent.width - 28px - 4px;
+                height: 58px;
+                top-line: false;
+                state: root.lyr-state;
+                cur: root.lyr-cur;
+                next: root.lyr-next;
+                sub: root.lyr-sub;
+                sub-2: root.lyr-sub-2;
+                gone: root.lyr-gone;
+                gone-next: root.lyr-gone-next;
+                moved: root.moved;
+                glide: root.glide;
+                fill: root.fill;
+                labels: [root.labels[15], root.labels[16], root.labels[17]];
+            }
+        }
+
+        // .mini-chips: lewy górny róg kwadratu 8 px, w pasku 1 px od góry i 3 px od prawej
+        HorizontalLayout {
+            x: parent.width - self.width - (root.card ? 8px : 3px);
+            y: root.card ? 8px : 1px;
+            width: self.preferred-width;
+            height: 24px;
+            spacing: root.card ? 6px : 1px;
+            opacity: root.hover ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 150ms; }
+            Chip {
+                icon: @image-url("icons/mic-vocal.svg");
+                on: root.lyrics;
+                card: root.card;
+                c1: root.c1;
+                label: root.lyrics ? root.labels[10] : root.labels[11];
+                clicked => { root.act("lyrics"); }
+            }
+            Chip {
+                icon: @image-url("icons/image.svg");
+                on: root.card;
+                card: root.card;
+                c1: root.c1;
+                label: root.labels[12];
+                clicked => { root.act("card"); }
+            }
+            Chip {
+                icon: @image-url("icons/app-window.svg");
+                card: root.card;
+                c1: root.c1;
+                label: root.labels[13];
+                clicked => { root.act("open-main"); }
+            }
+            Chip {
+                icon: @image-url("icons/mini-x.svg");
+                danger: true;
+                card: root.card;
+                c1: root.c1;
+                label: root.labels[14];
+                clicked => { root.act("close"); }
+            }
+        }
+    }
+}

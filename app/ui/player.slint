@@ -7,6 +7,12 @@ import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
     in property <bool> has-track;
+    // ProgressMarks: rozdziały jako ułamki długości i maska wykresu „najczęściej odtwarzane” na szerokość toru
+    in property <[float]> chapters;
+    in property <image> heat;
+    in property <bool> has-heat;
+    // tytuł rozdziału w danej sekundzie do podpowiedzi nad paskiem
+    pure callback chapter-at(float) -> string;
     // id grającego utworu: wiersze i karty z tym id pokazują słupki zamiast ikony odtwarzania
     in property <string> track-id;
     // wyłącznik czasowy: włączony i minuty do końca przy odliczaniu (pusty napis po utworze lub kolejce)
@@ -34,6 +40,8 @@ export global Now {
     in property <bool> player-open;
     in property <bool> queue-open;
     in property <bool> mini-on;
+    // .cast-btn.active: gra telewizor
+    in property <bool> casting;
     // szerokość toru postępu w px: Rust przesuwa wypełnienie co jeden piksel, nie częściej
     in-out property <length> track-w;
     // drop-shadow aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
@@ -220,6 +228,12 @@ component Seek inherits Rectangle {
                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
             if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
         }
+        // .chapter-tick: kreska 2 px koloru --bg-low przez całą wysokość toru
+        for c in Now.chapters: Rectangle {
+            x: parent.width * c - 1px;
+            width: 2px;
+            background: Theme.bg-low;
+        }
         // .ab-loop-region i znaczniki A/B; scaleY toru w CSS rozciąga też je, więc wysokości idą za torem
         if Fx.phase == "ab": Rectangle {
             x: parent.width * Fx.loop-a;
@@ -256,6 +270,18 @@ component Seek inherits Rectangle {
             drop-shadow-blur: 8px;
             drop-shadow-color: #f472b6cc;
         }
+    }
+    // .progress-heat: 15 px nad torem w --ink 26%, widać go przy najechaniu i przeciąganiu;
+    // Path nie rysuje się w renderze pasami, więc kształt przychodzi jako maska z src/marks.rs
+    if Now.has-heat: Image {
+        y: (parent.height - 4px) / 2 - self.height;
+        width: parent.width;
+        height: 15px;
+        source: Now.heat;
+        image-fit: fill;
+        colorize: Theme.ink-a(1);
+        opacity: root.lit ? 0.26 : 0;
+        animate opacity { duration: Theme.dur(200ms); }
     }
     Rectangle {
         property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
@@ -531,9 +557,11 @@ export component PlayerBar inherits Rectangle {
             }
             if (wrap-ta.has-hover || seek.scrubbing) && Now.duration > 0: Tip {
                 property <float> at: seek.scrubbing ? seek.scrub : wrap-ta.at;
-                text: root.clock(at * Now.duration);
+                property <string> chapter: Now.chapter-at(at * Now.duration);
+                text: root.clock(at * Now.duration) + (chapter == "" ? "" : "   " + chapter);
                 x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
-                y: (parent.height - 6px) / 2 - 10px - self.height;
+                // nad wykresem podpowiedź wisi wyżej, jak .progress-bar-track:has(.progress-heat) .progress-tip
+                y: (parent.height - 6px) / 2 - (Now.has-heat ? 20px : 10px) - self.height;
             }
         }
     }
@@ -566,7 +594,8 @@ export component PlayerBar inherits Rectangle {
         }
         ExtraButton {
             icon: @image-url("icons/cast.svg");
-            clicked => { Now.action("cast"); }
+            active: Now.casting || (Menu.open && Menu.owner == "cast");
+            clicked => { Now.menu("cast", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
         // .volume-control-block: kółko myszy działa nad całym blokiem
         Rectangle {

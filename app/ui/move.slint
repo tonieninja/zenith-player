@@ -1,0 +1,836 @@
+// MoveMusic.tsx, TransferView.tsx i SpotifyDialogs.tsx: przenoszenie muzyki i eksport playlisty do Spotify
+import { Theme } from "theme.slint";
+import { Tr } from "shell.slint";
+import { Icon } from "feed.slint";
+import { PmScroll, PmButton, PmCheck, PmField } from "playlists.slint";
+
+export struct MvOffer {
+    name: string,
+    total: string,
+    on: bool,
+}
+
+// wiersz listy o stałej wysokości: brakujące utwory albo listy w podsumowaniu
+export struct MvLine {
+    text: string,
+    sub: string,
+    y: length,
+}
+
+export struct MvOpt {
+    title: string,
+    artist: string,
+    dur: string,
+    cover: image,
+    has-cover: bool,
+    on: bool,
+}
+
+// niepewny utwór; Slint dostaje tylko te przy widoku, `at` to numer wśród wszystkich niepewnych
+export struct MvDoubt {
+    at: int,
+    title: string,
+    artist: string,
+    dur: string,
+    opts: [MvOpt],
+    skip: bool,
+    y: length,
+    h: length,
+}
+
+export global Mv {
+    in-out property <bool> open;
+    // "move" albo "export" (SpotifyExport)
+    in property <string> mode: "move";
+    // start, spotify, link, pick
+    in property <string> step: "start";
+    in property <bool> reading;
+    in property <string> error;
+    in property <bool> connected;
+    in-out property <string> link;
+    in-out property <string> client-id;
+    in property <bool> waiting;
+    in property <string> unreadable;
+    in property <string> client-help;
+    in property <[MvOffer]> offers;
+    in property <string> time-hint;
+    in property <bool> can-start;
+    // przenoszenie: "" bez zadania, matching, review, saving, done
+    in property <string> phase;
+    in property <bool> running;
+    in property <float> progress;
+    in property <string> progress-text;
+    in property <string> counts;
+    in property <string> status;
+    in property <string> job-error;
+    in property <string> note;
+    in property <string> done-text;
+    in property <[MvLine]> rows;
+    in property <[MvLine]> missing;
+    in property <int> missing-count;
+    in property <string> missing-title;
+    in property <[MvDoubt]> doubts;
+    in property <length> doubts-h;
+    // ArmedButton: pierwsze kliknięcie „Anuluj” tylko uzbraja
+    in property <bool> armed;
+    // eksport: 0 czeka, 1 dopasowuje, 2 gotowe
+    in property <int> ex-phase;
+    callback close();
+    callback go(string);
+    callback from-file();
+    callback from-account();
+    callback from-link();
+    callback from-picked();
+    callback toggle(int);
+    callback connect();
+    callback disconnect();
+    callback pause();
+    callback resume();
+    callback cancel();
+    callback finish();
+    callback take-first();
+    callback save-review();
+    // numer niepewnego utworu i wybrana propozycja; -1 pomija utwór
+    callback choose(int, int);
+    callback export-start();
+    callback export-open();
+    callback privacy-page();
+    callback doubts-scrolled(length, length);
+    callback missing-scrolled(length, length);
+}
+
+component Hint inherits Text {
+    font-size: 13px;
+    color: Theme.ink-a(0.5 + Theme.text-boost);
+    wrap: word-wrap;
+}
+
+component H3 inherits Text {
+    font-size: 14px;
+    font-weight: Theme.fw-bold;
+    color: Theme.text-strong;
+    wrap: word-wrap;
+}
+
+component Err inherits Text {
+    font-size: 12.5px;
+    color: Theme.danger;
+    wrap: word-wrap;
+}
+
+// .pm-dialog-actions: przyciski do prawej
+component Actions inherits HorizontalLayout {
+    alignment: end;
+    spacing: 8px;
+}
+
+// .move-source: duży przycisk źródła z ikoną, nazwą i opisem
+component Source inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> desc;
+    callback clicked();
+    height: row.preferred-height;
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.1);
+    background: ta.has-hover ? Theme.ink-a(0.09) : Theme.ink-a(0.04);
+    row := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            size: 20px;
+            source: root.icon;
+            colorize: Theme.text-strong;
+        }
+        VerticalLayout {
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: 13.5px;
+                font-weight: Theme.fw-bold;
+                color: Theme.text-strong;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.desc;
+                font-size: 12.5px;
+                color: Theme.ink-a(0.55 + Theme.text-boost);
+                wrap: word-wrap;
+            }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.title;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .pm-progress: pasek z napisem na środku
+component Progress inherits Rectangle {
+    in property <float> part;
+    in property <string> text;
+    height: 26px;
+    border-radius: 8px * Theme.round;
+    background: Theme.ink-a(0.06);
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.part, 0, 1);
+        background: #1ed76073;
+        animate width { duration: 200ms; }
+    }
+    Text {
+        text: root.text;
+        font-size: 12px;
+        color: Theme.text-strong;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// SpotifyConnect: id klienta, opis adresu przekierowania i łączenie
+component Connect inherits VerticalLayout {
+    in property <bool> cancel;
+    spacing: 12px;
+    PmField {
+        label: Tr.get("pmSpotifyClientId", Tr.rev);
+        value <=> Mv.client-id;
+    }
+    Hint { text: Mv.client-help; }
+    if Mv.unreadable != "" && Mv.error == "": Err { text: Mv.unreadable; }
+    Actions {
+        if root.cancel: PmButton {
+            has-icon: false;
+            text: Tr.get("pmCancel", Tr.rev);
+            clicked => { Mv.close(); }
+        }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: Mv.client-id != "" && !Mv.waiting;
+            text: Mv.waiting ? Tr.get("pmSpotifyWaiting", Tr.rev) : Tr.get("pmSpotifyConnect", Tr.rev);
+            clicked => { Mv.connect(); }
+        }
+    }
+}
+
+component Back inherits PmButton {
+    in property <string> to: "start";
+    has-icon: false;
+    enabled: !Mv.reading;
+    text: Tr.get("back", Tr.rev);
+    clicked => { Mv.go(root.to); }
+}
+
+// lista nazw o stałej wysokości wierszy: niedopasowane utwory
+component Lines inherits PmScroll {
+    in property <[MvLine]> lines;
+    in property <int> count;
+    in property <length> max: 180px;
+    height: min(root.max, root.count * 22px);
+    content-h: root.count * 22px;
+    for l in root.lines: HorizontalLayout {
+        y: l.y;
+        height: 22px;
+        width: parent.width - 10px;
+        spacing: 6px;
+        Text {
+            text: "• " + l.text;
+            font-size: 12.5px;
+            color: Theme.text-strong;
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+        Text {
+            text: l.sub;
+            font-size: 12.5px;
+            color: Theme.ink-a(0.5 + Theme.text-boost);
+            overflow: elide;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// input type=radio z etykietą; treść wiersza idzie za kółkiem
+component Choice inherits Rectangle {
+    in property <bool> on;
+    in property <string> label;
+    callback clicked();
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        spacing: 10px;
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            border-width: root.on ? 5px : 1.5px;
+            border-color: root.on ? Theme.accent-1 : Theme.ink-a(0.45);
+        }
+        @children
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        accessible-role: radio-button;
+        accessible-checked: root.on;
+        accessible-label: root.label;
+        clicked => { root.clicked(); }
+    }
+}
+
+// fieldset z niepewnym utworem: propozycje z okładką i „Pomiń”
+component Doubt inherits Rectangle {
+    in property <MvDoubt> d;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.1);
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 8px;
+        HorizontalLayout {
+            height: 30px;
+            spacing: 6px;
+            Text {
+                text: root.d.title;
+                font-size: 13.5px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 0;
+            }
+            Text {
+                text: root.d.artist;
+                font-size: 13.5px;
+                color: Theme.ink-a(0.6 + Theme.text-boost);
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.d.dur;
+                font-size: 12.5px;
+                color: Theme.ink-a(0.55 + Theme.text-boost);
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+        }
+        for o[k] in root.d.opts: Choice {
+            height: 46px;
+            on: o.on;
+            label: o.title + " " + o.artist;
+            clicked => { Mv.choose(root.d.at, k); }
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 6px * Theme.round;
+                background: Theme.ink-a(0.08);
+                clip: true;
+                if o.has-cover: Image {
+                    source: o.cover;
+                    image-fit: cover;
+                }
+            }
+            HorizontalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                Text {
+                    text: o.title;
+                    font-size: 13.5px;
+                    color: Theme.text-strong;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 0;
+                }
+                Text {
+                    text: o.artist;
+                    font-size: 13.5px;
+                    color: Theme.ink-a(0.6 + Theme.text-boost);
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+            Text {
+                text: o.dur;
+                font-size: 12.5px;
+                color: Theme.ink-a(0.55 + Theme.text-boost);
+                vertical-alignment: center;
+            }
+        }
+        Choice {
+            height: 34px;
+            on: root.d.skip;
+            label: Tr.get("moveSkip", Tr.rev);
+            clicked => { Mv.choose(root.d.at, -1); }
+            Text {
+                horizontal-stretch: 1;
+                text: Tr.get("moveSkip", Tr.rev);
+                font-size: 13.5px;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// postęp, wybór niepewnych utworów i podsumowanie (TransferView)
+component Job inherits VerticalLayout {
+    in property <length> view-h;
+    spacing: 12px;
+    if Mv.phase == "done": Text {
+        text: Mv.done-text;
+        font-size: 13.5px;
+        color: Theme.text-strong;
+        wrap: word-wrap;
+    }
+    if Mv.phase == "done" && Mv.note != "": Hint { text: Mv.note; }
+    if Mv.phase == "done": VerticalLayout {
+        for r in Mv.rows: HorizontalLayout {
+            height: 30px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 10px;
+            Text {
+                text: r.text;
+                font-size: 13.5px;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: r.sub;
+                font-size: 12.5px;
+                color: Theme.ink-a(0.55 + Theme.text-boost);
+                vertical-alignment: center;
+            }
+        }
+    }
+    if Mv.phase == "done" && Mv.missing-count > 0: VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: Mv.missing-title;
+            font-size: 12.5px;
+            color: Theme.text-strong;
+        }
+        Lines {
+            lines: Mv.missing;
+            count: Mv.missing-count;
+            scrolled(t, h) => { Mv.missing-scrolled(t, h); }
+        }
+    }
+    if Mv.phase == "done": Actions {
+        PmButton {
+            has-icon: false;
+            accent: true;
+            text: Tr.get("moveFinish", Tr.rev);
+            clicked => { Mv.finish(); }
+        }
+    }
+    if Mv.phase == "review": Hint { text: Tr.get("moveReview", Tr.rev); }
+    if Mv.phase == "review": PmScroll {
+        height: min(380px, root.view-h * 46%, Mv.doubts-h);
+        content-h: Mv.doubts-h;
+        scrolled(t, h) => { Mv.doubts-scrolled(t, h); }
+        for d in Mv.doubts: Doubt {
+            y: d.y;
+            height: d.h;
+            width: parent.width - 10px;
+            d: d;
+        }
+    }
+    if Mv.phase == "review": Actions {
+        PmButton {
+            has-icon: false;
+            danger: Mv.armed;
+            text: Mv.armed ? Tr.get("confirmClick", Tr.rev) : Tr.get("moveCancel", Tr.rev);
+            clicked => { Mv.cancel(); }
+        }
+        PmButton {
+            has-icon: false;
+            text: Tr.get("moveTakeFirst", Tr.rev);
+            clicked => { Mv.take-first(); }
+        }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: !Mv.running;
+            text: Tr.get("moveSave", Tr.rev);
+            clicked => { Mv.save-review(); }
+        }
+    }
+    if Mv.phase == "matching" || Mv.phase == "saving": Progress {
+        part: Mv.progress;
+        text: Mv.progress-text;
+    }
+    if Mv.phase == "matching": Hint { text: Mv.counts; }
+    if Mv.phase == "matching" || Mv.phase == "saving": Hint { text: Mv.status; }
+    if (Mv.phase == "matching" || Mv.phase == "saving") && Mv.job-error != "": Err { text: Mv.job-error; }
+    if Mv.phase == "matching" || Mv.phase == "saving": Actions {
+        PmButton {
+            has-icon: false;
+            danger: Mv.armed;
+            text: Mv.armed ? Tr.get("confirmClick", Tr.rev) : Tr.get("moveCancel", Tr.rev);
+            clicked => { Mv.cancel(); }
+        }
+        PmButton {
+            has-icon: false;
+            accent: !Mv.running;
+            text: Mv.running ? Tr.get("movePause", Tr.rev) : Tr.get("moveContinue", Tr.rev);
+            clicked => {
+                if Mv.running {
+                    Mv.pause();
+                } else {
+                    Mv.resume();
+                }
+            }
+        }
+    }
+}
+
+// kroki wyboru źródła (MoveMusic)
+component Steps inherits VerticalLayout {
+    in property <length> view-h;
+    property <bool> more: Mv.connected;
+    spacing: 12px;
+    if Mv.step == "start": Hint { text: Tr.get("moveDesc", Tr.rev); }
+    if Mv.step == "start": Source {
+        icon: @image-url("icons/eighth-notes.svg");
+        title: "Spotify";
+        desc: Tr.get("moveSpotifyDesc", Tr.rev);
+        clicked => { Mv.go("spotify"); }
+    }
+    if Mv.step == "start": Source {
+        icon: @image-url("icons/link-horizontal.svg");
+        title: "Apple Music, Deezer, TIDAL";
+        desc: Tr.get("moveLinkDesc", Tr.rev);
+        clicked => { Mv.go("link"); }
+    }
+    if Mv.step == "start": Source {
+        icon: @image-url("icons/rotate-ccw-clock.svg");
+        title: "YouTube Music";
+        desc: Tr.get("moveHistoryDesc", Tr.rev);
+        clicked => { Mv.go("history"); }
+    }
+    if Mv.step == "start": Source {
+        icon: @image-url("icons/folder-open.svg");
+        title: Tr.get("localTitle", Tr.rev);
+        desc: Tr.get("moveFilesDesc", Tr.rev);
+        clicked => { Mv.go("files"); }
+    }
+    if Mv.step == "spotify": H3 { text: Tr.get("moveFileTitle", Tr.rev); }
+    if Mv.step == "spotify": VerticalLayout {
+        spacing: 2px;
+        Hint { text: Tr.get("moveFileHint", Tr.rev); }
+        Text {
+            text: Tr.get("movePrivacyPage", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-primary;
+            TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                clicked => { Mv.privacy-page(); }
+            }
+        }
+    }
+    if Mv.step == "spotify": HorizontalLayout {
+        alignment: start;
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: !Mv.reading;
+            text: Tr.get("historyImportPick", Tr.rev);
+            clicked => { Mv.from-file(); }
+        }
+    }
+    if Mv.step == "spotify": H3 { text: Tr.get("moveLinkTitle", Tr.rev); }
+    if Mv.step == "spotify": Hint { text: Tr.get("moveSpotifyLinkHint", Tr.rev); }
+    if Mv.step == "spotify": HorizontalLayout {
+        alignment: start;
+        PmButton {
+            has-icon: false;
+            text: Tr.get("moveLinkPaste", Tr.rev);
+            clicked => { Mv.go("link"); }
+        }
+    }
+    // <details> z połączeniem konta: otwarte, gdy konto już jest połączone
+    if Mv.step == "spotify": HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            size: 14px;
+            source: @image-url("icons/chevron-down.svg");
+            colorize: Theme.text-muted;
+            transform-rotation: root.more ? 0deg : -90deg;
+        }
+        Text {
+            text: Tr.get("pmImportFromSpotify", Tr.rev);
+            font-size: 13px;
+            color: Theme.text-strong;
+            TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-expandable: true;
+                accessible-expanded: root.more;
+                clicked => { root.more = !root.more; }
+            }
+        }
+    }
+    if Mv.step == "spotify" && root.more && Mv.connected: HorizontalLayout {
+        alignment: start;
+        PmButton {
+            has-icon: false;
+            enabled: !Mv.reading;
+            text: Mv.reading ? Tr.get("pmSpotifyLoading", Tr.rev) : Tr.get("moveShowLibrary", Tr.rev);
+            clicked => { Mv.from-account(); }
+        }
+    }
+    if Mv.step == "spotify" && root.more && !Mv.connected: Hint { text: Tr.get("pmSpotifyReadHint", Tr.rev); }
+    if Mv.step == "spotify" && root.more && !Mv.connected: Connect { }
+    if Mv.step == "spotify": Actions {
+        Back { }
+    }
+    if Mv.step == "link": PmField {
+        label: Tr.get("pmImportLink", Tr.rev);
+        multi: true;
+        lines: 4;
+        value <=> Mv.link;
+    }
+    if Mv.step == "link": Hint { text: Tr.get("pmImportLinkHint", Tr.rev); }
+    if Mv.step == "link": Actions {
+        Back { }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: Mv.link != "" && !Mv.reading;
+            text: Mv.reading ? Tr.get("pmImportReading", Tr.rev) : Tr.get("moveStart", Tr.rev);
+            clicked => { Mv.from-link(); }
+        }
+    }
+    if Mv.step == "pick": H3 { text: Tr.get("movePickTitle", Tr.rev); }
+    if Mv.step == "pick": PmScroll {
+        height: min(320px, root.view-h * 40%, Mv.offers.length * 34px);
+        content-h: Mv.offers.length * 34px;
+        for o[i] in Mv.offers: Rectangle {
+            y: i * 34px;
+            height: 34px;
+            width: parent.width - 10px;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 10px;
+                PmCheck {
+                    y: (parent.height - self.height) / 2;
+                    on: o.on;
+                    label: o.name;
+                    toggled => { Mv.toggle(i); }
+                }
+                Text {
+                    text: o.name;
+                    font-size: 13.5px;
+                    color: Theme.text-strong;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: o.total;
+                    font-size: 12.5px;
+                    color: Theme.ink-a(0.55 + Theme.text-boost);
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea {
+                enabled: !Mv.reading;
+                mouse-cursor: pointer;
+                clicked => { Mv.toggle(i); }
+            }
+        }
+    }
+    if Mv.step == "pick": Hint { text: Mv.time-hint; }
+    if Mv.step == "pick": Actions {
+        Back { to: "spotify"; }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: Mv.can-start && !Mv.reading;
+            text: Mv.reading ? Tr.get("pmSpotifyLoading", Tr.rev) : Tr.get("moveStart", Tr.rev);
+            clicked => { Mv.from-picked(); }
+        }
+    }
+}
+
+// SpotifyExport: eksport otwartej playlisty z menedżera
+component Export inherits VerticalLayout {
+    spacing: 12px;
+    H3 { text: Tr.get("pmSpotify", Tr.rev); }
+    if !Mv.connected: Connect { cancel: true; }
+    if Mv.connected && Mv.ex-phase == 2: Text {
+        text: Mv.done-text;
+        font-size: 13.5px;
+        color: Theme.text-strong;
+        wrap: word-wrap;
+    }
+    if Mv.connected && Mv.ex-phase == 2 && Mv.missing-count > 0: VerticalLayout {
+        spacing: 6px;
+        Text {
+            text: Mv.missing-title;
+            font-size: 12.5px;
+            color: Theme.text-strong;
+        }
+        Lines {
+            lines: Mv.missing;
+            count: Mv.missing-count;
+            scrolled(t, h) => { Mv.missing-scrolled(t, h); }
+        }
+    }
+    if Mv.connected && Mv.ex-phase == 2: Actions {
+        PmButton {
+            has-icon: false;
+            text: Tr.get("pmCancel", Tr.rev);
+            clicked => { Mv.close(); }
+        }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            text: Tr.get("pmSpotifyOpen", Tr.rev);
+            clicked => { Mv.export-open(); }
+        }
+    }
+    if Mv.connected && Mv.ex-phase != 2: Hint { text: Tr.get("pmSpotifyConnected", Tr.rev); }
+    if Mv.connected && Mv.ex-phase == 1: Progress {
+        part: Mv.progress;
+        text: Mv.progress-text;
+    }
+    if Mv.connected && Mv.ex-phase != 2: Actions {
+        PmButton {
+            has-icon: false;
+            enabled: Mv.ex-phase != 1;
+            text: Tr.get("pmSpotifyDisconnect", Tr.rev);
+            clicked => { Mv.disconnect(); }
+        }
+        PmButton {
+            has-icon: false;
+            accent: true;
+            enabled: Mv.ex-phase != 1;
+            text: Tr.get("pmSpotify", Tr.rev);
+            clicked => { Mv.export-start(); }
+        }
+    }
+}
+
+export component MoveLayer inherits Rectangle {
+    property <bool> shown;
+    property <bool> exporting: Mv.mode == "export";
+    init => { shown = true; }
+    background: #00000099.with-alpha(shown ? 0.6 : 0);
+    animate background { duration: 200ms; }
+    // eksport w toku nie znika od kliknięcia obok ani Escape
+    TouchArea {
+        clicked => {
+            if !(root.exporting && Mv.ex-phase == 1) {
+                Mv.close();
+            }
+        }
+    }
+    FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                if !(root.exporting && Mv.ex-phase == 1) {
+                    Mv.close();
+                }
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+    box := Rectangle {
+        width: root.exporting ? min(460px, root.width * 90%) : min(520px, root.width - 32px);
+        height: min(root.height - 32px, (root.exporting ? 0 : head.height) + body.preferred-height);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: (root.exporting ? 14px : 18px) * Theme.round;
+        background: root.exporting ? Theme.raised : @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.1);
+        drop-shadow-offset-y: root.exporting ? 20px : 40px;
+        drop-shadow-blur: root.exporting ? 60px : 100px;
+        drop-shadow-color: #000000.with-alpha((root.exporting ? 0.6 : 0.85) * Theme.shade);
+        clip: true;
+        TouchArea { }
+        head := Rectangle {
+            visible: !root.exporting;
+            y: 0;
+            height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            Rectangle {
+                y: parent.height - 1px;
+                height: 1px;
+                background: Theme.ink-a(0.14);
+            }
+            Text {
+                x: 25px;
+                width: parent.width - 25px - 24px - 26px - 12px;
+                height: parent.height - 1px;
+                text: Tr.get("moveTitle", Tr.rev);
+                font-size: 18px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                x: parent.width - 25px - 26px;
+                y: (parent.height - 1px - 26px) / 2;
+                width: 26px;
+                height: 26px;
+                Image {
+                    width: 26px;
+                    height: 26px;
+                    source: @image-url("icons/x.svg");
+                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
+                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                }
+                x-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: Tr.get("winClose", Tr.rev);
+                    clicked => { Mv.close(); }
+                }
+            }
+        }
+        body := VerticalLayout {
+            x: 0;
+            y: root.exporting ? 0 : head.height;
+            width: parent.width;
+            height: self.preferred-height;
+            padding-left: root.exporting ? 20px : 25px;
+            padding-right: self.padding-left;
+            padding-top: 20px;
+            padding-bottom: root.exporting ? 20px : 24px;
+            spacing: 12px;
+            if root.exporting: Export { }
+            if !root.exporting && Mv.phase != "": Job { view-h: root.height; }
+            if !root.exporting && Mv.phase == "": Steps { view-h: root.height; }
+            if Mv.error != "": Err { text: Mv.error; }
+        }
+    }
+}
