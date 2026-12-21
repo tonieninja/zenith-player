@@ -162,6 +162,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             crate::keys::run(w, payload.as_str().unwrap_or(""));
             true
         }
+        "zenith-play" => {
+            crate::own::changed(payload);
+            true
+        }
         "download-progress" => {
             crate::downloads::on_progress(payload);
             true
