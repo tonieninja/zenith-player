@@ -121,6 +121,7 @@ fn labels() -> ModelRc<SharedString> {
         "auxLyricsLoading",
         "auxLyricsUnsynced",
         "auxLyricsNone",
+        "auxDrag",
     ];
     let upper = ["nothingPlaying", "auxLyricsLoading", "auxLyricsUnsynced", "auxLyricsNone"];
     let v: Vec<SharedString> = keys

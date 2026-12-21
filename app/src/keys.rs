@@ -427,6 +427,8 @@ fn press(w: &AppWindow, text: &str, ctrl: bool, alt: bool, shift: bool, meta: bo
 fn escape(w: &AppWindow) -> bool {
     if crate::cinema::on() {
         crate::cinema::toggle(w);
+    } else if w.global::<crate::ui::Fx>().get_open() {
+        w.global::<crate::ui::Fx>().set_open(false);
     } else if w.global::<Queue>().get_open() {
         crate::queue::toggle(w);
     } else if w.global::<Nav>().get_tab() == "player" && !typing(w) {

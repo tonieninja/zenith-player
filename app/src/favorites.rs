@@ -51,6 +51,7 @@ fn show(w: &AppWindow) {
         (s.id().to_string(), !s.id().is_empty() && (s.account || s.has(s.id())))
     });
     w.global::<Playing>().set_saved(on);
+    w.global::<crate::ui::Now>().set_saved(on);
     zp::remote_liked(&id, on);
 }
 
