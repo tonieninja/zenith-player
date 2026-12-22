@@ -99,6 +99,7 @@ fn lit(sheet: &Sheet<Shown>, t: &Tile) -> Tile {
 
 struct Shown {
     drawn: State,
+    haze: f32,
 }
 
 pub struct Rail {
@@ -175,10 +176,19 @@ impl Rail {
     }
 
     pub fn scroll_by(&mut self, dy: f32) -> Result<()> {
+        self.sheet.away = Some(std::time::Instant::now());
         let from = -self.sheet.scroll.to();
         self.sheet.scroll = crate::layers::motion::Anim::still(-self.sheet.wheel_to(dy));
         self.sync(from, 0.0, WHEEL_MS);
         Ok(())
+    }
+
+    pub fn leave(self) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn follow(&mut self) {
+        self.sheet.away = None;
     }
 
     pub fn set_active(&mut self, idx: Option<usize>) -> Result<()> {
@@ -223,9 +233,10 @@ impl Rail {
         let Some(mut row) = self.model.row_data(i) else { return };
         let (state, k) = (self.sheet.rows[i].state, self.sheet.scale);
         let look = state.look(self.sheet.style.boost);
-        if self.sheet.rows[i].shown.as_ref().is_none_or(|sh| sh.drawn != state) {
+        let haze = self.sheet.haze(i);
+        if self.sheet.rows[i].shown.as_ref().is_none_or(|sh| sh.drawn != state || sh.haze != haze) {
             self.redraw(i, state, &mut row);
-            self.sheet.rows[i].shown = Some(Shown { drawn: state });
+            self.sheet.rows[i].shown = Some(Shown { drawn: state, haze });
         }
         row.near = true;
         row.y = (self.sheet.rows[i].y + self.sheet.scroll.to()) / k + look.dy;
@@ -255,16 +266,20 @@ impl Rail {
             let t = tile(image(&g), left - pad, top - pad, g.w as f32 * up, g.h as f32 * up);
             *(if state == State::Next { &mut row.soft } else { &mut row.full }) = t;
         }
+        let haze = s.haze(i);
+        if haze > 0.0 {
+            let (t, pad) = hazy(&d.face, haze);
+            let (w, h) = (t.w as f32, t.h as f32);
+            row.second = !row.second;
+            *(if row.second { &mut row.b } else { &mut row.a }) = tile(image(&t), left - pad, top - pad, w, h);
+            return;
+        }
         let (w, h) = (d.face.w as f32, d.face.h as f32);
         let timing = s.rows[i].timing.as_ref().filter(|_| !d.fills.is_empty());
         let img = match timing {
             Some(t) => {
-                let mut span = 0.0;
-                let parts = d.fills.iter().map(|f| {
-                    let (rows, secs) = s.sweep(t, f);
-                    span = secs;
-                    Part { lit: lit(s, &f.tile), y: f.y as i32 + d.top, rows }
-                });
+                let span = s.span(t, &d.fills);
+                let parts = d.fills.iter().map(|f| Part { lit: lit(s, &f.tile), y: f.y as i32 + d.top, rows: s.sweep(t, f, span) });
                 let parts = parts.collect();
                 let live = Live { i, base: d.face, parts, feather: s.feather(), start: t.start, span, clock: s.clock };
                 let img = image(&live.frame());

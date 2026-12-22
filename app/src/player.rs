@@ -1,4 +1,4 @@
-// Pasek odtwarzacza okna natywnego: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
+// Pasek odtwarzacza: stan z silnika, odświeżany wtedy, gdy postęp przesunie się o piksel.
 use crate::ui::{AppWindow, Now};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::cell::RefCell;
@@ -18,7 +18,6 @@ thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::new(slint::Weak::default());
 }
 
-/// formatTime z utils/playback.ts.
 pub fn clock(t: f64) -> String {
     if !t.is_finite() || t < 0.0 {
         return "0:00".into();
@@ -34,7 +33,7 @@ pub fn clock(t: f64) -> String {
 /// Ząbek kółka w px Slinta: na Windows łatka backendu liczy jak Chromium (100 px przy 3 liniach), gdzie indziej 60.
 const NOTCH_PX: f64 = if cfg!(windows) { 100.0 } else { 60.0 };
 
-/// applyWheelVolume z utils/dom.ts; dodatnie w górę.
+/// Dodatnie w górę.
 pub fn wheel_volume(current: f64, delta_px: f64, fine: bool) -> f64 {
     let notches = delta_px / NOTCH_PX;
     if notches == 0.0 {
@@ -67,7 +66,7 @@ fn saved(key: &str) -> Option<String> {
     prefs::value(key)
 }
 
-/// storedFlag z lyrics/flag.ts: „1” albo „0”, bez zapisu obowiązuje domyślna wartość.
+/// „1” albo „0”, bez zapisu obowiązuje domyślna wartość.
 fn flag(key: &str, fallback: bool) -> bool {
     saved(key).map_or(fallback, |v| v == "1")
 }
@@ -79,7 +78,7 @@ fn unit(key: &str) -> Option<f64> {
         .filter(|v: &f64| v.is_finite() && (0.0..=1.0).contains(v))
 }
 
-/// startupVolume z plugins/rememberVolume.ts; None zostawia głośność silnika.
+/// None zostawia głośność silnika.
 fn startup_volume() -> Option<f64> {
     // suwak przeszedł z liniowego na v³; pierwiastek z zapisanej wartości daje tę samą głośność
     if saved("zenith_volume_curve").is_none() {
@@ -98,18 +97,13 @@ fn startup_volume() -> Option<f64> {
     }
 }
 
-// zapis do bazy poza wątkiem okna, bo SQLite potrafi czekać na blokadę
-fn save(key: &'static str, value: String) {
-    zp::rt::spawn_blocking(move || prefs::put(key, &value));
-}
-
 fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
     }
 }
 
-/// Rozmyta ikona pod poświatę trybu (drop-shadow 0 0 8px, czyli sigma 4 px); biała, kolor nadaje Slint.
+/// Rozmyta ikona pod poświatę trybu (sigma 4 px); biała, kolor nadaje Slint.
 fn glow(svg: &[u8], size: f32, scale: f32) -> Option<Image> {
     use resvg::{tiny_skia, usvg};
     let tree = usvg::Tree::from_data(svg, &usvg::Options::default()).ok()?;
@@ -148,7 +142,7 @@ fn load_cover(url: String, px: u32) {
             false => cover_cache::get(px, url.clone()).await.ok(),
         };
         let rgba = bytes.and_then(|b| Some(image::load_from_memory(&b).ok()?.into_rgba8()));
-        // coverPixels: okładka zmniejszona do 32 × 32 daje kolor motywu
+        // okładka zmniejszona do 32 × 32 daje kolor motywu
         let color = rgba.as_ref().and_then(|r| {
             let small = image::imageops::resize(r, 32, 32, image::imageops::FilterType::Triangle);
             crate::appearance::cover_color(small.as_raw())
@@ -185,11 +179,9 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_title(track["title"].as_str().unwrap_or("").into());
         now.set_track_id(id.as_str().into());
         crate::effects::track_changed();
-        now.set_artist(track["artist"].as_str().unwrap_or("").into());
-        now.set_episode(crate::episode::is_episode(&track));
-        let from = headless::plan_value("playingFrom");
-        now.set_from(from.as_str().unwrap_or("").into());
-        now.set_from_link(headless::plan_value("playingFromId").as_str().is_some_and(|id| !id.is_empty()));
+        let episode = crate::episode::is_episode(&track);
+        now.set_episode(episode);
+        crate::effects::episode(w, episode);
         now.set_explicit(track["explicit"].as_bool().unwrap_or(false));
         now.set_can_save(crate::playerview::video_id(&id));
         let url = crate::covers::url(&track, crate::covers::Size::Small);
@@ -204,6 +196,17 @@ fn refresh(w: &AppWindow) -> Duration {
         }
         SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });
     }
+    // stacja na żywo podaje tu lecący utwór, więc napis zmienia się bez zmiany id
+    let artist = track["artist"].as_str().unwrap_or("");
+    set_if(now.get_artist() != artist, || now.set_artist(artist.into()));
+    // ten sam utwór puszczony z innej listy zmienia tylko podpis
+    let from = headless::plan_value("playingFrom");
+    let from = from.as_str().unwrap_or("");
+    set_if(now.get_from() != from, || now.set_from(from.into()));
+    let link = headless::plan_value("playingFromId").as_str().is_some_and(|id| !id.is_empty());
+    set_if(now.get_from_link() != link, || now.set_from_link(link));
+    let spotify = track["spotify"].as_str().unwrap_or("");
+    set_if(now.get_from_id() != spotify, || now.set_from_id(spotify.into()));
     let caption = crate::notices::title(&track);
     set_if(w.get_caption() != caption.as_str(), || w.set_caption(caption.into()));
     crate::playerview::on_tick(w, &track);
@@ -211,14 +214,17 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::episode::on_tick(w, &track);
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
-    let d = snap.d.or_else(|| track["durationSec"].as_f64()).unwrap_or(0.0);
-    crate::episode::progress(&track, t, d, snap.has_source);
+    let d = length(&snap, &track).unwrap_or(0.0);
+    // wybrany utwór udaje źródło, zanim przyjdzie jego strumień; długości jeszcze wtedy nie ma
+    let waits = snap.buffering && snap.d.is_none();
+    crate::episode::progress(&track, t, d, snap.has_source && !waits);
+    crate::fileformat::on_tick(w, track["id"].as_str().unwrap_or(""));
     let playing = !snap.paused && snap.has_source;
     set_if(now.get_playing() != playing, || {
         now.set_playing(playing);
         crate::sound::pad_led();
     });
-    // canLoop: pętla potrzebuje długości utworu, bo B liczy się od czasu odtwarzania
+    // pętla potrzebuje długości utworu, bo B liczy się od czasu odtwarzania
     let fx = w.global::<crate::ui::Fx>();
     let can_loop = d > 0.0 && snap.has_source;
     set_if(fx.get_can_loop() != can_loop, || fx.set_can_loop(can_loop));
@@ -248,17 +254,25 @@ fn refresh(w: &AppWindow) -> Duration {
     let end = match (now.get_remaining(), d > 0.0) {
         (true, true) => format!("-{}", clock((d - t).max(0.0))),
         (_, true) => clock(d),
+        _ if zp::live::is_id(track["id"].as_str().unwrap_or("")) => String::new(),
         _ => "0:00".into(),
     };
     set_if(now.get_end_text() != end.as_str(), || {
         now.set_end_text(end.into())
     });
-    let volume = na::master_volume() as f32;
+    let (volume, muted) = shown_volume();
+    let volume = volume as f32;
     set_if(now.get_volume() != volume, || now.set_volume(volume));
-    set_if(now.get_muted() != snap.muted, || now.set_muted(snap.muted));
+    set_if(now.get_muted() != muted, || {
+        now.set_muted(muted);
+        // zapis tutaj, bo wyciszenie zdejmuje też suwak, zasobnik i skrót globalny
+        if zp::cast_live().is_none() {
+            prefs::put_later("zenith_muted", if muted { "1" } else { "0" });
+        }
+    });
     let (after, left) = na::sleep_now();
     let sleep_on = after.is_some() || left > 0;
-    // sleepSecondsLeft / 60 w górę, jak .sleep-left
+    // pozostałe minuty w górę
     let mins = match after {
         None if left > 0 => left.div_ceil(60).to_string(),
         _ => String::new(),
@@ -291,7 +305,9 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::taskbar::tick(w, playing, t, d);
     crate::place::tick(w);
     crate::mini::refresh(w);
+    crate::quick::refresh(w);
     crate::overlay::refresh(w);
+    crate::visualizer::refresh(w);
     crate::video::sync();
     crate::cinema::tick(w);
     next_tick(t, d, px as f64, playing)
@@ -307,7 +323,7 @@ fn tick() {
     let mut wait = Duration::from_millis(500);
     with_window(|w| wait = refresh(w));
     // schowane okno nie rysuje, więc wystarczy rzadko sprawdzić, czy wróciło
-    if !crate::engine::visible() && !crate::mini::shown() {
+    if !crate::engine::visible() && !crate::mini::shown() && !crate::quick::shown() {
         wait = Duration::from_secs(1);
     }
     TICK.with(|t| t.start(TimerMode::SingleShot, wait, tick));
@@ -318,9 +334,14 @@ pub fn poke() {
     TICK.with(|t| t.start(TimerMode::SingleShot, Duration::ZERO, tick));
 }
 
+/// Po starcie źródło nie jest jeszcze wczytane, więc długość zna tylko utwór.
+fn length(snap: &na::Snapshot, track: &serde_json::Value) -> Option<f64> {
+    snap.d.or_else(|| track["durationSec"].as_f64())
+}
+
 /// Miejsce w utworze podane jako część jego długości; audycja na żywo jej nie ma.
 pub fn seek_part(part: f64) {
-    if let Some(d) = headless::shown_snapshot().d.filter(|d| *d > 0.0) {
+    if let Some(d) = length(&headless::shown_snapshot(), &headless::current_track()).filter(|d| *d > 0.0) {
         // action zna telewizor: przy castowaniu przewija tam, a nie lokalny silnik
         headless::action(&format!("seek:{}", part * d));
         poke();
@@ -329,20 +350,7 @@ pub fn seek_part(part: f64) {
 
 pub fn on_action(a: &str) {
     match a {
-        "toggle-play" | "next" | "prev" | "mute" => {
-            zp::tray_action(a);
-            if a == "mute" {
-                save(
-                    "zenith_muted",
-                    if na::zaudio_snapshot().muted {
-                        "1"
-                    } else {
-                        "0"
-                    }
-                    .into(),
-                );
-            }
-        }
+        "toggle-play" | "next" | "prev" | "mute" => zp::tray_action(a),
         "cycle-loop" => {
             let next = match headless::plan_value("loopMode").as_str() {
                 Some("all") => "one",
@@ -350,13 +358,13 @@ pub fn on_action(a: &str) {
                 _ => "all",
             };
             headless::action(&format!("loop:{next}"));
-            save("zenith_loop_mode", next.into());
+            prefs::put_later("zenith_loop_mode", next);
         }
         "toggle-remaining" => with_window(|w| {
             let now = w.global::<Now>();
             let on = !now.get_remaining();
             now.set_remaining(on);
-            save("zenith_show_remaining", if on { "1" } else { "0" }.into());
+            prefs::put_later("zenith_show_remaining", if on { "1" } else { "0" });
         }),
         "save" => crate::favorites::toggle(),
         "artist" => crate::trackmenu::go_artist(&headless::current_track()),
@@ -370,7 +378,7 @@ pub fn on_action(a: &str) {
         j if j.starts_with("jump:") => {
             let by: f64 = j[5..].parse().unwrap_or(0.0);
             let snap = headless::shown_snapshot();
-            let end = snap.d.filter(|d| *d > 0.0).unwrap_or(f64::INFINITY);
+            let end = length(&snap, &headless::current_track()).filter(|d| *d > 0.0).unwrap_or(f64::INFINITY);
             headless::action(&format!("seek:{}", (headless::shown_position(&snap) + by).clamp(0.0, end)));
         }
         "mini" => crate::settings::toggle_entry("mini-player"),
@@ -379,9 +387,35 @@ pub fn on_action(a: &str) {
     poke();
 }
 
+/// Prędkość odcinka: każdy stopień mówi, ile potrwa reszta, więc wybór nie wymaga liczenia w głowie.
+fn speed_menu(w: &AppWindow, anchor: [f32; 4]) {
+    if crate::menu::is_open("speed") {
+        return crate::menu::close(w);
+    }
+    let snap = headless::shown_snapshot();
+    let left = length(&snap, &headless::current_track())
+        .map_or(0.0, |d| (d - headless::shown_position(&snap)).max(0.0));
+    let head = zp::i18n::current().get("episodeSpeedMenu").to_string();
+    let now = crate::effects::speed();
+    let items = crate::effects::SPEEDS
+        .iter()
+        .map(|s| crate::ui::MenuItem {
+            key: s.to_string().into(),
+            section: head.as_str().into(),
+            label: format!("{s}×").into(),
+            hint: if left > 0.0 { clock(left / s) } else { String::new() }.into(),
+            mark: (s - now).abs() < 1e-9,
+            danger: false,
+        })
+        .collect();
+    crate::menu::open(w, "speed", anchor, items, |w, key| {
+        crate::effects::set_rate(w, key.parse().unwrap_or(1.0));
+    });
+}
+
 const SLEEP_MINUTES: [u64; 5] = [15, 30, 45, 60, 90];
 
-/// SleepTimerButton: minuty, po utworze, na końcu kolejki; „Wyłącz” tylko przy włączonym.
+/// Minuty, po utworze, na końcu kolejki; „Wyłącz” tylko przy włączonym.
 fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
     if crate::menu::is_open("sleep") {
         return crate::menu::close(w);
@@ -428,15 +462,26 @@ fn sleep_menu(w: &AppWindow, anchor: [f32; 4]) {
 
 /// Skróty głośności: krok od bieżącej wartości, zapisany jak po puszczeniu suwaka.
 pub fn step_volume(by: f64) {
-    set_volume(na::master_volume() + by, true);
+    set_volume(shown_volume().0 + by, true);
+}
+
+/// Głośność i wyciszenie, które słychać: przy castowaniu telewizora, a nie komputera.
+pub fn shown_volume() -> (f64, bool) {
+    match zp::cast_live() {
+        Some(c) => (c.volume, c.muted),
+        None => (na::master_volume(), na::zaudio_snapshot().muted),
+    }
 }
 
 pub fn set_volume(v: f64, commit: bool) {
     let v = v.clamp(0.0, 1.0);
+    let casting = zp::cast_live().is_some();
     if commit {
         headless::action(&format!("volume:{v}"));
-        save("zenith_volume", v.to_string());
-    } else {
+        if !casting {
+            prefs::put_later("zenith_volume", v.to_string());
+        }
+    } else if !casting {
         // przeciąganie: sama głośność, bez panelu multimediów i zapisu przy każdym ruchu
         na::zaudio_cmd(na::Cmd::Volume { v });
         if v > 0.0 && na::zaudio_snapshot().muted {
@@ -469,6 +514,7 @@ pub fn install(w: &AppWindow, measuring: bool) {
         let Some(w) = weak.upgrade() else { return };
         match id.as_str() {
             "sleep" => sleep_menu(&w, [x, y, wd, h]),
+            "speed" => speed_menu(&w, [x, y, wd, h]),
             "effects" => crate::effects::toggle(&w, [x, y, wd, h]),
             "cast" => crate::cast::menu(&w, [x, y, wd, h]),
             _ => {}
@@ -477,11 +523,8 @@ pub fn install(w: &AppWindow, measuring: bool) {
     now.on_seek(|f| seek_part(f.into()));
     now.on_set_volume(|v, commit| set_volume(v as f64, commit));
     now.on_wheel_volume(|delta, fine| {
-        let cur = if na::zaudio_snapshot().muted {
-            0.0
-        } else {
-            na::master_volume()
-        };
+        let (volume, muted) = shown_volume();
+        let cur = if muted { 0.0 } else { volume };
         let next = wheel_volume(cur, delta as f64, fine);
         if next != cur {
             set_volume(next, true);

@@ -1,17 +1,26 @@
-// Pasek odtwarzacza 1:1 z src/components/player/PlayerBar.tsx i src/styles/playerBar.css.
+// Pasek odtwarzacza.
 import { Theme } from "theme.slint";
-import { Menu } from "menu.slint";
+import { KeyArea, Press, SlideKeys } from "press.slint";
+import { Menu, TrackCtx } from "menu.slint";
 import { Fx } from "effects.slint";
+import { Fly, Swap } from "fly.slint";
 import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
 import { Tr } from "shell.slint";
 import { WithTip } from "tip.slint";
+import { Spinner } from "spinner.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
     in property <bool> has-track;
     // odcinek podcastu: zamiast losowania i powtarzania przyciski -15 s i +30 s
     in property <bool> episode;
-    // ProgressMarks: rozdziały jako ułamki długości i maska wykresu „najczęściej odtwarzane” na szerokość toru
+    // sekundy na przyciskach odcinka i opis przycisku prędkości; wartości z ustawień „Podcasty”
+    in property <int> jump-back: 15;
+    in property <int> jump-forward: 30;
+    in property <string> jump-back-label;
+    in property <string> jump-forward-label;
+    in property <string> speed-label;
+    // rozdziały jako ułamki długości i maska wykresu „najczęściej odtwarzane” na szerokość toru
     in property <[float]> chapters;
     in property <image> heat;
     in property <bool> has-heat;
@@ -19,6 +28,8 @@ export global Now {
     pure callback chapter-at(float) -> string;
     // id grającego utworu: wiersze i karty z tym id pokazują słupki zamiast ikony odtwarzania
     in property <string> track-id;
+    // id sprzed dopasowania, gdy utwór puszczono z listy Spotify
+    in property <string> from-id;
     // wyłącznik czasowy: włączony i minuty do końca przy odliczaniu (pusty napis po utworze lub kolejce)
     in property <bool> sleep-on;
     in property <string> sleep-left;
@@ -27,6 +38,9 @@ export global Now {
     in property <string> title;
     in property <string> artist;
     in property <string> from;
+    // „FLAC 24/96” przy dźwięku bezstratnym, inaczej pusty
+    in property <string> format;
+    in property <string> format-tip;
     // „Gra z” z id strony daje się otworzyć
     in property <bool> from-link;
     in property <bool> explicit;
@@ -42,7 +56,7 @@ export global Now {
     in property <string> time-text: "0:00";
     in property <string> end-text: "0:00";
     in property <bool> shuffle;
-    // losowanie z propozycjami (mixOn): gwiazdka przy ikonie
+    // losowanie z propozycjami: gwiazdka przy ikonie
     in property <bool> mix;
     in property <string> loop-mode: "off";
     // wartość suwaka 0–1, krzywą v³ nakłada silnik
@@ -52,7 +66,8 @@ export global Now {
     in property <bool> player-open;
     in property <bool> queue-open;
     in property <bool> mini-on;
-    // .cast-btn.active: gra telewizor
+    in property <bool> cast-on: true;
+    // gra telewizor
     in property <bool> casting;
     // „Gra na: urządzenie” (castingTo), pusty bez przesyłania
     in property <string> cast-label;
@@ -63,7 +78,7 @@ export global Now {
     in property <bool> has-wave;
     in property <image> wave;
     in-out property <length> track-w;
-    // drop-shadow aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
+    // poświata aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
     in property <image> glow-shuffle;
     in property <image> glow-repeat;
     in property <image> glow-repeat-one;
@@ -71,11 +86,6 @@ export global Now {
     callback seek(float);
     callback set-volume(float, bool);
     callback wheel-volume(length, bool);
-}
-
-// cubic-bezier(0.25, 1, 0.4, 1.2) z --ease-spring
-global Ease {
-    out property <easing> spring: cubic-bezier(0.25, 1, 0.4, 1.2);
 }
 
 // box: bok kwadratowego rodzica, w którym ikona jest wyśrodkowana
@@ -90,7 +100,45 @@ component Icon inherits Image {
     image-fit: contain;
 }
 
-// .control-icon-btn: margines −3 px oddaje padding, więc w układzie liczy się sama ikona
+// Prędkość odcinka: napis zamiast ikony, a lista po kliknięciu podaje czas do końca przy każdej.
+component SpeedButton inherits Rectangle {
+    width: 34px;
+    height: 40px;
+    accessible-role: button;
+    accessible-label: Now.speed-label;
+    accessible-action-default => { self.pick(); }
+    function pick() {
+        Now.menu("speed", self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+    }
+    if Theme.skin == "pixel": Rectangle {
+        height: 28px;
+        SkinButton { pressed: ta.pressed; }
+    }
+    Text {
+        text: Fx.speed-text;
+        font-size: 12px;
+        font-weight: Theme.fw-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: ta.has-hover || (Menu.open && Menu.owner == "speed") ? Theme.text-primary
+            : Fx.speed-text == "1×" ? Theme.text-secondary : Theme.text-strong;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := KeyArea {
+        y: 6px;
+        height: 28px;
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+    }
+    WithTip {
+        y: ta.y;
+        height: ta.height;
+        text: Now.speed-label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+// margines −3 px oddaje padding, więc w układzie liczy się sama ikona
 component ControlButton inherits Rectangle {
     in property <image> icon;
     in property <length> size: 22px;
@@ -98,9 +146,9 @@ component ControlButton inherits Rectangle {
     in property <bool> active;
     in property <image> glow;
     in property <string> label;
-    // .pb-jump span: liczba sekund wpisana w strzałkę
+    // liczba sekund wpisana w strzałkę
     in property <string> num;
-    // .pb-mix-star 9 px w prawym górnym rogu przycisku
+    // gwiazdka 9 px w prawym górnym rogu przycisku
     in property <bool> star;
     callback clicked();
     accessible-role: button;
@@ -113,12 +161,13 @@ component ControlButton inherits Rectangle {
     // wysokość rzędu z przyciskiem odtwarzania: układ Slinta nie centruje w poprzek elementów stałej wysokości
     width: pixel ? 34px : size;
     height: 40px;
-    opacity: mode && !active ? 0.75 : 1;
+    opacity: !Now.has-track ? 0.4 : mode && !active ? 0.75 : 1;
+    accessible-enabled: Now.has-track;
     if pixel: Rectangle {
         height: 28px;
         SkinButton { pressed: ta.pressed; }
     }
-    // drop-shadow(0 0 8px ink/.65) aktywnego trybu: gotowa rozmyta ikona z Rusta
+    // poświata aktywnego trybu: gotowa rozmyta ikona z Rusta
     if active: Image {
         source: glow;
         width: size * 2;
@@ -133,7 +182,7 @@ component ControlButton inherits Rectangle {
         box-h: root.height;
         // scale(1.15) na hover: renderer programowy nie skaluje, więc rośnie sama ikona (SVG zostaje ostre)
         size: ta.has-hover && !pixel ? root.size * 1.15 : root.size;
-        animate size { duration: Theme.dur(200ms); easing: Ease.spring; }
+        animate size { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         colorize: pixel ? Theme.text-primary : active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
         animate colorize { duration: Theme.dur(200ms); }
     }
@@ -144,13 +193,14 @@ component ControlButton inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
         color: pixel ? Theme.text-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         x: pixel ? 0 : -3px;
         y: pixel ? 6px : (parent.height - root.size) / 2 - 3px;
         width: pixel ? parent.width : parent.width + 6px;
         height: pixel ? 28px : root.size + 6px;
-        mouse-cursor: pointer;
+        enabled: Now.has-track;
         clicked => { root.clicked(); }
     }
     if star: Image {
@@ -165,20 +215,20 @@ component ControlButton inherits Rectangle {
         y: ta.y;
         height: ta.height;
         text: root.label;
-        over: ta.has-hover;
+        over: ta.has-hover || ta.focused;
     }
 }
 
-// .extra-icon-btn: padding 4 px, zmienia się tylko kolor
+// padding 4 px, zmienia się tylko kolor
 component ExtraButton inherits Rectangle {
     in property <image> icon;
     in property <length> size: 20px;
     in property <length> pad: 4px;
     in property <bool> active;
-    // .sleep-left: liczba za ikoną, odstęp 3 px
+    // liczba za ikoną, odstęp 3 px
     in property <string> badge;
     in property <string> label;
-    // aria-pressed przełączników; bez niego przycisk otwiera menu
+    // przełącznik; bez tego przycisk otwiera menu
     in property <bool> toggle;
     in property <bool> enabled: true;
     accessible-role: button;
@@ -199,8 +249,9 @@ component ExtraButton inherits Rectangle {
         source: icon;
         box: root.size + 2 * root.pad;
         size: root.size;
+        opacity: root.enabled ? 1 : 0.4;
         colorize: root.tint;
-        animate colorize { duration: 200ms; }
+        animate colorize { duration: Theme.dur(200ms); }
     }
     num := Text {
         visible: root.badge != "";
@@ -211,17 +262,18 @@ component ExtraButton inherits Rectangle {
         color: root.tint;
         vertical-alignment: center;
     }
-    ta := TouchArea {
-        mouse-cursor: root.enabled ? pointer : default;
+    ta := KeyArea {
+        enabled: root.enabled;
+        radius: parent.border-radius;
         clicked => { root.clicked(); }
     }
     WithTip {
         text: root.label;
-        over: ta.has-hover;
+        over: ta.has-hover || ta.focused;
     }
 }
 
-// .explicit-badge przy rozmiarze tekstu `em`
+// znacznik „E” przy rozmiarze tekstu `em`
 component ExplicitMark inherits Rectangle {
     in property <length> em;
     width: 1.6 * em;
@@ -246,9 +298,17 @@ component PlayButton inherits Rectangle {
     // coral: sam znak 30 px bez koła; fjord na akcencie, contrast na primary, pixel płytka 34 × 28 px
     property <string> skin: Theme.skin;
     property <length> side: ta.has-hover ? 40px * 1.12 : 40px;
-    animate side { duration: Theme.dur(200ms); easing: Ease.spring; }
+    animate side { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
+    // 1 to pauza, 0 trójkąt; w drodze jeden znak maleje i gaśnie, a drugi rośnie
+    property <float> k: Now.playing ? 1 : 0;
+    animate k { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+    property <length> sign: (skin == "coral" ? 30px : 24px) * (skin == "pixel" ? 1 : root.side / 40px);
+    property <color> ink: skin == "coral" || skin == "pixel" ? Theme.text-primary : skin == "fjord" ? Theme.on-accent : Theme.on-primary;
     width: skin == "pixel" ? 34px : 40px;
     height: 40px;
+    // bez utworu nie ma czego grać: przycisk to pokazuje, zamiast milczeć po kliknięciu
+    opacity: Now.has-track ? 1 : 0.4;
+    accessible-enabled: Now.has-track;
     if skin == "pixel": Rectangle {
         height: 28px;
         SkinButton { pressed: ta.pressed; }
@@ -256,29 +316,44 @@ component PlayButton inherits Rectangle {
     Rectangle {
         width: skin == "pixel" ? 34px : root.side;
         height: skin == "pixel" ? 28px : root.side;
-        border-radius: self.width / 2;
+        border-radius: Theme.look == "mono" ? 0 : Theme.look == "brut" ? 8px : self.width / 2;
         background: skin == "coral" || skin == "pixel" ? transparent : skin == "fjord" ? Theme.accent-1 : skin == "contrast" ? Theme.primary
             : @linear-gradient(135deg, Theme.primary 0%, Theme.accent-1 100%);
         drop-shadow-offset-y: ta.has-hover ? 12px : 8px;
         drop-shadow-blur: ta.has-hover ? 30px : 24px;
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.5 * Theme.shade : 0);
-        border-width: skin == "coral" || skin == "pixel" || skin == "fjord" ? 0 : 1px;
-        border-color: Theme.ink-a(0.15);
-        Icon {
-            source: Now.buffering ? @image-url("icons/loader-circle.svg") : Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
+        border-width: skin == "coral" || skin == "pixel" || skin == "fjord" ? 0 : Theme.line-w;
+        border-color: Theme.look == "brut" ? Theme.line : Theme.ink-a(0.15);
+        if Now.buffering: Spinner {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            size: root.sign;
+            tone: root.ink;
+        }
+        if !Now.buffering && root.k < 1: Icon {
+            source: @image-url("icons/play-fill.svg");
             box: parent.width;
             box-h: parent.height;
-            size: (skin == "coral" ? 30px : 24px) * (skin == "pixel" ? 1 : root.side / 40px);
-            colorize: skin == "coral" || skin == "pixel" ? Theme.text-primary : skin == "fjord" ? Theme.on-accent : Theme.on-primary;
+            size: root.sign * (1 - 0.4 * root.k);
+            opacity: 1 - root.k;
+            colorize: root.ink;
+        }
+        if !Now.buffering && root.k > 0: Icon {
+            source: @image-url("icons/pause-fill.svg");
+            box: parent.width;
+            box-h: parent.height;
+            size: root.sign * (0.6 + 0.4 * root.k);
+            opacity: root.k;
+            colorize: root.ink;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := KeyArea {
+        enabled: Now.has-track;
         clicked => { root.clicked(); }
     }
     WithTip {
         text: root.label;
-        over: ta.has-hover;
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -290,7 +365,7 @@ component TimeText inherits Text {
     vertical-alignment: center;
 }
 
-// Tor z wypełnieniem i uchwytem; hover pogrubia tor z 4 do 6 px (scaleY w CSS).
+// Tor z wypełnieniem i uchwytem; hover pogrubia tor z 4 do 6 px.
 component Seek inherits Rectangle {
     in property <bool> hover;
     in-out property <bool> scrubbing;
@@ -303,9 +378,10 @@ component Seek inherits Rectangle {
         // pixel: wklęsły tor 14 px z paddingiem 2 px, bez pogrubiania
         height: Now.has-wave ? 22px : skin == "pixel" ? 14px : lit ? 6px : 4px;
         property <float> mark: Now.has-wave ? 1 : self.height / 4px;
-        animate height { duration: Theme.dur(200ms); }
+        animate height { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         border-radius: skin == "pixel" ? 0 : 2px;
         background: Now.has-wave ? transparent : skin == "pixel" ? Theme.bg : Theme.ink-a(lit ? 0.18 : 0.12);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         if skin == "pixel" && !Now.has-wave: Bevel { sunken: true; }
         if Now.has-wave: Image {
             width: 100%;
@@ -334,18 +410,20 @@ component Seek inherits Rectangle {
             height: parent.height - 2 * self.x;
             border-radius: skin == "pixel" ? 0 : 2px;
             background: skin == "coral" ? Theme.text-secondary : skin == "fjord" ? Theme.accent-1
-                : skin == "contrast" ? Theme.primary : skin == "pixel" ? transparent
+                : skin == "pixel" || Theme.look == "mono" ? transparent : skin == "contrast" ? Theme.primary
                 : lit ? @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.6) 100%)
                 : @linear-gradient(90deg, Theme.primary 0%, Theme.fade(Theme.primary, 0.7) 100%);
             if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
+            // mono: postęp z kresek, jak pasek w konsoli
+            if Theme.look == "mono": Blocks { width: parent.width; height: parent.height; colorize: Theme.accent-1; }
         }
-        // .chapter-tick: kreska 2 px koloru --bg-low przez całą wysokość toru
+        // kreska 2 px koloru --bg-low przez całą wysokość toru
         for c in Now.chapters: Rectangle {
             x: parent.width * c - 1px;
             width: 2px;
             background: Theme.bg-low;
         }
-        // .ab-loop-region i znaczniki A/B; scaleY toru w CSS rozciąga też je, więc wysokości idą za torem
+        // pętla A–B i jej znaczniki: wysokości idą za torem, gdy ten grubieje
         if Fx.phase == "ab": Rectangle {
             x: parent.width * Fx.loop-a;
             width: parent.width * (Fx.loop-b - Fx.loop-a);
@@ -382,7 +460,7 @@ component Seek inherits Rectangle {
             drop-shadow-color: #f472b6cc;
         }
     }
-    // .progress-heat: 15 px nad torem w --ink 26%, widać go przy najechaniu i przeciąganiu;
+    // 15 px nad torem w --ink 26%, widać go przy najechaniu i przeciąganiu;
     // Path nie rysuje się w renderze pasami, więc kształt przychodzi jako maska z src/marks.rs
     if Now.has-heat: Image {
         y: (parent.height - (Now.has-wave ? 22px : 4px)) / 2 - self.height;
@@ -396,7 +474,7 @@ component Seek inherits Rectangle {
     }
     Rectangle {
         property <float> k: scrubbing ? 1.2 : lit ? 1 : 0;
-        animate k { duration: Theme.dur(200ms); easing: Ease.spring; }
+        animate k { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         // fjord: 18 px z ramką 4 px --raised-2 i obwódką --line; pixel: płytka 10 × 20 px
         width: (skin == "fjord" ? 18px : skin == "pixel" ? 10px : 12px) * k;
         height: skin == "pixel" ? 20px * k : self.width;
@@ -427,9 +505,10 @@ component Seek inherits Rectangle {
 
 component Tip inherits Rectangle {
     in property <string> text;
-    width: label.preferred-width + 18px;
-    height: label.preferred-height + 10px;
-    border-radius: 8px * Theme.round;
+    width: label.preferred-width + 12px;
+    // niski, bo między przyciskami a paskiem postępu jest 15 px i wyższy zasłaniał pauzę
+    height: 16px;
+    border-radius: 5px * Theme.round;
     // pixel: dymek podpowiedzi w ramce 1 px --dk
     background: Theme.skin == "pixel" ? Theme.tip : Theme.raised.with-alpha(0.94);
     border-width: Theme.skin == "pixel" ? 1px : 0;
@@ -439,7 +518,7 @@ component Tip inherits Rectangle {
     drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
     label := Text {
         text: root.text;
-        font-size: 12px;
+        font-size: 11px;
         font-weight: Theme.fw-bold;
         color: Theme.text-primary;
         horizontal-alignment: center;
@@ -448,22 +527,24 @@ component Tip inherits Rectangle {
 }
 
 export component PlayerBar inherits Rectangle {
-    // szerokość okna: media queries z playerBar.css liczą od niej, nie od paska
+    // szerokość okna: progi układu liczą się od niej, nie od paska
     in property <length> vw;
     in property <string> label-shuffle;
-    property <bool> narrow: vw <= 960px;
-    property <bool> mid: vw <= 1100px;
-    property <length> pad: clamp(vw * 2.5%, 16px, 32px);
-    property <length> gap: 12px;
+    // progi od szerokości paska, nie okna: przy rozwiniętym pasku bocznym tytuł znikał już w oknie 1030 px
+    property <bool> tiny: self.width <= 664px;
+    property <bool> narrow: self.width <= 842px;
+    property <bool> mid: self.width <= 980px;
+    property <length> pad: tiny ? 12px : clamp(vw * 2.5%, 16px, 32px);
+    property <length> gap: tiny ? 8px : 12px;
     property <length> content: self.width - 2 * pad;
-    property <length> btn-gap: narrow ? 14px : 28px;
-    property <length> c-min: (Now.episode ? 22px + 26px + 40px + 26px + 22px : 18px + 22px + 40px + 22px + 18px) + 4 * btn-gap;
-    property <length> r: vw > 768px ? max(right.preferred-width, content * 30%) : 0;
+    property <length> btn-gap: tiny ? 12px : narrow || Now.episode ? 14px : 28px;
+    property <length> c-min: (Now.episode ? 22px + 26px + 40px + 26px + 22px + (tiny ? 0 : 34px + btn-gap) + (narrow ? 0 : 34px + btn-gap) : 18px + 22px + 40px + 22px + 18px) + 4 * btn-gap;
+    property <length> r: max(right.preferred-width, content * 30%);
     // klikalny blok utworu ma padding 10 px i margines −10 px, więc we flexie liczy się o 20 px węższy
     property <length> base-l: content * 28% - (Now.has-track ? 20px : 0);
     property <length> base-c: max(content * 40%, c-min);
     property <length> free: content - base-l - base-c - r - 2 * gap;
-    // flex-shrink proporcjonalny do flex-basis, środek nie schodzi poniżej min-content
+    // kolumny kurczą się proporcjonalnie do szerokości, środek nie schodzi poniżej treści
     property <length> c-shrunk: free >= 0 ? base-c : base-c + free * base-c / (base-l + base-c);
     property <length> c-w: max(c-min, c-shrunk);
     property <length> l-w: free >= 0 ? base-l : max(0, content - r - 2 * gap - c-w);
@@ -471,13 +552,13 @@ export component PlayerBar inherits Rectangle {
 
     property <string> skin: Theme.skin;
     // skórki: płaskie --bar bez cienia; przezroczyste okno: --bar z kryciem 0,6 · --glass-fill
-    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin != "" ? Theme.bar
+    background: Theme.stage ? #00000052 : Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin != "" ? Theme.bar
         : @linear-gradient(180deg, Theme.bg-low.with-alpha(0.97) 0%, Theme.bg-low.with-alpha(0.95) 100%);
     drop-shadow-offset-y: -8px;
     drop-shadow-blur: 32px;
-    drop-shadow-color: #000000.with-alpha(skin == "" && Theme.glass == 0 ? 0.5 * Theme.shade : 0);
+    drop-shadow-color: #000000.with-alpha(skin == "" && Theme.glass == 0 && !Theme.stage ? 0.5 * Theme.shade : 0);
 
-    // border-top 1 px ink/.05 i inset 0 1px 0 rgba(255,255,255,.04); ramka leży w pudełku (border-box),
+    // linia 1 px na górze i jaśniejsza pod nią; leżą w pudełku paska,
     // więc treść paska jest wyśrodkowana w wysokości bez niej, od y = 1 px; skórki: kreska --line, pixel --hi
     Rectangle {
         y: 0;
@@ -490,7 +571,7 @@ export component PlayerBar inherits Rectangle {
         background: Theme.glass > 0 ? transparent : #ffffff0a;
     }
 
-    // .player-now-playing-block.clickable: padding 6/10 i ujemny margines, tło na hover
+    // padding 6/10 i ujemny margines, tło na hover
     if Now.has-track: Rectangle {
         x: pad - 10px;
         width: l-w + 20px;
@@ -498,10 +579,21 @@ export component PlayerBar inherits Rectangle {
         height: cover.height + 12px;
         border-radius: 12px * Theme.round;
         background: now-ta.has-hover || who-ta.has-hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-        now-ta := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { Now.action("open-player"); }
+        animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
+        now-ta := Press {
+            label: Now.title + ", " + Now.artist;
+            radius: parent.border-radius;
+            clicked => {
+                if Now.has-cover {
+                    Fly.take(Now.cover, cover.absolute-position.x, cover.absolute-position.y, cover.width, cover.height, "player");
+                }
+                Now.action("open-player");
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                    TrackCtx.open("now", 0, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
         }
         cover := Rectangle {
             x: 10px;
@@ -515,13 +607,14 @@ export component PlayerBar inherits Rectangle {
             drop-shadow-blur: skin == "fjord" ? 6px : 18px;
             drop-shadow-color: #000000.with-alpha(skin == "fjord" ? 0.26 * Theme.shade : skin == "" ? 0.5 * Theme.shade : 0);
             clip: true;
-            if Now.has-cover: Image {
+            // przy zmianie utworu stara okładka stoi, aż dojdzie nowa; ikona nuty mrugała między nimi
+            property <bool> pic: Now.has-cover || (Now.has-track && Now.cover.width > 0);
+            if self.pic: Swap {
                 source: Now.cover;
                 width: parent.width;
                 height: parent.height;
-                image-fit: ImageFit.cover;
             }
-            if !Now.has-cover: Icon {
+            if !self.pic: Icon {
                 source: @image-url("icons/eighth-note.svg");
                 box: parent.width;
                 size: parent.width * 0.36;
@@ -537,6 +630,7 @@ export component PlayerBar inherits Rectangle {
         VerticalLayout {
             x: cover.x + cover.width + 14px;
             width: max(0, parent.width - self.x - 10px);
+            visible: self.width > 24px;
             alignment: center;
             spacing: 0;
             Text {
@@ -559,11 +653,12 @@ export component PlayerBar inherits Rectangle {
                     font-size: 12px;
                     font-weight: Theme.fw-medium;
                     color: who-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     overflow: elide;
                     accessible-role: button;
                     accessible-label: Now.artist;
                     accessible-action-default => { Now.action("artist"); }
-                    who-ta := TouchArea {
+                    who-ta := KeyArea {
                         mouse-cursor: pointer;
                         clicked => { Now.action("artist"); }
                     }
@@ -589,8 +684,8 @@ export component PlayerBar inherits Rectangle {
                     font-weight: parent.casting ? Theme.fw-semi : 400;
                     color: parent.ink;
                     overflow: elide;
-                    from-ta := TouchArea {
-                        mouse-cursor: pointer;
+                    from-ta := Press {
+                        label: Now.from;
                         clicked => { Now.action(Now.from-link && Now.cast-label == "" ? "from" : "open-player"); }
                     }
                 }
@@ -598,7 +693,7 @@ export component PlayerBar inherits Rectangle {
         }
     }
 
-    // .player-core-controls: przyciski nad paskiem postępu, odstęp 10 px
+    // przyciski nad paskiem postępu, odstęp 10 px
     VerticalLayout {
         x: c-x;
         y: 1px;
@@ -609,6 +704,8 @@ export component PlayerBar inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: skin == "pixel" ? 6px : btn-gap;
+            // w ciasnym oknie prędkość zostaje w menu efektów, żeby zmieścił się tytuł
+            if Now.episode && !tiny: SpeedButton { }
             if !Now.episode: ControlButton {
                 icon: @image-url("icons/shuffle.svg");
                 glow: Now.glow-shuffle;
@@ -620,16 +717,16 @@ export component PlayerBar inherits Rectangle {
                 clicked => { Now.action("shuffle-mix"); }
             }
             ControlButton {
-                icon: @image-url("icons/skip-back.svg");
+                icon: Theme.rtl ? @image-url("icons/skip-forward.svg") : @image-url("icons/skip-back.svg");
                 label: Tr.get("previousTrack", Tr.rev);
                 clicked => { Now.action("prev"); }
             }
             if Now.episode: ControlButton {
                 icon: @image-url("icons/rotate-ccw.svg");
                 size: 26px;
-                num: "15";
-                label: Tr.get("seekBack15", Tr.rev);
-                clicked => { Now.action("jump:-15"); }
+                num: Now.jump-back;
+                label: Now.jump-back-label;
+                clicked => { Now.action("jump:-" + Now.jump-back); }
             }
             PlayButton {
                 clicked => { Now.action("toggle-play"); }
@@ -637,15 +734,17 @@ export component PlayerBar inherits Rectangle {
             if Now.episode: ControlButton {
                 icon: @image-url("icons/rotate-cw.svg");
                 size: 26px;
-                num: "30";
-                label: Tr.get("seekForward30", Tr.rev);
-                clicked => { Now.action("jump:30"); }
+                num: Now.jump-forward;
+                label: Now.jump-forward-label;
+                clicked => { Now.action("jump:" + Now.jump-forward); }
             }
             ControlButton {
-                icon: @image-url("icons/skip-forward.svg");
+                icon: Theme.rtl ? @image-url("icons/skip-back.svg") : @image-url("icons/skip-forward.svg");
                 label: Tr.get("nextTrack", Tr.rev);
                 clicked => { Now.action("next"); }
             }
+            // miejsce po drugiej stronie, żeby odtwarzanie zostało na środku
+            if Now.episode && !narrow: Rectangle { width: 34px; }
             if !Now.episode: ControlButton {
                 icon: Now.loop-mode == "one" ? @image-url("icons/repeat-1.svg") : @image-url("icons/repeat.svg");
                 glow: Now.loop-mode == "one" ? Now.glow-repeat-one : Now.glow-repeat;
@@ -656,13 +755,13 @@ export component PlayerBar inherits Rectangle {
                 clicked => { Now.action("cycle-loop"); }
             }
         }
-        if vw > 768px: Rectangle {
+        Rectangle {
             property <length> w: min(parent.width, 580px);
             height: 16px;
             HorizontalLayout {
                 x: (parent.width - self.width) / 2;
                 width: w;
-                spacing: 12px;
+                spacing: tiny ? 8px : 12px;
                 TimeText {
                     min-width: 35px;
                     text: seek.scrubbing ? root.clock(seek.scrub * Now.duration) : Now.time-text;
@@ -673,25 +772,41 @@ export component PlayerBar inherits Rectangle {
                     changed width => { Now.track-w = self.width; }
                 }
                 Rectangle {
-                    min-width: max(42px, end.preferred-width);
+                    min-width: max(42px, total.preferred-width);
                     accessible-role: button;
                     accessible-label: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev) + ": " + Now.end-text;
                     accessible-action-default => { Now.action("toggle-remaining"); }
-                    end := TimeText {
+                    total := TimeText {
                         text: Now.end-text;
                         color: end-ta.has-hover ? Theme.text-secondary : Theme.text-muted;
+                        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     }
-                    end-ta := TouchArea {
+                    end-ta := KeyArea {
                         mouse-cursor: pointer;
                         clicked => { Now.action("toggle-remaining"); }
                     }
                     WithTip {
                         text: Tr.get(Now.remaining ? "remainingLabel" : "durationLabel", Tr.rev);
-                        over: end-ta.has-hover;
+                        over: end-ta.has-hover || end-ta.focused;
                     }
                 }
             }
-            // .progress-bar-wrapper:hover obejmuje też czasy, a przeciągać da się tylko po torze
+            Rectangle {
+                x: (parent.width - w) / 2 + seek.x;
+                width: seek.width;
+                accessible-role: slider;
+                accessible-label: Tr.get("seekLabel", Tr.rev);
+                accessible-value: Now.time-text;
+                accessible-action-increment => { self.step(1); }
+                accessible-action-decrement => { self.step(-1); }
+                function step(by: int) {
+                    if Now.duration > 0 {
+                        Now.seek(clamp(Now.progress + by * 5 / Now.duration, 0, 1));
+                    }
+                }
+                SlideKeys { step(by) => { parent.step(by); } }
+            }
+            // najechanie obejmuje też czasy, a przeciągać da się tylko po torze
             wrap-ta := TouchArea {
                 x: (parent.width - w) / 2 + seek.x;
                 width: seek.width;
@@ -722,22 +837,22 @@ export component PlayerBar inherits Rectangle {
                 property <string> chapter: Now.chapter-at(at * Now.duration);
                 text: root.clock(at * Now.duration) + (chapter == "" ? "" : "   " + chapter);
                 x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
-                // nad wykresem podpowiedź wisi wyżej, jak .progress-bar-track:has(.progress-heat) .progress-tip
-                y: (parent.height - (Now.has-wave ? 22px : 6px)) / 2 - (Now.has-heat ? 20px : 10px) - self.height;
+                y: (parent.height - (Now.has-wave ? 22px : 6px)) / 2 - 1px - self.height;
             }
         }
     }
 
-    // .player-extra-controls-group: do prawej, odstępy 20/12/8 px zależnie od szerokości okna
+    // do prawej, odstępy 20/12/8 px zależnie od szerokości okna
     right := HorizontalLayout {
-        visible: vw > 768px;
         y: 1px + (root.height - 1px - 28px) / 2;
         height: 28px;
         x: root.width - pad - self.width;
         width: max(self.preferred-width, root.content * 30%);
         alignment: end;
-        spacing: narrow ? 8px : mid ? 12px : 20px;
-        // .ytm-rating-btn: 34 px, ikona 18 px; układ rzędu ma 28 px, więc tło wychodzi poza niego
+        spacing: tiny ? 6px : narrow ? 8px : mid ? 12px : 20px;
+        // 34 px, ikona 18 px; układ rzędu ma 28 px, więc tło wychodzi poza niego
+        // puste miejsce zostaje, bo inaczej przyciski odtwarzania skaczą między plikiem z dysku a utworem z YouTube
+        if !(Now.has-track && Now.can-save): Rectangle { width: 34px; }
         if Now.has-track && Now.can-save: Rectangle {
             width: 34px;
             accessible-role: button;
@@ -745,24 +860,33 @@ export component PlayerBar inherits Rectangle {
             accessible-checkable: true;
             accessible-checked: Now.saved;
             accessible-action-default => { Now.action("save"); }
+            // każde kliknięcie to jedno uderzenie; zmiana utworu z innym stanem nie rusza serca
+            property <int> taps;
+            property <float> beat: taps;
+            animate beat { duration: Theme.dur(320ms); easing: Theme.ease-out; }
             Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: 34px;
                 border-radius: 10px * Theme.round;
                 background: Now.saved ? Theme.ink-a(0.1) : fav-ta.has-hover ? Theme.ink-a(0.08) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 Icon {
                     source: Now.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
                     box: 34px;
-                    size: 18px;
+                    size: 18px * (1 + 0.25 * abs(sin(180deg * beat)));
                     colorize: Now.saved ? Theme.accent-1 : fav-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 }
-                fav-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { Now.action("save"); }
+                fav-ta := KeyArea {
+                    radius: parent.border-radius;
+                    clicked => {
+                        taps += 1;
+                        Now.action("save");
+                    }
                 }
                 WithTip {
                     text: Tr.get(Now.saved ? "saved" : "save", Tr.rev);
-                    over: fav-ta.has-hover;
+                    over: fav-ta.has-hover || fav-ta.focused;
                 }
             }
         }
@@ -790,13 +914,13 @@ export component PlayerBar inherits Rectangle {
             label: Now.sleep-on ? Now.sleep-label : Tr.get("sleepTimer", Tr.rev);
             clicked => { Now.menu("sleep", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
-        ExtraButton {
+        if Now.cast-on: ExtraButton {
             icon: @image-url("icons/cast.svg");
             active: Now.casting || (Menu.open && Menu.owner == "cast");
             label: Now.cast-label != "" ? Now.cast-label : Tr.get("castTo", Tr.rev);
             clicked => { Now.menu("cast", self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
         }
-        // .volume-control-block: kółko myszy działa nad całym blokiem
+        // kółko myszy działa nad całym blokiem
         Rectangle {
             property <bool> silent: Now.muted || Now.volume <= 0;
             width: vol.preferred-width;
@@ -820,7 +944,7 @@ export component PlayerBar inherits Rectangle {
                     Rectangle {
                         y: (parent.height - self.height) / 2;
                         height: skin == "pixel" ? 14px : lit ? 6px : 4px;
-                        animate height { duration: Theme.dur(200ms); }
+                        animate height { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
                         border-radius: skin == "pixel" ? 0 : 2px;
                         background: skin == "pixel" ? Theme.bg : Theme.ink-a(0.12);
                         if skin == "pixel": Bevel { sunken: true; }
@@ -836,7 +960,20 @@ export component PlayerBar inherits Rectangle {
                             if skin == "pixel": Blocks { width: parent.width; height: parent.height; }
                         }
                     }
-                    // pas 12 px nad i pod torem łapie klik, jak ::before w CSS
+                    accessible-role: slider;
+                    accessible-label: Tr.get("volume", Tr.rev);
+                    accessible-value: round((Now.muted ? 0 : Now.volume) * 100) + "%";
+                    accessible-action-increment => { self.step(1); }
+                    accessible-action-decrement => { self.step(-1); }
+                    function step(by: int) {
+                        Now.set-volume(clamp((Now.muted ? 0 : Now.volume) + by * 0.05, 0, 1), true);
+                    }
+                    SlideKeys {
+                        y: (parent.height - self.height) / 2;
+                        height: 16px;
+                        step(by) => { parent.step(by); }
+                    }
+                    // pas 12 px nad i pod torem też łapie klik
                     vt := TouchArea {
                         y: (parent.height - 28px) / 2;
                         height: 28px;
@@ -883,7 +1020,6 @@ export component PlayerBar inherits Rectangle {
         }
     }
 
-    // formatTime z utils/playback.ts
     pure function clock(t: float) -> string {
         if t >= 3600 {
             let m = mod(floor(t / 60), 60);

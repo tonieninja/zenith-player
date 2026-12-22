@@ -1,7 +1,10 @@
-// Widok „Co gra” jak PlayerView.tsx i playerView.css: okładka z poświatą, opis, przyciski, zakładki i lista Następne.
+// Widok „Co gra”: okładka z poświatą, opis, przyciski, zakładki i lista Następne.
 import { LyricRail } from "rail.slint";
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
+import { Rows } from "rows.slint";
 import { Now } from "player.slint";
+import { FlyLanding, Fly } from "fly.slint";
 import { Tr, Nav } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Episode, EpisodeAbout } from "episode.slint";
@@ -11,6 +14,7 @@ import { WithTip } from "tip.slint";
 import { Radio, RadioChips } from "radio.slint";
 
 export struct UpRow {
+    id: string,
     title: string,
     artist: string,
     time: string,
@@ -20,7 +24,7 @@ export struct UpRow {
     round: bool,
 }
 
-// wiersz RelatedPanel: tytuł sekcji stoi nad jej pierwszą pozycją
+// tytuł sekcji stoi nad jej pierwszą pozycją
 export struct RelRow {
     head: string,
     first: bool,
@@ -28,33 +32,59 @@ export struct RelRow {
 }
 
 export global Playing {
+    // chwila po otwarciu z listy: drugi klik dwukliku trafiłby w serce albo utwór z kolejki
+    in property <bool> settling;
     // okładka w pikselach ekranu i poświata w ćwierci rozdzielczości, obie liczone w Ruście (src/playerview.rs)
     in property <image> art;
     in property <bool> has-art;
     in property <image> glow;
     in property <bool> has-glow;
-    // rozmyta okładka pod plakietką głośności (backdrop-filter: blur(6px)), ćwierć rozdzielczości
+    // tło sceny z kolorów okładki, 480×270 na całe okno
+    in property <image> stage;
+    in property <bool> has-stage;
+    // rozmyta okładka pod plakietką głośności, ćwierć rozdzielczości
     in property <image> soft;
     // margines rozmycia wokół pudełka poświaty, w pikselach logicznych
     in property <length> glow-pad;
     in property <[string]> title-lines;
     in property <bool> explicit;
     in property <bool> saved;
+    // wtyczka „dislike-count”: wiersz stoi też w trakcie wczytywania, żeby przyciski pod nim nie skakały
+    in property <bool> votes-on;
+    in property <string> votes;
     in property <bool> video-id;
-    // useMusicVideo: obraz teledysku już gra (okładka 16:9) i tryb wideo wybrany w przełączniku
+    // obraz teledysku już gra (okładka 16:9) i tryb wideo wybrany w przełączniku
     in property <bool> video-shown;
     in property <bool> video-mode;
+    // klatka teledysku poza Windows; tam obraz idzie warstwą kompozytora
+    in property <image> frame;
+    in property <bool> has-frame;
     // animowana okładka: obraz w miejscu okładki, bez przełącznika „Audio | Wideo” i proporcji 16:9
     in property <bool> cover-loop;
-    // godzina w trybie kinowym (CinemaClock), w zapisie systemu
+    // film stoi już w całości nad okładką: jaśniejsza okładka świeciłaby spod niego na zaokrąglonych rogach
+    in property <bool> covered;
+    // godzina w trybie kinowym, w zapisie systemu
     in property <string> clock;
     // górna krawędź gradientu pod opisem teledysku w trybie kinowym, w px logicznych okna
     in-out property <length> strip-top;
+    // to samo dla lotu okładki i przelania barw (src/flight.rs, src/playerview.rs), liczone zawsze
+    in-out property <length> art-x;
+    in-out property <length> art-y;
+    in-out property <length> art-w;
+    in-out property <length> art-h;
+    in-out property <length> art-r;
+    // prostokąt pod zakładkami tuż przed zmianą zakładki
+    callback turn(length, length, length, length);
     // prostokąt okładki w px logicznych okna i promień rogów, pod warstwę wideo w kompozytorze
     callback video-area(length, length, length, length, length);
     // wysokość kafelka 16:9, z której okno wybiera jakość teledysku, zanim obraz się pokaże
     in-out property <length> video-tile-h;
     in-out property <string> tab: "lyrics";
+    // układ z Ustawień: „classic”, „tabs”, „poster”, „text” albo „shelf” (LAYOUTS w src/playerview.rs)
+    in property <string> plan: "classic";
+    // „Półka”: tytuł i wykonawca obrócone w Ruście, bo renderer nie obraca napisów, i miejsce na nie (długość, grubość)
+    in property <image> spine;
+    callback spine-room(length, length);
     in property <[UpRow]> upnext;
     callback play-up(int);
     // Powiązane: 0 pobieranie, 1 błąd, 2 gotowe (puste, gdy brak wierszy i opisu)
@@ -66,8 +96,8 @@ export global Playing {
     callback action(string);
     // „Dodaj do playlisty”: prostokąt przycisku pod menu
     callback add-to(length, length, length, length);
-    // bok okładki, szerokość opisu i rozmiar tytułu: Rust dopasowuje do nich obrazy i łamie tytuł
-    callback layout(length, length, length);
+    // okładka, szerokość opisu i rozmiar tytułu: Rust dopasowuje do nich obrazy i łamie tytuł
+    callback layout(length, length, length, length);
 }
 
 // wiersz panelu komentarzy: komentarz (kind 0) albo „Więcej odpowiedzi” pod odpowiedziami wątku (kind 1)
@@ -91,7 +121,7 @@ export struct ComRow {
     has-avatar: bool,
 }
 
-// Komentarze spod filmu (Comments.tsx); stan i strony trzyma Rust (src/comments.rs)
+// Komentarze spod filmu; stan i strony trzyma Rust (src/comments.rs)
 export global Comments {
     // 0 pobieranie, 1 błąd, 2 gotowe
     in property <int> state;
@@ -111,7 +141,7 @@ export global Comments {
     callback seek(string);
 }
 
-// wiersz zwykłego tekstu z latynizacją i tłumaczeniem pod nim (PlainLyrics.tsx), puste = brak
+// wiersz zwykłego tekstu z latynizacją i tłumaczeniem pod nim, puste = brak
 export struct PlainLine {
     text: string,
     roman: string,
@@ -123,17 +153,17 @@ export struct PlainLine {
 
 // Panel tekstu: stan pobrania, źródło i narzędzia; same wiersze rysuje szyna na warstwach (src/lyricsview.rs)
 export global Lyrics {
-    // 0 pobieranie, 1 zsynchronizowany, 2 zwykły tekst, 3 brak
+    // 0 pobieranie, 1 zsynchronizowany, 2 zwykły tekst, 3 brak, 4 stacja radiowa
     in property <int> state;
     in property <string> provider;
-    // gwiazdka przy źródle głównym, podpis lyricsSwitchedFrom i wejście tytułu (lyrics-title-in 0,35 s)
+    // gwiazdka przy źródle głównym, podpis po zmianie źródła i wejście tytułu 0,35 s
     in property <bool> star;
     in property <string> caption;
     in property <bool> title-in: true;
     // menu źródeł pod przyciskiem: jego prostokąt w px logicznych okna
     callback sources(length, length, length, length);
     in property <[PlainLine]> plain;
-    // któryś wiersz ma podpis: wtedy każdy jest osobnym blokiem z odstępem 0,35 em (.plain-lyrics-line)
+    // któryś wiersz ma podpis: wtedy każdy jest osobnym blokiem z odstępem 0,35 em
     in property <bool> plain-subs;
     in property <bool> translate-on;
     in property <bool> romanize-on;
@@ -142,11 +172,13 @@ export global Lyrics {
     in property <bool> furigana-on;
     in property <bool> overlay-on;
     in property <bool> second-on;
-    // LyricsTools karaoke: przycisk tylko przy własnym silniku audio, poziom wokalu 0–100 co 5
+    // karaoke: przycisk tylko przy własnym silniku audio, poziom wokalu 0–100 co 5
     in property <bool> karaoke-shown;
     in property <bool> karaoke-on;
     in property <bool> karaoke-busy;
     in property <bool> karaoke-installing;
+    // postęp pobierania modelu albo liczenia grającego utworu
+    in property <int> karaoke-pct;
     // etykieta z tego, co przycisk teraz zrobi albo co liczy
     in property <string> karaoke-label;
     in property <int> karaoke-level;
@@ -168,9 +200,11 @@ export global Lyrics {
     // mysz nad szyną (y od górnej krawędzi, ujemne poza nią) i kółko (delta-y ze zdarzenia)
     callback hover(length);
     callback wheel(length);
+    // układ „Sam tekst”: większe litery, liczone z kolumny, a nie z okna
+    in-out property <bool> page;
     // prostokąt szyny w px logicznych okna; szerokość 0 chowa szynę
     callback area(length, length, length, length);
-    // LyricsSearch: pola startowe, otwarty nad tekstem na żądanie (z „Anuluj”)
+    // pola startowe, otwarty nad tekstem na żądanie (z „Anuluj”)
     in property <string> search-title;
     in property <string> search-artist;
     // powód braku tekstu bez sieci; pusty: zwykła podpowiedź
@@ -181,7 +215,7 @@ export global Lyrics {
     pure callback blank(string) -> bool;
 }
 
-// .lyrics-search label z .settings-text-input: etykieta 13 px × 1,45, odstęp 5 px, pole 36 px
+// etykieta 13 px × 1,45, odstęp 5 px, pole 36 px
 component SearchField inherits Rectangle {
     in property <string> label;
     in-out property <string> text;
@@ -205,7 +239,7 @@ component SearchField inherits Rectangle {
         border-width: 1px;
         border-color: input.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
         background: input.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
-        animate border-color, background { duration: 200ms; easing: ease; }
+        animate border-color, background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
         TouchArea {
             mouse-cursor: MouseCursor.text;
             clicked => { input.focus(); }
@@ -230,7 +264,7 @@ component SearchField inherits Rectangle {
     }
 }
 
-// .lyrics-search-btn: pigułka 9 px 16 px, ikona 15 px i 8 px odstępu
+// pigułka 9 px 16 px, ikona 15 px i 8 px odstępu
 component FormButton inherits Rectangle {
     in property <string> label;
     in property <bool> primary;
@@ -239,8 +273,9 @@ component FormButton inherits Rectangle {
     callback clicked();
     height: 34px;
     width: row.preferred-width;
-    border-radius: self.height / 2;
-    background: root.primary ? Theme.ink-a(0.92) : Theme.ink-a(0.1);
+    border-radius: min(Theme.pill, self.height / 2);
+    background: root.primary ? (ta.has-hover ? Theme.primary : Theme.primary-2) : Theme.ink-a(ta.has-hover ? 0.16 : 0.1);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     opacity: root.enabled ? 1 : 0.45;
     row := HorizontalLayout {
         padding-left: 16px;
@@ -261,14 +296,15 @@ component FormButton inherits Rectangle {
             color: root.primary ? Theme.on-primary : Theme.text-primary;
         }
     }
-    TouchArea {
+    ta := Press {
+        label: root.label;
+        radius: root.border-radius;
         enabled: root.enabled;
-        mouse-cursor: root.enabled ? pointer : default;
         clicked => { root.clicked(); }
     }
 }
 
-// LyricsSearch.tsx: szukanie tekstu pod poprawionym tytułem i wykonawcą, wyśrodkowane jak margin: auto we flex
+// Szukanie tekstu pod poprawionym tytułem i wykonawcą, wyśrodkowane w wolnym miejscu
 component LyricsSearchForm inherits Rectangle {
     in property <bool> can-cancel;
     property <length> fw: min(420px, self.width);
@@ -285,7 +321,7 @@ component LyricsSearchForm inherits Rectangle {
         width: root.fw;
         height: self.preferred-height;
         spacing: 12px;
-        // line-height 1,45 dziedziczone z .lyrics-text-content
+        // interlinia 1,45
         Text {
             height: 18px * 1.45;
             text: root.can-cancel ? Tr.get("lyricsSearch", Tr.rev) : Tr.get("lyricsNotAvailable", Tr.rev);
@@ -321,7 +357,7 @@ component LyricsSearchForm inherits Rectangle {
             FormButton {
                 primary: true;
                 icon: @image-url("icons/search.svg");
-                label: Tr.get("tourSearchTitle", Tr.rev);
+                label: Tr.get("searchGo", Tr.rev);
                 enabled: !Lyrics.blank(root.title-text);
                 clicked => { root.submit(); }
             }
@@ -333,11 +369,6 @@ component LyricsSearchForm inherits Rectangle {
     }
 }
 
-global Ease {
-    out property <easing> standard: cubic-bezier(0.25, 1, 0.5, 1);
-    out property <easing> spring: cubic-bezier(0.25, 1, 0.4, 1.2);
-}
-
 component Icon inherits Image {
     in property <length> size;
     width: size;
@@ -345,7 +376,7 @@ component Icon inherits Image {
     image-fit: contain;
 }
 
-// .explicit-badge: 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
+// 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
 component Badge inherits Rectangle {
     in property <length> em;
     in property <color> tint;
@@ -364,11 +395,41 @@ component Badge inherits Rectangle {
     }
 }
 
-// .primary-action-btn.is-icon: padding 9/11 wokół ikony 17 px, ramka 1 px, pigułka; hover unosi o 2 px
-// .link-btn w komentarzach: kolor odziedziczony, przy najechaniu text-primary i podkreślenie 3 px pod linią bazową
+// „FLAC 24/96” za wykonawcą: ten wiersz jest zawsze, a znaczek dochodzi w trakcie utworu i nie przesuwa przycisków
+component FormatBadge inherits Rectangle {
+    in property <bool> on-dark;
+    // bursztynowy, gdy plik nie jest tak dobry, jak mówi jego format; na obrazie zawsze jasny, jak w ciemnym motywie
+    property <color> tint: Now.format-tip != "" ? (on-dark ? #f5c96a : Theme.warn) : on-dark ? Theme.night.accent-1 : Theme.accent-1;
+    accessible-role: text;
+    accessible-label: Now.format-tip != "" ? Now.format + ". " + Now.format-tip : Now.format;
+    border-radius: 5px * Theme.round;
+    border-width: 1px;
+    border-color: root.tint.with-alpha(0.45);
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text {
+            text: Now.format;
+            font-size: 11px;
+            font-weight: Theme.fw-semi;
+            color: root.tint;
+            vertical-alignment: center;
+        }
+    }
+    if Now.format-tip != "": WithTip {
+        width: 100%;
+        height: 100%;
+        text: Now.format-tip;
+        over: ta.has-hover;
+        ta := TouchArea { }
+    }
+}
+
+// padding 9/11 wokół ikony 17 px, ramka 1 px, pigułka; hover unosi o 2 px
+// kolor odziedziczony, przy najechaniu text-primary i podkreślenie 3 px pod linią bazową
 component LinkBtn inherits Rectangle {
     in property <string> label;
-    // aria-pressed: text-strong i podkreślenie 4 px pod linią bazową
+    // text-strong i podkreślenie 4 px pod linią bazową
     in property <bool> on;
     in property <bool> enabled: true;
     callback clicked();
@@ -378,6 +439,7 @@ component LinkBtn inherits Rectangle {
         text: root.label;
         font-size: 12px;
         color: root.on ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
     Rectangle {
         y: root.on ? 17px : 16px;
@@ -385,14 +447,14 @@ component LinkBtn inherits Rectangle {
         background: t.color;
         visible: root.on || ta.has-hover;
     }
-    ta := TouchArea {
+    ta := Press {
+        label: root.label;
         enabled: root.enabled;
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// .comment: awatar 28 px, obok kolumna z odstępem 4 px: nagłówek, treść 13 px / 1,45, stopka
+// awatar 28 px, obok kolumna z odstępem 4 px: nagłówek, treść 13 px / 1,45, stopka
 component ComItem inherits Rectangle {
     in property <ComRow> c;
     property <length> indent: root.c.reply >= 0 ? 38px : 0;
@@ -503,7 +565,7 @@ component ComItem inherits Rectangle {
     }
 }
 
-// .primary-action-btn: padding 8/20, 13 px pogrubione, przy najechaniu unosi się o 2 px z cieniem
+// padding 8/20, 13 px pogrubione, przy najechaniu unosi się o 2 px z cieniem
 component PrimaryAction inherits Rectangle {
     in property <string> label;
     callback clicked();
@@ -512,16 +574,17 @@ component PrimaryAction inherits Rectangle {
     height: Theme.lh(13px) + 16px + 2px;
     face := Rectangle {
         property <length> lift: root.hover && Theme.lifts ? -2px : 0;
-        animate lift { duration: Theme.dur(200ms); easing: Ease.spring; }
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         border-width: 1px;
         border-color: Theme.face(Theme.ink-a(0.12));
         background: Theme.face(root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
             : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
-        drop-shadow-offset-y: root.hover ? 8px : 0;
-        drop-shadow-blur: root.hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(root.hover && Theme.skin == "" ? 0.4 * Theme.shade : 0);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        drop-shadow-offset-y: max(0px, -4 * lift);
+        drop-shadow-blur: max(0px, -10 * lift);
+        drop-shadow-color: #000000.with-alpha(Theme.skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
             hover: root.hover;
             pressed: ta.pressed;
@@ -532,9 +595,11 @@ component PrimaryAction inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * self.x;
             height: 1px;
+            // w kole zostawałaby z linii sama kreska na czubku
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
-        // coral: .primary-action-btn w kolorze akcentu i grubości 600
+        // coral: w kolorze akcentu i grubości 600
         txt := Text {
             text: root.label;
             font-size: 13px;
@@ -542,8 +607,9 @@ component PrimaryAction inherits Rectangle {
             color: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.label;
+        radius: 10px * Theme.round;
         clicked => { root.clicked(); }
     }
 }
@@ -553,6 +619,9 @@ component ActionButton inherits Rectangle {
     in property <bool> on;
     in property <string> label;
     in property <bool> toggle;
+    // na okładce i teledysku, więc jasny także w jasnym motywie
+    in property <bool> on-dark;
+    property <bool> bright: root.on-dark && (skin == "" || skin == "coral");
     callback clicked();
     accessible-role: button;
     accessible-label: root.label;
@@ -562,23 +631,28 @@ component ActionButton inherits Rectangle {
     property <bool> hover: ta.has-hover;
     width: 41px;
     height: 37px;
-    // fjord i pixel pokazują is-saved jako wybrany przycisk, coral ma ikonę w kolorze akcentu
+    // fjord i pixel pokazują zapisane jako wybrany przycisk, coral ma ikonę w kolorze akcentu
     property <string> skin: Theme.skin;
     property <bool> sel: root.on && (skin == "fjord" || skin == "pixel");
+    // serce uderza po kliknięciu jak w pasku odtwarzacza
+    property <int> taps;
+    property <float> beat: taps;
+    animate beat { duration: Theme.dur(320ms); easing: Theme.ease-out; }
     face := Rectangle {
         property <length> lift: root.hover && Theme.lifts ? -2px : 0;
-        animate lift { duration: Theme.dur(200ms); easing: Ease.spring; }
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: Theme.pill;
         border-width: 1px;
-        border-color: Theme.face(root.on ? Theme.accent-1.with-alpha(0.5) : Theme.ink-a(0.12));
-        background: Theme.face(root.on ? Theme.accent-1.with-alpha(0.2)
+        border-color: root.bright ? #ffffff38 : Theme.face(root.on ? Theme.accent-1.with-alpha(0.5) : Theme.ink-a(0.12));
+        background: root.bright ? #ffffff.with-alpha(root.hover ? 0.3 : 0.16) : Theme.face(root.on ? Theme.accent-1.with-alpha(0.2)
             : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
             : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
-        drop-shadow-offset-y: root.hover ? 8px : 0;
-        drop-shadow-blur: root.hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(root.hover && skin == "" ? 0.4 * Theme.shade : 0);
-        SkinButton {
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        drop-shadow-offset-y: max(0px, -4 * lift);
+        drop-shadow-blur: max(0px, -10 * lift);
+        drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
+        if !root.bright: SkinButton {
             hover: root.hover;
             pressed: ta.pressed;
             on: root.sel;
@@ -590,86 +664,142 @@ component ActionButton inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * self.x;
             height: 1px;
+            // w kole zostawałaby z linii sama kreska na czubku
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
         Icon {
-            size: 17px;
+            size: 17px * (1 + 0.25 * abs(sin(180deg * root.beat)));
             source: root.icon;
-            colorize: skin == "coral" ? Theme.accent-1 : Theme.btn-ink(root.on ? Theme.accent-1 : Theme.text-primary, root.sel);
+            colorize: root.bright ? Theme.night.text : skin == "coral" ? Theme.accent-1 : Theme.btn-ink(root.on ? Theme.accent-1 : Theme.text-primary, root.sel);
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => {
+            root.taps += root.toggle ? 1 : 0;
+            root.clicked();
+        }
     }
     WithTip {
         text: root.label;
-        over: ta.has-hover;
+        over: ta.has-hover || ta.focused;
     }
 }
 
-// .video-switch: dwa przyciski w pigułce, wciśnięty ma gradient i wewnętrzną ramkę
-component VideoSwitch inherits Rectangle {
-    in property <bool> video;
-    callback pick(bool);
+// przyciski w jednej obudowie, wciśnięty ma gradient i wewnętrzną ramkę
+component Segments inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> at;
+    in property <string> name;
+    // zakładki dzielą całą szerokość; bez tego obudowa ma szerokość napisów
+    in property <bool> fill;
+    in property <bool> on-dark;
+    callback pick(int);
     accessible-role: radio-group;
-    accessible-label: Tr.get("audioOrVideo", Tr.rev);
-    // pixel: bez obudowy, dwa przyciski z krawędzią 3D, wciśnięty w kratkę
+    accessible-label: root.name;
+    // pixel: bez obudowy, przyciski z krawędzią 3D, wciśnięty w kratkę
     property <bool> pixel: Theme.skin == "pixel";
+    property <color> ink: root.on-dark ? #ffffff : Theme.ink;
+    property <length> pad: root.pixel ? 0 : root.fill ? 4px : 3px;
     width: lay.preferred-width + 2 * lay.x;
     height: lay.preferred-height + 2 * lay.y;
-    border-radius: Theme.pill;
+    border-radius: root.fill ? min(Theme.pill, 11px * Theme.round) : Theme.pill;
     border-width: pixel ? 0 : 1px;
-    border-color: Theme.ink-a(0.08);
-    background: pixel ? transparent : #000000.with-alpha(0.35 * Theme.shade);
+    border-color: root.ink.with-alpha(0.08);
+    background: pixel ? transparent : #000000.with-alpha(root.on-dark ? 0.35 : 0.35 * Theme.shade);
     lay := HorizontalLayout {
         x: root.pixel ? 0 : 1px;
         y: root.pixel ? 0 : 1px;
-        padding: root.pixel ? 0 : 3px;
+        width: root.width - 2 * self.x;
+        padding: root.pad;
         spacing: root.pixel ? 0 : 2px;
-        for v in [false, true]: Rectangle {
-            property <bool> pressed: v == root.video;
+        for l[i] in root.labels: Rectangle {
+            property <bool> pressed: i == root.at;
             accessible-role: radio-button;
-            accessible-label: t.text;
+            accessible-label: l;
             accessible-checked: self.pressed;
-            accessible-action-default => { root.pick(v); }
-            min-width: 62px;
-            preferred-width: max(62px, t.preferred-width + 20px);
-            height: Theme.lh(12px) + 12px;
-            border-radius: Theme.pill;
-            background: pressed ? @linear-gradient(135deg, Theme.ink-a(0.16) 0%, Theme.ink-a(0.07) 100%)
-                : vta.has-hover ? Theme.ink-a(0.06) : transparent;
+            accessible-action-default => { root.pick(i); }
+            horizontal-stretch: 1;
+            min-width: root.fill ? 0 : 62px;
+            preferred-width: max(62px, t.preferred-width + (root.fill ? 8px : 20px));
+            height: Theme.lh(12px) + (root.fill ? 16px : 12px);
+            border-radius: root.fill ? max(0px, root.border-radius - 4px) : Theme.pill;
+            background: pressed ? @linear-gradient(135deg, root.ink.with-alpha(0.16) 0%, root.ink.with-alpha(0.07) 100%)
+                : vta.has-hover ? root.ink.with-alpha(0.06) : transparent;
+            animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             border-width: pressed ? 1px : 0;
-            border-color: Theme.ink-a(0.1);
+            border-color: root.ink.with-alpha(0.1);
             if root.pixel: SkinButton { on: parent.pressed; }
             t := Text {
-                text: Tr.get(v ? "modeVideo" : "modeAudio", Tr.rev);
+                width: parent.width - 4px;
+                text: l;
                 font-size: 12px;
                 font-weight: Theme.fw-bold;
-                color: parent.pressed || vta.has-hover || root.pixel ? Theme.text-primary : Theme.text-muted;
+                color: root.on-dark && !root.pixel ? (parent.pressed || vta.has-hover ? Theme.night.text : Theme.night.soft)
+                    : parent.pressed || vta.has-hover || root.pixel ? Theme.text-primary : Theme.text-muted;
+                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 horizontal-alignment: center;
                 vertical-alignment: center;
+                overflow: elide;
             }
-            vta := TouchArea {
+            vta := KeyArea {
+                radius: parent.border-radius;
                 mouse-cursor: pointer;
-                clicked => { root.pick(v); }
+                clicked => { root.pick(i); }
             }
         }
     }
 }
 
-// .lyrics-tool: 32×32, padding 0 7, kolor ink .65; hover rozjaśnia tło, wyłączony ma krycie .45
+component VideoSwitch inherits Segments {
+    labels: [Tr.get("modeAudio", Tr.rev), Tr.get("modeVideo", Tr.rev)];
+    at: Playing.video-mode ? 1 : 0;
+    name: Tr.get("audioOrVideo", Tr.rev);
+    pick(i) => { Playing.action(i == 1 ? "video" : "audio"); }
+}
+
+// serce, playlista, „Audio | Wideo” i pełny ekran
+component Actions inherits HorizontalLayout {
+    in property <bool> on-dark;
+    in property <bool> modes: true;
+    ActionButton {
+        icon: Playing.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+        on: Playing.saved;
+        toggle: true;
+        on-dark: root.on-dark;
+        label: Tr.get(Playing.saved ? "saved" : "save", Tr.rev);
+        clicked => { Playing.action("save"); }
+    }
+    ActionButton {
+        icon: @image-url("icons/list-plus.svg");
+        on-dark: root.on-dark;
+        label: Tr.get("addToPlaylist", Tr.rev);
+        clicked => { Playing.add-to(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+    }
+    if root.modes && Playing.video-id && !Now.casting: VideoSwitch {
+        y: (37px - self.height) / 2;
+        on-dark: root.on-dark;
+    }
+    ActionButton {
+        icon: Theme.cinema ? @image-url("icons/minimize-2.svg") : @image-url("icons/maximize-2.svg");
+        on-dark: root.on-dark;
+        label: Tr.get(Theme.cinema ? "exitFullScreen" : "fullScreen", Tr.rev);
+        clicked => { Playing.action("cinema"); }
+    }
+}
+
+// 32×32, padding 0 7, kolor ink .65; hover rozjaśnia tło, wyłączony ma krycie .45
 component Tool inherits Rectangle {
     in property <image> icon;
     in property <length> icon-size: 16px;
     in property <string> label;
     in property <length> min-w: 32px;
     in property <bool> off;
-    // aria-pressed: .lyrics-tool.on
     in property <bool> on;
-    // .karaoke-btn.busy: ikona pulsuje (ab-loop-wait 1,4 s)
+    // karaoke w drodze: ikona pulsuje (1,4 s)
     in property <bool> busy;
-    // aria-label i drugi wiersz dymka; `toggle` ogłasza stan jak aria-pressed
+    // aria-label i drugi wiersz dymka; `toggle` ogłasza stan
     in property <string> name;
     in property <string> desc;
     in property <bool> toggle;
@@ -687,14 +817,22 @@ component Tool inherits Rectangle {
     width: max(min-w, (label != "" ? t.preferred-width : icon-size) + 14px);
     height: 32px;
     border-radius: 9px * Theme.round;
-    background: on ? Theme.ink-a(0.92) : ta.has-hover && !off ? Theme.ink-a(0.1) : transparent;
+    background: on ? Theme.primary : ta.has-hover && !off ? Theme.ink-a(0.1) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     opacity: off ? 0.45 : 1;
     property <color> fg: on ? Theme.on-primary : ta.has-hover && !off ? Theme.text-strong : Theme.ink-a(0.65 + Theme.text-boost);
     if root.label == "": Icon {
         size: root.icon-size;
         source: root.icon;
         colorize: root.fg;
-        opacity: root.busy ? 0.675 + 0.325 * Math.cos(animation-tick() / 1.4s * 360deg) : 1;
+        opacity: root.busy ? 0.675 + 0.325 * Math.cos(root.beat * 360deg) : 1;
+    }
+    property <float> beat;
+    // liczenie karaoke trwa minuty, a animation-tick rysowałby okno w każdej klatce monitora
+    Timer {
+        interval: 70ms;
+        running: root.busy;
+        triggered => { root.beat = mod(root.beat + 0.05, 1); }
     }
     t := Text {
         visible: root.label != "";
@@ -705,21 +843,27 @@ component Tool inherits Rectangle {
         horizontal-alignment: center;
         vertical-alignment: center;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         enabled: !root.off;
         mouse-cursor: root.off ? default : pointer;
         clicked => { root.clicked(); }
     }
     WithTip {
         text: root.desc == "" ? root.name : root.name + "\n" + root.desc;
-        over: ta.has-hover;
+        over: ta.has-hover || ta.focused;
     }
 }
 
-// .lyrics-bar: źródło z lewej, narzędzia z prawej; gdy się nie mieszczą, narzędzia schodzą do drugiego rzędu
+// źródło z lewej, narzędzia z prawej; gdy się nie mieszczą, narzędzia schodzą do drugiego rzędu
 component LyricsBar inherits Rectangle {
-    property <bool> wraps: head.width - 10px + 12px + tools.width - 14px > root.width;
-    height: wraps ? 32px + 2px + 32px : 32px;
+    property <length> tools-w: extras.preferred-width + 10px + look.preferred-width;
+    // szerokość, przy której wszystko mieści się w jednym rzędzie
+    out property <length> natural: head.width - 10px + 12px + tools-w - 14px;
+    property <bool> wraps: root.natural > root.width;
+    // z karaoke i furiganą narzędzia nie mieszczą się w wąskiej kolumnie, więc rozmiar i okna schodzą niżej
+    property <bool> thirds: wraps && tools-w - 14px > root.width;
+    height: thirds ? 32px + 2 * 34px : wraps ? 32px + 34px : 32px;
     head := HorizontalLayout {
         x: -10px;
         y: 0;
@@ -737,12 +881,13 @@ component LyricsBar inherits Rectangle {
             function toggle() {
                 Lyrics.sources(self.absolute-position.x, self.absolute-position.y + 1.5px, self.width, 29px);
             }
-            // .lyrics-provider-trigger ma 29 px (padding 6 + wiersz 17) wyśrodkowane w 32 px paska
+            // przycisk źródeł ma 29 px wyśrodkowane w 32 px paska
             Rectangle {
                 y: 1.5px;
                 height: 29px;
                 border-radius: 10px * Theme.round;
                 background: tta.has-hover || (Menu.open && Menu.owner == "lyrics") ? Theme.ink-a(0.1) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             }
             tl := HorizontalLayout {
                 x: 10px;
@@ -750,18 +895,19 @@ component LyricsBar inherits Rectangle {
                 spacing: 8px;
                 VerticalLayout {
                     alignment: center;
-                    spacing: 3px;
+                    // podpis „zamiast” w 32 px paska dotykał przycisków pod spodem
+                    spacing: Lyrics.caption != "" ? 0px : 3px;
                     HorizontalLayout {
                         spacing: 6px;
                         opacity: 0;
-                        // lyrics-title-in: tytuł wchodzi z 3 px niżej
+                        // tytuł wchodzi z 3 px niżej
                         property <length> lift: 3px;
                         states [
                             in when Lyrics.title-in: {
                                 opacity: 1;
                                 lift: 0;
                                 in {
-                                    animate opacity, lift { duration: 350ms; easing: ease; }
+                                    animate opacity, lift { duration: Theme.dur(350ms); easing: Theme.ease-out; }
                                 }
                             }
                         ]
@@ -795,7 +941,7 @@ component LyricsBar inherits Rectangle {
                     colorize: Theme.ink-a(0.85 + Theme.text-boost);
                 }
             }
-            tta := TouchArea {
+            tta := KeyArea {
                 mouse-cursor: pointer;
                 clicked => { trigger.toggle(); }
             }
@@ -806,8 +952,8 @@ component LyricsBar inherits Rectangle {
             clicked => { Lyrics.tool("manage"); }
         }
     }
-    tools := HorizontalLayout {
-        x: root.wraps ? -7px : root.width + 7px - self.width;
+    extras := HorizontalLayout {
+        x: root.wraps ? -7px : root.width + 7px - root.tools-w;
         y: root.wraps ? 34px : 0;
         width: self.preferred-width;
         height: 32px;
@@ -848,6 +994,14 @@ component LyricsBar inherits Rectangle {
                 name: Lyrics.karaoke-label;
                 toggle: true;
                 clicked => { Lyrics.tool("karaoke"); }
+            }
+            if Lyrics.karaoke-shown && Lyrics.karaoke-busy: Text {
+                width: 36px;
+                text: Lyrics.karaoke-pct + "%";
+                font-size: 12px;
+                font-weight: Theme.fw-bold;
+                color: Theme.ink-a(0.65 + Theme.text-boost);
+                vertical-alignment: center;
             }
             if Lyrics.karaoke-shown && Lyrics.karaoke-on: Rectangle {
                 width: 84px + 2 * 6px;
@@ -892,6 +1046,13 @@ component LyricsBar inherits Rectangle {
                 clicked => { Lyrics.tool("earlier"); }
             }
         }
+    }
+    look := HorizontalLayout {
+        x: root.thirds ? -7px : extras.x + extras.width + 10px;
+        y: root.thirds ? 68px : extras.y;
+        width: self.preferred-width;
+        height: 32px;
+        spacing: 10px;
         HorizontalLayout {
             spacing: 4px;
             accessible-role: groupbox;
@@ -912,7 +1073,7 @@ component LyricsBar inherits Rectangle {
         HorizontalLayout {
             spacing: 4px;
             Tool {
-                icon: @image-url("icons/picture-in-picture-2.svg");
+                icon: @image-url("icons/captions.svg");
                 on: Lyrics.overlay-on;
                 name: Tr.get("pluginName_lyrics-overlay", Tr.rev);
                 desc: Tr.get("pluginDesc_lyrics-overlay", Tr.rev);
@@ -931,7 +1092,7 @@ component LyricsBar inherits Rectangle {
     }
 }
 
-// .player-tab: 15 px pogrubione, padding 8/0/13, wybrany ma kreskę 2 px w kolorze akcentu
+// 15 px pogrubione, padding 8/0/13, wybrany ma kreskę 2 px w kolorze akcentu
 component Tab inherits Rectangle {
     in property <string> label;
     in property <bool> active;
@@ -939,7 +1100,9 @@ component Tab inherits Rectangle {
     // pixel: zakładki okna właściwości, wybrana wyższa o 5 px i bez dolnej krawędzi
     property <bool> pixel: Theme.skin == "pixel";
     property <length> face-h: t.height + (root.active ? 15px : 10px);
-    width: t.preferred-width + (pixel ? 24px : 0);
+    min-width: 36px;
+    preferred-width: t.preferred-width + (pixel ? 24px : 0);
+    horizontal-stretch: 0;
     height: Theme.lh(15px) + 21px;
     if pixel: Rectangle {
         y: root.height - root.face-h;
@@ -954,6 +1117,8 @@ component Tab inherits Rectangle {
     }
     t := Text {
         x: root.pixel ? 12px : 0;
+        width: root.width - 2 * self.x;
+        overflow: elide;
         y: root.pixel ? root.height - root.face-h + (root.active ? 8px : 5px) : 8px;
         height: root.pixel ? self.preferred-height : Theme.lh(15px);
         text: root.label;
@@ -967,13 +1132,16 @@ component Tab inherits Rectangle {
         height: 2px;
         background: Theme.accent-1;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        accessible-role: tab;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        label: root.label;
         clicked => { root.clicked(); }
     }
 }
 
-// .up-next-item: okładka 44 px, tytuł i wykonawca, czas po prawej; hover podświetla wiersz i pokazuje „graj”
+// okładka 44 px, tytuł i wykonawca, czas po prawej; hover podświetla wiersz i pokazuje „graj”
 component UpItem inherits Rectangle {
     in property <UpRow> item;
     callback clicked();
@@ -981,7 +1149,7 @@ component UpItem inherits Rectangle {
     height: 58px;
     border-radius: 10px * Theme.round;
     background: ta.has-hover ? Theme.ink-a(0.07) : transparent;
-    animate background { duration: 160ms; }
+    animate background { duration: Theme.dur(160ms); }
     art := Rectangle {
         x: 10px;
         y: 7px;
@@ -998,7 +1166,7 @@ component UpItem inherits Rectangle {
         if !root.item.round: Rectangle {
             background: #00000073;
             opacity: ta.has-hover ? 1 : 0;
-            animate opacity { duration: 160ms; }
+            animate opacity { duration: Theme.dur(160ms); }
             Icon {
                 size: 18px;
                 source: @image-url("icons/play-fill.svg");
@@ -1041,9 +1209,14 @@ component UpItem inherits Rectangle {
         font-size: 12.5px;
         color: Theme.text-muted;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.item.title + ", " + root.item.artist;
+        radius: root.border-radius;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.item.id); }
         pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                Rows.pressed("", 0, root.item.id);
+            }
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
@@ -1052,19 +1225,29 @@ component UpItem inherits Rectangle {
     }
 }
 
-// player-heading-in: przy zmianie utworu opis wjeżdża 6 px z dołu i rozjaśnia się z 0,35
+// przy zmianie utworu opis wjeżdża 6 px z dołu i rozjaśnia się z 0,35
 component Heading inherits Rectangle {
     in property <string> key;
     in property <length> w;
     in property <length> fs;
+    in property <bool> centered;
+    // tytuł w jednym wierszu (pasek utworu nad tekstem)
+    in property <bool> single;
+    // opis na okładce albo teledysku, zawsze na ciemnym gradiencie
+    in property <bool> on-dark;
+    property <color> soft: on-dark ? Theme.night.soft : Theme.text-secondary;
+    // na pełnym ekranie 16 px pod tytułem 36 px ginęło
+    in property <length> who-fs: 16px;
     property <duration> t0;
     property <bool> running;
     property <float> p: running ? clamp((animation-tick() - t0) / 500ms, 0, 1) : 1;
     // cubic-bezier(0.25, 1, 0.5, 1) przybliżony krzywą 1-(1-p)^4, bo animation-tick daje czas, nie krzywą
     property <float> e: 1 - (1 - p) * (1 - p) * (1 - p) * (1 - p);
     changed key => {
-        t0 = animation-tick();
-        running = true;
+        if !Theme.still {
+            t0 = animation-tick();
+            running = true;
+        }
     }
     Timer {
         interval: 520ms;
@@ -1077,44 +1260,80 @@ component Heading inherits Rectangle {
     col := VerticalLayout {
         y: 6px * (1 - root.e);
         width: root.w;
-        for line in Playing.title-lines: Text {
+        for line in root.single ? [Now.title] : Playing.title-lines: Rectangle {
             height: root.fs * 1.08;
-            text: line;
-            font-size: root.fs;
-            font-weight: Theme.fw-heavy;
-            letter-spacing: -0.03 * root.fs;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-            overflow: elide;
+            Text {
+                x: 0;
+                width: parent.width;
+                // rysowanie przycina tekst do pola, a w linii 1,08 nie mieszczą się ogonki „p” i „y”
+                height: self.preferred-height;
+                y: (parent.height - self.height) / 2;
+                text: line;
+                font-size: root.fs;
+                font-weight: Theme.fw-heavy;
+                letter-spacing: -0.03 * root.fs;
+                color: root.on-dark ? Theme.night.text : Theme.text-primary;
+                horizontal-alignment: root.centered ? center : left;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
         // padding 2px 0, margin 4px 0 -2px: wiersz wykonawcy zaczyna się 6 px pod tytułem
         Rectangle { height: 6px; }
         HorizontalLayout {
-            height: Theme.lh(16px);
+            height: Theme.lh(root.who-fs);
             spacing: 6px;
-            alignment: start;
+            alignment: root.centered ? center : start;
             if Playing.explicit: Badge {
-                em: 16px;
-                tint: Theme.text-secondary;
+                em: root.who-fs;
+                tint: root.soft;
                 y: (parent.height - self.height) / 2;
             }
             Text {
                 text: Now.artist;
-                font-size: 16px;
+                font-size: root.who-fs;
                 font-weight: Theme.fw-semi;
-                color: who-ta.has-hover ? Theme.accent-1 : Theme.text-secondary;
+                color: who-ta.has-hover ? (root.on-dark ? Theme.night.accent-1 : Theme.accent-1) : root.soft;
+                animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 overflow: elide;
                 vertical-alignment: center;
                 accessible-role: button;
                 accessible-label: Now.artist;
                 accessible-action-default => { Now.action("artist"); }
-                who-ta := TouchArea {
+                who-ta := KeyArea {
                     mouse-cursor: pointer;
                     clicked => { Now.action("artist"); }
                 }
             }
+            if Now.format != "": FormatBadge {
+                on-dark: root.on-dark;
+                height: Theme.lh(13px);
+                y: (parent.height - self.height) / 2;
+            }
         }
     }
+}
+
+// Słupki widma pod widokiem: 26% wysokości, w trybie kinowym 30%.
+export global Vis {
+    in property <bool> on;
+    in property <[float]> bars;
+    // miejsce słupków w oknie i ich krycie dla warstwy kompozytora
+    in-out property <length> x;
+    in-out property <length> y;
+    in-out property <length> w;
+    in-out property <length> h;
+    in-out property <float> alpha;
+}
+
+// bez zakładek: karta pod listą i pod tekstem
+component Card inherits Rectangle {
+    border-radius: 18px * Theme.round;
+    border-width: Theme.skin == "pixel" ? 0 : Theme.line-w;
+    border-color: Theme.skin == "contrast" || Theme.skin == "fjord" ? Theme.line : Theme.ink-a(0.08);
+    background: Theme.skin == "pixel" || Theme.skin == "contrast" ? Theme.bg
+        : @linear-gradient(160deg, #ffffff.with-alpha(0.045 * Theme.lift) 0%, #ffffff.with-alpha(0.012 * Theme.lift) 100%);
+    if Theme.skin == "pixel": Bevel { sunken: true; }
 }
 
 export component PlayerView inherits Rectangle {
@@ -1122,89 +1341,287 @@ export component PlayerView inherits Rectangle {
     in property <length> vh;
     in property <length> player-h;
     property <length> gutter: clamp(vw * 3%, 16px, 48px);
-    // cinema.css: padding 5vh 5vw, okładka min(40vw, 62vh, 90vh − pasek − 250px), odstęp 6vw; teledysk na cały ekran
+    // odstępy 5% okna, okładka min(40vw, 62vh, 90vh − pasek − 250px), odstęp 6vw; teledysk na cały ekran
     property <bool> cine: Theme.cinema;
     property <bool> cine-vid: cine && Playing.video-shown;
-    property <bool> cine-alone: cine && !episode && Lyrics.state == 3;
-    property <length> cine-cover: max(120px, min(vw * 40%, vh * 62%, vh * 90% - player-h - 250px));
-    property <bool> wide: !cine && vw >= 1600px;
-    property <bool> narrow: !cine && vw <= 1024px;
+    // „Kino” w oknie: rozmiary jak na pełnym ekranie, ale z zakładkami; w wąskim oknie zostaje sam tekst
+    property <bool> stage: !cine && Playing.plan == "cinema" && root.height >= 420px && vw >= 860px;
+    property <bool> big: cine || stage;
+    property <color> meta-muted: big ? #ffffffa8 : on-dark ? Theme.night.muted : Theme.text-muted;
+    // przy następnym utworze okładka stoi, gdzie stała, dopóki nie wiadomo, czy jest tekst
+    property <bool> alone;
+    property <int> found: Lyrics.state;
+    changed found => { if (found != 0) { alone = found >= 3; } }
+    property <bool> cine-alone: cine && !episode && alone;
+    // 3 s po ostatnim ruchu myszy zostają okładka i tekst
+    property <float> tools: stage && Theme.idle && tab == "lyrics" ? 0 : 1;
+    animate tools { duration: Theme.dur(350ms); easing: Theme.ease-out; }
+    property <length> cine-cover: stage ? max(120px, min(vw * 34%, root.height - 296px)) : max(120px, min(vw * 40%, vh * 62%, vh * 90% - player-h - 250px));
+    property <bool> narrow: !big && vw <= 1024px;
+    // układy z Ustawień; tryb kinowy jest dla wszystkich jeden
+    property <string> plan: cine ? "" : Playing.plan;
+    // w niskim oknie każdy układ zwija opis do paska, bo inaczej na tekst zostaje jeden wiersz
+    property <bool> low: !cine && root.height < 420px;
+    // „Sam tekst”: pasek utworu, zakładki i duży tekst na całą stronę; wąsko z teledyskiem pasek jest za mały na obraz
+    property <bool> page: low || (plan == "cinema" && !stage) || (plan == "text" && !(narrow && vid));
+    // „Plakat”: okładka od krawędzi do krawędzi na pełną wysokość z opisem na niej, wąsko jako baner u góry
+    property <bool> poster: plan == "poster" && !low;
+    // „Półka”: grzbiet płyty z obróconym tytułem, obok tekst i lista naraz
+    property <bool> shelf: plan == "shelf" && root.height >= 440px;
+    // w wąskim oknie dwie kolumny się nie mieszczą
+    property <bool> classic: plan == "classic" && !narrow && !low;
+    // okładka i opis w jednym rzędzie nad zakładkami
+    property <bool> stacked: narrow && !page && !poster && !shelf;
+    property <bool> wide: plan == "tabs" && !low && vw >= 1600px;
+    // „Półka” bez osobnej kolumny listy: tekst obok niej miałby mniej niż 400 px
+    property <bool> solo: narrow || inner-w < 940px;
+    // tekst ma własną kolumnę, więc nie potrzebuje zakładki
+    property <bool> side: wide || classic || (shelf && !solo);
+    property <bool> on-dark: cine-vid || poster;
+    // zakładki w jednej obudowie zamiast podkreślonych
+    property <bool> seg: (plan == "classic" && !low) || (shelf && !solo);
     background: cine-vid ? #000000 : transparent;
-    // .content-scrollable rezerwuje 8 px na pasek przewijania
+    // miejsce słupków pod tekstem i listą; w niskim oknie zabrałyby wiersz tekstu
+    property <color> vis-ink: big ? Theme.ink : Theme.accent-1;
+    property <length> vis-h: Vis.on && !big && root.height >= 420px ? root.height * 13% : 0;
+    if Vis.on && !cine-vid: Rectangle {
+        property <length> step: self.width / 48;
+        property <length> bar: max(2px, step * 0.62);
+        property <float> alpha: big ? 0.32 : 0.2;
+        // słupki w kompozytorze leżą nad oknem, więc trzymają się kolumny tekstu, z dala od okładki, przycisków i listy
+        property <bool> beside: classic || shelf || (!narrow && !page && !poster);
+        // w trybie kinowym strona sięga pod pasek odtwarzacza; słupki nie zjeżdżają, gdy on znika
+        property <length> floor: cine ? player-h : classic ? 21px : 0px;
+        y: parent.height - self.height - floor;
+        property <length> ax: self.absolute-position.x;
+        property <length> ay: self.absolute-position.y;
+        function report() {
+            Vis.x = self.ax;
+            Vis.y = self.ay;
+            Vis.w = self.width;
+            Vis.h = self.height;
+            Vis.alpha = self.alpha;
+        }
+        init => { self.report(); }
+        changed ax => { self.report(); }
+        changed ay => { self.report(); }
+        changed width => { self.report(); }
+        changed height => { self.report(); }
+        changed alpha => { self.report(); }
+        // na scenie stoją pod okładką, bo tekst zajmuje drugą kolumnę do samego dołu
+        x: big ? root.x1 : beside ? root.x2 + (classic ? 14px : 0) : poster && !narrow ? root.col1 : 0;
+        width: big ? root.col1 : beside ? root.col2 - (classic ? 28px : 0) : parent.width - self.x;
+        height: big ? max(0px, min(parent.height * 30%, parent.height - floor - cover-col.y - cover-col.height - 16px)) : root.vis-h;
+        clip: true;
+        for h[i] in Vis.bars: Rectangle {
+            x: i * step + (step - bar) / 2;
+            y: parent.height * (1 - h);
+            width: bar;
+            height: parent.height * h + bar;
+            border-radius: bar / 3;
+            // góra pola przezroczysta, pełny kolor od 70% wysokości
+            background: @linear-gradient(180deg, Theme.fade(root.vis-ink, alpha * min(1, (1 - h) / 0.7)) 0%,
+                Theme.fade(root.vis-ink, alpha) max(1, min(1, max(0, (h - 0.3) / max(h, 0.01))) * 100) * 1%);
+        }
+    }
+    // 8 px zapasu na pasek przewijania
     property <length> inner-w: max(0, root.width - 2 * gutter - 8px);
     property <length> inner-h: max(400px, root.height - 44px);
-    property <length> gap: wide ? clamp(vw * 2.8%, 36px, 72px) : clamp(vw * 4.5%, 36px, 88px);
-    property <length> cover-h: max(120px, vh - Theme.titlebar-h - player-h - 264px);
+    property <length> gap: classic ? 32px : poster ? clamp(vw * 2.6%, 24px, 48px) : shelf ? (solo ? 24px : clamp(vw * 2.4%, 28px, 48px))
+        : wide ? clamp(vw * 2.8%, 36px, 72px) : clamp(vw * 4.5%, 36px, 88px);
+    // klasycznie okładka oddaje liście co najmniej 30% wysokości, żeby zawsze było widać trzy utwory
+    property <length> panel-min: max(240px, root.height * 30%);
+    property <length> cover-h: max(120px, classic ? root.height - 24px - 26px - 2 * title-fs * 1.08 - 6px - Theme.lh(16px) - 8px - Theme.lh(13px)
+        - 18px - 37px - 20px - panel-min - 20px : vh - Theme.titlebar-h - player-h - 264px);
     // grid-template-columns: 0.8fr 1fr, szeroko 1fr 1.35fr minmax(300px, 0.85fr)
     property <length> fr: wide ? max(0, inner-w - 2 * gap - max(300px, (inner-w - 2 * gap) * 0.85 / 3.2)) / 2.35 : (inner-w - gap) / 1.8;
-    property <length> col1: cine ? cine-cover : narrow ? inner-w : wide ? fr : fr * 0.8;
-    property <length> col2: cine ? max(0, root.width - x2 - vw * 5%) : narrow ? inner-w : wide ? fr * 1.35 : fr;
-    property <length> col3: wide ? inner-w - col1 - col2 - 2 * gap : col2;
-    property <length> x1: cine-alone ? (root.width - col1) / 2 : cine ? vw * 5% : gutter;
-    property <length> x2: cine ? x1 + col1 + vw * 6% : narrow ? gutter : x1 + col1 + gap;
-    property <length> x3: wide ? x2 + col2 + gap : x2;
-    // .has-video: kolumna i okładka 16:9 (wąsko 235 px)
+    // strona z samym tekstem nie jest szersza niż 1200 px, bo wiersze i zakładki rozjeżdżały się na boki
+    property <length> page-w: min(inner-w, 1200px);
+    property <length> strip-h: root.height < 420px ? (vid ? 64px : 44px) : 56px;
+    property <length> banner-h: clamp(root.height * 36%, 132px, 240px);
+    property <length> page-vid-w: clamp(page-w * 36%, 320px, 540px);
+    property <length> shelf-list-w: solo ? 0 : clamp(vw * 23%, 270px, 420px);
+    property <length> col1: big ? cine-cover : page ? page-w : poster ? (narrow ? root.width : min(root.height, root.width * 54%))
+        : shelf ? clamp(vw * 11%, 140px, 200px) : stacked ? inner-w : classic ? clamp(vw * 26%, 300px, 460px) : wide ? fr : fr * 0.8;
+    property <length> col2: big ? max(0, root.width - x2 - vw * 5%) : page ? page-w - (page-vid ? page-vid-w + 36px : 0)
+        : poster ? (narrow ? inner-w : max(0, root.width - x2 - gutter - 8px)) : shelf ? max(0, inner-w - col1 - gap - (solo ? 0 : shelf-list-w + gap))
+        : stacked ? inner-w : classic ? max(0, inner-w - col1 - gap) : wide ? fr * 1.35 : fr;
+    property <length> col3: shelf && !solo ? shelf-list-w : wide ? inner-w - col1 - col2 - 2 * gap : col2;
+    property <length> x1: cine-alone ? (root.width - col1) / 2 : big ? vw * 5% : page ? gutter + (inner-w - page-w) / 2 : poster ? 0 : gutter;
+    // w małym oknie przyciski są szersze od okładki i wchodziły na tekst
+    property <length> x2: big ? x1 + max(col1 + vw * 6%, acts.preferred-width + 24px) : page ? x1 : stacked || (poster && narrow) ? gutter : x1 + col1 + gap;
+    property <length> x3: wide || (shelf && !solo) ? x2 + col2 + gap : x2;
+    // kolumna i okładka 16:9
     property <bool> vid: Playing.video-shown;
-    property <length> cover-w: cine-vid ? root.width : cine ? cine-cover : narrow ? inner-w : min(col1, max(290px, vid ? cover-h * 16 / 9 : min(cover-h, 640px)));
-    property <length> art-w: cine-vid ? root.width : cine ? cine-cover : narrow ? (vid ? 235px : 132px) : min(cover-w, vid ? cover-h * 16 / 9 : cover-h);
-    property <length> art-h: cine-vid ? root.height : vid ? art-w * 9 / 16 : art-w;
-    property <length> meta-w: cine-vid ? root.width - vw * 10% : narrow ? max(0, inner-w - art-w - 20px) : cover-w;
-    property <length> title-fs: clamp(vw * 1.9%, 22px, 36px);
-    property <string> layout-key: art-px / 1px + "," + meta-w / 1px + "," + title-fs / 1px;
-    property <length> tile-h: cine ? vh : (narrow ? 235px : min(min(col1, max(290px, cover-h * 16 / 9)), cover-h * 16 / 9)) * 9 / 16;
+    // „Sam tekst” z teledyskiem: obraz obok tekstu, a w niskim oknie w pasku
+    property <bool> page-vid: page && vid && !low;
+    property <length> cover-w: cine-vid ? root.width : big ? cine-cover : page || poster || shelf || stacked || classic ? col1
+        : min(col1, max(290px, vid ? cover-h * 16 / 9 : min(cover-h, 640px)));
+    property <length> stack-h: clamp(root.height * 24%, 84px, 132px);
+    property <length> art-w: cine-vid ? root.width : big ? cine-cover
+        : page ? (page-vid ? page-vid-w : vid ? strip-h * 16 / 9 : strip-h)
+        : poster ? (narrow ? (vid ? banner-h * 16 / 9 : banner-h) : col1)
+        : shelf ? (!vid ? col1 - 20px : solo ? min(inner-w - col1 - gap, root.height * 32% * 16 / 9) : shelf-list-w)
+        : stacked ? (vid ? stack-h * 16 / 9 : stack-h) : min(cover-w, vid ? cover-h * 16 / 9 : cover-h);
+    property <length> art-h: cine-vid ? root.height : poster && !narrow && !vid ? root.height : vid ? art-w * 9 / 16 : art-w;
+    property <length> meta-w: cine-vid ? root.width - vw * 10% : page ? max(0, page-w - meta.x - acts.width - 20px)
+        : poster ? (narrow ? max(0, root.width - art-w - 20px - gutter) : col1 - 64px) : stacked ? max(0, inner-w - art-w - 20px) : cover-w;
+    property <length> title-fs: classic ? clamp(vw * 2.25%, 26px, 40px) : page ? (strip-h < 50px ? 17px : 20px)
+        : poster && !narrow ? clamp(vw * 2.5%, 28px, 48px) : stage ? clamp(vw * 1.5%, 19px, 28px) : clamp(vw * 1.9%, 22px, 36px);
+    property <string> layout-key: art-px / 1px + "," + art-h / 1px + "," + meta-w / 1px + "," + title-fs / 1px;
+    property <length> tile-h: cine ? vh : vid ? art-h : (stage ? cine-cover : page ? page-vid-w : poster ? (narrow ? banner-h * 16 / 9 : col1)
+        : shelf ? (solo ? root.height * 32% * 16 / 9 : shelf-list-w) : stacked ? stack-h * 16 / 9 : classic ? min(col1, cover-h * 16 / 9) : min(min(col1, max(290px, cover-h * 16 / 9)), cover-h * 16 / 9)) * 9 / 16;
     // teledysk na całym ekranie zasłania okładkę, więc nie ma po co liczyć jej i poświaty w 1920 px
     property <length> art-px: cine-vid ? 0 : art-w;
     init => {
-        Playing.layout(art-px, meta-w, title-fs);
+        alone = Lyrics.state >= 3;
+        Playing.layout(art-px, art-h, meta-w, title-fs);
         Playing.video-tile-h = tile-h;
         Playing.strip-top = strip-top;
     }
     property <length> strip-top: root.y + cover-col.y + meta.y - 80px;
     changed strip-top => { Playing.strip-top = strip-top; }
     changed tile-h => { Playing.video-tile-h = tile-h; }
-    changed layout-key => { Playing.layout(art-px, meta-w, title-fs); }
+    changed layout-key => { Playing.layout(art-px, art-h, meta-w, title-fs); }
     property <bool> episode: Episode.on;
-    property <[string]> tabs: wide ? ["upnext", "related", "comments"] : ["lyrics", "upnext", "related", "comments"];
-    property <string> tab: wide && Playing.tab == "lyrics" ? "upnext" : Playing.tab;
+    property <[string]> tabs: side ? ["upnext", "related", "comments"] : ["lyrics", "upnext", "related", "comments"];
+    property <string> tab: side && Playing.tab == "lyrics" ? "upnext" : Playing.tab;
 
-    // kolumna okładki stoi na środku obu wierszy siatki; wąsko okładka 132 px i opis obok
+    if root.shelf: Rectangle {
+        x: root.x1;
+        y: 24px;
+        width: root.col1;
+        height: root.height - 44px;
+        border-radius: 10px * Theme.round;
+        background: #161821;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-blur: 36px;
+        drop-shadow-color: #000000.with-alpha(0.5 * Theme.shade);
+        clip: true;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Playing.soft;
+            image-fit: cover;
+        }
+        Rectangle {
+            background: @linear-gradient(90deg, #00000073 0%, #000000a3 12%, #000000a3 88%, #000000bf 100%);
+        }
+        // światło na krawędzi grzbietu
+        Rectangle {
+            x: 1px;
+            width: 1px;
+            background: #ffffff24;
+        }
+        property <length> from: 10px + (root.vid ? 8px : root.art-h + 18px);
+        property <length> room: root.height - 44px - self.from - (Playing.video-id && !Now.casting ? 108px : 71px);
+        property <string> key: self.room / 1px + "," + self.width / 1px;
+        init => { Playing.spine-room(self.room, self.width - 20px); }
+        changed key => { Playing.spine-room(self.room, self.width - 20px); }
+        Image {
+            x: (parent.width - self.width) / 2;
+            y: parent.from;
+            width: Playing.spine.width * 1phx;
+            height: Playing.spine.height * 1phx;
+            source: Playing.spine;
+            spine-ta := Press {
+                label: Now.title + ", " + Now.artist;
+                radius: 6px * Theme.round;
+                clicked => { Now.action("artist"); }
+            }
+            WithTip {
+                text: Now.title + "\n" + Now.artist + (Now.format != "" ? " · " + Now.format : "");
+                over: spine-ta.has-hover || spine-ta.focused;
+                side: true;
+            }
+        }
+        if Playing.video-id && !Now.casting: VideoSwitch {
+            y: parent.height - 57px - self.height;
+            on-dark: true;
+            // „changed key” gubi zmianę sprzed pierwszego obiegu pętli i tytuł wchodził pod przełącznik
+            init => { Playing.spine-room(parent.room, parent.width - 20px); }
+        }
+    }
+    // kolumna okładki stoi na środku obu wierszy siatki; w jednym rzędzie opis stoi obok okładki
     cover-col := Rectangle {
-        property <length> meta-h: heading.height + (Now.from != "" && !narrow ? 8px + Theme.lh(13px) : 0) + (narrow ? 12px : 18px) + 37px;
+        property <length> acts-top: root.stacked || (root.poster && root.narrow) ? 12px : 18px;
+        // znaczek formatu stoi w wierszu wykonawcy, więc nie zmienia tej wysokości
+        property <length> meta-h: root.page ? heading.height : heading.height + (Now.from != "" && !narrow ? 8px + Theme.lh(13px) : 0)
+            + (Playing.votes-on ? 6px + Theme.lh(13px) : 0) + acts-top + 37px;
         x: root.cine-vid ? 0 : root.x1 + (root.narrow ? 0 : (root.col1 - root.cover-w) / 2);
         width: root.cover-w;
-        height: root.cine-vid ? root.height : root.narrow ? max(root.art-h, meta-h) + 16px : root.art-h + 26px + meta-h;
-        y: root.cine-vid ? 0 : root.cine ? max(0, (root.height - root.player-h - self.height) / 2)
-            : 24px + (root.narrow ? 0 : max(0, (root.inner-h - self.height) / 2));
+        height: root.cine-vid ? root.height : root.page ? root.strip-h : root.poster ? (root.narrow ? root.banner-h : root.height)
+            : root.shelf ? root.height - 44px : root.stacked ? max(root.art-h, meta-h) + 16px : root.art-h + 26px + meta-h;
+        y: root.cine-vid || root.poster ? 0 : root.big ? max(0, (root.height - (root.cine ? root.player-h : 0) - self.height) / 2)
+            // na wąskiej scenie nad paskiem utworu stoją strzałka i przyciski okna
+            : root.page ? (Theme.stage ? Theme.head-h + 6px : root.low ? 14px : 22px)
+            : 24px + (root.stacked || root.classic || root.shelf ? 0 : max(0, (root.inner-h - self.height) / 2));
 
-        // .player-view-art: przy pauzie cofa się do 0,93, poświata przygasa i podjeżdża pod okładkę
+        // za teledyskiem i banerem rozmyta okładka na całą szerokość
+        if root.poster && (root.vid || root.narrow): Rectangle {
+            clip: true;
+            Image {
+                width: parent.width;
+                height: parent.height;
+                source: Playing.soft;
+                image-fit: cover;
+            }
+            Rectangle { background: #000000a8; }
+        }
+
+        // teledysk stoi obok tekstu, więc w pasku zostaje mała okładka
+        if root.page-vid: Rectangle {
+            x: 0;
+            width: root.strip-h;
+            height: root.strip-h;
+            border-radius: 10px * Theme.round;
+            background: Theme.raised;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: Now.cover;
+                image-fit: cover;
+            }
+        }
+
+        // przy pauzie cofa się do 0,93, poświata przygasa i podjeżdża pod okładkę
         art := Rectangle {
-            // g: 1 gra, 0 pauza; jedna krzywa dla skali okładki i poświaty, bo obie mają 0,7 s i ease-standard
+            // g: 1 gra, 0 pauza; jedna krzywa dla skali okładki i poświaty, bo obie trwają 0,7 s
             property <float> g: Now.playing ? 1 : 0;
-            animate g { duration: 700ms; easing: Ease.standard; }
-            property <float> s: root.cine-vid ? 1 : 0.93 + 0.07 * g;
+            animate g { duration: Theme.dur(700ms); easing: Theme.ease-out; }
+            property <float> s: root.cine-vid || root.poster || (root.page && !root.page-vid) ? 1 : 0.93 + 0.07 * g;
             property <length> a: root.art-w;
             property <length> ah: root.art-h;
             width: a;
             height: ah;
-            x: 0;
-            y: root.narrow ? (parent.height - 16px - ah) / 2 : 0;
+            x: root.classic ? (parent.width - a) / 2 : root.page-vid ? parent.width - a
+                : root.shelf ? (root.vid ? (root.solo ? root.x2 : root.x3) - root.x1 : 10px) : 0;
+            y: root.stacked ? (parent.height - 16px - ah) / 2 : root.page-vid ? tabs-row.y - parent.y + tabs-row.height + 18px
+                : root.shelf && !root.vid ? 10px : root.poster && root.vid && !root.narrow ? max(0px, (meta.y - 40px - ah) / 2) : 0;
             // left/top 8%, 84%×86%, translateY(8%); pauza translateY(2%) scale(.92); potem skala całej okładki
-            if Playing.has-glow && Theme.skin != "pixel" && !root.cine-vid: Image {
+            property <bool> flat: root.cine-vid || root.poster || root.page || root.shelf;
+            // bez środkowania okładka maleje ku tytułowi: inaczej jej lewa krawędź odjeżdżała od niego o 22 px
+            property <float> ax: root.classic || root.shelf || root.page-vid ? 0.5 : 0;
+            property <float> ay: self.ax > 0 || root.stacked ? 0.5 : 1;
+            if Playing.has-glow && Theme.skin != "pixel" && !flat && !root.big: Image {
                 property <float> k: parent.s * (0.92 + 0.08 * parent.g);
-                property <length> cy: parent.ah * 0.5 + parent.s * (parent.ah * 0.01 + (0.02 + 0.06 * parent.g) * parent.ah * 0.86);
+                property <length> cx: parent.a * ((1 - parent.s) * parent.ax + parent.s / 2);
+                property <length> cy: parent.ah * ((1 - parent.s) * parent.ay + parent.s / 2) + parent.s * (parent.ah * 0.01 + (0.02 + 0.06 * parent.g) * parent.ah * 0.86);
                 source: Playing.glow;
                 width: (parent.a * 0.84 + 2 * Playing.glow-pad) * k;
                 height: (parent.ah * 0.86 + 2 * Playing.glow-pad) * k;
-                x: (parent.a - self.width) / 2;
+                x: cx - self.width / 2;
                 y: cy - self.height / 2;
                 opacity: 0.35 + 0.4 * parent.g;
             }
             // 0 22px 44px -18px: cień rzuca prostokąt mniejszy o spread, schowany pod okładką
-            if !root.cine-vid: Rectangle {
+            if !flat: Rectangle {
+                visible: !Fly.on;
                 property <length> side: parent.a * parent.s - 36px * parent.s;
                 property <length> side-h: parent.ah * parent.s - 36px * parent.s;
-                x: (parent.a - side) / 2;
-                y: (parent.ah - side-h) / 2;
+                x: wrap.x + 18px * parent.s;
+                y: wrap.y + 18px * parent.s;
                 width: side;
                 height: side-h;
                 border-radius: wrap.border-radius;
@@ -1216,10 +1633,24 @@ export component PlayerView inherits Rectangle {
             wrap := Rectangle {
                 property <length> side: parent.a * parent.s;
                 property <length> side-h: parent.ah * parent.s;
-                x: (parent.a - side) / 2;
-                y: (parent.ah - side-h) / 2;
+                x: (parent.a - side) * parent.ax;
+                y: (parent.ah - side-h) * parent.ay;
                 width: side;
                 height: side-h;
+                property <length> px: self.absolute-position.x;
+                property <length> py: self.absolute-position.y;
+                function report() {
+                    Playing.art-x = self.px;
+                    Playing.art-y = self.py;
+                    Playing.art-w = self.width;
+                    Playing.art-h = self.height;
+                    Playing.art-r = self.border-radius;
+                }
+                init => { self.report(); }
+                changed px => { self.report(); }
+                changed py => { self.report(); }
+                changed width => { self.report(); }
+                changed height => { self.report(); }
                 // warstwa wideo kompozytora śledzi okładkę, także w animacji pauzy
                 property <string> vkey: Playing.video-mode || Playing.cover-loop
                     ? self.absolute-position.x / 1px + "," + self.absolute-position.y / 1px + "," + self.width / 1px + "," + self.height / 1px
@@ -1227,29 +1658,43 @@ export component PlayerView inherits Rectangle {
                 changed vkey => {
                     Playing.video-area(self.absolute-position.x, self.absolute-position.y, self.width, self.height, self.border-radius);
                 }
-                border-radius: root.cine-vid ? 0 : clamp(parent.a * 6%, 10px, 22px) * Theme.round * parent.s;
-                background: root.cine-vid ? #000000 : #161821;
+                border-radius: root.cine-vid || root.poster ? 0 : clamp(parent.a * 6%, root.shelf && !root.vid ? 6px : 10px, 22px) * Theme.round * parent.s;
+                // tło pod wczytaną okładką prześwitywało ciemną kreską na wygładzonych rogach
+                // przygaszony kolejką film jest półprzezroczysty i odsłaniał mniejszy prostokąt cienia
+                background: root.cine-vid || Playing.covered ? #000000 : Playing.has-art || Fly.on ? transparent : #161821;
                 drop-shadow-offset-y: 1px;
                 drop-shadow-blur: 2px;
                 drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
                 clip: true;
-                property <float> h: cover-ta.has-hover ? 1.03 : 1;
-                animate h { duration: 600ms; easing: Ease.spring; }
-                if Playing.has-art && !root.cine-vid: Image {
+                FlyLanding { radius: parent.border-radius; }
+                property <float> h: cover-ta.has-hover && !root.poster ? 1.03 : 1;
+                animate h { duration: Theme.dur(600ms); easing: Theme.ease-spring; }
+                if Playing.has-art && !root.cine-vid && !Fly.on && !Playing.covered: Image {
                     source: Playing.art;
+                    image-fit: cover;
                     width: parent.width * parent.h;
                     height: parent.height * parent.h;
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                 }
-                // .cover-vol-badge: procent po kółku, znika 900 ms po ostatnim ruchu
+                Image {
+                    source: Playing.frame;
+                    width: 100%;
+                    height: 100%;
+                    image-fit: root.cine-vid ? ImageFit.contain : ImageFit.cover;
+                    visible: self.opacity > 0;
+                    opacity: Playing.has-frame ? 1 : 0;
+                    animate opacity { duration: Theme.dur(400ms); easing: Theme.ease-out; }
+                }
+                // procent po kółku, znika 900 ms po ostatnim ruchu
                 badge := Rectangle {
                     property <bool> show;
                     opacity: self.show ? 1 : 0;
-                    animate opacity { duration: 180ms; easing: ease; }
+                    animate opacity { duration: Theme.dur(180ms); easing: Theme.ease-out; }
                     visible: self.opacity > 0;
                     if Playing.has-art: Image {
                         source: Playing.soft;
+                        image-fit: cover;
                         width: wrap.width * wrap.h;
                         height: wrap.height * wrap.h;
                         x: (wrap.width - self.width) / 2;
@@ -1276,8 +1721,14 @@ export component PlayerView inherits Rectangle {
                         self.running = false;
                     }
                 }
+                // plakat przy pauzie przygasa, bo cofnąć się nie ma gdzie
+                if root.poster: Rectangle {
+                    background: #000000;
+                    opacity: 0.35 * (1 - art.g);
+                }
                 // włoskowa krawędź nad obrazkiem, bo ciemna okładka zlewała się z tłem
-                Rectangle {
+                if !root.poster: Rectangle {
+                    visible: !Fly.on;
                     border-radius: parent.border-radius;
                     border-width: 1px;
                     border-color: #ffffff1a;
@@ -1302,145 +1753,200 @@ export component PlayerView inherits Rectangle {
             }
         }
 
-        // teledysk w trybie kinowym: opis leży na obrazie nad paskiem, na ciemnym gradiencie
-        if root.cine-vid: Rectangle {
-            y: meta.y - 80px;
-            height: meta.height + 100px;
+        // teledysk w trybie kinowym i plakat: opis leży na obrazie, na ciemnym gradiencie
+        if root.cine-vid || (root.poster && !root.narrow): Rectangle {
+            // na jasnej okładce krótkie przejście wyglądało jak ucięte, więc plakat ma dłuższe
+            y: meta.y - (root.poster ? 200px : 80px);
+            height: root.poster ? parent.height - self.y : meta.height + 100px;
             opacity: meta.opacity;
-            background: @linear-gradient(180deg, #00000000 0%, #00000099 40%, #000000d9 100%);
+            background: root.poster ? @linear-gradient(180deg, #00000000 0%, #00000024 22%, #00000096 50%, #000000bf 75%, #000000d9 100%)
+                : @linear-gradient(180deg, #00000000 0%, #00000099 40%, #000000d9 100%);
         }
         meta := VerticalLayout {
-            x: root.cine-vid ? root.vw * 5% : root.narrow ? root.art-w + 20px : 0;
-            y: root.cine-vid ? root.height - root.player-h - self.height - 20px
-                : root.narrow ? (parent.height - 16px - self.height) / 2 : root.art-h + 26px;
+            visible: !root.shelf;
+            x: root.cine-vid ? root.vw * 5% : root.page ? (root.page-vid ? root.strip-h : root.art-w) + 14px
+                : root.poster ? (root.narrow ? root.art-w + 20px : 32px) : root.stacked ? root.art-w + 20px : 0;
+            y: root.cine-vid ? root.height - root.player-h - self.height - 20px : root.poster && !root.narrow ? parent.height - self.height - 28px
+                : root.page || root.poster ? (parent.height - self.height) / 2
+                : root.stacked ? (parent.height - 16px - self.height) / 2 : root.art-h + 26px;
             width: root.meta-w;
             height: parent.meta-h;
             alignment: start;
             opacity: root.cine-vid && Theme.idle ? 0 : 1;
-            animate opacity { duration: 350ms; easing: Ease.standard; }
+            animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
             heading := Heading {
                 key: Now.title;
                 w: root.meta-w;
-                fs: clamp(root.vw * 1.9%, 22px, 36px);
+                fs: root.title-fs;
+                who-fs: root.cine ? max(16px, root.title-fs * 0.6) : 16px;
+                centered: root.classic;
+                single: root.page;
+                on-dark: root.on-dark;
             }
-            if Now.from != "" && !root.narrow: HorizontalLayout {
+            if Now.from != "" && !root.narrow && !root.page && !root.shelf: HorizontalLayout {
                 padding-top: 8px;
                 height: 8px + Theme.lh(13px);
-                alignment: start;
+                alignment: root.classic ? center : start;
                 Icon {
                     size: 14px;
                     y: (parent.height + 8px - 14px) / 2 + 2px;
                     source: @image-url("icons/list-music.svg");
-                    colorize: Theme.text-muted.with-alpha(Theme.text-muted.alpha * 0.8 / 255);
+                    colorize: root.meta-muted.with-alpha(root.meta-muted.alpha * 0.8 / 255);
                 }
                 Rectangle { width: 6px; }
                 Text {
                     text: Tr.get("playingFrom", Tr.rev) + " ";
                     font-size: 13px;
-                    color: Theme.text-muted;
+                    color: root.meta-muted;
                     vertical-alignment: center;
                 }
                 Text {
                     text: Now.from;
                     font-size: 13px;
                     font-weight: Theme.fw-semi;
-                    color: from-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    color: root.on-dark ? (from-ta.has-hover ? Theme.night.text : Theme.night.soft) : from-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     overflow: elide;
                     vertical-alignment: center;
-                    from-ta := TouchArea {
+                    from-ta := Press {
+                        label: Now.from;
                         enabled: Now.from-link;
-                        mouse-cursor: Now.from-link ? pointer : default;
                         clicked => { Now.action("from"); }
                     }
                 }
             }
-            HorizontalLayout {
-                padding-top: root.narrow ? 12px : 18px;
-                spacing: 10px;
-                alignment: start;
-                opacity: root.cine && Theme.idle ? 0 : 1;
-                animate opacity { duration: 350ms; easing: Ease.standard; }
-                ActionButton {
-                    icon: Playing.saved ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
-                    on: Playing.saved;
-                    toggle: true;
-                    label: Tr.get(Playing.saved ? "saved" : "save", Tr.rev);
-                    clicked => { Playing.action("save"); }
-                }
-                if Playing.video-id: ActionButton {
-                    icon: @image-url("icons/list-plus.svg");
-                    label: Tr.get("addToPlaylist", Tr.rev);
-                    clicked => { Playing.add-to(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
-                }
-                if Playing.video-id: VideoSwitch {
-                    y: (root.narrow ? 12px : 18px) + (37px - self.height) / 2;
-                    video: Playing.video-mode;
-                    pick(v) => { Playing.action(v ? "video" : "audio"); }
-                }
-                ActionButton {
-                    icon: root.cine ? @image-url("icons/minimize-2.svg") : @image-url("icons/maximize-2.svg");
-                    label: Tr.get(root.cine ? "exitFullScreen" : "fullScreen", Tr.rev);
-                    clicked => { Playing.action("cinema"); }
+            if Playing.votes-on && !root.page && !root.shelf: VerticalLayout {
+                padding-top: 6px;
+                Text {
+                    height: Theme.lh(13px);
+                    text: Playing.votes;
+                    font-size: 13px;
+                    color: root.meta-muted;
+                    horizontal-alignment: root.classic ? center : left;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }
+        // przyciski osobno od opisu: w pasku stoją po prawej, a na grzbiecie na dole
+        acts := Actions {
+            x: root.shelf ? (parent.width - self.width) / 2 : root.page ? parent.width - self.width
+                : meta.x + (root.classic ? (root.meta-w - self.width) / 2 : 0);
+            y: root.shelf ? parent.height - 47px : root.page ? (parent.height - 37px) / 2 : meta.y + meta.height - 37px;
+            width: self.preferred-width;
+            height: 37px;
+            spacing: root.shelf ? 4px : 10px;
+            on-dark: root.on-dark || root.shelf;
+            modes: !root.shelf;
+            opacity: root.cine && Theme.idle ? 0 : 1;
+            animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
+        }
     }
 
-    // zakładki: grid-area 1/2 (szeroko 1/3), pod nimi linia 1 px
+    // klasycznie lista i tekst leżą na dwóch kartach; jedna ramka na kartę, wiersze już bez własnych
+    if root.classic: Card {
+        x: root.x1;
+        y: root.panel-y;
+        width: root.col1;
+        height: max(0, root.height - 20px - self.y);
+    }
+    if root.classic: Card {
+        x: root.x2;
+        y: 24px;
+        width: root.col2;
+        height: max(0, root.height - 20px - self.y);
+    }
+    property <length> panel-y: cover-col.y + cover-col.height + 20px;
+    // odstęp tekstu od ramki karty
+    property <length> inset: classic ? 18px : 0;
+    property <length> foot: classic ? 21px : root.low ? 12px : 20px;
+    // tekst i lista kończą się nad słupkami
+    property <length> lyrics-foot: vis-h > 0 ? vis-h + (classic ? 29px : 8px) : foot;
+    property <length> list-foot: side ? foot : lyrics-foot;
+    // pasek narzędzi tekstu w rzędzie zakładek, gdy się tam zmieści
+    property <bool> bar-up: (page || stage) && plain-tabs.preferred-width + 40px + bar-w <= (page ? page-w : col2);
+    property <length> bar-w;
+    // zakładki w drugiej kolumnie, pod nimi linia 1 px
     tabs-row := Rectangle {
         visible: !root.cine;
-        x: root.wide ? root.x3 : root.x2;
-        y: root.narrow ? cover-col.y + cover-col.height : 24px;
-        width: root.wide ? root.col3 : root.col2;
-        height: Theme.lh(15px) + 21px;
-        Rectangle {
+        opacity: root.tools;
+        x: root.classic ? root.x1 + 14px : root.wide || root.shelf ? root.x3 : root.x2;
+        y: root.classic ? root.panel-y + 14px : root.stacked ? cover-col.y + cover-col.height
+            : root.page ? cover-col.y + cover-col.height + (root.low ? 2px : 10px) : root.poster && root.narrow ? root.banner-h + 6px : root.stage ? max(48px, root.vh * 5%)
+            : 24px + (root.shelf && root.vid ? root.art-h + 14px : 0);
+        width: root.classic ? root.col1 - 28px : root.page ? root.page-w : root.wide || root.shelf ? root.col3 : root.col2;
+        height: root.seg ? segs.height : Theme.lh(15px) + 21px;
+        if !root.seg && !root.stage: Rectangle {
             y: parent.height - 1px;
             height: 1px;
             background: Theme.skin == "pixel" ? Theme.sh : Theme.ink-a(0.08);
         }
-        HorizontalLayout {
+        property <[string]> names: [Tr.get(root.episode ? "npDesc" : "lyrics", Tr.rev), Tr.get("upNext", Tr.rev), Tr.get("relatedTab", Tr.rev), Tr.get("commentsTab", Tr.rev)];
+        function open(t: string) {
+            if t != root.tab {
+                Playing.turn(self.absolute-position.x - 8px, self.absolute-position.y + self.height, self.width + 16px, root.height - self.y - self.height);
+            }
+            Playing.tab = t;
+            if t == "related" {
+                Playing.related-open();
+            }
+            if t == "comments" {
+                Comments.open();
+            }
+        }
+        pure function at(t: string) -> int {
+            return t == "lyrics" ? 0 : t == "upnext" ? 1 : t == "related" ? 2 : 3;
+        }
+        segs := Segments {
+            visible: root.seg;
+            x: 0;
+            y: 0;
+            width: root.side ? parent.width : min(parent.width, 520px);
+            fill: true;
+            name: Tr.get("upNext", Tr.rev);
+            labels: root.side ? [parent.names[1], parent.names[2], parent.names[3]] : parent.names;
+            at: tabs-row.at(root.tab) - (root.side ? 1 : 0);
+            pick(i) => { tabs-row.open(root.tabs[i]); }
+        }
+        plain-tabs := HorizontalLayout {
             spacing: Theme.skin == "pixel" ? 2px : 26px;
             alignment: start;
-            for t in root.tabs: Tab {
-                label: Tr.get(t == "lyrics" ? (root.episode ? "npDesc" : "lyrics") : t == "upnext" ? "upNext" : t == "related" ? "relatedTab" : "commentsTab", Tr.rev);
+            for t in root.seg ? [] : root.tabs: Tab {
+                label: tabs-row.names[tabs-row.at(t)];
                 active: root.tab == t;
-                clicked => {
-                    Playing.tab = t;
-                    if t == "related" {
-                        Playing.related-open();
-                    }
-                    if t == "comments" {
-                        Comments.open();
-                    }
-                }
+                clicked => { tabs-row.open(t); }
             }
         }
     }
 
-    if Nav.tab == "player" && (root.wide || root.cine || root.tab == "lyrics") && root.episode && !root.cine-vid: EpisodeAbout {
-        x: root.x2;
-        y: root.cine ? root.vh * 5% : root.wide ? 24px : tabs-row.y + tabs-row.height + 12px;
-        width: root.col2;
-        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : 20px) - self.y);
+    if Nav.tab == "player" && (root.side || root.cine || root.tab == "lyrics") && root.episode && !root.cine-vid: EpisodeAbout {
+        x: root.x2 + root.inset;
+        y: root.cine ? root.vh * 5% : root.side ? 24px + root.inset : tabs-row.y + tabs-row.height + 12px;
+        width: root.col2 - 2 * root.inset;
+        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : root.lyrics-foot) - self.y);
     }
-    // .player-col-lyrics: obok zakładek (szeroko na całą wysokość drugiej kolumny), pod paskiem 10 px odstępu
-    property <bool> lyrics-on: Nav.tab == "player" && (root.wide || root.cine || root.tab == "lyrics") && !root.episode
+    // obok zakładek (szeroko na całą wysokość drugiej kolumny), pod paskiem 10 px odstępu
+    property <bool> lyrics-on: Nav.tab == "player" && (root.side || root.cine || root.tab == "lyrics") && !root.episode
         && !root.cine-vid && !root.cine-alone;
     if root.lyrics-on: lcol := Rectangle {
-        x: root.x2;
-        y: root.cine ? root.vh * 5% : root.wide ? 24px : tabs-row.y + tabs-row.height + 12px;
-        width: root.col2;
+        x: root.x2 + root.inset;
+        y: root.cine ? root.vh * 5% : root.side ? 24px + root.inset * 2 / 3 : tabs-row.y + tabs-row.height + (root.low ? 6px : 12px);
+        width: root.col2 - 2 * root.inset;
         // szyna leży nad oknem, więc w trybie kinowym kończy się nad paskiem odtwarzacza
-        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : 20px) - self.y);
-        // w trybie kinowym bez paska narzędzi tekstu (.lyrics-bar) i z większym tekstem
+        height: max(0, root.height - (root.cine ? root.vh * 5% + root.player-h : root.lyrics-foot) - self.y);
+        // w trybie kinowym bez paska narzędzi tekstu i z większym tekstem
         bar := LyricsBar {
-            x: 0;
-            y: 0;
-            width: parent.width;
+            x: root.bar-up ? (root.page ? root.page-w : parent.width) - self.width : 0;
+            y: root.bar-up ? tabs-row.y + (tabs-row.height - 1px - 32px) / 2 - parent.y : 0;
+            width: root.bar-up ? self.natural : parent.width;
             visible: !root.cine;
+            opacity: root.tools;
+            changed natural => { root.bar-w = self.natural; }
         }
-        property <length> top: root.cine ? 0 : bar.height + 10px;
-        property <length> fs: (root.cine ? clamp(root.vw * 2.9%, 24px, 64px) : clamp(root.vw * 2%, 17px, 24px)) * Lyrics.scale / 100;
+        property <length> top: root.cine || root.bar-up ? 0 : bar.height + 10px;
+        // „Sam tekst” ma litery z kolumny i jej wysokości, jak font() w src/lyricsview.rs
+        property <length> fs: (root.big ? clamp(root.vw * 2.9%, 24px, 64px)
+            : root.page ? clamp(min(self.width * 3.7%, (self.height - self.top) * 9%), 18px, 44px) : clamp(root.vw * 2%, 17px, 24px)) * Lyrics.scale / 100;
         if Lyrics.state == 3 || (Lyrics.asking && Lyrics.state != 0): LyricsSearchForm {
             x: 0;
             y: parent.top;
@@ -1448,19 +1954,28 @@ export component PlayerView inherits Rectangle {
             height: parent.height - parent.top;
             can-cancel: Lyrics.state != 3;
         }
-        if Lyrics.state == 0: Text {
+        // tekst przychodzi zwykle po 0,3 s, więc napis o pobieraniu tylko by mignął
+        if Lyrics.state == 0 || Lyrics.state == 4: Text {
+            property <bool> late: Lyrics.state == 4;
+            Timer {
+                interval: 700ms;
+                running: Lyrics.state == 0 && !parent.late;
+                triggered => { parent.late = true; }
+            }
+            opacity: self.late ? 1 : 0;
+            animate opacity { duration: Theme.dur(200ms); easing: Theme.ease-out; }
             x: 0;
             y: parent.top;
             width: parent.width;
-            text: Tr.get("loadingLyrics", Tr.rev);
-            // .lyrics-text-content: line-height 1.45 i odstęp liter −0,016 em
+            text: Lyrics.state == 4 ? Tr.get("lyricsNotAvailable", Tr.rev) : Tr.get("loadingLyrics", Tr.rev);
+            // line-height 1.45 i odstęp liter −0,016 em
             height: max(self.preferred-height, parent.fs * 1.45);
             vertical-alignment: center;
             font-family: Theme.lyrics-font;
             font-size: parent.fs;
             font-weight: 560;
             letter-spacing: -0.016 * parent.fs;
-            color: Theme.text-primary;
+            color: root.big ? root.meta-muted : Theme.text-muted;
             wrap: word-wrap;
         }
         if Lyrics.state == 2 && !Lyrics.asking: Flickable {
@@ -1495,7 +2010,7 @@ export component PlayerView inherits Rectangle {
                         color: Theme.text-primary;
                         wrap: word-wrap;
                     }
-                    // .plain-lyrics-sub: 0,72 em, 600; latynizacja kursywą z kryciem .85, tłumaczenie 520 i .58
+                    // 0,72 em, 600; latynizacja kursywą z kryciem .85, tłumaczenie 520 i .58
                     if line.roman != "": Text {
                         text: line.roman;
                         line-height-factor: 1.45 / 1.26;
@@ -1548,7 +2063,7 @@ export component PlayerView inherits Rectangle {
                 Lyrics.hover(self.has-hover ? self.mouse-y : -1px);
             }
         }
-        if Lyrics.state == 1 && !Lyrics.asking && Lyrics.thumb-h > 0: Rectangle {
+        if Lyrics.state == 1 && !Lyrics.asking && Lyrics.thumb-h > 0 && !root.big: Rectangle {
             x: parent.width - 6px;
             y: parent.top + Lyrics.thumb-y;
             width: 6px;
@@ -1557,12 +2072,19 @@ export component PlayerView inherits Rectangle {
             background: Theme.ink-a(0.18);
         }
         // szynę rysuje kompozytor nad oknem; Rust dostaje jej prostokąt przy każdej zmianie układu
-        property <string> key: (root.x + self.x) / 1px + "," + (root.y + self.y + self.top) / 1px + "," + self.width / 1px + "," + (self.height - self.top) / 1px;
-        init => { Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top); }
+        property <string> key: (root.page ? "p," : "") + (root.x + self.x) / 1px + "," + (root.y + self.y + self.top) / 1px + "," + self.width / 1px + "," + (self.height - self.top) / 1px;
+        function report() {
+            Lyrics.page = root.page;
+            Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top);
+        }
+        init => {
+            root.bar-w = bar.natural;
+            self.report();
+        }
         // znikająca kolumna dostaje jeszcze swój „changed”; bez warunku odbudowałaby szynę po Lyrics.area(0, …)
         changed key => {
             if root.lyrics-on {
-                Lyrics.area(root.x + self.x, root.y + self.y + self.top, self.width, self.height - self.top);
+                self.report();
             }
         }
     }
@@ -1571,24 +2093,26 @@ export component PlayerView inherits Rectangle {
             Lyrics.area(0, 0, 0, 0);
         }
     }
-    // .cinema-clock: prawy górny róg; na teledysku jasna i znika razem z paskiem
+    // prawy górny róg; na teledysku jasna i znika razem z paskiem
     if root.cine: Text {
         x: root.width - root.vw * 5% - self.width;
         y: root.vh * 2.4%;
         text: Playing.clock;
         font-size: clamp(root.vh * 2.6%, 18px, 34px);
         font-weight: Theme.fw-semi;
-        color: root.cine-vid ? Theme.text-strong : Theme.text-muted;
+        color: root.cine-vid ? Theme.night.text : Theme.text-muted;
         opacity: root.cine-vid && Theme.idle ? 0 : 1;
-        animate opacity { duration: 350ms; easing: Ease.standard; }
+        animate opacity { duration: Theme.dur(350ms); easing: Theme.ease-out; }
     }
 
-    // .player-col-upnext: padding-top 12, lista z marginesem -10 px, żeby podświetlenie wystawało poza kolumnę
+    // na całej stronie wiersz z czasem po drugiej stronie okna trudno odczytać
+    property <length> list-w: page ? min(tabs-row.width - (page-vid ? page-vid-w + 36px : 0), 760px) : tabs-row.width;
+    // padding-top 12, lista z marginesem -10 px, żeby podświetlenie wystawało poza kolumnę
     if root.tab == "upnext" && !root.cine: Rectangle {
         x: tabs-row.x - 10px;
         y: tabs-row.y + tabs-row.height + 12px;
-        width: tabs-row.width + 20px;
-        height: max(0, root.height - 20px - self.y);
+        width: root.list-w + 20px;
+        height: max(0, root.height - root.list-foot - self.y);
         if Playing.upnext.length == 0: Text {
             x: 10px;
             y: parent.chips-h;
@@ -1596,7 +2120,7 @@ export component PlayerView inherits Rectangle {
             font-size: 13px;
             color: Theme.text-muted;
         }
-        // .radio-chips: padding 4/0/10, poziomy pas nad listą
+        // padding 4/0/10, poziomy pas nad listą
         property <length> chips-h: Radio.chips.length > 0 ? 4px + Theme.lh(12px) + 14px + 10px : 0;
         if Radio.chips.length > 0: RadioChips {
             x: 0;
@@ -1623,8 +2147,8 @@ export component PlayerView inherits Rectangle {
     if root.tab == "comments" && !root.cine: Rectangle {
         x: tabs-row.x;
         y: tabs-row.y + tabs-row.height + 12px;
-        width: tabs-row.width;
-        height: max(0, root.height - 20px - self.y);
+        width: root.list-w;
+        height: max(0, root.height - root.list-foot - self.y);
         if Comments.note != "" || (Comments.state == 0 && Comments.rows.length == 0): Text {
             x: 0;
             y: 0;
@@ -1691,12 +2215,12 @@ export component PlayerView inherits Rectangle {
         }
     }
 
-    // RelatedPanel w tej samej kolumnie: sekcje co 22 px, tytuł 15/700 z paddingiem 4/10/6, pozycje co 2 px
+    // podobne w tej samej kolumnie: sekcje co 22 px, tytuł 15 px pogrubiony, pozycje co 2 px
     if root.tab == "related" && !root.cine: Rectangle {
         x: tabs-row.x - 10px;
         y: tabs-row.y + tabs-row.height + 12px;
-        width: tabs-row.width + 20px;
-        height: max(0, root.height - 20px - self.y);
+        width: root.list-w + 20px;
+        height: max(0, root.height - root.list-foot - self.y);
         property <bool> empty: Playing.related.length == 0 && Playing.about == "";
         if Playing.rel-state != 2 || empty: VerticalLayout {
             x: 10px;
@@ -1768,4 +2292,5 @@ export component PlayerView inherits Rectangle {
             }
         }
     }
+    if Playing.settling: TouchArea { }
 }

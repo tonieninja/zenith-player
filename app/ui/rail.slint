@@ -60,8 +60,9 @@ export component LyricRail inherits Rectangle {
             width: 0;
             height: 0;
             opacity: r.opacity;
-            animate y { duration: Rail.time; delay: r.wait; easing: cubic-bezier(0.22, 1, 0.36, 1); }
-            animate opacity { duration: Rail.time; delay: r.wait; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            // 565 ms to ta sama sprężyna co 0,9 s w layers/motion.rs (spring_secs)
+            animate y { duration: Rail.time * 0.87; delay: r.wait; easing: Theme.ease-glide; }
+            animate opacity { duration: Rail.time; delay: r.wait; easing: Theme.ease-out; }
             RailImage { t: r.soft; on: r.soft-on; wait: r.wait; time: Rail.time; }
             RailImage { t: r.full; on: r.full-on; wait: r.wait; time: Rail.time; }
             RailImage { t: r.a; on: !r.second; wait: r.second ? r.wait + 140ms : r.wait; }
