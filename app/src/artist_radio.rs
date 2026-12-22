@@ -1,4 +1,4 @@
-// Okno „Radio z kilku wykonawców” (ArtistRadioDialog.tsx); samą listę `mix:radio:…` układa recs.rs.
+// Okno „Radio z kilku wykonawców”; samą listę `mix:radio:…` układa recs.rs.
 use crate::covers::{self, Size};
 use crate::recs::{radio_id, MAX_SEEDS};
 use crate::ui::{AppWindow, Keys, RadioHit, RadioMany};
@@ -83,7 +83,7 @@ fn render(w: &AppWindow) {
         }
         zp::rt::spawn(async move {
             let bytes = cover_cache::get(covers::cache_px(px), url).await.ok();
-            let Some(buf) = zp::rt::spawn_blocking(move || covers::fit(&bytes?, px, px, 1.0)).await.ok().flatten() else {
+            let Some(buf) = zp::rt::heavy(move || covers::fit(&bytes?, px, px, 1.0)).await.ok().flatten() else {
                 return;
             };
             let _ = slint::invoke_from_event_loop(move || {

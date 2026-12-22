@@ -82,7 +82,6 @@ fn names(v: &Value) -> Vec<(u64, String)> {
 }
 
 /// Wtyczka „Odkrywaj” pyta Deezera o podobnych wykonawców; wysyła tylko nazwy najczęściej słuchanych.
-#[tauri::command]
 pub async fn discover_picks() -> Result<Vec<Pick>, String> {
     if let Some((at, picks)) = CACHE.lock().unwrap_or_else(|p| p.into_inner()).clone() {
         if at.elapsed() < TTL {

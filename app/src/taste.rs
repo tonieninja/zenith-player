@@ -1,4 +1,4 @@
-// Panel „Twój gust” (TastePicker): wykonawcy z pytania YouTube Music, zaznaczeni kształtują polecenia.
+// Panel „Twój gust”: wykonawcy z pytania YouTube Music, zaznaczeni kształtują polecenia.
 use crate::toast::Tone;
 use crate::ui::{SetRow, SetTile};
 use serde_json::Value;
@@ -108,7 +108,7 @@ pub fn rows() -> Vec<SetRow> {
         None => {
             load();
             rows.push(SetRow {
-                desc: tr("loading").into(),
+                desc: tr("loadingMore").into(),
                 ..row("status")
             });
         }

@@ -1,0 +1,382 @@
+// Okienka wyboru czcionki i koloru; wybór od razu widać w całym oknie, a Escape go cofa.
+import { Theme } from "theme.slint";
+import { Press, SlideKeys } from "press.slint";
+import { Tr } from "shell.slint";
+import { PmScroll, PmField, PmButton } from "playlists.slint";
+
+export global Pick {
+    in property <bool> open;
+    in property <bool> fonts;
+    in property <string> title;
+    in property <[string]> names;
+    // pozycja na liście; -1, gdy szukanie ukryło wybraną czcionkę
+    in property <int> cur;
+    // pusta przy kolorze palety, który przycisk „Domyślny” już ma
+    in property <bool> own;
+    in property <bool> faint;
+    in property <[color]> ready;
+    in property <[color]> recent;
+    in-out property <string> query;
+    in-out property <string> hex;
+    out property <float> hue;
+    out property <float> sat;
+    out property <float> val;
+    callback typed();
+    callback choose(int);
+    callback mixed(color);
+    callback hex-typed();
+    callback reset();
+    callback done();
+    callback cancel();
+    // szary nie ma odcienia, a czarny także nasycenia, więc te suwaki zostają tam, gdzie były
+    public function load(c: color) {
+        if c.to-hsv().value > 0 {
+            if c.to-hsv().saturation > 0 {
+                root.hue = c.to-hsv().hue;
+            }
+            root.sat = c.to-hsv().saturation;
+        }
+        root.val = c.to-hsv().value;
+    }
+    public function mix(h: float, s: float, v: float) {
+        root.hue = clamp(h, 0, 359.9);
+        root.sat = clamp(s, 0, 1);
+        root.val = clamp(v, 0, 1);
+        root.mixed(Colors.hsv(root.hue, root.sat, root.val));
+    }
+}
+
+component Dot inherits Rectangle {
+    in property <color> value;
+    in property <string> label;
+    callback clicked <=> ta.clicked;
+    width: 24px;
+    height: 24px;
+    border-radius: Theme.skin == "pixel" ? 0 : 12px;
+    border-width: 1px;
+    border-color: Theme.ink-a(ta.has-hover ? 0.6 : 0.2);
+    animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    background: root.value;
+    ta := Press {
+        label: root.label;
+        radius: root.border-radius;
+    }
+}
+
+component Knob inherits Rectangle {
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    border-width: 3px;
+    border-color: #ffffff;
+    drop-shadow-blur: 4px;
+    drop-shadow-color: #000000a0;
+}
+
+component FontList inherits Rectangle {
+    property <length> row-h: 36px;
+    property <length> top;
+    property <length> seen: 324px;
+    height: root.seen;
+    list := PmScroll {
+        width: root.width;
+        height: root.height;
+        content-h: Pick.names.length * root.row-h;
+        scrolled(top, h) => { root.top = top; }
+        // same widoczne wiersze: każda nazwa wczytuje swoją czcionkę
+        for i in ceil(root.seen / root.row-h) + 1: Rectangle {
+            property <int> at: floor(max(0, root.top / root.row-h)) + i;
+            property <string> name: self.at < Pick.names.length ? Pick.names[self.at] : "";
+            visible: self.at < Pick.names.length;
+            y: self.at * root.row-h;
+            width: root.width - 10px;
+            height: root.row-h;
+            border-radius: 8px * Theme.round;
+            background: self.at == Pick.cur ? Theme.ink-a(0.12) : ta.has-hover ? Theme.ink-a(0.06) : transparent;
+            Text {
+                x: 12px;
+                width: parent.width - 48px;
+                text: parent.name == "" ? Tr.get("fontDefault", Tr.rev) : parent.name;
+                font-family: parent.name;
+                font-size: 15px;
+                color: Theme.text-strong;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if self.at == Pick.cur: Image {
+                x: parent.width - 28px;
+                width: 14px;
+                height: 14px;
+                source: @image-url("icons/check.svg");
+                colorize: Theme.text-strong;
+            }
+            ta := Press {
+                label: parent.name == "" ? Tr.get("fontDefault", Tr.rev) : parent.name;
+                clicked => { Pick.choose(parent.at); }
+            }
+        }
+    }
+    public function show(i: int) {
+        if i * root.row-h < root.top {
+            list.show-at(i * root.row-h);
+        } else if (i + 1) * root.row-h > root.top + root.seen {
+            list.show-at((i + 1) * root.row-h - root.seen);
+        }
+    }
+}
+
+component Dots inherits VerticalLayout {
+    in property <string> name;
+    in property <[color]> all;
+    spacing: 8px;
+    Text {
+        text: root.name;
+        font-size: 12px;
+        font-weight: Theme.fw-semi;
+        color: Theme.text-muted;
+    }
+    FlexboxLayout {
+        flex-wrap: wrap;
+        // 11 kropek w wierszu: 22 gotowe kolory to dwa pełne rzędy
+        spacing: 6px;
+        for c[i] in root.all: Dot {
+            value: c;
+            label: root.name + " " + (i + 1);
+            clicked => {
+                Pick.load(c);
+                Pick.mixed(c);
+            }
+        }
+    }
+}
+
+component Colour inherits VerticalLayout {
+    spacing: 14px;
+    field := Rectangle {
+        height: 180px;
+        border-radius: 10px * Theme.round;
+        background: Colors.hsv(Pick.hue, 1, 1);
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%);
+        }
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: @linear-gradient(0deg, #000000 0%, #00000000 100%);
+        }
+        Knob {
+            x: Pick.sat * parent.width - 9px;
+            y: (1 - Pick.val) * parent.height - 9px;
+            background: Colors.hsv(Pick.hue, Pick.sat, Pick.val);
+        }
+        area := TouchArea {
+            function take() {
+                Pick.mix(Pick.hue, self.mouse-x / self.width, 1 - self.mouse-y / self.height);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.take();
+                }
+            }
+            moved => { self.take(); }
+        }
+        keys := FocusScope {
+            focus-on-click: false;
+            accessible-role: slider;
+            accessible-label: Tr.get("colorShade", Tr.rev);
+            accessible-value: Pick.hex;
+            accessible-action-increment => { Pick.mix(Pick.hue, Pick.sat, Pick.val + 0.05); }
+            accessible-action-decrement => { Pick.mix(Pick.hue, Pick.sat, Pick.val - 0.05); }
+            key-pressed(e) => {
+                if e.text == Key.LeftArrow || e.text == Key.RightArrow {
+                    Pick.mix(Pick.hue, Pick.sat + (e.text == Key.RightArrow ? 0.02 : -0.02), Pick.val);
+                    return accept;
+                }
+                if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                    Pick.mix(Pick.hue, Pick.sat, Pick.val + (e.text == Key.UpArrow ? 0.02 : -0.02));
+                    return accept;
+                }
+                reject
+            }
+        }
+        if keys.has-focus: Rectangle {
+            x: -2px;
+            y: -2px;
+            width: parent.width + 4px;
+            height: parent.height + 4px;
+            border-width: 2px;
+            border-radius: parent.border-radius + 2px;
+            border-color: Theme.accent-1;
+        }
+    }
+    Rectangle {
+        height: 18px;
+        Rectangle {
+            height: 12px;
+            border-radius: Theme.skin == "pixel" ? 0 : 6px;
+            background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.7%, #00ff00 33.3%, #00ffff 50%, #0000ff 66.7%, #ff00ff 83.3%, #ff0000 100%);
+        }
+        Knob {
+            x: Pick.hue / 360 * parent.width - 9px;
+            y: 0;
+            background: Colors.hsv(Pick.hue, 1, 1);
+        }
+        hue-area := TouchArea {
+            function take() {
+                Pick.mix(self.mouse-x / self.width * 360, Pick.sat, Pick.val);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.take();
+                }
+            }
+            moved => { self.take(); }
+        }
+        SlideKeys {
+            accessible-role: slider;
+            accessible-label: Tr.get("colorHue", Tr.rev);
+            accessible-value: Math.round(Pick.hue);
+            accessible-action-increment => { self.step(1); }
+            accessible-action-decrement => { self.step(-1); }
+            step(d) => { Pick.mix(Pick.hue + d * 4, Pick.sat, Pick.val); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            alignment: end;
+            horizontal-stretch: 0;
+            Rectangle {
+                width: 48px;
+                height: 34px;
+                border-radius: 8px * Theme.round;
+                border-width: 1px;
+                border-color: Theme.ink-a(0.2);
+                background: Colors.hsv(Pick.hue, Pick.sat, Pick.val);
+            }
+        }
+        PmField {
+            horizontal-stretch: 1;
+            label: "HEX";
+            value <=> Pick.hex;
+            edited => { Pick.hex-typed(); }
+            escape => { Pick.cancel(); }
+        }
+    }
+    if Pick.faint: Text {
+        text: Tr.get("colorFaint", Tr.rev);
+        font-size: 12px;
+        color: Theme.danger;
+        wrap: word-wrap;
+    }
+    if Pick.recent.length > 0: Dots {
+        name: Tr.get("colorRecent", Tr.rev);
+        all: Pick.recent;
+    }
+    Dots {
+        name: Tr.get("colorReady", Tr.rev);
+        all: Pick.ready;
+    }
+}
+
+export component PickLayer inherits Rectangle {
+    property <bool> shown;
+    init => { shown = true; }
+    // słabsze przyciemnienie niż w innych oknach, bo pod spodem widać podgląd
+    background: #000000.with-alpha(shown ? 0.25 : 0);
+    animate background { duration: Theme.fade-in(200ms); }
+    TouchArea {
+        clicked => { Pick.done(); }
+        scroll-event => { accept }
+    }
+    FocusScope {
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Pick.cancel();
+                return accept;
+            }
+            reject
+        }
+        init => { self.focus(); }
+    }
+    box := Rectangle {
+        width: min(368px, root.width - 32px);
+        height: min(body.preferred-height, root.height - 32px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: 18px * Theme.round;
+        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.14);
+        drop-shadow-offset-y: 24px;
+        drop-shadow-blur: 60px;
+        drop-shadow-color: #000000.with-alpha(0.6 * Theme.shade);
+        TouchArea { }
+        Flickable {
+            content-height: body.preferred-height;
+            mouse-drag-pan-enabled: false;
+            body := VerticalLayout {
+                width: box.width;
+                height: self.preferred-height;
+                padding: 20px;
+                spacing: 14px;
+                Text {
+                    text: Pick.title;
+                    font-size: 16px;
+                    font-weight: Theme.fw-heavy;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                if Pick.fonts: VerticalLayout {
+                    spacing: 12px;
+                    PmField {
+                        label: Tr.get("searchGo", Tr.rev);
+                        value <=> Pick.query;
+                        edited => { Pick.typed(); }
+                        escape => { Pick.cancel(); }
+                    }
+                    if Pick.names.length == 0: Text {
+                        height: 324px;
+                        text: Tr.get("fontMissing", Tr.rev);
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if Pick.names.length > 0: fl := FontList {
+                        init => { self.show(max(0, Pick.cur) + 4); }
+                        property <int> at: Pick.cur;
+                        changed at => { self.show(max(0, self.at)); }
+                    }
+                }
+                if !Pick.fonts: Colour { }
+                HorizontalLayout {
+                    spacing: 8px;
+                    PmButton {
+                        has-icon: false;
+                        text: Tr.get("colorDefault", Tr.rev);
+                        enabled: Pick.own;
+                        clicked => { Pick.reset(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    PmButton {
+                        has-icon: false;
+                        text: Tr.get("pmCancel", Tr.rev);
+                        clicked => { Pick.cancel(); }
+                    }
+                    PmButton {
+                        has-icon: false;
+                        accent: true;
+                        text: Tr.get("onbDone", Tr.rev);
+                        clicked => { Pick.done(); }
+                    }
+                }
+            }
+        }
+    }
+}

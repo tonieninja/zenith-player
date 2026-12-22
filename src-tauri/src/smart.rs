@@ -30,14 +30,150 @@ pub struct Rule {
     pub bpm: Option<(f64, f64)>,
     pub genre: Option<String>,
     pub limit: u32,
+    #[serde(default)]
+    pub artist: Option<String>,
+    /// Lata wydania, oba włącznie.
+    #[serde(default)]
+    pub years: Option<(u32, u32)>,
+    /// Słowo albo kilka słów z tytułu.
+    #[serde(default)]
+    pub word: Option<String>,
+    #[serde(default)]
+    pub liked: bool,
+    #[serde(default)]
+    pub no_skips: bool,
 }
 
-/// None, gdy tempa albo gatunku utworu jeszcze nikt nie sprawdził.
-fn fits(c: &Connection, rule: &Rule, id: &str) -> rusqlite::Result<Option<bool>> {
-    if rule.bpm.is_none() && rule.genre.is_none() {
+/// Polubione spoza ocen w bazie: ulubione z tego komputera i polubione na koncie.
+pub fn smart_liked(ids: Vec<String>) -> Result<(), String> {
+    crate::db::with(|c| {
+        let tx = c.unchecked_transaction()?;
+        tx.execute("DELETE FROM liked", [])?;
+        for id in &ids {
+            tx.execute("INSERT OR IGNORE INTO liked VALUES(?1)", [id])?;
+        }
+        tx.commit()
+    })
+}
+
+fn fold(text: &str) -> String {
+    use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
+    let plain: String = text.nfd().filter(|c| !is_combining_mark(*c)).collect();
+    plain.to_lowercase().replace('ł', "l")
+}
+
+/// Całe nazwisko z pola wykonawcy, także gościa („Air feat. Beth”); „Queen” to nie „Queen Latifah”.
+fn by_artist(credit: &str, want: &str) -> bool {
+    let (credit, want) = (fold(credit), fold(want));
+    let main = |a: &str| crate::db::artist_key(a);
+    let seps = [
+        ",", " & ", " x ", " feat. ", " feat ", " ft. ", " ft ", " • ", " and ", " i ",
+    ];
+    let mut names = vec![credit.as_str()];
+    for sep in seps {
+        names = names.into_iter().flat_map(|n| n.split(sep)).collect();
+    }
+    main(&credit) == main(&want) || names.iter().any(|n| n.trim() == want.trim())
+}
+
+/// „daft” to „Daft Punk”: część nazwy staje się najczęściej słuchanym wykonawcą, który ma słowo z takim początkiem.
+fn whole_artist(typed: &str, known: &[String]) -> String {
+    let want = fold(typed.trim());
+    if want.is_empty() || known.iter().any(|a| by_artist(a, typed)) {
+        return typed.into();
+    }
+    let starts = |a: &&String| {
+        let a = fold(a);
+        a.starts_with(&want) || a.contains(&format!(" {want}"))
+    };
+    known.iter().find(starts).cloned().unwrap_or(typed.into())
+}
+
+/// Czyta bazę, więc poza wątkiem okna.
+pub fn smart_artist(typed: &str) -> String {
+    let sql =
+        "SELECT artist FROM (SELECT artist FROM plays UNION ALL SELECT artist FROM lib_tracks)
+               GROUP BY artist ORDER BY COUNT(*) DESC";
+    let known = crate::db::with_read(|c| {
+        let mut q = c.prepare(sql)?;
+        let rows = q.query_map([], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<Vec<String>>>()
+    });
+    whole_artist(typed, &known.unwrap_or_default())
+}
+
+/// Fraza na granicach słów: „live” nie trafia w „Alive”. Pisma bez spacji granic nie mają, więc wystarcza sam ciąg.
+fn has_word(title: &str, want: &str) -> bool {
+    let (title, want) = (fold(title), fold(want));
+    let want = want.trim();
+    let loose = want.chars().any(|c| c >= '\u{0e00}');
+    title.match_indices(want).any(|(i, m)| {
+        let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+        loose || (edge(title[..i].chars().next_back()) && edge(title[i + m.len()..].chars().next()))
+    })
+}
+
+/// Warunki, które baza rozstrzyga od razu.
+fn matches(c: &Connection, rule: &Rule, t: &LibTrack) -> rusqlite::Result<bool> {
+    let set = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
+    if set(&rule.artist).is_some_and(|a| !by_artist(&t.artist, &a))
+        || set(&rule.word).is_some_and(|w| !has_word(&t.title, &w))
+    {
+        return Ok(false);
+    }
+    let artist = crate::db::artist_key(&t.artist);
+    if rule.liked {
+        let yes: bool = c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM liked WHERE video_id=?1) OR EXISTS(SELECT 1 FROM ratings
+               WHERE rating>0 AND (video_id=?1 OR (artist_key=?2 AND title=?3 COLLATE NOCASE)))",
+            [&t.id, &artist, &t.title],
+            |r| r.get(0),
+        )?;
+        if !yes {
+            return Ok(false);
+        }
+    }
+    if rule.no_skips {
+        // pominięcie raz na jakiś czas nic nie znaczy; odpada utwór pomijany co najmniej co drugi raz
+        let often: Option<bool> = c.query_row(
+            "SELECT SUM(skipped<>0) * 2 >= COUNT(*) FROM plays WHERE artist_key=?1 AND title_key=?2",
+            [&artist, &crate::db::title_key(&t.title)],
+            |r| r.get(0),
+        )?;
+        return Ok(often != Some(true));
+    }
+    Ok(true)
+}
+
+/// Rok z tagów pliku na dysku, a bez niego z Deezera; Some(0) to rok sprawdzony i nieznany.
+fn year_of(c: &Connection, t: &LibTrack, checked: Option<u32>) -> rusqlite::Result<Option<u32>> {
+    let keys = [
+        crate::db::artist_key(&t.artist),
+        crate::db::title_key(&t.title),
+    ];
+    let own = c
+        .query_row(
+            "SELECT year FROM local_files WHERE artist_key=?1 AND title_key=?2 AND year>0 LIMIT 1",
+            keys,
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(own.or(checked))
+}
+
+/// None, gdy tempa, gatunku albo roku utworu jeszcze nikt nie sprawdził.
+fn fits(c: &Connection, rule: &Rule, t: &LibTrack) -> rusqlite::Result<Option<bool>> {
+    if !matches(c, rule, t)? {
+        return Ok(Some(false));
+    }
+    if rule.bpm.is_none() && rule.genre.is_none() && rule.years.is_none() {
         return Ok(Some(true));
     }
-    let f = crate::db::feel_get(c, id)?;
+    let f = crate::db::feel_get(c, &t.id)?;
+    let year = match rule.years {
+        Some((from, to)) => year_of(c, t, f.year)?.map(|y| (from.max(1)..=to).contains(&y)),
+        None => Some(true),
+    };
     let tempo = rule.bpm.map(|(from, to)| {
         f.analyzed
             .then(|| f.bpm.is_some_and(|b| b >= from && b < to))
@@ -46,7 +182,11 @@ fn fits(c: &Connection, rule: &Rule, id: &str) -> rusqlite::Result<Option<bool>>
         .genre
         .as_ref()
         .map(|g| f.genre.map(|x| x.eq_ignore_ascii_case(g)));
-    let known = [tempo.unwrap_or(Some(true)), genre.unwrap_or(Some(true))];
+    let known = [
+        tempo.unwrap_or(Some(true)),
+        genre.unwrap_or(Some(true)),
+        year,
+    ];
     if known.contains(&Some(false)) {
         return Ok(Some(false));
     }
@@ -161,7 +301,7 @@ pub fn pick(
     };
     let (mut rows, mut pending) = (Vec::new(), Vec::new());
     let mut take = |t: LibTrack| {
-        match fits(c, rule, &t.id)? {
+        match fits(c, rule, &t)? {
             Some(true) => rows.push(t),
             None if pending.len() < MAX_PENDING => pending.push(t),
             _ => {}
@@ -192,7 +332,6 @@ pub fn rule_of(c: &Connection, collection: i64) -> rusqlite::Result<Option<Rule>
 }
 
 /// Utwory, którym trzeba sprawdzić tempo albo gatunek, żeby reguła mogła o nich zdecydować.
-#[tauri::command(async)]
 pub fn lib_smart_pending(id: i64) -> Result<Vec<LibTrack>, String> {
     crate::db::with_read(|c| {
         Ok(match rule_of(c, id)? {
@@ -273,7 +412,6 @@ fn mixes(c: &Connection, now: i64) -> rusqlite::Result<OwnMixes> {
     })
 }
 
-#[tauri::command(async)]
 pub fn own_mixes() -> Result<OwnMixes, String> {
     crate::db::with_read(|c| mixes(c, crate::db::now_ms()))
 }
@@ -288,6 +426,7 @@ mod tests {
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(crate::db::SCHEMA).unwrap();
         crate::library::migrate(&c);
+        crate::local_files::migrate(&c);
         c
     }
 
@@ -307,6 +446,11 @@ mod tests {
             bpm: None,
             genre: None,
             limit: 50,
+            artist: None,
+            years: None,
+            word: None,
+            liked: false,
+            no_skips: false,
         }
     }
 
@@ -430,7 +574,7 @@ mod tests {
         crate::db::feel_put_tempo(&c, "slow", Some(80.0), None).unwrap();
         crate::db::feel_put_tempo(&c, "nopulse", None, None).unwrap();
         crate::db::feel_put_tempo(&c, "rock", Some(149.9), None).unwrap();
-        crate::db::feel_put_genre(&c, "rock", "Rock").unwrap();
+        crate::db::feel_put_genre(&c, "rock", "Rock", 1991).unwrap();
         let tempo = Rule {
             bpm: Some((120.0, 150.0)),
             ..rule(Pick::Most, 0)
@@ -449,5 +593,97 @@ mod tests {
         let json = r#"{"pick":"forgotten","days":90,"bpm":[120,150],"genre":null,"limit":25}"#;
         let r: Rule = serde_json::from_str(json).unwrap();
         assert_eq!((r.pick, r.bpm), (Pick::Forgotten, Some((120.0, 150.0))));
+        // lista zapisana przed nowymi regułami
+        assert_eq!(
+            (r.artist, r.years, r.word, r.liked, r.no_skips),
+            (None, None, None, false, false)
+        );
+        let json = r#"{"pick":"most","days":0,"bpm":null,"genre":null,"limit":25,"years":[1990,1999],"noSkips":true}"#;
+        let r: Rule = serde_json::from_str(json).unwrap();
+        assert_eq!((r.years, r.no_skips), (Some((1990, 1999)), true));
+    }
+
+    #[test]
+    fn a_part_of_a_name_becomes_the_artist_heard_most() {
+        let known = ["Daft Punk", "Queen", "Queen Latifah", "The Weeknd"].map(String::from);
+        let whole = |typed: &str| whole_artist(typed, &known);
+        assert_eq!(
+            (whole("daft"), whole("weeknd")),
+            ("Daft Punk".into(), "The Weeknd".into())
+        );
+        assert_eq!(
+            (whole("Queen"), whole("punk")),
+            ("Queen".into(), "Daft Punk".into())
+        );
+        assert_eq!((whole("aft"), whole(" ")), ("aft".into(), " ".into()));
+    }
+
+    #[test]
+    fn names_and_words_match_whole() {
+        assert!(
+            by_artist("Air", "air")
+                && by_artist("Moby feat. Air", "AIR")
+                && by_artist("Beyoncé & Jay-Z", "beyonce")
+        );
+        assert!(by_artist("Tyler, The Creator", "Tyler, The Creator"));
+        assert!(!by_artist("Queen Latifah", "Queen") && !by_artist("Fairground", "Air"));
+        assert!(
+            has_word("Song (Live)", "live")
+                && has_word("Żółć w tytule", "zolc w")
+                && has_word("夜に駆ける", "夜")
+        );
+        assert!(!has_word("Alive", "live"));
+    }
+
+    #[test]
+    fn liked_skipped_and_year_narrow_the_list() {
+        let c = db();
+        for (id, listened) in [("a", 400.0), ("b", 300.0), ("d", 200.0)] {
+            play(&c, id, id, 1, listened, false);
+        }
+        play(&c, "a", "a", 2, 3.0, true);
+        play(&c, "b", "b", 2, 100.0, false);
+        play(&c, "b", "b", 3, 3.0, true);
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let all = rule(Pick::Most, 0);
+        assert_eq!(
+            ids(
+                &c,
+                &Rule {
+                    no_skips: true,
+                    ..all.clone()
+                }
+            )
+            .0,
+            ["b", "d"]
+        );
+        c.execute_batch(
+            "INSERT INTO liked VALUES('a');
+             INSERT INTO ratings(video_id,rating,title,artist_key,at) VALUES('other',1,'D','band',0);",
+        )
+        .unwrap();
+        assert_eq!(
+            ids(
+                &c,
+                &Rule {
+                    liked: true,
+                    ..all.clone()
+                }
+            )
+            .0,
+            ["a", "d"],
+            "inne wydanie też jest polubione"
+        );
+        c.execute(
+            "INSERT INTO local_files(path,artist,title,mtime,artist_key,title_key,year) VALUES('x','Band','a',0,'band','a',1994)",
+            [],
+        )
+        .unwrap();
+        crate::db::feel_put_genre(&c, "b", "", 0).unwrap();
+        let years = Rule {
+            years: Some((0, 1999)),
+            ..all
+        };
+        assert_eq!(ids(&c, &years), (s(&["a"]), s(&["d"])));
     }
 }
