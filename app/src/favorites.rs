@@ -1,4 +1,4 @@
-// Ulubione okna natywnego jak useRatings i useFavoritesSave: lista w favorites.json, serce utworu i polubienie na koncie.
+// Ulubione: lista w favorites.json, serce utworu i polubienie na koncie.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Playing};
 use serde_json::Value;
@@ -19,7 +19,7 @@ struct St {
     account: bool,
     // kciuk w dół dla bieżącego utworu, z konta albo dany przed chwilą
     down: bool,
-    // oceny w dół z bazy i z konta dla wtyczki skip-disliked (skipDisliked.ts)
+    // oceny w dół z bazy i z konta dla wtyczki skip-disliked
     disliked: HashSet<String>,
     skips: u32,
     gen: u64,
@@ -36,7 +36,7 @@ impl St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
 
@@ -63,11 +63,21 @@ fn show(w: &AppWindow) {
 
 pub fn install(w: &AppWindow) {
     WINDOW.with(|x| *x.borrow_mut() = w.as_weak());
+    read();
+}
+
+fn read() {
     zp::rt::spawn(async {
-        let raw = zp::rt::spawn_blocking(zp::prefs::favorites_load)
-            .await
-            .unwrap_or_default();
-        let list: Vec<Value> = serde_json::from_str(&raw).unwrap_or_default();
+        let got = zp::rt::spawn_blocking(zp::prefs::favorites_read).await;
+        let Ok(Ok(got)) = got else {
+            // bez listy z dysku `loaded` zostaje false: zapis skasowałby wszystkie ulubione
+            let _ = slint::invoke_from_event_loop(|| {
+                let again = |_: &AppWindow| read();
+                toast::push_action(&tr("favsBlocked"), Tone::Error, 20_000, &tr("retry"), again);
+            });
+            return;
+        };
+        let list: Vec<Value> = serde_json::from_str(&got.body).unwrap_or_default();
         let down = zp::rt::spawn_blocking(zp::db_disliked)
             .await
             .ok()
@@ -82,6 +92,9 @@ pub fn install(w: &AppWindow) {
             });
             with_window(show);
             crate::library::favorites_changed();
+            if got.damaged {
+                toast::push_for(&tr("favsRepaired"), Tone::Error, 15_000);
+            }
         });
     });
 }
@@ -128,7 +141,7 @@ pub fn on_track(w: &AppWindow, track: &Value) {
 // kolejka z samymi ocenionymi w dół nie może przewijać się bez końca
 const MAX_SKIPS: u32 = 10;
 
-/// skipIfDisliked: utwór oceniony w dół od razu przechodzi do następnego, gdy wtyczka jest włączona.
+/// Utwór oceniony w dół od razu przechodzi do następnego, gdy wtyczka jest włączona.
 fn skip_if_disliked(id: &str) {
     if !crate::settings::plugin_on("skip-disliked") {
         return;
@@ -147,7 +160,7 @@ fn skip_if_disliked(id: &str) {
     }
 }
 
-/// toggleDislike: Shift+L, zasobnik i pilot; kciuk w dół zdejmuje też serce.
+/// Shift+L, zasobnik i pilot; kciuk w dół zdejmuje też serce.
 pub fn toggle_dislike() {
     toggle_dislike_of(None);
 }
@@ -157,11 +170,12 @@ pub fn rating(id: &str) -> (bool, bool) {
     ST.with(|s| {
         let s = s.borrow();
         let cur = !id.is_empty() && id == s.id();
-        (s.has(id) || (cur && s.account), s.disliked.contains(id) || (cur && s.down))
+        let liked = s.has(id) || (cur && s.account) || crate::library::liked_on_account(id);
+        (liked, s.disliked.contains(id) || (cur && s.down))
     })
 }
 
-/// applyTrackRating z menu utworu: `None` to grający utwór.
+/// `None` to grający utwór.
 pub fn toggle_dislike_of(pick: Option<&Value>) {
     let picked = ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -192,6 +206,11 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         return;
     };
     with_window(show);
+    if down {
+        crate::library::drop_likes(std::slice::from_ref(&id));
+        crate::autodl::unliked(std::slice::from_ref(&id));
+        crate::autodl::soon();
+    }
     crate::library::favorites_changed();
     toast::push_for(
         &tr(if down { "disliked" } else { "dislikeRemoved" }),
@@ -201,7 +220,7 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
     let rid = id.clone();
     zp::rt::spawn_blocking(move || {
         if let Err(e) = zp::db_rate(rid, if down { -1 } else { 0 }, title, artist) {
-            zp::diag::warn(format!("[native] ocena: {e}"));
+            zp::diag::warn(format!("[app] rating: {e}"));
         }
         if let Some(body) = body {
             if zp::prefs::favorites_save(body).is_err() {
@@ -217,7 +236,7 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
         let Err(e) = sync.await else {
             return;
         };
-        zp::diag::warn(format!("[native] kciuk w dół na koncie: {e}"));
+        zp::diag::warn(format!("[app] dislike on the account: {e}"));
         let key = if e.contains("session expired") {
             "sessionExpired"
         } else {
@@ -232,7 +251,7 @@ pub fn toggle_dislike_of(pick: Option<&Value>) {
     }
 }
 
-/// Track z applyTrackRating: tylko pola, które lista ulubionych pokazuje.
+/// Tylko pola, które lista ulubionych pokazuje.
 fn entry(t: &Value) -> Value {
     let mut o = serde_json::Map::new();
     o.insert("type".into(), "track".into());
@@ -256,7 +275,7 @@ fn entry(t: &Value) -> Value {
     Value::Object(o)
 }
 
-/// toggleSave: serce w odtwarzaczu, zasobnik, skrót globalny, `--like` i pilot.
+/// Serce w odtwarzaczu, zasobnik, skrót globalny, `--like` i pilot.
 pub fn toggle() {
     toggle_of(None);
 }
@@ -271,7 +290,7 @@ pub fn toggle_of(pick: Option<&Value>) {
             return None;
         }
         let cur = id == s.id();
-        let was = s.has(&id);
+        let was = s.has(&id) || crate::library::liked_on_account(&id);
         let like = !((cur && s.account) || was);
         if cur {
             s.account = false;
@@ -302,7 +321,12 @@ pub fn toggle_of(pick: Option<&Value>) {
         return;
     };
     with_window(show);
+    if !like {
+        crate::library::drop_likes(std::slice::from_ref(&id));
+        crate::autodl::unliked(std::slice::from_ref(&id));
+    }
     crate::library::favorites_changed();
+    crate::autodl::soon();
     if let Some(k) = note {
         toast::push_for(&tr(k), Tone::Success, 1800);
     }
@@ -310,13 +334,13 @@ pub fn toggle_of(pick: Option<&Value>) {
     let (rid, title, artist) = (id.clone(), title, artist);
     zp::rt::spawn_blocking(move || {
         if let Err(e) = zp::db_rate(rid, rating, title, artist) {
-            zp::diag::warn(format!("[native] ocena: {e}"));
+            zp::diag::warn(format!("[app] rating: {e}"));
         }
     });
     if let Some(body) = body {
+        let save = zp::prefs::favorites_save_later(body);
         zp::rt::spawn(async move {
-            let saved = zp::rt::spawn_blocking(move || zp::prefs::favorites_save(body)).await;
-            if !matches!(saved, Ok(Ok(()))) {
+            if save.await.is_err() {
                 let _ = slint::invoke_from_event_loop(|| {
                     toast::push(&tr("pmSaveFailed"), Tone::Error);
                 });
@@ -328,7 +352,7 @@ pub fn toggle_of(pick: Option<&Value>) {
         let Err(e) = sync.await else {
             return;
         };
-        zp::diag::warn(format!("[native] polubienie na koncie: {e}"));
+        zp::diag::warn(format!("[app] like on the account: {e}"));
         let key = if e.contains("session expired") {
             "sessionExpired"
         } else {
@@ -338,7 +362,7 @@ pub fn toggle_of(pick: Option<&Value>) {
     });
 }
 
-/// mergeFavoriteTracks: przeniesione polubione na początek listy, bez powtórek (przenoszenie bez konta).
+/// Przeniesione polubione na początek listy, bez powtórek (przenoszenie bez konta).
 pub fn merge(tracks: &[Value]) {
     let body = ST.with(|s| {
         let mut s = s.borrow_mut();
@@ -365,33 +389,149 @@ pub fn merge(tracks: &[Value]) {
     });
 }
 
-/// Ulubione zapisane na tym komputerze, od ostatnio dodanego (savedTracks).
+/// Zmiany z drugiego komputera: konto już je zna, bo tamten komputer je tam wysłał.
+pub fn synced(items: Vec<zp::sync::Item>) {
+    if !ST.with(|s| s.borrow().loaded) {
+        return slint::Timer::single_shot(std::time::Duration::from_secs(5), || synced(items));
+    }
+    let (favs, eps): (Vec<_>, Vec<_>) = items.into_iter().partition(|i| i.0 == "fav");
+    crate::episode::synced(eps);
+    let (body, done) = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        let done = blend(&mut s.list, favs);
+        let body = (!done.is_empty()).then(|| serde_json::to_string(&s.list).unwrap_or_default());
+        (body, done)
+    });
+    if let Some(body) = body {
+        zp::rt::spawn(async move {
+            // spis dopiero po zapisie, inaczej brak w pliku wyglądałby na usunięcie zrobione tutaj
+            if zp::prefs::favorites_save_later(body).await.is_ok() {
+                let _ = zp::rt::spawn_blocking(move || zp::sync::recorded(done)).await;
+            }
+        });
+        with_window(show);
+    }
+    zp::rt::spawn_blocking(|| {
+        let down = zp::db_disliked().unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            ST.with(|s| s.borrow_mut().disliked = down.into_iter().collect());
+        });
+    });
+    crate::library::shelf_changed();
+    crate::library::reload();
+}
+
+/// Oddaje te zmiany, które weszły na listę; pełna lista nie przyjmuje nowych.
+fn blend(list: &mut Vec<Value>, items: Vec<zp::sync::Item>) -> Vec<zp::sync::Item> {
+    let mut done = Vec::new();
+    for i in items {
+        let at = list.iter().position(|t| t["id"] == i.1.as_str());
+        match (at, i.3) {
+            (Some(at), true) => {
+                list.remove(at);
+            }
+            (None, false) if list.len() >= MAX => continue,
+            // polubione przed połączeniem komputerów idą za tutejsze, nowsze na początek
+            (None, false) if i.2 <= zp::sync::BEFORE => list.push(entry(&i.4)),
+            (None, false) => list.insert(0, entry(&i.4)),
+            _ => {}
+        }
+        done.push(i);
+    }
+    done
+}
+
+/// Ulubione zapisane na tym komputerze, od ostatnio dodanego.
 pub fn list() -> Vec<Value> {
     ST.with(|s| s.borrow().list.clone())
 }
 
-/// applyTrackRating('INDIFFERENT') dla zaznaczonych w Ulubionych: jeden zapis listy, oceny na koncie po kolei.
-pub fn unlike(tracks: &[Value]) {
+/// Serce dla zaznaczonych: jeden zapis listy; oddaje te, które go wcześniej nie miały.
+pub fn like(tracks: &[Value]) -> Vec<Value> {
+    relike(tracks, &[])
+}
+
+/// „Cofnij” po `unlike`: wpisy z `places` wracają na swoje miejsca, reszta staje na początku listy.
+pub fn relike(tracks: &[Value], places: &[(usize, Value)]) -> Vec<Value> {
+    let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
+    let mut seen = HashSet::new();
+    let fresh: Vec<Value> =
+        tracks.iter().filter(|t| !rating(&id(t)).0 && seen.insert(id(t))).cloned().collect();
+    let done = ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        if !s.loaded || fresh.is_empty() {
+            return None;
+        }
+        for t in &fresh {
+            s.disliked.remove(&id(t));
+            s.down &= id(t) != s.id();
+        }
+        restore(&mut s.list, &fresh, places);
+        let body = serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default();
+        Some((body, s.list.len() > MAX))
+    });
+    let Some((body, full)) = done else { return Vec::new() };
+    if full {
+        toast::push(&tr("favsFull"), Tone::Info);
+    }
+    with_window(show);
+    crate::library::favorites_changed();
+    crate::autodl::soon();
+    rate_all(&fresh, true, Some(body));
+    fresh
+}
+
+fn restore(list: &mut Vec<Value>, fresh: &[Value], places: &[(usize, Value)]) {
+    fn ids<'a>(l: impl Iterator<Item = &'a Value>) -> HashSet<&'a str> {
+        l.filter_map(|t| t["id"].as_str()).collect()
+    }
+    let (want, placed) = (ids(fresh.iter()), ids(places.iter().map(|p| &p.1)));
+    let mut have: HashSet<String> = ids(list.iter()).into_iter().map(str::to_string).collect();
+    // rosnąco, więc każdy wcześniejszy powrót przesuwa następne na ich dawne numery
+    for (at, p) in places {
+        let id = p["id"].as_str().unwrap_or("");
+        if want.contains(id) && have.insert(id.to_string()) {
+            list.insert((*at).min(list.len()), p.clone());
+        }
+    }
+    let new = fresh.iter().filter(|t| !placed.contains(t["id"].as_str().unwrap_or("")));
+    list.splice(0..0, new.map(entry));
+}
+
+/// Zaznaczone tracą serce: jeden zapis listy, oceny na koncie po kolei. Oddaje zdjęte wpisy z miejscami.
+pub fn unlike(tracks: &[Value]) -> Vec<(usize, Value)> {
     let ids: Vec<String> = tracks
         .iter()
         .filter_map(|t| t["id"].as_str().map(str::to_string))
         .collect();
-    let body = ST.with(|s| {
+    let (body, gone) = ST.with(|s| {
         let mut s = s.borrow_mut();
         if !s.loaded {
-            return None;
+            return (None, Vec::new());
         }
-        let before = s.list.len();
-        s.list
-            .retain(|t| !ids.iter().any(|id| t["id"].as_str() == Some(id)));
+        let all = std::mem::take(&mut s.list).into_iter().enumerate();
+        let (gone, kept): (Vec<_>, Vec<_>) =
+            all.partition(|(_, t)| ids.iter().any(|id| t["id"].as_str() == Some(id)));
+        s.list = kept.into_iter().map(|(_, t)| t).collect();
         if ids.iter().any(|id| id == s.id()) {
             s.account = false;
         }
-        (s.list.len() != before)
-            .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default())
+        let body = (!gone.is_empty())
+            .then(|| serde_json::to_string(&s.list[..s.list.len().min(MAX)]).unwrap_or_default());
+        (body, gone)
     });
     with_window(show);
+    // bez tego serce z konta zostaje w widoku, a „Cofnij” uznaje utwór za wciąż polubiony
+    crate::library::drop_likes(&ids);
     crate::library::favorites_changed();
+    crate::autodl::unliked(&ids);
+    crate::autodl::soon();
+    rate_all(tracks, false, body);
+    gone
+}
+
+/// Oceny wielu utworów: baza i `body` listy ulubionych od razu, konto po kolei.
+fn rate_all(tracks: &[Value], like: bool, body: Option<String>) {
     let rated: Vec<(String, String, String)> = tracks
         .iter()
         .map(|t| {
@@ -399,10 +539,11 @@ pub fn unlike(tracks: &[Value]) {
             (f("id"), f("title"), f("artist"))
         })
         .collect();
+    let ids: Vec<String> = rated.iter().map(|r| r.0.clone()).collect();
     zp::rt::spawn_blocking(move || {
         for (id, title, artist) in rated {
-            if let Err(e) = zp::db_rate(id, 0, title, artist) {
-                zp::diag::warn(format!("[native] ocena: {e}"));
+            if let Err(e) = zp::db_rate(id, i32::from(like), title, artist) {
+                zp::diag::warn(format!("[app] rating: {e}"));
             }
         }
         if let Some(body) = body {
@@ -416,8 +557,8 @@ pub fn unlike(tracks: &[Value]) {
     // setki ocen naraz YouTube odrzuca, więc idą jedna po drugiej
     zp::rt::spawn(async move {
         for id in ids {
-            if let Err(e) = zp::innertube::rate_native(id, false).await {
-                zp::diag::warn(format!("[native] polubienie na koncie: {e}"));
+            if let Err(e) = zp::innertube::rate_native(id, like).await {
+                zp::diag::warn(format!("[app] like on the account: {e}"));
                 let key = if e.contains("session expired") {
                     "sessionExpired"
                 } else {
@@ -433,6 +574,35 @@ pub fn unlike(tracks: &[Value]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_computer_adds_and_removes_favorites() {
+        let song = |id: &str| serde_json::json!({ "id": id, "title": id });
+        let item = |id: &str, t: i64, dead: bool| -> zp::sync::Item {
+            ("fav".into(), id.into(), t, dead, song(id))
+        };
+        let mut list = vec![song("a"), song("b")];
+        let news = vec![item("a", 9, true), item("old", 1, false), item("new", 9, false), item("b", 9, false)];
+        assert_eq!(blend(&mut list, news).len(), 4);
+        let ids: Vec<&str> = list.iter().filter_map(|t| t["id"].as_str()).collect();
+        assert_eq!(ids, ["new", "b", "old"]);
+        let mut full = vec![song("x"); MAX];
+        assert!(blend(&mut full, vec![item("new", 9, false)]).is_empty());
+    }
+
+    #[test]
+    fn undo_puts_favorites_back_in_place() {
+        let songs = |s: &str| -> Vec<Value> { s.chars().map(|c| serde_json::json!({ "id": c.to_string() })).collect() };
+        let ids = |l: &[Value]| l.iter().filter_map(|t| t["id"].as_str()).collect::<String>();
+        let places = [(1, songs("b").remove(0)), (3, songs("d").remove(0))];
+        let mut list = songs("ace");
+        restore(&mut list, &songs("db"), &places);
+        assert_eq!(ids(&list), "abcde");
+        // „x” był polubiony tylko na koncie, a „b” ma już serce z powrotem
+        let mut list = songs("bac");
+        restore(&mut list, &songs("xd"), &places);
+        assert_eq!(ids(&list), "xbacd");
+    }
 
     #[test]
     fn entry_keeps_only_list_fields() {

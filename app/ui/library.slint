@@ -1,10 +1,14 @@
-// Biblioteka: LibraryView.tsx z kategoriami, listami (ResultList i CollectionView is-compact), kolekcjami i tagami.
+// Biblioteka: działy, listy, kolekcje i tagi.
 import { Theme } from "theme.slint";
+import { Bevel, SkinButton, SkinField } from "skin.slint";
+import { KeyArea, Press } from "press.slint";
+import { RowPress, Rows } from "rows.slint";
 import { Tr, Keys } from "shell.slint";
 import { Now } from "player.slint";
-import { Icon, Appear, Badge, PageScroll, PlayPill, GhostPill, Shimmer, NowBars } from "feed.slint";
+import { Icon, Appear, Badge, PageScroll, PlayPill, GhostPill, Shimmer, NowBars, CardView } from "feed.slint";
 import { KindBadge } from "results.slint";
 import { TrackCtx } from "menu.slint";
+import { DlgClose, WithTip } from "tip.slint";
 
 // chip kategorii albo tagu; położenie z zawijaniem (flex-wrap) liczy Rust z pomiaru napisu
 export struct LibChip {
@@ -20,6 +24,8 @@ export struct LibChip {
 // wiersz okna listy: y w treści listy i nagłówek sekcji nad nim
 export struct LibRow {
     index: int,
+    // miejsce karty w siatce; wiersz listy zaczyna się od lewej
+    x: length,
     y: length,
     head: string,
     id: string,
@@ -34,12 +40,12 @@ export struct LibRow {
     num: int,
     album: string,
     plays: string,
-    // bez „• X temu”, gdy okno ma do 1100 px (.own-plays-when)
+    // bez „• X temu”, gdy okno ma do 1100 px
     plays-n: string,
     time: string,
-    // czas z cyframi zamienionymi na 0: szerokość jak przy tabular-nums, kolumna albumu nie skacze
+    // czas z cyframi zamienionymi na 0: stała szerokość, więc kolumna albumu nie skacze
     time0: string,
-    // da się zaznaczyć (isTrackRow) i jest zaznaczony
+    // da się zaznaczyć i jest zaznaczony
     track: bool,
     picked: bool,
 }
@@ -60,7 +66,7 @@ export struct LibGroup {
 export global Lib {
     in property <[LibChip]> chips;
     in property <length> chips-h;
-    // podzakładki historii i wgranych (.library-chips-row.is-sub)
+    // podzakładki historii i wgranych
     in property <[LibChip]> subs;
     in property <length> subs-h;
     in property <string> banner;
@@ -77,9 +83,16 @@ export global Lib {
     in property <string> sort-label;
     in property <bool> desc;
     in property <[LibRow]> rows;
+    // wszystkich wierszy, bo `rows` to tylko okno wokół widoku
+    in property <int> count;
     in property <length> list-h;
+    // siatka okładek zamiast wierszy: czy zakładka ją ma, czy jest włączona i jak szeroka jest karta
+    in property <bool> can-grid;
+    in property <bool> grid;
+    in property <length> card-w;
+    callback toggle-grid();
     in property <bool> no-match;
-    // nagłówek listy utworów (CollectionView is-compact)
+    // nagłówek listy utworów
     in property <string> page-title;
     in property <string> page-meta;
     in property <image> page-cover;
@@ -104,12 +117,11 @@ export global Lib {
     in property <string> dl-format;
     in property <string> dl-copying;
     callback dl-menu(length, length, length, length);
-    // OwnShelves
     in property <[LibGroup]> groups;
     in property <[LibChip]> tags;
     in property <length> tags-h;
     in property <bool> shelves-empty;
-    // useSelection: liczba zaznaczonych, podpis i usuwanie tej listy
+    // liczba zaznaczonych, podpis i usuwanie tej listy
     in property <int> picked;
     in property <string> picked-label;
     in property <string> remove-label;
@@ -130,7 +142,7 @@ export global Lib {
     callback refresh();
     callback retry();
     callback sign-in();
-    // BrowserImport: przycisk w px okna (x, y, szerokość, wysokość) dla menu profili przeglądarek
+    // przycisk w px okna (x, y, szerokość, wysokość) dla menu profili przeglądarek
     callback browser-import(length, length, length, length);
     callback tile(string);
     callback new-collection();
@@ -142,9 +154,9 @@ export global Lib {
     callback add-picked(length, length, length, length);
     callback remove-picked();
     callback dl(string);
-    // 1: „Zarządzaj” i „Nowa playlista” (playlistTools), 2: wgrywanie plików na konto (UploadsBar)
+    // 1: „Zarządzaj” i „Nowa playlista”, 2: wgrywanie plików na konto
     in property <int> extra;
-    // UploadsBar: napis postępu (pusty = nic się nie wgrywa) i jego część 0..1
+    // napis postępu (pusty = nic się nie wgrywa) i jego część 0..1
     in property <string> up-text;
     in property <float> up-part;
     callback upload(bool);
@@ -152,14 +164,14 @@ export global Lib {
     in-out property <length> tools-h: 53px;
     callback manage();
     callback new-playlist();
-    // SmartPending: napis paska nad listą reguły i jego przycisk
+    // napis paska nad listą reguły i jego przycisk
     in property <string> notice;
     in property <string> notice-btn;
     in property <string> notice-hint;
     callback notice-clicked();
 }
 
-// TitledDialog: nowa kolekcja, zmiana nazwy albo usunięcie (PlaylistEditDialog), też folder paska
+// nowa kolekcja, zmiana nazwy albo usunięcie, też folder paska
 export global LibDlg {
     in property <bool> open;
     in property <string> title;
@@ -171,9 +183,7 @@ export global LibDlg {
     in property <bool> danger;
     in property <bool> busy;
     in property <string> failed;
-    // formularz CollectionDialog nie ma odstępu .np-modal-body między polem a przyciskami
-    in property <length> gap: 18px;
-    // ConfirmDialog: własny napis lewego przycisku, przycisk pośrodku i lista nowości (UpdateDialog)
+    // własny napis lewego przycisku, przycisk pośrodku i lista nowości
     in property <string> cancel;
     in property <string> other;
     in property <[string]> notes;
@@ -183,7 +193,6 @@ export global LibDlg {
     callback answer(int);
 }
 
-// .np-cancel-btn
 component DlgButton inherits Rectangle {
     in property <string> text;
     callback clicked();
@@ -193,7 +202,7 @@ component DlgButton inherits Rectangle {
     border-width: 1px;
     border-color: Theme.ink-a(0.14);
     background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: root.text;
     accessible-action-default => { root.clicked(); }
@@ -202,14 +211,16 @@ component DlgButton inherits Rectangle {
         font-size: 13px;
         font-weight: Theme.fw-bold;
         color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// .library-chip, na hover uniesiony o 1 px; .is-sub ma padding 5 px 14 px i 12 px
+// na hover uniesiony o 1 px; podzakładka jest mniejsza
 export component LibChipView inherits Rectangle {
     in property <string> text;
     in property <bool> active;
@@ -221,34 +232,45 @@ export component LibChipView inherits Rectangle {
     // padding 15 px i ramka 1 px; Biblioteka podaje szerokość z Rusta, Ustawienia biorą tę
     preferred-width: label.preferred-width + 2 * 15px + 2px;
     face := Rectangle {
-        property <length> lift: root.hover ? -1px : 0;
-        animate lift { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        property <length> lift: root.hover && Theme.lifts ? -1px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-out; }
         y: lift;
-        border-radius: self.height / 2;
-        background: root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
             : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%);
+            : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
-        border-color: root.active ? transparent : Theme.ink-a(0.1);
+        border-color: Theme.face(root.active ? transparent : Theme.ink-a(0.1));
         drop-shadow-offset-y: root.active ? 6px : 0;
         drop-shadow-blur: root.active ? 18px : 0;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.4 * Theme.shade) : transparent;
+        SkinButton {
+            hover: root.hover;
+            on: root.active;
+            radius: face.border-radius;
+        }
         label := Text {
-            x: 15px;
+            x: (parent.width - self.width) / 2;
             text: root.text;
             font-size: root.fs;
             font-weight: Theme.fw-bold;
-            color: root.active ? Theme.on-primary : Theme.ink-a(min(1, 0.9 + Theme.text-boost));
+            color: Theme.btn-ink(root.active ? Theme.on-primary : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.active);
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        accessible-role: tab;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.active;
+        label: root.text;
+        radius: min(Theme.pill, self.height / 2);
         clicked => { root.clicked(); }
     }
 }
 
-// .library-refresh-btn: pigułka ink 7%, ikona 14 px i 12 px pogrubione; margin-top 4 px z klasy
+// pigułka ink 7%, ikona 14 px i 12 px pogrubione
 component RefreshBtn inherits Rectangle {
     in property <string> text;
     in property <bool> icon: true;
@@ -259,11 +281,16 @@ component RefreshBtn inherits Rectangle {
     Rectangle {
         y: 4px;
         height: parent.height - 4px;
-        border-radius: self.height / 2;
-        background: root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07);
-        animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.hover ? Theme.ink-a(0.14) : Theme.ink-a(0.07));
+        animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
         border-width: 1px;
-        border-color: Theme.ink-a(0.16);
+        border-color: Theme.face(Theme.ink-a(0.16));
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
         if root.icon: Icon {
             x: 21px;
             y: (parent.height - self.height) / 2;
@@ -276,22 +303,26 @@ component RefreshBtn inherits Rectangle {
             text: root.text;
             font-size: 12px;
             font-weight: Theme.fw-bold;
-            color: root.hover ? Theme.text-primary : Theme.text-secondary;
-            animate color { duration: 200ms; }
+            color: Theme.btn-ink(root.hover ? Theme.text-primary : Theme.text-secondary, false);
+            animate color { duration: Theme.dur(200ms); }
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := Press {
+        label: root.text;
+        radius: min(Theme.pill, self.height / 2);
         y: 4px;
         height: parent.height - 4px;
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
 }
 
-// .np-cancel-btn w .library-view: padding 7 px 14 px, ikona i 6 px odstępu
+// padding 7 px 14 px, ikona i 6 px odstępu
 export component SmallBtn inherits Rectangle {
     in property <string> text;
+    // nazwa dla czytnika, gdy przycisk ma samą ikonę
+    in property <string> label;
+    in property <string> hint;
     in property <image> icon;
     in property <bool> has-icon;
     in property <length> icon-size: 15px;
@@ -303,10 +334,16 @@ export component SmallBtn inherits Rectangle {
     height: 7px + max(has-icon ? icon-size : 0, Theme.lh(13px)) + 7px + 2px;
     opacity: enabled ? 1 : 0.45;
     border-radius: 10px * Theme.round;
-    background: root.armed ? #ef444429 : root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    property <bool> skinned: Theme.skin != "" && !root.armed;
+    background: root.armed ? #ef444429 : Theme.face(root.hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
+    animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
     border-width: 1px;
-    border-color: root.armed ? #ef444480 : Theme.ink-a(0.14);
+    border-color: root.armed ? #ef444480 : Theme.face(Theme.ink-a(0.14));
+    if root.skinned: SkinButton {
+        hover: root.hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     if root.has-icon: Icon {
         x: 15px;
         y: (parent.height - self.height) / 2;
@@ -320,18 +357,24 @@ export component SmallBtn inherits Rectangle {
         text: root.text;
         font-size: 13px;
         font-weight: Theme.fw-bold;
-        color: root.armed ? Theme.danger : root.hover ? Theme.text-primary : Theme.text-secondary;
-        animate color { duration: 200ms; }
+        color: root.armed ? Theme.danger : Theme.btn-ink(root.hover ? Theme.text-primary : Theme.text-secondary, false);
+        animate color { duration: Theme.dur(200ms); }
         vertical-alignment: center;
     }
-    ta := TouchArea {
+    ta := Press {
+        label: root.text != "" ? root.text : root.label;
+        hint: root.hint;
+        radius: root.border-radius;
         enabled: root.enabled;
-        mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.text == "" ? root.label : "";
+        over: ta.has-hover || ta.focused;
     }
 }
 
-// .zen-select-trigger.settings-select: tło raised-2, wartość i strzałka 14 px na krańcach
+// tło raised-2, wartość i strzałka 14 px na krańcach
 export component SelectBtn inherits Rectangle {
     in property <string> text;
     in property <string> name;
@@ -339,9 +382,14 @@ export component SelectBtn inherits Rectangle {
     width: max(150px, 1px + 12px + label.preferred-width + 10px + 14px + 12px + 1px);
     height: 9px + Theme.lh(13px) + 9px + 2px;
     border-radius: 10px * Theme.round;
-    background: Theme.raised-2;
+    background: Theme.face(Theme.raised-2);
     border-width: 1px;
-    border-color: Theme.ink-a(0.12);
+    border-color: Theme.face(Theme.ink-a(0.12));
+    SkinButton {
+        hover: ta.has-hover;
+        pressed: ta.pressed;
+        radius: root.border-radius;
+    }
     label := Text {
         x: 13px;
         width: min(self.preferred-width, root.width - 26px - 14px - 10px);
@@ -359,39 +407,48 @@ export component SelectBtn inherits Rectangle {
         source: @image-url("icons/chevron-down.svg");
         colorize: Theme.text-primary.with-alpha(0.7);
     }
-    TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         accessible-role: combobox;
         accessible-label: root.name;
         accessible-value: root.text;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
     }
 }
 
-// .primary-action-btn.artist-action-btn.is-icon: kwadrat 44 px z ikoną 18 px
+// kwadrat 44 px z ikoną 18 px
 component IconPill inherits Rectangle {
     in property <image> icon;
+    in property <string> label;
     in property <bool> enabled: true;
     callback clicked(length, length, length, length);
     property <bool> hover: ta.has-hover && enabled;
-    property <length> lift: hover ? -2px : 0;
-    animate lift { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: hover && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     width: 44px;
     height: 44px;
     opacity: enabled ? 1 : 0.45;
     Rectangle {
         y: root.lift;
-        border-radius: self.height / 2;
-        background: root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%);
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(root.hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
-        border-color: Theme.ink-a(0.12);
-        drop-shadow-offset-y: root.hover ? 8px : 0;
-        drop-shadow-blur: root.hover ? 20px : 0;
-        drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
-        Rectangle {
+        border-color: Theme.face(Theme.ink-a(0.12));
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.4 * Theme.shade) : transparent;
+        SkinButton {
+            hover: root.hover;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        if Theme.skin == "": Rectangle {
             x: parent.border-radius;
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
@@ -404,16 +461,21 @@ component IconPill inherits Rectangle {
             colorize: Theme.text-primary;
         }
     }
-    ta := TouchArea {
+    ta := Press {
+        label: root.label;
+        radius: min(Theme.pill, self.height / 2);
         enabled: root.enabled;
-        mouse-cursor: pointer;
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// koło zaznaczenia [data-row][aria-pressed]::before i ptaszek ::after
+// koło zaznaczenia i ptaszek
 component PickMark inherits Rectangle {
     in property <bool> on;
     width: 20px;
@@ -429,7 +491,7 @@ component PickMark inherits Rectangle {
     }
 }
 
-// .library-newpl-btn: biała pigułka z ikoną, na hover 2 px w górę
+// biała pigułka z ikoną, na hover 2 px w górę
 component PrimaryBtn inherits Rectangle {
     in property <image> icon;
     in property <string> text;
@@ -438,31 +500,38 @@ component PrimaryBtn inherits Rectangle {
     height: 8px + Theme.lh(13px) + 8px;
     accessible-role: button;
     accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
     Rectangle {
-        y: ta.has-hover ? -2px : 0;
-        animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        border-radius: self.height / 2;
-        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+        y: ta.has-hover && Theme.lifts ? -2px : 0;
+        animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
+        border-radius: min(Theme.pill, self.height / 2);
+        background: Theme.face(@linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%));
         drop-shadow-offset-y: 8px;
         drop-shadow-blur: 22px;
-        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        drop-shadow-color: Theme.skin == "" ? #000000.with-alpha(0.45 * Theme.shade) : transparent;
+        SkinButton {
+            hover: ta.has-hover;
+            pressed: ta.pressed;
+            on: Theme.skin != "pixel";
+            radius: parent.border-radius;
+        }
         Icon {
             x: 18px;
             y: (parent.height - self.height) / 2;
             size: 15px;
             source: root.icon;
-            colorize: Theme.on-primary;
+            colorize: label.color;
         }
         label := Text {
             x: 18px + 15px + 7px;
             text: root.text;
             font-size: 13px;
             font-weight: Theme.fw-heavy;
-            color: Theme.on-primary;
+            color: Theme.btn-ink(Theme.on-primary, true);
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -522,18 +591,23 @@ component Extra inherits HorizontalLayout {
     }
 }
 
-// ListTools (.collection-tools): pole szukania do 340 px, kolejność i jej odwrócenie, tło --bg
-component ToolsBar inherits Rectangle {
-    // strona listy ma te przyciski już pod nagłówkiem
-    property <bool> has-extra: Lib.extra > 0 && Lib.mode != 2;
-    // obok przycisków ma zostać choć 160 px szukania
-    property <bool> split: has-extra && sel.x - 16px - extra.width - field.x < 160px;
-    height: 8px + 37px + 8px + (split ? extra.height + 8px : 0px);
-    init => { Lib.tools-h = self.height; }
-    changed height => { Lib.tools-h = self.height; }
+// ListTools: pole szukania do 340 px, kolejność i jej odwrócenie, tło --bg
+export component ListTools inherits Rectangle {
+    // Keys.find-in tej listy
+    in property <string> place;
+    in-out property <string> query;
+    in property <string> order;
+    in property <bool> desc;
+    // miejsce na przyciski między szukaniem a kolejnością
+    in property <length> reserve;
+    out property <length> sel-x: sel.x;
+    callback filter(string);
+    callback sort(length, length, length, length);
+    callback reverse();
+    height: 8px + 37px + 8px;
     property <int> find-rev: Keys.find-rev;
     changed find-rev => {
-        if Keys.find-in == "library" {
+        if Keys.find-in == root.place {
             input.focus();
             input.select-all();
         }
@@ -544,12 +618,17 @@ component ToolsBar inherits Rectangle {
     field := Rectangle {
         x: 14px;
         y: 8px;
-        width: max(0px, min(340px, (root.has-extra && !root.split ? extra.x : sel.x) - 8px - self.x));
+        // bez kolejności (kolejka) pole zajmuje całą szerokość
+        width: root.order == "" ? root.width - 28px : max(0px, min(340px, sel.x - root.reserve - 8px - self.x));
         height: 37px;
         border-radius: 10px * Theme.round;
         border-width: 1px;
-        border-color: root.focused ? Theme.accent-2 : Theme.ink-a(0.12);
-        background: Theme.ink-a(0.05);
+        border-color: Theme.face(root.focused ? Theme.accent-2 : Theme.ink-a(0.12));
+        background: Theme.face(Theme.ink-a(0.05));
+        SkinField {
+            focused: root.focused;
+            radius: parent.border-radius;
+        }
         TouchArea {
             mouse-cursor: text;
             clicked => { input.focus(); }
@@ -558,15 +637,21 @@ component ToolsBar inherits Rectangle {
             x: 13px;
             width: parent.width - 26px;
             height: parent.height;
-            text <=> Lib.query;
+            text <=> root.query;
             single-line: true;
             font-size: 13px;
             color: Theme.text-primary;
             selection-background-color: Theme.fade(Theme.accent-2, 0.4);
             vertical-alignment: center;
             accessible-label: Tr.get("libSearch", Tr.rev);
-            edited => { Lib.filter(self.text); }
+            edited => { root.filter(self.text); }
             key-pressed(e) => {
+                // jak type="search": pierwszy Escape czyści, drugi oddaje fokus
+                if e.text == Key.Escape && self.text != "" {
+                    self.text = "";
+                    root.filter("");
+                    return accept;
+                }
                 if e.text == Key.Escape {
                     self.clear-focus();
                     Keys.home-rev += 1;
@@ -575,7 +660,7 @@ component ToolsBar inherits Rectangle {
                 reject
             }
         }
-        if Lib.query == "": Text {
+        if root.query == "": Text {
             x: 13px;
             width: parent.width - 26px;
             height: parent.height;
@@ -586,33 +671,70 @@ component ToolsBar inherits Rectangle {
             overflow: elide;
         }
     }
-    extra := Extra {
-        visible: root.has-extra;
-        x: root.split ? root.width - 14px - self.width : sel.x - 8px - self.width;
-        y: root.split ? 53px : (root.height - self.height) / 2;
-        width: self.preferred-width;
-        height: self.preferred-height;
-    }
     sel := SelectBtn {
+        visible: root.order != "";
         x: rev.x - 8px - self.width;
         y: 8px;
-        text: Lib.sort-label;
+        text: root.order;
         name: Tr.get("libSort", Tr.rev);
-        clicked(x, y, w, h) => { Lib.sort(x, y, w, h); }
+        clicked(x, y, w, h) => { root.sort(x, y, w, h); }
     }
     rev := SmallBtn {
+        visible: root.order != "";
         x: root.width - 14px - self.width;
         y: (53px - self.height) / 2;
         has-icon: true;
         icon-size: 16px;
-        icon: Lib.desc ? @image-url("icons/arrow-down-wide-narrow.svg") : @image-url("icons/arrow-up-narrow-wide.svg");
-        accessible-role: button;
-        accessible-label: Tr.get("sortReverse", Tr.rev);
-        clicked => { Lib.reverse(); }
+        icon: root.desc ? @image-url("icons/arrow-down-wide-narrow.svg") : @image-url("icons/arrow-up-narrow-wide.svg");
+        label: Tr.get("sortReverse", Tr.rev);
+        clicked => { root.reverse(); }
     }
 }
 
-// wiersz ResultList (.search-result-row) z nagłówkiem sekcji (.library-section-title) nad pierwszym
+component ToolsBar inherits Rectangle {
+    // strona listy ma te przyciski już pod nagłówkiem
+    property <bool> has-extra: Lib.extra > 0 && Lib.mode != 2;
+    property <bool> has-grid: Lib.can-grid && Lib.mode == 1;
+    property <length> grid-w: has-grid ? as-grid.width + 8px : 0px;
+    // obok przycisków ma zostać choć 160 px szukania
+    property <bool> split: has-extra && tools.sel-x - 16px - grid-w - extra.width - 14px < 160px;
+    height: tools.height + (split ? extra.height + 8px : 0px);
+    init => { Lib.tools-h = self.height; }
+    changed height => { Lib.tools-h = self.height; }
+    // okładki siatki sięgają krawędzi paska, więc wystawałyby zza zaokrąglonych rogów
+    border-radius: Lib.grid && Lib.mode == 1 ? 0 : 12px * Theme.round;
+    background: Theme.bg;
+    tools := ListTools {
+        y: 0;
+        place: "library";
+        query <=> Lib.query;
+        order: Lib.sort-label;
+        desc: Lib.desc;
+        reserve: root.grid-w + (root.has-extra && !root.split ? extra.width + 8px : 0px);
+        filter(q) => { Lib.filter(q); }
+        sort(x, y, w, h) => { Lib.sort(x, y, w, h); }
+        reverse => { Lib.reverse(); }
+    }
+    as-grid := SmallBtn {
+        visible: root.has-grid;
+        x: tools.sel-x - 8px - self.width;
+        y: (tools.height - self.height) / 2;
+        has-icon: true;
+        icon-size: 16px;
+        icon: Lib.grid ? @image-url("icons/list.svg") : @image-url("icons/layout-grid.svg");
+        label: Tr.get(Lib.grid ? "viewList" : "viewGrid", Tr.rev);
+        clicked => { Lib.toggle-grid(); }
+    }
+    extra := Extra {
+        visible: root.has-extra;
+        x: root.split ? root.width - 14px - self.width : tools.sel-x - 8px - root.grid-w - self.width;
+        y: root.split ? 53px : (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
+    }
+}
+
+// wiersz wyniku z nagłówkiem sekcji nad pierwszym
 component SecRow inherits Rectangle {
     in property <LibRow> r;
     in property <bool> selecting;
@@ -636,11 +758,11 @@ component SecRow inherits Rectangle {
         y: root.head-h;
         height: 68px;
         x: root.hover && !root.r.picked ? 3px : 0;
-        animate x { duration: 160ms; }
+        animate x { duration: Theme.dur(160ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
         background: root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: 160ms; }
+        animate background { duration: Theme.dur(160ms); }
         art := Rectangle {
             x: 14px;
             y: 9px;
@@ -659,7 +781,7 @@ component SecRow inherits Rectangle {
             if !root.round && (!root.selecting || root.current): Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
-                animate opacity { duration: 160ms; }
+                animate opacity { duration: Theme.dur(160ms); }
                 if !root.current || root.hover: Icon {
                     size: 14px;
                     source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
@@ -715,26 +837,29 @@ component SecRow inherits Rectangle {
             on: root.r.picked;
         }
     }
-    property <bool> ctrl;
-    property <bool> shift;
-    ta := TouchArea {
+    ta := RowPress {
+        label: root.r.title + (root.r.sub == "" ? "" : ", " + root.r.sub);
         y: root.head-h;
         height: 68px;
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.ctrl = e.modifiers.control;
-                root.shift = e.modifiers.shift;
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                TrackCtx.open("library", root.r.index, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        place: "library";
+        index: root.r.index;
+        count: Lib.count;
+        margin: 72px;
+        selectable: root.r.track;
+        picked: root.r.picked;
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+        enter => {
+            if root.r.track && root.selecting {
+                Lib.select(root.r.index, false, false);
+            } else {
+                Lib.open(root.r.index, false);
             }
         }
         clicked => {
-            if root.r.track && (root.selecting || root.ctrl || root.shift) {
-                Lib.select(root.r.index, root.ctrl, root.shift);
+            if root.r.track && (root.selecting || self.ctrl || self.shift) {
+                Lib.select(root.r.index, self.ctrl, self.shift);
             } else {
-                // klik w nakładkę okładki odtwarza od razu (hitsPlayIcon)
+                // klik w nakładkę okładki odtwarza od razu
                 Lib.open(root.r.index, !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
                     && self.mouse-y >= art.y && self.mouse-y < art.y + art.height);
             }
@@ -742,7 +867,42 @@ component SecRow inherits Rectangle {
     }
 }
 
-// .collection-row: numer (3ch), okładka 44 px, tytuł z wykonawcą, album (30%), odsłuchy i czas
+// karta siatki Biblioteki; tytuł sekcji stoi nad pierwszą z nich
+component SecCard inherits Rectangle {
+    in property <LibRow> r;
+    in property <length> title-w;
+    width: Lib.card-w;
+    height: card.height;
+    if root.r.head != "": Text {
+        x: 14px;
+        y: -32px;
+        width: root.title-w;
+        text: root.r.head;
+        font-size: 17px;
+        font-weight: Theme.fw-black;
+        letter-spacing: -0.3px;
+        color: Theme.text-primary;
+        overflow: elide;
+    }
+    card := CardView {
+        x: 0;
+        y: 0;
+        thumb: Lib.card-w - 20px;
+        card: {
+            id: root.r.id,
+            title: root.r.title,
+            sub: root.r.sub,
+            explicit: root.r.explicit,
+            cover: root.r.cover,
+            has-cover: root.r.has-cover,
+            round: root.r.kind == "artist" || root.r.kind == "profile",
+        };
+        clicked(play) => { Lib.open(root.r.index, play); }
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+    }
+}
+
+// numer (3ch), okładka 44 px, tytuł z wykonawcą, album (30%), odsłuchy i czas
 component TrackRow inherits Rectangle {
     in property <LibRow> r;
     in property <bool> selecting;
@@ -754,7 +914,7 @@ component TrackRow inherits Rectangle {
     height: 7px + 44px + 7px;
     border-radius: 10px * Theme.round;
     background: r.picked ? Theme.accent-1.with-alpha(0.18) : hover ? Theme.ink-a(0.07) : transparent;
-    animate background { duration: 160ms; }
+    animate background { duration: Theme.dur(160ms); }
     property <length> inner: root.width - 28px;
     property <length> plays-w: Lib.own-col && root.r.kind == "track" ? (root.roomy ? 124px : 34px) : 0;
     property <length> time-w: time0.preferred-width;
@@ -808,7 +968,7 @@ component TrackRow inherits Rectangle {
     property <length> tail: (root.wide ? root.album-w + 14px : 0) + (root.plays-w > 0 ? root.plays-w + 14px : 0) + (root.r.time != "" ? root.time-w + 14px : 0);
     VerticalLayout {
         x: art.x + art.width + 14px;
-        width: max(0, root.width - 14px - root.tail - self.x);
+        width: max(0, root.width - 14px - root.tail - self.x - (root.tail > 0 ? 14px : 0));
         alignment: center;
         spacing: 3px;
         Text {
@@ -870,31 +1030,35 @@ component TrackRow inherits Rectangle {
         y: (parent.height - self.height) / 2;
         on: root.r.picked;
     }
-    property <bool> ctrl;
-    property <bool> shift;
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.ctrl = e.modifiers.control;
-                root.shift = e.modifiers.shift;
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                TrackCtx.open("library", root.r.index, 0, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    ta := RowPress {
+        label: root.r.title + (root.r.sub == "" ? "" : ", " + root.r.sub);
+        radius: parent.border-radius;
+        place: "library";
+        index: root.r.index;
+        count: Lib.count;
+        margin: 72px;
+        selectable: root.r.track;
+        picked: root.r.picked;
+        menu(x, y) => { TrackCtx.open("library", root.r.index, 0, x, y); }
+        enter => {
+            if root.r.track && root.selecting {
+                Lib.select(root.r.index, false, false);
+            } else {
+                Lib.open(root.r.index, false);
             }
         }
         clicked => {
-            if root.r.track && (root.selecting || root.ctrl || root.shift) {
-                Lib.select(root.r.index, root.ctrl, root.shift);
+            if root.r.track && (root.selecting || self.ctrl || self.shift) {
+                Lib.select(root.r.index, self.ctrl, self.shift);
             } else {
-                // numer grającego utworu działa jak start i pauza (toggleNowPlaying)
+                // numer grającego utworu działa jak start i pauza
                 Lib.open(root.r.index, root.current && self.mouse-x >= num.x && self.mouse-x < num.x + num.width);
             }
         }
     }
 }
 
-// LibrarySkeleton: 8 wierszy z okładką 48 px i dwiema liniami, odstęp 12 px
+// 8 wierszy z okładką 48 px i dwiema liniami, odstęp 12 px
 component LibSkeleton inherits Rectangle {
     height: 16px + 8 * 48px + 7 * 12px + 16px;
     for i in 8: Rectangle {
@@ -922,7 +1086,7 @@ component LibSkeleton inherits Rectangle {
     }
 }
 
-// .library-empty-view: tytuł, opis do 360 px (line-height 1,6), „Zaloguj się” i dwa przyciski pod spodem
+// tytuł, opis do 360 px (line-height 1,6), „Zaloguj się” i dwa przyciski pod spodem
 component Hello inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
@@ -957,27 +1121,34 @@ component Hello inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             padding-top: 8px;
-            // .library-signin-btn: biała pigułka, na hover krycie 0,88 i 2 px w górę
+            // biała pigułka, na hover krycie 0,88 i 2 px w górę
             Rectangle {
                 width: sign.preferred-width + 64px;
                 height: 12px + Theme.lh(14px) + 12px;
                 property <bool> hover: sign-ta.has-hover;
                 Rectangle {
-                    y: parent.hover ? -2px : 0;
-                    animate y { duration: 200ms; }
+                    y: parent.hover && Theme.lifts ? -2px : 0;
+                    animate y { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
                     opacity: parent.hover ? 0.88 : 1;
-                    animate opacity { duration: 200ms; }
-                    border-radius: self.height / 2;
-                    background: Theme.primary;
+                    animate opacity { duration: Theme.dur(200ms); }
+                    border-radius: min(Theme.pill, self.height / 2);
+                    background: Theme.face(Theme.primary);
+                    SkinButton {
+                        hover: sign-ta.has-hover;
+                        pressed: sign-ta.pressed;
+                        on: Theme.skin != "pixel";
+                        radius: parent.border-radius;
+                    }
                     sign := Text {
                         text: Tr.get("signIn", Tr.rev);
                         font-size: 14px;
                         font-weight: Theme.fw-heavy;
-                        color: Theme.on-primary;
+                        color: Theme.btn-ink(Theme.on-primary, true);
                     }
                 }
-                sign-ta := TouchArea {
-                    mouse-cursor: pointer;
+                sign-ta := Press {
+                    label: sign.text;
+                    radius: min(Theme.pill, self.height / 2);
                     clicked => { Lib.sign-in(); }
                 }
             }
@@ -999,8 +1170,8 @@ component Hello inherits Rectangle {
     }
 }
 
-// DownloadsBar (.library-bar): folder, ustawienia, a przy plikach kasowanie wszystkiego
-component DownloadsBar inherits HorizontalLayout {
+// DownloadsBar: folder, ustawienia, a przy plikach kasowanie wszystkiego
+component DownloadsBar inherits FlexboxLayout {
     spacing: 8px;
     alignment: start;
     if Lib.dl-busy != "": Text {
@@ -1030,7 +1201,7 @@ component DownloadsBar inherits HorizontalLayout {
         enabled: Lib.dl-copying == "";
         clicked => { Lib.dl("copies"); }
     }
-    // ArmedButton: pierwszy klik uzbraja (czerwony z innym podpisem), drugi kasuje
+    // pierwszy klik uzbraja (czerwony z innym podpisem), drugi kasuje
     if Lib.dl-items: SmallBtn {
         text: Lib.dl-armed ? Tr.get("dlClearConfirm", Tr.rev) : Tr.get("dlClearAll", Tr.rev);
         armed: Lib.dl-armed;
@@ -1038,7 +1209,7 @@ component DownloadsBar inherits HorizontalLayout {
     }
 }
 
-// .empty-state-message pustej zakładki: tytuł, opis do 420 px i rząd .library-empty-actions
+// pusta zakładka: tytuł, opis do 420 px i rząd przycisków
 component EmptyMsg inherits Rectangle {
     preferred-height: col.preferred-height;
     property <bool> refresh: Lib.empty-refresh && Lib.up-text == "";
@@ -1077,9 +1248,12 @@ component EmptyMsg inherits Rectangle {
         }
         HorizontalLayout {
             alignment: center;
-            padding-top: 12px;
+            padding-top: Lib.page-downloads ? 22px : 12px;
             spacing: 10px;
-            if Lib.page-downloads: DownloadsBar { }
+            if Lib.page-downloads: DownloadsBar {
+                width: root.width - 80px;
+                alignment: center;
+            }
             // RefreshBtn ma 4 px pustego u góry, więc środki obu przycisków wychodzą na jednej linii
             if Lib.extra > 0: VerticalLayout {
                 padding-top: 4px;
@@ -1087,7 +1261,7 @@ component EmptyMsg inherits Rectangle {
                 Extra { }
             }
             if root.refresh && !root.narrow: RefreshBtn {
-                text: Tr.get("checkAgain", Tr.rev);
+                text: Tr.get("retry", Tr.rev);
                 clicked => { Lib.refresh(); }
             }
         }
@@ -1095,20 +1269,23 @@ component EmptyMsg inherits Rectangle {
             alignment: center;
             padding-top: 6px;
             RefreshBtn {
-                text: Tr.get("checkAgain", Tr.rev);
+                text: Tr.get("retry", Tr.rev);
                 clicked => { Lib.refresh(); }
             }
         }
     }
 }
 
-// .own-shelf: kafel kolekcji z ikoną 20 px w kolorze akcentu, nazwą i liczbą utworów
+// kafel kolekcji z ikoną 20 px w kolorze akcentu, nazwą i liczbą utworów
 component Tile inherits Rectangle {
     in property <LibTile> t;
+    in property <int> index;
+    in property <int> count;
     border-radius: 12px * Theme.round;
     border-width: 1px;
     border-color: Theme.ink-a(0.08);
     background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.04);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     Icon {
         x: 15px;
         y: (parent.height - self.height) / 2;
@@ -1134,15 +1311,19 @@ component Tile inherits Rectangle {
             overflow: elide;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := RowPress {
+        label: root.t.name;
+        radius: parent.border-radius;
+        index: root.index;
+        count: root.count;
+        enter => { self.clicked(); }
         clicked => { Lib.tile(root.t.view); }
     }
 }
 
-// OwnShelves: przyciski nowej kolekcji, kafle w grupach folderów (auto-fill od 220 px) i chipy tagów
+// przyciski nowej kolekcji, kafle w grupach folderów (od 220 px) i chipy tagów
 component Shelves inherits VerticalLayout {
-    HorizontalLayout {
+    FlexboxLayout {
         alignment: start;
         spacing: 8px;
         padding-bottom: 18px;
@@ -1165,7 +1346,7 @@ component Shelves inherits VerticalLayout {
             clicked => { Lib.import-m3u(); }
         }
     }
-    // .library-empty-list: padding 12 px 14 px
+    // padding 12 px 14 px
     if Lib.shelves-empty: HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
@@ -1181,8 +1362,6 @@ component Shelves inherits VerticalLayout {
     for g in Lib.groups: VerticalLayout {
         padding-bottom: 28px;
         if g.title != "": HorizontalLayout {
-            padding-left: 4px;
-            padding-right: 4px;
             Text {
                 height: 8px + Theme.lh(17px) + 10px;
                 text: g.title;
@@ -1196,7 +1375,7 @@ component Shelves inherits VerticalLayout {
         }
         grid := Rectangle {
             property <int> cols: max(1, floor((self.width + 10px) / 230px));
-            property <length> cell: (self.width - (cols - 1) * 10px) / cols;
+            property <length> cell: floor((self.width - (cols - 1) * 10px) / cols / 1phx) * 1phx;
             property <int> rows: ceil(g.tiles.length / cols);
             // wiersz z liczbą utworów jest wyższy, a siatka rozciąga sąsiadów do niego; sam „Wszystkie zapisane” nie ma jej
             property <length> row-h: 10px + 35px + 10px + 2px;
@@ -1204,6 +1383,8 @@ component Shelves inherits VerticalLayout {
                 ? 10px + 20px + 10px + 2px : row-h;
             height: rows == 0 ? 0 : first-h + (rows - 1) * (row-h + 10px);
             for t[i] in g.tiles: Tile {
+                index: i;
+                count: g.tiles.length;
                 property <int> r: floor(i / grid.cols);
                 x: mod(i, grid.cols) * (grid.cell + 10px);
                 y: r == 0 ? 0 : grid.first-h + 10px + (r - 1) * (grid.row-h + 10px);
@@ -1226,16 +1407,17 @@ component Shelves inherits VerticalLayout {
         }
         Rectangle {
             height: Lib.tags-h;
-            // .lib-chip: #tag i liczba w kolorze wyciszonym
+            // #tag i liczba w kolorze wyciszonym
             for c in Lib.tags: Rectangle {
                 x: c.x;
                 y: c.y;
                 width: c.w;
                 height: 4px + Theme.lh(12px) + 4px + 2px;
-                border-radius: self.height / 2;
+                border-radius: min(Theme.pill, self.height / 2);
                 border-width: 1px;
                 border-color: Theme.ink-a(0.12);
-                background: Theme.ink-a(0.04);
+                background: Theme.ink-a(tag-ta.has-hover ? 0.1 : 0.04);
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 HorizontalLayout {
                     padding-left: 11px;
                     spacing: 4px;
@@ -1252,8 +1434,9 @@ component Shelves inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                TouchArea {
-                    mouse-cursor: pointer;
+                tag-ta := Press {
+                    label: c.label + " " + c.count;
+                    radius: parent.border-radius;
                     clicked => { Lib.tile(c.id); }
                 }
             }
@@ -1261,7 +1444,7 @@ component Shelves inherits VerticalLayout {
     }
 }
 
-// nagłówek CollectionView is-compact: okładka 72 px, tytuł 24 px w jednej linii, opis i przyciski obok
+// zwarty nagłówek kolekcji: okładka 72 px, tytuł 24 px w jednej linii, opis i przyciski obok
 component PageHead inherits Rectangle {
     property <length> text-x: Lib.page-art ? 102px : 14px;
     // obok przycisków ma zostać choć 160 px tytułu, inaczej schodzą do drugiego wiersza
@@ -1281,12 +1464,12 @@ component PageHead inherits Rectangle {
             width: parent.width;
             height: parent.height;
         }
-        // coverSweep: pas ink 7% na 40% szerokości, póki okładka nie doszła
+        // pas ink 7% na 40% szerokości, póki okładka nie doszła
         if Lib.page-cover-wait: Rectangle {
             property <float> p: mod(animation-tick() / 1400ms, 1);
             property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
             width: parent.width * 40%;
-            // background-position od -70% do 170% przy tle szerokim na 40%
+            // błysk szeroki na 40% przechodzi od -70% do 170%
             x: parent.width * (-0.42 + 1.44 * e);
             background: @linear-gradient(90deg, Theme.ink-a(0) 0%, Theme.ink-a(0.07) 50%, Theme.ink-a(0) 100%);
         }
@@ -1309,27 +1492,24 @@ component PageHead inherits Rectangle {
             clicked => { Lib.play("shuffle"); }
         }
         IconPill {
-            icon: @image-url("icons/list-plus.svg");
+            icon: @image-url("icons/list-video.svg");
             enabled: Lib.page-empty == "";
-            accessible-role: button;
-            accessible-label: Tr.get("ctxAddToQueue", Tr.rev);
+            label: Tr.get("ctxAddToQueue", Tr.rev);
             clicked => { Lib.enqueue(); }
         }
         if Lib.can-download && Lib.dl-progress == "": IconPill {
             icon: @image-url("icons/download.svg");
-            accessible-role: button;
-            accessible-label: Tr.get("dlAll", Tr.rev);
+            label: Tr.get("dlAll", Tr.rev);
             clicked => { Lib.download(); }
         }
         if Lib.dl-progress != "": GhostPill {
-            icon: @image-url("icons/loader-circle.svg");
+            spin: true;
             text: Lib.dl-progress;
             clicked => { Lib.download(); }
         }
         IconPill {
             icon: @image-url("icons/ellipsis.svg");
-            accessible-role: button;
-            accessible-label: Tr.get("more", Tr.rev);
+            label: Tr.get("more", Tr.rev);
             clicked(x, y, w, h) => { Lib.more(x, y, w, h); }
         }
     }
@@ -1366,8 +1546,10 @@ component PageHead inherits Rectangle {
     }
 }
 
-// .selection-btn: 32 px wysokości, padding 0 10, ikona 14–16 i odstęp 6, tekst 12,5 px
+// 32 px wysokości, padding 0 10, ikona 14–16 i odstęp 6, tekst 12,5 px
 component SelBtn inherits Rectangle {
+    // nazwa dla czytnika, gdy przycisk ma samą ikonę
+    in property <string> tip;
     in property <image> icon;
     in property <bool> has-icon;
     in property <length> icon-size: 14px;
@@ -1378,6 +1560,7 @@ component SelBtn inherits Rectangle {
     height: 32px;
     border-radius: 9px * Theme.round;
     background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     if root.has-icon: Icon {
         x: 10px;
         y: (parent.height - self.height) / 2;
@@ -1393,11 +1576,16 @@ component SelBtn inherits Rectangle {
         color: root.danger ? Theme.danger : Theme.text-strong;
         vertical-alignment: center;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.label != "" ? root.label : root.tip;
+        radius: root.border-radius;
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
+    }
+    WithTip {
+        text: root.label == "" ? root.tip : "";
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -1410,6 +1598,17 @@ export component SelectionBar inherits Rectangle {
     callback enqueue();
     callback add(length, length, length, length);
     callback remove();
+    in property <length> max-w: 100000px;
+    // napisy trzech przycisków mierzone osobno: po zwinięciu do ikon szerokość rzędu już nic o nich nie mówi
+    property <length> words: queue-w.preferred-width + add-w.preferred-width + (remove-label == "" ? 0 : remove-w.preferred-width);
+    property <length> spare: row.preferred-width + 14px + (tight ? words : 0);
+    property <bool> tight;
+    changed spare => { self.tight = self.spare > self.max-w; }
+    changed max-w => { self.tight = self.spare > self.max-w; }
+    init => { self.tight = self.spare > self.max-w; }
+    queue-w := Text { visible: false; text: Tr.get("ctxAddToQueue", Tr.rev); font-size: 12.5px; }
+    add-w := Text { visible: false; text: Tr.get("ctxAddToPlaylist", Tr.rev); font-size: 12.5px; }
+    remove-w := Text { visible: false; text: root.remove-label; font-size: 12.5px; }
     width: row.preferred-width + 12px + 2px;
     height: 32px + 12px + 2px;
     border-radius: 14px * Theme.round;
@@ -1428,8 +1627,7 @@ export component SelectionBar inherits Rectangle {
             has-icon: true;
             icon: @image-url("icons/x.svg");
             icon-size: 16px;
-            accessible-role: button;
-            accessible-label: Tr.get("pmClearSelection", Tr.rev);
+            tip: Tr.get("pmClearSelection", Tr.rev);
             clicked => { root.unpick(); }
         }
         Rectangle {
@@ -1450,26 +1648,29 @@ export component SelectionBar inherits Rectangle {
         SelBtn {
             has-icon: true;
             icon: @image-url("icons/list-video.svg");
-            label: Tr.get("ctxAddToQueue", Tr.rev);
+            label: root.tight ? "" : Tr.get("ctxAddToQueue", Tr.rev);
+            tip: Tr.get("ctxAddToQueue", Tr.rev);
             clicked => { root.enqueue(); }
         }
         SelBtn {
             has-icon: true;
             icon: @image-url("icons/list-plus.svg");
-            label: Tr.get("ctxAddToPlaylist", Tr.rev);
+            label: root.tight ? "" : Tr.get("ctxAddToPlaylist", Tr.rev);
+            tip: Tr.get("ctxAddToPlaylist", Tr.rev);
             clicked(x, y, w, h) => { root.add(x, y, w, h); }
         }
         if root.remove-label != "": SelBtn {
             has-icon: true;
             icon: @image-url("icons/trash.svg");
-            label: root.remove-label;
+            label: root.tight ? "" : root.remove-label;
+            tip: root.remove-label;
             danger: true;
             clicked => { root.remove(); }
         }
     }
 }
 
-// .library-account-banner: ikona konta, opis i „Zaloguj się” przy prawej krawędzi
+// ikona konta, opis i „Zaloguj się” przy prawej krawędzi
 component AccountBanner inherits Rectangle {
     height: 14px + 40px + 14px + 2px;
     border-radius: 16px * Theme.round;
@@ -1500,7 +1701,7 @@ component AccountBanner inherits Rectangle {
     }
 }
 
-// .library-error-banner: czerwone tło 12%, tekst --danger-text i „Spróbuj ponownie”
+// czerwone tło 12%, tekst --danger-text i „Spróbuj ponownie”
 component ErrorBanner inherits Rectangle {
     height: max(msg.preferred-height, btn.height) + 28px + 2px;
     border-radius: 12px * Theme.round;
@@ -1519,7 +1720,7 @@ component ErrorBanner inherits Rectangle {
     btn := RefreshBtn {
         x: parent.width - 19px - self.width;
         y: (parent.height - self.height) / 2;
-        text: Tr.get("libraryRetry", Tr.rev);
+        text: Tr.get("retry", Tr.rev);
         clicked => { Lib.retry(); }
     }
 }
@@ -1528,7 +1729,7 @@ export component LibraryView inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
     property <length> view-top: scroll.absolute-position.y;
-    // szerokość 3ch dla numerów utworów (font-variant-numeric: tabular-nums)
+    // szerokość trzech cyfr dla numerów utworów
     property <length> num-w: probe.preferred-width;
     probe := Text {
         visible: false;
@@ -1539,7 +1740,8 @@ export component LibraryView inherits Rectangle {
     scroll := PageScroll {
         vw: root.vw;
         pad-top: 18px + 8px;
-        pad-bottom: 40px + 120px;
+        // samo powitanie jest wyśrodkowane w widoku, więc nie ma dokąd przewijać
+        pad-bottom: Lib.mode == 5 ? 0px : 40px + 120px;
         VerticalLayout {
             padding-left: scroll.gutter;
             padding-right: scroll.gutter;
@@ -1584,7 +1786,7 @@ export component LibraryView inherits Rectangle {
             }
             if Lib.mode == 4: EmptyMsg { }
             if Lib.mode == 3: Shelves { }
-            // LibrarySections: przyklejony pasek narzędzi, sekcje z tytułami i wiersze ResultList
+            // przyklejony pasek narzędzi, sekcje z tytułami i wiersze
             if Lib.mode == 1: Rectangle {
                 height: flow.preferred-height;
                 property <length> vis: root.view-top - list.absolute-position.y;
@@ -1592,7 +1794,7 @@ export component LibraryView inherits Rectangle {
                 changed vis => { Lib.scrolled(self.vis, scroll.view-h); }
                 flow := VerticalLayout {
                     slot := Rectangle { height: Lib.tools ? Lib.tools-h + 8px : 0; }
-                    // p.empty-state-message: tekst ciała strony (16 px), padding 100 px 40 px
+                    // tekst strony (16 px)
                     if Lib.no-match: Text {
                         height: 100px + Theme.lh(16px) + 100px;
                         text: Tr.get("noResults", Tr.rev);
@@ -1603,11 +1805,21 @@ export component LibraryView inherits Rectangle {
                     }
                     list := Rectangle {
                         height: Lib.list-h;
-                        for r in Lib.rows: SecRow {
-                            y: r.y;
-                            width: parent.width;
-                            r: r;
-                            selecting: Lib.picked > 0;
+                        if !Lib.grid: Rectangle {
+                            for r in Lib.rows: SecRow {
+                                y: r.y;
+                                width: parent.width;
+                                r: r;
+                                selecting: Lib.picked > 0;
+                            }
+                        }
+                        if Lib.grid: Rectangle {
+                            for r in Lib.rows: SecCard {
+                                x: r.x;
+                                y: r.y;
+                                r: r;
+                                title-w: parent.width - 8px;
+                            }
                         }
                     }
                 }
@@ -1650,9 +1862,7 @@ export component LibraryView inherits Rectangle {
                         }
                         SmallBtn {
                             text: Lib.notice-btn;
-                            accessible-role: button;
-                            accessible-label: Lib.notice-btn;
-                            accessible-description: Lib.notice-hint;
+                            hint: Lib.notice-hint;
                             clicked => { Lib.notice-clicked(); }
                         }
                     }
@@ -1702,7 +1912,7 @@ export component LibraryView inherits Rectangle {
                     width: parent.width;
                     y: clamp(root.view-top - parent.absolute-position.y, slot2.y + 12px, parent.height - self.height);
                 }
-                // zmiana kolejności lub szukania z głębi listy wraca do jej początku (scrollIntoView)
+                // zmiana kolejności lub szukania z głębi listy wraca do jej początku
                 property <int> list-rev: Lib.list-rev;
                 changed list-rev => {
                     if slot2.absolute-position.y < root.view-top {
@@ -1715,6 +1925,7 @@ export component LibraryView inherits Rectangle {
     if Lib.picked > 0: SelectionBar {
         x: (root.width - self.width) / 2;
         y: root.height - 18px - self.height;
+        max-w: root.width - 24px;
         label: Lib.picked-label;
         remove-label: Lib.remove-label;
         unpick => { Lib.unpick(); }
@@ -1723,7 +1934,7 @@ export component LibraryView inherits Rectangle {
         add(x, y, w, h) => { Lib.add-picked(x, y, w, h); }
         remove => { Lib.remove-picked(); }
     }
-    // Escape zdejmuje zaznaczenie, Ctrl+A zaznacza całą listę (clearSelection i selectAllRows w App)
+    // Escape zdejmuje zaznaczenie, Ctrl+A zaznacza całą listę
     keys := FocusScope {
         width: 0;
         height: 0;
@@ -1741,7 +1952,7 @@ export component LibraryView inherits Rectangle {
     }
     property <int> picked: Lib.picked;
     changed picked => {
-        if Lib.picked > 0 {
+        if Lib.picked > 0 && !Rows.on {
             keys.focus();
         }
     }
@@ -1749,14 +1960,15 @@ export component LibraryView inherits Rectangle {
     changed top-rev => { scroll.to-top(); }
 }
 
-// ModalOverlay z TitledDialog: przyciemnienie fadeIn 0,2 s i okno 480 px z fadeSlideUp
+// przyciemnienie 0,2 s i okno 480 px wjeżdżające z dołu
 export component LibDialogLayer inherits Rectangle {
     property <bool> shown;
     init => { shown = true; }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.fade-in(200ms); }
     TouchArea {
         clicked => { LibDlg.close(); }
+        scroll-event => { accept }
     }
     FocusScope {
         // domyślnie zjada klik, więc klik obok okna by go nie zamykał
@@ -1775,13 +1987,13 @@ export component LibDialogLayer inherits Rectangle {
         height: head.height + body.preferred-height;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
-        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        border-radius: 18px * Theme.round;
-        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: Theme.sheet-r;
+        background: Theme.sheet;
         border-width: 1px;
-        border-color: Theme.ink-a(0.1);
+        border-color: Theme.sheet-line;
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -1790,12 +2002,12 @@ export component LibDialogLayer inherits Rectangle {
         head := Rectangle {
             y: 0;
             height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
-            border-radius: 18px * Theme.round;
-            background: Theme.raised;
+            border-radius: Theme.sheet-r;
+            background: Theme.sheet-head;
             Rectangle {
                 y: parent.height / 2;
                 height: parent.height / 2;
-                background: Theme.raised;
+                background: Theme.sheet-head;
             }
             Rectangle {
                 y: parent.height - 1px;
@@ -1809,30 +2021,15 @@ export component LibDialogLayer inherits Rectangle {
                 text: LibDlg.title;
                 font-size: 18px;
                 font-weight: Theme.fw-heavy;
-                color: Theme.text-primary;
+                color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            // .modal-close-icon: na hover jaśniejszy i obrócony o 90°
-            Rectangle {
+            // na hover jaśniejszy i obrócony o 90°
+            DlgClose {
                 x: parent.width - 25px - 26px;
                 y: (parent.height - 1px - 26px) / 2;
-                width: 26px;
-                height: 26px;
-                Image {
-                    width: 26px;
-                    height: 26px;
-                    source: @image-url("icons/x.svg");
-                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
-                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-                }
-                x-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: Tr.get("winClose", Tr.rev);
-                    clicked => { LibDlg.close(); }
-                }
+                clicked => { LibDlg.close(); }
             }
         }
         body := VerticalLayout {
@@ -1842,7 +2039,7 @@ export component LibDialogLayer inherits Rectangle {
             padding-right: 25px;
             padding-top: 24px;
             padding-bottom: 32px;
-            spacing: LibDlg.gap;
+            spacing: 18px;
             if LibDlg.label != "": VerticalLayout {
                 spacing: 8px;
                 Text {
@@ -1885,7 +2082,7 @@ export component LibDialogLayer inherits Rectangle {
                     }
                 }
             }
-            // .update-notes-title i .update-notes: nagłówek i wypunktowane nowości
+            // nagłówek i wypunktowane nowości
             if LibDlg.notes.length > 0: VerticalLayout {
                 spacing: 6px;
                 Text {
@@ -1930,7 +2127,6 @@ export component LibDialogLayer inherits Rectangle {
                 line-height-factor: Theme.lhf(1.5);
                 wrap: word-wrap;
             }
-            // .np-error
             if LibDlg.failed != "": Rectangle {
                 height: err.preferred-height + 20px + 2px;
                 border-radius: 10px * Theme.round;
@@ -1960,12 +2156,12 @@ export component LibDialogLayer inherits Rectangle {
                     text: LibDlg.other;
                     clicked => { LibDlg.answer(2); }
                 }
-                // .np-create-btn, z .danger czerwony; wyłączony przy pustej nazwie
+                // usuwanie jest czerwone; wyłączony przy pustej nazwie
                 Rectangle {
                     property <bool> off: LibDlg.busy || (LibDlg.label != "" && LibDlg.value.is-empty);
                     property <bool> hover: ok-ta.has-hover && !self.off;
                     width: ok.preferred-width + 56px;
-                    height: 10px + Theme.lh(13px) + 10px;
+                    height: 10px + Theme.lh(13px) + 10px + 2px;
                     opacity: self.off ? 0.4 : 1;
                     accessible-role: button;
                     accessible-label: LibDlg.ok;
@@ -1973,7 +2169,7 @@ export component LibDialogLayer inherits Rectangle {
                     accessible-action-default => { LibDlg.submit(); }
                     Rectangle {
                         y: parent.hover ? -1px : 0;
-                        animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                        animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
                         border-radius: 10px * Theme.round;
                         background: LibDlg.danger ? #e5484d : @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
                         drop-shadow-offset-y: 8px;
@@ -1986,7 +2182,7 @@ export component LibDialogLayer inherits Rectangle {
                             color: LibDlg.danger ? #ffffff : Theme.on-primary;
                         }
                     }
-                    ok-ta := TouchArea {
+                    ok-ta := KeyArea {
                         enabled: !parent.off;
                         mouse-cursor: pointer;
                         clicked => { LibDlg.submit(); }
@@ -1994,5 +2190,6 @@ export component LibDialogLayer inherits Rectangle {
                 }
             }
         }
+        if Theme.skin == "pixel": Bevel { }
     }
 }

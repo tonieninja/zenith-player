@@ -1,0 +1,51 @@
+// Okładka lecąca z karty na stronę albumu i z paska do odtwarzacza; ruch i warstwę robi flight.rs.
+import { Theme } from "theme.slint";
+
+export global Fly {
+    // okładka jest w drodze, więc miejsce, w którym wyląduje, nie rysuje jej drugi raz
+    in property <bool> on;
+    // strona z miejscem lądowania już stoi i ma podać jego prostokąt
+    in property <bool> wait;
+    // obraz, prostokąt w oknie i strona, na którą prowadzi kliknięcie
+    callback take(image, length, length, length, length, string);
+    callback land(length, length, length, length, length);
+}
+
+// Leży w miejscu lądowania; prostokąt jest znany dopiero po ułożeniu strony, a nie w jej `init`.
+export component FlyLanding inherits Rectangle {
+    in property <length> radius;
+    Timer {
+        interval: 1ms;
+        running: Fly.wait;
+        triggered => {
+            Fly.land(root.absolute-position.x, root.absolute-position.y, root.width, root.height, root.radius);
+        }
+    }
+}
+
+// Mała okładka: następna wyłania się z poprzedniej, zamiast mrugnąć.
+export component Swap inherits Rectangle {
+    in property <image> source;
+    property <image> under;
+    property <image> over;
+    property <bool> up;
+    init => { under = source; }
+    changed source => {
+        if up { under = source; } else { over = source; }
+        up = !up;
+    }
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.under;
+        image-fit: ImageFit.cover;
+    }
+    Image {
+        width: 100%;
+        height: 100%;
+        source: root.over;
+        image-fit: ImageFit.cover;
+        opacity: root.up ? 1 : 0;
+        animate opacity { duration: Theme.dur(250ms); easing: Theme.ease-out; }
+    }
+}

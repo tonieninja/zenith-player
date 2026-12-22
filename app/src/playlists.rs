@@ -1,8 +1,8 @@
-// Menedżer playlist (PlaylistManager.tsx, usePlaylistManager.ts, api/playlistManager.ts).
+// Menedżer playlist.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Nav, Pm, PmList, PmTrack};
 use serde_json::{json, Value};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -86,7 +86,7 @@ struct State {
 }
 
 thread_local! {
-    static ST: RefCell<State> = RefCell::default();
+    static ST: Box<RefCell<State>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static TRACKS: Rc<VecModel<PmTrack>> = Rc::new(VecModel::default());
     static LISTS: Rc<VecModel<PmList>> = Rc::new(VecModel::default());
@@ -116,7 +116,7 @@ fn same(a: &str, b: &str) -> bool {
     plain(a) == plain(b)
 }
 
-/// isEditablePlaylist: polubione, „Do obejrzenia”, odcinki, radio i własne miksy Zenitha są tylko do odczytu.
+/// Polubione, „Do obejrzenia”, odcinki, radio i własne miksy Zenitha są tylko do odczytu.
 pub(crate) fn editable_id(id: &str) -> bool {
     let p = plain(id);
     !id.starts_with("mix:") && !p.is_empty() && !["LM", "WL", "SE", "LL"].contains(&p) && !p.starts_with("RD")
@@ -142,7 +142,7 @@ const COUNT_WORDS: [&str; 13] = [
     "iten",
 ];
 
-/// parseTrackCount: liczba przed słowem „utworów”, „songs” itd.; najwcześniejsza w napisie.
+/// Liczba przed słowem „utworów”, „songs” itd.; najwcześniejsza w napisie.
 fn track_count(sub: &str) -> Option<usize> {
     let low: Vec<char> = sub.to_lowercase().chars().collect();
     let text: String = low.iter().collect();
@@ -213,7 +213,7 @@ fn mark_owned(list: &mut [Summary], id: &str) {
     }
 }
 
-/// preserveOwned: listy rozpoznane wcześniej jako własne nie wracają do „zapisanych” po odświeżeniu.
+/// Listy rozpoznane wcześniej jako własne nie wracają do „zapisanych” po odświeżeniu.
 fn preserve_owned(mut fresh: Vec<Summary>, prev: Option<&[Summary]>, extra: &[String]) -> Vec<Summary> {
     let mut owned: HashSet<String> = extra.iter().map(|i| plain(i).to_string()).collect();
     for p in prev.unwrap_or_default() {
@@ -375,7 +375,7 @@ fn render(w: &AppWindow) {
                 }
             })
             .collect();
-        LISTS.with(|m| sync(m, lists));
+        LISTS.with(|m| crate::rows::sync(m, lists));
         pm.set_active(active.is_some());
         let Some(a) = active else {
             pm.set_count(0);
@@ -451,7 +451,7 @@ fn render(w: &AppWindow) {
                 }
             })
             .collect();
-        TRACKS.with(|m| sync(m, rows));
+        TRACKS.with(|m| crate::rows::sync(m, rows));
         let mut want = side_want(st);
         want.extend(track_want(st, &a, &mosaic));
         want
@@ -459,20 +459,6 @@ fn render(w: &AppWindow) {
     let px = |logical: f32| (logical * w.window().scale_factor()).round() as u32;
     for (url, size) in want {
         fetch(url, px(size));
-    }
-}
-
-// pozycje modelu zostają, zmieniają się tylko ich dane, więc Slint nie buduje widocznych wierszy od nowa
-fn sync<T: Clone + PartialEq + 'static>(m: &VecModel<T>, rows: Vec<T>) {
-    while m.row_count() > rows.len() {
-        m.remove(m.row_count() - 1);
-    }
-    for (i, r) in rows.into_iter().enumerate() {
-        if i >= m.row_count() {
-            m.push(r);
-        } else if m.row_data(i).as_ref() != Some(&r) {
-            m.set_row_data(i, r);
-        }
     }
 }
 
@@ -541,7 +527,7 @@ fn fetch(url: String, px: u32) {
         let Ok(bytes) = zp::cover_cache::get(crate::covers::cache_px(px), url.clone()).await else {
             return;
         };
-        let fitted = zp::rt::spawn_blocking(move || crate::covers::fit(&bytes, px, px, 1.0)).await;
+        let fitted = zp::rt::heavy(move || crate::covers::fit(&bytes, px, px, 1.0)).await;
         let Ok(Some(buf)) = fitted else { return };
         let _ = slint::invoke_from_event_loop(move || {
             if GEN.load(Ordering::Relaxed) != gen {
@@ -611,6 +597,7 @@ pub fn open_at(id: &str) {
 
 fn close(w: &AppWindow) {
     GEN.fetch_add(1, Ordering::Relaxed);
+    REQ.fetch_add(1, Ordering::Relaxed);
     crate::menu::close(w);
     w.global::<Pm>().set_open(false);
     // okładki i wpisy schodzą z pamięci razem z oknem
@@ -786,7 +773,7 @@ fn session_expired(e: &str) -> bool {
     e.contains("session expired")
 }
 
-/// run z usePlaylistManager: jedna operacja naraz, błąd kończy się toastem, wygasła sesja zamyka okno.
+/// Jedna operacja naraz, błąd kończy się toastem, wygasła sesja zamyka okno.
 fn run<T: Send + 'static>(
     fail: &'static str,
     fut: impl Future<Output = Result<T, String>> + Send + 'static,
@@ -796,7 +783,6 @@ fn run<T: Send + 'static>(
         return;
     }
     with_window(render);
-    let gen = GEN.load(Ordering::Relaxed);
     let task = zp::rt::spawn(fut);
     let _ = slint::spawn_local(async move {
         let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
@@ -808,14 +794,13 @@ fn run<T: Send + 'static>(
                     close(w);
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] playlist manager: {e}"));
+                    zp::diag::warn(format!("[app] playlist manager: {e}"));
                     toast::push(&tr(fail), Tone::Error);
                     render(w);
                 }
+                // zamknięty w międzyczasie menedżer też musi dać toast i odświeżyć pasek
                 Ok(v) => {
-                    if GEN.load(Ordering::Relaxed) == gen {
-                        done(w, v);
-                    }
+                    done(w, v);
                     render(w);
                 }
             });
@@ -823,7 +808,7 @@ fn run<T: Send + 'static>(
     });
 }
 
-/// ownPlaylist: lista z konta, edytowalna i założona przez to konto (classifyPlaylist === 'own').
+/// Lista z konta, edytowalna i założona przez to konto.
 pub(crate) fn own_list(id: &str) -> bool {
     let owner = crate::account::owner_name();
     crate::sidebar::user_lists().iter().any(|p| {
@@ -832,17 +817,19 @@ pub(crate) fn own_list(id: &str) -> bool {
     })
 }
 
-/// removeTracks: każde id tyle razy, ile podano, od początku listy; zwraca videoId faktycznie usuniętych.
-pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<Vec<String>, String> {
+/// Lista sprzed usunięcia i klucze usuniętych, dla `put_back`.
+pub(crate) type Before = (Vec<Slot>, HashSet<String>);
+
+/// Każde id tyle razy, ile podano, od początku listy; zwraca videoId faktycznie usuniętych.
+pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<(Vec<String>, Before), String> {
     let details = innertube::playlist_details_native(id.clone(), |_| {}).await?;
     let mut left: HashMap<String, usize> = HashMap::new();
     for v in &ids {
         *left.entry(v.clone()).or_default() += 1;
     }
-    let found: Vec<Value> = details["entries"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let all = details["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let found: Vec<Value> = all
+        .iter()
         .filter(|e| match left.get_mut(&s(e, "videoId")) {
             Some(n) if *n > 0 => {
                 *n -= 1;
@@ -852,7 +839,9 @@ pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<Vec<St
         })
         .cloned()
         .collect();
-    Ok(remove_entries(id, found).await?.iter().map(|e| s(e, "videoId")).collect())
+    let gone = remove_entries(id, found).await?;
+    let before = (slots(all), gone.iter().map(key_of).collect());
+    Ok((gone.iter().map(|e| s(e, "videoId")).collect(), before))
 }
 
 /// renamePlaylist (Some) albo deletePlaylist (None) listy z konta, z menu paska bocznego.
@@ -869,7 +858,7 @@ pub(crate) async fn rename_or_delete(id: String, name: Option<String>) -> Result
     }
 }
 
-/// joinPlaylist z linku zaproszenia; YouTube odmawia też komuś, kto już należy do listy.
+/// Dołącza z linku zaproszenia; YouTube odmawia też komuś, kto już należy do listy.
 pub(crate) async fn join(id: String, token: String) -> Result<Option<String>, String> {
     edit(id, vec![json!({ "action": "ACTION_JOIN_COLLABORATION", "joinCollaborationToken": token })]).await
 }
@@ -885,13 +874,24 @@ async fn edit(id: String, actions: Vec<Value>) -> Result<Option<String>, String>
     innertube::action_native("browse/edit_playlist".into(), body).await
 }
 
-// setki zmian w jednym zapytaniu YouTube potrafi odrzucić w całości
 pub(crate) async fn add_tracks(id: String, ids: Vec<String>) -> Result<(), String> {
+    add(id, ids, json!({ "action": "ACTION_ADD_VIDEO" })).await
+}
+
+/// „Cofnij” po usunięciu: druga kopia utworu bywa dalej na liście, a wtedy YouTube odrzuciłby zwykłe dodanie.
+async fn return_tracks(id: String, ids: Vec<String>) -> Result<(), String> {
+    add(id, ids, json!({ "action": "ACTION_ADD_VIDEO", "dedupeOption": "DEDUPE_OPTION_SKIP" })).await
+}
+
+// setki zmian w jednym zapytaniu YouTube potrafi odrzucić w całości
+async fn add(id: String, ids: Vec<String>, action: Value) -> Result<(), String> {
     for batch in ids.chunks(100) {
-        let actions = batch
-            .iter()
-            .map(|v| json!({ "action": "ACTION_ADD_VIDEO", "addedVideoId": v }))
-            .collect();
+        let one = |v: &String| {
+            let mut a = action.clone();
+            a["addedVideoId"] = json!(v);
+            a
+        };
+        let actions = batch.iter().map(one).collect();
         edit(id.clone(), actions).await?;
     }
     Ok(())
@@ -906,12 +906,12 @@ fn new_body(title: &str, description: &str, privacy: &str) -> Result<Value, Stri
     Ok(json!({ "title": name, "description": desc, "privacyStatus": privacy }))
 }
 
-/// createPlaylist: id bez utworów, żeby przenoszenie zapisało je przed dodawaniem.
+/// Id bez utworów, żeby przenoszenie zapisało je przed dodawaniem.
 pub(crate) async fn new_list(title: &str, description: &str, privacy: &str) -> Result<Option<String>, String> {
     innertube::action_native("playlist/create".into(), new_body(title, description, privacy)?).await
 }
 
-/// addMissingTracks: jeden utwór, który już jest na liście docelowej, sprawia, że YouTube odrzuca całą paczkę.
+/// Jeden utwór, który już jest na liście docelowej, sprawia, że YouTube odrzuca całą paczkę.
 pub(crate) async fn add_missing(id: String, ids: Vec<String>) -> Result<usize, String> {
     let have: HashSet<String> = innertube::playlist_details_native(id.clone(), |_| {}).await?["entries"]
         .as_array()
@@ -937,14 +937,13 @@ async fn create(title: String, description: String, ids: Vec<String>) -> Result<
     Ok(id)
 }
 
-fn changed(deleted: Option<&str>) {
+pub(crate) fn changed(deleted: Option<&str>) {
     crate::sidebar::load_user();
     crate::library::account_changed();
     if let Some(id) = deleted {
         with_window(|w| {
-            let nav = w.global::<Nav>();
-            if nav.get_tab().contains(plain(id)) {
-                nav.invoke_go("library".into());
+            if crate::shell::at().contains(plain(id)) {
+                w.global::<Nav>().invoke_go("library".into());
             }
         });
     }
@@ -1110,6 +1109,9 @@ fn create_new() {
         let id = if raw.starts_with("VL") { raw } else { format!("VL{raw}") };
         toast::push_for(&tr("pmCreated").replace("{name}", &name), Tone::Success, 1800);
         changed(None);
+        if !w.global::<Pm>().get_open() {
+            return;
+        }
         ST.with(|st| st.borrow_mut().busy = true);
         render(w);
         find_new(id, name, 0);
@@ -1226,7 +1228,7 @@ fn delete() {
             }
         });
         render(w);
-        toast::push(&tr("pmDeleted"), Tone::Success);
+        toast::push(&tr("playlistDeleted"), Tone::Success);
         changed(Some(&id));
     });
 }
@@ -1258,12 +1260,99 @@ fn selected_entries(st: &State) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+/// Wszystkie kopie poza pierwszą: ten sam film albo ta sama piosenka tej samej długości (audio i teledysk).
+fn duplicates(entries: &[Value]) -> HashSet<String> {
+    let (mut ids, mut songs, mut out) = (HashSet::new(), HashMap::<_, Vec<f64>>::new(), HashSet::new());
+    for e in entries {
+        let dur = e["durationSec"].as_f64().unwrap_or(0.0);
+        let song = (zp::artist_key(&s(e, "artist")), zp::title_key(&s(e, "title")));
+        // tytuł z samych znaków albo nawiasów daje pusty klucz, a brak długości nie odróżnia remiksu od oryginału
+        let known = !song.1.is_empty() && dur > 0.0;
+        let before = songs.entry(song).or_default();
+        let again = !ids.insert(s(e, "videoId")) || known && before.iter().any(|d| (d - dur).abs() <= 2.0);
+        if again {
+            out.insert(key_of(e));
+        } else if known {
+            before.push(dur);
+        }
+    }
+    out
+}
+
+/// Zaznacza duplikaty, więc usuwa je ten sam przycisk co każde inne zaznaczenie.
+fn find_duplicates(w: &AppWindow) {
+    let found = duplicates(&entries());
+    let text = match found.len() {
+        0 => tr("pmNoDuplicates"),
+        n => tr("pmDuplicates").replace("{n}", &n.to_string()),
+    };
+    ST.with(|st| st.borrow_mut().selected = found);
+    render(w);
+    toast::push(&text, Tone::Info);
+}
+
+/// Miejsce wpisu na liście i jego film: (setVideoId, videoId).
+pub(crate) type Slot = (String, String);
+
+fn slots(entries: &[Value]) -> Vec<Slot> {
+    entries.iter().map(|e| (s(e, "setVideoId"), s(e, "videoId"))).collect()
+}
+
+/// Przesunięcia, które stawiają dopisane na końcu utwory na dawnych miejscach; `gone` to usunięte setVideoId.
+fn back_moves(before: &[Slot], gone: &HashSet<String>, now: &[Slot]) -> Vec<Value> {
+    let old: HashSet<&String> = before.iter().map(|b| &b.0).filter(|x| !gone.contains(*x)).collect();
+    let mut fresh: HashMap<&String, Vec<&String>> = HashMap::new();
+    for (slot, video) in now.iter().filter(|n| !old.contains(&n.0)) {
+        fresh.entry(video).or_default().push(slot);
+    }
+    let (mut moves, mut next): (Vec<Value>, Option<&String>) = (Vec::new(), None);
+    for (slot, video) in before.iter().rev() {
+        let mut at = slot;
+        if gone.contains(slot) {
+            let Some(new) = fresh.get_mut(video).and_then(Vec::pop) else { continue };
+            at = new;
+            if let Some(n) = next {
+                moves.push(json!({ "action": "ACTION_MOVE_VIDEO_BEFORE", "setVideoId": at, "movedSetVideoIdSuccessor": n }));
+            }
+        }
+        next = Some(at);
+    }
+    moves
+}
+
+/// „Cofnij” po usunięciu: utwory wracają na koniec listy, a potem na swoje miejsca.
+pub(crate) async fn put_back(id: String, before: Vec<Slot>, gone: HashSet<String>) -> Result<(), String> {
+    let videos = before.iter().filter(|b| gone.contains(&b.0)).map(|b| b.1.clone()).collect();
+    return_tracks(id.clone(), videos).await?;
+    let now = innertube::playlist_details_native(id.clone(), |_| {}).await?;
+    let now = slots(now["entries"].as_array().map(Vec::as_slice).unwrap_or_default());
+    for part in back_moves(&before, &gone, &now).chunks(100) {
+        edit(id.clone(), part.to_vec()).await?;
+    }
+    Ok(())
+}
+
+fn undo_remove(id: String, before: Vec<Slot>, gone: HashSet<String>) {
+    let task = zp::rt::spawn(put_back(id.clone(), before, gone));
+    let _ = slint::spawn_local(async move {
+        if let Err(e) = task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            zp::diag::warn(format!("[app] playlist undo: {e}"));
+            toast::push(&tr("addToPlaylistFailed"), Tone::Error);
+        }
+        if is_active(&id) {
+            with_window(|w| open_list(w, id));
+        }
+        changed(None);
+    });
+}
+
 fn remove_selected() {
-    let Some((id, chosen)) = ST.with(|st| {
+    let Some((id, chosen, before)) = ST.with(|st| {
         let st = st.borrow();
         let a = active_summary(&st)?;
         let chosen = selected_entries(&st);
-        (!st.partial && st.details.is_some() && !chosen.is_empty()).then_some((a.id, chosen))
+        let before = slots(&st.details.as_ref()?.entries);
+        (!st.partial && !chosen.is_empty()).then_some((a.id, chosen, before))
     }) else {
         return;
     };
@@ -1288,7 +1377,8 @@ fn remove_selected() {
             st.selected.clear();
         });
         let label = crate::queue::tracks_label(gone.len());
-        toast::push(&tr("pmRemoved").replace("{count}", &label), Tone::Success);
+        let undo = move |_: &AppWindow| undo_remove(from.clone(), before.clone(), gone.clone());
+        toast::push_action(&tr("pmRemoved").replace("{count}", &label), Tone::Success, 6000, &tr("undo"), undo);
         changed(None);
     });
 }
@@ -1320,7 +1410,7 @@ fn add_selected_to(target: Summary) {
     });
 }
 
-/// moveAction: ACTION_MOVE_VIDEO_BEFORE z następcą na nowym miejscu; na koniec listy bez następcy.
+/// ACTION_MOVE_VIDEO_BEFORE z następcą na nowym miejscu; na koniec listy bez następcy.
 fn move_action(entries: &[Value], from: usize, to: usize) -> Option<Value> {
     if from == to || from >= entries.len() || to >= entries.len() {
         return None;
@@ -1411,7 +1501,7 @@ pub(crate) fn export_items() -> impl Iterator<Item = MenuItem> {
     })
 }
 
-/// exportPlaylist: utwory listy (`id` albo `videoId`) do pliku wskazanego w oknie systemu, poza wątkiem okna.
+/// Utwory listy (`id` albo `videoId`) do pliku wskazanego w oknie systemu, poza wątkiem okna.
 pub(crate) fn save_as(ext: &str, title: String, mut list: Vec<Value>) {
     for t in list.iter_mut().filter(|t| t["videoId"].is_null()) {
         t["videoId"] = t["id"].clone();
@@ -1629,7 +1719,7 @@ pub fn install(w: &AppWindow) {
     pm.on_delete(on(|w| {
         ST.with(|st| st.borrow_mut().confirm = true);
         let name = ST.with(|st| active_summary(&st.borrow()).map(|a| a.title).unwrap_or_default());
-        w.global::<Pm>().set_confirm_text(tr("pmDeleteConfirm").replace("{name}", &name).into());
+        w.global::<Pm>().set_confirm_text(tr("deletePlaylistConfirm").replace("{name}", &name).into());
         render(w);
     }));
     pm.on_confirm_yes(on(|_| delete()));
@@ -1639,6 +1729,7 @@ pub fn install(w: &AppWindow) {
     }));
     pm.on_save(on(save));
     pm.on_remove_selected(on(|_| remove_selected()));
+    pm.on_find_duplicates(on(find_duplicates));
     pm.on_clear_selection(on(|w| {
         ST.with(|st| st.borrow_mut().selected.clear());
         render(w);
@@ -1754,6 +1845,38 @@ mod tests {
         assert_eq!(classify("VLPL1", "Playlist • Ana Nowak", Some("ana nowak")), 1);
         assert_eq!(classify("VLPL1", "Playlist • Bob", Some("Ana")), 2);
         assert!(!editable_id("VLLM") && !editable_id("RDAMVM") && !editable_id("mix:1") && editable_id("VLPL1"));
+    }
+
+    #[test]
+    fn duplicates_are_copies_after_the_first() {
+        let e = |slot: &str, id: &str, title: &str, dur: f64| {
+            json!({ "videoId": id, "setVideoId": slot, "title": title, "artist": "Air", "durationSec": dur })
+        };
+        let list = [
+            e("1", "a", "Moon", 200.0),
+            e("2", "b", "Moon (Official Video)", 201.0),
+            e("3", "c", "Moon (Remix)", 340.0),
+            e("4", "a", "Moon", 200.0),
+            e("5", "d", "???", 200.0),
+            e("6", "e", "!!!", 200.0),
+        ];
+        assert_eq!(duplicates(&list), HashSet::from([key_of(&list[1]), key_of(&list[3])]));
+    }
+
+    #[test]
+    fn removed_tracks_go_back_to_their_places() {
+        let slot = |s: &str, v: &str| (s.to_string(), v.to_string());
+        let before = [slot("1", "a"), slot("2", "b"), slot("3", "a"), slot("4", "c"), slot("5", "d")];
+        let gone = HashSet::from(["1", "3", "5"].map(String::from));
+        let mut now = vec![slot("2", "b"), slot("4", "c"), slot("6", "a"), slot("7", "a"), slot("8", "d")];
+        for m in back_moves(&before, &gone, &now) {
+            let from = now.iter().position(|n| n.0 == m["setVideoId"].as_str().unwrap()).unwrap();
+            let moved = now.remove(from);
+            let to = now.iter().position(|n| n.0 == m["movedSetVideoIdSuccessor"].as_str().unwrap()).unwrap();
+            now.insert(to, moved);
+        }
+        let ids = |l: &[Slot]| l.iter().map(|x| x.1.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&now), ids(&before));
     }
 
     #[test]

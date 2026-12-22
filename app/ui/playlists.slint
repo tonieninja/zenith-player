@@ -1,13 +1,16 @@
-// PlaylistManager.tsx i PlaylistManager.css: lista playlist z lewej, edycja wybranej z prawej
+// Menedżer playlist: lista z lewej, edycja wybranej z prawej
 import { Theme } from "theme.slint";
+import { Bevel, SkinButton, SkinField } from "skin.slint";
+import { KeyArea, Press } from "press.slint";
 import { Tr } from "shell.slint";
 import { Icon, Shimmer } from "feed.slint";
+import { DlgClose, WithTip } from "tip.slint";
 
 export struct PmList {
     id: string,
     title: string,
     sub: string,
-    // 0 polubione, 1 własna, 2 zapisana, 3 od YouTube (PlaylistKind)
+    // 0 polubione, 1 własna, 2 zapisana, 3 od YouTube
     kind: int,
     cover: image,
     has-cover: bool,
@@ -71,7 +74,7 @@ export global Pm {
     in property <string> sel-label;
     in-out property <int> drag-from: -1;
     in-out property <int> drag-to: -1;
-    // .pm-dialog: potwierdzenie usunięcia playlisty
+    // potwierdzenie usunięcia playlisty
     in property <bool> confirm;
     in property <string> confirm-text;
     // zmiana przewija listę utworów na górę (nowa playlista)
@@ -94,6 +97,7 @@ export global Pm {
     callback menu(string, length, length, length, length);
     callback play-all();
     callback duplicate();
+    callback find-duplicates();
     callback delete();
     callback edited();
     callback save();
@@ -105,12 +109,15 @@ export global Pm {
     callback move(int, int);
 }
 
-// .pm-list i .pm-tracks z overflow-y: auto; pasek jak ::-webkit-scrollbar (8 px, kciuk 4 px, ink 14%, 28% na hover)
+// auto; pasek jak ::-webkit-scrollbar (8 px, kciuk 4 px, ink 14%, 28% na hover)
 export component PmScroll inherits Rectangle {
     in property <length> content-h;
     in property <int> rev;
     callback scrolled(length, length);
     changed rev => { fl.content-y = 0; }
+    public function show-at(y: length) {
+        fl.content-y = -max(0, min(y, fl.content-height - fl.height));
+    }
     fl := Flickable {
         width: root.width;
         height: root.height;
@@ -129,6 +136,7 @@ export component PmScroll inherits Rectangle {
         y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
         border-radius: 2px;
         background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         bar-ta := TouchArea {
             x: -2px;
             width: 8px;
@@ -147,7 +155,6 @@ export component PmScroll inherits Rectangle {
     }
 }
 
-// .pm-btn, .pm-btn-small, .pm-btn-accent, .pm-btn-danger
 export component PmButton inherits Rectangle {
     in property <string> text;
     in property <image> icon;
@@ -168,8 +175,15 @@ export component PmButton inherits Rectangle {
     preferred-width: row.preferred-width + 2px;
     border-radius: 9px * Theme.round;
     border-width: accent ? 0 : 1px;
-    border-color: danger ? #ff78784d : Theme.ink-a(0.12);
-    background: accent ? (hover ? Theme.primary : Theme.ink-a(0.92)) : hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    border-color: Theme.face(danger ? #ff78784d : Theme.ink-a(0.12));
+    background: Theme.face(accent ? (hover ? Theme.primary : Theme.primary-2) : hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05));
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    SkinButton {
+        hover: root.hover;
+        pressed: ta.pressed;
+        on: root.accent && Theme.skin != "pixel";
+        radius: root.border-radius;
+    }
     opacity: enabled ? 1 : 0.45;
     row := HorizontalLayout {
         padding-left: root.text == "" ? 0 : (root.small ? 10px : 12px);
@@ -187,7 +201,7 @@ export component PmButton inherits Rectangle {
             text: root.text;
             font-size: root.fs;
             font-weight: root.accent ? Theme.fw-semi : Theme.fw-medium;
-            color: root.accent ? Theme.on-primary : root.danger ? Theme.danger : Theme.text-strong;
+            color: root.danger ? Theme.danger : Theme.btn-ink(root.accent ? Theme.on-primary : Theme.text-strong, root.accent);
             vertical-alignment: center;
         }
         if root.chevron: Icon {
@@ -197,18 +211,25 @@ export component PmButton inherits Rectangle {
             colorize: Theme.text-muted;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.label != "" ? root.label : root.text;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
         clicked => {
             root.clicked(root.absolute-position.x, root.absolute-position.y, root.width, root.height);
         }
     }
+    WithTip {
+        text: root.text == "" ? root.label : "";
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// PmCover: okładka, mozaika z 4 okładek albo gradient z odcieniem z nazwy i ikoną
+// okładka, mozaika z 4 okładek albo gradient z odcieniem z nazwy i ikoną
 component PmCoverView inherits Rectangle {
     in property <image> src;
     in property <bool> has-src;
@@ -216,7 +237,7 @@ component PmCoverView inherits Rectangle {
     in property <float> hue;
     in property <bool> liked;
     in property <length> icon: 18px;
-    // .pm-cover-ph: tło pod okładką, zanim się wczyta; daje też cień okładce w nagłówku
+    // tło pod okładką, zanim się wczyta; daje też cień okładce w nagłówku
     background: Theme.ink-a(0.06);
     clip: true;
     if root.has-src: Image {
@@ -236,7 +257,7 @@ component PmCoverView inherits Rectangle {
         }
     }
     if !root.has-src && root.mosaic.length != 4: Rectangle {
-        // hsl(h 70% 58%) i hsl(h+48 65% 34%) z PmCover przeliczone na HSV
+        // dwa kolory z odcienia listy: h i h + 48°
         background: @linear-gradient(135deg, hsv(root.hue, 0.673, 0.874) 0%, hsv(mod(root.hue + 48, 360), 0.788, 0.561) 100%);
         border-width: 1px;
         border-color: #ffffff1f;
@@ -258,8 +279,9 @@ export component PmCheck inherits Rectangle {
     height: 16px;
     border-radius: 4px;
     border-width: on || part ? 0 : 1.5px;
-    border-color: Theme.ink-a(0.45);
+    border-color: Theme.ink-a(ta.has-hover ? 0.7 : 0.45);
     background: on || part ? Theme.accent-2 : transparent;
+    animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     if root.on: Icon {
         size: 12px;
         source: @image-url("icons/check.svg");
@@ -270,11 +292,14 @@ export component PmCheck inherits Rectangle {
         height: 2px;
         background: #ffffff;
     }
-    TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         accessible-role: checkbox;
+        accessible-checkable: true;
         accessible-checked: root.on;
         accessible-label: root.label;
+        accessible-action-default => { self.clicked(); }
         clicked => { root.toggled(); }
     }
 }
@@ -300,9 +325,13 @@ export component PmField inherits Rectangle {
         y: lbl.preferred-height + 4px;
         height: root.multi ? 7px + root.lines * Theme.lh(13.5px) + 7px + 2px : 7px + Theme.lh(13.5px) + 7px + 2px;
         border-radius: 8px * Theme.round;
-        background: Theme.ink-a(0.05);
+        background: Theme.face(Theme.ink-a(0.05));
         border-width: 1px;
-        border-color: input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1);
+        border-color: Theme.face(input.has-focus ? Theme.fade(Theme.accent-1, 0.55) : Theme.ink-a(0.1));
+        SkinField {
+            focused: input.has-focus;
+            radius: parent.border-radius;
+        }
         clip: true;
         input := TextInput {
             x: 10px;
@@ -329,13 +358,13 @@ export component PmField inherits Rectangle {
     }
 }
 
-// .pm-kind z kolorami .pm-kind-own i .pm-kind-liked
+// rodzaj listy: własna i polubione mają swoje kolory
 component KindTag inherits Rectangle {
     in property <int> kind;
     in property <string> text;
     width: t.preferred-width + 14px;
     height: t.preferred-height + 4px;
-    border-radius: self.height / 2;
+    border-radius: min(Theme.pill, self.height / 2);
     background: kind == 1 ? #78c8ff24 : kind == 0 ? #ff789624 : Theme.ink-a(0.06);
     t := Text {
         text: root.text.to-uppercase();
@@ -379,7 +408,6 @@ component Side inherits Rectangle {
     VerticalLayout {
         padding: 14px;
         spacing: 10px;
-        // .pm-search
         Rectangle {
             height: 36px;
             border-radius: 10px * Theme.round;
@@ -447,7 +475,7 @@ component Side inherits Rectangle {
                 clicked => { Pm.import(); }
             }
         }
-        // .pm-chips, zawijane jak flex-wrap
+        // chipy zawijane do następnego wiersza
         chips := Rectangle {
             property <[string]> names: [Tr.get("pmKindAll", Tr.rev), Tr.get("pmKindOwn", Tr.rev), Tr.get("pmKindSaved", Tr.rev),
                 Tr.get("pmKindLiked", Tr.rev), Tr.get("pmKindGenerated", Tr.rev)];
@@ -489,19 +517,29 @@ component Side inherits Rectangle {
                 y: chips.rs[i] * (chips.ch + 6px);
                 width: chips.ws[i];
                 height: chips.ch;
-                border-radius: self.height / 2;
+                border-radius: min(Theme.pill, self.height / 2);
                 border-width: on ? 0 : 1px;
-                border-color: Theme.ink-a(0.1);
-                background: on ? Theme.ink-a(0.92) : transparent;
+                border-color: Theme.face(Theme.ink-a(0.1));
+                background: Theme.face(on ? Theme.primary : Theme.ink-a(kind-ta.has-hover ? 0.08 : 0));
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                SkinButton {
+                    hover: kind-ta.has-hover;
+                    on: parent.on;
+                    radius: parent.border-radius;
+                }
                 Text {
                     text: name;
                     font-size: 12px;
-                    color: parent.on ? Theme.on-primary : Theme.ink-a(0.7 + Theme.text-boost);
+                    color: Theme.btn-ink(parent.on ? Theme.on-primary : Theme.ink-a(0.7 + Theme.text-boost), parent.on);
                 }
-                TouchArea {
+                kind-ta := KeyArea {
+                    radius: parent.border-radius;
                     mouse-cursor: pointer;
                     accessible-role: tab;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: parent.on;
                     accessible-label: name;
+                    accessible-action-default => { if self.enabled { self.clicked(); } }
                     clicked => { Pm.kind-pick(i); }
                 }
             }
@@ -555,11 +593,14 @@ component Side inherits Rectangle {
                             overflow: elide;
                         }
                     }
-                    ta := TouchArea {
+                    ta := KeyArea {
+                        radius: parent.border-radius;
                         enabled: !Pm.busy;
                         mouse-cursor: Pm.busy ? progress : pointer;
                         accessible-role: button;
                         accessible-label: p.title;
+                        accessible-enabled: !Pm.busy;
+                        accessible-action-default => { if self.enabled { self.clicked(); } }
                         clicked => { Pm.open-list(p.at); }
                     }
                 }
@@ -672,7 +713,7 @@ component Head inherits Rectangle {
     }
 }
 
-// .pm-actions: przyciski zawijane do kolejnych rzędów, „Usuń” dosunięty do prawej
+// przyciski zawijane do kolejnych rzędów, „Usuń” dosunięty do prawej
 component Actions inherits Rectangle {
     property <length> gap: 8px;
     property <length> w0: b0.preferred-width;
@@ -761,7 +802,7 @@ component Actions inherits Rectangle {
         x: root.x5;
         y: 10px + root.r5 * (32px + root.gap);
         text: Tr.get("pmExport", Tr.rev);
-        icon: @image-url("icons/download.svg");
+        icon: @image-url("icons/upload.svg");
         clicked(x, y, w, h) => { Pm.menu("export", x, y, w, h); }
     }
     b6 := PmButton {
@@ -829,6 +870,14 @@ component Selbar inherits Rectangle {
             has-icon: false;
             text: Tr.get("pmClearSelection", Tr.rev);
             clicked => { Pm.clear-selection(); }
+        }
+        if Pm.selected == 0 && Pm.editable && Pm.count > 1: PmButton {
+            y: (parent.height - self.height) / 2;
+            small: true;
+            text: Tr.get("pmFindDuplicates", Tr.rev);
+            icon: @image-url("icons/copy.svg");
+            enabled: !Pm.busy && !Pm.partial && Pm.state == 0;
+            clicked => { Pm.find-duplicates(); }
         }
         Rectangle { horizontal-stretch: 1; }
         if Pm.editable: Text {
@@ -987,11 +1036,14 @@ export component PlaylistsLayer inherits Rectangle {
     property <bool> narrow: root.width < 900px;
     init => { shown = true; }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.fade-in(200ms); }
     TouchArea {
         clicked => { Pm.dismiss(); }
+        scroll-event => { accept }
     }
     FocusScope {
+        // klik ma dojść do tła pod spodem, które zamyka okno
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Pm.dismiss();
@@ -1006,13 +1058,13 @@ export component PlaylistsLayer inherits Rectangle {
         height: root.narrow ? root.height : min(860px, root.height - 48px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
-        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        border-radius: root.narrow ? 0 : 18px * Theme.round;
-        background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: root.narrow ? 0 : Theme.sheet-r;
+        background: Theme.sheet;
         border-width: root.narrow ? 0 : 1px;
-        border-color: Theme.ink-a(0.1);
+        border-color: Theme.sheet-line;
         drop-shadow-offset-y: 40px;
         drop-shadow-blur: 100px;
         drop-shadow-color: #000000.with-alpha(0.85 * Theme.shade);
@@ -1021,6 +1073,7 @@ export component PlaylistsLayer inherits Rectangle {
         head := Rectangle {
             y: 0;
             height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            background: Theme.skin == "pixel" ? Theme.sheet-head : transparent;
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
@@ -1033,29 +1086,14 @@ export component PlaylistsLayer inherits Rectangle {
                 text: Tr.get("pmTitle", Tr.rev);
                 font-size: 18px;
                 font-weight: Theme.fw-heavy;
-                color: Theme.text-primary;
+                color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Rectangle {
+            DlgClose {
                 x: parent.width - 25px - 26px;
                 y: (parent.height - 1px - 26px) / 2;
-                width: 26px;
-                height: 26px;
-                Image {
-                    width: 26px;
-                    height: 26px;
-                    source: @image-url("icons/x.svg");
-                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
-                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-                }
-                x-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: Tr.get("winClose", Tr.rev);
-                    clicked => { Pm.close(); }
-                }
+                clicked => { Pm.close(); }
             }
         }
         property <length> side-w: root.narrow ? self.width : 360px;
@@ -1100,9 +1138,10 @@ export component PlaylistsLayer inherits Rectangle {
                     Text {
                         text: Tr.get("pmBack", Tr.rev);
                         font-size: 13px;
-                        color: Theme.ink-a(0.7 + Theme.text-boost);
-                        TouchArea {
-                            mouse-cursor: pointer;
+                        color: Theme.ink-a(min(1, (back-ta.has-hover ? 0.95 : 0.7) + Theme.text-boost));
+                        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                        back-ta := Press {
+                            label: Tr.get("pmBack", Tr.rev);
                             clicked => { Pm.back(); }
                         }
                     }
@@ -1119,6 +1158,7 @@ export component PlaylistsLayer inherits Rectangle {
                 }
             }
         }
+        if Theme.skin == "pixel": Bevel { }
     }
     if Pm.confirm: Rectangle {
         background: #00000099;
@@ -1126,6 +1166,7 @@ export component PlaylistsLayer inherits Rectangle {
             clicked => { Pm.confirm-no(); }
         }
         FocusScope {
+            focus-on-click: false;
             key-pressed(e) => {
                 if e.text == Key.Escape {
                     Pm.confirm-no();

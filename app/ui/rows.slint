@@ -1,0 +1,118 @@
+// Wiersz listy albo karta: klik z Ctrl i Shift, menu i fokus, który przenoszą strzałki (src/rows.rs).
+import { Theme } from "theme.slint";
+import { Keys } from "shell.slint";
+
+export global Rows {
+    // lista i numer wiersza, od którego liczą się strzałki: ostatnio kliknięty albo z fokusem
+    in-out property <string> place;
+    in-out property <int> at: -1;
+    // fokus klawiatury stoi na wierszu, więc zaznaczenie i zamknięte menu go nie zabierają
+    in-out property <bool> on;
+    // false, gdy ktoś pisze w polu: wiersz wracający po przewinięciu nie może mu zabrać klawiszy
+    callback free() -> bool;
+    // przycisk dopiero wciśnięty: utwór z tego wiersza zacznie się zaraz po puszczeniu
+    callback pressed(string, int, string);
+    // kursor wszedł na wiersz albo z niego zszedł
+    callback near(bool, string, int, string);
+}
+
+export component RowArea inherits TouchArea {
+    in property <length> radius: 8px * Theme.round;
+    // nazwa listy z numerowanymi wierszami; karty jej nie mają i pamiętają sam fokus
+    in property <string> place;
+    in property <int> index;
+    // id pozycji tam, gdzie lista nie ma nazwy, więc numer nic nie mówi
+    in property <string> song;
+    // tyle miejsca nad i pod wierszem odsłania przewijanie, bo brzeg listy zasłaniają przyklejone paski
+    in property <length> margin: 8px;
+    out property <bool> focused: keys.has-focus && (root.place == "" || root.here);
+    // modyfikatory z wciśnięcia, bo `clicked` ich nie podaje
+    out property <bool> ctrl;
+    out property <bool> shift;
+    // Enter i spacja; osobno, bo `clicked` patrzy na położenie wskaźnika
+    callback enter();
+    callback menu(length, length);
+    property <bool> here: Rows.on && root.place != "" && Rows.place == root.place && Rows.at == root.index;
+    // przewinięta lista daje ten sam numer innemu albo nowemu elementowi, a fokus idzie za numerem
+    changed here => {
+        if self.here && Rows.free() {
+            keys.focus();
+        }
+    }
+    init => {
+        if self.here && Rows.free() {
+            keys.focus();
+        }
+    }
+    mouse-cursor: pointer;
+    changed has-hover => { Rows.near(self.has-hover, self.place, self.index, self.song); }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down {
+            self.ctrl = e.modifiers.control;
+            self.shift = e.modifiers.shift;
+            Rows.place = self.place;
+            Rows.at = self.index;
+            // fokus zostałby na wierszu wskazanym strzałkami, a zamknięte menu oddałoby mu klawisze
+            if Rows.on {
+                Rows.on = false;
+                Keys.home-rev += 1;
+            }
+            if e.button == PointerEventButton.left && !self.ctrl && !self.shift {
+                Rows.pressed(self.place, self.index, self.song);
+            }
+        }
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+            self.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+    }
+    keys := FocusScope {
+        y: -root.margin;
+        height: root.height + 2 * root.margin;
+        focus-on-click: false;
+        focus-gained => {
+            Rows.place = root.place;
+            Rows.at = root.index;
+            Rows.on = true;
+        }
+        focus-lost => { Rows.on = false; }
+        key-pressed(e) => {
+            if !root.focused || e.modifiers.control || e.modifiers.alt || e.modifiers.meta {
+                return reject;
+            }
+            if e.text == Key.Return || e.text == " " {
+                root.enter();
+                return accept;
+            }
+            if e.text == Key.Menu || (e.text == Key.F10 && e.modifiers.shift) {
+                root.menu(root.absolute-position.x + min(80px, root.width / 2), root.absolute-position.y + root.height / 2);
+                return accept;
+            }
+            reject
+        }
+    }
+    if root.focused: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-width: 2px;
+        border-radius: root.radius + 2px;
+        border-color: Theme.accent-1;
+    }
+}
+
+// po `accessible-id` src/rows.rs znajduje wiersze, między którymi chodzą strzałki
+export component RowPress inherits RowArea {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> selectable;
+    in property <bool> picked;
+    accessible-role: list-item;
+    accessible-id: "row" + root.place;
+    accessible-label: root.label;
+    accessible-item-index: root.index;
+    accessible-item-count: root.count;
+    accessible-item-selectable: root.selectable;
+    accessible-item-selected: root.picked;
+    accessible-action-default => { root.enter(); }
+}

@@ -1,4 +1,4 @@
-// Okna list: nowa playlista na koncie (NewPlaylistDialog) i folder paska bocznego (FolderDialog).
+// Okna list: nowa playlista na koncie i folder paska bocznego.
 use crate::form::{self, field, Kind};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Form, FormField, MenuItem, Nav};
@@ -80,14 +80,12 @@ pub fn create(w: &AppWindow) {
                 crate::library::session_expired();
             }
             other => {
-                zp::diag::warn(format!("[native] nowa playlista: {other:?}"));
+                zp::diag::warn(format!("[app] new playlist: {other:?}"));
                 f.set_failed(tr("npError").into());
             }
         }
     });
 }
-
-// ---------- foldery ----------
 
 const NEW: &str = "__new";
 const FOLDER_NAME: usize = 80;

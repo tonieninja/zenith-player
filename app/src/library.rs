@@ -1,4 +1,4 @@
-// Biblioteka okna natywnego: LibraryView.tsx z useLibrary, useOpenedCollection, ListTools, OwnShelves i useSelection.
+// Biblioteka: działy, listy, kolekcje, półki z tego komputera i zaznaczanie.
 pub(crate) use crate::ago::tracks_label;
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
@@ -10,13 +10,14 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use unicode_normalization::UnicodeNormalization;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache};
 
 /// LIBRARY_CATEGORIES: id, klucz podpisu i czy bez konta znika.
-pub(crate) const CATS: [(&str, &str, bool); 13] = [
+pub(crate) const CATS: [(&str, &str, bool); 15] = [
     ("landing", "libAll", false),
     ("playlists", "libPlaylists", false),
     ("favorites", "favs", false),
@@ -29,35 +30,79 @@ pub(crate) const CATS: [(&str, &str, bool); 13] = [
     ("collections", "libCollectionsTags", false),
     ("downloads", "settingDownloads", false),
     ("local", "libLocal", false),
+    ("server", "ownServer", false),
     ("history", "libHistory", false),
+    ("spotify", "libSpotify", false),
 ];
+
+/// Zakładka pokazuje się z kontem YouTube, gdy go wymaga, a Spotify dopiero po połączeniu.
+pub(crate) fn has_cat(w: &AppWindow, id: &str, account: bool, authed: bool) -> bool {
+    (authed || !account) && (id != "spotify" || crate::spotify::ready(w))
+}
+
+/// Konto Spotify doszło albo znikło: zakładka razem z nim.
+pub fn spotify_changed(w: &AppWindow) {
+    let (open, here) = ST.with(|s| (s.borrow().open, s.borrow().cat == "spotify"));
+    match (open, here) {
+        (true, true) => load(w),
+        (true, false) => render(w),
+        _ => {}
+    }
+}
 
 const GUEST_KEY: &str = "zenith_guest_library";
 const SHELF_KEY: &str = "zenith.playlistFolders";
 const MAX_PINS: usize = 6;
-// wiersz ResultList 68 px, tytuł sekcji 8 + 22 + 10, odstęp sekcji 28; wiersz listy utworów 7 + 44 + 7
+// wiersz wyniku 68 px, tytuł sekcji 8 + 22 + 10, odstęp sekcji 28; wiersz listy utworów 7 + 44 + 7
 const SEC_ROW: f32 = 68.0;
 const SEC_HEAD: f32 = 40.0;
 const SEC_GAP: f32 = 28.0;
 const TRACK_ROW: f32 = 58.0;
-const OVERSCAN: f32 = 400.0;
 const KEEP: usize = 40;
-// loadShelfTracks i local_list: pierwszy ekran od razu, reszta jednym zapytaniem
+// siatka okładek: najmniejsza karta jak w Odkrywaj, a pod okładką po dwie linie tytułu i podpisu z odstępami CardView
+const CARD_W: f32 = 170.0;
+const CARD_TEXT: f32 = 102.0;
+const CARD_PAD: f32 = 10.0;
+const SORTS: [&str; 7] = ["order", "title", "artist", "album", "time", "plays", "recent"];
+// pierwszy ekran od razu, reszta jednym zapytaniem
 const FIRST_ROWS: u32 = 200;
 const LOCAL_PAGE: u32 = 5000;
+// albumy ponad ten limit znajduje tylko wyszukiwarka; przewijana lista z serwera, gdyby komuś zabrakło
+const SERVER_ALBUMS: usize = 5000;
 // tyle pierwszych pozycji sekcji zostaje w pamięci zakładki; resztę doczytuje tło
 const KEPT: usize = 300;
 // numer bieżącego wczytywania dla wątków roboczych; starsze odpowiedzi tylko kończą pracę
 static REQ: AtomicU64 = AtomicU64::new(0);
 
+/// Widok zakładki własnego serwera na jego rodzaj listy i klucz podpisu.
+fn server_view(cat: &str) -> Option<(&'static str, &'static str)> {
+    Some(match cat {
+        "server" => ("albums", "libAlbums"),
+        "serverArtists" => ("artists", "libArtists"),
+        "serverPlaylists" => ("playlists", "libPlaylists"),
+        "serverStarred" => ("starred", "favs"),
+        _ => return None,
+    })
+}
+
+/// Karty z plików na dysku obok listy utworów „Na tym komputerze”.
+fn local_view(cat: &str) -> Option<&'static str> {
+    match cat {
+        "localAlbums" => Some("albums"),
+        "localArtists" => Some("artists"),
+        _ => None,
+    }
+}
+
 fn is_own(cat: &str) -> bool {
     matches!(
         cat,
-        "favorites" | "collections" | "downloads" | "local" | "heard"
-    )
+        "favorites" | "collections" | "downloads" | "local" | "heard" | "spotify"
+    ) || server_view(cat).is_some()
+        || local_view(cat).is_some()
 }
 
-/// LIB_EMPTY_KEYS
+/// Klucze napisów pustych działów.
 fn empty_key(cat: &str) -> &'static str {
     match cat {
         "playlists" => "libEmptyPlaylists",
@@ -70,19 +115,21 @@ fn empty_key(cat: &str) -> &'static str {
         "uploads" | "uploadAlbums" => "libEmptyUploads",
         "collections" => "libLocalEmpty",
         "downloads" => "settingDownloadsDesc",
-        "local" => "libEmptyLocal",
+        "local" | "localAlbums" | "localArtists" => "libEmptyLocal",
+        "server" | "serverArtists" | "serverPlaylists" | "serverStarred" => "libEmptyServer",
         "history" | "heard" => "libEmptyHistory",
         _ => "libraryNoItems",
     }
 }
 
-/// TRACK_LISTS z useOpenedCollection: zakładki, które są jedną listą utworów.
+/// Zakładki, które są jedną listą utworów.
 fn track_list(cat: &str) -> Option<(&'static str, &'static str)> {
     match cat {
         "favorites" => Some(("__favorites", "favs")),
         "songs" => Some(("__songs", "libSongs")),
         "downloads" => Some(("__downloads", "settingDownloads")),
         "local" => Some(("__local", "libLocal")),
+        "serverStarred" => Some(("__server", "favs")),
         "uploads" => Some(("__uploads", "libUploads")),
         _ => None,
     }
@@ -93,15 +140,88 @@ struct ListView {
     query: String,
     by: &'static str,
     desc: bool,
+    grid: bool,
 }
 
-impl Default for ListView {
-    fn default() -> Self {
+impl ListView {
+    /// Kolejność i siatka z poprzedniego razu; szukanie żyje tylko do zamknięcia programu.
+    fn saved(list: &str) -> Self {
+        let was = crate::sorts::get(list);
         Self {
             query: String::new(),
-            by: "order",
-            desc: false,
+            by: SORTS.iter().copied().find(|b| *b == was.by).unwrap_or("order"),
+            desc: was.desc,
+            grid: was.grid,
         }
+    }
+}
+
+/// Zakładki z samymi okładkami do otwarcia; utwory zostają listą, bo siatka nie pokazuje czasu ani albumu.
+fn has_grid(cat: &str) -> bool {
+    matches!(
+        cat,
+        "playlists" | "albums" | "artists" | "subscriptions" | "uploadAlbums" | "spotify" | "localAlbums" | "localArtists"
+    ) || (server_view(cat).is_some() && cat != "serverStarred")
+}
+
+/// Utwór listy jako tekst JSON: `Value` zajmuje ok. 2,3 KB, tekst ok. 0,4 KB, a lista miewa 10 000 pozycji.
+/// Pola obok tekstu wystarczają do filtra i nagłówka, więc cała lista nie rozpakowuje się przy każdej literze.
+#[derive(Clone)]
+struct Packed {
+    text: Arc<str>,
+    find: Arc<str>,
+    secs: f64,
+    track: bool,
+    // utwór z YouTube, więc można go pobrać
+    yt: bool,
+}
+
+impl Packed {
+    fn of(t: &Value) -> Self {
+        let find = fold(&format!("{} {} {}", s(t, "title"), s(t, "artist"), s(t, "album")));
+        Packed {
+            text: t.to_string().into(),
+            find: find.into(),
+            secs: t["durationSec"].as_f64().unwrap_or(0.0),
+            track: t["type"] == "track",
+            yt: crate::playerview::video_id(t["id"].as_str().unwrap_or("")),
+        }
+    }
+
+    fn value(&self) -> Value {
+        serde_json::from_str(&self.text).unwrap_or_default()
+    }
+}
+
+fn values(items: &[Packed]) -> Vec<Value> {
+    items.iter().map(Packed::value).collect()
+}
+
+/// Po jednym utworze, bo drzewo z 10 000 to ponad 20 MB; None, gdy nikt już na tę listę nie patrzy.
+fn pack_each<T: serde::Serialize>(rows: Vec<T>, req: u64, to: fn(&Value) -> Value) -> Option<Vec<Packed>> {
+    let one = |r: T| {
+        let v = serde_json::to_value(r).unwrap_or_default();
+        (REQ.load(AtomicOrdering::Relaxed) == req).then(|| Packed::of(&to(&v)))
+    };
+    rows.into_iter().map(one).collect()
+}
+
+// krótsze listy zostają w `sections` jako Value, bo pakowanie oszczędza tam najwyżej 1 MB
+const PACK_FROM: usize = 500;
+
+/// Utwory jedynej długiej sekcji leżą między rysowaniami w `St::long`, a jej „items” jest puste.
+fn pack(st: &mut St) {
+    let [sec] = &mut st.sections[..] else { return };
+    if let Some(items) = sec["items"].as_array().filter(|i| i.len() >= PACK_FROM) {
+        st.long = items.iter().map(Packed::of).collect();
+        sec["items"].take();
+    }
+}
+
+fn unpack(st: &mut St) {
+    let long = std::mem::take(&mut st.long);
+    if let Some(sec) = st.sections.first_mut().filter(|_| !long.is_empty()) {
+        sec["items"] = values(&long).into();
     }
 }
 
@@ -110,24 +230,27 @@ struct St {
     cat: String,
     view: String,
     open: bool,
+    /// ostatnie wczytanie nic nie zmieniło
+    same: bool,
     authed: bool,
     expired: bool,
     loading: bool,
     error: String,
     sections: Vec<Value>,
+    long: Vec<Packed>,
     req: u64,
     likes: Vec<Value>,
     likes_at: Option<Instant>,
     collections: Vec<Value>,
     tags: Vec<Value>,
-    // useListView: wyszukiwanie i kolejność każdej listy zostają po powrocie
+    // wyszukiwanie i kolejność każdej listy zostają po powrocie
     views: HashMap<String, ListView>,
     list: String,
     // przeliczone przez render
     page: Option<(String, String)>,
-    // pełna posortowana lista tylko przy wyszukiwaniu; bez niego to te same utwory co `rows`
-    sorted: Vec<Value>,
-    rows: Vec<Value>,
+    // wszystkie utwory strony w kolejności źródła, tylko przy wyszukiwaniu; bez niego to te same co `rows`
+    all: Vec<Packed>,
+    rows: Vec<Packed>,
     owner: Vec<usize>,
     titles: Vec<String>,
     mixed: Vec<bool>,
@@ -141,19 +264,40 @@ struct St {
     window: (usize, usize),
     vis: (f32, f32),
     width: f32,
+    // siatka okładek: kolumny (0 to lista) i szerokość karty
+    cols: usize,
+    card_w: f32,
+    // rozmiar okładek w `thumbs`; w trakcie zmiany szerokości okna zostaje stary
+    px: u32,
+    resizing: bool,
     armed: u64,
     cover: String,
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::new(St { cat: "landing".into(), ..St::default() });
+    static ST: Box<RefCell<St>> = Box::new(RefCell::new(St { cat: "landing".into(), ..St::default() }));
     static ROWS: Rc<VecModel<LibRow>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
+    static SPARE: crate::rows::Spare = crate::rows::Spare::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
         f(&w);
+    }
+}
+
+impl St {
+    /// Wiersze widoku z zapasem; w siatce cały rząd ma to samo miejsce, a okno zaczyna się od jego pierwszej karty.
+    fn range(&self) -> (usize, usize) {
+        let ((top, h), spare) = (self.vis, SPARE.with(crate::rows::Spare::px));
+        let from = self.tops.partition_point(|&t| t <= top - spare - SEC_HEAD).saturating_sub(1);
+        let from = self.tops.get(from).map_or(from, |y| self.tops.partition_point(|t| t < y));
+        (from, self.tops.partition_point(|&t| t < top + h.max(800.0) + spare))
+    }
+
+    fn cover_url(&self, t: &Value) -> String {
+        covers::url(t, if self.cols > 0 { Size::Medium } else { Size::Small })
     }
 }
 
@@ -165,7 +309,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or("").to_string()
 }
 
-/// fold z utils/similar.ts: bez znaków diakrytycznych i wielkości liter; „ł” nie rozkłada się w NFD.
+/// Bez znaków diakrytycznych i wielkości liter; „ł” nie rozkłada się w NFD.
 pub fn fold(text: &str) -> String {
     text.nfd()
         .filter(|c| !unicode_normalization::char::is_combining_mark(*c))
@@ -180,20 +324,43 @@ enum Field {
     Num(f64),
 }
 
-fn field(t: &Value, by: &str) -> Option<Field> {
-    let text = |k: &str| Some(s(t, k)).filter(|v| !v.is_empty()).map(|v| Field::Text(crate::collate::key(&v)));
-    let num = |v: &Value| v.as_f64().filter(|n| *n != 0.0).map(Field::Num);
-    match by {
-        "title" | "artist" | "album" => text(by),
-        "time" => num(&t["durationSec"]),
-        "plays" => num(&t["own"]["plays"]),
-        "recent" => num(&t["own"]["last"]),
-        _ => None,
-    }
+/// Pola do kolejności, czytane z tekstu bez budowania drzewa całego utworu.
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Keys {
+    title: Option<String>,
+    artist: Option<String>,
+    album: Option<String>,
+    own: Option<Own>,
 }
 
-/// sortList: wiersze bez pola idą na koniec w obie strony; przy odsłuchach zwykła kolejność to największe.
-fn sort_list(mut items: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+struct Own {
+    plays: Option<f64>,
+    last: Option<f64>,
+}
+
+fn field(t: &Packed, by: &str) -> Option<Field> {
+    let num = |v: Option<f64>| v.filter(|n| *n != 0.0).map(Field::Num);
+    if by == "time" {
+        return num(Some(t.secs));
+    }
+    let k: Keys = serde_json::from_str(&t.text).unwrap_or_default();
+    let own = k.own.unwrap_or_default();
+    let text = match by {
+        "title" => k.title,
+        "artist" => k.artist,
+        "album" => k.album,
+        "plays" => return num(own.plays),
+        "recent" => return num(own.last),
+        _ => None,
+    };
+    text.filter(|v| !v.is_empty()).map(|v| Field::Text(crate::collate::key(&v)))
+}
+
+/// Wiersze bez pola idą na koniec w obie strony; przy odsłuchach zwykła kolejność to największe.
+fn sort_list(mut items: Vec<Packed>, by: &str, desc: bool) -> Vec<Packed> {
     if by == "order" {
         if desc {
             items.reverse();
@@ -201,7 +368,15 @@ fn sort_list(mut items: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
         return items;
     }
     let flip = desc != matches!(by, "plays" | "recent");
-    let mut out: Vec<_> = items.into_iter().map(|t| (field(&t, by), t)).collect();
+    let keys = |part: &[Packed]| part.iter().map(|t| field(t, by)).collect::<Vec<_>>();
+    // klucze 10 000 utworów to ok. 60 ms, a czeka na nie wątek okna
+    let part = items.len().div_ceil(4).max(1000);
+    let keys: Vec<_> = std::thread::scope(|s| {
+        let rest: Vec<_> = items.chunks(part).skip(1).map(|p| s.spawn(move || keys(p))).collect();
+        let first = keys(&items[..part.min(items.len())]);
+        first.into_iter().chain(rest.into_iter().flat_map(|p| p.join().expect("klucze sortowania"))).collect()
+    });
+    let mut out: Vec<_> = keys.into_iter().zip(items).collect();
     out.sort_by(|(x, _), (y, _)| match (x, y) {
         (None, None) => Ordering::Equal,
         (None, _) => Ordering::Greater,
@@ -222,25 +397,21 @@ fn sort_list(mut items: Vec<Value>, by: &str, desc: bool) -> Vec<Value> {
     out.into_iter().map(|(_, t)| t).collect()
 }
 
-/// filterList: każde słowo zapytania w tytule, wykonawcy albo albumie.
-fn filter_list(items: Vec<Value>, query: &str) -> Vec<Value> {
+/// Kolejność wykonawców według języka aplikacji; utwory jednego (także „feat.”) zostają albumami, jak przyszły.
+fn by_artist(mut items: Vec<Packed>) -> Vec<Packed> {
+    items.sort_by_cached_key(|t| {
+        let k: Keys = serde_json::from_str(&t.text).unwrap_or_default();
+        crate::collate::key(&zp::artist_key(&k.artist.unwrap_or_default()))
+    });
+    items
+}
+
+/// Każde słowo zapytania w tytule, wykonawcy albo albumie.
+fn filter_list(mut items: Vec<Packed>, query: &str) -> Vec<Packed> {
     let q = fold(query);
     let words: Vec<&str> = q.split_whitespace().collect();
-    if words.is_empty() {
-        return items;
-    }
+    items.retain(|t| words.iter().all(|w| t.find.contains(w)));
     items
-        .into_iter()
-        .filter(|t| {
-            let text = fold(&format!(
-                "{} {} {}",
-                s(t, "title"),
-                s(t, "artist"),
-                s(t, "album")
-            ));
-            words.iter().all(|w| text.contains(w))
-        })
-        .collect()
 }
 
 fn is_video(id: &str) -> bool {
@@ -250,7 +421,7 @@ fn is_video(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// isTrackRow: tylko utwory dają się zaznaczyć.
+/// Tylko utwory dają się zaznaczyć.
 pub(crate) fn is_track_row(t: &Value) -> bool {
     is_video(t["id"].as_str().unwrap_or("")) && t["type"].as_str().is_none_or(|k| k == "track")
 }
@@ -264,7 +435,7 @@ thread_local! {
     static SHELF: RefCell<Option<Value>> = const { RefCell::new(None) };
 }
 
-/// FolderState z paska: foldery, przypięcia, ukryte i własna kolejność playlist.
+/// Foldery, przypięcia, ukryte i własna kolejność playlist.
 pub fn shelf() -> Value {
     if let Some(v) = SHELF.with(|c| c.borrow().clone()) {
         return v;
@@ -279,8 +450,7 @@ pub fn shelf() -> Value {
 
 pub fn shelf_save(v: &Value) {
     SHELF.with(|c| *c.borrow_mut() = Some(v.clone()));
-    let body = v.to_string();
-    zp::rt::spawn_blocking(move || zp::prefs::put(SHELF_KEY, &body));
+    zp::prefs::put_later(SHELF_KEY, v.to_string());
 }
 
 fn has_id(list: &Value, id: &str) -> bool {
@@ -300,7 +470,7 @@ pub fn is_hidden(sh: &Value, id: &str) -> bool {
     has_id(&sh["hidden"], id)
 }
 
-/// togglePin; None, gdy przypiętych jest już komplet.
+/// None, gdy przypiętych jest już komplet.
 pub fn toggle_pin(sh: &Value, item: &Value) -> Option<Value> {
     let id = s(item, "id");
     let mut next = sh.clone();
@@ -320,7 +490,6 @@ pub fn toggle_pin(sh: &Value, item: &Value) -> Option<Value> {
     Some(next)
 }
 
-/// pinAndTell
 pub fn pin_and_tell(item: &Value) {
     match toggle_pin(&shelf(), item) {
         Some(next) => {
@@ -331,7 +500,7 @@ pub fn pin_and_tell(item: &Value) {
     }
 }
 
-/// arrangePlaylists: lista spoza własnej kolejności staje na górze.
+/// Lista spoza własnej kolejności staje na górze.
 fn arrange(sh: &Value, items: &[Value]) -> Vec<Value> {
     let Some(order) = sh["order"].as_array() else {
         return items.to_vec();
@@ -347,7 +516,7 @@ fn arrange(sh: &Value, items: &[Value]) -> Vec<Value> {
     out
 }
 
-/// arrangeLibrary: przypięte na górze, ukryte playlisty znikają; listy utworów zostają jak są.
+/// Przypięte na górze, ukryte playlisty znikają; listy utworów zostają jak są.
 fn arrange_library(sh: &Value, sections: &[Value], cat: &str) -> Vec<Value> {
     let pins = sh["pins"].as_array().cloned().unwrap_or_default();
     let quiet = pins.is_empty()
@@ -392,8 +561,8 @@ fn arrange_library(sh: &Value, sections: &[Value], cat: &str) -> Vec<Value> {
         .collect()
 }
 
-/// mergeFavoriteTracks: zapisane tutaj przed polubionymi na koncie, każdy utwór raz.
-fn merge_favorites(local: &[Value], account: &[Value]) -> Vec<Value> {
+/// Zapisane tutaj przed polubionymi na koncie, każdy utwór raz.
+pub(crate) fn merge_favorites(local: &[Value], account: &[Value]) -> Vec<Value> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for t in local.iter().chain(account) {
@@ -409,7 +578,7 @@ fn merge_favorites(local: &[Value], account: &[Value]) -> Vec<Value> {
     out
 }
 
-/// Zapisane bez konta (guestLibrary.ts), od ostatnio zapisanego.
+/// Zapisane bez konta, od ostatnio zapisanego.
 pub fn guest_saved() -> Vec<Value> {
     let all: Value = zp::prefs::value(GUEST_KEY)
         .and_then(|v| serde_json::from_str(&v).ok())
@@ -424,7 +593,7 @@ pub fn guest_saved() -> Vec<Value> {
     out
 }
 
-/// guestSections bez historii, która czyta bazę osobno.
+/// Sekcje gościa bez historii, która czyta bazę osobno.
 fn guest_sections(cat: &str, favorites: Vec<Value>) -> Vec<Value> {
     let all = guest_saved();
     let of = |kind: &str, title: String| {
@@ -451,18 +620,6 @@ fn guest_sections(cat: &str, favorites: Vec<Value>) -> Vec<Value> {
         .collect()
 }
 
-/// fmtTotal
-fn fmt_total(sec: f64) -> String {
-    let all = (sec / 60.0).round() as u64;
-    let (h, m) = (all / 60, all % 60);
-    if h > 0 {
-        format!("{h} h {m} min")
-    } else {
-        format!("{m} min")
-    }
-}
-
-/// formatBytes z offlineDownloads.ts
 pub fn format_bytes(n: u64) -> String {
     let f = n as f64;
     match n {
@@ -473,7 +630,7 @@ pub fn format_bytes(n: u64) -> String {
     }
 }
 
-/// entryToTrack: pobrany plik jako utwór listy.
+/// Pobrany plik jako utwór listy.
 pub fn download_track(d: &zp::DownloadMeta) -> Value {
     let mut t = json!({
         "id": d.id, "type": "track", "title": d.title, "artist": d.artist,
@@ -488,18 +645,26 @@ pub fn download_track(d: &zp::DownloadMeta) -> Value {
     t
 }
 
-/// Linia pod tytułem wiersza ResultList: wykonawca, odtworzenia i dopisek odcinka.
+/// Linia pod tytułem wiersza: wykonawca, odtworzenia i dopisek odcinka.
 fn subtitle(t: &Value) -> String {
     let mut out = s(t, "artist");
+    // YouTube podaje „wykonawca • album” jednym tekstem, a album ma w wierszu własną kolumnę
+    if let Some(n) = t["album"].as_str().and_then(|a| out.strip_suffix(a)?.strip_suffix(" • ")).map(str::len) {
+        out.truncate(n);
+    }
     let plays = s(t, "playCount");
     if !plays.is_empty() {
         out.push_str(" • ");
         out.push_str(&plays);
     }
+    if let Some(at) = t["heardAt"].as_i64() {
+        out.push_str(" • ");
+        out.push_str(&crate::ago::ago(at));
+    }
     out + &crate::episode::note(t, false)
 }
 
-/// trackTypeLabel wielkimi literami jak plakietka w CSS.
+/// Rodzaj utworu wielkimi literami, bo tak wygląda plakietka.
 fn type_label(t: &Value) -> String {
     let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
         (true, _) => "typeEpisode",
@@ -517,6 +682,19 @@ fn collection_of(view: &str) -> Option<i64> {
     view.strip_prefix("lib:")?.parse().ok()
 }
 
+/// Wszystkie utwory własnej kolekcji `lib:ID`; None, gdy już jej nie ma.
+pub async fn tracks_of(view: &str) -> Option<Vec<Value>> {
+    let id = collection_of(view)?;
+    let read = move || {
+        let all = serde_json::to_value(zp::lib_collections().ok()?).ok()?;
+        all.as_array()?.iter().find(|c| c["id"] == id)?;
+        let q = zp::LibQuery { collection: Some(id), tag: None, limit: None };
+        serde_json::to_value(zp::lib_query(q).ok()?).ok()
+    };
+    let rows = zp::rt::spawn_blocking(read).await.ok()??;
+    Some(rows.as_array()?.iter().map(lib_track).collect())
+}
+
 fn tag_of(view: &str) -> Option<&str> {
     view.strip_prefix("tag:")
 }
@@ -526,7 +704,7 @@ fn own_collection(st: &St) -> Option<Value> {
     st.collections.iter().find(|c| c["id"] == id).cloned()
 }
 
-/// libraryList z useOpenedCollection: zakładka z jedną listą utworów jako strona listy.
+/// Zakładka z jedną listą utworów jako strona listy.
 fn library_page(st: &St) -> Option<(String, String, String)> {
     if st.sections.len() > 1 {
         return None;
@@ -542,14 +720,17 @@ fn library_page(st: &St) -> Option<(String, String, String)> {
     }
     let (id, title) = track_list(&st.cat)?;
     let first = st.sections.first()?;
-    let items = first["items"].as_array()?;
-    if items.is_empty() || !items.iter().all(|i| i["type"] == "track") {
+    let tracks = match first["items"].as_array() {
+        Some(items) => !items.is_empty() && items.iter().all(|i| i["type"] == "track"),
+        None => !st.long.is_empty() && st.long.iter().all(|t| t.track),
+    };
+    if !tracks {
         return None;
     }
     Some((id.into(), tr(title), s(first, "strapline")))
 }
 
-/// shownLibrary: sekcje po arrangeLibrary, a na stronie „Wszystko” przypięte nad nimi.
+/// Sekcje w ustawionej kolejności, a na stronie „Wszystko” przypięte nad nimi.
 fn shown_library(st: &St) -> Vec<Value> {
     let sh = shelf();
     let mut own = arrange_library(&sh, &st.sections, &st.cat);
@@ -577,14 +758,21 @@ fn lay_chips(
     let fs = if sub { 12.0 } else { 13.0 };
     let h = if sub { 10.0 } else { 16.0 } + lh(fs) + 2.0;
     w.set_probe_size(fs);
-    w.set_probe_weight(700);
+    w.set_probe_weight(w.global::<crate::ui::Theme>().get_fw_bold());
     w.set_probe_spacing(0.0);
     let (mut x, mut y) = (0.0f32, 0.0f32);
     let mut out = Vec::new();
-    for (id, label, active) in items {
+    let size = |label: &str| {
         w.set_probe_text(label.into());
-        let cw = w.get_probe_w() + 28.0 + 2.0;
-        if x > 0.0 && x + cw > width {
+        w.get_probe_w() + 28.0 + 2.0
+    };
+    // gdy brakuje kilku pikseli, chipy są węższe, zamiast zostawiać ostatni sam w drugim rzędzie
+    let n = items.len().max(1) as f32;
+    let over = items.iter().map(|i| size(&i.1)).sum::<f32>() + 6.0 * (n - 1.0) - width;
+    let cut = Some(over / n).filter(|c| (0.0..=8.0).contains(c)).unwrap_or(0.0);
+    for (id, label, active) in items {
+        let cw = size(label) - cut;
+        if x > 0.0 && x + cw > width + 0.5 {
             x = 0.0;
             y += h + 6.0;
         }
@@ -603,7 +791,7 @@ fn lay_chips(
     (out, total)
 }
 
-/// Tagi .lib-chip: „#tag” i liczba, padding 4 px 10 px, odstęp 6 px.
+/// Tagi: „#tag” i liczba, odstęp 6 px.
 fn lay_tags(w: &AppWindow, tags: &[Value], width: f32) -> (Vec<LibChip>, f32) {
     let h = 8.0 + lh(12.0) + 2.0;
     w.set_probe_size(12.0);
@@ -646,12 +834,18 @@ fn chips(w: &AppWindow) {
         return;
     }
     let uploaded = cat == "uploads" || cat == "uploadAlbums";
+    let on_server = server_view(&cat).is_some();
+    let on_disk = cat == "local" || local_view(&cat).is_some();
+    let connected = zp::media_server::connected();
     let main: Vec<(String, String, bool)> = CATS
         .iter()
-        .filter(|c| authed || !c.2)
+        .filter(|c| has_cat(w, c.0, c.2, authed) && (c.0 != "server" || connected))
         .map(|&(id, key, _)| {
-            let on =
-                cat == id || (id == "history" && cat == "heard") || (id == "uploads" && uploaded);
+            let on = cat == id
+                || (id == "history" && cat == "heard")
+                || (id == "uploads" && uploaded)
+                || (id == "server" && on_server)
+                || (id == "local" && on_disk);
             (id.to_string(), tr(key), on)
         })
         .collect();
@@ -669,6 +863,13 @@ fn chips(w: &AppWindow) {
                 cat == "uploadAlbums",
             ),
         ],
+        _ if on_disk => [("local", "libSongs"), ("localAlbums", "libAlbums"), ("localArtists", "libArtists")]
+            .map(|(id, key)| (id.to_string(), tr(key), cat == id))
+            .to_vec(),
+        _ if on_server => ["server", "serverArtists", "serverPlaylists", "serverStarred"]
+            .into_iter()
+            .filter_map(|id| Some((id.to_string(), tr(server_view(id)?.1), cat == id)))
+            .collect(),
         _ => Vec::new(),
     };
     let (subs, sh) = lay_chips(w, &sub, width, true);
@@ -691,7 +892,16 @@ fn plays_on() -> bool {
 fn render(w: &AppWindow) {
     chips(w);
     let lib = w.global::<Lib>();
-    let shown = ST.with(|s| shown_library(&s.borrow()));
+    let page = ST.with(|s| library_page(&s.borrow()));
+    // strona jednej listy bierze utwory sama, a kopia 10 000 to 20 MB
+    let shown = ST.with(|s| {
+        if page.is_some() {
+            return Vec::new();
+        }
+        let mut s = s.borrow_mut();
+        unpack(&mut s);
+        shown_library(&s)
+    });
     let (cat, authed, expired, loading, error) = ST.with(|s| {
         let s = s.borrow();
         (
@@ -705,7 +915,6 @@ fn render(w: &AppWindow) {
     let own = is_own(&cat);
     let guest = !authed;
     let hello = guest && cat == "landing" && shown.is_empty();
-    let page = ST.with(|s| library_page(&s.borrow()));
     let mode = match () {
         _ if hello && !loading => 5,
         _ if loading => 0,
@@ -738,7 +947,8 @@ fn render(w: &AppWindow) {
     );
     let title = match cat.as_str() {
         "favorites" => tr("favsEmptyTitle"),
-        "downloads" => tr("dlEmpty"),
+        // w Ustawieniach to zdanie, tu nagłówek
+        "downloads" => tr("dlEmpty").trim_end_matches(['.', '。', '।']).into(),
         _ => String::new(),
     };
     lib.set_empty_title(title.into());
@@ -752,7 +962,7 @@ fn render(w: &AppWindow) {
     });
     lib.set_dl_items(false);
     if cat == "downloads" {
-        dl_bar(&lib, &[]);
+        dl_bar(&lib, false);
     }
     let list = match (&page, mode) {
         (Some((id, _, _)), 2) => id.clone(),
@@ -768,7 +978,8 @@ fn render(w: &AppWindow) {
             s.list = list.clone();
             s.picked.clear();
         }
-        s.views.get(&list).cloned().unwrap_or_default()
+        s.cols = 0;
+        s.views.get(&list).cloned().unwrap_or_else(|| ListView::saved(&list))
     });
     if lib.get_query().as_str() != view.query {
         lib.set_query(view.query.clone().into());
@@ -806,15 +1017,27 @@ fn render(w: &AppWindow) {
     picked(w);
 }
 
-/// LibrarySections: każda sekcja posortowana i przefiltrowana osobno, tytuły przy kilku sekcjach.
+/// Zaznaczenie idzie za utworami, bo po usunięciu albo dojściu wiersza te same numery wskazałyby inne.
+fn follow(s: &mut St, rows: &[Packed]) {
+    if s.picked.is_empty() || s.rows.iter().map(|r| &r.text).eq(rows.iter().map(|r| &r.text)) {
+        return;
+    }
+    let texts: HashSet<&str> = s.picked.iter().filter_map(|&i| s.rows.get(i)).map(|r| &*r.text).collect();
+    let next: BTreeSet<usize> = (0..rows.len()).filter(|&i| texts.contains(&*rows[i].text)).collect();
+    // ten sam utwór kilka razy: nie wiadomo, który był zaznaczony
+    s.picked = if next.len() > s.picked.len() { BTreeSet::new() } else { next };
+    s.anchor = s.picked.first().copied().unwrap_or(0);
+}
+
+/// Każda sekcja posortowana i przefiltrowana osobno, tytuły przy kilku sekcjach.
 fn sections_rows(w: &AppWindow, shown: &[Value], view: &ListView) {
     let lib = w.global::<Lib>();
     let cat = ST.with(|s| s.borrow().cat.clone());
     let titled = shown.len() > 1 || cat == "landing";
-    let lists: Vec<(String, Vec<Value>)> = shown
+    let lists: Vec<(String, Vec<Packed>)> = shown
         .iter()
         .map(|sec| {
-            let items = sec["items"].as_array().cloned().unwrap_or_default();
+            let items = sec["items"].as_array().into_iter().flatten().map(Packed::of).collect();
             let items = filter_list(sort_list(items, view.by, view.desc), &view.query);
             (s(sec, "title"), items)
         })
@@ -831,9 +1054,9 @@ fn sections_rows(w: &AppWindow, shown: &[Value], view: &ListView) {
     lib.set_no_match(lists.is_empty());
     let mut titles = Vec::new();
     for (k, (title, items)) in lists.into_iter().enumerate() {
-        let first = items[0]["type"].clone();
+        let first = items[0].value()["type"].take();
         let titled = titled && !title.is_empty();
-        mixed.push(items.iter().any(|x| x["type"] != first));
+        mixed.push(items.iter().any(|x| x.value()["type"] != first));
         for (i, t) in items.into_iter().enumerate() {
             if i == 0 && titled {
                 heads.insert(rows.len(), title.clone());
@@ -857,14 +1080,60 @@ fn sections_rows(w: &AppWindow, shown: &[Value], view: &ListView) {
     lib.set_remove_label(remove.into());
     ST.with(|s| {
         let mut s = s.borrow_mut();
+        follow(&mut s, &rows);
         s.rows = rows;
         s.owner = owner;
         s.tops = tops;
         s.heads = heads;
         s.mixed = mixed;
         s.titles = titles;
-        s.sorted.clear();
+        s.all.clear();
+        pack(&mut s);
     });
+    let grid = has_grid(&cat);
+    lib.set_can_grid(grid);
+    lib.set_grid(grid && view.grid);
+    if grid && view.grid {
+        lay_grid(w);
+    }
+}
+
+/// Miejsca kart siatki: rzędy po `cols`, nowa sekcja od nowego rzędu z tytułem nad nim. Zwraca też wysokość całości.
+fn grid_tops(owner: &[usize], heads: &HashMap<usize, String>, cols: usize, row_h: f32) -> (Vec<f32>, f32) {
+    let (mut tops, mut y, mut col) = (Vec::with_capacity(owner.len()), 0.0, 0);
+    for (i, k) in owner.iter().enumerate() {
+        let new = i > 0 && owner[i - 1] != *k;
+        if new || col == cols {
+            y += row_h + if new { SEC_GAP } else { 0.0 };
+            col = 0;
+        }
+        if heads.contains_key(&i) {
+            y += SEC_HEAD;
+        }
+        tops.push(y);
+        col += 1;
+    }
+    let h = if owner.is_empty() { 0.0 } else { y + row_h + SEC_GAP };
+    (tops, h)
+}
+
+/// Kolumny i miejsca kart dla bieżącej szerokości, bez ponownego sortowania i filtrowania.
+fn lay_grid(w: &AppWindow) {
+    let k = w.window().scale_factor();
+    let (card_w, h) = ST.with(|s| {
+        let s = &mut *s.borrow_mut();
+        // karta ma wcięcie wokół okładki, więc siatka wystaje o nie i okładki równają do tytułów
+        let avail = s.width + 2.0 * CARD_PAD;
+        s.cols = ((avail / CARD_W) as usize).max(1);
+        // całe piksele ekranu, bo okładka szersza o ułamek byłaby skalowana i traciła ostrość
+        s.card_w = (avail / s.cols as f32 * k).floor() / k;
+        let (tops, h) = grid_tops(&s.owner, &s.heads, s.cols, s.card_w - 2.0 * CARD_PAD + CARD_TEXT);
+        s.tops = tops;
+        (s.card_w, h)
+    });
+    let lib = w.global::<Lib>();
+    lib.set_card_w(card_w);
+    lib.set_list_h(h);
 }
 
 fn sort_label(by: &str, order: Option<&str>) -> String {
@@ -875,45 +1144,56 @@ fn sort_label(by: &str, order: Option<&str>) -> String {
         "time" => tr("sortTime"),
         "plays" => tr("libSortPlays"),
         "recent" => tr("libSortRecent"),
-        _ => order
-            .map(str::to_string)
-            .unwrap_or_else(|| tr("libSortOrder")),
+        _ => order.map(str::to_string).unwrap_or_else(|| tr(ST.with(|s| first_order(&s.borrow().cat)))),
     }
 }
 
-/// CollectionView is-compact: nagłówek, pasek pobranych, lista utworów z numerami.
+/// Nazwa kolejności, w której lista przychodzi; historia i pliki z dysku nie trzymają kolejności dodania.
+fn first_order(cat: &str) -> &'static str {
+    match cat {
+        "history" | "heard" => "libSortRecent",
+        "local" => "libSortArtist",
+        c if local_view(c).is_some() => "libSortTitle",
+        _ => "libSortOrder",
+    }
+}
+
+/// Ukryte tutaj, zablokowani i explicit; ukryty dalej zajmuje dysk, więc pobrane bez filtra.
+fn kept_items(s: &mut St) -> Vec<Packed> {
+    pack(s);
+    let mut items = if s.long.is_empty() {
+        let first = s.sections.first().and_then(|x| x["items"].as_array());
+        first.into_iter().flatten().map(Packed::of).collect()
+    } else {
+        s.long.clone()
+    };
+    let keep = zp::filters::Keep::now();
+    if s.cat != "downloads" && keep.any() {
+        let page = s.page.as_ref().map_or("", |p| p.0.as_str());
+        let from = page.strip_prefix("VL").unwrap_or(page);
+        items.retain(|t| keep.track(&t.value(), Some(from)));
+    }
+    items
+}
+
+/// Zwarta kolekcja: nagłówek, pasek pobranych, lista utworów z numerami.
 fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     let lib = w.global::<Lib>();
     let (items, smart, cat, removable) = ST.with(|s| {
-        let s = s.borrow();
-        let mut items = s
-            .sections
-            .first()
-            .and_then(|x| x["items"].as_array().cloned())
-            .unwrap_or_default();
-        // keepInCollection: ukryte tutaj, zablokowani i explicit; ukryty dalej zajmuje dysk, więc pobrane bez filtra
-        if s.cat != "downloads" {
-            let keep = zp::filters::Keep::now();
-            let from = page.0.strip_prefix("VL").unwrap_or(&page.0);
-            items.retain(|t| keep.track(t, Some(from)));
-        }
+        let mut s = s.borrow_mut();
+        let items = kept_items(&mut s);
         let own = own_collection(&s);
         let smart = own.as_ref().is_some_and(|c| !c["rule"].is_null());
         (items, smart, s.cat.clone(), own.is_some() && !smart)
     });
     // COUNT_PART: liczba utworów z bylinu byłaby w nagłówku drugi raz; tu właściciel to najwyżej rozmiar pobranych
-    let total: f64 = items
-        .iter()
-        .map(|i| i["durationSec"].as_f64().unwrap_or(0.0))
-        .sum();
-    let timed = items
-        .iter()
-        .all(|i| i["durationSec"].as_f64().is_some_and(|d| d > 0.0));
+    let total: f64 = items.iter().map(|t| t.secs).sum();
+    let timed = items.iter().all(|t| t.secs > 0.0);
     let meta: Vec<String> = [
         page.2.clone(),
         tracks_label(items.len()),
         if timed && total > 0.0 {
-            fmt_total(total)
+            crate::queue::total(total)
         } else {
             String::new()
         },
@@ -922,25 +1202,20 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     .filter(|x| !x.is_empty())
     .collect();
     lib.set_page_title(page.1.clone().into());
-    lib.set_can_download(cat != "downloads" && items.iter().any(|i| crate::playerview::video_id(i["id"].as_str().unwrap_or(""))));
+    lib.set_can_download(cat != "downloads" && items.iter().any(|t| t.yt));
     lib.set_dl_progress(crate::downloads::progress(&page.0).into());
     lib.set_page_meta(meta.join(" • ").into());
-    let own = items.first().is_some_and(|i| i.get("own").is_some());
-    let cover = items
-        .first()
-        .map(|t| covers::url(t, Size::Big))
-        .unwrap_or_default();
+    let first = items.first().map(Packed::value);
+    let own = first.as_ref().is_some_and(|t| t.get("own").is_some());
+    let cover = first.map(|t| covers::url(&t, Size::Big)).unwrap_or_default();
     let count = items.len();
     lib.set_tools(count > 1);
-    let sorted = sort_list(items, view.by, view.desc);
-    let (rows, sorted) = if fold(&view.query).split_whitespace().next().is_some() {
-        (filter_list(sorted.clone(), &view.query), sorted)
-    } else {
-        (sorted, Vec::new())
-    };
-    if plays_on() {
-        own_plays(if sorted.is_empty() { &rows } else { &sorted });
+    if cat == "downloads" {
+        let id = s(&headless::current_track(), "id");
+        dl_bar(&lib, crate::playerview::video_id(&id) && !items.iter().any(|t| t.value()["id"] == id.as_str()));
     }
+    let all = if view.query.trim().is_empty() { Vec::new() } else { items.clone() };
+    let rows = sort_list(filter_list(items, &view.query), view.by, view.desc);
     let mut sorts = vec!["order", "title", "artist", "album", "time"];
     if own {
         sorts.extend(["plays", "recent"]);
@@ -956,9 +1231,6 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     lib.set_page_empty(empty.into());
     lib.set_list_h(rows.len() as f32 * TRACK_ROW);
     lib.set_dl_items(cat == "downloads" && count > 0);
-    if cat == "downloads" {
-        dl_bar(&lib, if sorted.is_empty() { &rows } else { &sorted });
-    }
     let remove = match cat.as_str() {
         "favorites" => tr("ctxRemoveFav"),
         "downloads" => tr("dlDelete"),
@@ -969,15 +1241,16 @@ fn page_rows(w: &AppWindow, page: (String, String, String), view: &ListView) {
     lib.set_remove_label(remove.into());
     let fresh = ST.with(|s| {
         let mut s = s.borrow_mut();
-        s.sorted = sorted;
+        s.all = all;
         s.tops = (0..rows.len()).map(|i| i as f32 * TRACK_ROW).collect();
         s.heads.clear();
         s.owner = vec![0; rows.len()];
+        follow(&mut s, &rows);
         s.rows = rows;
         std::mem::replace(&mut s.cover, cover.clone()) != cover
     });
     lib.set_page_art(count > 0);
-    // bez adresu okładka nie przyjdzie, a pas coverSweep kręciłby się bez końca
+    // bez adresu okładka nie przyjdzie, a błysk ładowania kręciłby się bez końca
     let waiting = !cover.is_empty();
     if fresh {
         lib.set_page_has_cover(false);
@@ -999,7 +1272,7 @@ fn page_cover(url: String) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -1016,20 +1289,8 @@ fn page_cover(url: String) {
     });
 }
 
-/// OwnPlays bez listy z bazy (useOwnPlays): odsłuchy z tego komputera dla utworów strony.
-fn own_plays(items: &[Value]) {
-    let want: Vec<Value> = items
-        .iter()
-        .filter(|t| t.get("own").is_none() && t["type"] == "track")
-        .filter(|t| {
-            ST.with(|s| {
-                !s.borrow()
-                    .plays
-                    .contains_key(t["id"].as_str().unwrap_or(""))
-            })
-        })
-        .cloned()
-        .collect();
+/// OwnPlays bez listy z bazy: odsłuchy z tego komputera dla utworów strony.
+fn own_plays(want: Vec<Value>) {
     if want.is_empty() {
         return;
     }
@@ -1062,7 +1323,7 @@ fn own_plays(items: &[Value]) {
     });
 }
 
-/// PlaysLabel: „12× • 3 dni temu” i sam licznik dla okna do 1100 px; puste, gdy utwór nie był grany.
+/// „12× • 3 dni temu” i sam licznik dla okna do 1100 px; puste, gdy utwór nie był grany.
 fn plays_label(t: &Value, plays: &HashMap<String, (i64, Option<i64>)>) -> (String, String) {
     let (n, last) = match t.get("own") {
         Some(o) => (o["plays"].as_i64().unwrap_or(0), o["last"].as_i64()),
@@ -1081,7 +1342,7 @@ fn plays_label(t: &Value, plays: &HashMap<String, (i64, Option<i64>)>) -> (Strin
     }
 }
 
-/// OwnShelves: kolekcje bez folderu z „Wszystkie zapisane”, potem foldery paska, każdy z kaflami.
+/// Kolekcje bez folderu z „Wszystkie zapisane”, potem foldery paska, każdy z kaflami.
 fn shelves(w: &AppWindow) {
     let lib = w.global::<Lib>();
     let (collections, tags) = ST.with(|s| {
@@ -1159,38 +1420,69 @@ fn scale() -> f32 {
 
 /// Wiersze w oknie przewijania i tyle zapasu nad nim i pod nim; reszta listy nie ma elementów w Slincie.
 fn window(w: &AppWindow) {
+    lay(w, false);
+}
+
+/// `moved`: lista tylko się przewinęła, więc wiersze, które już są w oknie, zostają bez rozpakowywania.
+fn lay(w: &AppWindow, moved: bool) {
     let mode = w.global::<Lib>().get_mode();
-    let px = ((if mode == 2 { 44.0 } else { 50.0 }) * scale())
-        .round()
-        .max(1.0) as u32;
+    let k = scale();
     let on = plays_on();
-    let (rows, want) = ST.with(|st| {
+    let (rows, want, px) = ST.with(|st| {
         let mut st = st.borrow_mut();
-        let (top, h) = st.vis;
-        let from = st
-            .tops
-            .partition_point(|&t| t <= top - OVERSCAN - SEC_HEAD)
-            .saturating_sub(1);
-        let to = st
-            .tops
-            .partition_point(|&t| t < top + h.max(800.0) + OVERSCAN);
+        // siatka przed pierwszym pomiarem szerokości nie zna rozmiaru kart
+        if st.cols > 0 && st.width <= 0.0 {
+            return Default::default();
+        }
+        let side = match mode {
+            2 => 44.0,
+            _ if st.cols > 0 => st.card_w - 2.0 * CARD_PAD,
+            _ => 50.0,
+        };
+        let px = (side * k).round().max(1.0) as u32;
+        let had: Vec<LibRow> = match moved && st.px == px {
+            true => ROWS.with(|m| m.iter().collect()),
+            false => Vec::new(),
+        };
+        if st.px != px && !st.resizing {
+            st.px = px;
+            st.asked.clear();
+        }
+        let old = st.window;
+        if crate::rows::apart(old, st.range()) {
+            crate::rows::spread(&SPARE, w, |w| lay(w, true));
+        }
+        let (from, to) = st.range();
         st.window = (from, to);
-        let keep = from.saturating_sub(KEEP)..(to + KEEP).min(st.rows.len());
-        let kept: HashSet<String> = st.rows[keep]
-            .iter()
-            .map(|r| covers::url(r, Size::Small))
-            .collect();
-        st.thumbs.retain(|u, _| kept.contains(u));
-        st.asked.retain(|u| kept.contains(u));
+        let spare = if st.cols > 0 { st.cols } else { KEEP };
+        // rozpakowanie stu wierszy przy każdym nowym kosztowałoby więcej niż on sam, a miniatury listy to po 6 KB
+        if st.cols > 0 || st.asked.len() > 2 * (to - from) + 4 * spare {
+            let keep = from.saturating_sub(spare)..(to + spare).min(st.rows.len());
+            let kept: HashSet<String> = st.rows[keep]
+                .iter()
+                .map(|r| st.cover_url(&r.value()))
+                .collect();
+            st.thumbs.retain(|u, _| kept.contains(u));
+            st.asked.retain(|u| kept.contains(u));
+        }
         let mut want = Vec::new();
+        let mut unknown = Vec::new();
         let rows: Vec<LibRow> = (from..to)
             .map(|i| {
-                let t = &st.rows[i];
-                let url = covers::url(t, Size::Small);
+                let same = i.checked_sub(old.0).and_then(|k| had.get(k));
+                if let Some(r) = same.filter(|r| r.index == i as i32) {
+                    return r.clone();
+                }
+                let t = &st.rows[i].value();
+                if on && mode == 2 && t.get("own").is_none() && !st.plays.contains_key(t["id"].as_str().unwrap_or("")) {
+                    unknown.push(t.clone());
+                }
+                let url = st.cover_url(t);
                 let cover = st.thumbs.get(&url).cloned();
-                if cover.is_none() && !st.asked.contains(&url) {
+                if !st.asked.contains(&url) {
                     want.push(url);
                 }
+                let col = if st.cols > 0 { i - st.tops.partition_point(|&t| t < st.tops[i]) } else { 0 };
                 let k = st.owner.get(i).copied().unwrap_or(0);
                 let badge = if st.mixed.get(k).copied().unwrap_or(false) {
                     type_label(t)
@@ -1218,6 +1510,7 @@ fn window(w: &AppWindow) {
                 };
                 LibRow {
                     index: i as i32,
+                    x: col as f32 * st.card_w - CARD_PAD,
                     y: st.tops[i],
                     head: st.heads.get(&i).cloned().unwrap_or_default().into(),
                     id: s(t, "id").into(),
@@ -1240,26 +1533,18 @@ fn window(w: &AppWindow) {
             })
             .collect();
         st.asked.extend(want.iter().cloned());
-        (rows, want)
+        own_plays(unknown);
+        (rows, want, st.px)
     });
-    ROWS.with(|m| sync(m, rows));
+    let top = ST.with(|s| s.borrow().vis.0);
+    let line = |r: &LibRow| (r.index, r.id.clone(), r.y);
+    let old: Vec<_> = ROWS.with(|m| m.iter().map(|r| line(&r)).collect());
+    crate::veil::rows(w, top, &old, &rows.iter().map(line).collect::<Vec<_>>());
+    ROWS.with(|m| crate::rows::sync(m, rows));
     w.global::<Lib>().set_own_col(on && mode == 2);
+    w.global::<Lib>().set_count(ST.with(|s| s.borrow().rows.len()) as i32);
     for url in want {
         fetch(url, px);
-    }
-}
-
-// pozycje modelu zostają, zmieniają się tylko ich dane, więc Slint nie buduje widocznych wierszy od nowa
-fn sync(m: &VecModel<LibRow>, rows: Vec<LibRow>) {
-    while m.row_count() > rows.len() {
-        m.remove(m.row_count() - 1);
-    }
-    for (i, r) in rows.into_iter().enumerate() {
-        if i >= m.row_count() {
-            m.push(r);
-        } else if m.row_data(i).as_ref() != Some(&r) {
-            m.set_row_data(i, r);
-        }
     }
 }
 
@@ -1275,21 +1560,21 @@ fn fetch(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
             let img = Image::from_rgb8(buf);
             let at: Vec<usize> = ST.with(|s| {
                 let mut s = s.borrow_mut();
-                // lista zamknięta albo wiersz wypadł z okna w trakcie pobierania
-                if !s.asked.contains(&url) {
+                // lista zamknięta, wiersz wypadł z okna albo okładki mają już inny rozmiar
+                if !s.asked.contains(&url) || s.px != px {
                     return Vec::new();
                 }
                 s.thumbs.insert(url.clone(), img.clone());
                 let (from, to) = s.window;
                 (from..to.min(s.rows.len()))
-                    .filter(|&i| covers::url(&s.rows[i], Size::Small) == url)
+                    .filter(|&i| s.cover_url(&s.rows[i].value()) == url)
                     .map(|i| i - from)
                     .collect()
             });
@@ -1325,7 +1610,7 @@ pub fn open(w: &AppWindow, entry: &str) {
             Some(c) => (c.to_string(), view.to_string()),
             None => (s.cat.clone(), s.view.clone()),
         };
-        // showLibrary: wiersze poprzedniej zakładki znikają, bo nowe dopiero się wczytają
+        // wiersze poprzedniej zakładki znikają, bo nowe dopiero się wczytają
         if s.cat != c || s.view != v {
             s.cat = c;
             s.view = v;
@@ -1363,7 +1648,7 @@ pub fn session_expired() {
 
 /// Koniec skanu folderów: „Na tym komputerze” pokazuje nowe pliki.
 pub fn scanned() {
-    if ST.with(|s| s.borrow().cat == "local") {
+    if ST.with(|s| s.borrow().cat.starts_with("local")) {
         reload();
     }
 }
@@ -1372,6 +1657,39 @@ pub fn scanned() {
 pub fn uploads_changed() {
     if ST.with(|s| s.borrow().cat.starts_with("upload")) {
         reload();
+    }
+}
+
+/// Polubione konta wczytane wcześniej należą do poprzedniego konta.
+pub fn forget_likes() {
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.likes.clear();
+        s.likes_at = None;
+    });
+}
+
+/// Zdjęte serce znika też z polubionych konta, bo ich świeża lista przychodzi dopiero po minutach.
+pub fn drop_likes(ids: &[String]) {
+    ST.with(|s| s.borrow_mut().likes.retain(|t| !ids.iter().any(|id| t["id"] == id.as_str())));
+}
+
+pub fn liked_on_account(id: &str) -> bool {
+    ST.with(|s| s.borrow().likes.iter().any(|t| t["id"] == id))
+}
+
+/// Własny serwer podłączony albo odłączony: zakładka pojawia się i znika.
+pub fn server_changed() {
+    let open = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        if server_view(&s.cat).is_some() {
+            s.cat = "landing".into();
+            s.sections.clear();
+        }
+        s.open
+    });
+    if open {
+        with_window(load);
     }
 }
 
@@ -1398,6 +1716,16 @@ pub fn hide() {
         s.thumbs.clear();
         s.asked.clear();
         s.window = (0, 0);
+        // krótka lista zostaje, żeby powrót był od razu; długa to kilka MB, a wczytuje się i tak od nowa
+        if s.long.len() >= PACK_FROM {
+            s.long = Vec::new();
+            s.sections.clear();
+            s.rows = Vec::new();
+            s.all = Vec::new();
+            s.tops = Vec::new();
+            s.owner = Vec::new();
+            s.loading = true;
+        }
         was
     });
     if was {
@@ -1416,11 +1744,16 @@ pub(crate) fn reload() {
     }
 }
 
-/// loadLibrary: własne zakładki z dysku, bez konta zapisane tutaj, z kontem biblioteka YouTube Music.
+/// Własne zakładki z dysku, bez konta zapisane tutaj, z kontem biblioteka YouTube Music.
 fn load(w: &AppWindow) {
     let authed = zp::innertube::signed_in_native();
     let (cat, view, req) = ST.with(|s| {
         let mut s = s.borrow_mut();
+        // rozłączony serwer nie ma zakładki
+        if server_view(&s.cat).is_some() && !zp::media_server::connected() {
+            s.cat = "landing".into();
+            s.sections.clear();
+        }
         s.req += 1;
         REQ.store(s.req, AtomicOrdering::Relaxed);
         s.error.clear();
@@ -1459,6 +1792,15 @@ fn live(req: u64) -> bool {
 
 /// Wynik wczytywania; `done` false zostawia na ekranie dłuższą listę tej samej zakładki.
 fn show(req: u64, sections: Vec<Value>, done: bool) -> bool {
+    put(req, sections, Vec::new(), done)
+}
+
+/// `long` to utwory jedynej sekcji, spakowane już w wątku roboczym; bez nich zakładka jest pusta.
+fn show_packed(req: u64, sec: Value, long: Vec<Packed>, done: bool) {
+    put(req, if long.is_empty() { Vec::new() } else { vec![sec] }, long, done);
+}
+
+fn put(req: u64, sections: Vec<Value>, long: Vec<Packed>, done: bool) -> bool {
     if !live(req) {
         return false;
     }
@@ -1468,19 +1810,43 @@ fn show(req: u64, sections: Vec<Value>, done: bool) -> bool {
             .sections
             .first()
             .is_some_and(|p| sections.first().is_some_and(|n| p["id"] == n["id"]));
-        if done || !same {
+        s.same = !s.loading && (same && !done || same_rows(&s, &sections, &long));
+        if (done || !same) && !s.same {
             s.sections = sections;
+            s.long = long;
         }
         s.loading = false;
     });
     true
 }
 
+/// Po powrocie na listę z bazy przychodzi to samo, co już stoi.
+fn same_rows(st: &St, sections: &[Value], long: &[Packed]) -> bool {
+    if st.long.is_empty() {
+        return long.is_empty() && st.sections == sections;
+    }
+    let ([old], [new]) = (&st.sections[..], sections) else { return false };
+    let items = new["items"].as_array();
+    let same = |(i, p): (usize, &Packed)| match items {
+        Some(items) => {
+            let now = items[i].to_string();
+            *p.text == *now
+        }
+        None => p.text == long[i].text,
+    };
+    ["id", "title", "strapline"].iter().all(|k| old[*k] == new[*k])
+        && st.long.len() == items.map_or(long.len(), Vec::len)
+        && st.long.iter().enumerate().all(same)
+}
+
 fn after(req: u64, f: impl FnOnce() + Send + 'static) {
     let _ = slint::invoke_from_event_loop(move || {
         if live(req) {
+            ST.with(|s| s.borrow_mut().same = false);
             f();
-            with_window(render);
+            if !ST.with(|s| s.borrow().same) {
+                with_window(render);
+            }
         }
     });
 }
@@ -1495,7 +1861,7 @@ fn failed(req: u64) {
     });
 }
 
-/// guestSections „Audycje”: nad zapisanymi audycjami ich nieprzesłuchane nowe odcinki.
+/// „Audycje”: nad zapisanymi audycjami ich nieprzesłuchane nowe odcinki.
 fn fresh_episodes(req: u64, own: Vec<Value>) {
     let shows: Vec<String> = own
         .first()
@@ -1539,6 +1905,22 @@ fn load_heard(req: u64) {
 
 fn load_own(cat: &str, view: &str, req: u64) {
     match cat {
+        "spotify" => {
+            zp::rt::spawn(async move {
+                match zp::spotify_catalog::mine().await {
+                    Ok(items) => after(req, move || {
+                        show(req, vec![json!({ "id": "spotify", "title": "", "items": items })], true);
+                    }),
+                    Err(e) => after(req, move || {
+                        ST.with(|s| {
+                            let mut s = s.borrow_mut();
+                            s.loading = false;
+                            s.error = crate::spotify::error(&e).unwrap_or_else(|| tr("libraryLoadError"));
+                        });
+                    }),
+                }
+            });
+        }
         "heard" => load_heard(req),
         "favorites" => {
             let local = crate::favorites::list();
@@ -1557,72 +1939,129 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     .await
                     .unwrap_or_default();
                 let size: u64 = files.iter().map(|f| f.size).sum();
-                let items: Vec<Value> = files.iter().map(download_track).collect();
+                let items: Vec<Packed> = files.iter().map(|f| Packed::of(&download_track(f))).collect();
                 after(req, move || {
-                    let sec = json!({ "id": "__downloads", "title": "", "strapline": format_bytes(size), "items": items });
-                    let has = sec["items"].as_array().is_some_and(|i| !i.is_empty());
-                    show(req, if has { vec![sec] } else { Vec::new() }, true);
+                    let sec = json!({ "id": "__downloads", "title": "", "strapline": format_bytes(size) });
+                    show_packed(req, sec, items, true);
                 });
             });
         }
         "local" => {
             zp::rt::spawn(async move {
-                let mut items: Vec<Value> = Vec::new();
+                let mut items: Vec<Packed> = Vec::new();
                 let mut limit = FIRST_ROWS;
                 loop {
                     let offset = items.len() as u32;
-                    let page = zp::rt::spawn_blocking(move || zp::local_list(offset, limit)).await;
-                    let Ok(Ok(page)) = page else {
+                    let read = move || zp::local_list(offset, limit).map(|p| pack_each(p, req, local_track));
+                    let Ok(Ok(page)) = zp::rt::spawn_blocking(read).await else {
                         failed(req);
                         return;
                     };
-                    let done = (page.len() as u32) < limit;
-                    let got = serde_json::to_value(page).unwrap_or_default();
-                    items.extend(got.as_array().into_iter().flatten().map(local_track));
-                    let sec =
-                        json!({ "id": "local", "title": tr("libLocalSection"), "items": items });
-                    let has = !items.is_empty();
-                    after(req, move || {
-                        show(req, if has { vec![sec] } else { Vec::new() }, done);
-                    });
                     // nikt już na tę listę nie patrzy, więc dalsze porcje nie mają po co się czytać
-                    if done || REQ.load(AtomicOrdering::Relaxed) != req {
+                    let Some(page) = page else { return };
+                    let done = (page.len() as u32) < limit;
+                    items.extend(page);
+                    // baza zna kolejność bajtów, więc „Óla” stała za „Z”; w obrębie wykonawcy zostają albumy i numery
+                    if done {
+                        let whole = std::mem::take(&mut items);
+                        let Ok(sorted) = zp::rt::spawn_blocking(move || by_artist(whole)).await else {
+                            return failed(req);
+                        };
+                        items = sorted;
+                    }
+                    let all = items.clone();
+                    after(req, move || {
+                        let sec = json!({ "id": "local", "title": tr("libLocalSection") });
+                        show_packed(req, sec, all, done);
+                    });
+                    if done {
                         return;
                     }
                     limit = LOCAL_PAGE;
                 }
             });
         }
+        _ if local_view(cat).is_some() => {
+            let what = local_view(cat).unwrap_or_default();
+            zp::rt::spawn(async move {
+                let read = move || {
+                    let mut items = zp::local_browse(what)?;
+                    items.sort_by_cached_key(|a| crate::collate::key(a["title"].as_str().unwrap_or("")));
+                    Ok::<_, String>(items)
+                };
+                let Ok(Ok(mut items)) = zp::rt::spawn_blocking(read).await else {
+                    return failed(req);
+                };
+                after(req, move || {
+                    for a in items.iter_mut().filter(|a| a["type"] == "artist") {
+                        a["artist"] = tracks_label(a["count"].as_u64().unwrap_or(0) as usize).into();
+                    }
+                    let sec = json!({ "id": format!("local-{what}"), "title": "", "items": items });
+                    let has = sec["items"].as_array().is_some_and(|i| !i.is_empty());
+                    show(req, if has { vec![sec] } else { Vec::new() }, true);
+                });
+            });
+        }
+        _ if server_view(cat).is_some() => {
+            let Some((what, name)) = server_view(cat) else { return };
+            let id = format!("server-{what}");
+            zp::rt::spawn(async move {
+                let mut items: Vec<Value> = Vec::new();
+                loop {
+                    let page = match zp::media_server::browse(what, items.len()).await {
+                        Ok(p) => p,
+                        Err(e) => {
+                            zp::diag::warn(format!("[app] server {what}: {e}"));
+                            return failed(req);
+                        }
+                    };
+                    let full = what == "albums" && page.len() >= zp::media_server::PAGE_LEN;
+                    items.extend(page);
+                    let done = !full || items.len() >= SERVER_ALBUMS;
+                    let sec = json!({ "id": id, "title": tr(name), "items": items });
+                    let has = !items.is_empty();
+                    after(req, move || {
+                        show(req, if has { vec![sec] } else { Vec::new() }, true);
+                    });
+                    if done || REQ.load(AtomicOrdering::Relaxed) != req {
+                        return;
+                    }
+                }
+            });
+        }
         "collections" if !view.is_empty() => {
             let view = view.to_string();
-            zp::rt::spawn(async move {
+            let rule = ST.with(|s| own_collection(&s.borrow())).map(|c| c["rule"].clone()).unwrap_or_default();
+            let read = async move {
                 for limit in [Some(FIRST_ROWS), None] {
                     let q = zp::LibQuery {
                         collection: collection_of(&view),
                         tag: tag_of(&view).map(str::to_string),
                         limit,
                     };
-                    let Ok(Ok(rows)) = zp::rt::spawn_blocking(move || zp::lib_query(q)).await
-                    else {
+                    let read = move || zp::lib_query(q).map(|r| pack_each(r, req, lib_track));
+                    let Ok(Ok(rows)) = zp::rt::spawn_blocking(read).await else {
                         failed(req);
                         return;
                     };
-                    let done = limit.is_none_or(|l| rows.len() as u32 != l);
-                    let rows = serde_json::to_value(rows).unwrap_or_default();
-                    let items: Vec<Value> = rows
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(lib_track)
-                        .collect();
-                    let sec = json!({ "id": view, "title": "", "items": items });
+                    let Some(items) = rows else { return };
+                    let done = limit.is_none_or(|l| items.len() as u32 != l);
+                    let sec = json!({ "id": view, "title": "", "items": if items.is_empty() { json!([]) } else { Value::Null } });
                     after(req, move || {
-                        show(req, vec![sec], done);
+                        put(req, vec![sec], items, done);
                     });
-                    if done || REQ.load(AtomicOrdering::Relaxed) != req {
+                    if done {
                         return;
                     }
                 }
+            };
+            if rule["liked"] != true {
+                zp::rt::spawn(read);
+                return;
+            }
+            let _ = slint::spawn_local(async move {
+                crate::smart::liked_ready(&rule).await;
+                zp::rt::spawn(read);
             });
         }
         _ => {
@@ -1643,7 +2082,7 @@ pub(crate) fn local_track(f: &Value) -> Value {
     t
 }
 
-/// toTrack z api/library.ts: tagi jako dopisek, odsłuchy z tego komputera do sortowania.
+/// Tagi jako dopisek, odsłuchy z tego komputera do sortowania.
 pub(crate) fn lib_track(t: &Value) -> Value {
     let tags: Vec<String> = t["tags"]
         .as_array()
@@ -1665,7 +2104,7 @@ pub(crate) fn lib_track(t: &Value) -> Value {
     out
 }
 
-/// loadLikes: pełna lista polubionych to do 51 stron, więc przez 3 minuty wystarcza poprzednia.
+/// Pełna lista polubionych to do 51 stron, więc przez 3 minuty wystarcza poprzednia.
 fn load_likes(req: u64) {
     let fresh = ST.with(|s| {
         let s = s.borrow();
@@ -1714,7 +2153,7 @@ fn forget_cats() {
     EPOCH.set(EPOCH.get() + 1);
 }
 
-/// peekLibraryCache: początek kategorii z tego konta do pokazania od razu, jako zwarty tekst JSON.
+/// początek kategorii z tego konta do pokazania od razu, jako zwarty tekst JSON.
 fn remember_cat(cat: &str, v: &Value) {
     let head: Vec<Value> = v
         .as_array()
@@ -1741,11 +2180,11 @@ fn remembered(cat: &str) -> Option<Vec<Value>> {
     })
 }
 
-/// getLibrary dla zalogowanych, potem extendLibrarySections; sesja wygasła wraca do widoku gościa.
+/// Biblioteka zalogowanych, potem reszta długich sekcji; sesja wygasła wraca do widoku gościa.
 fn load_account(cat: &str, req: u64) {
     crate::sidebar::load_user();
     // wynik krótszy od tego, co już widać, zgubiłby przewinięcie, więc czeka na całość
-    let had = match remembered(cat) {
+    let mut had = match remembered(cat) {
         Some(old) => {
             let n = old.iter().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum();
             show(req, old, false);
@@ -1754,7 +2193,18 @@ fn load_account(cat: &str, req: u64) {
         None => 0,
     };
     let cat = cat.to_string();
+    let copy = format!("lib:{cat}");
+    let place = zp::kept::place(&copy);
     zp::rt::spawn(async move {
+        // po starcie programu pamięć jest pusta, a kopia z dysku nie czeka na sieć
+        if had == 0 {
+            if let Some(old) = zp::kept::load(&copy).await {
+                had = count_items(&old);
+                after(req, move || {
+                    show(req, old.as_array().cloned().unwrap_or_default(), false);
+                });
+            }
+        }
         let got = zp::innertube::library_native(cat.clone(), false, |_| {}).await;
         let first = got.as_ref().ok().map(count_items);
         let name = cat.clone();
@@ -1768,7 +2218,7 @@ fn load_account(cat: &str, req: u64) {
             }
             Err(e) if e.contains("session expired") => session_expired(),
             Err(e) => {
-                zp::diag::warn(format!("[native] library: {e}"));
+                zp::diag::warn(format!("[app] library: {e}"));
                 ST.with(|s| {
                     let mut s = s.borrow_mut();
                     s.loading = false;
@@ -1779,7 +2229,7 @@ fn load_account(cat: &str, req: u64) {
                 });
             }
         });
-        // extendLibrarySections: reszta długiej kategorii porcjami; bez nowych pozycji nic się nie przerysowuje
+        // reszta długiej kategorii porcjami; bez nowych pozycji nic się nie przerysowuje
         let Some(first) = first.filter(|n| *n > 0) else { return };
         let more = move |v: Value| {
             if count_items(&v) > first.max(had) {
@@ -1789,6 +2239,7 @@ fn load_account(cat: &str, req: u64) {
             }
         };
         if let Ok(whole) = zp::innertube::library_native(cat.clone(), true, more).await {
+            zp::kept::save(&place, &whole);
             after(req, move || {
                 remember_cat(&cat, &whole);
                 if cat == "uploads" || had > first || count_items(&whole) > first {
@@ -1799,7 +2250,7 @@ fn load_account(cat: &str, req: u64) {
     });
 }
 
-/// prefetchLibrary: pozostałe zakładki po kolei w tle, żeby pierwsze wejście w każdą pokazało ją od razu.
+/// pozostałe zakładki po kolei w tle, żeby pierwsze wejście w każdą pokazało ją od razu.
 fn prefetch(except: String) {
     if CACHE.with(|c| c.borrow().len()) > 1 {
         return;
@@ -1819,7 +2270,7 @@ fn prefetch(except: String) {
     });
 }
 
-/// refreshShelf: kolekcje i tagi od nowa; nieudany odczyt zostawia poprzednie.
+/// Kolekcje i tagi od nowa; nieudany odczyt zostawia poprzednie.
 pub fn refresh_shelf() {
     zp::rt::spawn(async {
         let got = zp::rt::spawn_blocking(|| (zp::lib_collections(), zp::lib_tags())).await;
@@ -1831,17 +2282,27 @@ pub fn refresh_shelf() {
         let _ = slint::invoke_from_event_loop(move || {
             let cols: Vec<Value> = cols.as_array().cloned().unwrap_or_default();
             sync_collections(&cols);
-            ST.with(|s| {
+            let tags = tags.as_array().cloned().unwrap_or_default();
+            let same = ST.with(|s| {
                 let mut s = s.borrow_mut();
-                s.collections = cols;
-                s.tags = tags.as_array().cloned().unwrap_or_default();
+                let same = s.collections == cols && s.tags == tags;
+                (s.collections, s.tags) = (cols, tags);
+                same
             });
-            shelf_changed();
+            if same {
+                // otwarta lista 10 000 utworów układa się 35 ms, a nic się w niej nie zmieniło
+                with_window(|w| {
+                    crate::sidebar::render(w);
+                    crate::browse::sync_pin(w);
+                });
+            } else {
+                shelf_changed();
+            }
         });
     });
 }
 
-/// syncCollections: pasek idzie za zmianą nazwy i usunięciem kolekcji.
+/// Pasek idzie za zmianą nazwy i usunięciem kolekcji.
 fn sync_collections(cols: &[Value]) {
     let sh = shelf();
     let names: HashMap<String, String> = cols
@@ -1916,7 +2377,7 @@ fn go(w: &AppWindow, entry: String) {
     w.global::<Nav>().invoke_go(entry.into());
 }
 
-/// openLibrary: zakładka albo lista z „Kolekcji i tagów”.
+/// Zakładka albo lista z „Kolekcji i tagów”.
 pub(crate) fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
     let entry = match (cat, view) {
         ("collections", Some(v)) => format!("library:collections:{v}"),
@@ -1926,7 +2387,7 @@ pub(crate) fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
     go(w, entry);
 }
 
-/// openPin: kolekcja otwiera swoją listę, reszta stronę albo od razu gra.
+/// Kolekcja otwiera swoją listę, reszta stronę albo od razu gra.
 pub fn open_pin(w: &AppWindow, item: &Value) {
     match collection_of(item["id"].as_str().unwrap_or("")) {
         Some(n) => open_library(w, "collections", Some(&format!("lib:{n}"))),
@@ -1939,14 +2400,18 @@ fn list_view() -> (String, ListView) {
         let s = s.borrow();
         (
             s.list.clone(),
-            s.views.get(&s.list).cloned().unwrap_or_default(),
+            s.views.get(&s.list).cloned().unwrap_or_else(|| ListView::saved(&s.list)),
         )
     })
 }
 
 fn set_view(w: &AppWindow, f: impl FnOnce(&mut ListView)) {
     let (id, mut v) = list_view();
+    let was = (v.by, v.desc, v.grid);
     f(&mut v);
+    if was != (v.by, v.desc, v.grid) {
+        crate::sorts::put(&id, crate::sorts::Saved { by: v.by.into(), desc: v.desc, grid: v.grid });
+    }
     ST.with(|s| {
         let mut s = s.borrow_mut();
         s.views.insert(id, v);
@@ -1961,11 +2426,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
     let (_, v) = list_view();
     let (page, smart, own) = ST.with(|s| {
         let s = s.borrow();
-        let own = s
-            .sections
-            .first()
-            .and_then(|x| x["items"][0].get("own"))
-            .is_some();
+        let own = s.rows.first().or(s.all.first()).is_some_and(|t| t.value().get("own").is_some());
         let smart = own_collection(&s).is_some_and(|c| !c["rule"].is_null());
         (s.page.is_some(), smart, own)
     });
@@ -1977,6 +2438,9 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
         }
     }
     let order = smart.then(|| tr("smartOrder"));
+    // kolejność, w której lista przyszła, bywa jedną z pozostałych; zostaje raz, na górze
+    let first = sort_label("order", order.as_deref());
+    sorts.retain(|by| *by == "order" || sort_label(by, None) != first);
     let items: Vec<MenuItem> = sorts
         .iter()
         .map(|by| MenuItem {
@@ -1984,7 +2448,7 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
             section: SharedString::new(),
             label: sort_label(by, order.as_deref()).into(),
             hint: SharedString::new(),
-            mark: *by == v.by,
+            mark: *by == v.by || (*by == "order" && !sorts.contains(&v.by)),
             danger: false,
         })
         .collect();
@@ -1997,22 +2461,26 @@ fn sort_menu(w: &AppWindow, anchor: [f32; 4]) {
     });
 }
 
-/// Utwory do grania z listy: posortowane wszystkie (onItemClick dostaje `sorted`, nie wynik szukania).
+/// Do kolejki od razu bez pustych pól, bo pełne 10 000 utworów to chwilowo ponad 20 MB.
+fn queued(rows: &[Packed]) -> Vec<Value> {
+    rows.iter().map(|t| headless::slim(t.value())).collect()
+}
+
+/// Utwory do grania z listy: posortowane wszystkie, nie wynik szukania.
 fn play_row(i: usize, play: bool) {
     let picked = ST.with(|s| {
         let s = s.borrow();
-        let t = s.rows.get(i)?.clone();
-        if let Some((_, title)) = &s.page {
-            let all = if s.sorted.is_empty() {
-                &s.rows
-            } else {
-                &s.sorted
-            };
-            return Some((t, all.clone(), title.clone(), true));
+        let t = s.rows.get(i)?.value();
+        if let Some((id, title)) = &s.page {
+            if s.all.is_empty() {
+                return Some((t, queued(&s.rows), title.clone(), true));
+            }
+            let v = s.views.get(id).cloned().unwrap_or_else(|| ListView::saved(id));
+            return Some((t, queued(&sort_list(s.all.clone(), v.by, v.desc)), title.clone(), true));
         }
         let k = *s.owner.get(i)?;
         let items = s.rows.iter().zip(&s.owner).filter(|p| *p.1 == k);
-        let items = items.map(|p| p.0.clone()).collect();
+        let items = items.map(|p| headless::slim(p.0.value())).collect::<Vec<_>>();
         Some((t, items, s.titles.get(k)?.clone(), false))
     });
     let Some((t, list, title, page)) = picked else {
@@ -2030,38 +2498,39 @@ fn play_row(i: usize, play: bool) {
             open_pin(w, &t);
             return;
         }
-        crate::play::row(&t, &list, &title, play);
+        crate::play::row(&t, list, &title, play);
     });
 }
 
-/// playCollectionPage: „Odtwórz wszystko” z widocznych wierszy, losowo przez smartShuffle.
+/// „Odtwórz wszystko” z widocznych wierszy; losowo bez dwóch utworów wykonawcy z rzędu.
 fn play_page(mode: &str) {
     let (rows, title) = ST.with(|s| {
         let s = s.borrow();
         (
-            s.rows.clone(),
+            queued(&s.rows),
             s.page.as_ref().map(|p| p.1.clone()).unwrap_or_default(),
         )
     });
-    let Some(first) = rows.first() else { return };
+    let Some(first) = rows.first().cloned() else { return };
     if mode == "shuffle" {
-        let list = crate::play::smart_shuffle(rows.clone());
-        crate::play::tracks(&list[0], &list, Some(&title));
-        headless::set_plan_value("shuffle", Value::from(true));
-        crate::player::poke();
+        crate::play::shuffled(rows, &title, None);
     } else {
-        crate::play::tracks(first, &rows, Some(&title));
+        crate::play::tracks(&first, rows, Some(&title));
     }
 }
 
-/// queueCollection przez insertTrack: za bieżącym i dołożonymi wcześniej; pusta kolejka od razu gra.
-pub(crate) fn enqueue(tracks: Vec<Value>, title: String) {
+/// `next` zaraz za bieżącym, inaczej za dołożonymi; pusta kolejka od razu gra.
+pub(crate) fn enqueue(tracks: Vec<Value>, title: String, next: bool) {
     if tracks.is_empty() {
         return;
     }
+    // gość „Słuchaj razem” wysyła najwyżej 50 utworów, bo przekaźnik odrzuca serie; paczka w jednej wiadomości
+    if tracks.iter().take(50).filter(|t| zp::together::propose(t)).count() > 0 {
+        return toast::push(&tr("togetherSent").replace("{title}", &title), Tone::Success);
+    }
     let (len, at, current) = headless::with_queue(|q, i| {
         let mut end = i + 1;
-        while end < q.len() && q[end]["added"].as_bool().unwrap_or(false) {
+        while !next && end < q.len() && q[end]["added"].as_bool().unwrap_or(false) {
             end += 1;
         }
         (q.len(), end.min(q.len()), i < q.len())
@@ -2090,7 +2559,14 @@ pub(crate) fn enqueue(tracks: Vec<Value>, title: String) {
         index: None,
     });
     crate::player::poke();
-    toast::push(&tr("ctxQueued").replace("{title}", &title), Tone::Success);
+    let key = if next { "ctxQueuedNext" } else { "ctxQueued" };
+    toast::push(&tr(key).replace("{title}", &title), Tone::Success);
+}
+
+/// Numery zaznaczonych wierszy i ich utwory, dla menu całego zaznaczenia.
+pub fn picked_rows() -> (Vec<usize>, Vec<Value>) {
+    let (tracks, rows) = picked_tracks();
+    (rows, tracks)
 }
 
 fn picked_tracks() -> (Vec<Value>, Vec<usize>) {
@@ -2102,7 +2578,7 @@ fn picked_tracks() -> (Vec<Value>, Vec<usize>) {
             .copied()
             .filter(|&i| i < s.rows.len())
             .collect();
-        (idx.iter().map(|&i| s.rows[i].clone()).collect(), idx)
+        (idx.iter().map(|&i| s.rows[i].value()).collect(), idx)
     })
 }
 
@@ -2113,7 +2589,7 @@ fn picked(w: &AppWindow) {
     lib.set_picked_label(tr("pmSelected").replace("{n}", &n.to_string()).into());
 }
 
-/// onClickCapture z useSelection: Ctrl przełącza, Shift zaznacza zakres od kotwicy, potem wystarczy klik.
+/// Ctrl przełącza, Shift zaznacza zakres od kotwicy, potem wystarczy klik.
 /// Zwraca nowe zaznaczenie i kotwicę; `can` odrzuca wiersze, których nie da się zaznaczyć.
 pub fn pick_rows(
     picked: &BTreeSet<usize>,
@@ -2139,7 +2615,7 @@ fn select(w: &AppWindow, i: usize, ctrl: bool, shift: bool) {
         let mut s = s.borrow_mut();
         let s = &mut *s;
         let Some(t) = s.rows.get(i) else { return };
-        if !is_track_row(t) {
+        if !is_track_row(&t.value()) {
             return;
         }
         // zaznaczenie żyje w jednej liście naraz, a każda sekcja to osobna lista
@@ -2151,7 +2627,7 @@ fn select(w: &AppWindow, i: usize, ctrl: bool, shift: bool) {
             s.picked.clear();
         }
         let can = |j: usize| {
-            s.rows.get(j).is_some_and(is_track_row) && s.owner.get(j).copied().unwrap_or(0) == k
+            s.rows.get(j).is_some_and(|t| is_track_row(&t.value())) && s.owner.get(j).copied().unwrap_or(0) == k
         };
         (s.picked, s.anchor) = pick_rows(&s.picked, s.anchor, i, (ctrl, shift), can);
     });
@@ -2174,7 +2650,7 @@ fn pick_all(w: &AppWindow) {
             .and_then(|&p| s.owner.get(p).copied())
             .unwrap_or(0);
         let all: BTreeSet<usize> = (0..s.rows.len())
-            .filter(|&i| is_track_row(&s.rows[i]) && s.owner.get(i).copied().unwrap_or(0) == k)
+            .filter(|&i| is_track_row(&s.rows[i].value()) && s.owner.get(i).copied().unwrap_or(0) == k)
             .collect();
         s.picked = all;
     });
@@ -2182,7 +2658,7 @@ fn pick_all(w: &AppWindow) {
     picked(w);
 }
 
-/// Usuwa zaznaczone z otwartej listy (collectionRemoval) i mówi, ile ubyło.
+/// Usuwa zaznaczone z otwartej listy i mówi, ile ubyło.
 fn remove_picked(w: &AppWindow) {
     let (tracks, _) = picked_tracks();
     if !tracks.is_empty() {
@@ -2191,7 +2667,7 @@ fn remove_picked(w: &AppWindow) {
     }
 }
 
-/// collectionRemoval w menu utworu: pobrane i własna kolekcja (serce i wgrane mają w menu własne pozycje).
+/// Usuwanie w menu utworu: pobrane i własna kolekcja (serce i wgrane mają w menu własne pozycje).
 pub fn remove_label() -> Option<String> {
     let mut label = String::new();
     with_window(|w| label = w.global::<Lib>().get_remove_label().to_string());
@@ -2208,22 +2684,15 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
         )
     });
     let n = tracks.len();
-    let done = move || {
-        toast::push(
-            &tr("pmRemoved").replace("{count}", &tracks_label(n)),
-            Tone::Success,
-        )
-    };
+    let removed_text = |n: usize| tr("pmRemoved").replace("{count}", &tracks_label(n));
     let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
     match (cat.as_str(), coll) {
         ("favorites", _) => {
-            ST.with(|s| {
-                let mut s = s.borrow_mut();
-                s.likes
-                    .retain(|t| !ids.contains(&t["id"].as_str().unwrap_or("").to_string()));
+            let places = crate::favorites::unlike(&tracks);
+            toast::push_action(&removed_text(n), Tone::Success, 6000, &tr("undo"), move |w| {
+                crate::favorites::relike(&tracks, &places);
+                load(w);
             });
-            crate::favorites::unlike(&tracks);
-            done();
         }
         ("downloads", _) => {
             zp::rt::spawn(async move {
@@ -2232,17 +2701,11 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
                     let auto = zp::prefs::value("zenith_dl_liked").as_deref() == Some("1")
                         || zp::prefs::value("zenith_dl_mix")
                             .is_some_and(|v| v != "0" && !v.is_empty());
-                    let mut marks: Value = zp::prefs::value("zenith_dl_auto")
-                        .and_then(|v| serde_json::from_str(&v).ok())
-                        .unwrap_or_else(|| json!({}));
                     for id in &ids {
                         zp::downloads_delete(id.clone())?;
                         if auto {
-                            marks[id] = json!("skip");
+                            crate::autodl::change(|m| drop(m.insert(id.clone(), "skip".into())));
                         }
-                    }
-                    if auto {
-                        zp::prefs::put("zenith_dl_auto", &marks.to_string());
                     }
                     Ok::<(), String>(())
                 })
@@ -2250,8 +2713,10 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
                 let err = job.map_err(|e| e.to_string()).and_then(|r| r).err();
                 let _ = slint::invoke_from_event_loop(move || {
                     match err {
-                        None => done(),
-                        Some(e) => toast::push(&e, Tone::Error),
+                        None => toast::push_action(&removed_text(n), Tone::Success, 6000, &tr("undo"), move |_| {
+                            crate::downloads::all(String::new(), tracks.clone());
+                        }),
+                        Some(e) => toast::push(&toast::error_text(&e), Tone::Error),
                     }
                     with_window(load);
                 });
@@ -2261,14 +2726,18 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
             zp::rt::spawn(async move {
                 let job = zp::rt::spawn_blocking(move || {
                     ids.into_iter()
-                        .try_for_each(|v| zp::lib_collection_remove(id, v))
+                        .map(|v| zp::lib_collection_remove(id, v))
+                        .collect::<Result<Vec<_>, _>>()
                 })
                 .await;
-                let err = job.map_err(|e| e.to_string()).and_then(|r| r).err();
+                let got = job.map_err(|e| e.to_string()).and_then(|r| r);
                 let _ = slint::invoke_from_event_loop(move || {
-                    match err {
-                        None => done(),
-                        Some(e) => toast::push(&e, Tone::Error),
+                    match got {
+                        Ok(at) => toast::push_action(&removed_text(n), Tone::Success, 6000, &tr("undo"), move |_| {
+                            let back: Vec<_> = tracks.iter().map(track_in).zip(at.clone()).collect();
+                            restore_to_collection(id, back);
+                        }),
+                        Err(e) => toast::push(&toast::error_text(&e), Tone::Error),
                     }
                     refresh_shelf();
                     with_window(load);
@@ -2281,11 +2750,14 @@ pub fn remove_tracks(w: &AppWindow, tracks: Vec<Value>) {
     }
 }
 
-/// listTargets: edytowalne playlisty konta (tylko dla utworów z YouTube), kolekcje z tego komputera i nowa kolekcja.
+/// Edytowalne playlisty konta (tylko dla utworów z YouTube), kolekcje z tego komputera i nowa kolekcja.
 pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done: impl Fn(&AppWindow) + 'static) {
     let items = add_items(&tracks);
     let names: Vec<(String, String)> = items.iter().map(|i| (i.key.to_string(), i.label.to_string())).collect();
     crate::menu::open(w, "lib-add", anchor, items, move |w, key| {
+        if key.is_empty() {
+            return;
+        }
         let name = names.iter().find(|n| n.0 == key).map(|n| n.1.clone()).unwrap_or_default();
         add_chosen(w, key, &name, tracks.clone());
         // okno nowej kolekcji można anulować, więc zaznaczenie zostaje do zapisu
@@ -2295,15 +2767,15 @@ pub(crate) fn add_menu(w: &AppWindow, anchor: [f32; 4], tracks: Vec<Value>, done
     });
 }
 
-/// Pozycje „Dodaj do”: edytowalne listy konta (tylko utwory z YouTube), kolekcje i nowa kolekcja, ostatnia na górze.
+/// Pozycje „Dodaj do”: kolekcje i nowa kolekcja, pod nimi edytowalne listy konta (tylko utwory z YouTube).
 pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
     let sh = shelf();
     let cols = ST.with(|s| s.borrow().collections.clone());
-    let section: SharedString = tr("libCollections").into();
+    let section: SharedString = tr("ctxCollections").to_uppercase().into();
     let last = zp::prefs::value("zenith_last_playlist").unwrap_or_default();
-    let online = tracks.iter().all(|t| crate::playerview::video_id(&s(t, "id")));
-    let yt: SharedString = "YouTube Music".into();
-    let mut items: Vec<MenuItem> = crate::sidebar::user_lists()
+    let online = tracks.iter().all(|t| crate::playerview::video_id(&s(t, "id")) || crate::spotify::is_track(t));
+    let yt: SharedString = tr("ctxAddToPlaylist").to_uppercase().into();
+    let mut lists: Vec<MenuItem> = crate::sidebar::user_lists()
         .iter()
         .filter(|p| online && crate::playlists::editable_id(&s(p, "id")))
         .map(|p| MenuItem {
@@ -2315,8 +2787,10 @@ pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
             danger: false,
         })
         .collect();
-    items.extend(cols
+    // lista z regułą układa się sama, więc dodany utwór nigdy by się w niej nie pokazał
+    let mut items: Vec<MenuItem> = cols
         .iter()
+        .filter(|c| c["rule"].is_null())
         .map(|c| {
             let folder = sh["folders"]
                 .as_array()
@@ -2333,11 +2807,13 @@ pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
                 mark: false,
                 danger: false,
             }
-        }));
-    // lastFirst: ostatnio wybrana na początek
-    if let Some(i) = items.iter().position(|x| x.key.as_str() == last) {
-        let it = items.remove(i);
-        items.insert(0, it);
+        })
+        .collect();
+    // ostatnio wybrana na początek swojej grupy
+    for group in [&mut items, &mut lists] {
+        if let Some(i) = group.iter().position(|x| x.key.as_str() == last) {
+            group[..=i].rotate_right(1);
+        }
     }
     items.push(MenuItem {
         key: "collection:new".into(),
@@ -2347,11 +2823,26 @@ pub(crate) fn add_items(tracks: &[Value]) -> Vec<MenuItem> {
         mark: false,
         danger: false,
     });
+    if lists.is_empty() {
+        lists.push(MenuItem {
+            key: SharedString::new(),
+            section: yt,
+            label: tr("ctxNoPlaylists").into(),
+            hint: SharedString::new(),
+            mark: false,
+            danger: false,
+        });
+    }
+    items.extend(lists);
     items
 }
 
 /// Wybór z `add_items`: `name` to podpis pozycji, czyli nazwa listy konta.
 pub(crate) fn add_chosen(w: &AppWindow, key: &str, name: &str, tracks: Vec<Value>) {
+    if tracks.iter().any(crate::spotify::is_track) {
+        let (key, name) = (key.to_string(), name.to_string());
+        return crate::spotify::settled(w, tracks, move |w, found| add_chosen(w, &key, &name, found));
+    }
     if key == "collection:new" {
         dialog_new(w, tracks);
         return;
@@ -2362,15 +2853,20 @@ pub(crate) fn add_chosen(w: &AppWindow, key: &str, name: &str, tracks: Vec<Value
     }
 }
 
-/// Wiersz utworu z listy biblioteki dla menu utworu.
+/// Wiersz albo karta biblioteki dla menu pod prawym przyciskiem.
+pub fn item_at(i: usize) -> Option<Value> {
+    ST.with(|s| s.borrow().rows.get(i).map(Packed::value))
+}
+
+/// Wiersz utworu z listy biblioteki.
 pub fn track_at(i: usize) -> Option<Value> {
-    ST.with(|s| s.borrow().rows.get(i).cloned()).filter(crate::trackmenu::is_track)
+    item_at(i).filter(crate::trackmenu::is_track)
 }
 
 /// DownloadsBar: „Pobierz bieżący” dla grającego utworu z YouTube, którego jeszcze nie ma wśród `items`.
-fn dl_bar(lib: &Lib, items: &[Value]) {
-    let id = s(&headless::current_track(), "id");
-    lib.set_dl_current(crate::playerview::video_id(&id) && !items.iter().any(|t| t["id"] == id.as_str()));
+/// `current` to grający utwór, którego nie ma jeszcze wśród pobranych.
+fn dl_bar(lib: &Lib, current: bool) {
+    lib.set_dl_current(current);
     lib.set_dl_busy(crate::downloads::status().into());
     lib.set_dl_format(crate::downloads::format_label(&crate::downloads::format()).into());
 }
@@ -2417,7 +2913,7 @@ pub fn on_downloads() -> bool {
     ST.with(|s| s.borrow().cat == "downloads")
 }
 
-/// historyRemoval: wpisy historii konta znikają po feedbackTokens; historia wczytuje się od nowa.
+/// Wpisy historii konta znikają po feedbackTokens; historia wczytuje się od nowa.
 pub fn remove_history(tracks: Vec<Value>) {
     let tokens: Vec<String> = tracks
         .iter()
@@ -2441,7 +2937,7 @@ pub fn remove_history(tracks: Vec<Value>) {
     });
 }
 
-/// addTracksToPlaylist: brakujące utwory na listę konta; jeden już obecny można dodać drugi raz.
+/// Brakujące utwory na listę konta; jeden już obecny można dodać drugi raz.
 fn add_to_playlist(id: String, name: String, ids: Vec<String>) {
     zp::prefs::put("zenith_last_playlist", &id);
     let task = zp::rt::spawn(crate::playlists::add_missing(id.clone(), ids.clone()));
@@ -2474,7 +2970,7 @@ fn add_to_playlist(id: String, name: String, ids: Vec<String>) {
                 toast::push(&text, Tone::Success)
             }
             Err(e) => {
-                zp::diag::warn(format!("[native] dodanie do playlisty: {e}"));
+                zp::diag::warn(format!("[app] adding to a playlist: {e}"));
                 toast::push(&tr("addToPlaylistFailed"), Tone::Error)
             }
         }
@@ -2495,7 +2991,7 @@ pub(crate) fn track_in(t: &Value) -> zp::LibTrackIn {
     }
 }
 
-/// addTracksToCollection: po kolei, potem kolekcje od nowa i komunikat z nazwą; `remember` to klucz ostatniej listy.
+/// Po kolei, potem kolekcje od nowa i komunikat z nazwą; `remember` to klucz ostatniej listy.
 pub(crate) fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remember: Option<String>) {
     let rows: Vec<zp::LibTrackIn> = tracks.iter().map(track_in).collect();
     zp::rt::spawn(async move {
@@ -2515,7 +3011,7 @@ pub(crate) fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remem
                     &tr("ctxAddedToCollection").replace("{name}", &name),
                     Tone::Success,
                 ),
-                Some(e) => toast::push(&e, Tone::Error),
+                Some(e) => toast::push(&toast::error_text(&e), Tone::Error),
             }
             refresh_shelf();
             let shown = ST.with(|st| {
@@ -2526,6 +3022,20 @@ pub(crate) fn add_to_collection(id: i64, name: String, tracks: Vec<Value>, remem
                 with_window(load);
             }
         });
+    });
+}
+
+fn restore_to_collection(id: i64, back: Vec<(zp::LibTrackIn, Option<i64>)>) {
+    let task = zp::rt::spawn_blocking(move || {
+        back.into_iter()
+            .try_for_each(|(t, pos)| pos.map_or(Ok(()), |pos| zp::lib_collection_restore(id, t, pos)))
+    });
+    let _ = slint::spawn_local(async move {
+        if let Err(e) = task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            toast::push(&e, Tone::Error);
+        }
+        refresh_shelf();
+        with_window(load);
     });
 }
 
@@ -2568,6 +3078,9 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
             tr(if is_pinned(&sh, &id) { "unpin" } else { "pin" }),
         ));
     }
+    if coll.is_some() {
+        items.push(MenuItem { mark: crate::autodl::keeps(&id), ..item("keep", tr("dlKeepList")) });
+    }
     if let Some(c) = &coll {
         items.push(item("edit", tr(if c["rule"].is_null() { "libRenameCollection" } else { "smartEdit" })));
         items.push(item("folder", tr("moveToFolder")));
@@ -2586,6 +3099,7 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
                 }
             }
         }
+        "keep" => crate::autodl::keep_list(&json!({ "id": id, "type": "playlist", "title": title })),
         "folder" => crate::listdlg::folder_move(w, &id),
         "delete" => {
             if let Some(c) = &coll {
@@ -2593,13 +3107,17 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
             }
         }
         ext => {
-            let list = ST.with(|s| s.borrow().sections.first().and_then(|x| x["items"].as_array().cloned()));
+            let list = ST.with(|s| {
+                let s = s.borrow();
+                let short = || s.sections.first()?["items"].as_array().cloned();
+                if s.long.is_empty() { short() } else { Some(values(&s.long)) }
+            });
             crate::playlists::save_as(ext, title.clone(), list.unwrap_or_default());
         }
     });
 }
 
-/// importM3u: wybrana lista staje się kolekcją i od razu się otwiera.
+/// Wybrana lista staje się kolekcją i od razu się otwiera.
 fn import_m3u() {
     let task = zp::rt::spawn_blocking(|| {
         let path = zp::pick_file_blocking("M3U", &["m3u", "m3u8"])?;
@@ -2638,16 +3156,16 @@ enum Dialog {
     New(Vec<Value>),
     Rename(Value),
     Delete(Value),
-    // PlaylistEditDialog listy z konta: zmiana nazwy albo (true) usunięcie z YouTube Music
+    // lista z konta: zmiana nazwy albo (true) usunięcie z YouTube Music
     List(Value, bool),
-    // uploadsAsk: wgrane utwory do usunięcia z konta
+    // wgrane utwory do usunięcia z konta
     Uploads(Vec<Value>),
     Ask(Answer),
 }
 
 type Answer = Box<dyn FnOnce(&AppWindow, i32)>;
 
-/// ConfirmDialog spoza Biblioteki (wylogowanie, zamykanie do zasobnika, nowa wersja).
+/// Potwierdzenie spoza Biblioteki (wylogowanie, zamykanie do zasobnika, nowa wersja).
 #[derive(Default)]
 pub struct Ask {
     pub title: String,
@@ -2672,7 +3190,6 @@ pub fn ask(w: &AppWindow, a: Ask, answer: impl FnOnce(&AppWindow, i32) + 'static
     dlg.set_danger(a.danger);
     dlg.set_cancel(a.cancel.into());
     dlg.set_other(a.other.into());
-    dlg.set_gap(18.0);
     dlg.set_busy(false);
     dlg.set_failed(SharedString::new());
     dlg.set_open(true);
@@ -2697,7 +3214,7 @@ fn dialog_answer(w: &AppWindow, which: i32) {
 
 fn dialog_open(w: &AppWindow, d: Dialog) {
     let dlg = w.global::<LibDlg>();
-    let (title, label, text, value, ok, danger, gap) = match &d {
+    let (title, label, text, value, ok, danger) = match &d {
         Dialog::Ask(_) => return,
         Dialog::New(_) => (
             tr("libNewCollection"),
@@ -2706,7 +3223,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             String::new(),
             tr("libSave"),
             false,
-            4.0,
         ),
         Dialog::Rename(c) => (
             tr("libRenameCollection"),
@@ -2715,7 +3231,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             s(c, "name"),
             tr("saveChanges"),
             false,
-            18.0,
         ),
         Dialog::Delete(c) => (
             tr("libDeleteCollection"),
@@ -2724,7 +3239,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             String::new(),
             tr("libDeleteCollection"),
             true,
-            18.0,
         ),
         Dialog::List(p, false) => (
             tr("renamePlaylist"),
@@ -2733,7 +3247,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             s(p, "title"),
             tr("saveChanges"),
             false,
-            18.0,
         ),
         Dialog::List(p, true) => (
             tr("deletePlaylist"),
@@ -2742,7 +3255,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             String::new(),
             tr("deletePlaylist"),
             true,
-            18.0,
         ),
         Dialog::Uploads(t) => (
             tr("upDeleteTitle"),
@@ -2751,7 +3263,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             String::new(),
             tr("upDelete"),
             true,
-            18.0,
         ),
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
@@ -2761,7 +3272,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
     dlg.set_value(value.into());
     dlg.set_ok(ok.into());
     dlg.set_danger(danger);
-    dlg.set_gap(gap);
     dlg.set_busy(false);
     dlg.set_failed(SharedString::new());
     dlg.set_open(true);
@@ -2787,7 +3297,7 @@ pub fn ask_uploads(w: &AppWindow, tracks: Vec<Value>) {
     }
 }
 
-/// removeUploads: po jednym, do pierwszego błędu; usunięte znikają z listy bez wczytywania jej od nowa.
+/// Po jednym, do pierwszego błędu; usunięte znikają z listy bez wczytywania jej od nowa.
 fn remove_uploads(tracks: Vec<Value>) {
     zp::rt::spawn(async move {
         let mut gone = Vec::new();
@@ -2811,6 +3321,7 @@ fn remove_uploads(tracks: Vec<Value>) {
             }
             ST.with(|st| {
                 let mut st = st.borrow_mut();
+                unpack(&mut st);
                 for sec in st.sections.iter_mut() {
                     if let Some(items) = sec["items"].as_array_mut() {
                         items.retain(|i| !gone.contains(&s(i, "id")));
@@ -2883,6 +3394,7 @@ fn dialog_submit(w: &AppWindow) {
     dlg.set_ok(tr("working").into());
     if let Dialog::List(p, delete) = &d {
         let (id, delete) = (s(p, "id"), *delete);
+        let gone = id.clone();
         let task = zp::rt::spawn(crate::playlists::rename_or_delete(id, (!delete).then(|| name.clone())));
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
         let _ = slint::spawn_local(async move {
@@ -2892,11 +3404,10 @@ fn dialog_submit(w: &AppWindow) {
                 Ok(_) => {
                     dialog_close(w);
                     toast::push(&tr(if delete { "playlistDeleted" } else { "playlistRenamed" }), Tone::Success);
-                    crate::sidebar::load_user();
-                    load(w);
+                    crate::playlists::changed(delete.then_some(gone.as_str()));
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] playlista: {e}"));
+                    zp::diag::warn(format!("[app] playlist: {e}"));
                     let dlg = w.global::<LibDlg>();
                     dlg.set_busy(false);
                     dlg.set_failed(tr("playlistEditFailed").into());
@@ -2939,7 +3450,7 @@ fn dialog_submit(w: &AppWindow) {
                 let id = match res {
                     Ok(id) => id,
                     Err(e) => {
-                        zp::diag::warn(format!("[native] kolekcja: {e}"));
+                        zp::diag::warn(format!("[app] collection: {e}"));
                         let dlg = w.global::<LibDlg>();
                         dlg.set_busy(false);
                         dlg.set_failed(tr("playlistEditFailed").into());
@@ -2955,10 +3466,10 @@ fn dialog_submit(w: &AppWindow) {
                         add_to_collection(id, name, tracks, None);
                     }
                     Dialog::New(_) => open_library(w, "collections", Some(&format!("lib:{id}"))),
-                    Dialog::Rename(_) => toast::push(&tr("playlistRenamed"), Tone::Success),
+                    Dialog::Rename(_) => toast::push(&tr("collectionRenamed"), Tone::Success),
                     Dialog::Delete(_) => {
                         let at = ST.with(|s| s.borrow().view.clone());
-                        toast::push(&tr("playlistDeleted"), Tone::Success);
+                        toast::push(&tr("collectionDeleted"), Tone::Success);
                         if at == format!("lib:{id}") {
                             open_library(w, "collections", None);
                         }
@@ -2970,7 +3481,7 @@ fn dialog_submit(w: &AppWindow) {
     });
 }
 
-// po błędzie okno zostaje z tym samym stanem i komunikatem, jak setFailed w PlaylistEditDialog
+// po błędzie okno zostaje z tym samym stanem i komunikatem
 fn dialog_open_again(w: &AppWindow, d: Dialog) {
     let dlg = w.global::<LibDlg>();
     let ok = match &d {
@@ -2988,17 +3499,17 @@ fn downloads(w: &AppWindow, what: &str) {
     match what {
         "current" => crate::downloads::add(&headless::current_track()),
         "copies" => {
-            // wszystkie pobrane, nie tylko pasujące do wyszukiwania (sorted jest pełne tylko przy szukaniu)
+            // wszystkie pobrane, nie tylko pasujące do wyszukiwania (`all` jest pełne tylko przy szukaniu)
             let ids: Vec<String> = ST.with(|st| {
                 let st = st.borrow();
-                let all = if st.sorted.is_empty() { &st.rows } else { &st.sorted };
-                all.iter().map(|t| s(t, "id")).collect()
+                let all = if st.all.is_empty() { &st.rows } else { &st.all };
+                all.iter().map(|t| s(&t.value(), "id")).collect()
             });
             crate::downloads::export(ids);
         }
         "folder" => {
             if let Err(e) = zp::downloads_open_native() {
-                toast::push(&e, Tone::Error);
+                toast::push(&toast::error_text(&e), Tone::Error);
             }
         }
         "settings" => go(w, "settings".into()),
@@ -3028,13 +3539,13 @@ fn downloads(w: &AppWindow, what: &str) {
                     // inaczej skasowane pliki zaczęłyby się pobierać od nowa
                     zp::prefs::put("zenith_dl_liked", "0");
                     zp::prefs::put("zenith_dl_mix", "0");
-                    zp::prefs::put("zenith_dl_auto", "{}");
+                    crate::autodl::change(|m| m.clear());
                     zp::downloads_clear()
                 })
                 .await;
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Ok(Err(e)) = res {
-                        toast::push(&e, Tone::Error);
+                        toast::push(&toast::error_text(&e), Tone::Error);
                     }
                     with_window(load);
                 });
@@ -3044,12 +3555,37 @@ fn downloads(w: &AppWindow, what: &str) {
     }
 }
 
-/// Szerokość treści albo przewinięcie: chipy i okno wierszy od nowa.
+thread_local! {
+    static SETTLE: slint::Timer = slint::Timer::default();
+}
+
+/// Nowa szerokość treści: chipy i kolumny siatki; cała lista od nowa przy każdym kroku zmiany rozmiaru okna to 90 ms.
 fn layout(w: &AppWindow, width: f32) {
-    let old = ST.with(|s| std::mem::replace(&mut s.borrow_mut().width, width));
-    if (old - width).abs() > 0.5 {
-        render(w);
+    // zminimalizowane okno ma zerową szerokość; lista ułoży się po powrocie tylko wtedy, gdy szerokość się zmieniła
+    if width < 1.0 {
+        return;
     }
+    let old = ST.with(|s| std::mem::replace(&mut s.borrow_mut().width, width));
+    if (old - width).abs() <= 0.5 {
+        return;
+    }
+    chips(w);
+    if ST.with(|s| s.borrow().cols == 0) {
+        return;
+    }
+    // przy przeciąganiu krawędzi okładki tylko się skalują, a w nowym rozmiarze wczytują się raz, na końcu
+    ST.with(|s| s.borrow_mut().resizing = old > 0.0);
+    lay_grid(w);
+    window(w);
+    let weak = w.as_weak();
+    SETTLE.with(|t| {
+        t.start(slint::TimerMode::SingleShot, Duration::from_millis(200), move || {
+            ST.with(|s| s.borrow_mut().resizing = false);
+            if let Some(w) = weak.upgrade().filter(|_| ST.with(|s| s.borrow().open)) {
+                window(&w);
+            }
+        });
+    });
 }
 
 pub fn install(w: &AppWindow) {
@@ -3078,6 +3614,7 @@ pub fn install(w: &AppWindow) {
     lib.on_pick_all(on(pick_all));
     lib.on_remove_picked(on(remove_picked));
     lib.on_reverse(on(|w| set_view(w, |v| v.desc = !v.desc)));
+    lib.on_toggle_grid(on(|w| set_view(w, |v| v.grid = !v.grid)));
     lib.on_new_collection(on(|w| dialog_new(w, Vec::new())));
     lib.on_new_smart(on(|w| crate::smart::open(w, None)));
     lib.on_manage(crate::playlists::open);
@@ -3095,31 +3632,25 @@ pub fn install(w: &AppWindow) {
         } else {
             tracks.first().map(|t| s(t, "title")).unwrap_or_default()
         };
-        enqueue(tracks, title);
+        enqueue(tracks, title, false);
         unpick(w);
     }));
     lib.on_download(|| {
         let (items, list) = ST.with(|s| {
-            let s = s.borrow();
-            let items = s.sections.first().and_then(|x| x["items"].as_array().cloned()).unwrap_or_default();
-            (items, s.page.as_ref().map(|p| p.0.clone()).unwrap_or_default())
+            let mut s = s.borrow_mut();
+            (values(&kept_items(&mut s)), s.page.as_ref().map(|p| p.0.clone()).unwrap_or_default())
         });
         crate::downloads::toggle(list, items);
     });
     lib.on_enqueue(|| {
         let (items, title) = ST.with(|s| {
-            let s = s.borrow();
-            let items = s
-                .sections
-                .first()
-                .and_then(|x| x["items"].as_array().cloned())
-                .unwrap_or_default();
+            let mut s = s.borrow_mut();
             (
-                items,
+                values(&kept_items(&mut s)),
                 s.page.as_ref().map(|p| p.1.clone()).unwrap_or_default(),
             )
         });
-        enqueue(items, title);
+        enqueue(items, title, false);
     });
     let weak = w.as_weak();
     lib.on_layout(move |width| {
@@ -3129,25 +3660,14 @@ pub fn install(w: &AppWindow) {
     });
     let weak = w.as_weak();
     lib.on_scrolled(move |top, h| {
-        let old = ST.with(|s| std::mem::replace(&mut s.borrow_mut().vis, (top, h)));
-        let (from, to) = ST.with(|s| s.borrow().window);
-        let need = (top - old.0).abs() > 1.0 || (h - old.1).abs() > 1.0;
-        // okno wierszy przelicza się dopiero, gdy zapas nad albo pod widokiem się kończy
+        // wiersze dochodzą po jednym, bo kilka naraz nie mieści się w klatce
         let edge = ST.with(|s| {
-            let s = s.borrow();
-            let first = s.tops.get(from).copied().unwrap_or(0.0);
-            let last = to
-                .checked_sub(1)
-                .and_then(|i| s.tops.get(i))
-                .copied()
-                .unwrap_or(0.0);
-            (from > 0 && top - OVERSCAN / 2.0 < first)
-                || (to < s.tops.len() && top + h + OVERSCAN / 2.0 > last)
+            let mut s = s.borrow_mut();
+            s.vis = (top, h);
+            s.range() != s.window
         });
-        if need && (edge || to == from) {
-            if let Some(w) = weak.upgrade() {
-                window(&w);
-            }
+        if let Some(w) = weak.upgrade().filter(|_| edge) {
+            lay(&w, true);
         }
     });
     let weak = w.as_weak();
@@ -3254,18 +3774,64 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_songs_follow_the_alphabet_and_keep_albums_together() {
+        let song = |artist: &str, title: &str| Packed::of(&json!({ "artist": artist, "title": title }));
+        // tak oddaje je baza: bajty, a u wykonawcy album po albumie
+        let from_db = vec![song("Zespol", "1"), song("Zespol feat. Ktos", "2"), song("Zespol", "3"), song("Óla", "4")];
+        let titles: Vec<String> = by_artist(from_db).iter().map(|t| s(&t.value(), "title")).collect();
+        assert_eq!(titles, ["4", "1", "2", "3"]);
+    }
+
+    #[test]
+    fn a_long_list_is_packed_and_comes_back_whole() {
+        let items: Vec<Value> = (0..PACK_FROM).map(|i| json!({ "id": format!("{i:011}"), "title": "ż" })).collect();
+        let one = |items: &[Value]| json!({ "id": "x", "items": items });
+        let mut st = St { sections: vec![one(&items)], ..St::default() };
+        pack(&mut st);
+        assert!(same_rows(&st, &[one(&items)], &[]) && !same_rows(&st, &[one(&items[1..])], &[]));
+        let long: Vec<Packed> = items.iter().map(Packed::of).collect();
+        assert!(same_rows(&st, &[json!({ "id": "x" })], &long) && !same_rows(&st, &[json!({ "id": "x" })], &long[1..]));
+        assert!(st.sections[0]["items"].is_null() && st.long.len() == PACK_FROM);
+        assert_eq!(values(&kept_items(&mut st)), items);
+        unpack(&mut st);
+        assert!(st.long.is_empty());
+        assert_eq!(st.sections, [one(&items)]);
+        // krótka lista i kilka sekcji zostają bez zmian
+        for sections in [vec![one(&items[1..])], vec![one(&items), one(&items)]] {
+            let mut st = St { sections: sections.clone(), ..St::default() };
+            pack(&mut st);
+            assert!(st.long.is_empty() && st.sections == sections);
+        }
+    }
+
+    #[test]
+    fn selection_follows_songs_when_rows_move() {
+        let rows = |s: &str| s.chars().map(|c| Packed::of(&json!({ "id": c.to_string() }))).collect::<Vec<_>>();
+        let after = |old: &str, picked: &[usize], new: &str| {
+            let mut st = St { rows: rows(old), picked: picked.iter().copied().collect(), ..St::default() };
+            follow(&mut st, &rows(new));
+            st.picked.into_iter().collect::<Vec<_>>()
+        };
+        assert_eq!(after("abcd", &[1, 3], "xabcd"), [2, 4]);
+        assert_eq!(after("abcd", &[1, 3], "acd"), [2]);
+        assert_eq!(after("abca", &[0], "abca"), [0]);
+        assert!(after("abca", &[0], "xabca").is_empty(), "dwa takie same: lepiej nic niż nie ten");
+    }
+
+    #[test]
     fn fold_drops_marks_and_the_polish_l() {
         assert_eq!(fold("Łódź Café"), "lodz cafe");
     }
 
     #[test]
     fn natural_order_and_missing_fields_last() {
-        let items = vec![
+        let items = [
             json!({ "id": "a", "title": "b2" }),
             json!({ "id": "b", "title": "" }),
             json!({ "id": "c", "title": "B10" }),
         ];
-        let ids = |v: Vec<Value>| v.iter().map(|t| s(t, "id")).collect::<Vec<_>>();
+        let items: Vec<Packed> = items.iter().map(Packed::of).collect();
+        let ids = |v: Vec<Packed>| v.iter().map(|t| s(&t.value(), "id")).collect::<Vec<_>>();
         assert_eq!(
             ids(sort_list(items.clone(), "title", false)),
             ["a", "c", "b"]
@@ -3281,11 +3847,22 @@ mod tests {
     }
 
     #[test]
+    fn grid_rows_break_at_sections_and_leave_room_for_titles() {
+        let heads = HashMap::from([(0, "a".to_string()), (5, "b".to_string())]);
+        let (tops, h) = grid_tops(&[0, 0, 0, 0, 0, 1], &heads, 2, 100.0);
+        assert_eq!(tops, [40.0, 40.0, 140.0, 140.0, 240.0, 408.0]);
+        assert_eq!(h, 408.0 + 100.0 + SEC_GAP);
+        assert_eq!(grid_tops(&[0, 0, 0], &HashMap::new(), 5, 100.0).0, [0.0; 3]);
+        assert_eq!(grid_tops(&[], &heads, 3, 100.0), (Vec::new(), 0.0));
+    }
+
+    #[test]
     fn filter_needs_every_word() {
-        let items = vec![
+        let items = [
             json!({ "title": "Żółć", "artist": "Ana", "album": "X" }),
             json!({ "title": "Other", "artist": "Ana" }),
         ];
+        let items: Vec<Packed> = items.iter().map(Packed::of).collect();
         assert_eq!(filter_list(items.clone(), "zolc ana").len(), 1);
         assert_eq!(filter_list(items, "  ").len(), 2);
     }
