@@ -1,8 +1,11 @@
-// Wyniki wyszukiwania: SearchResults.tsx (chipy filtrów, najlepszy wynik, lista) z szkieletem i stanami FeedEmpty.
+// Wyniki wyszukiwania: filtry, najlepszy wynik, lista i stany puste.
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
+import { RowPress } from "rows.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
-import { Icon, Appear, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, NowBars, EmptyState } from "feed.slint";
+import { Fly } from "fly.slint";
+import { Icon, Appear, FadeImage, Badge, Chip, PageScroll, PlayPill, GhostPill, Shimmer, RowSkeleton, NowBars, EmptyState } from "feed.slint";
 import { TrackCtx } from "menu.slint";
 
 export struct ResultItem {
@@ -12,7 +15,7 @@ export struct ResultItem {
     sub: string,
     kind: string,
     badge: string,
-    // .own-plays przed plakietką; own-n bez „• X temu” dla okna do 1100 px
+    // odtworzenia przed plakietką; sam licznik dla okna do 1100 px
     own: string,
     own-n: string,
     explicit: bool,
@@ -45,6 +48,12 @@ export global Results {
     in property <bool> filtered-empty;
     // zmiana przewija stronę na górę (wybór chipa, nowe zapytanie)
     in property <int> top-rev;
+    // rodzaje wyników Spotify i to, że katalog czeka na połączenie konta
+    in property <[string]> kinds;
+    in property <int> kind;
+    in property <bool> connect;
+    callback pick-kind(int);
+    callback connect-account();
     callback pick(int);
     callback open(int, bool);
     callback hero-open();
@@ -56,7 +65,7 @@ export global Results {
     callback layout(length, length);
 }
 
-// .search-result-badge w kolorze typu; ogólna plakietka to ink 9%
+// plakietka w kolorze typu; ogólna to ink 9%
 export component KindBadge inherits Rectangle {
     in property <string> kind;
     in property <string> text;
@@ -77,28 +86,32 @@ export component KindBadge inherits Rectangle {
     }
 }
 
-// .search-result-row: 9 px 14 px, okładka 50 px, na hover tło ink 7% i przesunięcie o 3 px w prawo
+// 9 px 14 px, okładka 50 px, na hover tło ink 7% i przesunięcie o 3 px w prawo
 export component ResultRow inherits Rectangle {
     in property <ResultItem> item;
-    // .yt-list-track .yt-list-row ma 5 px 10 px
+    // ciaśniejszy wiersz na liście wykonawcy
     in property <length> pad-x: 14px;
     in property <length> pad-y: 9px;
     in property <bool> narrow;
+    // jak w RowArea
+    in property <string> place;
+    in property <int> index;
+    in property <int> count;
     callback clicked(bool);
     callback menu(length, length);
     property <bool> round: item.kind == "artist" || item.kind == "profile";
-    property <bool> current: item.id != "" && item.id == Now.track-id;
+    property <bool> current: item.id != "" && (item.id == Now.track-id || item.id == Now.from-id);
     property <bool> hover: ta.has-hover;
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
     property <bool> sel: hover && Theme.skin == "pixel";
     height: root.pad-y + 50px + root.pad-y;
     face := Rectangle {
         x: root.hover ? 3px : 0;
-        animate x { duration: Theme.dur(160ms); }
+        animate x { duration: Theme.dur(160ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(0.07) : transparent;
-        animate background { duration: 160ms; }
+        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
+        animate background { duration: Theme.dur(160ms); }
         art := Rectangle {
             x: root.pad-x;
             y: root.pad-y;
@@ -113,11 +126,11 @@ export component ResultRow inherits Rectangle {
                 height: parent.height;
             }
             if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
-            // .search-result-play-icon: czarne 45% z ikoną; przy granym utworze widać go stale w kolorze akcentu
+            // czarne 45% z ikoną; przy granym utworze widać go stale w kolorze akcentu
             if !root.round: Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
-                animate opacity { duration: 160ms; }
+                animate opacity { duration: Theme.dur(160ms); }
                 if !root.current || root.hover: Icon {
                     size: 14px;
                     source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
@@ -141,7 +154,7 @@ export component ResultRow inherits Rectangle {
                 color: root.sel ? #ffffff : root.current ? Theme.accent-1 : Theme.text-primary;
                 overflow: elide;
             }
-            HorizontalLayout {
+            if root.item.sub != "" || root.item.explicit: HorizontalLayout {
                 spacing: 0.6 * 12px;
                 if root.item.explicit: Rectangle {
                     width: 1.6 * 12px;
@@ -177,22 +190,29 @@ export component ResultRow inherits Rectangle {
             text: root.item.badge;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
+    ta := RowPress {
+        label: root.item.title + ", " + root.item.sub;
+        radius: 10px * Theme.round;
+        place: root.place;
+        index: root.index;
+        song: root.item.id;
+        count: root.count;
+        enter => { root.clicked(false); }
+        menu(x, y) => { root.menu(x, y); }
         clicked => {
-            // klik w nakładkę okładki odtwarza od razu (hitsPlayIcon)
-            root.clicked(!root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
-                && self.mouse-y >= art.y && self.mouse-y < art.y + art.height);
+            // klik w nakładkę okładki odtwarza od razu
+            let play = !root.round && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
+                && self.mouse-y >= art.y && self.mouse-y < art.y + art.height;
+            // okładka 50 px jest za mała na lot, ale nowa strona pokaże ją, zanim dojdzie duża
+            if !play && root.item.has-cover && root.item.kind != "track" {
+                Fly.take(root.item.cover, 0, 0, 0, 0, "");
+            }
+            root.clicked(play);
         }
     }
 }
 
-// .hero-section z najlepszym wynikiem: okładka 200 px, plakietka, tytuł w dwóch wierszach, wykonawca i przyciski
+// najlepszy wynik: okładka 200 px, plakietka, tytuł w dwóch wierszach, wykonawca i przyciski
 component ResultHero inherits Rectangle {
     in property <length> vw;
     in property <ResultItem> item;
@@ -208,9 +228,23 @@ component ResultHero inherits Rectangle {
     changed width => { Results.layout(text.width, root.fs); }
     changed fs => { Results.layout(text.width, root.fs); }
     init => { Results.layout(text.width, root.fs); }
+    function ctx(e: PointerEvent, x: length, y: length) {
+        if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+            TrackCtx.open("top", 0, 0, x, y);
+        }
+    }
+    function visit() {
+        if root.item.has-cover && root.item.kind != "track" {
+            Fly.take(root.cover, root.absolute-position.x + root.pad-x, root.absolute-position.y + (root.height - 200px) / 2, 200px, 200px, "collection:");
+        }
+        Results.hero-open();
+    }
+    TouchArea {
+        pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
+    }
     art := Rectangle {
-        property <float> s: art-ta.has-hover ? 1.04 : 1;
-        animate s { duration: 400ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        property <float> s: art-ta.has-hover && !art-ta.pressed ? 1.04 : 1;
+        animate s { duration: Theme.dur(400ms); easing: Theme.ease-pop; }
         x: root.pad-x + (200px - self.width) / 2;
         y: (root.height - self.height) / 2 + (1 - ap.e) * 16px;
         width: 200px * self.s;
@@ -223,11 +257,12 @@ component ResultHero inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             clip: true;
-            Image {
+            if root.item.has-cover: FadeImage {
                 source: root.cover;
                 width: parent.width;
                 height: parent.height;
             }
+            if !root.item.has-cover: Shimmer { lo: 0; hi: 0.07; }
         }
         // 0 0 0 1px ink 8%
         Rectangle {
@@ -241,7 +276,8 @@ component ResultHero inherits Rectangle {
         }
         art-ta := TouchArea {
             mouse-cursor: pointer;
-            clicked => { Results.hero-open(); }
+            clicked => { root.visit(); }
+            pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
         }
     }
     text := VerticalLayout {
@@ -267,7 +303,7 @@ component ResultHero inherits Rectangle {
                 }
             }
         }
-        // line-height 1,05: każda linia w pudełku tej wysokości, glif na środku jak half-leading w CSS
+        // line-height 1,05: każda linia w pudełku tej wysokości, glif na środku
         title := VerticalLayout {
             for line in Results.hero-lines: Rectangle {
                 height: root.line-h;
@@ -285,7 +321,7 @@ component ResultHero inherits Rectangle {
                     vertical-alignment: center;
                     overflow: elide;
                 }
-                // .hero-title-link:hover: podkreślenie 3 px, 8 px pod linią bazową
+                // podkreślenie 3 px, 8 px pod linią bazową
                 if title-ta.has-hover: Rectangle {
                     x: 0;
                     y: (parent.height + root.fs * 0.72) / 2 + 8px;
@@ -339,21 +375,23 @@ component ResultHero inherits Rectangle {
             if root.item.kind == "profile": PlayPill {
                 icon: @image-url("icons/user-round.svg");
                 text: Tr.get("openProfile", Tr.rev);
-                clicked => { Results.hero-open(); }
+                clicked => { root.visit(); }
             }
             if root.item.kind != "artist" && root.item.kind != "profile": PlayPill {
+                song: root.item.id;
                 text: Tr.get("play", Tr.rev);
                 clicked => { Results.hero-play("all"); }
             }
         }
     }
-    title-ta := TouchArea {
+    title-ta := Press {
+        label: root.item.title;
         x: text.x;
         y: text.y + title.y;
         width: text.width;
         height: title.height;
-        mouse-cursor: pointer;
-        clicked => { Results.hero-open(); }
+        clicked => { root.visit(); }
+        pointer-event(e) => { root.ctx(e, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); }
     }
 }
 
@@ -361,57 +399,63 @@ component ResultHero inherits Rectangle {
 component ResultSkeleton inherits Rectangle {
     in property <length> vw;
     in property <length> gutter;
+    // strona filtra nie ma najlepszego wyniku, a przyciski filtrów już nad nią stoją
+    in property <bool> hero: true;
+    property <length> top: hero ? 4px + chips.preferred-height + 36px : 0;
+    property <length> hero-h: max(240px, 2 * pad-y + max(200px, lead.preferred-height));
+    property <length> rows-y: hero ? top + hero-h + 24px : 0;
     property <length> pad-y: clamp(vw * 4%, 24px, 48px);
     property <length> pad-x: clamp(vw * 3%, 16px, 48px);
     property <length> fs: clamp(vw * 6%, 46px, 84px);
     property <length> tw: self.width - 2 * pad-x - 240px;
-    height: max(240px, 2 * pad-y + 200px) + 24px + 8 * 68px + 48px;
-    Shimmer {
+    height: rows-y + 8 * 68px + 48px;
+    // szerokości prawdziwych filtrów, więc zawijają się w tyle samo wierszy
+    chips := FlexboxLayout {
+        visible: root.hero;
+        x: root.gutter;
+        y: 4px;
+        width: root.width - 2 * root.gutter;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 10px;
+        for w in root.hero ? [50px, 70px, 72px, 79px, 74px, 137px, 154px, 86px, 86px, 78px, 76px, 164px] : []: Shimmer {
+            width: w;
+            height: Theme.lh(13px) + 18px;
+            border-radius: 10px * Theme.round;
+            base: 0.05;
+        }
+    }
+    if root.hero: Shimmer {
         x: root.pad-x;
-        y: root.pad-y;
+        y: root.top + (root.hero-h - 200px) / 2;
         width: 200px;
         height: 200px;
         border-radius: 20px * Theme.round;
         base: 0.05;
     }
-    VerticalLayout {
+    lead := VerticalLayout {
+        visible: root.hero;
         x: root.pad-x + 240px;
-        y: root.pad-y + (200px - self.preferred-height) / 2;
+        y: root.top + (root.hero-h - self.preferred-height) / 2;
         width: root.tw;
+        height: self.preferred-height;
         spacing: 8px;
         alignment: start;
         Shimmer { width: 120px; height: Theme.lh(11px) + 12px; border-radius: 8px * Theme.round; base: 0.05; }
         Rectangle { height: 0; }
-        Shimmer { width: root.tw * 60%; height: root.fs * 1.05; border-radius: 8px * Theme.round; base: 0.05; }
-        Shimmer { width: root.tw * 30%; height: Theme.lh(20px); border-radius: 8px * Theme.round; base: 0.05; }
+        Shimmer { width: min(root.tw, root.fs * 4.6); height: root.fs * 1.05; border-radius: 8px * Theme.round; base: 0.05; }
+        Shimmer { width: min(root.tw, 240px); height: Theme.lh(20px); border-radius: 8px * Theme.round; base: 0.05; }
         Rectangle { height: 24px; }
         Shimmer { width: 130px; height: 44px; border-radius: 22px; base: 0.05; }
     }
-    for i in 8: Rectangle {
+    for i in 8: RowSkeleton {
         x: root.gutter - 14px;
-        y: max(240px, 2 * root.pad-y + 200px) + 24px + i * 68px;
+        y: root.rows-y + i * 68px;
         width: root.width - 2 * (root.gutter - 14px);
         height: 68px;
-        Shimmer {
-            x: 14px;
-            y: 10px;
-            width: 48px;
-            height: 48px;
-            border-radius: 8px * Theme.round;
-            lo: 0.04;
-            hi: 0.09;
-        }
-        VerticalLayout {
-            x: 14px + 48px + 14px;
-            width: parent.width - self.x - 14px;
-            alignment: center;
-            spacing: 8px;
-            Shimmer { height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
-            HorizontalLayout {
-                alignment: start;
-                Shimmer { width: parent.width * 55%; height: 14px; border-radius: 8px * Theme.round; lo: 0.04; hi: 0.1; }
-            }
-        }
+        index: i;
+        art: 50px;
+        tail: root.hero;
     }
 }
 
@@ -440,8 +484,8 @@ component FixLine inherits HorizontalLayout {
         accessible-role: button;
         accessible-label: root.lead + " " + root.text;
         accessible-action-default => { root.clicked(); }
-        animate color { duration: 150ms; }
-        touch := TouchArea {
+        animate color { duration: Theme.dur(150ms); }
+        touch := KeyArea {
             mouse-cursor: pointer;
             clicked => { root.clicked(); }
         }
@@ -451,9 +495,11 @@ component FixLine inherits HorizontalLayout {
 export component ResultsView inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
+    property <bool> any: Results.rows.length > 0;
     scroll := PageScroll {
         vw: root.vw;
-        more: Results.state == 1 && Results.chip > 0 ? Results.more : 0;
+        // pierwszą stronę filtra zapowiada szkielet, a jej błąd opisuje pusty stan
+        more: Results.state == 1 && Results.chip > 0 && (root.any || Results.more == 1) ? Results.more : 0;
         pad-bottom: 40px + 120px;
         load-more => { Results.load-more(); }
         if Results.state == 0: ResultSkeleton {
@@ -468,43 +514,43 @@ export component ResultsView inherits Rectangle {
             retried => { Results.retry(); }
             downloads => { Results.downloads(); }
         }
-        // .mood-chips-container.search-chips: pas chipów przewijany w poziomie, 8 px pod spodem
-        if Results.state == 1 && Results.chips.length > 0: Rectangle {
-            height: 4px + row.preferred-height + 12px + 24px;
+        // zawija się, bo zwykłą myszą pasa w poziomie nie dało się przewinąć do ostatnich filtrów
+        if Results.state == 1 && Results.chips.length > 0: FlexboxLayout {
             accessible-role: groupbox;
             accessible-label: Tr.get("searchFilters", Tr.rev);
-            chips := Flickable {
-                x: scroll.gutter;
-                y: 4px;
-                width: parent.width - 2 * scroll.gutter;
-                // pas ma 12 px pod chipami, żeby cień chipu na hover nie był ucięty
-                height: row.preferred-height + 12px;
-                viewport-width: row.preferred-width;
-                viewport-height: self.height;
-                mouse-drag-pan-enabled: false;
-                row := HorizontalLayout {
-                    y: 0;
-                    alignment: start;
-                    spacing: 10px;
-                    height: self.preferred-height;
-                    for c[i] in Results.chips: Chip {
-                        text: c;
-                        active: i == Results.chip;
-                        clicked => {
-                            if i != Results.chip {
-                                Results.pick(i);
-                            }
-                        }
+            padding-left: scroll.gutter;
+            padding-right: scroll.gutter;
+            padding-top: 4px;
+            padding-bottom: 36px;
+            alignment: start;
+            spacing: 10px;
+            for c[i] in Results.chips: Chip {
+                text: c;
+                active: i == Results.chip;
+                clicked => {
+                    if i != Results.chip {
+                        Results.pick(i);
                     }
                 }
             }
-            // mask-image: ostatnie 48 px pasa gaśnie, póki jest dokąd przewinąć
-            if chips.viewport-x > chips.width - chips.viewport-width: Rectangle {
-                x: chips.x + chips.width - 48px;
-                y: chips.y;
-                width: 48px;
-                height: chips.height;
-                background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
+        }
+        if Results.state == 1 && Results.kinds.length > 0 && !Results.connect: Rectangle {
+            height: kinds.preferred-height + 24px;
+            kinds := HorizontalLayout {
+                x: scroll.gutter;
+                y: 0;
+                alignment: start;
+                spacing: 10px;
+                height: self.preferred-height;
+                for k[i] in Results.kinds: Chip {
+                    text: k;
+                    active: i == Results.kind;
+                    clicked => {
+                        if i != Results.kind {
+                            Results.pick-kind(i);
+                        }
+                    }
+                }
             }
         }
         if Results.state != 0 && Results.fix.query != "": VerticalLayout {
@@ -538,11 +584,34 @@ export component ResultsView inherits Rectangle {
             padding-right: scroll.gutter - 14px;
             for r[i] in Results.rows: ResultRow {
                 item: r;
+                place: "search";
+                index: i;
+                count: Results.rows.length;
                 narrow: root.vw <= 1100px;
                 clicked(play) => { Results.open(i, play); }
                 menu(x, y) => { TrackCtx.open("results", i, 0, x, y); }
             }
-            if Results.filtered-empty && Results.more == 0: EmptyState {
+            if Results.connect: EmptyState {
+                title: "Spotify";
+                desc: Tr.get("spotifyHint", Tr.rev);
+                retry: true;
+                link: false;
+                action: Tr.get("pmSpotifyConnect", Tr.rev);
+                retried => { Results.connect-account(); }
+            }
+            if Results.chip > 0 && !root.any && Results.more == 2: ResultSkeleton {
+                vw: root.vw;
+                gutter: 14px;
+                hero: false;
+            }
+            if Results.chip > 0 && !root.any && Results.more == 3: EmptyState {
+                title: Tr.get("feedLoadFailedTitle", Tr.rev);
+                desc: Tr.get("searchFailed", Tr.rev);
+                retry: true;
+                link: false;
+                retried => { Results.load-more(); }
+            }
+            if Results.filtered-empty && Results.more == 0 && !Results.connect: EmptyState {
                 title: Tr.get("noResults", Tr.rev);
                 desc: Tr.get("noResultsDesc", Tr.rev);
             }

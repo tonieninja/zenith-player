@@ -1,5 +1,5 @@
-// Podpowiedzi pod polem wyszukiwania: SearchBox.tsx, useSuggestions.ts, searchHistory.ts i parseMusicLink.
-// Ctrl+K przełącza tę samą listę w paletę z CommandPalette.tsx: strony, akcje, playlisty, ustawienia i muzyka.
+// Podpowiedzi pod polem wyszukiwania, historia i wklejone linki.
+// Ctrl+K przełącza tę samą listę w paletę: strony, akcje, playlisty, ustawienia i muzyka.
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Find, Nav, SuggestRow, SuggestRun};
@@ -8,6 +8,8 @@ use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
@@ -25,6 +27,8 @@ pub enum Link {
     Artist(String),
     Handle(String),
     Spotify(String),
+    /// Nagranie koncertu z archive.org.
+    Concert(String),
 }
 
 #[derive(Clone)]
@@ -67,12 +71,12 @@ struct St {
     gen: u64,
     thumbs: HashMap<String, Image>,
     palette: bool,
-    // tekst pola sprzed Ctrl+K; paleta to osobne okno w WebView i nie rusza pola szukania
+    // tekst pola sprzed Ctrl+K; paleta nie rusza pola szukania
     before: String,
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static ROWS: Rc<VecModel<SuggestRow>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
@@ -103,7 +107,7 @@ fn channel(s: &str) -> bool {
     s.len() == 24 && s.starts_with("UC") && word(s, 24)
 }
 
-/// parseMusicLink: link do utworu, listy, albumu, kanału lub Spotify; zwykły tekst daje None.
+/// Link do utworu, listy, albumu, kanału lub Spotify; zwykły tekst daje None.
 pub fn parse_link(text: &str) -> Option<Link> {
     let raw = text.trim();
     if raw.is_empty() || raw.chars().any(char::is_whitespace) {
@@ -146,6 +150,9 @@ pub fn parse_link(text: &str) -> Option<Link> {
     };
     let first = segs.first().copied().unwrap_or("");
     let second = segs.get(1).copied().unwrap_or("");
+    if host == "archive.org" && zp::media_server::is_concert_link(raw) {
+        return Some(Link::Concert(raw.into()));
+    }
     if host == "youtu.be" {
         return video_like(first).then(|| Link::Track(first.into()));
     }
@@ -201,10 +208,10 @@ fn link_plays(l: &Link) -> bool {
 }
 
 fn link_label(l: &Link) -> String {
-    let service = if matches!(l, Link::Spotify(_)) {
-        "Spotify"
-    } else {
-        "YouTube Music"
+    let service = match l {
+        Link::Spotify(_) => "Spotify",
+        Link::Concert(_) => "archive.org",
+        _ => "YouTube Music",
     };
     let key = match l {
         _ if link_plays(l) => "linkPlay",
@@ -226,10 +233,10 @@ fn load_history() -> Vec<String> {
 
 fn save_history(list: &[String]) {
     let json = serde_json::to_string(list).unwrap_or_default();
-    zp::rt::spawn_blocking(move || prefs::put(HISTORY_KEY, &json));
+    prefs::put_later(HISTORY_KEY, json);
 }
 
-/// addSearchHistory: na początek, ta sama fraza inną wielkością liter nie robi drugiego wpisu.
+/// Na początek, ta sama fraza inną wielkością liter nie robi drugiego wpisu.
 fn add_history(list: &[String], query: &str) -> Vec<String> {
     let lower = query.to_lowercase();
     std::iter::once(query.to_string())
@@ -238,9 +245,10 @@ fn add_history(list: &[String], query: &str) -> Vec<String> {
         .collect()
 }
 
-const APP_ICON: &[u8] = include_bytes!("../ui/icons/app-window.svg");
+const LIBRARY_ICON: &[u8] = include_bytes!("../ui/icons/library.svg");
+const SETTINGS_ICON: &[u8] = include_bytes!("../ui/icons/settings.svg");
 
-/// Grupy CommandPalette: bez zapytania strony i akcje, z zapytaniem po kilka trafień i muzyka na końcu,
+/// Grupy palety: bez zapytania strony i akcje, z zapytaniem po kilka trafień i muzyka na końcu,
 /// bo podpowiedzi przychodzą z sieci i nie mogą przesuwać tego, co już wybrane.
 fn palette_rows(st: &St) -> Vec<Row> {
     let q = st.text.trim();
@@ -254,32 +262,38 @@ fn palette_rows(st: &St) -> Vec<Row> {
         run,
     };
     let (pages_g, actions_g) = (tr("palettePages"), tr("paletteActions"));
-    let page = |text: String, sub: String, run: Run| cmd(&pages_g, APP_ICON, text, sub, String::new(), run);
+    let page = |icon: &'static [u8], text: String, sub: String, run: Run| cmd(&pages_g, icon, text, sub, String::new(), run);
+    // te same ikony co w panelu bocznym
+    let go = |icon: &'static [u8], key: &str, to: &str| page(icon, tr(key), String::new(), Run::Go(to.into()));
     let signed_in = zp::innertube::signed_in_native();
     let mut pages = vec![
-        page(tr("home"), String::new(), Run::Go("home".into())),
-        page(tr("explore"), String::new(), Run::Go("explore".into())),
+        go(include_bytes!("../ui/icons/house.svg"), "home", "home"),
+        go(include_bytes!("../ui/icons/compass.svg"), "explore", "explore"),
     ];
-    let mut taste = false;
-    with_window(|w| taste = w.global::<Nav>().get_has_taste());
+    let (mut taste, mut cats) = (false, Vec::new());
+    with_window(|w| {
+        taste = w.global::<Nav>().get_has_taste();
+        cats = crate::library::CATS.iter().filter(|c| crate::library::has_cat(w, c.0, c.2, signed_in)).collect();
+    });
     if signed_in || taste {
-        pages.push(page(tr("forYou"), String::new(), Run::Go("for-you".into())));
+        pages.push(go(include_bytes!("../ui/icons/sparkles.svg"), "forYou", "for-you"));
     }
-    pages.push(page(tr("radioMany"), String::new(), Run::Radio));
-    pages.push(page(tr("moveTitle"), String::new(), Run::Move));
+    pages.push(page(include_bytes!("../ui/icons/radio.svg"), tr("radioMany"), String::new(), Run::Radio));
+    pages.push(page(include_bytes!("../ui/icons/import.svg"), tr("moveTitle"), String::new(), Run::Move));
     if taste {
-        pages.push(page(tr("recapTitle"), String::new(), Run::Go("recap".into())));
+        pages.push(go(include_bytes!("../ui/icons/chart-column.svg"), "recapTitle", "recap"));
     }
     pages.extend(
-        crate::library::CATS
-            .iter()
-            .filter(|(_, _, account)| signed_in || !account)
-            .map(|(id, key, _)| page(tr(key), tr("library"), Run::Go(format!("library:{id}")))),
+        cats.into_iter()
+            .map(|(id, key, _)| page(LIBRARY_ICON, tr(key), tr("library"), Run::Go(format!("library:{id}")))),
     );
-    let cats: &[&str] = if q.is_empty() { &["plugins"] } else { &crate::settings::CATS };
+    let mut cats = vec![("plugins", tr("plugins"))];
+    if !q.is_empty() {
+        cats.extend(crate::settings::sections());
+    }
     pages.extend(
-        cats.iter()
-            .map(|c| page(crate::settings::cat_name(c), tr("settings"), Run::Go(format!("settings:{c}")))),
+        cats.into_iter()
+            .map(|(id, name)| page(SETTINGS_ICON, name, tr("settings"), Run::Go(format!("settings:{id}")))),
     );
     pages.retain(|p| fits(&[&p.text, &p.sub]));
     let actions: Vec<Cmd> = crate::keys::palette_actions()
@@ -310,10 +324,10 @@ fn palette_rows(st: &St) -> Vec<Row> {
     let settings_g = tr("settings");
     let settings: Vec<Cmd> = crate::settings::palette_hits(q)
         .into_iter()
-        .map(|(id, name, cat)| {
+        .map(|(id, name, cat, section)| {
             let icon = include_bytes!("../ui/icons/sliders-horizontal.svg");
             let run = Run::Go(format!("settings:{cat}:{id}"));
-            cmd(&settings_g, icon, name, crate::settings::cat_name(cat), String::new(), run)
+            cmd(&settings_g, icon, name, section, String::new(), run)
         })
         .collect();
     let search = cmd(
@@ -325,8 +339,12 @@ fn palette_rows(st: &St) -> Vec<Row> {
         Run::Search(q.to_string()),
     );
     let media = build_search(st).into_iter().filter(|r| matches!(r, Row::Item(..)));
-    rows(pages, 4)
-        .chain(rows(actions, 5))
+    // „ustawienia” pasują do dopisku stron, a Enter ma otworzyć akcję o tej nazwie, nie pierwszą z nich
+    let named = pages.iter().any(|p| fits(&[&p.text]));
+    let (pages, actions) = (rows(pages, 4), rows(actions, 5));
+    let (first, second) = if named { (pages, actions) } else { (actions, pages) };
+    first
+        .chain(second)
         .chain(rows(lists, 5))
         .chain(rows(settings, 5))
         .chain(rows(vec![search], 1))
@@ -342,7 +360,7 @@ fn build(st: &St) -> Vec<Row> {
     }
 }
 
-/// useSuggestions: odpowiedzi do początku wpisywanego tekstu zostają, do innego zapytania już nie.
+/// Odpowiedzi do początku wpisywanego tekstu zostają, do innego zapytania już nie.
 fn build_search(st: &St) -> Vec<Row> {
     let q = st.text.trim();
     if q.is_empty() {
@@ -359,7 +377,9 @@ fn build_search(st: &St) -> Vec<Row> {
         .filter(|(a, _)| fits(a))
         .map(|(_, items)| items.clone())
         .unwrap_or_default();
-    let mut rows: Vec<Row> = mine.iter().map(|i| Row::Item(i.clone(), true)).collect();
+    let keep = zp::filters::Keep::now();
+    let mut rows: Vec<Row> =
+        mine.iter().filter(|i| keep.track(i, None)).map(|i| Row::Item(i.clone(), true)).collect();
     let Some((asked, data)) = st.hints.as_ref().filter(|(a, _)| fits(a)) else {
         return rows;
     };
@@ -383,7 +403,7 @@ fn build_search(st: &St) -> Vec<Row> {
         rows.push(Row::Text(query, runs));
     }
     let ids: HashSet<&str> = mine.iter().filter_map(|i| i["id"].as_str()).collect();
-    for i in data["items"].as_array().into_iter().flatten() {
+    for i in data["items"].as_array().into_iter().flatten().filter(|i| keep.track(i, None)) {
         if !ids.contains(i["id"].as_str().unwrap_or("")) {
             rows.push(Row::Item(i.clone(), false));
         }
@@ -391,7 +411,7 @@ fn build_search(st: &St) -> Vec<Row> {
     rows
 }
 
-fn type_label(t: &Value) -> String {
+pub(crate) fn type_label(t: &Value) -> String {
     let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
         (true, _) => "typeEpisode",
         (_, "album") => "typeAlbum",
@@ -445,11 +465,9 @@ fn row_of(r: &Row, prev: Option<&Row>, thumbs: &HashMap<String, Image>) -> Sugge
             kind: "text".into(),
             text: q.into(),
             runs: ModelRc::new(VecModel::from(
-                runs.iter()
-                    .map(|(text, bold)| SuggestRun {
-                        text: text.into(),
-                        bold: *bold,
-                    })
+                laid(runs, q)
+                    .into_iter()
+                    .map(|(text, bold)| SuggestRun { text: text.into(), bold })
                     .collect::<Vec<_>>(),
             )),
             icon: icon(include_bytes!("../ui/icons/search.svg")),
@@ -536,7 +554,7 @@ fn fetch(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -571,40 +589,46 @@ fn fetch(url: String, px: u32) {
 }
 
 fn ask(query: String) {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static ONE: Mutex<()> = Mutex::new(());
     let gen = ST.with(|st| {
         let mut st = st.borrow_mut();
         st.gen += 1;
         st.gen
     });
+    LAST.store(gen, Ordering::Relaxed);
     if query.is_empty() || parse_link(&query).is_some() {
         return;
     }
     // każdy znak przestawia licznik, a odpowiedź na starsze zapytanie już nic nie zmienia
+    let q = query.clone();
+    zp::rt::spawn_blocking(move || {
+        // przy 10 000 utworów szukanie trwa ponad 100 ms, a po szybko wpisanych literach liczy się ostatnia
+        let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+        if LAST.load(Ordering::Relaxed) != gen {
+            return;
+        }
+        let own = zp::db_known(q.clone()).ok().and_then(|v| serde_json::to_value(v).ok());
+        let own = own.and_then(|v| v.as_array().cloned()).unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().gen) != gen {
+                return;
+            }
+            ST.with(|st| st.borrow_mut().own = Some((q, own)));
+            with_window(render);
+        });
+    });
+    // Enter i powrót do wyników wpisują w pole frazę, na którą odpowiedź już jest
+    if ST.with(|st| st.borrow().hints.as_ref().is_some_and(|h| h.0 == query)) {
+        return;
+    }
+    // na przerwę w pisaniu czeka tylko pytanie do YouTube
     slint::Timer::single_shot(DELAY, move || {
         if ST.with(|st| st.borrow().gen) != gen {
             return;
         }
         let q = query.clone();
         zp::rt::spawn(async move {
-            let own = zp::rt::spawn_blocking({
-                let q = q.clone();
-                move || zp::db_known(q)
-            })
-            .await;
-            let own: Vec<Value> = own
-                .ok()
-                .and_then(Result::ok)
-                .and_then(|v| serde_json::to_value(v).ok())
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default();
-            let q2 = q.clone();
-            let _ = slint::invoke_from_event_loop(move || {
-                if ST.with(|st| st.borrow().gen) != gen {
-                    return;
-                }
-                ST.with(|st| st.borrow_mut().own = Some((q2, own)));
-                with_window(render);
-            });
             let hints = innertube::suggestions_native(q.clone()).await;
             let _ = slint::invoke_from_event_loop(move || {
                 let Ok(data) = hints else { return };
@@ -677,6 +701,15 @@ pub fn palette(w: &AppWindow) {
     f.set_active(0);
 }
 
+/// Wybór, który gra albo otwiera stronę, oddaje klawiaturę oknu; inaczej spacja pisałaby dalej w polu.
+fn leave(w: &AppWindow) {
+    w.global::<Find>().set_text("".into());
+    ST.with(|st| st.borrow_mut().text.clear());
+    set_open(w, false);
+    let k = w.global::<crate::ui::Keys>();
+    k.set_home_rev(k.get_home_rev() + 1);
+}
+
 /// submit: zapisuje frazę w historii i otwiera wyniki; link otwiera swoją stronę albo gra.
 fn submit(w: &AppWindow, raw: &str) {
     let query: String = raw
@@ -690,7 +723,7 @@ fn submit(w: &AppWindow, raw: &str) {
         return;
     }
     if let Some(l) = parse_link(&query) {
-        set_open(w, false);
+        leave(w);
         open_link(l);
         return;
     }
@@ -709,11 +742,16 @@ fn choose(w: &AppWindow, i: usize) {
     match row {
         Row::Recent(q) | Row::Text(q, _) => submit(w, &q),
         Row::Link(l) => {
-            set_open(w, false);
+            leave(w);
             open_link(l);
         }
+        // podpowiedź bez wykonawcy: pełny opis utworu przychodzi dopiero z jego radiem, jak przy linku
+        Row::Item(t, false) if t["type"] == "track" && t["artist"] == "" => {
+            leave(w);
+            open_link(Link::Track(t["id"].as_str().unwrap_or("").to_string()));
+        }
         Row::Item(t, _) => {
-            set_open(w, false);
+            leave(w);
             crate::play::item(&t, std::slice::from_ref(&t), "", false);
         }
         Row::Cmd(c) => {
@@ -757,7 +795,7 @@ fn remove(w: &AppWindow, i: usize) {
     ROWS.with(|m| m.set_vec(rows));
 }
 
-/// recognizedRef z useMusicLinks.ts: rozpoznany utwór od razu idzie do wyszukiwania, a błąd do toastu.
+/// Rozpoznany utwór od razu idzie do wyszukiwania, a błąd do toastu.
 pub fn recognized(w: &AppWindow, state: &Value) {
     w.global::<Find>().set_hearing(state["on"].as_bool().unwrap_or(false));
     if let Some(key) = state["error"].as_str() {
@@ -776,7 +814,7 @@ fn heard(found: &Value) -> Option<(String, String)> {
     (!title.is_empty()).then(|| (join(artist, title, " – "), join(title, artist, " ")))
 }
 
-/// Ctrl+V poza polem: link do muzyki trafia do pola szukania z podświetlonym „Odtwórz / Otwórz” (showLink).
+/// Ctrl+V poza polem: link do muzyki trafia do pola szukania z podświetlonym „Odtwórz / Otwórz”.
 pub fn paste() {
     let read = zp::rt::spawn_blocking(|| arboard::Clipboard::new().and_then(|mut c| c.get_text()).unwrap_or_default());
     let _ = slint::spawn_local(async move {
@@ -795,7 +833,7 @@ pub fn paste() {
     });
 }
 
-/// openMusicLink: utwór gra jako radio od siebie, lista i album otwierają stronę, kanał stronę wykonawcy.
+/// Utwór gra jako radio od siebie, lista i album otwierają stronę, kanał stronę wykonawcy.
 pub fn open_link(l: Link) {
     let bare = |id: &str, kind: &str| json!({ "id": id, "type": kind, "title": "", "artist": "", "cover": "" });
     match l {
@@ -860,6 +898,15 @@ pub fn open_link(l: Link) {
             });
         }
         Link::Spotify(url) => spotify(url),
+        Link::Concert(url) => {
+            zp::rt::spawn(async move {
+                let found = zp::media_server::concerts(&url).await;
+                let _ = slint::invoke_from_event_loop(move || match found.ok().and_then(|f| f.into_iter().next()) {
+                    Some(c) => crate::play::item(&c, &[], "", false),
+                    None => toast::push(&tr("linkFailed"), Tone::Error),
+                });
+            });
+        }
     }
 }
 
@@ -890,7 +937,7 @@ fn spotify(url: String) {
     });
 }
 
-/// Tekst pola ustawiony z zewnątrz (powrót do wyników z historii) zamyka listę, jak setText w SearchBox.
+/// Tekst pola ustawiony z zewnątrz (powrót do wyników z historii) zamyka listę
 pub fn set_text(w: &AppWindow, text: &str) {
     w.global::<Find>().set_text(text.into());
     ST.with(|st| st.borrow_mut().text = text.to_string());
@@ -898,7 +945,7 @@ pub fn set_text(w: &AppWindow, text: &str) {
     ask(text.trim().to_string());
 }
 
-/// Wciśnięcie myszy poza polem i listą zamyka podpowiedzi i zabiera fokus, jak blur w przeglądarce.
+/// Wciśnięcie myszy poza polem i listą zamyka podpowiedzi i zabiera fokus.
 pub fn press(w: &AppWindow, x: f32, y: f32) {
     let inside = |b: ModelRc<f32>| {
         let v: Vec<f32> = b.iter().collect();
@@ -907,7 +954,7 @@ pub fn press(w: &AppWindow, x: f32, y: f32) {
     if inside(w.get_sug_box()) {
         return;
     }
-    // onClick pola: lista wraca też wtedy, gdy pole już ma fokus
+    // klik w pole: lista wraca też wtedy, gdy pole już ma fokus
     if inside(w.get_find_box()) {
         if !ST.with(|st| st.borrow().open) {
             set_open(w, true);
@@ -915,10 +962,14 @@ pub fn press(w: &AppWindow, x: f32, y: f32) {
         return;
     }
     let f = w.global::<Find>();
-    if ST.with(|st| st.borrow().open) {
+    let was_open = ST.with(|st| st.borrow().open);
+    if was_open {
         set_open(w, false);
     }
-    f.set_blur_rev(f.get_blur_rev() + 1);
+    // bez fokusu w polu nie ma czego zabierać, a klik w kolejce odebrałby jej strzałki
+    if was_open || f.get_has_focus() {
+        f.set_blur_rev(f.get_blur_rev() + 1);
+    }
 }
 
 fn key(w: &AppWindow, k: &str) -> bool {
@@ -944,7 +995,7 @@ fn key(w: &AppWindow, k: &str) -> bool {
             let from = if open { f.get_active() } else { -1 };
             let step = if k == "down" { 1 } else { -1 };
             // -1 to samo pole: po ostatniej pozycji strzałka wraca do wpisanego tekstu, jak w YouTube Music;
-            // paleta zawija między wierszami jak CommandPalette, bo Enter na polu szukałby muzyki
+            // paleta zawija między wierszami, bo Enter na polu szukałby muzyki
             let next = if ST.with(|st| st.borrow().palette) {
                 ((if from < 0 && step < 0 { 0 } else { from }) + step + n) % n
             } else if k == "down" {
@@ -1026,7 +1077,7 @@ pub fn install(w: &AppWindow) {
             w.global::<Find>().set_text(t.as_str().into());
         }
         ST.with(|st| st.borrow_mut().text = t.clone());
-        // w palecie Enter bierze pierwszy wiersz, jak w CommandPalette
+        // w palecie Enter bierze pierwszy wiersz
         let first = if ST.with(|st| st.borrow().palette) { 0 } else { -1 };
         w.global::<Find>().set_active(first);
         set_open(&w, true);
@@ -1041,8 +1092,9 @@ pub fn install(w: &AppWindow) {
     let weak = w.as_weak();
     f.on_focused(move |on| {
         if let Some(w) = weak.upgrade() {
-            if on {
-                set_open(&w, true);
+            // Tab wyszedł z pola; okno w tle też zabiera fokus, ale odda go razem z listą
+            if on || i_slint_core::window::WindowInner::from_pub(w.window()).active() {
+                set_open(&w, on);
             }
         }
     });
@@ -1074,9 +1126,32 @@ pub fn install(w: &AppWindow) {
     });
 }
 
+/// Kawałki leżą obok siebie w kierunku okna, więc podpowiedź w piśmie drugiego kierunku idzie od końca.
+fn laid(runs: &[(String, bool)], query: &str) -> Vec<(String, bool)> {
+    // spacja na brzegu kawałka znika przy pomiarze szerokości, twarda zostaje
+    let hard = |t: &str| {
+        let inner = t.trim_matches(' ');
+        let lead = t.len() - t.trim_start_matches(' ').len();
+        let end = if inner.is_empty() { 0 } else { t.len() - lead - inner.len() };
+        format!("{}{inner}{}", "\u{a0}".repeat(lead), "\u{a0}".repeat(end))
+    };
+    let mut out: Vec<_> = runs.iter().map(|(t, b)| (hard(t), *b)).collect();
+    if crate::karaoke::rtl_first(query) != i_slint_core::mirrored() {
+        out.reverse();
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_concert_link_is_known_only_on_its_own_site() {
+        let concert = "https://archive.org/details/gd77-05-08.sbd";
+        assert_eq!(parse_link(concert), Some(Link::Concert(concert.into())));
+        assert_eq!(parse_link("https://zlo.example/archive.org/details/x"), None);
+    }
 
     #[test]
     fn heard_song_becomes_a_search() {

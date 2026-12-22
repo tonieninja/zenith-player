@@ -1,4 +1,4 @@
-// Wyniki wyszukiwania w oknie natywnym: stan SearchResults.tsx i zakładki search z FeedView.
+// Wyniki wyszukiwania: filtry, najlepszy wynik i lista.
 use crate::covers::{self, Size};
 use crate::ui::{AppWindow, Nav, ResultItem, Results, SearchFix};
 use serde_json::Value;
@@ -7,6 +7,10 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use zenith_player_lib::{self as zp, cover_cache};
+
+// chip katalogu Spotify zamiast params z YouTube Music
+const SPOTIFY: &str = "spotify";
+const CONCERTS: &str = "concerts";
 
 // bez filtra lista pokazuje najwyżej tyle pozycji ze wszystkich sekcji
 const ALL_MAX: usize = 48;
@@ -21,6 +25,8 @@ struct St {
     // tytuł i params chipa filtra
     chips: Vec<(String, String)>,
     filter: Option<usize>,
+    // rodzaj wyników Spotify: 0 wszystkie, dalej jak spotify_catalog::KINDS
+    kind: usize,
     items: Vec<Value>,
     next: Option<String>,
     // 0 koniec, 1 jest dalej, 2 wczytuje, 3 błąd; jak PageScroll.more
@@ -32,7 +38,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static ROWS: Rc<VecModel<ResultItem>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
@@ -56,7 +62,7 @@ fn s(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or("").to_string()
 }
 
-/// trackTypeLabel: odcinek ma audycję (`show`), reszta etykietę swojego typu.
+/// Odcinek ma audycję (`show`), reszta etykietę swojego typu.
 fn type_label(t: &Value) -> String {
     let key = match (t.get("show").is_some(), t["type"].as_str().unwrap_or("")) {
         (true, _) => "typeEpisode",
@@ -70,13 +76,17 @@ fn type_label(t: &Value) -> String {
     tr(key).to_uppercase()
 }
 
-/// Podpis wiersza: wykonawca, „ • odtworzenia” i dopisek odcinka.
+/// Podpis wiersza: wykonawca, „ • odtworzenia” (utwór ze Spotify ma w tym miejscu czas) i dopisek odcinka.
 fn subtitle(t: &Value) -> String {
     let mut out = s(t, "artist");
     let plays = s(t, "playCount");
     if !plays.is_empty() {
         out.push_str(" • ");
         out.push_str(&plays);
+    }
+    if let Some(d) = t["durationSec"].as_f64().filter(|_| crate::spotify::is_track(t)) {
+        out.push_str(" • ");
+        out.push_str(&crate::player::clock(d));
     }
     out.push_str(&crate::episode::note(t, false));
     out
@@ -97,6 +107,17 @@ fn shown_of(st: &St) -> Vec<Value> {
         .take(ALL_MAX)
         .cloned()
         .collect()
+}
+
+/// Plakietka wiersza: rodzaj, gdy lista go miesza, a przy pozycji ze Spotify zawsze źródło.
+fn badge(t: &Value, mixed: bool) -> String {
+    let spotify = zp::spotify_catalog::is_id(t["id"].as_str().unwrap_or(""));
+    match (spotify, mixed && t["type"] != "track") {
+        (true, true) => format!("SPOTIFY • {}", type_label(t)),
+        (true, false) => "SPOTIFY".into(),
+        _ if mixed => type_label(t),
+        _ => String::new(),
+    }
 }
 
 fn item_of(t: &Value, badge: String, thumbs: &HashMap<String, Image>) -> ResultItem {
@@ -121,9 +142,28 @@ fn scale() -> f32 {
     f
 }
 
-/// filtersChanged: ukryty albo zablokowany znika z wyników bez ponownego szukania.
+/// Ukryty albo zablokowany znika z wyników bez ponownego szukania.
 pub fn refilter() {
-    with_window(render);
+    with_window(|w| {
+        let hero = best(&ST.with(|st| st.borrow().sections.clone()));
+        let new = ST.with(|st| {
+            let mut st = st.borrow_mut();
+            let new = st.hero.as_ref().map(|h| &h["id"]) != hero.as_ref().map(|h| &h["id"]);
+            st.hero.clone_from(&hero);
+            new
+        });
+        render(w);
+        if let Some(h) = hero.filter(|_| new) {
+            hero_cover(&h);
+            hero_lines(w);
+        }
+    });
+}
+
+/// Najlepszy wynik idzie przez te same filtry co wiersze pod nim.
+fn best(sections: &[Value]) -> Option<Value> {
+    let kept = zp::filters::Keep::now().sections(sections.to_vec());
+    kept.first()?["items"].as_array()?.first().cloned()
 }
 
 /// Przelicza listę i najlepszy wynik po zmianie stanu, dociąga brakujące okładki.
@@ -141,11 +181,7 @@ fn render(w: &AppWindow) {
             .shown
             .iter()
             .map(|t| {
-                item_of(
-                    t,
-                    if mixed { type_label(t) } else { String::new() },
-                    &st.thumbs,
-                )
+                item_of(t, badge(t, mixed), &st.thumbs)
             })
             .collect();
         let want: Vec<String> = st
@@ -188,7 +224,7 @@ fn fetch(url: String, px: u32) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -215,7 +251,8 @@ fn fetch(url: String, px: u32) {
     });
 }
 
-fn hero_cover(t: &Value, seq: u64) {
+fn hero_cover(t: &Value) {
+    let id = t["id"].clone();
     let px = (200.0 * scale()).round().max(1.0) as u32;
     let url = covers::url(t, Size::Big);
     zp::rt::spawn(async move {
@@ -227,11 +264,11 @@ fn hero_cover(t: &Value, seq: u64) {
             let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
             fit.unwrap_or_else(|| covers::stub(px, px))
         };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+        let Ok(buf) = zp::rt::heavy(fitted).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
-            if ST.with(|st| st.borrow().seq) != seq {
+            if ST.with(|st| st.borrow().hero.as_ref().is_none_or(|h| h["id"] != id)) {
                 return;
             }
             with_window(|w| {
@@ -315,6 +352,7 @@ fn search(w: &AppWindow, query: String, exact: bool) {
     r.set_chips(ModelRc::default());
     r.set_fix(Default::default());
     r.set_chip(0);
+    set_kinds(w, None);
     r.set_has_hero(false);
     r.set_hero(ResultItem::default());
     r.set_hero_lines(ModelRc::default());
@@ -326,30 +364,52 @@ fn search(w: &AppWindow, query: String, exact: bool) {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
             }
-            with_window(|w| shown_page(w, page, seq));
+            with_window(|w| shown_page(w, page));
         });
     });
 }
 
-fn shown_page(w: &AppWindow, page: Result<Value, String>, seq: u64) {
+/// Strona filtra: z YouTube Music, z serwera użytkownika albo z koncertów archive.org.
+async fn filter_page(query: String, params: String, token: Option<String>) -> Result<Value, String> {
+    let items = match params.as_str() {
+        zp::media_server::PAGE => zp::media_server::search(&query).await?,
+        CONCERTS => zp::media_server::concerts(&query).await?,
+        _ => return zp::innertube::search_filter_native(query, params, token).await,
+    };
+    Ok(serde_json::json!({ "items": items }))
+}
+
+/// YouTube podaje filtry za każdym razem w innej kolejności, a rodzaj zdradza tylko początek params.
+fn rank(params: &str) -> usize {
+    // utwory, wykonawcy, albumy, filmy, playlisty polecane i społeczności, podcasty, odcinki, profile
+    const KINDS: [&str; 9] = [
+        "EgWKAQII", "EgWKAQIg", "EgWKAQIY", "EgWKAQIQ", "EgeKAQQoADg", "EgeKAQQoAEA", "EgWKAQJQ", "EgWKAQJI", "EgWKAQJY",
+    ];
+    KINDS.iter().position(|k| params.starts_with(k)).unwrap_or(KINDS.len())
+}
+
+fn shown_page(w: &AppWindow, page: Result<Value, String>) {
     let page = match page {
         Ok(p) => p,
         Err(e) => {
-            zp::diag::warn(format!("[native] search: {e}"));
+            zp::diag::warn(format!("[app] search: {e}"));
             set_state(w, 3);
             return;
         }
     };
     let sections: Vec<Value> = page["sections"].as_array().cloned().unwrap_or_default();
-    let chips: Vec<(String, String)> = page["chips"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|c| (s(c, "title"), s(c, "params")))
-        .collect();
-    let hero = sections
-        .first()
-        .and_then(|s| s["items"].as_array()?.first().cloned());
+    // zaraz po „Wszystko”: koniec pasa przy 1280 px wypada poza okno
+    let own = zp::media_server::connected().then(|| (tr("ownServer"), zp::media_server::PAGE.to_string()));
+    let theirs = page["chips"].as_array().into_iter().flatten().map(|c| (s(c, "title"), s(c, "params")));
+    let spotify = ("Spotify".to_string(), SPOTIFY.to_string());
+    let concerts = (tr("searchConcerts"), CONCERTS.to_string());
+    let mut theirs: Vec<(String, String)> = theirs.collect();
+    theirs.sort_by_key(|c| rank(&c.1));
+    // bez konta Spotify jego filtr to tylko prośba o połączenie, więc czeka na końcu
+    let at = if crate::spotify::ready(w) { 0 } else { theirs.len() };
+    theirs.insert(at, spotify);
+    let chips: Vec<(String, String)> = own.into_iter().chain(theirs).chain([concerts]).collect();
+    let hero = best(&sections);
     let label = match sections.first().map(|sec| s(sec, "title")) {
         Some(t) if t == tr("searchGuess") => tr("searchGuess"),
         _ => tr("bestResult"),
@@ -375,8 +435,15 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>, seq: u64) {
     r.set_chips(ModelRc::new(VecModel::from(titles)));
     r.set_hero_label(label.to_uppercase().into());
     if let Some(h) = &hero {
-        hero_cover(h, seq);
+        hero_cover(h);
     }
+    // dwa pierwsze utwory ruszają po kliknięciu bez pytania YouTube o adres
+    let first = ST.with(|st| {
+        let st = st.borrow();
+        let items = st.sections.iter().flat_map(|x| x["items"].as_array().into_iter().flatten());
+        items.filter(|t| t["type"] == "track").take(2).filter_map(|t| t["id"].as_str().map(str::to_string)).collect()
+    });
+    zp::native_audio::headless::warm(first);
     let empty = ST.with(|st| {
         st.borrow()
             .sections
@@ -388,19 +455,57 @@ fn shown_page(w: &AppWindow, page: Result<Value, String>, seq: u64) {
     hero_lines(w);
 }
 
+fn on_spotify(st: &St) -> bool {
+    st.filter.and_then(|f| st.chips.get(f)).is_some_and(|c| c.1 == SPOTIFY)
+}
+
+/// Rząd rodzajów pod chipami; None chowa go razem z prośbą o połączenie.
+fn set_kinds(w: &AppWindow, kind: Option<usize>) {
+    let r = w.global::<Results>();
+    let keys = ["searchAll", "libSongs", "libAlbums", "libArtists", "libPlaylists"];
+    let names: Vec<SharedString> = keys.iter().filter(|_| kind.is_some()).map(|k| tr(k).into()).collect();
+    if r.get_kinds().row_count() != names.len() {
+        r.set_kinds(ModelRc::new(VecModel::from(names)));
+    }
+    r.set_kind(kind.unwrap_or(0) as i32);
+    r.set_connect(false);
+}
+
+/// Konto Spotify właśnie się połączyło albo rozłączyło: otwarty filtr pyta od nowa.
+pub fn spotify_changed(_: &AppWindow) {
+    let kind = ST.with(|st| {
+        let st = st.borrow();
+        on_spotify(&st).then_some(st.kind)
+    });
+    if let Some(kind) = kind {
+        pick_kind(kind);
+    }
+}
+
+fn pick_kind(kind: usize) {
+    let chip = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        st.kind = kind;
+        st.filter.map_or(0, |f| f + 1)
+    });
+    pick_chip(chip);
+}
+
 fn pick_chip(i: usize) {
     with_window(|w| {
         let r = w.global::<Results>();
         r.set_chip(i as i32);
         r.set_top_rev(r.get_top_rev() + 1);
         let filter = i.checked_sub(1);
-        ST.with(|st| {
+        let kind = ST.with(|st| {
             let mut st = st.borrow_mut();
             st.seq += 1;
             st.filter = filter;
             st.items.clear();
             st.next = None;
+            on_spotify(&st).then_some(st.kind)
         });
+        set_kinds(w, kind);
         set_more(w, 0);
         render(w);
         if filter.is_some() {
@@ -409,19 +514,30 @@ fn pick_chip(i: usize) {
     });
 }
 
-/// searchFilterPage: jedna strona filtra; z tokenem dokleja bez powtórzeń.
+/// Jedna strona filtra; z tokenem dokleja bez powtórzeń.
 fn load(w: &AppWindow, token: Option<String>) {
-    let Some((query, params, seq)) = ST.with(|st| {
+    let Some((query, params, kind, seq)) = ST.with(|st| {
         let mut st = st.borrow_mut();
         let (_, params) = st.chips.get(st.filter?)?.clone();
         st.seq += 1;
-        Some((st.query.clone(), params, st.seq))
+        Some((st.query.clone(), params, st.kind, st.seq))
     }) else {
         return;
     };
+    let spotify = params == SPOTIFY;
+    if spotify && !crate::spotify::ready(w) {
+        w.global::<Results>().set_connect(true);
+        return set_more(w, 0);
+    }
     set_more(w, 2);
     zp::rt::spawn(async move {
-        let page = zp::innertube::search_filter_native(query, params, token.clone()).await;
+        let page = if spotify {
+            let kind = kind.checked_sub(1).map(|k| zp::spotify_catalog::KINDS[k]);
+            let offset = token.as_deref().and_then(|t| t.parse().ok()).unwrap_or(0);
+            zp::spotify_catalog::search(query, kind, offset).await
+        } else {
+            filter_page(query, params, token.clone()).await
+        };
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
@@ -455,7 +571,14 @@ fn load(w: &AppWindow, token: Option<String>) {
                     set_more(w, if next { 1 } else { 0 });
                 }
                 Err(e) => {
-                    zp::diag::warn(format!("[native] search filter: {e}"));
+                    if spotify && e == "connect" {
+                        w.global::<Results>().set_connect(true);
+                        return set_more(w, 0);
+                    }
+                    if let Some(why) = crate::spotify::error(&e).filter(|_| spotify) {
+                        crate::toast::push(&why, crate::toast::Tone::Error);
+                    }
+                    zp::diag::warn(format!("[app] search filter: {e}"));
                     set_more(w, 3);
                 }
             });
@@ -477,10 +600,14 @@ fn load_more() {
     });
 }
 
-/// handleItemClick: lista sekcji, do której należy pozycja, albo strona filtra.
-/// Wiersz wyników dla menu utworu; wykonawcy, albumy i listy go nie mają.
+/// Lista sekcji, do której należy pozycja, albo strona filtra.
+/// Wiersz wyników dla menu pod prawym przyciskiem.
 pub fn track_at(i: usize) -> Option<Value> {
-    ST.with(|st| st.borrow().shown.get(i).cloned()).filter(crate::trackmenu::is_track)
+    ST.with(|st| st.borrow().shown.get(i).cloned())
+}
+
+pub fn top() -> Option<Value> {
+    ST.with(|st| st.borrow().hero.clone())
 }
 
 fn open_row(i: usize, play: bool) {
@@ -529,6 +656,8 @@ pub fn install(w: &AppWindow) {
     let r = w.global::<Results>();
     r.set_rows(ModelRc::from(ROWS.with(Rc::clone)));
     r.on_pick(|i| pick_chip(i.max(0) as usize));
+    r.on_pick_kind(|k| pick_kind((k.max(0) as usize).min(zp::spotify_catalog::KINDS.len())));
+    r.on_connect_account(crate::transfer::open_connect);
     r.on_open(|i, play| open_row(i.max(0) as usize, play));
     r.on_hero_open(|| hero(None));
     r.on_hero_play(|mode| {
@@ -590,9 +719,18 @@ mod tests {
     }
 
     #[test]
+    fn filters_keep_one_order() {
+        let mut got = ["EgWKAQJQAWo", "x", "EgWKAQIYAWo", "EgWKAQIIAWo", "EgWKAQIgAWo"];
+        got.sort_by_key(|p| rank(p));
+        assert_eq!(got, ["EgWKAQIIAWo", "EgWKAQIgAWo", "EgWKAQIYAWo", "EgWKAQJQAWo", "x"]);
+    }
+
+    #[test]
     fn subtitle_adds_plays_and_only_an_episode_note() {
         let song = json!({ "artist": "A", "playCount": "1M plays", "note": "x" });
         assert_eq!(subtitle(&song), "A • 1M plays");
+        let spotify = json!({ "id": "spotify:track:1", "artist": "A", "durationSec": 200.0 });
+        assert_eq!(subtitle(&spotify), "A • 3:20");
         let ep = json!({ "artist": "Show", "note": "Dec 1 • 40 min", "show": "MPSP" });
         assert_eq!(subtitle(&ep), "Show • Dec 1 • 40 min");
     }

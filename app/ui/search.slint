@@ -1,15 +1,17 @@
-// Pole wyszukiwania z paska tytułu: SearchBox.tsx, titlebar.css i Search.css.
+// Pole wyszukiwania z paska tytułu.
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
 import { Tr, Keys } from "shell.slint";
 import { Bevel } from "skin.slint";
 import { WithTip } from "tip.slint";
+import { Fly } from "fly.slint";
 
 export struct SuggestRun {
     text: string,
     bold: bool,
 }
 
-// wiersz .search-suggest-row: ostatnie wyszukiwanie, podpowiedź tekstowa, pozycja z okładką albo wklejony link
+// ostatnie wyszukiwanie, podpowiedź tekstowa, pozycja z okładką albo wklejony link
 export struct SuggestRow {
     kind: string,
     text: string,
@@ -20,7 +22,7 @@ export struct SuggestRow {
     has-cover: bool,
     round: bool,
     icon: image,
-    // .search-suggest-sep: kreska tam, gdzie podpowiedzi tekstowe przechodzą w pozycje
+    // kreska tam, gdzie podpowiedzi tekstowe przechodzą w pozycje
     sep: bool,
     // paleta: nagłówek grupy nad pierwszym wierszem grupy i skrót akcji
     group: string,
@@ -30,7 +32,7 @@ export struct SuggestRow {
 export global Find {
     in-out property <string> text;
     in property <bool> hearing;
-    // prettyKey skrótu palety; pusty, gdy skrót jest wyłączony
+    // skrót palety; pusty, gdy jest wyłączony
     in property <string> palette-key: "Ctrl + K";
     in property <bool> can-recognize: true;
     in property <[SuggestRow]> rows;
@@ -39,6 +41,7 @@ export global Find {
     in-out property <int> active: -1;
     // zmiana zabiera fokus polu (klik obok listy, wybór pozycji)
     in property <int> blur-rev;
+    in-out property <bool> has-focus;
     callback submit(string);
     callback recognize();
     callback palette();
@@ -48,6 +51,8 @@ export global Find {
     callback key(string) -> bool;
     callback choose(int);
     callback remove(int);
+    // miejsce listy; wysokość 0 = zamknięta
+    callback placed(length, length, length, length);
 }
 
 export component SearchBox inherits Rectangle {
@@ -64,17 +69,18 @@ export component SearchBox inherits Rectangle {
     // skórki: bez cienia i podświetlenia pod kursorem; coral i fjord na --fill, pixel i contrast na --bg
     property <string> skin: Theme.skin;
     property <bool> focused: input.has-focus;
+    changed focused => { Find.has-focus = root.focused; }
     property <length> pad: skin == "coral" ? 13px : skin == "pixel" ? 8px : 19px;
     // min-height 36 px przegrywa z paddingiem 8+8, ramką i polem tekstowym (21 px przy 14 px tekstu)
     height: Theme.search-h;
     border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : Theme.pill;
     background: skin == "coral" || (skin == "fjord" && !focused) ? Theme.fill : skin != "" ? Theme.bg
         : lit ? Theme.fade(Theme.accent-2, 0.08) : Theme.ink-a(0.044);
-    animate background { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    animate background { duration: Theme.dur(200ms); easing: Theme.ease-out; }
     border-width: skin == "pixel" ? 0 : 1px;
     border-color: skin == "coral" ? (focused ? Theme.accent-1 : transparent) : skin != "" ? Theme.line
         : lit ? Theme.fade(Theme.accent-2, 0.35) : Theme.fade(Theme.accent-2, 0.14);
-    animate border-color { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    animate border-color { duration: Theme.dur(200ms); easing: Theme.ease-out; }
     drop-shadow-offset-y: lit ? 16px : 10px;
     drop-shadow-blur: lit ? 36px : 28px;
     drop-shadow-color: #000000.with-alpha(skin != "" ? 0 : (lit ? 0.45 : 0.4) * Theme.shade);
@@ -104,6 +110,7 @@ export component SearchBox inherits Rectangle {
         width: parent.width - parent.height;
         height: 1px;
         background: #ffffff.with-alpha(lit ? 0.08 : 0.05);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     }
     // 0 0 0 1px accent-2/12% na hover i przy fokusie
     if lit && skin == "": Rectangle {
@@ -115,12 +122,21 @@ export component SearchBox inherits Rectangle {
         border-width: 1px;
         border-color: Theme.fade(Theme.accent-2, 0.12);
     }
+    // zapytanie już szukane; klik zaznacza je całe jak pasek adresu przeglądarki, a dopiero następne ustawiają kursor
+    property <bool> whole: true;
+    function enter() {
+        input.focus();
+        if root.whole {
+            input.select-all();
+            root.whole = false;
+        }
+    }
     area := TouchArea {
         mouse-cursor: text;
-        clicked => { input.focus(); }
+        clicked => { root.enter(); }
     }
     HorizontalLayout {
-        // padding 18 px liczy się w CSS od wnętrza ramki 1 px; przycisk rozpoznawania wchodzi w niego o 6 px
+        // odstęp 18 px liczy się od wnętrza ramki 1 px; przycisk rozpoznawania wchodzi w niego o 6 px
         padding-left: root.pad;
         padding-right: Find.can-recognize ? root.pad - 6px : root.pad;
         spacing: 0;
@@ -147,9 +163,20 @@ export component SearchBox inherits Rectangle {
                 selection-background-color: Theme.fade(Theme.accent-2, 0.4);
                 vertical-alignment: center;
                 accessible-label: Tr.get(Find.palette-on ? "palettePlaceholder" : "searchPlaceholder", Tr.rev);
-                accepted => { Find.submit(self.text); }
-                edited => { Find.edited(self.text); }
-                changed has-focus => { Find.focused(self.has-focus); }
+                accepted => {
+                    root.whole = true;
+                    Find.submit(self.text);
+                }
+                edited => {
+                    root.whole = false;
+                    Find.edited(self.text);
+                }
+                changed has-focus => {
+                    if !self.has-focus {
+                        root.whole = true;
+                    }
+                    Find.focused(self.has-focus);
+                }
                 key-pressed(e) => {
                     if e.text == Key.Escape {
                         if !Find.key("esc") {
@@ -175,6 +202,12 @@ export component SearchBox inherits Rectangle {
                     }
                     reject
                 }
+            }
+            // pole samo ustawiłoby kursor pod wskaźnikiem i zdjęło zaznaczenie przy najmniejszym ruchu myszy
+            TouchArea {
+                enabled: root.whole && Find.text != "";
+                mouse-cursor: text;
+                clicked => { root.enter(); }
             }
             if Find.text == "": Text {
                 y: -1px;
@@ -210,13 +243,45 @@ export component SearchBox inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                key-ta := TouchArea {
+                key-ta := KeyArea {
+                    radius: parent.border-radius;
                     mouse-cursor: pointer;
                     clicked => { Find.palette(); }
                 }
                 WithTip {
                     text: Tr.get("paletteTitle", Tr.rev);
-                    over: key-ta.has-hover;
+                    over: key-ta.has-hover || key-ta.focused;
+                }
+            }
+        }
+        if Find.text != "": Rectangle {
+            width: 28px;
+            wipe := Rectangle {
+                height: 28px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px * Theme.round;
+                background: wipe-ta.has-hover ? Theme.ink-a(wipe-ta.pressed ? 0.18 : 0.1) : transparent;
+                animate background { duration: Theme.dur(150ms); }
+                Image {
+                    source: @image-url("icons/x.svg");
+                    width: 14px;
+                    height: 14px;
+                    colorize: wipe-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                }
+                wipe-ta := Press {
+                    label: Tr.get("pluginSearchClear", Tr.rev);
+                    radius: parent.border-radius;
+                    clicked => {
+                        // przycisk znika razem z tekstem, więc fokus wraca do pola wcześniej
+                        input.focus();
+                        Find.text = "";
+                        Find.edited("");
+                    }
+                }
+                WithTip {
+                    text: Tr.get("pluginSearchClear", Tr.rev);
+                    over: wipe-ta.has-hover || wipe-ta.focused;
                 }
             }
         }
@@ -230,26 +295,35 @@ export component SearchBox inherits Rectangle {
                 accessible-checkable: true;
                 accessible-checked: Find.hearing;
                 accessible-action-default => { Find.recognize(); }
-                Rectangle {
+                mic := Rectangle {
                     height: 28px;
                     y: (parent.height - self.height) / 2;
                     border-radius: 8px * Theme.round;
                     background: rec.has-hover ? Theme.ink-a(0.1) : transparent;
-                    // recognize-pulse: krycie do 0,35 i z powrotem co 1,2 s, tylko w trakcie słuchania
-                    opacity: Find.hearing ? (0.35 + 0.65 * (0.5 + 0.5 * cos(animation-tick() / 1200ms * 180deg))) : 1;
+                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                    // krycie do 0,35 i z powrotem co 1,2 s, tylko w trakcie słuchania
+                    opacity: Find.hearing ? (0.35 + 0.65 * (0.5 + 0.5 * cos(mic.beat * 360deg))) : 1;
+                    property <float> beat;
+                    Timer {
+                        interval: 60ms;
+                        running: Find.hearing;
+                        triggered => { mic.beat = mod(mic.beat + 0.025, 1); }
+                    }
                     Image {
                         source: @image-url("icons/audio-lines.svg");
                         width: 15px;
                         height: 15px;
                         colorize: Find.hearing ? Theme.accent-1 : rec.has-hover ? Theme.text-primary : Theme.text-secondary;
+                        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     }
-                    rec := TouchArea {
-                        mouse-cursor: pointer;
+                    rec := Press {
+                        label: Tr.get(Find.hearing ? "recStop" : "recHint", Tr.rev);
+                        radius: parent.border-radius;
                         clicked => { Find.recognize(); }
                     }
                     WithTip {
                         text: Tr.get(Find.hearing ? "recStop" : "recHint", Tr.rev);
-                        over: rec.has-hover;
+                        over: rec.has-hover || rec.focused;
                     }
                 }
             }
@@ -326,24 +400,23 @@ component SuggestItem inherits Rectangle {
             colorize: root.sel ? #ffffff : Theme.text-muted;
             image-fit: contain;
         }
-        if !root.media && root.entry.runs.length == 0: VerticalLayout {
+        if !root.media && root.entry.runs.length == 0: Text {
             horizontal-stretch: 1;
-            alignment: center;
-            spacing: 2px;
-            Text {
-                text: root.entry.text;
-                font-size: 14px;
-                color: root.sel ? #ffffff : root.entry.kind == "cmd" ? Theme.text-primary : Theme.text-secondary;
-                overflow: elide;
-            }
-            if root.entry.sub != "": Text {
-                text: root.entry.sub;
-                font-size: 12px;
-                color: root.sel ? #ffffff : Theme.text-muted;
-                overflow: elide;
-            }
+            text: root.entry.text;
+            font-size: 14px;
+            color: root.sel ? #ffffff : root.entry.kind == "cmd" ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
         }
-        // .search-suggest-row kbd
+        // w wierszu 40 px dwie linie zlewały się z sąsiednimi pozycjami
+        if !root.media && root.entry.sub != "": Text {
+            text: root.entry.sub;
+            font-size: 12px;
+            color: root.sel ? #ffffff : Theme.text-muted;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // klawisz skrótu przy podpowiedzi
         if root.entry.combo != "": Rectangle {
             width: combo.preferred-width + 14px + 2px;
             Rectangle {
@@ -384,6 +457,7 @@ component SuggestItem inherits Rectangle {
                 height: 25px;
                 border-radius: self.height / 2;
                 background: x-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+                animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 accessible-role: button;
                 accessible-label: Tr.get("searchRemoveRecent", Tr.rev);
                 accessible-action-default => { root.removed(); }
@@ -391,6 +465,7 @@ component SuggestItem inherits Rectangle {
                     width: 15px;
                     source: @image-url("icons/x.svg");
                     colorize: root.sel || x-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+                    animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     image-fit: contain;
                 }
                 x-ta := TouchArea {
@@ -406,14 +481,14 @@ component SuggestItem inherits Rectangle {
     }
 }
 
-// .search-suggest: lista pod polem, nad treścią; klik w nią nie zabiera fokusu polu
+// lista pod polem, nad treścią; klik w nią nie zabiera fokusu polu
 export component SuggestList inherits Rectangle {
     in property <length> max-h;
     accessible-role: AccessibleRole.list;
     accessible-label: Tr.get(Find.palette-on ? "paletteTitle" : Find.text == "" ? "recentSearches" : "searchSuggestions", Tr.rev);
     accessible-item-count: Find.rows.length;
     height: min(max-h, list.preferred-height + 2px);
-    // .search-suggest skórek: coral --line 10 px, fjord --edge 8 px, pixel ramka --dk na tle, contrast --line na tle
+    // skórki: coral --line 10 px, fjord --edge 8 px, pixel ramka --dk na tle, contrast --line na tle
     property <string> skin: Theme.skin;
     border-radius: skin == "coral" ? 10px : skin == "fjord" ? 8px : 14px * Theme.round;
     background: skin == "pixel" || skin == "contrast" ? Theme.bg : Theme.raised;
@@ -424,8 +499,8 @@ export component SuggestList inherits Rectangle {
     drop-shadow-blur: skin == "coral" ? 36px : skin == "fjord" ? 16px : 40px;
     drop-shadow-color: skin == "pixel" || skin == "contrast" ? transparent
         : #000000.with-alpha(skin == "coral" ? 0.4 * Theme.shade + 0.08 : skin == "fjord" ? 0.3 * Theme.shade : 0.55 * Theme.shade);
-    TouchArea { }
-    // scrollIntoView({ block: 'nearest' }) wiersza wybranego klawiszami w długiej palecie
+    TouchArea { scroll-event => { accept } }
+    // przewija do wiersza wybranego klawiszami w długiej palecie
     function reveal(top: length, h: length) {
         if top + flick.content-y < 0 {
             flick.content-y = -top;
@@ -443,7 +518,7 @@ export component SuggestList inherits Rectangle {
         list := VerticalLayout {
             padding: 6px;
             for r[i] in Find.rows: row := VerticalLayout {
-                // .command-palette-group: padding 10px 10px 4px
+                // padding 10px 10px 4px
                 if r.group != "": HorizontalLayout {
                     padding-left: 10px;
                     padding-right: 10px;
@@ -480,7 +555,13 @@ export component SuggestList inherits Rectangle {
                             Find.active = i;
                         }
                     }
-                    chosen => { Find.choose(i); }
+                    chosen => {
+                        // strona albumu i wykonawcy pokaże tę okładkę, zanim dojdzie duża
+                        if r.has-cover {
+                            Fly.take(r.cover, 0, 0, 0, 0, "");
+                        }
+                        Find.choose(i);
+                    }
                     removed => { Find.remove(i); }
                 }
             }
