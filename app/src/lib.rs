@@ -130,6 +130,7 @@ pub mod update;
 pub mod uploads;
 pub mod visualizer;
 pub mod vocals;
+pub mod vst;
 pub mod wave;
 
 pub fn rescale(w: &ui::AppWindow) {
