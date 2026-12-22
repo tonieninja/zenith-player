@@ -648,6 +648,38 @@ pub async fn collection_native(
     Ok(collection_json(&card, &load, &various))
 }
 
+/// newestEpisodes: pierwsze `n` odcinków z pierwszej strony audycji, z jej autorem jako wykonawcą.
+pub async fn newest_episodes_native(show: String, n: usize) -> Result<Vec<Value>, String> {
+    let (ctx, l) = native()?;
+    let head = playlist_page(&ctx, &l, &show, None).await?;
+    head.tracks
+        .into_iter()
+        .take(n)
+        .map(|t| {
+            let mut v = to_json(t)?;
+            if !head.album_artist.is_empty() {
+                v["artist"] = head.album_artist.clone().into();
+            }
+            v["show"] = show.clone().into();
+            Ok(v)
+        })
+        .collect()
+}
+
+/// freshEpisodes: strony audycji nie podają daty, więc odcinki idą na przemian: najpierw najnowszy z każdej z 12.
+pub async fn fresh_episodes_native(shows: Vec<String>) -> Vec<Value> {
+    let lists = futures_util::future::join_all(
+        shows
+            .into_iter()
+            .take(12)
+            .map(|s| async move { newest_episodes_native(s, 3).await.unwrap_or_default() }),
+    )
+    .await;
+    (0..3)
+        .flat_map(|n| lists.iter().filter_map(move |l| l.get(n).cloned()))
+        .collect()
+}
+
 /// Propozycje pod własną playlistą (playlistSuggestions): `{tracks, next}`.
 pub async fn playlist_suggestions_native(token: String) -> Result<Value, String> {
     let (ctx, l) = native()?;

@@ -18,6 +18,8 @@ struct St {
 }
 
 thread_local! {
+    // przycisk „…” ostatniego menu wiersza: tam otwiera się też wybór folderu
+    static ANCHOR: std::cell::Cell<[f32; 4]> = const { std::cell::Cell::new([0.0; 4]) };
     static ST: RefCell<St> = RefCell::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
@@ -351,8 +353,7 @@ fn entry(key: &str, label: String) -> MenuItem {
     }
 }
 
-/// Menu „…” wiersza: przypięcie, kolejność, ukrycie, zmiana nazwy i usunięcie; folder: nazwa i usunięcie.
-// shortcut: bez „Przenieś do folderu” (FolderDialog) i zmiany nazwy playlist z konta; dojdą z kontem w oknie natywnym
+/// Menu „…” wiersza: przypięcie, kolejność, folder, ukrycie, zmiana nazwy i usunięcie; folder: nazwa i usunięcie.
 fn menu(w: &AppWindow, kind: &str, id: &str, anchor: [f32; 4]) {
     let sh = shelf();
     let mut items = Vec::new();
@@ -372,18 +373,37 @@ fn menu(w: &AppWindow, kind: &str, id: &str, anchor: [f32; 4]) {
             }
         }
         if kind == "list" {
+            items.push(entry("folder", tr("moveToFolder")));
             let hidden = is_hidden(&sh, id);
             items.push(entry("hide", tr(if hidden { "plShow" } else { "plHide" })));
-            if id.starts_with("lib:") {
+            if id.starts_with("lib:") || crate::playlists::editable_id(id) {
                 items.push(entry("rename", tr("renamePlaylist")));
                 items.push(entry("delete", tr("deletePlaylist")));
             }
         }
     }
     let (kind, id) = (kind.to_string(), id.to_string());
+    ANCHOR.set(anchor);
     crate::menu::open(w, "sidebar-pl", anchor, items, move |w, key| {
         act(w, &kind, &id, key)
     });
+}
+
+/// FolderDialog „Przenieś do folderu” jako drugie menu w tym samym miejscu: bez folderu, foldery, nowy folder.
+// shortcut: wybór w menu zamiast okna z listą rozwijaną; okno, gdy Form dostanie pole wyboru
+fn folder_menu(w: &AppWindow, id: &str) {
+    let sh = shelf();
+    let now = sh["assign"][id].as_str().unwrap_or("").to_string();
+    let anchor = ANCHOR.get();
+    let mut items = vec![MenuItem { mark: now.is_empty(), ..entry("folder:", tr("noFolder")) }];
+    for f in sh["folders"].as_array().into_iter().flatten() {
+        let fid = text(f, "id");
+        items.push(MenuItem { mark: fid == now, ..entry(&format!("folder:{fid}"), text(f, "name")) });
+    }
+    items.push(entry("folder:new", tr("newFolder")));
+    let (kind, id) = ("list".to_string(), id.to_string());
+    crate::menu::open(w, "sidebar-pl", anchor, items, move |w, key| act(w, &kind, &id, key));
+    crate::menu::header(w, "sidebar-pl", &tr("moveToFolder"), false);
 }
 
 /// Lista, w której stoi wiersz (przypięte, folder, reszta albo ukryte), i jego miejsce w niej.
@@ -451,9 +471,33 @@ fn act(w: &AppWindow, kind: &str, id: &str, key: &str) {
             }
             sh["hidden"] = json!(rest);
         }
-        "rename" | "delete" => {
+        "rename" | "delete" if id.starts_with("lib:") => {
             library::edit_collection(w, id, key == "delete");
             return;
+        }
+        "rename" | "delete" => {
+            if let Some(list) = find(id) {
+                library::edit_list(w, list, key == "delete");
+            }
+            return;
+        }
+        "folder" => return folder_menu(w, id),
+        "folder:new" => {
+            library::dialog_folder(w, format!("new:{id}"), String::new());
+            return;
+        }
+        k if k.starts_with("folder:") => {
+            let to = &k["folder:".len()..];
+            let known = sh["folders"].as_array().is_some_and(|f| f.iter().any(|x| x["id"] == to));
+            match sh["assign"].as_object_mut() {
+                Some(a) if known => {
+                    a.insert(id.to_string(), json!(to));
+                }
+                Some(a) => {
+                    a.remove(id);
+                }
+                None => {}
+            }
         }
         "rename-folder" => {
             let name = sh["folders"]

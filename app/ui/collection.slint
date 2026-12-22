@@ -4,6 +4,7 @@ import { Tr, Keys } from "shell.slint";
 import { Menu, TrackCtx } from "menu.slint";
 import { Wall } from "skin.slint";
 import { Icon, Appear, PageScroll, PlayPill, ActionPill, Shimmer, EmptyState, Song, SongRow } from "feed.slint";
+import { SelectionBar } from "library.slint";
 
 export global Coll {
     // 0 wczytywanie (nagłówek z karty i szkielet wierszy), 1 lista, 2 pusta kolekcja, 3 brak odcinków, 4 błąd
@@ -55,6 +56,16 @@ export global Coll {
     callback suggest-more();
     callback suggest-open(int, bool);
     callback suggest-add(int);
+    // useSelection i SelectionBar na liście utworów
+    in property <int> picked;
+    in property <string> picked-label;
+    in property <string> remove-label;
+    callback select(int, bool, bool);
+    callback unpick();
+    callback pick-all();
+    callback enqueue-picked();
+    callback add-picked(length, length, length, length);
+    callback remove-picked();
 }
 
 // .collection-hero: okładka i tekst wyrównane do dołu (od 900 px w kolumnie), rozmyte tło z okładki pod spodem
@@ -546,7 +557,6 @@ export component CollView inherits Rectangle {
         // WindowedList: wiersze tylko wokół widoku, każdy z `y` od Rusta
         list := Rectangle {
             height: Coll.state == 1 ? Coll.count * root.row-h : 0;
-            // shortcut: zaznaczanie wielu wierszy (SelectionBar) dojdzie z usuwaniem z otwartej listy
             for r in Coll.rows: SongRow {
                 x: root.lg;
                 y: r.y;
@@ -558,7 +568,9 @@ export component CollView inherits Rectangle {
                 own-w: root.vw > 1100px ? 124px : 34px;
                 narrow: root.vw <= 1100px;
                 pad-y: Coll.album ? 11px : 7px;
+                selecting: Coll.picked > 0;
                 clicked(toggle) => { Coll.open(r.at, toggle); }
+                pick(ctrl, shift) => { Coll.select(r.at, ctrl, shift); }
                 menu(x, y) => { TrackCtx.open("collection", r.at, 0, x, y); }
             }
         }
@@ -577,6 +589,39 @@ export component CollView inherits Rectangle {
         x: scroll.pad + root.lg;
         y: max(slot.y - scroll.top, 0);
         width: scroll.inner - 2 * root.lg;
+    }
+    if Coll.picked > 0: SelectionBar {
+        x: (root.width - self.width) / 2;
+        y: root.height - 18px - self.height;
+        label: Coll.picked-label;
+        remove-label: Coll.remove-label;
+        unpick => { Coll.unpick(); }
+        pick-all => { Coll.pick-all(); }
+        enqueue => { Coll.enqueue-picked(); }
+        add(x, y, w, h) => { Coll.add-picked(x, y, w, h); }
+        remove => { Coll.remove-picked(); }
+    }
+    // Escape zdejmuje zaznaczenie, Ctrl+A zaznacza całą listę (clearSelection i selectAllRows w App)
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            if e.text == Key.Escape && Coll.picked > 0 {
+                Coll.unpick();
+                return accept;
+            }
+            if e.modifiers.control && (e.text == "a" || e.text == "A") && Coll.picked > 0 {
+                Coll.pick-all();
+                return accept;
+            }
+            reject
+        }
+    }
+    property <int> picked: Coll.picked;
+    changed picked => {
+        if Coll.picked > 0 {
+            keys.focus();
+        }
     }
     property <int> top-rev: Coll.top-rev;
     changed top-rev => { scroll.to-top(); }

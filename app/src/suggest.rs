@@ -772,12 +772,25 @@ pub fn open_link(l: Link) {
             });
         }
         Link::Playlist(id, join) => {
-            // shortcut: dołączenie do wspólnej listy (joinPlaylist) czeka na konto w oknie natywnym; lista i tak się otwiera
             let mut authed = false;
             with_window(|w| authed = w.global::<Nav>().get_authed());
-            if join.is_some() && !authed {
-                toast::push(&tr("linkJoinAccount"), Tone::Info);
+            match join {
+                Some(_) if !authed => return toast::push(&tr("linkJoinAccount"), Tone::Info),
+                Some(token) => {
+                    let task = zp::rt::spawn(crate::playlists::join(id.clone(), token));
+                    let _ = slint::spawn_local(async move {
+                        match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+                            Ok(_) => {
+                                toast::push(&tr("linkJoined"), Tone::Success);
+                                crate::sidebar::load_user();
+                            }
+                            Err(_) => toast::push_for(&tr("linkJoinFailed"), Tone::Error, 6000),
+                        }
+                    });
+                }
+                None => {}
             }
+            // lista otwiera się tak czy inaczej, także gdy YouTube odmówił dołączenia
             crate::play::item(&bare(&id, "playlist"), &[], "", false);
         }
         Link::Album(id) => crate::play::item(&bare(&id, "album"), &[], "", false),

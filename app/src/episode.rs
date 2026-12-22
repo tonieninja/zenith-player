@@ -28,9 +28,162 @@ fn with_window(f: impl FnOnce(&AppWindow)) {
     }
 }
 
-/// isEpisode: odcinek niesie nazwę audycji w polu `show`.
-fn is_episode(t: &Value) -> bool {
-    t.get("show").is_some_and(|s| !s.is_null())
+/// isEpisode: odcinek niesie nazwę audycji w polu `show`, a raz zapamiętany jest znany po samym id.
+pub fn is_episode(t: &Value) -> bool {
+    t.get("show").is_some_and(|s| !s.is_null()) || known(t["id"].as_str().unwrap_or(""))
+}
+
+// utils/episodes.ts: {id: [sekunda, długość, audycja]}, najdawniej słuchane z przodu (preserve_order)
+const SPOTS_KEY: &str = "zenith_episodes";
+const KEEP: usize = 300;
+// krótsze odsłuchanie to sprawdzenie, a ostatnia minuta to zwykle napisy końcowe
+const STARTED: f64 = 30.0;
+const ENDING: f64 = 60.0;
+
+thread_local! {
+    static SPOTS: RefCell<Option<serde_json::Map<String, Value>>> = const { RefCell::new(None) };
+    // id, sekunda ostatniego zapisu, czy już wznowiony
+    static PLAYING: RefCell<(String, f64, bool)> = RefCell::default();
+}
+
+fn spots<R>(f: impl FnOnce(&mut serde_json::Map<String, Value>) -> R) -> R {
+    SPOTS.with(|s| {
+        let mut s = s.borrow_mut();
+        let map = s.get_or_insert_with(|| {
+            zp::prefs::value(SPOTS_KEY)
+                .and_then(|v| serde_json::from_str(&v).ok())
+                .unwrap_or_default()
+        });
+        f(map)
+    })
+}
+
+fn spot(id: &str) -> (f64, f64) {
+    spots(|m| {
+        let v = m.get(id);
+        let n = |i: usize| v.and_then(|v| v[i].as_f64()).unwrap_or(0.0);
+        (n(0), n(1))
+    })
+}
+
+fn known(id: &str) -> bool {
+    !id.is_empty() && spots(|m| m.contains_key(id))
+}
+
+/// rememberEpisode: przesłuchany do końca ma sekundę równą długości.
+pub fn remember(t: &Value, at: f64, length: f64) {
+    let id = t["id"].as_str().unwrap_or("").to_string();
+    if id.is_empty() {
+        return;
+    }
+    let pos = heard_at(at, length);
+    let changed = spots(|m| {
+        let show = t["show"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        let show = show.or_else(|| m.get(&id).and_then(|v| v[2].as_str()).map(str::to_string)).unwrap_or_default();
+        let next = json!([pos, length, show]);
+        if m.get(&id) == Some(&next) {
+            return false;
+        }
+        let mut all: Vec<(String, Value)> = std::mem::take(m).into_iter().filter(|(k, _)| *k != id).collect();
+        all.push((id, next));
+        *m = all.into_iter().rev().take(KEEP).rev().collect();
+        true
+    });
+    if changed {
+        zp::prefs::put(SPOTS_KEY, &spots(|m| Value::Object(m.clone()).to_string()));
+    }
+}
+
+fn heard_at(at: f64, length: f64) -> f64 {
+    if length > 0.0 && length - at < ENDING {
+        length
+    } else if at < STARTED {
+        0.0
+    } else {
+        at.floor()
+    }
+}
+
+/// episodeStart: od której sekundy grać; przesłuchany do końca zaczyna się od nowa.
+pub fn start(id: &str) -> f64 {
+    let (at, length) = spot(id);
+    if length > 0.0 && at >= length {
+        0.0
+    } else {
+        at
+    }
+}
+
+/// minutesLeft: 0 to przesłuchany, None to niezaczęty.
+/// Przesłuchany do końca (minutesLeft === 0).
+pub fn heard(id: &str) -> bool {
+    minutes_left(id) == Some(0)
+}
+
+fn minutes_left(id: &str) -> Option<u64> {
+    let (at, length) = spot(id);
+    left_of(at, length)
+}
+
+fn left_of(at: f64, length: f64) -> Option<u64> {
+    if at <= 0.0 || length <= 0.0 {
+        return None;
+    }
+    Some(if at >= length { 0 } else { (((length - at) / 60.0).round() as u64).max(1) })
+}
+
+/// EpisodeNote: „ • data • długość • zostało N min” po audycji; `timed` pomija długość, którą pokazuje kolumna czasu.
+pub fn note(t: &Value, timed: bool) -> String {
+    if !t.get("show").is_some_and(|s| !s.is_null()) {
+        return String::new();
+    }
+    let mut note = t["note"].as_str().unwrap_or("").to_string();
+    if timed && t["durationSec"].as_f64().is_some_and(|d| d > 0.0) {
+        note = note.split(" • ").next().unwrap_or("").to_string();
+    }
+    let tr = |k: &str| zp::i18n::current().get(k).to_string();
+    let heard = match minutes_left(t["id"].as_str().unwrap_or("")) {
+        None => String::new(),
+        Some(0) => tr("episodeHeard"),
+        Some(n) => tr("episodeLeft").replace("{n}", &n.to_string()),
+    };
+    [note, heard].into_iter().filter(|x| !x.is_empty()).map(|x| format!(" • {x}")).collect()
+}
+
+/// playLogTick i episodeStart: co 5 s zapis miejsca odcinka, a nowy odcinek wraca tam, gdzie skończono.
+pub fn progress(track: &Value, t: f64, length: f64, ready: bool) {
+    let id = track["id"].as_str().unwrap_or("");
+    let episode = is_episode(track);
+    let resume = PLAYING.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.0 != id {
+            *p = (id.to_string(), -1e9, false);
+        }
+        if !episode || !ready || p.2 {
+            return None;
+        }
+        p.2 = true;
+        // utwór wznowiony z sesji już stoi w swoim miejscu
+        let at = start(id);
+        (at > 0.0 && t < 5.0).then(|| {
+            p.1 = at;
+            at
+        })
+    });
+    if let Some(at) = resume {
+        return headless::action(&format!("seek:{at}"));
+    }
+    let due = PLAYING.with(|p| {
+        let mut p = p.borrow_mut();
+        let due = episode && length > 0.0 && (t - p.1).abs() >= 5.0 && !zp::native_audio::is_private();
+        if due {
+            p.1 = t;
+        }
+        due
+    });
+    if due {
+        remember(track, t, length);
+    }
 }
 
 /// Co tyknięcie paska: nowy utwór przełącza zakładkę, a znana długość zmienia, które czasy są linkami.

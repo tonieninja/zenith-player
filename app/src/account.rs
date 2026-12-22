@@ -544,6 +544,29 @@ fn browsers_open() {
     });
 }
 
+/// BrowserImport z pustej biblioteki: profile przeglądarek w menu przy przycisku, błąd w toaście.
+pub fn browser_menu(w: &crate::ui::AppWindow, anchor: [f32; 4]) {
+    let weak = w.as_weak();
+    ERROR.with(|e| e.borrow_mut().clear());
+    let task = zp::rt::spawn_blocking(zp::browser_list);
+    let _ = slint::spawn_local(async move {
+        let list = task.await.unwrap_or_default();
+        let Some(w) = weak.upgrade() else { return };
+        let item = |key: String, label: String| crate::ui::MenuItem { key: key.into(), label: label.into(), ..Default::default() };
+        let mut items: Vec<_> = list.iter().enumerate().map(|(i, p)| item(i.to_string(), format!("{} · {}", p.browser, p.profile))).collect();
+        if items.is_empty() {
+            items.push(item(String::new(), tr("biNone")));
+        }
+        BROWSERS.with(|b| *b.borrow_mut() = Some(list));
+        crate::menu::open(&w, "browser", anchor, items, |_, key| {
+            if let Ok(i) = key.parse() {
+                browser_pick(i, true);
+            }
+        });
+        crate::menu::header(&w, "browser", &tr("biTitle"), false);
+    });
+}
+
 fn import_error(e: &zp::ImportError, browser: &str) -> String {
     let key = match e {
         zp::ImportError::Locked => "biLocked",
@@ -555,7 +578,8 @@ fn import_error(e: &zp::ImportError, browser: &str) -> String {
     tr(key).replace("{browser}", browser)
 }
 
-fn browser_pick(i: usize) {
+/// `toast`: wybór spoza Ustawień, gdzie nie widać wiersza z błędem.
+fn browser_pick(i: usize, toast: bool) {
     let Some(p) = BROWSERS.with(|b| b.borrow().as_ref().and_then(|l| l.get(i).cloned())) else {
         return;
     };
@@ -590,6 +614,10 @@ fn browser_pick(i: usize) {
                     ERROR.with(|e| *e.borrow_mut() = tr("biExpired").replace("{browser}", &p.browser));
                 }
                 Err(text) => ERROR.with(|e| *e.borrow_mut() = text),
+            }
+            let error = ERROR.with(|e| e.borrow().clone());
+            if toast && !error.is_empty() {
+                crate::toast::push(&error, Tone::Error);
             }
             crate::settings::refresh();
         });
@@ -727,7 +755,7 @@ pub fn browser_item(id: &str, i: usize) -> bool {
     if id != "browser-session" {
         return false;
     }
-    browser_pick(i);
+    browser_pick(i, false);
     true
 }
 

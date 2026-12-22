@@ -5,7 +5,7 @@ use crate::ui::{AppWindow, Coll, MenuItem, Nav, Now, Song};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
@@ -91,6 +91,9 @@ struct St {
     suggest: Option<String>,
     suggested: Vec<Value>,
     suggest_next: Option<String>,
+    // useSelection: miejsce na pokazanej liście → id; po zmianie listy zostają tylko pozycje z tym samym utworem
+    picked: BTreeMap<usize, Box<str>>,
+    anchor: usize,
 }
 
 thread_local! {
@@ -176,18 +179,7 @@ fn owner(card: &Value) -> String {
 /// Wiersz utworu: wykonawca z dopiskiem odcinka (bez długości, którą pokazuje kolumna czasu).
 pub fn song(t: &Value, n: usize) -> Song {
     let secs = t["durationSec"].as_f64().unwrap_or(0.0);
-    let mut artist = s(t, "artist");
-    // shortcut: bez „zostało N min” z EpisodeNote; postęp odcinków nie ma jeszcze źródła w oknie natywnym
-    if t.get("show").is_some() {
-        let note = s(t, "note");
-        let note = match secs > 0.0 {
-            true => note.split(" • ").next().unwrap_or("").to_string(),
-            false => note,
-        };
-        if !note.is_empty() {
-            artist = format!("{artist} • {note}");
-        }
-    }
+    let artist = s(t, "artist") + &crate::episode::note(t, true);
     Song {
         id: s(t, "id").into(),
         title: s(t, "title").into(),
@@ -600,8 +592,14 @@ fn reshow(w: &AppWindow, moved: bool) {
         let mut st = st.borrow_mut();
         st.shown = order(&st.rows, st.by, st.desc, &st.query, &st.id);
         st.window = (usize::MAX, 0);
+        let st = &mut *st;
+        let same = st.picked.iter().all(|(&k, id)| st.shown.get(k).is_some_and(|&i| st.rows[i].id == *id));
+        if !same {
+            st.picked.clear();
+        }
         st.shown.len()
     });
+    picked(w);
     let c = w.global::<Coll>();
     c.set_count(count as i32);
     if moved {
@@ -639,6 +637,7 @@ fn window(w: &AppWindow) {
                 let mut row = song(&t, n);
                 row.at = k as i32;
                 row.y = k as f32 * row_h;
+                row.picked = st.picked.contains_key(&k);
                 if !st.album {
                     let url = covers::url(&t, Size::Small);
                     match st.thumbs.get(&url) {
@@ -758,6 +757,133 @@ fn title() -> String {
 }
 
 /// Wiersz otwartej listy dla menu utworu.
+fn picked(w: &AppWindow) {
+    let n = ST.with(|st| st.borrow().picked.len());
+    let c = w.global::<Coll>();
+    c.set_picked(n as i32);
+    c.set_picked_label(tr("pmSelected").replace("{n}", &n.to_string()).into());
+    c.set_remove_label(if n > 0 { remove_label().unwrap_or_default().into() } else { "".into() });
+}
+
+fn picked_tracks() -> Vec<Value> {
+    ST.with(|st| {
+        let st = st.borrow();
+        st.picked.keys().filter_map(|&k| st.shown.get(k)).map(|&i| st.rows[i].value()).collect()
+    })
+}
+
+/// onClickCapture z useSelection: Ctrl przełącza wiersz, Shift zaznacza zakres od kotwicy.
+fn select(w: &AppWindow, k: usize, ctrl: bool, shift: bool) {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let st = &mut *st;
+        let row = |k: usize| st.shown.get(k).map(|&i| &st.rows[i]).filter(|r| crate::library::is_track_row(&r.value()));
+        let on = !st.picked.is_empty();
+        let mut next = if shift && !ctrl { BTreeMap::new() } else { st.picked.clone() };
+        if shift {
+            let from = if on { st.anchor } else { k };
+            for j in from.min(k)..=from.max(k) {
+                if let Some(r) = row(j) {
+                    next.insert(j, r.id.clone());
+                }
+            }
+            st.anchor = from;
+        } else {
+            if next.remove(&k).is_none() {
+                if let Some(r) = row(k) {
+                    next.insert(k, r.id.clone());
+                }
+            }
+            st.anchor = k;
+        }
+        st.picked = next;
+        st.window = (usize::MAX, 0);
+    });
+    window(w);
+    picked(w);
+}
+
+fn pick(w: &AppWindow, all: bool) {
+    ST.with(|st| {
+        let mut st = st.borrow_mut();
+        let st = &mut *st;
+        st.picked = if all {
+            (0..st.shown.len())
+                .map(|k| (k, &st.rows[st.shown[k]]))
+                .filter(|(_, r)| crate::library::is_track_row(&r.value()))
+                .map(|(k, r)| (k, r.id.clone()))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        st.window = (usize::MAX, 0);
+    });
+    window(w);
+    picked(w);
+}
+
+/// collectionRemoval na stronie listy: tylko własna playlista z konta.
+pub fn remove_label() -> Option<String> {
+    let id = ST.with(|st| st.borrow().id.clone());
+    crate::playlists::own_list(&id).then(|| tr("pmRemove"))
+}
+
+/// removeFromOpenPlaylist: usunięte znikają z widoku od razu, a toast pozwala je dodać z powrotem.
+pub fn remove_tracks(tracks: Vec<Value>) {
+    let (list, title, seq) = ST.with(|st| {
+        let st = st.borrow();
+        (st.id.clone(), s(&st.card, "title"), st.seq)
+    });
+    let ids: Vec<String> = tracks.iter().map(|t| s(t, "id")).collect();
+    let task = zp::rt::spawn(crate::playlists::remove_tracks(list.clone(), ids));
+    let _ = slint::spawn_local(async move {
+        let gone = match task.await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(g) if !g.is_empty() => g,
+            _ => return toast::push(&tr("pmActionFailed"), Tone::Error),
+        };
+        let live = move || ST.with(|st| st.borrow().seq) == seq;
+        if live() {
+            ST.with(|st| {
+                let mut left = gone.clone();
+                st.borrow_mut().rows.retain(|r| match left.iter().position(|g| **g == *r.id) {
+                    Some(at) => {
+                        left.remove(at);
+                        false
+                    }
+                    None => true,
+                });
+            });
+            with_window(|w| {
+                w.global::<Coll>().set_total(ST.with(|st| st.borrow().rows.len()) as i32);
+                reshow(w, false);
+            });
+        }
+        let back: Vec<Value> = tracks.into_iter().filter(|t| gone.contains(&s(t, "id"))).collect();
+        let text = if back.len() > 1 {
+            tr("pmRemoved").replace("{count}", &crate::library::tracks_label(gone.len()))
+        } else {
+            tr("removedFromPlaylist").replace("{name}", &title)
+        };
+        let undo = move |_: &AppWindow| {
+            let (list, back) = (list.clone(), back.clone());
+            let task = zp::rt::spawn(crate::playlists::add_tracks(list, back.iter().map(|t| s(t, "id")).collect()));
+            let _ = slint::spawn_local(async move {
+                if task.await.map_err(|e| e.to_string()).and_then(|r| r).is_err() {
+                    return toast::push(&tr("addToPlaylistFailed"), Tone::Error);
+                }
+                if ST.with(|st| st.borrow().seq) == seq {
+                    ST.with(|st| st.borrow_mut().rows.extend(back.iter().map(Row::of)));
+                    with_window(|w| {
+                        w.global::<Coll>().set_total(ST.with(|st| st.borrow().rows.len()) as i32);
+                        reshow(w, false);
+                    });
+                }
+            });
+        };
+        toast::push_action(&text, Tone::Success, 6000, &tr("undo"), undo);
+    });
+}
+
 pub fn track_at(at: usize) -> Option<Value> {
     ST.with(|st| {
         let st = st.borrow();
@@ -890,8 +1016,7 @@ pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static
     if !innertube::native_signed_in() {
         save_as_guest(&id, on.then_some(&item));
         if on {
-            // shortcut: toast nie ma jeszcze przycisku „Zaloguj się”, logowania w oknie natywnym brak
-            toast::push_for(&tr("guestLibrary"), Tone::Success, 5000);
+            toast::push_action(&tr("guestLibrary"), Tone::Success, 5000, &tr("signIn"), |_| crate::account::open(false));
         }
         done(true);
         return;
@@ -1283,6 +1408,25 @@ pub fn install(w: &AppWindow) {
     });
     c.on_suggest_open(|i, toggle| suggest_open(i.max(0) as usize, toggle));
     c.on_suggest_add(|i| suggest_add(i.max(0) as usize));
+    c.on_select(|k, ctrl, shift| with_window(|w| select(w, k.max(0) as usize, ctrl, shift)));
+    c.on_unpick(|| with_window(|w| pick(w, false)));
+    c.on_pick_all(|| with_window(|w| pick(w, true)));
+    c.on_enqueue_picked(|| {
+        let tracks = picked_tracks();
+        let title = match tracks.as_slice() {
+            [one] => s(one, "title"),
+            _ => crate::library::tracks_label(tracks.len()),
+        };
+        crate::library::enqueue(tracks, title);
+        with_window(|w| pick(w, false));
+    });
+    c.on_add_picked(|x, y, mw, mh| {
+        with_window(|w| crate::library::add_menu(w, [x, y, mw, mh], picked_tracks(), |w| pick(w, false)));
+    });
+    c.on_remove_picked(|| {
+        remove_tracks(picked_tracks());
+        with_window(|w| pick(w, false));
+    });
 }
 
 #[cfg(test)]

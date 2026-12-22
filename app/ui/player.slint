@@ -3,10 +3,13 @@ import { Theme } from "theme.slint";
 import { Menu } from "menu.slint";
 import { Fx } from "effects.slint";
 import { SkinButton, Bevel, Wall, Blocks } from "skin.slint";
+import { Tr } from "shell.slint";
 
 // Stan odtwarzacza; ustawia go src/player.rs tylko przy zmianie.
 export global Now {
     in property <bool> has-track;
+    // odcinek podcastu: zamiast losowania i powtarzania przyciski -15 s i +30 s
+    in property <bool> episode;
     // ProgressMarks: rozdziały jako ułamki długości i maska wykresu „najczęściej odtwarzane” na szerokość toru
     in property <[float]> chapters;
     in property <image> heat;
@@ -78,7 +81,13 @@ component ControlButton inherits Rectangle {
     in property <bool> mode;
     in property <bool> active;
     in property <image> glow;
+    in property <string> label;
+    // .pb-jump span: liczba sekund wpisana w strzałkę
+    in property <string> num;
     callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
     // pixel: płytka 34 × 28 px z krawędzią 3D zamiast samej ikony
     property <bool> pixel: Theme.skin == "pixel";
     // wysokość rzędu z przyciskiem odtwarzania: układ Slinta nie centruje w poprzek elementów stałej wysokości
@@ -107,6 +116,14 @@ component ControlButton inherits Rectangle {
         animate size { duration: Theme.dur(200ms); easing: Ease.spring; }
         colorize: pixel ? Theme.text-primary : active ? Theme.text-strong : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
         animate colorize { duration: Theme.dur(200ms); }
+    }
+    if num != "": Text {
+        text: num;
+        font-size: 8px;
+        font-weight: Theme.fw-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: pixel ? Theme.text-primary : ta.has-hover ? Theme.text-primary : Theme.text-secondary;
     }
     ta := TouchArea {
         x: pixel ? 0 : -3px;
@@ -346,7 +363,7 @@ export component PlayerBar inherits Rectangle {
     property <length> gap: 12px;
     property <length> content: self.width - 2 * pad;
     property <length> btn-gap: narrow ? 14px : 28px;
-    property <length> c-min: 18px + 22px + 40px + 22px + 18px + 4 * btn-gap;
+    property <length> c-min: (Now.episode ? 22px + 26px + 40px + 26px + 22px : 18px + 22px + 40px + 22px + 18px) + 4 * btn-gap;
     property <length> r: vw > 768px ? max(right.preferred-width, content * 30%) : 0;
     // klikalny blok utworu ma padding 10 px i margines −10 px, więc we flexie liczy się o 20 px węższy
     property <length> base-l: content * 28% - (Now.has-track ? 20px : 0);
@@ -473,31 +490,49 @@ export component PlayerBar inherits Rectangle {
         HorizontalLayout {
             alignment: center;
             spacing: skin == "pixel" ? 6px : btn-gap;
-            ControlButton {
+            if !Now.episode: ControlButton {
                 icon: @image-url("icons/shuffle.svg");
                 glow: Now.glow-shuffle;
                 size: 18px;
                 mode: true;
                 active: Now.shuffle;
+                label: Tr.get("shuffle", Tr.rev);
                 clicked => { Now.action("shuffle"); }
             }
             ControlButton {
                 icon: @image-url("icons/skip-back.svg");
+                label: Tr.get("previousTrack", Tr.rev);
                 clicked => { Now.action("prev"); }
+            }
+            if Now.episode: ControlButton {
+                icon: @image-url("icons/rotate-ccw.svg");
+                size: 26px;
+                num: "15";
+                label: Tr.get("seekBack15", Tr.rev);
+                clicked => { Now.action("jump:-15"); }
             }
             PlayButton {
                 clicked => { Now.action("toggle-play"); }
             }
-            ControlButton {
-                icon: @image-url("icons/skip-forward.svg");
-                clicked => { Now.action("next"); }
+            if Now.episode: ControlButton {
+                icon: @image-url("icons/rotate-cw.svg");
+                size: 26px;
+                num: "30";
+                label: Tr.get("seekForward30", Tr.rev);
+                clicked => { Now.action("jump:30"); }
             }
             ControlButton {
+                icon: @image-url("icons/skip-forward.svg");
+                label: Tr.get("nextTrack", Tr.rev);
+                clicked => { Now.action("next"); }
+            }
+            if !Now.episode: ControlButton {
                 icon: Now.loop-mode == "one" ? @image-url("icons/repeat-1.svg") : @image-url("icons/repeat.svg");
                 glow: Now.loop-mode == "one" ? Now.glow-repeat-one : Now.glow-repeat;
                 size: 18px;
                 mode: true;
                 active: Now.loop-mode != "off";
+                label: Tr.get(Now.loop-mode == "one" ? "loopOne" : Now.loop-mode == "all" ? "loopAll" : "loop", Tr.rev);
                 clicked => { Now.action("cycle-loop"); }
             }
         }

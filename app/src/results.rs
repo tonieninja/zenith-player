@@ -73,13 +73,12 @@ fn type_label(t: &Value) -> String {
 /// Podpis wiersza: wykonawca, „ • odtworzenia” i dopisek odcinka.
 fn subtitle(t: &Value) -> String {
     let mut out = s(t, "artist");
-    for k in ["playCount", "note"] {
-        let v = s(t, k);
-        if !v.is_empty() && (k == "playCount" || t.get("show").is_some()) {
-            out.push_str(" • ");
-            out.push_str(&v);
-        }
+    let plays = s(t, "playCount");
+    if !plays.is_empty() {
+        out.push_str(" • ");
+        out.push_str(&plays);
     }
+    out.push_str(&crate::episode::note(t, false));
     out
 }
 

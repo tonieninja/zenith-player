@@ -1101,6 +1101,8 @@ export struct Song {
     y: length,
     cover: image,
     has-cover: bool,
+    // useSelection: wiersz zaznaczony na stronie listy
+    picked: bool,
 }
 
 // .search-result-row.artist-song-row; `list` to .collection-row: numer 3ch z prawej, słupki przy granym, bez przesunięcia
@@ -1120,6 +1122,11 @@ export component SongRow inherits Rectangle {
     // klik w numer albo nakładkę granego utworu: pauza i wznowienie zamiast odtwarzania od nowa
     callback clicked(bool);
     callback menu(length, length);
+    // Ctrl/Shift+klik zaznacza, a przy trwającym zaznaczeniu każdy klik (onClickCapture z useSelection)
+    in property <bool> selecting;
+    callback pick(bool, bool);
+    property <bool> ctrl;
+    property <bool> shift;
     property <bool> current: song.id != "" && song.id == Now.track-id;
     property <bool> hover: ta.has-hover;
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
@@ -1151,7 +1158,7 @@ export component SongRow inherits Rectangle {
         animate x { duration: 160ms; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.sel ? Theme.mark : root.hover ? Theme.ink-a(0.07) : transparent;
+        background: root.sel ? Theme.mark : root.song.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(0.07) : transparent;
         animate background { duration: Theme.dur(160ms); }
         idx := Rectangle {
             visible: root.numbered;
@@ -1282,11 +1289,19 @@ export component SongRow inherits Rectangle {
     ta := TouchArea {
         mouse-cursor: pointer;
         pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.ctrl = e.modifiers.control;
+                root.shift = e.modifiers.shift;
+            }
             if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
                 root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
         clicked => {
+            if root.list && (root.selecting || root.ctrl || root.shift) {
+                root.pick(root.ctrl, root.shift);
+                return;
+            }
             // numer albo nakładka granego utworu przełączają pauzę (stopPropagation w RowPlayIcon i CollectionIndex)
             let hit = root.overlay ? root.cover && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
                 : root.numbered && self.mouse-x >= idx.x && self.mouse-x < idx.x + idx.width;

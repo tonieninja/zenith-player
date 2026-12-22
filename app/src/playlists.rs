@@ -795,6 +795,57 @@ fn run<T: Send + 'static>(
     });
 }
 
+/// ownPlaylist: lista z konta, edytowalna i założona przez to konto (classifyPlaylist === 'own').
+pub(crate) fn own_list(id: &str) -> bool {
+    let owner = crate::account::owner_name();
+    crate::sidebar::user_lists().iter().any(|p| {
+        let pid = s(p, "id");
+        plain(&pid) == plain(id) && editable_id(&pid) && classify(&pid, &s(p, "artist"), owner.as_deref()) == 1
+    })
+}
+
+/// removeTracks: każde id tyle razy, ile podano, od początku listy; zwraca videoId faktycznie usuniętych.
+pub(crate) async fn remove_tracks(id: String, ids: Vec<String>) -> Result<Vec<String>, String> {
+    let details = innertube::playlist_details_native(id.clone()).await?;
+    let mut left: HashMap<String, usize> = HashMap::new();
+    for v in &ids {
+        *left.entry(v.clone()).or_default() += 1;
+    }
+    let found: Vec<Value> = details["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| match left.get_mut(&s(e, "videoId")) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        })
+        .cloned()
+        .collect();
+    Ok(remove_entries(id, found).await?.iter().map(|e| s(e, "videoId")).collect())
+}
+
+/// renamePlaylist (Some) albo deletePlaylist (None) listy z konta, z menu paska bocznego.
+pub(crate) async fn rename_or_delete(id: String, name: Option<String>) -> Result<(), String> {
+    if !editable_id(&id) {
+        return Err("playlist not editable".into());
+    }
+    match name {
+        Some(n) => {
+            let n: String = n.chars().take(150).collect();
+            edit(id, vec![json!({ "action": "ACTION_SET_PLAYLIST_NAME", "playlistName": n })]).await.map(|_| ())
+        }
+        None => innertube::action_native("playlist/delete".into(), json!({ "playlistId": plain(&id) })).await.map(|_| ()),
+    }
+}
+
+/// joinPlaylist z linku zaproszenia; YouTube odmawia też komuś, kto już należy do listy.
+pub(crate) async fn join(id: String, token: String) -> Result<Option<String>, String> {
+    edit(id, vec![json!({ "action": "ACTION_JOIN_COLLABORATION", "joinCollaborationToken": token })]).await
+}
+
 async fn edit(id: String, actions: Vec<Value>) -> Result<Option<String>, String> {
     if actions.is_empty() {
         return Ok(None);
