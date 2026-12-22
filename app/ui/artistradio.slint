@@ -1,6 +1,8 @@
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { StepSlider } from "effects.slint";
+import { WithTip } from "tip.slint";
 
 export struct RadioHit {
     title: string,
@@ -35,7 +37,7 @@ component Seed inherits Rectangle {
     border-width: 1px;
     border-color: Theme.ink-a(0.14);
     background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.dur(200ms); }
     label := Text {
         x: 23px;
         width: parent.width - 23px * 2 - 17px;
@@ -43,6 +45,7 @@ component Seed inherits Rectangle {
         font-size: 13px;
         font-weight: Theme.fw-bold;
         color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         overflow: elide;
     }
     Image {
@@ -52,7 +55,8 @@ component Seed inherits Rectangle {
         source: @image-url("icons/x.svg");
         colorize: label.color;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: Tr.get("baRemove", Tr.rev) + ": " + root.name;
@@ -67,6 +71,7 @@ component HitRow inherits Rectangle {
     height: 52px;
     border-radius: 8px * Theme.round;
     background: ta.has-hover ? Theme.ink-a(0.08) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     Rectangle {
         x: 10px;
         width: 40px;
@@ -88,7 +93,8 @@ component HitRow inherits Rectangle {
         color: Theme.text-secondary;
         overflow: elide;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.hit.title;
@@ -141,7 +147,6 @@ component TuneRow inherits FlexboxLayout {
             font-size: 13px;
             font-weight: Theme.fw-heavy;
             color: Theme.text-primary;
-            horizontal-alignment: right;
             vertical-alignment: center;
         }
     }
@@ -151,11 +156,13 @@ export component RadioLayer inherits Rectangle {
     property <bool> shown;
     init => { shown = true; }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.fade-in(200ms); }
     TouchArea {
         clicked => { RadioMany.close(); }
+        scroll-event => { accept }
     }
     FocusScope {
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 RadioMany.close();
@@ -170,9 +177,9 @@ export component RadioLayer inherits Rectangle {
         height: min(head.height + body.preferred-height, root.height - 64px);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
-        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
         border-radius: 18px * Theme.round;
         background: @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
         border-width: 1px;
@@ -202,12 +209,17 @@ export component RadioLayer inherits Rectangle {
                 height: 26px;
                 source: @image-url("icons/x.svg");
                 colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                x-ta := TouchArea {
+                animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+                x-ta := KeyArea {
                     mouse-cursor: pointer;
                     accessible-role: button;
                     accessible-label: Tr.get("winClose", Tr.rev);
                     accessible-action-default => { RadioMany.close(); }
                     clicked => { RadioMany.close(); }
+                }
+                WithTip {
+                    text: x-ta.accessible-label;
+                    over: x-ta.has-hover || x-ta.focused;
                 }
             }
             Rectangle {
@@ -307,11 +319,11 @@ export component RadioLayer inherits Rectangle {
                 go := Rectangle {
                     property <bool> off: RadioMany.seeds.length == 0;
                     property <bool> hover: go-ta.has-hover && !self.off;
-                    height: 10px + Theme.lh(13px) + 10px;
+                    height: 10px + Theme.lh(13px) + 10px + 2px;
                     opacity: self.off ? 0.4 : 1;
                     Rectangle {
                         y: go.hover ? -1px : 0;
-                        animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+                        animate y { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
                         border-radius: 10px * Theme.round;
                         background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
                         drop-shadow-offset-y: 8px;
@@ -324,7 +336,7 @@ export component RadioLayer inherits Rectangle {
                             color: Theme.on-primary;
                         }
                     }
-                    go-ta := TouchArea {
+                    go-ta := KeyArea {
                         enabled: !go.off;
                         mouse-cursor: pointer;
                         accessible-role: button;

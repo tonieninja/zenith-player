@@ -105,7 +105,7 @@ pub fn rows() -> Vec<SetRow> {
         None => {
             load();
             rows.push(SetRow {
-                desc: tr("loading").into(),
+                desc: tr("loadingMore").into(),
                 ..row("status")
             });
         }
