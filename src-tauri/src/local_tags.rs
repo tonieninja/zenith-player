@@ -5,7 +5,7 @@ use lofty::config::WriteOptions;
 use lofty::file::{AudioFile, TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::items::Timestamp;
-use lofty::tag::{Accessor, Tag};
+use lofty::tag::{Accessor, ItemKey, Tag};
 use serde::{Deserialize, Serialize};
 
 use crate::local_files::{self, LocalTrack};
@@ -42,11 +42,47 @@ fn tags_of(f: &TaggedFile) -> Tags {
     }
 }
 
-/// Wykonawca, tytuł i album tak, jak pokazuje je okno edycji tagów.
-pub(crate) fn names(path: &Path) -> Option<[Option<String>; 3]> {
-    let t = tags_of(&open(path).ok()?);
+/// Tagi dla skanu takie, jakie pokazuje okno ich edycji.
+pub(crate) fn scanned(path: &Path) -> Option<local_files::Tags> {
+    let f = open(path).ok()?;
+    let t = tags_of(&f);
     let some = |s: String| Some(s).filter(|s| !s.is_empty());
-    Some([some(t.artist), some(t.title), some(t.album)])
+    let first = f.primary_tag().or_else(|| f.first_tag());
+    Some(local_files::Tags {
+        artist: some(t.artist),
+        title: some(t.title),
+        album: some(t.album),
+        genre: some(t.genre),
+        track: t.track,
+        year: t.year.map(u32::from),
+        disc: first.and_then(|t| t.disk()),
+        album_artist: first
+            .and_then(|t| t.get_string(ItemKey::AlbumArtist))
+            .map(str::to_string),
+        duration: None,
+    })
+}
+
+/// Pierwszy obrazek z tagów formatów, których symphonia nie zna (APEv2 w WavPacku i APE).
+pub(crate) fn picture(path: &Path) -> Option<Vec<u8>> {
+    let f = open(path).ok()?;
+    let first = f.tags().iter().flat_map(|t| t.pictures()).next()?;
+    Some(first.data().to_vec())
+}
+
+/// Głośność zapisana w tagach pliku, względem -14 LUFS jak wartość od YouTube.
+pub(crate) fn loudness(path: &Path) -> Option<f64> {
+    let f = open(path).ok()?;
+    let gain = |k: ItemKey| {
+        let v = f.tags().iter().find_map(|t| t.get_string(k))?;
+        let v = v.trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace());
+        v.trim().parse::<f64>().ok().filter(|g| g.is_finite())
+    };
+    // ReplayGain wyrównuje do -18 LUFS, a R128 do -23 LUFS i liczy w 1/256 dB
+    let replay = gain(ItemKey::ReplayGainTrackGain).or_else(|| gain(ItemKey::ReplayGainAlbumGain));
+    replay
+        .map(|g| -4.0 - g)
+        .or_else(|| gain(ItemKey::R128TrackGain).map(|g| -9.0 - g / 256.0))
 }
 
 fn set(t: &mut Tag, to: &Tags) {
@@ -141,13 +177,11 @@ fn write(path: &Path, to: &Tags) -> Result<(), String> {
     std::fs::rename(&copy.0, path).map_err(|e| e.to_string())
 }
 
-#[tauri::command(async)]
 pub fn local_tags(id: String) -> Result<Tags, String> {
     let path = local_files::path_of(&id).ok_or("file not found")?;
     Ok(tags_of(&open(&path)?))
 }
 
-#[tauri::command(async)]
 pub fn local_tags_save(id: String, tags: Tags) -> Result<LocalTrack, String> {
     let path = local_files::path_of(&id).ok_or("file not found")?;
     write(&path, &tags)?;
@@ -160,7 +194,7 @@ pub fn local_tags_save(id: String, tags: Tags) -> Result<LocalTrack, String> {
 mod tests {
     use super::*;
     use lofty::picture::{MimeType, Picture, PictureType};
-    use lofty::tag::{ItemKey, ItemValue, TagItem};
+    use lofty::tag::{ItemValue, TagItem};
 
     fn tags() -> Tags {
         Tags {
@@ -302,6 +336,7 @@ mod tests {
                 "{ext}"
             );
             assert_eq!(t.date().unwrap().day, Some(4), "{ext}");
+            assert_eq!(loudness(&path), Some(2.0), "{ext}");
         }
     }
 

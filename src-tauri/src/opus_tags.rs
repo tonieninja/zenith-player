@@ -23,7 +23,7 @@ pub fn webm_to_ogg(src: &Path, dst: &Path, tags: &Tags) -> Result<(), String> {
     let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
     hint.with_extension("webm");
-    let mut fmt = symphonia::default::get_probe()
+    let mut fmt = crate::probe::get()
         .format(
             &hint,
             mss,
@@ -275,6 +275,11 @@ pub fn tag_m4a(src: &Path, dst: &Path, tags: &Tags) -> Result<(), String> {
 
 /// Tekst zapisany w tagach pliku (LYRICS w Ogg i FLAC, ©lyr w M4A, USLT w MP3), żeby eksport go przeniósł.
 pub fn read_lyrics(path: &Path) -> Option<String> {
+    // symphonia panikuje na części uszkodzonych plików, a tekst czyta się przy każdym starcie utworu z dysku
+    std::panic::catch_unwind(|| lyrics_tag(path)).ok()?
+}
+
+fn lyrics_tag(path: &Path) -> Option<String> {
     use symphonia::core::meta::{MetadataRevision, StandardTagKey};
     let file = std::fs::File::open(path).ok()?;
     let mss = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
@@ -282,7 +287,7 @@ pub fn read_lyrics(path: &Path) -> Option<String> {
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);
     }
-    let mut probed = symphonia::default::get_probe()
+    let mut probed = crate::probe::get()
         .format(
             &hint,
             mss,
@@ -347,6 +352,27 @@ mod tests {
         h.extend(48000u32.to_le_bytes());
         h.extend([0, 0, 0]);
         h
+    }
+
+    #[test]
+    fn a_song_with_a_broken_header_has_no_lyrics_instead_of_a_panic() {
+        // WAV z częstotliwością 0
+        let mut wav = b"RIFF\x28\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0".to_vec();
+        wav.extend([0; 8]);
+        wav.extend(b"\x02\0\x10\0data\x04\0\0\0\0\0\0\0");
+        let path = std::env::temp_dir().join(format!("zenith-rate0-{}.wav", std::process::id()));
+        std::fs::write(&path, wav).unwrap();
+        assert_eq!(read_lyrics(&path), None);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn broken_boxes_never_panic() {
+        let moof = b"\0\0\0\x24moof\0\0\0\x1ctraf\0\0\0\x14tfhd\0\0\0\x01\0\0\0\x01\0\0\0\0";
+        assert!(absolute_fragment_offsets(moof));
+        crate::mangled::bytes(&[moof.to_vec()], |b| {
+            absolute_fragment_offsets(b);
+        });
     }
 
     #[test]
