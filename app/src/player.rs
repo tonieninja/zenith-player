@@ -209,7 +209,7 @@ fn refresh(w: &AppWindow) -> Duration {
     crate::episode::on_tick(w, &track);
     crate::queue::on_tick(w);
     let t = headless::shown_position(&snap);
-    let d = snap.d.or_else(|| track["duration"].as_f64()).unwrap_or(0.0);
+    let d = snap.d.or_else(|| track["durationSec"].as_f64()).unwrap_or(0.0);
     crate::episode::progress(&track, t, d, snap.has_source);
     let playing = !snap.paused && snap.has_source;
     set_if(now.get_playing() != playing, || now.set_playing(playing));
@@ -231,7 +231,8 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_progress(progress);
     }
     set_if(now.get_duration() != d as f32, || {
-        now.set_duration(d as f32)
+        now.set_duration(d as f32);
+        crate::comments::on_duration();
     });
     crate::marks::sync(w, track["id"].as_str().unwrap_or(""), d);
     let time = clock(t);
