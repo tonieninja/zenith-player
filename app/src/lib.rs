@@ -42,6 +42,7 @@ pub mod explore;
 pub mod favorites;
 pub mod harden;
 pub mod history;
+pub mod dvoice;
 pub mod homeserver;
 pub mod home;
 pub mod hotkeys;

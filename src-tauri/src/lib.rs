@@ -21,6 +21,7 @@ mod deeplink;
 mod deps;
 pub mod diag;
 mod discord;
+pub mod discord_voice;
 mod discover;
 mod downloads;
 mod dualsense;
