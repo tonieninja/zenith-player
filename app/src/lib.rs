@@ -131,6 +131,7 @@ pub mod update;
 pub mod uploads;
 pub mod visualizer;
 pub mod vocals;
+pub mod vst;
 pub mod wave;
 
 /// Obrazy składane w Ruście (logo, poświaty) dla bieżącej skali ekranu.
