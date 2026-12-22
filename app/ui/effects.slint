@@ -82,6 +82,35 @@ export component StepSlider inherits Rectangle {
     }
 }
 
+// .np-cancel-btn
+export component PlainButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: text.preferred-width + 44px + 2px;
+    height: 10px + Theme.lh(13px) + 10px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    text := Text {
+        text: root.label;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+        opacity: root.enabled ? 1 : 0.45;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // RangeRow: etykieta po lewej, suwak 140 px i wartość (min. 54 px, do prawej) po prawej
 component StepRow inherits HorizontalLayout {
     in property <string> label;

@@ -66,6 +66,7 @@ pub mod results;
 pub mod room;
 pub mod scrobblers;
 pub mod settings;
+pub mod sharecard;
 pub mod shell;
 pub mod shot;
 pub mod sidebar;

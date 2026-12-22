@@ -156,7 +156,7 @@ pub mod rt;
 mod safe_mode;
 mod scrobble_clean;
 mod secret_store;
-mod share_card;
+pub mod share_card;
 pub mod single;
 mod sleep_inhibit;
 mod smart;
