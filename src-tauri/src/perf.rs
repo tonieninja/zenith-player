@@ -1,13 +1,23 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 static ON: OnceLock<bool> = OnceLock::new();
-static MARKS: Mutex<Vec<(String, f64)>> = Mutex::new(Vec::new());
 static FIRST_SAMPLE: AtomicU64 = AtomicU64::new(0);
-const KEEP: usize = 5000;
 
 fn on() -> bool {
-    *ON.get_or_init(|| std::env::var("ZENITH_TRACE").as_deref() == Ok("1"))
+    *ON.get_or_init(|| {
+        let on = std::env::var("ZENITH_TRACE").as_deref() == Ok("1");
+        if on {
+            std::thread::spawn(|| loop {
+                match FIRST_SAMPLE.swap(0, Ordering::Relaxed) {
+                    0 => std::thread::sleep(Duration::from_millis(5)),
+                    at => eprintln!("[trace {:.0}] first sample", f64::from_bits(at)),
+                }
+            });
+        }
+        on
+    })
 }
 
 fn now_ms() -> f64 {
@@ -18,33 +28,13 @@ fn now_ms() -> f64 {
 }
 
 pub(crate) fn mark(label: impl Into<String>) {
-    if !on() {
-        return;
-    }
-    let (label, ms) = (label.into(), now_ms());
-    eprintln!("[trace {ms:.0}] {label}");
-    let mut marks = MARKS.lock().unwrap_or_else(|p| p.into_inner());
-    if marks.len() < KEEP {
-        marks.push((label, ms));
+    if on() {
+        eprintln!("[trace {:.0}] {}", now_ms(), label.into());
     }
 }
 
 pub(crate) fn first_sample() {
     if ON.get() == Some(&true) {
         FIRST_SAMPLE.store(now_ms().to_bits(), Ordering::Relaxed);
-    }
-}
-
-#[derive(serde::Serialize)]
-pub struct Marks {
-    marks: Vec<(String, f64)>,
-    first_sample: f64,
-}
-
-#[tauri::command]
-pub fn perf_marks() -> Marks {
-    Marks {
-        marks: MARKS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
-        first_sample: f64::from_bits(FIRST_SAMPLE.load(Ordering::Relaxed)),
     }
 }

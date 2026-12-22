@@ -46,17 +46,6 @@ fn failed_starts(file: &Path) -> u32 {
         .unwrap_or(0)
 }
 
-pub fn counter<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
-    tauri::plugin::Builder::new("start-counter")
-        .setup(|_, _| {
-            if !crate::webview_tuning::probing() {
-                started();
-            }
-            Ok(())
-        })
-        .build()
-}
-
 pub fn started() {
     if let Some(file) = file() {
         let _ = file.parent().map(std::fs::create_dir_all);
@@ -93,17 +82,6 @@ pub fn closed() {
     if READY.load(Ordering::SeqCst) || quick {
         forget();
     }
-}
-
-#[tauri::command]
-pub fn safe_mode() -> bool {
-    on()
-}
-
-#[tauri::command]
-pub fn safe_mode_leave(app: tauri::AppHandle) {
-    leave();
-    app.request_restart();
 }
 
 #[cfg(windows)]
