@@ -1,4 +1,4 @@
-// Reguły komponentów z src/skins/*.css, wspólne dla wielu widoków; tokeny są w theme.slint.
+// Reguły stylów wspólne dla wielu widoków; tokeny są w theme.slint.
 import { Theme } from "theme.slint";
 
 // --out (wypukła) i --in (wklęsła) skórki pixel: dwa pierścienie po 1 px, cienie inset malowane od ostatniego
@@ -18,7 +18,7 @@ export component Bevel inherits Rectangle {
     Rectangle { x: parent.width - 1px; y: 0; width: 1px; background: root.br1; }
 }
 
-// pixel: border 2 px w kolorach sh hi hi sh; `shade` to jeszcze inset 1px 1px --dk (.sidebar, .main-column)
+// pixel: border 2 px w kolorach sh hi hi sh; `shade` to jeszcze inset 1px 1px --dk
 export component Wall inherits Rectangle {
     in property <bool> shade;
     Rectangle { x: 0; y: 0; height: 2px; background: Theme.sh; }
@@ -29,7 +29,7 @@ export component Wall inherits Rectangle {
     if shade: Rectangle { x: 2px; y: 2px; width: 1px; height: parent.height - 4px; background: Theme.dk; }
 }
 
-// repeating-conic-gradient(--check-a 0 25%, --face 0 50%) / 2px 2px: wciśnięty przycisk pixel
+// szachownica 2 px: wciśnięty przycisk pixel
 export component Checker inherits Rectangle {
     background: Theme.bar;
     Image {
@@ -46,7 +46,7 @@ export component Checker inherits Rectangle {
 }
 
 // Tło i ramka przycisku z list :is(...) skórek, nad tłem komponentu; zwykły Zenith nie rysuje nic.
-// `on`: .active, .on, .is-saved i podobne; `radius` to zaokrąglenie komponentu, które coral i contrast zostawiają.
+// `on`: wybrany albo zapisany; `radius` to zaokrąglenie komponentu, które coral i contrast zostawiają.
 export component SkinButton inherits Rectangle {
     in property <bool> hover;
     in property <bool> pressed;
@@ -61,6 +61,7 @@ export component SkinButton inherits Rectangle {
     if skin == "fjord": Rectangle {
         border-radius: 4px;
         background: root.on ? Theme.accent-1 : root.hover ? Theme.fill-hover : Theme.fill;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.line;
         Rectangle {
@@ -76,10 +77,18 @@ export component SkinButton inherits Rectangle {
         if root.pressed || root.on: Checker { }
         Bevel { sunken: root.pressed || root.on; }
     }
+    // brut: twardy cień, który znika przy wciśnięciu
+    if Theme.look == "brut" && !root.pressed: Rectangle {
+        x: 3px;
+        y: 3px;
+        border-radius: min(root.radius, 6px);
+        background: Theme.line;
+    }
     if skin == "contrast": Rectangle {
-        border-radius: root.radius;
-        background: root.on ? Theme.primary : Theme.bg;
-        border-width: root.on ? 0 : 1px;
+        border-radius: Theme.look == "" ? root.radius : min(root.radius, 6px * Theme.round / 0.4);
+        background: root.on ? Theme.primary : root.hover && Theme.look != "" ? Theme.raised-2 : Theme.bg;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        border-width: root.on && Theme.look != "brut" ? 0 : Theme.line-w;
         border-color: Theme.line;
     }
 }
@@ -107,9 +116,7 @@ export component MainColumn inherits Rectangle {
     }
 }
 
-// Nad widokami: szczeliny 4 px w kolorze tła okna i wklęsła ściana .main-column skórki pixel.
-// shortcut: widoki leżą od krawędzi paska bocznego, więc ramka zakrywa ich 10 px z lewej i 6 px z prawej;
-// gdy widoki dostaną wspólny kontener, przenieść wcięcie do niego.
+// nad widokami: szczeliny 4 px w kolorze tła okna i wklęsła ściana kolumny skórki pixel; view-x…view-h ją omijają.
 export component PixelFrame inherits Rectangle {
     in property <length> sidebar-w;
     property <length> top: Theme.titlebar-h;
@@ -128,11 +135,75 @@ export component PixelFrame inherits Rectangle {
     }
 }
 
-// pixel: postęp w klockach 8 px z przerwą 2 px (repeating-linear-gradient z --mark), jak w oknach kopiowania plików
+// pixel: postęp w klockach 8 px z przerwą 2 px, jak w oknach kopiowania plików
 export component Blocks inherits Image {
     source: @image-url("icons/blocks.png");
     horizontal-tiling: repeat;
     vertical-tiling: repeat;
     image-rendering: pixelated;
     colorize: Theme.mark;
+}
+
+// Pole z list :is skórek; `radius` zostawia tylko contrast
+export component SkinField inherits Rectangle {
+    in property <bool> focused;
+    in property <length> radius;
+    property <string> skin: Theme.skin;
+    if skin == "coral" && root.focused: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 11px;
+        border-width: 3px;
+        border-color: Theme.fade(Theme.accent-1, 0.3);
+    }
+    if skin == "coral": Rectangle {
+        border-radius: 8px;
+        background: Theme.fill;
+        border-width: root.focused ? 1px : 0;
+        border-color: Theme.accent-1;
+    }
+    if skin == "fjord": Rectangle {
+        border-radius: 4px;
+        background: root.focused ? Theme.bg : Theme.fill;
+        border-width: 1px;
+        border-color: Theme.line;
+        Rectangle {
+            x: 2px;
+            y: parent.height - self.height;
+            width: parent.width - 4px;
+            height: root.focused ? 2px : 1px;
+            background: root.focused ? Theme.accent-1 : Theme.line-strong;
+        }
+    }
+    if skin == "pixel": Rectangle {
+        background: Theme.bg;
+        Bevel { sunken: true; }
+    }
+    if skin == "contrast": Rectangle {
+        border-radius: Theme.look == "" ? root.radius : 6px * Theme.round / 0.4;
+        background: Theme.bg;
+        border-width: Theme.line-w;
+        border-color: root.focused ? Theme.text-primary : Theme.line;
+    }
+}
+
+// karta wierszy; fjord jej nie ma, bo tam kartą jest każdy wiersz
+export component SkinCard inherits Rectangle {
+    property <string> skin: Theme.skin;
+    if skin == "coral": Rectangle {
+        border-radius: 10px;
+        background: #7878801f;
+    }
+    if skin == "pixel": Rectangle {
+        background: Theme.bar;
+        Bevel { }
+    }
+    if skin == "contrast": Rectangle {
+        border-radius: 16px * Theme.round;
+        background: Theme.look == "brut" ? Theme.raised : Theme.bg;
+        border-width: Theme.line-w;
+        border-color: Theme.line;
+    }
 }

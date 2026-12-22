@@ -81,6 +81,7 @@ pub mod video;
 pub mod own;
 pub mod paint;
 pub mod place;
+pub mod pick;
 pub mod rows;
 pub mod play;
 pub mod player;

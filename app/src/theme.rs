@@ -1,4 +1,4 @@
-// Kolory motywu liczone tak jak w src/theme.css: oklch(from …) i color-mix(in srgb …) przeglądarki.
+// Kolory motywu liczone w OKLCH i mieszane w sRGB.
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rgba {
@@ -49,7 +49,7 @@ pub fn mix(a: Rgba, p: f32, b: Rgba) -> Rgba {
     }
 }
 
-/// Tło okna z .glass-static-backdrop i .glass-overlay-dark (base.css) na kolorze okna Tauri, w pięciu
+/// Tło okna z poświatami i przyciemnieniem, w pięciu
 /// punktach od góry; jeden nieprzezroczysty gradient nie gubi poziomów na zaokrągleniach dwóch warstw alfa.
 pub fn backdrop(t: &Tokens, glass: [f32; 2], over: [f32; 2]) -> [Rgba; 5] {
     let window = if t.dark { rgb(0x171a22) } else { rgb(0xf6f7fb) };
@@ -71,8 +71,8 @@ pub fn backdrop(t: &Tokens, glass: [f32; 2], over: [f32; 2]) -> [Rgba; 5] {
     })
 }
 
-/// Tło okna z materiałem Windows za sobą (glass.css): sama nakładka --bg z kryciem --glass-fill; z okładką
-/// zostaje pod nią .glass-static-backdrop.has-track (--bg 0,94 → --bg-low 0,98), więc tło jest półprzezroczyste.
+/// Tło okna z materiałem Windows za sobą: sama nakładka z kryciem z ustawień; z okładką
+/// zostaje pod nią tło 0,94 → 0,98, więc tło jest półprzezroczyste.
 pub fn glass_backdrop(t: &Tokens, fill: f32, cover: bool) -> [Rgba; 5] {
     let top = t.bg.alpha(fill);
     [0.0, 0.25, 0.5, 0.75, 1.0].map(|y: f32| {
@@ -142,7 +142,7 @@ pub fn clamp_l(c: Rgba, lo: f32, hi: f32) -> Rgba {
     from_oklab(l.clamp(lo, hi), a, b, c.a)
 }
 
-/// Tło pod biały napis: luminancja Y najwyżej 0,18 przez skalowanie w XYZ (theme.css, --fill-k).
+/// Tło pod biały napis: luminancja Y najwyżej 0,18 przez skalowanie w XYZ.
 pub fn dim_for_white(c: Rgba) -> Rgba {
     let (r, g, b) = (lin(c.r), lin(c.g), lin(c.b));
     let y = 0.212_639 * r + 0.715_169 * g + 0.072_192 * b;
@@ -184,7 +184,7 @@ pub struct Tokens {
 }
 
 impl Tokens {
-    /// Motyw ciemny z theme.css; `accent` i `accent2` to kolor z okładki albo użytkownika, inaczej domyślne.
+    /// Motyw ciemny; `accent` i `accent2` to kolor z okładki albo użytkownika, inaczej domyślne.
     pub fn dark(accent: Option<(Rgba, Rgba)>) -> Self {
         let (a1, a2) = accent.unwrap_or((rgb(0x7eb4ff), rgb(0x4d8cff)));
         let t = rgb(0xf4f6ff);
@@ -215,7 +215,7 @@ impl Tokens {
         }
     }
 
-    /// Motyw jasny z theme.css (:root[data-theme='light']).
+    /// Motyw jasny.
     pub fn light(accent: Option<(Rgba, Rgba)>) -> Self {
         let (a1, a2) = accent.unwrap_or((rgb(0x1d5fd1), rgb(0x4d8cff)));
         let ink = rgb(0x101422);

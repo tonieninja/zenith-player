@@ -1,9 +1,16 @@
-// Panel „Kolory” jak ColorOptions: źródło kolorów w kafelkach i dwa kolory własne.
+// Panel „Kolory”: źródło kolorów w kafelkach i dwa kolory własne.
 use crate::ui::{SetRow, SetTile};
 use slint::{ModelRc, VecModel};
+use std::cell::RefCell;
 use zenith_player_lib::{self as zp, prefs};
 
 const SOURCE: &str = "zenith_color_source";
+pub const PRIMARY: &str = "zenith_color_primary";
+
+thread_local! {
+    // motywy ze sklepu; None, zanim ktoś otworzy panel „Kolory”
+    static LOOKS: RefCell<Option<Vec<zp::store::Look>>> = const { RefCell::new(None) };
+}
 
 fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
@@ -11,7 +18,7 @@ fn tr(key: &str) -> String {
 
 fn key(primary: bool) -> &'static str {
     if primary {
-        "zenith_color_primary"
+        PRIMARY
     } else {
         "zenith_color_secondary"
     }
@@ -30,8 +37,7 @@ fn now(primary: bool) -> slint::Color {
     let code = prefs::value(key(primary))
         .and_then(|v| hex(&v))
         .unwrap_or_else(|| crate::appearance::default_color(primary));
-    let n = u32::from_str_radix(code.trim_start_matches('#'), 16).unwrap_or(0);
-    slint::Color::from_argb_encoded(0xff00_0000 | n)
+    crate::pick::color_of(&code).unwrap_or_default()
 }
 
 fn color_row(primary: bool) -> SetRow {
@@ -53,6 +59,44 @@ fn color_row(primary: bool) -> SetRow {
     }
 }
 
+fn shown(l: &zp::store::Look) -> bool {
+    let is = |k: &str, v: &str| prefs::value(k).as_deref() == Some(v);
+    is(SOURCE, "own")
+        && is(PRIMARY, &l.primary)
+        && is(key(false), &l.secondary)
+        && prefs::value("zenith_skin").unwrap_or_default() == l.skin
+        && crate::appearance::is_light() == l.light
+}
+
+/// Motywy ze sklepu; bez sieci albo bez sklepu po prostu ich nie widać.
+fn looks() -> Vec<SetTile> {
+    let Some(all) = LOOKS.with(|l| l.borrow().clone()) else {
+        LOOKS.with(|l| *l.borrow_mut() = Some(Vec::new()));
+        zp::rt::spawn(async {
+            let Ok(Some(f)) = zp::store::file().await else { return };
+            let good = |l: &zp::store::Look| [&l.primary, &l.secondary].iter().all(|c| hex(c).as_ref() == Some(c));
+            let all = f.themes.into_iter().filter(good).collect();
+            let _ = slint::invoke_from_event_loop(move || {
+                LOOKS.with(|l| *l.borrow_mut() = Some(all));
+                crate::settings::refresh();
+            });
+        });
+        return Vec::new();
+    };
+    let color = |c: &str| crate::pick::color_of(c).unwrap_or_default();
+    all.iter()
+        .map(|l| SetTile {
+            name: l.name.as_str().into(),
+            a: color(if l.light { "#ffffff" } else { "#0b0d14" }),
+            b: color(&l.primary),
+            c: color(&l.secondary),
+            swatch: true,
+            on: shown(l),
+            ..Default::default()
+        })
+        .collect()
+}
+
 pub fn rows() -> Vec<SetRow> {
     let tiles: Vec<SetTile> = crate::appearance::color_tiles();
     let mut rows = vec![
@@ -68,6 +112,19 @@ pub fn rows() -> Vec<SetRow> {
             ..row("source")
         },
     ];
+    let looks = looks();
+    if !looks.is_empty() {
+        rows.push(SetRow {
+            name: tr("storeThemes").into(),
+            desc: tr("storeThemesDesc").into(),
+            ..row("looks-head")
+        });
+        rows.push(SetRow {
+            kind: 10,
+            tiles: ModelRc::new(VecModel::from(looks)),
+            ..row("looks")
+        });
+    }
     let (primary, secondary) = crate::appearance::color_rows_shown();
     if primary {
         rows.push(color_row(true));
@@ -82,6 +139,16 @@ pub fn rows() -> Vec<SetRow> {
 }
 
 pub fn item(id: &str, i: usize) -> bool {
+    if id == "colors:looks" {
+        if let Some(l) = LOOKS.with(|l| l.borrow().as_ref()?.get(i).cloned()) {
+            prefs::put(SOURCE, "own");
+            prefs::put(PRIMARY, &l.primary);
+            prefs::put(key(false), &l.secondary);
+            crate::settings::pick_value("theme", if l.light { "light" } else { "dark" });
+            crate::settings::pick_value("skin", if l.skin.is_empty() { "zenith" } else { &l.skin });
+        }
+        return true;
+    }
     if id != "colors:source" {
         return false;
     }
@@ -93,7 +160,7 @@ pub fn item(id: &str, i: usize) -> bool {
 }
 
 /// #rrggbb albo rrggbb; inny tekst czeka, aż użytkownik skończy pisać.
-fn hex(v: &str) -> Option<String> {
+pub fn hex(v: &str) -> Option<String> {
     let d = v.trim().trim_start_matches('#');
     (d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", d.to_lowercase()))
 }
@@ -113,50 +180,6 @@ pub fn text(id: &str, value: &str) -> bool {
     true
 }
 
-/// Okno koloru systemu; czeka na wybór poza wątkiem okna. None = zamknięte bez wyboru.
-#[cfg(windows)]
-fn dialog(owner: isize, start: slint::Color) -> Option<String> {
-    use windows::Win32::Foundation::{COLORREF, HWND};
-    use windows::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_ANYCOLOR, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
-    // 16 pól „kolory niestandardowe” okna, zapamiętane do końca programu
-    static CUSTOM: std::sync::Mutex<[COLORREF; 16]> = std::sync::Mutex::new([COLORREF(0xff_ffff); 16]);
-    let mut custom = CUSTOM.lock().unwrap_or_else(|p| p.into_inner());
-    let [r, g, b] = [start.red(), start.green(), start.blue()].map(u32::from);
-    let mut c = CHOOSECOLORW {
-        lStructSize: size_of::<CHOOSECOLORW>() as u32,
-        hwndOwner: HWND(owner as *mut _),
-        rgbResult: COLORREF(r | g << 8 | b << 16),
-        lpCustColors: custom.as_mut_ptr(),
-        Flags: CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR,
-        ..Default::default()
-    };
-    // SAFETY: struktura i tablica kolorów żyją do końca wywołania
-    let ok = unsafe { ChooseColorW(&mut c) }.as_bool();
-    let [r, g, b, _] = c.rgbResult.0.to_le_bytes();
-    ok.then(|| format!("#{r:02x}{g:02x}{b:02x}"))
-}
-
-// shortcut: bez okna koloru na Linuksie i macOS zostaje wpisanie #rrggbb; portal i NSColorPanel, gdy ktoś poprosi
-fn pick(primary: bool) {
-    #[cfg(windows)]
-    {
-        let Some(owner) = crate::settings::window().and_then(|w| crate::chrome::hwnd_of(&w)) else {
-            return;
-        };
-        let (owner, start) = (owner.0 as isize, now(primary));
-        let task = zp::rt::spawn_blocking(move || dialog(owner, start));
-        let _ = slint::spawn_local(async move {
-            if let Ok(Some(code)) = task.await {
-                prefs::put(key(primary), &code);
-                crate::appearance::repaint();
-                crate::settings::refresh();
-            }
-        });
-    }
-    #[cfg(not(windows))]
-    let _ = primary;
-}
-
 /// „Domyślny” przy polu koloru albo próbka.
 pub fn press(id: &str, which: i32) -> bool {
     let primary = match id {
@@ -165,7 +188,10 @@ pub fn press(id: &str, which: i32) -> bool {
         _ => return false,
     };
     if which == 3 {
-        pick(primary);
+        if let Some(w) = crate::settings::window() {
+            let title = if primary { "colorPrimary" } else { "colorSecondary" };
+            crate::pick::color(&w, key(primary), title, now(primary));
+        }
     }
     if which == 2 {
         prefs::clear(key(primary));

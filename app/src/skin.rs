@@ -1,4 +1,4 @@
-// Skórki z src/skins/*.css (zenith_skin): kolory powierzchni, tekstu i akcentów; kształty i reguły komponentów są
+// Style okna (zenith_skin): kolory powierzchni, tekstu i akcentów; kształty i reguły komponentów są
 // w ui/theme.slint i ui/skin.slint.
 use crate::theme::{rgb, Rgba, Tokens};
 use zenith_player_lib::prefs;
@@ -10,15 +10,28 @@ pub enum Skin {
     Fjord,
     Pixel,
     Contrast,
+    /// Konsola: stała szerokość znaków i cienkie ramki.
+    Mono,
+    /// Gazeta: szeryfy, papier i linie zamiast kart.
+    Gazette,
+    /// Grube obrysy, twarde cienie i mocne plamy koloru.
+    Brut,
 }
 
-/// readSkin: nieznana wartość to zwykły Zenith.
+/// Nieznana wartość to zwykły Zenith.
 pub fn read() -> Skin {
-    match prefs::value("zenith_skin").as_deref() {
+    of(prefs::value("zenith_skin").as_deref())
+}
+
+pub fn of(id: Option<&str>) -> Skin {
+    match id {
         Some("coral") => Skin::Coral,
         Some("fjord") => Skin::Fjord,
         Some("pixel") => Skin::Pixel,
         Some("contrast") => Skin::Contrast,
+        Some("mono") => Skin::Mono,
+        Some("gazette") => Skin::Gazette,
+        Some("brut") => Skin::Brut,
         _ => Skin::Zenith,
     }
 }
@@ -28,14 +41,24 @@ const fn grey(v: u32, a: f32) -> Rgba {
 }
 
 impl Skin {
-    /// Wartość data-skin; pusta dla zwykłego Zenitha.
+    /// Theme.look: odmiana rysowana regułami contrast.
+    pub fn look(self) -> &'static str {
+        match self {
+            Skin::Mono => "mono",
+            Skin::Gazette => "gazette",
+            Skin::Brut => "brut",
+            _ => "",
+        }
+    }
+
+    /// Id skórki; puste dla zwykłego Zenitha.
     pub fn name(self) -> &'static str {
         match self {
             Skin::Zenith => "",
             Skin::Coral => "coral",
             Skin::Fjord => "fjord",
             Skin::Pixel => "pixel",
-            Skin::Contrast => "contrast",
+            Skin::Contrast | Skin::Mono | Skin::Gazette | Skin::Brut => "contrast",
         }
     }
 
@@ -52,6 +75,12 @@ impl Skin {
             (Skin::Pixel, true) => hex(0x000000, 0x000080, 0x000080),
             (Skin::Contrast, false) => hex(0xffffff, 0xffffff, 0xffffff),
             (Skin::Contrast, true) => hex(0x000000, 0x000000, 0x000000),
+            (Skin::Mono, false) => hex(0xb8f5b0, 0x7ee787, 0x56d364),
+            (Skin::Mono, true) => hex(0x14532d, 0x166534, 0x166534),
+            (Skin::Gazette, false) => hex(0xefe6d4, 0xff9d85, 0xe5674a),
+            (Skin::Gazette, true) => hex(0x1a1714, 0xa3211c, 0xa3211c),
+            (Skin::Brut, false) => hex(0xffd84d, 0xff8fc7, 0xff5fae),
+            (Skin::Brut, true) => hex(0x2b2be0, 0xc2185b, 0xc2185b),
         }
     }
 
@@ -60,6 +89,9 @@ impl Skin {
         match self {
             Skin::Coral | Skin::Fjord => Some("Segoe UI Variable Text"),
             Skin::Pixel => Some(PIXEL_FONT),
+            Skin::Mono => Some(if cfg!(windows) { "Consolas" } else { "DejaVu Sans Mono" }),
+            Skin::Gazette => Some(if cfg!(windows) { "Georgia" } else { "DejaVu Serif" }),
+            Skin::Brut if cfg!(windows) => Some("Bahnschrift"),
             _ => None,
         }
     }
@@ -67,8 +99,24 @@ impl Skin {
     /// Powierzchnie (--bg … --raised-2), tekst i --shade skórki, zanim paleta albo okładka je zabarwi.
     pub fn surfaces(self, t: &mut Tokens) {
         let light = !t.dark;
+        // odmiany z własną barwą zamiast szarości: tło, pasek, dwie wyższe warstwy, tekst i krycie dwóch słabszych
+        let own = match (self, light) {
+            (Skin::Mono, false) => Some(([0x0b0f0c, 0x0b0f0c, 0x141b16, 0x1c251f], 0xd5e8d4, [0.8, 0.62])),
+            (Skin::Mono, true) => Some(([0xf4f7f1, 0xf4f7f1, 0xffffff, 0xe4ebdf], 0x12261a, [0.82, 0.68])),
+            (Skin::Gazette, false) => Some(([0x1b1916, 0x1b1916, 0x262320, 0x302c28], 0xf2ebdf, [0.8, 0.62])),
+            (Skin::Gazette, true) => Some(([0xfbf7ee, 0xfbf7ee, 0xfffdf8, 0xf1eadb], 0x1c1813, [0.82, 0.68])),
+            (Skin::Brut, false) => Some(([0x15121d, 0x33245e, 0x241f33, 0x3a3252], 0xffffff, [0.84, 0.68])),
+            (Skin::Brut, true) => Some(([0xfff8e7, 0xffd95c, 0xffffff, 0xffe9a3], 0x111111, [0.86, 0.72])),
+            _ => None,
+        };
+        if let Some(([bg, bar, raised, raised_2], ink, [soft, muted])) = own {
+            [t.bg, t.bg_low, t.bar, t.raised, t.raised_2] = [bg, bg, bar, raised, raised_2].map(rgb);
+            [t.text_primary, t.text_secondary, t.text_muted] = [1.0, soft, muted].map(|a| rgb(ink).alpha(a));
+            t.shade = 0.0;
+            return;
+        }
         let (s, text) = match (self, light) {
-            (Skin::Zenith, _) => return,
+            (Skin::Zenith | Skin::Mono | Skin::Gazette | Skin::Brut, _) => return,
             (Skin::Coral, false) => (
                 [30, 30, 40, 46, 56],
                 [grey(255, 0.92), grey(255, 0.64), grey(255, 0.56)],
@@ -119,19 +167,19 @@ impl Skin {
         }
     }
 
-    /// Tło okna (.glass-static-backdrop i .glass-overlay-dark): pixel i fjord kładą --bar, coral i contrast --bg.
+    /// Tło okna: pixel i fjord kładą --bar, coral i contrast --bg.
     pub fn backdrop(self, t: &Tokens) -> Option<Rgba> {
         match self {
             Skin::Zenith => None,
             Skin::Fjord => Some(t.bar),
             // pixel: tło okna to --face, a wklęsłą kolumnę --bg rysuje MainColumn
             Skin::Pixel => Some(t.bar),
-            Skin::Coral | Skin::Contrast => Some(t.bg),
+            Skin::Coral | Skin::Contrast | Skin::Mono | Skin::Gazette | Skin::Brut => Some(t.bg),
         }
     }
 }
 
-/// Rodzina 'Zenith Pixel' z pixel.css: MS Sans Serif do 400 i Tahoma Bold do 700, bo dorabiane pogrubienie rozmywa.
+/// Czcionka skórki Pixel: MS Sans Serif do 400 i Tahoma Bold do 700, bo dorabiane pogrubienie rozmywa.
 pub const PIXEL_FONT: &str = "Zenith Pixel";
 
 /// Rejestruje 'Zenith Pixel' z czcionek systemu, raz na proces; brak którejś zostawia zapasową Tahomę.

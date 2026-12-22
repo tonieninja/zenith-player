@@ -13,6 +13,11 @@ pub enum Ease {
 /// Sztywność sprężyny na czas trwania: na końcu brakuje jej 0,05% drogi, a 90% robi w 0,4 czasu.
 const STIFF: f64 = 10.0;
 
+/// Czas `Step` dla ruchu takiego jak `spring(0)` Slinta o czasie `secs` (tam to okres drgań, ω = 2π/secs).
+pub fn spring_secs(secs: f64) -> f64 {
+    STIFF * secs / std::f64::consts::TAU
+}
+
 /// Odcinek ruchu: od `at` sekund przez `secs` z `from` do `to`.
 #[derive(Clone, Copy, Debug)]
 pub struct Step {

@@ -14,7 +14,7 @@ pub struct Mono {
     cols: usize,
 }
 
-/// white-space: pre-wrap z overflow-wrap: anywhere: łamie po ostatniej spacji, a słowo dłuższe od linii w środku.
+/// Łamie po ostatniej spacji, a słowo dłuższe od linii w środku.
 fn wrap(text: &str, cols: usize, mut line: impl FnMut(usize, usize)) {
     let mut at = 0;
     for row in text.split('\n') {

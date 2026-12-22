@@ -1,4 +1,4 @@
-// Napis ZENITH z .brand (sidebar.css): gradient 135° przez background-clip: text i text-shadow z akcentu.
+// Napis ZENITH na pasku bocznym: litery z gradientem 135° i poświatą w kolorze akcentu.
 use crate::theme::{Rgba, Tokens};
 use crate::ui::{AppWindow, Brand, Nav, TextTile};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -9,11 +9,11 @@ thread_local! {
     static TOKENS: RefCell<Option<Tokens>> = const { RefCell::new(None) };
 }
 
-// text-shadow: 0 10px 24px, czyli sigma 12 px
+// 0 10px 24px, czyli sigma 12 px
 const SHADOW_Y: f32 = 10.0;
 const SIGMA: f32 = 12.0;
 
-/// Krycie z gradientu CSS 135° (primary → primary 35%) w punkcie pudełka o wymiarach w×h.
+/// Krycie z gradientu 135° (primary → primary 35%) w punkcie pudełka o wymiarach w×h.
 pub fn fill_alpha(x: f32, y: f32, w: f32, h: f32) -> f32 {
     let d = std::f32::consts::FRAC_1_SQRT_2;
     let len = (w + h) * d;
@@ -37,6 +37,8 @@ fn premul(c: Rgba, a: f32) -> [f32; 4] {
 }
 
 pub fn render(w: &AppWindow) {
+    // zrzut kafelka i tak je wykonuje, a któraś zwinięciem paska wołałaby to rysowanie w środku drugiego
+    i_slint_core::properties::ChangeTracker::run_change_handlers();
     let Some(t) = TOKENS.with(|c| c.borrow().clone()) else {
         return;
     };
@@ -66,7 +68,7 @@ pub fn render(w: &AppWindow) {
     };
     let (sw, sh) = (shot.width() as usize, shot.height() as usize);
     let alpha: Vec<f32> = shot.as_slice().iter().map(|p| p.a as f32 / 255.0).collect();
-    // pudełko .brand: wnętrze paska bocznego (padding 16 px), napis od 12 px albo na środku w trybie ikon
+    // pudełko logo: wnętrze paska bocznego (16 px z boków), napis od 12 px albo na środku w trybie ikon
     let box_w = w.get_sidebar_w() - 32.0;
     let text_x = if icons { (box_w - text_w) / 2.0 } else { 12.0 };
     let pad = ((SIGMA * 3.0 + SHADOW_Y) * scale).ceil() as usize;

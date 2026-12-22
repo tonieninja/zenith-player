@@ -1,5 +1,19 @@
-// Tokeny z src/theme.css i src/styles/base.css; kolory ustawia Rust (src/theme.rs), tu są wartości ciemnego motywu.
+// Tokeny motywu; kolory ustawia Rust (src/theme.rs), tu są wartości ciemnego motywu.
+// bloki na okładce i teledysku zostają ciemne także w jasnym motywie
+export struct Night {
+    bg: color,
+    card: color,
+    ink: color,
+    text: color,
+    soft: color,
+    muted: color,
+    accent-1: color,
+    accent-2: color,
+    on-accent: color,
+}
+
 export global Theme {
+    in property <Night> night;
     in property <bool> dark: true;
     in property <color> ink: #ffffff;
     in property <float> shade: 1;
@@ -32,7 +46,7 @@ export global Theme {
     in property <color> accent-2: #4d8cff;
     in property <color> accent-fill: #4d8cff;
     in property <color> on-accent: #0a0c12;
-    // :root[data-palette] i has-cover-theme: własne warianty tła okna
+    // paleta i kolor okładki: własne warianty tła okna
     in property <bool> palette;
     in property <bool> cover-theme;
     // poświata z okładki (elipsa u góry) jako mały obraz i dwie plamy --theme-mesh
@@ -50,19 +64,36 @@ export global Theme {
     public pure function lh(size: length) -> length {
         return (Math.round(size / 1px * 2210 / 2048) + Math.round(size / 1px * 514 / 2048)) * 1px;
     }
-    // line-height z CSS jako line-height-factor Slinta dla Theme.font: Slint mnoży naturalne (2210 + 514) / 2048
+    // wysokość wiersza jako line-height-factor Slinta dla Theme.font: Slint mnoży naturalne (2210 + 514) / 2048
     public pure function lhf(css: float) -> float {
         return css * 2048 / (2210 + 514);
     }
-    // pixel: transition-duration 0s dla wszystkiego
+    // pixel: bez przejść
     public pure function dur(d: duration) -> duration {
         return skin == "pixel" ? 0ms : d;
+    }
+    // krzywe całego okna: ease-out dla koloru i krycia, spring dla przesunięć, pop z lekkim przelotem dla okien i ikon;
+    // sprężyna przerwana w drodze rusza dalej z tego miejsca i z tą prędkością, a cubic-bezier zaczyna od zera
+    // czasy to 150 ms pod wskaźnikiem, 200 ms przy zmianie stanu, 320 ms przy oknie, zawsze przez dur()
+    out property <easing> ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+    out property <easing> ease-spring: spring(0.2);
+    out property <easing> ease-pop: spring(0.4);
+    // wiersze tekstu i wysuwane panele: bez przelotu, jak sprężyna warstw kompozytora (layers/motion.rs)
+    out property <easing> ease-glide: spring(0);
+    // pierwsza klatka strony otwartej z przejściem (veil.rs): jej części nie wchodzą drugi raz
+    in property <bool> entering;
+    // bez ruchu: skórka pixel albo „Ogranicz ruch”; dla ruchu z animation-tick, którego Slint nie wstrzyma
+    in property <bool> still;
+    // przejście całego okna robi kompozytor (veil.rs), więc przyciemnienie i krycie od razu mają stan końcowy
+    in property <bool> veils;
+    public pure function fade-in(d: duration) -> duration {
+        return veils ? 0ms : dur(d);
     }
     // tło i ramka komponentu pod SkinButton: skórka rysuje własne, półprzezroczyste nie mogą leżeć na zwykłych
     public pure function face(b: brush) -> brush {
         return skin == "" ? b : transparent;
     }
-    // napis przycisku z list :is(...) skórek; `on` to wybrany (.active, .on), `def` to kolor zwykłego Zenitha
+    // napis przycisku z list :is(...) skórek; `on` to wybrany, `def` to kolor zwykłego Zenitha
     public pure function btn-ink(def: color, on: bool) -> color {
         return coral ? (on ? #ffffff : text-primary) : fjord ? (on ? on-accent : text-primary) : pixel ? text-primary
             : skin == "contrast" && on ? on-primary : def;
@@ -72,8 +103,14 @@ export global Theme {
         return c.with-alpha(c.to-hsv().alpha * p);
     }
 
-    // data-skin: "" to zwykły Zenith, inaczej coral, fjord, pixel albo contrast (src/skins)
+    // "" to zwykły Zenith, inaczej coral, fjord, pixel albo contrast (src/skins)
     in property <string> skin;
+    // odmiana rysowana regułami contrast (ramki na --bg): mono, gazette albo brut; pusta dla pozostałych skórek
+    in property <string> look;
+    property <bool> square: look == "mono" || look == "gazette";
+    property <bool> brut: look == "brut";
+    // grubość ramek i kresek --line
+    out property <length> line-w: brut ? 2px : 1px;
     // --glass-fill przy materiale Windows za oknem: 0 wyłączony, 0,45 Mica, 0,68 Acrylic
     in property <float> glass;
     property <bool> coral: skin == "coral";
@@ -81,36 +118,47 @@ export global Theme {
     property <bool> pixel: skin == "pixel";
     // fjord i pixel zdejmują przyciskom unoszenie (transform: none)
     out property <bool> lifts: !fjord && !pixel;
-    out property <float> round: coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
-    // .zenith-app.cinema: pełny ekran bez paska tytułu; idle chowa pasek odtwarzacza po 3 s bez ruchu
+    // tło, promień i kolory nagłówka okien
+    out property <brush> sheet: coral || fjord ? raised : pixel ? bar : skin == "contrast" ? bg : @linear-gradient(160deg, raised 0%, bar 100%);
+    out property <length> sheet-r: square ? 0px : brut ? 8px : coral ? 10px : fjord ? 8px : pixel ? 0px : 18px;
+    out property <color> sheet-line: coral || skin == "contrast" ? line : fjord ? edge : pixel ? transparent : ink-a(0.1);
+    out property <brush> sheet-head: pixel ? @linear-gradient(90deg, caption-1 0%, caption-2 100%) : skin == "contrast" ? bg : raised;
+    out property <color> sheet-ink: pixel ? #ffffff : text-primary;
+    out property <float> round: square ? 0 : brut ? 0.4 : coral ? 0.75 : fjord ? 0.5 : pixel ? 0 : 1;
+    // pełny ekran bez paska tytułu; idle chowa pasek odtwarzacza po 3 s bez ruchu
     in property <bool> cinema;
     in property <bool> idle;
+    // scena: pełny ekran albo układ „Kino”, bez paska bocznego i paska tytułu, na tle z kolorów okładki
+    in property <bool> stage;
+    // pas u góry z przyciskami okna; w „Kinie” leży na widoku, więc widok się pod nim nie zaczyna
+    out property <length> head-h: cinema ? 0px : stage ? 40px : titlebar-h;
     // wysokość okna; przed pierwszym ustawieniem nic nie jest poza nim
     in-out property <length> win-h: 100000px;
-    out property <length> titlebar-h: cinema ? 0px : pixel ? 40px : 52px;
-    out property <length> pill: fjord ? 4px : pixel ? 0px : 999px;
-    // .titlebar-search: padding 8/4/5/3 px wokół pola 21 px, ramka 1 px (pixel bez ramki)
+    out property <length> titlebar-h: stage ? 0px : pixel ? 40px : 52px;
+    out property <length> pill: fjord ? 4px : pixel || square ? 0px : brut ? 6px : 999px;
+    // padding 8/4/5/3 px wokół pola 21 px, ramka 1 px (pixel bez ramki)
     out property <length> search-h: coral ? 31px : fjord ? 33px : pixel ? 27px : 39px;
-    // .win-ctrl-btn: pixel ma przyciski 26 × 24 px
+    // pixel ma przyciski 26 × 24 px
     out property <length> winbtn-w: pixel ? 26px : 46px;
-    out property <length> card-radius: coral ? 12px : fjord ? 8px : pixel ? 0px : 20px;
-    out property <int> fw-medium: coral || fjord || pixel ? 400 : 500;
-    out property <int> fw-semi: coral || fjord || pixel ? 400 : 600;
+    out property <length> card-radius: coral ? 12px : fjord || brut ? 8px : pixel || square ? 0px : 20px;
+    out property <int> fw-medium: coral || fjord || pixel || square ? 400 : 500;
+    out property <int> fw-semi: coral || fjord || pixel || look == "mono" ? 400 : 600;
     out property <int> fw-bold: pixel ? 400 : coral || fjord ? 600 : 700;
-    out property <int> fw-heavy: pixel || coral ? 700 : fjord ? 600 : 800;
-    out property <int> fw-black: pixel || coral ? 700 : fjord ? 600 : 900;
+    // najgrubszy krój Windows z arabskimi literami to 700; dla cięższych system bierze zwykły
+    out property <int> fw-heavy: pixel || coral || square || rtl ? 700 : fjord ? 600 : 800;
+    out property <int> fw-black: pixel || coral || square || rtl ? 700 : fjord ? 600 : 900;
     // --fill, --fill-hover, --line, --line-strong, --edge i --layer skórek; zwykły Zenith ich nie ma
     out property <color> fill: coral ? (dark ? #7878804d : #78788024) : fjord ? (dark ? #ffffff0f : #ffffffcc) : transparent;
     out property <color> fill-hover: fjord ? (dark ? #ffffff17 : #0000000a) : fill;
     out property <color> line: coral ? (dark ? #ffffff1a : #0000001a) : fjord ? (dark ? #ffffff14 : #00000014)
+        : brut ? text-primary : square ? text-primary.with-alpha(look == "mono" ? 0.36 : 0.24)
         : skin == "contrast" ? (dark ? #ffffff4d : #0000005c) : transparent;
     out property <color> line-strong: dark ? #ffffff8a : #00000073;
     out property <color> edge: dark ? #00000033 : #00000029;
     out property <color> layer: dark ? #ffffff08 : #ffffff80;
-    // kolor pod widokami do wygaszania krawędzi (mask-image)
-    // shortcut: przy szkle pasy kończą się ostro, bo farba nie zdejmie alfy; poprawić, gdy Slint da maski
-    out property <color> under: glass > 0 ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5)
-        : skin != "" ? bg : bg.mix(bg-low, 0.5);
+    // kolor pod widokami do wygaszania krawędzi
+    // na szkle i na poświacie zwykłego stylu pasy kończą się ostro, bo jeden kolor zostawiałby tam widoczną plamę
+    out property <color> under: glass > 0 || skin == "" ? transparent : fjord ? #ffffff.mix(bar, dark ? 0.031 : 0.5) : bg;
     // pixel: krawędzie 3D (--hi, --lt, --sh, --dk), pasek tytułu, zaznaczenie, kratka wciśniętego przycisku, dymek
     out property <color> hi: dark ? #9a9a9a : #ffffff;
     out property <color> lt: dark ? #4c4c4c : #dfdfdf;

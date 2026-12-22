@@ -1,12 +1,12 @@
-// Wygląd z ustawień: appearance.ts (motyw, kolory, palety, akcent systemu) i coverTheme.ts (kolory z okładki).
+// Wygląd z ustawień: motyw, kolory, palety, akcent systemu i kolory z okładki.
 use crate::theme::{self, clamp_l, rgb, Rgba, Tokens};
 use crate::ui::{AppWindow, Theme};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
 use zenith_player_lib::{self as zp, prefs};
 
-// palettes.ts: kolor przycisków, akcent i barwa paneli
-const PALETTES: [(&str, u32, u32, u32); 22] = [
+// kolor przycisków, akcent i barwa paneli
+const PALETTES: [(&str, u32, u32, u32); 43] = [
     ("miku", 0x39c5bb, 0xe12885, 0x1fa39a),
     ("teto", 0xe8455f, 0xff9aa8, 0xa32a44),
     ("rinlen", 0xffcc11, 0xff8a3d, 0xb8860b),
@@ -29,7 +29,32 @@ const PALETTES: [(&str, u32, u32, u32); 22] = [
     ("kobalt", 0x7fa6ff, 0x4df0d0, 0x1f3fb0),
     ("candy", 0x9be7ff, 0xffa6e6, 0xa85fd0),
     ("titan", 0xc7d2df, 0x86a8cc, 0x5d6f86),
+    ("rubin", 0xff8a9c, 0xe0245e, 0x7a0f35),
+    ("topaz", 0xffd27a, 0xf2a541, 0x8a5a12),
+    ("jade", 0x7fe3b4, 0x24b47e, 0x0f6b4c),
+    ("indigo", 0xa9b1ff, 0x5a63e0, 0x1d1f66),
+    ("opal", 0xd9f0ea, 0xf2b6c6, 0x5f8f8a),
+    ("onyx", 0xe4e6ea, 0x9aa0aa, 0x3d4046),
+    ("plum", 0xe0a8e8, 0xa855c7, 0x5c2370),
+    ("sahara", 0xf0dcb0, 0xd9a85c, 0x9a7434),
+    ("bonsai", 0xb5dba0, 0x5aa469, 0x2f5d3a),
+    ("polar", 0xdaf3ff, 0x8fd0f0, 0x3a7ea1),
+    ("sorbet", 0xffc9b0, 0xff8fa3, 0xb0566a),
+    ("limetta", 0xdcf56e, 0xa4dd3a, 0x5e7d12),
+    ("denim", 0xa9c4e8, 0x6b93cc, 0x34557f),
+    ("velvet", 0xf59ad0, 0xc2328f, 0x6d1450),
+    ("tundra", 0xc6d3c4, 0x93ab97, 0x55685a),
+    ("nova", 0xffd9f2, 0xff7ac6, 0x43208a),
+    ("retro", 0xffb26b, 0x2ec4b6, 0x8c3f1d),
+    ("paprika", 0xff9b70, 0xe2452f, 0x86240f),
+    ("tropic", 0xffe066, 0x00c2a8, 0x0a7d74),
+    ("eclipse", 0xffc857, 0x7d5fff, 0x2a1a5e),
+    ("starred", 0xffe08a, 0xffc93c, 0x1c2c6b),
 ];
+/// Ostatnia paleta; kafelek pokazuje się dopiero po odebraniu w ustawieniach.
+pub const STARRED: &str = "starred";
+/// „1”, gdy motyw „Starred” został odebrany; klucz `zenith_*` wchodzi do kopii ustawień.
+pub const STARRED_OWNED: &str = "zenith_starred";
 
 thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
@@ -70,7 +95,7 @@ fn palette(source: &str) -> Option<(Rgba, Rgba, Rgba)> {
         .map(|p| (rgb(p.1), rgb(p.2), rgb(p.3)))
 }
 
-fn source() -> String {
+pub fn source() -> String {
     let v = prefs::value("zenith_color_source").unwrap_or_default();
     match v.as_str() {
         "cover" | "system" => v,
@@ -95,13 +120,15 @@ fn hex_of(c: Rgba) -> String {
     format!("#{:02x}{:02x}{:02x}", b(c.r), b(c.g), b(c.b))
 }
 
-const PALETTE_NAMES: [&str; 22] = [
+const PALETTE_NAMES: [&str; 43] = [
     "Hatsune Miku", "Kasane Teto", "Kagamine Rin & Len", "Megurine Luka", "KAITO", "MEIKO", "GUMI",
     "Aurora", "Nocturne", "Sakura", "Neon", "Laguna", "Magma", "Matcha", "Espresso", "Lavanda", "Cola",
     "Terminal", "Mango", "Kobalt", "Candy", "Titan",
+    "Rubin", "Topaz", "Jade", "Indigo", "Opal", "Onyx", "Plum", "Sahara", "Bonsai", "Polar",
+    "Sorbet", "Limetta", "Denim", "Velvet", "Tundra", "Nova", "Retro", "Paprika", "Tropic", "Eclipse", "Starred",
 ];
 
-/// Kafelki „Źródło kolorów” jak ColorOptions: własne, okładka, system i palety (barwa, przyciski, akcent).
+/// Kafelki „Źródło kolorów”: własne, okładka, system i palety (barwa, przyciski, akcent).
 pub fn color_tiles() -> Vec<crate::ui::SetTile> {
     let tr = |k: &str| zp::i18n::current().get(k).to_string();
     let src = source();
@@ -123,12 +150,51 @@ pub fn color_tiles() -> Vec<crate::ui::SetTile> {
         c: color(rgb(p.2)),
         swatch: true,
         on: src == p.0,
-        img: Default::default(),
+        ..Default::default()
     }));
+    if prefs::value(STARRED_OWNED).is_none() {
+        out.pop();
+    }
     out
 }
 
+/// Kolory przycisków z palet, gotowe do wzięcia we własnym kolorze; więcej rzędów nie mieści się w niskim oknie.
+pub fn ready_colors() -> impl Iterator<Item = slint::Color> {
+    PALETTES.iter().take(22).map(|p| rgb(p.1).to_slint())
+}
+
+/// Kolor, którego prawie nie widać na tle okna: kontrast poniżej 3:1.
+pub fn faint(primary: bool, c: slint::Color) -> bool {
+    let c = to_rgba([c.red(), c.green(), c.blue()]);
+    let lum = |c: Rgba| luminance([c.r, c.g, c.b].map(|v| f64::from(v) * 255.0)) + 0.05;
+    let (a, b) = (lum(if primary { c } else { lighten(c) }), lum(tokens().bg));
+    a.max(b) / a.min(b) < 3.0
+}
+
 /// Id kafelka `i` z color_tiles.
+/// Miniatura stylu okna w barwach, które miałby teraz (motyw i paleta bez zmian).
+pub fn skin_tile(id: &str, name: String) -> crate::ui::SetTile {
+    use crate::skin::{of, read, Skin};
+    let skin = of(Some(id));
+    let t = tokens_with(skin, is_light(), &source());
+    crate::ui::SetTile {
+        name: name.into(),
+        on: skin == read(),
+        a: t.bg.to_slint(),
+        b: t.bar.to_slint(),
+        c: t.primary.to_slint(),
+        ink: t.text_primary.to_slint(),
+        round: match skin {
+            Skin::Pixel | Skin::Mono => 0.0,
+            Skin::Brut => 0.4,
+            _ => 1.0,
+        },
+        // „Zenith Pixel” rejestruje się dopiero przy włączonej skórce
+        font: if skin == Skin::Pixel { "Tahoma" } else { skin.font().unwrap_or("Segoe UI Variable Display") }.into(),
+        ..Default::default()
+    }
+}
+
 pub fn tile_source(i: usize) -> Option<&'static str> {
     ["own", "cover", "system"]
         .get(i)
@@ -142,7 +208,7 @@ pub fn color_rows_shown() -> (bool, bool) {
     (palette(&src).is_none(), src == "own" || src == "cover")
 }
 
-/// defaultColor: kolor stylu, a bez niego biel albo granat i #4d8cff.
+/// Kolor stylu, a bez niego biel albo granat i #4d8cff.
 pub fn default_color(primary: bool) -> String {
     let own = crate::skin::read().colors(is_light());
     let c = match (primary, own) {
@@ -219,7 +285,7 @@ fn luminance(rgb: [f64; 3]) -> f64 {
     lin(rgb[0]) * 0.2126 + lin(rgb[1]) * 0.7152 + lin(rgb[2]) * 0.0722
 }
 
-/// tintSurface: barwa dla jednej powierzchni; jasność zostaje prawie taka sama, więc tekst zostaje czytelny.
+/// Barwa dla jednej powierzchni; jasność zostaje prawie taka sama, więc tekst zostaje czytelny.
 pub fn tint_surface(surface: Rgba, tint: Rgba, light: bool) -> Rgba {
     let (h, s) = hsl_parts(tint);
     let rgb = [surface.r, surface.g, surface.b].map(|v| (f64::from(v) * 255.0).round());
@@ -254,11 +320,17 @@ pub fn tint_surface(surface: Rgba, tint: Rgba, light: bool) -> Rgba {
 
 /// Tokeny motywu z ustawień, skórki i okładki.
 pub fn tokens() -> Tokens {
-    let light = is_light();
-    let skin = crate::skin::read();
+    tokens_for(is_light())
+}
+
+fn tokens_for(light: bool) -> Tokens {
+    tokens_with(crate::skin::read(), light, &source())
+}
+
+/// Tokeny dowolnego stylu, trybu i źródła kolorów, także do miniatur wyboru.
+pub fn tokens_with(skin: crate::skin::Skin, light: bool, src: &str) -> Tokens {
     let own = skin.colors(light);
-    let src = source();
-    let pal = palette(&src);
+    let pal = palette(src);
     let sys = if src == "system" {
         system_accent()
     } else {
@@ -292,7 +364,7 @@ pub fn tokens() -> Tokens {
             clamp_l(p, 0.66, 1.0)
         };
     }
-    let tint = match src.as_str() {
+    let tint = match src {
         "cover" => cover.map(to_rgba),
         "system" => sys,
         _ => pal.map(|p| p.2),
@@ -311,7 +383,7 @@ pub fn tokens() -> Tokens {
     t
 }
 
-/// Poświata z okładki (has-cover-theme): elipsa 85% × 60% u góry okna, 45% koloru do 72% promienia.
+/// Poświata z okładki: elipsa 85% × 60% u góry okna, 45% koloru do 72% promienia.
 fn ambient_image(c: [u8; 3]) -> Image {
     // gradient jest gładki, więc wystarczy mały obraz rozciągnięty na okno
     let (w, h) = (128u32, 80u32);
@@ -340,7 +412,7 @@ pub fn paint(window: &AppWindow, t: &Tokens) {
     crate::overlay::retheme(t);
 }
 
-/// Kolor okładki do poświaty mini okna (coverLedColor), także gdy motyw jej nie używa.
+/// Kolor okładki do poświaty mini okna, także gdy motyw jej nie używa.
 pub fn cover_rgb() -> Option<[u8; 3]> {
     COVER.get()
 }
@@ -372,10 +444,25 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
     g.set_accent_2(t.accent_2.to_slint());
     g.set_accent_fill(t.accent_fill.to_slint());
     g.set_on_accent(t.on_accent.to_slint());
+    let n = if t.dark { t.clone() } else { tokens_for(false) };
+    let plain = crate::skin::read() == crate::skin::Skin::Zenith;
+    g.set_night(crate::ui::Night {
+        bg: n.bg.to_slint(),
+        // --rich-black-2: skórki mają własny, nieprzezroczysty
+        card: if plain { rgb(0x14161c).alpha(0.98) } else { n.bar }.to_slint(),
+        ink: n.ink.to_slint(),
+        text: n.text_primary.to_slint(),
+        soft: n.text_secondary.to_slint(),
+        muted: n.text_muted.to_slint(),
+        accent_1: n.accent_1.to_slint(),
+        accent_2: n.accent_2.to_slint(),
+        on_accent: n.on_accent.to_slint(),
+    });
     let cover = COVER.get().filter(|_| cover_applies());
     let pal = palette(&source()).is_some();
     let skin = crate::skin::read();
     g.set_skin(skin.name().into());
+    g.set_look(skin.look().into());
     // --glass-fill: Mica 0,45, Acrylic 0,68 (DWMSBT_MAINWINDOW 2, DWMSBT_TRANSIENTWINDOW 3)
     let fill = match zp::window_glass() {
         Some(2) => 0.45,
@@ -388,7 +475,7 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
         (_, false) => 0.2,
         _ => 0.0,
     });
-    // tło .glass-static-backdrop z nakładką .glass-overlay-dark; paleta i okładka mają własne warianty
+    // tło z ciemną nakładką; paleta i okładka mają własne warianty
     let (glass, over) = match (cover.is_some(), pal) {
         (true, _) => ([0.94, 0.98], [0.12, 0.75]),
         (_, true) => ([1.0, 1.0], [0.4, 0.85]),
@@ -415,12 +502,12 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
         glow.map_or(Rgba::default(), |c| mixc(c, 255.0, [0.3; 3]).alpha(0.12))
             .to_slint(),
     );
-    let font = prefs::value("zenith_font").unwrap_or_default();
-    let font: String = font
-        .chars()
-        .filter(|c| c.is_alphanumeric() || " .+&_-".contains(*c))
-        .take(80)
-        .collect();
+    let saved = |key: &str| -> String {
+        let name = prefs::value(key).unwrap_or_default();
+        name.chars().filter(|c| c.is_alphanumeric() || " .+&_-".contains(*c)).take(80).collect()
+    };
+    let font = saved(crate::pick::FONT);
+    let sung = saved(crate::pick::LYRICS_FONT);
     // --user-font wygrywa z --skin-font, a ta z domyślną; tekst piosenek ma własną domyślną (Outfit)
     let own = match skin {
         crate::skin::Skin::Pixel => Some(crate::skin::register_pixel_font()),
@@ -430,13 +517,18 @@ pub fn paint_theme(g: &Theme, t: &Tokens) {
     g.set_font(font.unwrap_or("Segoe UI Variable Display").into());
     let vietnamese = VIETNAMESE.get() || zp::innertube::native_lang() == "vi";
     let lyrics = if vietnamese { "Be Vietnam Pro" } else { "Outfit" };
-    g.set_lyrics_font(font.unwrap_or(lyrics).into());
+    let sung = Some(sung.trim()).filter(|f| !f.is_empty()).or(font);
+    g.set_lyrics_font(sung.unwrap_or(lyrics).into());
+}
+
+/// Litery, których nie ma Outfit, a ma je Be Vietnam Pro.
+pub fn vietnamese(text: &str) -> bool {
+    text.contains(|c| matches!(c, '\u{1ea0}'..='\u{1ef9}' | 'ơ' | 'Ơ' | 'ư' | 'Ư'))
 }
 
 /// Outfit nie ma liter wietnamskich, a pojedyncze litery z innego kroju w środku słowa rażą, więc krój zmienia cały tekst.
 pub fn lyrics_script<'a>(lines: impl IntoIterator<Item = &'a str>) {
-    let own = |c| matches!(c, '\u{1ea0}'..='\u{1ef9}' | 'ơ' | 'Ơ' | 'ư' | 'Ư');
-    let on = lines.into_iter().any(|l| l.contains(own));
+    let on = lines.into_iter().any(vietnamese);
     if VIETNAMESE.replace(on) != on {
         repaint();
     }
@@ -444,9 +536,11 @@ pub fn lyrics_script<'a>(lines: impl IntoIterator<Item = &'a str>) {
 
 pub fn repaint() {
     if let Some(w) = WINDOW.with(|w| w.borrow().upgrade()) {
-        let t = tokens();
+        // scena odtwarzacza jest ciemna w każdym motywie, a małe okna zostają w swoim
+        let t = tokens_for(!crate::cinema::stage() && is_light());
         paint(&w, &t);
         crate::brand::retheme(&w, &t);
+        crate::playerview::retitle(&w);
     }
 }
 
@@ -459,7 +553,7 @@ pub fn system_theme(light: bool) {
     }
 }
 
-/// mainColor: najmocniejsza barwa w 12 przedziałach z sąsiadami; szare okładki nie mają akcentu.
+/// Najmocniejsza barwa w 12 przedziałach z sąsiadami; szare okładki nie mają akcentu.
 pub fn main_color(px: &[u8]) -> Option<[f64; 3]> {
     const HUES: usize = 12;
     let mut bins = [[0.0f64; 4]; HUES];
@@ -502,7 +596,7 @@ fn hue(r: f64, g: f64, b: f64, max: f64, d: f64) -> f64 {
     }
 }
 
-/// vividColor: ten sam odcień z nasyceniem co najmniej 0,8 i pełną jasnością.
+/// Ten sam odcień z nasyceniem co najmniej 0,8 i pełną jasnością.
 pub fn vivid_color(c: [f64; 3]) -> Option<[f64; 3]> {
     let [r, g, b] = c;
     let max = r.max(g).max(b);
@@ -526,7 +620,7 @@ pub fn vivid_color(c: [f64; 3]) -> Option<[f64; 3]> {
     Some([cr, cg, cb].map(|v| (255.0 * (1.0 - s + s * v)).round()))
 }
 
-/// averageOf: średnia bez prawie czarnych i białych pikseli, rozjaśniona do połowy, żeby szary nie wyglądał na wyłączony.
+/// Średnia bez prawie czarnych i białych pikseli, rozjaśniona do połowy, żeby szary nie wyglądał na wyłączony.
 fn average_of(px: &[u8]) -> Option<[f64; 3]> {
     let (mut sum, mut n) = ([0.0f64; 3], 0.0);
     for p in px.as_chunks::<4>().0 {
@@ -541,7 +635,7 @@ fn average_of(px: &[u8]) -> Option<[f64; 3]> {
     (n > 0.0).then(|| sum.map(|v| (v / n + (255.0 - v / n) * 0.5).round()))
 }
 
-/// Kolor okładki z pikseli RGBA 32 × 32, jak applyCoverTheme.
+/// Kolor okładki z pikseli RGBA 32 × 32.
 pub fn cover_color(px: &[u8]) -> Option<[u8; 3]> {
     let main = main_color(px);
     let color = match (main, main.and_then(vivid_color)) {
@@ -563,7 +657,7 @@ pub fn set_cover(c: Option<[u8; 3]>) {
     }
 }
 
-/// Dioda pada (coverLedColor): czysta barwa okładki, na pauzie 20% jasności, a bez koloru błękit.
+/// Dioda pada: czysta barwa okładki, na pauzie 20% jasności, a bez koloru błękit.
 pub fn led_color(playing: bool) -> [u8; 3] {
     let c = COVER.get().and_then(|c| vivid_color(c.map(f64::from)));
     let k = if playing { 1.0 } else { 0.2 };
@@ -599,6 +693,41 @@ mod tests {
         assert!(t.g > t.r, "barwa Miku idzie w zieleń");
         let light = tint_surface(rgb(0xf6f7fb), rgb(0x1fa39a), true);
         assert!(y(light) >= y(rgb(0xf6f7fb)) * 0.96);
+    }
+
+    /// Tekst, przyciski i akcenty każdej palety w każdym stylu, jasno i ciemno.
+    #[test]
+    fn every_palette_stays_readable() {
+        use crate::skin::Skin;
+        let y = |c: Rgba| luminance([c.r, c.g, c.b].map(|v| f64::from(v) * 255.0));
+        let ratio = |a: Rgba, b: Rgba| {
+            let (a, b) = (y(a), y(b));
+            (a.max(b) + 0.05) / (a.min(b) + 0.05)
+        };
+        // tekst z przezroczystością liczy się po nałożeniu na tło
+        let over = |t: Rgba, bg: Rgba| {
+            let m = |t: f32, b: f32, a: f32| t * a + b * (1.0 - a);
+            Rgba { r: m(t.r, bg.r, t.a), g: m(t.g, bg.g, t.a), b: m(t.b, bg.b, t.a), a: 1.0 }
+        };
+        for id in PALETTES.iter().map(|p| p.0).chain(["own"]) {
+            for skin in [
+                Skin::Zenith, Skin::Coral, Skin::Fjord, Skin::Pixel, Skin::Contrast, Skin::Mono, Skin::Gazette, Skin::Brut,
+            ] {
+                for light in [false, true] {
+                    let t = tokens_with(skin, light, id);
+                    let at = format!("{id} {skin:?} light={light}");
+                    for bg in [t.bg, t.bg_low, t.bar, t.raised] {
+                        assert!(ratio(over(t.text_primary, bg), bg) >= 7.0, "tekst: {at}");
+                        assert!(ratio(over(t.text_secondary, bg), bg) >= 4.5, "drugi tekst: {at}");
+                        assert!(ratio(over(t.text_muted, bg), bg) >= 3.0, "cichy tekst: {at}");
+                    }
+                    assert!(ratio(t.primary, t.bg) >= 3.0, "przycisk na tle: {at}");
+                    assert!(ratio(t.on_primary, t.primary) >= 4.5, "napis przycisku: {at}");
+                    assert!(ratio(t.accent_1, t.bg) >= 3.0, "akcent na tle: {at}");
+                    assert!(ratio(t.on_accent, t.accent_1) >= 4.5, "napis na akcencie: {at}");
+                }
+            }
+        }
     }
 
     #[test]

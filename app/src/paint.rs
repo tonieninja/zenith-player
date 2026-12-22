@@ -13,6 +13,16 @@ pub struct Tile {
     pub h: i32,
 }
 
+impl Tile {
+    /// Wycinek [x0, y0, x1, y1] w granicach kafelka.
+    pub fn crop(&self, [x0, y0, x1, y1]: [f32; 4]) -> Tile {
+        let at = |v: f32, max: i32| (v as i32).clamp(0, max);
+        let (x0, x1, y0, y1) = (at(x0, self.w), at(x1, self.w), at(y0, self.h), at(y1, self.h));
+        let line = |y: i32| &self.px[(y * self.w + x0) as usize..(y * self.w + x1) as usize];
+        Tile { px: (y0..y1).flat_map(line).copied().collect(), w: x1 - x0, h: y1 - y0 }
+    }
+}
+
 /// Kafelek `src` nałożony na `dst` w (x, y).
 pub fn over(dst: &mut Tile, src: &Tile, x: i32, y: i32) {
     for row in 0..src.h {
@@ -114,7 +124,7 @@ impl Painter {
         self.snapshot(w, t.get_text_height())
     }
 
-    /// RubyText: kana tuż nad literami wiersza `base` (CSS line-height `css_lh`); nad pierwszym wychodzi ponad tekst,
+    /// Kana tuż nad literami wiersza `base` (CSS line-height `css_lh`); nad pierwszym wychodzi ponad tekst,
     /// stąd zapas u góry (ostatnia wartość, px), o który przesunięta jest też geometria bajtów `words`.
     pub fn ruby(
         &self,
