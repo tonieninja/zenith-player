@@ -42,19 +42,21 @@ static METERED: AtomicU8 = AtomicU8::new(0);
 static ASKED_AT: AtomicU64 = AtomicU64::new(0);
 const ASK_EVERY: u64 = 20;
 static SLOW_UNTIL: AtomicU64 = AtomicU64::new(0);
+// o ile stopni zeszło Auto: 1 bez plików bezstratnych z internetu, 2 zwykła jakość, 3 najmniejsza
+static SLOW_STEP: AtomicU8 = AtomicU8::new(0);
 const SLOW_FOR: u64 = 10 * 60;
 
 tokio::task_local! {
     static FORCED: Tier;
 }
 
-fn pick(p: Prefs, metered: bool, slow: bool) -> Tier {
+fn pick(p: Prefs, metered: bool, slow: u8) -> Tier {
     match if metered { p.metered } else { p.stream } {
         Choice::Low => Tier::Low,
         Choice::Normal => Tier::Normal,
         Choice::High => Tier::High,
-        Choice::Auto if slow => Tier::Low,
-        Choice::Auto if metered => Tier::Normal,
+        Choice::Auto if slow >= 3 => Tier::Low,
+        Choice::Auto if metered || slow == 2 => Tier::Normal,
         Choice::Auto => Tier::High,
     }
 }
@@ -67,12 +69,30 @@ fn is_metered() -> bool {
     METERED.load(Ordering::Relaxed) == 2
 }
 
+fn slow_step() -> u8 {
+    match now_secs() < SLOW_UNTIL.load(Ordering::Relaxed) {
+        true => SLOW_STEP.load(Ordering::Relaxed),
+        false => 0,
+    }
+}
+
 /// Jakość następnego adresu: do grania albo ta, którą narzuca pobieranie.
 pub fn tier() -> Tier {
-    FORCED.try_with(|t| *t).unwrap_or_else(|_| {
-        let slow = now_secs() < SLOW_UNTIL.load(Ordering::Relaxed);
-        pick(prefs(), is_metered(), slow)
-    })
+    FORCED
+        .try_with(|t| *t)
+        .unwrap_or_else(|_| pick(prefs(), is_metered(), slow_step()))
+}
+
+/// Czy wolno pobierać na zapas: nie w sieci taryfowej ani przy oszczędzaniu danych.
+pub async fn may_guess() -> bool {
+    // przy starcie programu nikt jeszcze nie zapytał systemu o rodzaj sieci
+    let metered = crate::rt::spawn_blocking(read_metered).await;
+    metered.ok().flatten() != Some(true) && tier() != Tier::Low
+}
+
+/// Czy łącze udźwignie plik bezstratny z internetu, ok. 1 Mb/s.
+pub fn lossless_fits() -> bool {
+    tier() == Tier::High && slow_step() == 0
 }
 
 /// Pobrany plik zostaje na lata, więc Auto bierze najlepszą jakość także na wolnym łączu.
@@ -84,7 +104,7 @@ pub fn file_tier() -> Tier {
             ..Prefs::default()
         },
         false,
-        false,
+        0,
     )
 }
 
@@ -100,12 +120,27 @@ pub fn max_video_height() -> u32 {
     }
 }
 
-/// Muzyka stanęła, bo dane nie nadążyły: na jakiś czas Auto bierze najmniejszy strumień.
-pub fn note_stall() {
-    if tier() != Tier::Low {
-        crate::diag::log("[Zenith] slow network, smaller streams for 10 min".to_string());
-    }
+/// Muzyka stanęła, bo dane nie nadążyły: na jakiś czas Auto schodzi o stopień niżej.
+pub fn note_stall(src: &str) {
+    let next = lower(
+        slow_step(),
+        src.contains("/server/"),
+        crate::stream::plays_premium(),
+    );
+    crate::diag::log(format!(
+        "[Zenith] slow network, step {next} down for 10 min"
+    ));
+    SLOW_STEP.store(next, Ordering::Relaxed);
     SLOW_UNTIL.store(now_secs() + SLOW_FOR, Ordering::Relaxed);
+}
+
+/// Bez Premium wysoka i zwykła to ten sam plik, więc stopień 2 nic by nie odciążył.
+fn lower(now: u8, server: bool, premium: bool) -> u8 {
+    match (server, premium) {
+        (true, _) => now.max(1),
+        (false, true) if now < 2 => 2,
+        _ => 3,
+    }
 }
 
 /// Odpytanie systemu idzie w tle, żeby pierwszy dźwięk na nie nie czekał.
@@ -166,13 +201,13 @@ fn ask_system() -> Option<bool> {
     }
 }
 
-// shortcut: macOS zdradza to tylko przez Network.framework; dopisać, gdy ktoś poprosi o osobną jakość na Macu
+// macOS zdradza to tylko przez Network.framework; dopisać, gdy ktoś poprosi o osobną jakość na Macu
 #[cfg(not(any(windows, target_os = "linux")))]
 fn ask_system() -> Option<bool> {
     None
 }
 
-/// Okno natywne czyta wybór z bazy, a nie z localStorage strony.
+/// Wybór jakości z bazy.
 pub fn restore() {
     let read = |key: &str| match crate::prefs::value(key).as_deref() {
         Some("low") => Choice::Low,
@@ -187,36 +222,42 @@ pub fn restore() {
     };
 }
 
-#[tauri::command]
-pub fn quality_set(prefs: Prefs) {
-    *PREFS.lock().unwrap_or_else(|e| e.into_inner()) = prefs;
-    refresh_metered();
-}
-
 /// `null`, gdy system nie umie powiedzieć, czy sieć jest taryfowa.
-#[tauri::command(async)]
 pub fn network_metered() -> Option<bool> {
     read_metered()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{pick, with_tier, Choice, Prefs, Tier};
+    use super::{lower, pick, with_tier, Choice, Prefs, Tier};
 
     #[test]
     fn auto_saves_data_only_on_a_metered_or_a_slow_network() {
         let auto = Prefs::default();
-        assert_eq!(pick(auto, false, false), Tier::High);
-        assert_eq!(pick(auto, true, false), Tier::Normal);
-        assert_eq!(pick(auto, false, true), Tier::Low);
-        assert_eq!(pick(auto, true, true), Tier::Low);
+        assert_eq!(pick(auto, false, 0), Tier::High);
+        assert_eq!(pick(auto, false, 1), Tier::High);
+        assert_eq!(pick(auto, false, 2), Tier::Normal);
+        assert_eq!(pick(auto, true, 0), Tier::Normal);
+        assert_eq!(pick(auto, false, 3), Tier::Low);
+        assert_eq!(pick(auto, true, 3), Tier::Low);
         let own = Prefs {
             stream: Choice::High,
             metered: Choice::Low,
             file: Choice::Normal,
         };
-        assert_eq!(pick(own, false, true), Tier::High, "własny wybór wygrywa");
-        assert_eq!(pick(own, true, false), Tier::Low);
+        assert_eq!(pick(own, false, 3), Tier::High, "własny wybór wygrywa");
+        assert_eq!(pick(own, true, 0), Tier::Low);
+    }
+
+    #[test]
+    fn a_slow_network_takes_quality_down_one_step_at_a_time() {
+        let steps = |premium| {
+            let first = lower(0, true, premium);
+            let second = lower(first, false, premium);
+            [first, second, lower(second, false, premium)]
+        };
+        assert_eq!(steps(true), [1, 2, 3]);
+        assert_eq!(steps(false), [1, 3, 3]);
     }
 
     #[tokio::test]

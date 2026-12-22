@@ -1,5 +1,6 @@
-// Tempo zapytań do InnerTube: pojedyncze akcje idą od razu, a zalew z długiej listy albo pętli czeka w kolejce.
+// Tempo zapytań do YouTube: pojedyncze akcje idą od razu, a zalew z długiej listy albo pętli czeka w kolejce.
 // Po 429 zapytania stoją coraz dłużej, bo dobijanie się przedłuża blokadę.
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -59,7 +60,44 @@ fn pace() -> std::sync::MutexGuard<'static, Pace> {
 }
 
 pub(crate) fn applies(url: &str) -> bool {
-    url.contains("/youtubei/")
+    let ours = ["https://music.youtube.com/", "https://www.youtube.com/"];
+    ours.iter().any(|h| url.starts_with(h))
+}
+
+static REFUSED: [AtomicU32; 3] = [const { AtomicU32::new(0) }; 3];
+
+/// Odmowy YouTube od startu programu: 429, 403 i prośby o potwierdzenie, że to nie bot.
+pub fn refusals() -> [u32; 3] {
+    std::array::from_fn(|i| REFUSED[i].load(Ordering::Relaxed))
+}
+
+pub(crate) fn count(status: u16) {
+    match status {
+        429 => REFUSED[0].fetch_add(1, Ordering::Relaxed),
+        403 | 410 => REFUSED[1].fetch_add(1, Ordering::Relaxed),
+        _ => 0,
+    };
+}
+
+pub(crate) fn count_bot() {
+    REFUSED[2].fetch_add(1, Ordering::Relaxed);
+}
+
+/// Ile jeszcze nie wolno pytać.
+pub fn left() -> Option<Duration> {
+    let until = pace().until?;
+    until.checked_duration_since(Instant::now())
+}
+
+/// Miejsce poza kolejką dla granego utworu; krótką przerwę odczeka, a false znaczy, że ta potrwa dłużej.
+pub(crate) async fn urgent() -> bool {
+    let wait = left().unwrap_or_default();
+    if wait > PAUSE {
+        return false;
+    }
+    tokio::time::sleep(wait).await;
+    let _ = pace().turn(Instant::now());
+    true
 }
 
 pub(crate) async fn turn() -> Result<(), String> {
@@ -75,18 +113,42 @@ pub(crate) async fn turn() -> Result<(), String> {
     }
 }
 
+/// Strona YouTube spoza API, bez której utwór nie zagra; None także w trakcie przerwy.
+pub(crate) async fn page(ask: reqwest::RequestBuilder) -> Option<String> {
+    urgent().await.then_some(())?;
+    let r = ask.send().await.ok()?;
+    seen(r.status().as_u16());
+    // `text()` trzyma naraz trzy kopie treści, a skrypt odtwarzacza ma 3 MB
+    let body = crate::rules::body(r, 32 << 20).await.ok()?;
+    let text = String::from_utf8(body);
+    Some(text.unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
 pub(crate) fn seen(status: u16) {
-    if let Some(p) = pace().seen(status, Instant::now()) {
+    count(status);
+    let pause = pace().seen(status, Instant::now());
+    if let Some(p) = pause {
         crate::diag::warn(format!(
             "[youtube] HTTP 429, no requests for {} s",
             p.as_secs()
         ));
+        crate::host::emit("zenith-youtube-paused", ());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_youtube_page_counts_and_nothing_else_does() {
+        assert!(applies("https://music.youtube.com/youtubei/v1/browse"));
+        assert!(applies("https://www.youtube.com/youtubei/v1/next?a=b"));
+        assert!(applies("https://music.youtube.com/@artist"));
+        assert!(!applies(
+            "https://lrclib.net/api/get?u=https://www.youtube.com/"
+        ));
+    }
 
     #[test]
     fn a_burst_goes_through_and_a_flood_waits_its_turn() {

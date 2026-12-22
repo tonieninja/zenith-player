@@ -44,7 +44,7 @@ fn http_client() -> Option<&'static Client> {
             .pool_max_idle_per_host(8)
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(30))
-            // bajty idą do WebView i silnika 1:1, z oryginalnym Content-Length i zakresami
+            // bajty idą do silnika 1:1, z oryginalnym Content-Length i zakresami
             .no_gzip()
             .no_brotli()
             .build()
@@ -130,13 +130,61 @@ fn hedge_client(direct: bool) -> Option<&'static Client> {
     })
 }
 
-async fn send_upstream(
+/// Drugi serwer z tego samego adresu: węzeł z `mn`, którego nie ma w hoście, pod numerem z `fvip`.
+pub(crate) fn other_host(url: &str) -> Option<String> {
+    let mut u = url::Url::parse(url).ok()?;
+    let node = u.host_str()?.strip_suffix(".googlevideo.com")?;
+    let (_, node) = node.split_once("---")?;
+    let value = |k: &str| {
+        let mut query = u.query_pairs();
+        let found = query.find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+        // kawałki HLS mają te same pola w ścieżce
+        found.or_else(|| crate::hls::param(url, k))
+    };
+    let number: u8 = value("fvip")?.parse().ok()?;
+    let nodes = value("mn")?;
+    let plain =
+        |n: &&str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+    let next = nodes.split(',').filter(plain).find(|n| *n != node)?;
+    let host = format!("rr{number}---{next}.googlevideo.com");
+    u.set_host(Some(&host)).ok()?;
+    Some(u.into())
+}
+
+fn same_host(url: &str, got: &url::Url) -> bool {
+    url::Url::parse(url).is_ok_and(|u| u.host_str() == got.host_str())
+}
+
+/// Dalsze części pliku idą już z serwera, który odpowiedział.
+fn keep_host(kind: Kind, id: &str, old: &str, new: &str) {
+    let swap = |u: &mut Upstream| {
+        if u.url == old {
+            u.url = new.to_string();
+        }
+    };
+    if kind == Kind::Video {
+        let mut m = video_map().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((u, _)) = m.get_mut(id) {
+            swap(u);
+        }
+    } else {
+        let mut m = url_map().lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(u) = m.get_mut(id) {
+            swap(u);
+        }
+    }
+    crate::diag::log(format!(
+        "[Zenith] googlevideo: the other server answers for {id}"
+    ));
+}
+
+pub(crate) async fn send_upstream(
     url: &str,
     ua: &str,
     range: Option<&str>,
 ) -> Result<reqwest::Response, String> {
     use std::sync::atomic::Ordering;
-    let build = |c: &Client| {
+    let build = |c: &Client, url: &str| {
         let mut r = c
             .get(url)
             .header(header::USER_AGENT, ua)
@@ -157,7 +205,7 @@ async fn send_upstream(
         return Err("no http client".to_string());
     };
     let first_try = async {
-        let one = build(first).send();
+        let one = build(first, url).send();
         tokio::pin!(one);
         tokio::select! {
             r = &mut one => r,
@@ -166,16 +214,18 @@ async fn send_upstream(
                     return one.await;
                 };
                 crate::mark("proxy hedge: no headers after 1.2 s, second connection".to_string());
-                let two = build(hedge).send();
+                let other = other_host(url);
+                let two = build(hedge, other.as_deref().unwrap_or(url)).send();
                 tokio::pin!(two);
                 tokio::select! {
                     r = &mut one => match r { Ok(x) => Ok(x), Err(_) => two.await },
                     r = &mut two => match r {
-                        Ok(x) => {
+                        // odmowa zapasowego serwera nic nie mówi o pierwszym
+                        Ok(x) if other.is_none() || x.status().is_success() => {
                             crate::mark("proxy hedge won".to_string());
                             Ok(x)
                         }
-                        Err(_) => one.await,
+                        _ => one.await,
                     },
                 }
             }
@@ -188,7 +238,7 @@ async fn send_upstream(
                 "[Zenith] upstream route failed ({}), trying the other one",
                 e
             ));
-            match build(second).send().await {
+            match build(second, url).send().await {
                 Ok(r) => {
                     PREFER_DIRECT.store(!direct_first, Ordering::Relaxed);
                     Ok(r)
@@ -202,7 +252,7 @@ async fn send_upstream(
     }
 }
 
-fn allowed_upstream(url: &str) -> bool {
+pub(crate) fn allowed_upstream(url: &str) -> bool {
     let Ok(parsed) = url::Url::parse(url) else {
         return false;
     };
@@ -305,15 +355,6 @@ pub fn clear_all_direct_urls() {
     }
 }
 
-pub fn cover_base() -> Option<String> {
-    let port = PROXY_PORT.get().copied()?;
-    Some(format!(
-        "http://127.0.0.1:{}/cover/{}/",
-        port,
-        proxy_token()
-    ))
-}
-
 async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> Response {
     let status = |c: u16| {
         Response::builder()
@@ -322,7 +363,7 @@ async fn proxy_cover(Path((token, px, url)): Path<(String, String, String)>) -> 
             .body(Body::empty())
             .unwrap_or_default()
     };
-    if token != proxy_token() {
+    if !crate::remote::ct_eq(&token, proxy_token()) {
         return status(403);
     }
     let Some((px, url)) = crate::cover_cache::parse_path(&format!("/{px}/{url}")) else {
@@ -384,22 +425,52 @@ pub fn offline_url(video_id: &str) -> Option<String> {
     ))
 }
 
+/// Adres pliku bezstratnego z dysku w miejsce utworu z YouTube. Osobny od `/offline/`, bo dwa pliki pod jednym
+/// adresem silnik uznałby za ten sam i drugi deck grałby starą kopię.
+pub fn lossless_url(id: &str) -> Option<String> {
+    let port = PROXY_PORT.get().copied()?;
+    Some(format!(
+        "http://127.0.0.1:{port}/lossless/{}/{id}",
+        proxy_token()
+    ))
+}
+
 async fn serve_offline(
     Path((token, id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, StatusCode> {
-    if token != proxy_token() {
+    slice_response(token, headers, move |r| {
+        crate::downloads::read_slice(&id, r)
+    })
+    .await
+}
+
+async fn serve_lossless(
+    Path((token, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    slice_response(token, headers, move |r| {
+        crate::downloads::slice_of(&crate::media_server::lossless::file(&id)?, r)
+    })
+    .await
+}
+
+async fn slice_response(
+    token: String,
+    headers: HeaderMap,
+    read: impl FnOnce(Option<&str>) -> Option<crate::downloads::Slice> + Send + 'static,
+) -> Result<Response, StatusCode> {
+    if !crate::remote::ct_eq(&token, proxy_token()) {
         return Err(StatusCode::FORBIDDEN);
     }
     let range = headers
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
-    let slice =
-        tokio::task::spawn_blocking(move || crate::downloads::read_slice(&id, range.as_deref()))
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-            .ok_or(StatusCode::NOT_FOUND)?;
+    let slice = tokio::task::spawn_blocking(move || read(range.as_deref()))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
     let (status, buf, start, end, len, mime) = slice;
     let mut b = Response::builder()
         .status(status)
@@ -411,6 +482,87 @@ async fn serve_offline(
         b = b.header(header::CONTENT_RANGE, format!("bytes {start}-{end}/{len}"));
     }
     b.body(Body::from(buf))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Adres utworu, który gra z własnego serwera użytkownika.
+pub fn server_url(id: &str) -> Option<String> {
+    let port = PROXY_PORT.get().copied()?;
+    Some(format!(
+        "http://127.0.0.1:{port}/server/{}/{id}",
+        proxy_token()
+    ))
+}
+
+/// Adres stacji radiowej.
+pub fn live_url(id: &str) -> Option<String> {
+    let port = PROXY_PORT.get().copied()?;
+    Some(format!(
+        "http://127.0.0.1:{port}/live/{}/{id}",
+        proxy_token()
+    ))
+}
+
+// grana stacja trafia do pliku tymczasowego (128 kb/s to 57 MB na godzinę), który znika razem z nią;
+// okno przesuwne w source.rs dopiero, gdy ktoś słucha jednej stacji całymi dniami
+async fn serve_live(Path((token, id)): Path<(String, String)>) -> Result<Response, StatusCode> {
+    check_path(&token, &id)?;
+    let (r, mut strip) = crate::live::open(&id).await.map_err(|e| {
+        crate::diag::warn(format!("[live] {id} not played: {e}"));
+        StatusCode::BAD_GATEWAY
+    })?;
+    let mut b = Response::builder().status(200);
+    if let Some(v) = r.headers().get(header::CONTENT_TYPE) {
+        b = b.header(header::CONTENT_TYPE, v);
+    }
+    let body = r.bytes_stream().map(move |part| {
+        part.map(|data| match &mut strip {
+            None => data,
+            Some(s) => {
+                let (sound, title) = s.feed(&data);
+                if let Some(t) = title {
+                    crate::native_audio::headless::live_title(&id, &t);
+                }
+                sound.into()
+            }
+        })
+    });
+    b.body(Body::from_stream(body))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// bajty idą 1:1 z serwera, z jego kodem i zakresem; adresu z kluczem do konta nie widzi nikt poza tym miejscem
+async fn serve_server(
+    Path((token, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    check_path(&token, &id)?;
+    from_server(&id, &headers).await
+}
+
+pub(crate) async fn from_server(id: &str, headers: &HeaderMap) -> Result<Response, StatusCode> {
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    let r = crate::media_server::open(id, range).await.map_err(|e| {
+        crate::diag::warn(format!("[server] {id} not played: {e}"));
+        match e.as_str() {
+            "http 404" => StatusCode::NOT_FOUND,
+            _ => StatusCode::BAD_GATEWAY,
+        }
+    })?;
+    let mut b = Response::builder()
+        .status(r.status())
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+    for k in [
+        header::CONTENT_TYPE,
+        header::CONTENT_LENGTH,
+        header::CONTENT_RANGE,
+        header::ACCEPT_RANGES,
+    ] {
+        if let Some(v) = r.headers().get(&k) {
+            b = b.header(k, v);
+        }
+    }
+    b.body(Body::from_stream(r.bytes_stream()))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -465,6 +617,9 @@ pub async fn start_background() {
                     .route("/zvideo/{token}/{id}/{max_h}", get(proxy_video))
                     .route("/cover/{token}/{px}/{*url}", get(proxy_cover))
                     .route("/offline/{token}/{id}", get(serve_offline))
+                    .route("/lossless/{token}/{id}", get(serve_lossless))
+                    .route("/server/{token}/{id}", get(serve_server))
+                    .route("/live/{token}/{id}", get(serve_live))
                     .with_state(());
 
                 println!("[Zenith] stream proxy on 127.0.0.1:{}", port);
@@ -515,7 +670,7 @@ async fn proxy_stream(
 }
 
 fn check_path(token: &str, id: &str) -> Result<(), StatusCode> {
-    if token != proxy_token() {
+    if !crate::remote::ct_eq(token, proxy_token()) {
         return Err(StatusCode::FORBIDDEN);
     }
     if id.len() != 11
@@ -556,6 +711,14 @@ async fn serve(
         .get(header::RANGE)
         .and_then(|v| v.to_str().ok())
         .map(|v| v.to_string());
+    if crate::sabr::is(&upstream.url) {
+        let (url, ua) = (&upstream.url, &upstream.user_agent);
+        return crate::sabr::respond(&id, url, ua, range.as_deref()).await;
+    }
+    if crate::hls::is(&upstream.url) {
+        let (url, ua) = (&upstream.url, &upstream.user_agent);
+        return crate::hls::respond(&id, url, ua, range.as_deref()).await;
+    }
     let mut upstream = upstream;
     let mut attempt = 0usize;
     // Media Foundation czyta od zera bez Range, a googlevideo urywa taką odpowiedź; cały plik idzie kawałkami z kodem 200
@@ -696,7 +859,7 @@ fn chunk_last(start: u64, end: Option<u64>) -> u64 {
     (start + CHUNK - 1).min(end.unwrap_or(u64::MAX))
 }
 
-fn parse_range(v: &str) -> Option<(u64, Option<u64>)> {
+pub(crate) fn parse_range(v: &str) -> Option<(u64, Option<u64>)> {
     let (a, b) = v.trim().strip_prefix("bytes=")?.split_once('-')?;
     let start = a.trim().parse().ok()?;
     let end = match b.trim() {
@@ -725,14 +888,26 @@ async fn fetch_upstream(
 ) -> Result<reqwest::Response, StatusCode> {
     // wygasły link (403/410) odświeżamy; 429 oddajemy od razu, bo kolejne rozwiązania tylko pogłębiają limit IP
     loop {
+        // w trakcie odnawiania utwór przeszedł na HLS albo SABR, a to inny plik: silnik otworzy go od nowa
+        if crate::hls::is(&upstream.url) || crate::sabr::is(&upstream.url) {
+            return Err(StatusCode::BAD_GATEWAY);
+        }
         let mut res = send_upstream(&upstream.url, &upstream.user_agent, range).await;
         // zerwane połączenie to sieć, nie wygasły link: ten sam adres jeszcze dwa razy, bez nowego /player
-        for wait in TRANSPORT_RETRY_MS {
+        let other = other_host(&upstream.url);
+        for (i, wait) in TRANSPORT_RETRY_MS.into_iter().enumerate() {
             if res.is_ok() {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(wait)).await;
-            res = send_upstream(&upstream.url, &upstream.user_agent, range).await;
+            let url = other.as_ref().filter(|_| i == 0).unwrap_or(&upstream.url);
+            res = send_upstream(url, &upstream.user_agent, range).await;
+        }
+        if let (Ok(r), Some(o)) = (&res, other) {
+            if r.status().is_success() && same_host(&o, r.url()) {
+                keep_host(kind, id, &upstream.url, &o);
+                upstream.url = o;
+            }
         }
         let refused = match &res {
             Ok(r) => matches!(r.status().as_u16(), 403 | 410),
@@ -745,6 +920,7 @@ async fn fetch_upstream(
             return res.map_err(|_| StatusCode::BAD_GATEWAY);
         }
         if let Ok(r) = &res {
+            crate::pace::count(r.status().as_u16());
             crate::diag::log(format!(
                 "[Zenith] proxy {} from googlevideo for {}",
                 r.status().as_u16(),
@@ -831,6 +1007,26 @@ mod tests {
         }
         assert_eq!(map.len(), MAX_DIRECT_URLS);
         assert!((0..MAX_DIRECT_URLS).all(|i| map.contains_key(&format!("id{i}"))));
+    }
+
+    #[test]
+    fn the_second_server_comes_from_the_address_itself() {
+        let url = "https://rr5---sn-4g5e6nz7.googlevideo.com/videoplayback?mn=sn-4g5e6nz7%2Csn-4g5lznek&fvip=3&sig=a%3D";
+        let other = super::other_host(url).unwrap();
+        assert_eq!(other, url.replace("rr5---sn-4g5e6nz7", "rr3---sn-4g5lznek"));
+        let piece = "https://rr5---sn-4g5e6nz7.googlevideo.com/videoplayback/id/1/mn/sn-4g5e6nz7,sn-4g5lznek/fvip/3/file/seg.ts";
+        let to = piece.replace("rr5---sn-4g5e6nz7", "rr3---sn-4g5lznek");
+        assert_eq!(super::other_host(piece), Some(to));
+        let back = super::other_host(&other).unwrap();
+        assert!(back.starts_with("https://rr3---sn-4g5e6nz7.googlevideo.com/"));
+        for bad in [
+            url.replace("%2Csn-4g5lznek", ""),
+            url.replace("fvip=3", "fvip=x"),
+            url.replace("4g5lznek", "a.evil.com/"),
+            "https://music.example/a.mp3?mn=a,b&fvip=1".to_string(),
+        ] {
+            assert_eq!(super::other_host(&bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -60,7 +60,8 @@ pub fn keep(url: &str, mut res: reqwest::Response) {
         let mut left = last + 1;
         while let Ok(Some(c)) = res.chunk().await {
             left = left.saturating_sub(c.len() as u64);
-            tx.send_modify(|v| v.push(c));
+            // własna kopia: kawałek trzymałby cały bufor gniazda, z którego pochodzi
+            tx.send_modify(|v| v.push(Bytes::copy_from_slice(&c)));
         }
         if left > 0 {
             forget(&url);

@@ -24,6 +24,7 @@ mod discord;
 mod discover;
 mod downloads;
 mod dualsense;
+pub mod dubs;
 mod export_file;
 mod file_open;
 pub mod filters;

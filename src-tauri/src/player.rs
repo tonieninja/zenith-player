@@ -1,6 +1,6 @@
 use crate::quality::Tier;
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Mutex, OnceLock};
 
 // przy przesyłaniu na telewizor link googlevideo musi być przypięty do IPv4, które telewizor dzieli z komputerem
@@ -13,7 +13,8 @@ pub fn client(ua: &str, secs: u64, follow: bool) -> Option<Http> {
     let cell = &CELLS[usize::from(follow) + 2 * usize::from(v4)];
     let c = crate::stream_proxy::cached_client(cell, || {
         crate::win_proxy::wait();
-        let mut b = reqwest::Client::builder();
+        // serwery Google trzymają połączenie 240 s, a nowe kosztuje ok. 86 ms
+        let mut b = reqwest::Client::builder().pool_idle_timeout(Duration::from_secs(230));
         if v4 {
             b = b.local_address(std::net::IpAddr::from(std::net::Ipv4Addr::UNSPECIFIED));
         }
@@ -66,6 +67,8 @@ const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/5
 
 const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
+const VISIONOS_OLD_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
 const VISITOR_TTL: Duration = Duration::from_secs(6 * 3600);
 // gość z nowym identyfikatorem przy każdym starcie wygląda jak bot, więc jeden służy przez tydzień
 const VISITOR_KEY: &str = "zenith_visitor";
@@ -79,7 +82,7 @@ static RATE_LIMITED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 const CALLS_PER_VIDEO: u32 = 12;
 const CALLS_WINDOW: Duration = Duration::from_secs(10 * 60);
 
-fn parse_visitor_data(body: &str) -> Option<String> {
+pub(crate) fn parse_visitor_data(body: &str) -> Option<String> {
     let start = body.find('[')?;
     let v: Value = serde_json::from_str(&body[start..]).ok()?;
     let vd = v.pointer("/0/2/0/0/13")?.as_str()?.trim();
@@ -116,14 +119,7 @@ pub async fn visitor_data() -> Option<String> {
         return Some(v);
     }
     let http = client(CHROME_UA, 6, true)?;
-    let body = http
-        .get("https://www.youtube.com/sw.js_data")
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
+    let body = crate::pace::page(http.get("https://www.youtube.com/sw.js_data")).await?;
     let vd = parse_visitor_data(&body)?;
     remember_visitor(&vd);
     crate::prefs::put(VISITOR_KEY, &format!("{}:{vd}", now_secs()));
@@ -276,16 +272,126 @@ pub fn rate_limited() -> bool {
     active(&RATE_LIMITED_AT)
 }
 
+/// Ile jeszcze trwa przerwa po odmowie YouTube; None, gdy można pytać.
+pub fn pause_left() -> Option<Duration> {
+    let left = |at: &Mutex<Option<Instant>>| {
+        let at = (*at.lock().ok()?)?;
+        BOT_COOLDOWN.checked_sub(at.elapsed())
+    };
+    let all = [left(&BOT_BLOCKED_AT), left(&RATE_LIMITED_AT)];
+    all.into_iter().flatten().chain(crate::pace::left()).max()
+}
+
 // nowy visitor, ale bez kasowania blokady: eskalacja zerująca ją sama napędzała lawinę zapytań
 pub fn fresh_start() {
+    forget_visitor();
+    crate::potoken::check_again();
+}
+
+fn forget_visitor() {
     if let Ok(mut g) = VISITOR.lock() {
         *g = None;
     }
     crate::prefs::clear(VISITOR_KEY);
-    crate::potoken::check_again();
+}
+
+/// Co robić z visionOS, gdy YouTube ucina jego pliki albo odmawia mu odpowiedzi.
+#[derive(Default)]
+struct Cut {
+    /// Adresy bez końca pliku i odmowy od startu programu.
+    seen: u32,
+    /// Do tej chwili pytamy najpierw starszą wersję, bo przed chwilą to ona pomogła.
+    old_until: u64,
+    visitor_at: u64,
+}
+
+static CUT: Mutex<Cut> = Mutex::new(Cut {
+    seen: 0,
+    old_until: 0,
+    visitor_at: 0,
+});
+
+fn cut() -> std::sync::MutexGuard<'static, Cut> {
+    CUT.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn note_cut(c: Client) {
+    if matches!(c, Client::Visionos | Client::VisionosOld) {
+        cut().seen += 1;
+    }
+}
+
+type Manifests = Mutex<VecDeque<(String, DirectAudio)>>;
+
+// ostatnie adresy HLS od gości, czyli zapas, gdy zwykłe pliki dostają odmowę
+fn manifests() -> std::sync::MutexGuard<'static, VecDeque<(String, DirectAudio)>> {
+    static M: Manifests = Mutex::new(VecDeque::new());
+    M.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn note_manifest(key: &str, data: &Value, user_agent: &str) {
+    let mut m = manifests();
+    m.retain(|(k, _)| k != key);
+    if let Some(url) = data.pointer("/streamingData/hlsManifestUrl") {
+        let got = DirectAudio {
+            url: url.as_str().unwrap_or("").to_string(),
+            user_agent: user_agent.to_string(),
+        };
+        m.push_back((key.to_string(), got));
+        if m.len() > 8 {
+            m.pop_front();
+        }
+    }
+}
+
+fn manifest(key: &str) -> Option<DirectAudio> {
+    let m = manifests();
+    m.iter().find(|(k, _)| k == key).map(|(_, a)| a.clone())
+}
+
+fn picture_key(video_id: &str, moving: bool) -> String {
+    format!("{}:{video_id}", if moving { "loop" } else { "video" })
+}
+
+/// Manifest HLS filmu, który ma obraz, ale jego zwykłe pliki nie dały się pobrać.
+pub(crate) fn video_manifest(video_id: &str, moving: bool) -> Option<DirectAudio> {
+    manifest(&picture_key(video_id, moving))
+}
+
+async fn hls_list(video_id: &str, small: bool) -> Option<DirectAudio> {
+    let m = manifest(video_id)?;
+    let dub = crate::dubs::chosen(video_id);
+    let url = crate::hls::audio(&m.url, &m.user_agent, small, dub.as_deref()).await?;
+    Some(DirectAudio {
+        url,
+        user_agent: m.user_agent,
+    })
+}
+
+async fn hls_audio(video_id: &str) -> Option<DirectAudio> {
+    let small = crate::quality::tier() == crate::quality::Tier::Low;
+    let got = hls_list(video_id, small).await?;
+    // otwarcie pobiera pierwszy kawałek, więc zły adres odpada tutaj, a dobry zaczyna grać z pamięci
+    crate::hls::open(&got.url, &got.user_agent).await?;
+    crate::diag::log(format!("[Zenith] innertube HLS ok for {video_id}"));
+    calls_done(video_id);
+    Some(got)
+}
+
+/// Nowa lista kawałków, gdy adresy poprzedniej wygasły w trakcie grania.
+pub(crate) async fn fresh_hls(video_id: &str, small: bool) -> Option<DirectAudio> {
+    if bot_blocked() || !take_call(video_id, Instant::now()) {
+        return None;
+    }
+    let spec = spec(Client::Visionos);
+    let visitor = visitor_data().await;
+    let data = player_request(video_id, &spec, visitor.as_deref(), None, None).await;
+    note_manifest(video_id, &data.ok()?, spec.user_agent);
+    hls_list(video_id, small).await
 }
 
 fn mark_bot_blocked() {
+    crate::pace::count_bot();
     crate::diag::warn("[Zenith] guest cooldown: youtube asked to confirm not a bot".into());
     if let Ok(mut g) = BOT_BLOCKED_AT.lock() {
         *g = Some(Instant::now());
@@ -329,14 +435,15 @@ fn take_from(calls: &Calls, limit: u32, video_id: &str, now: Instant) -> bool {
 
 // zapytanie bez odpowiedzi YouTube (np. brak sieci) nie zużywa limitu, inaczej utwór po awarii stałby 10 minut
 fn refund_call<T>(video_id: &str) -> Option<T> {
-    if let Some(e) = calls()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .get_mut(video_id)
-    {
+    refund(calls(), video_id);
+    None
+}
+
+fn refund(calls: &Calls, video_id: &str) {
+    let mut m = calls.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(e) = m.get_mut(video_id) {
         e.0 = e.0.saturating_sub(1);
     }
-    None
 }
 
 fn calls_done(video_id: &str) {
@@ -355,6 +462,8 @@ pub struct DirectAudio {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Client {
     Visionos,
+    /// Pytany tylko wtedy, gdy nowszy dostaje pliki ucięte po pierwszym MB.
+    VisionosOld,
     TvSamsung,
     WebEmbedded,
     Web,
@@ -381,7 +490,10 @@ const IPAD_UA: &str = "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) AppleWeb
 
 pub fn spec(c: Client) -> ClientSpec {
     let mut spec = built_in(c);
-    crate::rules::patch(&mut spec);
+    // reguły szukają klienta po nazwie, a starsza wersja ma tę samą i straciłaby swoją
+    if c != Client::VisionosOld {
+        crate::rules::patch(&mut spec);
+    }
     spec
 }
 
@@ -408,6 +520,17 @@ fn built_in(c: Client) -> ClientSpec {
                 "osVersion": "26.5.23O471",
             }),
             ..base("VISIONOS", "1.02", 101, VISIONOS_UA)
+        },
+        Client::VisionosOld => ClientSpec {
+            needs_js: false,
+            cookies: false,
+            extra: json!({
+                "deviceMake": "Apple",
+                "deviceModel": "RealityDevice14,1",
+                "osName": "visionOS",
+                "osVersion": "1.3.21O771",
+            }),
+            ..base("VISIONOS", "0.1", 101, VISIONOS_OLD_UA)
         },
         Client::TvSamsung => ClientSpec {
             extra: json!({
@@ -480,6 +603,12 @@ pub fn parse_cipher(sc: &str) -> Option<(String, String, String)> {
 }
 
 pub fn query_param(u: &str, key: &str) -> Option<String> {
+    if let Some(v) = crate::sabr::param(u, key) {
+        return Some(v);
+    }
+    if crate::hls::is(u) {
+        return crate::hls::param(u, key);
+    }
     let parsed = url::Url::parse(u).ok()?;
     let v = parsed
         .query_pairs()
@@ -521,6 +650,8 @@ fn candidates(data: &Value) -> Vec<Candidate> {
             formats.extend(arr);
         }
     }
+    let id = data.pointer("/videoDetails/videoId");
+    let chosen = id.and_then(Value::as_str).and_then(crate::dubs::chosen);
     let mut out = Vec::new();
     for audio_only in [true, false] {
         for fmt in &formats {
@@ -529,9 +660,13 @@ fn candidates(data: &Value) -> Vec<Candidate> {
                 continue;
             }
             // film z dubbingiem ma kilka ścieżek o tym samym itagu; oryginał nosi audioIsDefault
-            let dub = fmt.pointer("/audioTrack/audioIsDefault") == Some(&Value::Bool(false));
-            let score =
-                format_score(fmt) - if audio_only { 0 } else { 1000 } - if dub { 2000 } else { 0 };
+            let track = &fmt["audioTrack"];
+            let language = match &chosen {
+                Some(c) if track["id"] == c.as_str() => 2000,
+                _ if track["audioIsDefault"] == false => -2000,
+                _ => 0,
+            };
+            let score = format_score(fmt) - if audio_only { 0 } else { 1000 } + language;
             if format_score(fmt) <= 0 {
                 continue;
             }
@@ -560,7 +695,7 @@ fn candidates(data: &Value) -> Vec<Candidate> {
     out
 }
 
-// sam obraz z adaptiveFormats: avc1 tylko gdy WebView go zdekoduje, potem vp9; AV1 i reszta odpadają (ciężkie w CPU)
+// sam obraz z adaptiveFormats: avc1, potem vp9; AV1 i reszta odpadają (ciężkie w CPU)
 fn video_candidates(data: &Value, max_h: u32, avc: bool) -> Vec<Candidate> {
     let num = |f: &Value, k: &str| f.get(k).and_then(Value::as_i64).unwrap_or(0);
     let mut out: Vec<(i64, bool, i64, Candidate)> = Vec::new();
@@ -638,7 +773,7 @@ fn still_image_upload(data: &Value) -> bool {
         || field("/videoDetails/author").ends_with(" - Topic")
 }
 
-/// Wrzutka ze zdjęciem: w 360p zmierzone 11–78 kb/s, a prawdziwy teledysk od 151 kb/s w górę.
+/// Wrzutka ze zdjęciem: w 360p zmierzone 11–78 kb/s, a najspokojniejszy prawdziwy teledysk 86 kb/s.
 fn barely_moves(data: &Value) -> bool {
     data.pointer("/streamingData/adaptiveFormats")
         .and_then(Value::as_array)
@@ -646,7 +781,7 @@ fn barely_moves(data: &Value) -> bool {
         .flatten()
         .find(|f| f.get("itag").and_then(Value::as_i64) == Some(134))
         .and_then(|f| f.get("averageBitrate")?.as_i64())
-        .is_some_and(|b| b < 110_000)
+        .is_some_and(|b| b < 80_000)
 }
 
 // adres działa dopiero po reklamie przed utworem (yt-dlp _get_available_at_timestamp); wcześniej googlevideo daje 403
@@ -854,15 +989,8 @@ struct Embed {
 
 async fn embed_tokens(video_id: &str, user_agent: &str) -> Option<Embed> {
     let http = client(user_agent, 8, true)?;
-    let html = http
-        .get(format!("https://www.youtube.com/embed/{video_id}?html5=1"))
-        .header("Referer", EMBED_URL)
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
+    let page = http.get(format!("https://www.youtube.com/embed/{video_id}?html5=1"));
+    let html = crate::pace::page(page.header("Referer", EMBED_URL)).await?;
     Some(Embed {
         ctx: json_str_field(&html, "embeddedPlayerEncryptedContext")?,
         flags: json_str_field(&html, "encryptedHostFlags")?,
@@ -918,6 +1046,10 @@ async fn player_request(
         body["playbackContext"]["contentPlaybackContext"]["encryptedHostFlags"] = json!(e.flags);
     }
     let http = client(spec.user_agent, 10, true).ok_or(false)?;
+    if !crate::pace::urgent().await {
+        note_kind(video_id, "ratelimit");
+        return Err(false);
+    }
     let origin = format!("https://{}", spec.host);
     let url = if spec.name == "VISIONOS" {
         format!("{PLAYER_URL}?prettyPrint=false&key={ANDROID_KEY}")
@@ -945,7 +1077,16 @@ async fn player_request(
             req = req.header("Authorization", authz);
         }
     }
-    let res = req.json(&body).send().await.map_err(|_| false)?;
+    let res = req.json(&body).send().await.map_err(|e| {
+        if e.is_connect() {
+            crate::stream::note_network_failure();
+        }
+        false
+    })?;
+    if let Some(a) = auth.filter(|_| spec.cookies) {
+        crate::auth_store::take_in(&a.cookie, res.headers());
+    }
+    crate::pace::seen(res.status().as_u16());
     if !res.status().is_success() {
         crate::diag::log(format!(
             "[Zenith] innertube {} {} http {}",
@@ -958,7 +1099,12 @@ async fn player_request(
         }
         return Err(true);
     }
-    let data: Value = res.json().await.map_err(|_| true)?;
+    let mut data: Value = res.json().await.map_err(|_| true)?;
+    let context = data.pointer_mut("/responseContext");
+    if let (Some(all), Some(vd)) = (context.and_then(Value::as_object_mut), visitor) {
+        // YouTube nie odsyła identyfikatora, który dostał, a SABR wiąże z nim token gościa
+        all.entry("visitorData").or_insert_with(|| json!(vd));
+    }
     if let Some(db) = data
         .pointer("/playerConfig/audioConfig/loudnessDb")
         .and_then(Value::as_f64)
@@ -1063,14 +1209,12 @@ pub async fn client_once(
         None
     };
     let premium = auth.is_some_and(|a| crate::stream::premium_known(a) == Some(true));
+    let account = auth.and_then(|a| a.data_sync_id.as_deref());
+    let session = account.or(visitor).unwrap_or_default();
     let pot = if wants_token(client, auth.is_some(), premium) {
-        let binding = match auth {
-            Some(a) => a.data_sync_id.clone().or_else(|| visitor.map(String::from)),
-            None => visitor.map(String::from),
-        }
-        .or_else(|| refund_call(video_id))?;
+        let id = crate::potoken::owner(video_id, session);
         Some(
-            crate::potoken::mint(&binding)
+            crate::potoken::mint(id)
                 .await
                 .or_else(|| refund_call(video_id))?,
         )
@@ -1087,7 +1231,10 @@ pub async fn client_once(
     .await
     {
         Ok(d) => d,
-        Err(true) => return None,
+        Err(true) => {
+            note_cut(client);
+            return None;
+        }
         Err(false) => return refund_call(video_id),
     };
     let kind = data.pointer("/videoDetails/musicVideoType");
@@ -1123,7 +1270,14 @@ pub async fn client_once(
         }
         return None;
     }
-    let list = candidates(&data);
+    crate::dubs::note(video_id, &data);
+    if auth.is_none() && !spec.needs_js {
+        note_manifest(video_id, &data, spec.user_agent);
+    }
+    let mut data = data;
+    // także przy pełnej liście: zwykły adres miewa tylko film 360p, a czysty dźwięk idzie przez SABR
+    crate::sabr::fill(&mut data, spec.client_id, auth.is_some());
+    let mut list = candidates(&data);
     if list.is_empty() {
         crate::diag::log(format!(
             "[Zenith] innertube {} {} playable but no progressive audio",
@@ -1133,12 +1287,25 @@ pub async fn client_once(
         note_kind(video_id, "sabr");
         return None;
     }
-    for c in list.iter().take(3) {
+    // odmowa SABR dotyczy klienta, nie formatu, więc jedna próba wystarcza
+    let mut sabr = 0;
+    list.retain(|c| {
+        let is = crate::sabr::is(&c.url);
+        sabr += usize::from(is);
+        !is || sabr == 1
+    });
+    // odmowa dotyczy zwykle wszystkich plików naraz, więc z HLS w zapasie nie warto próbować każdego
+    let spare = !spec.needs_js && manifest(video_id).is_some();
+    for c in list.iter().take(if spare { 1 } else { 3 }) {
         let Some(url) = finish_url(c, player.as_ref(), pot.as_deref()).await else {
             continue;
         };
         tokio::time::sleep_until(ready_at).await;
-        if stream_reachable(&url, spec.user_agent).await {
+        let alive = match crate::sabr::is(&url) {
+            true => crate::sabr::open(&url, spec.user_agent).await.is_some(),
+            false => stream_reachable(&url, spec.user_agent).await,
+        };
+        if alive {
             crate::diag::log(format!(
                 "[Zenith] innertube {} ok for {}",
                 spec.name, video_id
@@ -1154,8 +1321,13 @@ pub async fn client_once(
             spec.name, video_id
         ));
     }
+    // SABR sam zgłasza odmowę, bo tylko on wie, że poszło o token
+    if pot.is_some() && !list.iter().any(|c| crate::sabr::is(&c.url)) {
+        crate::potoken::refused(session);
+    }
     // klient przeszedł bramkę, więc to nie wiek ani region i eskalacja z odświeżonym player JS ma sens
     note_kind(video_id, "dead");
+    note_cut(client);
     None
 }
 
@@ -1168,6 +1340,10 @@ pub async fn resolve_with(
     for c in clients {
         if let Some(got) = client_once(video_id, *c, visitor.as_deref(), auth).await {
             return Some((got, *c));
+        }
+        // film 18+, którego nie odda nawet osadzony odtwarzacz, każdemu innemu gościowi odmówi tak samo
+        if auth.is_none() && *c == Client::WebEmbedded && failure_of(video_id) == Some("age") {
+            break;
         }
     }
     None
@@ -1186,6 +1362,13 @@ pub async fn url_reachable(url: &str, user_agent: &str) -> bool {
         }
     }
     false
+}
+
+/// Znany adres daje dźwięk od razu dopiero z początkiem w pamięci, a po starcie programu nie ma nawet połączenia.
+pub async fn fetch_head(url: &str, user_agent: &str) {
+    if crate::stream_head::get(url).is_none() {
+        url_reachable(url, user_agent).await;
+    }
 }
 
 // oba zakresy naraz oszczędzają jedną podróż; ogon jeszcze raz, bo adres mógł ożyć dopiero w trakcie ponowień początku
@@ -1226,7 +1409,10 @@ async fn probe(url: &str, user_agent: &str, range: &str) -> Result<reqwest::Resp
         .map_err(|_| false)?;
     match r.status().as_u16() {
         200 | 206 => Ok(r),
-        403 => Err(true),
+        403 => {
+            crate::pace::count(403);
+            Err(true)
+        }
         code => {
             crate::diag::log(format!("[Zenith] stream probe http {code}"));
             Err(false)
@@ -1244,32 +1430,41 @@ fn video_calls() -> &'static Calls {
     C.get_or_init(Default::default)
 }
 
-type Pick<'a> = &'a (dyn Fn(&Value) -> Option<Vec<Candidate>> + Sync);
+struct Pick<'a> {
+    budget: String,
+    /// Pod tym kluczem zostaje manifest HLS, gdy film ma obraz.
+    picture: Option<String>,
+    of: &'a (dyn Fn(&Value) -> Option<Vec<Candidate>> + Sync),
+}
 
 // Err(true): nieruchoma okładka, pusty budżet albo przerwa dla gości, więc kolejny klient nic nie zmieni
 async fn guest_once(
     video_id: &str,
     client: Client,
     visitor: Option<&str>,
-    budget: &str,
-    pick: Pick<'_>,
+    pick: &Pick<'_>,
 ) -> Result<DirectAudio, bool> {
+    let budget = pick.budget.as_str();
     if bot_blocked() {
         return Err(true);
     }
     if !take_from(video_calls(), VIDEO_CALLS_PER_VIDEO, budget, Instant::now()) {
         return Err(true);
     }
+    let unasked = || {
+        refund(video_calls(), budget);
+        false
+    };
     let spec = spec(client);
     let player = if spec.needs_js {
-        Some(crate::player_js::current().await.ok_or(false)?)
+        Some(crate::player_js::current().await.ok_or_else(unasked)?)
     } else {
         None
     };
     let sts = player.as_ref().and_then(|p| p.sts);
     let data = player_request(video_id, &spec, visitor, sts, None)
         .await
-        .map_err(|_| false)?;
+        .map_err(|answered| if answered { false } else { unasked() })?;
     if is_bot_check(&data) {
         mark_bot_blocked();
     }
@@ -1280,9 +1475,12 @@ async fn guest_once(
     if !playable(&data) {
         return Err(false);
     }
-    let Some(found) = pick(&data) else {
+    let Some(found) = (pick.of)(&data) else {
         return Err(true);
     };
+    if let Some(key) = pick.picture.as_ref().filter(|_| !spec.needs_js) {
+        note_manifest(key, &data, spec.user_agent);
+    }
     let ready_at = tokio::time::Instant::now() + preroll_wait(&data);
     for c in found.iter().take(2) {
         let Some(url) = finish_url(c, player.as_ref(), None).await else {
@@ -1311,25 +1509,39 @@ pub async fn fetch_video(
         (!still_image_upload(d) && !(moving && barely_moves(d)))
             .then(|| video_candidates(d, max_h, avc))
     };
-    // budżet liczy się osobno dla jakości, żeby wejście na pełny ekran nie zabrakło wywołań po zwykłym widoku
-    guest_fetch(video_id, &format!("{max_h}:{video_id}"), &pick).await
+    let pick = Pick {
+        // osobno dla jakości, żeby wejściu na pełny ekran nie zabrakło wywołań po zwykłym widoku
+        budget: format!("{max_h}:{video_id}"),
+        picture: Some(picture_key(video_id, moving)),
+        of: &pick,
+    };
+    guest_fetch(video_id, &pick).await
 }
 
 /// Dźwięk AAC w MP4 dla telewizorów DLNA i AirPlay, które nie grają Opus w WebM; ta sama droga gości co obraz.
 pub async fn fetch_aac(video_id: &str) -> Option<DirectAudio> {
     let aac = |d: &Value| Some(aac_candidates(d));
-    guest_fetch(video_id, &format!("aac:{video_id}"), &aac).await
+    let pick = Pick {
+        budget: format!("aac:{video_id}"),
+        picture: None,
+        of: &aac,
+    };
+    guest_fetch(video_id, &pick).await
 }
 
-async fn guest_fetch(video_id: &str, budget: &str, pick: Pick<'_>) -> Option<DirectAudio> {
+async fn guest_fetch(video_id: &str, pick: &Pick<'_>) -> Option<DirectAudio> {
     if bot_blocked() {
         return None;
     }
     let visitor = visitor_data().await;
     for c in VIDEO_CLIENTS {
-        match guest_once(video_id, c, visitor.as_deref(), budget, pick).await {
+        match guest_once(video_id, c, visitor.as_deref(), pick).await {
             Ok(got) => return Some(got),
             Err(true) => return None,
+            // ten sam obraz jest w HLS od razu, a następni klienci to kilka sekund skryptu odtwarzacza
+            Err(false) if pick.picture.as_ref().is_some_and(|k| manifest(k).is_some()) => {
+                return None
+            }
             Err(false) => {}
         }
     }
@@ -1344,8 +1556,65 @@ pub async fn fetch_direct_audio(video_id: &str) -> Option<DirectAudio> {
         ));
         return None;
     }
+    let now = now_secs();
+    let (first, second) = match cut().old_until > now {
+        true => (Client::VisionosOld, Client::Visionos),
+        false => (Client::Visionos, Client::VisionosOld),
+    };
+    let (got, was_cut) = ask(video_id, first).await;
+    if got.is_some() || bot_blocked() {
+        return got;
+    }
+    // odpowiedź bez zwykłych plików (sam SABR) też ma manifest, a nowy gość ani starsza wersja nic tu nie zmienią
+    if !was_cut {
+        return hls_audio(video_id).await;
+    }
+    let usual = another_visitor(video_id, first, second, now);
+    // Opus od nowego gościa brzmi trochę lepiej niż AAC z HLS, ale nie jest wart dłuższej ciszy
+    let wait = Duration::from_millis(1500);
+    let (got, _) = crate::stream::better_or_ready(usual, hls_audio(video_id), wait).await;
+    got
+}
+
+async fn ask(video_id: &str, c: Client) -> (Option<DirectAudio>, bool) {
     let visitor = visitor_data().await;
-    client_once(video_id, Client::Visionos, visitor.as_deref(), None).await
+    let before = cut().seen;
+    let got = client_once(video_id, c, visitor.as_deref(), None).await;
+    (got, cut().seen != before)
+}
+
+async fn another_visitor(
+    video_id: &str,
+    first: Client,
+    second: Client,
+    now: u64,
+) -> Option<DirectAudio> {
+    // ucięcie zależy od identyfikatora gościa, więc pechowy nie może służyć przez cały tydzień
+    let renew = {
+        let mut c = cut();
+        let old = now.saturating_sub(c.visitor_at) > 600;
+        if old {
+            c.visitor_at = now;
+        }
+        old
+    };
+    if renew {
+        crate::diag::log("[Zenith] cut stream, trying a new visitor id".to_string());
+        forget_visitor();
+        let (got, still) = ask(video_id, first).await;
+        if got.is_some() || !still || bot_blocked() {
+            return got;
+        }
+    }
+    let (got, _) = ask(video_id, second).await;
+    if got.is_some() {
+        cut().old_until = if second == Client::VisionosOld {
+            now + 1800
+        } else {
+            0
+        };
+    }
+    got
 }
 
 fn lists_premium_audio(data: &Value) -> bool {
@@ -1357,7 +1626,7 @@ fn lists_premium_audio(data: &Value) -> bool {
         })
 }
 
-fn wants_token(client: Client, signed: bool, premium: bool) -> bool {
+pub(crate) fn wants_token(client: Client, signed: bool, premium: bool) -> bool {
     match client {
         // zalogowany web_embedded bez tokenu PO GVS daje adresy z 403 (yt-dlp #17989, #18051)
         Client::WebEmbedded => signed,
@@ -1440,6 +1709,35 @@ mod tests {
             ok += got.is_some() as usize;
         }
         assert!(ok >= 4, "native layer {ok}/5");
+    }
+
+    #[tokio::test]
+    #[ignore = "talks to youtube"]
+    async fn live_sabr_gives_the_whole_file() {
+        use super::Client::WebEmbedded;
+        let visitor = super::visitor_data().await;
+        let got = super::client_once("dQw4w9WgXcQ", WebEmbedded, visitor.as_deref(), None).await;
+        let got = got.unwrap();
+        assert!(crate::sabr::is(&got.url));
+        let clen: usize = super::query_param(&got.url, "clen")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let read = async |range: Option<&str>| {
+            let r = crate::sabr::respond("dQw4w9WgXcQ", &got.url, &got.user_agent, range).await;
+            axum::body::to_bytes(r.unwrap().into_body(), 1 << 26)
+                .await
+                .unwrap()
+        };
+        let all = read(None).await;
+        assert_eq!(all.len(), clen);
+        // bez uruchomionego silnika wygrywa AAC w MP4
+        assert!(all.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) || &all[4..8] == b"ftyp");
+        for at in [clen / 2, 700, clen - 10] {
+            let last = (at + 40_000).min(clen - 1);
+            let part = read(Some(&format!("bytes={at}-{last}"))).await;
+            assert!(part[..] == all[at..=last], "{at}");
+        }
     }
 
     #[tokio::test]
@@ -1989,6 +2287,12 @@ mod tests {
             id,
             now
         ));
+        // zapytanie bez odpowiedzi (np. brak sieci) wraca do budżetu
+        super::refund(super::video_calls(), id);
+        assert_eq!(
+            super::video_calls().lock().unwrap()[id].0,
+            super::VIDEO_CALLS_PER_VIDEO - 1
+        );
         assert!(super::take_call(id, now), "audio budget untouched");
         super::calls_done(id);
     }
