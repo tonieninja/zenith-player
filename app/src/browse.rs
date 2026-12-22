@@ -1,5 +1,5 @@
-// Strona browse w oknie natywnym: openBrowsePage z useBrowse.ts, ArtistView i półki strony „Więcej” z FeedView.
-use crate::covers::{self, Size};
+// Strona browse: wykonawca, kanał i strony „Więcej”.
+use crate::covers::{self, CoverKey, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Browse, BrowseRow, Card, Nav, Now, ResultItem, Section, Shelf, Song};
 use serde_json::{json, Value};
@@ -8,8 +8,6 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use zenith_player_lib::{self as zp, cover_cache, innertube};
-
-type CoverKey = (String, u32, u32, u32);
 
 // kolumna półki-listy ma cztery utwory
 const LIST_ROWS: usize = 4;
@@ -75,7 +73,7 @@ struct St {
 }
 
 thread_local! {
-    static ST: RefCell<St> = RefCell::default();
+    static ST: Box<RefCell<St>> = Box::default();
     static SECTIONS: Rc<VecModel<Section>> = Rc::new(VecModel::default());
     static TOP: Rc<VecModel<Song>> = Rc::new(VecModel::default());
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
@@ -84,6 +82,8 @@ thread_local! {
 /// Własne odtworzenia doszły z bazy.
 pub fn own_ready() {
     TOP.with(|m| crate::own::fill(m));
+    let any = TOP.with(|m| m.iter().any(|r| !r.own.is_empty()));
+    with_window(|w| w.global::<Browse>().set_top_own(any));
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -102,7 +102,7 @@ fn s(v: &Value, k: &str) -> String {
 
 /// Kanał bez `::params` to strona wykonawcy; z params („Występy na żywo”, „Playlisty”) zwykła siatka.
 fn is_artist(id: &str) -> bool {
-    id.starts_with("UC") && !id.contains("::")
+    id.starts_with("UC") && !id.contains("::") || id.starts_with("spotify:artist:")
 }
 
 /// Otwiera wpis „browse:id”; ta sama gotowa strona po „Wstecz” zostaje, jak była.
@@ -147,10 +147,31 @@ fn load(w: &AppWindow, id: String) {
     b.set_top_rev(b.get_top_rev() + 1);
     SECTIONS.with(|m| m.set_vec(Vec::new()));
     TOP.with(|m| m.set_vec(Vec::new()));
+    // nazwa i zdjęcie są już na klikniętej karcie, więc nie czekają na sieć
+    let avatar = ST.with(|st| st.borrow().avatar.clone());
+    let name = s(&avatar, "title");
+    b.set_known(artist && !name.is_empty());
+    b.set_name(name.into());
+    if artist && has_cover(&avatar) {
+        let px = (clamp_av(w) * w.window().scale_factor()).round() as u32;
+        if let Some(img) = crate::flight::preview().and_then(|i| covers::square(&i, px)) {
+            b.set_avatar(img);
+            b.set_avatar_loaded(true);
+        }
+        fetch_avatar(&avatar, px, seq);
+    }
     let title = s(&card, "title");
+    let last = move |p: Value| {
+        let _ = slint::invoke_from_event_loop(move || {
+            if ST.with(|st| st.borrow().seq) == seq {
+                with_window(|w| show_artist(w, p));
+            }
+        });
+    };
     zp::rt::spawn(async move {
         let page = match artist {
-            true => innertube::artist_native(id.clone()).await,
+            true if id.starts_with("spotify:") => zp::spotify_catalog::artist(&id).await,
+            true => innertube::artist_opened_native(id.clone(), last).await,
             false => innertube::browse_sections_native(id.clone(), title.clone()).await,
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -161,8 +182,9 @@ fn load(w: &AppWindow, id: String) {
                 Ok(p) if artist => show_artist(w, p),
                 Ok(p) => show_grid(w, p, &title),
                 Err(e) => {
-                    zp::diag::warn(format!("[native] browse: {e}"));
-                    toast::push(&tr("playlistOpenFailed"), Tone::Error);
+                    zp::diag::warn(format!("[app] browse: {e}"));
+                    let why = crate::spotify::error(&e).unwrap_or_else(|| tr("playlistOpenFailed"));
+                    toast::push(&why, Tone::Error);
                     set_state(w, 2);
                 }
             });
@@ -190,7 +212,7 @@ fn show_grid(w: &AppWindow, page: Value, title: &str) {
     set_state(w, 1);
 }
 
-/// filterSections: „Najpopularniejsze” i pozostałe półki bez ukrytych i zablokowanych.
+/// „Najpopularniejsze” i pozostałe półki bez ukrytych i zablokowanych.
 fn kept() -> (Vec<Value>, Vec<Value>) {
     let (raw, title) = ST.with(|st| (st.borrow().raw.clone(), st.borrow().top_title.clone()));
     let mut rest = zp::filters::Keep::now().sections(raw);
@@ -199,7 +221,7 @@ fn kept() -> (Vec<Value>, Vec<Value>) {
     (top.and_then(|t| t.as_array().cloned()).unwrap_or_default(), rest)
 }
 
-/// filtersChanged: ukryty albo zablokowany znika z otwartej strony od razu, a przywrócony wraca na swoje miejsce.
+/// Ukryty albo zablokowany znika z otwartej strony od razu, a przywrócony wraca na swoje miejsce.
 pub fn refilter() {
     if ST.with(|st| st.borrow().state) != 1 {
         return;
@@ -232,6 +254,7 @@ fn set_top(top: Vec<Value>) {
         .collect();
     TOP.with(|m| m.set_vec(rows));
     ST.with(|st| st.borrow_mut().top = top);
+    own_ready();
 }
 
 /// Półka przypiętych się zmieniła, także z paska bocznego.
@@ -259,10 +282,22 @@ fn show_artist(w: &AppWindow, page: Value) {
         set_state(w, 2);
         return;
     }
+    if page["copy"] == true {
+        toast::push(&tr("offlineCopy"), Tone::Info);
+    }
+    let sections = page["sections"].as_array().cloned().unwrap_or_default();
+    // strona z ostatniego otwarcia już stoi, a sieć zwykle potwierdza ją bez zmian
+    let again = ST.with(|st| {
+        let st = st.borrow();
+        (st.state == 1).then(|| st.header == header && st.raw == sections)
+    });
+    if again == Some(true) {
+        return;
+    }
     let top_title = s(&header, "songsTitle");
     let avatar = ST.with(|st| {
         let mut st = st.borrow_mut();
-        st.raw = page["sections"].as_array().cloned().unwrap_or_default();
+        st.raw = sections;
         st.top_title = top_title.clone();
         st.avatar.clone()
     });
@@ -282,7 +317,10 @@ fn show_artist(w: &AppWindow, page: Value) {
     let channel = header["channelId"].as_str().unwrap_or("").to_string();
     b.set_name(name.as_str().into());
     b.set_meta(meta.join(" • ").into());
-    b.set_about(s(&header, "description").into());
+    let about = s(&header, "description");
+    let lead: Vec<&str> = about.lines().filter(|l| !l.trim().is_empty()).collect();
+    b.set_about_lead(lead.join("\n").into());
+    b.set_about(about.into());
     b.set_can_play(header["songsId"].is_string() || !top.is_empty());
     b.set_radio(header["radioId"].is_string());
     b.set_channel(!channel.is_empty());
@@ -294,28 +332,32 @@ fn show_artist(w: &AppWindow, page: Value) {
     b.set_concerts(!channel.is_empty() && !s(&header, "name").is_empty());
     b.set_top_title(top_title.as_str().into());
     b.set_show_all(header["songsId"].is_string());
-    let has_avatar = ["cover", "coverLarge", "coverSmall"]
-        .iter()
-        .any(|k| !s(&avatar, k).is_empty());
-    b.set_has_avatar(has_avatar);
+    b.set_has_avatar(has_cover(&avatar));
     set_top(top);
     let banner = s(&header, "banner");
-    ST.with(|st| st.borrow_mut().header = header);
+    let old_banner = ST.with(|st| s(&std::mem::replace(&mut st.borrow_mut().header, header), "banner"));
     sync_pin(w);
     set_shelves(sections);
     set_state(w, 1);
+    if again.is_some() {
+        for i in 0..SECTIONS.with(|m| m.row_count()) {
+            refresh(w, i);
+        }
+    }
     let scale = w.window().scale_factor();
     let seq = ST.with(|st| st.borrow().seq);
-    if has_avatar {
-        fetch_avatar(&avatar, (clamp_av(w) * scale).round() as u32, seq);
-    }
     fetch_top_covers((44.0 * scale).round() as u32, seq);
-    if !banner.is_empty() {
+    if !banner.is_empty() && banner != old_banner {
         fetch_banner(banner, seq);
     }
 }
 
-// .artist-hero-avatar: clamp(72px, 9vw, 120px)
+// kafelek wykonawcy z „Ostatnio słuchane” (`video`) niesie okładkę utworu, nie jego zdjęcie
+fn has_cover(card: &Value) -> bool {
+    card["video"].is_null() && ["cover", "coverLarge", "coverSmall"].iter().any(|k| !s(card, k).is_empty())
+}
+
+// clamp(72px, 9vw, 120px)
 fn clamp_av(w: &AppWindow) -> f32 {
     let vw = w
         .window()
@@ -329,20 +371,20 @@ fn fetch_avatar(avatar: &Value, px: u32, seq: u64) {
     let url = covers::url(avatar, Size::Big);
     zp::rt::spawn(async move {
         let bytes = cover_cache::get(covers::cache_px(px), url).await.ok();
-        let fitted = move || {
-            let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
-            fit.unwrap_or_else(|| covers::stub(px, px))
-        };
-        let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
-            return;
-        };
+        let fit = zp::rt::heavy(move || bytes.and_then(|b| covers::fit(&b, px, px, 1.0))).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;
             }
             with_window(|w| {
                 let b = w.global::<Browse>();
-                b.set_avatar(Image::from_rgb8(buf));
+                let img = match fit.ok().flatten() {
+                    Some(buf) => buf,
+                    // zdjęcie z karty jest lepsze niż zastępcza nuta
+                    None if b.get_avatar_loaded() => return,
+                    None => covers::stub(px, px),
+                };
+                b.set_avatar(Image::from_rgb8(img));
                 b.set_avatar_loaded(true);
             });
         });
@@ -369,7 +411,7 @@ fn fetch_top_covers(px: u32, seq: u64) {
                 let fit = bytes.and_then(|b| covers::fit(&b, px, px, 1.0));
                 fit.unwrap_or_else(|| covers::stub(px, px))
             };
-            let Ok(buf) = zp::rt::spawn_blocking(fitted).await else {
+            let Ok(buf) = zp::rt::heavy(fitted).await else {
                 return;
             };
             let _ = slint::invoke_from_event_loop(move || {
@@ -404,7 +446,7 @@ fn fetch_banner(url: String, seq: u64) {
     });
 }
 
-/// object-fit: cover z object-position: center 30% w pikselach karty; zmiana rozmiaru liczy kadr od nowa.
+/// Kadr wypełnia kartę, w pionie od 30% wysokości zdjęcia; zmiana rozmiaru liczy go od nowa.
 fn fit_banner(w: &AppWindow) {
     let scale = w.window().scale_factor();
     let (bytes, (hw, hh), seq) = ST.with(|st| {
@@ -419,7 +461,7 @@ fn fit_banner(w: &AppWindow) {
     let bytes = (*bytes).clone();
     zp::rt::spawn(async move {
         let job = move || banner_pixels(&bytes, pw, ph);
-        let Ok(Some(buf)) = zp::rt::spawn_blocking(job).await else {
+        let Ok(Some(buf)) = zp::rt::heavy(job).await else {
             return;
         };
         let _ = slint::invoke_from_event_loop(move || {
@@ -449,8 +491,7 @@ fn banner_pixels(
     let cw = ((w as f32 / k).round() as u32).clamp(1, iw);
     let ch = ((h as f32 / k).round() as u32).clamp(1, ih);
     let y = ((ih - ch) as f32 * 0.3).round() as u32;
-    let crop = image::imageops::crop_imm(&img, (iw - cw) / 2, y, cw, ch).to_image();
-    let out = image::imageops::resize(&crop, w, h, image::imageops::FilterType::Triangle);
+    let out = cover_cache::scaled(&img, ((iw - cw) / 2, y, cw, ch), w, h);
     Some(slint::SharedPixelBuffer::clone_from_slice(
         out.as_raw(),
         w,
@@ -527,6 +568,7 @@ fn section_of(s: &ShelfData) -> Section {
 fn card_of(t: &Value, cover: Option<Image>, video: bool) -> Card {
     let kind = t["type"].as_str().unwrap_or("");
     Card {
+        id: t["id"].as_str().unwrap_or("").into(),
         title: t["title"].as_str().unwrap_or("").into(),
         sub: crate::home::sub_of(t).into(),
         explicit: t["explicit"].as_bool().unwrap_or(false),
@@ -591,15 +633,15 @@ fn refresh(w: &AppWindow, i: usize) {
         }
         let mut cover = |t: &Value| {
             let key = cover_key(s, t, scale);
-            let img = covers.get(&key).cloned();
-            if img.is_none() {
+            let img = covers::sized(covers, &key);
+            if !covers.contains_key(&key) {
                 wanted.push(key);
             }
             img
         };
         if s.list {
             let songs = s.items[shown(s)].iter().map(|t| crate::explore::item_of(t, cover(t)));
-            s.songs.set_vec(songs.collect::<Vec<_>>());
+            crate::explore::put(&s.songs, songs.collect());
             return Some(section_of(s));
         }
         let cards: Vec<Card> = s.items[shown(s)].iter().map(|t| card_of(t, cover(t), s.video)).collect();
@@ -614,7 +656,7 @@ fn refresh(w: &AppWindow, i: usize) {
                 .collect();
             s.rows.set_vec(rows);
         } else {
-            s.page.set_vec(cards);
+            crate::explore::put(&s.page, cards);
         }
         Some(section_of(s))
     });
@@ -639,7 +681,7 @@ fn prune(scale: f32) {
             .iter()
             .flat_map(|s| s.items[shown(s)].iter().map(|t| cover_key(s, t, scale)))
             .collect();
-        st.covers.retain(|k, _| keep.contains(k));
+        covers::keep(&mut st.covers, &keep);
     });
 }
 
@@ -659,7 +701,7 @@ fn fetch_cover(key: CoverKey) {
             let fit = bytes.and_then(|b| covers::fit(&b, cw, ch, zoom as f32 / 100.0));
             fit.unwrap_or_else(|| covers::stub(cw, ch))
         };
-        let buf = zp::rt::spawn_blocking(fitted).await.ok();
+        let buf = zp::rt::heavy(fitted).await.ok();
         let _ = slint::invoke_from_event_loop(move || {
             let live = ST.with(|st| {
                 let mut st = st.borrow_mut();
@@ -674,7 +716,12 @@ fn fetch_cover(key: CoverKey) {
                     .covers
                     .insert(key.clone(), Image::from_rgb8(buf))
             });
-            with_window(|w| place(w, &key));
+            with_window(|w| {
+                place(w, &key);
+                if ST.with(|st| st.borrow().pending.is_empty()) {
+                    prune(w.window().scale_factor());
+                }
+            });
         });
     });
 }
@@ -737,8 +784,7 @@ fn on_page(i: usize, delta: i32) {
             return false;
         };
         let (total, per) = s.steps();
-        let max = total.saturating_sub(per);
-        let next = (s.start as i64 + delta as i64).clamp(0, max as i64) as usize;
+        let next = crate::rows::turn(s.start, delta, per, total);
         if next == s.start {
             return false;
         }
@@ -759,7 +805,6 @@ pub fn track_at(i: usize, j: usize) -> Option<Value> {
         let s = st.shelves.get(i)?;
         s.items.get(s.at(j)).cloned()
     })
-    .filter(crate::trackmenu::is_track)
 }
 
 pub fn top_at(i: usize) -> Option<Value> {
@@ -777,13 +822,13 @@ fn on_open(i: usize, j: usize, play: bool) {
     }
 }
 
-/// openShelfMore: „Więcej” prowadzi do nastrojów, do playlisty (VL…) albo do kolejnej strony browse.
+/// „Więcej” prowadzi do nastrojów, do playlisty (VL…) albo do kolejnej strony browse.
 pub fn shelf_more(title: &str, more: &Value) {
     let Some(id) = more["browseId"].as_str() else {
         return;
     };
     if id == "FEmusic_moods_and_genres" {
-        with_window(|w| w.global::<Nav>().invoke_go("moods_genres".into()));
+        with_window(|w| w.global::<Nav>().invoke_go("moods-genres".into()));
         return;
     }
     let list = id.starts_with("VL");
@@ -825,7 +870,7 @@ fn artist_play(mode: &str) {
     crate::play::artist_from(&avatar, &header, &sections, mode);
 }
 
-/// showArtistSongs: „Pokaż wszystkie” otwiera listę utworów wykonawcy jako kolekcję.
+/// „Pokaż wszystkie” otwiera listę utworów wykonawcy jako kolekcję.
 fn all_songs() {
     let (header, avatar) = ST.with(|st| {
         let st = st.borrow();
@@ -852,7 +897,7 @@ fn open_top(i: usize, toggle: bool) {
         Some((st.top.get(i)?.clone(), st.top.clone(), st.top_title.clone()))
     });
     if let Some((t, list, title)) = picked {
-        crate::play::item(&t, &list, &title, false);
+        crate::play::row(&t, &list, &title, false);
     }
 }
 
@@ -910,7 +955,7 @@ fn concerts() {
     }
     let url = format!("https://www.songkick.com/search?type=initial&query={q}");
     if let Err(e) = open::that_detached(url) {
-        zp::diag::warn(format!("[native] concerts: {e}"));
+        zp::diag::warn(format!("[app] concerts: {e}"));
     }
 }
 
@@ -932,7 +977,10 @@ pub fn install(w: &AppWindow) {
     b.on_radio_many(|| with_window(|w| crate::artist_radio::open(w, vec![artist_card()])));
     b.on_copy_link(|| {
         let id = ST.with(|st| st.borrow().id.clone());
-        crate::collection::copy_link(&format!("https://music.youtube.com/channel/{id}"));
+        crate::collection::copy_link(&match id.strip_prefix("spotify:artist:") {
+            Some(a) => format!("https://open.spotify.com/artist/{a}"),
+            None => format!("https://music.youtube.com/channel/{id}"),
+        });
     });
     b.on_retry(|| {
         with_window(|w| {

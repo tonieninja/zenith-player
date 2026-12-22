@@ -1,10 +1,16 @@
-// Klocki stron z półkami: FeedCarousel.tsx, MoodChips, yt-card i przewijana treść .content-scrollable.
+// Klocki stron z półkami: karty, karuzele i przyciski nastrojów.
 import { Theme } from "theme.slint";
+import { KeyArea, Press } from "press.slint";
+import { RowPress, Rows } from "rows.slint";
+import { Fly } from "fly.slint";
 import { Tr } from "shell.slint";
 import { Now } from "player.slint";
 import { SkinButton, Wall, Bevel } from "skin.slint";
+import { Spinner } from "spinner.slint";
+import { WithTip } from "tip.slint";
 
 export struct Card {
+    id: string,
     title: string,
     sub: string,
     explicit: bool,
@@ -33,11 +39,18 @@ export global Ease {
     public pure function out-expo(p: float) -> float {
         return p >= 1 ? 1 : 1 - pow(2, -10 * p);
     }
-    // pageSizeFor z useResponsivePageSize.ts
     public pure function page-size(width: length, card: length, most: int, least: int, ideal: length) -> int {
         let fit = floor(width / card);
         let cap = max(most, floor(width / ideal));
         return max(least, min(cap, fit == 0 ? least : fit));
+    }
+    // o tyle tytuł półki stoi nad dolną krawędzią przycisków 32 px, żeby jego środek leżał na ich środku
+    public pure function head-gap(size: length) -> length {
+        return max(0px, floor((32px - Theme.lh(size)) / 2px) * 1px);
+    }
+    // karty wchodzą po kolei od strony, w którą jedzie półka, najwyżej w pięciu krokach
+    public pure function step(index: int, count: int, dir: int) -> duration {
+        return min(dir < 0 ? count - 1 - index : index, 5) * 20ms;
     }
 }
 
@@ -48,23 +61,24 @@ export component Icon inherits Image {
     image-fit: contain;
 }
 
-// fadeSlideUp: 16 px w górę i krycie od 0, raz po pojawieniu się
+// 16 px w górę i krycie od 0, raz po pojawieniu się
 export component Appear inherits Rectangle {
     in property <duration> length: 400ms;
-    property <duration> t0;
-    property <bool> running: true;
-    init => { t0 = animation-tick(); }
-    property <float> p: running ? clamp((animation-tick() - t0) / length, 0, 1) : 1;
-    // ease-standard ~ ease-out
-    out property <float> e: 1 - pow(1 - p, 3);
-    Timer {
-        interval: root.length;
-        running: root.running;
-        triggered => { root.running = false; }
-    }
+    out property <float> e;
+    // strona otwarta zasłoną wjeżdża cała, więc jej części nie wchodzą drugi raz
+    animate e { duration: Theme.entering ? 0ms : Theme.dur(root.length); easing: cubic-bezier(0.33, 1, 0.68, 1); }
+    init => { root.e = 1; }
 }
 
-// .explicit-badge: 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
+// okładka wczytana po stronie rozjaśnia się, zamiast wskakiwać; gotowa przy zmianie strony stoi od razu
+export component FadeImage inherits Image {
+    in property <bool> ready;
+    property <float> o;
+    opacity: o;
+    animate o { duration: Theme.entering || ready ? 0ms : Theme.dur(200ms); easing: Theme.ease-out; }
+    init => { root.o = 1; }
+}
+// 1,6 em szerokości, litera 0,75 em w ramce koloru tekstu
 export component Badge inherits Rectangle {
     in property <length> em;
     in property <color> tint;
@@ -87,7 +101,7 @@ export component Chip inherits Rectangle {
     in property <string> text;
     in property <bool> active;
     in property <bool> more;
-    // .radio-chips .mood-chip: 12 px i padding 6/12; `busy` to kręcąca się ikona przed napisem
+    // `busy` to kręcąca się ikona przed napisem
     in property <bool> small;
     in property <bool> busy;
     callback clicked();
@@ -102,21 +116,22 @@ export component Chip inherits Rectangle {
     width: label.preferred-width + (small ? 24px : 32px) + 2px + (more ? 4px + 14px : 0) + (busy ? 13px + 6px : 0);
     // translateY(-2px) na hover; korzeń stoi w układzie, więc rusza się wnętrze
     face := Rectangle {
-        property <length> lift: root.hover && !root.more && Theme.lifts ? -2px : 0;
-        animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        property <length> lift: root.hover && !ta.pressed && !root.more && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
         y: lift;
         border-radius: 10px * Theme.round;
         background: Theme.face(root.active ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
                 : root.more ? transparent
                 : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
                 : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.face(root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08));
-        animate border-color { duration: 200ms; }
+        animate border-color { duration: Theme.dur(200ms); }
         drop-shadow-offset-y: root.active || root.hover ? 6px : 0;
         drop-shadow-blur: root.active ? 20px : root.hover ? 16px : 0;
         drop-shadow-color: #000000.with-alpha((root.active ? 0.4 : root.hover ? 0.3 : 0) * (Theme.skin == "" ? Theme.shade : 0));
-        // skórki: także „Nastroje i gatunki” dostaje tło przycisku (:is(.mood-chip) wygrywa z .mood-chip-more)
+        // skórki: także „Nastroje i gatunki” dostaje tło przycisku
         SkinButton {
             hover: root.hover;
             on: root.active;
@@ -136,14 +151,14 @@ export component Chip inherits Rectangle {
             font-size: root.fs;
             font-weight: Theme.fw-semi;
             color: Theme.btn-ink(root.active ? Theme.on-primary : root.more ? Theme.text-muted : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.active);
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
             vertical-alignment: center;
         }
-        if root.busy: Icon {
+        if root.busy: Spinner {
             x: 13px;
             y: (parent.height - self.height) / 2;
             size: 13px;
-            source: @image-url("icons/loader-circle.svg");
-            colorize: label.color;
+            tone: label.color;
         }
         if root.more: Icon {
             x: label.x + label.preferred-width + 4px;
@@ -153,7 +168,7 @@ export component Chip inherits Rectangle {
             colorize: Theme.btn-ink(Theme.text-muted, false);
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -169,8 +184,8 @@ export component Arrow inherits Rectangle {
     callback clicked();
     property <bool> hover: ta.has-hover && enabled;
     // transform: scale(1.12) na hover; renderer nie skaluje, więc rośnie samo kółko wokół środka
-    property <float> s: hover && Theme.lifts ? 1.12 : 1;
-    animate s { duration: Theme.dur(150ms); }
+    property <float> s: hover && Theme.lifts ? (ta.pressed ? 0.96 : 1.12) : 1;
+    animate s { duration: Theme.dur(150ms); easing: Theme.ease-spring; }
     width: 32px;
     height: 32px;
     opacity: enabled ? 1 : 0.22;
@@ -183,7 +198,7 @@ export component Arrow inherits Rectangle {
         border-width: 1px;
         border-color: Theme.face(root.hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
         background: Theme.face(root.hover ? Theme.ink-a(0.16) : Theme.ink-a(0.07));
-        animate background, border-color { duration: 150ms; }
+        animate background, border-color { duration: Theme.dur(150ms); }
         SkinButton {
             hover: root.hover;
             pressed: ta.pressed;
@@ -197,7 +212,7 @@ export component Arrow inherits Rectangle {
             colorize: root.tint;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
@@ -205,14 +220,20 @@ export component Arrow inherits Rectangle {
         accessible-action-default => { root.clicked(); }
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.tip;
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// pasek .yt-card: miniatura, tytuł i podpis po dwie linie
+// karta: miniatura, tytuł i podpis po dwie linie
 export component CardView inherits Rectangle {
     in property <Card> card;
     in property <length> thumb;
     in property <bool> video;
     in property <int> index;
+    // kart w rzędzie, dla czytnika
+    in property <int> count;
     in property <int> epoch;
     in property <int> dir;
     callback clicked(bool);
@@ -221,14 +242,18 @@ export component CardView inherits Rectangle {
     property <length> thumb-h: video && card.wide ? thumb * 9 / 16 : thumb;
     property <length> title-line: 13px * 1.35;
     property <length> sub-line: 12px * 1.35;
-    // wejście po zmianie strony: enterFromRight/Left 0,34 s z opóźnieniem jak .yt-anim > :nth-child
-    property <duration> delay: index <= 9 ? index * 40ms : 360ms + (index - 9) * 20ms;
+    // wejście po zmianie strony: 0,34 s z opóźnieniem rosnącym z numerem karty
+    property <duration> delay: Ease.step(index, count, dir);
     property <duration> t0;
     property <bool> sliding;
     property <float> p: sliding ? clamp((animation-tick() - t0 - delay) / 340ms, 0, 1) : 1;
     property <float> e: Ease.out-expo(p);
+    // karta utworzona z gotową okładką, np. po zmianie liczby kolumn, nie rozjaśnia jej drugi raz
+    property <bool> ready;
+    init => { ready = card.has-cover; }
     changed epoch => {
-        if dir != 0 {
+        ready = false;
+        if dir != 0 && !Theme.still {
             t0 = animation-tick();
             sliding = true;
         }
@@ -244,14 +269,14 @@ export component CardView inherits Rectangle {
     // translateX(±36px) dla wjeżdżającej karty
     property <length> slide: dir * 36px * (1 - e);
     border-radius: 10px * Theme.round;
-    background: hover ? Theme.ink-a(0.065) : transparent;
-    animate background { duration: 180ms; }
+    background: hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.065) : transparent;
+    animate background { duration: Theme.dur(180ms); }
     box := Rectangle {
         x: 10px + root.slide;
         y: 10px;
         width: root.thumb;
         height: root.thumb-h;
-        // skórki coral, fjord i pixel nadpisują promień także okładkom wykonawców (.yt-card-artist przegrywa)
+        // skórki coral, fjord i pixel nadpisują promień także okładkom wykonawców
         property <string> skin: Theme.skin;
         border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : root.card.round ? self.width / 2 : 8px * Theme.round;
         background: Theme.ink-a(0.09);
@@ -259,10 +284,11 @@ export component CardView inherits Rectangle {
         drop-shadow-blur: skin == "fjord" ? 6px : 18px;
         drop-shadow-color: #000000.with-alpha((skin == "fjord" ? 0.26 : skin == "" ? 0.5 : 0) * Theme.shade);
         clip: true;
-        // .yt-card-img: hover scale(1.07); teledysk w półce mieszanej powiększony 1,34, żeby zgubić pasy
-        property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? 1.07 : 1);
-        animate zoom { duration: 380ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
-        if root.card.has-cover: Image {
+        // hover scale(1.07), pod wciśnięciem mniej; teledysk w półce mieszanej powiększony 1,34, żeby zgubić pasy
+        property <float> zoom: (root.card.wide && !root.video ? 1.34 : 1) * (root.hover ? (ta.pressed ? 1.02 : 1.07) : 1);
+        animate zoom { duration: Theme.dur(ta.pressed ? 200ms : 380ms); easing: Theme.ease-spring; }
+        if root.card.has-cover: FadeImage {
+            ready: root.ready;
             source: root.card.cover;
             width: parent.width * parent.zoom;
             height: parent.height * parent.zoom;
@@ -270,36 +296,35 @@ export component CardView inherits Rectangle {
             y: (parent.height - self.height) / 2;
             image-fit: ImageFit.cover;
         }
-        // .yt-card-overlay: przyciemnienie od dołu i przycisk odtwarzania
-        Rectangle {
+        // przyciemnienie od dołu i przycisk odtwarzania
+        veil := Rectangle {
             opacity: root.hover ? 1 : 0;
-            animate opacity { duration: 220ms; }
+            animate opacity { duration: Theme.dur(220ms); }
             background: root.card.round ? #00000059 : @linear-gradient(0deg, #000000b3 0%, #00000000 50%);
-            property <float> s: root.hover ? 1 : 0.85;
+            // środek kółka jest stały, więc trafienie w nie nie zależy od jego chwilowego rozmiaru
+            property <length> cx: root.card.round ? self.width / 2 : self.width - 31px;
+            property <length> cy: root.card.round ? self.height / 2 : self.height - 31px;
+            property <float> s: !root.hover ? 0.85 : !ta.on-play ? 1 : ta.pressed ? 0.94 : 1.08;
             property <length> lift: root.hover ? 0 : 10px;
-            animate s, lift { duration: 260ms; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+            animate s, lift { duration: Theme.dur(260ms); easing: Theme.ease-spring; }
             play := Rectangle {
                 width: 42px * parent.s;
                 height: self.width;
-                x: root.card.round ? (parent.width - self.width) / 2 : parent.width - 10px - 21px - self.width / 2;
-                y: root.card.round ? (parent.height - self.height) / 2 : parent.height - 10px - 21px - self.height / 2 + parent.lift;
-                // .yt-card-play-btn: fjord na akcencie, pixel płytka z krawędzią 3D
+                x: parent.cx - self.width / 2;
+                y: parent.cy - self.height / 2 + (root.card.round ? 0 : parent.lift);
+                // fjord na akcencie, pixel płytka z krawędzią 3D
                 border-radius: Theme.skin == "pixel" ? 0 : self.width / 2;
                 background: Theme.skin == "fjord" ? Theme.accent-1 : #ffffff;
-                drop-shadow-offset-y: root.hover ? 10px : 6px;
-                drop-shadow-blur: root.hover ? 28px : 20px;
-                drop-shadow-color: Theme.skin == "fjord" || Theme.skin == "pixel" ? transparent : root.hover ? #0000008c : #000000a6;
-                if Theme.skin == "pixel": SkinButton { pressed: play-ta.pressed; }
+                drop-shadow-offset-y: 10px;
+                drop-shadow-blur: 28px;
+                drop-shadow-color: Theme.skin == "fjord" || Theme.skin == "pixel" ? transparent : #0000008c;
+                if Theme.skin == "pixel": SkinButton { pressed: ta.pressed && ta.on-play; }
                 Icon {
                     x: (parent.width - self.width) / 2 + 1px;
                     y: (parent.height - self.height) / 2;
                     size: 22px * parent.width / 42px;
                     source: @image-url("icons/play-fill.svg");
                     colorize: Theme.skin == "fjord" ? Theme.on-accent : Theme.skin == "pixel" ? Theme.text-primary : #07070b;
-                }
-                play-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.clicked(true); }
                 }
             }
         }
@@ -323,7 +348,7 @@ export component CardView inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
     }
-    // shortcut: plakietka przesuwa cały podpis, a w CSS druga linia zaczyna się od lewej; rzadkie przy dwóch liniach
+    // plakietka przesuwa też drugą linię podpisu; rzadkie, bo mało który podpis ma dwie
     if root.card.explicit: Badge {
         x: 12px + root.slide;
         y: sub.y + (root.sub-line - self.height) / 2;
@@ -343,14 +368,57 @@ export component CardView inherits Rectangle {
         wrap: word-wrap;
         overflow: elide;
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    ta := RowPress {
+        label: root.card.title + (root.card.sub == "" ? "" : ", " + root.card.sub);
+        radius: root.border-radius;
+        index: root.index;
+        song: root.card.id;
+        count: root.count;
+        enter => { root.clicked(false); }
+        menu(x, y) => { root.menu(x, y); }
+        // kółko leży pod tym obszarem, więc trafienie w nie liczy się z położenia kursora
+        property <bool> on-play: root.hover && abs(self.mouse-x - 10px - veil.cx) <= 21px && abs(self.mouse-y - 10px - veil.cy) <= 21px;
+        clicked => {
+            if root.card.has-cover && !self.on-play {
+                Fly.take(root.card.cover, box.absolute-position.x, box.absolute-position.y, box.width, box.height, "collection:");
+            }
+            root.clicked(self.on-play);
+        }
+    }
+}
+
+// Przewijanie półki w bok gładzikiem albo kółkiem z Shiftem; leży pod kartami i oddaje stronie ruch w pionie.
+export component Swipe inherits TouchArea {
+    in property <Shelf> shelf;
+    callback turn(int);
+    property <length> way;
+    // bezwład gładzika trwa dłużej niż ruch palców, więc jedno machnięcie to jedna strona
+    property <bool> spent;
+    quiet := Timer {
+        interval: 160ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.way = 0;
+            root.spent = false;
+        }
+    }
+    scroll-event(e) => {
+        let dx = e.modifiers.shift && e.delta-x == 0 ? e.delta-y : e.delta-x;
+        let dy = e.modifiers.shift && e.delta-x == 0 ? 0px : e.delta-y;
+        if abs(dx) <= abs(dy) || !(root.shelf.can-prev || root.shelf.can-next) {
+            return reject;
+        }
+        quiet.running = true;
+        quiet.restart();
+        root.way += dx;
+        if !root.spent && abs(root.way) >= 40px {
+            root.spent = true;
+            if root.way < 0 ? root.shelf.can-next : root.shelf.can-prev {
+                root.turn(root.way < 0 ? 1 : -1);
             }
         }
-        clicked => { root.clicked(false); }
+        accept
     }
 }
 
@@ -367,9 +435,10 @@ export component ShelfView inherits Rectangle {
     in property <int> index;
     in property <length> gutter;
     in property <length> vw;
-    // .yt-scroll-track: --card-w z liczby kolumn, a nie z liczby kart
+    // szerokość karty z liczby kolumn, a nie z liczby kart
     property <int> cols: shelf.video ? Ease.page-size(root.width, 260px, 5, 2, 300px) : Ease.page-size(root.width, 176px, 8, 2, 210px);
-    property <length> card-w: (root.width - 2 * (gutter - 10px)) / cols;
+    // całe piksele, bo okładka większa albo mniejsza o ułamek jest skalowana w każdej klatce i traci ostrość
+    property <length> card-w: floor((root.width - 2 * (gutter - 10px)) / cols / 1phx) * 1phx;
     property <length> card-max: shelf.video ? 320px : 100000px;
     property <length> thumb: min(card-w, card-max) - 20px;
     property <bool> hover: hover-area.has-hover;
@@ -377,11 +446,14 @@ export component ShelfView inherits Rectangle {
     changed cols => { root.layout(index, cols, thumb); }
     changed thumb => { root.layout(index, cols, thumb); }
     property <length> title-size: clamp(vw * 1.6%, 18px, 22px);
-    // pusty .yt-section-arrows nie ma wysokości, więc 32 px liczy się tylko z przyciskami
+    // bez strzałek nagłówek nie ma ich wysokości, więc 32 px liczy się tylko z przyciskami
     property <bool> has-right: shelf.more || shelf.can-prev || shelf.can-next || can-hide;
     property <length> head-h: max(heading.preferred-height, has-right ? 32px : 0);
     height: 22px + head-h + 12px + 2px + track.preferred-height + 16px + 36px;
-    hover-area := TouchArea { }
+    hover-area := Swipe {
+        shelf: root.shelf;
+        turn(d) => { root.page(root.index, d); }
+    }
     ap := Appear { }
     opacity: ap.e;
     property <length> rise: (1 - ap.e) * 16px;
@@ -390,7 +462,7 @@ export component ShelfView inherits Rectangle {
     heading := VerticalLayout {
         visible: root.near;
         x: root.gutter;
-        y: root.rise + 22px + root.head-h - self.preferred-height;
+        y: root.rise + 22px + root.head-h - self.preferred-height - (root.has-right ? Ease.head-gap(root.title-size) : 0);
         width: min(self.preferred-width, root.width - 2 * root.gutter - arrows.width - 10px);
         height: self.preferred-height;
         spacing: 2px;
@@ -409,7 +481,7 @@ export component ShelfView inherits Rectangle {
             letter-spacing: -0.4px;
             color: Theme.text-primary;
             overflow: elide;
-            // .yt-section-title-link:hover: podkreślenie 4 px pod linią bazową
+            // podkreślenie 4 px pod linią bazową
             Rectangle {
                 visible: root.shelf.more && title-ta.has-hover;
                 y: Math.round(root.title-size / 1px * 2210 / 2048) * 1px + 4px;
@@ -437,13 +509,14 @@ export component ShelfView inherits Rectangle {
             border-radius: self.height / 2;
             border-width: 1px;
             border-color: Theme.face(more-ta.has-hover ? Theme.ink-a(0.35) : Theme.ink-a(0.18));
-            background: Theme.face(more-ta.has-hover ? Theme.ink-a(0.1) : transparent);
+            background: Theme.face(more-ta.has-hover ? Theme.ink-a(more-ta.pressed ? 0.18 : 0.1) : transparent);
+            animate background, border-color { duration: Theme.dur(150ms); }
             SkinButton {
                 hover: more-ta.has-hover;
                 pressed: more-ta.pressed;
                 radius: parent.border-radius;
             }
-            // coral: .yt-section-more w kolorze akcentu i grubości 600
+            // coral: „Więcej” w kolorze akcentu i grubości 600
             more-label := Text {
                 text: Tr.get("more", Tr.rev);
                 font-size: 13px;
@@ -452,20 +525,21 @@ export component ShelfView inherits Rectangle {
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
-            more-ta := TouchArea {
-                mouse-cursor: pointer;
+            more-ta := Press {
+                label: more-label.text + ", " + root.shelf.title;
+                radius: parent.border-radius;
                 clicked => { root.more-of(root.index); }
             }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
             icon: Theme.chev-back;
-            tip: Tr.get("previousTrack", Tr.rev);
+            tip: Tr.get("back", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.page(root.index, -1); }
         }
         if root.shelf.can-prev || root.shelf.can-next: Arrow {
             icon: Theme.chev-next;
-            tip: Tr.get("nextTrack", Tr.rev);
+            tip: Tr.get("navForward", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.page(root.index, 1); }
         }
@@ -476,6 +550,7 @@ export component ShelfView inherits Rectangle {
             tint: Theme.text-muted;
             // ukrywanie to rzadka czynność, więc przycisk widać dopiero nad półką
             opacity: root.hover ? 1 : 0;
+            animate opacity { duration: Theme.dur(150ms); }
             clicked => { root.hide(root.index); }
         }
     }
@@ -495,6 +570,7 @@ export component ShelfView inherits Rectangle {
                 thumb: root.thumb;
                 video: root.shelf.video;
                 index: i;
+                count: root.shelf.page.length;
                 epoch: root.shelf.epoch;
                 dir: root.shelf.dir;
                 clicked(play) => { root.open(root.index, i, play); }
@@ -504,7 +580,15 @@ export component ShelfView inherits Rectangle {
     }
 }
 
-// .content-scrollable z LoadMoreSentinel: pas 8 px na pasek przewijania, doczytywanie przed końcem treści
+// Miejsce na stronie: shell.rs zapisuje `y` przy wyjściu, a przy „Wstecz” i „Dalej” oddaje je w `want`.
+export global Pages {
+    in-out property <length> y;
+    // czeka, aż wczyta się treść, na której to miejsce istnieje
+    in-out property <length> want;
+    in property <int> top-rev;
+}
+
+// pas 8 px na pasek przewijania, doczytywanie przed końcem treści
 export component PageScroll inherits Rectangle {
     in property <length> vw;
     // 0: koniec, 1: jest dalej, 2: wczytuje, 3: błąd
@@ -519,11 +603,22 @@ export component PageScroll inherits Rectangle {
     out property <length> view-h: fl.height;
     public function to-top() {
         fl.content-y = 0;
+        root.settle();
     }
+    function settle() {
+        if Pages.want > 0 && fl.content-height - fl.height >= Pages.want {
+            let y = Pages.want;
+            Pages.want = 0;
+            fl.content-y = -y;
+        }
+    }
+    property <int> top-rev: Pages.top-rev;
+    changed top-rev => { fl.content-y = 0; }
+    init => { Pages.y = 0; }
     public function scroll-to(y: length) {
         fl.content-y = max(fl.height - fl.content-height, min(0, -y));
     }
-    // jak IntersectionObserver sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
+    // sprawdza też po dojściu treści i nowym tokenie, nie tylko przy przewijaniu
     function near-end() {
         if root.more == 1 && -fl.content-y + 2 * fl.height > fl.content-height {
             root.load-more();
@@ -533,7 +628,7 @@ export component PageScroll inherits Rectangle {
     fl := Flickable {
         width: root.width;
         height: root.height;
-        // w przeglądarce przeciąganie myszą nie przewija, a wciśnięcie trafia od razu w element
+        // przeciąganie myszą nie przewija, a wciśnięcie trafia od razu w element
         mouse-drag-pan-enabled: false;
         content-width: root.width;
         content-height: col.preferred-height;
@@ -559,24 +654,36 @@ export component PageScroll inherits Rectangle {
                     y: 0;
                     width: retry.preferred-width + 40px;
                     height: 40px;
-                    border-radius: self.height / 2;
-                    background: Theme.accent-fill;
+                    border-radius: min(Theme.pill, self.height / 2);
+                    background: retry-ta.has-hover ? Theme.accent-fill.brighter(12%) : Theme.accent-fill;
+                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     retry := Text {
                         text: Tr.get("retry", Tr.rev);
-                        color: Theme.on-accent;
+                        color: #ffffff;
                         font-weight: Theme.fw-bold;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
-                    TouchArea {
-                        mouse-cursor: pointer;
+                    retry-ta := Press {
+                        label: retry.text;
+                        radius: parent.border-radius;
                         clicked => { root.load-more(); }
                     }
                 }
             }
         }
-        changed content-y => { root.near-end(); }
-        changed content-height => { root.near-end(); }
+        changed content-y => {
+            Pages.y = -self.content-y;
+            // ktoś już sam przewija, więc nie wraca się do starego miejsca
+            if self.content-y != 0 {
+                Pages.want = 0;
+            }
+            root.near-end();
+        }
+        changed content-height => {
+            root.settle();
+            root.near-end();
+        }
     }
     // ::-webkit-scrollbar: 8 px, kciuk 4 px w środku, ink 14% (28% na hover)
     if fl.content-height > fl.height: Rectangle {
@@ -587,6 +694,7 @@ export component PageScroll inherits Rectangle {
         y: 2px + (fl.height - 4px - self.height) * (-fl.content-y / (fl.content-height - fl.height));
         border-radius: 2px;
         background: bar-ta.has-hover ? Theme.ink-a(0.28) : Theme.ink-a(0.14);
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         bar-ta := TouchArea {
             x: -2px;
             width: 8px;
@@ -605,23 +713,28 @@ export component PageScroll inherits Rectangle {
     }
 }
 
-// .feed-hero-play: pigułka z gradientem akcentu, na hover unosi się o 2 px ze sprężyną
+// pigułka z gradientem akcentu, na hover unosi się o 2 px ze sprężyną
 export component PlayPill inherits Rectangle {
+    // na zawsze ciemnym banerze akcent z ciemnego motywu
+    in property <bool> on-dark;
     in property <image> icon: @image-url("icons/play-fill.svg");
     in property <string> text;
+    // utwór, od którego zacznie grać
+    in property <string> song;
     callback clicked();
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     width: label.preferred-width + 20px + 10px + 56px;
     height: max(20px, label.preferred-height) + 24px;
-    // .feed-hero-play skórek: coral 8 px na --accent-fill, fjord 4 px na akcencie, pixel płytka, contrast na primary
+    // skórki: coral 8 px na --accent-fill, fjord 4 px na akcencie, pixel płytka, contrast na primary
     property <string> skin: Theme.skin;
     property <color> ink: skin == "coral" ? #ffffff : skin == "pixel" ? Theme.text-primary : skin == "contrast" ? Theme.on-primary
-        : Theme.on-accent;
+        : skin == "fjord" && !Theme.dark ? #ffffff : on-dark ? Theme.night.on-accent : Theme.on-accent;
     Rectangle {
         y: root.lift;
         border-radius: skin == "coral" ? 8px : skin == "fjord" ? 4px : skin == "pixel" ? 0 : self.height / 2;
-        background: @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
+        background: root.on-dark ? @linear-gradient(135deg, Theme.night.accent-1 0%, Theme.night.accent-2 100%)
+            : @linear-gradient(135deg, Theme.accent-1 0%, Theme.accent-2 100%);
         drop-shadow-offset-y: 8px;
         drop-shadow-blur: 28px;
         drop-shadow-color: skin == "" ? Theme.fade(Theme.accent-2, 0.28) : transparent;
@@ -647,25 +760,33 @@ export component PlayPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: self.height / 2;
+        changed has-hover => { Rows.near(self.has-hover, "", 0, root.song); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                Rows.pressed("", 0, root.song);
+            }
+        }
         clicked => { root.clicked(); }
     }
 }
 
-// .primary-action-btn: szklany przycisk; artist-action-btn obok PlayPill ma 11 px pionowo, pigułkę i 14 px tekstu
+// szklany przycisk; obok „Odtwórz” ma 11 px pionowo, pigułkę i 14 px tekstu
 export component GhostPill inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: true;
+    in property <bool> spin;
     in property <string> text;
     in property <length> pad-y: 11px;
     in property <length> radius: Theme.pill;
     in property <length> fs: 14px;
     callback clicked();
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
     property <length> lead: has-icon ? 18px + 8px : 0;
-    // coral: .primary-action-btn w kolorze akcentu i grubości 600
+    // coral: w kolorze akcentu i grubości 600
     property <color> ink: Theme.skin == "coral" ? Theme.accent-1 : Theme.text-primary;
     width: 1px + 20px + lead + label.preferred-width + 20px + 1px;
     height: max(has-icon ? 18px : 0, label.preferred-height) + 2 * pad-y + 2px;
@@ -674,10 +795,11 @@ export component GhostPill inherits Rectangle {
         border-radius: min(root.radius, self.height / 2);
         background: Theme.face(ta.has-hover ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
             : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
         border-color: Theme.face(Theme.ink-a(0.12));
-        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
-        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
         drop-shadow-color: #000000.with-alpha(Theme.skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
             hover: ta.has-hover;
@@ -690,14 +812,21 @@ export component GhostPill inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
             height: 1px;
+            // w kole zostawałaby z linii sama kreska na czubku
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
-        if root.has-icon: Icon {
+        if root.has-icon && !root.spin: Icon {
             x: 21px;
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
             colorize: root.ink;
+        }
+        if root.spin: Spinner {
+            x: 21px;
+            y: (parent.height - self.height) / 2;
+            tone: root.ink;
         }
         label := Text {
             x: 21px + root.lead;
@@ -709,29 +838,85 @@ export component GhostPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.text;
+        radius: min(root.radius, self.height / 2);
         clicked => { root.clicked(); }
     }
 }
 
-// .skeleton-block::after: pas lo→hi→lo o okresie 2 szerokości przesuwa się o 4 szerokości co 1,4 s (ease-in-out)
+// pas lo→hi→lo o okresie 2 szerokości przesuwa się o 4 szerokości co 1,4 s (ease-in-out)
 export component Shimmer inherits Rectangle {
     in property <float> base;
+    in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
-    clip: true;
-    background: Theme.ink-a(base);
     property <float> p: mod(animation-tick() / 1400ms, 1);
     property <float> e: p < 0.5 ? 2 * p * p : 1 - pow(2 - 2 * p, 2) / 2;
-    for k in 3: Rectangle {
-        x: root.width * (4 * root.e - 4 + 2 * k);
-        width: root.width * 2;
-        background: @linear-gradient(90deg, Theme.ink-a(root.lo) 0%, Theme.ink-a(root.hi) 50%, Theme.ink-a(root.lo) 100%);
+    // w kadrze jest zawsze jedno ekstremum, w miejscu m; sam gradient tła trzyma się zaokrąglenia, a pasy pod clip nie
+    property <float> m: mod(4 * e, 1);
+    property <bool> top: mod(floor(4 * e), 2) == 1;
+    pure function at(v: float) -> color {
+        root.tone.with-alpha(root.base + root.lo + (root.hi - root.lo) * v)
+    }
+    background: @linear-gradient(90deg, at(top ? 1 - m : m) 0%, at(top ? 1 : 0) m * 100%, at(top ? m : 1 - m) 100%);
+}
+
+// blok szkieletu w miejscu tekstu
+export component Bar inherits Shimmer {
+    height: 14px;
+    border-radius: min(8px * Theme.round, self.height / 2);
+    lo: 0.04;
+    hi: 0.1;
+}
+
+// wiersz listy w trakcie wczytywania: numer, okładka i dwie linie długości zwykłego tytułu i wykonawcy
+export component RowSkeleton inherits Rectangle {
+    in property <int> index;
+    in property <length> pad: 14px;
+    // miejsce na numer przed okładką; zero, gdy wiersz go nie ma
+    in property <length> lead;
+    // zero w albumie, którego wiersze nie mają okładek
+    in property <length> art: 44px;
+    in property <bool> tail;
+    property <length> text-x: pad + (lead > 0 ? lead + 14px : 0) + (art > 0 ? art + 14px : 0);
+    property <length> room: max(0, self.width - text-x - pad - (tail ? 60px : 0));
+    if root.lead > 0: Bar {
+        x: root.pad + root.lead - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+    }
+    if root.art > 0: Shimmer {
+        x: root.pad + (root.lead > 0 ? root.lead + 14px : 0);
+        y: (parent.height - self.height) / 2;
+        width: root.art;
+        height: root.art;
+        border-radius: 8px * Theme.round;
+        lo: 0.04;
+        hi: 0.09;
+    }
+    Bar {
+        x: root.text-x;
+        y: parent.height / 2 - self.height - 4px;
+        width: min(root.room, 130px + mod(root.index * 53, 97) * 1px);
+        height: 13px;
+    }
+    Bar {
+        x: root.text-x;
+        y: parent.height / 2 + 4px;
+        width: min(root.room, 84px + mod(root.index * 31, 61) * 1px);
+        height: 11px;
+    }
+    if root.tail: Bar {
+        x: parent.width - root.pad - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 30px;
+        height: 11px;
     }
 }
 
-// .np-bars: trzy słupki 3 px, scaleY 0,3↔1 co 0,9 s z fazą -0,3 s i -0,6 s; przy pauzie stoją bez odświeżania
+// trzy słupki 3 px, scaleY 0,3↔1 co 0,9 s z fazą -0,3 s i -0,6 s; przy pauzie stoją bez odświeżania
 export component NowBars inherits Rectangle {
     in property <bool> paused;
     in property <color> tint;
@@ -757,15 +942,16 @@ export component NowBars inherits Rectangle {
     }
 }
 
-// .empty-state-message: wyśrodkowany tytuł 30 px, opis do 420 px, opcjonalnie „Spróbuj ponownie” i link do pobranych
+// wyśrodkowany tytuł 30 px, opis do 420 px, opcjonalnie „Spróbuj ponownie” i link do pobranych
 export component EmptyState inherits Rectangle {
     in property <string> title;
     in property <string> desc;
     in property <bool> retry;
-    // link do pobranych tylko przy błędzie kanału; ChartsView ma sam „Spróbuj ponownie”
+    // link do pobranych tylko przy błędzie kanału; listy przebojów mają samo „Spróbuj ponownie”
     in property <bool> link: true;
-    // .empty-state-eyebrow nad tytułem (nazwa pustej kolekcji), już wielkimi literami
+    // nazwa pustej kolekcji nad tytułem, już wielkimi literami
     in property <string> eyebrow;
+    in property <string> action: Tr.get("retry", Tr.rev);
     callback retried();
     callback downloads();
     VerticalLayout {
@@ -816,7 +1002,7 @@ export component EmptyState inherits Rectangle {
                 pad-y: 8px;
                 radius: 10px * Theme.round;
                 fs: 13px;
-                text: Tr.get("retry", Tr.rev);
+                text: root.action;
                 clicked => { root.retried(); }
             }
         }
@@ -830,8 +1016,9 @@ export component EmptyState inherits Rectangle {
                     text: Tr.get("openDownloads", Tr.rev);
                     font-size: 13px;
                     color: link-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                 }
-                // text-decoration: underline z odstępem 3 px
+                // underline z odstępem 3 px
                 Rectangle {
                     x: link.x;
                     y: link.y + link.height - 1px + 3px - 2px;
@@ -839,8 +1026,8 @@ export component EmptyState inherits Rectangle {
                     height: 1px;
                     background: link.color;
                 }
-                link-ta := TouchArea {
-                    mouse-cursor: pointer;
+                link-ta := Press {
+                    label: link.text;
                     clicked => { root.downloads(); }
                 }
             }
@@ -848,13 +1035,14 @@ export component EmptyState inherits Rectangle {
     }
 }
 
-// .feed-hero: rozmyta okładka pod scrimem, nadtytuł, tytuł do 16ch, wykonawca, „Odtwórz” i okładka 240 px od 1100 px okna
+// rozmyta okładka pod scrimem, nadtytuł, tytuł do 16ch, wykonawca, „Odtwórz” i okładka 240 px od 1100 px okna
 export component FeedHero inherits Rectangle {
     in property <length> vw;
     in property <length> vh;
     in property <string> eyebrow;
     // tytuł złamany w Ruście, bo Text Slinta nie ma line-height
     in property <[string]> lines;
+    in property <string> song;
     in property <string> artist;
     in property <bool> explicit;
     in property <image> cover;
@@ -862,6 +1050,7 @@ export component FeedHero inherits Rectangle {
     in property <image> bg;
     in property <bool> has-bg;
     callback play();
+    callback menu(length, length);
     // szerokość, wysokość i rozmiar tytułu: Rust łamie w nich tytuł i liczy tło
     callback size(length, length, length);
     property <length> pad: clamp(vw * 4%, 28px, 48px);
@@ -872,18 +1061,25 @@ export component FeedHero inherits Rectangle {
     changed width => { root.size(self.width, self.height, title-size); }
     changed height => { root.size(self.width, self.height, title-size); }
     init => { root.size(self.width, self.height, title-size); }
-    // treść wewnątrz ramki 1 px, więc wysokość to treść i dwie krawędzie
-    height: max(clamp(vh * 28%, 220px, 320px), body.preferred-height + 2px);
-    // fadeSlideUp 0,5 s
+    // treść wewnątrz ramki 1 px; tytuł ma zawsze miejsce na dwa wiersze, bo strona pod kartą skakałaby z każdym tytułem
+    height: max(clamp(vh * 28%, 220px, 320px), body.preferred-height + max(0, 2 - lines.length) * line-h + 2px);
+    // wjazd z dołu 0,5 s
     ap := Appear { length: 500ms; }
     opacity: ap.e;
-    // .feed-hero skórek: coral 12 px, fjord 8 px, bez cienia; pixel to morski pulpit we wklęsłej ramce
+    TouchArea {
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    // skórki: coral 12 px, fjord 8 px, bez cienia; pixel to morski pulpit we wklęsłej ramce
     property <string> skin: Theme.skin;
     property <bool> desk: skin == "pixel";
     card := Rectangle {
         y: (1 - ap.e) * 16px;
         border-radius: skin == "coral" ? 12px : skin == "fjord" ? 8px : 24px * Theme.round;
-        background: desk ? #008080 : Theme.bg;
+        background: desk ? #008080 : Theme.night.bg;
         drop-shadow-offset-y: 12px;
         drop-shadow-blur: 24px;
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
@@ -892,7 +1088,7 @@ export component FeedHero inherits Rectangle {
             border-radius: parent.border-radius;
             clip: true;
             // tło z rozmytej okładki i scrim liczy Rust w rozmiarze karty: renderer skaluje bez wygładzania
-            if root.has-bg: Image {
+            if root.has-bg: FadeImage {
                 source: root.bg;
                 width: parent.width;
                 height: parent.height;
@@ -905,7 +1101,7 @@ export component FeedHero inherits Rectangle {
         if !desk: Rectangle {
             border-radius: parent.border-radius;
             border-width: 1px;
-            border-color: Theme.ink-a(0.1);
+            border-color: Theme.night.ink.with-alpha(0.1);
         }
         body := VerticalLayout {
             x: 1px;
@@ -914,29 +1110,29 @@ export component FeedHero inherits Rectangle {
             height: parent.height - 2px;
             padding: root.pad;
             spacing: 8px;
-            alignment: end;
+            alignment: center;
             Text {
                 height: Theme.lh(11px);
                 text: root.eyebrow;
                 font-size: 11px;
                 font-weight: Theme.fw-heavy;
                 letter-spacing: 2.5px;
-                color: root.desk ? #ffffff : Theme.accent-1;
+                color: root.desk ? #ffffff : Theme.night.accent-1;
             }
-            // line-height 1.05: każda linia w pudełku tej wysokości, glif na środku jak half-leading w CSS
+            // line-height 1.05: każda linia w pudełku tej wysokości, glif na środku
             VerticalLayout {
                 for line in root.lines: Rectangle {
                     height: root.line-h;
-                    // pełna wysokość tekstu, bo renderer przycina glify do pudełka i ucinał ogonki „g”
+                    // renderer przycina glify do pudełka: linia 1,05 ucinała ogonki „g”, a pełna spód arabskich liter
                     Text {
                         x: 0;
-                        y: (parent.height - self.height) / 2;
-                        height: Theme.lh(root.title-size);
+                        y: (parent.height - Theme.lh(root.title-size)) / 2;
+                        height: Theme.lh(root.title-size) + 2px;
                         text: line;
                         font-size: root.title-size;
                         font-weight: Theme.fw-black;
                         letter-spacing: -1.5px;
-                        color: Theme.text-primary;
+                        color: Theme.night.text;
                     }
                 }
             }
@@ -948,7 +1144,7 @@ export component FeedHero inherits Rectangle {
                     Badge {
                         y: (parent.height - self.height) / 2;
                         em: 16px;
-                        tint: Theme.text-secondary;
+                        tint: Theme.night.soft;
                     }
                 }
                 Text {
@@ -956,13 +1152,15 @@ export component FeedHero inherits Rectangle {
                     text: root.artist;
                     font-size: 16px;
                     font-weight: Theme.fw-semi;
-                    color: root.desk ? #ffffff : Theme.text-secondary;
+                    color: root.desk ? #ffffff : Theme.night.soft;
                 }
             }
             Rectangle { height: 0; }
             HorizontalLayout {
                 alignment: start;
                 PlayPill {
+                    on-dark: true;
+                    song: root.song;
                     text: Tr.get("play", Tr.rev);
                     clicked => { root.play(); }
                 }
@@ -975,12 +1173,27 @@ export component FeedHero inherits Rectangle {
             width: root.cover-size;
             height: root.cover-size;
             border-radius: 16px * Theme.round;
-            background: Theme.raised;
+            // jasne tło pod wczytaną okładką prześwituje na wygładzonych rogach
+            background: root.has-cover ? transparent : Theme.night.card;
+            // gaśnie w tempie wchodzącej okładki, inaczej miejsce na nią na chwilę ciemnieje
+            animate background { duration: Theme.entering || !root.has-cover ? 0ms : Theme.dur(200ms); easing: Theme.ease-out; }
             drop-shadow-offset-y: 24px;
             drop-shadow-blur: 60px;
             drop-shadow-color: root.desk ? transparent : #0000008c;
             clip: true;
-            if root.has-cover: Image {
+            // okładka zwykle zdąży przed pół sekundy, więc nuta nie miga przed nią
+            if !root.has-cover: Icon {
+                property <bool> late;
+                opacity: late ? 1 : 0;
+                animate opacity { delay: 500ms; duration: Theme.dur(200ms); easing: Theme.ease-out; }
+                init => { late = true; }
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                size: root.cover-size * 0.3;
+                source: @image-url("icons/eighth-notes.svg");
+                colorize: #ffffff40;
+            }
+            if root.has-cover: FadeImage {
                 source: root.cover;
                 width: parent.width;
                 height: parent.height;
@@ -996,38 +1209,45 @@ export component FeedHero inherits Rectangle {
     }
 }
 
-// .mood-chips-container: chipy w pasie z wygaszonym końcem i „Nastroje i gatunki” po prawej, 24 px pod spodem
+// chipy w pasie z wygaszonym końcem i „Nastroje i gatunki” po prawej, 24 px pod spodem
 export component MoodChipRow inherits Rectangle {
     in property <[string]> chips;
     in property <int> active: -1;
     in property <length> gutter;
+    // wolne miejsce za „Nastroje i gatunki”
+    in property <length> tail;
     callback chip(int);
     callback moods();
     height: 4px + more.height + 12px + 24px;
     strip := Rectangle {
         x: root.gutter;
-        y: 4px;
-        width: parent.width - 2 * root.gutter - more.width - 10px;
-        // pas ma też 12 px pod chipami, żeby cień chipu na hover nie był ucięty
-        height: more.height + 12px;
+        width: parent.width - 2 * root.gutter - more.width - 10px - root.tail;
+        // 4 px nad chipami i 12 px pod nimi, żeby chip uniesiony na hover ani jego cień nie był ucięty
+        y: 0;
+        height: 4px + more.height + 12px;
+        property <bool> see-through: Theme.under == transparent || Theme.ambient.width > 0;
         clip: true;
         HorizontalLayout {
+            y: 4px;
+            height: more.height;
             alignment: start;
             spacing: 10px;
             for c[i] in root.chips: Chip {
+                // na szkle i poświacie nie ma koloru, w który dałoby się wygasić ucięty chip; schowany nie bierze Taba
+                visible: self.x + (strip.see-through ? self.width : 0px) <= strip.width;
                 text: c;
                 active: i == root.active;
                 clicked => { root.chip(i); }
             }
         }
-        // mask-image: ostatnie 48 px chipów gaśnie do przezroczystości
-        Rectangle {
+        // ostatnie 48 px chipów gaśnie do przezroczystości
+        if !self.see-through: Rectangle {
             x: parent.width - 48px;
             width: 48px;
             background: @linear-gradient(90deg, Theme.under.with-alpha(0) 0%, Theme.under 100%);
         }
     }
-    // .mood-chip-more ma margin-top 4 px, tyle co padding przewijanego pasa
+    // 4 px nad przyciskiem, tyle co wcięcie przewijanego pasa
     more := Chip {
         x: strip.x + strip.width + 10px;
         y: 4px;
@@ -1037,38 +1257,49 @@ export component MoodChipRow inherits Rectangle {
     }
 }
 
-// .primary-action-btn.artist-action-btn: ikona z podpisem albo sama ikona 44×44 (is-icon); is-saved w kolorze akcentu
+// ikona z podpisem albo sama ikona 44×44; zapisane w kolorze akcentu
 export component ActionPill inherits Rectangle {
+    // na zawsze ciemnym banerze kolory ciemnego motywu
+    in property <bool> on-dark;
+    in property <bool> spin;
     in property <image> icon;
     in property <string> text;
+    // rząd się nie mieści: zostaje ikona, a napis przechodzi do dymka
+    in property <bool> slim;
+    out property <length> wide: 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
+    property <bool> bare: text == "" || slim;
     in property <bool> saved;
     in property <bool> busy;
     in property <bool> enabled: true;
-    // menu otwarte z tego przycisku (.zen-popover.open)
+    // menu otwarte z tego przycisku
     in property <bool> lit;
     // aria-label przycisku z samą ikoną albo z samym licznikiem
     in property <string> tip;
     callback clicked();
     property <bool> hot: ta.has-hover || lit;
-    property <length> lift: ta.has-hover && Theme.lifts ? -2px : 0;
-    animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-    // coral: w kolorze akcentu; fjord i pixel pokazują is-saved jako wybrany przycisk
+    property <length> lift: ta.has-hover && !ta.pressed && Theme.lifts ? -2px : 0;
+    animate lift { duration: Theme.dur(200ms); easing: Theme.ease-pop; }
+    // coral: w kolorze akcentu; fjord i pixel pokazują zapisane jako wybrany przycisk
     property <string> skin: Theme.skin;
     property <bool> on: saved && (skin == "fjord" || skin == "pixel");
-    property <color> ink: skin == "coral" ? Theme.accent-1 : Theme.btn-ink(Theme.text-primary, on);
-    width: text == "" ? 44px : 1px + 20px + 18px + 8px + label.preferred-width + 20px + 1px;
-    height: text == "" ? 44px : max(18px, label.preferred-height) + 22px + 2px;
+    property <color> accent: on-dark ? Theme.night.accent-1 : Theme.accent-1;
+    property <color> glass: on-dark ? Theme.night.ink : Theme.ink;
+    property <color> ink: skin == "coral" ? accent : Theme.btn-ink(on-dark ? Theme.night.text : Theme.text-primary, on);
+    width: bare ? 44px : wide;
+    height: bare ? 44px : max(18px, label.preferred-height) + 22px + 2px;
     opacity: busy ? 0.6 : 1;
     Rectangle {
         y: root.lift;
         border-radius: self.height / 2;
-        background: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.2)
-            : root.hot ? @linear-gradient(135deg, Theme.ink-a(0.18) 0%, Theme.ink-a(0.08) 100%)
-            : @linear-gradient(135deg, Theme.ink-a(0.1) 0%, Theme.ink-a(0.04) 100%));
+        background: Theme.face(root.saved ? Theme.fade(root.accent, 0.2)
+            : root.hot ? @linear-gradient(135deg, root.glass.with-alpha(0.18) 0%, root.glass.with-alpha(0.08) 100%)
+            : @linear-gradient(135deg, root.glass.with-alpha(0.1) 0%, root.glass.with-alpha(0.04) 100%));
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         border-width: 1px;
-        border-color: Theme.face(root.saved ? Theme.fade(Theme.accent-1, 0.5) : root.lit ? Theme.ink-a(0.22) : Theme.ink-a(0.12));
-        drop-shadow-offset-y: ta.has-hover ? 8px : 0;
-        drop-shadow-blur: ta.has-hover ? 20px : 0;
+        border-color: Theme.face(root.saved ? Theme.fade(root.accent, 0.5) : root.glass.with-alpha(root.lit ? 0.22 : 0.12));
+        animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        drop-shadow-offset-y: max(0px, -4 * root.lift);
+        drop-shadow-blur: max(0px, -10 * root.lift);
         drop-shadow-color: #000000.with-alpha(skin == "" ? 0.4 * Theme.shade : 0);
         SkinButton {
             hover: root.hot;
@@ -1081,19 +1312,26 @@ export component ActionPill inherits Rectangle {
             y: 1px;
             width: parent.width - 2 * parent.border-radius;
             height: 1px;
+            // w kole zostawałaby z linii sama kreska na czubku
+            visible: self.width > 8px;
             background: #ffffff1a;
         }
-        Icon {
-            x: root.text == "" ? (parent.width - self.width) / 2 : 21px;
+        if !root.spin: Icon {
+            x: root.bare ? (parent.width - self.width) / 2 : 21px;
             y: (parent.height - self.height) / 2;
             size: 18px;
             source: root.icon;
             colorize: root.ink;
         }
+        if root.spin: Spinner {
+            x: root.bare ? (parent.width - self.width) / 2 : 21px;
+            y: (parent.height - self.height) / 2;
+            tone: root.ink;
+        }
         label := Text {
             x: 21px + 18px + 8px;
             height: parent.height;
-            visible: root.text != "";
+            visible: !root.bare;
             text: root.text;
             font-size: 14px;
             font-weight: skin == "coral" ? 600 : Theme.fw-bold;
@@ -1101,16 +1339,22 @@ export component ActionPill inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.tip != "" ? root.tip : root.text;
+        accessible-enabled: root.enabled;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
         clicked => {
             if !root.busy {
                 root.clicked();
             }
         }
+    }
+    WithTip {
+        text: root.tip;
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -1122,7 +1366,7 @@ export struct Song {
     artist: string,
     album: string,
     count: string,
-    // .own-plays: „12× • 3 dni temu”, a od 1100 px okna w dół samo „12×” (own-n)
+    // „12× • 3 dni temu”, a od 1100 px okna w dół samo „12×” (own-n)
     own: string,
     own-n: string,
     time: string,
@@ -1135,33 +1379,35 @@ export struct Song {
     y: length,
     cover: image,
     has-cover: bool,
-    // useSelection: wiersz zaznaczony na stronie listy
+    // wiersz zaznaczony na stronie listy
     picked: bool,
 }
 
-// .search-result-row.artist-song-row; `list` to .collection-row: numer 3ch z prawej, słupki przy granym, bez przesunięcia
+// `list`: numer z prawej, słupki przy granym, bez przesunięcia pod myszą
 export component SongRow inherits Rectangle {
     in property <Song> song;
     in property <bool> list;
     in property <bool> numbered: true;
     in property <bool> cover: true;
-    // RowPlayIcon na okładce: poza kolekcją i w propozycjach
+    // ikona odtwarzania na okładce: poza kolekcją i w propozycjach
     in property <bool> overlay: !list;
     in property <bool> album-col;
-    // .collection-row .own-plays ma stałą podstawę; poza kolekcją kolumna ma szerokość napisu
+    // w kolekcji licznik ma stałą szerokość; poza nią kolumna ma szerokość napisu
     in property <length> own-w: -1px;
-    // okno do 1100 px chowa .own-plays-when
+    // okno do 1100 px chowa datę
     in property <bool> narrow;
     in property <length> pad-y: 9px;
     // klik w numer albo nakładkę granego utworu: pauza i wznowienie zamiast odtwarzania od nowa
     callback clicked(bool);
     callback menu(length, length);
-    // Ctrl/Shift+klik zaznacza, a przy trwającym zaznaczeniu każdy klik (onClickCapture z useSelection)
+    // Ctrl/Shift+klik zaznacza, a przy trwającym zaznaczeniu każdy klik
     in property <bool> selecting;
     callback pick(bool, bool);
-    property <bool> ctrl;
-    property <bool> shift;
-    property <bool> current: song.id != "" && song.id == Now.track-id;
+    // lista, numer i liczba wierszy dla strzałek i czytnika; `place` jak w RowArea
+    in property <string> place;
+    in property <int> index: song.at;
+    in property <int> count;
+    property <bool> current: song.id != "" && (song.id == Now.track-id || song.id == Now.from-id);
     property <bool> hover: ta.has-hover;
     // pixel: wiersz pod kursorem jest granatowy, a wszystko w nim białe
     property <bool> sel: hover && Theme.skin == "pixel";
@@ -1169,17 +1415,14 @@ export component SongRow inherits Rectangle {
     property <length> idx-w: !numbered ? 0 : list ? 3 * zero.preferred-width : 22px;
     property <length> count-w: song.count != "" ? count.preferred-width : 0;
     property <length> own-col: !song.track ? 0 : own-w >= 0 ? own-w : own.preferred-width;
-    property <length> time-w: song.time != "" ? time.preferred-width : 0;
+    // stała kolumna czasu: przy „3:14” i „3:23” licznik odtworzeń stałby w każdym wierszu gdzie indziej
+    property <length> time-w: song.time != "" ? max(list ? 30px : 0px, time.preferred-width) : 0;
     property <int> items: (numbered ? 2 : 1) + (cover ? 1 : 0) + (album-col ? 1 : 0) + (song.count != "" ? 1 : 0) + (song.track ? 1 : 0) + (song.time != "" ? 1 : 0);
     property <length> inner: self.width - 28px;
-    // flex: meta rośnie, a przy braku miejsca meta i album kurczą się proporcjonalnie do podstaw
+    // przy albumie tytuł ma stały udział, żeby kolumna albumu stała równo w każdym wierszu
     property <length> avail: inner - idx-w - (cover ? 44px : 0) - count-w - own-col - time-w - (items - 1) * gap;
-    property <length> meta-basis: max(title.preferred-width, line.preferred-width);
-    property <length> album-basis: album-col ? 0.3 * inner : 0;
-    property <length> short: min(0, avail - meta-basis - album-basis);
-    property <float> share: meta-basis + album-basis > 0 ? meta-basis / (meta-basis + album-basis) : 1;
-    property <length> album-w: max(0, album-basis + short * (1 - share));
-    property <length> meta-w: max(0, avail - album-w);
+    property <length> meta-w: max(0, album-col ? min(0.45 * inner, 0.7 * avail) : avail);
+    property <length> album-w: max(0, avail - meta-w);
     height: 2 * pad-y + (cover ? 44px : 38px);
     zero := Text {
         visible: false;
@@ -1189,10 +1432,11 @@ export component SongRow inherits Rectangle {
     }
     face := Rectangle {
         x: root.hover && !root.list ? 3px : 0;
-        animate x { duration: 160ms; }
+        animate x { duration: Theme.dur(160ms); easing: Theme.ease-spring; }
         width: root.width;
         border-radius: 10px * Theme.round;
-        background: root.sel ? Theme.mark : root.song.picked ? Theme.accent-1.with-alpha(0.18) : root.hover ? Theme.ink-a(0.07) : transparent;
+        background: root.sel ? Theme.mark : root.song.picked ? Theme.accent-1.with-alpha(0.18)
+            : root.hover ? Theme.ink-a(ta.pressed ? 0.11 : 0.07) : transparent;
         animate background { duration: Theme.dur(160ms); }
         idx := Rectangle {
             visible: root.numbered;
@@ -1234,11 +1478,11 @@ export component SongRow inherits Rectangle {
                 height: parent.height;
             }
             if root.cover && !root.song.has-cover: Shimmer { lo: 0; hi: 0.07; }
-            // RowPlayIcon tylko poza kolekcją; grany utwór ma go stale w kolorze akcentu
+            // ikona odtwarzania tylko poza kolekcją; grany utwór ma ją stale w kolorze akcentu
             if root.cover && root.overlay: Rectangle {
                 background: #00000073;
                 opacity: root.hover || root.current ? 1 : 0;
-                animate opacity { duration: 160ms; }
+                animate opacity { duration: Theme.dur(160ms); }
                 if !root.current || root.hover: Icon {
                     size: 14px;
                     source: root.current && Now.playing ? @image-url("icons/pause-fill.svg") : @image-url("icons/play-fill.svg");
@@ -1320,23 +1564,30 @@ export component SongRow inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.ctrl = e.modifiers.control;
-                root.shift = e.modifiers.shift;
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+    ta := RowPress {
+        label: root.song.title + ", " + root.song.artist;
+        radius: 10px * Theme.round;
+        place: root.place;
+        index: root.index;
+        song: root.song.id;
+        count: root.count;
+        margin: root.place == "" ? 8px : 72px;
+        selectable: root.list;
+        picked: root.song.picked;
+        menu(x, y) => { root.menu(x, y); }
+        enter => {
+            if root.list && root.selecting {
+                root.pick(false, false);
+            } else {
+                root.clicked(false);
             }
         }
         clicked => {
-            if root.list && (root.selecting || root.ctrl || root.shift) {
-                root.pick(root.ctrl, root.shift);
+            if root.list && (root.selecting || self.ctrl || self.shift) {
+                root.pick(self.ctrl, self.shift);
                 return;
             }
-            // numer albo nakładka granego utworu przełączają pauzę (stopPropagation w RowPlayIcon i CollectionIndex)
+            // numer albo nakładka granego utworu przełączają pauzę
             let hit = root.overlay ? root.cover && self.mouse-x >= art.x && self.mouse-x < art.x + art.width
                 : root.numbered && self.mouse-x >= idx.x && self.mouse-x < idx.x + idx.width;
             root.clicked(root.current && hit);
@@ -1344,9 +1595,10 @@ export component SongRow inherits Rectangle {
     }
 }
 
-// Shimmer bez pasm-dzieci: renderer programowy przycina dzieci tylko do prostokąta, więc koło i pigułka miały rogi
+// błysk bez elementów-dzieci: renderer programowy przycina je tylko do prostokąta, więc koło i pigułka miały rogi
 export component RoundShimmer inherits Rectangle {
     in property <float> base;
+    in property <color> tone: Theme.ink;
     in property <float> lo: 0.03;
     in property <float> hi: 0.08;
     property <float> p: mod(animation-tick() / 1400ms, 1);
@@ -1360,7 +1612,7 @@ export component RoundShimmer inherits Rectangle {
     pure function at(x: float) -> color {
         let ph = mod(x - root.o + 4, 2) / 2;
         let band = root.lo + (root.hi - root.lo) * (1 - abs(2 * ph - 1));
-        return Theme.ink-a(1 - (1 - root.base) * (1 - band));
+        return root.tone.with-alpha(1 - (1 - root.base) * (1 - band));
     }
     background: @linear-gradient(90deg, at(0) 0, at(a) a, at(b) b, at(1) 1);
 }

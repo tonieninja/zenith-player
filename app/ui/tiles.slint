@@ -3,20 +3,20 @@ import "fonts/Outfit-wght.ttf";
 import "fonts/BeVietnamPro-SemiBold.ttf";
 import "fonts/BeVietnamPro-Bold.ttf";
 
-// wiersz tekstu piosenki jak .synced-lyrics-rail .lyric-row (SyncedLyricsRail.css)
+// wiersz tekstu piosenki
 export component LyricTile inherits Window {
     in property <string> text;
     in property <length> font-size: 26px;
     in property <color> ink: white;
     in property <length> wrap-width: 600px;
     in property <int> weight: 720;
-    // letter-spacing w em: wiersz -0.018, podpisy pod nim (.lyric-row-sub) -0.005
+    // letter-spacing w em: wiersz -0.018, podpisy pod nim -0.005
     in property <float> tracking: -0.018;
     in property <bool> italic;
     in property <bool> right;
     in property <string> family: "Outfit";
-    // CSS line-height 1.38 liczy od rozmiaru czcionki, Slint od naturalnej wysokości Outfit (typo 1000+260 = 1.26 em);
-    // wiersz z kaną ma 1.7 (.lyric-row:has(rt)), sama kana naturalną
+    // wysokość wiersza 1,38 liczy się od rozmiaru czcionki, a Slint od naturalnej wysokości Outfit (typo 1000+260 = 1.26 em);
+    // wiersz z kaną ma 1.7, sama kana naturalną
     in property <float> lhf: 1.38 / 1.26;
     out property <length> text-height: label.preferred-height;
     out property <length> text-width: label.preferred-width;

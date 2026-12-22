@@ -1,4 +1,4 @@
-// Półki z tego komputera i „Dla ciebie”: ownMixes.ts, localRecs.ts, pickForYou z utils/feed.ts, getForYou z home.ts.
+// Półki z tego komputera i „Dla ciebie”: własne miksy, polecane z odsłuchów i wybór dnia.
 use crate::covers::{self, Size};
 use crate::ui::{AppWindow, Nav};
 use serde_json::{json, Value};
@@ -44,7 +44,7 @@ fn taste() -> Value {
     serde_json::to_value(zp::taste_profile()).unwrap_or_default()
 }
 
-/// hasTaste z App.tsx: od tylu odsłuchań „Dla ciebie” i podsumowanie mają z czego powstać.
+/// Od tylu odsłuchań „Dla ciebie” i podsumowanie mają z czego powstać.
 pub fn check_taste(w: &AppWindow) {
     if w.global::<Nav>().get_has_taste() {
         return;
@@ -58,9 +58,7 @@ pub fn check_taste(w: &AppWindow) {
     });
 }
 
-// ---------- miksy z historii ----------
-
-/// ownMixShelf: półka miksów z samej historii, None przy zbyt krótkiej. Czyta bazę, więc poza wątkiem okna.
+/// Półka miksów z samej historii, None przy zbyt krótkiej. Czyta bazę, więc poza wątkiem okna.
 pub fn own_mix_shelf() -> Option<Value> {
     let mixes = serde_json::to_value(zp::own_mixes().ok()?).ok()?;
     mix_shelf(&mixes, zp::today_local().ok()?, &innertube::native_lang())
@@ -90,10 +88,43 @@ fn mix_shelf(mixes: &Value, (y, m, d): (i32, u32, u32), lang: &str) -> Option<Va
 }
 
 /// collection_native razem z listami `mix:…`, których YouTube Music nie zna.
-pub async fn collection(card: Value, on_page: impl FnMut(Value) + Send) -> Result<Value, String> {
+pub async fn collection(card: Value, mut on_page: impl FnMut(Value) + Send) -> Result<Value, String> {
     let id = s(&card, "id").to_string();
+    if zp::spotify_catalog::is_id(&id) {
+        return zp::spotify_catalog::collection(&id, on_page).await;
+    }
+    if id.starts_with(zp::media_server::PAGE) {
+        return zp::media_server::collection(&id).await;
+    }
+    if id.starts_with(zp::LOCAL_PAGE) {
+        let rows = blocking(move || zp::local_page(&id)).await.ok_or("local page")??;
+        let rows = serde_json::to_value(rows).map_err(|e| e.to_string())?;
+        let items: Vec<Value> = list(&rows).iter().map(crate::library::local_track).collect();
+        return Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }));
+    }
     if !id.starts_with("mix:") {
-        return innertube::collection_native(card, on_page).await;
+        let name = format!("list:{id}");
+        // bez sieci kopia od razu, a nie dopiero po kilku sekundach prób
+        if crate::net::offline() {
+            if let Some(mut v) = zp::kept::load(&name).await {
+                v["copy"] = true.into();
+                return Ok(v);
+            }
+        }
+        // utwory albumu się nie zmieniają, więc otwarty już kiedyś jest od razu, a sieć go tylko odświeża
+        if id.starts_with("MPREb") {
+            if let Some(v) = zp::kept::load(&name).await {
+                on_page(v);
+            }
+        }
+        let place = zp::kept::place(&name);
+        let got = innertube::collection_native(card, on_page).await;
+        let whole = |v: &Value| v["cut"] != true && !list(&v["items"]).is_empty();
+        let (mut got, copy) = zp::kept::or_last(&place, got, whole).await;
+        if let (true, Ok(v)) = (copy, &mut got) {
+            v["copy"] = true.into();
+        }
+        return got;
     }
     let items = match id.strip_prefix("mix:radio:") {
         Some(radio) => artist_radio(radio).await,
@@ -106,9 +137,22 @@ pub async fn collection(card: Value, on_page: impl FnMut(Value) + Send) -> Resul
     Ok(json!({ "status": if items.is_empty() { "empty" } else { "ok" }, "items": items }))
 }
 
-// ---------- radio z kilku wykonawców ----------
+/// To samo dla otwieranej strony: playlista z ostatniego razu jest od razu, a sieć ją tylko odświeża.
+pub async fn opened(card: Value, mut on_page: impl FnMut(Value) + Send) -> Result<Value, String> {
+    let id = s(&card, "id").to_string();
+    // album pokazuje tak `collection`, a miks przy każdym pytaniu jest inny
+    let changes = innertube::is_generated_mix_id(&id) && !id.contains("RDCLAK");
+    let last = match changes || id.starts_with("MPREb") || crate::net::offline() {
+        true => None,
+        false => zp::kept::load(&format!("list:{id}")).await,
+    };
+    let Some(last) = last else { return collection(card, on_page).await };
+    on_page(last);
+    // kolejne strony dopisałyby się do starej listy, więc czeka ona na całą nową
+    collection(card, |_| {}).await
+}
 
-/// artistRadioId; `known`: 0 znane, 1 po trochu, 2 tylko nowe; `varied`: od 0 (wybrani) do 2 (wielu różnych).
+/// `known`: 0 znane, 1 po trochu, 2 tylko nowe; `varied`: od 0 (wybrani) do 2 (wielu różnych).
 pub fn radio_id(seeds: &[String], known: usize, varied: usize) -> String {
     format!("mix:radio:{known}{varied}:{}", seeds.join(","))
 }
@@ -198,8 +242,6 @@ fn pick_radio(own: &[Vec<Value>], similar: &[Vec<Value>], known: usize, varied: 
     out
 }
 
-// ---------- polecenia z historii ----------
-
 fn norm(text: &str) -> String {
     text.nfkd().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -216,7 +258,19 @@ async fn fresh(from: Vec<Value>, limit: usize) -> Vec<Value> {
     ids.iter().filter_map(|id| from.iter().find(|t| s(t, "id") == id).cloned()).collect()
 }
 
-/// getLocalRecs: półki liczone z historii odsłuchań; działają też bez konta YouTube Music.
+/// Najczęściej grane utwory i ich radia, po kolei z każdego.
+pub async fn offline_mix(limit: usize) -> Vec<Value> {
+    let p = blocking(taste).await.unwrap_or_default();
+    let ask = |id: &Value| id.as_str().map(|id| zp::rt::spawn(innertube::radio_native(id.into(), true, None)));
+    let jobs: Vec<_> = list(&p["seeds"]).iter().filter_map(ask).collect();
+    let mut radios = Vec::new();
+    for job in jobs {
+        radios.push(list(&job.await.ok().and_then(Result::ok).unwrap_or_default()));
+    }
+    interleave(&radios, limit)
+}
+
+/// Półki liczone z historii odsłuchań; działają też bez konta YouTube Music.
 pub async fn local_recs() -> Vec<Value> {
     let p = blocking(taste).await.unwrap_or_default();
     if p["plays"].as_i64().unwrap_or(0) < MIN_TASTE_PLAYS {
@@ -253,22 +307,42 @@ pub async fn local_recs() -> Vec<Value> {
     full.map(|(id, title, items)| json!({ "id": id, "title": tr(title), "items": items })).collect()
 }
 
-// ---------- „Dla ciebie” z konta ----------
-
-const COMMUNITY: &[&str] = &["community", "społeczności", "comunidad", "communauté", "comunidade"];
-// FOR_YOU_GROUPS: „dla Ciebie” w de/es/fr/it/pt-BR wzięte z odpowiedzi YTM; ostatnia grupa ma jeszcze WORDS i YOURS
+const COMMUNITY: &[&str] = &[
+    "community", "społeczności", "comunidad", "communauté", "comunidade", "других пользователей", "topluluktan", "dari komunitas",
+    "mọi người tạo", "उपयोगकर्ताओं की प्लेलिस्ट", "จากชุมชน", "コミュニティ", "커뮤니티", "来自社区", "社群播放清單",
+];
+// tytuły w 20 językach z odpowiedzi YTM dla zalogowanego konta; ostatnia grupa ma jeszcze WORDS i YOURS
 const GROUPS: [&[&str]; 5] = [
     &[
         "mixed for you", "mixes for you", "dla ciebie: składanki", "składanki dla ciebie", "miksy dla ciebie", "supermix",
-        "replay", "recap", "podsumowani",
+        "replay", "recap", "podsumowani", "empfohlene mixe", "мікси для вас", "sizin için derlenenler", "맞춤 믹스", "个性化合辑",
+        "özetler", "ハイライト", "돌아보기", "الملخّصات",
     ],
-    &["albums for you", "albumy dla ciebie"],
-    &["music videos for you", "recommended music videos", "teledyski dla ciebie", "polecane teledyski"],
+    &[
+        "albums for you", "albumy dla ciebie", "alben für dich", "álbumes para ti", "album per te", "आपके लिए एल्बम", "อัลบั้มสำหรับคุณ",
+        "추천 앨범",
+    ],
+    &[
+        "music videos for you", "recommended music videos", "teledyski dla ciebie", "polecane teledyski", "musikvideos für dich",
+        "vídeos musicales para ti", "clips musicaux pour vous", "video musicali per te", "vídeos de música recomendados",
+        "muziekvideo's voor jou", "видеоклипы для вас", "музичні відео для вас", "önerilen müzik videoları", "video musik untuk anda",
+        "video nhạc cho bạn", "فيديوهات موسيقيّة", "आपके लिए म्यूज़िक वीडियो", "มิวสิกวิดีโอสำหรับคุณ", "おすすめのミュージック ビデオ",
+        "추천 뮤직비디오", "推荐的音乐视频", "推薦音樂影片",
+    ],
     COMMUNITY,
     &[
-        "listen again", "posłuchaj ponownie", "ascolta di nuovo", "ouvir novamente", "speed dial", "forgotten favorites",
-        "forgotten favourites", "zapomniane", "favoritos olvidados", "similar to", "podobne do", "more from", "for you",
-        "dla ciebie", "für dich", "pour vous", "para você",
+        "listen again", "posłuchaj ponownie", "posłuchaj jeszcze raz", "noch mal anhören", "vuelve a escucharlo", "réécouter",
+        "ascolta di nuovo", "ouvir novamente", "ouvir de novo", "opnieuw luisteren", "послушать ещё раз", "послухати ще раз",
+        "yeniden dinleyin", "dengarkan lagi", "nghe lại", "الاستماع مجددًا", "फिर से सुनें", "ฟังอีกครั้ง", "もう一度聴く", "다시 듣기",
+        "再听一遍", "再聽一次", "speed dial", "shorts",
+        "forgotten favorites", "forgotten favourites", "zapomniane", "utwory z przeszłości", "vergessene favoriten",
+        "favoritos olvidados", "favoris à redécouvrir", "preferiti che non ascolti", "favoritos antigos", "vergeten favorieten",
+        "вы давно не слушали", "забуте вибране", "unutulan favoriler", "favorit yang terlupakan", "nhạc yêu thích dần trôi",
+        "لم تستمع إليه مؤخرًا", "भूले-बिसरे", "รายการโปรดที่ถูกลืม", "最近聞いていないお気に入り", "잊고 있던", "老歌重温", "重溫舊愛",
+        "similar to", "podobne do", "similares a", "en rapport avec", "parecido com", "vergelijkbaar met", "похоже на", "схожі на",
+        "şuna benzer", "mirip dengan", "tương tự như", "मिलता-जुलता", "คล้ายกับ", "似ているかも", "유사한 음악", "类似于", "風格近似",
+        "more from", "for you", "dla ciebie", "für dich", "pour vous", "para você", "voor jou", "для вас", "untuk anda", "cho bạn",
+        "sizin için", "आपके लिए", "สำหรับคุณ", "تناسب ذوقك",
     ],
 ];
 // same całe słowa (\b), bo „para ti” jest też w środku innych zwrotów
@@ -297,7 +371,7 @@ fn plain(id: &str) -> &str {
     id.strip_prefix("VL").unwrap_or(id)
 }
 
-/// forYouKind: rodzaj pozycji to od razu klucz tytułu sekcji.
+/// Rodzaj pozycji to od razu klucz tytułu sekcji.
 fn kind_of(t: &Value, community: bool) -> &'static str {
     let id = plain(s(t, "id"));
     match s(t, "type") {
@@ -314,7 +388,7 @@ fn kind_of(t: &Value, community: bool) -> &'static str {
     }
 }
 
-/// pickForYou: po jednej sekcji na rodzaj z półek zależnych od konta; w sekcji zostaje kolejność z YTM.
+/// po jednej sekcji na rodzaj z półek zależnych od konta; w sekcji zostaje kolejność z YTM.
 fn pick_for_you(sections: &[Value], quick: &[Value]) -> Vec<Value> {
     let items = |x: &Value| list(&x["items"]);
     let mut ranked: Vec<(usize, &Value)> = sections
@@ -322,7 +396,9 @@ fn pick_for_you(sections: &[Value], quick: &[Value]) -> Vec<Value> {
         .filter(|x| !items(x).is_empty())
         .filter_map(|x| {
             let own = items(x).iter().any(|i| plain(s(i, "id")).starts_with("RDTMAK"));
-            Some((if own { 0 } else { group_of(s(x, "title"))? }, x))
+            // „Podobne do” stoi w nadtytule, a tytułem jest sam wykonawca
+            let group = || group_of(s(x, "title")).or_else(|| group_of(s(x, "strapline")));
+            Some((if own { 0 } else { group()? }, x))
         })
         .collect();
     ranked.sort_by_key(|r| r.0);
@@ -348,7 +424,7 @@ fn pick_for_you(sections: &[Value], quick: &[Value]) -> Vec<Value> {
     out
 }
 
-/// getForYou: osobiste półki Głównej konta; `on` dostaje stan po każdej stronie. Bez konta pusto.
+/// Osobiste półki Głównej konta; `on` dostaje stan po każdej stronie. Bez konta pusto.
 pub async fn for_you(mut on: impl FnMut(Vec<Value>) + Send) {
     if !innertube::native_signed_in() {
         return;
@@ -409,6 +485,12 @@ mod tests {
         assert_eq!(group_of("Música para ti"), Some(4));
         assert_eq!(group_of("Compara tirano"), None);
         assert_eq!(group_of("Yourself"), None);
+        assert_eq!(group_of("Posłuchaj jeszcze raz"), Some(4));
+        assert_eq!(group_of("ŞUNA BENZER:"), Some(4));
+        let similar = json!({ "title": "Any Artist", "strapline": "SCHOŻI", "items": [t("a", "track", "x")] });
+        assert!(pick_for_you(std::slice::from_ref(&similar), &[]).is_empty());
+        let similar = json!({ "title": "Any Artist", "strapline": "Podobne do", "items": similar["items"] });
+        assert_eq!(pick_for_you(&[similar], &[]).len(), 1);
     }
 
     #[test]

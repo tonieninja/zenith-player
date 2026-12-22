@@ -1,9 +1,12 @@
-// Główna: MoodChips, FeedHero i SectionRow z FeedCarousel.tsx; style z feed.css.
+// Główna: przyciski nastrojów, baner i półki.
 import { Theme } from "theme.slint";
 import { Tr, Nav } from "shell.slint";
-import { Card, Shelf, ShelfView, PageScroll, FeedHero, MoodChipRow } from "feed.slint";
+import { Card, Shelf, ShelfView, PageScroll, FeedHero, MoodChipRow, EmptyState } from "feed.slint";
+import { FeedSkeleton } from "explore.slint";
 import { TrackCtx } from "menu.slint";
 import { Recap, RecapBanner } from "recap.slint";
+import { Recent, RecentRow } from "recent.slint";
+import { BellButton } from "bell.slint";
 export { Card, Shelf }
 
 export global Home {
@@ -12,6 +15,7 @@ export global Home {
     in property <string> hero-eyebrow;
     // tytuł złamany w Ruście, bo Text Slinta nie ma line-height
     in property <[string]> hero-lines;
+    in property <string> hero-id;
     in property <string> hero-artist;
     in property <bool> hero-explicit;
     in property <image> hero-cover;
@@ -35,6 +39,8 @@ export global Home {
     callback layout(int, int, length);
     callback hero-size(length, length, length);
     callback load-more();
+    callback retry();
+    callback downloads();
 }
 
 export component HomeView inherits Rectangle {
@@ -44,11 +50,24 @@ export component HomeView inherits Rectangle {
         vw: root.vw;
         more: Home.more;
         load-more => { Home.load-more(); }
-        MoodChipRow {
+        Rectangle {
+            height: chips.height;
+            chips := MoodChipRow {
+                gutter: scroll.gutter;
+                // miejsce na dzwonek po prawej
+                tail: 42px;
+                chips: Home.chips;
+                chip(i) => { Home.chip(i); }
+                moods => { Home.moods(); }
+            }
+            BellButton {
+                x: parent.width - scroll.gutter - self.width;
+                y: 4px + (chips.height - 40px - self.height) / 2;
+            }
+        }
+        if Recent.tiles.length > 0: RecentRow {
             gutter: scroll.gutter;
-            chips: Home.chips;
-            chip(i) => { Home.chip(i); }
-            moods => { Home.moods(); }
+            vw: root.vw;
         }
         if Nav.has-taste && Recap.banner-title != "": Rectangle {
             height: banner.height + 18px;
@@ -68,6 +87,7 @@ export component HomeView inherits Rectangle {
                 vh: root.vh;
                 eyebrow: Home.hero-eyebrow;
                 lines: Home.hero-lines;
+                song: Home.hero-id;
                 artist: Home.hero-artist;
                 explicit: Home.hero-explicit;
                 cover: Home.hero-cover;
@@ -75,8 +95,24 @@ export component HomeView inherits Rectangle {
                 bg: Home.hero-bg;
                 has-bg: Home.has-hero-bg;
                 play => { Home.play-hero(); }
+                menu(x, y) => { TrackCtx.open("home-hero", 0, 0, x, y); }
                 size(w, h, s) => { Home.hero-size(w, h, s); }
             }
+        }
+        if Home.state == 0: FeedSkeleton {
+            variant: "home";
+            gutter: scroll.gutter;
+            vw: root.vw;
+            vh: root.vh;
+        }
+        if Home.state == 2: EmptyState {
+            // pod „Ostatnio słuchane” komunikat stoi zaraz za nimi, a na pustej stronie na środku
+            min-height: Recent.tiles.length > 0 ? 0px : scroll.view-h - 18px - 40px - chips.height;
+            title: Tr.get("feedLoadFailedTitle", Tr.rev);
+            desc: Tr.get("feedLoadFailedDesc", Tr.rev);
+            retry: true;
+            retried => { Home.retry(); }
+            downloads => { Home.downloads(); }
         }
         for s[i] in Home.shelves: ShelfView {
             shelf: s;

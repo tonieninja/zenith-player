@@ -1,0 +1,217 @@
+// Dzwonek na Głównej: przycisk z licznikiem i lista nowości nad stroną.
+import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { Tr } from "shell.slint";
+import { Icon, Arrow } from "feed.slint";
+import { PmScroll, PmButton } from "playlists.slint";
+import { WithTip } from "tip.slint";
+
+export struct BellRow {
+    // 0 premiera, 1 pobieranie, 2 przenoszenie muzyki, 3 nowa wersja
+    kind: int,
+    title: string,
+    sub: string,
+    when: string,
+    fresh: bool,
+}
+
+export global Bell {
+    in property <bool> open;
+    in property <[BellRow]> rows;
+    in property <int> unread;
+    // „Powiadomienia, nowe: 3”
+    in property <string> label;
+    callback toggle();
+    callback close();
+    callback clear();
+    callback pick(int);
+    callback dismiss(int);
+    // prostokąt otwartego panelu w px okna, do jego wejścia i wyjścia
+    callback placed(length, length, length, length);
+}
+
+export component BellButton inherits Rectangle {
+    width: 32px;
+    height: 32px;
+    Arrow {
+        icon: Bell.unread > 0 ? @image-url("icons/bell-ring.svg") : @image-url("icons/bell.svg");
+        icon-size: 16px;
+        tip: Bell.unread > 0 ? Bell.label : Tr.get("bellTitle", Tr.rev);
+        clicked => { Bell.toggle(); }
+    }
+    if Bell.unread > 0: Rectangle {
+        x: parent.width - self.width + 5px;
+        y: -4px;
+        width: max(16px, count.preferred-width + 8px);
+        height: 16px;
+        border-radius: Theme.skin == "pixel" ? 0 : 8px;
+        background: Theme.accent-fill;
+        count := Text {
+            text: Bell.unread > 9 ? "9+" : Bell.unread;
+            font-size: 10px;
+            font-weight: 700;
+            color: #ffffff;
+        }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <BellRow> item;
+    callback clicked();
+    callback dismissed();
+    property <bool> hover: ta.has-hover || x.has-hover;
+    height: 12px + texts.preferred-height + 12px;
+    border-radius: 10px * Theme.round;
+    background: root.hover ? Theme.ink-a(0.07) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    ta := Press {
+        label: root.item.title + ", " + root.item.sub + ", " + root.item.when;
+        radius: root.border-radius;
+        clicked => { root.clicked(); }
+    }
+    Icon {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        size: 18px;
+        source: root.item.kind == 0 ? @image-url("icons/disc-3.svg") : root.item.kind == 1 ? @image-url("icons/download.svg")
+            : root.item.kind == 2 ? @image-url("icons/import.svg") : @image-url("icons/refresh-cw.svg");
+        colorize: root.item.fresh ? Theme.accent-1 : Theme.text-muted;
+    }
+    texts := VerticalLayout {
+        x: 46px;
+        y: 12px;
+        width: root.width - 46px - 44px;
+        height: self.preferred-height;
+        spacing: 3px;
+        Text {
+            text: root.item.title;
+            font-size: 13px;
+            font-weight: root.item.fresh ? Theme.fw-heavy : Theme.fw-semi;
+            color: Theme.text-primary;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.item.sub == "" ? root.item.when : root.item.sub + " · " + root.item.when;
+            font-size: 12px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+    Rectangle {
+        x: parent.width - 38px;
+        y: (parent.height - self.height) / 2;
+        width: 28px;
+        height: 28px;
+        Icon {
+            size: 14px;
+            source: @image-url("icons/x.svg");
+            colorize: x.has-hover || x.focused ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+        }
+        x := Press {
+            label: Tr.get("bellDismiss", Tr.rev) + ", " + root.item.title;
+            clicked => { root.dismissed(); }
+        }
+        WithTip {
+            text: Tr.get("bellDismiss", Tr.rev);
+            over: x.has-hover || x.focused;
+        }
+    }
+}
+
+export component BellLayer inherits Rectangle {
+    // prawy górny róg widoku pod dzwonkiem
+    in property <length> right;
+    in property <length> top;
+    in property <length> bottom;
+    TouchArea {
+        clicked => { Bell.close(); }
+        scroll-event(e) => { accept }
+    }
+    // schowany wpis zabiera ze sobą fokus, a bez niego Esc nie zamknie panelu
+    property <int> count: Bell.rows.length;
+    changed count => { keys.focus(); }
+    keys := FocusScope {
+        init => { self.focus(); }
+        key-pressed(e) => {
+            if e.text == Key.Escape {
+                Bell.close();
+                return accept;
+            }
+            reject
+        }
+        panel := Rectangle {
+            init => { Bell.placed(self.x, self.y, self.width, self.height); }
+            width: min(380px, root.width - 32px);
+            x: max(16px, root.right - self.width);
+            y: root.top;
+            height: min(480px, min(root.bottom - self.y - 12px, 53px + list.content-h + 8px));
+            border-radius: Theme.sheet-r;
+            background: Theme.sheet;
+            border-width: 1px;
+            border-color: Theme.sheet-line;
+            drop-shadow-offset-y: 16px;
+            drop-shadow-blur: 40px;
+            drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+            clip: true;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("bellTitle", Tr.rev);
+            // klik w puste miejsce panelu nie zamyka go
+            TouchArea { }
+            if Theme.skin == "pixel": Rectangle {
+                y: 0;
+                height: 52px;
+                background: Theme.sheet-head;
+            }
+            Text {
+                x: 18px;
+                y: 0;
+                width: parent.width - 36px - clear.width - 8px;
+                height: 52px;
+                text: Tr.get("bellTitle", Tr.rev);
+                font-size: 16px;
+                font-weight: Theme.fw-heavy;
+                color: Theme.sheet-ink;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            clear := PmButton {
+                x: parent.width - self.width - 12px;
+                y: 10px;
+                width: self.preferred-width;
+                visible: Bell.rows.length > 0;
+                enabled: self.visible;
+                has-icon: false;
+                text: Tr.get("bellClear", Tr.rev);
+                clicked => { Bell.clear(); }
+            }
+            list := PmScroll {
+                y: 53px;
+                width: parent.width;
+                height: parent.height - 53px;
+                content-h: Bell.rows.length > 0 ? rows.preferred-height : empty.preferred-height + 16px;
+                rows := VerticalLayout {
+                    x: 8px;
+                    width: list.width - 18px;
+                    height: self.preferred-height;
+                    padding-bottom: 8px;
+                    for r[i] in Bell.rows: Line {
+                        item: r;
+                        clicked => { Bell.pick(i); }
+                        dismissed => { Bell.dismiss(i); }
+                    }
+                }
+                empty := Text {
+                    visible: Bell.rows.length == 0;
+                    x: 18px;
+                    y: 0;
+                    width: list.width - 36px;
+                    text: Tr.get("bellEmpty", Tr.rev);
+                    font-size: 13px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}

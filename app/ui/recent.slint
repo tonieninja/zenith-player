@@ -1,0 +1,179 @@
+// Rząd małych kafelków „Ostatnio słuchane” na górze Głównej: albumy, playlisty, wykonawcy i przypięte.
+import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { Tr } from "shell.slint";
+import { Icon, Arrow, Appear, FadeImage } from "feed.slint";
+import { SkinButton } from "skin.slint";
+import { WithTip } from "tip.slint";
+import { Fly } from "fly.slint";
+
+export struct RecentTile {
+    title: string,
+    sub: string,
+    cover: image,
+    has-cover: bool,
+    round: bool,
+    pinned: bool,
+}
+
+export global Recent {
+    in property <[RecentTile]> tiles;
+    // kafelek i czy od razu zagrać
+    callback open(int, bool);
+    callback menu(int, length, length);
+    callback hide();
+}
+
+component Tile inherits Rectangle {
+    in property <RecentTile> tile;
+    in property <bool> enabled;
+    callback clicked(bool);
+    callback menu(length, length);
+    property <bool> hover: ta.has-hover || go.has-hover;
+    property <length> text-w: self.width - 64px - (root.hover || go.focused ? 44px : 10px);
+    height: 56px;
+    border-radius: 10px * Theme.round;
+    background: Theme.face(Theme.ink-a(ta.pressed ? 0.17 : root.hover ? 0.12 : 0.06));
+    animate background { duration: Theme.dur(180ms); }
+    SkinButton {
+        hover: root.hover;
+        radius: root.border-radius;
+    }
+    Rectangle {
+        x: 6px;
+        width: 44px;
+        height: 44px;
+        border-radius: Theme.skin == "pixel" ? 0 : root.tile.round ? 22px : 7px * Theme.round;
+        background: Theme.ink-a(0.09);
+        clip: true;
+        if root.tile.has-cover: FadeImage {
+            source: root.tile.cover;
+            width: parent.width;
+            height: parent.height;
+        }
+    }
+    VerticalLayout {
+        x: 60px;
+        width: root.text-w;
+        alignment: center;
+        spacing: 2px;
+        Text {
+            text: root.tile.title;
+            font-size: 13px;
+            font-weight: Theme.fw-bold;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+        if root.tile.sub != "" || root.tile.pinned: HorizontalLayout {
+            spacing: 5px;
+            if root.tile.pinned: Icon {
+                y: (parent.height - self.height) / 2;
+                size: 11px;
+                source: @image-url("icons/pin.svg");
+                colorize: Theme.text-muted;
+            }
+            Text {
+                text: root.tile.sub;
+                font-size: 12px;
+                font-weight: Theme.fw-medium;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+    }
+    ta := Press {
+        enabled: root.enabled;
+        label: root.tile.title + (root.tile.sub == "" ? "" : ", " + root.tile.sub);
+        radius: root.border-radius;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
+                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            // okładka 44 px jest za mała na lot, ale nowa strona pokaże ją, zanim dojdzie duża
+            if root.tile.has-cover {
+                Fly.take(root.tile.cover, 0, 0, 0, 0, "");
+            }
+            root.clicked(false);
+        }
+    }
+    Rectangle {
+        x: root.width - 42px;
+        width: 32px;
+        height: 32px;
+        opacity: root.hover || go.focused ? 1 : 0;
+        animate opacity { duration: Theme.dur(180ms); easing: Theme.ease-out; }
+        border-radius: Theme.skin == "pixel" ? 0 : 16px;
+        background: Theme.skin == "pixel" ? transparent : Theme.accent-1;
+        if Theme.skin == "pixel": SkinButton { pressed: go.pressed; }
+        Icon {
+            x: (parent.width - self.width) / 2 + 1px;
+            y: (parent.height - self.height) / 2;
+            size: 16px;
+            source: @image-url("icons/play-fill.svg");
+            colorize: Theme.skin == "pixel" ? Theme.text-primary : Theme.on-accent;
+        }
+        go := Press {
+            enabled: root.enabled;
+            label: Tr.get("play", Tr.rev) + ", " + root.tile.title;
+            radius: parent.border-radius;
+            clicked => { root.clicked(true); }
+        }
+        WithTip {
+            text: Tr.get("play", Tr.rev);
+            over: go.has-hover || go.focused;
+        }
+    }
+}
+
+export component RecentRow inherits Rectangle {
+    in property <length> gutter;
+    in property <length> vw;
+    property <length> gap: 10px;
+    property <length> inner: self.width - 2 * root.gutter;
+    property <int> cols: clamp(floor((root.inner + gap) / 250px), 2, 4);
+    // najwyżej dwa wiersze, a w wąskim oknie trzy po dwa
+    property <int> n: min(Recent.tiles.length, root.cols == 2 ? 6 : 2 * root.cols);
+    property <length> cell: floor((root.inner - (root.cols - 1) * gap) / root.cols / 1phx) * 1phx;
+    property <int> lines: ceil(root.n / root.cols);
+    property <length> head-h: max(title.preferred-height, 32px);
+    height: root.head-h + 8px + root.lines * 56px + (root.lines - 1) * gap + 24px;
+    ap := Appear { }
+    opacity: ap.e;
+    over := TouchArea { }
+    title := Text {
+        x: root.gutter;
+        y: (root.head-h - self.height) / 2;
+        width: min(self.preferred-width, root.inner - 42px);
+        height: self.preferred-height;
+        text: Tr.get("recentTitle", Tr.rev);
+        font-size: clamp(root.vw * 1.6%, 18px, 22px);
+        font-weight: Theme.fw-black;
+        letter-spacing: -0.4px;
+        color: Theme.text-primary;
+        overflow: elide;
+        accessible-role: text;
+    }
+    Arrow {
+        x: title.x + title.width + 10px;
+        y: (root.head-h - self.height) / 2;
+        icon: @image-url("icons/eye-off.svg");
+        icon-size: 15px;
+        tip: Tr.get("hideShelf", Tr.rev);
+        tint: Theme.text-muted;
+        opacity: over.has-hover ? 1 : 0;
+        animate opacity { duration: Theme.dur(150ms); }
+        clicked => { Recent.hide(); }
+    }
+    for t[i] in Recent.tiles: Tile {
+        visible: i < root.n;
+        enabled: i < root.n;
+        x: root.gutter + mod(i, root.cols) * (root.cell + root.gap);
+        y: root.head-h + 8px + floor(i / root.cols) * (56px + root.gap);
+        width: root.cell;
+        tile: t;
+        clicked(now) => { Recent.open(i, now); }
+        menu(x, y) => { Recent.menu(i, x, y); }
+    }
+}

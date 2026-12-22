@@ -90,6 +90,7 @@ pub mod potoken;
 pub mod queue;
 pub mod radio;
 pub mod recap;
+pub mod recent;
 pub mod recs;
 pub mod remote;
 pub mod results;
