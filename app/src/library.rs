@@ -859,6 +859,7 @@ fn sections_rows(w: &AppWindow, shown: &[Value], view: &ListView) {
     let mut titles = Vec::new();
     for (k, (title, items)) in lists.into_iter().enumerate() {
         let first = items[0]["type"].clone();
+        let titled = titled && !title.is_empty();
         mixed.push(items.iter().any(|x| x["type"] != first));
         for (i, t) in items.into_iter().enumerate() {
             if i == 0 && titled {

@@ -1231,9 +1231,13 @@ component Shelves inherits VerticalLayout {
 
 // nagłówek CollectionView is-compact: okładka 72 px, tytuł 24 px w jednej linii, opis i przyciski obok
 component PageHead inherits Rectangle {
-    height: 72px;
+    property <length> text-x: Lib.page-art ? 102px : 14px;
+    // obok przycisków ma zostać choć 160 px tytułu, inaczej schodzą do drugiego wiersza
+    property <bool> split: root.width - 30px - acts.width - text-x < 160px;
+    height: split ? 128px : 72px;
     cover := Rectangle {
         x: 14px;
+        y: 0;
         visible: Lib.page-art;
         width: Lib.page-art ? 72px : 0;
         height: 72px;
@@ -1256,8 +1260,8 @@ component PageHead inherits Rectangle {
         }
     }
     acts := HorizontalLayout {
-        x: root.width - 14px - self.width;
-        y: (root.height - 44px) / 2;
+        x: root.split ? 14px : root.width - 14px - self.width;
+        y: root.split ? 84px : 14px;
         width: self.preferred-width;
         height: 44px;
         spacing: 10px;
@@ -1298,19 +1302,27 @@ component PageHead inherits Rectangle {
         }
     }
     VerticalLayout {
-        x: Lib.page-art ? cover.x + cover.width + 16px : 14px;
-        width: max(0, acts.x - 16px - self.x);
+        x: root.text-x;
+        y: 0;
+        width: root.width - 14px - self.x - (root.split ? 0px : acts.width + 16px);
+        height: 72px;
         alignment: center;
         spacing: 4px;
-        Text {
+        // line-height 1.05 z zapasem na ogonki liter: pole tekstu jest wyższe niż jego miejsce
+        Rectangle {
             height: 24px * 1.05;
-            text: Lib.page-title;
-            font-size: 24px;
-            font-weight: Theme.fw-black;
-            letter-spacing: -0.5px;
-            color: Theme.text-primary;
-            vertical-alignment: center;
-            overflow: elide;
+            Text {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: Theme.lh(24px);
+                text: Lib.page-title;
+                font-size: 24px;
+                font-weight: Theme.fw-black;
+                letter-spacing: -0.5px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
         Text {
             text: Lib.page-meta;
