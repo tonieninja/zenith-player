@@ -1,4 +1,4 @@
-//! Fala utworu na pasku postępu (useWave): słupki z pliku, który i tak gra, więc nic nie pobiera się drugi raz.
+//! Fala utworu na pasku postępu: słupki z pliku, który i tak gra, więc nic nie pobiera się drugi raz.
 use crate::ui::{AppWindow, Now};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;

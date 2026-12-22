@@ -7,7 +7,7 @@ const N: usize = 2048;
 pub const BANDS: usize = 48;
 const LOW_HZ: f32 = 40.0;
 const HIGH_HZ: f32 = 16_000.0;
-// ta sama skala co w AnalyserNode z webFx.ts, żeby oba silniki dawały oknu to samo
+// skala jak w AnalyserNode przeglądarki; do niej dobrano wysokość słupków
 const MIN_DB: f32 = -90.0;
 const MAX_DB: f32 = -10.0;
 
@@ -36,16 +36,16 @@ impl Tap {
     }
 
     /// Próbki sprzed głośności, bo wyciszona muzyka też ma się ruszać. Woła to wątek dźwięku: bez blokad i alokacji.
-    pub fn push(&self, stereo: &[f32]) {
+    pub fn push(&self, frames: usize, at: impl Fn(usize) -> [f32; 2]) {
         let left = self.left.load(Ordering::Relaxed);
         if left == 0 {
             return;
         }
-        let frames = stereo.len() / 2;
         let left = left.saturating_sub(frames as u32);
         self.left.store(left, Ordering::Relaxed);
         let head = self.head.load(Ordering::Relaxed);
-        for (i, f) in stereo.as_chunks::<2>().0.iter().enumerate() {
+        for i in 0..frames {
+            let f = at(i);
             let mono = (f[0] + f[1]) * 0.5;
             self.ring[(head + i) % N].store(mono.to_bits(), Ordering::Relaxed);
         }
@@ -88,10 +88,8 @@ fn bands(samples: &[f32; N], sr: f32) -> [u8; BANDS] {
 }
 
 /// Bieżące widmo jako bajty; samo pytanie włącza zbieranie próbek na następne dwie sekundy.
-#[tauri::command(async)]
-pub fn zaudio_spectrum() -> tauri::ipc::Response {
-    let sr = TAP.rate.load(Ordering::Relaxed) as f32;
-    tauri::ipc::Response::new(bands(&TAP.samples(), sr).to_vec())
+pub fn spectrum() -> [u8; BANDS] {
+    bands(&TAP.samples(), TAP.rate.load(Ordering::Relaxed) as f32)
 }
 
 #[cfg(test)]
@@ -116,13 +114,13 @@ mod tests {
     #[test]
     fn samples_are_kept_only_after_someone_asks() {
         let tap = Tap::new();
-        tap.push(&[0.5; 64]);
+        tap.push(32, |_| [0.5; 2]);
         assert!(tap.samples().iter().all(|s| *s == 0.0));
-        tap.push(&[0.5; 64]);
+        tap.push(32, |_| [0.5; 2]);
         assert_eq!(tap.samples().iter().filter(|s| **s == 0.5).count(), 32);
         tap.left.store(40, Ordering::Relaxed);
-        tap.push(&[0.25; 128]);
-        tap.push(&[1.0; 64]);
+        tap.push(64, |_| [0.25; 2]);
+        tap.push(32, |_| [1.0; 2]);
         assert!(tap.samples().iter().all(|s| *s != 1.0), "stops by itself");
     }
 }

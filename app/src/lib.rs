@@ -103,6 +103,8 @@ pub mod smart;
 pub mod sound;
 pub mod spotify;
 pub mod suggest;
+#[cfg(windows)]
+pub mod sweep;
 pub mod taste;
 #[cfg(windows)]
 pub mod taskbar;
@@ -112,6 +114,7 @@ pub mod topbar;
 pub mod tray;
 pub mod update;
 pub mod uploads;
+pub mod visualizer;
 pub mod vocals;
 pub mod wave;
 
