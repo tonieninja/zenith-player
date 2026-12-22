@@ -2,6 +2,7 @@ use super::{read_line, send, Answer, Job, Limits, Said};
 use rquickjs::context::intrinsic;
 use rquickjs::prelude::{Opt, Rest};
 use rquickjs::{Context, Ctx, Error, Exception, Function, Runtime, Value};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, Write};
 use std::rc::Rc;
@@ -99,11 +100,11 @@ where
 
 fn run(ctx: &Ctx<'_>, job: Job) -> Answer {
     let out: Result<Value, Error> = match job {
-        Job::Eval(code, _) => ctx.eval(code),
+        Job::Eval(code, _) => ctx.eval(code.into_owned()),
         Job::Call(name, args, _) => ctx
             .globals()
-            .get::<_, Function>(name)
-            .and_then(|f| f.call((Rest(args),))),
+            .get::<_, Function>(&*name)
+            .and_then(|f| f.call((Rest(args.into_iter().map(Cow::into_owned).collect()),))),
     };
     let out = out.map_err(|e| why(ctx, e))?;
     // async w skrypcie dokańcza się tutaj, w tym samym limicie czasu

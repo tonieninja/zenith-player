@@ -50,10 +50,34 @@ pub fn can_run_memory() -> bool {
     unsafe { mmap(std::ptr::null_mut(), 4096, prot, flags, -1, 0) != MAP_FAILED }
 }
 
-// brak sprzętu do sprawdzenia: na macOS skrypt ma na razie osobny proces, ale bez ograniczeń systemu
-#[cfg(not(target_os = "linux"))]
+// QuickJS liczy bez kodu maszynowego, więc na macOS prawo do pamięci wykonywalnej nie ma znaczenia
+#[cfg(all(test, target_os = "macos"))]
+pub fn can_run_memory() -> bool {
+    false
+}
+
+/// Gotowy profil „samo liczenie”: bez plików, sieci i nowych procesów; otwarte już potoki działają dalej.
+#[cfg(target_os = "macos")]
 pub fn lock_down() -> bool {
-    true
+    use std::ffi::{c_char, c_int};
+    #[allow(non_upper_case_globals)]
+    extern "C" {
+        static kSBXProfilePureComputation: c_char;
+        fn sandbox_init(profile: *const c_char, flags: u64, error: *mut *mut c_char) -> c_int;
+        fn tzset();
+    }
+    const SANDBOX_NAMED: u64 = 1;
+    let mut error = std::ptr::null_mut();
+    // SAFETY: nazwa profilu to stały napis z biblioteki systemu, a error to żywe miejsce na wskaźnik;
+    // tzset czyta strefę czasową, zanim zniknie dostęp do dysku
+    unsafe {
+        tzset();
+        sandbox_init(
+            &raw const kSBXProfilePureComputation,
+            SANDBOX_NAMED,
+            &mut error,
+        ) == 0
+    }
 }
 
 /// Od tej chwili wolno tylko liczyć, brać zwykłą pamięć i używać już otwartych potoków.

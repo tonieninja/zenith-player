@@ -7,17 +7,22 @@ use crate::lyrics::matching::normalize;
 
 const MOST: usize = 3;
 
-fn pairs(word: &str) -> Vec<(char, char)> {
-    let edged: Vec<char> = format!(" {word} ").chars().collect();
-    edged.windows(2).map(|p| (p[0], p[1])).collect()
+type Pair = (char, char);
+
+fn pairs(word: &str, out: &mut Vec<Pair>) {
+    out.clear();
+    let mut last = ' ';
+    for c in word.chars().chain([' ']) {
+        out.push((last, c));
+        last = c;
+    }
 }
 
-fn alike(a: &str, b: &str) -> f64 {
-    let (x, mut y) = (pairs(a), pairs(b));
+fn alike(x: &[Pair], y: &mut Vec<Pair>) -> f64 {
     let total = x.len() + y.len();
     let mut hit = 0;
     for p in x {
-        if let Some(i) = y.iter().position(|q| *q == p) {
+        if let Some(i) = y.iter().position(|q| q == p) {
             y.swap_remove(i);
             hit += 1;
         }
@@ -26,22 +31,22 @@ fn alike(a: &str, b: &str) -> f64 {
 }
 
 /// Każde słowo musi do czegoś pasować: całe, początkiem albo z literówką; wynik 0–1.
-fn fit(asked: &[&str], text: &str) -> Option<f64> {
-    let words: Vec<&str> = text.split(' ').collect();
+/// `buf`: jedna pamięć na całe szukanie, bo wierszy bywa kilkadziesiąt tysięcy.
+fn fit(asked: &[(&str, Vec<Pair>)], text: &str, buf: &mut Vec<Pair>) -> Option<f64> {
     let mut sum = 0.0;
-    for a in asked {
-        let best = words
-            .iter()
-            .map(|w| match () {
-                () if w == a => 1.0,
-                () if w.starts_with(a) => 0.9,
-                // krótkie słowa różnią się jedną literą od zbyt wielu innych
-                () if a.chars().count() > 3 => {
-                    Some(alike(a, w)).filter(|s| *s >= 0.5).unwrap_or(0.0) * 0.8
-                }
-                () => 0.0,
-            })
-            .fold(0.0, f64::max);
+    for (a, x) in asked {
+        let mut score = |w: &str| match () {
+            () if w == *a => 1.0,
+            () if w.starts_with(a) => 0.9,
+            // krótkie słowa różnią się jedną literą od zbyt wielu innych; par jest o jedną więcej niż liter
+            () if x.len() > 4 && w.len() > 3 => {
+                pairs(w, buf);
+                let close = if buf.len() > 4 { alike(x, buf) } else { 0.0 };
+                Some(close).filter(|s| *s >= 0.5).unwrap_or(0.0) * 0.8
+            }
+            () => 0.0,
+        };
+        let best = text.split(' ').map(&mut score).fold(0.0, f64::max);
         if best == 0.0 {
             return None;
         }
@@ -55,9 +60,17 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
     if asked.chars().count() < 2 {
         return Ok(Vec::new());
     }
-    let asked: Vec<&str> = asked.split(' ').collect();
+    let mut buf = Vec::new();
+    let asked: Vec<(&str, Vec<Pair>)> = asked
+        .split(' ')
+        .map(|a| {
+            pairs(a, &mut buf);
+            (a, buf.clone())
+        })
+        .collect();
+    // przez indeks każde odtworzenie to osobny skok po pliku, a kolejność grup i tak jest ta sama
     let mut st = c.prepare_cached(
-        "SELECT video_id, title, artist, album, COUNT(*) FROM plays
+        "SELECT video_id, title, artist, album, COUNT(*) FROM plays NOT INDEXED
            WHERE video_id<>'' AND skipped=0 GROUP BY video_id
          UNION ALL SELECT video_id, title, artist, album, 2 FROM lib_tracks
          UNION ALL SELECT video_id, title, COALESCE(artist, artist_key), NULL, 4 FROM ratings
@@ -78,6 +91,7 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
             artist: r.get(2)?,
             album: r.get(3)?,
             cover: "",
+            heard_at: None,
         };
         Ok((song, weight.unwrap_or(2)))
     })?;
@@ -85,7 +99,7 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
     let mut best: HashMap<String, (f64, i64, Recent)> = HashMap::new();
     for (song, weight) in rows.flatten() {
         let name = normalize(&format!("{} {}", song.title, song.artist));
-        let Some(score) = fit(&asked, &name) else {
+        let Some(score) = fit(&asked, &name, &mut buf) else {
             continue;
         };
         let entry = best.entry(name).or_insert_with(|| (score, 0, song));
@@ -100,7 +114,6 @@ fn find(c: &Connection, query: &str) -> rusqlite::Result<Vec<Recent>> {
 }
 
 /// Utwory z historii, biblioteki i polubionych pasujące do wpisywanego tekstu, najczęściej słuchane najpierw.
-#[tauri::command(async)]
 pub fn db_known(query: String) -> Result<Vec<Recent>, String> {
     with_read(|c| find(c, &query))
 }
@@ -152,6 +165,14 @@ mod tests {
         assert_eq!(ids("zolte swiatla"), ["a"]);
         assert_eq!(ids("laka zolte"), ["a"]);
         assert_eq!(ids("harber midnigt road"), ["b"]);
+    }
+
+    #[test]
+    fn plain_titles_are_cleaned_the_same_as_the_rest() {
+        for s in ["Don't  Stop, Me-Now! ", "R.E.M.", "", "?!", "1999 - 24/7 ]"] {
+            // nawias wyłącza skrót dla zwykłych tytułów, a sam i tak wypada
+            assert_eq!(normalize(s), normalize(&format!("{s}(x)")), "{s}");
+        }
     }
 
     #[test]

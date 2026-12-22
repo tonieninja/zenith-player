@@ -93,14 +93,7 @@ async fn current_id() -> Option<String> {
             }
         }
     }
-    let body = http()?
-        .get("https://www.youtube.com/iframe_api")
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
+    let body = crate::pace::page(http()?.get("https://www.youtube.com/iframe_api")).await?;
     let id = parse_player_id(&body)?;
     if let Ok(mut g) = CURRENT.lock() {
         *g = Some((id.clone(), Instant::now()));
@@ -111,7 +104,7 @@ async fn current_id() -> Option<String> {
     Some(id)
 }
 
-/// Nowa wersja skryptu to ok. 7 s przygotowań, na które inaczej czekałby pierwszy utwór.
+/// Nowa wersja skryptu to kilka sekund przygotowań, na które inaczej czekałby pierwszy utwór.
 async fn prepare_ahead(id: String) {
     // start okna ma pierwszeństwo do procesora
     tokio::time::sleep(Duration::from_secs(10)).await;
@@ -119,34 +112,34 @@ async fn prepare_ahead(id: String) {
     crate::mark(format!("player script ready: {}", ready.is_ok()));
 }
 
-pub async fn download(id: &str, keep: bool) -> Option<String> {
-    let res = http()?.get(player_url(id)).send().await.ok()?;
-    if !res.status().is_success() {
-        return None;
-    }
-    let js = res.text().await.ok()?;
+pub async fn download(id: &str) -> Option<String> {
+    let js = crate::pace::page(http()?.get(player_url(id))).await?;
     if js.len() < 100_000 {
         return None;
     }
     if let (Some(sts), Some(p)) = (parse_sts(&js), sts_file(id)) {
         let _ = std::fs::write(p, sts.to_string());
     }
-    if keep && !crate::jsc::has_preprocessed(id) {
-        let at = Instant::now();
-        if let Ok(mut g) = LAST_JS.lock() {
-            *g = Some((id.to_string(), js.clone(), at));
-        }
-        // 2,5 MB skryptu czeka tylko na rozwiązanie wyzwania; gdy ono nie przyjdzie, nie trzymamy go do końca sesji
-        crate::rt::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(120)).await;
-            if let Ok(mut g) = LAST_JS.lock() {
-                if g.as_ref().is_some_and(|x| x.2 == at) {
-                    *g = None;
-                }
-            }
-        });
-    }
     Some(js)
+}
+
+/// 3 MB skryptu czeka tylko na rozwiązanie wyzwania; gdy ono nie przyjdzie, nie trzymamy go do końca sesji.
+fn keep(id: &str, js: String) {
+    if crate::jsc::has_preprocessed(id) {
+        return;
+    }
+    let at = Instant::now();
+    if let Ok(mut g) = LAST_JS.lock() {
+        *g = Some((id.to_string(), js, at));
+    }
+    crate::rt::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        if let Ok(mut g) = LAST_JS.lock() {
+            if g.as_ref().is_some_and(|x| x.2 == at) {
+                *g = None;
+            }
+        }
+    });
 }
 
 pub async fn version() -> Option<String> {
@@ -162,7 +155,11 @@ pub async fn current() -> Option<Player> {
         return Some(Player { id, sts: saved });
     }
     let _one = FETCH.lock().await;
-    let sts = download(&id, true).await.and_then(|js| parse_sts(&js));
+    let js = download(&id).await;
+    let sts = js.as_deref().and_then(parse_sts);
+    if let Some(js) = js {
+        keep(&id, js);
+    }
     Some(Player { id, sts })
 }
 
@@ -180,7 +177,7 @@ pub async fn solve(
             let _one = FETCH.lock().await;
             let js = match take_recent(id) {
                 Some(js) => js,
-                None => download(id, false).await.ok_or("player download failed")?,
+                None => download(id).await.ok_or("player download failed")?,
             };
             if let Ok(mut g) = LAST_JS.lock() {
                 *g = None;
