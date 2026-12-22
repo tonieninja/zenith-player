@@ -1,5 +1,5 @@
 // Wtyczki, które bez okna robi Rust: scrobbling, webhook, SponsorBlock i wyłącznik czasowy.
-// Konfiguracja przychodzi w planie od JS (`plugins`), a stan wraca do JS przy odbudowie okna.
+// Konfiguracja przychodzi z ustawień, a stan wraca przy starcie z pliku.
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -27,7 +27,7 @@ struct Listen {
     listened: f64,
     since: Option<Instant>,
     done: bool,
-    // okno natywne nie liczy listy `skip`, więc filtry ocenia silnik (filters.rs)
+    // pominięcia ocenia silnik (filters.rs)
     filtered: bool,
 }
 
@@ -51,10 +51,9 @@ struct St {
     sleep_ends: u64,
     // "track" albo "queue": stop na końcu utworu zamiast odliczania minut
     stop_after: Option<String>,
-    // stan do oddania istnieje dopiero po wejściu w tryb bez okna; plan od JS sam go nie tworzy
     active: bool,
     skipped_for: String,
-    // kolejka z samymi zablokowanymi nie może przewijać się bez końca, jak MAX_SKIPS w JS
+    // kolejka z samymi zablokowanymi nie może przewijać się bez końca
     skips: u32,
 }
 
@@ -105,6 +104,19 @@ pub fn configure(plugins: &Value) {
     st(|s| apply_cfg(s, plugins));
 }
 
+/// Przełączniki z ustawień; wyłącznik czasowy i licznik odsłuchu żyją tylko w tej kopii, więc zostają.
+pub fn settings(plugins: &Value) {
+    st(|s| keep_own(s, plugins));
+}
+
+fn keep_own(s: &mut St, plugins: &Value) {
+    let mut cfg = plugins.clone();
+    for k in ["sleep", "handoff"] {
+        cfg[k] = s.cfg[k].take();
+    }
+    s.cfg = cfg;
+}
+
 fn apply_cfg(s: &mut St, plugins: &Value) {
     // tylko zmiana od okna przestawia licznik; ten sam plan po jego zużyciu nie może uzbroić go drugi raz
     if plugins["sleep"] != s.cfg["sleep"] {
@@ -146,7 +158,7 @@ pub fn stop_here(at_queue_end: bool) -> bool {
     })
 }
 
-/// Okno natywne ustawia wyłącznik bez planu od JS; `Value::Null` go zdejmuje.
+/// Wyłącznik czasowy; `Value::Null` go zdejmuje.
 pub fn set_sleep_native(v: Value) {
     st(|s| {
         set_sleep(s, &v);
@@ -199,9 +211,46 @@ fn scrobble_json(c: &Listen) -> Value {
     })
 }
 
+async fn send(job: &Value) -> bool {
+    let body = job["s"].clone();
+    if job["service"] == "lastfm" {
+        match serde_json::from_value(body) {
+            Ok(t) => crate::lastfm::lastfm_scrobble(t).await.is_ok(),
+            Err(_) => false,
+        }
+    } else {
+        match serde_json::from_value(body) {
+            Ok(t) => crate::listenbrainz::listenbrainz_submit(t).await.is_ok(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// Odsłuchy z czasu bez sieci, po jednym; wpis schodzi z listy dopiero wysłany, a odrzucony czeka na jej końcu.
+async fn send_missed() {
+    let left = st(|s| s.failed.len());
+    for _ in 0..left {
+        let Some(job) = st(|s| s.failed.first().cloned()) else {
+            return;
+        };
+        let sent = send(&job).await;
+        st(|s| {
+            if s.failed.first() == Some(&job) {
+                s.failed.remove(0);
+                if !sent {
+                    s.failed.push(job);
+                }
+            }
+        });
+        if !sent {
+            return;
+        }
+    }
+}
+
 fn maybe_scrobble(s: &mut St) {
     let Some(c) = s.cur.as_mut() else { return };
-    // jak w JS: odsłuch bez wykonawcy lub tytułu serwisy odrzucają na stałe
+    // odsłuch bez wykonawcy lub tytułu serwisy odrzucają na stałe
     if c.done
         || c.duration <= 30.0
         || c.listened < scrobble_threshold(c.duration)
@@ -218,7 +267,10 @@ fn maybe_scrobble(s: &mut St) {
     if !super::engine().is_some_and(|e| e.live) {
         return;
     }
-    // jak w JS bez kolejki: nieudany ping nie wraca później jako odtworzenie o innej porze
+    // nieudany ping nie wraca później jako odtworzenie o innej porze
+    if !is_private() {
+        crate::media_server::report(&c.id, true, c.start_ms);
+    }
     if let Some(id) = ytm {
         crate::rt::spawn(async move {
             let _ = crate::ytm_api::report_play(&id).await;
@@ -226,31 +278,22 @@ fn maybe_scrobble(s: &mut St) {
     }
     crate::rt::spawn(async move {
         let mut failed = Vec::new();
-        if lastfm {
-            let t = serde_json::from_value(body.clone());
-            let ok = match t {
-                Ok(t) => crate::lastfm::lastfm_scrobble(t).await.is_ok(),
-                Err(_) => false,
-            };
-            if !ok {
-                failed.push(json!({ "service": "lastfm", "s": body }));
+        for (on, service) in [(lastfm, "lastfm"), (lb, "listenbrainz")] {
+            let job = json!({ "service": service, "s": body });
+            if on && !send(&job).await {
+                failed.push(job);
             }
         }
-        if lb {
-            let t = serde_json::from_value(body.clone());
-            let ok = match t {
-                Ok(t) => crate::listenbrainz::listenbrainz_submit(t).await.is_ok(),
-                Err(_) => false,
-            };
-            if !ok {
-                failed.push(json!({ "service": "listenbrainz", "s": body }));
+        // przy starym oknie kolejkę nieudanych opróżnia ono
+        if failed.is_empty() {
+            if (lastfm || lb) && super::is_headless() {
+                send_missed().await;
             }
-        }
-        if !failed.is_empty() {
+        } else {
             st(|s| {
                 s.failed.extend(failed);
                 let n = s.failed.len();
-                // jak kolejka w JS: przy długim braku sieci zostaje 50 najnowszych
+                // przy długim braku sieci zostaje 50 najnowszych
                 if n > 50 {
                     s.failed.drain(..n - 50);
                 }
@@ -269,7 +312,11 @@ fn announce_track(cfg: &Value, c: &Listen) {
         .as_str()
         .filter(|_| !silenced("webhook", is_private()))
         .map(String::from);
-    if c.artist.is_empty() || c.title.is_empty() {
+    if !is_private() {
+        crate::media_server::report(&c.id, false, c.start_ms);
+    }
+    // opis stacji radiowej to nie wykonawca
+    if c.artist.is_empty() || c.title.is_empty() || crate::live::is_id(&c.id) {
         return;
     }
     let np = json!({
@@ -303,7 +350,11 @@ fn announce_track(cfg: &Value, c: &Listen) {
             }
         }
         if let Some(url) = hook {
-            let _ = crate::send_webhook(&url, hook_body).await;
+            match crate::send_webhook(&url, hook_body).await {
+                Ok(200..=299) => {}
+                Ok(code) => crate::diag::warn(format!("[webhook] answered HTTP {code}")),
+                Err(e) => crate::diag::warn(format!("[webhook] not sent: {e}")),
+            }
         }
     });
 }
@@ -347,6 +398,10 @@ pub fn play_state(playing: bool) {
     st(|s| {
         tally(s);
         maybe_scrobble(s);
+        // termin minął na pauzie, więc „graj” zaczyna bez wyłącznika
+        if playing && s.sleep_ends <= now_ms() {
+            s.sleep_ends = 0;
+        }
         if let Some(c) = s.cur.as_mut() {
             c.since = if playing {
                 c.since.or_else(|| Some(Instant::now()))
@@ -441,7 +496,8 @@ fn skip_blocked(s: &mut St) -> Option<Act> {
     }
     s.skipped_for = id;
     s.skips += 1;
-    (s.skips <= 10).then_some(Act::Next)
+    // pauza zamiast grania tego, co miało nie grać
+    Some(if s.skips <= 10 { Act::Next } else { Act::Pause })
 }
 
 fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
@@ -450,7 +506,7 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-    if !valid || d <= 0.0 || !t.is_finite() {
+    if !valid || crate::local_files::is_local_id(&id) || d <= 0.0 || !t.is_finite() {
         return None;
     }
     match s.segs.get(&id) {
@@ -463,8 +519,9 @@ fn sponsor_jump(s: &mut St, t: f64, d: f64) -> Option<Act> {
                 if g.end - g.start >= 0.9 * d || s.kept.contains(&(g.start, g.end)) {
                     continue;
                 }
-                if t >= g.start && t < g.end - 0.3 {
-                    let to = if g.end >= d - 1.0 { d - 0.25 } else { g.end };
+                let to = if g.end >= d - 1.0 { d - 0.25 } else { g.end };
+                // fragment bywa dłuższy od samego dźwięku, a skok w to samo miejsce wracałby bez końca
+                if t >= g.start && t < to.min(g.end - 0.3) {
                     s.last_jump = to;
                     return Some(Act::Seek(to));
                 }
@@ -537,10 +594,13 @@ async fn load_segments(id: String) {
     };
     let segs = match res.status().as_u16() {
         404 => Vec::new(),
-        200 => match res.json::<Value>().await {
-            Ok(v) => parse_segments(&v, &id),
-            Err(_) => return,
-        },
+        200 => {
+            let body = crate::rules::body(res, 4 << 20).await.ok();
+            let Some(v) = body.and_then(|b| serde_json::from_slice(&b).ok()) else {
+                return;
+            };
+            parse_segments(&v, &id)
+        }
         _ => return,
     };
     st(|s| {
@@ -555,31 +615,33 @@ async fn load_segments(id: String) {
     });
 }
 
-/// Stan dla okna po odbudowie; liczniki i nieudane scrobble oddaje tylko raz.
-pub fn take() -> Option<Value> {
-    let mut g = ST.lock().unwrap_or_else(|p| p.into_inner());
-    let s = g.as_mut().filter(|s| s.active)?;
-    s.active = false;
-    tally(s);
-    let v = state_json(s);
-    s.failed.clear();
-    Some(v)
-}
-
-/// Okno natywne po starcie: liczniki z pliku stanu wracają do silnika, bo nie ma JS, który by je przejął.
+/// Po starcie liczniki z pliku stanu wracają do silnika.
 pub fn restore(ext: &Value) {
     st(|s| restore_into(s, ext));
 }
 
 fn restore_into(s: &mut St, ext: &Value) {
     s.cfg["handoff"] = ext["handoff"].clone();
-    if s.cfg["sleep"].is_null() {
+    let over = ext["sleep"]["endsAt"]
+        .as_f64()
+        .is_some_and(|t| t <= now_ms() as f64);
+    if s.cfg["sleep"].is_null() && !over {
         set_sleep(s, &ext["sleep"]);
         s.cfg["sleep"] = ext["sleep"].clone();
     }
     if let Some(f) = ext["failed"].as_array() {
         s.failed.extend(f.iter().cloned());
     }
+}
+
+/// Odsłuchy, których 4.x nie zdążyło wysłać; pójdą po pierwszym udanym jak te z tej wersji.
+pub(crate) fn missed_listens(service: &str, list: Vec<Value>) {
+    st(|s| {
+        let jobs = list
+            .into_iter()
+            .map(|t| json!({ "service": service, "s": t }));
+        s.failed.extend(jobs);
+    });
 }
 
 /// To samo do pliku stanu, gdy aplikacja kończy się bez okna; nic nie zeruje.
@@ -637,6 +699,32 @@ mod tests {
         assert_eq!(back.cfg["handoff"], ext["handoff"]);
         assert_eq!(back.failed, s.failed);
         assert!(holds(&back, false));
+    }
+
+    #[test]
+    fn a_switch_reaches_the_engine_without_dropping_the_sleep_timer() {
+        let mut s = St::default();
+        keep_own(&mut s, &json!({ "history": true }));
+        s.cfg["sleep"] = json!({ "kind": "track" });
+        keep_own(&mut s, &json!({ "history": false, "lastfm": true }));
+        assert!(!on(&s.cfg, "history") && on(&s.cfg, "lastfm"));
+        assert_eq!(s.cfg["sleep"]["kind"], "track");
+    }
+
+    #[test]
+    fn a_timer_that_ran_out_while_closed_does_not_come_back() {
+        let mut s = St::default();
+        restore_into(
+            &mut s,
+            &json!({ "sleep": { "kind": "time", "endsAt": 5_000 } }),
+        );
+        assert_eq!(s.sleep_ends, 0);
+        let later = now_ms() + 60_000;
+        restore_into(
+            &mut s,
+            &json!({ "sleep": { "kind": "time", "endsAt": later } }),
+        );
+        assert_eq!(s.sleep_ends, later);
     }
 
     #[test]
@@ -710,7 +798,8 @@ mod tests {
                 ..Default::default()
             });
             s.skipped_for.clear();
-            assert_eq!(skip_blocked(&mut s).is_some(), i < 10);
+            let paused = matches!(skip_blocked(&mut s), Some(Act::Pause));
+            assert_eq!(paused, i >= 10);
             assert!(skip_blocked(&mut s).is_none());
         }
         s.cur = Some(Listen {
@@ -749,6 +838,8 @@ mod tests {
         assert!(matches!(sponsor_jump(&mut s, 35.0, 200.0), Some(Act::Seek(t)) if t == 40.0));
         assert!(matches!(sponsor_jump(&mut s, 195.0, 200.0), Some(Act::Seek(t)) if t == 199.75));
         assert!(sponsor_jump(&mut s, 35.0, 260.0).is_none());
+        assert!(matches!(sponsor_jump(&mut s, 195.0, 198.5), Some(Act::Seek(t)) if t == 198.25));
+        assert!(sponsor_jump(&mut s, 198.25, 198.5).is_none());
         s.kept.push((30.0, 40.0));
         assert!(sponsor_jump(&mut s, 35.0, 200.0).is_none());
     }
