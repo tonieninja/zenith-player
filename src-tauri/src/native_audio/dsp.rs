@@ -120,6 +120,8 @@ pub struct Eq {
     hp: Coefs,
     z: [[[f64; 4]; 2]; STAGES + 1],
     tick: usize,
+    mix: f32,
+    room: f64,
 }
 
 impl Eq {
@@ -132,9 +134,13 @@ impl Eq {
             hp: high_pass(HPF_HZ, SHELF_Q, sr),
             z: [[[0.0; 4]; 2]; STAGES + 1],
             tick: 0,
+            mix: 0.0,
+            room: 1.0,
         };
         eq.set(bands, 0.0);
         eq.cur = eq.target;
+        eq.room = headroom(&eq.cur);
+        eq.mix = if eq.is_flat() { 0.0 } else { 1.0 };
         for k in 0..STAGES {
             eq.coefs[k] = stage(k, eq.cur[k], sr);
         }
@@ -152,6 +158,10 @@ impl Eq {
         self.target.iter().chain(&self.cur).all(|g| g.abs() < 0.01)
     }
 
+    pub fn idle(&self) -> bool {
+        self.is_flat() && self.mix == 0.0
+    }
+
     fn glide(&mut self) {
         let k = 1.0 - (-(GLIDE_FRAMES as f64) / (0.03 * self.sr)).exp();
         for i in 0..STAGES {
@@ -166,20 +176,24 @@ impl Eq {
             };
             self.coefs[i] = stage(i, self.cur[i], self.sr);
         }
+        self.room = headroom(&self.cur);
     }
 
     pub fn process(&mut self, stereo: &mut [f32]) {
-        if self.is_flat() {
+        let to = if self.is_flat() { 0.0 } else { 1.0 };
+        if to == 0.0 && self.mix == 0.0 {
             self.z = [[[0.0; 4]; 2]; STAGES + 1];
             return;
         }
+        let step = fade_step(self.sr);
         for fr in stereo.as_chunks_mut::<2>().0 {
             if self.tick == 0 {
                 self.glide();
             }
             self.tick = (self.tick + 1) % GLIDE_FRAMES;
+            self.mix = toward(self.mix, to, step);
             for (ch, v) in fr.iter_mut().enumerate() {
-                let mut x = *v as f64;
+                let mut x = *v as f64 * self.room;
                 for (c, z) in std::iter::once(&self.hp)
                     .chain(self.coefs.iter())
                     .zip(self.z.iter_mut())
@@ -192,10 +206,25 @@ impl Eq {
                     s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
                     x = y;
                 }
-                *v = x as f32;
+                *v = *v * (1.0 - self.mix) + x as f32 * self.mix;
             }
         }
     }
+}
+
+pub(super) fn headroom(gains: &[f64]) -> f64 {
+    let top = gains.iter().fold(0.0f64, |a, g| a.max(*g));
+    10f64.powf(-(top - 3.0).max(0.0) / 3.0 / 20.0)
+}
+
+const FADE_SECS: f64 = 0.02;
+
+fn fade_step(sr: f64) -> f32 {
+    (1.0 / (FADE_SECS * sr)) as f32
+}
+
+fn toward(v: f32, to: f32, step: f32) -> f32 {
+    v + (to - v).clamp(-step, step)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -247,18 +276,49 @@ impl PeqBand {
     }
 }
 
+pub fn bass_band(gain: f64) -> PeqBand {
+    PeqBand {
+        kind: PeqKind::LowShelf,
+        freq: BASS_HZ,
+        gain,
+        q: SHELF_Q,
+    }
+}
+
+pub fn peq_gain(bands: &[PeqBand], freq: f64) -> f64 {
+    const SR: f64 = 48_000.0;
+    let w = 2.0 * PI * freq / SR;
+    let power = |a: f64, b: f64, c: f64| {
+        let re = a + b * w.cos() + c * (2.0 * w).cos();
+        let im = b * w.sin() + c * (2.0 * w).sin();
+        re * re + im * im
+    };
+    bands
+        .iter()
+        .map(|b| {
+            let c = b.clamped().coefs(SR);
+            10.0 * (power(c.b0, c.b1, c.b2) / power(1.0, c.a1, c.a2)).log10()
+        })
+        .sum()
+}
+
 pub struct Peq {
     sr: f64,
+    now: Profile,
+    old: Profile,
+    mix: f32,
+}
+
+struct Profile {
     gain: f64,
     n: usize,
     coefs: [Coefs; PEQ_MAX],
     z: [[[f64; 4]; 2]; PEQ_MAX],
 }
 
-impl Peq {
-    pub fn new(sr: f64) -> Self {
-        Peq {
-            sr,
+impl Profile {
+    fn flat() -> Self {
+        Profile {
             gain: 1.0,
             n: 0,
             coefs: [UNITY; PEQ_MAX],
@@ -266,36 +326,69 @@ impl Peq {
         }
     }
 
+    fn is_flat(&self) -> bool {
+        self.n == 0 && self.gain == 1.0
+    }
+
+    fn run(&mut self, v: f32, ch: usize) -> f32 {
+        let mut x = v as f64 * self.gain;
+        for (c, z) in self.coefs[..self.n].iter().zip(self.z.iter_mut()) {
+            let s = &mut z[ch];
+            let y = c.b0 * x + c.b1 * s[0] + c.b2 * s[1] - c.a1 * s[2] - c.a2 * s[3];
+            s[1] = s[0];
+            s[0] = x;
+            s[3] = s[2];
+            s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
+            x = y;
+        }
+        x as f32
+    }
+}
+
+impl Peq {
+    pub fn new(sr: f64) -> Self {
+        Peq {
+            sr,
+            now: Profile::flat(),
+            old: Profile::flat(),
+            mix: 1.0,
+        }
+    }
+
     pub fn set(&mut self, bands: &[PeqBand], preamp_db: f64) {
-        self.n = bands.len().min(PEQ_MAX);
-        for (c, b) in self.coefs.iter_mut().zip(bands) {
+        let mut next = Profile::flat();
+        next.n = bands.len().min(PEQ_MAX);
+        for (c, b) in next.coefs.iter_mut().zip(bands) {
             *c = b.clamped().coefs(self.sr);
         }
-        self.z = [[[0.0; 4]; 2]; PEQ_MAX];
-        self.gain = 10f64.powf(preamp_db.clamp(-30.0, 10.0) / 20.0);
+        next.gain = 10f64.powf(preamp_db.clamp(-30.0, 10.0) / 20.0);
+        self.old = std::mem::replace(&mut self.now, next);
+        self.mix = 0.0;
     }
 
     pub fn is_flat(&self) -> bool {
-        self.n == 0 && self.gain == 1.0
+        self.now.is_flat() && (self.mix == 1.0 || self.old.is_flat())
+    }
+
+    pub fn fading(&self) -> bool {
+        self.mix < 1.0
     }
 
     pub fn process(&mut self, stereo: &mut [f32]) {
         if self.is_flat() {
+            self.mix = 1.0;
             return;
         }
+        let step = fade_step(self.sr);
         for fr in stereo.as_chunks_mut::<2>().0 {
+            self.mix = toward(self.mix, 1.0, step);
             for (ch, v) in fr.iter_mut().enumerate() {
-                let mut x = *v as f64 * self.gain;
-                for (c, z) in self.coefs[..self.n].iter().zip(self.z.iter_mut()) {
-                    let s = &mut z[ch];
-                    let y = c.b0 * x + c.b1 * s[0] + c.b2 * s[1] - c.a1 * s[2] - c.a2 * s[3];
-                    s[1] = s[0];
-                    s[0] = x;
-                    s[3] = s[2];
-                    s[2] = if y.abs() < 1e-30 { 0.0 } else { y };
-                    x = y;
-                }
-                *v = x as f32;
+                let new = self.now.run(*v, ch);
+                *v = if self.mix < 1.0 {
+                    self.old.run(*v, ch) * (1.0 - self.mix) + new * self.mix
+                } else {
+                    new
+                };
             }
         }
     }
@@ -357,7 +450,6 @@ pub fn parse_equalizer_apo(text: &str) -> Result<(f64, Vec<PeqBand>), String> {
 pub const LIMIT_CEIL: f32 = 0.944;
 
 pub struct Limiter {
-    sr: u32,
     delay: Vec<[f32; 2]>,
     win: std::collections::VecDeque<(u64, f32)>,
     t: u64,
@@ -369,11 +461,14 @@ pub struct Limiter {
     rel: f32,
 }
 
+fn climb(gain: f32, to: f32, rel: f32) -> f32 {
+    toward(gain, to, ((to - gain) * rel).max(f32::EPSILON))
+}
+
 impl Limiter {
     pub fn new(sr: u32) -> Self {
         let n = (sr as usize / 200).max(8);
         Limiter {
-            sr,
             delay: vec![[0.0; 2]; n - 1],
             win: std::collections::VecDeque::with_capacity(n + 1),
             t: 0,
@@ -387,11 +482,42 @@ impl Limiter {
     }
 
     pub fn reset(&mut self) {
-        *self = Limiter::new(self.sr);
+        self.delay.fill([0.0; 2]);
+        self.release();
+        self.gain = 1.0;
+    }
+
+    fn release(&mut self) {
+        self.win.clear();
+        self.held.fill(1.0);
+        self.sum = self.held.len() as f64;
+    }
+
+    pub fn delay(&mut self, stereo: &mut [f32]) {
+        self.release();
+        for fr in stereo.as_chunks_mut::<2>().0 {
+            *fr = std::mem::replace(&mut self.delay[self.j], *fr);
+            self.j = if self.j + 1 == self.delay.len() {
+                0
+            } else {
+                self.j + 1
+            };
+            if self.gain != 1.0 {
+                self.gain = toward(self.gain, 1.0, self.rel);
+                *fr = fr.map(|v| v * self.gain);
+            }
+        }
     }
 
     pub fn process(&mut self, stereo: &mut [f32]) {
         let n = self.held.len();
+        let still = self.gain == 1.0 && self.sum == n as f64;
+        if still
+            && self.win.front().is_none_or(|w| w.1 == 1.0)
+            && stereo.iter().all(|s| s.abs() <= LIMIT_CEIL)
+        {
+            return self.delay(stereo);
+        }
         for fr in stereo.as_chunks_mut::<2>().0 {
             let peak = fr[0].abs().max(fr[1].abs());
             let want = if peak > LIMIT_CEIL {
@@ -414,29 +540,35 @@ impl Limiter {
             let h = self.win.front().map_or(1.0, |&(_, v)| v);
             self.sum += h as f64 - self.held[self.i] as f64;
             self.held[self.i] = h;
-            self.i = (self.i + 1) % n;
+            self.i = if self.i + 1 == n { 0 } else { self.i + 1 };
             let smooth = (self.sum / n as f64) as f32;
             self.gain = if smooth < self.gain {
                 smooth
             } else {
-                self.gain + (smooth - self.gain) * self.rel
+                climb(self.gain, smooth, self.rel)
             };
             let out = std::mem::replace(&mut self.delay[self.j], [fr[0], fr[1]]);
-            self.j = (self.j + 1) % self.delay.len();
+            self.j = if self.j + 1 == self.delay.len() {
+                0
+            } else {
+                self.j + 1
+            };
             fr[0] = out[0] * self.gain;
             fr[1] = out[1] * self.gain;
         }
     }
 }
 
-const TAPS: usize = 32;
+const TAPS: usize = 64;
 const PHASES: usize = 256;
 
 pub struct Resampler {
     step: f64,
+    taps: usize,
     table: Vec<f32>,
     buf: Vec<f32>,
     pos: f64,
+    started: bool,
 }
 
 fn bessel_i0(x: f64) -> f64 {
@@ -455,18 +587,21 @@ impl Resampler {
             return None;
         }
         let ratio = to as f64 / from as f64;
-        let cutoff = ratio.min(1.0) * 0.93;
-        let beta = 8.0;
-        let half = (TAPS / 2) as f64;
-        let mut table = vec![0f32; (PHASES + 1) * TAPS];
+        let cutoff = ratio.min(1.0) * 0.95;
+        let beta = 9.0;
+        let taps = ((TAPS as f64 / ratio.min(1.0) / 2.0).ceil() as usize * 2)
+            .next_multiple_of(4)
+            .min(TAPS * 8);
+        let half = (taps / 2) as f64;
+        let mut table = vec![0f32; (PHASES + 1) * taps];
         for p in 0..=PHASES {
             let frac = p as f64 / PHASES as f64;
             let mut sum = 0.0;
-            let row: Vec<f64> = (0..TAPS)
+            let row: Vec<f64> = (0..taps)
                 .map(|k| {
                     let x = k as f64 - (half - 1.0) - frac;
                     let sinc = if x.abs() < 1e-9 {
-                        1.0
+                        cutoff
                     } else {
                         (PI * x * cutoff).sin() / (PI * x)
                     };
@@ -482,40 +617,72 @@ impl Resampler {
                 })
                 .collect();
             for (k, v) in row.into_iter().enumerate() {
-                table[p * TAPS + k] = (v / sum) as f32;
+                table[p * taps + k] = (v / sum) as f32;
             }
         }
         Some(Resampler {
             step: from as f64 / to as f64,
+            taps,
             table,
-            buf: vec![0.0; TAPS * 2],
-            pos: (TAPS / 2 - 1) as f64,
+            buf: Vec::new(),
+            pos: (taps / 2) as f64,
+            started: false,
         })
+    }
+
+    fn mirror(&self, at: usize, step: isize) -> impl Iterator<Item = [f32; 2]> + '_ {
+        let f = |i: usize| [self.buf[i * 2], self.buf[i * 2 + 1]];
+        let edge = f(at);
+        (1..=self.taps as isize / 2 + 1).map(move |k| {
+            let v = f((at as isize + k * step) as usize);
+            [2.0 * edge[0] - v[0], 2.0 * edge[1] - v[1]]
+        })
+    }
+
+    pub fn finish(&mut self, out: &mut Vec<f32>) {
+        if self.buf.len() / 2 <= self.taps / 2 + 1 {
+            return;
+        }
+        let tail: Vec<[f32; 2]> = self.mirror(self.buf.len() / 2 - 1, -1).collect();
+        self.process(tail.as_flattened(), out);
+        (self.started, self.pos) = (false, (self.taps / 2) as f64);
+        self.buf.clear();
     }
 
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
         self.buf.extend_from_slice(input);
+        let taps = self.taps;
+        if !self.started {
+            if self.buf.len() / 2 <= taps / 2 + 1 {
+                return;
+            }
+            let mut head: Vec<[f32; 2]> = self.mirror(0, 1).take(taps / 2).collect();
+            head.reverse();
+            self.buf.splice(..0, head.as_flattened().iter().copied());
+            self.started = true;
+        }
         let frames = self.buf.len() / 2;
-        while (self.pos as usize) + TAPS / 2 + 1 < frames {
+        while (self.pos + 1e-4) as usize + taps / 2 + 1 < frames {
             let ip = self.pos.floor();
             let frac = (self.pos - ip) * PHASES as f64;
             let p0 = frac.floor() as usize;
             let t = (frac - p0 as f64) as f32;
-            let start = ip as usize + 1 - TAPS / 2;
-            let r0 = &self.table[p0 * TAPS..p0 * TAPS + TAPS];
-            let r1 = &self.table[(p0 + 1) * TAPS..(p0 + 1) * TAPS + TAPS];
-            let (mut l, mut r) = (0f32, 0f32);
-            for k in 0..TAPS {
-                let w = r0[k] + (r1[k] - r0[k]) * t;
-                let i = (start + k) * 2;
-                l += self.buf[i] * w;
-                r += self.buf[i + 1] * w;
+            let start = ip as usize + 1 - taps / 2;
+            let r0 = &self.table[p0 * taps..(p0 + 1) * taps];
+            let r1 = &self.table[(p0 + 1) * taps..(p0 + 2) * taps];
+            let mut sum = [0f32; 8];
+            let frames = self.buf[start * 2..(start + taps) * 2].as_chunks::<8>().0;
+            let rows = r0.as_chunks::<4>().0.iter().zip(r1.as_chunks::<4>().0);
+            for (x, (a, b)) in frames.iter().zip(rows) {
+                for k in 0..8 {
+                    sum[k] += x[k] * (a[k / 2] + (b[k / 2] - a[k / 2]) * t);
+                }
             }
-            out.push(l);
-            out.push(r);
+            out.push(sum[0] + sum[2] + sum[4] + sum[6]);
+            out.push(sum[1] + sum[3] + sum[5] + sum[7]);
             self.pos += self.step;
         }
-        let keep_from = (self.pos as usize).saturating_sub(TAPS);
+        let keep_from = (self.pos as usize).saturating_sub(taps);
         if keep_from > 0 {
             self.buf.drain(..keep_from * 2);
             self.pos -= keep_from as f64;
@@ -549,10 +716,8 @@ impl Wsola {
         }
     }
 
-    fn best(&self, target: usize) -> usize {
+    fn best(&self, target: usize, lo: usize, hi: usize) -> usize {
         let ov = self.ov;
-        let lo = target.saturating_sub(self.delta);
-        let hi = target + self.delta;
         let nat = self.natural;
         let score = |k: usize, stride: usize| -> f32 {
             let mut s = 0f32;
@@ -589,6 +754,54 @@ impl Wsola {
         best
     }
 
+    pub fn finish(&mut self, out: &mut Vec<f32>) {
+        let len = self.buf.len() / 2;
+        let left = |s: &Self| ((len as f64 - s.nominal).max(0.0) / s.rate).round() as usize;
+        let last = len.saturating_sub(2 * self.ov);
+        while self.started && last > 0 && left(self) > len - self.natural.min(len) {
+            let target = (self.nominal.round() as usize).min(last);
+            let hi = (target + self.delta).min(last);
+            let k = self.best(target, target - self.delta.min(target), hi);
+            self.splice(k, out);
+        }
+        let from = self.natural.min(len);
+        let n = left(self).min(len - from);
+        let fade = n.min(self.ov);
+        for i in 0..n {
+            let t = (i + fade + 1).saturating_sub(n) as f32 / (fade + 1) as f32;
+            let w = 0.5 - 0.5 * (PI as f32 * t).cos();
+            for ch in 0..2 {
+                let (a, b) = (
+                    self.buf[(from + i) * 2 + ch],
+                    self.buf[(len - n + i) * 2 + ch],
+                );
+                out.push(a * (1.0 - w) + b * w);
+            }
+        }
+        self.buf.clear();
+        (self.nominal, self.natural, self.started) = (0.0, 0, false);
+    }
+
+    fn splice(&mut self, k: usize, out: &mut Vec<f32>) {
+        let ov = self.ov;
+        for i in 0..ov {
+            let w = 0.5 - 0.5 * (PI as f32 * i as f32 / ov as f32).cos();
+            for ch in 0..2 {
+                let n = self.buf[(k + i) * 2 + ch];
+                out.push(if self.started {
+                    self.prev[i * 2 + ch] * (1.0 - w) + n * w
+                } else {
+                    n
+                });
+            }
+        }
+        self.prev
+            .copy_from_slice(&self.buf[(k + ov) * 2..(k + 2 * ov) * 2]);
+        self.started = true;
+        self.natural = k + ov;
+        self.nominal += ov as f64 * self.rate;
+    }
+
     pub fn process(&mut self, input: &[f32], out: &mut Vec<f32>) {
         self.buf.extend_from_slice(input);
         let ov = self.ov;
@@ -599,31 +812,15 @@ impl Wsola {
                 break;
             }
             let k = if self.started {
-                self.best(target)
+                self.best(
+                    target,
+                    target.saturating_sub(self.delta),
+                    target + self.delta,
+                )
             } else {
                 target
             };
-            for i in 0..ov {
-                let w = 0.5 - 0.5 * (PI as f32 * i as f32 / ov as f32).cos();
-                for ch in 0..2 {
-                    let p = if self.started {
-                        self.prev[i * 2 + ch]
-                    } else {
-                        0.0
-                    };
-                    let n = self.buf[(k + i) * 2 + ch];
-                    out.push(if self.started {
-                        p * (1.0 - w) + n * w
-                    } else {
-                        n
-                    });
-                }
-            }
-            self.prev
-                .copy_from_slice(&self.buf[(k + ov) * 2..(k + 2 * ov) * 2]);
-            self.started = true;
-            self.natural = k + ov;
-            self.nominal += ov as f64 * self.rate;
+            self.splice(k, out);
             let drop = self
                 .natural
                 .min(self.nominal.floor() as usize)
@@ -734,6 +931,10 @@ impl Night {
         }
     }
 
+    pub fn idle(&self) -> bool {
+        self.gain == 1.0
+    }
+
     pub fn process(&mut self, stereo: &mut [f32], on: bool) {
         if !on && (self.gain - 1.0).abs() < 1e-3 {
             self.gain = 1.0;
@@ -783,6 +984,10 @@ impl Spread {
         }
     }
 
+    pub fn idle(&self) -> bool {
+        self.now == AS_IS
+    }
+
     pub fn process(&mut self, stereo: &mut [f32], mono: bool, balance: f32) {
         let (l, r) = ((1.0 - balance).min(1.0), (1.0 + balance).min(1.0));
         let want = if mono {
@@ -810,6 +1015,66 @@ impl Spread {
             let [x, y] = *fr;
             let [ll, rl, lr, rr] = self.now;
             *fr = [x * ll + y * rl, x * lr + y * rr];
+        }
+    }
+}
+
+const FEED_HZ: f64 = 700.0;
+const FEED_DB: f64 = 4.5;
+
+pub struct Feed {
+    lo: [f32; 2],
+    hi: [f32; 3],
+    gain: f32,
+    zlo: [f32; 2],
+    zhi: [f32; 2],
+    last: [f32; 2],
+    mix: f32,
+    step: f32,
+}
+
+impl Feed {
+    pub fn new(sr: u32) -> Self {
+        let db = |v: f64| 10f64.powf(v / 20.0);
+        let low_db = -FEED_DB * 5.0 / 6.0 - 3.0;
+        let (low, high) = (db(low_db), 1.0 - db(FEED_DB / 6.0 - 3.0));
+        let high_hz = FEED_HZ * 2f64.powf((low_db - 20.0 * high.log10()) / 12.0);
+        let pole = |hz: f64| (-2.0 * std::f64::consts::PI * hz / f64::from(sr)).exp();
+        let (l, h) = (pole(FEED_HZ), pole(high_hz));
+        Feed {
+            lo: [(low * (1.0 - l)) as f32, l as f32],
+            hi: [(1.0 - high * (1.0 - h)) as f32, -h as f32, h as f32],
+            gain: (1.0 / (1.0 - high + low)) as f32,
+            zlo: [0.0; 2],
+            zhi: [0.0; 2],
+            last: [0.0; 2],
+            mix: 0.0,
+            step: fade_step(f64::from(sr)),
+        }
+    }
+
+    pub fn idle(&self) -> bool {
+        self.mix == 0.0
+    }
+
+    pub fn process(&mut self, stereo: &mut [f32], on: bool) {
+        if !on && self.idle() {
+            (self.zlo, self.zhi, self.last) = Default::default();
+            return;
+        }
+        let to = if on { 1.0 } else { 0.0 };
+        for fr in stereo.as_chunks_mut::<2>().0 {
+            self.mix = toward(self.mix, to, self.step);
+            for ch in 0..2 {
+                self.zlo[ch] = self.lo[0] * fr[ch] + self.lo[1] * self.zlo[ch];
+                self.zhi[ch] =
+                    self.hi[0] * fr[ch] + self.hi[1] * self.last[ch] + self.hi[2] * self.zhi[ch];
+            }
+            self.last = *fr;
+            for (ch, v) in fr.iter_mut().enumerate() {
+                let wet = (self.zhi[ch] + self.zlo[1 - ch]) * self.gain;
+                *v += (wet - *v) * self.mix;
+            }
         }
     }
 }
@@ -933,6 +1198,9 @@ pub struct Reverb {
     comb: [Vec<Comb>; 2],
     ap: [Vec<Allpass>; 2],
     dirty: bool,
+    wet: f32,
+    fed: f32,
+    step: f32,
 }
 
 impl Reverb {
@@ -962,10 +1230,18 @@ impl Reverb {
             comb: [combs(0), combs(REV_SPREAD)],
             ap: [aps(0), aps(REV_SPREAD)],
             dirty: false,
+            wet: 0.0,
+            fed: 0.0,
+            step: 0.5 * fade_step(sr as f64),
         }
     }
 
+    pub fn sounds(&self) -> bool {
+        self.wet > 0.0
+    }
+
     pub fn clear(&mut self) {
+        (self.wet, self.fed) = (0.0, 0.0);
         if !std::mem::take(&mut self.dirty) {
             return;
         }
@@ -980,9 +1256,13 @@ impl Reverb {
 
     pub fn process(&mut self, stereo: &mut [f32], wet: f32) {
         self.dirty = true;
-        let dry = 1.0 - wet * 0.5;
+        let to = wet;
         for fr in stereo.as_chunks_mut::<2>().0.iter_mut() {
-            let input = (fr[0] + fr[1]) * 0.015;
+            self.wet = toward(self.wet, to, self.step);
+            let wet = self.wet;
+            let dry = 1.0 - wet * 0.5;
+            self.fed = toward(self.fed, 1.0, self.step);
+            let input = (fr[0] + fr[1]) * 0.015 * self.fed;
             for (ch, s) in fr.iter_mut().enumerate() {
                 let mut acc = 0.0;
                 for c in self.comb[ch].iter_mut() {
@@ -1027,6 +1307,22 @@ mod tests {
         assert_eq!((b[1].freq, b[1].gain, b[1].q), (180.0, -3.3, 0.57));
         assert_eq!(b[2].kind, PeqKind::HighShelf);
         assert!(parse_equalizer_apo("hello").is_err());
+    }
+
+    #[test]
+    fn peq_gain_matches_the_filters() {
+        let band = |kind, freq, gain| PeqBand {
+            kind,
+            freq,
+            gain,
+            q: 0.7,
+        };
+        let peak = [band(PeqKind::Peak, 1000.0, 6.0)];
+        assert!((peq_gain(&peak, 1000.0) - 6.0).abs() < 1e-6);
+        assert!(peq_gain(&peak, 30.0).abs() < 0.1);
+        let both = [band(PeqKind::LowShelf, 200.0, 4.0), peak[0]];
+        assert!((peq_gain(&both, 20.0) - 4.0).abs() < 0.2);
+        assert!((peq_gain(&[bass_band(12.0)], 25.0) - 12.0).abs() < 0.5);
     }
 
     #[test]
@@ -1091,6 +1387,7 @@ mod tests {
     #[test]
     fn reverb_adds_a_tail_and_clear_silences_it() {
         let mut r = Reverb::new(48000);
+        r.process(&mut vec![0.0f32; 9600], 0.3);
         let mut buf = vec![0.0f32; 48000];
         buf[0] = 1.0;
         buf[1] = 1.0;
@@ -1106,6 +1403,30 @@ mod tests {
     }
 
     #[test]
+    fn crossfeed_shares_the_bass_and_keeps_the_top_apart() {
+        let hear = |hz: f64| {
+            let mut one = sine(hz, 48000, 0.5, 0.5);
+            let mut both = one.clone();
+            one.iter_mut().skip(1).step_by(2).for_each(|s| *s = 0.0);
+            let was = rms(&both[24000..]);
+            Feed::new(48000).process(&mut one, true);
+            Feed::new(48000).process(&mut both, true);
+            let ear = |ch: usize| {
+                let v: Vec<f32> = one[24000..].iter().skip(ch).step_by(2).copied().collect();
+                db(rms(&v), was)
+            };
+            (ear(0), ear(1), db(rms(&both[24000..]), was))
+        };
+        for hz in [60.0, 700.0, 8000.0] {
+            println!("crossfeed {hz} Hz: {:.1?} dB", hear(hz));
+        }
+        let (low, high) = (hear(60.0), hear(8000.0));
+        assert!((low.0 - low.1 - FEED_DB).abs() < 0.3, "{low:?}");
+        assert!(low.2.abs() < 0.2, "bas z obu stron ma zostać: {low:?}");
+        assert!(high.0 - high.1 > 20.0, "{high:?}");
+    }
+
+    #[test]
     fn flat_eq_is_bypassed() {
         assert!(Eq::new(&[0.0; 15], 48000.0).is_flat());
         assert!(Eq::new(&[], 48000.0).is_flat());
@@ -1116,17 +1437,19 @@ mod tests {
     fn eq_band_boosts_its_frequency_only() {
         let mut bands = [0.0; 15];
         bands[8] = 6.0;
+        let room = db(headroom(&bands), 1.0);
+        assert!((room + 1.0).abs() < 1e-9);
         for sr in [44100u32, 48000] {
             let mut eq = Eq::new(&bands, sr as f64);
             let mut at = sine(1000.0, sr, 1.0, 0.25);
             eq.process(&mut at);
             let g = db(rms(&at[sr as usize..]), rms(&sine(1000.0, sr, 0.5, 0.25)));
-            assert!((g - 6.0).abs() < 0.3, "{g}");
+            assert!((g - room - 6.0).abs() < 0.3, "{g}");
             let mut eq = Eq::new(&bands, sr as f64);
             let mut far = sine(100.0, sr, 1.0, 0.25);
             eq.process(&mut far);
             let g = db(rms(&far[sr as usize..]), rms(&sine(100.0, sr, 0.5, 0.25)));
-            assert!(g.abs() < 0.3, "{g}");
+            assert!((g - room).abs() < 0.3, "{g}");
         }
     }
 
@@ -1152,6 +1475,7 @@ mod tests {
             let mut v = sine(freq, sr, 2.0, 0.1);
             eq.process(&mut v);
             db(rms(&v[sr as usize * 2..]), rms(&sine(freq, sr, 1.0, 0.1)))
+                - db(headroom(&[9.0]), 1.0)
         };
         let low = gain(45.0);
         assert!((low - 8.5).abs() < 1.0, "{low}");
@@ -1245,7 +1569,7 @@ mod tests {
             gain = if smooth < gain {
                 smooth
             } else {
-                gain + (smooth - gain) * rel
+                climb(gain, smooth, rel)
             };
             let out = std::mem::replace(&mut delay[k % (n - 1)], [fr[0], fr[1]]);
             fr[0] = out[0] * gain;
@@ -1257,7 +1581,8 @@ mod tests {
     fn limiter_output_is_unchanged_on_a_pumping_signal() {
         let input = pumping(4);
         let (mut fast, mut slow) = (input.clone(), input);
-        Limiter::new(48000).process(&mut fast);
+        let mut l = Limiter::new(48000);
+        fast.chunks_mut(960).for_each(|c| l.process(c));
         limiter_by_scan(48000, &mut slow);
         let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
         assert!(
@@ -1301,12 +1626,134 @@ mod tests {
     }
 
     #[test]
+    fn a_resampled_song_is_exactly_as_long_as_the_original() {
+        let song = sine(440.0, 44100, 12.0, 0.3);
+        let mut r = Resampler::new(44100, 48000).unwrap();
+        let mut out = Vec::new();
+        for c in song.chunks(2 * 4096) {
+            r.process(c, &mut out);
+        }
+        r.finish(&mut out);
+        assert_eq!(out.len() / 2, 12 * 48000);
+    }
+
+    #[test]
+    fn a_cd_keeps_its_treble_at_48_khz() {
+        let mut r = Resampler::new(44100, 48000).unwrap();
+        let tone = sine(20_000.0, 44100, 1.0, 0.5);
+        let mut out = Vec::new();
+        r.process(&tone, &mut out);
+        let lost = db(rms(&out[out.len() / 4..out.len() / 2]), rms(&tone));
+        assert!(lost > -1.0, "20 kHz at {lost} dB");
+    }
+
+    #[test]
+    #[ignore = "pomiar, uruchamiać z --release --nocapture"]
+    fn resampler_speed() {
+        let song = sine(440.0, 44100, 60.0, 0.3);
+        for (from, to) in [(44100, 48000), (192_000, 48000)] {
+            let mut r = Resampler::new(from, to).unwrap();
+            let (mut out, t) = (Vec::new(), std::time::Instant::now());
+            r.process(&song, &mut out);
+            let secs = song.len() as f64 / 2.0 / from as f64;
+            println!(
+                "{from} → {to}: {:.3}% rdzenia",
+                t.elapsed().as_secs_f64() / secs * 100.0
+            );
+        }
+    }
+
+    #[test]
     fn resampler_rejects_aliases() {
         let mut r = Resampler::new(48000, 44100).unwrap();
         let input = sine(23500.0, 48000, 0.5, 0.5);
         let mut out = Vec::new();
         r.process(&input, &mut out);
         assert!(db(rms(&out[2000..]), rms(&input)) < -30.0);
+    }
+
+    #[test]
+    fn hi_res_files_do_not_fold_back_into_the_audible_band() {
+        for (from, to, hz) in [
+            (96_000, 48_000, 30_000.0),
+            (192_000, 48_000, 30_000.0),
+            (96_000, 44_100, 28_000.0),
+        ] {
+            let mut r = Resampler::new(from, to).unwrap();
+            let mut out = Vec::new();
+            r.process(&sine(hz, from, 1.0, 0.5), &mut out);
+            let mid = &out[out.len() / 4..out.len() / 2];
+            assert!(
+                db(rms(mid), 0.5) < -60.0,
+                "{from} → {to}: {} dB",
+                db(rms(mid), 0.5)
+            );
+            let mut r = Resampler::new(from, to).unwrap();
+            let (mut out, tone) = (Vec::new(), sine(15_000.0, from, 1.0, 0.5));
+            r.process(&tone, &mut out);
+            let kept = db(rms(&out[out.len() / 4..out.len() / 2]), rms(&tone));
+            assert!(kept.abs() < 0.2, "{from} → {to}: 15 kHz at {kept} dB");
+        }
+    }
+
+    fn jump(mut run: impl FnMut(&mut [f32], usize)) -> f32 {
+        let mut v = sine(100.0, 48000, 2.0, 0.4);
+        for (i, b) in v.chunks_mut(960).enumerate() {
+            run(b, i);
+        }
+        let left: Vec<f32> = v.iter().step_by(2).copied().collect();
+        left[9600..]
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max)
+    }
+
+    #[test]
+    fn switching_effects_does_not_click() {
+        let mut eq = Eq::new(&[0.0; 15], 48000.0);
+        let eq_jump = jump(|b, i| {
+            match i {
+                30 => eq.set(&[6.0; 15], 0.0),
+                60 => eq.set(&[0.0; 15], 0.0),
+                _ => {}
+            }
+            eq.process(b);
+        });
+        let mut peq = Peq::new(48000.0);
+        let band = PeqBand {
+            kind: PeqKind::LowShelf,
+            freq: 105.0,
+            gain: 6.0,
+            q: 0.7,
+        };
+        let peq_jump = jump(|b, i| {
+            match i {
+                30 => peq.set(&[band], -6.0),
+                60 => peq.set(&[], 0.0),
+                _ => {}
+            }
+            peq.process(b);
+        });
+        let mut rev = Reverb::new(48000);
+        let rev_jump = jump(|b, i| {
+            let wet = if (30..60).contains(&i) { 0.35 } else { 0.0 };
+            if wet > 0.0 || rev.sounds() {
+                rev.process(b, wet);
+            }
+        });
+        for (what, j) in [("eq", eq_jump), ("peq", peq_jump), ("reverb", rev_jump)] {
+            assert!(j < 0.02, "{what}: {j}");
+        }
+    }
+
+    #[test]
+    fn a_delayed_buffer_is_the_same_to_the_bit() {
+        let mut lim = Limiter::new(48000);
+        let tone = sine(997.0, 48000, 0.5, 0.99);
+        let mut v = tone.clone();
+        lim.delay(&mut v);
+        let late = 2 * (48000 / 200 - 1);
+        assert_eq!(v[late..], tone[..tone.len() - late]);
     }
 
     #[test]
