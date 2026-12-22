@@ -1,4 +1,4 @@
-#![cfg_attr(not(windows), allow(dead_code))]
+#![cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 
 use super::output;
 use serde::Serialize;
@@ -50,8 +50,7 @@ pub fn sample_order(bits: u32) -> [Sample; 5] {
     use Sample::*;
     match bits {
         0 => [F32, I32, I24In32, I24, I16],
-        1..=16 => [I16, I24, I24In32, I32, F32],
-        17..=24 => [I24, I24In32, I32, F32, I16],
+        1..=24 => [I24, I24In32, I32, F32, I16],
         _ => [I32, I24In32, I24, F32, I16],
     }
 }
@@ -79,12 +78,17 @@ pub fn negotiate<T>(
     })
 }
 
-pub fn bit_perfect(src_sr: u32, bits: u32, ch: usize, o: OutFmt) -> bool {
+pub fn not_bit_perfect(src_sr: u32, bits: u32, ch: usize, o: OutFmt) -> Option<&'static str> {
     let lossless = match bits {
         0 => o.sample == Sample::F32,
         b => b <= 24 && o.sample.exact_bits() >= b,
     };
-    o.exclusive && o.rate == src_sr && ch <= 2 && lossless
+    match () {
+        () if !o.exclusive => Some("Shared"),
+        () if o.rate != src_sr => Some("Rate"),
+        () if ch > 2 => Some("Channels"),
+        () => (!lossless).then_some("Bits"),
+    }
 }
 
 pub fn write_samples(s: Sample, src: &[f32], out: &mut [u8]) {
@@ -146,7 +150,7 @@ pub fn set_on(on: bool) {
 }
 
 pub fn on() -> bool {
-    cfg!(windows) && ON.load(Ordering::SeqCst)
+    cfg!(any(windows, target_os = "linux")) && ON.load(Ordering::SeqCst)
 }
 
 pub fn active() -> bool {
@@ -228,6 +232,10 @@ pub fn set_out(o: OutFmt) {
 pub fn out() -> OutFmt {
     st().out
 }
+
+#[cfg(target_os = "linux")]
+#[path = "alsa_hw.rs"]
+pub mod device;
 
 #[cfg(windows)]
 pub mod device {
@@ -349,11 +357,7 @@ pub mod device {
     }
 
     fn run(d: Dev, mut mixer: Mixer, stop: &AtomicBool) -> Result<(), WasapiError> {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_TIME_CRITICAL,
-        };
-        // SAFETY: pseudo-uchwyt bieżącego wątku, którego się nie zamyka
-        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL) };
+        output::urgent();
         let frame = d.sample.bytes() * 2;
         let mut mix = vec![0f32; d.frames * 2];
         let mut buf = vec![0u8; d.frames * frame];
@@ -444,7 +448,7 @@ mod tests {
         let pick = |want, bits, p| negotiate(want, bits, p).map(|(r, s, _)| (r, s));
         assert_eq!(
             pick(44100, 16, only(&[44100, 48000], all)),
-            Some((44100, Sample::I16))
+            Some((44100, Sample::I24))
         );
         assert_eq!(
             pick(44100, 24, only(&[48000, 96000], all)),
@@ -460,7 +464,7 @@ mod tests {
             "float source takes the widest integer when the device has no float"
         );
         assert_eq!(
-            pick(32000, 16, only(&[32000], all)),
+            pick(32000, 16, only(&[32000], &[Sample::I16])),
             Some((32000, Sample::I16))
         );
         assert_eq!(pick(44100, 16, only(&[], all)), None);
@@ -473,38 +477,26 @@ mod tests {
 
     #[test]
     fn bit_perfect_needs_exclusive_same_rate_and_a_lossless_format() {
-        let o = |exclusive, rate, sample| OutFmt {
-            exclusive,
-            rate,
-            sample,
+        let why = |sr, bits, ch, exclusive, rate, sample| {
+            let o = OutFmt {
+                exclusive,
+                rate,
+                sample,
+            };
+            not_bit_perfect(sr, bits, ch, o)
         };
-        assert!(bit_perfect(44100, 16, 2, o(true, 44100, Sample::I16)));
-        assert!(bit_perfect(44100, 16, 1, o(true, 44100, Sample::I24In32)));
-        assert!(bit_perfect(96000, 24, 2, o(true, 96000, Sample::F32)));
-        assert!(bit_perfect(48000, 0, 2, o(true, 48000, Sample::F32)));
-        assert!(
-            !bit_perfect(44100, 16, 2, o(false, 44100, Sample::I16)),
-            "shared"
-        );
-        assert!(
-            !bit_perfect(44100, 16, 2, o(true, 48000, Sample::I16)),
-            "resampled"
-        );
-        assert!(
-            !bit_perfect(96000, 24, 2, o(true, 96000, Sample::I16)),
-            "truncated"
-        );
-        assert!(
-            !bit_perfect(48000, 0, 2, o(true, 48000, Sample::I32)),
-            "float to int"
-        );
-        assert!(
-            !bit_perfect(48000, 32, 2, o(true, 48000, Sample::I32)),
-            "f32 mixer"
-        );
-        assert!(
-            !bit_perfect(48000, 16, 6, o(true, 48000, Sample::I16)),
-            "downmix"
+        assert_eq!(why(44100, 16, 2, true, 44100, Sample::I16), None);
+        assert_eq!(why(44100, 16, 1, true, 44100, Sample::I24In32), None);
+        assert_eq!(why(96000, 24, 2, true, 96000, Sample::F32), None);
+        assert_eq!(why(48000, 0, 2, true, 48000, Sample::F32), None);
+        assert_eq!(why(44100, 16, 2, false, 44100, Sample::I16), Some("Shared"));
+        assert_eq!(why(44100, 16, 2, true, 48000, Sample::I16), Some("Rate"));
+        assert_eq!(why(96000, 24, 2, true, 96000, Sample::I16), Some("Bits"));
+        assert_eq!(why(48000, 0, 2, true, 48000, Sample::I32), Some("Bits"));
+        assert_eq!(why(48000, 32, 2, true, 48000, Sample::I32), Some("Bits"));
+        assert_eq!(
+            why(48000, 16, 6, true, 48000, Sample::I16),
+            Some("Channels")
         );
     }
 
