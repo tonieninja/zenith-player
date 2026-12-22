@@ -16,6 +16,7 @@ pub mod comments;
 pub mod covers;
 pub mod downloads;
 pub mod dropped;
+pub mod fileformat;
 pub mod form;
 #[cfg(windows)]
 pub mod frames;
