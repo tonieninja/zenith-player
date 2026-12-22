@@ -153,8 +153,7 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
                 .as_str()
                 .and_then(|s| serde_json::from_str(s).ok())
                 .unwrap_or_default();
-            w.global::<Find>()
-                .set_hearing(state["on"].as_bool().unwrap_or(false));
+            crate::suggest::recognized(w, &state);
             true
         }
         "local-scan" => {

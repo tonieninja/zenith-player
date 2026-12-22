@@ -2,6 +2,7 @@
 import { Theme } from "theme.slint";
 import { Tr, Keys } from "shell.slint";
 import { Bevel } from "skin.slint";
+import { WithTip } from "tip.slint";
 
 export struct SuggestRun {
     text: string,
@@ -198,6 +199,9 @@ export component SearchBox inherits Rectangle {
                 border-radius: 6px * Theme.round;
                 border-width: 1px;
                 border-color: Theme.ink-a(0.14);
+                accessible-role: button;
+                accessible-label: Tr.get("paletteTitle", Tr.rev) + " (" + Find.palette-key + ")";
+                accessible-action-default => { Find.palette(); }
                 key := Text {
                     text: Find.palette-key;
                     font-size: 11px;
@@ -206,9 +210,13 @@ export component SearchBox inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
-                TouchArea {
+                key-ta := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { Find.palette(); }
+                }
+                WithTip {
+                    text: Tr.get("paletteTitle", Tr.rev);
+                    over: key-ta.has-hover;
                 }
             }
         }
@@ -217,6 +225,11 @@ export component SearchBox inherits Rectangle {
             padding-left: 4px;
             Rectangle {
                 width: 28px;
+                accessible-role: button;
+                accessible-label: Tr.get("recognize", Tr.rev);
+                accessible-checkable: true;
+                accessible-checked: Find.hearing;
+                accessible-action-default => { Find.recognize(); }
                 Rectangle {
                     height: 28px;
                     y: (parent.height - self.height) / 2;
@@ -234,6 +247,10 @@ export component SearchBox inherits Rectangle {
                         mouse-cursor: pointer;
                         clicked => { Find.recognize(); }
                     }
+                    WithTip {
+                        text: Tr.get(Find.hearing ? "recStop" : "recHint", Tr.rev);
+                        over: rec.has-hover;
+                    }
                 }
             }
         }
@@ -246,6 +263,11 @@ component SuggestItem inherits Rectangle {
     callback chosen();
     callback hovered();
     callback removed();
+    accessible-role: list-item;
+    accessible-label: entry.title != "" ? entry.title + (entry.sub != "" ? ", " + entry.sub : "") : entry.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.active;
+    accessible-action-default => { root.chosen(); }
     property <bool> media: entry.kind == "item";
     // pixel: wybrany wiersz jest granatowy, a wszystko w nim białe
     property <bool> sel: active && Theme.skin == "pixel";
@@ -362,6 +384,9 @@ component SuggestItem inherits Rectangle {
                 height: 25px;
                 border-radius: self.height / 2;
                 background: x-ta.has-hover ? Theme.ink-a(0.1) : transparent;
+                accessible-role: button;
+                accessible-label: Tr.get("searchRemoveRecent", Tr.rev);
+                accessible-action-default => { root.removed(); }
                 Image {
                     width: 15px;
                     source: @image-url("icons/x.svg");
@@ -372,6 +397,10 @@ component SuggestItem inherits Rectangle {
                     mouse-cursor: pointer;
                     clicked => { root.removed(); }
                 }
+                WithTip {
+                    text: Tr.get("searchRemoveRecent", Tr.rev);
+                    over: x-ta.has-hover;
+                }
             }
         }
     }
@@ -380,6 +409,9 @@ component SuggestItem inherits Rectangle {
 // .search-suggest: lista pod polem, nad treścią; klik w nią nie zabiera fokusu polu
 export component SuggestList inherits Rectangle {
     in property <length> max-h;
+    accessible-role: AccessibleRole.list;
+    accessible-label: Tr.get(Find.palette-on ? "paletteTitle" : Find.text == "" ? "recentSearches" : "searchSuggestions", Tr.rev);
+    accessible-item-count: Find.rows.length;
     height: min(max-h, list.preferred-height + 2px);
     // .search-suggest skórek: coral --line 10 px, fjord --edge 8 px, pixel ramka --dk na tle, contrast --line na tle
     property <string> skin: Theme.skin;

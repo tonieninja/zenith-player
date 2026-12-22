@@ -425,6 +425,8 @@ export component ResultsView inherits Rectangle {
         // .mood-chips-container.search-chips: pas chipów przewijany w poziomie, 8 px pod spodem
         if Results.state == 1 && Results.chips.length > 0: Rectangle {
             height: 4px + row.preferred-height + 12px + 24px;
+            accessible-role: groupbox;
+            accessible-label: Tr.get("searchFilters", Tr.rev);
             chips := Flickable {
                 x: scroll.gutter;
                 y: 4px;
