@@ -27,11 +27,6 @@ struct Found {
 /// Trwające słuchanie; wyłączony znacznik kończy nagrywanie i unieważnia wynik.
 static NOW: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 
-#[tauri::command]
-pub fn recognize_toggle() {
-    toggle();
-}
-
 /// Zaczyna słuchać, a w trakcie przerywa; wynik dostaje okno, a gdy nie jest na wierzchu, też powiadomienie.
 pub fn toggle() {
     let mut now = NOW.lock().unwrap_or_else(|p| p.into_inner());
@@ -107,7 +102,7 @@ async fn hear(on: &Arc<AtomicBool>) -> Result<Found, &'static str> {
             .await
             .map_err(|_| "recBlocked")?;
         if let Some(found) = ask(&uri, ms).await? {
-            // wykluczenie własnego procesu nie działa, gdy dźwięk Zenitha wraca przez mikser (VoiceMeeter)
+            // wykluczenie własnego procesu nie działa, gdy dźwięk Zenitha wraca przez mikser
             let own = crate::native_audio::headless::playing_now();
             if own.is_some_and(|(title, artist)| same_song(&found, &title, &artist)) {
                 return Err("recOwn");
