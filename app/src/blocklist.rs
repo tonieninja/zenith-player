@@ -42,6 +42,7 @@ fn add(name: &str) -> bool {
     }
     list.push(n.to_string());
     save(&list);
+    crate::filters_changed();
     true
 }
 
@@ -151,7 +152,8 @@ fn block(name: String) {
     }
     let before = (filters::blocked(), crate::settings::plugin_on("block-artists"));
     let mut list = before.0.clone();
-    if !filters::is_blocked(&name, &list) {
+    let added = !filters::is_blocked(&name, &list);
+    if added {
         list.push(name.clone());
     }
     save(&list);
@@ -163,8 +165,12 @@ fn block(name: String) {
     crate::filters_changed();
     let text = tr("artistBlocked").replace("{artist}", &name);
     crate::toast::push_action(&text, crate::toast::Tone::Success, 6000, &tr("undo"), move |_| {
-        save(&before.0);
-        crate::settings::set_plugin_on("block-artists", before.1);
+        let mut list = filters::blocked();
+        list.retain(|x| !added || *x != name);
+        save(&list);
+        if list == before.0 {
+            crate::settings::set_plugin_on("block-artists", before.1);
+        }
         crate::filters_changed();
     });
 }
@@ -174,5 +180,6 @@ pub fn remove(i: usize) {
     if i < list.len() {
         list.remove(i);
         save(&list);
+        crate::filters_changed();
     }
 }

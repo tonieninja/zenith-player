@@ -1,10 +1,14 @@
 import { Theme } from "theme.slint";
+import { Press } from "press.slint";
+import { Tr } from "shell.slint";
 
 export global Tips {
     in-out property <string> text;
     in-out property <length> x;
     in-out property <length> top;
     in-out property <length> bottom;
+    in-out property <bool> side;
+    in-out property <length> right;
     in-out property <bool> shown;
     callback placed(length, length, length, length);
 }
@@ -12,10 +16,13 @@ export global Tips {
 export component WithTip inherits Rectangle {
     in property <string> text;
     in property <bool> over;
+    in property <bool> side;
     function point() {
         Tips.x = self.absolute-position.x + self.width / 2;
         Tips.top = self.absolute-position.y;
         Tips.bottom = self.absolute-position.y + self.height;
+        Tips.side = self.side;
+        Tips.right = self.absolute-position.x + self.width;
         Tips.text = self.text;
     }
     changed over => {
@@ -27,9 +34,33 @@ export component WithTip inherits Rectangle {
         }
     }
     changed text => {
-        if self.over {
+        if self.over && Tips.text != "" {
             self.point();
         }
+    }
+}
+
+export component DlgClose inherits Rectangle {
+    callback clicked <=> ta.clicked;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px * Theme.round;
+    background: ta.has-hover && Theme.skin != "pixel" ? Theme.ink-a(0.1) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    Image {
+        width: 26px;
+        height: 26px;
+        source: @image-url("icons/x.svg");
+        colorize: Theme.skin == "pixel" || ta.has-hover ? Theme.sheet-ink : Theme.text-secondary;
+        animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+    }
+    ta := Press {
+        label: Tr.get("winClose", Tr.rev);
+        radius: root.border-radius;
+    }
+    WithTip {
+        text: ta.label;
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -37,12 +68,12 @@ component Bubble inherits Rectangle {
     in property <length> vw;
     width: label.width + 18px;
     height: label.preferred-height + 10px;
-    x: clamp(Tips.x - self.width / 2, 6px, max(6px, root.vw - self.width - 6px));
-    y: Tips.top - self.height - 6px < 4px ? Tips.bottom + 6px : Tips.top - self.height - 6px;
+    x: Tips.side ? Tips.right + 8px : clamp(Tips.x - self.width / 2, 6px, max(6px, root.vw - self.width - 6px));
+    y: Tips.side ? (Tips.top + Tips.bottom - self.height) / 2 : Tips.top - self.height - 6px < 4px ? Tips.bottom + 6px : Tips.top - self.height - 6px;
     border-radius: 8px * Theme.round;
     background: Theme.skin == "pixel" ? Theme.tip : Theme.raised;
     border-width: 1px;
-    border-color: Theme.skin == "pixel" ? Theme.dk : Theme.ink-a(0.1);
+    border-color: Theme.skin == "pixel" ? Theme.dk : Theme.skin == "contrast" ? Theme.line : Theme.ink-a(0.1);
     drop-shadow-offset-y: 4px;
     drop-shadow-blur: 14px;
     drop-shadow-color: #000000.with-alpha(0.35 * Theme.shade);
@@ -65,7 +96,7 @@ component Bubble inherits Rectangle {
 }
 
 export component TipLayer inherits Rectangle {
-    property <bool> wanted: Tips.text != "";
+    property <bool> wanted: Tips.text != "" && !(Theme.idle && Theme.cinema);
     property <bool> on: self.wanted && Tips.shown;
     changed on => {
         if !self.on {
