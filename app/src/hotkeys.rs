@@ -2,6 +2,8 @@
 use crate::ui::SetRow;
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use std::cell::{Cell, RefCell};
+use winit::event::WindowEvent;
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use zenith_player_lib::{self as zp, prefs};
 
 thread_local! {
@@ -11,6 +13,8 @@ thread_local! {
     // akcje, których skrótu nie dało się zarejestrować (zajęte przez inny program)
     static TAKEN: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static LISTEN: Cell<Option<usize>> = const { Cell::new(None) };
+    static MODS: Cell<ModifiersState> = const { Cell::new(ModifiersState::empty()) };
+    static ALT_GR: Cell<bool> = const { Cell::new(false) };
 }
 
 const STORE: &str = "zenith_global_hotkeys";
@@ -92,7 +96,7 @@ pub fn rows() -> Vec<SetRow> {
         sub: 1,
         ..SetRow::default()
     };
-    let mut rows = Vec::new();
+    let mut rows = crate::linux_notes::rows("global-hotkeys");
     if cfg!(target_os = "linux") {
         rows.push(SetRow {
             desc: tr("hkLinuxMpris").into(),
@@ -170,73 +174,74 @@ pub fn settings_press(w: &crate::ui::AppWindow, id: &str, which: i32) -> bool {
     true
 }
 
-/// acceleratorFromEvent: nazwy jak KeyboardEvent.code; bez modyfikatora tylko klawisze F.
-// shortcut: litera z AltGr (Ctrl+Alt+A daje „ą”) nie ma kodu fizycznego klawisza, więc takiego skrótu nie złapie
-fn accelerator(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Option<String> {
-    let mut chars = text.chars();
-    let (c, more) = (chars.next()?, chars.next().is_some());
-    if more {
+/// acceleratorFromEvent: fizyczny klawisz jak KeyboardEvent.code; bez modyfikatora tylko klawisze F.
+fn accelerator(key: KeyCode, m: ModifiersState) -> Option<String> {
+    use KeyCode::*;
+    if matches!(
+        key,
+        ControlLeft | ControlRight | AltLeft | AltRight | ShiftLeft | ShiftRight | SuperLeft | SuperRight
+    ) {
         return None;
     }
-    let code = match c {
-        ' ' => "Space".to_string(),
-        '\u{F700}' => "ArrowUp".into(),
-        '\u{F701}' => "ArrowDown".into(),
-        '\u{F702}' => "ArrowLeft".into(),
-        '\u{F703}' => "ArrowRight".into(),
-        '\u{F704}'..='\u{F71B}' => format!("F{}", c as u32 - 0xF704 + 1),
-        '\u{F727}' => "Insert".into(),
-        '\u{F729}' => "Home".into(),
-        '\u{F72B}' => "End".into(),
-        '\u{F72C}' => "PageUp".into(),
-        '\u{F72D}' => "PageDown".into(),
-        '\u{7f}' => "Delete".into(),
-        '\u{8}' => "Backspace".into(),
-        '\n' | '\r' => "Enter".into(),
-        'a'..='z' | 'A'..='Z' => format!("Key{}", c.to_ascii_uppercase()),
-        '0'..='9' => format!("Digit{c}"),
-        '-' => "Minus".into(),
-        '=' => "Equal".into(),
-        '[' => "BracketLeft".into(),
-        ']' => "BracketRight".into(),
-        ',' => "Comma".into(),
-        '.' => "Period".into(),
-        '/' => "Slash".into(),
-        ';' => "Semicolon".into(),
-        '\'' => "Quote".into(),
-        '`' => "Backquote".into(),
-        '\\' => "Backslash".into(),
-        _ => return None,
-    };
-    let mut parts: Vec<&str> = [(ctrl, "Ctrl"), (alt, "Alt"), (shift, "Shift"), (meta, "Super")]
-        .into_iter()
-        .filter_map(|(on, m)| on.then_some(m))
-        .collect();
-    let f_key = code.len() > 1 && code.starts_with('F') && code[1..].chars().all(|d| d.is_ascii_digit());
-    if parts.is_empty() && !f_key {
+    // nazwy KeyCode w winit to te same nazwy z normy W3C
+    let code = format!("{key:?}");
+    let f_key = code.starts_with('F') && code[1..].parse::<u8>().is_ok();
+    if m.is_empty() && !f_key {
         return None;
     }
-    let reserved = (ctrl || meta)
-        && !alt
-        && !shift
-        && matches!(code.as_str(), "KeyC" | "KeyV" | "KeyA" | "KeyQ" | "KeyW");
+    let reserved = (m.control_key() || m.super_key()) && !m.alt_key() && !m.shift_key();
+    if reserved && matches!(key, KeyC | KeyV | KeyA | KeyQ | KeyW) {
+        return None;
+    }
+    let mut parts: Vec<&str> = [
+        (m.control_key(), "Ctrl"),
+        (m.alt_key(), "Alt"),
+        (m.shift_key(), "Shift"),
+        (m.super_key(), "Super"),
+    ]
+    .into_iter()
+    .filter_map(|(on, name)| on.then_some(name))
+    .collect();
     parts.push(&code);
-    (!reserved).then(|| parts.join("+"))
+    Some(parts.join("+"))
 }
 
-/// Łapanie skrótu w panelu; None, gdy panel niczego nie łapie i klawisz idzie dalej.
-pub fn capture(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Option<bool> {
-    let i = LISTEN.get()?;
-    if text == "\u{1b}" {
+/// Klawisze z winit, zanim zobaczy je okno: Slint oddaje sam znak, a Ctrl+Alt+A na polskim układzie to „ą”.
+/// Zwraca true, gdy klawisz należy do łapanego skrótu.
+pub fn key(event: &WindowEvent) -> bool {
+    let (code, down) = match event {
+        WindowEvent::ModifiersChanged(m) => {
+            MODS.set(m.state());
+            return false;
+        }
+        WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+            PhysicalKey::Code(c) => (c, event.state.is_pressed()),
+            PhysicalKey::Unidentified(_) => return false,
+        },
+        _ => return false,
+    };
+    // prawy Alt to dla Windows Ctrl+Alt, choć winit nie zgłasza wtedy żadnego z nich
+    if cfg!(windows) && code == KeyCode::AltRight {
+        ALT_GR.set(down);
+    }
+    let Some(i) = LISTEN.get().filter(|_| down && code != KeyCode::Tab) else {
+        return false;
+    };
+    if code == KeyCode::Escape {
         LISTEN.set(None);
         crate::settings::refresh();
-        return Some(true);
+        return true;
     }
-    if text == "\t" {
-        return Some(false);
+    let mut mods = MODS.get();
+    if ALT_GR.get() {
+        mods |= ModifiersState::CONTROL | ModifiersState::ALT;
     }
-    let Some(acc) = accelerator(text, ctrl, alt, shift, meta) else {
-        return Some(true);
+    let Some(acc) = accelerator(code, mods) else {
+        return !matches!(
+            code,
+            KeyCode::ControlLeft | KeyCode::ControlRight | KeyCode::AltLeft | KeyCode::AltRight
+                | KeyCode::ShiftLeft | KeyCode::ShiftRight | KeyCode::SuperLeft | KeyCode::SuperRight
+        );
     };
     LISTEN.set(None);
     let mut all = zp::saved_hotkey_bindings();
@@ -246,19 +251,25 @@ pub fn capture(text: &str, ctrl: bool, alt: bool, shift: bool, meta: bool) -> Op
     all[i].1 = acc;
     save(&all);
     crate::settings::refresh();
-    Some(true)
+    true
 }
 
 #[cfg(test)]
 mod tests {
     use super::accelerator;
+    use winit::keyboard::{KeyCode as K, ModifiersState as M};
 
     #[test]
     fn accelerators_use_key_codes() {
-        assert_eq!(accelerator("p", true, false, true, false).as_deref(), Some("Ctrl+Shift+KeyP"));
-        assert_eq!(accelerator("\u{F70C}", false, false, false, false).as_deref(), Some("F9"));
-        assert_eq!(accelerator("k", false, false, false, false), None);
-        assert_eq!(accelerator("c", true, false, false, false), None);
-        assert_eq!(accelerator(" ", true, true, false, false).as_deref(), Some("Ctrl+Alt+Space"));
+        let got = |k, m| accelerator(k, m);
+        assert_eq!(got(K::KeyP, M::CONTROL | M::SHIFT).as_deref(), Some("Ctrl+Shift+KeyP"));
+        assert_eq!(got(K::F9, M::empty()).as_deref(), Some("F9"));
+        assert_eq!(got(K::KeyK, M::empty()), None);
+        assert_eq!(got(K::KeyC, M::CONTROL), None);
+        assert_eq!(got(K::Space, M::CONTROL | M::ALT).as_deref(), Some("Ctrl+Alt+Space"));
+        // „ą” na polskim układzie
+        assert_eq!(got(K::KeyA, M::CONTROL | M::ALT).as_deref(), Some("Ctrl+Alt+KeyA"));
+        assert_eq!(got(K::ControlLeft, M::CONTROL), None);
+        assert!(zenith_player_lib::parse_accelerator("Ctrl+Alt+BracketLeft").is_some());
     }
 }
