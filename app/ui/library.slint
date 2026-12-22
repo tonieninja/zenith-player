@@ -142,6 +142,10 @@ export global Lib {
     callback add-picked(length, length, length, length);
     callback remove-picked();
     callback dl(string);
+    // 1: „Zarządzaj” i „Nowa playlista” (playlistTools)
+    in property <int> extra;
+    callback manage();
+    callback new-playlist();
     // SmartPending: napis paska nad listą reguły i jego przycisk
     in property <string> notice;
     in property <string> notice-btn;
@@ -383,6 +387,61 @@ component PickMark inherits Rectangle {
     }
 }
 
+// .library-newpl-btn: biała pigułka z ikoną, na hover 2 px w górę
+component PrimaryBtn inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    callback clicked();
+    width: 18px + 15px + 7px + label.preferred-width + 18px;
+    height: 8px + Theme.lh(13px) + 8px;
+    accessible-role: button;
+    accessible-label: root.text;
+    Rectangle {
+        y: ta.has-hover ? -2px : 0;
+        animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        border-radius: self.height / 2;
+        background: @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%);
+        drop-shadow-offset-y: 8px;
+        drop-shadow-blur: 22px;
+        drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
+        Icon {
+            x: 18px;
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            source: root.icon;
+            colorize: Theme.on-primary;
+        }
+        label := Text {
+            x: 18px + 15px + 7px;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-heavy;
+            color: Theme.on-primary;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// przyciski konta w pasku listy i w pustej zakładce: menedżer playlist i nowa playlista
+component Extra inherits HorizontalLayout {
+    spacing: 8px;
+    if Lib.extra == 1: SmallBtn {
+        has-icon: true;
+        icon: @image-url("icons/settings-2.svg");
+        text: Tr.get("pmOpen", Tr.rev);
+        clicked => { Lib.manage(); }
+    }
+    if Lib.extra == 1: PrimaryBtn {
+        icon: @image-url("icons/plus.svg");
+        text: Tr.get("newPlaylist", Tr.rev);
+        clicked => { Lib.new-playlist(); }
+    }
+}
+
 // ListTools (.collection-tools): pole szukania do 340 px, kolejność i jej odwrócenie, tło --bg
 component ToolsBar inherits Rectangle {
     height: 8px + 37px + 8px;
@@ -399,7 +458,7 @@ component ToolsBar inherits Rectangle {
     field := Rectangle {
         x: 14px;
         y: 8px;
-        width: max(0, min(340px, root.width - 28px - 8px - sel.width - 8px - rev.width - 8px));
+        width: max(0px, min(340px, (Lib.extra > 0 ? extra.x : sel.x) - 8px - self.x));
         height: 37px;
         border-radius: 10px * Theme.round;
         border-width: 1px;
@@ -440,6 +499,12 @@ component ToolsBar inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+    }
+    extra := Extra {
+        x: sel.x - 8px - self.width;
+        y: (root.height - self.height) / 2;
+        width: self.preferred-width;
+        height: self.preferred-height;
     }
     sel := SelectBtn {
         x: rev.x - 8px - self.width;
@@ -924,6 +989,7 @@ component EmptyMsg inherits Rectangle {
             padding-top: 12px;
             spacing: 10px;
             if Lib.page-downloads: DownloadsBar { }
+            if Lib.extra > 0: Extra { }
             if Lib.empty-refresh: RefreshBtn {
                 text: Tr.get("checkAgain", Tr.rev);
                 clicked => { Lib.refresh(); }

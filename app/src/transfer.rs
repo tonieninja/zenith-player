@@ -399,7 +399,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
                     crate::playlists::add_missing(target, ids).await?;
                 }
                 None => {
-                    let id = crate::playlists::new_list(&list.name, &about)
+                    let id = crate::playlists::new_list(&list.name, &about, "PRIVATE")
                         .await?
                         .ok_or("no playlist id")?;
                     with_list(mine, li, |l| l.target = Some(id.clone()));

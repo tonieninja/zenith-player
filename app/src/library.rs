@@ -770,6 +770,7 @@ fn render(w: &AppWindow) {
     lib.set_empty_desc(tr(empty_key(&cat)).into());
     lib.set_empty_refresh(authed && !own);
     lib.set_page_downloads(cat == "downloads");
+    lib.set_extra(i32::from(authed && matches!(cat.as_str(), "playlists" | "landing")));
     lib.set_dl_items(false);
     if cat == "downloads" {
         dl_bar(&lib, &[]);
@@ -2952,6 +2953,8 @@ pub fn install(w: &AppWindow) {
     lib.on_reverse(on(|w| set_view(w, |v| v.desc = !v.desc)));
     lib.on_new_collection(on(|w| dialog_new(w, Vec::new())));
     lib.on_new_smart(on(|w| crate::smart::open(w, None)));
+    lib.on_manage(crate::playlists::open);
+    lib.on_new_playlist(on(crate::listdlg::playlist));
     lib.on_notice_clicked(on(crate::smart::toggle));
     // shortcut: import M3U (okno wyboru pliku) czeka na swój port
     lib.on_import_m3u(|| {});

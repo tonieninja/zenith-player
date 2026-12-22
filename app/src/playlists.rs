@@ -869,15 +869,18 @@ pub(crate) async fn add_tracks(id: String, ids: Vec<String>) -> Result<(), Strin
     Ok(())
 }
 
-/// createPlaylist: prywatna playlista; id bez utworów, żeby przenoszenie zapisało je przed dodawaniem.
-pub(crate) async fn new_list(title: &str, description: &str) -> Result<Option<String>, String> {
+fn new_body(title: &str, description: &str, privacy: &str) -> Result<Value, String> {
     let name: String = title.trim().chars().take(150).collect();
     if name.is_empty() {
         return Err("empty title".into());
     }
     let desc: String = description.chars().take(5000).collect();
-    let body = json!({ "title": name, "description": desc, "privacyStatus": "PRIVATE" });
-    innertube::action_native("playlist/create".into(), body).await
+    Ok(json!({ "title": name, "description": desc, "privacyStatus": privacy }))
+}
+
+/// createPlaylist: id bez utworów, żeby przenoszenie zapisało je przed dodawaniem.
+pub(crate) async fn new_list(title: &str, description: &str, privacy: &str) -> Result<Option<String>, String> {
+    innertube::action_native("playlist/create".into(), new_body(title, description, privacy)?).await
 }
 
 /// addMissingTracks: jeden utwór, który już jest na liście docelowej, sprawia, że YouTube odrzuca całą paczkę.
@@ -897,7 +900,7 @@ pub(crate) async fn add_missing(id: String, ids: Vec<String>) -> Result<usize, S
 }
 
 async fn create(title: String, description: String, ids: Vec<String>) -> Result<Option<String>, String> {
-    let id = new_list(&title, &description).await?;
+    let id = new_list(&title, &description, "PRIVATE").await?;
     if let Some(id) = &id {
         let mut seen = HashSet::new();
         let unique: Vec<String> = ids.into_iter().filter(|v| seen.insert(v.clone())).collect();
@@ -1677,6 +1680,15 @@ pub fn install(w: &AppWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_list_keeps_its_privacy_and_the_length_limits() {
+        let b = new_body(&format!("  {}", "ą".repeat(200)), &"x".repeat(6000), "UNLISTED").unwrap();
+        assert_eq!(b["title"].as_str().unwrap().chars().count(), 150);
+        assert_eq!(b["description"].as_str().unwrap().len(), 5000);
+        assert_eq!(b["privacyStatus"], "UNLISTED");
+        assert!(new_body("  ", "", "PRIVATE").is_err());
+    }
 
     #[test]
     fn counts_come_from_the_subtitle_in_any_language() {
