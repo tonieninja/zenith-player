@@ -1,470 +1,223 @@
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, Instant};
+//! Tokeny PO robi prawdziwa strona YouTube w osobnym procesie z ukrytym WebView, który żyje kilka sekund.
+//! Jeden token starcza gościowi albo kontu na wszystkie utwory, więc zapas to parę wpisów na dysku.
 
-use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
-use tokio::sync::oneshot;
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
 
 use crate::now_secs;
 
-pub const LABEL: &str = "zenith-pot";
-const REPLY_HOST: &str = "zenith-pot.invalid";
-// pusty odtwarzacz osadzony ma tego samego klienta WebPO (ten sam requestKey) przy 1/3 sterty JS strony głównej
-const START_URL: &str = "https://www.youtube.com/embed/";
-const TOKEN_TTL: Duration = Duration::from_secs(2 * 3600);
-const IDLE_CLOSE_SECS: u64 = 45;
-const CLOSE_AFTER_MINT: Duration = Duration::from_secs(3);
-const BROKEN_COOLDOWN: Duration = Duration::from_secs(15 * 60);
-const WANT_STICKY_SECS: u64 = 3 * 24 * 3600;
+pub const FLAG: &str = "--po-token";
+/// Po tylu sekundach proces kończy się sam, także gdy strona zawisła.
+pub const LIFE: u64 = 25;
+const KEY: &str = "zenith_po_tokens";
+// YouTube uznaje stronę na 12 h; odnawiamy wcześniej, żeby token nie padł w środku utworu
+const KEPT: u64 = 11 * 3600;
+const RENEW: u64 = 6 * 3600;
+const CHECK_EVERY: u64 = 30 * 60;
+const REST: u64 = 15 * 60;
+const MAX_REPLY: u64 = 64 << 10;
 
-static APP: OnceLock<AppHandle> = OnceLock::new();
-static WANTED: AtomicBool = AtomicBool::new(false);
-static LOADED: AtomicBool = AtomicBool::new(false);
-static OPENING: AtomicBool = AtomicBool::new(false);
-static FAILS: AtomicU8 = AtomicU8::new(0);
-static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-static LAST_USE: AtomicU64 = AtomicU64::new(0);
-static BROKEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
-static REAPING: AtomicBool = AtomicBool::new(false);
-static MINT_GEN: AtomicU64 = AtomicU64::new(0);
-
-type Pending = Mutex<HashMap<u64, oneshot::Sender<Option<String>>>>;
-
-fn pending() -> &'static Pending {
-    static P: OnceLock<Pending> = OnceLock::new();
-    P.get_or_init(Default::default)
+#[derive(Serialize, Deserialize)]
+pub struct Job {
+    pub ids: Vec<String>,
+    pub dir: PathBuf,
+    pub user_agent: String,
+    pub proxy: Option<String>,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, (String, Instant)>> {
-    static C: OnceLock<Mutex<HashMap<String, (String, Instant)>>> = OnceLock::new();
-    C.get_or_init(Default::default)
+/// Wiersz od procesu: numer z `ids` i token albo powód; sam powód kończy pracę.
+#[derive(Serialize, Deserialize, Default)]
+pub struct Reply {
+    pub i: Option<usize>,
+    pub t: Option<String>,
+    pub e: Option<String>,
 }
 
-const INIT_JS: &str = r#"(() => {
-  if (window.top !== window || window.__zpMint) return;
-  document.addEventListener('play', (e) => {
-    const m = e.target;
-    if (m && typeof m.pause === 'function') { m.muted = true; m.pause(); }
-  }, true);
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const find = () => {
-    const known = window['havuokmhhs-0'];
-    if (known && known.bevasrs && typeof known.bevasrs.wpc === 'function') return known.bevasrs.wpc;
-    for (const k of Object.getOwnPropertyNames(window)) {
-      let v;
-      try { v = window[k]; } catch (e) { continue; }
-      if (!v || typeof v !== 'object') continue;
-      let keys;
-      try { keys = Object.keys(v); } catch (e) { continue; }
-      for (const k2 of keys) {
-        let w;
-        try { w = v[k2]; } catch (e) { continue; }
-        if (w && typeof w === 'object' && typeof w.wpc === 'function') return w.wpc;
-      }
+type Tokens = HashMap<String, (String, u64)>;
+
+static ON: AtomicBool = AtomicBool::new(false);
+static REST_UNTIL: AtomicU64 = AtomicU64::new(0);
+static NEXT_CHECK: AtomicU64 = AtomicU64::new(0);
+static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+fn tokens() -> &'static Mutex<Tokens> {
+    static T: OnceLock<Mutex<Tokens>> = OnceLock::new();
+    T.get_or_init(|| {
+        let saved = crate::prefs::value(KEY).and_then(|s| serde_json::from_str(&s).ok());
+        Mutex::new(saved.unwrap_or_default())
+    })
+}
+
+// w ustawieniach leży skrót, a nie identyfikator konta
+fn key(id: &str) -> String {
+    use sha2::{Digest, Sha256};
+    format!("{:x}", Sha256::digest(id))
+}
+
+fn find(all: &Tokens, id: &str, now: u64, max_age: u64) -> Option<String> {
+    let (token, at) = all.get(&key(id))?;
+    (now.checked_sub(*at)? < max_age).then(|| token.clone())
+}
+
+fn kept(id: &str, max_age: u64) -> Option<String> {
+    find(&*tokens().lock().ok()?, id, now_secs(), max_age)
+}
+
+fn keep(id: &str, token: String) {
+    let now = now_secs();
+    let Ok(mut all) = tokens().lock() else {
+        return;
+    };
+    all.retain(|_, (_, at)| now.saturating_sub(*at) < KEPT);
+    all.insert(key(id), (token, now));
+    if let Ok(text) = serde_json::to_string(&*all) {
+        crate::prefs::put(KEY, &text);
     }
-    return null;
-  };
-  let chain = Promise.resolve();
-  const reply = (id, tok, err) => {
-    const q = tok ? '&t=' + encodeURIComponent(tok) : '&e=' + encodeURIComponent(String(err).slice(0, 160));
-    chain = chain.then(async () => {
-      location.href = 'https://zenith-pot.invalid/r?i=' + id + q;
-      await sleep(60);
+}
+
+/// Po otwarciu bazy; bez tego (stare okno, testy) tokenów nie ma i nikt na nie nie czeka.
+pub fn start() {
+    ON.store(true, Ordering::SeqCst);
+    crate::rt::spawn(async {
+        // pierwsze klatki okna i pierwszy utwór mają pierwszeństwo przed WebView
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        warm();
     });
-  };
-  window.__zpMint = async (id, c) => {
-    try {
-      let wpc = null;
-      for (let i = 0; i < 24 && !wpc; i++) {
-        wpc = find();
-        if (!wpc) await sleep(500);
-      }
-      if (!wpc) throw new Error('webpo client missing');
-      for (let i = 0; i < 14; i++) {
-        try {
-          const client = await wpc();
-          const t = await client.mws({c, mc: false, me: false});
-          if (typeof t === 'string' && t.length > 20) return reply(id, t);
-        } catch (e) {
-          if (!String(e).includes('SDF:notready')) throw e;
-        }
-        await sleep(600);
-      }
-      throw new Error('webpo client not ready');
-    } catch (e) {
-      reply(id, null, e);
-    }
-  };
-})();"#;
-
-pub fn init(app: &AppHandle) {
-    let _ = APP.set(app.clone());
-    if let Ok(dir) = crate::host::local_data_dir() {
-        std::thread::spawn(move || {
-            let _ = std::fs::remove_dir_all(dir.join("webview-pot"));
-        });
-    }
-    if want_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .and_then(|s| s.trim().parse::<u64>().ok())
-        .map(|at| now_secs().saturating_sub(at) < WANT_STICKY_SECS)
-        .unwrap_or(false)
-    {
-        WANTED.store(true, Ordering::SeqCst);
-    }
-}
-
-fn want_file() -> Option<std::path::PathBuf> {
-    Some(crate::host::local_data_dir().ok()?.join("pot-wanted.txt"))
-}
-
-pub fn want() {
-    if !WANTED.swap(true, Ordering::SeqCst) {
-        if let Some(p) = want_file() {
-            let _ = std::fs::write(p, now_secs().to_string());
-        }
-    }
-    open();
-}
-
-fn broken() -> bool {
-    BROKEN_AT
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|t| t.elapsed() < BROKEN_COOLDOWN)
-        .unwrap_or(false)
 }
 
 pub fn ready() -> bool {
-    LOADED.load(Ordering::SeqCst) && !broken()
+    ON.load(Ordering::SeqCst) && now_secs() >= REST_UNTIL.load(Ordering::SeqCst)
 }
 
-pub async fn wait_ready(limit: Duration) -> bool {
-    let until = Instant::now() + limit;
-    while Instant::now() < until {
-        if ready() {
-            return true;
-        }
-        if broken() {
-            return false;
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
-    ready()
+/// Nowy identyfikator gościa potrzebuje własnego tokenu.
+pub fn check_again() {
+    NEXT_CHECK.store(0, Ordering::SeqCst);
 }
 
-fn open() {
-    let Some(app) = APP.get().cloned() else {
-        return;
-    };
-    if broken() || app.get_webview_window(LABEL).is_some() || OPENING.swap(true, Ordering::SeqCst) {
+/// Zapas dla gościa i konta. Wołane przy każdym utworze, ale coś robi tylko raz na pół godziny.
+pub fn warm() {
+    let now = now_secs();
+    if !ready() || NEXT_CHECK.swap(now + CHECK_EVERY, Ordering::SeqCst) > now {
         return;
     }
-    LAST_USE.store(now_secs(), Ordering::SeqCst);
-    start_reaper();
-    std::thread::spawn(move || {
-        if let Err(e) = build(&app) {
-            crate::diag::warn(format!("[Zenith] po token page failed: {e}"));
-            mark_broken();
-        }
-        OPENING.store(false, Ordering::SeqCst);
+    crate::rt::spawn(async {
+        let mut ids: Vec<String> = crate::player::visitor_data().await.into_iter().collect();
+        ids.extend(crate::stream::account_id().await);
+        fill(ids, RENEW).await;
     });
 }
 
-fn build(app: &AppHandle) -> Result<(), String> {
-    let url: tauri::Url = START_URL.parse().map_err(|e| format!("{e}"))?;
-    crate::proxy::through(WebviewWindowBuilder::new(
-        app,
-        LABEL,
-        WebviewUrl::External(url),
-    ))
-    .title("Zenith")
-    .visible(false)
-    .focused(false)
-    .skip_taskbar(true)
-    .decorations(false)
-    .inner_size(960.0, 640.0)
-    .user_agent(crate::login_nav::user_agent())
-    .initialization_script(INIT_JS)
-    .on_navigation(|u| {
-        if u.host_str() == Some(REPLY_HOST) {
-            deliver(u);
-            return false;
-        }
-        allowed_host(u.host_str().unwrap_or("")) || u.scheme() == "about"
-    })
-    .on_page_load(|_w, p| {
-        if p.event() == PageLoadEvent::Finished
-            && p.url().host_str().map(allowed_host).unwrap_or(false)
-        {
-            LOADED.store(true, Ordering::SeqCst);
-        }
-    })
-    .additional_browser_args(&crate::windows::merged_webview_args())
-    .build()
-    .map(|_w| {
-        #[cfg(windows)]
-        let _ = _w.with_webview(skip_heavy);
-    })
-    .map_err(|e| e.to_string())
-}
-
-// do tokenu wystarczy JS; obrazy, czcionki i media tylko zajmują pamięć i CPU renderera
-#[cfg(windows)]
-fn skip_heavy(wv: tauri::webview::PlatformWebview) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
-        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-    };
-    use webview2_com::WebResourceRequestedEventHandler;
-    use windows_core::{w, Interface};
-    // SAFETY: with_webview woła to na wątku UI z żywym kontrolerem, a argumenty COM to stałe w!() i zmienne lokalne
-    unsafe {
-        let Ok(core) = wv.controller().CoreWebView2() else {
-            return;
-        };
-        for ctx in [
-            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE,
-            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT,
-            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
-        ] {
-            // starsze API filtruje tylko dokument główny, bez ramek
-            let _ = match core.cast::<ICoreWebView2_22>() {
-                Ok(c) => c.AddWebResourceRequestedFilterWithRequestSourceKinds(
-                    w!("*"),
-                    ctx,
-                    COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-                ),
-                Err(_) => core.AddWebResourceRequestedFilter(w!("*"), ctx),
-            };
-        }
-        let env = wv.environment();
-        let block = WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
-            if let Some(args) = args {
-                args.SetResponse(&env.CreateWebResourceResponse(
-                    None,
-                    403,
-                    w!("Blocked"),
-                    w!(""),
-                )?)?;
-            }
-            Ok(())
-        }));
-        let mut token = 0;
-        let _ = core.add_WebResourceRequested(&block, &mut token);
-    }
-}
-
-pub fn allowed_host(h: &str) -> bool {
-    let h = h.to_ascii_lowercase();
-    [
-        "youtube.com",
-        "google.com",
-        "gstatic.com",
-        "googleapis.com",
-        "ytimg.com",
-        "googlevideo.com",
-        "doubleclick.net",
-    ]
-    .iter()
-    .any(|d| h == *d || h.ends_with(&format!(".{d}")))
-}
-
-pub fn parse_reply(u: &tauri::Url) -> Option<(u64, Option<String>)> {
-    if u.host_str() != Some(REPLY_HOST) {
+pub async fn mint(id: &str) -> Option<String> {
+    if id.is_empty() || id.len() > 2048 || !ON.load(Ordering::SeqCst) {
         return None;
     }
-    let mut id = None;
-    let mut tok = None;
-    for (k, v) in u.query_pairs() {
-        match k.as_ref() {
-            "i" => id = v.parse::<u64>().ok(),
-            "t" if valid_token(&v) => tok = Some(v.to_string()),
-            _ => {}
-        }
+    if let Some(t) = kept(id, KEPT) {
+        return Some(t);
     }
-    Some((id?, tok))
+    // osobne zadanie, bo wyścig warstw w stream.rs porzuca pytającego, a robota ma zostać na dysku
+    let ids = vec![id.to_string()];
+    let _ = crate::rt::spawn(fill(ids, KEPT)).await;
+    kept(id, KEPT)
 }
 
-pub fn valid_token(t: &str) -> bool {
+async fn fill(mut ids: Vec<String>, max_age: u64) {
+    let _one = ONE.lock().await;
+    ids.retain(|id| kept(id, max_age).is_none());
+    if ids.is_empty() || !ready() {
+        return;
+    }
+    let Ok(dir) = crate::host::local_data_dir() else {
+        return;
+    };
+    let job = Job {
+        ids,
+        dir: dir.join("webview-pot"),
+        user_agent: crate::login_nav::user_agent().into(),
+        proxy: crate::proxy::url_text(),
+    };
+    let limit = Duration::from_secs(LIFE + 5);
+    let run = tokio::time::timeout(limit, crate::rt::spawn_blocking(move || make(&job)));
+    let made = match run.await {
+        Ok(Ok(Ok(n))) => n,
+        Ok(Ok(Err(e))) => {
+            crate::diag::warn(format!("[Zenith] po token page failed: {e}"));
+            0
+        }
+        _ => 0,
+    };
+    if made == 0 {
+        REST_UNTIL.store(now_secs() + REST, Ordering::SeqCst);
+    }
+}
+
+/// Uruchamia tę samą aplikację z `FLAG` i zapisuje tokeny; zwraca, ile ich przyszło.
+fn make(job: &Job) -> Result<usize, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut child = Command::new(exe)
+        .arg(FLAG)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let (Some(mut to), Some(from)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err("no pipes".into());
+    };
+    let mut line = serde_json::to_vec(job).map_err(|e| e.to_string())?;
+    line.push(b'\n');
+    to.write_all(&line)
+        .and_then(|_| to.flush())
+        .map_err(|e| e.to_string())?;
+    let got = read(from, &job.ids);
+    // zamknięte wejście kończy proces razem z WebView
+    drop(to);
+    let _ = child.wait();
+    got
+}
+
+fn read(from: impl Read, ids: &[String]) -> Result<usize, String> {
+    let mut from = BufReader::new(from.take(MAX_REPLY));
+    let (mut made, mut line) = (0, String::new());
+    // koniec potoku nie wystarcza: na Windows jego uchwyt dziedziczą też procesy WebView2
+    for _ in ids {
+        line.clear();
+        if from.read_line(&mut line).map_err(|e| e.to_string())? == 0 {
+            break;
+        }
+        let r: Reply = serde_json::from_str(&line).map_err(|e| e.to_string())?;
+        match (r.i.and_then(|i| ids.get(i)), r.t) {
+            (Some(id), Some(t)) if valid_token(&t) => {
+                keep(id, t);
+                made += 1;
+            }
+            _ => {
+                let why: String = r.e.unwrap_or_default().chars().take(160).collect();
+                crate::diag::warn(format!("[Zenith] po token mint failed: {why}"));
+                if r.i.is_none() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(made)
+}
+
+fn valid_token(t: &str) -> bool {
     (20..=4096).contains(&t.len())
         && t.bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'=' | b'+' | b'/'))
 }
 
-fn deliver(u: &tauri::Url) {
-    let Some((id, tok)) = parse_reply(u) else {
-        return;
-    };
-    if tok.is_none() {
-        let err: String = u
-            .query_pairs()
-            .find(|(k, _)| k == "e")
-            .map(|(_, v)| v.chars().take(160).collect())
-            .unwrap_or_default();
-        crate::diag::warn(format!("[Zenith] po token mint failed: {err}"));
-    }
-    if let Some(tx) = pending().lock().ok().and_then(|mut g| g.remove(&id)) {
-        let _ = tx.send(tok);
-    }
-}
-
-fn mark_broken() {
-    if let Ok(mut g) = BROKEN_AT.lock() {
-        *g = Some(Instant::now());
-    }
-    close();
-}
-
-fn close() {
-    LOADED.store(false, Ordering::SeqCst);
-    let Some(app) = APP.get().cloned() else {
-        return;
-    };
-    let app2 = app.clone();
-    let _ = app.run_on_main_thread(move || {
-        if let Some(w) = app2.get_webview_window(LABEL) {
-            let _ = w.destroy();
-        }
-    });
-}
-
-fn close_soon() {
-    let gen = MINT_GEN.fetch_add(1, Ordering::SeqCst) + 1;
-    crate::rt::spawn(async move {
-        tokio::time::sleep(CLOSE_AFTER_MINT).await;
-        let idle = pending().lock().map(|g| g.is_empty()).unwrap_or(true);
-        if idle && MINT_GEN.load(Ordering::SeqCst) == gen {
-            close();
-        }
-    });
-}
-
-fn window_open() -> bool {
-    APP.get()
-        .is_some_and(|a| a.get_webview_window(LABEL).is_some())
-}
-
-// wątek żyje tylko razem z oknem tokenu; wcześniej budził się co 15 s do końca życia procesu
-fn start_reaper() {
-    if REAPING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    std::thread::spawn(|| loop {
-        std::thread::sleep(Duration::from_secs(15));
-        if crate::windows::is_shutting_down() {
-            return;
-        }
-        if window_open() {
-            let idle = now_secs().saturating_sub(LAST_USE.load(Ordering::SeqCst));
-            if idle > IDLE_CLOSE_SECS {
-                close();
-            }
-            continue;
-        }
-        REAPING.store(false, Ordering::SeqCst);
-        // okno mogło powstać między sprawdzeniem a zwolnieniem flagi, a wtedy nikt inny go nie zamknie
-        if !window_open() || REAPING.swap(true, Ordering::SeqCst) {
-            return;
-        }
-    });
-}
-
-fn cached(binding: &str) -> Option<String> {
-    let mut g = cache().lock().ok()?;
-    g.retain(|_, (_, at)| at.elapsed() < TOKEN_TTL);
-    g.get(binding).map(|(t, _)| t.clone())
-}
-
-pub async fn mint(binding: &str) -> Option<String> {
-    if binding.is_empty() || binding.len() > 2048 {
-        return None;
-    }
-    if let Some(t) = cached(binding) {
-        return Some(t);
-    }
-    LAST_USE.store(now_secs(), Ordering::SeqCst);
-    // ukryte okno youtube.com kosztuje setki MB, więc otwiera się dopiero, gdy tokenu nie ma w pamięci
-    want();
-    if !ready() && !wait_ready(Duration::from_secs(20)).await {
-        return None;
-    }
-    let app = APP.get()?.clone();
-    // okno zniszczone poza close() zostawiało LOADED=true i PoToken nie wracał do restartu
-    let Some(win) = app.get_webview_window(LABEL) else {
-        LOADED.store(false, Ordering::SeqCst);
-        open();
-        return None;
-    };
-    let id = NEXT_ID.fetch_add(1, Ordering::SeqCst);
-    let (tx, rx) = oneshot::channel();
-    pending().lock().ok()?.insert(id, tx);
-    // wyścig warstw w stream.rs porzuca ten future; bez sprzątania w Drop ukryte okno żyłoby do reapera po 45 s
-    struct Pend(u64);
-    impl Drop for Pend {
-        fn drop(&mut self) {
-            if let Ok(mut g) = pending().lock() {
-                g.remove(&self.0);
-            }
-            close_soon();
-        }
-    }
-    let pend = Pend(id);
-    let js = format!(
-        "window.__zpMint && window.__zpMint({id}, {})",
-        serde_json::to_string(binding).ok()?
-    );
-    if win.eval(&js).is_err() {
-        return None;
-    }
-    let got = tokio::time::timeout(Duration::from_secs(20), rx)
-        .await
-        .ok()
-        .and_then(|r| r.ok())
-        .flatten();
-    drop(pend);
-    match got {
-        Some(t) => {
-            FAILS.store(0, Ordering::SeqCst);
-            if let Ok(mut g) = cache().lock() {
-                if g.len() > 256 {
-                    g.clear();
-                }
-                g.insert(binding.to_string(), (t.clone(), Instant::now()));
-            }
-            Some(t)
-        }
-        None => {
-            if FAILS.fetch_add(1, Ordering::SeqCst) + 1 >= 3 {
-                FAILS.store(0, Ordering::SeqCst);
-                crate::diag::warn("[Zenith] po token page gave up, resting for a while".into());
-                mark_broken();
-            }
-            None
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reply_url_parses() {
-        let tok = "MnQwPw-abc_DEF=".repeat(3);
-        let u: tauri::Url = format!("https://zenith-pot.invalid/r?i=7&t={tok}")
-            .parse()
-            .unwrap();
-        assert_eq!(parse_reply(&u), Some((7, Some(tok))));
-        let e: tauri::Url = "https://zenith-pot.invalid/r?i=8&e=boom".parse().unwrap();
-        assert_eq!(parse_reply(&e), Some((8, None)));
-        let other: tauri::Url = "https://www.youtube.com/r?i=8&t=x".parse().unwrap();
-        assert_eq!(parse_reply(&other), None);
-    }
 
     #[test]
     fn junk_tokens_are_refused() {
@@ -474,17 +227,22 @@ mod tests {
     }
 
     #[test]
-    fn page_stays_on_google_hosts() {
-        assert!(allowed_host("www.youtube.com"));
-        assert!(allowed_host("accounts.google.com"));
-        assert!(allowed_host("i.ytimg.com"));
-        assert!(!allowed_host("evil-youtube.com"));
-        assert!(!allowed_host("example.org"));
+    fn a_token_serves_its_own_id_until_it_gets_old() {
+        let all = Tokens::from([(key("guest"), ("tok".to_string(), 1000))]);
+        assert_eq!(find(&all, "guest", 1500, 600).as_deref(), Some("tok"));
+        assert_eq!(find(&all, "guest", 1600, 600), None);
+        assert_eq!(find(&all, "account", 1500, 600), None);
+        // zegar cofnięty przed zapis
+        assert_eq!(find(&all, "guest", 900, 600), None);
+        assert!(!serde_json::to_string(&all).unwrap().contains("guest"));
     }
 
     #[test]
-    fn init_script_has_no_empty_catch() {
-        assert!(!INIT_JS.contains("catch (e) {}"));
-        assert!(INIT_JS.contains("zenith-pot.invalid"));
+    fn a_page_without_the_client_ends_the_run() {
+        let ids = ["a".to_string(), "b".to_string()];
+        let said = "{\"e\":\"webpo client missing\"}\n{\"i\":1,\"t\":\"x\"}\n";
+        assert_eq!(read(said.as_bytes(), &ids), Ok(0));
+        assert!(read(&b"<html>\n"[..], &ids).is_err());
+        assert_eq!(read(&b""[..], &ids), Ok(0));
     }
 }

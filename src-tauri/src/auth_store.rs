@@ -164,11 +164,8 @@ fn collect_cookies_for_webview(wv: &WebviewWindow) -> Vec<StoredCookie> {
 fn collect_all_cookies(app: &AppHandle) -> Vec<StoredCookie> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
-    for (label, wv) in app.webview_windows() {
-        if label == crate::potoken::LABEL {
-            continue;
-        }
-        for stored in collect_cookies_for_webview(&wv) {
+    for wv in app.webview_windows().values() {
+        for stored in collect_cookies_for_webview(wv) {
             let key = format!("{}@{}", stored.name, stored.domain.as_deref().unwrap_or(""));
             if seen.insert(key) {
                 out.push(stored);

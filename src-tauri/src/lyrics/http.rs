@@ -57,6 +57,10 @@ impl Http {
     ) -> Result<Reply, String> {
         match self {
             Http::Net(c) => {
+                let paced = crate::pace::applies(url);
+                if paced {
+                    crate::pace::turn().await?;
+                }
                 let mut rb = if post { c.post(url) } else { c.get(url) };
                 if !headers
                     .iter()
@@ -73,6 +77,9 @@ impl Http {
                 let offline = |e: reqwest::Error| format!("{NO_CONNECTION}: {e}");
                 let mut res = rb.send().await.map_err(offline)?;
                 let status = res.status().as_u16();
+                if paced {
+                    crate::pace::seen(status);
+                }
                 let mut buf = Vec::new();
                 while let Some(chunk) = res.chunk().await.map_err(offline)? {
                     if buf.len() + chunk.len() > MAX_BODY {

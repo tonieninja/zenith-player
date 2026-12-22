@@ -340,12 +340,23 @@ pub async fn prepare(p: &Package, mut progress: impl FnMut(u8)) -> Result<(), St
 }
 
 // numer wersji jest w podpisanej części, więc podstawiony latest.json nie wciśnie starszej, dziurawej paczki
-fn signature(b64: &str, version: &str) -> Result<Signature, String> {
+/// Podpis kluczem wydań dla małego pliku spoza aktualizacji.
+pub(crate) fn verify(data: &[u8], b64: &str) -> Result<(), String> {
+    let pk = PublicKey::from_base64(PUBKEY).map_err(|e| e.to_string())?;
+    pk.verify(data, &decode(b64)?, false)
+        .map_err(|e| e.to_string())
+}
+
+fn decode(b64: &str) -> Result<Signature, String> {
     let raw = base64::engine::general_purpose::STANDARD
         .decode(b64.trim())
         .map_err(|e| e.to_string())?;
     let text = String::from_utf8(raw).map_err(|e| e.to_string())?;
-    let sig = Signature::decode(&text).map_err(|e| e.to_string())?;
+    Signature::decode(&text).map_err(|e| e.to_string())
+}
+
+fn signature(b64: &str, version: &str) -> Result<Signature, String> {
+    let sig = decode(b64)?;
     let signed = sig
         .trusted_comment()
         .split('\t')

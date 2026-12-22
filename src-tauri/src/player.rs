@@ -67,6 +67,9 @@ const CHROME_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/5
 const VISIONOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15";
 
 const VISITOR_TTL: Duration = Duration::from_secs(6 * 3600);
+// gość z nowym identyfikatorem przy każdym starcie wygląda jak bot, więc jeden służy przez tydzień
+const VISITOR_KEY: &str = "zenith_visitor";
+const VISITOR_KEPT_SECS: u64 = 7 * 24 * 3600;
 const BOT_COOLDOWN: Duration = Duration::from_secs(10 * 60);
 
 static VISITOR: Mutex<Option<(String, Instant)>> = Mutex::new(None);
@@ -87,13 +90,30 @@ fn parse_visitor_data(body: &str) -> Option<String> {
     }
 }
 
-async fn visitor_data() -> Option<String> {
+/// Zapisany identyfikator gościa („kiedy:wartość”), póki nie minął jego tydzień.
+fn kept_visitor(saved: &str, now: u64) -> Option<String> {
+    let (at, v) = saved.split_once(':')?;
+    let age = now.checked_sub(at.parse().ok()?)?;
+    (age < VISITOR_KEPT_SECS && !v.is_empty()).then(|| v.to_string())
+}
+
+fn remember_visitor(vd: &str) {
+    if let Ok(mut g) = VISITOR.lock() {
+        *g = Some((vd.to_string(), Instant::now()));
+    }
+}
+
+pub async fn visitor_data() -> Option<String> {
     if let Ok(g) = VISITOR.lock() {
         if let Some((v, at)) = g.as_ref() {
             if at.elapsed() < VISITOR_TTL {
                 return Some(v.clone());
             }
         }
+    }
+    if let Some(v) = crate::prefs::value(VISITOR_KEY).and_then(|s| kept_visitor(&s, now_secs())) {
+        remember_visitor(&v);
+        return Some(v);
     }
     let http = client(CHROME_UA, 6, true)?;
     let body = http
@@ -105,9 +125,8 @@ async fn visitor_data() -> Option<String> {
         .await
         .ok()?;
     let vd = parse_visitor_data(&body)?;
-    if let Ok(mut g) = VISITOR.lock() {
-        *g = Some((vd.clone(), Instant::now()));
-    }
+    remember_visitor(&vd);
+    crate::prefs::put(VISITOR_KEY, &format!("{}:{vd}", now_secs()));
     Some(vd)
 }
 
@@ -262,6 +281,8 @@ pub fn fresh_start() {
     if let Ok(mut g) = VISITOR.lock() {
         *g = None;
     }
+    crate::prefs::clear(VISITOR_KEY);
+    crate::potoken::check_again();
 }
 
 fn mark_bot_blocked() {
@@ -351,18 +372,20 @@ pub struct ClientSpec {
     pub needs_js: bool,
     pub needs_pot: bool,
     pub cookies: bool,
-    extra: fn() -> Value,
+    pub extra: Value,
 }
 
 const SAFARI_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.5 Safari/605.1.15,gzip(gfe)";
 const TIZEN_UA: &str = "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1";
 const IPAD_UA: &str = "Mozilla/5.0 (iPad; CPU OS 16_7_10 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1,gzip(gfe)";
 
-fn no_extra() -> Value {
-    json!({})
+pub fn spec(c: Client) -> ClientSpec {
+    let mut spec = built_in(c);
+    crate::rules::patch(&mut spec);
+    spec
 }
 
-pub fn spec(c: Client) -> ClientSpec {
+fn built_in(c: Client) -> ClientSpec {
     let base = |name, version, client_id, user_agent| ClientSpec {
         name,
         version,
@@ -372,31 +395,27 @@ pub fn spec(c: Client) -> ClientSpec {
         needs_js: true,
         needs_pot: false,
         cookies: true,
-        extra: no_extra,
+        extra: json!({}),
     };
     match c {
         Client::Visionos => ClientSpec {
             needs_js: false,
             cookies: false,
-            extra: || {
-                json!({
-                    "deviceMake": "Apple",
-                    "deviceModel": "RealityDevice17,1",
-                    "osName": "visionOS",
-                    "osVersion": "26.5.23O471",
-                })
-            },
+            extra: json!({
+                "deviceMake": "Apple",
+                "deviceModel": "RealityDevice17,1",
+                "osName": "visionOS",
+                "osVersion": "26.5.23O471",
+            }),
             ..base("VISIONOS", "1.02", 101, VISIONOS_UA)
         },
         Client::TvSamsung => ClientSpec {
-            extra: || {
-                json!({
-                    "deviceMake": "Samsung",
-                    "deviceModel": "UKS9800",
-                    "osName": "Tizen",
-                    "osVersion": "2.4.0",
-                })
-            },
+            extra: json!({
+                "deviceMake": "Samsung",
+                "deviceModel": "UKS9800",
+                "osName": "Tizen",
+                "osVersion": "2.4.0",
+            }),
             ..base("TVHTML5", "5.20260707", 7, TIZEN_UA)
         },
         Client::WebEmbedded => base("WEB_EMBEDDED_PLAYER", "2.20260708.00.00", 56, SAFARI_UA),
@@ -794,10 +813,7 @@ pub fn request_body(
         "utcOffsetMinutes": 0,
         "userAgent": spec.user_agent,
     });
-    if let (Some(map), Some(dst)) = (
-        (spec.extra)().as_object().cloned(),
-        client_obj.as_object_mut(),
-    ) {
+    if let (Some(map), Some(dst)) = (spec.extra.as_object().cloned(), client_obj.as_object_mut()) {
         for (k, v) in map {
             dst.insert(k, v);
         }
@@ -971,7 +987,7 @@ fn loudness_map() -> &'static Mutex<HashMap<String, f64>> {
     MAP.get_or_init(Default::default)
 }
 
-fn remember_loudness(video_id: &str, db: f64) {
+pub(crate) fn remember_loudness(video_id: &str, db: f64) {
     if !db.is_finite() {
         return;
     }
@@ -1380,6 +1396,17 @@ pub async fn has_premium_audio(video_id: &str, auth: &Auth) -> Option<bool> {
 mod tests {
     use super::{is_bot_check, is_progressive_url, parse_visitor_data, pick_audio_url};
     use crate::quality::Tier;
+
+    #[test]
+    fn a_guest_keeps_one_identity_for_a_week() {
+        let week = super::VISITOR_KEPT_SECS;
+        let kept = |now| super::kept_visitor("1000:Cgt:abc%3D", now);
+        assert_eq!(kept(1000 + week - 1).as_deref(), Some("Cgt:abc%3D"));
+        assert_eq!(kept(1000 + week), None);
+        // zegar cofnięty przed zapis
+        assert_eq!(kept(10), None);
+        assert_eq!(super::kept_visitor("1000:", 1001), None);
+    }
 
     #[test]
     fn premium_account_plays_without_a_token() {

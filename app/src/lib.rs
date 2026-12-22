@@ -66,6 +66,7 @@ pub mod play;
 pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
+pub mod potoken;
 pub mod queue;
 pub mod recap;
 pub mod recs;

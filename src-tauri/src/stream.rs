@@ -292,6 +292,11 @@ async fn warm_data_sync_id(a: &Auth) -> Option<String> {
     Some(id)
 }
 
+/// Identyfikator zalogowanego konta, do którego YouTube wiąże tokeny PO.
+pub async fn account_id() -> Option<String> {
+    warm_data_sync_id(&auth()?).await
+}
+
 async fn run_clients(
     video_id: &str,
     clients: &[Client],
@@ -390,6 +395,17 @@ pub fn stream_last_failure(video_id: Option<String>) -> Option<String> {
         now_secs(),
     )
     .map(String::from)
+}
+
+/// Adres i jakość, w których utwór przyszedł.
+pub(crate) fn cached(video_id: &str) -> Option<(String, Tier)> {
+    let (url, _, _, tier) = get_cache().lock().ok()?.get(video_id)?.clone();
+    Some((url, tier))
+}
+
+/// Konto z Premium, więc grać może też 256 kb/s.
+pub(crate) fn plays_premium() -> bool {
+    auth().is_some_and(|a| premium_known(&a) == Some(true))
 }
 
 pub fn evict_cached_url(video_id: &str) {
@@ -621,10 +637,29 @@ async fn get_stream_url_locked(
             }
         }
     }
-    match find_audio(&video_id, light, now).await {
+    let got = find_audio(&video_id, light, now).await;
+    // brak sieci, limit, wiek ani kraj nie mówią nic o wersjach klientów
+    if got.is_some() || matches!(player::failure_of(&video_id), Some("blocked" | "dead")) {
+        crate::rules::outcome(got.is_some());
+    }
+    crate::potoken::warm();
+    let got = match got {
+        None if !light && youtube_changed(&video_id) => crate::ytdlp::find(&video_id).await,
+        got => got,
+    };
+    match got {
         Some(got) => remember_and_proxy(&video_id, &got.url, &got.user_agent, now).map(Some),
         None => Ok(None),
     }
+}
+
+// brak sieci, limit, wiek ani kraj nie zależą od wersji klientów, a prywatnego pliku yt-dlp bez konta nie znajdzie
+fn youtube_changed(video_id: &str) -> bool {
+    !player::is_upload(video_id)
+        && matches!(
+            player::failure_of(video_id),
+            Some("blocked" | "dead" | "sabr")
+        )
 }
 
 async fn find_audio(video_id: &str, light: bool, now: u64) -> Option<DirectAudio> {
@@ -770,8 +805,6 @@ async fn uploaded_audio(video_id: &str) -> Option<DirectAudio> {
 
 async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
-    crate::potoken::want();
-    let pot = crate::potoken::wait_ready(Duration::from_secs(8)).await;
     let blocked = || player::rate_limited() || (signed.is_none() && player::bot_blocked());
     for (round, delay) in resolve_plan::retry_delays_ms().iter().enumerate() {
         if std::time::Instant::now() >= deadline || blocked() {
@@ -787,7 +820,7 @@ async fn escalate(video_id: &str, signed: Option<Auth>) -> Option<DirectAudio> {
         if let Some(got) = player::fetch_direct_audio(video_id).await {
             return Some(got);
         }
-        let steps = resolve_plan::escalation(signed.is_some(), pot && crate::potoken::ready());
+        let steps = resolve_plan::escalation(signed.is_some(), crate::potoken::ready());
         for step in steps {
             if std::time::Instant::now() >= deadline || blocked() {
                 break;

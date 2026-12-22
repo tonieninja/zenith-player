@@ -248,12 +248,10 @@ pub(crate) fn with_vtt_fmt(url: &str) -> String {
 }
 
 async fn fetch_timedtext_vtt(ctx: &Ctx, url: &str, video_id: &str) -> Option<Vec<Line>> {
-    // adres napisów pochodzi z odpowiedzi: tylko https na youtube.com, jak wcześniej w zakresie wtyczki http
-    let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str().unwrap_or("");
-    if parsed.scheme() != "https" || !(host == "youtube.com" || host.ends_with(".youtube.com")) {
-        return None;
-    }
+    // adres napisów pochodzi z odpowiedzi
+    url::Url::parse(url)
+        .ok()
+        .filter(crate::ytm_api::takes_cookies)?;
     let referer = format!("https://www.youtube.com/watch?v={}", enc(video_id));
     let mut headers = vec![
         ("Accept", "text/vtt, text/plain, */*"),

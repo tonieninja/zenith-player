@@ -112,6 +112,11 @@ fn prune_old(keep: &str) {
     }
 }
 
+/// Skrypty przygotowane starym rozwiązywaczem mogły dawać złe podpisy.
+pub fn forget_scripts() {
+    prune_old("");
+}
+
 fn sender() -> Sender<Job> {
     let mut g = TX.lock().unwrap_or_else(|p| p.into_inner());
     if let Some(tx) = g.as_ref() {
@@ -181,8 +186,23 @@ fn engine(code: &[&str]) -> Result<Engine, String> {
 }
 
 // parser zostawia po sobie kilkadziesiąt MB, więc ma własny proces na czas przygotowania skryptu
-fn parser() -> Result<Engine, String> {
-    engine(&[LIB, HOST, CORE, PREP])
+fn preprocess(
+    player: &str,
+    ask: impl Fn(&mut Engine, &str, &[&str]) -> Result<String, String>,
+) -> Result<String, String> {
+    let run = |lib: &str, core: &str| {
+        let pp = ask(&mut engine(&[lib, HOST, core, PREP])?, "__zprep", &[player])?;
+        (!pp.is_empty())
+            .then_some(pp)
+            .ok_or("empty script".to_string())
+    };
+    if let Some(newer) = crate::rules::solver() {
+        match run(&newer.lib, &newer.core) {
+            Ok(pp) => return Ok(pp),
+            Err(e) => crate::rules::give_up(&e),
+        }
+    }
+    run(LIB, CORE)
 }
 
 fn handle(solver: &mut Option<Solver>, job: &mut Job) -> Result<Solved, String> {
@@ -200,7 +220,7 @@ fn handle(solver: &mut Option<Solver>, job: &mut Job) -> Result<Solved, String> 
                 Some(pp) if !pp.is_empty() => pp,
                 _ => {
                     let player = job.player_js.take().ok_or("need player")?;
-                    let pp = ask(&mut parser()?, "__zprep", &[&player])?;
+                    let pp = preprocess(&player, ask)?;
                     if let Some(p) = pp_path(&job.player_id) {
                         let tmp = p.with_extension("part");
                         if std::fs::write(&tmp, &pp).is_ok() {
@@ -277,7 +297,7 @@ mod tests {
 
     #[test]
     fn bundled_solver_loads() {
-        let mut js = parser().expect("engine");
+        let mut js = engine(&[LIB, HOST, CORE, PREP]).expect("engine");
         let types = "typeof jsc.default + typeof lib.lib.meriyah.parse";
         let types = js.eval(types, 1000, &no_native).unwrap();
         assert_eq!(types.as_deref(), Some("functionfunction"));
