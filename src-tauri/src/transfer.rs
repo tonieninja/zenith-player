@@ -184,21 +184,7 @@ fn read(path: &Path) -> Result<Vec<FileList>, String> {
     Ok(lists)
 }
 
-/// Listy z wybranego pliku; None, gdy okno wyboru zamknięto.
-#[tauri::command]
-pub async fn spotify_file_lists(
-    window: tauri::WebviewWindow,
-) -> Result<Option<Vec<FileList>>, String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let types = &["zip", "json", "csv"];
-    let Some(path) = crate::local_files::pick_file(&window, "Spotify", types).await? else {
-        return Ok(None);
-    };
-    let work = crate::rt::spawn_blocking(move || read(&path).map(Some));
-    work.await.map_err(|e| e.to_string())?
-}
-
-/// Listy z pliku wybranego w oknie natywnym (eksport danych Spotify: zip, json albo csv).
+/// Listy z pliku wybranego w oknie (eksport danych Spotify: zip, json albo csv).
 pub fn file_lists_native(path: PathBuf) -> Result<Value, String> {
     serde_json::to_value(read(&path)?).map_err(|e| e.to_string())
 }
@@ -209,7 +195,6 @@ fn progress_file() -> Result<PathBuf, String> {
 }
 
 /// Niedokończone przenoszenie; None, gdy nic nie czeka.
-#[tauri::command(async)]
 pub fn transfer_load() -> Result<Option<String>, String> {
     match std::fs::read_to_string(progress_file()?) {
         Ok(s) => Ok(Some(s)),
@@ -219,7 +204,6 @@ pub fn transfer_load() -> Result<Option<String>, String> {
 }
 
 /// Zapis postępu; pusta wartość kasuje plik.
-#[tauri::command(async)]
 pub fn transfer_save(body: Option<String>) -> Result<(), String> {
     let path = progress_file()?;
     let done = match body {

@@ -1,4 +1,4 @@
-// Przenoszenie muzyki (MoveMusic.tsx, TransferView.tsx, api/transfer.ts) i eksport do Spotify (SpotifyDialogs.tsx).
+// Przenoszenie muzyki i eksport do Spotify.
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Mv, MvDoubt, MvLine, MvOffer, MvOpt, Nav};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -22,7 +22,7 @@ fn some_value<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error
     Value::deserialize(d).map(Some)
 }
 
-// pola jak w transfer.json z okna WebView, więc przerwane tam przenoszenie da się tu dokończyć
+// pola jak w transfer.json z 4.x, więc przerwane tam przenoszenie da się tu dokończyć
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct Song {
@@ -35,6 +35,17 @@ struct Song {
     hit: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     options: Option<Vec<Value>>,
+}
+
+impl From<Src> for Song {
+    fn from(s: Src) -> Self {
+        Self { title: s.title, artist: s.artist, duration_sec: s.duration_sec, ..Self::default() }
+    }
+}
+
+/// Utwór z innego programu do YouTube Music ma już id, więc nie trzeba go szukać.
+fn known(t: Value) -> Song {
+    Song { title: s(&t, "title"), artist: s(&t, "artist"), duration_sec: t["durationSec"].as_f64(), hit: Some(slim(t)), ..Song::default() }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -131,7 +142,7 @@ fn persist() -> tokio::task::JoinHandle<()> {
             return;
         }
         if let Err(e) = zp::transfer_save(body) {
-            zp::diag::warn(format!("[native] zapis przenoszenia: {e}"));
+            zp::diag::warn(format!("[app] transfer not saved: {e}"));
         }
     })
 }
@@ -156,14 +167,14 @@ fn slim(t: Value) -> Value {
         "album": t["album"], "durationSec": t["durationSec"] })
 }
 
-fn start(lists: Vec<(String, bool, Vec<Src>)>, about: String, note: Option<String>) {
+fn start(lists: Vec<(String, bool, Vec<impl Into<Song>>)>, about: String, note: Option<String>) {
     *job() = Some(build(lists, about, note));
     *error() = None;
     run();
 }
 
-/// startTransfer: każdy utwór raz, choćby był na wielu listach; za długie listy dzielone na części.
-fn build(lists: Vec<(String, bool, Vec<Src>)>, about: String, note: Option<String>) -> Job {
+/// Każdy utwór raz, choćby był na wielu listach; za długie listy dzielone na części.
+fn build(lists: Vec<(String, bool, Vec<impl Into<Song>>)>, about: String, note: Option<String>) -> Job {
     let mut at: HashMap<String, usize> = HashMap::new();
     let mut songs: Vec<Song> = Vec::new();
     let mut parts = Vec::new();
@@ -171,14 +182,13 @@ fn build(lists: Vec<(String, bool, Vec<Src>)>, about: String, note: Option<Strin
         let mut all = Vec::new();
         let mut mine = HashSet::new();
         for t in tracks {
-            let key = format!("{}|{}", t.title, t.artist).to_lowercase();
+            let t: Song = t.into();
+            let key = match &t.hit {
+                Some(h) => s(h, "id"),
+                None => format!("{}|{}", t.title, t.artist).to_lowercase(),
+            };
             let i = *at.entry(key).or_insert_with(|| {
-                songs.push(Song {
-                    title: t.title,
-                    artist: t.artist,
-                    duration_sec: t.duration_sec,
-                    ..Song::default()
-                });
+                songs.push(t);
                 songs.len() - 1
             });
             if mine.insert(i) {
@@ -208,7 +218,7 @@ fn build(lists: Vec<(String, bool, Vec<Src>)>, about: String, note: Option<Strin
     }
 }
 
-/// runTransfer: zaczyna albo wznawia od miejsca, w którym przerwano.
+/// Zaczyna albo wznawia od miejsca, w którym przerwano.
 fn run() {
     let mine = RUN.fetch_add(1, Ordering::SeqCst) + 1;
     RUNNING.store(true, Ordering::SeqCst);
@@ -240,7 +250,9 @@ fn run() {
         emit();
         if let Some((key, tone, err)) = note {
             let _ = slint::invoke_from_event_loop(move || {
-                tell(&tr(key).replace("{err}", &toast::error_text(&err)), tone)
+                let text = tr(key).replace("{err}", &toast::error_text(&err));
+                crate::bell::note(crate::bell::Kind::Move, &text, "");
+                tell(&text, tone)
             });
         }
         let _ = persist().await;
@@ -310,8 +322,12 @@ fn with_list(mine: u64, li: usize, f: impl FnOnce(&mut List)) {
 fn rated<'a>(tracks: impl IntoIterator<Item = &'a Value>) {
     let rows: Vec<(String, String, String)> = tracks.into_iter().map(|t| (s(t, "id"), s(t, "title"), s(t, "artist"))).collect();
     zp::rt::spawn_blocking(move || {
+        let mut lost = 0;
         for (id, title, artist) in rows {
-            let _ = zp::db_rate(id, 1, title, artist);
+            lost += usize::from(zp::db_rate(id, 1, title, artist).is_err());
+        }
+        if lost > 0 {
+            zp::diag::warn(format!("[app] {lost} transferred likes not saved in the database"));
         }
     });
 }
@@ -447,8 +463,16 @@ fn saved(local: Vec<Value>) {
         crate::favorites::merge(&local);
     }
     crate::sidebar::load_user();
+    crate::library::refresh_shelf();
     crate::library::account_changed();
     crate::playlists::refresh();
+}
+
+/// Kolekcja z przenoszenia jednej listy: „Gotowe” od razu ją otwiera, bo okno nie mówi, gdzie trafiła.
+fn only_list() -> Option<String> {
+    let j = job();
+    let [one] = j.as_ref()?.lists.as_slice() else { return None };
+    one.target.clone().filter(|t| t.starts_with("lib:") && one.saved.is_some_and(|n| n > 0))
 }
 
 fn pause() {
@@ -487,7 +511,7 @@ fn load(then: impl FnOnce() + Send + 'static) {
     });
 }
 
-/// remindTransfer: po starcie przypomina o przerwanym przenoszeniu, najwyżej raz dziennie.
+/// Po starcie przypomina o przerwanym przenoszeniu, najwyżej raz dziennie.
 pub fn remind() {
     load(|| {
         let _ = slint::invoke_from_event_loop(|| {
@@ -517,6 +541,10 @@ fn tell(text: &str, tone: Tone) {
 #[derive(Clone)]
 enum Load {
     Ready(Vec<Src>),
+    Known(Vec<Value>),
+    // historia i przełączniki z innego programu
+    Plays(&'static str),
+    Switches(Vec<&'static str>),
     Liked,
     Playlist(String),
 }
@@ -526,6 +554,8 @@ struct Offer {
     liked: bool,
     total: Option<u64>,
     load: Load,
+    // program na tym komputerze, z którego to pochodzi
+    app: &'static str,
 }
 
 #[derive(Default)]
@@ -544,18 +574,20 @@ struct Export {
 #[derive(Default)]
 struct Ui {
     offers: Vec<Offer>,
+    // opis zakładanych playlist
+    about: String,
     off: HashSet<usize>,
     covers: HashMap<String, Image>,
     asked: HashSet<String>,
     view: (f32, f32),
     lines: (f32, f32),
     export: Option<Export>,
-    // ArmedButton: drugie kliknięcie w ciągu 3 s potwierdza
+    // drugie kliknięcie w ciągu 3 s potwierdza
     armed: u64,
 }
 
 thread_local! {
-    static UI: RefCell<Ui> = RefCell::default();
+    static UI: Box<RefCell<Ui>> = Box::default();
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
 }
 
@@ -576,11 +608,22 @@ pub fn open_move(link: Option<String>) {
         mv.set_error(SharedString::new());
         mv.set_reading(false);
         mv.set_connected(spotify::can_read_library());
+        mv.set_connecting(false);
         connect_fields(w);
         mv.set_open(true);
         render(w);
     });
     load(emit);
+}
+
+/// Sam krok połączenia konta Spotify, dla katalogu w wyszukiwarce; po połączeniu okno się zamyka.
+pub fn open_connect() {
+    open_move(None);
+    with_window(|w| {
+        let mv = w.global::<Mv>();
+        mv.set_step("spotify".into());
+        mv.set_connecting(true);
+    });
 }
 
 fn connect_fields(w: &AppWindow) {
@@ -596,7 +639,7 @@ fn connect_fields(w: &AppWindow) {
     mv.set_client_help(fill("pmSpotifyClientHelp", &[("uri", spotify::REDIRECT_URI.into())]).into());
 }
 
-/// SpotifyExport: otwarta playlista z menedżera na nowej prywatnej playliście Spotify.
+/// Otwarta playlista z menedżera na nowej prywatnej playliście Spotify.
 pub fn open_export(name: String, description: String, entries: &[Value]) {
     let songs = entries
         .iter()
@@ -668,15 +711,22 @@ fn render(w: &AppWindow) {
             .enumerate()
             .map(|(i, o)| MvOffer {
                 name: if o.name.is_empty() { "Spotify".into() } else { o.name.as_str().into() },
-                total: o.total.map(|t| t.to_string()).unwrap_or_default().into(),
+                total: match (o.app, o.total) {
+                    (app, Some(t)) if !app.is_empty() => format!("{app} · {t}"),
+                    (app, None) => app.to_string(),
+                    (_, Some(t)) => t.to_string(),
+                }
+                .into(),
                 on: !u.off.contains(&i),
             })
             .collect();
         let chosen: Vec<&Offer> = u.offers.iter().enumerate().filter(|(i, _)| !u.off.contains(i)).map(|(_, o)| o).collect();
-        let total: u64 = chosen.iter().map(|o| o.total.unwrap_or(0)).sum();
+        let searched = chosen.iter().filter(|o| o.app.is_empty());
+        let total: u64 = searched.map(|o| o.total.unwrap_or(0)).sum();
         // jedno wyszukanie z przerwą trwa niecałą sekundę
         let min = ((total as f64 * 0.8) / 60.0).ceil() as u64;
-        mv.set_time_hint(fill("moveTime", &[("min", min.to_string())]).into());
+        let known = chosen.iter().any(|o| !o.app.is_empty());
+        mv.set_time_hint(if known { String::new() } else { fill("moveTime", &[("min", min.to_string())]) }.into());
         mv.set_can_start(!chosen.is_empty());
         mv.set_offers(ModelRc::new(VecModel::from(offers)));
         mv.set_armed(u.armed > 0);
@@ -826,7 +876,7 @@ fn covers(want: Vec<String>, px: u32) {
             let Ok(bytes) = zp::cover_cache::get(crate::covers::cache_px(px), url.clone()).await else {
                 return;
             };
-            let fitted = zp::rt::spawn_blocking(move || crate::covers::fit(&bytes, px, px, 1.0)).await;
+            let fitted = zp::rt::heavy(move || crate::covers::fit(&bytes, px, px, 1.0)).await;
             let Ok(Some(buf)) = fitted else { return };
             let _ = slint::invoke_from_event_loop(move || {
                 let live = UI.with(|u| {
@@ -845,7 +895,7 @@ fn covers(want: Vec<String>, px: u32) {
     }
 }
 
-/// guard z MoveMusic: jedna operacja naraz, kody błędów z Rusta zamienione na teksty okna.
+/// Jedna operacja naraz, kody błędów zamienione na teksty okna.
 fn guard<T: Send + 'static>(
     fut: impl std::future::Future<Output = Result<T, String>> + Send + 'static,
     done: impl FnOnce(&AppWindow, T) + 'static,
@@ -892,13 +942,65 @@ fn guard<T: Send + 'static>(
     });
 }
 
-fn offer(w: &AppWindow, list: Vec<Offer>) {
+fn offer(w: &AppWindow, list: Vec<Offer>, about: String, back: &str, note: String) {
     UI.with(|u| {
         let mut u = u.borrow_mut();
         u.offers = list;
+        u.about = about;
         u.off.clear();
     });
-    w.global::<Mv>().set_step("pick".into());
+    let mv = w.global::<Mv>();
+    mv.set_pick_back(back.into());
+    mv.set_pick_note(note.into());
+    mv.set_step("pick".into());
+}
+
+/// Playlisty, historia i przełączniki innych programów z tego komputera.
+fn from_apps() {
+    let fut = async { zp::rt::spawn_blocking(zp::other_apps).await.map_err(|e| e.to_string()) };
+    guard(fut, |w, apps| {
+        if apps.is_empty() {
+            w.global::<Mv>().set_error(tr("moveAppsNone").into());
+            return;
+        }
+        let names = |all: Vec<&zp::OtherApp>| all.iter().map(|a| a.app).collect::<Vec<_>>().join(", ");
+        let web = names(apps.iter().filter(|a| a.lists.is_empty() && a.plays == 0).collect());
+        let note = if web.is_empty() { String::new() } else { fill("moveAppsAccount", &[("apps", web)]) };
+        let about = fill("pmImportedFrom", &[("service", names(apps.iter().collect()))]);
+        let mut offers = Vec::new();
+        for a in apps {
+            let app = a.app;
+            offers.extend(a.lists.into_iter().map(|l| Offer {
+                name: match l.name {
+                    _ if l.liked => tr("moveLiked"),
+                    n if n.is_empty() => tr("settingDownloads"),
+                    n => n,
+                },
+                liked: l.liked,
+                total: Some(l.tracks.len() as u64),
+                load: Load::Known(l.tracks),
+                app,
+            }));
+            if a.plays > 0 {
+                let total = Some(a.plays as u64);
+                offers.push(Offer { name: tr("libHistory"), liked: false, total, load: Load::Plays(app), app });
+            }
+            let (ids, labels): (Vec<_>, Vec<_>) = a
+                .switches
+                .into_iter()
+                .filter_map(|id| Some((id, crate::settings::row_of(id).filter(|r| !r.on && !r.unavailable)?.name.to_string())))
+                .unzip();
+            if !ids.is_empty() {
+                let name = format!("{}: {}", tr("settings"), labels.join(", "));
+                offers.push(Offer { name, liked: false, total: None, load: Load::Switches(ids), app });
+            }
+        }
+        if offers.is_empty() {
+            w.global::<Mv>().set_error(note.into());
+            return;
+        }
+        offer(w, offers, about, "start", note);
+    });
 }
 
 fn src_list(v: &Value) -> Vec<Src> {
@@ -938,23 +1040,25 @@ fn from_file() {
                     liked,
                     total: Some(tracks.len() as u64),
                     load: Load::Ready(tracks),
+                    app: "",
                 }
             })
             .collect();
-        offer(w, offers);
+        offer(w, offers, tr("pmSpotifyImportedDesc"), "spotify", String::new());
     });
 }
 
 fn from_account() {
     guard(spotify::playlists(), |w, lists| {
-        let mut offers = vec![Offer { name: tr("moveLiked"), liked: true, total: None, load: Load::Liked }];
+        let mut offers = vec![Offer { name: tr("moveLiked"), liked: true, total: None, load: Load::Liked, app: "" }];
         offers.extend(lists.into_iter().map(|(id, name, total)| Offer {
             name,
             liked: false,
             total: Some(total),
             load: Load::Playlist(id),
+            app: "",
         }));
-        offer(w, offers);
+        offer(w, offers, tr("pmSpotifyImportedDesc"), "spotify", String::new());
     });
 }
 
@@ -1018,23 +1122,52 @@ fn from_picked() {
     });
     // z konta Spotify utwory pobierają się dopiero teraz, po zaznaczeniu
     let fut = async move {
-        let mut lists = Vec::new();
+        let (mut lists, mut plays, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         for (name, liked, load) in picked {
             let tracks = match load {
                 Load::Ready(t) => t,
                 Load::Playlist(id) => spotify::playlist_tracks(&id).await?,
                 Load::Liked => spotify::liked_tracks().await?,
+                Load::Known(t) => {
+                    lists.push((name, liked, t.into_iter().map(known).collect()));
+                    continue;
+                }
+                Load::Plays(app) => {
+                    let work = zp::rt::spawn_blocking(move || zp::other_app_plays(app));
+                    plays.push(work.await.map_err(|e| e.to_string())??);
+                    continue;
+                }
+                Load::Switches(ids) => {
+                    switches.extend(ids);
+                    continue;
+                }
             };
-            lists.push((name, liked, tracks));
+            lists.push((name, liked, tracks.into_iter().map(Song::from).collect::<Vec<_>>()));
         }
-        Ok(lists)
+        Ok((lists, plays, switches))
     };
-    guard(fut, |w, lists| {
-        if !lists.iter().any(|(_, _, t)| !t.is_empty()) {
-            w.global::<Mv>().set_error(tr("pmImportEmpty").into());
-            return;
+    guard(fut, |w, (lists, plays, switches)| {
+        // dwa programy mogą mieć włączone to samo, a drugie przełączenie by to wyłączyło
+        for id in &switches {
+            if crate::settings::row_of(id).is_some_and(|r| !r.on) {
+                crate::settings::toggle_entry(id);
+            }
         }
-        start(lists, tr("pmSpotifyImportedDesc"), None);
+        if !plays.is_empty() {
+            crate::own::reset();
+        }
+        for p in plays.iter().filter(|p| p.added > 0) {
+            crate::history::added(p);
+        }
+        if !lists.iter().any(|(_, _, t)| !t.is_empty()) {
+            if plays.is_empty() && switches.is_empty() {
+                w.global::<Mv>().set_error(tr("pmImportEmpty").into());
+                return;
+            }
+            toast::push(&tr("moveDoneToast"), Tone::Success);
+            return close(w);
+        }
+        start(lists, UI.with(|u| u.borrow().about.clone()), None);
     });
 }
 
@@ -1060,7 +1193,14 @@ fn connect(w: &AppWindow) {
             let mv = w.global::<Mv>();
             mv.set_waiting(false);
             match got {
-                Ok(()) => mv.set_connected(if export { spotify::connected() } else { spotify::can_read_library() }),
+                Ok(()) => {
+                    mv.set_connected(if export { spotify::connected() } else { spotify::can_read_library() });
+                    if mv.get_connecting() && mv.get_connected() {
+                        mv.set_open(false);
+                        toast::push(&tr("pmSpotifyConnected"), Tone::Success);
+                    }
+                    crate::spotify::changed(w);
+                }
                 Err(e) => {
                     let key = if export { "pmSpotifyFailed" } else { "pmImportFailed" };
                     mv.set_error(fill(key, &[("err", toast::error_text(&e))]).into());
@@ -1195,6 +1335,7 @@ pub fn install(w: &AppWindow) {
     };
     mv.on_close(on(close));
     mv.on_from_file(on(|_| from_file()));
+    mv.on_from_apps(on(|_| from_apps()));
     mv.on_from_account(on(|_| from_account()));
     mv.on_from_link(on(from_link));
     mv.on_from_picked(on(|_| from_picked()));
@@ -1203,13 +1344,18 @@ pub fn install(w: &AppWindow) {
         spotify::disconnect();
         w.global::<Mv>().set_connected(false);
         render(w);
+        crate::spotify::changed(w);
     }));
     mv.on_pause(on(|_| pause()));
     mv.on_resume(on(|_| run()));
     mv.on_cancel(on(cancel));
     mv.on_finish(on(|w| {
+        let made = only_list();
         drop_job();
         close(w);
+        if let Some(id) = made {
+            crate::library::open_pin(w, &json!({ "id": id }));
+        }
     }));
     mv.on_take_first(on(|_| take_first()));
     mv.on_save_review(on(|_| save_review()));
@@ -1242,7 +1388,7 @@ pub fn install(w: &AppWindow) {
         let Some(w) = weak.upgrade() else { return };
         let mv = w.global::<Mv>();
         mv.set_error(SharedString::new());
-        // shortcut: historia i pliki otwierają ich panele w Ustawieniach zamiast osadzać je w oknie, do etapu 5
+        // historia i pliki otwierają swoje panele w Ustawieniach, bo tam stoi ich postęp
         let page = match step.as_str() {
             "history" => Some("settings:library:play-history"),
             "files" => Some("settings:library:local-files"),
@@ -1251,6 +1397,7 @@ pub fn install(w: &AppWindow) {
         match page {
             Some(p) => {
                 close(&w);
+                crate::onboarding::leave();
                 w.global::<Nav>().invoke_go(p.into());
             }
             None => {
@@ -1313,6 +1460,15 @@ mod tests {
         let names: Vec<&str> = j.lists.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["Big", "Big (2)", "Liked"]);
         assert_eq!((j.lists[1].songs.len(), j.lists[2].songs.len(), j.songs.len()), (1, LIST_MAX + 1, LIST_MAX + 1));
+    }
+
+    #[test]
+    fn songs_with_an_id_are_not_searched_again() {
+        let t = |id: &str| known(json!({ "id": id, "title": "One", "artist": "Ann", "durationSec": 60.0 }));
+        let j = build(vec![("L".into(), false, vec![t("a"), t("b"), t("a")])], "a".into(), None);
+        assert_eq!((j.songs.len(), &j.lists[0].songs), (2, &vec![0, 1]));
+        assert!(j.songs.iter().all(|s| s.hit.is_some()));
+        assert_eq!(songs_of(&j, &j.lists[0]).len(), 2);
     }
 
     #[test]

@@ -11,7 +11,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 const MAX_JSON: u64 = 1 << 30;
 // plik podaje tylko początki: utwór gra do następnego wpisu, a przed przerwą najwyżej tyle, co typowa piosenka
 const MAX_LISTENED: f64 = 240.0;
-const SKIPPED_BEFORE: f64 = 30.0;
+pub(crate) const SKIPPED_BEFORE: f64 = 30.0;
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
@@ -29,13 +29,15 @@ struct Channel {
 }
 
 #[derive(Debug, PartialEq)]
-struct Play {
-    id: String,
-    title: String,
-    artist: String,
-    at: i64,
-    listened: f64,
-    skipped: bool,
+pub(crate) struct Play {
+    pub id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: Option<String>,
+    pub duration: Option<f64>,
+    pub at: i64,
+    pub listened: f64,
+    pub skipped: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -149,6 +151,8 @@ fn plays_of(mut entries: Vec<Entry>) -> Vec<Play> {
             id,
             title: title.into(),
             artist,
+            album: None,
+            duration: None,
             at: *at,
             listened: gap.min(MAX_LISTENED),
             skipped: gap < SKIPPED_BEFORE,
@@ -181,14 +185,14 @@ fn read(path: &Path) -> Result<Vec<Entry>, String> {
     Ok(all)
 }
 
-fn save(c: &Connection, plays: &[Play]) -> rusqlite::Result<usize> {
+fn save(c: &Connection, plays: &[Play], source: &str) -> rusqlite::Result<usize> {
     let tx = c.unchecked_transaction()?;
     let count = || tx.query_row("SELECT COUNT(*) FROM plays", [], |r| r.get::<_, i64>(0));
     let had = count()?;
     {
         let mut q = tx.prepare(
-            "INSERT OR IGNORE INTO plays(video_id,title,artist,listened,at,source,skipped,artist_key,title_key)
-             VALUES(?1,?2,?3,?4,?5,'takeout',?6,?7,?8)",
+            "INSERT OR IGNORE INTO plays(video_id,title,artist,listened,at,source,skipped,artist_key,title_key,album,duration)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         )?;
         for p in plays {
             q.execute(params![
@@ -197,9 +201,12 @@ fn save(c: &Connection, plays: &[Play]) -> rusqlite::Result<usize> {
                 p.artist,
                 p.listened,
                 p.at,
+                source,
                 p.skipped,
                 crate::db::artist_key(&p.artist),
-                crate::db::title_key(&p.title)
+                crate::db::title_key(&p.title),
+                p.album,
+                p.duration
             ])?;
         }
     }
@@ -209,25 +216,16 @@ fn save(c: &Connection, plays: &[Play]) -> rusqlite::Result<usize> {
     Ok(added.max(0) as usize)
 }
 
-/// Wybrany plik z Takeout trafia do historii słuchania; None, gdy okno wyboru zamknięto.
-#[tauri::command]
-pub async fn takeout_import(window: tauri::WebviewWindow) -> Result<Option<Imported>, String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let Some(path) =
-        crate::local_files::pick_file(&window, "Google Takeout", &["json", "zip"]).await?
-    else {
-        return Ok(None);
-    };
-    let work = crate::rt::spawn_blocking(move || import_file(&path).map(Some));
-    work.await.map_err(|e| e.to_string())?
+/// Import z pliku wybranego w oknie.
+pub fn import_file(path: &std::path::Path) -> Result<Imported, String> {
+    save_plays(&plays_of(read(path)?), "takeout")
 }
 
-/// Import bez okna WebView; plik wybiera okno natywne.
-pub fn import_file(path: &std::path::Path) -> Result<Imported, String> {
-    let plays = plays_of(read(path)?);
+/// Odtworzenia od najstarszego; `source` pilnuje, żeby drugi import tego samego nic nie dodał.
+pub(crate) fn save_plays(plays: &[Play], source: &str) -> Result<Imported, String> {
     Ok(Imported {
         found: plays.len(),
-        added: crate::db::with(|c| save(c, &plays))?,
+        added: crate::db::with(|c| save(c, plays, source))?,
         from: plays.first().map(|p| p.at),
         to: plays.last().map(|p| p.at),
     })
@@ -375,8 +373,8 @@ mod tests {
         )
         .unwrap();
         let plays = parsed(history("Watched ", "", "Topic"));
-        assert_eq!(save(&c, &plays).unwrap(), 9);
-        assert_eq!(save(&c, &plays).unwrap(), 0);
+        assert_eq!(save(&c, &plays, "takeout").unwrap(), 9);
+        assert_eq!(save(&c, &plays, "takeout").unwrap(), 0);
     }
 
     #[test]

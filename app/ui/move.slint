@@ -1,8 +1,11 @@
-// MoveMusic.tsx, TransferView.tsx i SpotifyDialogs.tsx: przenoszenie muzyki i eksport playlisty do Spotify
+// Przenoszenie muzyki i eksport playlisty do Spotify
 import { Theme } from "theme.slint";
+import { Bevel } from "skin.slint";
+import { KeyArea } from "press.slint";
 import { Tr } from "shell.slint";
 import { Icon } from "feed.slint";
 import { PmScroll, PmButton, PmCheck, PmField } from "playlists.slint";
+import { DlgClose } from "tip.slint";
 
 export struct MvOffer {
     name: string,
@@ -40,8 +43,10 @@ export struct MvDoubt {
 
 export global Mv {
     in-out property <bool> open;
-    // "move" albo "export" (SpotifyExport)
+    // "move" albo "export"
     in property <string> mode: "move";
+    // okno otwarte po samo połączenie konta
+    in-out property <bool> connecting;
     // start, spotify, link, pick
     in property <string> step: "start";
     in property <bool> reading;
@@ -54,6 +59,9 @@ export global Mv {
     in property <string> client-help;
     in property <[MvOffer]> offers;
     in property <string> time-hint;
+    // krok, do którego wraca „Wstecz” z wyboru, i uwaga pod listą
+    in property <string> pick-back: "spotify";
+    in property <string> pick-note;
     in property <bool> can-start;
     // przenoszenie: "" bez zadania, matching, review, saving, done
     in property <string> phase;
@@ -71,13 +79,14 @@ export global Mv {
     in property <string> missing-title;
     in property <[MvDoubt]> doubts;
     in property <length> doubts-h;
-    // ArmedButton: pierwsze kliknięcie „Anuluj” tylko uzbraja
+    // pierwsze kliknięcie „Anuluj” tylko uzbraja
     in property <bool> armed;
     // eksport: 0 czeka, 1 dopasowuje, 2 gotowe
     in property <int> ex-phase;
     callback close();
     callback go(string);
     callback from-file();
+    callback from-apps();
     callback from-account();
     callback from-link();
     callback from-picked();
@@ -118,13 +127,13 @@ component Err inherits Text {
     wrap: word-wrap;
 }
 
-// .pm-dialog-actions: przyciski do prawej
+// przyciski do prawej
 component Actions inherits HorizontalLayout {
     alignment: end;
     spacing: 8px;
 }
 
-// .move-source: duży przycisk źródła z ikoną, nazwą i opisem
+// duży przycisk źródła z ikoną, nazwą i opisem
 component Source inherits Rectangle {
     in property <image> icon;
     in property <string> title;
@@ -135,6 +144,7 @@ component Source inherits Rectangle {
     border-width: 1px;
     border-color: Theme.ink-a(0.1);
     background: ta.has-hover ? Theme.ink-a(0.09) : Theme.ink-a(0.04);
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     row := HorizontalLayout {
         padding-left: 14px;
         padding-right: 14px;
@@ -164,15 +174,17 @@ component Source inherits Rectangle {
             }
         }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         accessible-role: button;
         accessible-label: root.title;
+        accessible-action-default => { self.clicked(); }
         clicked => { root.clicked(); }
     }
 }
 
-// .pm-progress: pasek z napisem na środku
+// pasek z napisem na środku
 component Progress inherits Rectangle {
     in property <float> part;
     in property <string> text;
@@ -184,7 +196,7 @@ component Progress inherits Rectangle {
         x: 0;
         width: parent.width * clamp(root.part, 0, 1);
         background: #1ed76073;
-        animate width { duration: 200ms; }
+        animate width { duration: Theme.dur(200ms); easing: Theme.ease-spring; }
     }
     Text {
         text: root.text;
@@ -195,7 +207,7 @@ component Progress inherits Rectangle {
     }
 }
 
-// SpotifyConnect: id klienta, opis adresu przekierowania i łączenie
+// id klienta, opis adresu przekierowania i łączenie
 component Connect inherits VerticalLayout {
     in property <bool> cancel;
     spacing: 12px;
@@ -275,15 +287,17 @@ component Choice inherits Rectangle {
             height: 16px;
             border-radius: 8px;
             border-width: root.on ? 5px : 1.5px;
-            border-color: root.on ? Theme.accent-1 : Theme.ink-a(0.45);
+            border-color: root.on ? Theme.accent-1 : Theme.ink-a(ta.has-hover ? 0.7 : 0.45);
+            animate border-color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
         @children
     }
-    TouchArea {
+    ta := KeyArea {
         mouse-cursor: pointer;
         accessible-role: radio-button;
         accessible-checked: root.on;
         accessible-label: root.label;
+        accessible-action-default => { if self.enabled { self.clicked(); } }
         clicked => { root.clicked(); }
     }
 }
@@ -386,7 +400,7 @@ component Doubt inherits Rectangle {
     }
 }
 
-// postęp, wybór niepewnych utworów i podsumowanie (TransferView)
+// postęp, wybór niepewnych utworów i podsumowanie
 component Job inherits VerticalLayout {
     in property <length> view-h;
     spacing: 12px;
@@ -501,10 +515,10 @@ component Job inherits VerticalLayout {
     }
 }
 
-// kroki wyboru źródła (MoveMusic)
+// kroki wyboru źródła
 component Steps inherits VerticalLayout {
     in property <length> view-h;
-    property <bool> more: Mv.connected;
+    property <bool> more: Mv.connected || Mv.connecting;
     spacing: 12px;
     if Mv.step == "start": Hint { text: Tr.get("moveDesc", Tr.rev); }
     if Mv.step == "start": Source {
@@ -531,6 +545,12 @@ component Steps inherits VerticalLayout {
         desc: Tr.get("moveFilesDesc", Tr.rev);
         clicked => { Mv.go("files"); }
     }
+    if Mv.step == "start": Source {
+        icon: @image-url("icons/import.svg");
+        title: "Aeri, limusic, Pear Desktop, YTMDesktop";
+        desc: Mv.reading ? Tr.get("pmImportReading", Tr.rev) : Tr.get("moveAppsDesc", Tr.rev);
+        clicked => { Mv.from-apps(); }
+    }
     if Mv.step == "spotify": H3 { text: Tr.get("moveFileTitle", Tr.rev); }
     if Mv.step == "spotify": VerticalLayout {
         spacing: 2px;
@@ -538,10 +558,13 @@ component Steps inherits VerticalLayout {
         Text {
             text: Tr.get("movePrivacyPage", Tr.rev);
             font-size: 13px;
-            color: Theme.text-primary;
-            TouchArea {
+            color: page-ta.has-hover ? Theme.text-primary : Theme.accent-1;
+            animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
+            page-ta := KeyArea {
                 mouse-cursor: pointer;
                 accessible-role: button;
+                accessible-label: Tr.get("movePrivacyPage", Tr.rev);
+                accessible-action-default => { self.clicked(); }
                 clicked => { Mv.privacy-page(); }
             }
         }
@@ -573,19 +596,20 @@ component Steps inherits VerticalLayout {
         Icon {
             y: (parent.height - self.height) / 2;
             size: 14px;
-            source: @image-url("icons/chevron-down.svg");
+            source: root.more ? @image-url("icons/chevron-down.svg") : Theme.chev-next;
             colorize: Theme.text-muted;
-            transform-rotation: root.more ? 0deg : -90deg;
         }
         Text {
             text: Tr.get("pmImportFromSpotify", Tr.rev);
             font-size: 13px;
             color: Theme.text-strong;
-            TouchArea {
+            KeyArea {
                 mouse-cursor: pointer;
                 accessible-role: button;
+                accessible-label: Tr.get("pmImportFromSpotify", Tr.rev);
                 accessible-expandable: true;
                 accessible-expanded: root.more;
+                accessible-action-default => { self.clicked(); }
                 clicked => { root.more = !root.more; }
             }
         }
@@ -629,6 +653,8 @@ component Steps inherits VerticalLayout {
             y: i * 34px;
             height: 34px;
             width: parent.width - 10px;
+            border-radius: 8px * Theme.round;
+            background: Theme.ink-a(offer-ta.has-hover ? 0.05 : 0);
             HorizontalLayout {
                 padding-left: 4px;
                 padding-right: 4px;
@@ -654,16 +680,17 @@ component Steps inherits VerticalLayout {
                     vertical-alignment: center;
                 }
             }
-            TouchArea {
+            offer-ta := TouchArea {
                 enabled: !Mv.reading;
                 mouse-cursor: pointer;
                 clicked => { Mv.toggle(i); }
             }
         }
     }
-    if Mv.step == "pick": Hint { text: Mv.time-hint; }
+    if Mv.step == "pick" && Mv.time-hint != "": Hint { text: Mv.time-hint; }
+    if Mv.step == "pick" && Mv.pick-note != "": Hint { text: Mv.pick-note; }
     if Mv.step == "pick": Actions {
-        Back { to: "spotify"; }
+        Back { to: Mv.pick-back; }
         PmButton {
             has-icon: false;
             accent: true;
@@ -674,7 +701,7 @@ component Steps inherits VerticalLayout {
     }
 }
 
-// SpotifyExport: eksport otwartej playlisty z menedżera
+// eksport otwartej playlisty z menedżera
 component Export inherits VerticalLayout {
     spacing: 12px;
     H3 { text: Tr.get("pmSpotify", Tr.rev); }
@@ -738,7 +765,7 @@ export component MoveLayer inherits Rectangle {
     property <bool> exporting: Mv.mode == "export";
     init => { shown = true; }
     background: #00000099.with-alpha(shown ? 0.6 : 0);
-    animate background { duration: 200ms; }
+    animate background { duration: Theme.fade-in(200ms); }
     // eksport w toku nie znika od kliknięcia obok ani Escape
     TouchArea {
         clicked => {
@@ -746,8 +773,11 @@ export component MoveLayer inherits Rectangle {
                 Mv.close();
             }
         }
+        scroll-event => { accept }
     }
     FocusScope {
+        // klik ma dojść do tła pod spodem, które zamyka okno
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 if !(root.exporting && Mv.ex-phase == 1) {
@@ -764,13 +794,13 @@ export component MoveLayer inherits Rectangle {
         height: min(root.height - 32px, (root.exporting ? 0 : head.height) + body.preferred-height);
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2 + (root.shown ? 0 : 16px);
-        animate y { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
+        animate y { duration: Theme.dur(320ms); easing: Theme.ease-pop; }
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: 320ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-        border-radius: (root.exporting ? 14px : 18px) * Theme.round;
-        background: root.exporting ? Theme.raised : @linear-gradient(160deg, Theme.raised 0%, Theme.bar 100%);
+        animate opacity { duration: Theme.fade-in(320ms); easing: Theme.ease-pop; }
+        border-radius: root.exporting && Theme.skin == "" ? 14px : Theme.sheet-r;
+        background: root.exporting && Theme.skin == "" ? Theme.raised : Theme.sheet;
         border-width: 1px;
-        border-color: Theme.ink-a(0.1);
+        border-color: Theme.sheet-line;
         drop-shadow-offset-y: root.exporting ? 20px : 40px;
         drop-shadow-blur: root.exporting ? 60px : 100px;
         drop-shadow-color: #000000.with-alpha((root.exporting ? 0.6 : 0.85) * Theme.shade);
@@ -780,6 +810,7 @@ export component MoveLayer inherits Rectangle {
             visible: !root.exporting;
             y: 0;
             height: 20px + max(26px, Theme.lh(18px)) + 20px + 1px;
+            background: Theme.skin == "pixel" ? Theme.sheet-head : transparent;
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
@@ -792,45 +823,38 @@ export component MoveLayer inherits Rectangle {
                 text: Tr.get("moveTitle", Tr.rev);
                 font-size: 18px;
                 font-weight: Theme.fw-heavy;
-                color: Theme.text-primary;
+                color: Theme.sheet-ink;
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Rectangle {
+            DlgClose {
                 x: parent.width - 25px - 26px;
                 y: (parent.height - 1px - 26px) / 2;
-                width: 26px;
-                height: 26px;
-                Image {
-                    width: 26px;
-                    height: 26px;
-                    source: @image-url("icons/x.svg");
-                    colorize: x-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    transform-rotation: x-ta.has-hover ? 90deg : 0deg;
-                    animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }
-                }
-                x-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button;
-                    accessible-label: Tr.get("winClose", Tr.rev);
-                    clicked => { Mv.close(); }
-                }
+                clicked => { Mv.close(); }
             }
         }
-        body := VerticalLayout {
-            x: 0;
+        // w niskim oknie źródła nie mieszczą się bez przewijania
+        PmScroll {
             y: root.exporting ? 0 : head.height;
             width: parent.width;
-            height: self.preferred-height;
-            padding-left: root.exporting ? 20px : 25px;
-            padding-right: self.padding-left;
-            padding-top: 20px;
-            padding-bottom: root.exporting ? 20px : 24px;
-            spacing: 12px;
-            if root.exporting: Export { }
-            if !root.exporting && Mv.phase != "": Job { view-h: root.height; }
-            if !root.exporting && Mv.phase == "": Steps { view-h: root.height; }
-            if Mv.error != "": Err { text: Mv.error; }
+            height: parent.height - self.y;
+            content-h: body.preferred-height;
+            body := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: self.preferred-height;
+                padding-left: root.exporting ? 20px : 25px;
+                padding-right: self.padding-left;
+                padding-top: 20px;
+                padding-bottom: root.exporting ? 20px : 24px;
+                spacing: 12px;
+                if root.exporting: Export { }
+                if !root.exporting && Mv.phase != "": Job { view-h: root.height; }
+                if !root.exporting && Mv.phase == "": Steps { view-h: root.height; }
+                if Mv.error != "": Err { text: Mv.error; }
+            }
         }
+        if Theme.skin == "pixel": Bevel { }
     }
 }

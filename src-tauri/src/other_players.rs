@@ -89,7 +89,6 @@ fn chosen() -> HashMap<String, String> {
 }
 
 /// Co teraz gra w innych programach, do listy w ustawieniach.
-#[tauri::command(async)]
 pub fn other_players() -> Vec<Player> {
     imp::players().unwrap_or_default()
 }

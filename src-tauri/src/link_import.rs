@@ -1,5 +1,7 @@
+use regex::Regex;
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::LazyLock;
 use url::Url;
 
 use crate::lyrics::http::Http;
@@ -31,7 +33,7 @@ pub struct LinkList {
 }
 
 #[derive(Debug, PartialEq)]
-enum Link {
+pub(crate) enum Link {
     Spotify(&'static str, String),
     /// Utwór albo wykonawca: import list ich nie przyjmuje, wyszukiwarka szuka ich na YouTube Music.
     SpotifyOne(&'static str, String),
@@ -78,7 +80,7 @@ fn is_uuid(s: &str) -> bool {
         })
 }
 
-fn classify(raw: &str) -> Result<Link, String> {
+pub(crate) fn classify(raw: &str) -> Result<Link, String> {
     let raw = raw.trim();
     if let Some(rest) = raw.strip_prefix("spotify:") {
         let (kind, id) = rest.split_once(':').ok_or("unsupported")?;
@@ -191,15 +193,33 @@ fn text(v: &Value, ptr: &str) -> String {
 }
 
 fn secs(ms: Option<u64>) -> Option<u32> {
-    ms.filter(|&m| m > 0).map(|m| ((m + 500) / 1000) as u32)
+    ms.filter(|&m| m > 0)
+        .map(|m| (m.saturating_add(500) / 1000) as u32)
 }
 
-fn parse_spotify(html: &str) -> Result<(String, Vec<LinkTrack>), String> {
+fn entity_of(html: &str) -> Result<Value, String> {
     let raw = json_after(html, "id=\"__NEXT_DATA__\"").ok_or("not_found")?;
-    let v: Value = serde_json::from_str(raw).map_err(|_| "not_found")?;
+    let mut v: Value = serde_json::from_str(raw).map_err(|_| "not_found")?;
     let e = v
-        .pointer("/props/pageProps/state/data/entity")
+        .pointer_mut("/props/pageProps/state/data/entity")
         .ok_or("not_found")?;
+    Ok(e.take())
+}
+
+/// Dane publicznego odtwarzacza Spotify; `trackList` ma identyfikatory utworów, których import nie potrzebuje.
+pub(crate) async fn spotify_entity(kind: &str, id: &str) -> Result<Value, String> {
+    let http = Http::net().ok_or("network")?;
+    entity_of(
+        &get(
+            &http,
+            &format!("https://open.spotify.com/embed/{kind}/{id}"),
+        )
+        .await?,
+    )
+}
+
+pub(crate) fn parse_spotify(html: &str) -> Result<(String, Vec<LinkTrack>), String> {
+    let e = &entity_of(html)?;
     let tracks = e
         .get("trackList")
         .and_then(Value::as_array)
@@ -217,7 +237,7 @@ fn parse_spotify(html: &str) -> Result<(String, Vec<LinkTrack>), String> {
     Ok((text(e, "/name"), tracks))
 }
 
-fn parse_apple(html: &str) -> Result<(String, Vec<LinkTrack>, Option<u32>), String> {
+pub(crate) fn parse_apple(html: &str) -> Result<(String, Vec<LinkTrack>, Option<u32>), String> {
     let raw = json_after(html, "id=\"serialized-server-data\"").ok_or("not_found")?;
     let v: Value = serde_json::from_str(raw).map_err(|_| "not_found")?;
     let sections = v
@@ -293,12 +313,17 @@ fn parse_deezer_page(v: &Value) -> Vec<LinkTrack> {
 }
 
 fn mmss(s: &str) -> Option<u32> {
-    s.trim()
-        .split(':')
-        .try_fold(0u32, |acc, p| Some(acc * 60 + p.parse::<u32>().ok()?))
+    s.trim().split(':').try_fold(0u32, |acc, p| {
+        acc.checked_mul(60)?.checked_add(p.parse().ok()?)
+    })
 }
 
-fn parse_tidal_embed(html: &str) -> Vec<LinkTrack> {
+static TIDAL_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"product-id="(\d+)""#).expect("id"));
+static TIDAL_TIME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"<time slot="duration">([\d:]+)</time>"#).expect("time"));
+
+pub(crate) fn parse_tidal_embed(html: &str) -> Vec<LinkTrack> {
     let marker = "window.tidalMediaSessionMetadata=";
     let meta: Value = html
         .find(marker)
@@ -309,19 +334,18 @@ fn parse_tidal_embed(html: &str) -> Vec<LinkTrack> {
                 .ok()
         })
         .unwrap_or(Value::Null);
-    let id_re = regex::Regex::new(r#"product-id="(\d+)""#).expect("stały wzorzec");
-    let dur_re =
-        regex::Regex::new(r#"<time slot="duration">([\d:]+)</time>"#).expect("stały wzorzec");
     html.split("<list-item")
         .skip(1)
         .filter(|item| item.contains("product-type=\"track\""))
         .filter_map(|item| {
-            let id = id_re.captures(item)?.get(1)?.as_str();
+            let id = TIDAL_ID.captures(item)?.get(1)?.as_str();
             let m = meta.get(id)?;
             Some(LinkTrack {
                 title: text(m, "/title"),
                 artist: text(m, "/artist"),
-                duration_sec: dur_re.captures(item).and_then(|c| mmss(c.get(1)?.as_str())),
+                duration_sec: TIDAL_TIME
+                    .captures(item)
+                    .and_then(|c| mmss(c.get(1)?.as_str())),
             })
         })
         .filter(|t| !t.title.is_empty())
@@ -340,8 +364,9 @@ async fn get(http: &Http, url: &str) -> Result<String, String> {
     }
 }
 
-/// Gatunek albumu z Deezera (wyszukiwanie po wykonawcy i tytule); Err tylko przy braku sieci, żeby nie zapamiętać pustki.
-pub async fn deezer_genre(artist: &str, title: &str) -> Result<Option<String>, String> {
+/// Gatunek i rok albumu z Deezera (wyszukiwanie po wykonawcy i tytule), „” i 0, gdy ich nie ma;
+/// Err tylko przy braku sieci, żeby nie zapamiętać pustki.
+pub async fn deezer_album(artist: &str, title: &str) -> Result<(String, u32), String> {
     let http = Http::net().ok_or("network")?;
     let q = format!(
         "artist:\"{}\" track:\"{}\"",
@@ -356,16 +381,19 @@ pub async fn deezer_genre(artist: &str, title: &str) -> Result<Option<String>, S
     let found: Value =
         serde_json::from_str(&get(&http, url.as_str()).await?).map_err(|_| "network")?;
     let Some(album) = found["data"][0]["album"]["id"].as_u64() else {
-        return Ok(None);
+        return Ok(Default::default());
     };
     let album: Value =
         serde_json::from_str(&get(&http, &format!("https://api.deezer.com/album/{album}")).await?)
             .map_err(|_| "network")?;
-    Ok(album["genres"]["data"][0]["name"]
-        .as_str()
-        .map(str::trim)
-        .filter(|g| !g.is_empty())
-        .map(str::to_string))
+    Ok(genre_and_year(&album))
+}
+
+fn genre_and_year(album: &Value) -> (String, u32) {
+    let genre = album["genres"]["data"][0]["name"].as_str().unwrap_or("");
+    let date = album["release_date"].as_str().unwrap_or("");
+    let year = date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0);
+    (genre.trim().to_string(), year)
 }
 
 async fn deezer(http: &Http, kind: &'static str, id: &str) -> Result<LinkList, String> {
@@ -471,24 +499,7 @@ async fn fetch(http: &Http, link: Link) -> Result<LinkList, String> {
     Ok(list)
 }
 
-/// Lista utworów z publicznego linku do playlisty albo albumu, bez logowania w tym serwisie.
-#[tauri::command]
-pub async fn playlist_import_link(
-    webview: tauri::Webview,
-    url: String,
-) -> Result<LinkList, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    if url.len() > 2048 {
-        return Err("unsupported".into());
-    }
-    let link = match classify(&url)? {
-        Link::Short(u) => resolve_short(u).await?,
-        link => link,
-    };
-    fetch(&Http::net().ok_or("network")?, link).await
-}
-
-/// playlist_import_link dla okna natywnego: `{service, kind, id, name, tracks, total, partial}`.
+/// Playlista z linku: `{service, kind, id, name, tracks, total, partial}`.
 pub async fn playlist_import_link_native(url: String) -> Result<Value, String> {
     if url.len() > 2048 {
         return Err("unsupported".into());
@@ -537,12 +548,6 @@ fn parse_spotify_one(kind: &'static str, html: &str) -> Result<LinkMeta, String>
         artist,
         duration_sec: secs(e.get("duration").and_then(Value::as_u64)),
     })
-}
-
-#[tauri::command]
-pub async fn spotify_link_meta(webview: tauri::Webview, url: String) -> Result<LinkMeta, String> {
-    crate::auth_store::main_window_only(&webview)?;
-    spotify_link_meta_native(url).await
 }
 
 /// Link Spotify z wyszukiwarki: utwór i wykonawca z nazwą do szukania, playlista i album tylko z rodzajem.

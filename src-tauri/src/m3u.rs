@@ -9,7 +9,7 @@ enum Loc {
 }
 
 #[derive(Debug, PartialEq)]
-struct Entry {
+pub(crate) struct Entry {
     loc: Loc,
     artist: String,
     title: String,
@@ -84,7 +84,7 @@ pub(crate) fn file_path(line: &str, base: &Path) -> PathBuf {
 }
 
 /// Tytuł listy z #PLAYLIST i pozycje; inne adresy niż YouTube są pomijane.
-fn parse(text: &str, base: &Path) -> (Option<String>, Vec<Entry>) {
+pub(crate) fn parse(text: &str, base: &Path) -> (Option<String>, Vec<Entry>) {
     let mut title = None;
     let mut info: Option<(Option<f64>, String, String)> = None;
     let mut out = Vec::new();
@@ -151,13 +151,6 @@ pub(crate) fn write(name: &str, tracks: &[TrackIn]) -> String {
     s
 }
 
-/// Lista do Pobranych jako M3U8: pliki lokalne ze ścieżką, reszta jako link do YouTube Music.
-#[tauri::command(async)]
-pub fn m3u_export(name: String, tracks: Vec<TrackIn>) -> Result<String, String> {
-    let contents = write(&name, &tracks);
-    crate::export_file::save_playlist_export(name, "m3u8".into(), contents)
-}
-
 #[derive(Serialize)]
 pub struct Imported {
     pub id: Option<i64>,
@@ -166,7 +159,39 @@ pub struct Imported {
     pub total: usize,
 }
 
-fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
+// lista to sam tekst, więc większy plik nią nie jest, a wczytany w całości zająłby całą pamięć
+const MAX_BYTES: u64 = 20 << 20;
+
+fn read(path: &Path) -> Result<String, String> {
+    let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if size > MAX_BYTES {
+        return Err("playlist too big".into());
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Samo zajrzenie do pliku na serwerze wysyła mu skrót hasła Windows, więc cudza lista nie może takiego podsunąć.
+#[cfg(windows)]
+fn foreign_server(file: &Path, list_dir: &Path) -> bool {
+    use std::path::{Component, Prefix};
+    let server = |p: &Path| match p.components().next() {
+        Some(Component::Prefix(x)) => match x.kind() {
+            Prefix::UNC(s, _) | Prefix::VerbatimUNC(s, _) => Some(s.to_ascii_lowercase()),
+            Prefix::DeviceNS(s) | Prefix::Verbatim(s) => Some(s.to_ascii_lowercase()),
+            _ => None,
+        },
+        _ => None,
+    };
+    server(file).is_some_and(|s| server(list_dir) != Some(s))
+}
+
+#[cfg(not(windows))]
+fn foreign_server(_: &Path, _: &Path) -> bool {
+    false
+}
+
+fn tracks_of(entries: Vec<Entry>, list_dir: &Path) -> Vec<TrackIn> {
     entries
         .into_iter()
         .filter_map(|e| match e.loc {
@@ -182,7 +207,10 @@ fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
                 duration_sec: e.duration,
                 cover: None,
             }),
-            // shortcut: plik spoza folderów biblioteki gra tylko w tej sesji; po restarcie trzeba dodać jego folder
+            Loc::File(p) if foreign_server(&p, list_dir) && !crate::local_files::scanned(&p) => {
+                None
+            }
+            // plik spoza folderów biblioteki gra tylko w tej sesji; po restarcie trzeba dodać jego folder
             Loc::File(p) => crate::local_files::open_file(&p).map(|t| TrackIn {
                 id: t.id,
                 title: t.title,
@@ -197,14 +225,11 @@ fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
 
 /// Lista otwarta z systemu albo upuszczona gra od razu i nie zostaje zapisana jako kolekcja.
 pub(crate) fn open_list(path: &Path) -> Vec<crate::local_files::LocalTrack> {
-    let Ok(bytes) = std::fs::read(path) else {
+    let Ok(text) = read(path) else {
         return Vec::new();
     };
-    let (_, entries) = parse(
-        &String::from_utf8_lossy(&bytes),
-        path.parent().unwrap_or(Path::new("")),
-    );
-    tracks_of(entries)
+    let dir = path.parent().unwrap_or(Path::new(""));
+    tracks_of(parse(&text, dir).1, dir)
         .into_iter()
         .map(|t| crate::local_files::LocalTrack {
             id: t.id,
@@ -216,27 +241,15 @@ pub(crate) fn open_list(path: &Path) -> Vec<crate::local_files::LocalTrack> {
         .collect()
 }
 
-/// Wybrana lista M3U staje się nową kolekcją; None, gdy okno wyboru zamknięto.
-#[tauri::command]
-pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>, String> {
-    let Some(path) = crate::local_files::pick_file(&window, "M3U", &["m3u", "m3u8"]).await? else {
-        return Ok(None);
-    };
-    import(&path).map(Some)
-}
-
 /// Nowa kolekcja z listy M3U; bez id, gdy nie ma w niej żadnego znanego utworu.
 pub fn import(path: &Path) -> Result<Imported, String> {
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    let (title, entries) = parse(
-        &String::from_utf8_lossy(&bytes),
-        path.parent().unwrap_or(Path::new("")),
-    );
+    let dir = path.parent().unwrap_or(Path::new(""));
+    let (title, entries) = parse(&read(path)?, dir);
     let name = title
         .or_else(|| path.file_stem().map(|s| s.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "M3U".into());
     let total = entries.len();
-    let tracks = tracks_of(entries);
+    let tracks = tracks_of(entries, dir);
     if tracks.is_empty() {
         return Ok(Imported {
             id: None,
@@ -309,6 +322,23 @@ mod tests {
             ("", "Intro", None)
         );
         assert_eq!(e[2].loc, Loc::File(PathBuf::from(want)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_list_from_disk_cannot_point_at_a_server() {
+        let foreign = |file: &str, dir: &str| foreign_server(Path::new(file), Path::new(dir));
+        for file in [
+            r"\\evil\share\a.mp3",
+            "//evil/share/a.mp3",
+            r"\\?\UNC\evil\share\a.mp3",
+            r"\\.\UNC\evil\share\a.mp3",
+        ] {
+            assert!(foreign(file, r"C:\Lists"), "{file}");
+            assert!(foreign(file, r"\\nas\music"), "{file}");
+        }
+        assert!(!foreign(r"\\NAS\music\a.mp3", r"\\nas\lists"));
+        assert!(!foreign(r"D:\Music\a.mp3", r"C:\Lists"));
     }
 
     #[test]
