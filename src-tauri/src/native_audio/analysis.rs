@@ -51,7 +51,8 @@ pub async fn feel(
     id: &str,
     duration: f64,
     tempo: bool,
-    genre: Option<(&str, &str)>,
+    song: Option<(&str, &str)>,
+    year: bool,
 ) -> Result<Feel, String> {
     let mut known = crate::db::with(|c| crate::db::feel_get(c, id))?;
     if tempo && !known.analyzed {
@@ -69,12 +70,11 @@ pub async fn feel(
             crate::db::feel_put_tempo(c, &id, t.map(|t| t.bpm), t.map(|t| t.beat))
         })?;
     }
-    if let (Some((artist, title)), None) = (genre, &known.genre) {
-        let g = crate::link_import::deezer_genre(artist, title)
-            .await?
-            .unwrap_or_default();
+    let missing = known.genre.is_none() || (year && known.year.is_none());
+    if let Some((artist, title)) = song.filter(|_| missing) {
+        let (g, y) = crate::link_import::deezer_album(artist, title).await?;
         let (id, g2) = (id.to_string(), g.clone());
-        crate::db::with(move |c| crate::db::feel_put_genre(c, &id, &g2))?;
+        crate::db::with(move |c| crate::db::feel_put_genre(c, &id, &g2, y))?;
         known.genre = Some(g);
     }
     Ok(Feel {
@@ -93,7 +93,7 @@ pub struct Nerd {
     pub(super) output_bits: u32,
     pub(super) output_float: bool,
     pub(super) exclusive: bool,
-    pub(super) bit_perfect: bool,
+    pub(super) not_bit_perfect: Option<&'static str>,
     pub(super) bitrate_kbps: Option<u32>,
     pub(super) mime: String,
     pub(super) buffered_secs: f64,
@@ -109,6 +109,14 @@ pub(super) fn avg_kbps(bytes: Option<u64>, secs: Option<f64>) -> Option<u32> {
 
 pub fn active_src() -> String {
     with(|st| st.decks[st.active].src.clone()).unwrap_or_default()
+}
+
+pub fn playing_format() -> Option<(&'static str, u32, u32)> {
+    let e = engine()?;
+    let st = e.st.lock().unwrap_or_else(|p| p.into_inner());
+    let d = &st.decks[st.active];
+    let f = decode::fmt_of(st.active).filter(|_| !d.src.is_empty() && d.ready >= 1)?;
+    Some((f.codec, f.sr, f.bits))
 }
 
 pub fn nerd(src: &str) -> Option<Nerd> {
@@ -134,9 +142,12 @@ pub fn nerd(src: &str) -> Option<Nerd> {
         output_bits: o.sample.bits(),
         output_float: o.sample == exclusive::Sample::F32,
         exclusive: o.exclusive,
-        bit_perfect: untouched
-            && !output::colored()
-            && fmt.is_some_and(|f| exclusive::bit_perfect(f.sr, f.bits, f.ch, o)),
+        not_bit_perfect: match fmt {
+            _ if !untouched => Some("Speed"),
+            _ if output::colored() => Some("Eq"),
+            Some(f) => exclusive::not_bit_perfect(f.sr, f.bits, f.ch, o),
+            None => Some("Loading"),
+        },
         bitrate_kbps: avg_kbps(total, d.dur),
         mime: d.buf.as_ref().map(|b| b.mime()).unwrap_or_default(),
         buffered_secs: frames as f64 / out_sr.max(1) as f64,
