@@ -1,4 +1,4 @@
-use super::net::{split, Model, Net, Split, NETS, SR};
+use super::net::{by_id, split, Model, Net, Split, SR};
 use super::runtime::{self, Engine};
 use std::cell::RefCell;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,11 +9,15 @@ use std::time::Duration;
 
 const FLAG: &str = "--karaoke-job";
 const TAG: &str = "zk:";
+pub const RAW: &str = "f32";
+const GPU_SILENT: Duration = Duration::from_secs(180);
+const NAME: &str = "karaoke";
 
 pub struct Worker {
     child: Child,
     to: ChildStdin,
     from: Receiver<String>,
+    trace: PathBuf,
     pub net: &'static Net,
     pub gpu: bool,
 }
@@ -29,13 +33,20 @@ impl Worker {
     pub fn start(net: &'static Net, gpu: bool, stop: &dyn Fn() -> bool) -> Result<Worker, String> {
         let lib = runtime::lib().ok_or("no runtime")?;
         let model = runtime::model_path(net).ok_or("no model")?;
+        let trace = crate::crash::child_dir(NAME)
+            .or_else(|| Some(super::cache()?.join(NAME)))
+            .ok_or("no cache dir")?;
+        let _ = std::fs::remove_dir_all(&trace);
+        let said = std::fs::create_dir_all(&trace)
+            .and_then(|()| std::fs::File::create(trace.join(crate::crash::CHILD_SAID)));
         let mut cmd = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
         cmd.arg(FLAG)
             .args([lib.as_os_str(), model.as_os_str()])
             .args([net.id, if gpu { "1" } else { "0" }])
+            .arg(&trace)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(said.map_or_else(|_| Stdio::null(), Stdio::from));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -50,6 +61,7 @@ impl Worker {
             child,
             to,
             from: lines(out),
+            trace,
             net,
             gpu,
         };
@@ -62,22 +74,6 @@ impl Worker {
     }
 
     pub fn run(
-        &mut self,
-        pcm: Vec<f32>,
-        back: &Path,
-        voc: &Path,
-        progress: &dyn Fn(f32),
-        stop: &dyn Fn() -> bool,
-    ) -> Result<(), String> {
-        let input = back.with_extension("in.part");
-        write_f32(&input, &pcm)?;
-        drop(pcm);
-        let r = self.job(&[&input, back, voc], progress, stop);
-        let _ = std::fs::remove_file(&input);
-        r
-    }
-
-    fn job(
         &mut self,
         paths: &[&Path; 3],
         progress: &dyn Fn(f32),
@@ -109,19 +105,37 @@ impl Worker {
     }
 
     fn line(&mut self, stop: &dyn Fn() -> bool) -> Result<String, String> {
-        loop {
-            match self.from.recv_timeout(Duration::from_millis(250)) {
-                Ok(l) => return Ok(l),
-                Err(RecvTimeoutError::Timeout) if stop() => return Err("cancelled".into()),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => return Err(self.died()),
-            }
+        let limit = if self.gpu { GPU_SILENT } else { Duration::MAX };
+        match next_line(&self.from, stop, limit) {
+            Some(r) => r,
+            None => Err(self.died()),
         }
     }
 
     fn died(&mut self) -> String {
         let how = self.child.wait().map_or("gone".into(), |s| s.to_string());
-        format!("model: the karaoke process stopped ({how})")
+        let said = crate::crash::child_died(&self.trace, &how);
+        let said = said.map_or(String::new(), |s| format!(": {s}"));
+        format!("model: the karaoke process stopped ({how}){said}")
+    }
+}
+
+fn next_line(
+    from: &Receiver<String>,
+    stop: &dyn Fn() -> bool,
+    limit: Duration,
+) -> Option<Result<String, String>> {
+    let start = std::time::Instant::now();
+    loop {
+        match from.recv_timeout(Duration::from_millis(250)) {
+            Ok(l) => return Some(Ok(l)),
+            Err(RecvTimeoutError::Timeout) if stop() => return Some(Err("cancelled".into())),
+            Err(RecvTimeoutError::Timeout) if start.elapsed() > limit => {
+                return Some(Err("model: the graphics card stopped answering".into()))
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
     }
 }
 
@@ -143,13 +157,17 @@ fn lines(out: impl Read + Send + 'static) -> Receiver<String> {
     rx
 }
 
-fn write_f32(p: &Path, v: &[f32]) -> Result<(), String> {
-    let mut f = std::io::BufWriter::new(std::fs::File::create(p).map_err(|e| e.to_string())?);
-    for c in v.chunks(1 << 16) {
-        let b: Vec<u8> = c.iter().flat_map(|x| x.to_le_bytes()).collect();
-        f.write_all(&b).map_err(|e| e.to_string())?;
-    }
+pub fn decode_to(url: &str, to: &Path, secs: u32, stop: &dyn Fn() -> bool) -> Result<(), String> {
+    let f = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let mut f = std::io::BufWriter::with_capacity(1 << 18, f);
+    crate::native_audio::pcm(url, SR, secs, stop, &mut |v| write_f32(&mut f, v))?;
     f.flush().map_err(|e| e.to_string())
+}
+
+fn write_f32(f: &mut impl Write, v: &[f32]) -> Result<(), String> {
+    v.iter()
+        .try_for_each(|x| f.write_all(&x.to_le_bytes()))
+        .map_err(|e| e.to_string())
 }
 
 fn read_f32(p: &Path) -> Result<Vec<f32>, String> {
@@ -166,17 +184,29 @@ pub fn run_child() -> bool {
     if a.get(1).map(String::as_str) != Some(FLAG) {
         return false;
     }
+    crate::harden::no_children();
+    if let Some(dir) = a.get(6) {
+        crate::crash::init_child(Path::new(dir));
+    }
+    let (tx, jobs) = channel();
+    std::thread::spawn(move || {
+        let _ = std::io::stdin()
+            .lines()
+            .map_while(Result::ok)
+            .try_for_each(|l| tx.send(l));
+        std::process::exit(0);
+    });
     let mut out = std::io::stdout().lock();
     let r = (|| {
         let [lib, model, id, gpu] = a.get(2..6).ok_or("bad arguments")? else {
             return Err("bad arguments".to_string());
         };
-        let net = NETS.iter().find(|n| n.id == id).ok_or("unknown model")?;
+        let net = by_id(id).ok_or("unknown model")?;
         let mut e = Engine::open_at(Path::new(lib), Path::new(model), net, gpu == "1")?;
         writeln!(out, "{TAG}gpu {}", u8::from(e.gpu)).map_err(|e| e.to_string())?;
         out.flush().map_err(|e| e.to_string())?;
         let mut model = |x: Vec<f32>| e.infer(x).map_err(|e| format!("model: {e}"));
-        serve(std::io::stdin().lock(), &mut out, net, &mut model)
+        serve(jobs, &mut out, net, &mut model)
     })();
     if let Err(e) = r {
         let _ = writeln!(out, "{TAG}e {e}");
@@ -185,14 +215,13 @@ pub fn run_child() -> bool {
 }
 
 fn serve(
-    input: impl BufRead,
+    jobs: impl IntoIterator<Item = String>,
     out: &mut impl Write,
     net: &Net,
     model: &mut Model<'_>,
 ) -> Result<(), String> {
     let out = RefCell::new(out);
-    for line in input.lines() {
-        let line = line.map_err(|e| e.to_string())?;
+    for line in jobs {
         let p: Vec<PathBuf> = line.split('\t').map(PathBuf::from).collect();
         let [src, back, voc] = p.as_slice() else {
             return Err("bad job".into());
@@ -224,29 +253,53 @@ fn one(
     let Split { backing, vocals } = split(net, read_f32(src)?, model, progress, &|| false)?;
     std::thread::scope(|s| {
         let v = s.spawn(|| crate::audio_export::mp3_from_channels(&vocals, SR, voc));
-        crate::audio_export::mp3_from_pcm(&backing, SR, back)?;
+        match back.extension().is_some_and(|x| x == RAW) {
+            true => {
+                let mut f = std::fs::File::create(back).map(std::io::BufWriter::new);
+                let f = f.as_mut().map_err(|e| e.to_string())?;
+                write_f32(f, &backing)?;
+                f.flush().map_err(|e| e.to_string())?;
+            }
+            false => crate::audio_export::mp3_from_pcm(&backing, SR, back)?,
+        }
         v.join().map_err(|_| "crashed".to_string())?
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::net::NETS;
     use super::*;
+
+    #[test]
+    fn a_card_that_went_silent_ends_with_an_error_that_moves_the_song_to_the_processor() {
+        let (tx, rx) = channel();
+        let limit = Duration::from_millis(300);
+        let e = next_line(&rx, &|| false, limit).unwrap().unwrap_err();
+        assert!(e.starts_with("model"), "{e}");
+        let e = next_line(&rx, &|| true, limit).unwrap().unwrap_err();
+        assert_eq!(e, "cancelled");
+        tx.send("p 0.5".into()).unwrap();
+        assert_eq!(next_line(&rx, &|| false, limit), Some(Ok("p 0.5".into())));
+        drop(tx);
+        assert_eq!(next_line(&rx, &|| false, limit), None);
+    }
 
     #[test]
     fn the_worker_answers_progress_then_ok_and_writes_both_files() {
         let dir = std::env::temp_dir().join(format!("zenith-kjob-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.in.part");
-        write_f32(&src, &super::super::net::tests::sine(3.0, 220.0)).unwrap();
+        let tone = super::super::net::tests::sine(3.0, 220.0);
+        write_f32(&mut std::fs::File::create(&src).unwrap(), &tone).unwrap();
         assert_eq!(
             read_f32(&src).unwrap().len(),
             (3.0 * SR as f32) as usize * 2
         );
         let (back, voc) = (dir.join("a.part"), dir.join("a.voc.part"));
-        let job = format!("{}\t{}\t{}\n", src.display(), back.display(), voc.display());
+        let job = format!("{}\t{}\t{}", src.display(), back.display(), voc.display());
         let mut out = Vec::new();
-        serve(job.as_bytes(), &mut out, &NETS[0], &mut |x| Ok(x)).unwrap();
+        serve([job], &mut out, &NETS[0], &mut |x| Ok(x)).unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(
             text.starts_with("zk:p ") && text.ends_with("zk:ok\n"),
@@ -262,15 +315,15 @@ mod tests {
 
         let mut out = Vec::new();
         let bad = format!(
-            "{}\t{}\t{}\n",
+            "{}\t{}\t{}",
             dir.join("none").display(),
             back.display(),
             voc.display()
         );
-        serve(bad.as_bytes(), &mut out, &NETS[0], &mut |x| Ok(x)).unwrap();
+        serve([bad], &mut out, &NETS[0], &mut |x| Ok(x)).unwrap();
         assert!(String::from_utf8(out).unwrap().starts_with("zk:e "));
         assert!(serve(
-            "one path only\n".as_bytes(),
+            ["one path only".to_string()],
             &mut Vec::new(),
             &NETS[0],
             &mut |x| Ok(x)
