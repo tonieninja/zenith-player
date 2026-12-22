@@ -817,6 +817,7 @@ fn load_more() {
 }
 
 fn append(sections: Vec<Value>, next: Option<(String, Option<String>)>) {
+    let sections = zp::filters::Keep::now().sections(sections);
     let hidden = load_hidden();
     let added: Vec<ShelfData> = STATE.with(|st| {
         let mut st = st.borrow_mut();

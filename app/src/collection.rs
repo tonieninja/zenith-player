@@ -1096,7 +1096,7 @@ fn on_save() {
     });
 }
 
-/// Menu „Więcej”: radio z listy i link; eksport i przypinanie jeszcze bez okna natywnego.
+/// Menu „Więcej”: przypinanie, radio z listy i link; eksport jeszcze bez okna natywnego.
 fn more(w: &AppWindow, anchor: [f32; 4]) {
     if crate::menu::is_open("collection") {
         return crate::menu::close(w);
@@ -1113,8 +1113,12 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         mark: false,
         danger: false,
     };
-    // shortcut: przypinanie (półka przypiętych) i eksport CSV/JSON/M3U czekają na odpowiedniki w oknie natywnym
+    // shortcut: eksport CSV/JSON/M3U czeka na odpowiednik w oknie natywnym
     let mut items = Vec::new();
+    if ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb", "MPSP", "lib:", "mix:"].iter().any(|p| id.starts_with(p)) {
+        let pinned = crate::library::is_pinned(&crate::library::shelf(), &id);
+        items.push(item("pin", if pinned { "unpin" } else { "pin" }));
+    }
     // podcast też ma listę PL…, ale radio z odcinków to przypadkowa muzyka
     let radio = ["PL", "OLAK5uy", "RDCLAK"]
         .iter()
@@ -1129,6 +1133,11 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         return;
     }
     crate::menu::open(w, "collection", anchor, items, move |_, key| match key {
+        "pin" => {
+            let mut card = ST.with(|st| st.borrow().card.clone());
+            card["id"] = json!(id);
+            crate::library::pin_and_tell(&card);
+        }
         "radio" => {
             let card = ST.with(|st| st.borrow().card.clone());
             let radio = json!({ "id": format!("RDAMPL{}", s(&card, "playlistId")), "type": "playlist",

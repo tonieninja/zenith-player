@@ -477,31 +477,37 @@ component GridShelf inherits Rectangle {
 }
 
 // SectionRow z layout 'list': kolumny po 4 wiersze .search-result-row, pager przesuwa całe kolumny
-component ListShelf inherits Rectangle {
-    in property <Rack> rack;
+export component ListShelf inherits Rectangle {
+    in property <Shelf> shelf;
+    in property <[ResultItem]> rows;
+    in property <int> cols: 1;
     in property <int> index;
     in property <length> gutter;
     in property <length> vw;
+    callback layout(int, int, length);
+    callback page(int, int);
+    callback open(int, int, bool);
+    callback menu(int, int, length, length);
+    callback more-of(int);
     property <int> fit: Ease.page-size(root.width, 300px, 4, 1, 420px);
-    init => { Explore.layout(root.index, root.fit, 50px); }
-    changed fit => { Explore.layout(root.index, root.fit, 50px); }
-    property <int> cols: max(1, root.rack.cols);
+    init => { root.layout(root.index, root.fit, 50px); }
+    changed fit => { root.layout(root.index, root.fit, 50px); }
     property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 12px) / root.cols;
-    property <int> lines: min(4, root.rack.rows.length);
+    property <int> lines: min(4, root.rows.length);
     height: head.height + 2px + lines * 60px + 16px + 36px;
     ap := Appear { }
     opacity: ap.e;
     head := RackHead {
         y: (1 - ap.e) * 16px;
         width: root.width;
-        shelf: root.rack.shelf;
+        shelf: root.shelf;
         gutter: root.gutter;
         vw: root.vw;
         arrows: true;
-        turn(d) => { Explore.turn(root.index, d); }
-        more => { Explore.more-of(root.index); }
+        turn(d) => { root.page(root.index, d); }
+        more => { root.more-of(root.index); }
     }
-    for r[i] in root.rack.rows: Rectangle {
+    for r[i] in root.rows: Rectangle {
         x: root.gutter - 10px + Math.floor(i / 4) * (root.col-w + 12px) + sl.dx;
         y: head.y + head.height + 2px + Math.mod(i, 4) * 60px;
         width: root.col-w;
@@ -509,16 +515,16 @@ component ListShelf inherits Rectangle {
         opacity: sl.e;
         sl := Slide {
             index: Math.floor(i / 4);
-            epoch: root.rack.shelf.epoch;
-            dir: root.rack.shelf.dir;
+            epoch: root.shelf.epoch;
+            dir: root.shelf.dir;
         }
         ResultRow {
             width: parent.width;
             item: r;
             pad-x: 10px;
             pad-y: 5px;
-            clicked(play) => { Explore.open(root.index, i, play); }
-            menu(x, y) => { TrackCtx.open("explore", root.index, i, x, y); }
+            clicked(play) => { root.open(root.index, i, play); }
+            menu(x, y) => { root.menu(root.index, i, x, y); }
         }
     }
 }
@@ -558,10 +564,17 @@ component RackView inherits Rectangle {
         view-h: root.view-h;
     }
     if root.rack.kind == 2: ListShelf {
-        rack: root.rack;
+        shelf: root.rack.shelf;
+        rows: root.rack.rows;
+        cols: root.rack.cols;
         index: root.index;
         gutter: root.gutter;
         vw: root.vw;
+        layout(i, cols, thumb) => { Explore.layout(i, cols, thumb); }
+        page(i, d) => { Explore.turn(i, d); }
+        open(i, j, play) => { Explore.open(i, j, play); }
+        menu(i, j, x, y) => { TrackCtx.open("explore", i, j, x, y); }
+        more-of(i) => { Explore.more-of(i); }
     }
     if root.rack.kind == 3: TrendingShelf {
         rack: root.rack;

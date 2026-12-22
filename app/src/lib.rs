@@ -16,12 +16,13 @@ pub mod covers;
 pub mod downloads;
 pub mod form;
 
-// shortcut: Odkrywaj i strona wykonawcy filtrują dopiero przy wczytaniu; dojdą, gdy będą trzymać surowe sekcje
 /// filtersChanged: otwarte listy od razu bez ukrytych i zablokowanych.
 pub fn filters_changed() {
     collection::refilter();
     results::refilter();
     home::refilter();
+    explore::refilter();
+    browse::refilter();
     library::refilter();
 }
 pub mod effects;
