@@ -25,6 +25,7 @@ const QUICK_PICK_TITLES: [&str; 13] = [
     "escolhas rápidas",
 ];
 const QUICK_PICKS_SHELF: &str = "quick-picks";
+pub const MIXES_SHELF: &str = "own-mixes";
 const HIDDEN_KEY: &str = "zenith_home_hidden";
 const SNAPSHOT_KEY: &str = "zenith_home_cache_v1";
 const SHELF_IDS: usize = 6;
@@ -953,6 +954,11 @@ pub fn rescale(w: &AppWindow) {
     hero_backdrop(w);
 }
 
+/// Wejście na Główną: czy historia wystarcza na „Dla ciebie”.
+pub fn entered(w: &AppWindow) {
+    crate::recs::check_taste(w);
+}
+
 pub fn install(w: &AppWindow) {
     WINDOW.with(|c| *c.borrow_mut() = w.as_weak());
     let home = w.global::<Home>();
@@ -998,6 +1004,7 @@ pub fn install(w: &AppWindow) {
         }
     });
     load();
+    entered(w);
 }
 
 #[cfg(test)]

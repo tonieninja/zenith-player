@@ -147,9 +147,53 @@ pub fn ago(at_ms: i64) -> String {
     ago_at(at_ms, &zp::innertube::native_lang(), now, offset)
 }
 
+// od niedzieli, jak { weekday: 'long' }
+#[rustfmt::skip]
+const WEEKDAYS: [(&str, [&str; 7]); 7] = [
+    ("en", ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]),
+    ("pl", ["niedziela", "poniedziałek", "wtorek", "środa", "czwartek", "piątek", "sobota"]),
+    ("de", ["Sonntag", "Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag"]),
+    ("es", ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]),
+    ("fr", ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"]),
+    ("it", ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"]),
+    ("pt-BR", ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]),
+];
+// miesiąc bez dnia stoi po polsku w mianowniku, a queue::long_date ma dopełniacz
+const PL_MONTHS: &str = "styczeń|luty|marzec|kwiecień|maj|czerwiec|lipiec|sierpień|wrzesień|październik|listopad|grudzień";
+
+pub fn weekday(y: i32, m: u32, d: u32, lang: &str) -> &'static str {
+    // Sakamoto: styczeń i luty liczą się do poprzedniego roku
+    let m = m.clamp(1, 12);
+    let y = if m < 3 { y - 1 } else { y };
+    let shift = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m as usize - 1];
+    let i = (y + y / 4 - y / 100 + y / 400 + shift + d as i32).rem_euclid(7);
+    WEEKDAYS.iter().find(|w| w.0 == lang).unwrap_or(&WEEKDAYS[0]).1[i as usize]
+}
+
+/// { month: 'long', year: 'numeric' }: pełna data bez dnia.
+pub fn month_year(y: i32, m: u32, lang: &str) -> String {
+    if lang == "pl" {
+        return format!("{} {y}", PL_MONTHS.split('|').nth(m.clamp(1, 12) as usize - 1).unwrap_or(""));
+    }
+    let full = crate::queue::long_date(lang, y, m, 1);
+    let bare = ["1. ", "1 de ", "1 "].iter().find_map(|day| full.strip_prefix(day));
+    bare.map_or_else(|| full.replace(" 1,", ""), str::to_string)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dates_like_intl_date_time_format() {
+        assert_eq!(weekday(2026, 12, 22, "pl"), "wtorek");
+        assert_eq!(weekday(2024, 2, 29, "de"), "Donnerstag");
+        assert_eq!(weekday(2027, 1, 1, "pt-BR"), "sexta-feira");
+        let month = |lang| month_year(2025, 12, lang);
+        let all = ["en", "pl", "de", "es", "fr", "it", "pt-BR"].map(month);
+        let want = ["December 2025", "grudzień 2025", "Dezember 2025", "diciembre de 2025", "décembre 2025", "dicembre 2025", "dezembro de 2025"];
+        assert_eq!(all, want);
+    }
 
     // te same przypadki co __tests__/ownPlays.test.tsx: 13 grudnia 2026, 9:00 czasu lokalnego (tu UTC)
     fn at(d: i64, h: i64) -> i64 {

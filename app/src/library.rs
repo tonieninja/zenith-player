@@ -1627,7 +1627,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
 }
 
 /// toTrack z api/library.ts: tagi jako dopisek, odsłuchy z tego komputera do sortowania.
-fn lib_track(t: &Value) -> Value {
+pub(crate) fn lib_track(t: &Value) -> Value {
     let tags: Vec<String> = t["tags"]
         .as_array()
         .into_iter()

@@ -258,8 +258,13 @@ fn palette_rows(st: &St) -> Vec<Row> {
     let mut pages = vec![
         page(tr("home"), String::new(), Run::Go("home".into())),
         page(tr("explore"), String::new(), Run::Go("explore".into())),
-        page(tr("moveTitle"), String::new(), Run::Move),
     ];
+    let mut taste = false;
+    with_window(|w| taste = w.global::<Nav>().get_has_taste());
+    if signed_in || taste {
+        pages.push(page(tr("forYou"), String::new(), Run::Go("for-you".into())));
+    }
+    pages.push(page(tr("moveTitle"), String::new(), Run::Move));
     pages.extend(
         crate::library::CATS
             .iter()

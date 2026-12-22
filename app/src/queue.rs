@@ -905,7 +905,7 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
 }
 
 /// Intl.DateTimeFormat(lang, { dateStyle: 'long' }) dla języków aplikacji; `m` od 1.
-fn long_date(lang: &str, y: i32, m: u32, d: u32) -> String {
+pub(crate) fn long_date(lang: &str, y: i32, m: u32, d: u32) -> String {
     const EN: [&str; 12] = [
         "January",
         "February",

@@ -33,7 +33,7 @@ export struct MoodGroup {
 }
 
 export global Explore {
-    // explore, charts, new-releases, moods-genres, mood, more
+    // explore, for-you, charts, new-releases, moods-genres, mood, more
     in property <string> page;
     // 0 szkielet, 1 treść, 2 błąd
     in property <int> state;
@@ -873,6 +873,7 @@ export component ExploreView inherits Rectangle {
     property <bool> skeleton: Explore.state == 0;
     property <bool> failed: Explore.state == 2;
     property <bool> charts: Explore.page == "charts";
+    property <bool> mine: Explore.page == "for-you";
     // .sections-container dokłada 80 px pod półkami podstron; Odkrywaj ma półki luzem
     property <bool> container: Explore.page != "explore" && Explore.page != "moods-genres";
     scroll := PageScroll {
@@ -927,7 +928,15 @@ export component ExploreView inherits Rectangle {
             link: false;
             retried => { Explore.retry(); }
         }
-        if root.failed && !root.charts: EmptyState {
+        if root.failed && root.mine: EmptyState {
+            height: scroll.view-h - 18px - 40px;
+            title: Tr.get("forYouEmptyTitle", Tr.rev);
+            desc: Tr.get("forYouEmptyDesc", Tr.rev);
+            retry: true;
+            link: false;
+            retried => { Explore.retry(); }
+        }
+        if root.failed && !root.charts && !root.mine: EmptyState {
             height: scroll.view-h - 18px - 40px;
             title: Tr.get("feedLoadFailedTitle", Tr.rev);
             desc: Tr.get("feedLoadFailedDesc", Tr.rev);
@@ -935,7 +944,7 @@ export component ExploreView inherits Rectangle {
             retried => { Explore.retry(); }
             downloads => { Explore.go("downloads"); }
         }
-        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more"): FeedSkeleton {
+        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more" || root.mine): FeedSkeleton {
             variant: Explore.page == "explore" ? "explore" : "mood";
             gutter: scroll.gutter;
             vw: root.vw;
@@ -948,7 +957,7 @@ export component ExploreView inherits Rectangle {
             chip(i) => { Explore.pick-chip(i); }
             moods => { Explore.go("moods-genres"); }
         }
-        if !root.skeleton && !root.failed && Explore.page == "mood" && Explore.heading != "": Rectangle {
+        if !root.skeleton && !root.failed && (Explore.page == "mood" || root.mine) && Explore.heading != "": Rectangle {
             height: Theme.lh(32px) + 24px;
             PageTitle {
                 x: scroll.gutter;
@@ -972,7 +981,7 @@ export component ExploreView inherits Rectangle {
                 overflow: elide;
             }
         }
-        if !root.skeleton && Explore.page == "explore" && Explore.has-hero && root.vh > 600px: Rectangle {
+        if !root.skeleton && (Explore.page == "explore" || root.mine) && Explore.has-hero && root.vh > 600px: Rectangle {
             height: hero.height + 8px;
             hero := FeedHero {
                 x: scroll.gutter;

@@ -289,7 +289,7 @@ fn load(w: &AppWindow, id: String) {
         });
     };
     zp::rt::spawn(async move {
-        let res = innertube::collection_native(card, on_page).await;
+        let res = crate::recs::collection(card, on_page).await;
         let _ = slint::invoke_from_event_loop(move || {
             if ST.with(|st| st.borrow().seq) != seq {
                 return;

@@ -638,7 +638,7 @@ pub async fn collection_native(
 ) -> Result<Value, String> {
     let (ctx, l) = native()?;
     let id = card["id"].as_str().unwrap_or_default().to_string();
-    // shortcut: własne miksy Zenitha (mix:…) składa ownMixes.ts z historii, tu ich nie ma; przenieść razem z nią
+    // własne miksy Zenitha (mix:…) składa z historii okno (recs.rs), YouTube Music ich nie zna
     if id.starts_with("mix:") {
         return Err("own mix".into());
     }
@@ -646,6 +646,20 @@ pub async fn collection_native(
     let mut shown = |load: &PlaylistLoad| on_page(collection_json(&card, load, &various));
     let load = load_items(&ctx, &l, &id, &mut shown).await;
     Ok(collection_json(&card, &load, &various))
+}
+
+/// Pierwsza strona listy (loadPlaylistItems z `isStale` = true): radio z wykonawców nie potrzebuje 50 kolejnych.
+pub async fn playlist_first_native(id: String) -> Result<Value, String> {
+    let (ctx, l) = native()?;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut first = |p: &PlaylistLoad| {
+        let _ = tx.send(json!(p.items));
+    };
+    tokio::select! {
+        biased;
+        Some(items) = rx.recv() => Ok(items),
+        load = load_items(&ctx, &l, &id, &mut first) => Ok(json!(load.items)),
+    }
 }
 
 /// newestEpisodes: pierwsze `n` odcinków z pierwszej strony audycji, z jej autorem jako wykonawcą.

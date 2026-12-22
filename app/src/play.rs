@@ -290,7 +290,7 @@ pub fn collection(card: Value, shuffle: bool) {
         let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), None));
     };
     zp::rt::spawn(async move {
-        let res = innertube::collection_native(card.clone(), on_page).await;
+        let res = crate::recs::collection(card.clone(), on_page).await;
         let _ = slint::invoke_from_event_loop(move || {
             if SEQ.load(Ordering::Relaxed) != seq {
                 return;
