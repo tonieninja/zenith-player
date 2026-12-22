@@ -58,8 +58,8 @@ pub use browser_cookies::{
     RawCookie,
 };
 pub use db::{
-    db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate, db_recent, db_retry, Cand,
-    Health as DbHealth, OwnPlays,
+    db_clear_plays, db_disliked, db_notice, db_own_plays, db_rate, db_recent, db_retry,
+    taste_discover, taste_profile, Cand, Health as DbHealth, OwnPlays,
 };
 pub use deeplink::deeplink_register;
 pub use diag::Level as LogLevel;
@@ -81,8 +81,8 @@ pub use lastfm::{
 };
 pub use library::{
     lib_collection_add, lib_collection_delete, lib_collection_remove, lib_collection_save,
-    lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_offset, today_local,
-    Query as LibQuery, TrackIn as LibTrackIn,
+    lib_collections, lib_query, lib_set_tags, lib_tags, lib_track_tags, local_midnight,
+    local_offset, today_local, Query as LibQuery, TrackIn as LibTrackIn,
 };
 pub use link_import::playlist_import_link_native;
 pub use listenbrainz::{
@@ -103,6 +103,7 @@ pub use other_players::{
 pub use proxy::url_text as proxy_url;
 pub use proxy::{get_native as proxy_get, set_native as proxy_set, Applied as ProxyApplied};
 pub use quality::{network_metered, restore as quality_restore};
+pub use recap::listening_recap;
 pub use region::{content_regions, set_region};
 pub use remote::{
     firewall_allow as remote_firewall_allow_native, liked_changed as remote_liked,
@@ -115,7 +116,7 @@ pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
 pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
-pub use smart::Rule as SmartRule;
+pub use smart::{own_mixes, Rule as SmartRule};
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
 mod link_import;

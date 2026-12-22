@@ -27,6 +27,10 @@ import { ResultsView, Results, ResultItem } from "results.slint";
 import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
 import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
 import { CollView, Coll } from "collection.slint";
+import { RecapView, Recap, RecapTile, RecapRow, RecapHour } from "recap.slint";
+export { Recap, RecapTile, RecapRow, RecapHour }
+import { RadioLayer, RadioMany, RadioHit } from "radio.slint";
+export { RadioMany, RadioHit }
 import { Song } from "feed.slint";
 import { PlayerView, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow } from "playerview.slint";
 import { Queue, QRow, QueueLayer } from "queue.slint";
@@ -400,7 +404,7 @@ export component AppWindow inherits Window {
             vw: root.width;
             vh: root.height;
         }
-        if Nav.tab == "explore" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
+        if Nav.tab == "explore" || Nav.tab == "for-you" || Nav.tab == "charts" || Nav.tab == "new-releases" || Nav.tab == "moods-genres" || Nav.tab == "mood" || Nav.tab == "more": ExploreView {
             x: root.sidebar-w;
             y: Theme.titlebar-h;
             width: root.width - root.sidebar-w;
@@ -423,6 +427,13 @@ export component AppWindow inherits Window {
             height: root.height - Theme.titlebar-h - root.player-h;
             vw: root.width;
             vh: root.height;
+        }
+        if Nav.tab == "recap": RecapView {
+            x: root.sidebar-w;
+            y: Theme.titlebar-h;
+            width: root.width - root.sidebar-w;
+            height: root.height - Theme.titlebar-h - root.player-h;
+            vw: root.width;
         }
         if Nav.tab == "settings": SettingsView {
             x: root.sidebar-w;
@@ -562,6 +573,12 @@ export component AppWindow inherits Window {
         }
         // .global-modal-overlay z-index 15000: nad wszystkim poza toastami
         if LibDlg.open: LibDialogLayer {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+        }
+        if RadioMany.open: RadioLayer {
             x: 0;
             y: 0;
             width: root.width;

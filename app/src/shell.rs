@@ -79,13 +79,20 @@ fn show(w: &AppWindow) {
             "browse" => crate::browse::open(w, arg),
             "collection" => crate::collection::open(w, arg),
             "settings" => crate::settings::open(w, raw, arg),
+            "home" => crate::home::entered(w),
+            "recap" => crate::recap::open(w),
             _ => {}
         }
         if matches!(
             tab,
-            "explore" | "charts" | "new-releases" | "moods-genres" | "mood" | "more"
+            "explore" | "for-you" | "charts" | "new-releases" | "moods-genres" | "mood" | "more"
         ) {
             crate::explore::open(w, &h.now);
+        } else {
+            crate::explore::hide(w);
+        }
+        if tab != "recap" {
+            crate::recap::hide(w);
         }
         nav.set_tab(tab.into());
         nav.set_settings_cat(cat.into());

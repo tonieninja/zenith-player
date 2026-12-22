@@ -33,7 +33,7 @@ export struct MoodGroup {
 }
 
 export global Explore {
-    // explore, charts, new-releases, moods-genres, mood, more
+    // explore, for-you, charts, new-releases, moods-genres, mood, more
     in property <string> page;
     // 0 szkielet, 1 treść, 2 błąd
     in property <int> state;
@@ -241,12 +241,14 @@ component RackHead inherits Rectangle {
             }
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
-            icon: @image-url("icons/chevron-left.svg");
+            icon: Theme.chev-back;
+            tip: Tr.get("previousTrack", Tr.rev);
             enabled: root.shelf.can-prev;
             clicked => { root.turn(-1); }
         }
         if root.arrows && (root.shelf.can-prev || root.shelf.can-next): Arrow {
-            icon: @image-url("icons/chevron-right.svg");
+            icon: Theme.chev-next;
+            tip: Tr.get("nextTrack", Tr.rev);
             enabled: root.shelf.can-next;
             clicked => { root.turn(1); }
         }
@@ -380,12 +382,14 @@ component TrendingShelf inherits Rectangle {
         height: 32px;
         spacing: 6px;
         Arrow {
-            icon: @image-url("icons/chevron-left.svg");
+            icon: Theme.chev-back;
+            tip: Tr.get("previousTrack", Tr.rev);
             enabled: root.rack.shelf.can-prev;
             clicked => { Explore.turn(root.index, -1); }
         }
         Arrow {
-            icon: @image-url("icons/chevron-right.svg");
+            icon: Theme.chev-next;
+            tip: Tr.get("nextTrack", Tr.rev);
             enabled: root.rack.shelf.can-next;
             clicked => { Explore.turn(root.index, 1); }
         }
@@ -473,31 +477,37 @@ component GridShelf inherits Rectangle {
 }
 
 // SectionRow z layout 'list': kolumny po 4 wiersze .search-result-row, pager przesuwa całe kolumny
-component ListShelf inherits Rectangle {
-    in property <Rack> rack;
+export component ListShelf inherits Rectangle {
+    in property <Shelf> shelf;
+    in property <[ResultItem]> rows;
+    in property <int> cols: 1;
     in property <int> index;
     in property <length> gutter;
     in property <length> vw;
+    callback layout(int, int, length);
+    callback page(int, int);
+    callback open(int, int, bool);
+    callback menu(int, int, length, length);
+    callback more-of(int);
     property <int> fit: Ease.page-size(root.width, 300px, 4, 1, 420px);
-    init => { Explore.layout(root.index, root.fit, 50px); }
-    changed fit => { Explore.layout(root.index, root.fit, 50px); }
-    property <int> cols: max(1, root.rack.cols);
+    init => { root.layout(root.index, root.fit, 50px); }
+    changed fit => { root.layout(root.index, root.fit, 50px); }
     property <length> col-w: (root.width - 2 * (root.gutter - 10px) - (root.cols - 1) * 12px) / root.cols;
-    property <int> lines: min(4, root.rack.rows.length);
+    property <int> lines: min(4, root.rows.length);
     height: head.height + 2px + lines * 60px + 16px + 36px;
     ap := Appear { }
     opacity: ap.e;
     head := RackHead {
         y: (1 - ap.e) * 16px;
         width: root.width;
-        shelf: root.rack.shelf;
+        shelf: root.shelf;
         gutter: root.gutter;
         vw: root.vw;
         arrows: true;
-        turn(d) => { Explore.turn(root.index, d); }
-        more => { Explore.more-of(root.index); }
+        turn(d) => { root.page(root.index, d); }
+        more => { root.more-of(root.index); }
     }
-    for r[i] in root.rack.rows: Rectangle {
+    for r[i] in root.rows: Rectangle {
         x: root.gutter - 10px + Math.floor(i / 4) * (root.col-w + 12px) + sl.dx;
         y: head.y + head.height + 2px + Math.mod(i, 4) * 60px;
         width: root.col-w;
@@ -505,16 +515,16 @@ component ListShelf inherits Rectangle {
         opacity: sl.e;
         sl := Slide {
             index: Math.floor(i / 4);
-            epoch: root.rack.shelf.epoch;
-            dir: root.rack.shelf.dir;
+            epoch: root.shelf.epoch;
+            dir: root.shelf.dir;
         }
         ResultRow {
             width: parent.width;
             item: r;
             pad-x: 10px;
             pad-y: 5px;
-            clicked(play) => { Explore.open(root.index, i, play); }
-            menu(x, y) => { TrackCtx.open("explore", root.index, i, x, y); }
+            clicked(play) => { root.open(root.index, i, play); }
+            menu(x, y) => { root.menu(root.index, i, x, y); }
         }
     }
 }
@@ -554,10 +564,17 @@ component RackView inherits Rectangle {
         view-h: root.view-h;
     }
     if root.rack.kind == 2: ListShelf {
-        rack: root.rack;
+        shelf: root.rack.shelf;
+        rows: root.rack.rows;
+        cols: root.rack.cols;
         index: root.index;
         gutter: root.gutter;
         vw: root.vw;
+        layout(i, cols, thumb) => { Explore.layout(i, cols, thumb); }
+        page(i, d) => { Explore.turn(i, d); }
+        open(i, j, play) => { Explore.open(i, j, play); }
+        menu(i, j, x, y) => { TrackCtx.open("explore", i, j, x, y); }
+        more-of(i) => { Explore.more-of(i); }
     }
     if root.rack.kind == 3: TrendingShelf {
         rack: root.rack;
@@ -873,6 +890,7 @@ export component ExploreView inherits Rectangle {
     property <bool> skeleton: Explore.state == 0;
     property <bool> failed: Explore.state == 2;
     property <bool> charts: Explore.page == "charts";
+    property <bool> mine: Explore.page == "for-you";
     // .sections-container dokłada 80 px pod półkami podstron; Odkrywaj ma półki luzem
     property <bool> container: Explore.page != "explore" && Explore.page != "moods-genres";
     scroll := PageScroll {
@@ -927,7 +945,15 @@ export component ExploreView inherits Rectangle {
             link: false;
             retried => { Explore.retry(); }
         }
-        if root.failed && !root.charts: EmptyState {
+        if root.failed && root.mine: EmptyState {
+            height: scroll.view-h - 18px - 40px;
+            title: Tr.get("forYouEmptyTitle", Tr.rev);
+            desc: Tr.get("forYouEmptyDesc", Tr.rev);
+            retry: true;
+            link: false;
+            retried => { Explore.retry(); }
+        }
+        if root.failed && !root.charts && !root.mine: EmptyState {
             height: scroll.view-h - 18px - 40px;
             title: Tr.get("feedLoadFailedTitle", Tr.rev);
             desc: Tr.get("feedLoadFailedDesc", Tr.rev);
@@ -935,7 +961,7 @@ export component ExploreView inherits Rectangle {
             retried => { Explore.retry(); }
             downloads => { Explore.go("downloads"); }
         }
-        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more"): FeedSkeleton {
+        if root.skeleton && (Explore.page == "explore" || Explore.page == "mood" || Explore.page == "more" || root.mine): FeedSkeleton {
             variant: Explore.page == "explore" ? "explore" : "mood";
             gutter: scroll.gutter;
             vw: root.vw;
@@ -948,7 +974,7 @@ export component ExploreView inherits Rectangle {
             chip(i) => { Explore.pick-chip(i); }
             moods => { Explore.go("moods-genres"); }
         }
-        if !root.skeleton && !root.failed && Explore.page == "mood" && Explore.heading != "": Rectangle {
+        if !root.skeleton && !root.failed && (Explore.page == "mood" || root.mine) && Explore.heading != "": Rectangle {
             height: Theme.lh(32px) + 24px;
             PageTitle {
                 x: scroll.gutter;
@@ -972,7 +998,7 @@ export component ExploreView inherits Rectangle {
                 overflow: elide;
             }
         }
-        if !root.skeleton && Explore.page == "explore" && Explore.has-hero && root.vh > 600px: Rectangle {
+        if !root.skeleton && (Explore.page == "explore" || root.mine) && Explore.has-hero && root.vh > 600px: Rectangle {
             height: hero.height + 8px;
             hero := FeedHero {
                 x: scroll.gutter;

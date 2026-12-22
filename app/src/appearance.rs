@@ -348,6 +348,7 @@ pub fn cover_rgb() -> Option<[u8; 3]> {
 /// Ten sam motyw dla każdego okna: globalne Slinta są osobne w każdym oknie.
 pub fn paint_theme(g: &Theme, t: &Tokens) {
     g.set_dark(t.dark);
+    g.set_rtl(i_slint_core::mirrored());
     g.set_ink(t.ink.to_slint());
     g.set_shade(t.shade);
     g.set_lift(t.lift);

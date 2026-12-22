@@ -23,6 +23,10 @@ export global Theme {
     // color-mix(primary 87%, #000) w ciemnym motywie, z białym w jasnym
     in property <color> primary-2: #dedede;
     // tło okna policzone w theme.rs::backdrop, od góry do dołu
+    // w odbitym oknie obraz zostaje prosty, więc strzałki wstecz i dalej zamieniają się same
+    in property <bool> rtl;
+    out property <image> chev-back: rtl ? @image-url("icons/chevron-right.svg") : @image-url("icons/chevron-left.svg");
+    out property <image> chev-next: rtl ? @image-url("icons/chevron-left.svg") : @image-url("icons/chevron-right.svg");
     in property <[color]> back: [#0a0b10, #090a0e, #08090d, #07080c, #06070b];
     in property <color> accent-1: #7eb4ff;
     in property <color> accent-2: #4d8cff;

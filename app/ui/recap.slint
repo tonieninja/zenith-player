@@ -1,0 +1,470 @@
+// Podsumowanie słuchania (RecapView.tsx) i jego baner na Głównej (RecapBanner.tsx).
+import { Theme } from "theme.slint";
+import { Tr, Nav } from "shell.slint";
+import { PageScroll, Icon } from "feed.slint";
+import { SkinButton } from "skin.slint";
+
+export struct RecapTile {
+    value: string,
+    label: string,
+    // najwięcej słuchania: zamiast liczby dzień, mniejszym pismem
+    small: bool,
+}
+
+export struct RecapRow {
+    name: string,
+    sub: string,
+    meta: string,
+    cover: image,
+    has-cover: bool,
+}
+
+export struct RecapHour {
+    // część najwyższego słupka
+    part: float,
+    tip: string,
+}
+
+export global Recap {
+    in property <[string]> periods;
+    in property <int> period;
+    in property <string> heading;
+    // 0 liczy, 1 gotowe, 2 błąd, 3 nic nie grało
+    in property <int> state;
+    in property <[RecapTile]> tiles;
+    in property <[RecapRow]> artists;
+    in property <[RecapRow]> tracks;
+    in property <[RecapHour]> hours;
+    in property <string> save-label;
+    in property <bool> can-save;
+    // baner: pusty tytuł to brak banera
+    in property <string> banner-title;
+    in property <string> banner-sub;
+    callback pick(int);
+    callback save();
+    callback play(int);
+    callback hide-banner();
+}
+
+// .mood-chip z paska okresów i akcji; [aria-pressed] ma kolor akcentu, a nie --primary
+component RecapChip inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> pressed;
+    in property <bool> enabled: true;
+    callback clicked();
+    property <bool> hover: ta.has-hover;
+    property <length> pre: root.icon.width > 0 ? 15px + 6px : 0px;
+    width: label.preferred-width + 34px + pre;
+    height: Theme.lh(13px) + 16px + 2px;
+    opacity: root.enabled ? 1 : 0.6;
+    Rectangle {
+        property <length> lift: root.hover && Theme.lifts ? -2px : 0;
+        animate lift { duration: Theme.dur(200ms); easing: cubic-bezier(0.25, 1, 0.5, 1); }
+        y: lift;
+        border-radius: 10px * Theme.round;
+        background: Theme.face(root.pressed ? Theme.accent-fill
+            : root.hover ? @linear-gradient(135deg, Theme.ink-a(0.14) 0%, Theme.ink-a(0.06) 100%)
+            : @linear-gradient(135deg, Theme.ink-a(0.08) 0%, Theme.ink-a(0.03) 100%));
+        border-width: 1px;
+        border-color: Theme.face(root.pressed ? transparent : root.hover ? Theme.ink-a(0.15) : Theme.ink-a(0.08));
+        SkinButton {
+            hover: root.hover;
+            on: root.pressed;
+            pressed: ta.pressed;
+            radius: parent.border-radius;
+        }
+        if root.icon.width > 0: Icon {
+            x: 17px;
+            y: (parent.height - self.height) / 2;
+            size: 15px;
+            source: root.icon;
+            colorize: label.color;
+        }
+        label := Text {
+            x: 17px + root.pre;
+            height: parent.height;
+            text: root.text;
+            font-size: 13px;
+            font-weight: Theme.fw-semi;
+            color: Theme.btn-ink(root.pressed ? #ffffff : Theme.ink-a(min(1, 0.9 + Theme.text-boost)), root.pressed);
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.text;
+        accessible-checkable: root.icon.width == 0;
+        accessible-checked: root.pressed;
+        accessible-action-default => { root.clicked(); }
+        clicked => { root.clicked(); }
+    }
+}
+
+// .recap-tile i .recap-card
+component Panel inherits Rectangle {
+    border-radius: 14px * Theme.round;
+    background: #ffffff.with-alpha(0.05 * Theme.lift);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.06);
+}
+
+component PanelTitle inherits Text {
+    font-size: 16px;
+    font-weight: 700;
+    color: Theme.text-primary;
+    overflow: elide;
+}
+
+// .recap-list li: numer, okładka 40 px przy utworze, nazwa z wykonawcą i liczba po prawej
+component RecapLine inherits Rectangle {
+    in property <RecapRow> item;
+    in property <int> num;
+    in property <bool> track;
+    callback clicked();
+    height: track ? 52px : 12px + Theme.lh(16px);
+    Text {
+        x: 0;
+        width: 18px;
+        text: root.num;
+        font-size: 16px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+    if root.track: Rectangle {
+        x: 28px;
+        y: 6px;
+        width: 40px;
+        height: 40px;
+        border-radius: 6px * Theme.round;
+        background: Theme.ink-a(0.08);
+        clip: true;
+        if root.item.has-cover: Image {
+            width: parent.width;
+            height: parent.height;
+            source: root.item.cover;
+        }
+    }
+    VerticalLayout {
+        x: root.track ? 78px : 28px;
+        width: max(0px, root.width - self.x - 10px - meta.width);
+        alignment: center;
+        name := Text {
+            text: root.item.name;
+            font-size: root.track ? 13.33px : 16px;
+            color: Theme.text-primary;
+            overflow: elide;
+            // Slint nie ma text-decoration, więc podkreślenie to kreska pod linią bazową
+            if ta.has-hover: Rectangle {
+                x: 0;
+                y: Math.round(name.font-size / 1px * 2210 / 2048) * 1px + 2px;
+                width: min(parent.width, name.preferred-width);
+                height: 1px;
+                background: name.color;
+            }
+        }
+        if root.track: Text {
+            text: root.item.sub;
+            font-size: 12px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+    }
+    meta := Text {
+        x: root.width - self.width;
+        height: parent.height;
+        text: root.item.meta;
+        font-size: 12px;
+        color: Theme.text-muted;
+        vertical-alignment: center;
+    }
+    ta := TouchArea {
+        enabled: root.track;
+        mouse-cursor: root.track ? pointer : default;
+        accessible-role: list-item;
+        accessible-label: root.item.name + (root.track ? ", " + root.item.sub : "") + ", " + root.item.meta;
+        accessible-action-default => { root.clicked(); }
+        clicked => { root.clicked(); }
+    }
+}
+
+component RecapList inherits Panel {
+    in property <string> title;
+    in property <[RecapRow]> rows;
+    in property <bool> track;
+    callback clicked(int);
+    VerticalLayout {
+        alignment: start;
+        padding: 17px;
+        PanelTitle { text: root.title; }
+        Rectangle { height: 12px; }
+        for r[i] in root.rows: RecapLine {
+            item: r;
+            num: i + 1;
+            track: root.track;
+            clicked => { root.clicked(i); }
+        }
+    }
+}
+
+// .recap-hours: 24 słupki, a dymek godziny pod wskaźnikiem nie wychodzi poza kartę
+component HourChart inherits Rectangle {
+    height: 140px + 1px + 18px;
+    property <length> bar: (self.width - 23 * 2px) / 24;
+    property <int> at: ta.has-hover ? clamp(floor(ta.mouse-x / (bar + 2px)), 0, 23) : -1;
+    accessible-role: image;
+    accessible-label: Tr.get("recapHours", Tr.rev);
+    for h[i] in Recap.hours: Rectangle {
+        x: i * (root.bar + 2px);
+        y: 140px - self.height;
+        width: root.bar;
+        height: 140px * h.part;
+        border-top-left-radius: 4px * Theme.round;
+        border-top-right-radius: 4px * Theme.round;
+        background: root.at == i ? Theme.accent-1 : Theme.accent-fill;
+    }
+    Rectangle {
+        y: 140px;
+        height: 1px;
+        background: Theme.ink-a(0.12);
+    }
+    for h in [0, 6, 12, 18]: Text {
+        x: root.width * h / 24;
+        y: 141px + 4px;
+        text: h + ":00";
+        font-size: 11px;
+        color: Theme.text-muted;
+    }
+    ta := TouchArea { height: 140px; }
+    if root.at >= 0: Rectangle {
+        property <length> left: root.at * (root.bar + 2px);
+        x: root.at < 3 ? self.left : root.at > 20 ? self.left + root.bar - self.width : self.left + (root.bar - self.width) / 2;
+        y: 0;
+        width: tip.preferred-width + 18px;
+        height: Theme.lh(12px) + 10px;
+        border-radius: 6px * Theme.round;
+        background: Theme.bg.with-alpha(0.95);
+        border-width: 1px;
+        border-color: Theme.ink-a(0.12);
+        tip := Text {
+            text: Recap.hours[root.at].tip;
+            font-size: 12px;
+            color: Theme.text-primary;
+        }
+    }
+}
+
+export component RecapView inherits Rectangle {
+    in property <length> vw;
+    scroll := PageScroll {
+        vw: root.vw;
+        property <length> w: self.inner - 8px;
+        VerticalLayout {
+            padding-top: 8px;
+            padding-bottom: 32px;
+            padding-left: 4px;
+            padding-right: 4px;
+            spacing: 20px;
+            // nagłówek i okresy w jednym wierszu, a w wąskim oknie jedno pod drugim
+            head := Rectangle {
+                property <bool> wide: title.preferred-width + 12px + chips.preferred-width <= scroll.w;
+                height: self.wide ? max(title.preferred-height, chips.preferred-height) : title.preferred-height + 12px + chips.preferred-height;
+                title := Text {
+                    x: 0;
+                    y: head.wide ? (parent.height - self.height) / 2 : 0;
+                    width: min(self.preferred-width, scroll.w);
+                    height: self.preferred-height;
+                    text: Recap.heading;
+                    font-size: 28px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                    overflow: elide;
+                }
+                chips := HorizontalLayout {
+                    x: head.wide ? scroll.w - self.width : 0;
+                    y: parent.height - self.height - (head.wide ? (parent.height - self.height) / 2 : 0);
+                    width: self.preferred-width;
+                    height: self.preferred-height;
+                    spacing: 8px;
+                    for p[i] in Recap.periods: RecapChip {
+                        text: p;
+                        pressed: i == Recap.period;
+                        clicked => { Recap.pick(i); }
+                    }
+                }
+            }
+            if Recap.state != 1: Text {
+                text: Recap.state == 0 ? Tr.get("recapLoading", Tr.rev) : Recap.state == 2 ? Tr.get("recapFailed", Tr.rev) : Tr.get("recapEmpty", Tr.rev);
+                font-size: 16px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+            if Recap.state == 1: VerticalLayout {
+                spacing: 20px;
+                // .recap-actions ma margin-top -8 px
+                // shortcut: bez „Skopiuj jako obraz” (recapCopyCard); przycisk staje przed zapisem razem z portem recapCard.ts
+                Rectangle {
+                    height: Theme.lh(13px) + 16px + 2px - 8px;
+                    RecapChip {
+                        x: 0;
+                        y: -8px;
+                        icon: @image-url("icons/list-plus.svg");
+                        text: Recap.save-label;
+                        enabled: Recap.can-save;
+                        clicked => { Recap.save(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    tiles := GridLayout {
+                        property <int> cols: max(2, floor((scroll.w + 12px) / 162px));
+                        property <length> cell: (scroll.w - (cols - 1) * 12px) / cols;
+                        spacing: 12px;
+                        for t[i] in Recap.tiles: Panel {
+                            // pierwszy kafel zajmuje dwie kolumny
+                            property <int> at: i == 0 ? 0 : i + 1;
+                            row: floor(self.at / tiles.cols);
+                            col: mod(self.at, tiles.cols);
+                            colspan: i == 0 ? 2 : 1;
+                            width: i == 0 ? 2 * tiles.cell + 12px : tiles.cell;
+                            VerticalLayout {
+                                alignment: start;
+                                padding: 17px;
+                                spacing: 4px;
+                                Text {
+                                    text: t.value;
+                                    font-size: i == 0 ? 44px : t.small ? 20px : 30px;
+                                    font-weight: Theme.fw-bold;
+                                    color: Theme.text-primary;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: t.label;
+                                    font-size: 13px;
+                                    color: Theme.text-muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+                // auto-fit z minmax(280px, 1fr): dwie karty obok siebie albo jedna pod drugą
+                columns := GridLayout {
+                    property <bool> two: scroll.w >= 572px;
+                    property <length> cell: two ? (scroll.w - 12px) / 2 : scroll.w;
+                    spacing: 12px;
+                    RecapList {
+                        row: 0;
+                        col: 0;
+                        width: columns.cell;
+                        title: Tr.get("recapTopArtists", Tr.rev);
+                        rows: Recap.artists;
+                    }
+                    RecapList {
+                        row: columns.two ? 0 : 1;
+                        col: columns.two ? 1 : 0;
+                        width: columns.cell;
+                        title: Tr.get("recapTopTracks", Tr.rev);
+                        rows: Recap.tracks;
+                        track: true;
+                        clicked(i) => { Recap.play(i); }
+                    }
+                }
+                Panel {
+                    VerticalLayout {
+                        padding: 17px;
+                        PanelTitle { text: Tr.get("recapHours", Tr.rev); }
+                        Rectangle { height: 12px; }
+                        HourChart { }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component RecapBanner inherits Rectangle {
+    height: 14px + max(30px, main.preferred-height) + 14px + 2px;
+    border-radius: 16px * Theme.round;
+    background: @linear-gradient(110deg, Theme.fade(Theme.accent-1, 0.26) 0%, Theme.ink-a(0.04) 70%);
+    border-width: 1px;
+    border-color: Theme.ink-a(0.08);
+    main-ta := TouchArea {
+        x: 59px;
+        width: open.x - 14px - self.x;
+        mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: Recap.banner-title + ", " + Recap.banner-sub;
+        accessible-action-default => { Nav.go("recap"); }
+        clicked => { Nav.go("recap"); }
+    }
+    Icon {
+        x: 17px;
+        y: (parent.height - self.height) / 2;
+        size: 28px;
+        source: @image-url("icons/chart-column.svg");
+        colorize: Theme.accent-1;
+    }
+    main := VerticalLayout {
+        x: 59px;
+        width: main-ta.width;
+        height: self.preferred-height;
+        y: (parent.height - self.height) / 2;
+        spacing: 2px;
+        Text {
+            text: Recap.banner-title;
+            font-size: 18px;
+            font-weight: 700;
+            color: Theme.text-primary;
+            overflow: elide;
+        }
+        Text {
+            text: Recap.banner-sub;
+            font-size: 13px;
+            color: Theme.text-muted;
+            overflow: elide;
+        }
+    }
+    open := Rectangle {
+        x: hide.x - 14px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: open-label.preferred-width + 28px;
+        height: Theme.lh(13.33px) + 16px;
+        border-radius: Theme.pill == 999px ? self.height / 2 : Theme.pill;
+        background: Theme.accent-fill;
+        open-label := Text {
+            text: Tr.get("recapBannerOpen", Tr.rev);
+            font-size: 13.33px;
+            font-weight: Theme.fw-semi;
+            color: #ffffff;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: open-label.text;
+            accessible-action-default => { Nav.go("recap"); }
+            clicked => { Nav.go("recap"); }
+        }
+    }
+    hide := Rectangle {
+        x: parent.width - 17px - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 30px;
+        height: 30px;
+        Icon {
+            size: 16px;
+            source: @image-url("icons/x.svg");
+            colorize: hide-ta.has-hover ? Theme.text-primary : Theme.text-muted;
+        }
+        hide-ta := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("recapBannerHide", Tr.rev);
+            accessible-action-default => { Recap.hide-banner(); }
+            clicked => { Recap.hide-banner(); }
+        }
+    }
+}

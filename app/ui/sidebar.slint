@@ -189,18 +189,13 @@ component NavItem inherits Rectangle {
     }
 }
 
-export component Sidebar inherits Rectangle {
+component SideBody inherits Rectangle {
+    // wysokość wszystkiego łącznie z pełną listą playlist
+    out property <length> need: pls.y + pls.viewport-height + 8px + bottom.height + (skin == "pixel" ? 8px : 16px);
     out property <TourRect> home-rect: { x: home.absolute-position.x, y: home.absolute-position.y, w: home.width, h: home.height };
     out property <TourRect> lib-rect: { x: lib.absolute-position.x, y: lib.absolute-position.y, w: lib.width, h: lib.height };
     out property <TourRect> plug-rect: { x: plug.absolute-position.x, y: plug.absolute-position.y, w: plug.width, h: plug.height };
     property <string> skin: Theme.skin;
-    property <bool> plain: skin == "" && Theme.glass == 0;
-    // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; skórki mają płaskie --bar, pixel wklęsłe --bg
-    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "pixel" ? Theme.bg
-        : skin != "" ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
-    drop-shadow-offset-x: plain ? 4px : 0;
-    drop-shadow-blur: plain ? 24px : 0;
-    drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
     // pixel: ściana 2 px i padding 12/6/6 (pasek stoi 4 px od krawędzi okna)
     property <length> pad-x: skin == "pixel" ? 8px : 16px;
     property <length> pad-top: skin == "coral" ? 8px : skin == "pixel" ? 14px : 28px;
@@ -243,13 +238,13 @@ export component Sidebar inherits Rectangle {
             padding-bottom: 4px;
             NavItem {
                 opacity: Nav.can-back ? 1 : 0;
-                icon: @image-url("icons/chevron-left.svg");
+                icon: Theme.chev-back;
                 label: Tr.get("back", Tr.rev);
                 muted: true;
                 clicked => { if Nav.can-back { Nav.go("back"); } }
             }
             if Nav.forward-depth > 0: NavItem {
-                icon: @image-url("icons/chevron-right.svg");
+                icon: Theme.chev-next;
                 label: "";
                 muted: true;
                 pad-left: 12px;
@@ -263,7 +258,7 @@ export component Sidebar inherits Rectangle {
                 horizontal-stretch: 1;
                 // is-placeholder: visibility hidden, miejsce zostaje
                 opacity: Nav.can-back ? 1 : 0;
-                icon: @image-url("icons/chevron-left.svg");
+                icon: Theme.chev-back;
                 label: Tr.get("back", Tr.rev);
                 muted: true;
                 clicked => { if Nav.can-back { Nav.go("back"); } }
@@ -271,7 +266,7 @@ export component Sidebar inherits Rectangle {
             if Nav.forward-depth > 0: NavItem {
                 horizontal-stretch: 0;
                 width: 22px + 24px + 2px;
-                icon: @image-url("icons/chevron-right.svg");
+                icon: Theme.chev-next;
                 label: "";
                 muted: true;
                 pad-left: 12px;
@@ -448,4 +443,28 @@ export component Sidebar inherits Rectangle {
         background: skin == "" ? Theme.ink-a(0.07) : Theme.line;
     }
     if skin == "pixel": Wall { shade: true; }
+}
+
+export component Sidebar inherits Rectangle {
+    out property <TourRect> home-rect: body.home-rect;
+    out property <TourRect> lib-rect: body.lib-rect;
+    out property <TourRect> plug-rect: body.plug-rect;
+    property <string> skin: Theme.skin;
+    property <bool> plain: skin == "" && Theme.glass == 0;
+    // przezroczyste okno: --bar z kryciem 0,6 · --glass-fill; skórki mają płaskie --bar, pixel wklęsłe --bg
+    background: Theme.glass > 0 ? Theme.bar.with-alpha(Theme.glass * 0.6) : skin == "pixel" ? Theme.bg
+        : skin != "" ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.97) 0%, Theme.bg.with-alpha(0.99) 100%);
+    drop-shadow-offset-x: plain ? 4px : 0;
+    drop-shadow-blur: plain ? 24px : 0;
+    drop-shadow-color: #000000.with-alpha(plain ? 0.3 * Theme.shade : 0);
+
+    // sidebar.css max-height 660: w niskim oknie przewija się cały pasek, inaczej menu nachodzi na dolne przyciski
+    Flickable {
+        mouse-drag-pan-enabled: false;
+        viewport-height: body.height;
+        body := SideBody {
+            width: root.width;
+            height: root.height + Theme.titlebar-h > 660px ? root.height : max(root.height, self.need);
+        }
+    }
 }

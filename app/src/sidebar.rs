@@ -264,7 +264,9 @@ pub fn render(w: &AppWindow) {
         }
     }
     let pls = w.global::<Pls>();
-    pls.set_authed(zp::innertube::signed_in_native());
+    let authed = zp::innertube::signed_in_native();
+    pls.set_authed(authed);
+    w.global::<Nav>().set_authed(authed);
     pls.set_rows(ModelRc::new(VecModel::from(rows)));
     pls.set_n(n);
     pls.set_px(px);

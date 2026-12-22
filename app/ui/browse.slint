@@ -4,17 +4,22 @@ import { Tr } from "shell.slint";
 import { Card, Shelf, Icon, Appear, Ease, ShelfView, CardView, PageScroll, PlayPill, ActionPill, Shimmer, RoundShimmer, EmptyState, Chip, Song, SongRow } from "feed.slint";
 import { SkinButton } from "skin.slint";
 import { TrackCtx } from "menu.slint";
+import { ResultItem } from "results.slint";
+import { ListShelf } from "explore.slint";
 
 export struct BrowseRow {
     start: int,
     cards: [Card],
 }
 
-// półka karuzeli albo siatka (layout „grid”): siatka dostaje karty już w wierszach z Rusta
+// półka karuzeli, siatka (layout „grid”, karty już w wierszach z Rusta) albo lista (kolumny po cztery utwory)
 export struct Section {
     grid: bool,
+    list: bool,
     shelf: Shelf,
     rows: [BrowseRow],
+    songs: [ResultItem],
+    cols: int,
 }
 
 export global Browse {
@@ -37,6 +42,7 @@ export global Browse {
     in property <bool> channel;
     in property <bool> subscribed;
     in property <bool> busy;
+    in property <bool> pinned;
     in property <bool> concerts;
     in property <string> top-title;
     in property <bool> show-all;
@@ -47,6 +53,8 @@ export global Browse {
     callback play(string);
     callback subscribe();
     callback concert();
+    callback pin();
+    callback radio-many();
     callback copy-link();
     callback all-songs();
     callback open-top(int, bool);
@@ -235,9 +243,11 @@ component ArtistHero inherits Rectangle {
             property <length> w0: Browse.can-play ? b0.width : 0;
             property <length> w1: Browse.can-play ? b1.width : 0;
             property <length> w2: Browse.can-play && Browse.radio ? b2.width : 0;
-            property <length> w3: Browse.channel ? b3.width : 0;
-            property <length> w4: Browse.concerts ? b4.width : 0;
-            property <length> w5: b5.width;
+            property <length> w3: Browse.radio ? 44px : 0;
+            property <length> w4: Browse.channel ? b3.width : 0;
+            property <length> w5: 44px;
+            property <length> w6: Browse.concerts ? b4.width : 0;
+            property <length> w7: b5.width;
             // kolejne przyciski: x i numer wiersza; ukryty ma szerokość 0 i nie dokłada odstępu
             property <length> e0: w0;
             property <length> x1: e0 == 0 ? 0 : e0 + g + w1 <= self.width ? e0 + g : 0;
@@ -254,7 +264,13 @@ component ArtistHero inherits Rectangle {
             property <length> e4: w4 == 0 ? e3 : x4 + w4;
             property <length> x5: e4 == 0 ? 0 : e4 + g + w5 <= self.width ? e4 + g : 0;
             property <int> r5: r4 + (w5 > 0 && e4 > 0 && x5 == 0 ? 1 : 0);
-            height: 4px + (r5 + 1) * 44px + r5 * g;
+            property <length> e5: w5 == 0 ? e4 : x5 + w5;
+            property <length> x6: e5 == 0 ? 0 : e5 + g + w6 <= self.width ? e5 + g : 0;
+            property <int> r6: r5 + (w6 > 0 && e5 > 0 && x6 == 0 ? 1 : 0);
+            property <length> e6: w6 == 0 ? e5 : x6 + w6;
+            property <length> x7: e6 == 0 ? 0 : e6 + g + w7 <= self.width ? e6 + g : 0;
+            property <int> r7: r6 + (w7 > 0 && e6 > 0 && x7 == 0 ? 1 : 0);
+            height: 4px + (r7 + 1) * 44px + r7 * g;
             b0 := PlayPill {
                 visible: Browse.can-play;
                 x: 0;
@@ -278,27 +294,42 @@ component ArtistHero inherits Rectangle {
                 text: Tr.get("artistRadio", Tr.rev);
                 clicked => { Browse.play("radio"); }
             }
-            // shortcut: „Radio z kilku wykonawców” i przypinanie (PinButton) czekają na okno wyboru i półkę przypiętych
+            many := ActionPill {
+                visible: Browse.radio;
+                x: parent.x3;
+                y: 4px + parent.r3 * (44px + parent.g);
+                icon: @image-url("icons/sliders-horizontal.svg");
+                tip: Tr.get("radioMany", Tr.rev);
+                clicked => { Browse.radio-many(); }
+            }
             b3 := ActionPill {
                 visible: Browse.channel;
-                x: parent.x3;
-                y: 4px + parent.r3 * (44px + parent.g) + (44px - self.height) / 2;
+                x: parent.x4;
+                y: 4px + parent.r4 * (44px + parent.g) + (44px - self.height) / 2;
                 icon: Browse.subscribed ? @image-url("icons/user-check.svg") : @image-url("icons/user-plus.svg");
                 text: Browse.subscribed ? Tr.get("subscribed", Tr.rev) : Tr.get("subscribe", Tr.rev);
                 saved: Browse.subscribed;
                 busy: Browse.busy;
                 clicked => { Browse.subscribe(); }
             }
+            pin := ActionPill {
+                x: parent.x5;
+                y: 4px + parent.r5 * (44px + parent.g);
+                icon: Browse.pinned ? @image-url("icons/pin-off.svg") : @image-url("icons/pin.svg");
+                tip: Tr.get(Browse.pinned ? "unpin" : "pin", Tr.rev);
+                clicked => { Browse.pin(); }
+            }
             b4 := ActionPill {
                 visible: Browse.concerts;
-                x: parent.x4;
-                y: 4px + parent.r4 * (44px + parent.g);
+                x: parent.x6;
+                y: 4px + parent.r6 * (44px + parent.g);
                 icon: @image-url("icons/ticket.svg");
+                tip: Tr.get("artistConcerts", Tr.rev);
                 clicked => { Browse.concert(); }
             }
             b5 := ActionPill {
-                x: parent.x5;
-                y: 4px + parent.r5 * (44px + parent.g);
+                x: parent.x7;
+                y: 4px + parent.r7 * (44px + parent.g);
                 icon: @image-url("icons/link.svg");
                 clicked => { Browse.copy-link(); }
             }
@@ -699,7 +730,20 @@ export component BrowseView inherits Rectangle {
         }
         if Browse.state == 1: VerticalLayout {
             for s[i] in Browse.sections: VerticalLayout {
-                if !s.grid: ShelfView {
+                if s.list: ListShelf {
+                    shelf: s.shelf;
+                    rows: s.songs;
+                    cols: s.cols;
+                    index: i;
+                    gutter: scroll.gutter;
+                    vw: root.vw;
+                    layout(i, cols, thumb) => { Browse.layout(i, cols, thumb); }
+                    page(i, d) => { Browse.page(i, d); }
+                    open(i, j, play) => { Browse.open(i, j, play); }
+                    menu(i, j, x, y) => { TrackCtx.open("browse", i, j, x, y); }
+                    more-of(i) => { Browse.more-of(i); }
+                }
+                if !s.grid && !s.list: ShelfView {
                     can-hide: false;
                     shelf: s.shelf;
                     index: i;
