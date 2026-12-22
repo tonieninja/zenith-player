@@ -364,17 +364,22 @@ fn track_event(p: &serde_json::Value) {
             if kind == "ready" && on {
                 headless::reopen();
             } else if on {
-                failed(&p["vc"]);
+                failed(p);
             }
         }
     }
     paint();
 }
 
-fn failed(vc: &serde_json::Value) {
+fn failed(event: &serde_json::Value) {
     use crate::toast::{push, push_action, Tone};
+    let vc = &event["vc"];
     let (Some(arch), Some(url)) = (vc["arch"].as_str(), vc["url"].as_str()) else {
-        push(&tr("karaokeFailed"), Tone::Error);
+        let why = match event["maxMin"].as_u64() {
+            Some(min) => tr("karaokeTooLong").replace("{min}", &min.to_string()),
+            None => tr("karaokeFailed"),
+        };
+        push(&why, Tone::Error);
         return;
     };
     let url = url.to_string();

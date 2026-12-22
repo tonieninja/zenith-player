@@ -425,8 +425,9 @@ mod imp {
 
     /// Warstwa na prostokącie okładki, z zaokrąglonymi rogami; skala idzie przez kompozytor, bez ponownego dekodowania.
     pub fn place() {
-        let Some((pw, ph, k)) = frame_size() else { return };
+        let (Some((pw, ph, k)), Some(w)) = (frame_size(), window()) else { return };
         let [x, y, _, _, r] = ST.with(|s| s.borrow().area);
+        let left = crate::layers::flip_x(w.window(), x * k, pw as f32);
         let shown = ST.with(|s| s.borrow().shown);
         V.with(|v| {
             let mut v = v.borrow_mut();
@@ -439,7 +440,7 @@ mod imp {
             // cover: klatka ma już proporcje okładki; contain: cała klatka na środku czarnego tła
             let s = if packed & CONTAIN != 0 { (pw / fw).min(ph / fh) } else { pw / fw };
             let _ = l.comp.scale_fixed(node, s);
-            let _ = node.place(x * k + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0);
+            let _ = node.place(left + (pw - fw * s) / 2.0, y * k + (ph - fh * s) / 2.0);
             let _ = l.comp.clip_round(node, fw, fh, r * k / s);
             // .player-view-cover-video.is-shown: obraz dopiero, gdy naprawdę gra
             let _ = node.set_opacity(if shown { 1.0 } else { 0.0 });

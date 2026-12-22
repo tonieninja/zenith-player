@@ -43,6 +43,7 @@ pub mod lyricsrc;
 pub mod lyricsview;
 pub mod marks;
 pub mod menu;
+pub mod notices;
 pub mod onboarding;
 pub mod playlists;
 pub mod cast;
@@ -56,6 +57,7 @@ pub mod user_plugins;
 pub mod video;
 pub mod own;
 pub mod paint;
+pub mod place;
 pub mod play;
 pub mod player;
 pub mod playerview;
@@ -73,11 +75,14 @@ pub mod skin;
 pub mod sound;
 pub mod suggest;
 pub mod taste;
+#[cfg(windows)]
+pub mod taskbar;
 pub mod theme;
 pub mod toast;
 pub mod tray;
 pub mod update;
 pub mod vocals;
+pub mod wave;
 
 /// Obrazy składane w Ruście (logo, poświaty) dla bieżącej skali ekranu.
 pub fn rescale(w: &ui::AppWindow) {
@@ -87,6 +92,4 @@ pub fn rescale(w: &ui::AppWindow) {
     explore::rescale(w);
 }
 
-pub mod ui {
-    slint::include_modules!();
-}
+pub use zenith_ui as ui;

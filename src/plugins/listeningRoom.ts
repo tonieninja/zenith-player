@@ -227,7 +227,7 @@ export async function refreshRoomPeerCount(): Promise<number> {
 export const listeningRoomPlugin: ZenithPlugin = {
   id: 'listening-room',
   name: 'Listening room',
-  description: 'A local room on this computer: share the code and listen in sync.',
+  description: 'Listen in sync with friends over the internet: create a room and send them the code.',
   defaultEnabled: false,
   extra: 'integrations',
   async onEnable() {

@@ -92,6 +92,7 @@ fn lift(w: &AppWindow) {
     let top = w.global::<Theme>().get_titlebar_h() + 12.0;
     let right = width - px(16.0) as f32;
     let rect = [(right - 300.0 * k).max(0.0) as usize, px(top), right as usize, px(top + nerd.get_h())];
+    let rect = crate::layers::flip_rect(w.window(), rect);
     copy::sync(w, 5, nerd.get_open().then_some(rect), 12.0 * w.global::<Theme>().get_round() * k);
 }
 

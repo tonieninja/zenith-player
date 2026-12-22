@@ -233,6 +233,7 @@ fn hit(
             _ => {}
         }
     }
+    let x = if i_slint_core::mirrored() { width - 1.0 - x } else { x };
     let (lx, ly) = (x / scale, y / scale);
     if ly >= a.bar_h {
         return HTCLIENT;

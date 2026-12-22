@@ -81,6 +81,8 @@ export global Theme {
     // .zenith-app.cinema: pełny ekran bez paska tytułu; idle chowa pasek odtwarzacza po 3 s bez ruchu
     in property <bool> cinema;
     in property <bool> idle;
+    // wysokość okna; przed pierwszym ustawieniem nic nie jest poza nim
+    in-out property <length> win-h: 100000px;
     out property <length> titlebar-h: cinema ? 0px : pixel ? 40px : 52px;
     out property <length> pill: fjord ? 4px : pixel ? 0px : 999px;
     // .titlebar-search: padding 8/4/5/3 px wokół pola 21 px, ramka 1 px (pixel bez ramki)

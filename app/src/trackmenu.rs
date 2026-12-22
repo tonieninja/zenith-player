@@ -235,6 +235,10 @@ fn open(w: &AppWindow, t: Value, src: &str, i: usize, anchor: [f32; 4]) {
 
 /// insertTrack: pusta kolejka nie ma „po bieżącym”, więc utwór po prostu zaczyna grać, bez komunikatu.
 fn enqueue(t: &Value, next: bool) {
+    if zp::together::propose(t) {
+        toast::push_for(&tr("togetherSent").replace("{title}", &s(t, "title")), Tone::Success, 2200);
+        return;
+    }
     let empty = headless::with_queue(|q, _| q.is_empty());
     headless::insert_track(t, next);
     crate::player::poke();

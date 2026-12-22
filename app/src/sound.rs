@@ -33,6 +33,11 @@ pub fn apply() {
         mono: flag("zenith_mono_audio", false),
         balance: f64::from(balance()) / 100.0,
     });
+    let pause = prefs::value("zenith_fade_pause_ms").and_then(|v| v.parse().ok()).unwrap_or(280);
+    na::zaudio_cmd(Cmd::Ramps {
+        pause: if crate::settings::plugin_on("fade-on-pause") { pause } else { 0 },
+        volume: crate::settings::plugin_on("smooth-volume"),
+    });
     na::zaudio_cmd(Cmd::SkipSilence {
         on: flag("zenith_skip_silence", false),
     });

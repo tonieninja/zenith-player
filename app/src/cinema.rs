@@ -228,7 +228,7 @@ mod strip {
         let right = ((vw * 0.95 + 4.0) * k) as usize;
         let clock = [right.saturating_sub((fs * 6.0 * k) as usize), 0, right.min(pw), ((vh * 0.024 + fs * 1.6) * k) as usize];
         (
-            [bar, clock],
+            [bar, crate::layers::flip_rect(w.window(), clock)],
             ((top * k), (vh - w.get_player_h()) * k),
         )
     }

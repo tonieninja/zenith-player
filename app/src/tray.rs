@@ -58,10 +58,20 @@ fn refresh(tray: &Tray) {
     }
 }
 
+/// Raz po pierwszym pokazaniu, także wtedy, gdy start z systemem schował okno do zasobnika.
+pub fn first_shown(w: &AppWindow) {
+    static DONE: std::sync::Once = std::sync::Once::new();
+    DONE.call_once(|| {
+        crate::appearance::after_show(w);
+        crate::place::after_show(w);
+    });
+}
+
 /// Okno z zasobnika: przywrócone, widoczne i na wierzchu.
 pub fn bring_up(w: &AppWindow) {
     let _ = w.show();
     w.window().set_minimized(false);
+    first_shown(w);
     #[cfg(windows)]
     crate::chrome::ensure(w);
     use i_slint_backend_winit::WinitWindowAccessor;

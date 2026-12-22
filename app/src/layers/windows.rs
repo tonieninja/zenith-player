@@ -114,16 +114,19 @@ impl Compositor {
         }
     }
 
-    /// Treść pod nakładkami (szyna tekstu) przycięta z prawej do `right` px okna albo do krawędzi z animacji `slide`.
-    pub fn clip_content(&self, right: f32, slide: Option<&IDCompositionAnimation>) -> Result<()> {
+    /// Treść pod nakładkami (szyna tekstu) przycięta od strony szuflady do `edge` px okna albo do krawędzi z `slide`.
+    pub fn clip_content(&self, edge: f32, slide: Option<&IDCompositionAnimation>) -> Result<()> {
         // SAFETY: jak w `group`
         unsafe {
             let clip: IDCompositionRectangleClip = self.dev.CreateRectangleClip()?;
             clip.SetLeft2(-1e6)?;
+            clip.SetRight2(1e6)?;
             clip.SetTop2(-1e6)?;
-            match slide {
-                Some(a) => clip.SetRight(a)?,
-                None => clip.SetRight2(right)?,
+            match (slide, i_slint_core::mirrored()) {
+                (Some(a), false) => clip.SetRight(a)?,
+                (Some(a), true) => clip.SetLeft(a)?,
+                (None, false) => clip.SetRight2(edge)?,
+                (None, true) => clip.SetLeft2(edge)?,
             }
             clip.SetBottom2(1e6)?;
             self.root.SetClip(&clip)

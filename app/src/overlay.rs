@@ -105,10 +105,43 @@ fn pos_key(kind: &str) -> String {
     format!("zenith_{}_pos", kind.replace('-', "_"))
 }
 
-fn saved_pos(kind: &str) -> Option<(i32, i32)> {
+// x, y i wysokość okna przy zapisie; starsze zapisy jej nie mają
+fn saved_pos(kind: &str) -> Option<(i32, i32, Option<i32>)> {
     let v = prefs::value(&pos_key(kind))?;
-    let (x, y) = v.split_once(',')?;
-    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+    let mut n = v.split(',').map(|n| n.trim().parse::<i32>().ok());
+    Some((n.next()??, n.next()??, n.next().flatten()))
+}
+
+/// O ile przesunąć okno w górę, gdy urosło o `grown`, żeby krawędź z ustawień została w miejscu.
+fn shift(align: Option<&str>, grown: i32) -> i32 {
+    match align {
+        Some("top") => 0,
+        Some("center") => grown / 2,
+        _ => grown,
+    }
+}
+
+fn hold_edge(w: &slint::Window, grown: i32) {
+    let up = shift(prefs::value("zenith_overlay_align").as_deref(), grown);
+    if up != 0 {
+        let p = w.position();
+        w.set_position(slint::PhysicalPosition::new(p.x, p.y - up));
+    }
+}
+
+/// Dłuższy wiersz podwyższa nakładkę; bez tego zawsze rosłaby w dół, pod pasek zadań.
+fn keep_edge(w: &LyricsWindow, saved: Option<i32>) {
+    use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
+    let height = std::cell::Cell::new(w.window().size().height as i32);
+    if let Some(h) = saved {
+        hold_edge(w.window(), height.get() - h);
+    }
+    w.window().on_winit_window_event(move |win, ev| {
+        if let winit::event::WindowEvent::Resized(s) = ev {
+            hold_edge(win, s.height as i32 - height.replace(s.height as i32));
+        }
+        EventResult::Propagate
+    });
 }
 
 fn open(kind: &'static str) {
@@ -148,7 +181,8 @@ fn open(kind: &'static str) {
     });
     let (dw, dh) = if second(kind) { (960.0, 360.0) } else { (640.0, 160.0) };
     w.window().set_size(slint::LogicalSize::new(dw, dh));
-    if let Some((x, y)) = saved_pos(kind) {
+    let saved = saved_pos(kind);
+    if let Some((x, y, _)) = saved {
         w.window().set_position(slint::PhysicalPosition::new(x, y));
     }
     if let Err(e) = w.show() {
@@ -156,6 +190,9 @@ fn open(kind: &'static str) {
         return;
     }
     place(kind, &w);
+    if !second(kind) {
+        keep_edge(&w, saved.and_then(|s| s.2));
+    }
     #[cfg(windows)]
     see_through(&w);
     OPEN.with(|o| o.borrow_mut().push((kind, w)));
@@ -253,7 +290,7 @@ fn see_through(w: &LyricsWindow) {
 
 fn remember_pos(kind: &str, w: &LyricsWindow) {
     let p = w.window().position();
-    let v = format!("{},{}", p.x, p.y);
+    let v = format!("{},{},{}", p.x, p.y, w.window().size().height);
     if prefs::value(&pos_key(kind)).as_deref() != Some(v.as_str()) {
         prefs::put(&pos_key(kind), &v);
     }
@@ -388,6 +425,13 @@ fn fill_step(lines: &MiniLines, t: f64, rate: f64) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_growing_overlay_keeps_the_chosen_edge() {
+        use super::shift;
+        assert_eq!((shift(Some("top"), 40), shift(Some("center"), 40)), (0, 20));
+        assert_eq!((shift(Some("bottom"), 40), shift(None, -40)), (40, -40));
+    }
+
     #[test]
     fn long_lines_shrink_like_line_scale() {
         assert_eq!(super::line_scale("short"), 1.0);

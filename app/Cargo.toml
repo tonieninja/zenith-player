@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06", "system-tray", "unstable-fontique-012"] }
+zenith-ui = { path = "ui" }
 raw-window-handle = "0.6"
 # ta sama wersja, którą Slint rysuje SVG, więc nic nowego się nie kompiluje
 resvg = { version = "=0.49.0", default-features = false }
@@ -33,15 +34,12 @@ wry = { version = "=0.58.2", default-features = false, features = ["os-webview"]
 # dialog-gtk: okna wyboru plików i folderów na Linuksie (rfd wymaga jednego backendu)
 zenith-player = { path = "../src-tauri", default-features = false, features = ["dialog-gtk"] }
 
-[build-dependencies]
-slint-build = "=1.19.1"
-
 [target.'cfg(target_os = "linux")'.dependencies]
 # okno logowania: webkit2gtk potrzebuje okna i pętli GTK, a winit Slinta ich nie ma
 gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_DirectComposition", "Win32_Graphics_Dwm", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Media_MediaFoundation", "Win32_Storage_EnhancedStorage", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_Xps", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 # pasy zamiast bufora wielkości okna, vendor/PATCHES.md
@@ -59,6 +57,10 @@ tauri-plugin-http = { path = "../src-tauri/vendor/tauri-plugin-http" }
 [lints.clippy]
 # każdy blok unsafe ma komentarz SAFETY z warunkiem, który go chroni (#76)
 undocumented_unsafe_blocks = "warn"
+
+# sam wygenerowany kod; bez informacji debugowania kompilacja bierze mniej pamięci i dysku
+[profile.dev.package.zenith-ui]
+debug = false
 
 [profile.release]
 lto = "thin"

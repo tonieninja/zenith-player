@@ -17,7 +17,7 @@ fade-on-pause	Fade on pause	Smooth volume fade when pausing and a gentle fade-in
 global-hotkeys	Global hotkeys	Play/pause, next, previous, volume, like, dislike and recognize a song from any app. Every combo can be changed.	!isLinuxDesktop()			
 keyboard-shortcuts	Keyboard shortcuts	Playback, search, pages and the queue from the keyboard. Every shortcut can be changed or turned off, and ? shows the whole list.	true	true		
 play-history	Listening history	Saves what you play, only on this computer. The Recap and your recommendations are built from it.	true			
-listening-room	Listening room	A local room on this computer: share the code and listen in sync.	false		integrations	
+listening-room	Listening room	Listen in sync with friends over the internet: create a room and send them the code.	false		integrations	
 loudness-normalization	Loudness Normalization	Evens out volume between tracks: every song plays at the level you pick, and the loud one also brings quiet songs up.	true			
 lastfm-scrobbler	Last.fm scrobbler	Scrobbles what you listen to to your Last.fm profile and shows "now playing" there.	false			
 listenbrainz-scrobbler	ListenBrainz	Sends what you listen to to your ListenBrainz profile.	false			

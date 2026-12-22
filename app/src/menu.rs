@@ -67,7 +67,8 @@ pub fn install(w: &AppWindow) {
         };
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
-                CURSOR.set((position.x, position.y));
+                let x = crate::layers::flip_x(w.window(), position.x as f32, 1.0);
+                CURSOR.set((x.into(), position.y));
                 crate::cinema::moved(&w, (position.y / f64::from(win.scale_factor())) as f32);
             }
             WindowEvent::KeyboardInput { .. } => crate::cinema::wake(&w),
@@ -94,6 +95,7 @@ pub fn install(w: &AppWindow) {
                 close(&w);
                 crate::cinema::resized(&w);
             }
+            WindowEvent::Focused(false) => crate::notices::focus_lost(),
             WindowEvent::ThemeChanged(t) => {
                 crate::appearance::system_theme(*t == winit::window::Theme::Light)
             }
@@ -390,7 +392,7 @@ mod mirror {
         }
         let group = comp.overlay().ok()?;
         group.set_opacity(0.0).ok()?;
-        let rect = [x0, y0, x1, y1];
+        let rect = crate::layers::flip_rect(w.window(), [x0, y0, x1, y1]);
         i_slint_backend_winit::mirror(ID, owner.0 as isize, Some(rect));
         w.window().request_redraw();
         Some(Layers {
@@ -428,11 +430,12 @@ mod mirror {
             };
             // lista otwarta w górę przylega do dolnej krawędzi kopiowanego prostokąta
             let oy = if l.drop_up { rh - ph } else { 0 };
+            let ox = if i_slint_core::mirrored() { rw - pw } else { 0 };
             let mut body: Vec<u32> = (oy..oy + ph)
-                .flat_map(|y| px[y * rw..y * rw + pw].iter().copied())
+                .flat_map(|y| px[y * rw + ox..y * rw + ox + pw].iter().copied())
                 .collect();
             round_corners(&mut body, pw, ph, radius);
-            let (x, y) = (l.rect[0] as f32, (l.rect[1] + oy) as f32);
+            let (x, y) = ((l.rect[0] + ox) as f32, (l.rect[1] + oy) as f32);
             let (bw, bh) = (pw as i32, ph as i32);
             let res = (|| {
                 if l.size == (pw, ph) {

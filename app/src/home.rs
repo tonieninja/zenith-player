@@ -9,7 +9,7 @@ use std::rc::Rc;
 use zenith_player_lib::{self as zp, cover_cache, innertube, prefs};
 
 // YTM zmienia nazwę tej półki; samo „składanki” złapałoby też „Składanki dla Ciebie”
-const QUICK_PICK_TITLES: [&str; 13] = [
+const QUICK_PICK_TITLES: [&str; 26] = [
     "quick picks",
     "song mixes",
     "szybki wybór",
@@ -23,6 +23,19 @@ const QUICK_PICK_TITLES: [&str; 13] = [
     "scelte rapide",
     "mixes de músicas",
     "escolhas rápidas",
+    "曲のミックス",
+    "노래 믹스",
+    "歌曲合辑",
+    "歌曲合輯",
+    "tuyển tập bài hát",
+    "गानों के मिक्स",
+    "mix lagu",
+    "миксы из треков",
+    "мікси з пісень",
+    "มิกซ์เพลง",
+    "şarkı mix'leri",
+    "mixen voor nummer",
+    "ميكسات الأغاني",
 ];
 const QUICK_PICKS_SHELF: &str = "quick-picks";
 const HIDDEN_KEY: &str = "zenith_home_hidden";
@@ -283,7 +296,7 @@ pub fn load() {
             }
             match page {
                 Ok(p) => {
-                    let (sections, quick) = split_quick_picks(dedupe(
+                    let (mut sections, quick) = split_quick_picks(dedupe(
                         p["sections"].as_array().cloned().unwrap_or_default(),
                     ));
                     let next = p["next"]
@@ -291,7 +304,15 @@ pub fn load() {
                         .map(|t| (t.to_string(), p["visitor"].as_str().map(str::to_string)));
                     let chips = chips_of(p["chips"].as_array().map_or(&[][..], Vec::as_slice));
                     save_snapshot(&sections, &quick, &chips);
+                    let wanted = crate::settings::plugin_on("discover");
+                    let ready = zp::discover_ready();
+                    if let (true, Some(Some(row))) = (wanted, &ready) {
+                        sections.insert(sections.len().min(2), row.clone());
+                    }
                     show(sections, quick, chips, next);
+                    if wanted && ready.is_none() {
+                        discover(gen);
+                    }
                 }
                 Err(e) => {
                     zp::diag::warn(format!("[native] home: {e}"));
@@ -299,6 +320,21 @@ pub fn load() {
                         with_window(|w| w.global::<Home>().set_state(2));
                     }
                 }
+            }
+        });
+    });
+}
+
+// na końcu, żeby wiersz policzony po kilku sekundach nie przesunął tego, na co ktoś patrzy
+fn discover(gen: u64) {
+    zp::rt::spawn(async move {
+        let Some(row) = zp::discover_section().await else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if STATE.with(|s| s.borrow().gen) == gen {
+                let next = STATE.with(|s| s.borrow().next.clone());
+                append(vec![row], next);
             }
         });
     });

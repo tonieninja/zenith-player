@@ -64,7 +64,5 @@ pub fn set_focused(v: bool) {
 
 pub fn start(on_event: Handler) {
     host::install(ID, Box::new(SlintUi { on_event }));
-    // przed pierwszym klientem HTTP, bo każdy bierze proxy tylko przy powstaniu
-    zenith_player_lib::proxy_init(ID);
     zenith_player_lib::start_engine();
 }

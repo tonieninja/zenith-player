@@ -1,4 +1,5 @@
 // Szuflada kolejki (QueueDrawer.tsx i useQueueActions.ts): wiersze z kolejki silnika, zmiany przez edit_queue.
+pub(crate) use crate::ago::tracks_label;
 use crate::covers::{self, Size};
 use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, MenuItem, Now, QRow, Queue};
@@ -154,16 +155,6 @@ fn drop_rows(len: usize, index: usize, gone: &BTreeSet<usize>) -> (usize, bool, 
         gone.contains(&index),
         before < left,
     )
-}
-
-/// tracksLabel z utils/playlists.ts (polska odmiana „utwory/utworów”).
-pub fn tracks_label(n: usize) -> String {
-    if n == 1 {
-        return tr("pmTracksOne");
-    }
-    let tens = n % 100;
-    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&tens);
-    tr(if few { "pmTracksFew" } else { "pmTracks" }).replace("{n}", &n.to_string())
 }
 
 /// fmtTotal: zaokrąglona całość, bo osobno zaokrąglona reszta z godziny dawała „1 h 60 min”.
@@ -904,121 +895,9 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
     });
 }
 
-/// Intl.DateTimeFormat(lang, { dateStyle: 'long' }) dla języków aplikacji; `m` od 1.
-fn long_date(lang: &str, y: i32, m: u32, d: u32) -> String {
-    const EN: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
-    const PL: [&str; 12] = [
-        "stycznia",
-        "lutego",
-        "marca",
-        "kwietnia",
-        "maja",
-        "czerwca",
-        "lipca",
-        "sierpnia",
-        "września",
-        "października",
-        "listopada",
-        "grudnia",
-    ];
-    const DE: [&str; 12] = [
-        "Januar",
-        "Februar",
-        "März",
-        "April",
-        "Mai",
-        "Juni",
-        "Juli",
-        "August",
-        "September",
-        "Oktober",
-        "November",
-        "Dezember",
-    ];
-    const FR: [&str; 12] = [
-        "janvier",
-        "février",
-        "mars",
-        "avril",
-        "mai",
-        "juin",
-        "juillet",
-        "août",
-        "septembre",
-        "octobre",
-        "novembre",
-        "décembre",
-    ];
-    const IT: [&str; 12] = [
-        "gennaio",
-        "febbraio",
-        "marzo",
-        "aprile",
-        "maggio",
-        "giugno",
-        "luglio",
-        "agosto",
-        "settembre",
-        "ottobre",
-        "novembre",
-        "dicembre",
-    ];
-    const ES: [&str; 12] = [
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ];
-    const PT: [&str; 12] = [
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ];
-    let i = (m.clamp(1, 12) - 1) as usize;
-    match lang {
-        "pl" => format!("{d} {} {y}", PL[i]),
-        "de" => format!("{d}. {} {y}", DE[i]),
-        "fr" => format!("{d} {} {y}", FR[i]),
-        "it" => format!("{d} {} {y}", IT[i]),
-        "es" => format!("{d} de {} de {y}", ES[i]),
-        "pt-BR" => format!("{d} de {} de {y}", PT[i]),
-        _ => format!("{} {d}, {y}", EN[i]),
-    }
-}
-
 fn save() {
     let date = zp::today_local()
-        .map(|(y, m, d)| long_date(&zp::innertube::native_lang(), y, m, d))
+        .map(|(y, m, d)| crate::ago::long_date(&zp::innertube::native_lang(), y, m, d))
         .unwrap_or_default();
     let name = tr("queueSaveName").replace("{date}", &date);
     let tracks = headless::with_queue(|q, _| q.to_vec());
@@ -1299,7 +1178,11 @@ mod layers {
             if s.layers.as_ref().is_none_or(|l| l.size != size) {
                 s.layers = None;
                 let shade = w.global::<Theme>().get_shade();
-                let (sw, side, bw, below) = strips(size.0, size.1, k, shade);
+                let (sw, mut side, bw, mut below) = strips(size.0, size.1, k, shade);
+                if i_slint_core::mirrored() {
+                    side.chunks_mut(sw).for_each(<[u32]>::reverse);
+                    below.chunks_mut(bw).for_each(<[u32]>::reverse);
+                }
                 let pad = (SIGMA * 3.0 * k).ceil();
                 let group = comp.overlay()?;
                 let side = comp.layer(
@@ -1321,25 +1204,27 @@ mod layers {
             let l = s.layers.as_ref().expect("ustawione wyżej");
             let (left, top) = ((x * k).round(), (y * k).round());
             let off = (-SHADOW_X * k).round();
-            l.side.place(left - off - l.pad, top)?;
-            l.below.place(left, top + size.1 as f32)?;
+            let flip = |x: f32, width: f32| crate::layers::flip_x(w.window(), x, width);
+            let (side_w, below_w) = (l.pad + off, size.0 as f32 + l.pad - off);
+            l.side.place(flip(left - off - l.pad, side_w), top)?;
+            l.below.place(flip(left, below_w), top + size.1 as f32)?;
             // queueSlideIn: krawędź jedzie od prawego brzegu okna tą samą krzywą co szuflada w Slincie
             let from = left + size.0 as f32;
-            let ride = |to: f32| {
+            let ride = |to: f32, width: f32| {
                 comp.motion(&[Step {
                     at: 0.0,
                     secs: 0.28,
-                    from: from + to - left,
-                    to,
+                    from: flip(from + to - left, width),
+                    to: flip(to, width),
                     ease: Ease::Css(0.25, 1.0, 0.4, 1.2),
                 }])
             };
             if slide && fresh {
-                l.side.move_x(&ride(left - off - l.pad)?)?;
-                l.below.move_x(&ride(left)?)?;
-                comp.clip_content(left, Some(&ride(left)?))?;
+                l.side.move_x(&ride(left - off - l.pad, side_w)?)?;
+                l.below.move_x(&ride(left, below_w)?)?;
+                comp.clip_content(0.0, Some(&ride(left, 0.0)?))?;
             } else {
-                comp.clip_content(left, None)?;
+                comp.clip_content(flip(left, 0.0), None)?;
             }
             if fresh {
                 // backdrop rgba(0,0,0,.45) z fadeIn 0,2 s ease
@@ -1365,7 +1250,7 @@ mod layers {
             return;
         };
         let res = comp
-            .clip_content(1e6, None)
+            .clip_content(if i_slint_core::mirrored() { -1e6 } else { 1e6 }, None)
             .and_then(|_| comp.content_opacity(1.0))
             .and_then(|_| comp.commit());
         if let Err(e) = res {
@@ -1412,14 +1297,6 @@ mod tests {
         // same dołożone za bieżącym: układamy je
         let only = vec![t("x", false), t("n", true), t("m", true)];
         assert_eq!(sort_from(&only, 0), 0);
-    }
-
-    #[test]
-    fn long_date_like_intl() {
-        assert_eq!(long_date("en", 2026, 12, 19), "December 19, 2026");
-        assert_eq!(long_date("pl", 2026, 12, 19), "19 grudnia 2026");
-        assert_eq!(long_date("de", 2026, 3, 1), "1. März 2026");
-        assert_eq!(long_date("pt-BR", 2026, 1, 5), "5 de janeiro de 2026");
     }
 
     #[test]

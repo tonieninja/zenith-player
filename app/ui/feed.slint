@@ -364,7 +364,10 @@ export component ShelfView inherits Rectangle {
     ap := Appear { }
     opacity: ap.e;
     property <length> rise: (1 - ap.e) * 16px;
+    // półka poza oknem trzyma tylko miejsce: jej karty nie liczą się w każdej klatce
+    property <bool> near: self.absolute-position.y < Theme.win-h && self.absolute-position.y + self.height > 0;
     heading := VerticalLayout {
+        visible: root.near;
         x: root.gutter;
         y: root.rise + 22px + root.head-h - self.preferred-height;
         width: min(self.preferred-width, root.width - 2 * root.gutter - arrows.width - 10px);
@@ -453,6 +456,7 @@ export component ShelfView inherits Rectangle {
         }
     }
     track := HorizontalLayout {
+        visible: root.near;
         x: root.gutter - 10px;
         y: root.rise + 22px + root.head-h + 12px + 2px;
         height: self.preferred-height;
@@ -709,9 +713,15 @@ export component NowBars inherits Rectangle {
     in property <color> tint;
     width: 3 * 3px + 2 * 2px;
     height: 12px;
-    property <float> p: paused ? 0 : mod(animation-tick() / 900ms, 1);
+    property <float> p;
+    // słupek ma 12 px, więc przeskakuje o piksel najwyżej co ~27 ms; animation-tick odświeżałby okno 200 razy na sekundę
+    Timer {
+        interval: 33ms;
+        running: !root.paused;
+        triggered => { root.p = mod(root.p + 33 / 900, 1); }
+    }
     for k in 3: Rectangle {
-        property <float> q: mod(root.p + k / 3, 1);
+        property <float> q: root.paused ? mod(k / 3, 1) : mod(root.p + k / 3, 1);
         property <float> u: q < 0.5 ? 2 * q : 2 - 2 * q;
         property <float> s: 0.3 + 0.7 * (u < 0.5 ? 2 * u * u : 1 - pow(2 - 2 * u, 2) / 2);
         x: k * 5px;

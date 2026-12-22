@@ -22,15 +22,6 @@ pub(crate) const CATS: [&str; 13] = [
     "about",
     "plugins",
 ];
-const LANGS: [(&str, &str); 7] = [
-    ("en", "English"),
-    ("pl", "Polski"),
-    ("de", "Deutsch"),
-    ("es", "Español"),
-    ("fr", "Français"),
-    ("pt-BR", "Português (Brasil)"),
-    ("it", "Italiano"),
-];
 const GITHUB_REPO: &str = "tonieninja/zenith-player";
 const DISCORD_URL: &str = "https://discord.gg/b5raDnbFQY";
 const DONATE_URL: &str = "https://buymeacoffee.com/tonieninja";
@@ -314,6 +305,9 @@ fn set_plugin(id: &str, on: bool) {
         "zenith_plugins_enabled",
         &serde_json::Value::Object(all).to_string(),
     );
+    if id == crate::room::ID && !on {
+        crate::room::leave();
+    }
 }
 
 fn tr(key: &str) -> String {
@@ -477,7 +471,7 @@ pub fn start_local_api() {
     });
 }
 
-fn copy(text: &str, done: &str) -> bool {
+pub(crate) fn copy(text: &str, done: &str) -> bool {
     let ok = arboard::Clipboard::new()
         .and_then(|mut c| c.set_text(text.to_string()))
         .is_ok();
@@ -941,7 +935,8 @@ fn find(query: &str) -> HashMap<&'static str, bool> {
     INDEX.with(|i| {
         let mut i = i.borrow_mut();
         let index = i.get_or_insert_with(|| {
-            let texts: Vec<_> = LANGS.iter().map(|l| zp::i18n::texts(l.0)).collect();
+            // bieżący i angielski: wszystkie 20 naraz to 5 MB i zacięcie przy pierwszej literze
+            let texts = [zp::i18n::texts("en"), zp::i18n::current()];
             SETTINGS
                 .iter()
                 .map(|e| {
@@ -1155,8 +1150,7 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
     };
     Some(match id {
         "language" => (
-            LANGS
-                .iter()
+            zp::i18n::languages()
                 .map(|(c, n)| (c.to_string(), n.to_string()))
                 .collect(),
             zp::innertube::native_lang(),
@@ -1912,7 +1906,12 @@ fn applied(id: &str) {
         | "webhook"
         | "play-history"
         | "sponsorblock"
+        | "fade-on-pause"
+        | "smooth-volume"
         | "discord-rpc" => crate::sound::apply(),
+        "zenith-links" => crate::notices::register_links(),
+        "discover" => crate::home::load(),
+        "window-title" => crate::player::poke(),
         "autoplay" => {
             crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
         }
@@ -2001,11 +2000,17 @@ fn toggle(id: &str) {
     rerender();
 }
 
+/// Strona, od której układa się okno: arabski jest jedynym językiem pisanym od prawej.
+pub fn apply_side() {
+    i_slint_core::set_mirrored(zp::innertube::native_lang() == "ar");
+}
+
 fn choose(id: &str, value: &str) {
     match id {
         "language" => {
             prefs::put("zenith_lang", value);
             zp::i18n::reload();
+            apply_side();
             INDEX.with(|i| i.borrow_mut().take());
             with_window(|w| {
                 let t = w.global::<Tr>();
@@ -2146,7 +2151,7 @@ fn press(id: &str, which: i32) {
         keys = crate::keys::settings_press(w, id)
             || crate::hotkeys::settings_press(w, id, which)
             || crate::remote::press(w, id)
-            || crate::room::press(id)
+            || crate::room::press(id, which == 2)
             || crate::lyricsrc::press(id, which)
             || crate::vocals::press(id)
             || crate::colors::press(id, which)

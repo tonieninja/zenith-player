@@ -1,4 +1,5 @@
-// Panel „Wspólne słuchanie” jak RoomOptions.tsx; pokój i nadawanie stanu są w silniku (room.rs).
+// Panel „Słuchanie razem”: tworzenie pokoju, dołączanie kodem i lista gości; łączność jest w silniku (together.rs).
+use crate::toast::{self, Tone};
 use crate::ui::SetRow;
 use std::cell::RefCell;
 use zenith_player_lib as zp;
@@ -12,10 +13,9 @@ struct St {
 
 thread_local! {
     static ST: RefCell<St> = RefCell::default();
-    static POLL: slint::Timer = slint::Timer::default();
 }
 
-const ID: &str = "listening-room";
+pub const ID: &str = "listening-room";
 
 fn tr(key: &str) -> String {
     zp::i18n::current().get(key).to_string()
@@ -29,74 +29,60 @@ fn row(id: &str) -> SetRow {
     }
 }
 
-// liczba słuchaczy co 8 s, tylko gdy panel jest otwarty
-fn poll() {
-    POLL.with(|t| {
-        if !t.running() {
-            t.start(
-                slint::TimerMode::Repeated,
-                std::time::Duration::from_secs(8),
-                || {
-                    if zp::room_get_code().ok().flatten().is_none() || !crate::settings::is_open(ID) {
-                        POLL.with(slint::Timer::stop);
-                        return;
-                    }
-                    crate::settings::refresh();
-                },
-            );
-        }
-    });
-}
-
 pub fn rows() -> Vec<SetRow> {
-    let code = zp::room_get_code().ok().flatten();
     let mut rows = vec![SetRow {
-        desc: tr("roomWebRtcHint").into(),
+        desc: tr("togetherHint").into(),
         first: true,
         ..row("hint")
     }];
-    ST.with(|s| {
-        let s = s.borrow();
-        match &code {
-            Some(c) => {
-                poll();
-                rows.push(SetRow {
-                    kind: 3,
-                    name: format!("{}: {c}", tr("roomCode")).into(),
-                    desc: format!("{}: {}", tr("roomPeers"), zp::room_peer_count().unwrap_or(0)).into(),
-                    button: tr("roomLeave").into(),
-                    ..row("leave")
-                });
+    match zp::together::status() {
+        Some(s) => rows.push(SetRow {
+            kind: 3,
+            name: if s.host {
+                format!("{}: {}", tr("roomCode"), s.code)
+            } else {
+                tr("togetherWith").replace("{name}", &s.host_name)
             }
-            None => {
-                rows.push(SetRow {
-                    kind: 3,
-                    button: tr("roomCreate").into(),
-                    primary: true,
-                    disabled: s.busy,
-                    ..row("create")
-                });
-                rows.push(SetRow {
-                    kind: 5,
-                    value: s.input.as_str().into(),
-                    button: tr("roomJoinPlaceholder").into(),
-                    ..row("code")
-                });
-                rows.push(SetRow {
-                    kind: 3,
-                    button: tr("roomJoin").into(),
-                    disabled: s.busy,
-                    ..row("join")
-                });
+            .into(),
+            desc: match s.guests.is_empty() {
+                true if s.host => tr("togetherNobody"),
+                true => String::new(),
+                false => format!("{}: {}", tr("roomPeers"), s.guests.join(", ")),
             }
-        }
-        if !s.error.is_empty() {
+            .into(),
+            button: tr("handoffCopy").into(),
+            button_2: tr("roomLeave").into(),
+            ..row("live")
+        }),
+        None => ST.with(|s| {
+            let s = s.borrow();
             rows.push(SetRow {
-                desc: s.error.as_str().into(),
-                ..row("error")
+                kind: 3,
+                button: tr("roomCreate").into(),
+                primary: true,
+                disabled: s.busy,
+                ..row("create")
             });
-        }
-    });
+            rows.push(SetRow {
+                kind: 5,
+                value: s.input.as_str().into(),
+                button: tr("togetherCode").into(),
+                ..row("code")
+            });
+            rows.push(SetRow {
+                kind: 3,
+                button: tr("roomJoin").into(),
+                disabled: s.busy,
+                ..row("join")
+            });
+            if !s.error.is_empty() {
+                rows.push(SetRow {
+                    desc: s.error.as_str().into(),
+                    ..row("error")
+                });
+            }
+        }),
+    }
     if let Some(r) = rows.last_mut() {
         r.last = true;
     }
@@ -107,48 +93,71 @@ pub fn text(id: &str, value: &str) -> bool {
     if id != "listening-room:code" {
         return false;
     }
-    let v: String = value.trim().to_uppercase().chars().take(6).collect();
-    ST.with(|s| s.borrow_mut().input = v);
+    ST.with(|s| s.borrow_mut().input = value.trim().chars().take(120).collect());
     true
 }
 
-fn set_error(e: &str) {
-    ST.with(|s| s.borrow_mut().error = e.to_string());
+fn connect(task: impl std::future::Future<Output = Result<(), String>> + Send + 'static, failed: &'static str) {
+    ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.busy = true;
+        s.error.clear();
+    });
+    let task = zp::rt::spawn(task);
+    let _ = slint::spawn_local(async move {
+        let ok = matches!(task.await, Ok(Ok(())));
+        ST.with(|s| {
+            let mut s = s.borrow_mut();
+            s.busy = false;
+            s.error = if ok { String::new() } else { tr(failed) };
+        });
+        crate::settings::refresh();
+    });
 }
 
-pub fn press(id: &str) -> bool {
+pub fn press(id: &str, second: bool) -> bool {
     match id {
-        "listening-room:create" => {
-            ST.with(|s| {
-                let mut s = s.borrow_mut();
-                s.busy = true;
-                s.error.clear();
-            });
-            zp::rt::spawn(async {
-                let ok = zp::room_create().await.is_ok();
-                let _ = slint::invoke_from_event_loop(move || {
-                    ST.with(|s| s.borrow_mut().busy = false);
-                    if !ok {
-                        set_error(&tr("roomCreateFailed"));
-                    }
-                    crate::settings::refresh();
-                });
-            });
-        }
+        "listening-room:create" => connect(zp::together::create(), "roomCreateFailed"),
         "listening-room:join" | "listening-room:code" => {
             let code = ST.with(|s| s.borrow().input.clone());
-            let valid = code.len() == 6 && code.chars().all(|c| c.is_ascii_alphanumeric());
-            if valid && zp::room_join(code).unwrap_or(false) {
-                set_error("");
-            } else {
-                set_error(&tr("roomJoinFailed"));
+            connect(async move { zp::together::join(&code).await }, "roomJoinFailed");
+        }
+        "listening-room:live" if second => leave(),
+        "listening-room:live" => {
+            if let Some(s) = zp::together::status() {
+                crate::settings::copy(&s.code, "shareCardCopied");
             }
         }
-        "listening-room:leave" => match zp::room_leave() {
-            Ok(()) => set_error(""),
-            Err(e) => set_error(&crate::toast::error_text(&e)),
-        },
         _ => return false,
     }
     true
+}
+
+/// Także po wyłączeniu wtyczki: pokój bez panelu nie może grać dalej w tle.
+pub fn leave() {
+    let task = zp::rt::spawn(zp::together::leave());
+    let _ = slint::spawn_local(async move {
+        let _ = task.await;
+        crate::settings::refresh();
+    });
+}
+
+/// Zdarzenie „zenith-together” z silnika.
+pub fn on_event(p: &serde_json::Value) {
+    let say = |key: &str, tone| {
+        let text = |k: &str| p[k].as_str().unwrap_or("").to_string();
+        let msg = tr(key).replace("{name}", &text("name")).replace("{title}", &text("title"));
+        toast::push(&msg, tone);
+    };
+    match p["kind"].as_str().unwrap_or("") {
+        // dla gościa to pierwsza odpowiedź gospodarza, a panel i tak pokazuje, z kim słucha
+        "joined" if p["name"] != "" => say("togetherJoined", Tone::Success),
+        "left" => say("togetherLeft", Tone::Info),
+        "added" => say("togetherAdded", Tone::Info),
+        "ended" => say("togetherEnded", Tone::Info),
+        _ => {}
+    }
+    if crate::settings::is_open(ID) {
+        crate::settings::refresh();
+    }
 }

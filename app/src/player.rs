@@ -201,6 +201,8 @@ fn refresh(w: &AppWindow) -> Duration {
         }
         SHOWN.with(|s| *s.borrow_mut() = Shown { id, cover_url: url });
     }
+    let caption = crate::notices::title(&track);
+    set_if(w.get_caption() != caption.as_str(), || w.set_caption(caption.into()));
     crate::playerview::on_tick(w, &track);
     crate::lyricsview::on_tick(w, &track);
     crate::episode::on_tick(w, &track);
@@ -231,6 +233,7 @@ fn refresh(w: &AppWindow) -> Duration {
         now.set_duration(d as f32)
     });
     crate::marks::sync(w, track["id"].as_str().unwrap_or(""), d);
+    crate::wave::sync(w, &snap, d);
     let time = clock(t);
     set_if(now.get_time_text() != time.as_str(), || {
         now.set_time_text(time.into())
@@ -269,6 +272,9 @@ fn refresh(w: &AppWindow) -> Duration {
     set_if(now.get_loop_mode() != mode, || {
         now.set_loop_mode(mode.into())
     });
+    #[cfg(windows)]
+    crate::taskbar::tick(w, playing, t, d);
+    crate::place::tick(w);
     crate::mini::refresh(w);
     crate::overlay::refresh(w);
     crate::video::sync();

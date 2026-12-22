@@ -268,7 +268,7 @@ mod layers {
                 .fold(0.0, f32::max);
             let px = |v: f32| (v * k).round().max(0.0) as usize;
             (!s.order.is_empty() && bottom > 0.0)
-                .then(|| [px(x), px(y), px(x + wd), px(y + bottom)])
+                .then(|| crate::layers::flip_rect(w.window(), [px(x), px(y), px(x + wd), px(y + bottom)]))
         });
         let Some(rect) = rect else {
             return clear();

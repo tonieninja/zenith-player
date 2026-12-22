@@ -1077,34 +1077,18 @@ const MOODS: [(&str, &str); 12] = [
     ("workout", "Workout"),
 ];
 
-// nazwy chipów YTM różnią się od nazw kategorii o tych samych params (CHIP_ALIASES z api/ytm/home.ts)
-const CHIP_ALIASES: [(&str, &str); 26] = [
-    ("relax", "chill"),
-    ("relaks", "chill"),
-    ("na drogę", "commute"),
-    ("koncentracja", "focus"),
-    ("smutna", "sad"),
-    ("romans", "romance"),
-    ("power", "energize"),
-    ("entspannung", "chill"),
-    ("arbeitsweg", "commute"),
-    ("einschlafen", "sleep"),
-    ("desplazamientos diarios", "commute"),
-    ("sentirse bien", "feelgood"),
-    ("amor", "romance"),
-    ("détente", "chill"),
-    ("pour la route", "commute"),
-    ("energia pura", "energize"),
-    ("attività fisica", "workout"),
-    ("tragitto giornaliero", "commute"),
-    ("benessere", "feelgood"),
-    ("romantico", "romance"),
-    ("malinconico", "sad"),
-    ("riposo", "sleep"),
-    ("para treinar", "workout"),
-    ("para ouvir no trânsito", "commute"),
-    ("positividade", "feelgood"),
-    ("para dormir", "sleep"),
+// chip z Głównej ma w params stały numer (tu „wybrany” w base64), a jego nazwa zależy od języka konta
+const CHIP_MOODS: [(&str, &str); 10] = [
+    ("SgQIBxAD", "chill"),
+    ("SgQIBRAD", "sleep"),
+    ("SgQIChAD", "sad"),
+    ("SgQIDRAD", "romance"),
+    ("SgQICRAD", "energize"),
+    ("SgQICBAD", "feelgood"),
+    ("SgQIAxAD", "commute"),
+    ("SgQIDhAD", "party"),
+    ("SgQIBBAD", "workout"),
+    ("SgQIBhAD", "focus"),
 ];
 
 fn mood_label(id: &str, english: &str) -> String {
@@ -1118,13 +1102,9 @@ fn mood_label(id: &str, english: &str) -> String {
 }
 
 /// homeChipTargets: gość dostaje stronę kategorii, która ma więcej pozycji niż kanał chipu.
-pub fn chip_target(title: &str, params: &str, authed: bool) -> String {
-    let name = title.trim().to_lowercase();
-    let alias = CHIP_ALIASES.iter().find(|a| a.0 == name).map(|a| a.1);
-    let hit = MOODS.iter().find(|(id, en)| {
-        Some(*id) == alias || en.to_lowercase() == name || mood_label(id, en).to_lowercase() == name
-    });
-    match hit.and_then(|m| innertube::mood_browse_id(m.0)) {
+pub fn chip_target(params: &str, authed: bool) -> String {
+    let mood = CHIP_MOODS.iter().find(|m| params.contains(m.0));
+    match mood.and_then(|m| innertube::mood_browse_id(m.1)) {
         Some(id) if !authed => id,
         _ => format!("FEmusic_home::{params}"),
     }
@@ -1135,7 +1115,7 @@ fn show_chips(w: &AppWindow, browse_id: &str, title: &str) {
     let authed = innertube::native_signed_in();
     let mut chips: Vec<(String, String)> = crate::home::chips()
         .iter()
-        .map(|(t, p)| (t.clone(), chip_target(t, p, authed)))
+        .map(|(t, p)| (t.clone(), chip_target(p, authed)))
         .collect();
     if chips.is_empty() {
         chips = MOODS[..10]
@@ -1156,7 +1136,7 @@ fn show_chips(w: &AppWindow, browse_id: &str, title: &str) {
 
 /// Chip Głównej: strona nastroju jak loadMood(chip.id, chip.browseId, chip.title).
 pub fn open_chip(title: &str, params: &str) {
-    let id = chip_target(title, params, innertube::native_signed_in());
+    let id = chip_target(params, innertube::native_signed_in());
     crate::play::open_page(format!("mood:{id}"), Some(json!({ "title": title })));
 }
 
@@ -1396,9 +1376,13 @@ mod tests {
     #[test]
     fn guest_chips_open_the_category_page() {
         let chill = innertube::mood_browse_id("chill").unwrap();
-        assert_eq!(chip_target("Relax", "P", false), chill);
-        assert_eq!(chip_target("Relax", "P", true), "FEmusic_home::P");
-        assert_eq!(chip_target("Podcasts", "Q", false), "FEmusic_home::Q");
+        // prawdziwe params: „Podcasts” i „Relax” różnią się tylko tym, który numer ma stan 3
+        let podcasts = "ggNCSgQIDBADSgQIBxABSgQIBRABSgQIChAB";
+        let relax = "ggNCSgQIDBABSgQIBxADSgQIBRABSgQIChAB";
+        assert_eq!(chip_target(relax, false), chill);
+        assert_eq!(chip_target(relax, true), format!("FEmusic_home::{relax}"));
+        assert_eq!(chip_target(podcasts, false), format!("FEmusic_home::{podcasts}"));
+        assert!(CHIP_MOODS.iter().all(|m| innertube::mood_browse_id(m.1).is_some()));
     }
 
     #[test]

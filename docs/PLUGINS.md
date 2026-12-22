@@ -124,7 +124,7 @@ blocked artists, addresses and keys stay. An update keeps whatever you had.
 | -------------------- | ---------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | Voice ducking        | `duck-on-voice`  | no            | Lowers music volume when your microphone detects speech (Discord, calls).                                                     |
 | DualSense controller | `dualsense-pad`  | no            | Control Zenith with a DualSense: touchpad swipe (next/prev/play) + face buttons. The LED follows the cover art while playing. |
-| Listening room       | `listening-room` | no            | A room on this computer that keeps playback in sync; it doesn't connect to other computers yet.                               |
+| Listening room       | `listening-room` | no            | Friends hear the same song at the same second over the internet; share the room code.                                         |
 
 ## Built into the player
 

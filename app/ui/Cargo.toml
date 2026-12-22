@@ -1,0 +1,17 @@
+# osobno od okna: kod wygenerowany z .slint ma 33 MB i kompiluje się minutami, a zmienia się rzadziej niż Rust
+[package]
+name = "zenith-ui"
+version = "5.0.0"
+authors = ["tonieninja"]
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "accessibility", "renderer-software", "raw-window-handle-06", "system-tray", "unstable-fontique-012"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

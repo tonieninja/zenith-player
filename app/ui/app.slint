@@ -252,7 +252,8 @@ component TitleBar inherits Rectangle {
 }
 
 export component AppWindow inherits Window {
-    title: "Zenith";
+    in property <string> caption: "Zenith";
+    title: caption;
     no-frame: true;
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -280,7 +281,11 @@ export component AppWindow inherits Window {
     // materiał Windows za oknem prześwituje przez półprzezroczyste tło (theme.rs::glass_backdrop)
     background: Theme.glass > 0 ? transparent : Theme.bg-low;
     property <bool> icons: Nav.collapsed || self.width <= 768px;
-    init => { Nav.icons = self.icons; }
+    init => {
+        Nav.icons = self.icons;
+        Theme.win-h = self.height;
+    }
+    changed height => { Theme.win-h = self.height; }
     changed icons => { Nav.icons = self.icons; Brand.needed(); }
     changed sidebar-w => { Brand.needed(); }
     in property <length> sidebar-w: Theme.cinema ? 0px : icons ? 80px : clamp(self.width * 18%, 180px, 280px);

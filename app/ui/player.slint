@@ -46,6 +46,9 @@ export global Now {
     // .cast-btn.active: gra telewizor
     in property <bool> casting;
     // szerokość toru postępu w px: Rust przesuwa wypełnienie co jeden piksel, nie częściej
+    // fala utworu jako biała maska z src/wave.rs
+    in property <bool> has-wave;
+    in property <image> wave;
     in-out property <length> track-w;
     // drop-shadow aktywnego trybu: rozmyte ikony gotowe z Rusta (renderer nie ma filtrów)
     in property <image> glow-shuffle;
@@ -229,12 +232,34 @@ component Seek inherits Rectangle {
     Rectangle {
         y: (parent.height - self.height) / 2;
         // pixel: wklęsły tor 14 px z paddingiem 2 px, bez pogrubiania
-        height: skin == "pixel" ? 14px : lit ? 6px : 4px;
+        height: Now.has-wave ? 22px : skin == "pixel" ? 14px : lit ? 6px : 4px;
+        property <float> mark: Now.has-wave ? 1 : self.height / 4px;
         animate height { duration: Theme.dur(200ms); }
         border-radius: skin == "pixel" ? 0 : 2px;
-        background: skin == "pixel" ? Theme.bg : Theme.ink-a(lit ? 0.18 : 0.12);
-        if skin == "pixel": Bevel { sunken: true; }
+        background: Now.has-wave ? transparent : skin == "pixel" ? Theme.bg : Theme.ink-a(lit ? 0.18 : 0.12);
+        if skin == "pixel" && !Now.has-wave: Bevel { sunken: true; }
+        if Now.has-wave: Image {
+            width: 100%;
+            height: 100%;
+            source: Now.wave;
+            image-fit: fill;
+            colorize: Theme.ink-a(0.22);
+        }
+        if Now.has-wave: Rectangle {
+            x: 0;
+            width: parent.width * root.shown;
+            clip: true;
+            Image {
+                x: 0;
+                width: root.width;
+                height: 100%;
+                source: Now.wave;
+                image-fit: fill;
+                colorize: Theme.primary;
+            }
+        }
         Rectangle {
+            visible: !Now.has-wave;
             x: skin == "pixel" ? 2px : 0;
             width: (parent.width - 2 * self.x) * root.shown;
             height: parent.height - 2 * self.x;
@@ -269,9 +294,9 @@ component Seek inherits Rectangle {
         }
         if Fx.phase != "off": Rectangle {
             x: parent.width * Fx.loop-a - 1.5px;
-            y: -3px * parent.height / 4px;
+            y: -3px * parent.mark;
             width: 3px;
-            height: 12px * parent.height / 4px;
+            height: parent.height + 8px * parent.mark;
             border-radius: 2px;
             background: #a78bfa;
             drop-shadow-blur: 8px;
@@ -279,9 +304,9 @@ component Seek inherits Rectangle {
         }
         if Fx.phase == "ab": Rectangle {
             x: parent.width * Fx.loop-b - 1.5px;
-            y: -3px * parent.height / 4px;
+            y: -3px * parent.mark;
             width: 3px;
-            height: 12px * parent.height / 4px;
+            height: parent.height + 8px * parent.mark;
             border-radius: 2px;
             background: #f472b6;
             drop-shadow-blur: 8px;
@@ -291,7 +316,7 @@ component Seek inherits Rectangle {
     // .progress-heat: 15 px nad torem w --ink 26%, widać go przy najechaniu i przeciąganiu;
     // Path nie rysuje się w renderze pasami, więc kształt przychodzi jako maska z src/marks.rs
     if Now.has-heat: Image {
-        y: (parent.height - 4px) / 2 - self.height;
+        y: (parent.height - (Now.has-wave ? 22px : 4px)) / 2 - self.height;
         width: parent.width;
         height: 15px;
         source: Now.heat;
@@ -596,7 +621,7 @@ export component PlayerBar inherits Rectangle {
                 text: root.clock(at * Now.duration) + (chapter == "" ? "" : "   " + chapter);
                 x: wrap-ta.x + wrap-ta.width * at - self.width / 2;
                 // nad wykresem podpowiedź wisi wyżej, jak .progress-bar-track:has(.progress-heat) .progress-tip
-                y: (parent.height - 6px) / 2 - (Now.has-heat ? 20px : 10px) - self.height;
+                y: (parent.height - (Now.has-wave ? 22px : 6px)) / 2 - (Now.has-heat ? 20px : 10px) - self.height;
             }
         }
     }
