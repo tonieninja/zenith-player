@@ -35,6 +35,14 @@ fn orphan_pid(name: &str) -> Option<u32> {
 
 /// Zapis przez plik tymczasowy i rename: przerwany zapis zostawia poprzednią wersję zamiast uciętego pliku.
 pub fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    write_with(path, |f| f.write_all(data.as_ref()))
+}
+
+/// `write_atomic` dla treści pisanej po kawałku.
+pub fn write_with(
+    path: &Path,
+    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     // bez tworzenia folderu: zapis do usuniętej wtyczki ma się nie udać, a nie odtworzyć jej katalog
     if let Some(dir) = path.parent() {
         sweep_orphans(dir);
@@ -49,7 +57,7 @@ pub fn write_atomic(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> 
     let tmp = path.with_file_name(name);
     let res = std::fs::File::create(&tmp)
         .and_then(|mut f| {
-            f.write_all(data.as_ref())?;
+            fill(&mut f)?;
             f.sync_all()
         })
         .and_then(|()| std::fs::rename(&tmp, path));

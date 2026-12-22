@@ -1,12 +1,18 @@
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use rusqlite::params;
 use rusqlite::types::Value as Sql;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 const FORMAT: &str = "zenith-backup";
 // podnosić, gdy starszy Zenith źle odczytałby nową kopię; nowe kolumny i tabele tego nie wymagają
 const VERSION: i64 = 1;
+/// „0” wyłącza codzienne kopie.
+pub const AUTO: &str = "zenith_auto_backup";
+const KEPT: usize = 7;
 const TABLES: [&str; 6] = [
     "plays",
     "ratings",
@@ -16,7 +22,7 @@ const TABLES: [&str; 6] = [
     "lib_collection_items",
 ];
 const MAX_BYTES: usize = 200_000_000;
-const SECRET: [&str; 8] = [
+const SECRET: [&str; 9] = [
     "token",
     "secret",
     "session",
@@ -25,6 +31,8 @@ const SECRET: [&str; 8] = [
     "api_key",
     "cookie",
     "webhook_url",
+    // z tym samym identyfikatorem dwa komputery wyglądałyby dla YouTube jak jeden
+    "visitor",
 ];
 
 fn is_secret(key: &str) -> bool {
@@ -40,28 +48,38 @@ fn columns(c: &rusqlite::Connection, table: &str) -> rusqlite::Result<Vec<String
     Ok(cols)
 }
 
-fn dump(c: &rusqlite::Connection) -> rusqlite::Result<Value> {
-    let mut out = Map::new();
+/// Wiersz po wierszu, bo cała historia w pamięci to po latach słuchania kilkadziesiąt MB.
+fn dump(c: &rusqlite::Connection, out: &mut impl Write) -> rusqlite::Result<()> {
+    let io = |e: std::io::Error| rusqlite::Error::ToSqlConversionFailure(e.into());
+    let mut before = '{';
     for t in TABLES {
         let cols = columns(c, t)?;
+        write!(
+            out,
+            "{before}\"{t}\":{{\"columns\":{},\"rows\":[",
+            json!(cols)
+        )
+        .map_err(io)?;
+        before = ',';
         let mut q = c.prepare(&format!("SELECT * FROM {t}"))?;
-        let rows: Vec<Value> = q
-            .query_map([], |r| {
-                let mut row = Vec::with_capacity(cols.len());
-                for i in 0..cols.len() {
-                    row.push(match r.get::<_, Sql>(i)? {
-                        Sql::Null | Sql::Blob(_) => Value::Null,
-                        Sql::Integer(n) => json!(n),
-                        Sql::Real(f) => json!(f),
-                        Sql::Text(s) => json!(s),
-                    });
-                }
-                Ok(Value::Array(row))
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        out.insert(t.into(), json!({ "columns": cols, "rows": rows }));
+        let mut rows = q.query([])?;
+        let mut comma = "";
+        while let Some(r) = rows.next()? {
+            let mut row = Vec::with_capacity(cols.len());
+            for i in 0..cols.len() {
+                row.push(match r.get::<_, Sql>(i)? {
+                    Sql::Null | Sql::Blob(_) => Value::Null,
+                    Sql::Integer(n) => json!(n),
+                    Sql::Real(f) => json!(f),
+                    Sql::Text(s) => json!(s),
+                });
+            }
+            write!(out, "{comma}{}", Value::Array(row)).map_err(io)?;
+            comma = ",";
+        }
+        write!(out, "]}}").map_err(io)?;
     }
-    Ok(Value::Object(out))
+    write!(out, "}}").map_err(io)
 }
 
 /// Wiersze z kopii trafiają tylko do znanych tabel i kolumn; duplikaty są pomijane, więc import dwa razy nic nie psuje.
@@ -296,20 +314,6 @@ pub fn export_native() -> Result<String, String> {
 }
 
 fn export(prefs: HashMap<String, String>) -> Result<String, String> {
-    let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
-    let favorites: Value =
-        serde_json::from_str(&crate::prefs::favorites_load()).unwrap_or(json!([]));
-    // kopia bez historii nie może wyglądać na udaną
-    let db = crate::db::with_read(dump)?;
-    let body = json!({
-        "format": FORMAT,
-        "version": VERSION,
-        "app": env!("CARGO_PKG_VERSION"),
-        "createdAt": stamp(),
-        "prefs": prefs,
-        "favorites": favorites,
-        "db": db,
-    });
     let dir = crate::export_file::downloads()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let base = format!("zenith-backup-{}", stamp());
@@ -319,8 +323,92 @@ fn export(prefs: HashMap<String, String>) -> Result<String, String> {
         path = dir.join(format!("{base} ({n}).json"));
         n += 1;
     }
-    crate::fsx::write_atomic(&path, body.to_string()).map_err(|e| e.to_string())?;
+    save(&path, prefs)?;
     Ok(path.display().to_string())
+}
+
+fn save(path: &Path, prefs: HashMap<String, String>) -> Result<(), String> {
+    let prefs: HashMap<String, String> = prefs.into_iter().filter(|(k, _)| !is_secret(k)).collect();
+    let favorites: Value =
+        serde_json::from_str(&crate::prefs::favorites_load()).unwrap_or(json!([]));
+    let head = json!({
+        "format": FORMAT,
+        "version": VERSION,
+        "app": env!("CARGO_PKG_VERSION"),
+        "createdAt": stamp(),
+        "prefs": prefs,
+        "favorites": favorites,
+    })
+    .to_string();
+    let written = crate::fsx::write_with(path, |f| {
+        let mut out = std::io::BufWriter::new(f);
+        write!(
+            out,
+            "{},\"db\":",
+            head.strip_suffix('}').unwrap_or_default()
+        )?;
+        // kopia bez historii nie może wyglądać na udaną
+        crate::db::with_read(|c| dump(c, &mut out)).map_err(std::io::Error::other)?;
+        write!(out, "}}")?;
+        out.flush()
+    });
+    written.map_err(|e| e.to_string())
+}
+
+/// Raz dziennie po cichu, ostatnie siedem; pierwsza czeka, aż start się skończy.
+pub fn start() {
+    crate::rt::spawn(async {
+        tokio::time::sleep(Duration::from_secs(5 * 60)).await;
+        loop {
+            if let Ok(Err(e)) = crate::rt::spawn_blocking(daily).await {
+                crate::diag::warn(format!("[backup] {e}"));
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        }
+    });
+}
+
+pub fn auto_dir() -> Result<PathBuf, String> {
+    let dir = crate::host::local_data_dir().map_err(|e| e.to_string())?;
+    Ok(dir.join("backups"))
+}
+
+fn daily() -> Result<(), String> {
+    if crate::prefs::value(AUTO).as_deref() == Some("0") {
+        return Ok(());
+    }
+    let any = |c: &rusqlite::Connection| {
+        c.query_row(
+            "SELECT EXISTS(SELECT 1 FROM plays) OR EXISTS(SELECT 1 FROM lib_tracks)",
+            [],
+            |r| r.get(0),
+        )
+    };
+    // pusta baza po awarii nie może w tydzień wyprzeć dobrych kopii
+    if !crate::db::with_read(any)? {
+        return Ok(());
+    }
+    let dir = auto_dir()?;
+    let path = dir.join(format!("zenith-backup-{}.json", stamp()));
+    if path.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    save(&path, crate::prefs::prefs_load())?;
+    let names = std::fs::read_dir(&dir).map_err(|e| e.to_string())?;
+    let names = names.filter_map(|e| e.ok()?.file_name().into_string().ok());
+    for name in too_old(names.collect()) {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    Ok(())
+}
+
+/// Data jest w nazwie, więc najstarsze stoją na początku.
+fn too_old(mut names: Vec<String>) -> Vec<String> {
+    names.retain(|n| n.starts_with("zenith-backup-") && n.ends_with(".json"));
+    names.sort();
+    names.truncate(names.len().saturating_sub(KEPT));
+    names
 }
 
 fn parse(body: &str) -> Result<Value, &'static str> {
@@ -351,7 +439,7 @@ pub fn backup_import(webview: tauri::Webview, body: String) -> Result<Restored, 
 }
 
 /// Przywrócenie w oknie natywnym: ustawienia od razu do bazy; zwraca liczbę pominiętych wpisów.
-pub fn import_native(path: &std::path::Path) -> Result<usize, String> {
+pub fn import_native(path: &Path) -> Result<usize, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_BYTES as u64 {
         return Err("backup too big".into());
@@ -465,6 +553,21 @@ mod tests {
         }
     }
 
+    fn dumped(c: &rusqlite::Connection) -> Value {
+        let mut out = Vec::new();
+        dump(c, &mut out).unwrap();
+        serde_json::from_slice(&out).unwrap()
+    }
+
+    #[test]
+    fn a_week_of_copies_stays() {
+        let day = |d: usize| format!("zenith-backup-2026-12-{d:02}.json");
+        let mut names: Vec<String> = (1..=9).rev().map(day).collect();
+        names.push("notes.json".into());
+        assert_eq!(too_old(names), [day(1), day(2)]);
+        assert!(too_old((1..=7).map(day).collect()).is_empty());
+    }
+
     #[test]
     fn rows_that_do_not_fit_are_counted_not_hidden() {
         let d = json!({
@@ -480,7 +583,7 @@ mod tests {
     fn a_backup_from_4_8_comes_back_whole() {
         let old = rusqlite::Connection::open_in_memory().unwrap();
         old.execute_batch(crate::db::FROM_4_8).unwrap();
-        let d = dump(&old).unwrap();
+        let d = dumped(&old);
         let c = mem();
         assert_eq!(put(&c, &d), (9, 0));
         assert_eq!(put(&c, &d), (0, 0));
@@ -502,7 +605,7 @@ mod tests {
     fn a_broken_table_fails_the_export_instead_of_leaving_it_out() {
         let c = mem();
         c.execute_batch("DROP TABLE ratings").unwrap();
-        assert!(dump(&c).is_err());
+        assert!(dump(&c, &mut Vec::new()).is_err());
     }
 
     #[test]
@@ -518,7 +621,7 @@ mod tests {
             [],
         )
         .unwrap();
-        let mut d = dump(&a).unwrap();
+        let mut d = dumped(&a);
         // kolumna, której nie ma w schemacie, nie może trafić do zapytania
         d["ratings"]["columns"]
             .as_array_mut()
@@ -546,7 +649,7 @@ mod tests {
         add("zenith", 1_000_000);
         add("lastfm", 1_240_000);
         add("lastfm", 9_000_000);
-        let d = dump(&a).unwrap();
+        let d = dumped(&a);
         let b = mem();
         assert_eq!(put(&b, &d), (2, 0));
         let n: i64 = b
@@ -575,7 +678,7 @@ mod tests {
                  INSERT INTO lib_collection_items VALUES(1,'backupCCCCC',1),(1,'backupBBBBB',0),(2,'backupDDDDD',0);",
             )
             .unwrap();
-        let d = dump(&other).unwrap();
+        let d = dumped(&other);
         assert_eq!(put(&local, &d), (4, 0));
         assert_eq!(put(&local, &d), (0, 0));
         let items = |name: &str| -> Vec<String> {
@@ -608,7 +711,7 @@ mod tests {
                 "INSERT INTO lib_collections(id,name,folder,created_at) VALUES(1,'Mix','Praca',2),(5,'Mix','',3);",
             )
             .unwrap();
-        let (n, _, ids) = restore(&local, &dump(&other).unwrap()).unwrap();
+        let (n, _, ids) = restore(&local, &dumped(&other)).unwrap();
         assert_eq!((n, ids[&1], ids[&5]), (1, 2, 3));
         let shelf = json!({"assign": {"lib:1": "f1", "VLPL": "f1"}, "pins": [{"id": "lib:5"}], "hidden": ["lib:9"]});
         assert_eq!(
