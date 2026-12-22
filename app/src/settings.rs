@@ -1,8 +1,9 @@
 // Ustawienia okna natywnego jak SettingsPage.tsx i registry.ts: działy, wiersze, szukanie we wszystkich językach.
 use crate::ui::{AppWindow, MenuItem, SetGroup, SetItem, SetRow, Settings, Tr};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 use zenith_player_lib::{self as zp, prefs};
@@ -300,6 +301,14 @@ pub fn plugin_on(id: &str) -> bool {
     }
 }
 
+/// Wybór użytkownika, który tryb awaryjny tylko zawiesza: lista dodatków ma go pokazać i dać zmienić.
+fn picked(id: &str) -> bool {
+    match plugin(id) {
+        Some(p) if p.always => true,
+        p => prefs::plugin_choice(id).unwrap_or(p.is_some_and(|p| p.default)),
+    }
+}
+
 pub fn set_plugin_on(id: &str, on: bool) {
     set_plugin(id, on);
 }
@@ -372,8 +381,24 @@ fn unavailable(e: &Entry) -> String {
             );
         }
     }
+    // bez karty dźwiękowej silnik nie wstaje, a te opcje działają tylko w nim (engine: true w registry.ts)
+    if matches!(
+        e.id,
+        "skip-silence"
+            | "trim-tails"
+            | "audio-output"
+            | "night-mode"
+            | "mono-audio"
+            | "balance"
+            | "karaoke"
+            | "wave-seek"
+    ) && !zp::native_audio::available()
+    {
+        return tr("settingNeedsEngine");
+    }
     match e.id {
         "window-glass" if !cfg!(windows) => only("Windows 11"),
+        "window-glass" if !zp::glass_supported() => only("Windows 11 22H2"),
         "app-icon" if cfg!(target_os = "macos") => only("Windows, Linux"),
         // 5.0 nie ma już stron w przeglądarce, więc arkusz nie ma do czego się przyczepić (DECYZJE 15.12)
         "custom-css" => tr("customCssGone"),
@@ -650,79 +675,14 @@ fn relay_server_save() {
     rerender();
 }
 
-const LOG_LEVELS: [(&str, &str); 4] = [
-    ("debug", "logsLevelAll"),
-    ("info", "logsLevelInfo"),
-    ("warn", "logsLevelWarn"),
-    ("error", "logsLevelError"),
-];
-// shortcut: lista bez kolorów poziomów i bez czcionki o stałej szerokości, ostatnie 100 wpisów zamiast 1000
-const LOG_LINES: usize = 100;
-
-thread_local! {
-    static LOG_LEVEL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static LOG_TIMER: slint::Timer = slint::Timer::default();
-}
-
-fn log_level() -> zp::LogLevel {
-    use zp::LogLevel::*;
-    [Debug, Info, Warn, Error][LOG_LEVEL.get()]
-}
-
-/// Panel logów: próg poziomu i najnowsze wpisy na górze; otwarty odświeża się co 2 s.
-fn log_rows() -> Vec<SetRow> {
-    LOG_TIMER.with(|t| {
-        if !t.running() {
-            t.start(
-                slint::TimerMode::Repeated,
-                std::time::Duration::from_secs(2),
-                || {
-                    let open = ST.with(|st| st.borrow().open.contains("logs"));
-                    let mut shown = false;
-                    with_window(|w| shown = w.global::<crate::ui::Nav>().get_tab() == "settings");
-                    if open && shown {
-                        rerender();
-                    } else {
-                        LOG_TIMER.with(slint::Timer::stop);
-                    }
-                },
-            );
-        }
-    });
-    let mut lines: Vec<String> = zp::native_logs(log_level(), LOG_LINES)
-        .into_iter()
-        .map(|e| e.1)
-        .collect();
-    lines.reverse();
-    let level = SetRow {
-        id: "logs:level".into(),
-        name: tr("logsLevel").into(),
-        kind: 2,
-        value: tr(LOG_LEVELS[LOG_LEVEL.get()].1).into(),
-        sub: 1,
-        first: true,
-        ..Default::default()
-    };
-    let view = SetRow {
-        id: "logs:view".into(),
-        desc: if lines.is_empty() {
-            tr("logsEmpty")
-        } else {
-            lines.join("\n")
-        }
-        .into(),
-        sub: 1,
-        last: true,
-        ..Default::default()
-    };
-    vec![level, view]
-}
 const LOCAL_FOLDERS: &str = "zenith_local_folders";
 
 thread_local! {
     // postęp skanu z „local-scan” (przejrzane, wszystkie) i otwarte okno wyboru folderu
     static SCAN: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
     static PICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // systemowe okno folderu nie wstało, więc ścieżkę wpisuje się ręcznie
+    static MANUAL: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 fn local_folders() -> Vec<String> {
@@ -769,23 +729,28 @@ fn pick_folder() {
     PICKING.set(true);
     rerender();
     zp::rt::spawn_blocking(|| {
-        let picked = zp::pick_folder_blocking();
+        // bez systemowego okna (np. Linux bez GTK) biblioteka panikuje zamiast oddać błąd
+        let picked = std::panic::catch_unwind(zp::pick_folder_blocking);
         let _ = slint::invoke_from_event_loop(move || {
             PICKING.set(false);
-            match picked
-                .map(|p| p.trim().to_string())
-                .filter(|p| !p.is_empty())
-            {
-                Some(p) if !local_folders().contains(&p) => {
-                    let mut list = local_folders();
-                    list.push(p);
-                    save_folders(&list);
+            match picked {
+                Ok(p) => add_folder(&p.unwrap_or_default()),
+                Err(_) => {
+                    MANUAL.with(|m| *m.borrow_mut() = Some(String::new()));
+                    crate::toast::push(&tr("localPickFailed"), crate::toast::Tone::Error);
                 }
-                _ => {}
             }
             rerender();
         });
     });
+}
+
+fn add_folder(path: &str) {
+    let mut list = local_folders();
+    if !path.trim().is_empty() && !list.iter().any(|f| f == path.trim()) {
+        list.push(path.trim().to_string());
+        save_folders(&list);
+    }
 }
 
 fn hidden_tracks() -> Vec<serde_json::Value> {
@@ -804,6 +769,7 @@ fn item(id: &str, i: usize) {
         || crate::account::browser_item(id, i)
         || crate::account::channel_item(id, i)
         || crate::taste::item(id, i)
+        || crate::eq::item(id, i)
     {
         return rerender();
     }
@@ -830,6 +796,17 @@ fn item(id: &str, i: usize) {
                     "shareCardCopied",
                 ),
                 1 => copy(&token, "shareCardCopied"),
+                // drugi przycisk wiersza z tokenem
+                4 => match zp::local_api_new_token() {
+                    Ok(t) => {
+                        API_TOKEN.with(|a| *a.borrow_mut() = Some(t));
+                        return rerender();
+                    }
+                    Err(e) => {
+                        crate::toast::push(&crate::toast::error_text(&e), crate::toast::Tone::Error);
+                        return;
+                    }
+                },
                 _ => copy(
                     &zp::local_api_widget().unwrap_or_default(),
                     "shareCardCopied",
@@ -990,6 +967,8 @@ struct St {
     filter: usize,
     open: HashSet<&'static str>,
     target: String,
+    // cel już przewinięty: kolejne przeliczenia widoku nie ruszają listy ani nie mrugają wierszem
+    revealed: bool,
     armed: bool,
     armed_timer: Option<slint::Timer>,
 }
@@ -1193,13 +1172,7 @@ fn select_of(id: &str) -> Option<(Vec<(String, String)>, String)> {
         "lastfm-scrobbler:service" => return crate::scrobblers::select_of(id),
         "karaoke:model" | "karaoke:limit" => return crate::vocals::select_of(id),
         "equalizer:preset" => crate::eq::presets(),
-        "logs:level" => (
-            LOG_LEVELS
-                .iter()
-                .map(|(v, l)| (v.to_string(), tr(l)))
-                .collect(),
-            LOG_LEVELS[LOG_LEVEL.get()].0.to_string(),
-        ),
+        "logs:level" => crate::logs::select_of(),
         "start-page" => (
             list(&START_PAGES),
             prefs::value("zenith_start_page")
@@ -1259,6 +1232,25 @@ fn clean_font(s: &str) -> String {
     f.trim().chars().take(80).collect()
 }
 
+thread_local! {
+    static FONTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+}
+
+/// fontMissing pod polem czcionki; pusta lista systemowa znaczy tylko, że nie ma z czym porównać.
+fn font_note(name: &str) -> SharedString {
+    let missing = !name.is_empty()
+        && FONTS.with(|f| {
+            let mut f = f.borrow_mut();
+            let have = f.get_or_insert_with(zp::system_fonts);
+            !have.is_empty() && !have.iter().any(|h| h.to_lowercase() == name.to_lowercase())
+        });
+    if missing {
+        tr("fontMissing").into()
+    } else {
+        SharedString::new()
+    }
+}
+
 const OFFSET_MIN: i32 = -3000;
 const OFFSET_STEP: i32 = 50;
 
@@ -1269,8 +1261,6 @@ fn offset() -> i32 {
         .clamp(OFFSET_MIN, -OFFSET_MIN)
 }
 
-// shortcut: konto, jakość, wyjście dźwięku, foldery, pobrane, pilot, aktualizacje i reszta własnych wierszy
-// dostają kontrolki w kolejnych krokach etapu 3; do tego czasu sama nazwa z opisem
 fn own_row(e: &Entry, r: &mut SetRow) {
     if let Some(v) = chosen(e.id) {
         r.kind = 2;
@@ -1288,6 +1278,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                 .unwrap_or_default()
                 .into();
             r.button = tr("fontDefault").into();
+            r.note = font_note(&r.value);
         }
         "balance" => {
             let v = crate::sound::balance();
@@ -1330,6 +1321,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                             .unwrap_or_default()
                             .into(),
                         button: restore.as_str().into(),
+                        ..SetItem::default()
                     }
                 })
                 .collect();
@@ -1369,12 +1361,18 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                         "".into()
                     },
                     button: remove.as_str().into(),
+                    ..SetItem::default()
                 })
                 .collect();
             r.items = ModelRc::new(VecModel::from(items));
             r.kind = 3;
             r.button = tr("localAdd").into();
             r.disabled = PICKING.get();
+            if let Some(path) = MANUAL.with(|m| m.borrow().clone()) {
+                (r.kind, r.wide) = (5, true);
+                r.value = path.into();
+                r.button_2 = std::mem::replace(&mut r.button, tr("localPathPlaceholder").into());
+            }
         }
         "proxy" => PROXY.with(|p| {
             let mut p = p.borrow_mut();
@@ -1415,14 +1413,16 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                 r.desc = format!("{}\n{API_BASE}\n{}", r.desc, tr("apiHint")).into();
                 let masked = format!("Authorization: Bearer {}…", &token[..token.len().min(6)]);
                 let items = [
-                    (format!("{API_BASE}/mcp"), "apiCopyMcp"),
-                    (masked, "apiCopyToken"),
-                    (format!("{API_BASE}/widget"), "apiCopyWidget"),
+                    (format!("{API_BASE}/mcp"), "", "apiCopyMcp"),
+                    (masked, "apiNewToken", "apiCopyToken"),
+                    (format!("{API_BASE}/widget"), "", "apiCopyWidget"),
                 ]
-                .map(|(title, button)| SetItem {
+                .map(|(title, extra, button)| SetItem {
                     title: title.into(),
                     note: "".into(),
                     button: tr(button).into(),
+                    button_2: if extra.is_empty() { String::new() } else { tr(extra) }.into(),
+                    ..SetItem::default()
                 });
                 r.items = ModelRc::new(VecModel::from(items.to_vec()));
             }
@@ -1435,6 +1435,7 @@ fn own_row(e: &Entry, r: &mut SetRow) {
                     title: title.into(),
                     note: "".into(),
                     button: restore.as_str().into(),
+                    ..SetItem::default()
                 })
                 .collect();
             r.desc = "".into();
@@ -1465,7 +1466,17 @@ fn own_row(e: &Entry, r: &mut SetRow) {
         "playlist-manager" | "move-music" => (r.kind, r.button) = (3, tr("openAction").into()),
         "community" => (r.kind, r.button) = (3, tr("communityJoin").into()),
         "support" => (r.kind, r.button) = (3, tr("supportAppBtn").into()),
-        "logs" => (r.kind, r.button) = (3, tr("logsCopy").into()),
+        "logs" => {
+            r.kind = 3;
+            r.button = tr("logsCopy").into();
+            let key = crate::keys::first("nerd-stats");
+            let hint = if key.is_empty() {
+                tr("nerdStats")
+            } else {
+                format!("{} ({key})", tr("nerdStats"))
+            };
+            r.desc = format!("{}\n{hint}: {}", r.desc, tr("nerdStatsHint")).into();
+        }
         "backup" => {
             r.kind = 3;
             r.button_2 = tr("backupExport").into();
@@ -1490,11 +1501,15 @@ fn own_row(e: &Entry, r: &mut SetRow) {
 /// Wpis z kilkoma wierszami (QualitySettings: sieć taryfowa tylko wtedy, gdy system ją rozpoznaje).
 fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
     let mut all = vec![row(e, open_options, target)];
+    if e.id == "logs" {
+        all[0].button_2 = tr(if open_options { "logsHide" } else { "logsShow" }).into();
+        if open_options {
+            all.extend(crate::logs::rows());
+        }
+    }
     if all[0].open && !all[0].unavailable {
         if e.id == "equalizer" {
             all.extend(crate::eq::rows());
-        } else if e.id == "logs" {
-            all.extend(log_rows());
         } else if e.id == "block-artists" {
             all.extend(crate::blocklist::rows());
         } else if e.id == "play-history" {
@@ -1561,7 +1576,20 @@ fn rows(e: &'static Entry, open_options: bool, target: &str) -> Vec<SetRow> {
     if e.id == "handoff" {
         all.extend(handoff_rows());
     }
-    if e.id == "audio-output" {
+    if e.id == "autostart" && crate::tray::ready() {
+        let s = zp::autostart_get();
+        if s.enabled {
+            all.push(SetRow {
+                id: "autostart:min".into(),
+                name: tr("autostartMinimized").into(),
+                desc: tr("autostartMinimizedDesc").into(),
+                kind: 1,
+                on: s.minimized,
+                ..SetRow::default()
+            });
+        }
+    }
+    if e.id == "audio-output" && !all[0].unavailable {
         let toggle = |id: &str, name: &str, key: &str| SetRow {
             id: id.into(),
             name: tr(name).into(),
@@ -1646,19 +1674,20 @@ fn row(e: &'static Entry, open_options: bool, target: &str) -> SetRow {
                 r.value = tr("settingAlwaysOn").into();
             } else {
                 r.kind = 1;
-                r.on = plugin_on(e.id);
+                r.on = picked(e.id);
             }
         }
         Kind::Own => own_row(e, &mut r),
     }
-    // shortcut: panele kolorów, karaoke, korektora i kont dochodzą po kolei; wpis bez panelu nie ma strzałki
+    if r.on && matches!(e.id, "track-notify" | "release-notify") && NOTIFY_OFF.load(Ordering::Relaxed) {
+        r.note = tr("notifyBlocked").into();
+    }
     r.options =
         crate::plugin_opts::has(e.id)
             || crate::scrobblers::has(e.id)
             || matches!(
                 e.id,
                 "equalizer"
-                    | "logs"
                     | "block-artists"
                     | "play-history"
                     | "keyboard-shortcuts"
@@ -1681,9 +1710,10 @@ fn rows_model(rows: Vec<SetRow>) -> ModelRc<SetRow> {
 
 /// Przelicza cały widok z bieżącego działu, szukania i filtra.
 fn render(w: &AppWindow) {
+    LIVE.with(|l| l.borrow_mut().values_mut().for_each(|p| p.0 = false));
     let s = w.global::<Settings>();
     let signed_in = zp::innertube::signed_in_native();
-    let (cat, query, filter, target, open) = ST.with(|st| {
+    let (cat, query, filter, target, open, revealed) = ST.with(|st| {
         let st = st.borrow();
         (
             st.cat,
@@ -1691,8 +1721,10 @@ fn render(w: &AppWindow) {
             st.filter,
             st.target.clone(),
             st.open.clone(),
+            st.revealed,
         )
     });
+    let found = if revealed { "" } else { &target };
     let opened = |e: &Entry| e.id == target || open.contains(e.id);
     s.set_cats(ModelRc::new(VecModel::from(
         CATS.iter()
@@ -1760,10 +1792,10 @@ fn render(w: &AppWindow) {
                 .filter(|e| e.cat == "plugins" && e.id != "user-plugins")
                 .filter(|e| match filter {
                     0 => true,
-                    1 => plugin_on(e.id),
+                    1 => picked(e.id),
                     _ => plugin(e.id).is_some_and(|p| p.extra == want),
                 })
-                .flat_map(|e| rows(e, opened(e), &target))
+                .flat_map(|e| rows(e, opened(e), found))
                 .collect();
             let mut groups = Vec::new();
             if !extras.is_empty() {
@@ -1774,7 +1806,7 @@ fn render(w: &AppWindow) {
                 });
             }
             if filter < 2 {
-                let header = entry("user-plugins").map(|e| row(e, false, &target));
+                let header = entry("user-plugins").map(|e| row(e, false, found));
                 let user = crate::user_plugins::rows(header, filter == 1);
                 if !user.is_empty() {
                     groups.push(SetGroup {
@@ -1791,7 +1823,7 @@ fn render(w: &AppWindow) {
             let rows: Vec<SetRow> = SETTINGS
                 .iter()
                 .filter(|e| e.cat == name && !hidden(e, signed_in))
-                .flat_map(|e| rows(e, opened(e), &target))
+                .flat_map(|e| rows(e, opened(e), found))
                 .collect();
             vec![SetGroup {
                 cat: name.into(),
@@ -1825,6 +1857,60 @@ pub fn refresh() {
     rerender();
 }
 
+pub fn window() -> Option<AppWindow> {
+    WINDOW.with(|w| w.borrow().upgrade())
+}
+
+thread_local! {
+    // panele, które same się odświeżają: czy były na ostatnio narysowanej stronie i ich zegary
+    static LIVE: RefCell<HashMap<&'static str, (bool, slint::Timer)>> = RefCell::default();
+}
+
+/// `tick` co `ms`, dopóki panel wołający to przy rysowaniu jest na ekranie; potem zegar sam staje.
+pub fn while_open(id: &'static str, ms: u64, tick: fn()) {
+    let live = move || LIVE.with(|l| l.borrow().get(id).is_some_and(|p| p.0));
+    LIVE.with(|l| {
+        let mut l = l.borrow_mut();
+        let (on, timer) = l.entry(id).or_default();
+        *on = true;
+        if timer.running() {
+            return;
+        }
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(ms), move || {
+            if live() && showing() && crate::engine::visible() {
+                tick();
+            } else {
+                LIVE.with(|l| l.borrow().get(id).inspect(|p| p.1.stop()).is_some());
+            }
+        });
+    });
+}
+
+fn showing() -> bool {
+    window().is_some_and(|w| w.global::<crate::ui::Nav>().get_tab() == "settings")
+}
+
+/// Okno wraca z zasobnika, gdzie zegary paneli stały.
+pub fn resume() {
+    if showing() {
+        rerender();
+    }
+}
+
+/// Zmienia wiersz w miejscu, więc pole tekstowe nie traci kursora jak przy rerender().
+pub fn patch(id: &str, change: impl Fn(&mut SetRow)) {
+    with_window(|w| {
+        for g in w.global::<Settings>().get_groups().iter() {
+            for (i, mut r) in g.rows.iter().enumerate() {
+                if r.id == id {
+                    change(&mut r);
+                    g.rows.set_row_data(i, r);
+                }
+            }
+        }
+    });
+}
+
 pub fn scale() -> f32 {
     let mut f = 1.0;
     with_window(|w| f = w.window().scale_factor());
@@ -1836,10 +1922,27 @@ pub fn is_open(id: &str) -> bool {
     ST.with(|st| st.borrow().open.contains(id))
 }
 
+// powiadomienia wyłączone w systemie; pytanie idzie obok, bo Windows potrafi odpowiadać kilkadziesiąt ms
+static NOTIFY_OFF: AtomicBool = AtomicBool::new(false);
+
+fn check_notify() {
+    zp::rt::spawn_blocking(|| {
+        let off = zp::song_notify_blocked();
+        if NOTIFY_OFF.swap(off, Ordering::Relaxed) != off {
+            let _ = slint::invoke_from_event_loop(refresh);
+        }
+    });
+}
+
 /// Otwiera dział: „settings” bierze ostatni zwykły dział, „plugins” Wtyczki, „settings:cat:id” prowadzi do wiersza.
 pub fn open(w: &AppWindow, tab: &str, arg: &str) {
     let (cat, id) = arg.split_once(':').unwrap_or((arg, ""));
     DEVICES.with(|d| d.borrow_mut().take());
+    FONTS.with(|f| f.borrow_mut().take());
+    MANUAL.with(|m| m.borrow_mut().take());
+    crate::plugin_opts::forget_files();
+    crate::linux_notes::forget();
+    check_notify();
     PROXY.with(|p| {
         let mut p = p.borrow_mut();
         if p.note != Some("proxyChecking") {
@@ -1857,6 +1960,7 @@ pub fn open(w: &AppWindow, tab: &str, arg: &str) {
         }
         st.query.clear();
         st.target = id.to_string();
+        st.revealed = false;
         disarm(&mut st);
     });
     w.global::<Settings>().set_query("".into());
@@ -1912,6 +2016,8 @@ fn applied(id: &str) {
         | "webhook"
         | "play-history"
         | "sponsorblock"
+        | "duck-on-voice"
+        | "dualsense-pad"
         | "discord-rpc" => crate::sound::apply(),
         "autoplay" => {
             crate::queue::set_autoplay(crate::sound::flag("zenith_autoplay_similar", true))
@@ -1930,6 +2036,16 @@ fn applied(id: &str) {
     }
 }
 
+fn autostart(on: bool, minimized: bool) {
+    if let Err(e) = zp::autostart_set(on, minimized) {
+        zp::diag::warn(format!("[native] autostart: {e}"));
+        // macOS uruchamia aplikację z Pobranych z losowej ścieżki, która znika po restarcie
+        if e == "translocated" {
+            crate::toast::push_for(&tr("autostartMoveApp"), crate::toast::Tone::Error, 8000);
+        }
+    }
+}
+
 fn toggle(id: &str) {
     if crate::user_plugins::toggle(id) {
         return;
@@ -1939,6 +2055,10 @@ fn toggle(id: &str) {
         "audio-output:exclusive" => Some(crate::sound::EXCLUSIVE),
         _ => None,
     };
+    if id == "autostart:min" {
+        autostart(true, !zp::autostart_get().minimized);
+        return rerender();
+    }
     if let Some(key) = key {
         if crate::sound::flag(key, false) {
             prefs::clear(key);
@@ -1967,7 +2087,7 @@ fn toggle(id: &str) {
             prefs::put(key, if now { "0" } else { "1" });
         }
         Kind::Plugin => {
-            let on = !plugin_on(id);
+            let on = !picked(id);
             set_plugin(id, on);
             if on && crate::plugin_opts::NEEDS_SETUP.contains(&e.id) {
                 ST.with(|st| st.borrow_mut().open.insert(e.id));
@@ -1975,10 +2095,8 @@ fn toggle(id: &str) {
         }
         Kind::Own => match id {
             "autostart" => {
-                let on = !zp::autostart_get().enabled;
-                if let Err(e) = zp::autostart_set(on, false) {
-                    zp::diag::warn(format!("[native] autostart: {e}"));
-                }
+                let was = zp::autostart_get();
+                autostart(!was.enabled, was.minimized);
             }
             "local-api" => {
                 if prefs::value(LOCAL_API).as_deref() == Some("1") {
@@ -2013,6 +2131,8 @@ fn choose(id: &str, value: &str) {
             });
             crate::mini::texts_changed();
             crate::overlay::texts_changed();
+            crate::tray::texts_changed();
+            crate::topbar::refresh();
         }
         "theme" => prefs::put("zenith_theme", value),
         "skin" if value == "zenith" => prefs::clear("zenith_skin"),
@@ -2023,7 +2143,7 @@ fn choose(id: &str, value: &str) {
         _ if crate::scrobblers::choose(id, value) || crate::vocals::choose(id, value) => {
             return rerender()
         }
-        "logs:level" => LOG_LEVEL.set(LOG_LEVELS.iter().position(|l| l.0 == value).unwrap_or(0)),
+        "logs:level" => crate::logs::choose(value),
         "audio-output" if value.is_empty() => prefs::clear(crate::sound::OUTPUT),
         "audio-output" => prefs::put(crate::sound::OUTPUT, value),
         "start-page" if value == "auto" => prefs::clear("zenith_start_page"),
@@ -2100,10 +2220,12 @@ fn range(id: &str, i: i32) {
 fn text(id: &str, value: &str) {
     // bez przerysowania: pole trzyma kursor; listę zmienia dopiero zapis
     match id {
+        "local-files" => return MANUAL.with(|m| *m.borrow_mut() = Some(value.to_string())),
         "proxy" => return PROXY.with(|p| p.borrow_mut().draft = Some(value.to_string())),
         "handoff:join" => return JOIN_CODE.with(|c| *c.borrow_mut() = value.to_string()),
         "block-artists:add" => return crate::blocklist::text(value),
-        _ if crate::scrobblers::text(id, value)
+        _ if crate::eq::text(id, value)
+            || crate::scrobblers::text(id, value)
             || crate::remote::text(id, value)
             || crate::room::text(id, value)
             || crate::colors::text(id, value) =>
@@ -2129,9 +2251,10 @@ fn text(id: &str, value: &str) {
     }
     // bez przerysowania listy: pole trzyma kursor i zaznaczenie
     applied(id);
+    patch(id, |r| r.note = font_note(&f));
 }
 
-fn open_url(url: &str) {
+pub fn open_url(url: &str) {
     if let Err(e) = open::that_detached(url) {
         zp::diag::warn(format!("[native] settings link: {e}"));
     }
@@ -2151,13 +2274,23 @@ fn press(id: &str, which: i32) {
             || crate::vocals::press(id)
             || crate::colors::press(id, which)
             || crate::user_plugins::press(id)
+            || crate::eq::press(id, which)
+            || crate::plugin_opts::press(id, which)
+            || crate::linux_notes::press(id)
     });
     if keys {
         return rerender();
     }
     let version = env!("CARGO_PKG_VERSION");
     match (id, which) {
-        ("local-files", _) => pick_folder(),
+        ("local-files", _) => match MANUAL.with(|m| m.borrow().clone()) {
+            Some(p) => {
+                add_folder(&p);
+                MANUAL.with(|m| *m.borrow_mut() = Some(String::new()));
+                rerender();
+            }
+            None => pick_folder(),
+        },
         ("playlist-manager", _) => crate::playlists::open(),
         ("move-music", _) => crate::transfer::open_move(None),
         _ if crate::account::press(id, which)
@@ -2193,8 +2326,9 @@ fn press(id: &str, which: i32) {
         }
         ("handoff:linked", _) => copy_code(zp::relay::group_reset()),
         ("handoff:server", _) => relay_server_save(),
+        ("logs", 2) => expand("logs"),
         ("logs", _) => {
-            copy(&zp::report_text(log_level()), "logsCopied");
+            copy(&zp::report_text(crate::logs::level()), "logsCopied");
         }
         ("report", _) => {
             if copy(&zp::report_text(zp::LogLevel::Debug), "reportCopied") {
@@ -2207,9 +2341,30 @@ fn press(id: &str, which: i32) {
         ("support", _) => open_url(DONATE_URL),
         // AGPL: źródło tej wersji, która działa, a nie bieżące main
         ("license", 2) => open_url(&format!("https://github.com/{GITHUB_REPO}/tree/v{version}")),
-        ("license", _) => with_window(show_license),
+        ("license", _) => with_window(crate::licenses::show),
         _ => {}
     }
+}
+
+fn expand(id: &str) {
+    let Some(e) = entry(id) else { return };
+    let open = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        // wiersz, do którego prowadził link, jest rozwinięty także bez wpisu w `open`
+        let linked = st.target == e.id;
+        if linked {
+            st.target.clear();
+        }
+        let open = !st.open.remove(e.id) && !linked;
+        if open {
+            st.open.insert(e.id);
+        }
+        open
+    });
+    if e.id == "logs" && !open {
+        crate::logs::drop_lines();
+    }
+    rerender();
 }
 
 /// ArmedButton: pierwszy klik uzbraja na 3 s, drugi przywraca domyślne w dziale.
@@ -2264,9 +2419,7 @@ fn restore(w: &AppWindow) {
             set_zoom(w, 1.0);
         }
         "system" => {
-            if let Err(e) = zp::autostart_set(false, false) {
-                zp::diag::warn(format!("[native] autostart: {e}"));
-            }
+            autostart(false, false);
         }
         _ => {}
     }
@@ -2303,17 +2456,9 @@ pub fn install(w: &AppWindow) {
     });
     s.on_text(|id, v| text(&id, &v));
     s.on_press(|id, which| press(&id, which));
-    s.on_expand(|id| {
-        if let Some(e) = entry(&id) {
-            ST.with(|st| {
-                let mut st = st.borrow_mut();
-                if !st.open.remove(e.id) {
-                    st.open.insert(e.id);
-                }
-            });
-            rerender();
-        }
-    });
+    s.on_expand(|id| expand(&id));
+    s.on_revealed(|| ST.with(|st| st.borrow_mut().revealed = true));
+    s.on_log_view(crate::logs::view);
     s.on_filter_picked(|i| {
         ST.with(|st| st.borrow_mut().filter = (i.max(0) as usize).min(4));
         rerender();
@@ -2327,34 +2472,6 @@ pub fn install(w: &AppWindow) {
     s.on_restore(move || {
         if let Some(w) = weak.upgrade() {
             restore(&w);
-        }
-    });
-}
-
-// shortcut: licencje bibliotek Rusta (virtual:library-licenses) dojdą z pakowaniem w etapie 6; teraz pliki z repo
-const LICENSE_TEXTS: [&str; 4] = [
-    include_str!("../../NOTICE"),
-    include_str!("../../THIRD_PARTY_NOTICES.md"),
-    include_str!("../../LICENSE"),
-    include_str!("../../src-tauri/src/romanize/LICENSE"),
-];
-
-/// LicenseDialog: teksty są w binarce, bo wersja portable nie ma plików obok.
-fn show_license(w: &AppWindow) {
-    let lic = w.global::<crate::ui::Lic>();
-    let texts: Vec<slint::SharedString> = LICENSE_TEXTS.iter().map(|t| (*t).into()).collect();
-    lic.set_texts(ModelRc::new(VecModel::from(texts)));
-    lic.set_open(true);
-}
-
-pub fn install_license(w: &AppWindow) {
-    let weak = w.as_weak();
-    w.global::<crate::ui::Lic>().on_close(move || {
-        if let Some(w) = weak.upgrade() {
-            let lic = w.global::<crate::ui::Lic>();
-            lic.set_open(false);
-            // 40 kB tekstu nie musi czekać w pamięci do następnego otwarcia
-            lic.set_texts(ModelRc::default());
         }
     });
 }

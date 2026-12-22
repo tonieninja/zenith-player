@@ -6,6 +6,7 @@ import { Icon, PageScroll } from "feed.slint";
 import { Switch } from "queue.slint";
 import { StepSlider } from "effects.slint";
 import { LibChipView } from "library.slint";
+import { MonoBox, MonoLine } from "mono.slint";
 
 // .palette-tile: pasek barwa | przyciski | akcent albo sam podpis
 export struct SetTile {
@@ -24,6 +25,24 @@ export struct SetItem {
     title: string,
     note: string,
     button: string,
+    // drugi przycisk przed głównym; w Settings.item wraca z numerem powiększonym o liczbę pozycji
+    button-2: string,
+    // .channel-avatar 36 px; bez obrazka ikona osoby
+    lead: bool,
+    icon: image,
+}
+
+export struct SetSource {
+    name: string,
+    // miejsce na liście wyników, wraca w Settings.item
+    at: int,
+    on: bool,
+}
+
+// .peq-hit: model słuchawek i pomiary AutoEQ jako przyciski
+export struct SetHit {
+    name: string,
+    sources: [SetSource],
 }
 
 export struct SetRow {
@@ -33,10 +52,13 @@ export struct SetRow {
     // .setting-tag przy nazwie, np. „Dźwięk” przy dodatku
     tag: string,
     // 0 bez kontrolki, 1 przełącznik, 2 lista, 3 przyciski, 4 suwak, 5 pole tekstowe, 6 „Zawsze włączone”,
-    // 12 przycisk i przełącznik (własna wtyczka: usuń i włącz)
+    // 12 przycisk i przełącznik (własna wtyczka: usuń i włącz), 13 wyniki AutoEQ, 14 dziennik, 15 miernik mikrofonu,
+    // 16 tekst konfiguracji do zaznaczenia (.linux-rules)
     kind: int,
     on: bool,
-    // lista: podpis wybranej opcji; suwak: wartość z jednostką; pole: tekst
+    // pole koloru: próbka, która otwiera okno wyboru koloru systemu (Settings.press 3)
+    swatch: color,
+    // lista: podpis wybranej opcji; suwak: wartość z jednostką; pole: tekst; kind 12: opis przycisku dla czytnika
     value: string,
     button: string,
     button-2: string,
@@ -59,6 +81,13 @@ export struct SetRow {
     lead: bool,
     // pole z ukrytym tekstem (token, sekret)
     password: bool,
+    // kind 5: pole na całą szerokość pod tekstem zamiast 200 px z prawej
+    wide: bool,
+    // stan pod opisem; tone: 0 jak opis, 1 .ok, 2 .user-plugin-error, 3 .duck-meter-on
+    note: string,
+    tone: int,
+    // kind 13: znalezione profile słuchawek
+    hits: [SetHit],
     // .local-files-row: lista pod opisem (ukryte utwory i półki, foldery)
     items: [SetItem],
     // kind 10: siatka kafelków (.palette-grid)
@@ -91,8 +120,20 @@ export global Settings {
     in-out property <string> query;
     // wiersz, z którego otwarto listę (menu ma jednego właściciela „settings”)
     in property <string> menu-row;
+    // dziennik: cała długość listy i okno wierszy wokół widoku, zaczynające się od log-first
+    in property <int> log-total;
+    in property <int> log-first;
+    in property <[MonoLine]> log-lines;
+    // miernik mikrofonu: ułamki paska (pierwiastek skali) i progi wyciszania
+    in property <float> meter;
+    in property <float> meter-on-at;
+    in property <float> meter-off-at;
+    in property <bool> meter-ducking;
+    in property <string> meter-text;
     callback pick(int);
     callback open-cat(string);
+    // pierwszy widoczny wiersz dziennika i liczba znaków mieszczących się w linii
+    callback log-view(int, int);
     // pasmo korektora i nowy krok suwaka (0 = -12 dB)
     callback band(int, int);
     // przycisk pozycji z listy wiersza
@@ -105,6 +146,7 @@ export global Settings {
     callback range(string, int);
     callback text(string, string);
     callback expand(string);
+    callback revealed();
     callback filter-picked(int);
 }
 
@@ -216,6 +258,8 @@ component SearchField inherits Rectangle {
         }
         clear := TouchArea {
             mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("pluginSearchClear", Tr.rev);
             clicked => {
                 Settings.query = "";
                 Settings.search("");
@@ -258,8 +302,13 @@ component RowButton inherits Rectangle {
     in property <bool> primary;
     in property <bool> armed;
     in property <bool> disabled;
+    in property <string> hint: root.text;
     callback clicked();
     property <bool> hover: ta.has-hover && !disabled;
+    accessible-role: button;
+    accessible-label: root.hint;
+    accessible-enabled: !root.disabled;
+    accessible-action-default => { if !root.disabled { root.clicked(); } }
     width: label.preferred-width + 32px + (primary ? 0 : 2px);
     height: Theme.lh(12.5px) + 16px + (primary ? 0 : 2px);
     opacity: root.disabled ? (root.primary ? 0.4 : 0.45) : 1;
@@ -331,10 +380,62 @@ component SelectBox inherits Rectangle {
 }
 
 // .settings-text-input: 200 px (najwyżej 45% wiersza), jaśniejszy z fokusem
+component Avatar inherits Rectangle {
+    in property <image> picture;
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    clip: true;
+    background: Theme.ink-a(0.08);
+    if root.picture.width > 0: Image {
+        width: 100%;
+        height: 100%;
+        source: root.picture;
+        image-fit: cover;
+    }
+    if root.picture.width == 0: Image {
+        width: 100%;
+        height: 100%;
+        source: @image-url("icons/circle-user.svg");
+        colorize: Theme.text-muted;
+    }
+}
+
+// .color-input
+component Swatch inherits Rectangle {
+    in property <color> value;
+    in property <string> label;
+    callback clicked();
+    width: 44px;
+    height: 32px;
+    border-radius: 10px * Theme.round;
+    border-width: Theme.skin == "pixel" ? 0 : 1px;
+    border-color: Theme.ink-a(0.2);
+    background: Theme.skin == "pixel" ? Theme.bg : Theme.ink-a(0.06);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 6px * Theme.round;
+        background: root.value;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component RowInput inherits Rectangle {
     in property <string> value;
     in property <string> placeholder;
     in property <bool> password;
+    // .peq-search-icon: lupa 14 px z lewej
+    in property <bool> lens;
+    property <length> pad: root.lens ? 33px : 13px;
     callback edited(string);
     callback accepted();
     height: Theme.lh(13px) + 18px + 2px;
@@ -347,8 +448,16 @@ component RowInput inherits Rectangle {
         mouse-cursor: text;
         clicked => { input.focus(); }
     }
+    if root.lens: Icon {
+        x: 12px;
+        size: 14px;
+        source: @image-url("icons/search.svg");
+        colorize: Theme.text-muted;
+    }
     if input.text == "": Text {
-        x: 13px;
+        x: root.pad;
+        width: input.width;
+        overflow: elide;
         text: root.placeholder;
         font-size: 13px;
         font-weight: Theme.fw-semi;
@@ -356,8 +465,8 @@ component RowInput inherits Rectangle {
         vertical-alignment: center;
     }
     input := TextInput {
-        x: 13px;
-        width: parent.width - 26px;
+        x: root.pad;
+        width: parent.width - root.pad - 13px;
         height: parent.height;
         text: root.value;
         single-line: true;
@@ -426,26 +535,143 @@ component VStep inherits Rectangle {
     }
 }
 
+// .library-chip.peq-source: 3 px 10 px, 11 px
+component SourceChip inherits Rectangle {
+    in property <SetSource> source;
+    callback clicked();
+    width: label.preferred-width + 20px + 2px;
+    height: Theme.lh(11px) + 6px + 2px;
+    border-radius: Theme.pill;
+    border-width: 1px;
+    border-color: root.source.on ? Theme.ink-a(0.3) : Theme.ink-a(0.1);
+    background: root.source.on ? Theme.ink-a(0.16) : ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    label := Text {
+        text: root.source.name;
+        font-size: 11px;
+        font-weight: Theme.fw-semi;
+        color: root.source.on || ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// .peq-hits: najwyżej 240 px, dalej przewija się w środku
+component HitList inherits Rectangle {
+    in property <[SetHit]> hits;
+    out property <length> full: col.preferred-height + 2px;
+    callback picked(int);
+    border-radius: 12px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.07);
+    background: Theme.ink-a(0.025);
+    clip: true;
+    Flickable {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: col.preferred-height;
+        col := VerticalLayout {
+            width: root.width - 2px;
+            padding: 4px;
+            spacing: 2px;
+            for h in root.hits: Rectangle {
+                height: chips.preferred-height + 12px;
+                border-radius: 8px * Theme.round;
+                background: over.has-hover ? Theme.ink-a(0.06) : transparent;
+                over := TouchArea { }
+                Text {
+                    x: 10px;
+                    width: parent.width - chips.width - 28px;
+                    text: h.name;
+                    font-size: 13px;
+                    font-weight: Theme.fw-semi;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                chips := FlexboxLayout {
+                    x: parent.width - self.width - 6px;
+                    width: parent.width * 62%;
+                    height: self.preferred-height;
+                    spacing: 4px;
+                    alignment: end;
+                    for s in h.sources: SourceChip {
+                        source: s;
+                        accessible-role: button;
+                        accessible-label: h.name + " · " + s.name;
+                        accessible-checked: s.on;
+                        accessible-action-default => { root.picked(s.at); }
+                        clicked => { root.picked(s.at); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// .duck-meter-track: poziom mikrofonu i dwa progi, szary puszcza, biały ścisza
+component DuckTrack inherits Rectangle {
+    height: 10px;
+    border-radius: 5px * Theme.round;
+    background: Theme.ink-a(0.08);
+    clip: true;
+    accessible-role: progress-indicator;
+    accessible-label: Tr.get("duckMeter", Tr.rev);
+    accessible-value: Settings.meter;
+    accessible-value-maximum: 1;
+    Rectangle {
+        x: 0;
+        width: root.width * Settings.meter;
+        background: Settings.meter-ducking ? #ff7a59 : Theme.accent-1;
+    }
+    Rectangle {
+        x: root.width * Settings.meter-off-at - 1px;
+        width: 2px;
+        background: Theme.ink-a(0.35);
+    }
+    Rectangle {
+        x: root.width * Settings.meter-on-at - 1px;
+        width: 2px;
+        background: Theme.primary;
+    }
+}
+
 component RowView inherits Rectangle {
     in property <SetRow> item;
     // wiersz panelu: .setting-options (margines 18, wnętrze 16, odstęp 14 dzielony na pół między sąsiadów)
     property <bool> sub: item.sub > 0;
     property <length> left: root.sub ? 34px : 18px;
-    property <length> top: !root.sub ? 13px : item.first ? 14px : 7px;
-    property <length> bottom: !root.sub ? 13px : item.last ? 30px : 7px;
+    // puste wyniki AutoEQ nie zostawiają przerwy pod wyszukiwarką
+    property <bool> blank: item.kind == 13 && item.note == "" && item.hits.length == 0;
+    property <length> top: !root.sub ? 13px : root.blank ? 0 : item.first ? 14px : 7px;
+    property <length> bottom: !root.sub ? 13px : !item.last ? 7px : root.blank ? 23px : 30px;
     property <length> gap-x: root.sub ? 16px : 20px;
     // kod QR (kind 8) nosi nazwę tylko dla czytnika ekranu
     property <length> name-h: item.name != "" && item.kind != 8 ? name.preferred-height : 0;
-    property <length> icon-w: item.kind == 3 && !item.lead && item.icon.width > 0 ? 32px + 8px : 0;
+    property <length> icon-w: item.kind == 3 && !item.lead && item.icon.width > 0 ? 32px + 8px
+        : item.swatch.alpha > 0 ? 44px + 10px : 0;
     property <length> lead-w: item.lead ? 36px + 12px : 0;
     property <length> ctl-w: (item.options ? 32px : 0) + (item.options && ctl.width > 0 ? 10px : 0) + ctl.width;
     property <bool> stacked: ctl.width > 0 && root.width - 2 * root.left - root.ctl-w - root.gap-x < 240px;
     property <length> text-w: (root.stacked || root.ctl-w == 0 ? root.width - 2 * root.left : root.width - 2 * root.left - root.ctl-w - root.gap-x) - root.lead-w;
-    property <length> text-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
+    property <length> desc-h: root.name-h + (desc.visible ? (root.name-h > 0 ? (root.sub ? 4px : 3px) : 0) + desc.preferred-height : 0);
+    property <length> text-h: root.desc-h + (item.note != "" ? (root.desc-h > 0 ? 3px : 0) + note.preferred-height : 0);
+    property <length> hits-h;
+    // 11 px z interlinią 1,5
+    property <length> log-line: 16.5px;
     // .eq-bands: 10 px nad, 4 px pod; kolumna to dB, 6 px, suwak 128 px, 6 px, Hz
     property <length> grid-h: item.kind == 7 ? 10px + Theme.lh(10px) + 6px + 128px + 6px + Theme.lh(10px) + 4px : item.kind == 8 ? 188px : item.kind == 9 ? 26px
         : item.kind == 10 ? 16px + root.tile-rows * 40px + (root.tile-rows - 1) * 8px
-        : item.kind == 11 ? 8px + root.taste-rows * root.taste-h + (root.taste-rows - 1) * 12px : 0;
+        : item.kind == 11 ? 8px + root.taste-rows * root.taste-h + (root.taste-rows - 1) * 12px
+        : item.kind == 13 ? root.text-h + (item.hits.length > 0 ? min(240px, root.hits-h) : 0)
+        : item.kind == 14 ? (item.note != "" ? root.text-h : min(280px, Settings.log-total * root.log-line + 16px))
+        : item.kind == 15 ? 4px + 10px + 6px + Theme.lh(12.5px) * 1.1
+        : item.kind == 16 ? root.hits-h : 0;
     property <int> taste-cols: max(1, floor((root.width - 2 * root.left + 12px) / 108px));
     property <int> taste-rows: ceil(item.tiles.length / root.taste-cols);
     property <length> taste-w: (root.width - 2 * root.left - (root.taste-cols - 1) * 12px) / root.taste-cols;
@@ -456,18 +682,21 @@ component RowView inherits Rectangle {
     property <int> tile-rows: ceil(item.tiles.length / root.tile-cols);
     property <length> tile-w: (root.width - 2 * root.left - (root.tile-cols - 1) * 8px) / root.tile-cols;
     // przycisk pozycji: RowButton (12,5 px, 8 px w pionie, obwódka) plus 4 px dookoła
-    property <length> item-h: Theme.lh(12.5px) + 18px + 8px;
+    property <length> item-h: item.items.length > 0 && item.items[0].lead ? 56px : Theme.lh(12.5px) + 18px + 8px;
     property <length> list-h: item.items.length > 0 ? 8px + item.items.length * (root.item-h + 8px) - 8px : 0;
     property <length> body-h: root.list-h + (root.stacked ? text-h + 10px + ctl.height : max(text-h, ctl.height, item.options ? 32px : 0, root.grid-h, root.lead-w > 0 ? 36px : 0));
     // .plugin-setting-row: align-items center, więc krótki podpis stoi na wysokości kontrolki
     // lista pozycji leży pod opisem, więc tekst i kontrolki środkują się nad nią
     property <length> text-y: root.sub && !root.stacked ? root.top + (root.body-h - root.list-h - root.text-h) / 2 : root.top;
     property <bool> found;
+    callback reveal(length, length);
     init => { found = true; }
     // tło panelu składa się z kilku wierszy: ułamkowa wysokość zostawiałaby między nimi jaśniejszą szczelinę
     height: root.sub ? Math.round((root.top + root.body-h + root.bottom) / 1px) * 1px : max(64px, 26px + body-h);
     if root.sub: Rectangle {
         x: 18px;
+        // bez tego krótsze tło ostatniego wiersza stałoby na środku i zostawiało szparę nad sobą
+        y: 0;
         width: root.width - 36px;
         height: root.height - (item.last ? 16px : 0);
         border-top-left-radius: item.first ? 12px * Theme.round : 0;
@@ -479,31 +708,24 @@ component RowView inherits Rectangle {
     opacity: item.unavailable ? 0.55 : 1;
     // setting-found: tło w kolorze akcentu przez 40% z 2,4 s, potem gaśnie
     if item.target: Rectangle {
+        // scrollIntoView: dopiero gdy wiersze nad celem mają już swoją wysokość
+        Timer {
+            interval: 1ms;
+            running: true;
+            triggered => {
+                self.running = false;
+                root.reveal(root.absolute-position.y, root.height);
+            }
+        }
         border-radius: 16px * Theme.round;
         background: Theme.fade(Theme.accent-1, 0.18);
         opacity: root.found ? 0 : 1;
         animate opacity { delay: 960ms; duration: 1440ms; easing: ease-out; }
     }
-    if item.lead: Rectangle {
+    if item.lead: Avatar {
         x: root.left;
         y: root.text-y + (root.text-h - 36px) / 2;
-        width: 36px;
-        height: 36px;
-        border-radius: 18px;
-        clip: true;
-        background: Theme.ink-a(0.08);
-        if item.icon.width > 0: Image {
-            width: 100%;
-            height: 100%;
-            source: item.icon;
-            image-fit: cover;
-        }
-        if item.icon.width == 0: Image {
-            width: 100%;
-            height: 100%;
-            source: @image-url("icons/circle-user.svg");
-            colorize: Theme.text-muted;
-        }
+        picture: item.icon;
     }
     open-area := TouchArea {
         x: root.left + root.lead-w;
@@ -557,9 +779,81 @@ component RowView inherits Rectangle {
         // shortcut: bez text-wrap: pretty, więc ostatnia linia bywa jednym słowem; łamać w Ruście, jeśli zacznie razić
         wrap: word-wrap;
     }
+    note := Text {
+        visible: item.note != "";
+        x: root.left + root.lead-w;
+        y: root.text-y + root.desc-h + (root.desc-h > 0 ? 3px : 0);
+        width: root.text-w;
+        text: item.note;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        line-height-factor: Theme.lhf(1.5);
+        color: item.tone == 1 ? Theme.ok : item.tone == 2 ? Theme.danger : Theme.text-muted;
+        wrap: word-wrap;
+        accessible-role: text;
+        accessible-label: self.text;
+    }
+    if item.kind == 13 && item.hits.length > 0: HitList {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        height: min(240px, self.full);
+        hits: item.hits;
+        init => { root.hits-h = self.full; }
+        changed full => { root.hits-h = self.full; }
+        picked(i) => { Settings.item(item.id, i); }
+    }
+    // .diag-log
+    if item.kind == 14 && item.note == "": MonoBox {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        height: root.grid-h;
+        border-radius: 8px * Theme.round;
+        background: #000000.with-alpha(0.28 * Theme.shade);
+        total: Settings.log-total;
+        first: Settings.log-first;
+        lines: Settings.log-lines;
+        font-size: 11px;
+        line: root.log-line;
+        pad-x: 10px;
+        pad-y: 8px;
+        accessible-role: list;
+        accessible-label: Tr.get("logsTitle", Tr.rev);
+        view(top, cols) => { Settings.log-view(top, cols); }
+    }
+    if item.kind == 16: TextInput {
+        x: root.left;
+        y: root.top;
+        width: root.width - 2 * root.left;
+        text: item.value;
+        read-only: true;
+        single-line: false;
+        wrap: char-wrap;
+        font-family: "Consolas";
+        font-size: 12px;
+        color: Theme.text-muted;
+        selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+        init => { root.hits-h = self.preferred-height; }
+        changed preferred-height => { root.hits-h = self.preferred-height; }
+    }
+    if item.kind == 15: DuckTrack {
+        x: root.left;
+        y: root.top + 4px;
+        width: root.width - 2 * root.left;
+    }
+    if item.kind == 15: Text {
+        x: root.left;
+        y: root.top + 20px;
+        text: Settings.meter-text;
+        font-size: 12.5px;
+        font-weight: Theme.fw-medium;
+        color: Settings.meter-ducking ? #ff7a59.mix(Theme.text-strong, 0.65) : Theme.text-muted;
+    }
     for it[n] in item.items: Rectangle {
         x: root.left;
-        y: root.text-y + root.text-h + 8px + n * (root.item-h + 8px);
+        // zawinięta kontrolka stoi między opisem a listą
+        y: root.text-y + root.text-h + 8px + (root.stacked ? 10px + ctl.height : 0) + n * (root.item-h + 8px);
         width: root.width - 2 * root.left;
         height: root.item-h;
         border-radius: 8px * Theme.round;
@@ -569,6 +863,10 @@ component RowView inherits Rectangle {
             padding-right: 4px;
             spacing: 8px;
             alignment: stretch;
+            if it.lead: VerticalLayout {
+                alignment: center;
+                Avatar { picture: it.icon; }
+            }
             Text {
                 text: it.title;
                 font-size: 13px;
@@ -583,6 +881,13 @@ component RowView inherits Rectangle {
                 color: Theme.text-secondary;
                 vertical-alignment: center;
                 horizontal-stretch: 0;
+            }
+            if it.button-2 != "": VerticalLayout {
+                alignment: center;
+                RowButton {
+                    text: it.button-2;
+                    clicked => { Settings.item(item.id, item.items.length + n); }
+                }
             }
             if it.button != "": VerticalLayout {
                 alignment: center;
@@ -809,6 +1114,9 @@ component RowView inherits Rectangle {
         }
         chev := TouchArea {
             mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: Tr.get("settingOptions", Tr.rev) + ": " + item.name;
+            accessible-expanded: item.open;
             clicked => { Settings.expand(item.id); }
         }
     }
@@ -817,7 +1125,8 @@ component RowView inherits Rectangle {
         y: root.ctl-y;
         width: item.unavailable ? 0
             : item.kind == 1 ? 44px
-            : item.kind == 2 ? sel.width
+            : item.kind == 2 ? sel.width + (item.button-2 != "" ? 8px + btn2.width : 0)
+            : item.kind == 5 && item.wide ? root.width - 2 * root.left
             : item.kind == 3 || item.kind == 5 ? (item.kind == 5 ? min(200px, root.width * 45%) : btn.width)
                 + (item.button-2 != "" ? 10px + btn2.width : 0) + root.icon-w
             : item.kind == 4 ? 170px + 10px + max(64px, val.preferred-width)
@@ -837,6 +1146,7 @@ component RowView inherits Rectangle {
             toggled => { Settings.toggle(item.id); }
         }
         sel := SelectBox {
+            x: parent.width - self.width;
             visible: !item.unavailable && item.kind == 2;
             text: item.value;
             open: Menu.open && Menu.owner == "settings" && Settings.menu-row == item.id;
@@ -844,7 +1154,14 @@ component RowView inherits Rectangle {
                 Settings.select(item.id, self.absolute-position.x, self.absolute-position.y, self.width, self.height);
             }
         }
-        if root.icon-w > 0: Image {
+        if item.swatch.alpha > 0: Swatch {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            value: item.swatch;
+            label: item.name;
+            clicked => { Settings.press(item.id, 3); }
+        }
+        if root.icon-w > 0 && item.kind == 3: Image {
             x: 0;
             y: (parent.height - 32px) / 2;
             width: 32px;
@@ -852,9 +1169,9 @@ component RowView inherits Rectangle {
             source: item.icon;
             image-fit: contain;
         }
-        // kind 5: przycisk za polem (proxy: Zapisz albo Uruchom ponownie)
+        // kind 5: przycisk za polem (proxy: Zapisz albo Uruchom ponownie), kind 2: przed listą (Odtwórz miks)
         btn2 := RowButton {
-            visible: !item.unavailable && (item.kind == 3 || item.kind == 5) && item.button-2 != "";
+            visible: !item.unavailable && (item.kind == 2 || item.kind == 3 || item.kind == 5) && item.button-2 != "";
             x: item.kind == 5 ? parent.width - self.width : root.icon-w;
             disabled: item.kind == 5 && item.disabled;
             text: item.button-2;
@@ -867,6 +1184,7 @@ component RowView inherits Rectangle {
             primary: item.primary;
             armed: item.armed;
             disabled: item.disabled;
+            hint: item.kind == 12 ? item.value : item.button;
             clicked => { Settings.press(item.id, 1); }
         }
         if !item.unavailable && item.kind == 4: StepSlider {
@@ -889,11 +1207,12 @@ component RowView inherits Rectangle {
             vertical-alignment: center;
         }
         if !item.unavailable && item.kind == 5: RowInput {
-            x: 0;
-            width: min(200px, root.width * 45%);
+            x: root.icon-w;
+            width: item.wide ? parent.width - (item.button-2 != "" ? btn2.width + 8px : 0) : min(200px, root.width * 45%);
             value: item.value;
             placeholder: item.button;
             password: item.password;
+            lens: item.id == "equalizer:find";
             edited(t) => { Settings.text(item.id, t); }
             accepted => { Settings.press(item.id, 1); }
         }
@@ -911,6 +1230,7 @@ component RowView inherits Rectangle {
 // .settings-list: karta z obwódką 7%, wiersze rozdzielone kreską 6%
 component RowsCard inherits Rectangle {
     in property <[SetRow]> rows;
+    callback reveal(length, length);
     border-radius: 16px * Theme.round;
     border-width: 1px;
     border-color: Theme.ink-a(0.07);
@@ -924,6 +1244,7 @@ component RowsCard inherits Rectangle {
             }
             RowView {
                 item: r;
+                reveal(y, h) => { root.reveal(y, h); }
             }
         }
     }
@@ -1049,6 +1370,10 @@ export component SettingsView inherits Rectangle {
                     }
                     RowsCard {
                         rows: g.rows;
+                        reveal(y, h) => {
+                            scroll.scroll-to(y - scroll.absolute-position.y + scroll.top - (scroll.view-h - h) / 2);
+                            Settings.revealed();
+                        }
                     }
                 }
                 if Settings.empty != "": Text {
