@@ -8,7 +8,11 @@ pub const RELEASES: &str = "https://github.com/tonieninja/zenith-player/releases
 
 #[derive(Debug, PartialEq, Clone)]
 pub enum Release {
-    Newer { tag: String, url: String },
+    Newer {
+        tag: String,
+        url: String,
+        notes: Vec<String>,
+    },
     Current(String),
     Ahead(String),
     Missing,
@@ -33,6 +37,23 @@ fn parse(v: &str) -> [u64; 4] {
     out
 }
 
+/// updateNotes: najwyżej 8 punktów opisu wydania, bez nagłówków, obrazków i znaków markdown.
+fn notes(data: &Value) -> Vec<String> {
+    let text = data["notes"].as_str().or(data["body"].as_str());
+    text.unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().replace("**", "").replace('`', ""))
+        .map(|l| {
+            l.trim_start_matches("- ")
+                .trim_start_matches("* ")
+                .trim()
+                .to_string()
+        })
+        .filter(|l| !l.is_empty() && !l.starts_with(['#', '<', '!', '|', '>', '-']))
+        .take(8)
+        .collect()
+}
+
 fn classify(current: &str, data: &Value) -> Release {
     let tag = data["tag_name"]
         .as_str()
@@ -49,7 +70,11 @@ fn classify(current: &str, data: &Value) -> Release {
         let url = data["html_url"]
             .as_str()
             .map_or_else(|| format!("{RELEASES}/tag/{tag}"), str::to_string);
-        Release::Newer { tag, url }
+        Release::Newer {
+            tag,
+            url,
+            notes: notes(data),
+        }
     } else if now > latest {
         Release::Ahead(tag)
     } else {
@@ -93,13 +118,17 @@ mod tests {
     fn releases_compare_like_the_web_window() {
         let newer = classify(
             "4.10.3",
-            &json!({ "tag_name": "v5.0.0", "html_url": "https://x/5" }),
+            &json!({
+                "tag_name": "v5.0.0", "html_url": "https://x/5",
+                "body": "## New\r\n- **Native** window\r\n* `Faster`\r\n\r\n![x](y)\r\n---\r\nPlain",
+            }),
         );
         assert_eq!(
             newer,
             Release::Newer {
                 tag: "v5.0.0".into(),
-                url: "https://x/5".into()
+                url: "https://x/5".into(),
+                notes: vec!["Native window".into(), "Faster".into(), "Plain".into()],
             }
         );
         assert_eq!(

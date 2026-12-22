@@ -57,14 +57,24 @@ pub fn counter<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .setup(|_, _| {
             // próby kart graficznych mają na Linuksie własny licznik i własne stopnie
             if !crate::webview_tuning::probing() {
-                if let Some(file) = file() {
-                    let _ = file.parent().map(std::fs::create_dir_all);
-                    let _ = std::fs::write(file, (failed_starts(file) + 1).to_string());
-                }
+                started();
             }
             Ok(())
         })
         .build()
+}
+
+/// Start jest nieudany, dopóki okno nie przeżyje `STABLE` albo ktoś go nie zamknie.
+pub fn started() {
+    if let Some(file) = file() {
+        let _ = file.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(file, (failed_starts(file) + 1).to_string());
+    }
+}
+
+/// Program uruchomiony stąd ponownie startuje zwyczajnie: restart powtarza argumenty, więc --safe-mode by wróciło.
+pub fn leave() {
+    std::env::set_var(ENV, "0");
 }
 
 fn file() -> Option<&'static Path> {
@@ -101,8 +111,7 @@ pub fn safe_mode() -> bool {
 
 #[tauri::command]
 pub fn safe_mode_leave(app: tauri::AppHandle) {
-    // restart powtarza argumenty, więc --safe-mode wróciłby razem z nimi
-    std::env::set_var(ENV, "0");
+    leave();
     app.request_restart();
 }
 

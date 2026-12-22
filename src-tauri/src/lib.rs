@@ -50,6 +50,7 @@ pub use auth_store::{
     Identity, LOGIN_PROFILE_DIR,
 };
 pub use auto_update::auto_update_supported;
+pub use autoeq::{autoeq_fetch, autoeq_search, peq_parse, Hit as PeqHit, Profile as PeqProfile};
 pub use autostart::{autostart_get, autostart_set};
 pub use backup::{export_native as backup_export, import_native as backup_import};
 pub use browser_cookies::{
@@ -58,11 +59,14 @@ pub use browser_cookies::{
 };
 pub use db::{db_clear_plays, db_disliked, db_own_plays, db_rate, db_recent, Cand, OwnPlays};
 pub use diag::Level as LogLevel;
+pub use discord::discord_status;
 pub use downloads::{
     downloads_add, downloads_clear, downloads_delete, downloads_list, downloads_open_native,
     DownloadMeta,
 };
+pub use dualsense::{dualsense_set_led, dualsense_start, dualsense_stop};
 pub use export_file::playlist_file;
+pub use fonts::system_fonts;
 pub use karaoke::{
     install_model as karaoke_install_native, remove_all as karaoke_remove_all,
     set as karaoke_set_native, set_limit as karaoke_set_limit, status as karaoke_status_native,
@@ -82,7 +86,7 @@ pub use link_import::playlist_import_link_native;
 pub use listenbrainz::{
     listenbrainz_logout, listenbrainz_set_token, listenbrainz_status, ListenbrainzStatus,
 };
-pub use local_api::{local_api_start, local_api_stop, local_api_widget};
+pub use local_api::{local_api_new_token, local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
     local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
 };
@@ -91,6 +95,7 @@ pub use login_nav::{
     decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
     NavDecision as LoginNav,
 };
+pub use notify::song_notify_blocked;
 pub use other_players::{
     other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
 };
@@ -110,6 +115,10 @@ pub use remote::{
 pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
+pub use safe_mode::{
+    begin as safe_mode_begin, closed as safe_mode_closed, leave as safe_mode_forget,
+    on as safe_mode_on, started as safe_mode_started, ui_ready as safe_mode_ready,
+};
 pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
 pub use smart::Rule as SmartRule;
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
@@ -171,7 +180,7 @@ mod system_color;
 pub use system_color::system_accent;
 // okno natywne bierze materiał za oknem i własną ikonę z tych samych ustawień co okno Tauri
 pub use app_icon::{custom as custom_app_icon, from_file as app_icon_from_file};
-pub use windows::glass as window_glass;
+pub use windows::{glass as window_glass, glass_supported};
 mod takeout;
 mod thumbbar;
 mod transfer;
@@ -1061,12 +1070,12 @@ fn aux_gate(
 /// Czego na tym pulpicie Linuksa aplikacja nie zrobi sama; karty wtyczek podają wtedy drogę ręczną.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct LinuxLimits {
+pub struct LinuxLimits {
     // pulpit, na którym okna nie zostaną na wierzchu
-    no_pin: Option<String>,
-    no_hotkeys: bool,
-    no_pad: bool,
-    no_keyring: bool,
+    pub no_pin: Option<String>,
+    pub no_hotkeys: bool,
+    pub no_pad: bool,
+    pub no_keyring: bool,
 }
 
 // Sway nie ustawia XDG_CURRENT_DESKTOP, gdy startuje z konsoli
@@ -1098,6 +1107,11 @@ fn linux_limits() -> LinuxLimits {
         no_pad: dualsense::DENIED.load(Ordering::SeqCst),
         no_keyring: vault::missing(),
     }
+}
+
+/// Dla okna natywnego; komenda Tauri z tego pliku nie może być publiczna.
+pub fn linux_limits_now() -> LinuxLimits {
+    linux_limits()
 }
 
 // kopia testowa trzymała skróty systemowe i zainstalowany Zenith dostawał przy starcie „already registered”
