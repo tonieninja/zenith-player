@@ -884,10 +884,11 @@ pub async fn zvideo_stream(
 pub async fn zvideo_file(
     video_id: String,
     max_height: u32,
+    moving: bool,
     path: std::path::PathBuf,
 ) -> Result<bool, String> {
     use tokio::io::AsyncWriteExt;
-    let Some(url) = zvideo_stream(video_id, max_height, true, false).await? else {
+    let Some(url) = zvideo_stream(video_id, max_height, true, moving).await? else {
         return Ok(false);
     };
     let err = |e: &dyn std::fmt::Display| e.to_string();

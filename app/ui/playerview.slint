@@ -43,6 +43,8 @@ export global Playing {
     // useMusicVideo: obraz teledysku już gra (okładka 16:9) i tryb wideo wybrany w przełączniku
     in property <bool> video-shown;
     in property <bool> video-mode;
+    // animowana okładka: obraz w miejscu okładki, bez przełącznika „Audio | Wideo” i proporcji 16:9
+    in property <bool> cover-loop;
     // godzina w trybie kinowym (CinemaClock), w zapisie systemu
     in property <string> clock;
     // górna krawędź gradientu pod opisem teledysku w trybie kinowym, w px logicznych okna
@@ -1218,7 +1220,7 @@ export component PlayerView inherits Rectangle {
                 width: side;
                 height: side-h;
                 // warstwa wideo kompozytora śledzi okładkę, także w animacji pauzy
-                property <string> vkey: Playing.video-mode
+                property <string> vkey: Playing.video-mode || Playing.cover-loop
                     ? self.absolute-position.x / 1px + "," + self.absolute-position.y / 1px + "," + self.width / 1px + "," + self.height / 1px
                     : "";
                 changed vkey => {
