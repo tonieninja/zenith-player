@@ -1,18 +1,22 @@
-use super::dsp::{downmix, to_stereo, vorbis_layout, Loudness, Resampler, Wsola};
+use super::dsp::{
+    downmix, norm_update, to_stereo, vorbis_layout, Loudness, NormLevel, Resampler, Wsola,
+};
+use super::gapless::{self, Edit};
 use super::output::{Chunk, DeckOut};
 use super::source::{Buf, Reader};
+use std::io::{Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use symphonia::core::audio::{Channels, SampleBuffer};
 use symphonia::core::codecs::{
-    CodecParameters, Decoder, CODEC_TYPE_AAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL, CODEC_TYPE_OPUS,
-    CODEC_TYPE_VORBIS,
+    CodecParameters, Decoder, CODEC_TYPE_AAC, CODEC_TYPE_ALAC, CODEC_TYPE_MP3, CODEC_TYPE_NULL,
+    CODEC_TYPE_OPUS, CODEC_TYPE_VORBIS,
 };
 use symphonia::core::errors::Error as SymError;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
-use symphonia::core::io::{MediaSourceStream, MediaSourceStreamOptions};
+use symphonia::core::io::{MediaSource, MediaSourceStream, MediaSourceStreamOptions};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 use symphonia::core::sample::SampleFormat;
@@ -31,13 +35,15 @@ const SILENCE_KEEP_SECS: f64 = 0.3;
 fn pitch_now() -> f64 {
     2f64.powf(PITCH_CENTS.load(Ordering::Relaxed) as f64 / 1200.0)
 }
+/// Pakiet innej ścieżki, uszkodzony albo przerwany: nie ma czego grać, dekodować dalej.
+const NOTHING: f64 = f64::NEG_INFINITY;
 const AHEAD_SECS: f64 = 3.0;
 const PREROLL_SECS: f64 = 0.1;
 
 pub enum DecCmd {
     Load {
         buf: Arc<Buf>,
-        voice: Option<Arc<Buf>>,
+        voice: Vec<Arc<Buf>>,
         gen: u64,
         epoch: u64,
         rate: f64,
@@ -160,6 +166,8 @@ pub struct Session {
     rs: Option<Resampler>,
     ws: Option<Wsola>,
     trim: Option<f64>,
+    // dopełnienie kodeka z mp4; czas utworu liczy się od końca tego na początku
+    edit: Option<Edit>,
     quiet: usize,
     // utwór wchodzący w crossfade zaczyna od pierwszej słyszalnej próbki, inaczej w środku przejścia jest dziura
     lead: bool,
@@ -179,19 +187,31 @@ pub struct Session {
     sb: Option<SampleBuffer<f32>>,
     rs_out: Vec<f32>,
     played: Vec<Chunk>,
-    voice: Option<Voice>,
-    // wokal wyrównany do bieżącego pakietu; pusty, gdy nie ma osobnego śladu
-    side: Vec<f32>,
+    voice: Vec<Voice>,
 }
 
-/// Drugi plik grany równo z głównym: ślad wokalu zapisany przez karaoke obok podkładu.
+/// Dodatkowy plik grany równo z głównym: wokal zapisany przez karaoke albo ścieżka trybu ćwiczeń.
 struct Voice {
     s: Box<Session>,
     rs: Option<Resampler>,
     // numer pierwszej próbki w `buf`, licząc od początku utworu
     at: i64,
     buf: Vec<f32>,
+    // próbki wyrównane do bieżącego pakietu i te same po zmianie częstotliwości
+    side: Vec<f32>,
     out: Vec<f32>,
+}
+
+/// Wszystkie ślady razem przy bieżących poziomach: rozciąganie tempa potrzebuje jednej fali.
+fn blend(main: &[f32], sides: &[&[f32]]) -> Vec<f32> {
+    let m = super::output::levels(sides.len());
+    let side = |i: usize| {
+        let all = sides.iter().zip(&m[1..]);
+        all.map(|(s, g)| s.get(i).map_or(0.0, |x| x * g))
+            .sum::<f32>()
+    };
+    let one = |(i, x): (usize, &f32)| x * m[0] + side(i);
+    main.iter().enumerate().map(one).collect()
 }
 
 impl Voice {
@@ -205,6 +225,7 @@ impl Voice {
             rs: None,
             at: 0,
             buf: Vec::new(),
+            side: Vec::new(),
             out: Vec::new(),
         };
         if from > 0.0 {
@@ -213,8 +234,8 @@ impl Voice {
         Ok(v)
     }
 
-    /// Dokładnie `n` ramek od czasu `pts` do `out`; czego w pliku brakuje, zostaje ciszą.
-    fn read(&mut self, pts: f64, n: usize, out: &mut Vec<f32>) {
+    /// Dokładnie `n` ramek od czasu `pts` do `side`; czego w pliku brakuje, zostaje ciszą.
+    fn read(&mut self, pts: f64, n: usize) {
         let sr = self.s.src_sr as f64;
         let start = (pts * sr).round() as i64;
         let held = |v: &Self| v.at + (v.buf.len() / 2) as i64;
@@ -236,13 +257,22 @@ impl Voice {
         let old = (start - self.at).clamp(0, (self.buf.len() / 2) as i64);
         self.buf.drain(..old as usize * 2);
         self.at += old;
-        out.clear();
-        out.resize(n * 2, 0.0);
+        self.side.clear();
+        self.side.resize(n * 2, 0.0);
         let lead = (self.at - start).clamp(0, n as i64) as usize * 2;
-        out[lead..]
+        self.side[lead..]
             .iter_mut()
             .zip(&self.buf)
             .for_each(|(o, v)| *o = *v);
+    }
+
+    /// Gotowe próbki bez `cut` ramek z początku.
+    fn ready(&mut self, cut: usize) -> &[f32] {
+        let src = &self.side[cut * 2..];
+        let Some(r) = &mut self.rs else { return src };
+        self.out.clear();
+        r.process(src, &mut self.out);
+        &self.out
     }
 }
 
@@ -278,21 +308,24 @@ fn opus_head(extra: Option<&[u8]>) -> OpusHead {
     }
 }
 
+fn hint_kind(mime: &str) -> Option<&'static str> {
+    let m = mime.to_ascii_lowercase();
+    let is = |names: &[&str]| names.iter().any(|n| m.contains(n));
+    Some(match () {
+        _ if is(&["webm", "matroska"]) => "webm",
+        _ if is(&["mp4", "m4a", "aac"]) => "m4a",
+        _ if is(&["mpeg", "mp3"]) => "mp3",
+        _ if is(&["ogg", "opus"]) => "ogg",
+        _ if is(&["flac"]) => "flac",
+        _ if is(&["wav"]) => "wav",
+        _ => return None,
+    })
+}
+
 fn hint_for(mime: &str) -> Hint {
     let mut h = Hint::new();
-    let m = mime.to_ascii_lowercase();
-    if m.contains("webm") || m.contains("matroska") {
-        h.with_extension("webm");
-    } else if m.contains("mp4") || m.contains("m4a") || m.contains("aac") {
-        h.with_extension("m4a");
-    } else if m.contains("mpeg") || m.contains("mp3") {
-        h.with_extension("mp3");
-    } else if m.contains("ogg") || m.contains("opus") {
-        h.with_extension("ogg");
-    } else if m.contains("flac") {
-        h.with_extension("flac");
-    } else if m.contains("wav") {
-        h.with_extension("wav");
+    if let Some(kind) = hint_kind(mime) {
+        h.with_extension(kind);
     }
     h
 }
@@ -305,16 +338,17 @@ fn guard<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 
 fn open_format(buf: &Arc<Buf>) -> Result<Box<dyn FormatReader>, String> {
     buf.wait_header()?;
-    let mss = MediaSourceStream::new(
-        Box::new(Reader::new(buf.clone())),
-        MediaSourceStreamOptions::default(),
-    );
+    let r = Reader::new(buf.clone());
+    let len = r.byte_len();
+    let r = crate::probe::Checked::new(r, len);
+    let opened = r.opened.clone();
+    let mss = MediaSourceStream::new(Box::new(r), MediaSourceStreamOptions::default());
     let fo = FormatOptions {
         enable_gapless: true,
         ..Default::default()
     };
-    guard(|| {
-        symphonia::default::get_probe()
+    let fmt = guard(|| {
+        crate::probe::get()
             .format(
                 &hint_for(&buf.mime()),
                 mss,
@@ -323,7 +357,9 @@ fn open_format(buf: &Arc<Buf>) -> Result<Box<dyn FormatReader>, String> {
             )
             .map(|p| p.format)
             .map_err(|e| format!("probe: {e}"))
-    })
+    });
+    opened.store(true, Ordering::Relaxed);
+    fmt
 }
 
 fn make_dec(fmt: &dyn FormatReader) -> Result<(Dec, u32, TimeBase, u32, Option<f64>), String> {
@@ -440,10 +476,68 @@ pub fn waveform(buf: Arc<Buf>, d: f64, bins: usize) -> Result<Vec<u8>, String> {
     Ok(wave_levels(&acc))
 }
 
-/// Cały utwór jako stereo f32 przeplatane w `sr` Hz; `stop` przerywa dekodowanie, gdy wynik nie jest już potrzebny.
-pub fn pcm(url: &str, sr: u32, max_secs: u32, stop: &dyn Fn() -> bool) -> Result<Vec<f32>, String> {
+/// Długość utworu w sekundach z nagłówka pliku.
+pub fn length(buf: Arc<Buf>) -> Result<f64, String> {
+    let s = Session::open(buf, 0, 0, 1.0, 48000)?;
+    s.dur
+        .filter(|d| *d > 1.0)
+        .ok_or_else(|| "no duration".into())
+}
+
+/// `span` sekund od `from` w pamięci: stereo f32 w `sr` Hz.
+pub fn clip(
+    buf: Arc<Buf>,
+    from: f64,
+    span: f64,
+    sr: u32,
+    stop: &dyn Fn() -> bool,
+) -> Result<Vec<f32>, String> {
+    let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
+    if from > 0.0 {
+        s.seek(from, 0, 1.0, 48000)?;
+    }
+    let mut rs = match s.src_sr == sr {
+        true => None,
+        false => Some(super::dsp::Resampler::new(s.src_sr, sr).ok_or("resampler")?),
+    };
+    let len = 2 * (span * f64::from(sr)) as usize;
+    let mut out = Vec::with_capacity(len);
+    let mut skipped = 0u32;
+    while let Some(pts) = s.decode_packet()? {
+        if stop() {
+            return Ok(Vec::new());
+        }
+        // po przewinięciu dekoder oddaje jeszcze kawałek sprzed celu
+        let early = ((from - pts).max(0.0) * f64::from(s.src_sr)) as usize * 2;
+        if pts < 0.0 || early >= s.stereo.len() {
+            skipped += 1;
+            if skipped > 10_000 {
+                break;
+            }
+            continue;
+        }
+        match rs.as_mut() {
+            Some(r) => r.process(&s.stereo[early..], &mut out),
+            None => out.extend_from_slice(&s.stereo[early..]),
+        }
+        if out.len() >= len {
+            break;
+        }
+    }
+    out.truncate(len);
+    Ok(out)
+}
+
+/// Cały utwór kawałkami do `sink`, stereo f32 w `sr` Hz; `stop` przerywa, gdy wynik nie jest już potrzebny.
+pub fn pcm(
+    url: &str,
+    sr: u32,
+    max_secs: u32,
+    stop: &dyn Fn() -> bool,
+    sink: &mut dyn FnMut(&[f32]) -> Result<(), String>,
+) -> Result<(), String> {
     let buf = super::source::open(url);
-    let r = pcm_from(buf.clone(), sr, max_secs, stop);
+    let r = pcm_from(buf.clone(), sr, max_secs, stop, sink);
     buf.cancel();
     r
 }
@@ -453,14 +547,15 @@ fn pcm_from(
     sr: u32,
     max_secs: u32,
     stop: &dyn Fn() -> bool,
-) -> Result<Vec<f32>, String> {
+    sink: &mut dyn FnMut(&[f32]) -> Result<(), String>,
+) -> Result<(), String> {
     let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
     let mut rs = match s.src_sr == sr {
         true => None,
         false => Some(super::dsp::Resampler::new(s.src_sr, sr).ok_or("resampler")?),
     };
     let cap = 2 * sr as usize * max_secs as usize;
-    let mut out = Vec::new();
+    let (mut out, mut total) = (Vec::new(), 0);
     let mut skipped = 0u32;
     while let Some(pts) = s.decode_packet()? {
         if stop() {
@@ -473,19 +568,25 @@ fn pcm_from(
             }
             continue;
         }
-        // karaoke trzyma tu minuty próbek; podwojenie bufora bez pamięci zamknęłoby aplikację zamiast zwrócić błąd
-        let grow = s.stereo.len() * (sr as usize).div_ceil(s.src_sr.max(1) as usize) + 64;
-        out.try_reserve(grow)
-            .map_err(|_| "out of memory".to_string())?;
-        match rs.as_mut() {
-            Some(r) => r.process(&s.stereo, &mut out),
-            None => out.extend_from_slice(&s.stereo),
-        }
-        if out.len() > cap {
+        let got = match rs.as_mut() {
+            Some(r) => {
+                out.clear();
+                r.process(&s.stereo, &mut out);
+                &out
+            }
+            None => &s.stereo,
+        };
+        total += got.len();
+        if total > cap {
             return Err("too long".into());
         }
+        sink(got)?;
     }
-    Ok(out)
+    out.clear();
+    if let Some(r) = &mut rs {
+        r.finish(&mut out);
+    }
+    sink(&out)
 }
 
 /// Tempo z `span` sekund od `from`; intro i outro często nie mają bębnów, więc analiza bierze środek utworu.
@@ -520,6 +621,36 @@ pub struct FileDecoder {
     skipped: u32,
 }
 
+/// Głośność pliku bez tagu z kilku miejsc utworu, względem -14 LUFS jak wartość od YouTube.
+pub fn sampled_loudness(path: &std::path::Path) -> Option<f64> {
+    // start utworu na to czeka, więc powolny format (APE) kończy z mniejszą próbką
+    const BUDGET: Duration = Duration::from_millis(80);
+    const BLOCKS: usize = 3;
+    let began = std::time::Instant::now();
+    let mut d = FileDecoder::stream(path).ok()?;
+    let sr = d.sample_rate();
+    let eighth = d.frames()? as f64 / f64::from(sr) / 8.0;
+    let (mut sum, mut n) = (0.0, 0);
+    for (i, part) in [4.0, 2.0, 6.0, 1.0, 5.0, 3.0, 7.0].into_iter().enumerate() {
+        if i > 0 && began.elapsed() > BUDGET {
+            break;
+        }
+        d.seek(eighth * part).ok()?;
+        let mut loud = Loudness::new(sr);
+        let mut heard = 0;
+        while heard < BLOCKS {
+            let Some(p) = d.next_packet().ok()? else {
+                break;
+            };
+            for db in loud.feed(p) {
+                norm_update(&mut sum, &mut n, db, NormLevel::Normal);
+                heard += 1;
+            }
+        }
+    }
+    (n > 0).then(|| 10.0 * (sum / f64::from(n)).log10() + 14.0)
+}
+
 impl FileDecoder {
     pub fn open(path: &std::path::Path) -> Result<Self, String> {
         // plik trafia w całości do pamięci; 1 GiB to wiele godzin nagrania
@@ -532,12 +663,41 @@ impl FileDecoder {
         Ok(Self { s, skipped: 0 })
     }
 
+    /// Jak `open`, ale czyta z dysku na bieżąco, bo cała płyta w jednym pliku ma setki MB.
+    pub fn stream(path: &std::path::Path) -> Result<Self, String> {
+        let buf = super::source::open(&format!("file://{}", path.display()));
+        let mut s = Session::open(buf, 0, 0, 1.0, 48000)?;
+        s.set_out_sr(s.src_sr);
+        Ok(Self { s, skipped: 0 })
+    }
+
     pub fn sample_rate(&self) -> u32 {
         self.s.src_sr
     }
 
+    /// Głębia próbek z pliku; 0 przy formacie stratnym.
+    pub fn bits(&self) -> u32 {
+        self.s.describe().bits
+    }
+
+    pub fn frames(&self) -> Option<u64> {
+        let d = self.s.duration()?;
+        Some((d * f64::from(self.s.src_sr)).round() as u64)
+    }
+
+    /// Następny pakiet może się zaczynać trochę przed `t`.
+    pub fn seek(&mut self, t: f64) -> Result<(), String> {
+        self.skipped = 0;
+        self.s.seek(t, 0, 1.0, self.s.src_sr)
+    }
+
     /// Następny pakiet (może być pusty); None na końcu pliku.
     pub fn next_packet(&mut self) -> Result<Option<&[f32]>, String> {
+        Ok(self.next_at()?.map(|p| p.1))
+    }
+
+    /// Jak `next_packet`, razem z sekundą, od której się zaczyna.
+    pub fn next_at(&mut self) -> Result<Option<(f64, &[f32])>, String> {
         loop {
             match self.s.decode_packet()? {
                 None => return Ok(None),
@@ -547,7 +707,7 @@ impl FileDecoder {
                         return Ok(None);
                     }
                 }
-                Some(_) => return Ok(Some(&self.s.stereo)),
+                Some(pts) => return Ok(Some((pts, &self.s.stereo))),
             }
         }
     }
@@ -606,6 +766,17 @@ impl Session {
     ) -> Result<Self, String> {
         let fmt = open_format(&buf)?;
         let (dec, track, tb, src_sr, dur) = make_dec(fmt.as_ref())?;
+        let mut r = Reader::new(buf.clone());
+        let edit = match (hint_kind(&buf.mime()), r.byte_len()) {
+            (Some("m4a"), Some(len)) => gapless::mp4_edit(&mut r, len),
+            _ => None,
+        };
+        // długość z edit list bierzemy tylko wtedy, gdy różni się od kontenera o samo dopełnienie
+        let real = |d: &f64| {
+            edit.and_then(|e| e.len)
+                .filter(|l| (0.0..0.5).contains(&(d - l)))
+        };
+        let dur = dur.map(|d| real(&d).unwrap_or(d));
         let mut s = Session {
             buf,
             gen,
@@ -621,6 +792,7 @@ impl Session {
             rs: None,
             ws: None,
             trim: None,
+            edit,
             quiet: usize::MAX,
             lead: false,
             t_next: 0.0,
@@ -637,8 +809,7 @@ impl Session {
             sb: None,
             rs_out: Vec::new(),
             played: Vec::new(),
-            voice: None,
-            side: Vec::new(),
+            voice: Vec::new(),
         };
         s.reset_dsp();
         Ok(s)
@@ -651,18 +822,22 @@ impl Session {
         let stretch = self.rate / self.pitch;
         self.ws = ((stretch - 1.0).abs() > 1e-3).then(|| Wsola::new(stretch, self.out_sr));
         self.loud = Loudness::new(self.src_sr);
-        if let Some(v) = &mut self.voice {
+        for v in &mut self.voice {
             v.rs = Resampler::new(from, self.out_sr);
         }
     }
 
     // bez śladu wokalu zostaje sam podkład, czyli suwak działa jak dawny przełącznik
-    fn add_voice(&mut self, buf: Option<Arc<Buf>>, from: f64) {
-        self.voice = buf.and_then(|b| {
-            Voice::open(b, from, self.src_sr, self.out_sr)
-                .inspect_err(|e| crate::diag::warn(format!("[zaudio] no vocal track: {e}")))
-                .ok()
-        });
+    fn add_voice(&mut self, all: Vec<Arc<Buf>>, from: f64) {
+        let open = |b| Voice::open(b, from, self.src_sr, self.out_sr);
+        self.voice = all
+            .into_iter()
+            .map(open)
+            .collect::<Result<_, _>>()
+            .unwrap_or_else(|e| {
+                crate::diag::warn(format!("[zaudio] no separate tracks: {e}"));
+                Vec::new()
+            });
         self.reset_dsp();
     }
 
@@ -692,6 +867,11 @@ impl Session {
                     _ if lossy => 0,
                     Some(SampleFormat::F32) => 0,
                     Some(SampleFormat::F64) => 64,
+                    // mp4 nie podaje głębi ALAC w opisie ścieżki, stoi dopiero w nagłówku kodeka
+                    _ if p.codec == CODEC_TYPE_ALAC => {
+                        let head = p.extra_data.as_deref().unwrap_or_default();
+                        head.get(5).map_or(0, |b| u32::from(*b))
+                    }
                     _ => p.bits_per_sample.unwrap_or(0),
                 };
                 (name, p.channels.map_or(0, |c| c.count()), bits)
@@ -736,11 +916,11 @@ impl Session {
         self.track = track;
         self.tb = tb;
         self.src_sr = src_sr;
-        self.dur = dur.or(self.dur);
+        self.dur = self.dur.or(dur);
         let from = (t - PREROLL_SECS).max(0.0);
         if from > 0.0 {
             let to = SeekTo::Time {
-                time: Time::from(from),
+                time: Time::from(from + self.lead_in()),
                 track_id: Some(track),
             };
             if let Err(e) = guard(|| Ok(self.fmt.seek(SeekMode::Accurate, to)))? {
@@ -760,9 +940,36 @@ impl Session {
         self.quiet = usize::MAX;
         self.lead &= t <= 0.0;
         self.t_next = t;
-        let voice = self.voice.take().map(|v| v.s.buf.clone());
-        self.add_voice(voice, from);
+        let voice = std::mem::take(&mut self.voice);
+        self.add_voice(voice.iter().map(|v| v.s.buf.clone()).collect(), from);
         Ok(())
+    }
+
+    fn lead_in(&self) -> f64 {
+        self.edit.map_or(0.0, |e| e.lead)
+    }
+
+    /// Sekundy dopełnienia za ostatnią próbką nagrania; wołane, gdy plik jest już przeczytany do końca.
+    fn padding(&self) -> f64 {
+        if let Some(len) = self.edit.and_then(|e| e.len) {
+            return Some(self.t_next - len)
+                .filter(|p| (0.0..0.2).contains(p))
+                .unwrap_or(0.0);
+        }
+        if !matches!(self.dec, Dec::Opus { .. }) || hint_kind(&self.buf.mime()) != Some("webm") {
+            return 0.0;
+        }
+        // blok z dopełnieniem jest ostatni, a za nim stoi najwyżej spis pozycji
+        let mut r = Reader::new(self.buf.clone());
+        let from = r.byte_len().unwrap_or(0).saturating_sub(64 << 10);
+        let mut tail = Vec::new();
+        match r
+            .seek(SeekFrom::Start(from))
+            .and_then(|_| r.read_to_end(&mut tail))
+        {
+            Ok(_) => gapless::webm_padding(&tail),
+            Err(_) => 0.0,
+        }
     }
 
     // seek za ostatnią próbkę kończy utwór od razu; bez flagi w kolejce wyjście czekałoby bez końca
@@ -787,13 +994,13 @@ impl Session {
             }
             Err(SymError::IoError(e)) if self.buf.cancelled() => return Err(e.to_string()),
             // czekający już w kanale seek otwiera format od nowa, więc urwany pakiet nie ma znaczenia
-            Err(SymError::IoError(e)) if super::source::preempted(&e) => return Ok(Some(-1.0)),
+            Err(SymError::IoError(e)) if super::source::preempted(&e) => return Ok(Some(NOTHING)),
             // zerwane pobieranie to błąd, nie koniec utworu; inaczej aplikacja przeskakuje zamiast wznowić
             Err(SymError::IoError(e)) => return Err(e.to_string()),
             Err(SymError::ResetRequired) => {
                 let (dec, ..) = make_dec(self.fmt.as_ref())?;
                 self.dec = dec;
-                return Ok(Some(-1.0));
+                return Ok(Some(NOTHING));
             }
             Err(e) => {
                 if self.buf.cancelled() {
@@ -804,10 +1011,10 @@ impl Session {
             }
         };
         if pkt.track_id() != self.track {
-            return Ok(Some(-1.0));
+            return Ok(Some(NOTHING));
         }
         let tm = self.tb.calc_time(pkt.ts());
-        let pts = tm.seconds as f64 + tm.frac;
+        let pts = tm.seconds as f64 + tm.frac - self.lead_in();
         self.stereo.clear();
         match &mut self.dec {
             Dec::Sym(d) => match d.decode(&pkt) {
@@ -824,13 +1031,19 @@ impl Session {
                     }
                     to_stereo(sb.samples(), ch, &self.mix.1, &mut self.stereo);
                     self.errors = 0;
+                    if pts < 0.0 {
+                        // rozbieg kodeka sprzed pierwszej próbki nagrania
+                        let n = (-pts * self.src_sr as f64).round() as usize * 2;
+                        self.stereo.drain(..n.min(self.stereo.len()));
+                        return Ok(Some(if self.stereo.is_empty() { NOTHING } else { 0.0 }));
+                    }
                 }
-                Err(SymError::DecodeError(_)) => {
-                    self.errors += 1;
+                Err(SymError::DecodeError(e)) => {
+                    self.bad_packet(pts, e);
                     if self.errors > 50 {
                         return Err("too many decode errors".into());
                     }
-                    return Ok(Some(-1.0));
+                    return Ok(Some(NOTHING));
                 }
                 Err(e) => return Err(format!("decode: {e}")),
             },
@@ -843,6 +1056,7 @@ impl Session {
                 }
                 match d.decode(&pkt.data, &mut self.pcm, *ch) {
                     Ok(n) => {
+                        let n = n.saturating_sub(pkt.trim_end as usize);
                         let cut = (*skip).min(n);
                         *skip -= cut;
                         to_stereo(&self.pcm[cut * *ch..n * *ch], *ch, mix, &mut self.stereo);
@@ -850,11 +1064,11 @@ impl Session {
                         return Ok(Some(pts));
                     }
                     Err(e) => {
-                        self.errors += 1;
+                        self.bad_packet(pts, &e);
                         if self.errors > 50 {
                             return Err(e);
                         }
-                        return Ok(Some(-1.0));
+                        return Ok(Some(NOTHING));
                     }
                 }
             }
@@ -862,10 +1076,56 @@ impl Session {
         Ok(Some(pts))
     }
 
+    // pominięty pakiet to krótka dziura w dźwięku; pierwszy z serii trafia do dziennika
+    fn bad_packet(&mut self, at: f64, e: &str) {
+        self.errors += 1;
+        if self.errors == 1 {
+            crate::diag::warn(format!("[zaudio] packet at {at:.2} s skipped: {e}"));
+        }
+    }
+
+    /// Koniec pliku: próbki, które trzymały jeszcze filtry, a potem odcięte dopełnienie kodeka.
+    fn finish(&mut self, out: &DeckOut, whole: bool) {
+        let padding = if whole { self.padding() } else { 0.0 };
+        let mut rest = std::mem::take(&mut self.rs_out);
+        rest.clear();
+        if let Some(r) = &mut self.rs {
+            r.finish(&mut rest);
+        }
+        let left = |v: &mut Voice| {
+            let mut out = Vec::new();
+            if let Some(r) = &mut v.rs {
+                r.finish(&mut out);
+            }
+            out
+        };
+        let mut voice: Vec<Vec<f32>> = self.voice.iter_mut().map(left).collect();
+        self.staged.clear();
+        if let Some(w) = &mut self.ws {
+            if !voice.is_empty() {
+                rest = blend(&rest, &voice.iter().map(Vec::as_slice).collect::<Vec<_>>());
+                voice.clear();
+            }
+            w.process(&rest, &mut self.staged);
+            w.finish(&mut self.staged);
+        } else {
+            self.staged.extend_from_slice(&rest);
+        }
+        self.rs_out = rest;
+        self.queue_staged(voice, out);
+        let mut q = out.queue();
+        if q.epoch == self.epoch {
+            q.cut_end((padding * self.out_sr as f64 / self.rate).round() as usize);
+        }
+    }
+
     pub fn step(&mut self, out: &DeckOut, levels: &mut Vec<f64>) -> Result<bool, String> {
         let before_stop = |pts: &f64| out.stop().is_none_or(|t| *pts < t);
-        let Some(pts) = self.decode_packet()?.filter(before_stop) else {
+        let got = self.decode_packet()?;
+        let whole = got.is_none();
+        let Some(pts) = got.filter(before_stop) else {
             self.eof = true;
+            self.finish(out, whole);
             if self.dur.is_none() {
                 self.dur = Some(self.t_next);
                 self.guessed = true;
@@ -879,12 +1139,12 @@ impl Session {
         if pts < 0.0 || self.stereo.is_empty() {
             return Ok(true);
         }
-        self.side.clear();
-        if let Some(v) = &mut self.voice {
-            v.read(pts, self.stereo.len() / 2, &mut self.side);
+        for v in &mut self.voice {
+            v.read(pts, self.stereo.len() / 2);
         }
         let mut src: &[f32] = &self.stereo;
-        let mut side: &[f32] = &self.side;
+        // ramki odcięte z początku pakietu, te same we wszystkich śladach
+        let mut cut = 0;
         if let Some(t) = self.trim {
             let n = src.len() / 2;
             let end = pts + n as f64 / self.src_sr as f64;
@@ -893,7 +1153,7 @@ impl Session {
             }
             let drop = (((t - pts) * self.src_sr as f64).max(0.0) as usize).min(n);
             src = &src[drop * 2..];
-            side = side.get(drop * 2..).unwrap_or_default();
+            cut += drop;
             self.trim = None;
         }
         if self.lead {
@@ -902,11 +1162,12 @@ impl Session {
                 v.get(i * 2..i * 2 + 2)
                     .is_some_and(|f| f[0].abs().max(f[1].abs()) >= SILENCE_PEAK)
             };
-            let first = (0..n).find(|&i| loud(src, i) || loud(side, i));
+            let side = |i| self.voice.iter().any(|v| loud(&v.side, cut + i));
+            let first = (0..n).find(|&i| loud(src, i) || side(i));
             let skip = first.unwrap_or(n);
             self.t_next += skip as f64 / self.src_sr as f64;
             src = &src[skip * 2..];
-            side = side.get(skip * 2..).unwrap_or_default();
+            cut += skip;
             if first.is_none() {
                 return Ok(true);
             }
@@ -914,7 +1175,8 @@ impl Session {
         }
         if SKIP_SILENCE.load(Ordering::Relaxed) {
             let n = src.len() / 2;
-            if src.iter().chain(side).all(|s| s.abs() < SILENCE_PEAK) {
+            let sides = self.voice.iter().flat_map(|v| &v.side[cut * 2..]);
+            if src.iter().chain(sides).all(|s| s.abs() < SILENCE_PEAK) {
                 self.quiet = self.quiet.saturating_add(n);
                 if self.quiet > (self.src_sr as f64 * SILENCE_KEEP_SECS) as usize {
                     // pozycja przeskakuje razem z ciszą, więc tekst i pasek zostają zgrane z plikiem
@@ -937,31 +1199,25 @@ impl Session {
             }
             None => src,
         };
-        if let Some(Voice {
-            rs: Some(r), out, ..
-        }) = &mut self.voice
-        {
-            out.clear();
-            r.process(side, out);
-            side = out;
-        }
+        let sides: Vec<&[f32]> = self.voice.iter_mut().map(|v| v.ready(cut)).collect();
         let mut voice = Vec::new();
         match self.ws.as_mut() {
-            Some(w) if side.is_empty() => w.process(resampled, &mut self.staged),
+            Some(w) if sides.is_empty() => w.process(resampled, &mut self.staged),
             // WSOLA skleja falę w miejscach dobranych do jej kształtu, więc dwa osobne ślady rozjechałyby się w fazie
-            Some(w) => {
-                let vocals = super::output::vocals();
-                let both = resampled.iter().zip(side).map(|(a, b)| a + b * vocals);
-                w.process(&both.collect::<Vec<_>>(), &mut self.staged);
-            }
+            Some(w) => w.process(&blend(resampled, &sides), &mut self.staged),
             None => {
                 self.staged.extend_from_slice(resampled);
-                voice.extend_from_slice(side);
+                voice.extend(sides.iter().map(|s| s.to_vec()));
             }
         }
+        self.queue_staged(voice, out);
+        Ok(true)
+    }
+
+    fn queue_staged(&mut self, voice: Vec<Vec<f32>>, out: &DeckOut) {
         let n = self.staged.len() / 2;
         if n == 0 {
-            return Ok(true);
+            return;
         }
         let step = self.rate / self.out_sr as f64;
         let chunk = Chunk {
@@ -983,7 +1239,6 @@ impl Session {
         q.played = 0;
         drop(q);
         self.played.clear();
-        Ok(true)
     }
 }
 
@@ -1072,7 +1327,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                     Ok(mut n) => {
                         n.set_out_sr(super::exclusive::rate_for(n.src_sr));
                         n.lead = lead;
-                        if voice.is_some() {
+                        if !voice.is_empty() {
                             n.add_voice(voice, 0.0);
                         }
                         out.set_key(n.key());
@@ -1138,6 +1393,7 @@ fn worker(i: usize, out: Arc<DeckOut>, rx: Receiver<DecCmd>, sink: Sink) {
                 let queued = out.queue().frames;
                 if !cur.ready && (queued > 0 || !more) {
                     cur.ready = true;
+                    crate::mark(format!("deck{i} ready"));
                     sink(i, gen, DeckEv::Ready(cur.duration()));
                 }
                 if !more && cur.guessed {
@@ -1231,6 +1487,80 @@ mod tests {
             let db = rms_db(mid);
             assert!((db + 30.1).abs() < 0.5, "{name}: {db} dB");
             assert!(out.queue().eof);
+        }
+    }
+
+    #[test]
+    fn files_play_without_the_codec_padding() {
+        // tyle ramek 48 kHz miało nagranie, zanim koder dołożył swoje
+        for (name, want) in [
+            ("tone.webm", 144_000),
+            ("surround51.m4a", 48_000),
+            ("surround51.webm", 48_000),
+        ] {
+            let out = DeckOut::default();
+            let mut s = Session::open(fixture(name), 1, 0, 1.0, 48000).unwrap();
+            let got = drain(&mut s, &out).len() as i64 / 2;
+            assert!((got - want).abs() <= 48, "{name}: {got} frames");
+        }
+    }
+
+    fn stereo_wav(sr: u32, samples: &[f32]) -> Arc<Buf> {
+        let data: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let mut b = Vec::new();
+        b.extend_from_slice(b"RIFF");
+        b.extend((36 + data.len() as u32).to_le_bytes());
+        b.extend_from_slice(b"WAVEfmt ");
+        b.extend(16u32.to_le_bytes());
+        b.extend([3u16.to_le_bytes(), 2u16.to_le_bytes()].concat());
+        b.extend([sr.to_le_bytes(), (sr * 8).to_le_bytes()].concat());
+        b.extend([8u16.to_le_bytes(), 32u16.to_le_bytes()].concat());
+        b.extend_from_slice(b"data");
+        b.extend((data.len() as u32).to_le_bytes());
+        b.extend(data);
+        Buf::from_bytes(b, "audio/wav")
+    }
+
+    #[test]
+    fn a_tone_cut_into_two_files_joins_without_a_click() {
+        for (sr, rate) in [
+            (44_100u32, 1.0),
+            (96_000, 1.0),
+            (48_000, 1.25),
+            (44_100, 0.85),
+        ] {
+            let n = sr as usize * 2 + 137;
+            let tone: Vec<f32> = (0..n * 2)
+                .map(|i| {
+                    ((i / 2) as f64 * 440.0 * std::f64::consts::TAU / sr as f64).sin() as f32 * 0.4
+                })
+                .collect();
+            let mut all = Vec::new();
+            let (a, b) = tone.split_at(sr as usize * 2 + 62);
+            for part in [a, b] {
+                let out = DeckOut::default();
+                let mut s = Session::open(stereo_wav(sr, part), 1, 0, rate, 48000).unwrap();
+                all.extend(drain(&mut s, &out));
+            }
+            let frames = all.len() as f64 / 2.0;
+            let want = n as f64 / sr as f64 / rate * 48000.0;
+            assert!(
+                (frames - want).abs() < 4.0,
+                "{sr} ×{rate}: {frames} frames, want {want}"
+            );
+            let left: Vec<f32> = all.iter().step_by(2).copied().collect();
+            // druga różnica sinusa jest mała wszędzie, a trzask to jej skok
+            let bend = |w: &[f32]| (w[0] - 2.0 * w[1] + w[2]).abs();
+            let mid = left.len() / 2;
+            let usual = left[4800..14400].windows(3).map(bend).fold(0.0, f32::max);
+            let join = left[mid - 4800..mid + 4800]
+                .windows(3)
+                .map(bend)
+                .fold(0.0, f32::max);
+            assert!(
+                join < usual * 6.0 + 1e-3,
+                "{sr} ×{rate}: {join} at the join, {usual} elsewhere"
+            );
         }
     }
 
@@ -1395,7 +1725,7 @@ mod tests {
         let (backing, vocals) = (open("x.mp3", 0), open("x.voc.mp3", 1));
         let out = DeckOut::default();
         let mut s = Session::open(backing, 1, 0, 1.0, 48000).unwrap();
-        s.add_voice(Some(vocals), 0.0);
+        s.add_voice(vec![vocals], 0.0);
         for t in [0.0, 3.3] {
             let epoch = out.queue().flush();
             s.seek(t, epoch, 1.0, 48000).unwrap();
@@ -1403,7 +1733,7 @@ mod tests {
             let q = out.queue();
             let left = |c: &Chunk| c.data.iter().step_by(2).copied().collect::<Vec<_>>();
             let right = |c: &Chunk| {
-                c.voice
+                c.voice[0]
                     .iter()
                     .skip(1)
                     .step_by(2)
@@ -1636,6 +1966,38 @@ mod tests {
             }
         };
         assert_eq!(err.as_deref(), Some("decoder panic"));
+    }
+
+    #[test]
+    fn a_file_without_tags_is_measured_before_it_plays() {
+        let dir = std::env::temp_dir().join(format!("zenith-loud-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("loud.wav");
+        // ciche pierwsze 5 s i 35 s tonu o średniej -6 dB
+        let mut pcm = Vec::new();
+        for i in 0..40 * 44100 {
+            let amp = if i < 5 * 44100 { 0.001 } else { 0.7079 };
+            let v = (f64::from(i) * 0.06).sin() * amp * 32767.0;
+            pcm.extend([v as i16; 2].iter().flat_map(|s| s.to_le_bytes()));
+        }
+        let mut wav = b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0".to_vec();
+        wav[4..8].copy_from_slice(&(pcm.len() as u32 + 36).to_le_bytes());
+        wav.extend(44100u32.to_le_bytes());
+        wav.extend((44100u32 * 4).to_le_bytes());
+        wav.extend(b"\x04\0\x10\0data");
+        wav.extend((pcm.len() as u32).to_le_bytes());
+        wav.extend(pcm);
+        std::fs::write(&file, wav).unwrap();
+        let db = sampled_loudness(&file).unwrap();
+        assert!((db - 8.0).abs() < 0.3, "{db}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn alac_tells_its_depth() {
+        let s = Session::open(fixture("tone_alac.m4a"), 1, 0, 1.0, 44100).unwrap();
+        let f = s.describe();
+        assert_eq!((f.codec, f.sr, f.bits), ("alac", 44100, 16));
     }
 
     #[test]
