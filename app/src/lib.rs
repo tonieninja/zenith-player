@@ -95,6 +95,7 @@ pub mod player;
 pub mod playerview;
 pub mod plugin_opts;
 pub mod potoken;
+pub mod practice;
 pub mod preview;
 pub mod queue;
 pub mod quick;
