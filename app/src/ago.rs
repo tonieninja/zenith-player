@@ -2,105 +2,77 @@
 use std::cell::Cell;
 use zenith_player_lib as zp;
 
-struct Unit {
-    // słowa zamiast liczby: (ile jednostek temu, napis), np. (1, „wczoraj”)
-    words: &'static [(i64, &'static str)],
-    // wzorce dla kategorii one, few, many, other; pusty to „other”
-    pats: [&'static str; 4],
-}
-
 const MIN: i64 = 60_000;
 const DAY: i64 = 24 * 60 * MIN;
-// minute, hour, day, week, month, year; tabele z Intl
-#[rustfmt::skip]
-const TABLE: &[(&str, [Unit; 6])] = &[
-    ("en", [
-        Unit { words: &[(0, "this minute")], pats: ["{0} min. ago", "", "", "{0} min. ago"] },
-        Unit { words: &[(0, "this hour")], pats: ["{0} hr. ago", "", "", "{0} hr. ago"] },
-        Unit { words: &[(1, "yesterday"), (0, "today")], pats: ["{0} day ago", "", "", "{0} days ago"] },
-        Unit { words: &[(1, "last wk."), (0, "this wk.")], pats: ["{0} wk. ago", "", "", "{0} wk. ago"] },
-        Unit { words: &[(1, "last mo."), (0, "this mo.")], pats: ["{0} mo. ago", "", "", "{0} mo. ago"] },
-        Unit { words: &[(1, "last yr."), (0, "this yr.")], pats: ["{0} yr. ago", "", "", "{0} yr. ago"] },
-    ]),
-    ("pl", [
-        Unit { words: &[(0, "ta minuta")], pats: ["{0} min temu", "{0} min temu", "{0} min temu", ""] },
-        Unit { words: &[(0, "ta godzina")], pats: ["{0} godz. temu", "{0} godz. temu", "{0} godz. temu", ""] },
-        Unit { words: &[(2, "przedwczoraj"), (1, "wczoraj"), (0, "dzisiaj")], pats: ["{0} dzień temu", "{0} dni temu", "{0} dni temu", ""] },
-        Unit { words: &[(1, "w zeszłym tyg."), (0, "w tym tyg.")], pats: ["{0} tydz. temu", "{0} tyg. temu", "{0} tyg. temu", ""] },
-        Unit { words: &[(1, "w zeszłym mies."), (0, "w tym mies.")], pats: ["{0} mies. temu", "{0} mies. temu", "{0} mies. temu", ""] },
-        Unit { words: &[(1, "w zeszłym roku"), (0, "w tym roku")], pats: ["{0} rok temu", "{0} lata temu", "{0} lat temu", ""] },
-    ]),
-    ("de", [
-        Unit { words: &[(0, "in dieser Minute")], pats: ["vor {0} Min.", "", "", "vor {0} Min."] },
-        Unit { words: &[(0, "in dieser Stunde")], pats: ["vor {0} Std.", "", "", "vor {0} Std."] },
-        Unit { words: &[(2, "vorgestern"), (1, "gestern"), (0, "heute")], pats: ["vor {0} Tag", "", "", "vor {0} Tagen"] },
-        Unit { words: &[(1, "letzte Woche"), (0, "diese Woche")], pats: ["vor {0} Woche", "", "", "vor {0} Wochen"] },
-        Unit { words: &[(1, "letzten Monat"), (0, "diesen Monat")], pats: ["vor {0} Monat", "", "", "vor {0} Monaten"] },
-        Unit { words: &[(1, "letztes Jahr"), (0, "dieses Jahr")], pats: ["vor {0} Jahr", "", "", "vor {0} Jahren"] },
-    ]),
-    ("es", [
-        Unit { words: &[(0, "este minuto")], pats: ["hace {0} min", "", "", "hace {0} min"] },
-        Unit { words: &[(0, "esta hora")], pats: ["hace {0} h", "", "", "hace {0} h"] },
-        Unit { words: &[(2, "anteayer"), (1, "ayer"), (0, "hoy")], pats: ["hace {0} d", "", "", "hace {0} d"] },
-        Unit { words: &[(1, "sem. ant."), (0, "esta sem.")], pats: ["hace {0} sem.", "", "", "hace {0} sem."] },
-        Unit { words: &[(1, "el mes pasado"), (0, "este mes")], pats: ["hace {0} m", "", "", "hace {0} m"] },
-        Unit { words: &[(1, "el año pasado"), (0, "este año")], pats: ["hace {0} a", "", "", "hace {0} a"] },
-    ]),
-    ("fr", [
-        Unit { words: &[(0, "cette minute-ci")], pats: ["il y a {0} min", "", "", "il y a {0} min"] },
-        Unit { words: &[(0, "cette heure-ci")], pats: ["il y a {0} h", "", "", "il y a {0} h"] },
-        Unit { words: &[(2, "avant-hier"), (1, "hier"), (0, "aujourd’hui")], pats: ["il y a {0} j", "", "", "il y a {0} j"] },
-        Unit { words: &[(1, "la semaine dernière"), (0, "cette semaine")], pats: ["il y a {0} sem.", "", "", "il y a {0} sem."] },
-        Unit { words: &[(1, "le mois dernier"), (0, "ce mois-ci")], pats: ["il y a {0} m.", "", "", "il y a {0} m."] },
-        Unit { words: &[(1, "l’an dernier"), (0, "cette année")], pats: ["il y a {0} a", "", "", "il y a {0} a"] },
-    ]),
-    ("it", [
-        Unit { words: &[(0, "questo minuto")], pats: ["{0} min fa", "", "", "{0} min fa"] },
-        Unit { words: &[(0, "quest’ora")], pats: ["{0} h fa", "", "", "{0} h fa"] },
-        Unit { words: &[(2, "l’altro ieri"), (1, "ieri"), (0, "oggi")], pats: ["{0} g fa", "", "", "{0} gg fa"] },
-        Unit { words: &[(1, "sett. scorsa"), (0, "questa sett.")], pats: ["{0} sett. fa", "", "", "{0} sett. fa"] },
-        Unit { words: &[(1, "mese scorso"), (0, "questo mese")], pats: ["{0} mese fa", "", "", "{0} mesi fa"] },
-        Unit { words: &[(1, "anno scorso"), (0, "quest’anno")], pats: ["{0} anno fa", "", "", "{0} anni fa"] },
-    ]),
-    ("pt-BR", [
-        Unit { words: &[(0, "este minuto")], pats: ["há {0} min.", "", "", "há {0} min."] },
-        Unit { words: &[(0, "esta hora")], pats: ["há {0} h", "", "", "há {0} h"] },
-        Unit { words: &[(2, "anteontem"), (1, "ontem"), (0, "hoje")], pats: ["há {0} dia", "", "", "há {0} dias"] },
-        Unit { words: &[(1, "semana passada"), (0, "esta semana")], pats: ["há {0} sem.", "", "", "há {0} sem."] },
-        Unit { words: &[(1, "mês passado"), (0, "este mês")], pats: ["há {0} mês", "", "", "há {0} meses"] },
-        Unit { words: &[(1, "ano passado"), (0, "este ano")], pats: ["há {0} ano", "", "", "há {0} anos"] },
-    ]),
-];
+// kolumny: kod, 6 jednostek „słowa~zero|one|two|few|many|other”, data, miesiąc z rokiem,
+// miesiące w dacie, miesiące same, dni od niedzieli
+const TABLE: &str = include_str!("intl-table.txt");
 
-/// Kategoria liczby całkowitej z Intl.PluralRules: 0 one, 1 few, 2 many, 3 other.
+fn cell(lang: &str, column: usize) -> &'static str {
+    let row = |code: &str| TABLE.lines().find(|l| l.split('\t').next() == Some(code));
+    let row = row(lang).or_else(|| row("en")).unwrap_or("");
+    row.split('\t').nth(column).unwrap_or("")
+}
+
+/// Kategoria liczby całkowitej z Intl.PluralRules: 0 zero, 1 one, 2 two, 3 few, 4 many, 5 other.
 fn plural(lang: &str, n: i64) -> usize {
     let million = n != 0 && n % 1_000_000 == 0;
-    match lang {
-        "pl" if n == 1 => 0,
-        "pl" if (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100)) => 1,
-        "pl" => 2,
-        "fr" | "pt-BR" if n == 0 || n == 1 => 0,
-        "es" | "it" if n == 1 => 0,
-        "fr" | "pt-BR" | "es" | "it" if million => 2,
-        _ if n == 1 => 0,
-        _ => 3,
+    let few = (2..=4).contains(&(n % 10)) && !(12..=14).contains(&(n % 100));
+    match (lang, n) {
+        ("ja" | "ko" | "zh-CN" | "zh-TW" | "vi" | "id" | "th", _) => 5,
+        ("ar", 0..=2) => n as usize,
+        ("ar", _) => match n % 100 {
+            3..=10 => 3,
+            11.. => 4,
+            _ => 5,
+        },
+        ("pl", 1) => 1,
+        ("ru" | "uk", _) if n % 10 == 1 && n % 100 != 11 => 1,
+        ("pl" | "ru" | "uk", _) => 4 - few as usize,
+        ("fr" | "pt-BR" | "hi", 0) | (_, 1) => 1,
+        ("fr" | "pt-BR" | "es" | "it", _) if million => 4,
+        _ => 5,
     }
 }
 
-fn format(lang: &str, unit: usize, n: i64) -> String {
-    let units = &TABLE
-        .iter()
-        .find(|(l, _)| *l == lang)
-        .unwrap_or(&TABLE[0])
-        .1;
-    let u = &units[unit];
-    if let Some((_, w)) = u.words.iter().find(|(k, _)| *k == n) {
-        return (*w).to_string();
+fn tr(key: &str) -> String {
+    zp::i18n::current().get(key).to_string()
+}
+
+/// „21 трек”, „3 utwory”, „5 utworów”: liczba utworów odmieniona jak w języku aplikacji.
+pub fn tracks_label(n: usize) -> String {
+    let count = n.to_string();
+    match plural(&zp::innertube::native_lang(), n as i64) {
+        // napis dla jednego ma w sobie „1”, a rosyjski i ukraiński odmieniają tak też 21
+        1 if n > 0 => tr("pmTracksOne").replace('1', &count),
+        3 => tr("pmTracksFew").replace("{n}", &count),
+        _ => tr("pmTracks").replace("{n}", &count),
     }
-    let p = u.pats[plural(lang, n)];
-    let p = if p.is_empty() { u.pats[3] } else { p };
-    let p = if p.is_empty() { u.pats[0] } else { p };
+}
+
+// minute, hour, day, week, month, year
+fn format(lang: &str, unit: usize, n: i64) -> String {
+    let (words, pats) = cell(lang, 1 + unit).split_once('~').unwrap_or_default();
+    let word = words.split(';').filter_map(|w| w.split_once('='));
+    if let Some((_, w)) = word.into_iter().find(|(k, _)| k.parse() == Ok(n)) {
+        return w.to_string();
+    }
+    let pats: Vec<&str> = pats.split('|').collect();
+    let wanted = [plural(lang, n), 5, 4, 1].map(|i| pats.get(i).copied().unwrap_or(""));
+    let p = wanted.into_iter().find(|p| !p.is_empty()).unwrap_or("");
     p.replace("{0}", &n.to_string())
+}
+
+fn dated(lang: &str, pattern: usize, y: i32, m: u32, d: u32) -> String {
+    let months = cell(lang, pattern + 2).split('|');
+    let month = months.into_iter().nth(m.clamp(1, 12) as usize - 1).unwrap_or("");
+    let text = cell(lang, pattern).replace("{d}", &d.to_string());
+    text.replace("{m}", month).replace("{y}", &y.to_string())
+}
+
+/// Intl.DateTimeFormat(lang, { day: 'numeric', month: 'long', year: 'numeric' }); `m` od 1.
+pub fn long_date(lang: &str, y: i32, m: u32, d: u32) -> String {
+    dated(lang, 7, y, m, d)
 }
 
 /// ago: dni liczy po kalendarzu w strefie `offset_s`, a nie co 24 godziny.
@@ -174,5 +146,31 @@ mod tests {
         assert_eq!(ago_at(now - 22 * DAY, "pl", now, 0), "3 tyg. temu");
         assert_eq!(ago_at(now - 5 * 365 * DAY, "pl", now, 0), "5 lat temu");
         assert_eq!(ago_at(now - 2 * DAY, "it", now, 0), "l’altro ieri");
+        assert_eq!(ago_at(now - 21 * 365 * DAY, "ru", now, 0), "21 г. назад");
+        assert_eq!(ago_at(now - 3 * 365 * DAY, "uk", now, 0), "3 р. тому");
+        assert_eq!(ago_at(now - 5 * DAY, "ja", now, 0), "5 日前");
+        assert_eq!(ago_at(now - 5 * 365 * DAY, "ru", now, 0), "5 л. назад");
+        assert_eq!(ago_at(now - 3 * DAY, "xx", now, 0), "3 days ago");
+    }
+
+    #[test]
+    fn dates_like_intl() {
+        assert_eq!(long_date("en", 2026, 12, 19), "December 19, 2026");
+        assert_eq!(long_date("pl", 2026, 12, 19), "19 grudnia 2026");
+        assert_eq!(long_date("de", 2026, 3, 1), "1. März 2026");
+        assert_eq!(long_date("pt-BR", 2026, 1, 5), "5 de janeiro de 2026");
+        assert_eq!(long_date("ja", 2026, 1, 5), "2026年1月5日");
+    }
+
+    #[test]
+    fn table_covers_every_language() {
+        for (code, _) in zp::i18n::languages() {
+            assert_eq!(cell(code, 0), code);
+            assert_eq!(cell(code, 11).split('|').count(), 7, "{code}");
+            assert!([9, 10].iter().all(|c| cell(code, *c).split('|').count() == 12), "{code}");
+            for n in 0..130 {
+                assert!(!(0..6).any(|u| format(code, u, n).is_empty()), "{code} {n}");
+            }
+        }
     }
 }

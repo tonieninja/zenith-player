@@ -182,49 +182,42 @@ pub(crate) struct Lang {
     pub gl: &'static str,
 }
 
-const LANGS: [Lang; 7] = [
+const fn lang(
+    code: &'static str,
+    locale: &'static str,
+    hl: &'static str,
+    gl: &'static str,
+) -> Lang {
     Lang {
-        code: "en",
-        locale: "en-GB",
-        hl: "en",
-        gl: "US",
-    },
-    Lang {
-        code: "pl",
-        locale: "pl-PL",
-        hl: "pl",
-        gl: "PL",
-    },
-    Lang {
-        code: "de",
-        locale: "de-DE",
-        hl: "de",
-        gl: "DE",
-    },
-    Lang {
-        code: "es",
-        locale: "es-ES",
-        hl: "es",
-        gl: "ES",
-    },
-    Lang {
-        code: "fr",
-        locale: "fr-FR",
-        hl: "fr",
-        gl: "FR",
-    },
-    Lang {
-        code: "pt-BR",
-        locale: "pt-BR",
-        hl: "pt",
-        gl: "BR",
-    },
-    Lang {
-        code: "it",
-        locale: "it-IT",
-        hl: "it",
-        gl: "IT",
-    },
+        code,
+        locale,
+        hl,
+        gl,
+    }
+}
+
+// zh-CN ma Singapur, bo na gl=CN YouTube Music odpowiada błędem 400
+const LANGS: [Lang; 20] = [
+    lang("en", "en-GB", "en", "US"),
+    lang("pl", "pl-PL", "pl", "PL"),
+    lang("de", "de-DE", "de", "DE"),
+    lang("es", "es-ES", "es", "ES"),
+    lang("fr", "fr-FR", "fr", "FR"),
+    lang("pt-BR", "pt-BR", "pt", "BR"),
+    lang("it", "it-IT", "it", "IT"),
+    lang("vi", "vi-VN", "vi", "VN"),
+    lang("ko", "ko-KR", "ko", "KR"),
+    lang("hi", "hi-IN", "hi", "IN"),
+    lang("ja", "ja-JP", "ja", "JP"),
+    lang("zh-CN", "zh-CN", "zh-CN", "SG"),
+    lang("zh-TW", "zh-TW", "zh-TW", "TW"),
+    lang("ru", "ru-RU", "ru", "RU"),
+    lang("uk", "uk-UA", "uk", "UA"),
+    lang("tr", "tr-TR", "tr", "TR"),
+    lang("id", "id-ID", "id", "ID"),
+    lang("th", "th-TH", "th", "TH"),
+    lang("ar", "ar-EG", "ar", "EG"),
+    lang("nl", "nl-NL", "nl", "NL"),
 ];
 
 impl Lang {
