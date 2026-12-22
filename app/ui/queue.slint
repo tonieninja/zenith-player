@@ -1,13 +1,20 @@
 import { Theme } from "theme.slint";
-import { Tr } from "shell.slint";
-import { Menu, TrackCtx } from "menu.slint";
+import { KeyArea, Press } from "press.slint";
+import { Tr, Keys } from "shell.slint";
+import { TrackCtx } from "menu.slint";
 import { Bevel, SkinButton } from "skin.slint";
 import { WithTip } from "tip.slint";
+import { Switch } from "switch.slint";
+import { RowArea } from "rows.slint";
+import { ListTools } from "library.slint";
 import { Radio, RadioChips } from "radio.slint";
 
 export struct QRow {
     index: int,
     y: length,
+    up: length,
+    down: length,
+    first: bool,
     head: string,
     picked: bool,
     title: string,
@@ -30,10 +37,17 @@ export global Queue {
     callback pick-all();
     callback remove-picked();
     callback add-picked(length, length, length, length);
+    callback picked-menu(length, length, length, length);
+    in property <bool> pinned;
+    out property <length> dock-from: 1150px;
+    callback pin();
+    in property <string> query;
+    callback filter(string);
     in property <int> count;
     in property <length> list-h;
     in property <bool> autoplay;
     in property <bool> layered;
+    in property <bool> ready;
     in property <length> start-y;
     callback close();
     callback select(int, bool, bool);
@@ -43,19 +57,16 @@ export global Queue {
     callback more(length, length, length, length);
     callback moved(length, length, length, length);
     callback scrolled(length, length);
+    in-out property <length> list-top;
     in property <int> drag-from: -1;
     in property <int> drag-over: -1;
     in property <bool> dragging;
+    in property <bool> drag-picked;
+    in property <QRow> drag-row;
+    in property <length> drag-grab;
     in property <image> mark-top;
     in property <image> mark-bottom;
     callback drag(int, int, length);
-    in-out property <int> focus-row: -1;
-    in-out property <bool> focus-ring;
-    callback nav(int, bool);
-    callback activate();
-    in property <length> reveal-top;
-    in property <length> reveal-bottom;
-    in property <int> reveal-seq;
 }
 
 component Explicit inherits Rectangle {
@@ -76,30 +87,40 @@ component RoundButton inherits Rectangle {
     in property <image> icon;
     in property <length> size;
     in property <string> label;
+    in property <bool> checkable;
+    in property <bool> on;
     callback clicked();
     accessible-role: button;
     accessible-label: root.label;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.on;
     accessible-action-default => { root.clicked(); }
     width: 36px;
     height: 36px;
     property <bool> pixel: Theme.skin == "pixel";
-    border-radius: pixel ? 0 : 18px;
-    background: pixel ? Theme.bar : ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
-    animate background { duration: 150ms; }
+    border-radius: min(Theme.pill, 18px);
+    background: pixel ? Theme.bar : ta.pressed ? Theme.ink-a(0.2) : ta.has-hover ? Theme.ink-a(0.12) : Theme.ink-a(0.06);
+    animate background { duration: Theme.dur(120ms); }
     if pixel: Bevel { sunken: ta.pressed; }
     Image {
         source: root.icon;
         width: root.size;
         height: root.size;
-        colorize: Theme.text-primary;
+        colorize: root.on ? Theme.accent-1 : Theme.text-primary;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
     }
 }
 
 component BarButton inherits Rectangle {
+    in property <string> tip;
     in property <image> icon;
     in property <length> icon-size: 14px;
     in property <string> label;
@@ -109,6 +130,7 @@ component BarButton inherits Rectangle {
     height: 32px;
     border-radius: 9px * Theme.round;
     background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
@@ -129,9 +151,14 @@ component BarButton inherits Rectangle {
             vertical-alignment: center;
         }
     }
-    ta := TouchArea {
-        mouse-cursor: pointer;
+    ta := Press {
+        label: root.label != "" ? root.label : root.tip;
+        radius: root.border-radius;
         clicked => { root.clicked(); }
+    }
+    WithTip {
+        text: root.label == "" ? root.tip : "";
+        over: ta.has-hover || ta.focused;
     }
 }
 
@@ -148,6 +175,7 @@ component SelectionBar inherits Rectangle {
         y: 7px;
         icon: @image-url("icons/x.svg");
         icon-size: 16px;
+        tip: Tr.get("pmClearSelection", Tr.rev);
         clicked => { Queue.unpick(); }
     }
     Text {
@@ -183,6 +211,14 @@ component SelectionBar inherits Rectangle {
         ink: Theme.danger;
         clicked => { Queue.remove-picked(); }
     }
+    BarButton {
+        x: parent.width - 6px - self.width;
+        y: 7px + 32px + 4px;
+        icon: @image-url("icons/ellipsis.svg");
+        icon-size: 16px;
+        tip: Tr.get("more", Tr.rev);
+        clicked => { Queue.picked-menu(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+    }
 }
 
 component QueueItem inherits Rectangle {
@@ -190,12 +226,13 @@ component QueueItem inherits Rectangle {
     in property <bool> grip;
     in property <bool> lifted;
     in property <int> drop;
-    in property <bool> ring;
+    in property <bool> floating;
     callback clicked(bool, bool);
     callback menu(length, length);
     callback remove();
     callback drag(int, length);
     accessible-role: list-item;
+    accessible-id: "rowqueue";
     accessible-label: root.r.title + ", " + root.r.artist;
     accessible-item-index: root.r.index;
     accessible-item-count: Queue.count;
@@ -206,9 +243,11 @@ component QueueItem inherits Rectangle {
     border-radius: 10px * Theme.round;
     property <bool> hot: hand.has-hover || sel.has-hover || bin.has-hover;
     property <bool> mark: root.r.active && Theme.skin == "pixel";
-    background: root.mark ? Theme.mark : root.lifted ? Theme.ink-a(0.06) : root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
-    animate background { duration: 160ms; }
-    opacity: root.lifted ? 0.45 : 1;
+    border-width: root.floating ? 1px : 0;
+    border-color: Theme.ink-a(0.16);
+    background: root.mark ? Theme.mark : root.floating ? Theme.raised-2 : root.lifted ? Theme.ink-a(0.06) : root.r.picked ? Theme.accent-1.with-alpha(0.18) : root.r.active ? Theme.ink-a(0.1) : root.hot ? Theme.ink-a(0.07) : transparent;
+    animate background { duration: Theme.dur(160ms); }
+    opacity: !root.lifted ? 1 : Queue.drag-picked ? 0.45 : 0;
     if root.drop > 0: Image {
         y: root.drop == 1 ? 0 : root.height - self.height;
         width: root.width;
@@ -216,29 +255,20 @@ component QueueItem inherits Rectangle {
         source: root.drop == 1 ? Queue.mark-top : Queue.mark-bottom;
         colorize: Theme.accent-1;
     }
-    if root.ring: Rectangle {
-        x: sel.x - 4px;
-        y: -4px;
-        width: sel.width + 8px;
-        height: root.height + 8px;
-        border-width: 2px;
-        border-color: Theme.accent-1;
-    }
     Rectangle {
         visible: root.grip;
-        accessible-role: button;
-        accessible-label: Tr.get("queueDragHandle", Tr.rev);
         x: 0;
         width: 22px;
         border-radius: 6px * Theme.round;
         background: hand.has-hover ? Theme.ink-a(0.06) : transparent;
         opacity: root.hot ? 1 : 0.55;
-        animate opacity, background { duration: 150ms; easing: ease; }
+        animate opacity, background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         Image {
             source: @image-url("icons/grip-vertical.svg");
             width: 16px;
             height: 16px;
             colorize: root.mark ? #ffffff : hand.has-hover ? Theme.text-primary : Theme.text-muted;
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
         if root.grip: WithTip {
             text: Tr.get("queueDragHandle", Tr.rev);
@@ -258,22 +288,15 @@ component QueueItem inherits Rectangle {
             moved => { root.drag(1, self.mouse-y); }
         }
     }
-    property <bool> ctrl;
-    property <bool> shift;
-    sel := TouchArea {
+    sel := RowArea {
+        radius: parent.border-radius;
+        place: root.floating ? "" : "queue";
+        index: root.r.index;
         x: 26px;
         width: root.width - 26px - 4px - 34px;
-        mouse-cursor: pointer;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.ctrl = e.modifiers.control;
-                root.shift = e.modifiers.shift;
-            }
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.up {
-                root.menu(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-            }
-        }
-        clicked => { root.clicked(root.ctrl, root.shift); }
+        menu(x, y) => { root.menu(x, y); }
+        enter => { root.clicked(false, false); }
+        clicked => { root.clicked(self.ctrl, self.shift); }
     }
     Rectangle {
         x: 36px;
@@ -338,6 +361,7 @@ component QueueItem inherits Rectangle {
         height: 33px;
         border-radius: 8px * Theme.round;
         background: bin.has-hover ? #ff50501f : transparent;
+        animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         accessible-role: button;
         accessible-label: Tr.get("removeFromQueue", Tr.rev);
         accessible-action-default => { root.remove(); }
@@ -346,51 +370,31 @@ component QueueItem inherits Rectangle {
             width: 14px;
             height: 14px;
             colorize: bin.has-hover ? Theme.danger : root.mark ? #ffffff : Theme.ink-a(0.35 + Theme.text-boost);
+            animate colorize { duration: Theme.dur(150ms); easing: Theme.ease-out; }
         }
-        bin := TouchArea {
+        bin := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
             clicked => { root.remove(); }
         }
         WithTip {
             text: Tr.get("removeFromQueue", Tr.rev);
-            over: bin.has-hover;
+            over: bin.has-hover || bin.focused;
         }
-    }
-}
-
-export component Switch inherits Rectangle {
-    in property <bool> on;
-    callback toggled();
-    width: 44px;
-    height: 24px;
-    border-radius: 12px;
-    border-width: 1px;
-    border-color: root.on ? Theme.ink-a(0.5) : Theme.ink-a(0.16);
-    background: root.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%) : Theme.ink-a(0.08);
-    Rectangle {
-        x: root.on ? 3px + 20px : 3px;
-        animate x { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
-        y: (parent.height - self.height) / 2;
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        background: root.on ? Theme.on-primary : Theme.ink-a(0.55);
-    }
-    TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.toggled(); }
     }
 }
 
 export component QueueLayer inherits Rectangle {
     in property <length> top;
     in property <length> bottom;
+    in property <bool> docked;
+    changed docked => { root.report(); }
     property <length> drawer-w: min(380px, root.width * 92%);
     property <float> shown;
-    animate shown { duration: 280ms; easing: cubic-bezier(0.25, 1, 0.4, 1.2); }
+    animate shown { duration: Queue.ready ? 0ms : Theme.dur(280ms); easing: Theme.ease-glide; }
     property <float> dim;
-    animate dim { duration: 200ms; easing: ease; }
-    property <length> drawer-x: root.width - root.drawer-w * root.shown;
+    animate dim { duration: Theme.fade-in(200ms); easing: Theme.ease-out; }
+    property <length> drawer-x: root.width - root.drawer-w * (root.docked ? 1 : root.shown);
     changed width => { root.report(); }
     changed height => { root.report(); }
     function report() {
@@ -400,15 +404,9 @@ export component QueueLayer inherits Rectangle {
         root.report();
         root.shown = 1;
         root.dim = 1;
-        keys.focus();
+        Keys.home-rev += 1;
     }
-    property <bool> menu-open: Menu.open;
-    changed menu-open => {
-        if !self.menu-open {
-            keys.focus();
-        }
-    }
-    Rectangle {
+    if !root.docked: Rectangle {
         y: root.top;
         height: root.height - root.top;
         background: #00000073;
@@ -418,46 +416,20 @@ export component QueueLayer inherits Rectangle {
             clicked => { Queue.close(); }
         }
     }
-    keys := FocusScope {
-        width: 0;
-        height: 0;
-        key-pressed(e) => {
-            if e.text == Key.Escape {
-                if Queue.picked > 0 {
-                    Queue.unpick();
-                } else {
-                    Queue.close();
-                }
-                return accept;
-            }
-            if e.modifiers.control && (e.text == "a" || e.text == "A") && Queue.picked > 0 {
-                Queue.pick-all();
-                return accept;
-            }
-            if e.text == Key.UpArrow || e.text == Key.DownArrow {
-                Queue.nav(e.text == Key.UpArrow ? -1 : 1, e.modifiers.alt);
-                return accept;
-            }
-            if (e.text == Key.Return || e.text == " ") && Queue.focus-row >= 0 {
-                Queue.activate();
-                return accept;
-            }
-            reject
-        }
-    }
     drawer := Rectangle {
         x: root.drawer-x;
         y: root.top;
         width: root.drawer-w;
         height: root.height - root.top - root.bottom;
-        opacity: 0.6 + 0.4 * min(1, root.shown);
+        opacity: root.docked ? 1 : 0.6 + 0.4 * min(1, root.shown);
         property <bool> pixel: Theme.skin == "pixel";
         background: pixel ? Theme.bar : @linear-gradient(180deg, Theme.bar.with-alpha(0.98) 0%, Theme.bg.with-alpha(0.99) 100%);
-        drop-shadow-offset-x: Queue.layered ? 0 : -12px;
-        drop-shadow-blur: Queue.layered ? 0 : 40px;
-        drop-shadow-color: #000000.with-alpha(Queue.layered || pixel ? 0 : 0.5 * Theme.shade);
+        property <bool> flat: root.docked || Queue.layered;
+        drop-shadow-offset-x: self.flat ? 0 : -12px;
+        drop-shadow-blur: self.flat ? 0 : 40px;
+        drop-shadow-color: #000000.with-alpha(self.flat || pixel ? 0 : 0.5 * Theme.shade);
         if pixel: Bevel { }
-        TouchArea { }
+        TouchArea { scroll-event => { accept } }
         Rectangle {
             width: pixel ? 0 : 1px;
             x: 0;
@@ -475,7 +447,7 @@ export component QueueLayer inherits Rectangle {
             }
             Text {
                 x: 20px;
-                y: 18px;
+                y: Queue.summary == "" ? (parent.height - 1px - self.height) / 2 : 18px;
                 text: Tr.get("openQueue", Tr.rev);
                 font-size: 15px;
                 font-weight: Theme.fw-heavy;
@@ -485,11 +457,13 @@ export component QueueLayer inherits Rectangle {
             if Queue.summary != "": Text {
                 x: 20px;
                 y: 42px;
+                width: buttons.x - 8px - self.x;
+                overflow: elide;
                 text: Queue.summary;
                 font-size: 12px;
                 color: Theme.text-secondary;
             }
-            HorizontalLayout {
+            buttons := HorizontalLayout {
                 x: parent.width - 20px - self.width;
                 width: self.preferred-width;
                 y: (parent.height - 1px - 36px) / 2;
@@ -500,7 +474,8 @@ export component QueueLayer inherits Rectangle {
                     width: clear.preferred-width + 20px;
                     height: 27px;
                     border-radius: 8px * Theme.round;
-                    background: clear-ta.has-hover ? Theme.ink-a(0.14) : Theme.ink-a(0.08);
+                    background: clear-ta.pressed ? Theme.ink-a(0.22) : clear-ta.has-hover ? Theme.ink-a(0.14) : Theme.ink-a(0.08);
+                    animate background { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     if Theme.skin == "pixel": SkinButton { }
                     clear := Text {
                         text: Tr.get("clearQueue", Tr.rev).to-uppercase();
@@ -508,9 +483,11 @@ export component QueueLayer inherits Rectangle {
                         font-weight: Theme.fw-bold;
                         letter-spacing: 0.04 * 11px;
                         color: Theme.skin == "pixel" ? Theme.text-primary : clear-ta.has-hover ? Theme.text-strong : Theme.ink-a(0.75 + Theme.text-boost);
+                        animate color { duration: Theme.dur(150ms); easing: Theme.ease-out; }
                     }
-                    clear-ta := TouchArea {
-                        mouse-cursor: pointer;
+                    clear-ta := Press {
+                        label: clear.text;
+                        radius: parent.border-radius;
                         clicked => { Queue.clear(); }
                     }
                 }
@@ -519,6 +496,14 @@ export component QueueLayer inherits Rectangle {
                     size: 18px;
                     label: Tr.get("more", Tr.rev);
                     clicked => { Queue.more(self.absolute-position.x, self.absolute-position.y, self.width, self.height); }
+                }
+                if root.width >= Queue.dock-from: RoundButton {
+                    icon: Queue.pinned ? @image-url("icons/pin-off.svg") : @image-url("icons/pin.svg");
+                    size: 17px;
+                    label: Tr.get(Queue.pinned ? "queueUnpin" : "queuePin", Tr.rev);
+                    checkable: true;
+                    on: Queue.pinned;
+                    clicked => { Queue.pin(); }
                 }
                 RoundButton {
                     icon: @image-url("icons/x.svg");
@@ -532,15 +517,28 @@ export component QueueLayer inherits Rectangle {
         if Radio.chips.length > 0: RadioChips {
             x: 1px;
             y: head.height + 12px;
-            pad: 18px;
+            pad: 20px;
             width: parent.width - 1px;
         }
+        property <bool> grips: Queue.many && Queue.query == "";
+        property <bool> short: self.height < 420px;
+        property <bool> hinted: self.grips && !self.short;
+        property <length> tools-h: Queue.many ? 53px : 0;
+        if Queue.many: ListTools {
+            x: 7px;
+            y: head.height + drawer.chips-h;
+            width: parent.width - 13px;
+            background: transparent;
+            place: "queue";
+            query: Queue.query;
+            filter(q) => { Queue.filter(q); }
+        }
         hint := Text {
-            visible: Queue.many;
-            x: 19px;
-            y: head.height + drawer.chips-h + 10px;
+            visible: drawer.hinted;
+            x: 21px;
+            y: head.height + drawer.chips-h + drawer.tools-h;
             height: self.preferred-height * 15.4 / 16;
-            width: parent.width - 19px - 18px;
+            width: parent.width - 21px - 20px;
             text: Tr.get("queueDragHint", Tr.rev);
             font-size: 11px;
             font-weight: Theme.fw-semi;
@@ -548,7 +546,7 @@ export component QueueLayer inherits Rectangle {
             wrap: word-wrap;
             color: Theme.text-muted;
         }
-        property <length> list-y: head.height + drawer.chips-h + (Queue.many ? 10px + hint.height + 8px : 0);
+        property <length> list-y: head.height + drawer.chips-h + drawer.tools-h + (drawer.hinted ? hint.height + 8px : 0);
         foot := Rectangle {
             x: 1px;
             width: parent.width - 1px;
@@ -560,10 +558,10 @@ export component QueueLayer inherits Rectangle {
                 background: Theme.ink-a(0.06);
             }
             VerticalLayout {
-                x: 18px;
+                x: 20px;
                 y: 13px;
                 alignment: start;
-                width: parent.width - 18px - 18px - 44px - 16px;
+                width: parent.width - 20px - 20px - 44px - 16px;
                 spacing: 4px;
                 Text {
                     text: Tr.get("queueAutoplay", Tr.rev);
@@ -581,14 +579,10 @@ export component QueueLayer inherits Rectangle {
                 }
             }
             Switch {
-                x: parent.width - 18px - self.width;
+                x: parent.width - 20px - self.width;
                 y: (parent.height - self.height) / 2 + 1px;
                 on: Queue.autoplay;
-                accessible-role: switch;
-                accessible-label: Tr.get("queueAutoplay", Tr.rev);
-                accessible-checkable: true;
-                accessible-checked: Queue.autoplay;
-                accessible-action-default => { Queue.toggle-autoplay(); }
+                label: Tr.get("queueAutoplay", Tr.rev);
                 toggled => { Queue.toggle-autoplay(); }
             }
         }
@@ -596,14 +590,32 @@ export component QueueLayer inherits Rectangle {
             visible: Queue.picked > 0;
             x: 1px;
             width: parent.width - 1px;
-            y: foot.y - self.height;
+            y: (drawer.short ? parent.height : foot.y) - self.height;
         }
-        if Queue.count == 0: Text {
-            x: 13px;
-            y: drawer.list-y + 12px;
-            text: Tr.get("upNextEmpty", Tr.rev);
-            font-size: 13px;
-            color: Theme.text-muted;
+        if Queue.count == 0 || Queue.list-h == 0: VerticalLayout {
+            x: 20px;
+            y: drawer.list-y;
+            width: parent.width - 40px;
+            height: foot.y - self.y;
+            alignment: center;
+            spacing: 12px;
+            HorizontalLayout {
+                alignment: center;
+                Image {
+                    width: 28px;
+                    height: 28px;
+                    source: Queue.count == 0 ? @image-url("icons/list-music.svg") : @image-url("icons/search.svg");
+                    colorize: Theme.text-muted;
+                }
+            }
+            Text {
+                text: Tr.get(Queue.count == 0 ? "upNextEmpty" : "noResults", Tr.rev);
+                font-size: 14px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-secondary;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
         Timer {
             interval: 16ms;
@@ -622,30 +634,29 @@ export component QueueLayer inherits Rectangle {
             content-width: self.width;
             content-height: Queue.list-h;
             content-y: -min(Queue.start-y, max(0, Queue.list-h - self.height));
-            init => { Queue.scrolled(-self.content-y, self.height); }
+            init => {
+                Queue.list-top = self.at;
+                Queue.scrolled(-self.content-y, self.height);
+            }
+            property <length> at: self.absolute-position.y;
+            changed at => { Queue.list-top = self.at; }
             changed content-y => { Queue.scrolled(-self.content-y, self.height); }
             changed height => { Queue.scrolled(-self.content-y, self.height); }
-            changed reveal-seq => {
-                if Queue.reveal-top < -self.content-y {
-                    self.content-y = -Queue.reveal-top;
-                } else if Queue.reveal-bottom > -self.content-y + self.height {
-                    self.content-y = -(Queue.reveal-bottom - self.height);
-                }
-            }
-            property <int> reveal-seq: Queue.reveal-seq;
+            property <string> query: Queue.query;
+            changed query => { self.content-y = 0; }
             property <length> drag-y;
             property <length> edge: !Queue.dragging ? 0 : self.drag-y < 48px ? -10px : self.drag-y > self.height - 48px ? 10px : 0;
             for r in Queue.rows: Rectangle {
                 property <int> i: r.index;
-                property <length> gap: self.i == 0 ? 12px : 6px;
+                property <length> gap: r.first ? 12px : 6px;
                 property <length> head-h: r.head == "" ? 0 : 30px + 6px;
                 y: r.y;
                 width: parent.width;
                 height: self.gap + self.head-h + 60px;
                 if r.head != "": Text {
-                    x: 10px;
+                    x: 8px;
                     y: parent.gap + 30px - 4px - self.height;
-                    width: parent.width - 12px - 20px;
+                    width: parent.width - 8px - 20px;
                     text: r.head;
                     font-size: 11px;
                     font-weight: Theme.fw-bold;
@@ -653,24 +664,21 @@ export component QueueLayer inherits Rectangle {
                     color: Theme.text-muted;
                     overflow: elide;
                 }
+                property <length> part: !Queue.dragging || Queue.drag-picked || Queue.drag-over < 0 ? 0
+                    : self.i > Queue.drag-from && self.i < Queue.drag-over ? r.up
+                    : self.i < Queue.drag-from && self.i >= Queue.drag-over ? r.down : 0;
+                animate part { duration: Queue.dragging ? Theme.dur(180ms) : 0ms; easing: Theme.ease-out; }
                 item := QueueItem {
                     x: 0;
-                    y: parent.gap + parent.head-h;
+                    y: parent.gap + parent.head-h + parent.part;
                     width: parent.width - 12px;
                     r: r;
-                    grip: Queue.many;
-                    lifted: Queue.dragging && Queue.drag-from == parent.i;
+                    grip: drawer.grips;
+                    lifted: Queue.dragging && (Queue.drag-from == parent.i || (Queue.drag-picked && r.picked));
                     property <int> i: parent.i;
-                    property <bool> slot-before: Queue.drag-over == self.i && self.i != Queue.drag-from && self.i != Queue.drag-from + 1;
-                    property <int> n: Queue.count;
-                    property <bool> slot-end: self.i == self.n - 1 && Queue.drag-over == self.n && self.n != Queue.drag-from + 1;
-                    drop: !Queue.dragging ? 0 : self.slot-before ? 1 : self.slot-end ? 2 : 0;
-                    ring: Queue.focus-ring && Queue.focus-row == self.i;
-                    clicked(ctrl, shift) => {
-                        Queue.focus-row = self.i;
-                        Queue.focus-ring = false;
-                        Queue.select(self.i, ctrl, shift);
-                    }
+                    property <bool> slot-end: self.i == Queue.count - 1 && Queue.drag-over == Queue.count;
+                    drop: !Queue.dragging || !Queue.drag-picked ? 0 : Queue.drag-over == self.i ? 1 : self.slot-end ? 2 : 0;
+                    clicked(ctrl, shift) => { Queue.select(self.i, ctrl, shift); }
                     remove => { Queue.remove(self.i); }
                     menu(x, y) => { TrackCtx.open("queue", self.i, 0, x, y); }
                     drag(phase, y) => {
@@ -678,6 +686,14 @@ export component QueueLayer inherits Rectangle {
                         Queue.drag(phase, self.i, list.drag-y - list.content-y);
                     }
                 }
+            }
+            if Queue.dragging && !Queue.drag-picked: QueueItem {
+                x: 0;
+                y: clamp(list.drag-y - list.content-y - Queue.drag-grab, 0px, max(0px, Queue.list-h - 60px));
+                width: parent.width - 12px;
+                floating: true;
+                grip: true;
+                r: Queue.drag-row;
             }
         }
     }

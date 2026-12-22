@@ -2,6 +2,7 @@ use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Nav};
 use serde_json::{json, Value};
 use slint::ComponentHandle;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
@@ -12,11 +13,11 @@ use zenith_player_lib::native_audio::headless;
 use zenith_player_lib::{self as zp, innertube};
 
 static SEQ: AtomicU64 = AtomicU64::new(0);
+const ORDER: &str = "unshuffled";
 
 thread_local! {
     static WINDOW: RefCell<slint::Weak<AppWindow>> = RefCell::default();
     static CARDS: RefCell<HashMap<String, Value>> = RefCell::default();
-    static ORIGINAL: RefCell<Option<Vec<Value>>> = RefCell::default();
 }
 
 fn with_window(f: impl FnOnce(&AppWindow)) {
@@ -34,7 +35,7 @@ pub fn open_from() {
     let Some(id) = id.as_str().filter(|id| !id.is_empty()) else { return };
     let kind = if id.starts_with("UC") {
         "artist"
-    } else if id.starts_with("MPRE") || id.starts_with("OLAK5uy") {
+    } else if ["MPRE", "OLAK5uy", "spotify:album:"].iter().any(|p| id.starts_with(p)) {
         "album"
     } else {
         "playlist"
@@ -48,15 +49,19 @@ pub fn install(w: &AppWindow) {
 
 pub fn open_page(entry: String, card: Option<Value>) {
     if let Some(c) = card {
-        CARDS.with(|m| {
-            let mut m = m.borrow_mut();
-            if m.len() > 300 {
-                m.clear();
-            }
-            m.insert(entry.clone(), c);
-        });
+        remember(entry.clone(), c);
     }
     with_window(|w| w.global::<Nav>().invoke_go(entry.into()));
+}
+
+fn remember(entry: String, card: Value) {
+    CARDS.with(|m| {
+        let mut m = m.borrow_mut();
+        if m.len() > 300 {
+            m.clear();
+        }
+        m.insert(entry, card);
+    });
 }
 
 pub fn card(entry: &str) -> Option<Value> {
@@ -79,10 +84,16 @@ fn is_video(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub fn item(t: &Value, list: &[Value], title: &str, play: bool) {
+fn own_page(id: &str) -> bool {
+    id.starts_with(zp::media_server::PAGE) || id.starts_with(zp::LOCAL_PAGE)
+}
+
+pub fn item<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, title: &str, play: bool) {
     let kind = t["type"].as_str().unwrap_or("");
     let id = t["id"].as_str().unwrap_or("");
     match kind {
+        "artist" if own_page(id) && play => collection(t.clone(), false),
+        "artist" if own_page(id) => open_page(format!("collection:{id}"), Some(t.clone())),
         "artist" | "profile" => open_page(format!("browse:{id}"), Some(t.clone())),
         "album" | "playlist" | "podcast" if play || !has_page(id) => collection(t.clone(), false),
         "album" | "playlist" | "podcast" => open_page(format!("collection:{id}"), Some(t.clone())),
@@ -93,49 +104,85 @@ pub fn item(t: &Value, list: &[Value], title: &str, play: bool) {
 
 const DOUBLE: Duration = Duration::from_millis(500);
 
-pub fn row(t: &Value, list: &[Value], title: &str, play: bool) {
+pub fn row<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, title: &str, play: bool) {
+    row_of(t, list, title, play, None, 0);
+}
+
+pub fn first_click(id: &str) -> bool {
     thread_local! {
         static LAST: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
     }
-    let id = t["id"].as_str().unwrap_or("");
-    if !play && t["type"] == "track" && crate::plugin_opts::flag("zenith_double_click", false) {
-        let now = Instant::now();
-        let first = LAST.take().filter(|(was, at)| was == id && now - *at < DOUBLE).is_none();
-        if first {
-            LAST.set(Some((id.to_string(), now)));
-            return;
-        }
+    let mut keys = false;
+    with_window(|w| keys = w.global::<crate::ui::Rows>().get_on());
+    if keys || !crate::plugin_opts::flag("zenith_double_click", false) {
+        return false;
     }
-    item(t, list, title, play);
+    let now = Instant::now();
+    let first = LAST.take().filter(|(was, at)| was == id && now - *at < DOUBLE).is_none();
+    if first {
+        LAST.set(Some((id.to_string(), now)));
+    }
+    first
 }
 
-pub fn tracks(t: &Value, list: &[Value], from: Option<&str>) {
+pub fn row_of<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, title: &str, play: bool, page: Option<&str>, at: usize) {
+    if !play && t["type"] == "track" && first_click(t["id"].as_str().unwrap_or("")) {
+        return;
+    }
+    match page {
+        Some(p) if t["type"] == "track" => tracks_of(t, list, Some(title), Some(p), at),
+        _ => item(t, list, title, play),
+    }
+}
+
+pub fn shuffled(list: Vec<Value>, title: &str, page: Option<&str>) {
     SEQ.fetch_add(1, Ordering::Relaxed);
-    let queue: Vec<Value> = list
-        .iter()
-        .filter(|i| i["type"] == "track" || is_video(i["id"].as_str().unwrap_or("")))
-        .cloned()
-        .collect();
-    let (queue, at, from) = match queue.iter().position(|i| i["id"] == t["id"]) {
+    let order = order_of(&list);
+    start(smart_shuffle(list), 0, Some(title.to_string()), page, order);
+}
+
+pub fn tracks<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, from: Option<&str>) {
+    tracks_of(t, list, from, None, 0);
+}
+
+pub fn tracks_of<'a>(t: &Value, list: impl Into<Cow<'a, [Value]>>, from: Option<&str>, page: Option<&str>, at: usize) {
+    SEQ.fetch_add(1, Ordering::Relaxed);
+    let playable = |i: &Value| i["type"] == "track" || is_video(i["id"].as_str().unwrap_or(""));
+    let list = list.into();
+    let before = list.iter().take(at).filter(|i| playable(i)).count();
+    let queue = match list {
+        Cow::Owned(mut q) => {
+            q.retain(playable);
+            q
+        }
+        Cow::Borrowed(q) => q.iter().filter(|i| playable(i)).cloned().collect(),
+    };
+    let same = (0..queue.len()).filter(|&i| queue[i]["id"] == t["id"]);
+    let (queue, at, from) = match same.min_by_key(|i| i.abs_diff(before)) {
         Some(at) => (queue, at, from),
         None => (vec![t.clone()], 0, None),
     };
-    start(queue, at, from.map(str::to_string), None, None);
+    start(queue, at, from.map(str::to_string), page, Value::Null);
 }
 
-fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>, original: Option<Vec<Value>>) {
+fn start(queue: Vec<Value>, at: usize, from: Option<String>, page: Option<&str>, order: Value) {
     crate::radio::reset();
+    crate::recent::started(page, from.as_deref(), queue.get(at));
     headless::set_plan_value("playingFromId", page.map_or(Value::Null, |p| plain(p).into()));
     headless::play_queue(queue, at, from.as_deref());
-    if original.is_some() {
+    if !order.is_null() {
         headless::set_plan_value("shuffle", Value::from(true));
     }
-    keep_original(original);
+    headless::set_plan_value(ORDER, order);
     crate::player::poke();
     with_window(crate::playerview::open);
 }
 
-pub fn smart_shuffle(mut items: Vec<Value>) -> Vec<Value> {
+pub fn smart_shuffle(items: Vec<Value>) -> Vec<Value> {
+    stirred(items, &zp::played_today())
+}
+
+fn stirred(mut items: Vec<Value>, heard: &HashSet<String>) -> Vec<Value> {
     let rand = || {
         std::collections::hash_map::RandomState::new()
             .build_hasher()
@@ -144,6 +191,7 @@ pub fn smart_shuffle(mut items: Vec<Value>) -> Vec<Value> {
     for i in (1..items.len()).rev() {
         items.swap(i, (rand() % (i as u64 + 1)) as usize);
     }
+    items.sort_by_key(|t| heard.contains(key(t)));
     let main = |t: &Value| {
         let a = t["artist"].as_str().unwrap_or("");
         a.split('•').next().unwrap_or("").trim().to_lowercase()
@@ -152,9 +200,9 @@ pub fn smart_shuffle(mut items: Vec<Value>) -> Vec<Value> {
         if main(&items[i]) != main(&items[i - 1]) {
             continue;
         }
-        if let Some(j) = (i + 1..items.len()).find(|&j| main(&items[j]) != main(&items[i - 1])) {
-            items.swap(i, j);
-        }
+        let last = main(&items[i - 1]);
+        let Some(j) = (i + 1..items.len()).find(|&j| main(&items[j]) != last) else { break };
+        items.swap(i, j);
     }
     items
 }
@@ -171,52 +219,57 @@ fn added_end(q: &[Value], i: usize) -> usize {
     e.min(q.len())
 }
 
-fn shuffle_upcoming(q: &[Value], i: usize) -> Vec<Value> {
-    let end = added_end(q, i);
-    let rest = q[..i].iter().chain(&q[end..]).cloned().collect();
-    q[i..end]
-        .iter()
-        .cloned()
-        .chain(smart_shuffle(rest))
-        .collect()
+fn shuffle_upcoming(mut q: Vec<Value>, i: usize, heard: &HashSet<String>) -> Vec<Value> {
+    let end = added_end(&q, i);
+    let mut top: Vec<Value> = q.drain(i.min(end)..end).collect();
+    top.extend(stirred(q, heard));
+    top
 }
 
-fn unshuffle(all: &[Value], at0: usize, original: &[Value]) -> (Vec<Value>, usize) {
-    let id = |t: &Value| t["id"].as_str().unwrap_or("").to_string();
-    let keep: Vec<usize> = (0..all.len())
-        .filter(|&i| all[i]["suggested"] != true || i == at0)
-        .collect();
-    let queue: Vec<Value> = keep.iter().map(|&i| all[i].clone()).collect();
-    let index = keep.iter().position(|&i| i == at0).unwrap_or(0);
-    let run: Vec<Value> = queue[(index + 1).min(queue.len())..added_end(&queue, index)].to_vec();
-    let run_ids: HashSet<String> = run.iter().map(id).collect();
-    let now: HashSet<String> = queue.iter().map(id).collect();
-    let kept: Vec<Value> = original
-        .iter()
-        .filter(|t| now.contains(&id(t)) && !run_ids.contains(&id(t)))
-        .cloned()
-        .collect();
-    let kept_ids: HashSet<String> = kept.iter().map(id).collect();
-    let rest = queue
-        .iter()
-        .filter(|t| {
-            !kept_ids.contains(&id(t)) && !run_ids.contains(&id(t)) && t["suggested"] != true
-        })
-        .cloned();
-    let mut merged: Vec<Value> = kept.into_iter().chain(rest).collect();
-    let current = queue.get(index);
-    let suggested = current.is_some_and(|t| t["suggested"] == true);
-    let from = if suggested {
-        index.checked_sub(1).and_then(|p| queue.get(p))
-    } else {
-        current
+fn arrange(q: Vec<Value>, order: &[usize]) -> Vec<Value> {
+    let mut left = vec![0; q.len()];
+    order.iter().for_each(|&i| left[i] += 1);
+    let mut q: Vec<Option<Value>> = q.into_iter().map(Some).collect();
+    let one = |&i: &usize| {
+        left[i] -= 1;
+        if left[i] == 0 { q[i].take() } else { q[i].clone() }
     };
-    let mut at = from
-        .and_then(|f| merged.iter().position(|t| id(t) == id(f)))
-        .map_or(-1, |p| p as isize);
-    if let Some(cur) = current.filter(|_| suggested) {
+    order.iter().filter_map(one).collect()
+}
+
+fn key(t: &Value) -> &str {
+    t["spotify"].as_str().or(t["id"].as_str()).unwrap_or("")
+}
+
+fn order_of(list: &[Value]) -> Value {
+    list.iter().map(|t| Value::from(key(t))).collect()
+}
+
+fn unshuffle(all: &[Value], at0: usize, order: &Value) -> (Vec<usize>, usize) {
+    let id = |i: usize| key(&all[i]);
+    let suggested = |i: usize| all[i]["suggested"] == true;
+    let queue: Vec<usize> = (0..all.len()).filter(|&i| !suggested(i) || i == at0).collect();
+    let index = queue.iter().position(|&i| i == at0).unwrap_or(0);
+    let after = &queue[(index + 1).min(queue.len())..];
+    let run = &after[..after.iter().take_while(|&&i| all[i]["added"] == true).count()];
+    let run_ids: HashSet<&str> = run.iter().map(|&i| id(i)).collect();
+    let now: HashMap<&str, usize> = queue.iter().map(|&i| (id(i), i)).collect();
+    let mut merged: Vec<usize> = order
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k.as_str().filter(|k| !run_ids.contains(k)))
+        .filter_map(|k| now.get(k).copied())
+        .collect();
+    let kept: HashSet<&str> = merged.iter().map(|&i| id(i)).collect();
+    merged.extend(queue.iter().copied().filter(|&i| !kept.contains(id(i)) && !run_ids.contains(id(i)) && !suggested(i)));
+    let current = queue.get(index).copied();
+    let guest = current.filter(|&i| suggested(i));
+    let from = if guest.is_some() { index.checked_sub(1).and_then(|p| queue.get(p).copied()) } else { current };
+    let mut at = from.and_then(|f| merged.iter().position(|&i| id(i) == id(f))).map_or(-1, |p| p as isize);
+    if let Some(cur) = guest {
         at += 1;
-        merged.insert(at as usize, cur.clone());
+        merged.insert(at as usize, cur);
     }
     let at = at.max(0) as usize;
     let tail = merged.split_off((at + 1).min(merged.len()));
@@ -227,24 +280,19 @@ fn unshuffle(all: &[Value], at0: usize, original: &[Value]) -> (Vec<Value>, usiz
 
 pub fn toggle_shuffle() {
     let on = headless::plan_value("shuffle").as_bool().unwrap_or(false);
-    let saved = headless::plan_value("unshuffled");
-    let original = ORIGINAL.with(|o| o.borrow_mut().take());
-    let next = headless::with_queue(|q, i| match (q.is_empty(), on) {
-        (true, _) => None,
-        (_, true) => Some((
-            original
-                .or_else(|| from_ids(q, &saved))
-                .filter(|o| !o.is_empty())
-                .map(|o| unshuffle(q, i, &o)),
-            None,
-        )),
-        (_, false) => Some((Some((shuffle_upcoming(q, i), 0)), Some(q.to_vec()))),
-    });
-    let Some((order, keep)) = next else { return };
+    let saved = headless::plan_value(ORDER);
+    let order = headless::with_queue(|q, _| (!q.is_empty()).then(|| if on { Value::Null } else { order_of(q) }));
+    let Some(order) = order else { return };
     MIX.with(|m| *m.borrow_mut() = Mix { on: Some(false), ..Mix::default() });
-    keep_original(keep);
-    if let Some((queue, at)) = order {
-        headless::reorder_queue(queue, at);
+    headless::set_plan_value(ORDER, order);
+    if !on {
+        let heard = zp::played_today();
+        headless::reorder(|q, i| (shuffle_upcoming(q, i, &heard), 0));
+    } else if saved.is_array() {
+        headless::reorder(|q, i| {
+            let (order, at) = unshuffle(&q, i, &saved);
+            (arrange(q, &order), at)
+        });
     }
     headless::set_plan_value("shuffle", Value::from(!on));
     crate::player::poke();
@@ -347,26 +395,6 @@ fn mix_in(q: &[Value], i: usize, picks: Vec<Value>) -> Vec<Value> {
     out
 }
 
-fn keep_original(original: Option<Vec<Value>>) {
-    let ids = original.as_ref().map_or(Value::Null, |o| {
-        o.iter()
-            .filter_map(|t| t["id"].as_str())
-            .map(Value::from)
-            .collect()
-    });
-    headless::set_plan_value("unshuffled", ids);
-    ORIGINAL.with(|o| *o.borrow_mut() = original);
-}
-
-fn from_ids(queue: &[Value], ids: &Value) -> Option<Vec<Value>> {
-    let list: Vec<Value> = ids
-        .as_array()?
-        .iter()
-        .filter_map(|id| queue.iter().find(|t| t["id"] == *id).cloned())
-        .collect();
-    (!list.is_empty()).then_some(list)
-}
-
 pub fn forget_shuffle() {
     if headless::plan_value("shuffle").as_bool() == Some(true) {
         toggle_shuffle();
@@ -380,6 +408,7 @@ pub fn collection(card: Value, shuffle: bool) {
         return;
     }
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) + 1;
+    remember(format!("collection:{id}"), card.clone());
     let title = card["title"].as_str().unwrap_or("").to_string();
     let started: Arc<Mutex<Option<usize>>> = Arc::default();
     let hint = Arc::clone(&started);
@@ -404,7 +433,11 @@ pub fn collection(card: Value, shuffle: bool) {
         }
         *f = Some(items.len());
         let (from, id) = (from.clone(), page_id.clone());
-        let _ = slint::invoke_from_event_loop(move || start(items, 0, Some(from), Some(&id), None));
+        let _ = slint::invoke_from_event_loop(move || {
+            if SEQ.load(Ordering::Relaxed) == seq {
+                start(items, 0, Some(from), Some(&id), Value::Null);
+            }
+        });
     };
     zp::rt::spawn(async move {
         let res = crate::recs::collection(card.clone(), on_page).await;
@@ -415,8 +448,9 @@ pub fn collection(card: Value, shuffle: bool) {
             let all = match res {
                 Ok(r) => r["items"].as_array().cloned().unwrap_or_default(),
                 Err(e) => {
-                    zp::diag::warn(format!("[native] collection: {e}"));
-                    toast::push(&tr("playlistOpenFailed"), Tone::Error);
+                    zp::diag::warn(format!("[app] collection: {e}"));
+                    let why = crate::spotify::error(&e).unwrap_or_else(|| tr("playlistOpenFailed"));
+                    toast::push(&why, Tone::Error);
                     return;
                 }
             };
@@ -431,8 +465,11 @@ pub fn collection(card: Value, shuffle: bool) {
                         Some(card),
                     );
                 }
-                None if shuffle => start(smart_shuffle(all.clone()), 0, Some(title), Some(&id), Some(all)),
-                None => start(all, 0, Some(title), Some(&id), None),
+                None if shuffle => {
+                    let order = order_of(&all);
+                    start(smart_shuffle(all), 0, Some(title), Some(&id), order);
+                }
+                None => start(all, 0, Some(title), Some(&id), Value::Null),
             }
             if innertube::is_generated_mix_id(&mix) {
                 crate::radio::load(&first, Some(&mix));
@@ -449,7 +486,7 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
         .unwrap_or("")
         .to_string();
     let card = |id: &str| {
-        json!({ "id": id, "type": "artist", "title": name, "artist": name, "cover": avatar["cover"],
+        json!({ "id": id, "type": "artist", "artistId": avatar["id"], "title": name, "artist": name, "cover": avatar["cover"],
             "coverSmall": avatar["coverSmall"], "coverLarge": avatar["coverLarge"] })
     };
     if let (true, Some(radio)) = (mode == "radio", header["radioId"].as_str()) {
@@ -477,7 +514,7 @@ pub fn artist_from(avatar: &Value, header: &Value, sections: &[Value], mode: &st
     tracks(&first, &list, Some(&name));
     if shuffle {
         headless::set_plan_value("shuffle", Value::from(true));
-        keep_original(Some(top));
+        headless::set_plan_value(ORDER, order_of(&top));
     }
 }
 
@@ -537,17 +574,32 @@ mod tests {
     }
 
     #[test]
+    fn songs_from_today_wait_at_the_end_of_a_shuffle() {
+        let items: Vec<Value> = (0..20).map(|i| json!({ "id": i.to_string(), "artist": format!("a{i}") })).collect();
+        let heard: HashSet<String> = (0..5).map(|i: i32| i.to_string()).collect();
+        let out = stirred(items, &heard);
+        assert!(out[15..].iter().all(|t| heard.contains(key(t))));
+    }
+
+    #[test]
     fn unshuffle_restores_order_around_the_playing_track() {
         let t = |id: &str| json!({ "id": id });
-        let original: Vec<Value> = ["a", "b", "c", "d"].map(t).to_vec();
+        let original = json!(["a", "b", "c", "d", "usunięty"]);
         let mut added = t("x");
         added["added"] = json!(true);
         let shuffled = vec![t("b"), added.clone(), t("d"), t("a"), t("c")];
-        let up = shuffle_upcoming(&shuffled, 0);
+        let up = shuffle_upcoming(shuffled.clone(), 0, &HashSet::new());
         assert_eq!(up[..2], shuffled[..2]);
-        let (back, at) = unshuffle(&shuffled, 0, &original);
-        let ids: Vec<&str> = back.iter().map(|v| v["id"].as_str().unwrap()).collect();
-        assert_eq!((ids, at), (vec!["a", "b", "x", "c", "d"], 1));
+        let back = |q: &[Value], order: &Value| {
+            let (idx, at) = unshuffle(q, 0, order);
+            let ids = arrange(q.to_vec(), &idx).into_iter().map(|v| v["id"].as_str().unwrap().to_string());
+            (ids.collect::<Vec<_>>(), at)
+        };
+        assert_eq!(back(&shuffled, &original), (["a", "b", "x", "c", "d"].map(String::from).to_vec(), 1));
+        assert_eq!(back(&[t("a"), t("b"), t("a")], &json!(["a", "b", "a"])).0, ["a", "b", "a"]);
+        let mut matched = shuffled.clone();
+        matched[4] = json!({ "id": "yt", "spotify": "c" });
+        assert_eq!(back(&matched, &original).0, ["a", "b", "x", "yt", "d"]);
     }
 
     #[test]
