@@ -12,6 +12,7 @@ use super::{Ctx, SESSION_EXPIRED};
 
 const UPLOAD: &str = "https://upload.youtube.com/upload/usermusic/http";
 const TYPES: &[&str] = &["flac", "m4a", "mp3", "ogg", "opus", "wma"];
+const LABEL: &str = "FLAC, M4A, MP3, Ogg, Opus, WMA";
 /// Większego pliku YouTube Music nie przyjmuje.
 const MAX_FILE: u64 = 300 << 20;
 const CHUNK: usize = 256 << 10;
@@ -164,18 +165,10 @@ async fn run(
     out
 }
 
-/// Pyta o pliki i wgrywa je po kolei. Postęp i wynik idą zdarzeniem `uploads`, bo okno może w tym czasie zniknąć.
-#[tauri::command]
-pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(), String> {
-    crate::auth_store::main_window_only(window.as_ref())?;
-    let ctx = Ctx::new(window.as_ref(), &lang)?;
-    if ctx.authorization().is_empty() {
-        return Err(SESSION_EXPIRED.into());
-    }
-    let label = "FLAC, M4A, MP3, Ogg, Opus, WMA";
-    let paths = crate::local_files::pick_files(&window, label, TYPES).await?;
+/// Wgrywa pliki po kolei. Postęp i wynik idą zdarzeniem `uploads`, bo okno może w tym czasie zniknąć.
+fn begin(ctx: Ctx, paths: Vec<PathBuf>) {
     if paths.is_empty() || BUSY.swap(true, Ordering::SeqCst) {
-        return Ok(());
+        return;
     }
     STOP.store(false, Ordering::SeqCst);
     crate::rt::spawn(async move {
@@ -190,6 +183,32 @@ pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(
             report: Some(report),
         });
     });
+}
+
+/// uploads_add okna natywnego: pyta o pliki i wgrywa je w tle.
+pub async fn uploads_native() -> Result<(), String> {
+    let (ctx, _) = super::native::native()?;
+    if ctx.authorization().is_empty() {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let ask = || rfd::FileDialog::new().add_filter(LABEL, TYPES).pick_files();
+    let paths = crate::rt::spawn_blocking(ask)
+        .await
+        .map_err(|e| e.to_string())?;
+    begin(ctx, paths.unwrap_or_default());
+    Ok(())
+}
+
+/// Pyta o pliki i wgrywa je w tle.
+#[tauri::command]
+pub async fn uploads_add(window: tauri::WebviewWindow, lang: String) -> Result<(), String> {
+    crate::auth_store::main_window_only(window.as_ref())?;
+    let ctx = Ctx::new(window.as_ref(), &lang)?;
+    if ctx.authorization().is_empty() {
+        return Err(SESSION_EXPIRED.into());
+    }
+    let paths = crate::local_files::pick_files(&window, LABEL, TYPES).await?;
+    begin(ctx, paths);
     Ok(())
 }
 

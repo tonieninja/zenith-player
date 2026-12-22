@@ -351,7 +351,7 @@ async fn like(mine: u64, li: usize, tracks: &[Value], from: usize) -> Result<(),
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     // YouTube Music potrafi potwierdzić polubienie i go nie zapisać
-    let liked = zp::innertube::playlist_details_native("VLLM".into()).await?;
+    let liked = zp::innertube::playlist_details_native("VLLM".into(), |_| {}).await?;
     let entries = liked["entries"].as_array().map(Vec::as_slice).unwrap_or_default();
     let have: HashSet<String> = entries.iter().map(|e| s(e, "videoId")).collect();
     let lost: Vec<&Value> = tracks[..entries.len().min(tracks.len())]
@@ -399,7 +399,7 @@ async fn save(mine: u64, fav: usize) -> Result<(), String> {
                     crate::playlists::add_missing(target, ids).await?;
                 }
                 None => {
-                    let id = crate::playlists::new_list(&list.name, &about)
+                    let id = crate::playlists::new_list(&list.name, &about, "PRIVATE")
                         .await?
                         .ok_or("no playlist id")?;
                     with_list(mine, li, |l| l.target = Some(id.clone()));

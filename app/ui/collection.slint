@@ -26,6 +26,8 @@ export global Coll {
     in property <string> dl-progress;
     callback download();
     in property <bool> saved;
+    // kolejka albo pobranie czeka na całą listę
+    in property <bool> asking;
     in property <bool> busy;
     // wszystkie utwory listy i pokazane po filtrze
     in property <int> total;
@@ -223,6 +225,7 @@ component CollHero inherits Rectangle {
                 icon: Coll.saved ? @image-url("icons/bookmark-check.svg") : @image-url("icons/bookmark.svg");
                 text: Coll.saved ? Tr.get("inLibrary", Tr.rev) : Tr.get("saveToLibrary", Tr.rev);
                 saved: Coll.saved;
+                tip: Coll.saved ? Tr.get("removeFromLibrary", Tr.rev) : "";
                 busy: Coll.busy;
                 clicked => { Coll.save(); }
             }
@@ -231,6 +234,7 @@ component CollHero inherits Rectangle {
                 y: parent.r3 * (44px + parent.g);
                 icon: @image-url("icons/list-plus.svg");
                 enabled: Coll.total > 0;
+                busy: Coll.asking;
                 clicked => { Coll.queue(); }
             }
             b5 := ActionPill {
@@ -240,6 +244,7 @@ component CollHero inherits Rectangle {
                 icon: Coll.dl-progress != "" ? @image-url("icons/loader-circle.svg") : @image-url("icons/download.svg");
                 text: Coll.dl-progress;
                 tip: Tr.get(Coll.dl-progress != "" ? "dlAllStop" : "dlAll", Tr.rev);
+                busy: Coll.asking;
                 clicked => { Coll.download(); }
             }
             b4 := ActionPill {

@@ -130,7 +130,7 @@ fn one_line(s: &str) -> String {
     s.replace(['\r', '\n'], " ")
 }
 
-fn write(name: &str, tracks: &[TrackIn]) -> String {
+pub(crate) fn write(name: &str, tracks: &[TrackIn]) -> String {
     let mut s = format!("#EXTM3U\n#PLAYLIST:{}\n", one_line(name));
     for t in tracks {
         let loc = if crate::local_files::is_local_id(&t.id) {
@@ -160,10 +160,10 @@ pub fn m3u_export(name: String, tracks: Vec<TrackIn>) -> Result<String, String> 
 
 #[derive(Serialize)]
 pub struct Imported {
-    id: Option<i64>,
-    name: String,
-    added: usize,
-    total: usize,
+    pub id: Option<i64>,
+    pub name: String,
+    pub added: usize,
+    pub total: usize,
 }
 
 fn tracks_of(entries: Vec<Entry>) -> Vec<TrackIn> {
@@ -222,7 +222,12 @@ pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>
     let Some(path) = crate::local_files::pick_file(&window, "M3U", &["m3u", "m3u8"]).await? else {
         return Ok(None);
     };
-    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    import(&path).map(Some)
+}
+
+/// Nowa kolekcja z listy M3U; bez id, gdy nie ma w niej żadnego znanego utworu.
+pub fn import(path: &Path) -> Result<Imported, String> {
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let (title, entries) = parse(
         &String::from_utf8_lossy(&bytes),
         path.parent().unwrap_or(Path::new("")),
@@ -233,23 +238,23 @@ pub async fn m3u_import(window: tauri::WebviewWindow) -> Result<Option<Imported>
     let total = entries.len();
     let tracks = tracks_of(entries);
     if tracks.is_empty() {
-        return Ok(Some(Imported {
+        return Ok(Imported {
             id: None,
             name,
             added: 0,
             total,
-        }));
+        });
     }
     let id = crate::library::lib_collection_save(None, name.clone(), None)?;
     for t in &tracks {
         crate::library::lib_collection_add(id, t.clone())?;
     }
-    Ok(Some(Imported {
+    Ok(Imported {
         id: Some(id),
         name,
         added: tracks.len(),
         total,
-    }))
+    })
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@ use crate::toast::{self, Tone};
 use crate::ui::{AppWindow, Lib, LibChip, LibDlg, LibGroup, LibRow, LibTile, MenuItem, Nav};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -45,6 +45,8 @@ const KEEP: usize = 40;
 // loadShelfTracks i local_list: pierwszy ekran od razu, reszta jednym zapytaniem
 const FIRST_ROWS: u32 = 200;
 const LOCAL_PAGE: u32 = 5000;
+// tyle pierwszych pozycji sekcji zostaje w pamięci zakładki; resztę doczytuje tło
+const KEPT: usize = 300;
 // numer bieżącego wczytywania dla wątków roboczych; starsze odpowiedzi tylko kończą pracę
 static REQ: AtomicU64 = AtomicU64::new(0);
 
@@ -761,6 +763,11 @@ fn render(w: &AppWindow) {
     lib.set_empty_desc(tr(empty_key(&cat)).into());
     lib.set_empty_refresh(authed && !own);
     lib.set_page_downloads(cat == "downloads");
+    lib.set_extra(match cat.as_str() {
+        "playlists" | "landing" if authed => 1,
+        "uploads" | "uploadAlbums" if authed => 2,
+        _ => 0,
+    });
     lib.set_dl_items(false);
     if cat == "downloads" {
         dl_bar(&lib, &[]);
@@ -785,6 +792,8 @@ fn render(w: &AppWindow) {
         lib.set_query(view.query.clone().into());
     }
     lib.set_desc(view.desc);
+    let ruled = ST.with(|s| own_collection(&s.borrow())).filter(|_| mode == 2);
+    crate::smart::page(w, ruled.as_ref());
     match mode {
         1 => sections_rows(w, &shown, &view),
         2 => page_rows(w, page.unwrap_or_default(), &view),
@@ -841,6 +850,7 @@ fn sections_rows(w: &AppWindow, shown: &[Value], view: &ListView) {
     let mut titles = Vec::new();
     for (k, (title, items)) in lists.into_iter().enumerate() {
         let first = items[0]["type"].clone();
+        let titled = titled && !title.is_empty();
         mixed.push(items.iter().any(|x| x["type"] != first));
         for (i, t) in items.into_iter().enumerate() {
             if i == 0 && titled {
@@ -1351,10 +1361,44 @@ pub fn open(w: &AppWindow, entry: &str) {
     load(w);
 }
 
-/// Konto zmienione (logowanie, wylogowanie, przełączenie): otwarta zakładka wczytuje się od nowa.
-pub fn account_changed() {
+/// Wygasła sesja: biblioteka wraca do widoku gościa z prośbą o zalogowanie.
+pub fn session_expired() {
+    forget_cats();
     let open = ST.with(|s| {
         let mut s = s.borrow_mut();
+        s.authed = false;
+        s.expired = true;
+        s.loading = false;
+        if !is_own(&s.cat) {
+            s.sections.clear();
+        }
+        s.open
+    });
+    if open {
+        with_window(render);
+    }
+}
+
+/// Koniec skanu folderów: „Na tym komputerze” pokazuje nowe pliki.
+pub fn scanned() {
+    if ST.with(|s| s.borrow().cat == "local") {
+        reload();
+    }
+}
+
+/// Doszły wgrane pliki: otwarta lista plików z konta wczytuje się od nowa.
+pub fn uploads_changed() {
+    if ST.with(|s| s.borrow().cat.starts_with("upload")) {
+        reload();
+    }
+}
+
+/// Konto zmienione (logowanie, wylogowanie, przełączenie): otwarta zakładka wczytuje się od nowa.
+pub fn account_changed() {
+    forget_cats();
+    let open = ST.with(|s| {
+        let mut s = s.borrow_mut();
+        s.req += 1;
         s.expired = false;
         s.open
     });
@@ -1376,6 +1420,17 @@ pub fn hide() {
     });
     if was {
         ROWS.with(|m| m.set_vec(Vec::new()));
+        with_window(|w| {
+            crate::smart::page(w, None);
+            crate::settings::show_local(w, false);
+        });
+    }
+}
+
+/// Otwarta zakładka jeszcze raz, np. po sprawdzeniu utworów reguły.
+pub(crate) fn reload() {
+    if ST.with(|s| s.borrow().open) {
+        with_window(load);
     }
 }
 
@@ -1396,6 +1451,7 @@ fn load(w: &AppWindow) {
     if cat == "collections" {
         refresh_shelf();
     }
+    crate::settings::show_local(w, cat == "local");
     if is_own(&cat) {
         load_own(&cat, &view, req);
     } else if !authed {
@@ -1555,16 +1611,7 @@ fn load_own(cat: &str, view: &str, req: u64) {
                     };
                     let done = (page.len() as u32) < limit;
                     let got = serde_json::to_value(page).unwrap_or_default();
-                    for f in got.as_array().into_iter().flatten() {
-                        let mut t = json!({ "id": f["id"], "type": "track", "title": f["title"], "artist": f["artist"], "cover": "" });
-                        if let Some(a) = f["album"].as_str().filter(|a| !a.is_empty()) {
-                            t["album"] = json!(a);
-                        }
-                        if let Some(d) = f["duration"].as_f64().filter(|d| *d > 0.0) {
-                            t["durationSec"] = json!(d.round());
-                        }
-                        items.push(t);
-                    }
+                    items.extend(got.as_array().into_iter().flatten().map(local_track));
                     let sec =
                         json!({ "id": "local", "title": tr("libLocalSection"), "items": items });
                     let has = !items.is_empty();
@@ -1615,6 +1662,18 @@ fn load_own(cat: &str, view: &str, req: u64) {
             ST.with(|s| s.borrow_mut().loading = false);
         }
     }
+}
+
+/// Plik z dysku jako utwór aplikacji.
+pub(crate) fn local_track(f: &Value) -> Value {
+    let mut t = json!({ "id": f["id"], "type": "track", "title": f["title"], "artist": f["artist"], "cover": "" });
+    if let Some(a) = f["album"].as_str().filter(|a| !a.is_empty()) {
+        t["album"] = json!(a);
+    }
+    if let Some(d) = f["duration"].as_f64().filter(|d| *d > 0.0) {
+        t["durationSec"] = json!(d.round());
+    }
+    t
 }
 
 /// toTrack z api/library.ts: tagi jako dopisek, odsłuchy z tego komputera do sortowania.
@@ -1677,52 +1736,117 @@ fn count_items(v: &Value) -> usize {
     v.as_array().into_iter().flatten().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum()
 }
 
+thread_local! {
+    // (język, zakładka) → sekcje; numer rośnie ze zmianą konta, żeby spóźniona odpowiedź nie wróciła
+    static CACHE: RefCell<HashMap<(String, String), Box<str>>> = RefCell::default();
+    static EPOCH: Cell<u32> = const { Cell::new(0) };
+}
+
+fn forget_cats() {
+    CACHE.with(|c| c.borrow_mut().clear());
+    EPOCH.set(EPOCH.get() + 1);
+}
+
+/// peekLibraryCache: początek kategorii z tego konta do pokazania od razu, jako zwarty tekst JSON.
+fn remember_cat(cat: &str, v: &Value) {
+    let head: Vec<Value> = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|sec| {
+            let mut head = sec.clone();
+            if let Some(items) = head["items"].as_array_mut() {
+                items.truncate(KEPT);
+            }
+            head
+        })
+        .collect();
+    let text = Value::Array(head).to_string().into_boxed_str();
+    CACHE.with(|c| c.borrow_mut().insert((zp::innertube::native_lang(), cat.into()), text));
+}
+
+fn remembered(cat: &str) -> Option<Vec<Value>> {
+    CACHE.with(|c| {
+        let c = c.borrow();
+        let text = c.get(&(zp::innertube::native_lang(), cat.to_string()))?;
+        let v: Vec<Value> = serde_json::from_str(text).ok()?;
+        (!v.is_empty()).then_some(v)
+    })
+}
+
 /// getLibrary dla zalogowanych, potem extendLibrarySections; sesja wygasła wraca do widoku gościa.
-// shortcut: bez pamięci podręcznej kategorii i odświeżenia profilu konta przy każdym wejściu
 fn load_account(cat: &str, req: u64) {
     crate::sidebar::load_user();
+    // wynik krótszy od tego, co już widać, zgubiłby przewinięcie, więc czeka na całość
+    let had = match remembered(cat) {
+        Some(old) => {
+            let n = old.iter().map(|s| s["items"].as_array().map_or(0, Vec::len)).sum();
+            show(req, old, false);
+            n
+        }
+        None => 0,
+    };
     let cat = cat.to_string();
     zp::rt::spawn(async move {
         let got = zp::innertube::library_native(cat.clone(), false, |_| {}).await;
         let first = got.as_ref().ok().map(count_items);
+        let name = cat.clone();
         after(req, move || match got {
             Ok(v) => {
-                let sections = v.as_array().cloned().unwrap_or_default();
-                show(req, sections, true);
+                if had == 0 {
+                    remember_cat(&name, &v);
+                    prefetch(name);
+                }
+                show(req, v.as_array().cloned().unwrap_or_default(), count_items(&v) >= had);
             }
-            Err(e) if e.contains("session expired") => {
-                ST.with(|s| {
-                    let mut s = s.borrow_mut();
-                    s.authed = false;
-                    s.expired = true;
-                    s.sections.clear();
-                    s.loading = false;
-                });
-            }
+            Err(e) if e.contains("session expired") => session_expired(),
             Err(e) => {
                 zp::diag::warn(format!("[native] library: {e}"));
                 ST.with(|s| {
                     let mut s = s.borrow_mut();
-                    s.sections.clear();
                     s.loading = false;
-                    s.error = tr("libraryLoadError");
+                    if had == 0 {
+                        s.sections.clear();
+                        s.error = tr("libraryLoadError");
+                    }
                 });
             }
         });
         // extendLibrarySections: reszta długiej kategorii porcjami; bez nowych pozycji nic się nie przerysowuje
         let Some(first) = first.filter(|n| *n > 0) else { return };
         let more = move |v: Value| {
-            if count_items(&v) > first {
+            if count_items(&v) > first.max(had) {
                 after(req, move || {
                     show(req, v.as_array().cloned().unwrap_or_default(), true);
                 });
             }
         };
         if let Ok(whole) = zp::innertube::library_native(cat.clone(), true, more).await {
-            if cat == "uploads" || count_items(&whole) > first {
-                after(req, move || {
+            after(req, move || {
+                remember_cat(&cat, &whole);
+                if cat == "uploads" || had > first || count_items(&whole) > first {
                     show(req, whole.as_array().cloned().unwrap_or_default(), true);
-                });
+                }
+            });
+        }
+    });
+}
+
+/// prefetchLibrary: pozostałe zakładki po kolei w tle, żeby pierwsze wejście w każdą pokazało ją od razu.
+fn prefetch(except: String) {
+    if CACHE.with(|c| c.borrow().len()) > 1 {
+        return;
+    }
+    let epoch = EPOCH.get();
+    let _ = slint::spawn_local(async move {
+        for cat in ["playlists", "songs", "albums", "artists", "subscriptions", "history", "podcasts"] {
+            if cat == except || remembered(cat).is_some() {
+                continue;
+            }
+            let task = zp::rt::spawn(zp::innertube::library_native(cat.to_string(), false, |_| {}));
+            match task.await {
+                Ok(Ok(v)) if EPOCH.get() == epoch => remember_cat(cat, &v),
+                _ => return,
             }
         }
     });
@@ -1826,7 +1950,7 @@ fn go(w: &AppWindow, entry: String) {
 }
 
 /// openLibrary: zakładka albo lista z „Kolekcji i tagów”.
-fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
+pub(crate) fn open_library(w: &AppWindow, cat: &str, view: Option<&str>) {
     let entry = match (cat, view) {
         ("collections", Some(v)) => format!("library:collections:{v}"),
         ("favorites" | "downloads", None) => cat.to_string(),
@@ -2453,7 +2577,6 @@ fn collection_name(id: i64) -> String {
 }
 
 /// Menu „…” strony listy: przypięcie, czynności kolekcji, eksport.
-// shortcut: bez eksportu CSV/JSON/M3U (exportPlaylist wymaga okna zapisu pliku) i „Przenieś do folderu” (FolderDialog)
 fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
     let (page, coll) = ST.with(|s| {
         let s = s.borrow();
@@ -2477,30 +2600,63 @@ fn more_menu(w: &AppWindow, anchor: [f32; 4]) {
         ));
     }
     if let Some(c) = &coll {
-        // shortcut: inteligentna playlista nie ma edycji reguły (SmartPlaylistDialog); przenieść z formularzem reguł
-        if c["rule"].is_null() {
-            items.push(item("edit", tr("libRenameCollection")));
-        }
+        items.push(item("edit", tr(if c["rule"].is_null() { "libRenameCollection" } else { "smartEdit" })));
+        items.push(item("folder", tr("moveToFolder")));
         items.push(item("delete", tr("libDeleteCollection")));
     }
-    if items.is_empty() {
-        return;
-    }
+    items.extend(crate::playlists::export_items());
     crate::menu::open(w, "lib-more", anchor, items, move |w, key| match key {
         "pin" => pin_and_tell(
             &json!({ "id": id, "type": "playlist", "title": title, "artist": "", "cover": "" }),
         ),
         "edit" => {
             if let Some(c) = &coll {
-                dialog_rename(w, c.clone());
+                match c["rule"].is_null() {
+                    true => dialog_rename(w, c.clone()),
+                    false => crate::smart::open(w, Some(c)),
+                }
             }
         }
+        "folder" => crate::listdlg::folder_move(w, &id),
         "delete" => {
             if let Some(c) = &coll {
                 dialog_delete(w, c.clone());
             }
         }
-        _ => {}
+        ext => {
+            let list = ST.with(|s| s.borrow().sections.first().and_then(|x| x["items"].as_array().cloned()));
+            crate::playlists::save_as(ext, title.clone(), list.unwrap_or_default());
+        }
+    });
+}
+
+/// importM3u: wybrana lista staje się kolekcją i od razu się otwiera.
+fn import_m3u() {
+    let task = zp::rt::spawn_blocking(|| {
+        let path = zp::pick_file_blocking("M3U", &["m3u", "m3u8"])?;
+        Some(zp::m3u_import(&path))
+    });
+    let _ = slint::spawn_local(async move {
+        let got = match task.await {
+            Ok(None) => return,
+            Ok(Some(r)) => r,
+            Err(e) => Err(e.to_string()),
+        };
+        match got {
+            Ok(m) => match m.id {
+                Some(id) => {
+                    let text = tr("libImportDone")
+                        .replace("{n}", &m.added.to_string())
+                        .replace("{total}", &m.total.to_string())
+                        .replace("{name}", &m.name);
+                    toast::push(&text, Tone::Success);
+                    refresh_shelf();
+                    with_window(|w| open_library(w, "collections", Some(&format!("lib:{id}"))));
+                }
+                None => toast::push(&tr("libImportEmpty"), Tone::Error),
+            },
+            Err(e) => toast::push(&toast::error_text(&e), Tone::Error),
+        }
     });
 }
 
@@ -2513,7 +2669,6 @@ enum Dialog {
     New(Vec<Value>),
     Rename(Value),
     Delete(Value),
-    Folder(String),
     // PlaylistEditDialog listy z konta: zmiana nazwy albo (true) usunięcie z YouTube Music
     List(Value, bool),
     // uploadsAsk: wgrane utwory do usunięcia z konta
@@ -2577,16 +2732,6 @@ fn dialog_open(w: &AppWindow, d: Dialog) {
             true,
             18.0,
         ),
-        // FOLDER „new:<lista>”: nowy folder od razu z tą listą (FolderDialog, cel „Nowy folder”)
-        Dialog::Folder(name) => (
-            tr(if FOLDER.with(|f| f.borrow().starts_with("new:")) { "newFolder" } else { "renameFolder" }),
-            tr("folderName"),
-            String::new(),
-            name.clone(),
-            tr("saveChanges"),
-            false,
-            18.0,
-        ),
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     dlg.set_title(title.into());
@@ -2611,11 +2756,6 @@ fn dialog_rename(w: &AppWindow, c: Value) {
 
 fn dialog_delete(w: &AppWindow, c: Value) {
     dialog_open(w, Dialog::Delete(c));
-}
-
-pub fn dialog_folder(w: &AppWindow, id: String, name: String) {
-    FOLDER.with(|f| *f.borrow_mut() = id);
-    dialog_open(w, Dialog::Folder(name));
 }
 
 /// Potwierdzenie usunięcia wgranych utworów z konta (menu utworu i pasek zaznaczenia).
@@ -2668,10 +2808,6 @@ pub fn edit_list(w: &AppWindow, list: Value, delete: bool) {
     dialog_open(w, Dialog::List(list, delete));
 }
 
-thread_local! {
-    static FOLDER: RefCell<String> = RefCell::default();
-}
-
 /// Rename i delete z menu paska bocznego dla kolekcji `lib:<id>`.
 pub fn edit_collection(w: &AppWindow, id: &str, delete: bool) {
     let Some(n) = collection_of(id) else { return };
@@ -2709,28 +2845,6 @@ fn dialog_submit(w: &AppWindow) {
     }
     if dlg.get_busy() || (!matches!(d, Dialog::Delete(_) | Dialog::List(_, true)) && name.is_empty()) {
         DIALOG.with(|x| *x.borrow_mut() = Some(d));
-        return;
-    }
-    if let Dialog::Folder(_) = d {
-        let id = FOLDER.with(|f| f.borrow().clone());
-        let mut sh = shelf();
-        let name: String = name.chars().take(80).collect();
-        if let Some(list) = id.strip_prefix("new:") {
-            let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis();
-            let made = format!("f{ms:x}");
-            if let Some(fs) = sh["folders"].as_array_mut() {
-                fs.push(json!({ "id": made, "name": name }));
-            }
-            sh["assign"][list] = json!(made);
-        }
-        if let Some(fs) = sh["folders"].as_array_mut() {
-            for f in fs.iter_mut().filter(|f| f["id"] == id.as_str()) {
-                f["name"] = json!(name);
-            }
-        }
-        shelf_save(&sh);
-        dialog_close(w);
-        shelf_changed();
         return;
     }
     dlg.set_busy(true);
@@ -2777,7 +2891,7 @@ fn dialog_submit(w: &AppWindow) {
             let id = c["id"].as_i64().unwrap_or(0);
             Box::new(move || zp::lib_collection_delete(id).map(|_| id))
         }
-        Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => return,
+        Dialog::List(..) | Dialog::Uploads(_) => return,
     };
     DIALOG.with(|x| *x.borrow_mut() = Some(d));
     zp::rt::spawn(async move {
@@ -2817,7 +2931,7 @@ fn dialog_submit(w: &AppWindow) {
                             open_library(w, "collections", None);
                         }
                     }
-                    Dialog::Folder(_) | Dialog::List(..) | Dialog::Uploads(_) => {}
+                    Dialog::List(..) | Dialog::Uploads(_) => {}
                 }
             });
         });
@@ -2933,9 +3047,15 @@ pub fn install(w: &AppWindow) {
     lib.on_remove_picked(on(remove_picked));
     lib.on_reverse(on(|w| set_view(w, |v| v.desc = !v.desc)));
     lib.on_new_collection(on(|w| dialog_new(w, Vec::new())));
-    // shortcut: inteligentna playlista (SmartPlaylistDialog) i import M3U (okno wyboru pliku) czekają na swoje porty
-    lib.on_new_smart(|| {});
-    lib.on_import_m3u(|| {});
+    lib.on_new_smart(on(|w| crate::smart::open(w, None)));
+    lib.on_manage(crate::playlists::open);
+    lib.on_new_playlist(on(crate::listdlg::playlist));
+    lib.on_upload(|start| match start {
+        true => crate::uploads::add(),
+        false => zp::innertube::uploads_stop(),
+    });
+    lib.on_notice_clicked(on(crate::smart::toggle));
+    lib.on_import_m3u(import_m3u);
     lib.on_enqueue_picked(on(|w| {
         let (tracks, _) = picked_tracks();
         let title = if tracks.len() > 1 {

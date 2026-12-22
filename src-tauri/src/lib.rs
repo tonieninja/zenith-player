@@ -90,13 +90,15 @@ pub use listenbrainz::{
 };
 pub use local_api::{local_api_start, local_api_stop, local_api_widget};
 pub use local_files::{
-    local_list, local_scan, local_status, pick_file_blocking, pick_folder_blocking,
+    local_list, local_open_dropped, local_scan, local_status, pick_file_blocking,
+    pick_folder_blocking,
 };
 pub use local_tags::{local_tags, local_tags_save, Tags as FileTags};
 pub use login_nav::{
     decide_str as login_decide, is_finish_str as login_finished, user_agent as login_user_agent,
     NavDecision as LoginNav,
 };
+pub use m3u::import as m3u_import;
 pub use other_players::{
     other_players, watch as watch_other_players, Player as OtherPlayer, KEY as SCROBBLE_APPS,
 };
@@ -116,7 +118,7 @@ pub use report::{bug_url, native_logs, native_text as report_text};
 pub use romanize::{furigana_lyrics, romanize_lyrics, translate_lyrics};
 pub use room::{room_create, room_get_code, room_join, room_leave, room_peer_count};
 pub use scrobble_clean::{scrobble_preview, Listen as ScrobbleListen};
-pub use smart::{own_mixes, Rule as SmartRule};
+pub use smart::{lib_smart_pending, own_mixes, Rule as SmartRule};
 pub use takeout::{import_file as takeout_import_file, Imported as TakeoutImported};
 pub use transfer::{file_lists_native, transfer_load, transfer_save};
 mod link_import;

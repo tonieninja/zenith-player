@@ -2,7 +2,8 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
 import { StepSlider } from "effects.slint";
-import { LibChip } from "library.slint";
+import { LibChip, SelectBtn } from "library.slint";
+import { Menu } from "menu.slint";
 
 export struct FormField {
     label: string,
@@ -10,6 +11,10 @@ export struct FormField {
     hint: string,
     now: bool,
     bad: bool,
+    // lista rozwijana (Select) zamiast pola tekstowego
+    select: bool,
+    // .np-textarea: trzy wiersze z zawijaniem, zawsze ostatnie pole
+    area: bool,
 }
 
 // .credits: dt i nazwiska jedno pod drugim
@@ -24,6 +29,16 @@ export global Form {
     in property <length> width: 420px;
     // .file-tags: dwie kolumny po 1fr z odstępem 14 px
     in property <int> cols: 1;
+    // .smart-form: ostatnie pole i przycisk na całą szerokość
+    in property <bool> smart;
+    // .np-modal-body z TitledDialog: większe odstępy niż .lib-form
+    in property <bool> titled;
+    // .np-privacy-group: wybór jednej z pigułek pod polami
+    in property <string> pills-label;
+    in property <[string]> pills;
+    in property <int> pill;
+    in property <string> busy-text;
+    callback pill-clicked(int);
     in property <string> desc;
     in property <string> status;
     in property <[FormPair]> pairs;
@@ -37,6 +52,10 @@ export global Form {
     in property <[FormField]> fields;
     // pola nieaktywne do końca odczytu tagów z pliku
     in property <bool> off;
+    // pole, które dostaje klawiaturę przy otwarciu
+    in property <int> focus;
+    // pole z klawiaturą powstało przy otwartej liście, więc jej zamknięcie nie zabiera mu klawiatury
+    in-out property <bool> focused;
     in property <string> range-label;
     in property <int> range-count;
     in property <int> range-index;
@@ -50,6 +69,8 @@ export global Form {
     // zwraca tekst pola po poprawce, np. same cyfry roku
     callback edit(int, string) -> string;
     callback now(int) -> string;
+    // lista rozwijana pola; prostokąt przycisku w px okna
+    callback options(int, length, length, length, length);
     callback range(int);
     callback unpick(int);
     callback pick(int);
@@ -62,7 +83,8 @@ export global Form {
 component FieldView inherits Rectangle {
     in property <FormField> f;
     in property <int> i;
-    property <length> ih: 9px * 2 + Theme.lh(13px) + 2px;
+    // 3 wiersze textarea po 13 px * 1,5 z paddingiem i ramką
+    property <length> ih: root.f.area ? 79px : 9px * 2 + Theme.lh(13px) + 2px;
     height: Theme.lh(11px) + 8px + self.ih;
     Text {
         y: 0;
@@ -75,7 +97,62 @@ component FieldView inherits Rectangle {
         color: Theme.text-muted;
         overflow: elide;
     }
-    HorizontalLayout {
+    if root.f.select: SelectBtn {
+        y: Theme.lh(11px) + 8px;
+        width: root.width;
+        text: root.f.value;
+        name: root.f.label;
+        clicked(x, y, w, h) => { Form.options(root.i, x, y, w, h); }
+    }
+    if root.f.area: Rectangle {
+        y: Theme.lh(11px) + 8px;
+        height: root.ih;
+        border-radius: 10px * Theme.round;
+        border-width: 1px;
+        border-color: area.has-focus ? Theme.ink-a(0.4) : Theme.ink-a(0.12);
+        background: area.has-focus ? Theme.ink-a(0.1) : Theme.ink-a(0.06);
+        view := Flickable {
+            x: 13px;
+            y: 10px;
+            width: parent.width - 26px;
+            height: parent.height - 20px;
+            viewport-height: area.height;
+            area := TextInput {
+                width: view.width;
+                height: max(view.height, self.preferred-height);
+                text: root.f.value;
+                single-line: false;
+                wrap: word-wrap;
+                font-size: 13px;
+                font-weight: Theme.fw-semi;
+                color: Theme.text-primary;
+                selection-background-color: Theme.fade(Theme.accent-2, 0.4);
+                accessible-label: root.f.label;
+                edited => {
+                    let v = Form.edit(root.i, self.text);
+                    if v != self.text {
+                        self.text = v;
+                    }
+                }
+                // piszący zawsze widzi kursor, także w opisie dłuższym niż pole
+                cursor-position-changed(p) => {
+                    if p.y + view.viewport-y < 0 {
+                        view.viewport-y = -p.y;
+                    } else if p.y + Theme.lh(13px) + view.viewport-y > view.height {
+                        view.viewport-y = view.height - p.y - Theme.lh(13px);
+                    }
+                }
+                key-pressed(e) => {
+                    if e.text == Key.Escape {
+                        Form.close();
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+    }
+    if !root.f.select && !root.f.area: HorizontalLayout {
         y: Theme.lh(11px) + 8px;
         height: root.ih;
         spacing: 8px;
@@ -109,8 +186,9 @@ component FieldView inherits Rectangle {
                 vertical-alignment: center;
                 accessible-label: root.f.label;
                 init => {
-                    if root.i == 0 && !Form.tags {
+                    if root.i == Form.focus && !Form.tags {
                         self.focus();
+                        Form.focused = true;
                     }
                 }
                 edited => {
@@ -194,7 +272,7 @@ export component FormLayer inherits Rectangle {
     TouchArea {
         clicked => { Form.close(); }
     }
-    FocusScope {
+    fs := FocusScope {
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Form.close();
@@ -203,6 +281,14 @@ export component FormLayer inherits Rectangle {
             reject
         }
         init => { self.focus(); }
+    }
+    // zamknięta lista rozwijana oddaje klawiaturę oknu, żeby Escape je zamykał
+    property <bool> menu-open: Menu.open;
+    changed menu-open => {
+        if !self.menu-open && !Form.focused {
+            fs.focus();
+        }
+        Form.focused = false;
     }
     box := Rectangle {
         width: min(Form.width, root.width - 32px);
@@ -274,11 +360,11 @@ export component FormLayer inherits Rectangle {
             body := VerticalLayout {
                 width: box.width;
                 height: self.preferred-height;
-                padding-left: 24px;
-                padding-right: 24px;
-                padding-top: 16px;
-                padding-bottom: 22px;
-                spacing: Form.cols == 2 ? 14px : 10px;
+                padding-left: Form.titled ? 25px : 24px;
+                padding-right: self.padding-left;
+                padding-top: Form.titled ? 24px : 16px;
+                padding-bottom: Form.titled ? 32px : 22px;
+                spacing: Form.titled ? 18px : Form.cols == 2 ? 14px : 10px;
                 if Form.desc != "": Text {
                     text: Form.desc;
                     font-size: 12px;
@@ -377,17 +463,61 @@ export component FormLayer inherits Rectangle {
                     }
                 }
                 if Form.fields.length > 0: Rectangle {
-                    property <length> gap: Form.cols == 2 ? 14px : 10px;
-                    property <length> cw: (self.width - (Form.cols - 1) * self.gap) / Form.cols;
+                    property <length> gap: Form.titled ? 18px : Form.cols == 2 ? 14px : 10px;
+                    property <length> gap-x: Form.smart ? 16px : self.gap;
+                    property <length> cw: (self.width - (Form.cols - 1) * self.gap-x) / Form.cols;
                     property <length> fh: Theme.lh(11px) + 8px + 9px * 2 + Theme.lh(13px) + 2px;
-                    property <int> rows: ceil(Form.fields.length / Form.cols);
-                    height: self.rows * self.fh + (self.rows - 1) * self.gap;
+                    property <int> last: Form.fields.length - 1;
+                    property <int> rows: Form.smart ? ceil(self.last / Form.cols) + 1 : ceil(Form.fields.length / Form.cols);
+                    height: self.rows * self.fh + (self.rows - 1) * self.gap
+                        + (Form.fields[self.last].area ? 79px - 9px * 2 - Theme.lh(13px) - 2px : 0);
                     for f[i] in Form.fields: FieldView {
-                        x: mod(i, Form.cols) * (parent.cw + parent.gap);
-                        y: floor(i / Form.cols) * (parent.fh + parent.gap);
-                        width: parent.cw;
+                        property <bool> wide: Form.smart && i == parent.last;
+                        x: wide ? 0 : mod(i, Form.cols) * (parent.cw + parent.gap-x);
+                        y: (wide ? parent.rows - 1 : floor(i / Form.cols)) * (parent.fh + parent.gap);
+                        width: wide ? parent.width : parent.cw;
                         f: f;
                         i: i;
+                    }
+                }
+                if Form.pills.length > 0: VerticalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: Form.pills-label.to-uppercase();
+                        font-size: 11px;
+                        font-weight: Theme.fw-heavy;
+                        letter-spacing: 1.5px;
+                        color: Theme.text-muted;
+                    }
+                    Rectangle {
+                        height: 9px + Theme.lh(12px) + 9px + 2px;
+                        for p[i] in Form.pills: Rectangle {
+                            property <bool> on: Form.pill == i;
+                            property <length> w: (parent.width - 8px * (Form.pills.length - 1)) / Form.pills.length;
+                            x: i * (self.w + 8px);
+                            width: self.w;
+                            border-radius: 10px * Theme.round;
+                            border-width: 1px;
+                            border-color: self.on ? transparent : Theme.ink-a(0.12);
+                            background: self.on ? @linear-gradient(135deg, Theme.primary 0%, Theme.primary-2 100%)
+                                : @linear-gradient(135deg, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 0%, Theme.ink-a(pill-ta.has-hover ? 0.1 : 0.05) 100%);
+                            drop-shadow-offset-y: self.on ? 6px : 0;
+                            drop-shadow-blur: self.on ? 16px : 0;
+                            drop-shadow-color: #000000.with-alpha(0.4 * Theme.shade);
+                            Text {
+                                text: p;
+                                font-size: 12px;
+                                font-weight: Theme.fw-bold;
+                                color: parent.on ? Theme.on-primary : pill-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+                            }
+                            pill-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: radio-button;
+                                accessible-label: p;
+                                accessible-checked: parent.on;
+                                clicked => { Form.pill-clicked(i); }
+                            }
+                        }
                     }
                 }
                 // RangeRow stacked: etykieta nad suwakiem, wartość po prawej
@@ -470,7 +600,7 @@ export component FormLayer inherits Rectangle {
                     Rectangle {
                         property <bool> off: Form.busy || Form.ok-off;
                         property <bool> hover: ok-ta.has-hover && !self.off;
-                        width: ok.preferred-width + 56px;
+                        width: Form.smart ? body.width - 48px : ok.preferred-width + 56px;
                         height: 10px + Theme.lh(13px) + 10px;
                         opacity: self.off ? 0.4 : 1;
                         Rectangle {
@@ -482,7 +612,7 @@ export component FormLayer inherits Rectangle {
                             drop-shadow-blur: 22px;
                             drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
                             ok := Text {
-                                text: Form.busy ? Tr.get("working", Tr.rev) : Form.ok;
+                                text: !Form.busy ? Form.ok : Form.busy-text != "" ? Form.busy-text : Tr.get("working", Tr.rev);
                                 font-size: 13px;
                                 font-weight: Theme.fw-heavy;
                                 color: Theme.on-primary;

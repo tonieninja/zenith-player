@@ -178,6 +178,16 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             crate::keys::run(w, payload.as_str().unwrap_or(""));
             true
         }
+        // ładunek to tekst JSON z listą ścieżek: drugie uruchomienie, „Otwórz za pomocą”
+        "zenith-open-files" => {
+            let paths = payload.as_str().and_then(|s| serde_json::from_str(s).ok());
+            crate::dropped::open(paths.unwrap_or_default());
+            true
+        }
+        "uploads" => {
+            crate::uploads::on_event(w, payload);
+            true
+        }
         "download-progress" => {
             crate::downloads::on_progress(payload);
             true

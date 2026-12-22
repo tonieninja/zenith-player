@@ -38,6 +38,8 @@ thread_local! {
     static AVATAR: RefCell<Image> = RefCell::default();
     // BrowserImport: None = lista zamknięta, Some = profile przeglądarek
     static BROWSERS: RefCell<Option<Vec<zp::BrowserProfile>>> = const { RefCell::new(None) };
+    // sesja zaczęła się bez konta, więc po zalogowaniu pytamy o bibliotekę z tego komputera
+    static GUEST: Cell<bool> = const { Cell::new(false) };
     static BUSY: Cell<Option<usize>> = const { Cell::new(None) };
     #[cfg(not(target_os = "linux"))]
     static OPENING: Cell<bool> = const { Cell::new(false) };
@@ -71,6 +73,8 @@ pub fn boot() {
     }
     if signed_in() {
         load_profile();
+    } else {
+        GUEST.set(true);
     }
 }
 
@@ -114,6 +118,11 @@ fn changed() {
     crate::settings::refresh();
     if signed_in() {
         load_profile();
+        if GUEST.replace(false) {
+            crate::collection::offer_guest_library();
+        }
+    } else {
+        GUEST.set(true);
     }
 }
 

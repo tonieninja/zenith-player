@@ -84,6 +84,9 @@ struct St {
     window: (usize, usize),
     thumbs: HashMap<String, Image>,
     asked: HashSet<String>,
+    // doszły wszystkie strony; `asking` to pytanie o całą listę w toku
+    whole: bool,
+    asking: bool,
     // okładka nagłówka: z karty albo z pierwszego utworu
     cover_from: String,
     hero: (f32, f32),
@@ -250,6 +253,7 @@ fn load(w: &AppWindow, id: String) {
     c.set_save_btn(false);
     c.set_saved(false);
     c.set_busy(false);
+    c.set_asking(false);
     c.set_total(0);
     c.set_count(0);
     c.set_query("".into());
@@ -324,6 +328,7 @@ fn finished(w: &AppWindow, res: Result<Value, String>) {
         return;
     }
     if res["cut"].as_bool() != Some(true) {
+        ST.with(|st| st.borrow_mut().whole = true);
         suggestions_ready(w);
     }
 }
@@ -756,6 +761,62 @@ fn title() -> String {
     ST.with(|st| s(&st.borrow().card, "title"))
 }
 
+/// withAll: strona rośnie w trakcie wczytywania, a kolejka, pobranie i plik mają mieć całą własną listę.
+fn with_all(run: impl FnOnce(Vec<Value>) + 'static) {
+    let (card, ready) = ST.with(|st| {
+        let mut st = st.borrow_mut();
+        // miks przy każdym pytaniu jest inny, więc zostaje to, co widać
+        let ready = st.whole || !crate::playlists::editable_id(st.card["playlistId"].as_str().unwrap_or(""));
+        let card = (!std::mem::replace(&mut st.asking, !ready)).then(|| st.card.clone());
+        (card, ready)
+    });
+    let Some(card) = card else { return };
+    with_window(|w| w.global::<Coll>().set_asking(!ready));
+    if ready {
+        return run(ST.with(|st| st.borrow().rows.iter().map(Row::value).collect()));
+    }
+    let seq = ST.with(|st| st.borrow().seq);
+    let task = zp::rt::spawn(innertube::collection_native(card, |_| {}));
+    let _ = slint::spawn_local(async move {
+        let got = task.await.map_err(|e| e.to_string()).and_then(|r| r);
+        ST.with(|st| {
+            let mut st = st.borrow_mut();
+            if st.seq == seq {
+                st.asking = false;
+                with_window(|w| w.global::<Coll>().set_asking(false));
+            }
+        });
+        match got {
+            Ok(res) => match all_items(res) {
+                Some(items) => run(items),
+                None => toast::push(&tr("listIncomplete"), Tone::Error),
+            },
+            Err(e) => toast::push(&toast::error_text(&e), Tone::Error),
+        }
+    });
+}
+
+/// Pełna lista z odpowiedzi; None, gdy pusta albo urwana w połowie.
+fn all_items(mut res: Value) -> Option<Vec<Value>> {
+    let cut = res["cut"].as_bool() == Some(true);
+    match res["items"].take() {
+        Value::Array(items) if !cut && !items.is_empty() => Some(items),
+        _ => None,
+    }
+}
+
+/// Do kolejki i pobrania: w pokazanej kolejności, bez ukrytych i zablokowanych.
+fn with_kept(run: impl FnOnce(Vec<Value>) + 'static) {
+    with_all(move |list| {
+        let (by, desc, id) = ST.with(|st| {
+            let st = st.borrow();
+            (st.by, st.desc, st.id.clone())
+        });
+        let rows: Vec<Row> = list.iter().map(Row::of).collect();
+        run(order(&rows, by, desc, "", &id).into_iter().map(|i| list[i].clone()).collect());
+    });
+}
+
 /// Wiersz otwartej listy dla menu utworu.
 fn picked(w: &AppWindow) {
     let n = ST.with(|st| st.borrow().picked.len());
@@ -944,8 +1005,7 @@ fn play(mode: &str) {
 }
 
 /// queueCollection: na koniec tego, co użytkownik dołożył sam; pusta kolejka zaczyna grać od razu.
-fn enqueue() {
-    let list = tracks(false);
+fn enqueue(list: Vec<Value>) {
     if list.is_empty() {
         return;
     }
@@ -1011,6 +1071,56 @@ fn save_as_guest(id: &str, item: Option<&Value>) {
     prefs::put(GUEST_KEY, &Value::Object(rest).to_string());
 }
 
+/// setSaved: kanał to subskrypcja, reszta „Lubię to” playlisty.
+fn save_action(id: &str, on: bool) -> (&'static str, Value) {
+    match (id.starts_with("UC"), on) {
+        (true, true) => ("subscription/subscribe", json!({ "channelIds": [id] })),
+        (true, false) => ("subscription/unsubscribe", json!({ "channelIds": [id] })),
+        (false, true) => ("like/like", json!({ "target": { "playlistId": id } })),
+        (false, false) => ("like/removelike", json!({ "target": { "playlistId": id } })),
+    }
+}
+
+/// useGuestLibrary po zalogowaniu gościa: propozycja przeniesienia tego, co zapisał na tym komputerze.
+pub fn offer_guest_library() {
+    let n = guest().len();
+    if n == 0 {
+        return;
+    }
+    let text = tr("guestToAccount").replace("{n}", &n.to_string());
+    toast::push_action(&text, Tone::Info, 20_000, &tr("guestMove"), |_| {
+        let _ = slint::spawn_local(async {
+            let send = |endpoint: &'static str, body| async move {
+                let task = zp::rt::spawn(innertube::action_native(endpoint.into(), body));
+                matches!(task.await, Ok(Ok(_)))
+            };
+            let ids = guest().into_iter().map(|(id, _)| id).collect();
+            match move_to_account(ids, send, |id| save_as_guest(id, None)).await {
+                true => toast::push(&tr("guestMoved"), Tone::Success),
+                false => toast::push(&tr("pmActionFailed"), Tone::Error),
+            }
+            crate::sidebar::load_user();
+            crate::library::account_changed();
+        });
+    });
+}
+
+/// moveToAccount: po jednym do pierwszego błędu; `gone` dostaje przeniesione, reszta zostaje na tym komputerze.
+async fn move_to_account<F: std::future::Future<Output = bool>>(
+    ids: Vec<String>,
+    send: impl Fn(&'static str, Value) -> F,
+    gone: impl Fn(&str),
+) -> bool {
+    for id in ids {
+        let (endpoint, body) = save_action(&id, true);
+        if !send(endpoint, body).await {
+            return false;
+        }
+        gone(&id);
+    }
+    true
+}
+
 /// saveToLibrary: bez konta zapis na tym komputerze, z kontem subskrypcja kanału albo zapis listy na koncie.
 pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static) {
     if !innertube::native_signed_in() {
@@ -1021,12 +1131,9 @@ pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static
         done(true);
         return;
     }
-    let (endpoint, body) = match (id.starts_with("UC"), on) {
-        (true, true) => ("subscription/subscribe", json!({ "channelIds": [id] })),
-        (true, false) => ("subscription/unsubscribe", json!({ "channelIds": [id] })),
-        (false, true) => ("like/like", json!({ "target": { "playlistId": id } })),
-        (false, false) => ("like/removelike", json!({ "target": { "playlistId": id } })),
-    };
+    let (endpoint, body) = save_action(&id, on);
+    // albumy i wykonawcy nie mają miejsca na pasku bocznym, playlista tak
+    let in_sidebar = id.starts_with("PL") || id.starts_with("RD");
     // odpowiedź wraca do wątku okna, a zadanie silnika nie może nieść domknięcia spoza niego
     let key = DONE.with(|d| {
         let mut d = d.borrow_mut();
@@ -1039,13 +1146,14 @@ pub fn save(id: String, on: bool, item: Value, done: impl FnOnce(bool) + 'static
         let res = innertube::action_native(endpoint.to_string(), body).await;
         let _ = slint::invoke_from_event_loop(move || {
             let ok = res.is_ok();
-            if let Err(e) = res {
-                let key = if e.contains("session expired") {
-                    "sessionExpired"
-                } else {
-                    "pmActionFailed"
-                };
-                toast::push(&tr(key), Tone::Error);
+            match res {
+                Ok(_) if in_sidebar => crate::sidebar::load_user(),
+                Ok(_) => {}
+                Err(e) if e.contains("session expired") => {
+                    toast::push(&tr("sessionExpired"), Tone::Error);
+                    crate::library::session_expired();
+                }
+                Err(_) => toast::push(&tr("pmActionFailed"), Tone::Error),
             }
             if let Some(f) = DONE.with(|d| d.borrow_mut().1.remove(&key)) {
                 f(ok);
@@ -1096,15 +1204,16 @@ fn on_save() {
     });
 }
 
-/// Menu „Więcej”: przypinanie, radio z listy i link; eksport jeszcze bez okna natywnego.
+/// Menu „Więcej”: przypięcie, radio z listy, link i eksport.
 fn more(w: &AppWindow, anchor: [f32; 4]) {
     if crate::menu::is_open("collection") {
         return crate::menu::close(w);
     }
-    let (id, playlist) = ST.with(|st| {
+    let (id, playlist, mut card) = ST.with(|st| {
         let st = st.borrow();
-        (st.id.clone(), s(&st.card, "playlistId"))
+        (st.id.clone(), s(&st.card, "playlistId"), st.card.clone())
     });
+    card["id"] = json!(id);
     let item = |key: &str, label: &str| MenuItem {
         key: key.into(),
         section: "".into(),
@@ -1113,11 +1222,10 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
         mark: false,
         danger: false,
     };
-    // shortcut: eksport CSV/JSON/M3U czeka na odpowiednik w oknie natywnym
     let mut items = Vec::new();
     if ["VL", "PL", "OLAK5uy", "RDCLAK", "MPREb", "MPSP", "lib:", "mix:"].iter().any(|p| id.starts_with(p)) {
-        let pinned = crate::library::is_pinned(&crate::library::shelf(), &id);
-        items.push(item("pin", if pinned { "unpin" } else { "pin" }));
+        let on = crate::library::is_pinned(&crate::library::shelf(), &id);
+        items.push(item("pin", if on { "unpin" } else { "pin" }));
     }
     // podcast też ma listę PL…, ale radio z odcinków to przypadkowa muzyka
     let radio = ["PL", "OLAK5uy", "RDCLAK"]
@@ -1129,15 +1237,9 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
     if !playlist.is_empty() {
         items.push(item("link", "ctxCopyLink"));
     }
-    if items.is_empty() {
-        return;
-    }
+    items.extend(crate::playlists::export_items());
     crate::menu::open(w, "collection", anchor, items, move |_, key| match key {
-        "pin" => {
-            let mut card = ST.with(|st| st.borrow().card.clone());
-            card["id"] = json!(id);
-            crate::library::pin_and_tell(&card);
-        }
+        "pin" => crate::library::pin_and_tell(&card),
         "radio" => {
             let card = ST.with(|st| st.borrow().card.clone());
             let radio = json!({ "id": format!("RDAMPL{}", s(&card, "playlistId")), "type": "playlist",
@@ -1157,7 +1259,10 @@ fn more(w: &AppWindow, anchor: [f32; 4]) {
                 .collect();
             copy_link(&format!("https://music.youtube.com/playlist?list={enc}"));
         }
-        _ => {}
+        ext => {
+            let (ext, name) = (ext.to_string(), title());
+            with_all(move |list| crate::playlists::save_as(&ext, name, list));
+        }
     });
 }
 
@@ -1362,10 +1467,14 @@ pub fn install(w: &AppWindow) {
     });
     c.on_open(|at, toggle| open_row(at.max(0) as usize, toggle));
     c.on_play(|mode| play(mode.as_str()));
-    c.on_queue(enqueue);
+    c.on_queue(|| with_kept(enqueue));
     c.on_download(|| {
         let id = ST.with(|st| st.borrow().id.clone());
-        crate::downloads::toggle(id, tracks(false));
+        // przerwanie pobierania nie czeka na całą listę
+        if !crate::downloads::progress(&id).is_empty() {
+            return crate::downloads::toggle(id, Vec::new());
+        }
+        with_kept(move |list| crate::downloads::toggle(id, list));
     });
     c.on_save(on_save);
     c.on_more(|x, y, mw, mh| with_window(|w| more(w, [x, y, mw, mh])));
@@ -1468,6 +1577,35 @@ mod tests {
         assert_eq!(order(&rows, By::Title, false, "", ""), vec![1, 0, 2]);
         assert_eq!(order(&rows, By::Order, true, "", ""), vec![2, 1, 0]);
         assert_eq!(order(&rows, By::Order, false, "beyonce", ""), vec![0]);
+    }
+
+    #[test]
+    fn the_guest_library_moves_one_by_one_and_what_fails_stays() {
+        let (sent, gone) = (RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        let send = |endpoint: &'static str, body: Value| {
+            let ok = !body.to_string().contains("PLb");
+            sent.borrow_mut().push(format!("{endpoint} {body}"));
+            async move { ok }
+        };
+        let ids = ["UCa", "PLb", "PLc"].map(String::from).to_vec();
+        let all = zp::rt::block_on(move_to_account(ids, send, |id| gone.borrow_mut().push(id.to_string())));
+        assert!(!all);
+        assert_eq!(*gone.borrow(), ["UCa"]);
+        assert_eq!(
+            *sent.borrow(),
+            [
+                r#"subscription/subscribe {"channelIds":["UCa"]}"#,
+                r#"like/like {"target":{"playlistId":"PLb"}}"#
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cut_or_empty_list_is_not_the_whole_list() {
+        let t = json!({ "id": "a" });
+        assert_eq!(all_items(json!({ "items": [t] })), Some(vec![t.clone()]));
+        assert_eq!(all_items(json!({ "items": [t], "cut": true })), None);
+        assert_eq!(all_items(json!({ "items": [] })), None);
     }
 
     #[test]

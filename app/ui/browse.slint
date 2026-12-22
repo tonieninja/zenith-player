@@ -309,6 +309,7 @@ component ArtistHero inherits Rectangle {
                 icon: Browse.subscribed ? @image-url("icons/user-check.svg") : @image-url("icons/user-plus.svg");
                 text: Browse.subscribed ? Tr.get("subscribed", Tr.rev) : Tr.get("subscribe", Tr.rev);
                 saved: Browse.subscribed;
+                tip: Browse.subscribed ? Tr.get("unsubscribe", Tr.rev) : "";
                 busy: Browse.busy;
                 clicked => { Browse.subscribe(); }
             }
