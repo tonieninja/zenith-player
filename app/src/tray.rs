@@ -9,6 +9,19 @@ thread_local! {
     static TRAY: RefCell<Option<(Tray, slint::Timer)>> = const { RefCell::new(None) };
 }
 
+/// Jest dokąd schować okno (tray_available).
+pub fn ready() -> bool {
+    TRAY.with(|t| t.borrow().is_some())
+}
+
+pub fn texts_changed() {
+    TRAY.with(|t| {
+        if let Some((tray, _)) = t.borrow().as_ref() {
+            label(tray);
+        }
+    });
+}
+
 /// Własna ikona z ustawień albo pusty obraz, czyli logo Zenitha.
 pub fn set_icon(img: slint::Image) {
     TRAY.with(|t| {
@@ -70,6 +83,7 @@ pub fn first_shown(w: &AppWindow) {
 /// Okno z zasobnika: przywrócone, widoczne i na wierzchu.
 pub fn bring_up(w: &AppWindow) {
     let _ = w.show();
+    crate::engine::set_visible(true);
     w.window().set_minimized(false);
     first_shown(w);
     #[cfg(windows)]
@@ -108,7 +122,7 @@ pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
         "quit" => quit(),
         "private" => {
             if let Some(t) = tray_weak.upgrade() {
-                zp::set_private_engine(t.get_private_on());
+                crate::topbar::set_private(t.get_private_on());
             }
         }
         other => zp::tray_action(other),

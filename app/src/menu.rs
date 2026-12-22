@@ -65,6 +65,9 @@ pub fn install(w: &AppWindow) {
         let Some(w) = weak.upgrade() else {
             return EventResult::Propagate;
         };
+        if crate::hotkeys::key(ev) {
+            return EventResult::PreventDefault;
+        }
         match ev {
             WindowEvent::CursorMoved { position, .. } => {
                 let x = crate::layers::flip_x(w.window(), position.x as f32, 1.0);

@@ -182,6 +182,7 @@ pub fn value(key: &str) -> Option<String> {
 
 /// Zapis z okna natywnego: bez okna Tauri nie ma tu tła, powiększenia ani ikony do odświeżenia.
 pub fn put(key: &str, value: &str) {
+    debug_assert!(allowed_key(key), "{key} would be dropped");
     let changes = HashMap::from([(key.to_string(), Some(value.to_string()))]);
     if let Err(e) = crate::db::with(|c| apply(c, changes)) {
         crate::diag::warn(format!("[Zenith] pref {key} not saved: {e}"));
@@ -201,7 +202,15 @@ pub fn plugin_on(id: &str) -> bool {
 }
 
 /// Przełącznik wtyczki z ustawień; None, gdy użytkownik go nie ruszał i obowiązuje domyślny.
+/// Tryb awaryjny wyłącza wszystkie, ale wybór zostaje w `plugin_choice`.
 pub fn plugin_flag(id: &str) -> Option<bool> {
+    if crate::safe_mode::on() {
+        return Some(false);
+    }
+    plugin_choice(id)
+}
+
+pub fn plugin_choice(id: &str) -> Option<bool> {
     value("zenith_plugins_enabled")
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .and_then(|v| v[id].as_bool())

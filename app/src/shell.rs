@@ -201,6 +201,10 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
             crate::downloads::on_progress(payload);
             true
         }
+        "zaudio-output" => {
+            crate::toast::push(&crate::sound::exclusive_note(payload), crate::toast::Tone::Info);
+            true
+        }
         "zenith-karaoke" => {
             crate::vocals::on_event(payload);
             true

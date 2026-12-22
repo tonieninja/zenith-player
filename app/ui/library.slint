@@ -173,8 +173,40 @@ export global LibDlg {
     in property <string> failed;
     // formularz CollectionDialog nie ma odstępu .np-modal-body między polem a przyciskami
     in property <length> gap: 18px;
+    // ConfirmDialog: własny napis lewego przycisku, przycisk pośrodku i lista nowości (UpdateDialog)
+    in property <string> cancel;
+    in property <string> other;
+    in property <[string]> notes;
     callback submit();
     callback close();
+    // 0 lewy przycisk, 2 środkowy
+    callback answer(int);
+}
+
+// .np-cancel-btn
+component DlgButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 44px + 2px;
+    height: 10px + Theme.lh(13px) + 10px + 2px;
+    border-radius: 10px * Theme.round;
+    border-width: 1px;
+    border-color: Theme.ink-a(0.14);
+    background: ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
+    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        font-size: 13px;
+        font-weight: Theme.fw-bold;
+        color: ta.has-hover ? Theme.text-primary : Theme.text-secondary;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
 }
 
 // .library-chip, na hover uniesiony o 1 px; .is-sub ma padding 5 px 14 px i 12 px
@@ -1727,6 +1759,8 @@ export component LibDialogLayer inherits Rectangle {
         clicked => { LibDlg.close(); }
     }
     FocusScope {
+        // domyślnie zjada klik, więc klik obok okna by go nie zamykał
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 LibDlg.close();
@@ -1851,7 +1885,44 @@ export component LibDialogLayer inherits Rectangle {
                     }
                 }
             }
-            if LibDlg.label == "": Text {
+            // .update-notes-title i .update-notes: nagłówek i wypunktowane nowości
+            if LibDlg.notes.length > 0: VerticalLayout {
+                spacing: 6px;
+                Text {
+                    text: Tr.get("updateWhatsNew", Tr.rev);
+                    font-size: 13px;
+                    font-weight: Theme.fw-bold;
+                    color: Theme.text-primary;
+                }
+                Flickable {
+                    height: min(notes.preferred-height, root.height * 0.4);
+                    content-height: notes.preferred-height;
+                    notes := VerticalLayout {
+                        spacing: 6px;
+                        for n in LibDlg.notes: Rectangle {
+                            height: note.preferred-height;
+                            Rectangle {
+                                x: 5px;
+                                y: Theme.lh(13px) * 0.6 - 2px;
+                                width: 4px;
+                                height: 4px;
+                                border-radius: 2px;
+                                background: Theme.text-secondary;
+                            }
+                            note := Text {
+                                x: 18px;
+                                width: parent.width - 18px;
+                                text: n;
+                                font-size: 13px;
+                                line-height-factor: Theme.lhf(1.45);
+                                color: Theme.text-secondary;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+            if LibDlg.label == "" && LibDlg.text != "": Text {
                 text: LibDlg.text;
                 font-size: 12px;
                 font-weight: Theme.fw-medium;
@@ -1881,25 +1952,13 @@ export component LibDialogLayer inherits Rectangle {
                 alignment: end;
                 spacing: 10px;
                 padding-top: 4px;
-                // .np-cancel-btn
-                Rectangle {
-                    width: cancel.preferred-width + 44px + 2px;
-                    height: 10px + Theme.lh(13px) + 10px + 2px;
-                    border-radius: 10px * Theme.round;
-                    border-width: 1px;
-                    border-color: Theme.ink-a(0.14);
-                    background: cancel-ta.has-hover ? Theme.ink-a(0.1) : Theme.ink-a(0.05);
-                    animate background { duration: 200ms; easing: cubic-bezier(0.25, 1, 0.5, 1); }
-                    cancel := Text {
-                        text: Tr.get("npCancel", Tr.rev);
-                        font-size: 13px;
-                        font-weight: Theme.fw-bold;
-                        color: cancel-ta.has-hover ? Theme.text-primary : Theme.text-secondary;
-                    }
-                    cancel-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { LibDlg.close(); }
-                    }
+                DlgButton {
+                    text: LibDlg.cancel != "" ? LibDlg.cancel : Tr.get("npCancel", Tr.rev);
+                    clicked => { LibDlg.answer(0); }
+                }
+                if LibDlg.other != "": DlgButton {
+                    text: LibDlg.other;
+                    clicked => { LibDlg.answer(2); }
                 }
                 // .np-create-btn, z .danger czerwony; wyłączony przy pustej nazwie
                 Rectangle {
@@ -1908,6 +1967,10 @@ export component LibDialogLayer inherits Rectangle {
                     width: ok.preferred-width + 56px;
                     height: 10px + Theme.lh(13px) + 10px;
                     opacity: self.off ? 0.4 : 1;
+                    accessible-role: button;
+                    accessible-label: LibDlg.ok;
+                    accessible-enabled: !self.off;
+                    accessible-action-default => { LibDlg.submit(); }
                     Rectangle {
                         y: parent.hover ? -1px : 0;
                         animate y { duration: 200ms; easing: cubic-bezier(0.34, 1.56, 0.64, 1); }

@@ -80,6 +80,7 @@ pub fn rows() -> Vec<SetRow> {
             title: name.as_str().into(),
             note: "".into(),
             button: remove.as_str().into(),
+            ..SetItem::default()
         })
         .collect();
     rows.push(SetRow {

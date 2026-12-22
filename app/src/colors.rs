@@ -25,7 +25,15 @@ fn row(id: &str) -> SetRow {
     }
 }
 
-// shortcut: kolor wpisuje się jako #rrggbb; okno wyboru koloru systemu dojdzie razem z dostępnością w etapie 5
+/// Zapisany kolor albo domyślny motywu.
+fn now(primary: bool) -> slint::Color {
+    let code = prefs::value(key(primary))
+        .and_then(|v| hex(&v))
+        .unwrap_or_else(|| crate::appearance::default_color(primary));
+    let n = u32::from_str_radix(code.trim_start_matches('#'), 16).unwrap_or(0);
+    slint::Color::from_argb_encoded(0xff00_0000 | n)
+}
+
 fn color_row(primary: bool) -> SetRow {
     let saved = prefs::value(key(primary)).unwrap_or_default();
     let (name, desc) = if primary {
@@ -38,6 +46,7 @@ fn color_row(primary: bool) -> SetRow {
         name: tr(name).into(),
         desc: tr(desc).into(),
         value: saved.as_str().into(),
+        swatch: now(primary),
         button: crate::appearance::default_color(primary).into(),
         button_2: if saved.is_empty() { String::new() } else { tr("colorDefault") }.into(),
         ..row(if primary { "primary" } else { "secondary" })
@@ -99,17 +108,65 @@ pub fn text(id: &str, value: &str) -> bool {
     if let Some(h) = hex(value) {
         prefs::put(key(primary), &h);
         crate::appearance::repaint();
+        crate::settings::patch(id, |r| r.swatch = now(primary));
     }
     true
 }
 
-/// „Domyślny” przy polu koloru.
+/// Okno koloru systemu; czeka na wybór poza wątkiem okna. None = zamknięte bez wyboru.
+#[cfg(windows)]
+fn dialog(owner: isize, start: slint::Color) -> Option<String> {
+    use windows::Win32::Foundation::{COLORREF, HWND};
+    use windows::Win32::UI::Controls::Dialogs::{ChooseColorW, CC_ANYCOLOR, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW};
+    // 16 pól „kolory niestandardowe” okna, zapamiętane do końca programu
+    static CUSTOM: std::sync::Mutex<[COLORREF; 16]> = std::sync::Mutex::new([COLORREF(0xff_ffff); 16]);
+    let mut custom = CUSTOM.lock().unwrap_or_else(|p| p.into_inner());
+    let [r, g, b] = [start.red(), start.green(), start.blue()].map(u32::from);
+    let mut c = CHOOSECOLORW {
+        lStructSize: size_of::<CHOOSECOLORW>() as u32,
+        hwndOwner: HWND(owner as *mut _),
+        rgbResult: COLORREF(r | g << 8 | b << 16),
+        lpCustColors: custom.as_mut_ptr(),
+        Flags: CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR,
+        ..Default::default()
+    };
+    // SAFETY: struktura i tablica kolorów żyją do końca wywołania
+    let ok = unsafe { ChooseColorW(&mut c) }.as_bool();
+    let [r, g, b, _] = c.rgbResult.0.to_le_bytes();
+    ok.then(|| format!("#{r:02x}{g:02x}{b:02x}"))
+}
+
+// shortcut: bez okna koloru na Linuksie i macOS zostaje wpisanie #rrggbb; portal i NSColorPanel, gdy ktoś poprosi
+fn pick(primary: bool) {
+    #[cfg(windows)]
+    {
+        let Some(owner) = crate::settings::window().and_then(|w| crate::chrome::hwnd_of(&w)) else {
+            return;
+        };
+        let (owner, start) = (owner.0 as isize, now(primary));
+        let task = zp::rt::spawn_blocking(move || dialog(owner, start));
+        let _ = slint::spawn_local(async move {
+            if let Ok(Some(code)) = task.await {
+                prefs::put(key(primary), &code);
+                crate::appearance::repaint();
+                crate::settings::refresh();
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = primary;
+}
+
+/// „Domyślny” przy polu koloru albo próbka.
 pub fn press(id: &str, which: i32) -> bool {
     let primary = match id {
         "colors:primary" => true,
         "colors:secondary" => false,
         _ => return false,
     };
+    if which == 3 {
+        pick(primary);
+    }
     if which == 2 {
         prefs::clear(key(primary));
         crate::appearance::repaint();

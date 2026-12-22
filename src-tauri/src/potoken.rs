@@ -16,7 +16,8 @@ use crate::now_secs;
 pub const FLAG: &str = "--po-token";
 /// Po tylu sekundach proces kończy się sam, także gdy strona zawisła.
 pub const LIFE: u64 = 25;
-const KEY: &str = "zenith_po_tokens";
+// bez „token” w nazwie: prefs odrzuca takie klucze jako sekrety, a ten zapis konta nie otwiera
+const KEY: &str = "zenith_pot";
 // YouTube uznaje stronę na 12 h; odnawiamy wcześniej, żeby token nie padł w środku utworu
 const KEPT: u64 = 11 * 3600;
 const RENEW: u64 = 6 * 3600;

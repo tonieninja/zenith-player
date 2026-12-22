@@ -1,0 +1,46 @@
+import { Theme } from "theme.slint";
+
+// linia już połamana do szerokości listy; level: 0 błąd, 1 ostrzeżenie, 2 zwykła, 3 debug
+export struct MonoLine {
+    text: string,
+    level: int,
+}
+
+// .diag-log i .license-text: lista o stałej wysokości linii, w której istnieją tylko wiersze wokół widoku (mono.rs)
+export component MonoBox inherits Rectangle {
+    in property <int> total;
+    in property <int> first;
+    in property <[MonoLine]> lines;
+    in property <length> font-size;
+    in property <length> line;
+    in property <length> pad-x;
+    in property <length> pad-y;
+    callback view(int, int);
+    property <int> cols: max(20, floor((root.width - 2 * root.pad-x) / (probe.preferred-width / 100)));
+    property <int> top: max(0, floor((-fl.content-y - root.pad-y) / root.line));
+    changed cols => { root.view(root.top, root.cols); }
+    changed top => { root.view(root.top, root.cols); }
+    init => { root.view(0, root.cols); }
+    clip: true;
+    probe := Text {
+        visible: false;
+        font-family: "Consolas";
+        font-size: root.font-size;
+        text: "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000";
+    }
+    fl := Flickable {
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: root.total * root.line + 2 * root.pad-y;
+        for l[i] in root.lines: Text {
+            x: root.pad-x;
+            y: root.pad-y + (root.first + i) * root.line;
+            height: root.line;
+            text: l.text;
+            font-family: "Consolas";
+            font-size: root.font-size;
+            color: l.level == 0 ? Theme.danger : l.level == 1 ? Theme.warn : l.level == 3 ? Theme.text-muted : Theme.text-secondary;
+            vertical-alignment: center;
+        }
+    }
+}

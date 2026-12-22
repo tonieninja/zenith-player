@@ -54,8 +54,11 @@ pub(super) fn tick_loop() {
             SLOW_TICK_MS
         }));
         watch_decks(e);
-        if let (Some(note), false) = (exclusive::take_note(), HEADLESS.load(Ordering::SeqCst)) {
-            crate::host::emit("zaudio-output", note);
+        if let Some(note) = exclusive::take_note() {
+            // okno natywne jest zawsze „headless”, bo kolejkę prowadzi silnik, a komunikat i tak ma gdzie pokazać
+            if !HEADLESS.load(Ordering::SeqCst) || crate::host::main_visible() {
+                crate::host::emit("zaudio-output", note);
+            }
         }
         let mut st = e.st.lock().unwrap_or_else(|p| p.into_inner());
         // nowe urządzenie albo strumień wyłączny w innej częstotliwości: bez seeka dekoder grałby w złym tempie

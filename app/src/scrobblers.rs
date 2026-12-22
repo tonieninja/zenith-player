@@ -112,28 +112,50 @@ fn apps() -> serde_json::Map<String, serde_json::Value> {
         .unwrap_or_default()
 }
 
+thread_local! {
+    // lista z ostatniego rysowania: panel zmienia się tylko, gdy zmieni się ona
+    static PLAYERS: RefCell<Vec<(String, String, String)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Program, nazwa i utwór każdego innego odtwarzacza w systemie.
+fn playing() -> Vec<(String, String, String)> {
+    let song = |p: &zp::OtherPlayer| {
+        let parts = [p.artist.as_str(), p.title.as_str()].into_iter();
+        parts.filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" – ")
+    };
+    zp::other_players()
+        .into_iter()
+        .map(|p| {
+            let song = song(&p);
+            (p.app, p.name, song)
+        })
+        .collect()
+}
+
 /// Inne odtwarzacze: wybrany program zostaje na liście także zamknięty, żeby dało się go wyłączyć.
-// shortcut: lista czytana przy rysowaniu panelu, bez odświeżania co 5 s jak w oknie WebView
-fn others(entry: &str) -> Vec<SetRow> {
+fn others(entry: &'static str) -> Vec<SetRow> {
     if cfg!(target_os = "macos") {
         return Vec::new();
     }
+    crate::settings::while_open(entry, 5000, || {
+        let now = playing();
+        if PLAYERS.with(|p| *p.borrow() != now) {
+            crate::settings::refresh();
+        }
+    });
     let on = apps();
     let mut list: Vec<(String, String, String)> = on
         .iter()
         .map(|(app, name)| (app.clone(), name.as_str().unwrap_or(app).to_string(), String::new()))
         .collect();
-    for p in zp::other_players() {
-        let song = [p.artist.as_str(), p.title.as_str()]
-            .into_iter()
-            .filter(|s| !s.is_empty())
-            .collect::<Vec<_>>()
-            .join(" – ");
-        match list.iter_mut().find(|x| x.0 == p.app) {
-            Some(x) => (x.1, x.2) = (p.name.clone(), song),
-            None => list.push((p.app.clone(), p.name.clone(), song)),
+    let now = playing();
+    for (app, name, song) in now.clone() {
+        match list.iter_mut().find(|x| x.0 == app) {
+            Some(x) => (x.1, x.2) = (name, song),
+            None => list.push((app, name, song)),
         }
     }
+    PLAYERS.with(|p| *p.borrow_mut() = now);
     let mut rows = vec![SetRow {
         name: tr("scrobbleOthers").into(),
         desc: tr(if list.is_empty() {
@@ -158,6 +180,14 @@ fn note(entry: &str, id: &str, text: String) -> SetRow {
     SetRow {
         desc: text.into(),
         ..row(entry, id)
+    }
+}
+
+fn failed(entry: &str, text: String) -> SetRow {
+    SetRow {
+        note: text.into(),
+        tone: 2,
+        ..row(entry, "error")
     }
 }
 
@@ -234,7 +264,7 @@ fn lastfm() -> Vec<SetRow> {
         }
     }
     if !error.is_empty() {
-        rows.push(note(LFM, "error", error));
+        rows.push(failed(LFM, error));
     }
     rows
 }
@@ -292,7 +322,7 @@ fn listenbrainz() -> Vec<SetRow> {
         });
     }
     if !error.is_empty() {
-        rows.push(note(LB, "error", error));
+        rows.push(failed(LB, error));
     }
     rows
 }

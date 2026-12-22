@@ -103,20 +103,24 @@ fn row(p: &Value, armed: Option<&str>) -> SetRow {
         desc.push(about);
     }
     desc.push(format!("{}: {}", tr("userPluginPerms"), perms(p)));
-    // shortcut: błąd ładowania stoi w opisie zwykłym kolorem, bez czerwieni .user-plugin-error; do etapu 5
-    let error = s(p, "error");
-    if !error.is_empty() {
-        desc.push(error);
-    }
     let is_armed = armed == Some(id.as_str());
     SetRow {
         id: format!("user-plugin:{id}").into(),
         name: s(p, "name").into(),
         tag: if author.is_empty() { s(p, "version") } else { format!("{} · {author}", s(p, "version")) }.into(),
         desc: desc.join("\n").into(),
+        note: s(p, "error").into(),
+        tone: 2,
         kind: 12,
         on: p["enabled"].as_bool().unwrap_or(false),
         button: tr(if is_armed { "userPluginRemoveArmed" } else { "userPluginRemove" }).into(),
+        // na uzbrojonym przycisku samo „Na pewno?” nie mówi czytnikowi, że znikną też dane wtyczki
+        value: format!(
+            "{}: {}",
+            tr(if is_armed { "userPluginRemoveConfirm" } else { "userPluginRemove" }),
+            s(p, "name")
+        )
+        .into(),
         armed: is_armed,
         ..Default::default()
     }
@@ -131,9 +135,7 @@ pub fn rows(header: Option<SetRow>, only_on: bool) -> Vec<SetRow> {
     if let Some(mut h) = header.filter(|_| !only_on) {
         h.kind = 3;
         h.button = tr("userPluginInstall").into();
-        if !error.is_empty() {
-            h.desc = format!("{}\n{error}", h.desc).into();
-        }
+        (h.note, h.tone) = (error.into(), 2);
         out.push(h);
     }
     out.extend(
