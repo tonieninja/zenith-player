@@ -33,6 +33,7 @@ pub mod episode;
 pub mod eq;
 pub mod explore;
 pub mod favorites;
+pub mod harden;
 pub mod history;
 pub mod home;
 pub mod hotkeys;
@@ -42,8 +43,12 @@ pub mod keys;
 pub mod layers;
 pub mod library;
 pub mod listdlg;
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "soft-rail")))]
 pub mod lyrics;
+#[cfg(any(not(windows), feature = "soft-rail"))]
+#[path = "softrail.rs"]
+pub mod lyrics;
+pub mod lyricsheet;
 pub mod lyricsrc;
 pub mod lyricsview;
 pub mod marks;

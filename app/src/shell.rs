@@ -138,12 +138,16 @@ pub fn install(w: &AppWindow) {
     find.on_recognize(|| zp::tray_action("recognize"));
 }
 
-/// Zdarzenia silnika dla powłoki; zwraca true, gdy zdarzenie było jej.
 static RESTART: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Restart jak `request_restart` w Tauri: zapis stanu, koniec pętli, nowy proces startuje w `main`.
 pub fn restart() {
     RESTART.store(true, std::sync::atomic::Ordering::Relaxed);
+    quit();
+}
+
+/// Koniec programu; pobraną aktualizację podmienia już `main` po wyjściu z pętli.
+pub fn quit() {
     zp::stop_engine();
     let _ = slint::quit_event_loop();
 }
@@ -152,6 +156,7 @@ pub fn restarting() -> bool {
     RESTART.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Zdarzenia silnika dla powłoki; zwraca true, gdy zdarzenie było jej.
 pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool {
     match event {
         // ładunek to tekst JSON {"on": bool, "found"?, "error"?} jak dla okna JS
@@ -229,6 +234,14 @@ pub fn on_event(w: &AppWindow, event: &str, payload: &serde_json::Value) -> bool
         }
         "zenith-release" => {
             crate::notices::release(w, payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-cast-failed" => {
+            crate::cast::load_failed(payload.as_str().unwrap_or(""));
+            true
+        }
+        "zenith-releases" => {
+            crate::explore::releases_changed();
             true
         }
         "zenith-together" => {

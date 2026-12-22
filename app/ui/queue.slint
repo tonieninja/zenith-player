@@ -323,6 +323,8 @@ component QueueItem inherits Rectangle {
                     x: 0;
                     y: (parent.height - self.height) / 2 + 1px;
                     source: @image-url("icons/star-fill.svg");
+                    accessible-role: image;
+                    accessible-label: Tr.get("queueSuggested", Tr.rev);
                     width: 12px;
                     height: 12px;
                     colorize: Theme.accent-1;

@@ -1,0 +1,33 @@
+// Obszar klikany dostępny też z klawiatury i dla czytnika ekranu; zwykły TouchArea zna tylko mysz.
+import { Theme } from "theme.slint";
+
+export component Press inherits TouchArea {
+    in property <string> label;
+    // zaokrąglenie obwódki fokusu, takie jak elementu pod spodem
+    in property <length> radius: 8px * Theme.round;
+    mouse-cursor: self.enabled ? pointer : default;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    if keys.has-focus: Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-width: 2px;
+        border-radius: root.radius + 2px;
+        border-color: Theme.accent-1;
+    }
+}

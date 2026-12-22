@@ -7,6 +7,7 @@ export { LyricsWindow } from "overlay.slint";
 import { Menu, MenuItem, MenuLayer, TrackCtx } from "menu.slint";
 export { Menu, MenuItem, TrackCtx }
 export { Tray } from "tray.slint";
+export { Rail, RailRow, RailTile } from "rail.slint";
 export { LoginHost } from "login.slint";
 import { Lic, LicenseLayer } from "license.slint";
 export { Lic }
@@ -23,7 +24,7 @@ import { Sidebar, Brand, Pls, PlRow } from "sidebar.slint";
 import { Tr, Nav, Keys } from "shell.slint";
 import { SearchBox, Find, SuggestList, SuggestRow, SuggestRun } from "search.slint";
 import { HomeView, Home, Card, Shelf } from "home.slint";
-import { ResultsView, Results, ResultItem } from "results.slint";
+import { ResultsView, Results, ResultItem, SearchFix } from "results.slint";
 import { ExploreView, Explore, Rack, GridRow, MoodGroup, MoodTile } from "explore.slint";
 import { BrowseView, Browse, Section, BrowseRow } from "browse.slint";
 import { CollView, Coll } from "collection.slint";
@@ -44,7 +45,7 @@ import { SkinButton, MainColumn, PixelFrame } from "skin.slint";
 export { Browse, Section, BrowseRow, Coll, Song, Settings, SetRow, SetGroup, SetItem }
 export { Lib, LibChip, LibRow, LibTile, LibGroup, LibDlg, Pls, PlRow }
 export { Episode } from "episode.slint";
-export { Now, Brand, Tr, Nav, Keys, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
+export { Now, Brand, Tr, Nav, Keys, Find, Fx, SuggestRow, SuggestRun, Home, Card, Shelf, Results, ResultItem, SearchFix, Explore, Rack, GridRow, MoodGroup, MoodTile, Playing, UpRow, RelRow, Lyrics, PlainLine, Comments, ComRow, Queue, QRow, Toasts, ToastRow }
 
 // .titlebar-pill-btn: ikona 17 px i opcjonalny podpis 12 px
 component Pill inherits Rectangle {

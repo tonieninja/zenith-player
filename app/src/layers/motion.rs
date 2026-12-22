@@ -1,14 +1,17 @@
 // Krzywe ruchu jako odcinki wielomianów trzeciego stopnia od czasu, bo tylko takie liczy DirectComposition.
+use std::time::Instant;
 
-/// Krzywa przejścia; `Css` to cubic-bezier(x1, y1, x2, y2) z arkuszy stylów.
+/// Krzywa przejścia; `Css` to cubic-bezier(x1, y1, x2, y2) z arkuszy stylów, a `Spring` to sprężyna o tłumieniu
+/// krytycznym z prędkością startową w drogach na czas trwania.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Ease {
     Linear,
     Css(f64, f64, f64, f64),
+    Spring(f64),
 }
 
-/// `--slide-ease` z SyncedLyricsRail.css.
-pub const SLIDE: Ease = Ease::Css(0.22, 1.0, 0.36, 1.0);
+/// Sztywność sprężyny na czas trwania: na końcu brakuje jej 0,05% drogi, a 90% robi w 0,4 czasu.
+const STIFF: f64 = 10.0;
 
 /// Odcinek ruchu: od `at` sekund przez `secs` z `from` do `to`.
 #[derive(Clone, Copy, Debug)]
@@ -18,6 +21,56 @@ pub struct Step {
     pub from: f32,
     pub to: f32,
     pub ease: Ease,
+}
+
+impl Step {
+    pub fn value(&self, t: f64) -> f32 {
+        let x = if self.secs > 0.0 { ((t - self.at) / self.secs).clamp(0.0, 1.0) } else { 1.0 };
+        if x >= 1.0 {
+            return self.to;
+        }
+        self.from + (self.to - self.from) * self.ease.at(x) as f32
+    }
+}
+
+/// Wartość w ruchu; przerwana w locie rusza dalej z tego samego miejsca i z tą samą prędkością.
+#[derive(Clone, Copy, Debug)]
+pub struct Anim {
+    step: Step,
+    start: Instant,
+}
+
+impl Anim {
+    pub fn still(v: f32) -> Self {
+        let step = Step { at: 0.0, secs: 0.0, from: v, to: v, ease: Ease::Linear };
+        Anim { step, start: Instant::now() }
+    }
+
+    pub fn to(&self) -> f32 {
+        self.step.to
+    }
+
+    pub fn now(&self) -> f32 {
+        self.step.value(self.start.elapsed().as_secs_f64())
+    }
+
+    /// Sprężyną do `to` po `wait` s; None, gdy już tam jest albo jedzie.
+    pub fn go(&mut self, to: f32, wait: f64, secs: f64) -> Option<Step> {
+        (to != self.step.to).then(|| self.go_from(self.now(), to, wait, secs))
+    }
+
+    /// Jak `go`, ale z podanego miejsca, gdy zmienił się układ, w którym liczy się wartość.
+    pub fn go_from(&mut self, from: f32, to: f32, wait: f64, secs: f64) -> Step {
+        let t = self.start.elapsed().as_secs_f64();
+        let speed = f64::from(self.step.value(t + 1e-3) - self.step.value(t - 1e-3)) / 2e-3;
+        let way = f64::from(to - from);
+        let v = if way.abs() > 1e-6 { speed * secs / way } else { 0.0 };
+        // czekanie zatrzymałoby w miejscu coś, co właśnie jedzie
+        let at = if v == 0.0 { wait } else { 0.0 };
+        self.step = Step { at, secs, from, to, ease: Ease::Spring(v) };
+        self.start = Instant::now();
+        self.step
+    }
 }
 
 /// Wielomian v(s) = a + b·s + c·s² + d·s³ od `at`, s = t − at; tak przyjmuje go IDCompositionAnimation::AddCubic.
@@ -60,16 +113,21 @@ impl Ease {
         match self {
             Ease::Linear => x,
             Ease::Css(x1, y1, x2, y2) => css_bezier(x1, y1, x2, y2, x),
+            Ease::Spring(v) => 1.0 - (1.0 + (STIFF - v) * x) * (-STIFF * x).exp(),
         }
     }
 }
 
-// 12 odcinków Hermite'a odtwarza SLIDE z błędem poniżej 0,2% drogi, czyli pod pikselem przy przesunięciu o 300 px
-const PIECES: usize = 12;
+// 24 odcinki Hermite'a odtwarzają sprężynę i krzywe CSS z błędem pod pikselem przy przesunięciu o 1000 px
+const PIECES: usize = 24;
 
 /// Odcinki do AddCubic; po ostatnim kroku wartość stoi na `to`.
 pub fn cubics(steps: &[Step]) -> Vec<Cubic> {
     let mut out = Vec::new();
+    // bez odcinka od zera kompozytor nie wie, co pokazać podczas czekania na start
+    if let Some(s) = steps.first().filter(|s| s.at > 0.0) {
+        out.push(Cubic { at: 0.0, a: s.from, b: 0.0, c: 0.0, d: 0.0 });
+    }
     for s in steps {
         let d = f64::from(s.to - s.from);
         if s.ease == Ease::Linear || s.secs <= 0.0 {
@@ -124,7 +182,7 @@ mod tests {
     #[test]
     fn css_bezier_hits_known_points() {
         assert!((css_bezier(0.0, 0.0, 1.0, 1.0, 0.3) - 0.3).abs() < 1e-9);
-        // ease-out z SLIDE: po 20% czasu przebyte już ponad 60% drogi, na końcu dokładnie 1
+        // --slide-ease: po 20% czasu przebyte już ponad 60% drogi, na końcu dokładnie 1
         assert!(css_bezier(0.22, 1.0, 0.36, 1.0, 0.2) > 0.6);
         assert!((css_bezier(0.22, 1.0, 0.36, 1.0, 1.0) - 1.0).abs() < 1e-9);
     }
@@ -136,22 +194,35 @@ mod tests {
             secs: 0.52,
             from: 0.0,
             to: -300.0,
-            ease: SLIDE,
+            ease: Ease::Css(0.22, 1.0, 0.36, 1.0),
         };
-        let parts = cubics(&[step]);
-        let value = |t: f64| {
-            let p = parts.iter().rev().find(|p| p.at <= t).unwrap();
-            p.value(t)
-        };
-        for i in 0..=100 {
-            let x = i as f64 / 100.0;
-            let want = -300.0 * css_bezier(0.22, 1.0, 0.36, 1.0, x);
-            let got = value(2.0 + x * 0.52);
-            assert!(
-                (f64::from(got) - want).abs() < 0.6,
-                "x={x} want {want} got {got}"
-            );
+        for ease in [step.ease, Ease::Spring(0.0), Ease::Spring(-6.0)] {
+            let step = Step { ease, ..step };
+            let parts = cubics(&[step]);
+            let value = |t: f64| parts.iter().rev().find(|p| p.at <= t).unwrap().value(t);
+            for i in 0..=100 {
+                let t = 2.0 + f64::from(i) / 100.0 * 0.52;
+                let (got, want) = (value(t), step.value(t));
+                assert!((got - want).abs() < 0.3, "{ease:?} t={t} want {want} got {got}");
+            }
+            assert_eq!((value(0.0), value(1.9), value(5.0)), (0.0, 0.0, -300.0));
         }
-        assert_eq!(value(5.0), -300.0);
+    }
+
+    #[test]
+    fn an_interrupted_spring_keeps_its_place_and_speed() {
+        let mut a = Anim::still(0.0);
+        assert_eq!(a.go(0.0, 0.0, 0.8).map(|s| s.to), None);
+        assert_eq!(a.go(100.0, 0.05, 0.8).map(|s| s.at), Some(0.05), "stojąca wartość może poczekać");
+        // w połowie drogi, cofnięte zegarem zamiast czekania
+        a.start -= std::time::Duration::from_millis(200);
+        let t = a.start.elapsed().as_secs_f64();
+        let (was, speed) = (a.step.value(t), (a.step.value(t + 1e-3) - a.step.value(t - 1e-3)) / 2e-3);
+        let s = a.go(-50.0, 0.05, 0.8).unwrap();
+        assert_eq!(s.at, 0.0);
+        assert!((s.from - was).abs() < 2.0 && speed > 50.0);
+        let after = (s.value(1e-3) - s.value(0.0)) / 1e-3;
+        assert!((after - speed).abs() < speed * 0.1, "przed {speed}, po {after}");
+        assert_eq!(s.value(0.8), -50.0);
     }
 }

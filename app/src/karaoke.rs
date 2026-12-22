@@ -154,19 +154,53 @@ pub fn row_frames(marks: &[Mark], span: f64, at: f32, width: f32) -> Vec<(f64, f
     out
 }
 
-/// Wypełniona część wiersza w chwili `t` (s od początku linii); przy klatkach o tym samym czasie liczy się późniejsza.
-pub fn part_at(frames: &[(f64, f32)], span: f64, t: f64) -> f32 {
-    let x = (t / span).clamp(0.0, 1.0);
-    let Some(k) = frames.iter().rposition(|f| f.0 <= x) else {
-        return frames.first().map_or(0.0, |f| f.1);
-    };
-    match frames.get(k + 1) {
-        Some(&(o1, p1)) if o1 > frames[k].0 => {
-            let (o0, p0) = frames[k];
-            p0 + (p1 - p0) * ((x - o0) / (o1 - o0)) as f32
+/// Długość w sekundach i prędkość klatki `k`; None, gdy nic nie trwa.
+fn stretch(frames: &[(f64, f32)], span: f64, k: usize) -> Option<(f64, f64)> {
+    let ((o0, p0), (o1, p1)) = (*frames.get(k)?, *frames.get(k + 1)?);
+    let h = (o1 - o0) * span;
+    (h > 0.0).then(|| (h, f64::from(p1 - p0) / h))
+}
+
+/// Prędkość na granicy dwóch klatek (Fritsch-Carlson): wypełnienie nie szarpie między słowami, a w słowa trafia co do ms.
+fn joint(own: (f64, f64), other: Option<(f64, f64)>, p: f32) -> f64 {
+    match other {
+        // wiersz ekranu zaczyna się i kończy w pędzie, bo krawędź biegnie dalej w sąsiednim
+        None => own.1,
+        Some((_, 0.0)) if p <= 0.0 || p >= 1.0 => own.1,
+        Some((h, d)) if d * own.1 > 0.0 => {
+            let (w0, w1) = (2.0 * h + own.0, h + 2.0 * own.0);
+            (w0 + w1) / (w0 / own.1 + w1 / d)
         }
-        _ => frames[k].1,
+        _ => 0.0,
     }
+}
+
+/// Wypełnienie wiersza jako odcinki od początku linii, w sekundach piosenki.
+fn pieces(frames: &[(f64, f32)], span: f64) -> Vec<Cubic> {
+    (0..frames.len())
+        .filter_map(|k| {
+            let own @ (h, d) = stretch(frames, span, k)?;
+            let ((o0, p0), p1) = (frames[k], frames[k + 1].1);
+            let before = k.checked_sub(1).and_then(|k| stretch(frames, span, k));
+            let (m0, m1) = (joint(own, before, p0), joint(own, stretch(frames, span, k + 1), p1));
+            Some(Cubic {
+                at: o0 * span,
+                a: p0,
+                b: m0 as f32,
+                c: ((3.0 * d - 2.0 * m0 - m1) / h) as f32,
+                d: ((m0 + m1 - 2.0 * d) / (h * h)) as f32,
+            })
+        })
+        .collect()
+}
+
+/// Wypełniona część wiersza w chwili `t` (s od początku linii).
+pub fn part_at(frames: &[(f64, f32)], span: f64, t: f64) -> f32 {
+    let (first, last) = (frames.first().map_or(0.0, |f| f.1), frames.last().map_or(0.0, |f| f.1));
+    if t >= span {
+        return last;
+    }
+    pieces(frames, span).iter().rev().find(|c| c.at <= t).map_or(first, |c| c.value(t).clamp(0.0, 1.0))
 }
 
 /// Odcinki DirectComposition dla `value(część)` od teraz, gdy linia stoi w `pos` i gra z tempem `rate`:
@@ -178,8 +212,7 @@ pub fn curve(
     rate: f64,
     value: impl Fn(f32) -> f32,
 ) -> (f32, Option<Parts>) {
-    let at_t = |t: f64| value(part_at(frames, span, t));
-    let now = at_t(pos.clamp(0.0, span));
+    let now = value(part_at(frames, span, pos.clamp(0.0, span)));
     if rate <= 0.0 || pos >= span || frames.is_empty() {
         return (now, None);
     }
@@ -194,19 +227,22 @@ pub fn curve(
             d: 0.0,
         });
     }
-    for pair in frames.windows(2) {
-        let (t0, t1) = (pair[0].0 * span, pair[1].0 * span);
-        let s = t0.max(pos);
-        if t1 <= s {
+    // `value` jest liniowe, więc wielomian części daje wielomian pikseli
+    let (zero, one) = (value(0.0), value(1.0) - value(0.0));
+    let parts = pieces(frames, span);
+    for (k, c) in parts.iter().enumerate() {
+        if parts.get(k + 1).map_or(span, |n| n.at) <= pos {
             continue;
         }
-        let (v0, v1) = (at_t(s), value(pair[1].1));
+        // ten sam wielomian liczony od chwili `s` i w czasie ekranu zamiast piosenki
+        let s = c.at.max(pos);
+        let (x, r) = ((s - c.at) as f32, rate as f32);
         out.push(Cubic {
             at: real(s),
-            a: v0,
-            b: (f64::from(v1 - v0) / (real(t1) - real(s))) as f32,
-            c: 0.0,
-            d: 0.0,
+            a: zero + one * c.value(s),
+            b: one * (c.b + x * (2.0 * c.c + 3.0 * c.d * x)) * r,
+            c: one * (c.c + 3.0 * c.d * x) * r * r,
+            d: one * c.d * r * r * r,
         });
     }
     let end = value(frames.last().map_or(0.0, |f| f.1));
@@ -253,7 +289,8 @@ mod tests {
         let frames = row_frames(&[(0.0, 0.0), (2.0, 1.0), (4.0, 3.0)], 4.0, 0.0, 3.0);
         let value = |p: f32| 10.0 + 100.0 * p;
         let (now, parts) = curve(&frames, 4.0, 1.0, 1.0, value);
-        assert!((now - (10.0 + 100.0 / 6.0)).abs() < 1e-4);
+        // druga połowa idzie dwa razy szybciej, więc pierwsza rozpędza się do niej i w środku jest odrobinę z tyłu
+        assert!(now > 24.0 && now < 10.0 + 100.0 / 6.0, "{now}");
         let (parts, end_at, end) = parts.unwrap();
         assert_eq!(end_at, 3.0);
         assert_eq!(end, 110.0);
@@ -273,6 +310,24 @@ mod tests {
         assert_eq!(sample(&wait, 4.12, 110.0, 0.1), 10.0);
         assert_eq!(curve(&frames, 4.0, 1.0, 0.0, value).1, None);
         assert_eq!(curve(&frames, 4.0, 4.5, 1.0, value).0, 110.0);
+    }
+
+    #[test]
+    fn the_edge_hits_every_word_on_time_and_never_jumps_in_speed_or_goes_back() {
+        // słowa nierówne, z pauzą 2,0–2,6 s
+        let marks = [(0.0, 0.0), (0.3, 10.0), (1.4, 60.0), (2.0, 80.0), (2.6, 80.0), (3.0, 100.0)];
+        let frames = row_frames(&marks, 3.0, 0.0, 100.0);
+        let at = |t: f64| f64::from(part_at(&frames, 3.0, t)) * 100.0;
+        for (t, px) in marks {
+            assert!((at(t) - f64::from(px)).abs() < 1e-3, "t={t}: {}", at(t));
+        }
+        let speed = |t: f64| (at(t + 5e-4) - at(t - 5e-4)) / 1e-3;
+        for i in 1..2990 {
+            let t = f64::from(i) / 1000.0 + 5e-4;
+            assert!(at(t + 1e-3) >= at(t) - 1e-3, "cofa się w {t}");
+            assert!((speed(t + 1e-3) - speed(t)).abs() < 3.0, "szarpie w {t}: {} {}", speed(t), speed(t + 1e-3));
+        }
+        assert!((at(2.3) - 80.0).abs() < 1e-3);
     }
 
     #[test]

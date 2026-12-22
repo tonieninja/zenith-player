@@ -1,0 +1,71 @@
+// Tekst zsynchronizowany poza Windows: kafelki wierszy z Rusta (softrail.rs), a ruch liczy Slint.
+import { Theme } from "theme.slint";
+
+export struct RailTile {
+    img: image,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+}
+
+export struct RailRow {
+    near: bool,
+    y: length,
+    // opóźnienie fali: dalsze wiersze ruszają później
+    wait: duration,
+    opacity: float,
+    // dwa kroje na zmianę, żeby nowy przenikał przez stary
+    a: RailTile,
+    b: RailTile,
+    second: bool,
+    soft: RailTile,
+    soft-on: bool,
+    full: RailTile,
+    full-on: bool,
+}
+
+export global Rail {
+    in property <[RailRow]> rows;
+    in property <duration> time: 650ms;
+    in property <bool> shown;
+}
+
+component RailImage inherits Image {
+    in property <RailTile> t;
+    in property <bool> on;
+    in property <duration> wait;
+    in property <duration> time: 240ms;
+    x: t.x;
+    y: t.y;
+    width: t.w;
+    height: t.h;
+    source: t.img;
+    opacity: on ? 1 : 0;
+    animate opacity { duration: root.time; delay: root.wait; }
+}
+
+export component LyricRail inherits Rectangle {
+    clip: true;
+    opacity: Rail.shown ? 1 : 0;
+    animate opacity { duration: Rail.shown ? 300ms : 0ms; }
+    for r in Rail.rows: Rectangle {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        if r.near: Rectangle {
+            x: 0;
+            y: r.y;
+            width: 0;
+            height: 0;
+            opacity: r.opacity;
+            animate y { duration: Rail.time; delay: r.wait; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            animate opacity { duration: Rail.time; delay: r.wait; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+            RailImage { t: r.soft; on: r.soft-on; wait: r.wait; time: Rail.time; }
+            RailImage { t: r.full; on: r.full-on; wait: r.wait; time: Rail.time; }
+            RailImage { t: r.a; on: !r.second; wait: r.second ? r.wait + 140ms : r.wait; }
+            RailImage { t: r.b; on: r.second; wait: r.second ? r.wait : r.wait + 140ms; }
+        }
+    }
+}

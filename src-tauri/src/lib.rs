@@ -28,6 +28,7 @@ mod file_open;
 pub mod filters;
 mod fonts;
 mod fsx;
+mod harden;
 pub mod heard;
 pub mod host;
 pub mod i18n;
@@ -53,7 +54,10 @@ pub use auth_store::{
 };
 pub use auto_update::auto_update_supported;
 pub use autostart::{autostart_get, autostart_set};
-pub use backup::{export_native as backup_export, import_native as backup_import};
+pub use backup::{
+    auto_dir as backup_dir, export_native as backup_export, import_native as backup_import,
+    start as backup_start, AUTO as BACKUP_AUTO,
+};
 pub use browser_cookies::{
     list_profiles as browser_list, read_profile as browser_read, BrowserProfile, ImportError,
     RawCookie,
@@ -144,7 +148,7 @@ mod player_js;
 mod portable;
 #[cfg(target_os = "linux")]
 mod portal_hotkeys;
-mod potoken;
+pub mod potoken;
 mod power;
 pub mod prefs;
 mod proxy;
@@ -168,7 +172,7 @@ mod scrobble_clean;
 mod secret_store;
 mod share_card;
 pub mod single;
-mod sleep_inhibit;
+pub mod sleep_inhibit;
 mod smart;
 #[cfg(not(target_os = "linux"))]
 mod smtc;
@@ -1367,7 +1371,7 @@ pub fn prepare(id: &str) {
 
 /// Proces potomny (piaskownica JS, separacja karaoke) uruchamia ten sam exe; true = to on i już skończył.
 pub fn run_child() -> bool {
-    js_box::run_child() || karaoke::run_child()
+    js_box::run_child() || ytdlp::run_child() || karaoke::run_child()
 }
 
 pub fn run() {
@@ -1459,7 +1463,6 @@ pub fn run() {
                 windows::keep_on_screen(&main);
                 windows::fit_first_open(&main);
             }
-            potoken::init(app.handle());
             if let Err(e) = setup_tray(app) {
                 diag::debug(format!("[zenith] tray unavailable: {e}"));
                 // menu macOS stoi też bez zasobnika

@@ -190,6 +190,13 @@ fn show(w: &AppWindow) {
     crate::player::poke();
 }
 
+/// Utwór nie trafił na telewizor; po końcu sesji komunikat daje już `on_status`.
+pub fn load_failed(error: &str) {
+    let Some(device) = ST.with(|s| s.borrow().device.clone()) else { return };
+    let key = if error == "not castable" { "castNotCastable" } else { "castLoadFailed" };
+    crate::toast::push(&tr(key).replace("{device}", &device), crate::toast::Tone::Error);
+}
+
 /// Zdarzenie sesji (useCast i useCastControl): koniec z komunikatem, błąd wczytania raz na utwór.
 fn on_status(s: &CastStatus) {
     let Some(w) = window() else { return };
