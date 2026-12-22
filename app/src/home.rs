@@ -53,6 +53,8 @@ struct State {
     shelves: Vec<ShelfData>,
     chips: Vec<(String, String)>,
     next: Option<(String, Option<String>)>,
+    // miksy z własnej historii (ownMixShelf); stoją między pierwszą a drugą półką z sieci
+    mixes: Option<Value>,
     hero: Option<Value>,
     hero_box: (f32, f32, f32),
     // rozmyta okładka 40 px z pamięci podręcznej; tło karty liczy się z niej przy każdej zmianie rozmiaru
@@ -384,12 +386,15 @@ fn show(
         let s = json!({ "title": tr("quickPicks"), "items": quick });
         shelves.push(shelf_from(&s, QUICK_PICKS_SHELF.into()));
     }
-    // shortcut: bez miksów z własnej historii (ownMixShelf) między pierwszą a drugą półką; dojdą z historią słuchania
+    let mix_at = shelves.len() + 1;
     for s in sections
         .iter()
         .filter(|s| !is_hidden(&hidden, s) && !items(s).is_empty())
     {
         shelves.push(shelf_from(s, shelf_key(s)));
+    }
+    if let Some(m) = mixes_shown(&keep, &hidden) {
+        shelves.insert(mix_at.min(shelves.len()), m);
     }
     let hero = quick
         .first()
@@ -437,6 +442,52 @@ fn show(
             refresh_page(w, i);
         }
     });
+}
+
+fn mixes_shown(keep: &zp::filters::Keep, hidden: &Value) -> Option<ShelfData> {
+    let m = STATE.with(|s| s.borrow().mixes.clone())?;
+    let m = keep.sections(vec![m]).pop().filter(|m| !is_hidden(hidden, m))?;
+    Some(shelf_from(&m, shelf_key(&m)))
+}
+
+/// Miksy policzone przy wejściu na Główną: podmieniają swoją półkę albo wchodzą na jej miejsce.
+fn put_mixes(w: &AppWindow, mixes: Option<Value>) {
+    let old = STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        let same = s.mixes == mixes;
+        s.mixes = mixes;
+        // przed pierwszą odpowiedzią Głównej miksy wstawi show()
+        (s.loaded && !same).then(|| s.shelves.iter().position(|x| x.key == MIXES_SHELF))
+    });
+    let Some(old) = old else { return };
+    let mut new = mixes_shown(&zp::filters::Keep::now(), &load_hidden());
+    if let (Some(i), Some(new)) = (old, new.take_if(|_| old.is_some())) {
+        STATE.with(|s| {
+            let r = &mut s.borrow_mut().shelves[i];
+            (r.items, r.title) = (new.items, new.title);
+        });
+        return refresh_page(w, i);
+    }
+    if let Some(i) = old {
+        STATE.with(|s| s.borrow_mut().shelves.remove(i));
+        MODEL.with(|m| m.remove(i));
+    }
+    if let Some(new) = new {
+        let quick = STATE.with(|s| s.borrow().shelves.first().is_some_and(|x| x.key == QUICK_PICKS_SHELF));
+        insert(w, 1 + usize::from(quick), new);
+    }
+}
+
+fn insert(w: &AppWindow, at: usize, s: ShelfData) {
+    let row = row_of(&s);
+    let at = STATE.with(|st| {
+        let mut st = st.borrow_mut();
+        let at = at.min(st.shelves.len());
+        st.shelves.insert(at, s);
+        at
+    });
+    MODEL.with(|m| m.insert(at, row));
+    refresh_page(w, at);
 }
 
 fn row_of(s: &ShelfData) -> Shelf {
@@ -642,7 +693,7 @@ fn on_hide(i: usize) {
         let st = st.borrow();
         let s = st.shelves.get(i)?;
         // hiddenShelfEntry: półka bez stałego klucza zapamiętuje też pierwsze utwory
-        let keyed = s.key == QUICK_PICKS_SHELF || !s.more.is_null();
+        let keyed = s.key == QUICK_PICKS_SHELF || s.key == MIXES_SHELF || !s.more.is_null();
         let ids: Vec<&str> = s
             .items
             .iter()
@@ -954,10 +1005,17 @@ pub fn rescale(w: &AppWindow) {
     hero_backdrop(w);
 }
 
-/// Wejście na Główną: baner podsumowania i „Dla ciebie” zależą od historii, więc liczą się od nowa.
+/// Wejście na Główną: miksy, baner podsumowania i „Dla ciebie” zależą od historii, więc liczą się od nowa.
 pub fn entered(w: &AppWindow) {
     crate::recs::check_taste(w);
     crate::recap::banner(w);
+    let task = zp::rt::spawn_blocking(crate::recs::own_mix_shelf);
+    let weak = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        if let (Ok(mixes), Some(w)) = (task.await, weak.upgrade()) {
+            put_mixes(&w, mixes);
+        }
+    });
 }
 
 pub fn install(w: &AppWindow) {
