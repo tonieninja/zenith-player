@@ -189,6 +189,11 @@ fn resume() {
     }
 }
 
+fn has_queue() -> bool {
+    std::env::var_os("ZENITH_PLAY").is_none()
+        && zenith_player_lib::native_audio::headless::with_queue(|q, _| !q.is_empty())
+}
+
 fn quit() {
     zenith_player_lib::stop_engine();
     let _ = slint::quit_event_loop();
@@ -274,12 +279,9 @@ fn main() -> Result<(), slint::PlatformError> {
     zenith::library::install(&window);
     zenith::sidebar::install(&window);
     // ZENITH_VIEW=player itd.: widok na start, do zrzutów porównawczych
-    // shortcut: „auto” po przywróconej kolejce zostaje na Głównej zamiast otwierać odtwarzacz jak openStartPage
-    if let Some(view) = std::env::var("ZENITH_VIEW")
-        .ok()
-        .or_else(|| zenith_player_lib::prefs::value("zenith_start_page"))
-        .filter(|v| v != "auto" && v != "home")
-    {
+    let start = std::env::var("ZENITH_VIEW").ok().or_else(|| zenith_player_lib::prefs::value("zenith_start_page"));
+    let auto = start.as_deref().is_none_or(|v| v == "auto");
+    if let Some(view) = start.filter(|v| v != "auto" && v != "home") {
         match view.strip_prefix("playlists") {
             Some(id) => zenith::playlists::open_at(id.trim_start_matches(':')),
             None if view == "move" => zenith::transfer::open_move(None),
@@ -292,6 +294,10 @@ fn main() -> Result<(), slint::PlatformError> {
     // po wczytaniu planu, bo set_plan podmienia go w całości razem z ustawieniem radia
     zenith::queue::install(&window);
     zenith::radio::install(&window);
+    // openStartPage: tryb automatyczny po przywróconej kolejce otwiera odtwarzacz
+    if auto && !window.global::<zenith::ui::Onb>().get_open() && has_queue() {
+        zenith::playerview::open(&window);
+    }
     zenith_player_lib::first_launch(&args);
     shot_on_start(&window);
     let tray = zenith::tray::install(&window, quit);
