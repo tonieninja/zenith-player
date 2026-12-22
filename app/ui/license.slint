@@ -1,10 +1,14 @@
 import { Theme } from "theme.slint";
 import { Tr } from "shell.slint";
+import { MonoBox, MonoLine } from "mono.slint";
 
 // LicenseDialog: NOTICE, informacje o cudzym kodzie, AGPL i licencje bibliotek
 export global Lic {
     in property <bool> open;
-    in property <[string]> texts;
+    in property <int> total;
+    in property <int> first;
+    in property <[MonoLine]> lines;
+    callback view(int, int);
     callback close();
 }
 
@@ -18,6 +22,8 @@ export component LicenseLayer inherits Rectangle {
         clicked => { Lic.close(); }
     }
     FocusScope {
+        // domyślnie zjada klik, więc klik obok okna by go nie zamykał
+        focus-on-click: false;
         key-pressed(e) => {
             if e.text == Key.Escape {
                 Lic.close();
@@ -85,23 +91,17 @@ export component LicenseLayer inherits Rectangle {
                 }
             }
         }
-        Flickable {
+        MonoBox {
             y: head.height;
             height: box.height - head.height;
-            viewport-height: texts.preferred-height + 48px;
-            texts := VerticalLayout {
-                x: 25px;
-                y: 24px;
-                width: box.width - 50px;
-                spacing: 16px;
-                for t in Lic.texts: Text {
-                    text: t;
-                    font-size: 12px;
-                    line-height-factor: Theme.lhf(1.5);
-                    color: Theme.text-secondary;
-                    wrap: word-wrap;
-                }
-            }
+            total: Lic.total;
+            first: Lic.first;
+            lines: Lic.lines;
+            font-size: 12px;
+            line: 18px;
+            pad-x: 25px;
+            pad-y: 24px;
+            view(top, cols) => { Lic.view(top, cols); }
         }
     }
 }

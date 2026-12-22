@@ -37,6 +37,7 @@ pub mod karaoke;
 pub mod keys;
 pub mod layers;
 pub mod library;
+pub mod licenses;
 pub mod linux_notes;
 #[cfg(windows)]
 pub mod lyrics;

@@ -1,6 +1,6 @@
-// teksty licencji, spis SBOM i znane luki bibliotek: node scripts/dependencies.mjs licenses|sbom|audit
+// teksty licencji, spis SBOM i znane luki bibliotek: node scripts/dependencies.mjs licenses|native|sbom|audit
 import { execSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const ROOT = join(import.meta.dirname, '..');
@@ -49,19 +49,22 @@ function quickjs(sysDir) {
     .join('.');
 }
 
-export function libraries() {
+/** `native`: okno Slinta na jeden system, bez paczek npm; inaczej aplikacja z WebView na wszystkie. */
+export function libraries(native) {
+  const manifest = `${native ? 'app' : 'src-tauri'}/Cargo.toml`;
+  const only = native ? ` --filter-platform ${native}` : '';
   const meta = JSON.parse(
-    run('cargo metadata --format-version 1 --locked --manifest-path src-tauri/Cargo.toml')
+    run(`cargo metadata --format-version 1 --locked --manifest-path ${manifest}${only}`)
   );
   const tree = run(
-    `cargo tree --locked --manifest-path src-tauri/Cargo.toml -e normal --prefix none --format "{p}" ` +
-      TARGETS.map((t) => `--target ${t}`).join(' ')
+    `cargo tree --locked --manifest-path ${manifest} -e normal --prefix none --format "{p}" ` +
+      (native ? [native] : TARGETS).map((t) => `--target ${t}`).join(' ')
   );
   const shipped = new Set(
     tree.split('\n').map((l) => l.split(' ').slice(0, 2).join('@').replace('@v', '@'))
   );
   const crates = meta.packages
-    .filter((p) => p.id !== meta.resolve.root)
+    .filter((p) => p.id !== meta.resolve.root && p.name !== 'zenith-player')
     .map((p) => ({
       ecosystem: 'crates.io',
       name: p.name,
@@ -75,8 +78,8 @@ export function libraries() {
     }));
   const npm = (flags) =>
     Object.values(JSON.parse(run(`pnpm licenses list ${flags} --json`))).flat();
-  const prod = new Set(npm('--prod').flatMap((p) => p.paths));
-  const js = npm('').flatMap((p) =>
+  const prod = new Set(native ? [] : npm('--prod').flatMap((p) => p.paths));
+  const js = (native ? [] : npm('')).flatMap((p) =>
     p.paths.map((dir, i) => ({
       ecosystem: 'npm',
       name: p.name,
@@ -279,8 +282,11 @@ if (process.argv[1] === import.meta.filename) {
   if (what === 'audit') await audit();
   else if (what === 'licenses')
     process.stdout.write(licenseTexts().join(`\n\n${'='.repeat(80)}\n\n`));
-  else if (what === 'sbom') {
+  else if (what === 'native') {
+    const [target, out] = process.argv.slice(3);
+    writeFileSync(out, licenseTexts(libraries(target)).join(`\n\n${'='.repeat(80)}\n\n`));
+  } else if (what === 'sbom') {
     const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
     process.stdout.write(JSON.stringify(sbom(libraries(), version), null, 1));
-  } else throw new Error('licenses, sbom or audit');
+  } else throw new Error('licenses, native, sbom or audit');
 }
