@@ -1,4 +1,4 @@
-// Zasobnik okna natywnego; akcje idą do silnika tak samo jak z zasobnika Tauri (tray_action).
+// Zasobnik; akcje idą do silnika przez tray_action.
 use crate::ui::{AppWindow, Tray};
 use slint::ComponentHandle;
 use std::cell::RefCell;
@@ -75,13 +75,20 @@ fn refresh(tray: &Tray) {
 pub fn first_shown(w: &AppWindow) {
     static DONE: std::sync::Once = std::sync::Once::new();
     DONE.call_once(|| {
-        crate::appearance::after_show(w);
-        crate::place::after_show(w);
+        crate::aside::ready(w, |w| {
+            crate::appearance::after_show(w);
+            crate::place::after_show(w);
+        });
     });
 }
 
 /// Okno z zasobnika: przywrócone, widoczne i na wierzchu.
 pub fn bring_up(w: &AppWindow) {
+    crate::shell::unpark();
+    #[cfg(windows)]
+    if crate::cinema::on() && !w.window().is_visible() {
+        crate::chrome::wait_for_frame(w);
+    }
     let _ = w.show();
     crate::engine::set_visible(true);
     w.window().set_minimized(false);
@@ -96,7 +103,7 @@ pub fn bring_up(w: &AppWindow) {
 pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
     // zwykły GNOME nie ma zasobnika, a zamknięcie schowałoby okno w nicość
     #[cfg(target_os = "linux")]
-    if !zp::tray_host_present() {
+    if !zp::sni_host_present() {
         return false;
     }
     let tray = match Tray::new() {
@@ -114,6 +121,7 @@ pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
     let weak = window.as_weak();
     let tray_weak = tray.as_weak();
     tray.on_action(move |a| match a.as_str() {
+        "click" => crate::quick::tray_click(),
         "show" => {
             if let Some(w) = weak.upgrade() {
                 bring_up(&w);
@@ -129,7 +137,7 @@ pub fn install(window: &AppWindow, quit: impl Fn() + 'static) -> bool {
     });
     let timer = slint::Timer::default();
     let tray_weak = tray.as_weak();
-    // tytuł utworu i odliczanie wyłącznika, jak tray_status_loop w Tauri
+    // tytuł utworu i odliczanie wyłącznika
     timer.start(
         slint::TimerMode::Repeated,
         Duration::from_secs(2),

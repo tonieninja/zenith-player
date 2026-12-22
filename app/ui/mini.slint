@@ -1,7 +1,10 @@
-// Mini okno 1:1 z src/mini/main.tsx i mini.css: pasek albo kwadrat z okładką, opcjonalnie tekst piosenki.
+// Mini okno: pasek albo kwadrat z okładką, opcjonalnie tekst piosenki.
 import { Theme } from "theme.slint";
+import { KeyArea } from "press.slint";
+import { WithTip, TipLayer } from "tip.slint";
+import { Swap } from "fly.slint";
 
-// .mini-chip: okrągły przycisk 24 px w prawym górnym rogu, widoczny przy najechaniu
+// okrągły przycisk 24 px w prawym górnym rogu, widoczny przy najechaniu
 component Chip inherits Rectangle {
     in property <image> icon;
     in property <bool> on;
@@ -12,9 +15,10 @@ component Chip inherits Rectangle {
     callback clicked();
     width: 24px;
     height: 24px;
-    border-radius: 12px;
+    border-radius: min(Theme.pill, 12px);
     background: ta.has-hover && danger ? #ff5050d9 : on ? c1 : ta.has-hover ? Theme.ink-a(0.2)
         : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.1);
+    animate background { duration: 150ms; easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
@@ -23,15 +27,21 @@ component Chip inherits Rectangle {
         height: 11px;
         source: root.icon;
         colorize: root.on ? #0a0b10 : ta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.75 + Theme.text-boost));
+        animate colorize { duration: 150ms; easing: Theme.ease-out; }
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// .mini-btn: 32 px, przycisk odtwarzania 36 px w kolorze akcentu; w kwadracie 42 i 54 px
-component Btn inherits Rectangle {
+// 32 px, przycisk odtwarzania 36 px w kolorze akcentu; w kwadracie 42 i 54 px
+export component Btn inherits Rectangle {
     in property <image> icon;
     in property <length> icon-size: 16px;
     in property <bool> play;
@@ -41,9 +51,12 @@ component Btn inherits Rectangle {
     property <length> side: card ? (play ? 54px : 42px) : (play ? 36px : 32px);
     width: side;
     height: side;
-    border-radius: side / 2;
-    background: play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
+    // jak przycisk w dużym oknie: we Fjordzie koło w kolorze akcentu, w pozostałych stylach kształt przycisków
+    property <bool> disc: play && Theme.skin == "fjord";
+    border-radius: disc ? side / 2 : min(Theme.pill, side / 2);
+    background: disc ? Theme.accent-1 : play ? (ta.has-hover ? Theme.primary-2 : Theme.primary)
         : ta.has-hover ? Theme.ink-a(0.18) : card ? Theme.bg.with-alpha(0.6) : Theme.ink-a(0.08);
+    animate background { duration: 150ms; easing: Theme.ease-out; }
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
@@ -51,23 +64,59 @@ component Btn inherits Rectangle {
         width: root.icon-size;
         height: root.icon-size;
         source: root.icon;
-        colorize: root.play ? Theme.on-primary : Theme.text-strong;
+        colorize: root.disc ? Theme.on-accent : root.play ? Theme.on-primary : Theme.text-strong;
     }
-    ta := TouchArea {
+    ta := KeyArea {
+        radius: parent.border-radius;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
 }
 
-// .mini-seek: pole 16 px, tor 3 px (5 px pod myszą), kropka i czas nad miejscem pod kursorem
-component Seek inherits Rectangle {
+// serce 22 px przy tytule
+export component Heart inherits Rectangle {
+    in property <string> label;
+    in property <bool> on;
+    // na okładce w kwadracie serce jest pełnym kolorem tekstu
+    in property <bool> bright;
+    in property <color> c1;
+    callback clicked <=> ta.clicked;
+    width: 22px;
+    height: 22px;
+    border-radius: min(Theme.pill, 11px);
+    background: ta.has-hover ? Theme.ink-a(0.1) : transparent;
+    animate background { duration: 150ms; easing: Theme.ease-out; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Image {
+        width: 13px;
+        height: 13px;
+        source: root.on ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
+        colorize: root.on ? root.c1 : root.bright || ta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.5 + Theme.text-boost));
+        animate colorize { duration: 150ms; easing: Theme.ease-out; }
+    }
+    ta := KeyArea { radius: root.border-radius; }
+    WithTip {
+        text: root.label;
+        over: ta.has-hover || ta.focused;
+    }
+}
+
+// pole 16 px, tor 3 px (5 px pod myszą), kropka i czas nad miejscem pod kursorem
+export component Seek inherits Rectangle {
     in property <float> progress;
     in property <float> duration;
     in property <color> c1;
     in property <color> c2;
     in property <string> label;
     callback seek(float);
-    // czas pod kursorem liczy Rust (formatTime)
+    // czas pod kursorem liczy Rust
     pure callback clock(float) -> string;
     property <bool> live: duration > 0;
     property <bool> dragging;
@@ -79,6 +128,9 @@ component Seek inherits Rectangle {
     accessible-value: Math.round(progress * duration);
     accessible-value-maximum: Math.round(duration);
     accessible-value-minimum: 0;
+    // 5 s, tyle co strzałki w oknie głównym
+    accessible-action-increment => { if root.live { root.seek(min(root.duration, root.progress * root.duration + 5)); } }
+    accessible-action-decrement => { if root.live { root.seek(max(0, root.progress * root.duration - 5)); } }
     rail := Rectangle {
         y: (parent.height - self.height) / 2;
         height: root.show ? 5px : 3px;
@@ -140,8 +192,8 @@ component Seek inherits Rectangle {
     }
 }
 
-// .mini-volume: wyciszenie 22 × 16 i suwak z torem 3 px
-component Volume inherits Rectangle {
+// wyciszenie 22 × 16 i suwak z torem 3 px
+export component Volume inherits Rectangle {
     in property <float> value;
     in property <string> label;
     in property <string> mute-label;
@@ -161,10 +213,16 @@ component Volume inherits Rectangle {
             source: root.value == 0 ? @image-url("icons/volume-x.svg") : root.value < 0.5 ? @image-url("icons/volume-1.svg")
                 : @image-url("icons/volume-2.svg");
             colorize: mta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.7 + Theme.text-boost));
+            animate colorize { duration: 150ms; easing: Theme.ease-out; }
         }
-        mta := TouchArea {
+        mta := KeyArea {
+            radius: parent.border-radius;
             mouse-cursor: pointer;
             clicked => { root.mute(); }
+        }
+        WithTip {
+            text: root.mute-label;
+            over: mta.has-hover || mta.focused;
         }
     }
     bar := Rectangle {
@@ -173,6 +231,8 @@ component Volume inherits Rectangle {
         accessible-role: slider;
         accessible-label: root.label;
         accessible-value: Math.round(root.value * 100) + "%";
+        accessible-action-increment => { root.changed(min(1, root.value + 0.05)); }
+        accessible-action-decrement => { root.changed(max(0, root.value - 0.05)); }
         Rectangle {
             y: (parent.height - 3px) / 2;
             height: 3px;
@@ -209,7 +269,7 @@ component Volume inherits Rectangle {
     }
 }
 
-// .mini-lyrics: linia schodzi w górę, następna rośnie z miejsca szarej, obie o 22 px naraz
+// linia schodzi w górę, następna rośnie z miejsca szarej, obie o 22 px naraz
 component LyricsBox inherits Rectangle {
     in property <bool> top-line: true;
     in property <int> state;
@@ -218,11 +278,15 @@ component LyricsBox inherits Rectangle {
     in property <string> sub;
     in property <string> sub-2;
     in property <string> gone;
-    in property <string> gone-next;
     in property <bool> moved;
     in property <duration> glide;
+    // linia rusza z miejsca drugiego wiersza, więc nowy tekst czeka tam, aż ona wjedzie wyżej
+    property <duration> clear: root.glide * 0.35;
     in property <float> fill;
     in property <[string]> labels;
+    in property <bool> measure;
+    callback placed(length, length, length);
+    callback line-moved();
     clip: true;
     if root.top-line: Rectangle {
         y: 0;
@@ -242,7 +306,7 @@ component LyricsBox inherits Rectangle {
         y: 6px + (root.moved ? -22px : 0);
         height: parent.height - 6px;
         opacity: root.moved ? 0 : 1;
-        animate y, opacity { duration: root.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate y, opacity { duration: root.glide; easing: Theme.ease-glide; }
         alignment: center;
         spacing: 3px;
         Text {
@@ -253,10 +317,10 @@ component LyricsBox inherits Rectangle {
             color: Theme.text-strong;
             overflow: elide;
         }
-        Text {
-            text: root.gone-next == "" ? " " : root.gone-next;
+        // tyle samo wierszy co niżej, żeby oba teksty ruszały z jednej linii
+        for _ in root.sub == "" && root.sub-2 == "" ? 1 : 2: Text {
+            text: " ";
             font-size: 12px;
-            opacity: 0;
         }
     }
     if root.state == 1: VerticalLayout {
@@ -269,7 +333,7 @@ component LyricsBox inherits Rectangle {
             Rectangle {
                 y: root.moved ? 0 : 22px;
                 opacity: root.moved ? 1 : 0.4;
-                animate y, opacity { duration: root.glide; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                animate y, opacity { duration: root.glide; easing: Theme.ease-glide; }
                 cur-dim := Text {
                     x: 0;
                     width: parent.width;
@@ -279,14 +343,23 @@ component LyricsBox inherits Rectangle {
                     font-weight: Theme.fw-bold;
                     color: Theme.ink-a(0.45);
                     overflow: elide;
+                    property <bool> measure: root.measure;
+                    property <length> top: self.absolute-position.y;
+                    changed measure => {
+                        root.placed(self.top, min(self.width, self.preferred-width), self.preferred-height);
+                    }
+                    changed top => { root.line-moved(); }
+                    changed width => { root.line-moved(); }
                 }
-                // .lyric-karaoke-fill: jasna kopia linii przycięta do postępu
-                Rectangle {
-                    x: 0;
-                    width: min(parent.width, cur-dim.preferred-width) * root.fill;
+                // jasna kopia linii przycięta do postępu: co klatkę maluje się tylko ostatnia 1/16, a nie cały tekst
+                for tip in [false, true]: Rectangle {
+                    property <length> full: min(parent.width, cur-dim.preferred-width);
+                    property <length> done: full * Math.floor(root.fill * 16) / 16;
+                    x: tip ? done : 0;
+                    width: tip ? full * root.fill - done : done;
                     clip: true;
                     Text {
-                        x: 0;
+                        x: -parent.x;
                         width: cur-dim.width;
                         text: cur-dim.text;
                         font-family: Theme.lyrics-font;
@@ -306,7 +379,7 @@ component LyricsBox inherits Rectangle {
             color: Theme.ink-a(min(1, 0.78 + Theme.text-boost));
             overflow: elide;
             opacity: root.moved ? 1 : 0;
-            animate opacity { duration: root.glide; delay: 60ms; }
+            animate opacity { duration: root.glide - root.clear; delay: root.clear; }
         }
         if root.sub-2 != "": Text {
             text: root.sub-2;
@@ -315,7 +388,7 @@ component LyricsBox inherits Rectangle {
             color: Theme.ink-a(min(1, 0.6 + Theme.text-boost));
             overflow: elide;
             opacity: root.moved ? 1 : 0;
-            animate opacity { duration: root.glide; delay: 60ms; }
+            animate opacity { duration: root.glide - root.clear; delay: root.clear; }
         }
         if root.sub == "" || root.sub-2 == "": Text {
             text: root.next == "" ? " " : root.next;
@@ -324,7 +397,7 @@ component LyricsBox inherits Rectangle {
             color: Theme.ink-a(min(1, 0.45 + Theme.text-boost));
             overflow: elide;
             opacity: root.moved ? 1 : 0;
-            animate opacity { duration: root.glide; delay: 60ms; }
+            animate opacity { duration: root.glide - root.clear; delay: root.clear; }
         }
     }
 }
@@ -334,7 +407,7 @@ export component MiniWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     default-font-family: Theme.font;
-    background: Theme.bg;
+    background: lit ? transparent : Theme.bg;
     in property <bool> has-track;
     in property <string> title-text;
     in property <string> artist;
@@ -370,7 +443,6 @@ export component MiniWindow inherits Window {
     in property <string> lyr-sub;
     in property <string> lyr-sub-2;
     in property <string> lyr-gone;
-    in property <string> lyr-gone-next;
     // przejście linii: Rust zeruje `moved` bez animacji, potem włącza je z animacją 440 ms
     in property <bool> moved;
     in property <duration> glide;
@@ -382,12 +454,21 @@ export component MiniWindow inherits Window {
     callback wheel(length);
     callback drag();
     pure callback clock(float) -> string;
+    // miejsce aktywnej linii i sam jej jasny tekst: na Windows wypełnia ją warstwa kompozytora (sweep.rs)
+    in property <bool> measure;
+    in property <bool> lit;
+    out property <length> line-x: 14px + 2px;
+    property <length> line-y;
+    callback placed(length, length, length);
+    callback line-moved();
     property <bool> rail-on: show-seek || show-volume;
     property <bool> any-btn: show-prev || show-play || show-next;
-    property <bool> hover: root-ta.has-hover;
-    animate c1, c2 { duration: 900ms; easing: ease; }
+    out property <bool> hover: root-ta.has-hover;
+    changed hover => { root.line-moved(); }
+    animate c1, c2 { duration: 900ms; easing: Theme.ease-out; }
 
     root-ta := TouchArea {
+        visible: !root.lit;
         mouse-cursor: grab;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
@@ -402,7 +483,7 @@ export component MiniWindow inherits Window {
             reject
         }
 
-        // .mini-root: radialna poświata koloru okładki w lewym górnym rogu
+        // radialna poświata koloru okładki w lewym górnym rogu
         Rectangle {
             background: @radial-gradient(circle, Theme.fade(root.c1, 0.17) 0%, transparent 58%);
             width: parent.width * 2.4;
@@ -443,23 +524,23 @@ export component MiniWindow inherits Window {
                 drop-shadow-offset-y: 4px;
                 drop-shadow-blur: 14px;
                 drop-shadow-color: #000000.with-alpha(0.45 * Theme.shade);
-                Image {
+                Swap {
                     width: parent.width;
                     height: parent.height;
                     source: root.cover;
-                    image-fit: ImageFit.cover;
                 }
             }
             controls := HorizontalLayout {
                 x: parent.width - 14px - self.width;
-                y: parent.top + (56px - self.height) / 2;
+                // pod przyciskami okna (1–25 px), które w niskim pasku zachodziły na pauzę
+                y: max(parent.top + (56px - self.height) / 2, 27px);
                 width: self.preferred-width;
                 height: 36px;
                 spacing: 6px;
                 alignment: end;
                 if root.show-prev: Btn {
                     y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/mini-prev.svg");
+                    icon: Theme.rtl ? @image-url("icons/mini-next.svg") : @image-url("icons/mini-prev.svg");
                     label: root.labels[1];
                     clicked => { root.act("prev"); }
                 }
@@ -472,7 +553,7 @@ export component MiniWindow inherits Window {
                 }
                 if root.show-next: Btn {
                     y: (parent.height - self.height) / 2;
-                    icon: @image-url("icons/mini-next.svg");
+                    icon: Theme.rtl ? @image-url("icons/mini-prev.svg") : @image-url("icons/mini-next.svg");
                     label: root.labels[2];
                     clicked => { root.act("next"); }
                 }
@@ -495,25 +576,12 @@ export component MiniWindow inherits Window {
                         horizontal-stretch: 1;
                         vertical-alignment: center;
                     }
-                    if root.show-like && root.can-like: like := Rectangle {
-                        width: 22px;
-                        height: 22px;
-                        border-radius: 11px;
-                        background: lta.has-hover ? Theme.ink-a(0.1) : transparent;
-                        accessible-role: button;
-                        accessible-label: root.labels[5];
-                        accessible-checked: root.liked;
-                        accessible-action-default => { root.act("like"); }
-                        Image {
-                            width: 13px;
-                            height: 13px;
-                            source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
-                            colorize: root.liked ? root.c1 : lta.has-hover ? Theme.text-strong : Theme.ink-a(min(1, 0.5 + Theme.text-boost));
-                        }
-                        lta := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.act("like"); }
-                        }
+                    if root.show-like && root.can-like: Heart {
+                        label: root.labels[5];
+                        on: root.liked;
+                        c1: root.c1;
+                        bright: true;
+                        clicked => { root.act("like"); }
                     }
                 }
                 Text {
@@ -551,7 +619,7 @@ export component MiniWindow inherits Window {
                 }
             }
             if root.lyrics: LyricsBox {
-                x: 14px + 2px;
+                x: root.line-x;
                 y: parent.top + parent.body-h + 8px;
                 width: parent.width - 28px - 4px;
                 height: 58px;
@@ -561,15 +629,20 @@ export component MiniWindow inherits Window {
                 sub: root.lyr-sub;
                 sub-2: root.lyr-sub-2;
                 gone: root.lyr-gone;
-                gone-next: root.lyr-gone-next;
                 moved: root.moved;
                 glide: root.glide;
                 fill: root.fill;
+                measure: root.measure;
+                placed(y, w, row) => {
+                    root.line-y = y;
+                    root.placed(y, w, row);
+                }
+                line-moved => { root.line-moved(); }
                 labels: [root.labels[15], root.labels[16], root.labels[17]];
             }
         }
 
-        // .is-card: okładka na całe okno, przy najechaniu przyciemnienie z przyciskami i szyną
+        // okładka na całe okno, przy najechaniu przyciemnienie z przyciskami i szyną
         if root.has-track && root.card: Rectangle {
             property <length> art-h: root.lyrics ? parent.height - 66px : parent.height;
             Rectangle {
@@ -593,7 +666,7 @@ export component MiniWindow inherits Window {
                     x: 14px;
                     width: parent.width - 28px;
                     y: parent.height - 12px - self.preferred-height - (root.hover && root.rail-on ? 18px : 0);
-                    animate y { duration: 200ms; }
+                    animate y { duration: 200ms; easing: Theme.ease-spring; }
                     spacing: 2px;
                     HorizontalLayout {
                         spacing: 6px;
@@ -606,25 +679,12 @@ export component MiniWindow inherits Window {
                             horizontal-stretch: 1;
                             vertical-alignment: center;
                         }
-                        if root.show-like && root.can-like: Rectangle {
-                            width: 22px;
-                            height: 22px;
-                            border-radius: 11px;
-                            background: cta.has-hover ? Theme.ink-a(0.1) : transparent;
-                            accessible-role: button;
-                            accessible-label: root.labels[5];
-                            accessible-checked: root.liked;
-                            accessible-action-default => { root.act("like"); }
-                            Image {
-                                width: 13px;
-                                height: 13px;
-                                source: root.liked ? @image-url("icons/heart-fill.svg") : @image-url("icons/heart.svg");
-                                colorize: root.liked ? root.c1 : Theme.text-strong;
-                            }
-                            cta := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.act("like"); }
-                            }
+                        if root.show-like && root.can-like: Heart {
+                            label: root.labels[5];
+                            on: root.liked;
+                            c1: root.c1;
+                            bright: true;
+                            clicked => { root.act("like"); }
                         }
                     }
                     Text {
@@ -646,7 +706,7 @@ export component MiniWindow inherits Window {
                     if root.show-prev: Btn {
                         card: true;
                         y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/mini-prev.svg");
+                        icon: Theme.rtl ? @image-url("icons/mini-next.svg") : @image-url("icons/mini-prev.svg");
                         label: root.labels[1];
                         clicked => { root.act("prev"); }
                     }
@@ -661,7 +721,7 @@ export component MiniWindow inherits Window {
                     if root.show-next: Btn {
                         card: true;
                         y: (parent.height - self.height) / 2;
-                        icon: @image-url("icons/mini-next.svg");
+                        icon: Theme.rtl ? @image-url("icons/mini-prev.svg") : @image-url("icons/mini-next.svg");
                         label: root.labels[2];
                         clicked => { root.act("next"); }
                     }
@@ -697,7 +757,7 @@ export component MiniWindow inherits Window {
                 }
             }
             if root.lyrics: LyricsBox {
-                x: 14px + 2px;
+                x: root.line-x;
                 y: parent.art-h + 4px;
                 width: parent.width - 28px - 4px;
                 height: 58px;
@@ -708,15 +768,20 @@ export component MiniWindow inherits Window {
                 sub: root.lyr-sub;
                 sub-2: root.lyr-sub-2;
                 gone: root.lyr-gone;
-                gone-next: root.lyr-gone-next;
                 moved: root.moved;
                 glide: root.glide;
                 fill: root.fill;
+                measure: root.measure;
+                placed(y, w, row) => {
+                    root.line-y = y;
+                    root.placed(y, w, row);
+                }
+                line-moved => { root.line-moved(); }
                 labels: [root.labels[15], root.labels[16], root.labels[17]];
             }
         }
 
-        // .mini-chips: lewy górny róg kwadratu 8 px, w pasku 1 px od góry i 3 px od prawej
+        // lewy górny róg kwadratu 8 px, w pasku 1 px od góry i 3 px od prawej
         HorizontalLayout {
             x: parent.width - self.width - (root.card ? 8px : 3px);
             y: root.card ? 8px : 1px;
@@ -727,7 +792,7 @@ export component MiniWindow inherits Window {
             visible: self.opacity > 0;
             animate opacity { duration: 150ms; }
             Chip {
-                icon: @image-url("icons/mic-vocal.svg");
+                icon: @image-url("icons/captions.svg");
                 on: root.lyrics;
                 card: root.card;
                 c1: root.c1;
@@ -759,4 +824,17 @@ export component MiniWindow inherits Window {
             }
         }
     }
+    Text {
+        visible: root.lit;
+        x: root.line-x;
+        y: root.line-y;
+        width: root.width - 2 * root.line-x;
+        text: root.lyr-cur;
+        font-family: Theme.lyrics-font;
+        font-size: 15px;
+        font-weight: Theme.fw-bold;
+        color: Theme.text-strong;
+        overflow: elide;
+    }
+    TipLayer { }
 }

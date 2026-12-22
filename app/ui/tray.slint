@@ -1,4 +1,4 @@
-// Zasobnik jak w src-tauri/src/lib.rs (setup_tray): stan na górze, sterowanie, sesja prywatna, okno, wyjście.
+// Zasobnik: stan na górze, sterowanie, sesja prywatna, okno, wyjście.
 export component Tray inherits SystemTrayIcon {
     in property <string> now-line;
     in property <string> sleep-line;
@@ -18,7 +18,7 @@ export component Tray inherits SystemTrayIcon {
     tooltip: root.tip;
     title: "Zenith Player";
     clicked => {
-        root.action("show");
+        root.action("click");
     }
     Menu {
         if root.now-line != "": MenuItem {
